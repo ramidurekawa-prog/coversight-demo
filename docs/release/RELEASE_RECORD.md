@@ -1,0 +1,211 @@
+# Production release record
+
+The single record for taking Coversight from demo and pilot code to a
+production release. It holds the baseline, the decisions made, the backlog in
+risk order, the evidence behind every closed item, the release scorecard and
+the handoff note. Update it in the same commit as the work it describes.
+
+The brief is the founder's "Coversight production implementation prompt"
+(2026-11-30). Its completion contract is strict: every page 100/100, every
+shared gate passing on the release head, staging evidence, then an authorized
+production rollout. Nothing here is counted as done without a check that
+would fail if the fix were removed.
+
+## 1. Baseline
+
+| | |
+|---|---|
+| Audited commit | `53b108ae626e271ced9345a980d417fa67a70bee` (main, 2026-11-30) |
+| Branch | `claude/project-thread-ufzkoo` |
+| Test baseline (this container, default 5 s timeout) | 881 tests in 67 files: 880 pass, 1 times out (`tests/lanes.test.ts`, a 10 s test on a slow machine; CI runs with `--testTimeout=60000` and passes) |
+| CI command | `pnpm install --frozen-lockfile && pnpm typecheck && pnpm exec vitest run --testTimeout=60000 && pnpm build` |
+| Migration head at baseline | `0015_motionless_doctor_spectrum` |
+
+The audit's own findings list (E01 to E14) is not in the repository and its
+link is private, so findings below were re-derived from the brief and
+confirmed against the code. Each is numbered `F..` here; map them to the
+audit's E-numbers when the audit file is added to the repo.
+
+## 2. Ownership and what needs the founder
+
+| Area | Owner |
+|---|---|
+| Architecture, contracts, APIs, persistence, security, functional UI, tests, release | Engineering (this workstream) |
+| Visual and interaction refinement | UI/UX designer |
+| External integrations (Toast, 7shifts, Stripe, Resend, identity provider), business policy, production authorization | Founder |
+
+**Never done without the founder's explicit go-ahead:** merging to `main`,
+deploying, applying a migration to production, changing real customer data,
+any live financial side effect (Stripe delivery, real invoices).
+
+Note: `vercel-build` runs `pnpm db:migrate` before the build. **Merging a PR
+that carries a migration applies it to production on the next deploy.** Every
+PR here lists its migrations for that reason.
+
+### Decisions waiting on the founder
+
+| # | Decision | Options | Recommended | Until decided |
+|---|---|---|---|---|
+| D1 | Which guardrails must be observed for a test to verify | (a) average check and turn time always; (b) per lever; (c) average check only when turn times are not collected | (b), with a written table per lever | The stricter rule holds: a guardrail with no reading makes the test wait and book nothing |
+| D2 | Minimum services per checkpoint when a week has closed days | keep 5 of 7; or a share of the room's open days | share of open days, once opening days are a room setting | 5 counted days required |
+| D3 | Whether before/after results (no control group) may be billed | bill; bill at a discount; show only | show only until finance accepts a policy | Unchanged for now: billed at the lower bound. Flagged, not yet enforced |
+| D4 | Accountant and regional roles: exact permissions | as the brief's starting policy | adopt the brief's policy | Owner or admin approves the package; owner finalizes |
+| D5 | Review of results verified before this change | dry-run re-evaluation, then mark unsupported ones "pending review" | yes, dry run first | No old record is rewritten |
+
+## 3. Decisions made (engineering)
+
+| Date | Decision | Why | Trade-off | How to validate or reverse |
+|---|---|---|---|---|
+| 2026-11-30 | Forecast results are cached only under an explicit scope (`org:<id>:room:<id>`), keyed by engine version and a fingerprint of every input value; no scope on the server means no shared cache | A slug-and-date key let two tenants with the same room name share a result, and missed corrections | Unscoped server callers recompute; the day loop reuses per derived-room object within a request | `tests/forecast-cache.test.ts`; revert commit `79d5802` |
+| 2026-11-30 | A window's **verdict** (verified, inconclusive, no_effect, guardrail_failed) is stored beside its lifecycle **status**; the status enum is unchanged | "rejected" overloaded three different findings, and a cross-zero range could be "verified" | Two fields to keep in step; done in one function (`windowState`) | `tests/proof-verdict.test.ts`; columns are additive |
+| 2026-11-30 | Real groups read proof data with `own: true`: only weeks and lever data the room supplied | A new group is created from a copy of the sample, so a baseline could be the sample's numbers | Manual-only groups cannot start lever tests until manual weekly lever inputs exist (backlog B3.2) | `tests/proof-verdict.test.ts` "cannot start a test on sample numbers" |
+| 2026-11-30 | Credits are computed as owed less already returned per (test, billed month), at the billed month's fee rate, under a per-group finalize lock | The same reversal was credited again on every later invoice, at today's rate | No separate credit table yet; the invariant lives in `buildInvoice` plus the lock (ledger events are backlog B6.1) | `tests/billing-credits.test.ts` |
+| 2026-11-30 | An approval names its month and carries server-stamped totals; finalize refuses a mismatch | A month-less approval approved any month, and a correction after approval still finalized | The sample's demo approval now names its month | `tests/billing-credits.test.ts` |
+| 2026-11-30 | Action keys can name their `writers`; fences and autonomy are owner, admin, GM; pricing is owner | Room membership alone allowed policy edits through the generic route | A floor manager's save is refused with a plain message; the page does not yet hide the control | `tests/policy-roles.test.ts` |
+
+## 4. Findings, fixes and evidence
+
+Status: **Fixed** (regression test passes on the branch head), **Open**, **Blocked** (names what it waits on).
+
+| # | Finding (confirmed in code at the baseline) | Status | Commit | Check |
+|---|---|---|---|---|
+| F01 | Forecast accuracy, Service record and model picks cached by room slug + last date + day count: cross-tenant collision, corrections not recomputed (`lib/data/forecast/index.js`, `lib/ai/loop.js`) | Fixed | `79d5802` | `tests/forecast-cache.test.ts` (8) |
+| F02 | Service's 10-minute forecast cache returned a kept forecast before the room check and was never dropped on a save | Fixed | `79d5802` | covered by route tests + `server/invalidate.ts` wiring; a direct test is still owed (B2.1) |
+| F03 | `windowState` returned verified when the last two checkpoints cleared 5% even if the 90% range crossed zero | Fixed | `b08727b` | `tests/proof-verdict.test.ts` "the audited case" |
+| F04 | Missing guardrail readings fell back to the baseline (automatic pass); missing guardrail baseline stored as 0 (zero denominator) | Fixed | `b08727b` | `tests/proof-verdict.test.ts` |
+| F05 | Every checkpoint recorded `services: 7` regardless of data | Fixed for Toast-shaped and hand-entered weeks | `b08727b` | `tests/proof-verdict.test.ts` "services are counted from the source" |
+| F06 | A real group's test baseline could come from sample weeks copied into it | Fixed for proof | `b08727b` | `tests/proof-verdict.test.ts` |
+| F07 | Proof close, reversal and stop were unconditional updates: two runs could both close and notify | Fixed (compare-and-set) | `b08727b` | `tests/proof-verdict.test.ts` "two runs at once" (single-connection PGlite; a two-connection PostgreSQL test is owed, B9.3) |
+| F08 | A reversal was credited on every later invoice; credit used today's fee rate | Fixed | `702e466` | `tests/billing-credits.test.ts` |
+| F09 | Package approval was group-global: no month, or stale totals, still finalized | Fixed | `702e466` | `tests/billing-credits.test.ts` |
+| F10 | `draftInvoice` (run by a GET) could rewrite an invoice finalized a moment earlier | Fixed | `702e466` | `tests/billing-credits.test.ts` "never rewrites it" |
+| F11 | Floor managers could change fences and autonomy; admins could change pricing | Fixed | `40a1c2f` | `tests/policy-roles.test.ts` |
+| F12 | New real groups are created from a copy of sample observations (`server/team.ts:createOwnOrg`); pages show sample numbers as the group's own until data arrives | Open | | B3.1 |
+| F13 | Input commit is not one transaction: check, insert, audit and effects are separate; replay is found through an audit row and an in-process map, so two server instances can commit one attempt twice | Open | | B3.3 |
+| F14 | `loadInputs` and `loadBase` read a whole group's history and data, then filter in memory | Open | | B9.1 |
+| F15 | First-load failure in `components/engine.js` falls back to browser demo data | Open (to confirm by trace) | | B3.5 |
+| F16 | Cron runs every tenant in one serial loop; no job leases, retries or dead letters | Open | | B9.2 |
+| F17 | No accountant or regional role; owner or admin approves the package the owner then finalizes | Open | | B1.3 (needs D4) |
+| F18 | Sous checks AI text by matching numbers, not source-linked fact ids | Open | | B8.2 |
+| F19 | Model selection in `select.js` and the benchmark scripts: validation and final evaluation periods to separate | Open (to confirm by trace) | | B8.1 |
+| F20 | `GET /api/billing` writes a draft (a read with a side effect) | Open | | B6.3 |
+| F21 | Weeks before a real group's own data still hold the sample's values in `history` (only `own` rows are the group's); pages other than proof still read them | Open | | B3.1 |
+
+## 5. Backlog, in the order it will be worked
+
+Each item: the invariant, where it lives, and the test that closes it.
+
+### Stage 1. Tenant and financial boundaries
+
+- [x] B1.1 Forecast cache isolation (F01, F02).
+- [x] B1.2 Proof verdict, guardrails, services, own data (F03 to F07).
+- [x] B1.4 Credits once, approval bound to month and totals (F08 to F10).
+- [x] B1.5 Policy writers on action keys (F11).
+- [ ] B1.3 Roles: add `accountant` and `regional` (additive enum migration), one permission registry and policy function, deny by default; machine-readable matrix of every route/method, action key and job (`docs/release/permissions.json`) with a test that fails on an unlisted route. Needs D4.
+- [ ] B1.6 Classify every `ACTION_KEYS` entry (preference, room data, work decision, policy, staffing approval, proof, pricing, finance); move queue, approvals and `service.night` behind typed commands; shrink `/api/actions` to settings and preferences.
+- [ ] B1.7 Output shaping audit: state, input save and undo replies, Staff, Daily, activity, notifications, exports and AI prompts per role; no invite tokens or credentials in normal responses.
+- [ ] B1.8 Invites bound to a verified matching email; last-owner protection inside the membership transaction; session revocation and offboarding; tenant switch clears browser state and discards late responses.
+- [ ] B1.9 SSO, MFA policy, provisioning. **Blocked** on an identity provider for staging (founder).
+
+### Stage 2. Forecast cache and data isolation (remaining)
+
+- [ ] B2.1 Direct tests for `covercastFor`: room check before cache, a save during compute wins, drop on save.
+- [ ] B2.2 Revision-keyed artifacts once input versions exist (B3.3): cross-instance staleness is currently bounded by the 10-minute limit.
+- [ ] B2.3 Response caching audit: every authenticated route `no-store` or private.
+
+### Stage 3. Manual inputs, canonical data, sample separation
+
+- [ ] B3.1 Real groups start empty (configuration and schemas only); demo data lives only in sample groups. Dry-run migration report for existing real groups (provenance, never numeric equality). Model and pages must render empty and partial rooms honestly. (F12, F21)
+- [ ] B3.2 Manual weekly lever inputs marked as the room's own, so manual-only groups can run tests.
+- [ ] B3.3 One transactional save: input version table + current pointer, request table with unique (org, actor, operation, idempotency key), expected version with 409 on stale edits, audit and outbox event in the same transaction; undo as a new revision. (F13)
+- [ ] B3.4 Daily close path (net sales, guests, hours, labor cost, optional food cost) with source and status per field; time zone and business-day boundary per location; zero vs missing.
+- [ ] B3.5 Hydration: outage shows unavailable or the last authorized snapshot with its time; stale data cannot approve. (F15)
+- [ ] B3.6 Shared validation and bounds for paste, CSV, Excel and extracted rows; formula-injection safe exports.
+
+### Stage 4. One action workflow and staffing
+
+- [ ] B4.1 Shared action identity and state machine on the tasks table (typed fields, event history, expected version).
+- [ ] B4.2 Service decision snapshot from the server; Today reads the same snapshot.
+- [ ] B4.3 Approval re-checked on server truth; held with "what to enter" when data is stale.
+- [ ] B4.4 Meeting and Plan outcomes reference one action; reassign on access loss.
+
+### Stage 5. Proof (remaining)
+
+- [ ] B5.1 Registered measurement plan frozen at start; immutable result versions with observation revisions; replay test.
+- [ ] B5.2 Dry-run review of previously verified records (D5).
+- [ ] B5.3 Guardrail policy per lever (D1); services threshold (D2); billing eligibility by design (D3).
+- [ ] B5.4 Reverification that cannot read a guardrail pauses accrual (needs ledger events, B6.1).
+
+### Stage 6. Accounting
+
+- [ ] B6.1 Versioned ledger events; credit application table with a unique constraint; balances from one function.
+- [ ] B6.2 Monthly reconciliation with entered P&L totals; frozen package versions; named accountant approval.
+- [ ] B6.3 Separate reads from mutations on billing routes. (F20)
+- [ ] B6.4 Delivery: explicit "uncertain" state and reconcile before retry.
+
+### Stage 7. Page-by-page acceptance
+
+- [ ] B7.1 Route inventory reconciled with `lib/pages.js` and `app/`; versioned page acceptance matrix (`docs/release/pages.json`) with a test that fails when a route has no record.
+- [ ] B7.2 Per page: capabilities, roles, source of truth, states, and an automated check through the production entry point. Authenticated browser coverage on the built app with PostgreSQL.
+- [ ] B7.3 Designer handoff: staging preview scenarios, screen map, token map, presentation-change demonstration on Today, Service and Data.
+
+### Stage 8. Forecast evaluation and AI correctness
+
+- [ ] B8.1 Separate fitting, tuning, selection and final evaluation; persisted forecast issuances scored against later observations. (F19)
+- [ ] B8.2 Source-linked fact ids for Sous; bounded structured replies; per-tenant and per-actor quotas reserved atomically. (F18)
+
+### Stage 9. Scale, reliability, release
+
+- [ ] B9.1 SQL filters and pagination; current-pointer reads. (F14)
+- [ ] B9.2 Job queue with leases, retries, dead letters; cron only enqueues. (F16)
+- [ ] B9.3 CI on disposable PostgreSQL matching staging, with real migrations and two-connection concurrency tests.
+- [ ] B9.4 Load harness (10, 50, 100 locations; 50 users; 60-minute hold; 4-hour soak) and the thresholds in the brief. **Blocked** on a staging environment.
+- [ ] B9.5 Rollback and restore rehearsal. **Blocked** on a staging environment.
+- [ ] B9.6 Security headers, rate and size limits, CSP review.
+- [ ] B9.7 Metrics, alerts, runbook, ownership.
+
+## 6. Release scorecard
+
+Pass needs a check tied to the tested commit, migration and environment. Today nothing has run on staging, so no gate is Pass.
+
+| Gate | Status | What it waits on |
+|---|---|---|
+| Build and migrations | Fail | Upgrade-from-production-shape and rollback rehearsal not built (B9.3, B9.5) |
+| Tenant and roles | Fail | B1.3, B1.6 to B1.8; staging role journeys |
+| Manual reliability | Fail | B3.3 |
+| Operator loop | Fail | Stage 4 |
+| Measurement | Fail (in progress) | F03 to F07 fixed; B5.1 to B5.4 open |
+| Finance | Fail (in progress) | F08 to F10 fixed; Stage 6 open |
+| AI and forecast | Fail | Stage 8 |
+| Reliability and scale | Blocked | Staging environment (founder); B9.x |
+| Customer readiness | Fail | B3.1, Stage 7 |
+| Backend completeness for every page | Fail | B7.1, B7.2 (0 of N pages recorded) |
+| Functional UI and designer handoff | Fail | B7.3 |
+
+**Release status: incomplete.** Pages at 100/100: 0.
+
+## 7. Progress log
+
+| Date | Work item | Status | Commit | Check | Result |
+|---|---|---|---|---|---|
+| 2026-11-30 | Baseline recorded | Done | `53b108a` | `pnpm test` | 880 of 881 pass (1 local timeout) |
+| 2026-11-30 | Full check on the stage 1 head | Done | branch head | `pnpm typecheck`, `pnpm test`, `pnpm build` | typecheck clean; 915 of 917 pass at the 5 s default, the 2 others (1 slow-machine timeout, 1 older test updated on purpose) pass on rerun with `--testTimeout=60000`; build ok |
+| 2026-11-30 | B1.1 forecast cache isolation | Done | `79d5802` | `vitest run tests/forecast-cache.test.ts tests/forecast.test.ts tests/covercast-v2.test.ts` | pass |
+| 2026-11-30 | B1.2 proof verdict | Done | `b08727b` | `vitest run tests/proof-verdict.test.ts tests/jobs.test.ts tests/pilot.test.js` | pass |
+| 2026-11-30 | B1.4 billing credits and approvals | Done | `702e466` | `vitest run tests/billing-credits.test.ts tests/billing.test.ts` | pass |
+| 2026-11-30 | B1.5 policy writers | Done | `40a1c2f` | `vitest run tests/policy-roles.test.ts` | pass |
+
+## 8. Migrations
+
+| Migration | What | Applied to production |
+|---|---|---|
+| `0016_numerous_mariko_yashida` | `test_windows.verdict`, `test_windows.verdict_reason` (nullable text, additive; old code ignores them) | No. Applies on the first deploy after merge |
+
+## 9. Handoff note
+
+- **Branch:** `claude/project-thread-ufzkoo`, from `53b108a`.
+- **Done:** B1.1, B1.2, B1.4, B1.5 with regression tests.
+- **Next change:** B1.3 (permission registry and route matrix), then B3.3 (transactional save) and B3.1 (real groups start empty). These three unblock most of stages 3 to 7.
+- **Known failing check:** none on CI settings. Locally a few forecast-heavy tests pass the 5 s default only on a fast machine; run with `--testTimeout=60000` as CI does.
+- **Waiting on the founder:** decisions D1 to D5; a staging environment with PostgreSQL (for B9.3 to B9.5); a staging identity provider (B1.9); the audit file with E01 to E14 to map against F01 to F21.
+- **Other open PRs touching nearby code:** 92 (Today), 93 (lever rebuilds), 95 (Menu), 96 (Service graphs), Tables rebuild. This branch changes `server/page/service.ts` (cache guard only) and `components/screens/pages/windows.jsx`, `accountant.jsx` (two small lines each); expect small merge fixes there.
