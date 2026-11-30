@@ -30,7 +30,9 @@ here ships to customers.
 - **Pages:** one file per page at `components/screens/pages/<pageId>.jsx`.
   The sidebar is four groups (`CV_NAV`); pages that share a sidebar entry are
   tabs drawn by the shell (`CV_TABS`), and setup pages sit behind the Settings
-  gear (`CV_SETTINGS`). A new page must be in one of the three.
+  gear (`CV_SETTINGS`). A page folded into another one (`CV_FOLDED`) keeps its
+  URL, opens from inside that page and gets a back link from the shell. A new
+  page must be in one of the four.
   Add a screen in `lib/pages.js` (title, icon, nav group) and import it in
   `components/screen.jsx`; `tests/routes.test.js` enforces all three. Helpers
   used by more than one page live in `components/screens/*.jsx`. When several

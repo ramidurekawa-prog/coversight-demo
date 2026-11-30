@@ -165,6 +165,8 @@ function PageAgentLine({ page, role: shellRole = 'owner', onOpen }) {
     setHere(el ? el.getAttribute('data-agent-label') || 'Show me here' : null);
   }, [target, page]);
 
+  // Lever Check already leads with its own "Fix this first": one voice, one first move.
+  if (page === 'summary') return null;
   if (!read.lead && !read.move) return null;
   const { move } = read;
   const warn = move?.source === 'noticed' || read.noticed.some((n) => n.tone === 'warn');
@@ -176,9 +178,9 @@ function PageAgentLine({ page, role: shellRole = 'owner', onOpen }) {
   if (!move || !fresh || (move.source === 'today' && page === 'today')) {
     return (
       <div className="cv-agent-wrap">
-        <button type="button" className={`cv-agent slim${warn ? ' warn' : ''}`} onClick={() => onOpen()} aria-label={`${read.agent.name}, ${SOUS.name} on this page: ${title}`}>
+        <button type="button" className={`cv-agent slim${warn ? ' warn' : ''}`} onClick={() => onOpen()} aria-label={`${voiceOf(read.agent)}: ${title}`}>
           <span className="cv-agent-mark" aria-hidden="true"><Icon name={icon} size={14} /></span>
-          <span className="cv-agent-name">{read.agent.name}</span>
+          <span className="cv-agent-name">{voiceOf(read.agent)}</span>
           <span className="cv-agent-lead">{title}</span>
           {move?.value && <span className="cv-agent-v">{move.value}</span>}
           <Icon name="ChevronRight" size={15} />
@@ -188,21 +190,32 @@ function PageAgentLine({ page, role: shellRole = 'owner', onOpen }) {
   }
   return (
     <div className="cv-agent-wrap">
-      <section className={`cv-agent${warn ? ' warn' : ''}`} aria-label={`${read.agent.name}, ${SOUS.name} on this page`}>
+      <section className={`cv-agent${warn ? ' warn' : ''}`} aria-label={voiceOf(read.agent)}>
         <span className="cv-agent-mark" aria-hidden="true"><Icon name={icon} size={18} /></span>
-        <button type="button" className="cv-agent-main" onClick={() => onOpen()} title={`${read.agent.name}: ${read.agent.job}`}>
-          <span className="cv-agent-name">{read.agent.name}<i className="new">{warn ? 'Noticed' : 'Suggests'}</i></span>
+        <button type="button" className="cv-agent-main" onClick={() => onOpen()} title={read.agent.job}>
+          <span className="cv-agent-name">{voiceOf(read.agent)}<i className="new">{warn ? 'Noticed' : 'Suggests'}</i></span>
           <span className="cv-agent-lead">{title}</span>
           <MiseLine b={move.mise} />
         </button>
         <Stake move={move} />
         <span className="cv-agent-acts">
-          <Button variant="secondary" icon={here ? 'ArrowDown' : ACT[move.act.kind]?.icon} iconRight={here || ACT[move.act.kind] ? undefined : 'ArrowRight'} onClick={() => onOpen('', move)}>{here || ctaFor(move)}</Button>
+          {/* A button that would only reopen the page in view is no help: the page itself carries the fix. */}
+          {(here || target !== page) && <Button variant="secondary" icon={here ? 'ArrowDown' : ACT[move.act.kind]?.icon} iconRight={here || ACT[move.act.kind] ? undefined : 'ArrowRight'} onClick={() => onOpen('', move)}>{here || ctaFor(move)}</Button>}
           <button type="button" className="cv-agent-why" onClick={() => onOpen()}>Why<Icon name="ChevronRight" size={14} /></button>
         </span>
       </section>
     </div>
   );
+}
+
+/**
+ * One voice (audit, 2026-11-30): people meet one teammate, Sous, who knows each area,
+ * not twenty-two named agents. The specialist's own name and job stay in lib/ai/agents.js.
+ */
+function voiceOf(agent) {
+  const p = CV_PAGES[agent.page] || CV_PAGES[agent.id];
+  const area = p?.navTitle || p?.title;
+  return area ? `${SOUS.name} · ${area}` : SOUS.name;
 }
 
 function Cites({ cites, onGo }) {
@@ -457,7 +470,7 @@ export function SousPanel({ onClose, go, role: shellRole = 'owner', tools = fals
   const fav = favoriteTopic(local.me);
   const keep = (text) => { const next = addNote(notes, text, { by: eng.viewer?.name || '' }); if (next !== notes) setNotes(next, `Sous: remembered: ${String(text).slice(0, 80)}`); return next !== notes; };
   const leave = (p, params) => { onClose(); go(p, params); };
-  const push = (t) => setTurns((xs) => [...xs, { by: me.agent.name, ...t }]);
+  const push = (t) => setTurns((xs) => [...xs, { by: voiceOf(me.agent), ...t }]);
   const board = sousBoard(CV_D, { moves: local.moves, memory: local.memory, mem: eng.actions?.[CV_D.id]?.sous || {}, page: me.agent.id });
   const opened = open || (move && board.now[0]?.id === move.id && special ? move.id : '');
   const turn = turns.length ? turns[shown < 0 ? turns.length - 1 : shown] : null;
@@ -495,12 +508,12 @@ export function SousPanel({ onClose, go, role: shellRole = 'owner', tools = fals
     const note = asNote(q);
     if (note) {
       const fresh = keep(note);
-      setTurns((xs) => [...xs, { q, by: me.agent.name, a: '', short: fresh ? 'Got it. I’ll remember that.' : 'I already have that written down.', todo: null, noted: note, cites: [], suggest: [] }]);
+      setTurns((xs) => [...xs, { q, by: voiceOf(me.agent), a: '', short: fresh ? 'Got it. I’ll remember that.' : 'I already have that written down.', todo: null, noted: note, cites: [], suggest: [] }]);
       setBook2(true);
       return;
     }
     setBusy(true);
-    setTurns((xs) => [...xs, { q, pending: true, by: me.agent.name }]);
+    setTurns((xs) => [...xs, { q, pending: true, by: voiceOf(me.agent) }]);
     let a = null;
     if (server) {
       try {
@@ -514,7 +527,7 @@ export function SousPanel({ onClose, go, role: shellRole = 'owner', tools = fals
     // What this person asks about shapes what is offered first next time.
     const about = local.facts.find((f) => f.id === a.used?.[0])?.topic;
     if (about && a.grounded) setMe((p) => learnAsk(p, about), 'Sous: learned what you ask about');
-    setTurns((xs) => xs.map((t, i) => (i === xs.length - 1 ? { q, by: me.agent.name, a: a.text, short: a.short, todo: a.todo || null, move: m, cites: a.cites || sousCites([]), claim: a.claim, grounded: a.grounded, suggest: a.suggest || [] } : t)));
+    setTurns((xs) => xs.map((t, i) => (i === xs.length - 1 ? { q, by: voiceOf(me.agent), a: a.text, short: a.short, todo: a.todo || null, move: m, cites: a.cites || sousCites([]), claim: a.claim, grounded: a.grounded, suggest: a.suggest || [] } : t)));
     setBusy(false);
   };
 
@@ -569,7 +582,7 @@ export function SousPanel({ onClose, go, role: shellRole = 'owner', tools = fals
             </section>
           )}
 
-          {book && <LineCheck key={book.page} book={book} name={agentFor(book.page).name} openId={check} setOpenId={setCheck} onGo={leave} boxRef={bookRef} />}
+          {book && <LineCheck key={book.page} book={book} name={voiceOf({ page: book.page })} openId={check} setOpenId={setCheck} onGo={leave} boxRef={bookRef} />}
 
           <div className="cv-pass-tabs" role="tablist" aria-label="The Pass">
             {lanes.map(([k, label, n]) => <button key={k} type="button" role="tab" aria-selected={lane === k} className={lane === k ? 'on' : ''} onClick={() => setLane(k)}>{label}<i>{n}</i></button>)}
@@ -587,7 +600,7 @@ export function SousPanel({ onClose, go, role: shellRole = 'owner', tools = fals
                 return (
                   <article key={m.id} className={`cv-ticket${isOpen ? ' open' : ''}${m.source === 'noticed' ? ' warn' : ''}`}>
                     <button type="button" className="cv-ticket-h" onClick={() => setOpen(isOpen ? '-' : m.id)} aria-expanded={isOpen}>
-                      <span className="who"><Icon name={CV_PAGES[a.id]?.icon || 'MessageSquare'} size={13} />{a.name}</span>
+                      <span className="who"><Icon name={CV_PAGES[a.id]?.icon || 'MessageSquare'} size={13} />{voiceOf({ page: a.page || a.id })}</span>
                       {m.go === me.agent.id && special && <span className="here">This page</span>}
                       <Icon name={isOpen ? 'ChevronDown' : 'ChevronRight'} size={15} />
                     </button>
@@ -637,7 +650,7 @@ export function SousPanel({ onClose, go, role: shellRole = 'owner', tools = fals
               {board.proven.length === 0 && <p className="cv-lane-empty">Nothing verified yet. A change lands here once a test proves it.</p>}
               {board.proven.map((w) => (
                 <article key={w.id} className="cv-ticket good">
-                  <div className="cv-ticket-h"><span className="who"><Icon name={CV_PAGES[w.page]?.icon || 'BadgeCheck'} size={13} />{w.kind === 'win' ? agentFor(w.page).name : 'Resolved'}</span></div>
+                  <div className="cv-ticket-h"><span className="who"><Icon name={CV_PAGES[w.page]?.icon || 'BadgeCheck'} size={13} />{w.kind === 'win' ? voiceOf({ page: w.page }) : 'Resolved'}</span></div>
                   <p className="t">{w.title}</p>
                   {w.value && <span className="cv-stake"><b>{w.value}</b>{w.claim && <Claim k={w.claim} />}</span>}
                   <p className="note">{w.note}</p>

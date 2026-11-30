@@ -4,7 +4,7 @@ import * as React from 'react';
 import { PlatformHealth } from '../live';
 import { Crew } from '../crew';
 import { useEngine, useSaved } from '../../engine';
-import { CV_D, CV_NOW, CV_ROOM, Pill, Callout, PageHead } from '../core';
+import { useCv, CV_D, CV_NOW, CV_ROOM, Pill, Callout, PageHead } from '../core';
 import { casebook } from '../../../lib/ai/casebook';
 
 /* ================================================================ System (autonomy and the crew) */
@@ -17,6 +17,7 @@ const cvLevers = (book) => Object.entries(CV_D.room.autonomy).map(([k, [now]]) =
 });
 function CvSystem() {
   const eng = useEngine();
+  const cv = useCv();
   const own = eng.mode === 'server' && eng.org && !eng.org.sample;
   const CV_LEVERS = cvLevers(casebook(CV_D, own ? { windows: eng.windows || [] } : { today: CV_NOW.iso }));
   const [levels, saveLevels] = useSaved('autonomy', Object.fromEntries(CV_LEVERS.map((l) => [l.k, l.now])));
@@ -30,9 +31,10 @@ function CvSystem() {
   const LV = ["Observes", "Recommends", "Drafts", "Executes within a fence", "Holds the line"];
   return (
     <div className="cv-page wide">
-      <PageHead over="System" q="Who is doing what, and how much rope do they have?"
-        sub="Autonomy is granted per lever and per room, never globally. Each level is earned by the lever consultant's own record (see Consultants under Proof), and any guardrail breach drops that lever back to recommending." />
-      <PlatformHealth />
+      <PageHead over="System" q="How much Coversight may do on its own"
+        sub="Autonomy is granted per lever and per room, never globally. Each level is earned by the lever consultant's own record (see Consultants), and any guardrail breach drops that lever back to recommending." />
+      {cv.tools && <PlatformHealth />}
+      {cv.tools && <button type="button" className="cv-link cv-small" style={{ alignSelf: 'flex-start' }} onClick={() => cv.go('levers')}>Lever pilots (demo tools)</button>}
       <Callout icon="Info">Autonomy is saved per room, but in practice every lever is at most <b>Recommends</b> today: Coversight can&apos;t write to Toast or 7shifts yet, so an approval becomes a guided task (Today) rather than a change made for you.</Callout>
       <section className="cv-card">
         <div className="cv-card-head"><span className="cv-h4">Autonomy at {CV_ROOM.name}</span><span className="cv-small cv-faint">A0 observes · A1 recommends · A2 drafts · A3 executes within a fence · A4 holds the line</span></div>

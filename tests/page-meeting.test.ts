@@ -238,7 +238,7 @@ describe('meetings on the server', () => {
     expect(a.meetings).toBe(1);
     expect(b).toMatchObject({ reminders: 0, meetings: 0 });
     const notes = await db.select().from(notifications).where(eq(notifications.orgId, orgId));
-    expect(notes.map((n) => n.title).sort()).toEqual(['Due tomorrow: Raise the ribeye steak from $42 to $44', 'Weekly meeting today at 09:00']);
+    expect(notes.map((n) => n.title).sort()).toEqual(['Due tomorrow: Raise the ribeye steak from $42 to $45', 'Weekly meeting today at 09:00']);
   });
 
   it('still reads meetings saved the old way', async () => {

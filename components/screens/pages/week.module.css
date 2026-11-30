@@ -379,6 +379,7 @@
 .scoreTile { display: flex; flex-direction: column; gap: 4px; padding: 16px 16px 14px; border-radius: var(--r-box); background: var(--surface-raised, #fff); box-shadow: inset 0 0 0 1px var(--border); min-width: 0; }
 .scoreGood { border-top-color: var(--success-600); }
 .scoreBad { border-top-color: var(--error-600); }
+.scoreEven { border-top-color: var(--border-strong, var(--fg-3)); }
 .scoreHead { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
 .scoreName { font-size: 17px; font-weight: 600; color: var(--fg-1); }
 .scoreState { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 600; }
@@ -426,3 +427,19 @@
 .indBad .indNum { color: var(--error-600); }
 .indPlain, .indThen { font-size: 13px; line-height: 1.35; color: var(--fg-3); }
 .calNote { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; padding: 10px 14px; margin-bottom: 14px; border-radius: var(--r-box); font-size: 15px; color: var(--fg-1); background: var(--warning-50, var(--surface-sunken)); border: 1px solid var(--warning-200, var(--border)); }
+/* A step that is one line until it is needed: opens in place. */
+.fold { gap: 0; padding-top: 0; padding-bottom: 0; }
+.fold > summary { display: flex; align-items: center; gap: 14px; min-height: 64px; cursor: pointer; list-style: none; border-radius: 12px; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 4px; }
+.foldIco { display: grid; place-items: center; width: 30px; height: 30px; flex: none; border-radius: 99px; background: var(--warning-100, #FBF0DC); color: var(--warning-600, #94600F); }
+.foldDone { background: var(--success-100, #E3F4EA); color: var(--success-600, #1B7A46); }
+.foldText { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; flex: 1; min-width: 0; }
+.foldText b { font-size: 18px; font-weight: 700; color: var(--fg-1); }
+.foldText span { font-size: 15px; color: var(--fg-2); }
+.foldChev { flex: none; color: var(--fg-3); transition: transform 0.15s; }
+.fold[open] .foldChev { transform: rotate(180deg); }
+.foldBody { display: flex; flex-direction: column; gap: 16px; padding-bottom: 20px; }
+@media (prefers-reduced-motion: reduce) { .foldChev { transition: none; } }
+.hours { display: flex; flex-direction: column; gap: 8px; max-width: 420px; }
+.hours label { font-size: 15px; font-weight: 600; color: var(--fg-1); }

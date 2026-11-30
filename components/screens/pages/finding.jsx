@@ -9,10 +9,17 @@ import { findingBlocked, findingStatus, findingTest } from '../../../lib/data/fi
 
 /* ================================================================ Finding detail */
 /** Evidence for any finding, built from the rows it was computed from. */
+/** The dish's price reaction as Price Lab learned it: the figure behind this finding's dollars. */
+function priceResponse(d, m) {
+  const L = d.priceLab?.lab?.dishes?.[m.key];
+  const e = L?.e ?? m.e, se = L?.se ?? m.se;
+  return `${e < 0 ? "−" : ""}${Math.abs(e).toFixed(2)} ± ${se.toFixed(2)}`;
+}
+
 function cvEvidence(c, d) {
   if (c.kind === "price") {
     const m = d.menu.menu.find((x) => x.key === c.item);
-    return { detector: "Menu margin + price response", evidence: [["Weeks observed", "52"], ["Price now", cvMoney(m.price, { cents: true })], ["Plate cost", `${cvMoney(m.cost, { cents: true })} (${Math.round((m.cost / m.price) * 100)}% food cost)`], ["Sold per week", String(m.units)], ["Price response", `${m.e < 0 ? "−" : ""}${Math.abs(m.e).toFixed(2)} ± ${m.se.toFixed(2)}`], ["Plates lost at the new price", `about ${Math.round(c.move.lost)} a week`]],
+    return { detector: "Menu margin + price response", evidence: [["Weeks observed", "52"], ["Price now", cvMoney(m.price, { cents: true })], ["Plate cost", `${cvMoney(m.cost, { cents: true })} (${Math.round((m.cost / m.price) * 100)}% food cost)`], ["Sold per week", String(m.units)], ["Price response", priceResponse(d, m)], ["Plates lost at the new price", `about ${Math.round(c.move.lost)} a week`]],
       overlap: c.item === "salmon" ? "The vendor price rise on salmon is counted first. This price move is valued after it, so one dollar can't be claimed by both findings." : `No other finding touches the ${m.name.toLowerCase()}.` };
   }
   if (c.kind === "vendor") {

@@ -115,7 +115,7 @@ function StaffBoard({ page }) {
           {jobs.length > 1 && <Tabs value={curJob} onChange={setJob} tabs={jobs.map((j) => ({ value: j, label: `${j}s` }))} />}
         </div>
         <SalesBars people={sellers.filter((p) => p.job === curJob)} onOpen={setOpen} />
-        <span className="cv-xs cv-faint">The line is your middle {String(curJob).toLowerCase()}, on the same mix of lunches, weeknights and Friday–Saturday dinners as each person. {sellers.find((p) => p.job === curJob)?.peers?.scope === 'group' ? `Too few ${String(curJob).toLowerCase()}s here to compare, so it’s every room’s ${String(curJob).toLowerCase()}s.` : ''} Tap anyone for their full profile.</span>
+        <span className="cv-xs cv-faint">The line is your middle {String(curJob).toLowerCase()} on the same mix of shifts. Tap anyone for their profile. {sellers.find((p) => p.job === curJob)?.peers?.scope === 'group' ? `Too few ${String(curJob).toLowerCase()}s here to compare, so it’s every room’s ${String(curJob).toLowerCase()}s.` : ''}</span>
       </section>
 
       <div className={s.two}>
@@ -272,7 +272,7 @@ function Matrix({ people, onOpen }) {
           </tbody>
         </table>
       </div>
-      <div className="cv-xs cv-faint" style={{ padding: '10px 18px 14px' }}>▲ top third and ▼ bottom third of their job, on the same kind of shifts. Rank is 0 (lowest) to 100 (highest). Table time is shown, not judged. Tips and late clock-ins appear when the POS records them.</div>
+      <div className="cv-xs cv-faint" style={{ padding: '10px 18px 14px' }}>▲ top third, ▼ bottom third of their job on the same kind of shifts. Rank runs 0 to 100. Table time is shown, not judged.</div>
     </>
   );
 }

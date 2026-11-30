@@ -9,7 +9,7 @@ import { CV_D, CV_DS, CV_ROOM, PageHead, Pill, useCv } from '../core';
 import { useEngine } from '../../engine';
 import { KINDS } from '../../../lib/data/ingest';
 import { SCHEMAS, attention, blockedWhy, dependsOn, pageState, safeCSV, stakes } from '../../../lib/data/page/inputs';
-import { AddWays, Connections, DataRows, applies } from './inputs-visual';
+import { AddWays, Connections, DataRows } from './inputs-visual';
 import { ToastImport } from '../toast-import';
 import { BringIn } from '../bring-in';
 import { boardRows } from './inputs-board';
@@ -151,7 +151,7 @@ function CvInputs() {
       </section>
 
       <nav className={s.moreLinks} aria-label="More">
-        <button type="button" data-agent-here="sources" data-agent-label="Check connections" onClick={() => setPanel({ type: 'conns' })}><Icon name="PlugZap" size={16} />Connections<span className={s.moreNote}>{systems.filter(applies).filter((x) => x.ok).length} of {systems.filter(applies).length} up to date</span></button>
+        <button type="button" data-agent-here="sources" data-agent-label="Check connections" onClick={() => setPanel({ type: 'conns' })}><Icon name="PlugZap" size={16} />Connections<span className={s.moreNote}>{CV_D.feedHealth.label}</span></button>
         <button type="button" onClick={() => { setHistKind(''); setPanel({ type: 'hist' }); }}><Icon name="History" size={16} />History and undo</button>
         <Link href="/data"><Icon name="Download" size={16} />Export or delete</Link>
       </nav>

@@ -266,3 +266,4 @@
   .locCols { grid-template-columns: 1fr; }
   .locList + .locList { border-left: 0; border-top: 1px solid var(--border); }
 }
+.kpis2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }

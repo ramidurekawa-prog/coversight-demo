@@ -59,7 +59,7 @@ function cvLoad(ds, roomId) {
   CV_EXPOSURE = CV_D.exposure;
   /* The sample menu's salmon; a replaced menu may not have one. */
   const salmon = CV_MENU.find((m) => m.key === "salmon");
-  CV_SALMON = salmon ? cvPriceMoveInterval(salmon, salmon.price + 2) : { delta: 0, lost: 0, lo: 0, hi: 0 };
+  CV_SALMON = CV_D.salmonMove || (salmon && M.priceMoveFor(CV_D, salmon, salmon.price + 2)) || { delta: 0, lost: 0, lo: 0, hi: 0 };
   CV_SALMON_WK = Math.round(CV_SALMON.delta);
   CV_SALMON_LOST = Math.round(CV_SALMON.lost);
   CV_LOCS = (ds.locs || LOCS).map((l) => ds.rooms[l.id]?.profile || l);
@@ -293,10 +293,10 @@ function buildApprovals(d) {
   const out = {
     "tue-cut": {
       title: "Cut one server at 8:00 tonight", where: `${room.name} · Tuesday dinner`, level: "A2 · Drafts", system: "7shifts",
-      diff: [["Jess M.", "5:00 – 10:00 pm", "5:00 – 8:00 pm"], ["Floor count 8–10 pm", "5 servers", "4 servers"]],
+      diff: [["Arlo Y.", "5:00 – 10:00 pm", "5:00 – 8:00 pm"], ["Floor count 8–10 pm", "5 servers", "4 servers"]],
       fence: "Never below 4 servers on dinner. Never cut after 8:30 pm.",
       kill: ["Average turn time goes past 52 minutes", "Ticket time at the pass goes past 16 minutes", "Covers per server-hour goes past 7.5"],
-      window: "Logged as an execution record in the Tuesday dinner test (closes Nov 3).", revert: "Jess is notified and kept on call until 8:30. One tap restores her shift.",
+      window: "Logged as an execution record in the Tuesday dinner test (closes Nov 3).", revert: "Arlo is notified and kept on call until 8:30. One tap restores the shift.",
       value: "$37 potential tonight", claim: "est",
     },
     "draft-schedule": {
@@ -353,7 +353,7 @@ function cvApproval(id) {
   const item = CV_MENU.find((x) => x.key === m[1]);
   if (!item) return null;
   const to = +m[2];
-  const sim = cvPriceMoveInterval(item, to);
+  const sim = M.priceMoveFor(CV_D, item, to); // Price Lab: the figure Menu prices and the plan show for this move
   return {
     title: `Change the ${item.name.toLowerCase()} from ${cvMoney(item.price, { cents: true })} to ${cvMoney(to, { cents: true })}`, where: `${CV_ROOM.name} · menu`, level: "A1 · Recommends", system: "Toast menu",
     diff: [[item.name, cvMoney(item.price, { cents: true }), cvMoney(to, { cents: true })], ["Menu reprint", "—", "Table cards only"]],

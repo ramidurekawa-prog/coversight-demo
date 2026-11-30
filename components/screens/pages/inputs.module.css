@@ -598,3 +598,6 @@ button.mRow.on { background: var(--accent-subtle); }
   .page .wayTile .dataText span { display: none; }
   .page .wayTile .dataText b { font-size: 15px; line-height: 1.25; }
 }
+/* A ready row opens on a tap anywhere; a quiet arrow says so in place of a button. */
+.dataGo { display: flex; justify-content: flex-end; padding-right: 6px; color: var(--fg-3); pointer-events: none; }
+@media (max-width: 720px) { .dataGo { display: none; } }

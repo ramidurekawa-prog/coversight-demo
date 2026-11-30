@@ -148,7 +148,7 @@ function PlanRow({ item, children, lead, onData }) {
         {why && <div className={s.whyText}>{(item.talk?.length ? item.talk : [item.why, item.safety].filter(Boolean)).map((x, i) => <p key={i}>{x}</p>)}</div>}
         {children}
       </div>
-      <span className={s.planNum}>{usd(item.conservative ?? item.value)}<span className={s.unit}>/wk</span></span>
+      <span className={s.planNum}>{usd(item.value)}<span className={s.unit}>/wk</span></span>
     </div>
   );
 }
@@ -203,7 +203,7 @@ function PlanDraft({ v, rec, defaults, onCancel }) {
   });
   const visible = [...pool.slice(0, PLAN_TOP), ...(showMore ? [...pool.slice(PLAN_TOP), ...extra] : [])];
   const picked = Object.entries(rows).filter(([, r]) => r.on).map(([id, r]) => ({ id, owner: r.owner, due: r.due }));
-  const total = picked.reduce((t, p) => { const c = [...pool, ...extra].find((x) => x.id === p.id); return t + (c ? c.conservative ?? c.value : 0); }, 0);
+  const total = picked.reduce((t, p) => { const c = [...pool, ...extra].find((x) => x.id === p.id); return t + (c ? c.value : 0); }, 0);
   const commit = async () => {
     const ok = await rec.post({ op: 'commit', week: v.period.start, items: picked });
     if (ok) { cv.toast(`The plan for the week of ${v.period.label} is committed.`); onCancel?.(); }
@@ -296,7 +296,19 @@ function answerOf(v) {
   return ch > 0 ? `A green week: you kept ${usd(ch)} more than ${vsPhrase(v.comparator)}` : `A red week: you kept ${usd(-ch)} less than ${vsPhrase(v.comparator)}`;
 }
 
-function Step({ n, id, kicker, title, sub, right, children }) {
+function Step({ n, id, kicker, title, sub, right, fold, icon, done, children }) {
+  if (fold) {
+    return (
+      <details className={`cv-card ${s.step} ${s.fold}`} id={id}>
+        <summary>
+          <span className={`${s.foldIco} ${done ? s.foldDone : ''}`} aria-hidden="true"><Icon name={done ? 'Check' : icon || 'ChevronRight'} size={16} /></span>
+          <span className={s.foldText}><b>{title}</b>{sub && <span>{sub}</span>}</span>
+          <Icon name="ChevronDown" size={18} className={s.foldChev} />
+        </summary>
+        <div className={s.foldBody}>{children}</div>
+      </details>
+    );
+  }
   return (
     <section className={`cv-card ${s.step}`} id={id} aria-labelledby={`${id}-t`}>
       <div className={s.stepHead}>
@@ -310,24 +322,6 @@ function Step({ n, id, kicker, title, sub, right, children }) {
       </div>
       {children}
     </section>
-  );
-}
-
-/** Where to start: the four steps, each with where it stands. */
-function Guide({ items }) {
-  return (
-    <nav className={s.guide} aria-label="This page, step by step">
-      <ol>
-        {items.map((x, i) => (
-          <li key={x.id}>
-            <a href={`#${x.id}`} className={s.guideItem}>
-              <span className={`${s.guideNum} ${x.done ? s.guideDone : ''}`}>{x.done ? <Icon name="Check" size={13} /> : i + 1}</span>
-              <span className={s.guideText}><b>{x.label}</b><span>{x.state}</span></span>
-            </a>
-          </li>
-        ))}
-      </ol>
-    </nav>
   );
 }
 
@@ -355,13 +349,13 @@ function Scorecard({ score, vs }) {
   return (
     <div className={s.score}>
       {score.map((f) => (
-        <div key={f.key} className={`${s.scoreTile} ${f.good ? s.scoreGood : s.scoreBad}`}>
+        <div key={f.key} className={`${s.scoreTile} ${f.good ? s.scoreGood : f.even ? s.scoreEven : s.scoreBad}`}>
           <span className={s.scoreHead}>
             <span className={s.scoreName}>{f.name}</span>
-            <span className={s.scoreState}><Icon name={f.good ? 'CircleCheck' : 'TriangleAlert'} size={15} />{f.good ? 'Working for you' : 'Costing you'}</span>
+            <span className={s.scoreState}><Icon name={f.good ? 'CircleCheck' : f.even ? 'Minus' : 'TriangleAlert'} size={15} />{f.good ? 'Working for you' : f.even ? 'Rose with sales' : 'Costing you'}</span>
           </span>
           <span className={s.scoreNum}>{usd(f.effect, true)}</span>
-          <span className={s.scoreSub}>{f.sub} than {vs}</span>
+          <span className={s.scoreSub}>{f.sub} than {vs}{f.rate ? `: ${(f.rate.now * 100).toFixed(1)}% of sales, ${(f.rate.then * 100).toFixed(1)}% then` : ''}</span>
           {f.fix ? (
             <button type="button" className={s.scoreFix} onClick={() => open(f.fix)}>
               <span className={s.scoreFixLbl}>{f.good ? 'Grow it' : f.fix.prevent ? 'Avoid it' : 'Win it back'}: <b>{usd(f.fix.worth)}/wk</b></span>
@@ -416,6 +410,8 @@ function StepWhy({ v, comparator, setComparator }) {
       )}
       {v.score && <Scorecard score={v.score} vs={vsPhrase(v.comparator)} />}
       {v.industry?.length > 0 && (
+        <details className={s.more}>
+          <summary><Icon name="Calculator" size={15} />See the numbers</summary>
         <div className={s.industry} aria-label="Industry numbers for this week">
           {v.industry.map((n) => (
             <div key={n.key} className={`${s.indTile} ${n.good === true ? s.indGood : n.good === false ? s.indBad : ''}`}>
@@ -427,6 +423,7 @@ function StepWhy({ v, comparator, setComparator }) {
             </div>
           ))}
         </div>
+        </details>
       )}
       {dec && (
         <div className={`${s.result} ${ch >= 0 ? s.resultGood : s.resultBad}`}>
@@ -438,7 +435,7 @@ function StepWhy({ v, comparator, setComparator }) {
       <div className={s.links}>
         {v.history.length > 1 && <button type="button" className={s.linkBtn} aria-expanded={weeks} onClick={() => setWeeks((x) => !x)}><Icon name="ChartColumn" size={15} />{weeks ? 'Hide' : 'See'} the last {v.history.length} weeks<Icon name={weeks ? 'ChevronUp' : 'ChevronDown'} size={14} /></button>}
         <More>
-          “Kept” is net sales minus food cost minus hourly labor. It isn’t profit: rent and other costs aren’t taken off. Sales, food and labor add up exactly to the change. That describes the week; it doesn’t prove what caused it, and none of it is a saving we claim. Each fix is the plan’s best ready action for that number, shown at the amount we’d plan on until it’s tested. Food cost is plates sold × recipe cost{c.status === 'estimated' ? '; labor isn’t measured yet, so it’s estimated' : ''}.
+          “Kept” is net sales minus food cost minus hourly labor. It isn’t profit: rent and other costs aren’t taken off. Sales, food and labor add up exactly to the change. That describes the week; it doesn’t prove what caused it, and none of it is a saving we claim. Each fix is the plan’s best ready action for that number, at the same expected amount every page shows for it. Food and labor are judged by their share of sales, so a cost that rose only because sales rose isn’t marked as a problem. Food cost is plates sold × recipe cost{c.status === 'estimated' ? '; labor isn’t measured yet, so it’s estimated' : ''}.
           {dec ? ` Sales ${usd(line('net').now)} from ${Math.round(line('covers').now).toLocaleString('en-US')} covers at ${cvMoney(line('check').now, { cents: true })} each. ${v.comparator.desc}.` : ''}
           {missing.length ? ` Not available yet: ${missing.map((x) => `${x.label.toLowerCase()} (${x.reason.replace(/\.$/, '').toLowerCase()})`).join('; ')}.` : ''}
           {avail.length > 1 && <span className={s.moreToggle}><Toggle label="Compare with" options={avail.map((x) => ({ value: x.id, label: VS[x.id] ? VS[x.id].replace(/^your /, '') : x.label }))} value={comparator || v.comparator?.id} onChange={setComparator} /></span>}
@@ -460,7 +457,7 @@ function GreenTarget({ v, plan }) {
   const items = plan?.committed
     ? plan.items.filter((i) => i.status !== 'dropped')
     : v.plan.proposal.filter((p) => !p.blocked).slice(0, PLAN_TOP);
-  const potential = items.reduce((t, i) => t + (i.conservative ?? i.value), 0);
+  const potential = items.reduce((t, i) => t + i.value, 0);
   const watched = v.attention.length + v.inFlight.length;
   const go = (id) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   return (
@@ -516,11 +513,30 @@ function StepPlan({ v, rec }) {
       {!plan ? (rec.error ? <span className="cv-small cv-muted">{`Couldn’t load the plan: ${rec.error}`}</span> : <span className="cv-skel cv-skel-line" role="status" aria-label="Loading" style={{ display: 'block', width: 'min(320px, 100%)' }} />)
         : committed && !revising ? <PlanCommitted v={v} rec={rec} plan={plan} onRevise={() => setRevising(true)} />
           : v.plan.ranked.length === 0 ? null
-            : <PlanDraft key={`${v.roomId}:${revising}`} v={v} rec={rec} defaults={defaults} onCancel={revising ? () => setRevising(false) : null} />}
+            : <PlanDraft key={`${v.roomId}:${revising}:${v.plan.hours}`} v={v} rec={rec} defaults={defaults} onCancel={revising ? () => setRevising(false) : null} />}
+      {plan && !(committed && !revising) && <PlanHours v={v} />}
       <More label={`${v.exposure.count} more ideas are still open`}>
         Together they’re estimated at <Money id="exposure"><b className="cv-num">{usd(v.exposure.value)}/wk</b></Money>. That’s never counted as saved; each one has to be tested first.
       </More>
     </Step>
+  );
+}
+
+/** The hours a manager has this week: the plan re-forms to fit. Opens in place; the ranked list behind it is one tap further. */
+function PlanHours({ v }) {
+  const cv = useCv();
+  const [, setPlan] = useSaved('plan', { hours: CV_D.room.managerHours });
+  const h = v.plan.hours;
+  return (
+    <details className={s.more}>
+      <summary><Icon name="Clock" size={15} />Change the hours you have ({hrs(h)})</summary>
+      <div className={s.hours}>
+        <label htmlFor="week-hours">Manager hours this week: <b className="cv-num">{hrs(h)}</b></label>
+        <input id="week-hours" className="cv-range" type="range" min="0.5" max="5" step="0.25" value={h} onChange={(e) => setPlan({ hours: +e.target.value }, `Manager hours set to ${e.target.value} h`)} />
+        <span className="cv-xs cv-faint">Drag it. The plan above re-forms to fit.</span>
+        <button type="button" className={s.linkBtn} style={{ alignSelf: 'flex-start' }} onClick={() => cv.go('plan')}>See every idea ranked by value per hour<Icon name="ArrowRight" size={14} /></button>
+      </div>
+    </details>
   );
 }
 
@@ -531,7 +547,7 @@ function StepBlockers({ v }) {
   const n = v.attention.length;
   const list = all ? v.attention : v.attention.slice(0, 4);
   return (
-    <Step n={3} id="week-attention" kicker="Clear what’s in the way" title={n ? `${n} ${n === 1 ? 'thing needs' : 'things need'} you` : 'Nothing is in the way'}
+    <Step fold icon="TriangleAlert" done={n === 0} id="week-attention" title={n ? `${n} ${n === 1 ? 'thing needs' : 'things need'} you` : 'Nothing is in the way'}
       sub={n ? 'Each one holds back advice or a test. Tap to fix it.' : `All clear at ${v.short}.`}>
       {n > 0 && (
         <ul className={s.rowList}>
@@ -560,7 +576,7 @@ function StepResults({ v }) {
   const m = (x) => cvMoney(sample ? Math.round(x) : x, { cents: !sample && x % 1 !== 0 });
   const tests = v.inFlight;
   return (
-    <Step n={4} id="week-results" kicker="Are your changes working?"
+    <Step n={3} id="week-results" kicker="Are your changes working?"
       title={b.week > 0 ? `${m(b.week)}/wk confirmed so far` : 'Nothing confirmed yet'}
       sub={`${tests.length ? `${tests.length} test${tests.length === 1 ? '' : 's'} running · ` : ''}only verified changes count`}>
       <div className={s.results}>
@@ -625,15 +641,8 @@ function CloseOut({ v, names }) {
   const by = (k) => (eng.mode === 'server' ? names[k] : null);
   const past = Object.keys(rec).filter((k) => k !== key).sort().reverse().slice(0, 4);
   return (
-    <section className={`cv-card ${s.step}`} id="week-review" aria-labelledby="week-review-t">
-      <div className={s.stepHead}>
-        <span className={`${s.stepNum} ${mine ? s.guideDone : ''}`} aria-hidden="true">{mine ? <Icon name="Check" size={14} /> : 5}</span>
-        <div className={s.stepText}>
-          <span className={s.kicker}>Last step</span>
-          <h3 id="week-review-t" className={s.stepTitle}>{mine ? 'Week reviewed' : 'Close out the week'}</h3>
-          <p className={s.stepSub}>{mine ? `${stampDay(mine.at)}${by(key) ? ` by ${by(key)}` : ''}. Everyone with this room sees your note.` : 'Mark it reviewed with a line on what you decided. Everyone with this room sees it.'}</p>
-        </div>
-      </div>
+    <Step fold icon="ClipboardCheck" done={!!mine} id="week-review" title={mine ? 'Week reviewed' : 'Close out the week'}
+      sub={mine ? `${stampDay(mine.at)}${by(key) ? ` by ${by(key)}` : ''}. Everyone with this room sees your note.` : 'Mark it reviewed with a line on what you decided.'}>
       {mine && !editing ? (
         <div className="cv-col" style={{ gap: 10 }}>
           {mine.note ? <p className="cv-small" style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{mine.note}</p> : <span className="cv-small cv-muted">No note.</span>}
@@ -664,7 +673,7 @@ function CloseOut({ v, names }) {
           ))}
         </div>
       )}
-    </section>
+    </Step>
   );
 }
 
@@ -706,14 +715,6 @@ function CvThisWeek() {
     );
   }
   const reviewed = v.period && reviews[v.period.start];
-  const committed = !!rec.plan?.committed;
-  const n = v.attention.length;
-  const guide = [
-    { id: 'week-why', label: 'How the week went', state: v.decomposition ? `${usd(v.decomposition.contribution.change, true)} vs ${vsPhrase(v.comparator)}` : 'Waiting on an earlier week', done: false },
-    { id: 'week-plan', label: 'Keep next week green', state: committed ? 'Plan committed' : `${v.plan.proposal.filter((p) => !p.blocked).length} actions to commit`, done: committed },
-    { id: 'week-attention', label: 'What’s in the way', state: n ? `${n} to clear` : 'Nothing', done: n === 0 },
-    { id: 'week-results', label: 'Your results', state: v.banked.week > 0 ? `${usd(v.banked.week)}/wk confirmed` : `${v.inFlight.length} running`, done: false },
-  ];
   return (
     <div className={`cv-page ${s.page}`} data-page="week">
       <header className={s.head}>
@@ -725,11 +726,10 @@ function CvThisWeek() {
         </span>
         <h2 className={s.headline}>{answerOf(v)}</h2>
       </header>
-      <Guide items={guide} />
       <StepWhy v={v} comparator={comparator} setComparator={setComparator} />
       <StepPlan v={v} rec={rec} />
-      <StepBlockers v={v} />
       <StepResults v={v} />
+      <StepBlockers v={v} />
       <CloseOut v={v} names={rec.names} />
       <DayByDay />
     </div>

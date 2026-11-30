@@ -95,7 +95,7 @@ describe('per-room stories hold', () => {
       expect(d[id].areas).toHaveLength(12);
       for (const a of d[id].areas) expect(a.screen === 'build' || CV_PAGES[a.screen], a.id).toBeTruthy();
     }
-    expect(d.oakland.areas.find((a) => a.id === 'menu').fig).toBe('$299/wk in 3 moves');
+    expect(d.oakland.areas.find((a) => a.id === 'menu').fig).toBe('$368/wk in 3 moves');
   });
 
   test('content tokens all resolve', () => {

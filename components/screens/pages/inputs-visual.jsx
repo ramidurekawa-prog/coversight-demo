@@ -130,7 +130,7 @@ export function DataRows({ rows, items, sample, server, quiet, onOpen, onLink, o
         const it = items.find((x) => x.kind === k);
         const st = READY[kindStatus(r, it)];
         const own = r.src.key === 'hand' || r.src.key === 'linked';
-        const sub = it ? `Needed for ${AFFECTS[k].toLowerCase()}`
+        const sub = it ? (it.exposure > 0 ? `Unlocks ${usd(it.exposure)}/wk of potential · ${AFFECTS[k].toLowerCase()}` : `Needed for ${AFFECTS[k].toLowerCase()}`)
           : own ? `${r.src.key === 'linked' ? 'Linked sheet' : 'Entered by your team'} · ${r.entry.date}`
             : `${sample ? 'Sample data' : 'Starter data'}${r.feed ? ` · updated ${r.feed.last}` : ''}`;
         return (
@@ -150,7 +150,7 @@ export function DataRows({ rows, items, sample, server, quiet, onOpen, onLink, o
             ]} />
             {it
               ? <FixAction it={it} primary={i === 0 && !quiet} server={server} onOpen={onOpen} onLink={onLink} />
-              : <Button size="sm" variant="secondary" icon="PencilLine" onClick={() => onDetails(k)}>Manage</Button>}
+              : <span className={s.dataGo} aria-hidden="true"><Icon name="ChevronRight" size={18} /></span>}
           </div>
         );
       })}
@@ -160,7 +160,7 @@ export function DataRows({ rows, items, sample, server, quiet, onOpen, onLink, o
 
 const ADD_WAYS = [
   { id: 'file', icon: 'Upload', title: 'Upload a file', sub: 'Excel, CSV or a Toast export' },
-  { id: 'photo', icon: 'Camera', title: 'Take a photo', sub: 'Invoice, count sheet or statement' },
+  { id: 'photo', icon: 'Camera', title: 'Photo or PDF of a document', sub: 'Invoice, count sheet or statement. You check the rows before they save' },
   { id: 'paste', icon: 'ClipboardPaste', title: 'Paste from a spreadsheet', sub: 'Copy the cells, paste them in' },
   { id: 'link', icon: 'Link2', title: 'Link a Google Sheet', sub: 'Stays up to date every morning' },
   { id: 'type', icon: 'PencilLine', title: 'Type it in', sub: 'A short form, a few rows' },

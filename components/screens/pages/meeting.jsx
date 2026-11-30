@@ -215,6 +215,8 @@ function FollowThrough({ actions, onPatch, busy }) {
   const all = [...live, ...recent].map((a) => ({ a, g: STATE_GROUP[actionProgress(a, { windows: eng.windows, candidates: CV_D.candidates, now }).state] }));
   const groups = ['Overdue', 'On track', 'Deferred', 'Done'].map((g) => ({ label: g, n: all.filter((x) => x.g === g).length, color: { Overdue: 'var(--signal-warn)', 'On track': 'var(--accent)', Deferred: 'var(--border-strong)', Done: 'var(--signal-good)' }[g] }));
   const shown = all.filter((x) => !filter || x.g === filter);
+  // Nothing accepted yet: no empty box. The section appears with the first action.
+  if (!all.length) return null;
   return (
     <section className="cv-card" aria-labelledby="cv-meeting-ft">
       <div className="cv-card-head"><span className="cv-h4" id="cv-meeting-ft">Follow-through</span></div>
@@ -240,6 +242,7 @@ function FollowThrough({ actions, onPatch, busy }) {
 function History({ history, pick, setPick }) {
   const st = meetingStats(history || []);
   const sel = (history || []).find((m) => m.id === pick);
+  if (!history?.length) return null;
   return (
     <section className="cv-card" aria-labelledby="cv-meeting-hist" id="cv-meeting-history">
       <div className="cv-card-head"><span className="cv-h4" id="cv-meeting-hist">Past meetings</span></div>

@@ -100,6 +100,8 @@ function CvPortfolio() {
   const { rooms, ranked, totals: t, open } = v;
   const order = rooms.map((r) => r.id);
   const n = rooms.length, one = n === 1;
+  // Feeds that stopped coming in, across the rooms: the same count each room's top bar shows.
+  const feedsLate = rooms.reduce((sum, r) => sum + (r.stale || 0), 0);
   const tiles = prefs.show === 'attention' ? ranked.filter((r) => r.priority.tier !== 'steady') : ranked;
   const con = t.contribution, sv = t.savings;
   const gc = groupChange(t.series, v.weeks);
@@ -204,13 +206,15 @@ function CvPortfolio() {
                 )}
               </table>
             </div>
+            {!one && <button type="button" className="cv-link cv-small" style={{ alignSelf: 'flex-start', marginTop: 10 }} onClick={() => cv.go('comparison')}>Before and after, room by room <Icon name="ArrowRight" size={13} /></button>}
           </div>
         )}
       </section>
 
       {/* ---- Big numbers */}
-      <div className={s.kpis}>
-        <div className={s.kpi}>
+      {/* The headline and the location cards already say the group total and who needs attention; a group only repeats what they don't. */}
+      <div className={`${s.kpis} ${one ? '' : s.kpis2}`}>
+        {one && <div className={s.kpi}>
           <div className={s.kpiHead}><span>Contribution</span><Status m={con} /></div>
           <span className={s.big}>{con.value == null ? '—' : cvMoney(Math.round(con.value))}</span>
           <div className={s.kpiFoot}>
@@ -218,7 +222,7 @@ function CvPortfolio() {
             <span className={s.kpiNote}>{con.value == null ? 'Needs a full week of sales and payroll' : `after food & labor · ${t.counted === n ? (one ? 'your room' : `all ${n}`) : `${t.counted} of ${n} rooms`}`}</span>
           </div>
           {t.series.some(Boolean) && <Spark values={t.series.map((p) => p?.contribution ?? null)} label="Group contribution, last 12 weeks" />}
-        </div>
+        </div>}
         <button type="button" className={`${s.kpi} ${s.kpiBtn}`} onClick={() => cv.go(real ? 'windows' : 'ledger')} aria-label={`Verified savings ${cvMoney(Math.round(sv.runRate))} a week. Open the proof.`}>
           <div className={s.kpiHead}><span>Verified savings</span><Claim k="book" /></div>
           <span className={`${s.big} ${sv.runRate ? 'cv-up' : ''}`}>{cvMoney(Math.round(sv.runRate))}<small>/wk</small></span>
@@ -228,20 +232,20 @@ function CvPortfolio() {
             {sv.suspended > 0 && <span className={`${s.delta} ${s.warnChip}`}><Icon name="CirclePause" size={13} />{cvMoney(Math.round(sv.suspended))} paused</span>}
           </div>
         </button>
-        <div className={s.kpi}>
-          <div className={s.kpiHead}><span>{one ? 'Open items' : 'Need attention'}</span></div>
+        {one && <div className={s.kpi}>
+          <div className={s.kpiHead}><span>Open items</span></div>
           <span className={s.big}>{one ? open.length : t.attention}{!one && <small> of {n}</small>}</span>
           <div className={s.dots} aria-label={rooms.map((r) => `${r.short}: ${TIER[r.priority.tier].label}`).join(', ')}>
             {ranked.map((r) => <span key={r.id} className={`${s.dot} ${s[r.priority.tier]}`} title={`${r.short}: ${TIER[r.priority.tier].label}`}><Icon name={TIER[r.priority.tier].icon} size={12} />{r.short}</span>)}
           </div>
-        </div>
+        </div>}
         <div className={s.kpi}>
-          <div className={s.kpiHead}><span>Data coverage</span></div>
+          <div className={s.kpiHead}><span>{one ? 'This week’s numbers' : 'Rooms with this week’s numbers'}</span></div>
           <span className={s.big}>{t.coverage.complete}<small> of {n}</small></span>
           <div className={s.cover} role="img" aria-label={`${t.coverage.complete} of ${n} rooms with complete data`}>
             {rooms.map((r) => <span key={r.id} className={r.counted ? s.covOk : r.state === 'sample' ? s.covSample : s.covBad} title={`${r.short}: ${r.counted ? 'complete' : r.state === 'sample' ? 'sample numbers' : r.state === 'offline' ? 'offline' : 'incomplete'}`} />)}
           </div>
-          <span className={s.kpiNote}>{[t.coverage.sample && `${t.coverage.sample} sample`, t.coverage.offline && `${t.coverage.offline} offline`, t.coverage.stale && `${t.coverage.stale} stale`].filter(Boolean).join(' · ') || 'Every room complete'}</span>
+          <span className={s.kpiNote}>{[t.coverage.sample && `${t.coverage.sample} sample`, t.coverage.offline && `${t.coverage.offline} offline`, t.coverage.stale && `${t.coverage.stale} stale`].filter(Boolean).join(' · ') || (feedsLate ? `This week’s numbers are in · ${feedsLate} feed${feedsLate === 1 ? ' needs' : 's need'} updating` : 'Every room complete')}</span>
         </div>
       </div>
 

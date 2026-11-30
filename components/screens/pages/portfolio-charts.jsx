@@ -47,7 +47,7 @@ export function RoomBars({ rooms, order, onOpen }) {
           <button key={r.id} type="button" className={`${s.barRow} ${on ? s.hot : ''}`} onMouseEnter={() => setHot(r.id)} onMouseLeave={() => setHot(null)} onFocus={() => setHot(r.id)} onBlur={() => setHot(null)} onClick={() => onOpen(r.id)}
             aria-label={`${r.name}: ${cvMoney(Math.round(m.contribution.value))} contribution, ${pct(m.revenue.value ? m.contribution.value / m.revenue.value : null)} margin. Open its week.`}>
             <span className={s.barName}><i style={{ background: roomColor(order.indexOf(r.id)) }} />{r.short}</span>
-            <span className={s.barTrack}><span className={s.barFill} style={{ width: `${(Math.max(0, m.contribution.value) / max) * 100}%` }} /></span>
+            <span className={s.barTrack}><span className={s.barFill} style={{ width: `${(Math.max(0, m.contribution.value) / max) * 100}%`, background: roomColor(order.indexOf(r.id)) }} /></span>
             <span className={`${s.barVal} cv-num`}>{short$(m.contribution.value)}</span>
             {on && (
               <span className={s.tip} role="presentation">

@@ -128,3 +128,4 @@
 .cv-cmd-list li .h { font-size: 13px; color: var(--fg-3); }
 .cv-cmd-list li.cv-cmd-none { cursor: default; color: var(--fg-3); padding: 12px 10px; }
 @media (max-width: 720px) { .cv-crumbs h1 { font-size: 17px; } }
+.cv-pagetabs a.back { gap: 6px; }

@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { Button, Tabs } from '../../kit';
+import { Button, Icon, Tabs } from '../../kit';
 import { useEngine } from '../../engine';
 import { useCv, cvMoney, CV_LOCS, CV_PROOF, Claim, Outcome, Callout, PageHead, SampleNote } from '../core';
 
@@ -34,7 +34,7 @@ function CvProof() {
   const bookable = rows.reduce((s, r) => s + (r.paused ? 0 : r.bookable), 0);
   return (
     <div className="cv-page wide">
-      <PageHead over="Proof" q="What have we actually proven?"
+      <PageHead over="Proof" q={rows.length ? `${cvMoney(bookable)} a week proven.${count(["testing"]) ? ` ${count(["testing"])} more in test.` : ""}` : "Nothing proven yet. Your first test starts the count."}
         sub={own ? "Every test this group has run: what it proved, at its cautious lower bound, and the ones that didn't, with the reason. Only Verified rows can be billed." : "Every claimed dollar with its controls, interval, gates and how long it lasts. The ones that failed stay on screen with the reason, because a ledger that only goes up isn't a ledger."}
         right={<>
           <Tabs value={scope} onChange={setScope} tabs={roomTabs()} />
@@ -78,6 +78,7 @@ function CvProof() {
           </table>
         </div>
       </section>
+      <button type="button" className="cv-link cv-small" style={{ alignSelf: 'flex-start' }} onClick={() => cv.go('ledger')}>See the savings by day, week, month or year <Icon name="ArrowRight" size={13} /></button>
       <Callout icon="Scale">"We couldn't tell" and "it didn't work" are different facts. Inconclusive is a failure of the test design, and says nothing about the change. No measurable effect is the most useful record there is for learning what to try next.</Callout>
     </div>
   );

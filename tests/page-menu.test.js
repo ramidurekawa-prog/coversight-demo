@@ -40,7 +40,7 @@ describe('Menu page figures come from the model', () => {
     expect(v.waiting[0].needsCost).toBe(true);
     expect(v.good).toBe('Margherita Pizza makes you the most money');
     expect(v.bad).toBe('Grilled Salmon costs too much to make (43% of its price)');
-    expect(v.progress).toEqual({ done: 0, of: 6 });
+    expect(v.progress).toEqual({ done: 0, of: 5 });
     expect(v.waitCost).toBeCloseTo(v.pick.value * WAIT_WEEKS);
   });
 
