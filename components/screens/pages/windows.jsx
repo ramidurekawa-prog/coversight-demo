@@ -76,6 +76,36 @@ function SeriesChart({ w }) {
   );
 }
 
+/** The room's tests in flight, from the same records This week and Proof read: one bar each, day N of 28. */
+function RunningNow() {
+  const cv = useCv();
+  const running = (CV_D.proofs || []).filter((p) => p.outcome === 'testing');
+  if (!running.length) return <Callout icon="Timer">No test is running at {CV_ROOM.short}. Approve a change on Today or This week and its 28-day test shows here.</Callout>;
+  return (
+    <section className="cv-card" aria-labelledby="running-now">
+      <div className="cv-card-head"><span className="cv-h4" id="running-now">Running at {CV_ROOM.short}</span><Pill icon="FlaskConical">Sample</Pill></div>
+      <div className="cv-col" style={{ gap: 18 }}>
+        {running.map((t) => {
+          const d = Math.round(((t.progress ?? 0) / 100) * 28);
+          return (
+            <div key={t.id} style={{ display: 'grid', gap: 8 }}>
+              <span className="cv-row" style={{ justifyContent: 'space-between', gap: 12 }}>
+                <span style={{ fontWeight: 600, fontSize: 17 }}>{t.title}</span>
+                <span className="cv-small cv-muted" style={{ whiteSpace: 'nowrap' }}>Day {d} of 28</span>
+              </span>
+              <span role="img" aria-label={`${t.progress ?? 0}% of the way through`} style={{ display: 'block', height: 10, borderRadius: 99, background: 'var(--surface-sunken)', overflow: 'hidden' }}>
+                <span style={{ display: 'block', height: '100%', width: `${t.progress ?? 0}%`, borderRadius: 99, background: 'var(--fg-1)' }} />
+              </span>
+              <span className="cv-small cv-muted">{[t.checkpoint, t.held].filter(Boolean).join(' · ')} · nothing is counted as saved until it closes</span>
+              <button type="button" className="cv-link cv-small" style={{ justifySelf: 'start' }} onClick={() => cv.go('packet', { id: t.id })}>Open the evidence <Icon name="ArrowRight" size={13} /></button>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 function YourTests() {
   const cv = useCv();
   const eng = useEngine();
@@ -92,7 +122,7 @@ function YourTests() {
     setBusy(false);
     cv.toast(r.ok ? 'Test started. Baseline frozen at the last 4 weeks; each new week of Toast data is a checkpoint.' : r.error);
   };
-  if (eng.mode !== 'server') return <Callout icon="Info">Real tests need the server. This preview runs in your browser only; the walk-through below shows how one runs.</Callout>;
+  if (eng.mode !== 'server') return <RunningNow />;
   return (
     <section className="cv-card" aria-labelledby="your-tests">
       <div className="cv-card-head">
@@ -160,16 +190,16 @@ function CvWindows() {
   const showInterval = e.n >= 2;
   return (
     <div className="cv-page wide">
-      <PageHead over={`Test windows · ${locOf(roomId)?.name ?? CV_ROOM.name}`} q="Is the change working, and what can we book?"
+      <PageHead over={`Test windows · ${locOf(roomId)?.name ?? CV_ROOM.name}`} q="Is each change working yet?"
         sub="A window opens when you press Start, a checkpoint lands with every new week of data, and at day 28 it closes Verified at the lower bound of its interval, or Rejected. Nothing is booked before then."
         right={cv.loc === 'all' && <Pill icon="Building2">{`Showing ${CV_ROOM.short}; pick a room in the top bar`}</Pill>} />
 
       <YourTests />
 
-      <div className="cv-col" style={{ gap: 4 }}>
-        <span className="cv-h4">How a window runs: the sample walk-through</span>
+      <details className="cv-details">
+        <summary className="cv-h4" style={{ cursor: 'pointer', minHeight: 40, display: 'flex', alignItems: 'center', gap: 8 }}><Icon name="ChevronRight" size={16} />How a test runs: the sample walk-through</summary>
+        <div className="cv-col" style={{ gap: 16, marginTop: 12 }}>
         <span className="cv-small cv-muted">The sample room&apos;s window, computed with the same estimator. Drag the day to run it forward.</span>
-      </div>
 
       <section className="cv-card">
         <div className="cv-card-head">
@@ -283,9 +313,11 @@ function CvWindows() {
         </section>
       </div>
 
-      <Callout tone="warn" icon="TriangleAlert">
+        </div>
+      </details>
+{cv.tools && <Callout tone="warn" icon="TriangleAlert">
         Still to come: a window opens when you press Start (or when Toast confirms a price change), not on other evidence the change happened; no matched control rooms are subtracted yet, so every real window is a before/after; and "couldn't tell" and "didn't work" both close as Rejected. <button className="cv-link" onClick={() => cv.go('proof')}>See the Proof screen</button>
-      </Callout>
+      </Callout>}
     </div>
   );
 }
