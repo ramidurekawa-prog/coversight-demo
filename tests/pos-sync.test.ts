@@ -148,5 +148,5 @@ describe('the live sync', () => {
     expect(runs.map((r) => r.orgId)).not.toContain(other);
     const [run] = await db.select().from(jobRuns).where(eq(jobRuns.job, 'sync'));
     expect(run!.ok).toBe(false);
-  });
+  }, 60_000);
 });

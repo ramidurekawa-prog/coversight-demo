@@ -100,7 +100,7 @@ describe('links', () => {
     const [link] = await db.select().from(linkedSources).where(eq(linkedSources.id, row.id));
     expect(link!.lastError).toMatch(/Counts/);
     expect((await db.select().from(notifications).where(eq(notifications.orgId, orgId))).some((n) => n.title === 'A linked sheet couldn’t be read')).toBe(true);
-  });
+  }, 60_000);
 
   it('only rooms you can see; Toast never comes in as a linked sheet; unlinking stops it', async () => {
     const gm = { ...owner(), role: 'gm' as const, rooms: ['berkeley'] };

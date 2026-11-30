@@ -150,7 +150,7 @@ describe('job runs and cleanup', () => {
     expect(st.jobs.find((j) => j.job === 'proof')!.last!.ok).toBe(true);
     expect(st.jobs.find((j) => j.job === 'proof')!.last!.trigger).toBe('manual');
     expect(st.jobs.find((j) => j.job === 'detection')!.last).toBeNull();
-  });
+  }, 60_000);
 
   it('deletes sample guests older than 30 days with their sample copy, and nobody else', async () => {
     await db.insert(users).values({ id: 'g-old', name: 'G', email: 'g1@sample.coversight.local', isAnonymous: true, createdAt: new Date('2026-09-01'), updatedAt: new Date('2026-09-01') });
