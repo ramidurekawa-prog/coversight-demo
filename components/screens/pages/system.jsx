@@ -4,7 +4,7 @@ import * as React from 'react';
 import { PlatformHealth } from '../live';
 import { Crew } from '../crew';
 import { useEngine, useSaved } from '../../engine';
-import { CV_D, CV_ROOM, Pill, Callout, PageHead } from '../core';
+import { useCv, CV_D, CV_ROOM, Pill, Callout, PageHead } from '../core';
 
 /* ================================================================ System (autonomy and the crew) */
 const LEVER_NEED = {
@@ -18,6 +18,7 @@ const cvLevers = () => Object.entries(CV_D.room.autonomy).map(([k, [now, earned]
 function CvSystem() {
   const CV_LEVERS = cvLevers();
   const eng = useEngine();
+  const cv = useCv();
   const [levels, saveLevels] = useSaved('autonomy', Object.fromEntries(CV_LEVERS.map((l) => [l.k, l.now])));
   const setLevels = (fn) => saveLevels(fn, 'Autonomy changed');
   const [real, setReal] = React.useState(null);
@@ -31,7 +32,8 @@ function CvSystem() {
     <div className="cv-page wide">
       <PageHead over="System" q="Who is doing what, and how much rope do they have?"
         sub="Autonomy is granted per lever and per room, never globally. Each level is earned by evidence, and any guardrail breach drops that lever back to recommending." />
-      <PlatformHealth />
+      {cv.tools && <PlatformHealth />}
+      {cv.tools && <button type="button" className="cv-link cv-small" style={{ alignSelf: 'flex-start' }} onClick={() => cv.go('levers')}>Lever pilots (demo tools)</button>}
       <Callout icon="Info">Autonomy is saved per room, but in practice every lever is at most <b>Recommends</b> today: Coversight can&apos;t write to Toast or 7shifts yet, so an approval becomes a guided task (Today) rather than a change made for you.</Callout>
       <section className="cv-card">
         <div className="cv-card-head"><span className="cv-h4">Autonomy at {CV_ROOM.name}</span><span className="cv-small cv-faint">A0 observes · A1 recommends · A2 drafts · A3 executes within a fence · A4 holds the line</span></div>

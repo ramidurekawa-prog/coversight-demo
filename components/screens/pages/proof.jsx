@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { Button, Tabs } from '../../kit';
+import { Button, Icon, Tabs } from '../../kit';
 import { useEngine } from '../../engine';
 import { useCv, cvMoney, CV_LOCS, CV_PROOF, Claim, Outcome, Callout, PageHead, SampleNote } from '../core';
 
@@ -78,6 +78,7 @@ function CvProof() {
           </table>
         </div>
       </section>
+      <button type="button" className="cv-link cv-small" style={{ alignSelf: 'flex-start' }} onClick={() => cv.go('ledger')}>See the savings by day, week, month or year <Icon name="ArrowRight" size={13} /></button>
       <Callout icon="Scale">"We couldn't tell" and "it didn't work" are different facts. Inconclusive is a failure of the test design, and says nothing about the change. No measurable effect is the most useful record there is for learning what to try next.</Callout>
     </div>
   );

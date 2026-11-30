@@ -513,11 +513,30 @@ function StepPlan({ v, rec }) {
       {!plan ? <span className="cv-small cv-muted">{rec.error ? `Couldn’t load the plan: ${rec.error}` : 'Loading…'}</span>
         : committed && !revising ? <PlanCommitted v={v} rec={rec} plan={plan} onRevise={() => setRevising(true)} />
           : v.plan.ranked.length === 0 ? null
-            : <PlanDraft key={`${v.roomId}:${revising}`} v={v} rec={rec} defaults={defaults} onCancel={revising ? () => setRevising(false) : null} />}
+            : <PlanDraft key={`${v.roomId}:${revising}:${v.plan.hours}`} v={v} rec={rec} defaults={defaults} onCancel={revising ? () => setRevising(false) : null} />}
+      {plan && !(committed && !revising) && <PlanHours v={v} />}
       <More label={`${v.exposure.count} more ideas are still open`}>
         Together they’re estimated at <Money id="exposure"><b className="cv-num">{usd(v.exposure.value)}/wk</b></Money>. That’s never counted as saved; each one has to be tested first.
       </More>
     </Step>
+  );
+}
+
+/** The hours a manager has this week: the plan re-forms to fit. Opens in place; the ranked list behind it is one tap further. */
+function PlanHours({ v }) {
+  const cv = useCv();
+  const [, setPlan] = useSaved('plan', { hours: CV_D.room.managerHours });
+  const h = v.plan.hours;
+  return (
+    <details className={s.more}>
+      <summary><Icon name="Clock" size={15} />Change the hours you have ({hrs(h)})</summary>
+      <div className={s.hours}>
+        <label htmlFor="week-hours">Manager hours this week: <b className="cv-num">{hrs(h)}</b></label>
+        <input id="week-hours" className="cv-range" type="range" min="0.5" max="5" step="0.25" value={h} onChange={(e) => setPlan({ hours: +e.target.value }, `Manager hours set to ${e.target.value} h`)} />
+        <span className="cv-xs cv-faint">Drag it. The plan above re-forms to fit.</span>
+        <button type="button" className={s.linkBtn} style={{ alignSelf: 'flex-start' }} onClick={() => cv.go('plan')}>See every idea ranked by value per hour<Icon name="ArrowRight" size={14} /></button>
+      </div>
+    </details>
   );
 }
 

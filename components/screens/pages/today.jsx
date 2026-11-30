@@ -400,6 +400,10 @@ function CvToday() {
       <Status brief={brief} explain={explain} period={period} now={now} sum={sum} onFeeds={() => setFeedsOpen(true)} onCustomize={() => setCustomizing(true)}
         trial={tools ? <><ThemePicker theme={theme} onPick={pickTheme} onCompare={() => setComparing(true)} /><FontPicker font={font} onPick={pickFont} /></> : null} />
       <Tiles ids={layout.metrics} tiles={tiles} onOpen={setTileOpen} />
+      {/* A new group's setup checklist opens from here until its first test is verified. */}
+      {eng.mode === 'server' && eng.org && !eng.org.sample && !(eng.windows || []).some((w) => w.status === 'verified') && (
+        <button type="button" className={s.textLink} onClick={() => cv.go('start')}><Icon name="ListChecks" size={15} />Getting started: see what is left to set up<Icon name="ArrowRight" size={14} /></button>
+      )}
 
       {receipt && <Receipt key={receipt.at} r={receipt} onClose={() => setReceipt(null)} onUndo={receipt.undo ? () => undo(receipt.undo) : undefined} />}
 

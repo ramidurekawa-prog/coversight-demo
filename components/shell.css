@@ -94,3 +94,4 @@
 .cv-pagetabs a.on { background: var(--fg-1); border-color: var(--fg-1); color: var(--surface); }
 .cv-pagetabs a:focus-visible { outline: none; box-shadow: var(--ring); }
 @media (max-width: 720px) { .cv-pagetabs { padding: 12px 14px 0; flex-wrap: nowrap; overflow-x: auto; } }
+.cv-pagetabs a.back { gap: 6px; padding-left: 12px; }

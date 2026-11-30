@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 
 import { cvPlanCandidates, CV_PROOF } from '../components/screens/core.jsx';
 import { SCREENS } from '../components/screen.jsx';
-import { CV_NAV, CV_PAGES, CV_ROLES, CV_SETTINGS, CV_TABS, DEFAULT_IDS, familyOf, FINDING_IDS, PACKET_IDS, pageFromPath, pathFor, SCREEN_PAGES } from '../lib/pages.js';
+import { CV_FOLDED, CV_NAV, CV_PAGES, CV_ROLES, CV_SETTINGS, CV_TABS, DEFAULT_IDS, familyOf, FINDING_IDS, PACKET_IDS, pageFromPath, pathFor, SCREEN_PAGES } from '../lib/pages.js';
 
 describe('routing', () => {
   test('every page has a screen component', () => {
@@ -50,11 +50,16 @@ describe('routing', () => {
     for (const g of CV_NAV) for (const id of Object.keys(g.sections || {})) expect(g.items, id).toContain(id);
     const placed = new Set([...nav, ...tabs]);
     for (const [id, p] of Object.entries(CV_PAGES)) {
-      if (p.hidden || id === 'connect') continue; // id screens and Connect your POS open from inside a tab
+      if (p.hidden) continue; // id screens open from inside a page
+      // a folded page opens from inside the page it belongs to, and is never also a tab or a sidebar entry
+      if (CV_FOLDED[id]) { expect(placed.has(id), id).toBe(false); expect(placed.has(CV_FOLDED[id]), id).toBe(true); continue; }
       expect(placed.has(id), id).toBe(true);
     }
-    expect(familyOf('plan')).toMatchObject({ parent: 'week', tab: 'plan' });
-    expect(familyOf('finding')).toMatchObject({ parent: 'week', tab: 'plan' });
+    expect(familyOf('plan')).toMatchObject({ parent: 'week', tab: 'week', tabs: null });
+    expect(familyOf('finding')).toMatchObject({ parent: 'week', tab: 'week' });
+    expect(familyOf('ledger')).toMatchObject({ parent: 'proof', tab: 'proof' });
+    expect(familyOf('comparison')).toMatchObject({ parent: 'portfolio', tab: 'portfolio' });
+    expect(familyOf('data')).toMatchObject({ parent: 'team', tab: 'data' });
     expect(familyOf('connect')).toMatchObject({ parent: 'inputs', tab: 'sources' });
     expect(familyOf('today').tabs).toBeNull();
   });

@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import * as React from 'react';
 
-import { CV_NAV, CV_PAGES, CV_ROLES, CV_SETTINGS, familyOf, GROUP_PAGES, pageFromPath, pathFor } from '../lib/pages';
+import { CV_FOLDED, CV_NAV, CV_PAGES, CV_ROLES, CV_SETTINGS, familyOf, GROUP_PAGES, pageFromPath, pathFor } from '../lib/pages';
 import { Button, Icon } from './kit';
 import { ApprovalModal, Claim, cvApproval, CV_CLAIM, CV_D, CV_LOCS, CvCtx, DerivDrawer, Pill } from './screens/core';
 import { engine, useEngine } from './engine';
@@ -147,10 +147,13 @@ function Sidebar({ page, role, onNavigate }) {
  */
 function PageTabs({ page }) {
   const f = familyOf(page);
-  if (!f.tabs) return null;
+  // A page folded into another one keeps a way back to it, where the tabs would be.
+  const back = CV_FOLDED[page];
+  if (!f.tabs && !back) return null;
   return (
     <nav className="cv-pagetabs" aria-label={`${CV_PAGES[f.parent].navTitle || CV_PAGES[f.parent].title} sections`}>
-      {f.tabs.map(([id, label]) => (
+      {back && <Link href={pathFor(back)} className="back"><Icon name="ArrowLeft" size={15} />{CV_PAGES[back].navTitle || CV_PAGES[back].title}</Link>}
+      {(back ? [] : f.tabs || []).map(([id, label]) => (
         <Link key={id} href={pathFor(id)} className={f.tab === id ? 'on' : ''} aria-current={f.tab === id ? 'page' : undefined}>
           {label}
         </Link>

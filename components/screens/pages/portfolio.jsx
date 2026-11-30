@@ -206,6 +206,7 @@ function CvPortfolio() {
                 )}
               </table>
             </div>
+            {!one && <button type="button" className="cv-link cv-small" style={{ alignSelf: 'flex-start', marginTop: 10 }} onClick={() => cv.go('comparison')}>Before and after, room by room <Icon name="ArrowRight" size={13} /></button>}
           </div>
         )}
       </section>
