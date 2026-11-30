@@ -80,7 +80,7 @@ describe('invoices in the database', () => {
   });
 
   it('a reversal after a month was finalized credits it on the next one', async () => {
-    await saveAction(db, owner(), { roomId: '', key: 'billing', value: { status: 'approved' } });
+    await saveAction(db, owner(), { roomId: '', key: 'billing', value: { status: 'approved', period: '2026-10' } });
     await finalizeInvoice(db, owner(), '2026-10');
     await db.update(testWindows).set({ status: 'reversed', bookedCents: 0, reversedAt: new Date('2026-10-22T00:00:00Z') }).where(eq(testWindows.orgId, orgId));
     const nov = await draftInvoice(db, orgId, '2026-11');
@@ -111,7 +111,7 @@ describe('invoices in the database', () => {
     }) as unknown as typeof fetch;
     return { calls, fetchImpl, created: () => ids };
   }
-  const approve = () => saveAction(db, owner(), { roomId: '', key: 'billing', value: { status: 'approved' } });
+  const approve = () => saveAction(db, owner(), { roomId: '', key: 'billing', value: { status: 'approved', period: '2026-10' } });
   const oct = async () => (await db.select().from(invoices).where(eq(invoices.period, '2026-10')))[0]!;
   const T = new Date('2026-11-03T15:00:00Z');
   const hours = (h: number) => new Date(T.getTime() + h * 3_600_000);

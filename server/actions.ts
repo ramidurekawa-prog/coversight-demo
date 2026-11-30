@@ -12,6 +12,7 @@ import { kitchenSchemas } from './page/kitchen';
 import { meetingSchemas } from './page/meeting';
 import { actions, auditLog, rooms } from './db/schema';
 import { InputError } from './org';
+import { stampApproval, type PackageApproval } from './billing';
 import { dataChanged } from './invalidate';
 import { AuthError, roomLevel, type Viewer } from './session';
 import { CAUSES as TRENDS_CAUSES, NOTE_KEY_RE as TRENDS_NOTE_KEY } from '../lib/data/page/trends.js';
@@ -93,7 +94,7 @@ export const ACTION_KEYS = {
   /** The plan: manager hours available this week. */
   plan: { scope: 'room', schema: z.object({ hours: z.number().min(0.5).max(5) }) },
   /** The accountant's period package. */
-  billing: { scope: 'group', schema: z.object({ status: z.enum(['open', 'approved', 'disputed']), note: z.string().max(2000).optional(), at: isoDate.optional(), period: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional() }) },
+  billing: { scope: 'group', schema: z.object({ status: z.enum(['open', 'approved', 'disputed']), note: z.string().max(2000).optional(), at: isoDate.optional(), period: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional(), /** Set by the server when an approval is saved: the month's totals as approved. */ totalCents: z.number().int().optional(), reconciledCents: z.number().int().optional() }) },
   /** How the group closes its books: calendar months or a 52-week retail calendar. Only groups weeks into periods; never changes a figure. */
   'accountant.calendar': { scope: 'group', schema: z.object({ calendar: z.enum(['month', '445', '454', '544']) }) },
   /** Where each lever's savings land in the group's chart of accounts, confirmed by a named person. */
@@ -244,6 +245,8 @@ export async function saveAction(
   if (!parsed.success) throw new InputError(`invalid ${key}: ${parsed.error.issues[0]?.message ?? 'bad value'}`);
   if (JSON.stringify(parsed.data ?? null).length > MAX_BYTES) throw new InputError(`${key} is too large`);
   if (key === 'autonomy') await guardAutonomy(db, v, room, parsed.data as Record<string, number>);
+  // An approval of the month's package is bound to that month and to the totals the server has for it now.
+  if (key === 'billing') (parsed as { data: unknown }).data = await stampApproval(db, v.orgId, parsed.data as PackageApproval);
   const note = String(summary ?? '').slice(0, 400);
   const [row] = await db
     .insert(actions)

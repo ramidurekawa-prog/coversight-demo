@@ -42,9 +42,9 @@ describe('the verdict', () => {
   it('the audited case: the last two checkpoints clear the floor but the range crosses zero. Never verified, nothing booked', () => {
     // Moves of -100, -50, +10, +10 units: the trailing two pass the 5% floor, the 90% range is far below zero.
     const st = windowState(pilot([200, 150, 90, 90]), { day: 28 });
-    expect(st.gates.find((g: any) => g.key === 'magnitude').ok).toBe(true);
+    expect(st.gates.find((g: any) => g.key === 'magnitude')!.ok).toBe(true);
     expect(st.effect.lowUnits).toBeLessThan(0);
-    expect(st.gates.find((g: any) => g.key === 'interval').ok).toBe(false);
+    expect(st.gates.find((g: any) => g.key === 'interval')!.ok).toBe(false);
     expect(st.status).toBe('rejected');
     expect(st.verdict).toBe('inconclusive');
     expect(st.bookedCents).toBe(0);
