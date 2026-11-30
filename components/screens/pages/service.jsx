@@ -401,7 +401,10 @@ function CvService() {
   const manual = manuals[meal];
   const wage = plan?.wage ?? null;
   const answer = answerFor({ meal, plan, L, manual, isToday, nowMin, day, fences, own });
-  const rows = hourRows(plan);
+  // Coversight's call on the hour charts is the same call as the page's answer: tonight's live send-home when
+  // there is one (none while the live read says keep everyone), else the plan's usual spare hour.
+  const callFrom = answer?.cut?.at != null ? Math.floor(answer.cut.at / 60) : isToday && L ? null : plan?.cutFrom ?? null;
+  const rows = hourRows(plan ? { ...plan, cutFrom: callFrom } : plan);
 
   // Today's one decision (one send-home a day), and the task it made.
   const [saved, setNight] = useSaved('service.night', null);
@@ -801,7 +804,7 @@ function CvService() {
             <Seg label="What to show" value={tab} onChange={(k) => setView({ tab: k })} options={[['forecast', 'Forecast', 'TrendingUp'], ['staffing', 'Staffing', 'Users'], ['performance', 'Performance', 'Gauge']]} wide />
           </div>
           {tab === 'forecast' && L ? <GuestsChart L={L} sel={sel != null && sel >= SLOT_FLOOR ? sel : null} onSel={setSel} staffAt={staffAt} usual={L.engine ? 'Covercast forecast' : `Usual ${dayOf(day)}`} refWord={refWord} />
-            : rows.length ? <HourChart cc={!!plan?.engine} rows={rows} mode={tab === 'forecast' ? 'covers' : tab === 'staffing' ? 'staff' : 'perf'} sel={selHour} onSel={setSel} cutFrom={plan?.cutFrom} rate={plan?.rate ?? null} nowHour={nowHour} />
+            : rows.length ? <HourChart cc={!!plan?.engine} rows={rows} mode={tab === 'forecast' ? 'covers' : tab === 'staffing' ? 'staff' : 'perf'} sel={selHour} onSel={setSel} cutFrom={callFrom} rate={plan?.rate ?? null} nowHour={nowHour} />
               : <Note icon="Clock">No {M.label.toLowerCase()} history for {dayOf(day)}s yet.{showManual ? ' Type your count in the card above.' : ''}</Note>}
           {stats.length > 0 && <div className={s.stats}>{stats.map(([k, v]) => <div key={k} className={s.stat}><span>{k}</span><b>{v}</b></div>)}</div>}
           {pick == null ? null : (() => {
