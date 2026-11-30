@@ -4,11 +4,11 @@
 // Resend when RESEND_API_KEY and MAIL_FROM are set; otherwise each email is
 // kept as "skipped: no provider", visible on the System screen, so turning
 // email on later is one setting and nothing is lost silently.
-import { and, desc, eq, gt, inArray, isNull, notExists, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, ne, notExists, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import type { Db } from './db/client';
-import { actions, auditLog, memberships, notificationReads, notifications, outbox, users } from './db/schema';
+import { actions, auditLog, memberships, notificationReads, notifications, orgs, outbox, users } from './db/schema';
 import { InputError } from './org';
 import { AuthError, roomLevel, groupWide, type Viewer } from './session';
 
@@ -137,11 +137,30 @@ const draftBody = z.object({
  * talking points for a GM). With an address and a provider it's queued; with
  * no address it's saved as a draft to send from their own mail app.
  */
-export async function draftEmail(db: Db, v: Pick<Viewer, 'orgId' | 'userId'>, input: unknown) {
+/** Emails a group may send to an outside address in one day. Past it they are kept as drafts. */
+export const MAIL_DAILY = 20;
+/** Roles that may send an email to an outside address from Coversight. Everyone else gets a draft for their own mail app. */
+const MAIL_SENDERS = ['owner', 'admin', 'gm'];
+
+export async function draftEmail(db: Db, v: Pick<Viewer, 'orgId' | 'userId'> & Partial<Pick<Viewer, 'role' | 'anonymous'>>, input: unknown, now = new Date()) {
   const p = draftBody.safeParse(input);
   if (!p.success) throw new InputError(`invalid email: ${p.error.issues[0]?.path.join('.')} ${p.error.issues[0]?.message}`);
   const { kind, toAddress, subject, body } = p.data;
-  const [row] = await db.insert(outbox).values({ orgId: v.orgId, channel: 'email', kind, toAddress: toAddress ?? null, subject, body, status: toAddress ? 'queued' : 'draft', createdBy: v.userId }).returning();
-  await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'email.drafted', detail: { id: row!.id, kind, to: toAddress ? 'address given' : 'draft' } });
+  // Sending to an outside address is denied unless everything says yes: a named person with a
+  // sending role, in a real group, under the day's limit. Otherwise it stays a draft and says why.
+  let held: string | null = null;
+  if (toAddress) {
+    const [org] = await db.select({ sample: orgs.sample }).from(orgs).where(eq(orgs.id, v.orgId));
+    if (v.anonymous || org?.sample !== false) held = 'The sample group never sends email. Kept as a draft.';
+    else if (!v.role || !MAIL_SENDERS.includes(v.role)) held = 'Only an owner, admin or GM can send email from Coversight. Kept as a draft.';
+    else {
+      const since = new Date(now.getTime() - 864e5);
+      const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(outbox).where(and(eq(outbox.orgId, v.orgId), isNotNull(outbox.createdBy), isNotNull(outbox.toAddress), ne(outbox.status, 'draft'), gte(outbox.createdAt, since)));
+      if (n >= MAIL_DAILY) held = `This group has sent ${MAIL_DAILY} emails in the last day. Kept as a draft.`;
+    }
+  }
+  const status = toAddress && !held ? 'queued' : 'draft';
+  const [row] = await db.insert(outbox).values({ orgId: v.orgId, channel: 'email', kind, toAddress: toAddress ?? null, subject, body, status, error: held, createdBy: v.userId }).returning();
+  await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'email.drafted', detail: { id: row!.id, kind, to: toAddress ? (held ? 'address given, kept as a draft' : 'address given') : 'draft' } });
   return row!;
 }

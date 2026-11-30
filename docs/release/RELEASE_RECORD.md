@@ -65,6 +65,8 @@ PR here lists its migrations for that reason.
 | 2026-11-30 | Outbox consumer (`drainEvents`) claims with a lease and a claim token, retries with backoff, parks dead events; runs after the reply and on every job run | The follow-up to a save must survive a crashed server and a late worker | Handlers must be idempotent; today the only handler drops caches and lets Mise re-read | `tests/input-save.test.ts` "the outbox" |
 | 2026-11-30 | Every error reply carries a stable `code` (unauthenticated, forbidden, invalid_input, conflict, unavailable, internal) and a `traceId` on 500s | Callers branched on English sentences; a 500 could not be traced | Additive to the JSON body | `server/session.ts` `errorResponse`; `tests/input-save.test.ts` |
 | 2026-11-30 | Action keys can name their `writers`; fences and autonomy are owner, admin, GM; pricing is owner | Room membership alone allowed policy edits through the generic route | A floor manager's save is refused with a plain message; the page does not yet hide the control | `tests/policy-roles.test.ts` |
+| 2026-11-30 | Email to an outside address is sent only for an owner, admin or GM of a real group, at most 20 a group a day (`MAIL_DAILY`); anything else is kept as a draft with the reason. Role checks run before a request body is read | An open send route is a spam and phishing risk on Coversight's own sending name | The limit of 20 is a safe starting number, not a product decision: the founder can change it | `tests/mail-guard.test.ts`; no schema change |
+| 2026-11-30 | The route list (`docs/release/routes.json`) is the record of who may call what; the test holds the code to it rather than the other way round | A reviewer can read one file; a new route cannot ship unlisted | Role rules still live in each service until B1.3b | `tests/route-matrix.test.ts` |
 
 ## 4. Findings, fixes and evidence
 
@@ -93,6 +95,9 @@ Status: **Fixed** (regression test passes on the branch head), **Open**, **Block
 | F19 | Model selection in `select.js` and the benchmark scripts: validation and final evaluation periods to separate | Open (to confirm by trace) | | B8.1 |
 | F20 | `GET /api/billing` writes a draft (a read with a side effect) | Open | | B6.3 |
 | F21 | Weeks before a real group's own data still hold the sample's values in `history` (only `own` rows are the group's); pages other than proof still read them | Open | | B3.1 |
+| F22 | Any signed-in visitor, a "try the sample" guest included, could queue an email to any outside address from Coversight's own sending address, with no limit (`POST /api/outbox`). No screen sends an address today, so this was reachable only by calling the route directly | Fixed | see log | `tests/mail-guard.test.ts` (6) |
+| F23 | `GET /api/jobs` gave every member, a one-room floor manager included, what each run found (billing totals, other rooms' counts) and the platform-wide cleanup counts | Fixed | see log | `tests/route-matrix.test.ts` "never what it found" |
+| F24 | No list of routes existed, so a new route with no sign-in check or role rule would ship unnoticed | Fixed | see log | `docs/release/routes.json`, `tests/route-matrix.test.ts` (9) |
 
 ## 5. Backlog, in the order it will be worked
 
@@ -104,7 +109,8 @@ Each item: the invariant, where it lives, and the test that closes it.
 - [x] B1.2 Proof verdict, guardrails, services, own data (F03 to F07).
 - [x] B1.4 Credits once, approval bound to month and totals (F08 to F10).
 - [x] B1.5 Policy writers on action keys (F11).
-- [ ] B1.3 Roles: add `accountant` and `regional` (additive enum migration), one permission registry and policy function, deny by default; machine-readable matrix of every route/method, action key and job (`docs/release/permissions.json`) with a test that fails on an unlisted route. Needs D4.
+- [x] B1.3a Route list: `docs/release/routes.json` names all 79 route methods with sign-in kind, roles and scope. `tests/route-matrix.test.ts` fails on an unlisted route or method, on a sixth route that answers without a session, on any session route that does not answer 401 with none, on a role the list leaves out not getting 403, and on a one-room person reading another room. (F24)
+- [ ] B1.3b Roles: add `accountant` and `regional` (additive enum migration) and move the per-service role checks into one permission registry and policy function. Add action keys and jobs to the machine-readable list. Per-route write tests across rooms (today the cross-room check covers reads; writes are covered service by service). Needs D4.
 - [ ] B1.6 Classify every `ACTION_KEYS` entry (preference, room data, work decision, policy, staffing approval, proof, pricing, finance); move queue, approvals and `service.night` behind typed commands; shrink `/api/actions` to settings and preferences.
 - [ ] B1.7 Output shaping audit: state, input save and undo replies, Staff, Daily, activity, notifications, exports and AI prompts per role; no invite tokens or credentials in normal responses.
 - [ ] B1.8 Invites bound to a verified matching email; last-owner protection inside the membership transaction; session revocation and offboarding; tenant switch clears browser state and discards late responses.
@@ -175,7 +181,7 @@ Pass needs a check tied to the tested commit, migration and environment. Today n
 | Gate | Status | What it waits on |
 |---|---|---|
 | Build and migrations | Fail | Upgrade-from-production-shape and rollback rehearsal not built (B9.3, B9.5) |
-| Tenant and roles | Fail | B1.3, B1.6 to B1.8; staging role journeys |
+| Tenant and roles | Fail (in progress) | Route list and deny-by-default guard in place (B1.3a); B1.3b, B1.6 to B1.8 and staging role journeys open |
 | Manual reliability | Fail (in progress) | Save path fixed (B3.3); B3.1, B3.4, B3.5, B3.6 and a PostgreSQL two-connection run open |
 | Operator loop | Fail | Stage 4 |
 | Measurement | Fail (in progress) | F03 to F07 fixed; B5.1 to B5.4 open |
@@ -197,6 +203,7 @@ Pass needs a check tied to the tested commit, migration and environment. Today n
 | 2026-11-30 | B1.1 forecast cache isolation | Done | `79d5802` | `vitest run tests/forecast-cache.test.ts tests/forecast.test.ts tests/covercast-v2.test.ts` | pass |
 | 2026-11-30 | B1.2 proof verdict | Done | `b08727b` | `vitest run tests/proof-verdict.test.ts tests/jobs.test.ts tests/pilot.test.js` | pass |
 | 2026-11-30 | B1.4 billing credits and approvals | Done | `702e466` | `vitest run tests/billing-credits.test.ts tests/billing.test.ts` | pass |
+| 2026-11-30 | B1.3a route list and deny-by-default guard; email sending guard; job run details | Done | see `git log` | `vitest run --testTimeout=120000 tests/route-matrix.test.ts tests/mail-guard.test.ts` | 15 pass |
 | 2026-11-30 | B3.3 one transactional save, outbox, error codes | Done | `edc0804` | `vitest run --testTimeout=60000 tests/input-save.test.ts` | 15 pass |
 | 2026-11-30 | B1.5 policy writers | Done | `40a1c2f` | `vitest run tests/policy-roles.test.ts` | pass |
 
@@ -210,8 +217,8 @@ Pass needs a check tied to the tested commit, migration and environment. Today n
 ## 9. Handoff note
 
 - **Branch:** `claude/project-thread-ufzkoo`, from `53b108a`.
-- **Done:** B1.1, B1.2, B1.4, B1.5, B3.3 with regression tests.
-- **Next change:** B1.3 (permission registry and route matrix), then B3.1 (real groups start empty) and B4.1 (one action state machine, reusing the lock, version and outbox pattern from B3.3).
+- **Done:** B1.1, B1.2, B1.3a, B1.4, B1.5, B3.3 with regression tests.
+- **Next change:** B3.1 (real groups start empty) and B4.1 (one action state machine, reusing the lock, version and outbox pattern from B3.3).
 - **Known failing check:** none on CI settings. Locally a few forecast-heavy tests pass the 5 s default only on a fast machine; run with `--testTimeout=60000` as CI does.
-- **Waiting on the founder:** decisions D1 to D5; a staging environment with PostgreSQL (for B9.3 to B9.5); a staging identity provider (B1.9); the audit file with E01 to E14 to map against F01 to F21.
+- **Waiting on the founder:** decisions D1 to D5; a staging environment with PostgreSQL (for B9.3 to B9.5); a staging identity provider (B1.9); the audit file with E01 to E14 to map against F01 to F24.
 - **Other open PRs touching nearby code:** 92 (Today), 93 (lever rebuilds), 95 (Menu), 96 (Service graphs), Tables rebuild. This branch changes `server/page/service.ts` (cache guard only) and `components/screens/pages/windows.jsx`, `accountant.jsx` (two small lines each); expect small merge fixes there.

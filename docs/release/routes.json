@@ -1,0 +1,642 @@
+{
+  "about": "Every API route, who may call it and what it can reach. tests/route-matrix.test.ts fails when a route or method is missing here, when a route outside the public list has no sign-in check, and when a listed role rule does not hold. auth: session = a signed-in member of the group in view. roles: any = every member (owner, admin, gm, floor). scope: rooms = only the rooms this person may see; group = the whole group; own = the person; none = no group data.",
+  "routes": [
+    {
+      "route": "/api/actions",
+      "method": "POST",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms",
+      "note": "Per key: server/actions.ts ACTION_KEYS names scope and writers (group keys owner/admin; fences and autonomy owner/admin/GM; pricing owner)."
+    },
+    {
+      "route": "/api/activity",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms"
+    },
+    {
+      "route": "/api/agents",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms"
+    },
+    {
+      "route": "/api/agents/ask",
+      "method": "POST",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms"
+    },
+    {
+      "route": "/api/agents/proposals/[id]",
+      "method": "POST",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms",
+      "note": "Account mappings: owner or admin."
+    },
+    {
+      "route": "/api/agents/run",
+      "method": "POST",
+      "auth": "session",
+      "roles": [
+        "owner",
+        "admin"
+      ],
+      "scope": "group"
+    },
+    {
+      "route": "/api/auth/[...all]",
+      "method": "*",
+      "auth": "auth-library",
+      "roles": null,
+      "scope": "none",
+      "note": "Better Auth sign-in, sign-up and session endpoints."
+    },
+    {
+      "route": "/api/billing",
+      "method": "GET",
+      "auth": "session",
+      "roles": [
+        "owner",
+        "admin"
+      ],
+      "scope": "group"
+    },
+    {
+      "route": "/api/billing/draft",
+      "method": "POST",
+      "auth": "session",
+      "roles": [
+        "owner",
+        "admin"
+      ],
+      "scope": "group"
+    },
+    {
+      "route": "/api/billing/finalize",
+      "method": "POST",
+      "auth": "session",
+      "roles": [
+        "owner"
+      ],
+      "scope": "group"
+    },
+    {
+      "route": "/api/billing/retry",
+      "method": "POST",
+      "auth": "session",
+      "roles": [
+        "owner"
+      ],
+      "scope": "group"
+    },
+    {
+      "route": "/api/cron/[job]",
+      "method": "GET",
+      "auth": "cron-secret",
+      "roles": null,
+      "scope": "all-groups",
+      "note": "Bearer CRON_SECRET; 503 when it is not set."
+    },
+    {
+      "route": "/api/export",
+      "method": "GET",
+      "auth": "session",
+      "roles": [
+        "owner"
+      ],
+      "scope": "group"
+    },
+    {
+      "route": "/api/forecast",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms",
+      "roomParam": "room"
+    },
+    {
+      "route": "/api/health",
+      "method": "GET",
+      "auth": "public",
+      "roles": null,
+      "scope": "none",
+      "note": "Says only whether the database answers."
+    },
+    {
+      "route": "/api/inputs",
+      "method": "POST",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms"
+    },
+    {
+      "route": "/api/inputs/[id]/undo",
+      "method": "POST",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms"
+    },
+    {
+      "route": "/api/inputs/extract",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "none",
+      "note": "Says only whether reading photos is switched on."
+    },
+    {
+      "route": "/api/inputs/extract",
+      "method": "POST",
+      "auth": "session",
+      "roles": "any",
+      "scope": "group",
+      "note": "Daily allowance per group; rows go back for review, nothing is saved."
+    },
+    {
+      "route": "/api/inputs/history",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms",
+      "roomParam": "roomId"
+    },
+    {
+      "route": "/api/inputs/link",
+      "method": "POST",
+      "auth": "session",
+      "roles": "any",
+      "scope": "none",
+      "note": "Fetches a Google Sheets or Dropbox link (those hosts only); saves nothing."
+    },
+    {
+      "route": "/api/inputs/links",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms"
+    },
+    {
+      "route": "/api/inputs/links",
+      "method": "POST",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms"
+    },
+    {
+      "route": "/api/inputs/links/[id]",
+      "method": "POST",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms"
+    },
+    {
+      "route": "/api/inputs/links/[id]",
+      "method": "DELETE",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms"
+    },
+    {
+      "route": "/api/inputs/reset",
+      "method": "POST",
+      "auth": "session",
+      "roles": [
+        "owner",
+        "admin"
+      ],
+      "scope": "group"
+    },
+    {
+      "route": "/api/invites/[token]",
+      "method": "GET",
+      "auth": "invite-token",
+      "roles": null,
+      "scope": "none",
+      "note": "The unguessable token is the credential; returns the group name, role and rooms only."
+    },
+    {
+      "route": "/api/invites/accept",
+      "method": "POST",
+      "auth": "session-no-group",
+      "roles": null,
+      "scope": "none",
+      "note": "Signed in, not yet a member: the token decides the group."
+    },
+    {
+      "route": "/api/jobs",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms",
+      "note": "What a run found is shown to owner and admin only; room-level people see that it ran."
+    },
+    {
+      "route": "/api/jobs",
+      "method": "POST",
+      "auth": "session",
+      "roles": [
+        "owner",
+        "admin"
+      ],
+      "scope": "group"
+    },
+    {
+      "route": "/api/mise",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms",
+      "roomParam": "room"
+    },
+    {
+      "route": "/api/notifications",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms"
+    },
+    {
+      "route": "/api/notifications",
+      "method": "POST",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms"
+    },
+    {
+      "route": "/api/org/delete",
+      "method": "POST",
+      "auth": "session",
+      "roles": [
+        "owner"
+      ],
+      "scope": "group"
+    },
+    {
+      "route": "/api/orgs",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "own",
+      "note": "The groups this person belongs to."
+    },
+    {
+      "route": "/api/orgs",
+      "method": "POST",
+      "auth": "session",
+      "roles": "any",
+      "scope": "own",
+      "note": "Not for sample guests."
+    },
+    {
+      "route": "/api/orgs/switch",
+      "method": "POST",
+      "auth": "session",
+      "roles": "any",
+      "scope": "own",
+      "note": "Only to a group this person belongs to."
+    },
+    {
+      "route": "/api/outbox",
+      "method": "GET",
+      "auth": "session",
+      "roles": [
+        "owner",
+        "admin"
+      ],
+      "scope": "group"
+    },
+    {
+      "route": "/api/outbox",
+      "method": "POST",
+      "auth": "session",
+      "roles": "any",
+      "scope": "group",
+      "note": "Anyone may save a draft. Sending to an address: owner, admin or GM of a real group, under a daily limit (tests/mail-guard.test.ts)."
+    },
+    {
+      "route": "/api/page/daily",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms",
+      "roomParam": "room"
+    },
+    {
+      "route": "/api/page/daily",
+      "method": "POST",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms"
+    },
+    {
+      "route": "/api/page/daily",
+      "method": "DELETE",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms"
+    },
+    {
+      "route": "/api/page/daily/day",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms",
+      "roomParam": "room"
+    },
+    {
+      "route": "/api/page/daily/notes",
+      "method": "POST",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms"
+    },
+    {
+      "route": "/api/page/meeting",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms",
+      "roomParam": "room"
+    },
+    {
+      "route": "/api/page/meeting",
+      "method": "POST",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms"
+    },
+    {
+      "route": "/api/page/portfolio",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms"
+    },
+    {
+      "route": "/api/page/service",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms",
+      "roomParam": "roomId"
+    },
+    {
+      "route": "/api/page/service/cut",
+      "method": "POST",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms"
+    },
+    {
+      "route": "/api/page/staff",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms",
+      "roomParam": "room",
+      "note": "Names only for owner, admin and GM."
+    },
+    {
+      "route": "/api/page/staff/coach",
+      "method": "POST",
+      "auth": "session",
+      "roles": [
+        "owner",
+        "admin",
+        "gm"
+      ],
+      "scope": "rooms"
+    },
+    {
+      "route": "/api/page/staffing",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms",
+      "roomParam": "roomId"
+    },
+    {
+      "route": "/api/page/today",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms",
+      "roomParam": "room"
+    },
+    {
+      "route": "/api/page/today",
+      "method": "POST",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms"
+    },
+    {
+      "route": "/api/page/today/live",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms",
+      "roomParam": "room"
+    },
+    {
+      "route": "/api/page/today/live",
+      "method": "POST",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms"
+    },
+    {
+      "route": "/api/page/week",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms",
+      "roomParam": "room"
+    },
+    {
+      "route": "/api/page/week/plan",
+      "method": "POST",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms"
+    },
+    {
+      "route": "/api/sous",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms",
+      "roomParam": "room"
+    },
+    {
+      "route": "/api/sous",
+      "method": "POST",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms"
+    },
+    {
+      "route": "/api/staff",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "group",
+      "note": "Connection status; never the token."
+    },
+    {
+      "route": "/api/staff",
+      "method": "POST",
+      "auth": "session",
+      "roles": [
+        "owner"
+      ],
+      "scope": "group"
+    },
+    {
+      "route": "/api/state",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms",
+      "note": "Staff names redacted for a floor manager."
+    },
+    {
+      "route": "/api/tasks",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms"
+    },
+    {
+      "route": "/api/tasks",
+      "method": "POST",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms"
+    },
+    {
+      "route": "/api/tasks/[id]",
+      "method": "POST",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms"
+    },
+    {
+      "route": "/api/team",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "group",
+      "note": "Pending invites only for owner and admin."
+    },
+    {
+      "route": "/api/team/invites",
+      "method": "POST",
+      "auth": "session",
+      "roles": [
+        "owner",
+        "admin"
+      ],
+      "scope": "group"
+    },
+    {
+      "route": "/api/team/invites/[id]/revoke",
+      "method": "POST",
+      "auth": "session",
+      "roles": [
+        "owner",
+        "admin"
+      ],
+      "scope": "group"
+    },
+    {
+      "route": "/api/team/members/[userId]",
+      "method": "POST",
+      "auth": "session",
+      "roles": [
+        "owner",
+        "admin"
+      ],
+      "scope": "group"
+    },
+    {
+      "route": "/api/team/members/[userId]/remove",
+      "method": "POST",
+      "auth": "session",
+      "roles": "any",
+      "scope": "group",
+      "note": "Owner or admin; anyone may remove themselves."
+    },
+    {
+      "route": "/api/toast",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "group",
+      "note": "Connection status; never the secret."
+    },
+    {
+      "route": "/api/toast/check",
+      "method": "POST",
+      "auth": "session",
+      "roles": [
+        "owner"
+      ],
+      "scope": "group"
+    },
+    {
+      "route": "/api/toast/connect",
+      "method": "POST",
+      "auth": "session",
+      "roles": [
+        "owner"
+      ],
+      "scope": "group"
+    },
+    {
+      "route": "/api/toast/disconnect",
+      "method": "POST",
+      "auth": "session",
+      "roles": [
+        "owner"
+      ],
+      "scope": "group"
+    },
+    {
+      "route": "/api/toast/recheck",
+      "method": "POST",
+      "auth": "session",
+      "roles": [
+        "owner",
+        "admin"
+      ],
+      "scope": "group"
+    },
+    {
+      "route": "/api/windows",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms"
+    },
+    {
+      "route": "/api/windows",
+      "method": "POST",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms"
+    },
+    {
+      "route": "/api/windows/[id]/stop",
+      "method": "POST",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms"
+    }
+  ]
+}

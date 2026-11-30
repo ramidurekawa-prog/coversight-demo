@@ -128,11 +128,15 @@ export async function runJob(db: Db, job: JobName, { orgId, trigger = 'schedule'
 
 /** The System screen: last runs per job for this org, and the latest snapshots. */
 export async function jobStatus(db: Db, orgId: string, roomScope: string[] | null = null) {
-  const runs = await db.select().from(jobRuns).where(sql`${jobRuns.orgId} = ${orgId} or ${jobRuns.orgId} is null`).orderBy(desc(jobRuns.startedAt)).limit(60);
+  const all = await db.select().from(jobRuns).where(sql`${jobRuns.orgId} = ${orgId} or ${jobRuns.orgId} is null`).orderBy(desc(jobRuns.startedAt)).limit(60);
   const snaps = await db.select().from(snapshots).where(roomScope ? and(eq(snapshots.orgId, orgId), inArray(snapshots.roomId, roomScope)) : eq(snapshots.orgId, orgId));
+  // What a run found (invoice totals, other rooms' counts, platform-wide cleanup counts) is for the
+  // people who run the group. A room-level person, and anyone looking at a run that covered every
+  // group, sees that it ran and whether it worked, nothing more.
+  const shown = all.map((r) => (roomScope || r.orgId == null ? { ...r, detail: null } : r));
   return {
-    jobs: Object.entries(JOBS).map(([k, j]) => ({ job: k, ...j, last: runs.find((r) => r.job === k) ?? null })),
-    runs: runs.slice(0, 30),
+    jobs: Object.entries(JOBS).map(([k, j]) => ({ job: k, ...j, last: shown.find((r) => r.job === k) ?? null })),
+    runs: shown.slice(0, 30),
     snapshots: Object.fromEntries(snaps.map((s) => [`${s.roomId}:${s.kind}`, { ...s }])),
   };
 }
