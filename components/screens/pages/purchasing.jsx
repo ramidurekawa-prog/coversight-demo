@@ -3,9 +3,9 @@
 import * as React from 'react';
 import { Icon } from '../../kit';
 import { engine, useEngine } from '../../engine';
-import { useCv, cvMoney, CV_D, CV_DS, CV_ROOM, CV_INVOICES, CV_PRICE_LEG, CV_MIX_LEG, Money, cvScale } from '../core';
+import { useCv, cvMoney, CV_D, CV_ROOM, CV_INVOICES, CV_PRICE_LEG, CV_MIX_LEG, Money, cvScale } from '../core';
 import { fixTask } from '../../../lib/data/page/summary.js';
-import { AllGood, Bars, Chip, LeverPage, MoveCard, Notes, Seg, SeeWhy, leverStyles as s, useLevers } from '../lever';
+import { AllGood, Bars, BigFig, Call, Key, LeverPage, Notes, leverStyles as s, useLevers } from '../lever';
 
 /* ================================================================ Supplier prices
  * Every invoice line split into the part the supplier did (the price) and the
@@ -57,104 +57,85 @@ function CvPurchasing() {
   const cv = useCv();
   const eng = useEngine();
   const lever = useLevers()('purchasing');
-  const [view, setView] = React.useState('who');
   const [open, setOpen] = React.useState(false);
+  React.useEffect(() => { setOpen(false); }, [CV_D.id]);
   const before = CV_INVOICES.reduce((t, r) => t + r.p0 * r.q0, 0);
   const after = CV_INVOICES.reduce((t, r) => t + r.p1 * r.q1, 0);
   const rows = [...CV_INVOICES].sort((a, b) => b.priceLeg - a.priceLeg);
   const risers = rows.filter((r) => r.priceLeg > 0.5);
   const calls = risers.slice(0, 2);
   const drafts = calls.map(vendorEmail);
-  const top = risers[0];
   const max = Math.max(1, ...risers.map((r) => r.priceLeg));
   const fix = lever?.fix;
   const names = [...new Set(calls.map((r) => r.vendor))];
-  const rooms = Object.keys(CV_DS.rooms).length;
   const sampleLines = CV_D.room.fromToast && !CV_D.inputs.invoices;
 
   const draft = async () => {
     setOpen(true);
     if (eng.mode === 'server') await Promise.all(drafts.map((d) => engine.draftEmail({ kind: 'vendor', subject: d.subject, body: d.body }).catch(() => null)));
     if (fix) { const t = fixTask(fix); await engine.createTask(t.approvalId, { title: t.title, system: t.system || 'Coversight', diff: t.diff }); }
-    cv.toast(`${drafts.length === 1 ? 'Email' : 'Emails'} ready for ${names.join(' and ')}. Open ${drafts.length === 1 ? 'it' : 'each'} in your email to send. It’s on Today until the next invoices show the price.`);
+    cv.toast(`Written. Open ${drafts.length === 1 ? 'it' : 'each one'} below to send from your own email.`);
   };
 
   const raised = CV_D.inv.byVendor.filter((v) => v.leg > 0.5);
   const title = !raised.length ? 'Supplier prices held steady these 4 weeks'
     : raised.length === 1 ? `${raised[0].vendor} raised their prices`
-    : `${raised[0].vendor} and ${raised.length - 1} other supplier${raised.length === 2 ? '' : 's'} raised their prices`;
+    : `${raised.length} suppliers raised their prices`;
+  const items = calls.map((r) => r.item.split(',')[0].toLowerCase());
   return (
     <LeverPage name="Supplier prices" lever={lever} title={title}
-      chips={<>
-        {lever?.good && <Chip tone="good" icon="CircleCheck">{lever.good.text}</Chip>}
-        {sampleLines && <Chip tone="warn" icon="FileSpreadsheet">Sample invoice lines until you add your own</Chip>}
-      </>}
-      move={calls.length ? (
-        <MoveCard page="purchasing" fix={fix || null} title={`Ask ${names.join(' and ')} for the old price back`}
-          why={`${calls.map((r) => `${r.item} went up ${r.pct.toFixed(1)}%`).join(' and ')}. The emails are written from your invoices; you only have to send them.`}
-          aim="The stake assumes about 60% of an increase comes back. It only counts once the next invoices show the lower price."
-          cta={drafts.length === 1 ? 'Write the email' : `Write ${drafts.length === 2 ? 'both' : 'the'} emails`} icon="Mail" onAct={draft}>
-          {(done) => (done || open) && (
-            <div className={s.drafts}>
-              {drafts.map((d) => (
-                <details key={d.vendor} className={s.draft}>
-                  <summary>{d.vendor}: {d.subject}</summary>
-                  <pre>{d.body}</pre>
-                  <a className="btn btn-secondary btn-sm" href={`mailto:?subject=${encodeURIComponent(d.subject)}&body=${encodeURIComponent(d.body)}`}><Icon name="Mail" size={14} /> Open in your email</a>
-                </details>
-              ))}
-              <span className={s.small}>These open in your own email, so you choose who they go to.</span>
-            </div>
-          )}
-        </MoveCard>
-      ) : (
-        <AllGood title="No supplier raised a price" body="Every invoice line is at or under the price from 4 weeks ago. The same check runs on each new invoice." />
-      )}
+      call={calls.length
+        ? <Call page="purchasing" fix={fix || null} title={`Ask for the old price back on ${items.join(' and ')}`}
+            line={`The ${drafts.length === 1 ? 'email is' : 'emails are'} already written from your invoices. You just send ${drafts.length === 1 ? 'it' : 'them'}.`}
+            cta={drafts.length === 1 ? 'Write the email' : 'Write both emails'} icon="Mail" onAct={draft}
+            after={open && (
+              <div className={s.drafts}>
+                {drafts.map((d) => (
+                  <details key={d.vendor} className={s.draft}>
+                    <summary>To {d.vendor}: {d.subject}</summary>
+                    <pre>{d.body}</pre>
+                    <a className="btn btn-secondary btn-sm" href={`mailto:?subject=${encodeURIComponent(d.subject)}&body=${encodeURIComponent(d.body)}`}><Icon name="Mail" size={14} /> Open in your email</a>
+                  </details>
+                ))}
+              </div>
+            )} />
+        : <AllGood title="No supplier raised a price" line="The same check runs on every new invoice." />}
+      picTitle="What went up" picSub="Extra paid in the last 4 weeks because the price rose"
       picture={<>
-        <div className={s.picHead}>
-          <Seg value={view} onChange={setView} options={[['who', 'What went up', 'Truck'], ['bridge', 'Where the money went', 'ChartColumn']]} />
-          <span className={s.small}>Last 4 weeks against the 4 before</span>
-        </div>
-        {view === 'who' ? (
-          <>
-            <p className={s.picLead}>{top ? <><b className={s.badWord}>{top.vendor}</b> raised {top.item.toLowerCase()} {top.pct.toFixed(1)}%: {cvMoney(top.p0, { cents: true })} to {cvMoney(top.p1, { cents: true })} per {top.unit}.</> : <><b className={s.okWord}>Nothing went up.</b></>}</p>
-            <Bars label="Extra paid because the price went up, by item"
-              rows={risers.slice(0, 5).map((r) => ({ key: r.item, label: r.item, sub: `${r.vendor} · up ${r.pct.toFixed(1)}%`, frac: r.priceLeg / max, text: cvMoney(Math.round(r.priceLeg), { sign: true }), tone: 'bad' }))}
-              note={risers.length > 5 ? `The 5 biggest of ${risers.length} items that went up. Dollars are the extra paid in 4 weeks at the new price.` : 'Dollars are the extra paid in 4 weeks at the new price.'} />
-          </>
-        ) : (
-          <>
-            <p className={s.picLead}>Suppliers added <Money id="price-leg"><b>{cvMoney(Math.round(CV_PRICE_LEG))}</b></Money>. {CV_MIX_LEG < 0 ? `You bought a little less, which took off ${cvMoney(Math.round(-CV_MIX_LEG))}.` : `You bought a little more, which added ${cvMoney(Math.round(CV_MIX_LEG))}.`}</p>
-            <Bridge before={before} after={after} />
-          </>
-        )}
-      </>}>
-      <SeeWhy hint={`All ${CV_INVOICES.length} invoice lines, the suppliers’ part and yours`}>
-        <div className="cv-tablewrap" tabIndex={0} role="group" aria-label="Scrollable table" style={{ maxHeight: 460, overflowY: 'auto' }}>
-          <table className="cv-table">
-            <thead><tr><th>Item</th><th>Supplier</th><th className="r">Price before</th><th className="r">Now</th><th className="r">Change</th><th className="r">Supplier’s part</th><th className="r">Your part</th></tr></thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.item}>
-                  <td style={{ fontWeight: 600 }}>{r.item} <span className="cv-xs cv-faint">per {r.unit}</span></td>
-                  <td>{r.vendor}</td>
-                  <td className="r">{cvMoney(r.p0, { cents: true })}</td>
-                  <td className="r">{cvMoney(r.p1, { cents: true })}</td>
-                  <td className={`r ${r.pct > 0.05 ? 'cv-down' : r.pct < -0.05 ? 'cv-up' : ''}`}>{Math.abs(r.pct) < 0.05 ? '−' : (r.pct > 0 ? '▲ ' : '▼ ') + Math.abs(r.pct).toFixed(1) + '%'}</td>
-                  <td className="r">{cvMoney(Math.round(r.priceLeg), { sign: true })}</td>
-                  <td className="r">{cvMoney(Math.round(r.mixLeg), { sign: true })}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <Notes>
-          <li>Unmarked numbers come from your own invoices: {CV_INVOICES.length} lines from {new Set(CV_INVOICES.map((r) => r.vendor)).size} suppliers.</li>
-          <li>The supplier’s part is the price change on what you bought. Your part is buying more or less at the old price. The two always add up to the total.</li>
-          {rooms > 1 && <li>Supplier prices are usually one contract for the whole group, so the same increases land in your other rooms. Switch rooms at the top to see each one’s share.</li>}
-          <li>{sampleLines ? 'Your POS doesn’t carry invoices, so these lines are the sample’s, scaled to your sales. ' : 'New invoices? '}<button className="cv-link" onClick={() => cv.go('inputs', { kind: 'invoices' })}>Add invoice lines</button></li>
-        </Notes>
-      </SeeWhy>
+        {lever?.big && <BigFig value={lever.big.value} label="extra paid to suppliers in 4 weeks" claim={lever.big.claim} tone={CV_PRICE_LEG > 0.5 ? 'bad' : 'good'} />}
+        {risers.length > 0 && <Bars label="Extra paid because the price went up, by item" rows={risers.slice(0, 5).map((r) => ({ key: r.item, label: r.item.split(',')[0], frac: r.priceLeg / max, text: cvMoney(Math.round(r.priceLeg), { sign: true }), tone: 'bad' }))} />}
+        {risers.length > 0 && <Key items={[['bad', `Price went up (${Math.min(5, risers.length)} biggest of ${risers.length})`]]} />}
+      </>}
+      detailHint={`Where the money went, all ${CV_INVOICES.length} invoice lines`}>
+      <div>
+        <h4 className={s.whyH}>Where the money went</h4>
+        <p className={s.small}>Suppliers added <Money id="price-leg"><b>{cvMoney(Math.round(CV_PRICE_LEG))}</b></Money>. {CV_MIX_LEG < 0 ? `You bought a little less, which took off ${cvMoney(Math.round(-CV_MIX_LEG))}.` : `You bought a little more, which added ${cvMoney(Math.round(CV_MIX_LEG))}.`}</p>
+        <Bridge before={before} after={after} />
+      </div>
+      <div className="cv-tablewrap" tabIndex={0} role="group" aria-label="Scrollable table" style={{ maxHeight: 460, overflowY: 'auto' }}>
+        <table className="cv-table">
+          <thead><tr><th>Item</th><th>Supplier</th><th className="r">Price before</th><th className="r">Now</th><th className="r">Change</th><th className="r">Supplier’s part</th><th className="r">Your part</th></tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.item}>
+                <td style={{ fontWeight: 600 }}>{r.item} <span className="cv-xs cv-faint">per {r.unit}</span></td>
+                <td>{r.vendor}</td>
+                <td className="r">{cvMoney(r.p0, { cents: true })}</td>
+                <td className="r">{cvMoney(r.p1, { cents: true })}</td>
+                <td className={`r ${r.pct > 0.05 ? 'cv-down' : r.pct < -0.05 ? 'cv-up' : ''}`}>{Math.abs(r.pct) < 0.05 ? '−' : (r.pct > 0 ? '▲ ' : '▼ ') + Math.abs(r.pct).toFixed(1) + '%'}</td>
+                <td className="r">{cvMoney(Math.round(r.priceLeg), { sign: true })}</td>
+                <td className="r">{cvMoney(Math.round(r.mixLeg), { sign: true })}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <Notes>
+        {calls.map((r) => <li key={r.item}>{r.vendor}: {r.item} went from {cvMoney(r.p0, { cents: true })} to {cvMoney(r.p1, { cents: true })} per {r.unit} (up {r.pct.toFixed(1)}%).</li>)}
+        {fix && <li>What it could add assumes about 60% of an increase comes back. It only counts once the next invoices show the lower price.</li>}
+        <li>The supplier’s part is the price change on what you bought. Your part is buying more or less at the old price. The two always add up to the total.</li>
+        <li>{sampleLines ? 'Your POS doesn’t carry invoices, so these lines are the sample’s, scaled to your sales. ' : `${CV_INVOICES.length} invoice lines from ${new Set(CV_INVOICES.map((r) => r.vendor)).size} suppliers. `}<button className="cv-link" onClick={() => cv.go('inputs', { kind: 'invoices' })}>Add invoice lines</button></li>
+      </Notes>
     </LeverPage>
   );
 }

@@ -136,6 +136,9 @@ export function PageAgent(props) {
   return <PageAgentLine {...props} />;
 }
 
+/** Pages whose first part is already Coversight's call. */
+const LEADS_WITH_CALL = new Set(['channels', 'controls', 'purchasing', 'inventory', 'labour']);
+
 function PageAgentLine({ page, role: shellRole = 'owner', onOpen }) {
   const eng = useEngine();
   const role = sousRole(eng.mode === 'server' ? eng.viewer?.role : shellRole);
@@ -167,6 +170,8 @@ function PageAgentLine({ page, role: shellRole = 'owner', onOpen }) {
 
   // Lever Check already leads with its own "Fix this first": one voice, one first move.
   if (page === 'summary') return null;
+  // The lever pages open on Coversight's own call, so the strip would say it twice.
+  if (LEADS_WITH_CALL.has(page)) return null;
   if (!read.lead && !read.move) return null;
   const { move } = read;
   const warn = move?.source === 'noticed' || read.noticed.some((n) => n.tone === 'warn');
