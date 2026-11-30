@@ -202,6 +202,9 @@ export const testWindows = pgTable(
     lowCents: integer('low_cents'),
     pointCents: integer('point_cents'),
     method: text('method'),
+    /** What a closed window found (verified, inconclusive, no_effect, guardrail_failed), apart from its lifecycle status; and, while it waits, why. */
+    verdict: text('verdict'),
+    verdictReason: text('verdict_reason'),
     day: integer('day').notNull().default(0),
     userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
     createdAt: at('created_at').notNull().defaultNow(),
