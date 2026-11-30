@@ -18,12 +18,12 @@ import { RefreshNote, approveStaffing, useCanApprove, useCoveredCalls, useStaffi
 import { Yesterday } from './today.last';
 import { applyScenario, useLayout } from './today.layout';
 import {
-  ActionCard, comingSoon, QueueTable, ComparePanel, CustomizePanel, dueFor, FeedsPanel, frameFor, handledOf, HandledPanel, Locations, Receipt, ResultsPanel,
+  ActionCard, comingSoon, ComparePanel, CustomizePanel, dueFor, FeedsPanel, frameFor, handledOf, HandledPanel, Locations, Receipt, ResultsPanel,
   FontPicker, ScenarioBar, Status, ThemePicker, TilePanel, Tiles, tileData,
 } from './today.parts';
 import { Panel, ReviewPanel } from './today.review';
 import { Editor } from './inputs-editor';
-import { HandledAside, HandledBoard } from '../handled';
+import { HandledAside, HandledBoard, NeedsYou } from '../handled';
 import { handledBoard } from '../../../lib/ai/handled';
 import { useTodayFont, useTodayTheme } from './today.themes';
 import s from './today.module.css';
@@ -454,14 +454,8 @@ function CvToday() {
       <Tiles ids={layout.metrics} tiles={tiles} onOpen={setTileOpen} />
 
       <div className={s.split}>
-        <QueueTable
-          items={[
-            ...opps,
-            ...waiting.map((q) => ({ ...q, waitingOn: byId(q.blockedBy)?.title || null })),
-            ...withOthers.map(({ q, a }) => ({ ...q, blocked: true, waitingOn: `${assigneeLabel(a.to, d.profile, a.name)}${q.staffing?.state === 'act' ? ' to approve' : ''}${a.ack ? ' · seen' : ' · not seen yet'}` })),
-            ...fixes,
-          ]}
-          cards={cards} view={view} profile={d.profile} onOpen={setReview} />
+        {/* What needs a yes, after the lead card: one line each, at most five asks in all (lib/ai/handled.js). */}
+        <NeedsYou items={board.you.filter((i) => i.cardId !== lead?.id).slice(0, lead ? 4 : 5)} more={board.counts.you - Math.min(board.counts.you, 5)} onOpen={setReview} />
         <aside className={s.rail} aria-label="Activity and results">
           {/* Everything Coversight is handling, as one pipeline (lib/ai/handled.js). */}
           <HandledBoard compact board={board} onOpen={(i) => setReview(i.cardId)} onDetails={() => setHandledOpen(true)}

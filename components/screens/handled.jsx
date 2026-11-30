@@ -16,6 +16,7 @@ import { Claim } from './core';
 import s from './handled.module.css';
 
 const STEP_ICON = ['Search', 'CircleCheck', 'Wrench', 'FlaskConical', 'BadgeCheck'];
+const AREA_ICON = { labor: 'Users', data: 'Database', stock: 'Package', comps: 'ShieldCheck', menu: 'UtensilsCrossed', delivery: 'Bike' };
 const LEVER_ICON = {
   Labour: 'Users', Menu: 'UtensilsCrossed', Purchasing: 'Truck', Inventory: 'Package',
   Controls: 'ShieldCheck', Throughput: 'Armchair', Kitchen: 'ChefHat', Channels: 'Bike',
@@ -45,7 +46,7 @@ export function Track({ step, progress = null }) {
 function IssueLine({ i, onOpen }) {
   const body = (
     <>
-      <Icon name={LEVER_ICON[i.lever] || 'ListChecks'} size={16} className={s.lever} />
+      <Icon name={LEVER_ICON[i.lever] || AREA_ICON[i.area] || 'ListChecks'} size={16} className={s.lever} />
       <span className={s.text}>
         <span className={s.title}>{i.title}</span>
         <span className={s.sub}>{i.owner !== 'Coversight' && i.owner !== 'You' ? `${i.owner} · ` : ''}{i.doing}</span>
@@ -121,5 +122,34 @@ export function HandledAside({ soon = [], confirmed = null, onResults, onGo }) {
         </button>
       )}
     </>
+  );
+}
+
+/**
+ * "Needs you": the asks after the lead card, one line each (what, one figure
+ * with its claim, a due-today tag) and one tap to open it in place.
+ * @param {{ items: any[], more?: number, onOpen: (cardId: string) => void }} props
+ */
+export function NeedsYou({ items, more = 0, onOpen }) {
+  const id = React.useId();
+  if (!items.length) return null;
+  return (
+    <section className={s.needs} aria-labelledby={`${id}-h`}>
+      <h2 id={`${id}-h`} className={s.h}>Also needs you <span className={s.badge}>{items.length + more}</span></h2>
+      <ul className={s.needList}>
+        {items.map((i) => (
+          <li key={i.id}>
+            <button type="button" className={s.needRow} onClick={() => onOpen(i.cardId)} aria-haspopup="dialog">
+              <Icon name={LEVER_ICON[i.lever] || AREA_ICON[i.area] || 'ListChecks'} size={18} className={s.lever} />
+              <span className={s.title}>{i.title}</span>
+              {i.due === 'today' && <span className={s.due}><Icon name="Clock" size={13} />Today</span>}
+              <IssueMoney m={i.money} />
+              <Icon name="ChevronRight" size={16} className={s.chev} />
+            </button>
+          </li>
+        ))}
+      </ul>
+      {more > 0 && <p className={s.moreNote}>+{more} more once these are done</p>}
+    </section>
   );
 }
