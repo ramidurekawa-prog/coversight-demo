@@ -57,7 +57,7 @@ function IssueLine({ i, onOpen }) {
   );
   return (
     <li className={s.line}>
-      {onOpen && i.cardId ? <button type="button" className={s.lineBtn} onClick={() => onOpen(i)}>{body}</button> : <div className={s.lineBtn}>{body}</div>}
+      {onOpen ? <button type="button" className={s.lineBtn} onClick={() => onOpen(i)}>{body}</button> : <div className={s.lineBtn}>{body}</div>}
     </li>
   );
 }

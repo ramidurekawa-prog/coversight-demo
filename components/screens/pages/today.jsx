@@ -18,13 +18,13 @@ import { RefreshNote, approveStaffing, useCanApprove, useCoveredCalls, useStaffi
 import { Yesterday } from './today.last';
 import { applyScenario, useLayout } from './today.layout';
 import {
-  ActionCard, comingSoon, ComparePanel, CustomizePanel, dueFor, FeedsPanel, frameFor, handledOf, HandledPanel, Locations, Receipt, ResultsPanel,
+  ActionCard, comingSoon, IssuePanel, ComparePanel, CustomizePanel, dueFor, FeedsPanel, frameFor, handledOf, HandledPanel, Locations, Receipt, ResultsPanel,
   FontPicker, ScenarioBar, Status, ThemePicker, TilePanel, Tiles, tileData,
 } from './today.parts';
 import { Panel, ReviewPanel } from './today.review';
 import { Editor } from './inputs-editor';
-import { HandledAside, HandledBoard, NeedsYou } from '../handled';
-import { handledBoard } from '../../../lib/ai/handled';
+import { HandledAside, HandledBoard, IssueMoney, NeedsYou, Track } from '../handled';
+import { handledBoard, TRACK } from '../../../lib/ai/handled';
 import { useTodayFont, useTodayTheme } from './today.themes';
 import s from './today.module.css';
 
@@ -262,6 +262,7 @@ function CvToday() {
   const [receipt, setReceipt] = React.useState(null); // what just happened, and what's next
   const [handledOpen, setHandledOpen] = useSticky(`today-handled:${CV_D.id}`, false); // stays open while clock-ins are saved in it
   const [comparing, setComparing] = React.useState(false);
+  const [issue, setIssue] = React.useState(null); // a pipeline item that isn't one of today's cards, opened in place
   const { theme, pick: pickTheme } = useTodayTheme(tools);
   const { font, pick: pickFont } = useTodayFont(tools);
   const dense = useDense();
@@ -458,7 +459,7 @@ function CvToday() {
         <NeedsYou items={board.you.filter((i) => i.cardId !== lead?.id).slice(0, lead ? 4 : 5)} more={board.counts.you - Math.min(board.counts.you, 5)} onOpen={setReview} />
         <aside className={s.rail} aria-label="Activity and results">
           {/* Everything Coversight is handling, as one pipeline (lib/ai/handled.js). */}
-          <HandledBoard compact board={board} onOpen={(i) => setReview(i.cardId)} onDetails={() => setHandledOpen(true)}
+          <HandledBoard compact board={board} onOpen={(i) => (i.cardId ? setReview(i.cardId) : setIssue(i))} onDetails={() => setHandledOpen(true)}
             aside={<HandledAside soon={soonItems} confirmed={res.confirmed} onResults={() => setResOpen('confirmed')} onGo={cv.go} />} />
         </aside>
       </div>
@@ -505,6 +506,7 @@ function CvToday() {
           steps={roomTasks.some((t) => t.status === 'open' || t.status === 'mismatch' || t.status === 'done') ? <TasksPanel /> : null}
           decided={<Decided cards={cards} view={view} history={history} tz={tz} busy={busy} own={own} onUndo={undo} onReset={reset} />} />
       )}
+      {issue && <IssuePanel i={issue} Track={Track} Money={IssueMoney} trackNames={TRACK} onClose={() => setIssue(null)} onGo={issue.page ? (p) => { setIssue(null); cv.go(p); } : undefined} />}
       {comparing && (
         <ComparePanel theme={theme} onPick={pickTheme} onClose={() => setComparing(false)} metric={tiles[layout.metrics[0]]}
           lead={leadFrame?.problem} worth={leadW?.figure ? `${leadW.figure} ${leadW.unit || ''}`.trim() : null} />

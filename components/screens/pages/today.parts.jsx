@@ -963,3 +963,22 @@ export function ComparePanel({ theme, onPick, onClose, metric, lead, worth }) {
     </Panel>
   );
 }
+
+/** One thing Coversight is handling, opened in place: where it is on the track, its figure, what's next. */
+export function IssuePanel({ i, onClose, onGo, Track, Money, trackNames }) {
+  return (
+    <Panel label={i.title} onClose={onClose}>
+      <PanelTop over={i.label} title={i.title} onClose={onClose} />
+      <div className={s.panelBody}>
+        <div className={s.issueTrack}>
+          <Track step={i.step} progress={i.progress} />
+          <span className={s.issueSteps}>{trackNames.map((t, k) => <span key={t} className={k === i.step ? s.issueStepNow : undefined}>{t}</span>)}</span>
+        </div>
+        {i.money && <div className={s.issueMoney}><Money m={i.money} /></div>}
+        <p className={s.issueDoing}><Icon name="Hourglass" size={15} />{i.doing}</p>
+        {i.held && <p className={s.issueHeld}><Icon name="Lock" size={15} />{i.held}</p>}
+        {i.page && onGo && <Button variant="secondary" onClick={() => onGo(i.page)}>See the details<Icon name="ArrowRight" size={15} /></Button>}
+      </div>
+    </Panel>
+  );
+}
