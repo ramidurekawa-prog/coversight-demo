@@ -102,7 +102,8 @@ export function GuestsChart({ L, sel, onSel, staffAt, usual, refWord = 'usual' }
           onMouseEnter={() => setHover(k)} onClick={() => onSel(L.start + k * SLOT_MIN)} />)}
       </svg>
       <div className="cv-legend">
-        <span><i className={s.swServed} />Guests served</span>
+        <span><i className={s.swServed} /><b>Now</b> guests served</span>
+        {cutX != null && <span><i className={s.swCallLine} /><b>Coversight’s call</b> 1 home at {short(L.at)}</span>}
         {L.now < n && <span><i className={s.swExpected} />Expected finish</span>}
         <span><i className={s.swUsual} />{usual}</span>
         {L.now < n && <span><i className={s.swBand} />Likely finish range</span>}
@@ -114,16 +115,18 @@ export function GuestsChart({ L, sel, onSel, staffAt, usual, refWord = 'usual' }
 /**
  * A service hour by hour, three ways:
  *  covers: a usual night (bars) and the busiest recent week (outline), with your count if you typed one;
- *  staff:  servers usually on (bars) against servers needed for the busiest week (tick); short is red, spare amber;
- *  perf:   guests per server each hour against the room's own average.
+ *  staff:  servers usually on (bars; tonight's own count is the Forecast tab's); Coversight's call (dashed outline, the plan's one cut); the target,
+ *          servers needed (tick); short is red, spare amber;
+ *  perf:   usual guests per server each hour; Coversight's call (ring, after the cut); the target, the room's usual pace.
  * @param {{ rows: any[], mode: 'covers' | 'staff' | 'perf', sel: number | null, onSel: (hour: number) => void, cutFrom?: number | null, rate?: number | null, nowHour?: number | null, live?: Record<number, number> | null }} p
  */
 export function HourChart({ rows, mode, sel, onSel, cutFrom = null, rate = null, nowHour = null, live = null, cc = false }) {
   const [ref, W] = useWidth();
   const H = W < 560 ? 230 : 270, P = { l: 40, r: 16, t: 26, b: 34 };
   const val = (r) => (mode === 'covers' ? r.usual : mode === 'staff' ? Math.round(r.servers) : r.perServer ?? 0);
-  const tops = rows.map((r) => (mode === 'covers' ? Math.max(r.busiest, live?.[r.hour] ?? 0) : mode === 'staff' ? Math.max(Math.round(r.servers), r.need) : Math.max(r.perServer ?? 0, rate ?? 0)));
-  const top = Math.max(mode === 'staff' ? 4 : 5, ...tops) * 1.15;
+  const tops = rows.map((r) => (mode === 'covers' ? Math.max(r.busiest, live?.[r.hour] ?? 0) : mode === 'staff' ? Math.max(Math.round(r.servers), r.need) : Math.max(r.perServer ?? 0, rate ?? 0, r.changed ? r.callPerServer ?? 0 : 0)));
+  const called = rows.some((r) => r.changed);
+  const top = Math.max(mode === 'staff' ? 4 : 5, ...tops) * (mode === 'perf' ? 1.25 : 1.15);
   const n = rows.length;
   const bw = (W - P.l - P.r) / Math.max(1, n);
   const y = cvScale(0, top, H - P.b, P.t);
@@ -140,10 +143,6 @@ export function HourChart({ rows, mode, sel, onSel, cutFrom = null, rate = null,
     <div ref={ref} className={s.chartBox}>
       <svg className={`cv-chart ${s.chart}`} viewBox={`0 0 ${W} ${H}`} width={W} height={H} role="img" tabIndex={0} onKeyDown={onKey} onMouseLeave={() => setHover(null)} aria-label={`${label}. Arrow keys pick an hour.`}>
         {yTicks.map((v) => <g key={v}><line className="grid" x1={P.l} x2={W - P.r} y1={y(v)} y2={y(v)} /><text x={P.l - 8} y={y(v) + 4} textAnchor="end">{v}</text></g>)}
-        {mode === 'perf' && rate != null && <>
-          <line x1={P.l} x2={W - P.r} y1={y(rate)} y2={y(rate)} stroke="var(--fg-1)" strokeDasharray="5 4" />
-          <text x={W - P.r} y={y(rate) - 6} textAnchor="end" style={{ fill: 'var(--fg-1)', fontWeight: 600 }}>your average {rate.toFixed(1)}</text>
-        </>}
         {rows.map((r, k) => {
           const x0 = P.l + k * bw, w = Math.min(64, bw * 0.56), cx = x0 + bw / 2;
           const v = val(r);
@@ -155,18 +154,25 @@ export function HourChart({ rows, mode, sel, onSel, cutFrom = null, rate = null,
               <rect x={x0 + 2} y={P.t - 18} width={bw - 4} height={H - P.t - P.b + 18} rx="8" fill={picked ? 'var(--cv-selected-bg)' : cut ? 'var(--surface-sunken)' : 'transparent'} />
               {mode === 'covers' && <rect x={cx - w / 2} y={y(r.busiest)} width={w} height={y(0) - y(r.busiest)} rx="6" fill="none" stroke="var(--fg-3)" strokeDasharray="4 3" />}
               <rect x={cx - w / 2} y={y(v)} width={w} height={Math.max(0, y(0) - y(v))} rx="6" fill={fill} opacity={mode === 'staff' ? 0.9 : 0.85} />
+              {mode === 'staff' && r.changed && <rect x={cx - w / 2 - 3} y={y(r.call)} width={w + 6} height={Math.max(0, y(0) - y(r.call))} rx="7" fill="none" stroke="var(--primary-active)" strokeWidth="2.5" strokeDasharray="6 4" />}
+              {mode === 'perf' && r.changed && r.callPerServer != null && <circle cx={cx} cy={y(r.callPerServer)} r="6.5" fill="var(--surface)" stroke="var(--primary-active)" strokeWidth="3" />}
               {mode === 'staff' && <line x1={cx - w / 2 - 6} x2={cx + w / 2 + 6} y1={y(r.need)} y2={y(r.need)} stroke="var(--fg-1)" strokeWidth="3" strokeLinecap="round" />}
               {mode === 'covers' && live?.[r.hour] != null && <circle cx={cx} cy={y(live[r.hour])} r="6" fill="var(--primary-active)" stroke="var(--surface)" strokeWidth="2" />}
-              <text x={cx} y={Math.min(y(v), mode === 'staff' ? y(r.need) : y(v)) - 8} textAnchor="middle" className="lbl">{mode === 'perf' ? (r.perServer ?? '—') : mode === 'staff' ? `${v}/${r.need}` : v}</text>
+              <text x={cx} y={Math.min(y(v), mode === 'staff' ? y(r.need) : y(v), mode === 'perf' && r.changed && r.callPerServer != null ? y(r.callPerServer) - 6 : Infinity) - 8} textAnchor="middle" className="lbl">{mode === 'perf' ? (r.changed && r.callPerServer != null ? `${r.perServer ?? '—'}→${r.callPerServer}` : (r.perServer ?? '—')) : mode === 'staff' ? (r.changed ? `${v}→${r.call}` : `${v}/${r.need}`) : v}</text>
               <text x={cx} y={H - 10} textAnchor="middle" style={r.hour === nowHour ? { fill: 'var(--fg-1)', fontWeight: 700 } : undefined}>{short(r.hour * 60)}</text>
             </g>
           );
         })}
+        {/* The target sits over the bars, so the hour highlights never hide it. */}
+        {mode === 'perf' && rate != null && <>
+          <line x1={P.l} x2={W - P.r} y1={y(rate)} y2={y(rate)} stroke="var(--fg-1)" strokeDasharray="5 4" />
+          <text x={W - P.r} y={y(rate) - 6} textAnchor="end" style={{ fill: 'var(--fg-1)', fontWeight: 600 }}>Target: your usual pace {rate.toFixed(1)}</text>
+        </>}
       </svg>
       <div className="cv-legend">
         {mode === 'covers' && <><span><i className={s.swBar} />{cc ? 'Covercast forecast' : 'Usual covers'}</span><span><i className={s.swPeak} />{cc ? 'Top of the likely range' : 'Busiest recent week'}</span>{live && <span><i className={s.swDot} />Tonight</span>}</>}
-        {mode === 'staff' && <><span><i className={s.swBar} />Servers usually on</span><span><i className={s.swNeed} />{cc ? 'Needed (Covercast)' : 'Needed (busiest week)'}</span><span><i className={s.swSpare} />Spare</span><span><i className={s.swShort} />Short</span></>}
-        {mode === 'perf' && <><span><i className={s.swBar} />Guests per server</span>{rate != null && <span><i className={s.swNeed} />Your average</span>}</>}
+        {mode === 'staff' && <><span><i className={s.swBar} /><b>Usual</b> servers on</span><span><i className={s.swCall} /><b>Coversight’s call</b> {called ? 'one fewer' : 'no change'}</span><span><i className={s.swNeed} /><b>Target</b> {cc ? 'needed (Covercast)' : 'needed (busiest week)'}</span><span><i className={s.swSpare} />Spare</span><span><i className={s.swShort} />Short</span></>}
+        {mode === 'perf' && <><span><i className={s.swBar} /><b>Usual</b> guests per server</span><span><i className={s.swCallDot} /><b>Coversight’s call</b> {called ? 'after one goes home' : 'no change'}</span>{rate != null && <span><i className={s.swNeed} /><b>Target</b> your usual pace</span>}</>}
       </div>
     </div>
   );
