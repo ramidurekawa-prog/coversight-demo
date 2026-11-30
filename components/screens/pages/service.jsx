@@ -654,7 +654,7 @@ function CvService() {
   return (
     <div className="cv-page">
       <div className={s.lead}>
-        <PageHead over={`${NAMES.page} · ${CV_ROOM.name} · ${dayOf(day)}${isToday ? ` · ${clockLabel(nowMin)}` : ` · ${niceDate(date)}`}`} q={PROMISE[role]} />
+        <PageHead over={`${NAMES.page} · ${CV_ROOM.name} · ${dayOf(day)}${isToday ? ` · ${clockLabel(nowMin)}` : ` · ${niceDate(date)}`}`} q={cut ? `1 server too many after ${clockLabel(cut.at)}` : pf?.problem?.head ?? PROMISE[role]} />
         <div className={s.when}>
           {tools && <Seg label="View as" value={role} onChange={(k) => setView({ role: k })} options={ROLES} />}
           <Seg label="Which day" value={view.when === 'today' || view.when === 'tomorrow' ? view.when : 'date'} onChange={(k) => setView({ when: k })} options={[['today', 'Today'], ['tomorrow', 'Tomorrow']]} />
@@ -764,7 +764,7 @@ function CvService() {
           <div className={s.panelHead}>
             <div className={s.chartHead}>
               <h3 className="cv-h4">{chartTitle}</h3>
-              {ccNote && <p className={s.ccLine}><span className={s.ccTag}><Icon name="Activity" size={13} />Covercast</span>{ccNote}</p>}
+              {ccNote && <details className={s.ccWhy}><summary><span className={s.ccTag}><Icon name="Activity" size={13} />Covercast</span>Why this forecast<Icon name="ChevronDown" size={14} /></summary><p className={s.ccLine}>{ccNote}</p></details>}
             </div>
             <Seg label="What to show" value={tab} onChange={(k) => setView({ tab: k })} options={[['forecast', 'Forecast', 'TrendingUp'], ['staffing', 'Staffing', 'Users'], ['performance', 'Performance', 'Gauge']]} wide />
           </div>

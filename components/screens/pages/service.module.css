@@ -297,3 +297,9 @@
 .ccLine { margin: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13.5px; color: var(--fg-2); }
 .ccTag { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 99px; background: #172536; color: #fff; font-size: 12px; font-weight: 800; letter-spacing: 0.04em; }
 .ccTag svg { color: var(--primary); }
+/* The forecast's reasoning stays one tap away, not in the way of the chart. */
+.ccWhy > summary { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; list-style: none; font-size: 13.5px; font-weight: 600; color: var(--fg-2); border-radius: 8px; }
+.ccWhy > summary::-webkit-details-marker { display: none; }
+.ccWhy > summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.ccWhy[open] > summary svg:last-child { transform: rotate(180deg); }
+.ccWhy > .ccLine { margin-top: 6px; }

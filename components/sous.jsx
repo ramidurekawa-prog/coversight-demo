@@ -122,6 +122,8 @@ export function PageAgent({ page, role: shellRole = 'owner', onOpen }) {
     setHere(el ? el.getAttribute('data-agent-label') || 'Show me here' : null);
   }, [target, page]);
 
+  // Lever Check already leads with its own "Fix this first": one voice, one first move.
+  if (page === 'summary') return null;
   if (!read.lead && !read.move) return null;
   const { move } = read;
   const warn = move?.source === 'noticed' || read.noticed.some((n) => n.tone === 'warn');
@@ -153,7 +155,8 @@ export function PageAgent({ page, role: shellRole = 'owner', onOpen }) {
         </button>
         <Stake move={move} />
         <span className="cv-agent-acts">
-          <Button variant="secondary" icon={here ? 'ArrowDown' : ACT[move.act.kind]?.icon} iconRight={here || ACT[move.act.kind] ? undefined : 'ArrowRight'} onClick={() => onOpen('', move)}>{here || ctaFor(move)}</Button>
+          {/* A button that would only reopen the page in view is no help: the page itself carries the fix. */}
+          {(here || target !== page) && <Button variant="secondary" icon={here ? 'ArrowDown' : ACT[move.act.kind]?.icon} iconRight={here || ACT[move.act.kind] ? undefined : 'ArrowRight'} onClick={() => onOpen('', move)}>{here || ctaFor(move)}</Button>}
           <button type="button" className="cv-agent-why" onClick={() => onOpen()}>Why<Icon name="ChevronRight" size={14} /></button>
         </span>
       </section>

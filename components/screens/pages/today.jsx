@@ -368,8 +368,10 @@ function CvToday() {
   const next = [...upNextOrder(rest, cards), ...waiting];
   const opps = next.filter((q) => !isFix(q));
   const fixes = next.filter(isFix);
-  const top = opps.slice(0, FIRST_SCREEN - 1);
-  const more = opps.slice(FIRST_SCREEN - 1);
+  // One card left over is shown, not hidden behind a "view 1 more" tap.
+  const firstN = opps.length === FIRST_SCREEN ? FIRST_SCREEN : FIRST_SCREEN - 1;
+  const top = opps.slice(0, firstN);
+  const more = opps.slice(firstN);
   const reviewing = review ? byId(review) : null;
   const leadTrust = lead ? cardTrust(lead, d, now) : null;
   const leadFrame = lead ? frameFor(lead, d, sv, leadTrust) : null;

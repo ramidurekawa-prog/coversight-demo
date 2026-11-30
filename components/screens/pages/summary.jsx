@@ -259,7 +259,7 @@ function Detail({ l, go, onClose, onFix }) {
             )}
             {l.note && <p className={s.note}>{l.note}</p>}
             {l.dataNote && <p className={s.note}>{l.dataNote}</p>}
-            <button type="button" className={`${s.link} ${s.linkQuiet}`} onClick={() => go(l.go)}>See the full {l.name} page <Icon name="ArrowRight" size={13} /></button>
+            <button type="button" className={`${s.link} ${s.linkQuiet}`} onClick={() => go(l.go)}>{l.id === 'sales' ? 'See it on This week' : `See the full ${l.name} page`} <Icon name="ArrowRight" size={13} /></button>
           </div>
         </div>
       )}

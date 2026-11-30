@@ -12,20 +12,21 @@ function CvSources() {
   const age = (end) => Math.round((Date.now() - Date.parse(`${end}T23:59:59Z`)) / 864e5);
   const CV_FEEDS = CV_D.feeds.map((f) => (f.dataEnd && age(f.dataEnd) > 8 ? { ...f, state: 'stale', note: `The newest week is ${age(f.dataEnd)} days old. Tests pause until the next export is uploaded.` } : f));
   const health = feedHealth(CV_FEEDS);
+  const late = health.stale;
   const fixes = CV_FEEDS.filter((f) => f.risk > 0);
   const total = CV_FEEDS.reduce((s, f) => s + f.risk, 0);
   const tone = { healthy: ["good", "CircleCheck", "Healthy"], stale: ["warn", "Clock", "Stale"], partial: ["warn", "CircleDot", "Partial"], off: ["neutral", "CircleMinus", "Not connected"] };
   return (
     <div className="cv-page">
-      <PageHead over={`Sources · ${CV_ROOM.name}`} q="Can I trust these numbers?"
-        sub="Freshness for each feed from its last successful sync, and the dollars each one puts at risk. If two feeds touch the same dollar, it's counted once, under the feed that would fix it first." />
+      <PageHead over={`Sources · ${CV_ROOM.name}`} q={late ? `${late} feed${late === 1 ? ' is' : 's are'} out of date.${total > 0 ? ` ${cvMoney(total)} a week is on hold.` : ''}` : 'Every feed is up to date. You can trust these numbers.'}
+        sub={late ? 'Fix the first one below and the advice it holds back comes back. A dollar two feeds touch is counted once.' : 'Each feed says when it last brought in data.'} />
       <ToastConnectionLine />
       <div className="cv-grid g3">
         <div className="cv-card" style={{ gap: 6 }}><span className="cv-xs cv-faint">Need updating</span><span className="cv-fig md">{health.stale} of {health.total}</span><span className="cv-xs cv-faint">{[`${health.healthy} healthy`, health.partial && `${health.partial} partial`, health.off && `${health.off} not connected`].filter(Boolean).join(" · ")}</span></div>
         <div className="cv-card" style={{ gap: 6 }}><span className="cv-xs cv-faint">Weekly value at risk</span><span className="cv-fig md cv-exp">{cvMoney(total)}</span><span className="cv-xs cv-faint">counted once across feeds</span></div>
         <div className="cv-card" style={{ gap: 6 }}><span className="cv-xs cv-faint">Fixes that clear it</span><span className="cv-fig md">{fixes.length}</span><span className="cv-xs cv-faint">{fixes.length ? `about ${fixes.length * 3} minutes` : "nothing at risk"}</span></div>
       </div>
-      <section className="cv-card flush">
+      <section className="cv-card flush" data-agent-here="sources" data-agent-label="Show me which" aria-label="Your feeds">
         {CV_FEEDS.map((f, i) => {
           const [t, ic, lb] = tone[f.state];
           return (
