@@ -274,9 +274,43 @@
 .callLine { stroke: var(--g); stroke-width: 1.5; stroke-dasharray: 3 3; }
 .callHeadMark { fill: var(--g); }
 .callDot { fill: var(--surface); stroke: var(--g); stroke-width: 2; stroke-dasharray: 2 2; }
-.callG { opacity: 0.55; }
-.callOn { opacity: 1; }
-.callOn .callLine { stroke-width: 2.5; stroke-dasharray: none; }
+/* The organized Plate Map: four tinted corners, a light grid, solid dots sized by money. */
+.zone { transition: opacity 150ms ease-out; }
+.zone_star { fill: color-mix(in srgb, var(--success-600) 9%, var(--surface)); }
+.zone_gem { fill: color-mix(in srgb, var(--success-600) 4%, var(--surface)); }
+.zone_thin { fill: color-mix(in srgb, var(--warning-600) 7%, var(--surface)); }
+.zone_rethink { fill: var(--surface-sunken); }
+.zoneDim { opacity: 0.35; }
+.grid { stroke: color-mix(in srgb, var(--fg-1) 7%, transparent); stroke-width: 1; }
+.avgLine { stroke: var(--fg-3); stroke-width: 1; }
+.dot circle { transition: opacity 150ms ease-out; }
+.dotDim { opacity: 0.18; }
+.dot_star { fill: var(--g); stroke: var(--surface); stroke-width: 1.5 !important; }
+.dot_gem { fill: color-mix(in srgb, var(--success-600) 45%, var(--surface)); stroke: var(--g); stroke-width: 1.5 !important; }
+.dot_thin { fill: var(--w); stroke: var(--surface); stroke-width: 1.5 !important; }
+.dot_rethink { fill: color-mix(in srgb, var(--fg-3) 70%, var(--surface)); stroke: var(--surface); stroke-width: 1.5 !important; }
+.readyRing { fill: none; stroke: var(--g); stroke-width: 2 !important; }
+.dot:hover circle:last-child { stroke: var(--fg-1); }
+.lgSize { width: 14px; height: 14px; border-radius: 50%; background: var(--g); box-shadow: -9px 3px 0 -3px color-mix(in srgb, var(--success-600) 45%, var(--surface)); margin-left: 6px; }
+.lgRing { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--g); }
+
+.mapWrap { min-width: 0; }
+.swipe { display: none; font-size: 13px; color: var(--fg-2); }
+.cornerKey { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.cornerTile { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; border: none; border-radius: var(--r-ctl); background: var(--surface-sunken); font: inherit; text-align: left; color: var(--fg-1); cursor: pointer; transition: background-color 150ms ease-out; }
+.cornerTile:hover { box-shadow: inset 0 0 0 1px var(--border-strong); }
+.cornerTile:focus-visible { outline: none; box-shadow: var(--ring); }
+.cornerTileOn { background: var(--surface); box-shadow: inset 0 0 0 2px var(--fg-1); }
+.cornerTileOn:hover { box-shadow: inset 0 0 0 2px var(--fg-1); }
+.cornerTop { display: flex; align-items: center; gap: 8px; width: 100%; }
+.cornerTop i { flex: none; width: 12px; height: 12px; border-radius: 50%; }
+.cornerTop b { font-size: 15px; }
+.cornerN { margin-left: auto; font-size: 15px; font-weight: 700; color: var(--fg-2); font-variant-numeric: tabular-nums; }
+.cornerTip { padding-left: 20px; font-size: 13px; color: var(--fg-2); }
+.sw_star { background: var(--g); }
+.sw_gem { background: color-mix(in srgb, var(--success-600) 45%, var(--surface)); box-shadow: inset 0 0 0 1.5px var(--g); }
+.sw_thin { background: var(--w); }
+.sw_rethink { background: color-mix(in srgb, var(--fg-3) 70%, var(--surface)); }
 .lgNow { width: 16px; height: 0; border-top: 1px solid var(--fg-3); }
 .lgCall { width: 16px; height: 0; border-top: 2px dashed var(--g); }
 .lgTarget { width: 16px; height: 0; border-top: 2px dashed var(--g); box-shadow: 0 -3px 0 -1px var(--g-bg); }
@@ -441,6 +475,11 @@
   .dRow { gap: 10px; }
   .dishCard { padding: 16px; }
   .tabNum, .tabBadge { display: none; }
+  .mapWrap { overflow-x: auto; margin: 0 -16px; padding: 0 16px; }
+  .mapWrap .map { min-width: 620px; }
+  .cornerTip { display: none; }
+  .swipe { display: block; }
+  .cornerTop b { font-size: 13px; }
   .step span { display: none; }
   .fixRow :global(.btn), .fixRowCompact :global(.btn) { grid-column: 1 / -1; }
 }

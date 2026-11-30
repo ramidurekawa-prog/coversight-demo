@@ -32,65 +32,123 @@ const STATUS = {
 };
 
 /* ================================================================ Plate Map */
-function PlateMap({ v, sel, onSel }) {
-  const W = 560, H = 340, P = { l: 40, r: 12, t: 26, b: 30 };
-  const maxU = Math.ceil(Math.max(...CV_MENU.map((m) => m.units)) / 50) * 50 + 10;
-  const maxCM = Math.ceil(Math.max(...CV_MENU.map((m) => m.cm), ...v.calls.map((c) => c.to.cm)) / 4) * 4;
-  const x = cvScale(0, maxU, P.l, W - P.r), y = cvScale(0, maxCM, H - P.b, P.t);
+/* Every dish by plates a week (across) and what each plate earns (up). The
+ * across scale is a square root so the many small sellers spread out instead
+ * of piling up in one corner; the ticks show it. Dot size is the money the
+ * dish keeps a week. Lines: Now (your average plate) and the Target (the
+ * average plate once every ready price change is made). The selected dish
+ * shows Coversight's call as an arrow to where its new price moves it. */
+const CORNER_ORDER = ['gem', 'star', 'rethink', 'thin']; // reads like the map: top left, top right, bottom left, bottom right
+const CHAR_W = 6.9;
+
+function PlateMap({ v, sel, onSel, only }) {
+  const W = 680, H = 420, P = { l: 48, r: 16, t: 14, b: 40 };
+  const LBL = 112; // room right of the dots for the busiest dishes’ names
+  const dishes = v.list.filter((m) => !m.balancing);
+  const maxU = Math.max(...dishes.map((m) => m.units), 1) * 1.06;
+  const maxCM = Math.ceil(Math.max(...dishes.map((m) => m.cm), ...v.calls.map((c) => c.to.cm)) / 4) * 4 + 2;
+  const x = (u) => r1(P.l + Math.sqrt(Math.max(0, u) / maxU) * (W - P.l - P.r - LBL));
+  const yS = cvScale(0, maxCM, H - P.b, P.t);
+  const y = (n) => r1(yS(n));
   const mx = x(v.meanUnits), my = y(v.cmWeighted);
-  /* Name a few dishes (the selected one first), skipping any label that would sit on one already placed. */
-  const placed = [];
-  const named = new Set();
-  [sel, ...v.ready.map((m) => m.item), v.best?.key, v.high[0]?.key].filter(Boolean).forEach((k) => {
-    const m = CV_MENU.find((d) => d.key === k);
-    if (!m || named.has(k)) return;
-    const px = x(m.units), py = y(m.cm);
-    if (placed.some(([qx, qy]) => Math.abs(qx - px) < 120 && Math.abs(qy - py) < 16)) return;
-    placed.push([px, py]); named.add(k);
-  });
-  const zones = [
-    ['gem', P.l, P.t, mx - P.l, my - P.t], ['star', mx, P.t, W - P.r - mx, my - P.t],
-    ['rethink', P.l, my, mx - P.l, H - P.b - my], ['thin', mx, my, W - P.r - mx, H - P.b - my],
-  ];
+  const ty = v.target ? y(v.target.cm) : null;
+  const maxWeek = Math.max(...dishes.map((m) => m.cm * m.units), 1);
+  const rad = (m) => r1(4 + 8 * Math.sqrt((m.cm * m.units) / maxWeek));
+  const ready = new Set(v.calls.map((c) => c.key));
+  const call = v.calls.find((c) => c.key === sel);
+
+  /* Names: the selected dish first, then the dishes that keep the most a
+     week, each placed right or left of its dot where it clears every other
+     name and the dots it would cover. */
+  const boxes = [];
+  const dotBox = (m) => { const r = rad(m) * 0.7; return { k: m.key, x: x(m.units) - r, y: y(m.cm) - r, w: 2 * r, h: 2 * r }; };
+  const dotsAt = dishes.filter((m) => !(only && m.corner !== only)).map(dotBox);
+  const hit = (a, self) => [...boxes, ...dotsAt.filter((d) => d.k !== self)].some((b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y);
+  const labels = new Map();
+  const order = [sel, ...[...dishes].sort((a, b) => b.cm * b.units - a.cm * a.units).map((m) => m.key)];
+  for (const k of order) {
+    if (labels.size >= 9 || labels.has(k)) continue;
+    const m = dishes.find((d) => d.key === k);
+    if (!m || (only && m.corner !== only && k !== sel)) continue;
+    const w = m.name.length * CHAR_W, h = 16, cx = x(m.units), cy = y(m.cm), r = rad(m) + 4;
+    const tries = [{ x: cx + r, y: cy - h / 2, a: 'start' }, { x: cx - r - w, y: cy - h / 2, a: 'end' }, { x: cx - w / 2, y: cy - r - h, a: 'middle' }, { x: cx - w / 2, y: cy + r, a: 'middle' }];
+    const spot = tries.find((t) => t.x >= P.l + 2 && t.x + w <= W - P.r - 2 && t.y >= P.t && t.y + h <= H - P.b && !hit({ ...t, w, h }, k));
+    if (!spot && k !== sel) continue;
+    const at = spot || tries[0];
+    boxes.push({ x: at.x, y: at.y, w, h });
+    labels.set(k, { x: at.a === 'start' ? at.x : at.a === 'end' ? at.x + w : at.x + w / 2, y: at.y + 12, a: at.a });
+  }
+
+  const zones = { gem: [P.l, P.t, mx - P.l, my - P.t], star: [mx, P.t, W - P.r - mx, my - P.t], rethink: [P.l, my, mx - P.l, H - P.b - my], thin: [mx, my, W - P.r - mx, H - P.b - my] };
+  const xTicks = [0, 10, 25, 50, 100, 150, 200, 300].filter((n) => n <= maxU);
+  const yTicks = Array.from({ length: Math.floor(maxCM / 4) + 1 }, (_, i) => i * 4);
+  const closeLines = ty != null && Math.abs(ty - my) < 16;
+
   return (
-    <svg className={s.map} viewBox={`0 0 ${W} ${H}`} role="group" aria-label="Every dish by how much it sells and what each plate earns. Each dish is a button.">
-      {zones.map(([k, zx, zy, zw, zh]) => <rect key={k} className={s[`zone_${CORNERS[k].tone}`]} x={zx} y={zy} width={Math.max(0, zw)} height={Math.max(0, zh)} />)}
-      {zones.map(([k, zx, zy, zw]) => (
-        <text key={`${k}-t`} className={s.zoneLbl} x={k === 'gem' || k === 'rethink' ? zx + 8 : zx + zw - 8} y={k === 'gem' || k === 'star' ? zy - 8 : H - P.b - 8} textAnchor={k === 'gem' || k === 'rethink' ? 'start' : 'end'}>{CORNERS[k].label}</text>
-      ))}
-      {Array.from({ length: maxCM / 4 + 1 }, (_, i) => i * 4).map((n) => <text key={n} className={s.axis} x={P.l - 6} y={y(n) + 4} textAnchor="end">${n}</text>)}
-      {Array.from({ length: Math.floor(maxU / 50) + 1 }, (_, i) => i * 50).map((n) => <text key={n} className={s.axis} x={x(n)} y={H - 10} textAnchor="middle">{n}</text>)}
-      <text className={s.axisLbl} x={W - P.r} y={H} textAnchor="end">plates a week →</text>
-      <text className={s.axisLbl} x={4} y={P.t + 2} textAnchor="start" transform={`rotate(90 4 ${P.t + 2})`}>earns per plate</text>
-      {/* Now (your average plate, the line between the corners), Coversight's call (arrows) and the target. */}
+    <svg className={s.map} viewBox={`0 0 ${W} ${H}`} role="group" aria-label="Every dish by how many plates it sells a week and what each plate earns. Each dish is a button.">
+      {CORNER_ORDER.map((k) => { const [zx, zy, zw, zh] = zones[k]; return <rect key={k} className={`${s.zone} ${s[`zone_${k}`]} ${only && only !== k ? s.zoneDim : ''}`} x={zx} y={zy} width={Math.max(0, zw)} height={Math.max(0, zh)} />; })}
+      {yTicks.map((n) => <g key={`y${n}`}><line className={s.grid} x1={P.l} x2={W - P.r} y1={y(n)} y2={y(n)} /><text className={s.axis} x={P.l - 8} y={y(n) + 4} textAnchor="end">${n}</text></g>)}
+      {xTicks.map((n) => <g key={`x${n}`}><line className={s.grid} x1={x(n)} x2={x(n)} y1={P.t} y2={H - P.b} /><text className={s.axis} x={x(n)} y={H - P.b + 16} textAnchor="middle">{n}</text></g>)}
+      <text className={s.axisLbl} x={W - P.r} y={H - 4} textAnchor="end">Plates a week →</text>
+      <text className={s.axisLbl} x={4} y={H - 4} textAnchor="start">↑ Earns a plate</text>
+
+      {/* The corners' dividers: average plates (across) and Now, your average plate (up). */}
+      <line className={s.avgLine} x1={mx} x2={mx} y1={P.t} y2={H - P.b} />
       <line className={s.nowLine} x1={P.l} x2={W - P.r} y1={my} y2={my} />
-      <text className={s.nowLbl} x={W - P.r - 4} y={my + 14} textAnchor="end">Now {cents(v.cmWeighted)}</text>
-      {v.target && <>
-        <line className={s.targetLine} x1={P.l} x2={W - P.r} y1={r1(y(v.target.cm))} y2={r1(y(v.target.cm))} />
-        <text className={s.targetLbl} x={W - P.r - 4} y={r1(y(v.target.cm) - 5)} textAnchor="end">Target {cents(v.target.cm)}</text>
+      <text className={s.nowLbl} x={P.l + 6} y={closeLines && ty < my ? my + 14 : my - 6}>Now {cents(v.cmWeighted)}</text>
+      {ty != null && <>
+        <line className={s.targetLine} x1={P.l} x2={W - P.r} y1={ty} y2={ty} />
+        <text className={s.targetLbl} x={P.l + 6} y={closeLines && ty < my ? ty - 6 : closeLines ? ty + 14 : ty - 6}>Target {cents(v.target.cm)}</text>
       </>}
+
       <defs><marker id="cv-menu-call" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L8,4 L0,8 z" className={s.callHeadMark} /></marker></defs>
-      {v.calls.map((c) => (
-        <g key={`call-${c.key}`} aria-hidden="true" className={sel === c.key ? s.callOn : s.callG}>
-          <line className={s.callLine} x1={x(c.from.units)} y1={y(c.from.cm)} x2={r1(x(c.to.units))} y2={r1(y(c.to.cm))} markerEnd="url(#cv-menu-call)" />
-          <circle className={s.callDot} cx={r1(x(c.to.units))} cy={r1(y(c.to.cm))} r={5} />
-        </g>
-      ))}
-      {v.list.filter((m) => !m.balancing).map((m) => {
+
+      {dishes.map((m) => {
         const on = sel === m.key;
-        const tone = CORNERS[m.corner].tone;
-        const lx = m.units > maxU * 0.7 ? x(m.units) - 11 : x(m.units) + 11;
+        const dim = only && m.corner !== only && !on;
+        const cx = x(m.units), cy = y(m.cm), r = rad(m);
         return (
-          <g key={m.key} className={s.dot} onClick={() => onSel(m.key)} tabIndex={0} role="button" aria-pressed={on} aria-label={`${m.name}: ${m.units} plates a week, earns ${cents(m.cm)} a plate`}
+          <g key={m.key} className={`${s.dot} ${dim ? s.dotDim : ''}`} onClick={() => onSel(m.key)} tabIndex={dim ? -1 : 0} role="button" aria-pressed={on}
+            aria-label={`${m.name}: ${m.units} plates a week, earns ${cents(m.cm)} a plate${ready.has(m.key) ? ', price change ready' : ''}`}
             onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSel(m.key); } }}>
-            <circle cx={x(m.units)} cy={y(m.cm)} r={on ? 9 : 6} className={on ? s.dotOn : s[`dot_${tone}`]} strokeDasharray={m.e == null && !on ? '2 2' : undefined} />
-            {named.has(m.key) && (
-              <text className={on ? s.dotLblOn : s.dotLbl} x={lx} y={y(m.cm) + 4} textAnchor={m.units > maxU * 0.7 ? 'end' : 'start'}>{m.name}</text>
-            )}
+            <title>{`${m.name} · ${m.units} a week · ${cents(m.cm)} a plate`}</title>
+            {ready.has(m.key) && <circle className={s.readyRing} cx={cx} cy={cy} r={r + 3.5} />}
+            <circle cx={cx} cy={cy} r={on ? r + 2 : r} className={on ? s.dotOn : s[`dot_${m.corner}`]} strokeDasharray={m.e == null && !on ? '2 2' : undefined} />
           </g>
         );
       })}
+
+      {call && (
+        <g aria-hidden="true">
+          <line className={s.callLine} x1={x(call.from.units)} y1={y(call.from.cm)} x2={x(call.to.units)} y2={y(call.to.cm)} markerEnd="url(#cv-menu-call)" />
+          <circle className={s.callDot} cx={x(call.to.units)} cy={y(call.to.cm)} r={6} />
+        </g>
+      )}
+
+      {[...labels].map(([k, l]) => {
+        const m = dishes.find((d) => d.key === k);
+        return <text key={`l-${k}`} aria-hidden="true" className={k === sel ? s.dotLblOn : s.dotLbl} x={l.x} y={l.y} textAnchor={l.a}>{m.name}</text>;
+      })}
     </svg>
+  );
+}
+
+/** The four corners as a key that doubles as a filter, laid out like the map. */
+function CornerKey({ v, only, setOnly }) {
+  return (
+    <div className={s.cornerKey} role="group" aria-label="Show one corner">
+      {CORNER_ORDER.map((k) => {
+        const c = CORNERS[k];
+        const n = v.corners[k] || 0;
+        const on = only === k;
+        return (
+          <button key={k} type="button" aria-pressed={on} className={`${s.cornerTile} ${on ? s.cornerTileOn : ''}`} onClick={() => setOnly(on ? null : k)}>
+            <span className={s.cornerTop}><i className={s[`sw_${k}`]} /><b>{c.label}</b><span className={s.cornerN}>{n}</span></span>
+            <span className={s.cornerTip}>{c.tip}</span>
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
@@ -453,6 +511,7 @@ function Dishes({ v, moves, onTry }) {
   const setView = (k) => { setViewRaw(k); try { localStorage.setItem(VIEW_KEY, k); } catch { /* storage blocked */ } };
   const rows = React.useMemo(() => v.list.map((m) => dishInfo(v, moves, m)), [v, moves]);
   const [focus, setFocus] = React.useState(() => v.pick?.item || v.best?.key || rows[0]?.key);
+  const [only, setOnly] = React.useState(null);
   const dish = rows.find((r) => r.key === focus) || rows[0];
   const callsReady = v.calls.length;
   const rising = rows.filter((r) => r.trend?.dir === 'up').length;
@@ -497,13 +556,16 @@ function Dishes({ v, moves, onTry }) {
           <section className={s.card} aria-label="Plate Map">
             <div className={s.cardHead}>
               <h2 className={s.cardTitle}>Plate Map</h2>
-              <span className={s.cardSub}>How much each dish sells, and what each plate earns.</span>
+              <span className={s.cardSub}>Up is what a plate earns. Right is how many sell.</span>
             </div>
-            <PlateMap v={v} sel={dish?.key} onSel={setFocus} />
+            <CornerKey v={v} only={only} setOnly={setOnly} />
+            <span className={s.swipe}>Swipe the map to see every dish →</span>
+            <div className={s.mapWrap} tabIndex={-1}><PlateMap v={v} sel={dish?.key} onSel={setFocus} only={only} /></div>
             <div className={s.legend}>
-              <span><i className={s.lgNow} />Now: your average plate ({cents(v.cmWeighted)})</span>
-              {v.calls.length > 0 && <span><i className={s.lgCall} />Coversight’s call: where a price change moves it</span>}
-              {v.target && <span><i className={s.lgTarget} />Target: {cents(v.target.cm)} a plate after every call <Claim k="mod" /></span>}
+              <span><i className={s.lgSize} />Bigger dot: keeps more a week</span>
+              {v.calls.length > 0 && <span><i className={s.lgRing} />Price change ready</span>}
+              <span><i className={s.lgNow} />Now {cents(v.cmWeighted)} a plate</span>
+              {v.target && <span><i className={s.lgTarget} />Target {cents(v.target.cm)} after every change <Claim k="mod" /></span>}
               <span><i className={s.lgDash} />Price never tested</span>
             </div>
           </section>
