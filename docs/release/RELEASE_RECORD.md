@@ -84,7 +84,7 @@ Status: **Fixed** (regression test passes on the branch head), **Open**, **Block
 | F10 | `draftInvoice` (run by a GET) could rewrite an invoice finalized a moment earlier | Fixed | `702e466` | `tests/billing-credits.test.ts` "never rewrites it" |
 | F11 | Floor managers could change fences and autonomy; admins could change pricing | Fixed | `40a1c2f` | `tests/policy-roles.test.ts` |
 | F12 | New real groups are created from a copy of sample observations (`server/team.ts:createOwnOrg`); pages show sample numbers as the group's own until data arrives | Open | | B3.1 |
-| F13 | Input commit was not one transaction: check, insert, audit and effects were separate; replay was found through an audit row and an in-process map, so two server instances could commit one attempt twice. The linked-sheet job and the Toast sync wrote the inputs table directly | Fixed | see log | `tests/input-save.test.ts` (15) |
+| F13 | Input commit was not one transaction: check, insert, audit and effects were separate; replay was found through an audit row and an in-process map, so two server instances could commit one attempt twice. The linked-sheet job and the Toast sync wrote the inputs table directly | Fixed | `edc0804` | `tests/input-save.test.ts` (15) |
 | F14 | `loadInputs` and `loadBase` read a whole group's history and data, then filter in memory | Open | | B9.1 |
 | F15 | First-load failure in `components/engine.js` falls back to browser demo data | Open (to confirm by trace) | | B3.5 |
 | F16 | Cron runs every tenant in one serial loop; no job leases, retries or dead letters | Open | | B9.2 |
@@ -197,7 +197,7 @@ Pass needs a check tied to the tested commit, migration and environment. Today n
 | 2026-11-30 | B1.1 forecast cache isolation | Done | `79d5802` | `vitest run tests/forecast-cache.test.ts tests/forecast.test.ts tests/covercast-v2.test.ts` | pass |
 | 2026-11-30 | B1.2 proof verdict | Done | `b08727b` | `vitest run tests/proof-verdict.test.ts tests/jobs.test.ts tests/pilot.test.js` | pass |
 | 2026-11-30 | B1.4 billing credits and approvals | Done | `702e466` | `vitest run tests/billing-credits.test.ts tests/billing.test.ts` | pass |
-| 2026-11-30 | B3.3 one transactional save, outbox, error codes | Done | see `git log` | `vitest run --testTimeout=60000 tests/input-save.test.ts` | 15 pass |
+| 2026-11-30 | B3.3 one transactional save, outbox, error codes | Done | `edc0804` | `vitest run --testTimeout=60000 tests/input-save.test.ts` | 15 pass |
 | 2026-11-30 | B1.5 policy writers | Done | `40a1c2f` | `vitest run tests/policy-roles.test.ts` | pass |
 
 ## 8. Migrations
