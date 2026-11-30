@@ -8,6 +8,7 @@ import { KIND_LABEL } from '../lib/data/apply.js';
 import { INPUT_KINDS as KINDS } from '../lib/data/apply.js';
 import { toastSummary } from './toast-schema';
 import type { Db } from './db/client';
+import { dataChanged } from './invalidate';
 import { auditLog, inputs, memberships, orgs, roomData, rooms } from './db/schema';
 
 type Json = Record<string, unknown>;
@@ -90,6 +91,7 @@ export async function commitInput(
     .values({ orgId, roomId, kind, rows, opts: cleanOpts, summary: String(summary ?? '').slice(0, 400), userId })
     .returning({ id: inputs.id });
   await db.insert(auditLog).values({ orgId, userId, action: 'input.committed', detail: { roomId, kind, rows: (rows as unknown[]).length } });
+  dataChanged(orgId, roomId);
   return row!.id;
 }
 
@@ -97,11 +99,13 @@ export async function undoInput(db: Db, { orgId, userId, id }: { orgId: string; 
   const [row] = await db.update(inputs).set({ undone: true, updatedAt: new Date() }).where(and(eq(inputs.orgId, orgId), eq(inputs.id, id))).returning({ id: inputs.id, kind: inputs.kind, roomId: inputs.roomId });
   if (!row) throw new InputError('no such entry');
   await db.insert(auditLog).values({ orgId, userId, action: 'input.undone', detail: row });
+  dataChanged(orgId, row.roomId);
 }
 
 export async function resetInputs(db: Db, { orgId, userId }: { orgId: string; userId: string }) {
   await db.update(inputs).set({ undone: true, updatedAt: new Date() }).where(eq(inputs.orgId, orgId));
   await db.insert(auditLog).values({ orgId, userId, action: 'input.reset', detail: {} });
+  dataChanged(orgId);
 }
 
 const dateLabel = (d: Date) => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/Los_Angeles' });

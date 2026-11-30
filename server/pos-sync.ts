@@ -8,6 +8,7 @@
 // First run backfills 13 weeks, newest first, a few weeks per run so a run
 // never outlasts the serverless limit; after that each run refreshes the last
 // two days plus today. Credentials stay sealed; the token lives for one run.
+import { dataChanged } from './invalidate';
 import { and, desc, eq, gte, lt } from 'drizzle-orm';
 
 import { daysToFiles, localStamp, mapToastDay, toBusinessDate } from '../lib/data/toast-api.js';
@@ -196,6 +197,7 @@ export async function syncToast(db: Db, orgId: string, { fetchImpl = fetch, now 
       const held = [...have].filter((d) => d > addDays(today, -SYNC.backfillDays)).sort();
       detail[r.roomId] = { days: held.length, missing: plan.missingAfter + skipped, newest: held.at(-1) ?? null, orders: pulledOrders, shifts: pulledShifts };
       await db.delete(posDays).where(and(eq(posDays.orgId, orgId), eq(posDays.roomId, r.roomId), lt(posDays.day, addDays(today, -SYNC.keepDays))));
+      dataChanged(orgId, r.roomId);
     }
   } catch (e) {
     return fail(e instanceof SyncError ? e.message : 'The sync hit an unexpected error. The next run will try again.');

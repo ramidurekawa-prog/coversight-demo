@@ -12,6 +12,7 @@ import { kitchenSchemas } from './page/kitchen';
 import { meetingSchemas } from './page/meeting';
 import { actions, auditLog, rooms } from './db/schema';
 import { InputError } from './org';
+import { dataChanged } from './invalidate';
 import { AuthError, roomLevel, type Viewer } from './session';
 import { CAUSES as TRENDS_CAUSES, NOTE_KEY_RE as TRENDS_NOTE_KEY } from '../lib/data/page/trends.js';
 import { casebook, LEVELS } from '../lib/ai/casebook.js';
@@ -249,6 +250,8 @@ export async function saveAction(
     .values({ orgId: v.orgId, roomId: room, key, value: parsed.data ?? null, summary: note, userId: v.userId })
     .returning({ id: actions.id, at: actions.at });
   await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: `action.${key}`, detail: { roomId: room, summary: note } });
+  // Signals, the host's counts and staffing changes feed the forecast: what was kept for the room is dropped.
+  if (key.startsWith('forecast.') || key.startsWith('staffing.') || key === 'fences') dataChanged(v.orgId, spec.scope === 'room' ? room : undefined);
   return { id: row!.id, at: row!.at.toISOString(), value: parsed.data ?? null };
 }
 
