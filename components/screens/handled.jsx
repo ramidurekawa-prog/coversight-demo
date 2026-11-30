@@ -63,9 +63,9 @@ function IssueLine({ i, onOpen }) {
 
 /**
  * The pipeline and the list under it.
- * @param {{ board: ReturnType<typeof import('../../lib/ai/handled').handledBoard>, onOpen?: (i: any) => void, onDetails?: () => void, details?: string, initial?: number|null, aside?: React.ReactNode }} props
+ * @param {{ board: ReturnType<typeof import('../../lib/ai/handled').handledBoard>, onOpen?: (i: any) => void, onDetails?: () => void, details?: string, initial?: number|null, aside?: React.ReactNode, compact?: boolean }} props `compact` stacks the steps for a side rail
  */
-export function HandledBoard({ board, onOpen, onDetails, details = 'Steps and history', initial = null, aside = null }) {
+export function HandledBoard({ board, onOpen, onDetails, details = 'Steps and history', initial = null, aside = null, compact = false }) {
   const issues = [...board.you, ...board.handling, ...board.proven];
   const extra = board.more ? board.counts.you - board.you.length : 0;
   const per = TRACK.map((_, k) => issues.filter((i) => i.step === k).length + (k === 1 ? extra : 0));
@@ -73,9 +73,9 @@ export function HandledBoard({ board, onOpen, onDetails, details = 'Steps and hi
   const shown = open == null ? [] : issues.filter((i) => i.step === open);
   const id = React.useId();
   return (
-    <section className={s.board} aria-labelledby={`${id}-h`}>
+    <section className={`${s.board} ${compact ? s.compact : ''}`} aria-labelledby={`${id}-h`}>
       <div className={s.head}>
-        <h3 id={`${id}-h`} className={s.h}><Icon name="Sparkles" size={16} />Coversight is on it</h3>
+        <h3 id={`${id}-h`} className={s.h}>Coversight is on it</h3>
         <span className={s.headRight}>
           {aside}
           {onDetails && <button type="button" className={s.link} onClick={onDetails}>{details}<Icon name="ArrowRight" size={14} /></button>}
