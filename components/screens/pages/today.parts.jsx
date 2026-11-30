@@ -315,6 +315,13 @@ export function TilePanel({ t, onClose, onGo, onEntry }) {
 /* ================================================================ the action */
 
 /** The money on a card: one figure, its unit and how sure. */
+/** The big figure's caption in two or three words ("Potential, tonight"); verified and observed money keeps its own words. */
+function shortMeans(means, claim) {
+  if (!means || claim === 'obs' || claim === 'book') return means;
+  const when = /tonight/i.test(means) ? 'tonight' : /week|\/wk/i.test(means) ? 'per week' : /month/i.test(means) ? 'per month' : null;
+  return /prevent/i.test(means) ? means : `Potential${when ? `, ${when}` : ''}`;
+}
+
 export function Worth({ q, cards, big = false }) {
   const w = worthOf(q);
   const un = w.figure ? null : unlocksOf(q, cards);
@@ -337,7 +344,7 @@ export function Worth({ q, cards, big = false }) {
           <span className={s.worthFig}>{w.about && <span className={s.worthPre}>about </span>}{w.figure || un.figure}{unit?.startsWith('/') && <span className={s.worthUnit}>{unit}</span>}</span>
           <Claim k={un ? un.claim : q.claim} label={un ? undefined : q.claimLabel} />
         </span>
-        <span className={s.worthMeans}>{un ? 'What finishing this unlocks' : w.means}</span>
+        <span className={s.worthMeans}>{un ? 'What finishing this unlocks' : shortMeans(w.means, q.claim)}</span>
       </span>
     );
   }
@@ -402,15 +409,12 @@ export function frameFor(q, d, sv, trust = {}) {
       const viz = <StaffBar on={on} need={need} />;
       const lighter = on > need && sv.pace < 0;
       if (trust.delayed) {
-        return {
-          problem: `Check ${at} pm staffing`,
-          why: `${lighter ? 'Demand is lighter than planned. ' : ''}Confirm current coverage before reducing staff.`,
-          fix, viz,
-        };
+        // The title is the call itself; the one sentence says why to check first.
+        return { problem: fix, why: 'Staffing data is late, so check who’s on first.', fix, viz };
       }
       return {
-        problem: on > need ? `Overstaffed at ${at} pm` : on < need ? `Short-staffed at ${at} pm` : q.title,
-        why: lighter ? 'Demand is lighter than planned.' : first,
+        problem: fix,
+        why: on > need ? `${lighter ? 'Demand is lighter than planned: ' : ''}${on} on, ${need} needed at ${at} pm.` : on < need ? `Short-staffed at ${at} pm: ${on} on, ${need} needed.` : first,
         fix, viz,
       };
     }
@@ -445,14 +449,13 @@ export function ActionCard({ q, cards, frame, trust, label, busy, due, onPrimary
           <StateChip k={one} label={one === 'delayed' ? 'Data delayed' : undefined} />
           {due && <span className={s.actionDue}><Icon name="Clock" size={13} />{due}</span>}
         </div>
+        {frame.fix && <span className={s.actionCall}>Coversight’s call</span>}
         <h3 id={`a-${q.id}`} className={s.actionTitle}>{n != null && <span className={s.actionNum} aria-label={`Number ${n}`}>{n}</span>}{frame.problem}</h3>
         {frame.why && <p className={s.actionWhy}>{frame.why}</p>}
         {frame.context && <p className={s.actionContext}>{frame.context.map((c) => <span key={c.icon}><Icon name={c.icon} size={13} />{c.text}</span>)}</p>}
         {frame.viz && <div className={s.actionViz}>{frame.viz}</div>}
       </div>
       <div className={s.actionSide}>
-        {frame.fix && <span className={s.actionCall}>Coversight’s call</span>}
-        {frame.fix && <span className={s.actionFix}><Icon name={q.icon || 'CircleDot'} size={15} />{frame.fix}</span>}
         <Worth q={q} cards={cards} big />
         <Button size="lg" className={s.actionBtn} iconRight="ArrowRight" disabled={busy} aria-busy={busy || undefined} onClick={onPrimary}>{label}</Button>
         <button type="button" className={s.seeWhy} onClick={onDetails} aria-haspopup="dialog">See why<Icon name="ChevronRight" size={14} /></button>
@@ -750,13 +753,14 @@ export function ResultsPanel({ which, res, onClose, onGo }) {
 /* ================================================================ locations */
 
 /** Every room the viewer can see, with what needs them; pick one to switch. */
-export function Locations({ eng, onPick, today }) {
+export function Locations({ eng, onPick, today, n = null }) {
   const rows = CV_GROUP?.rows || [];
   if (rows.length < 2) return null;
   const tz = 'America/Los_Angeles';
   return (
     <section className={s.locs} aria-labelledby="locs-head">
       <div className={s.sectionHead}>
+        {n != null && <span className={s.sectionNum} aria-hidden="true">{n}</span>}
         <h3 id="locs-head" className={s.sectionTitle}>Your locations</h3>
         <span className={s.sectionSub}>Ranked by what needs you</span>
       </div>

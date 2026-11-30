@@ -66,10 +66,12 @@ function IssueLine({ i, onOpen }) {
  * The pipeline and the list under it.
  * @param {{ board: ReturnType<typeof import('../../lib/ai/handled').handledBoard>, onOpen?: (i: any) => void, onDetails?: () => void, details?: string, initial?: number|null, aside?: React.ReactNode, compact?: boolean }} props `compact` stacks the steps for a side rail
  */
-export function HandledBoard({ board, onOpen, onDetails, details = 'Steps and history', initial = null, aside = null, compact = false, title = 'Coversight is on it' }) {
+export function HandledBoard({ board, onOpen, onDetails, details = 'Steps and history', initial = null, aside = null, compact = false, title = 'Coversight is on it', youAbove = false }) {
   const issues = [...board.you, ...board.handling, ...board.proven];
   const extra = board.more ? board.counts.you - board.you.length : 0;
   const per = TRACK.map((_, k) => issues.filter((i) => i.step === k).length + (k === 1 ? extra : 0));
+  // What is in each step, by name: the first item's title, so a count is never the only thing shown.
+  const firsts = TRACK.map((_, k) => issues.find((i) => i.step === k)?.title || null);
   const [open, setOpen] = React.useState(initial);
   const shown = open == null ? [] : issues.filter((i) => i.step === open);
   const id = React.useId();
@@ -86,11 +88,12 @@ export function HandledBoard({ board, onOpen, onDetails, details = 'Steps and hi
         {TRACK.map((t, k) => (
           <li key={t} className={s.stepWrap}>
             <button type="button" className={`${s.step} ${open === k ? s.stepOpen : ''} ${k === TRACK.length - 1 ? s.stepWin : ''} ${k === 1 ? s.stepYou : ''}`}
-              aria-expanded={open === k} aria-controls={`${id}-list`} disabled={!per[k]} onClick={() => setOpen(open === k ? null : k)}>
+              aria-expanded={open === k} aria-controls={`${id}-list`} disabled={!per[k] || (k === 1 && youAbove)} onClick={() => setOpen(open === k ? null : k)}>
               <Icon name={STEP_ICON[k]} size={18} className={s.stepIcon} />
               <span className={s.count}>{per[k]}</span>
               <span className={s.stepLabel}>{t}</span>
-              {!compact && <span className={s.stepHint}>{TRACK_HINT[k]}</span>}
+              {!compact && <span className={s.stepHint}>{k === 1 && youAbove ? 'Listed in 1 above' : TRACK_HINT[k]}</span>}
+              {!compact && !(k === 1 && youAbove) && firsts[k] && <span className={s.stepFirst}>{firsts[k]}{per[k] > 1 ? ` +${per[k] - 1}` : ''}</span>}
             </button>
           </li>
         ))}

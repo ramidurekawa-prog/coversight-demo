@@ -25,6 +25,7 @@
 
 /* Shared bits */
 .sectionHead { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--s1) var(--s3); margin-bottom: var(--s3); }
+.sectionNum { flex: none; align-self: center; display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: var(--radius-full); background: var(--fg-1); color: var(--surface); font-size: var(--text-base); font-weight: 700; }
 .sectionTitle { margin: 0; font-size: 20px; font-weight: 600; line-height: 1.3; letter-spacing: -0.01em; color: var(--fg-1); }
 .sectionSub { font-size: 15px; color: var(--fg-2); }
 .headEnd { margin-left: auto; align-self: center; }
@@ -516,9 +517,9 @@ button.pill { cursor: pointer; }
  * action card sits right under them instead of three stacked cards down. */
 @media (max-width: 640px) {
   .page { gap: 14px; }
-  .tiles { display: flex; gap: var(--s2); margin: 0 -16px; padding: 2px 16px 4px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding: 0 16px; scrollbar-width: none; }
-  .tiles::-webkit-scrollbar { display: none; }
-  .tile { flex: 0 0 88%; scroll-snap-align: start; padding: 14px 16px 12px; }
+  /* The numbers sit in part 2, under the to-do list, so they stack: nothing runs off the screen. */
+  .tiles { grid-template-columns: 1fr; gap: var(--s2); }
+  .tile { padding: 14px 16px 12px; }
   .action { padding: 16px 16px 16px 22px; gap: 12px; }
   .actionSide { padding-top: var(--s3); }
 }
@@ -600,3 +601,4 @@ button.pill { cursor: pointer; }
 .issueMoney { font-size: var(--text-lg); }
 .issueDoing, .issueHeld { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: var(--text-base); color: var(--fg-1); }
 .issueHeld { color: var(--fg-2); }
+.sectionHead:has(.sectionNum) { align-items: center; margin-top: 16px; }

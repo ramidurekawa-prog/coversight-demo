@@ -423,9 +423,10 @@ function CvToday() {
   const nextUp = board.you.filter((i) => i.cardId !== lead?.id).slice(0, lead ? 4 : 5);
   const soonItems = comingSoon({ d, cards, view, now, todayIso: own ? today : CV_NOW.iso,
     skip: lead && sv && lead.approval === sv.approval ? [`hour-${/at (\d{1,2}):00/.exec(lead.title)?.[1]} pm`] : [] });
-  const extra = (id) => ({
-    last: <Yesterday key={id} todayIso={own ? today : CV_NOW.iso} />,
-    locations: <Locations key={id} eng={eng} today={today} onPick={(rid) => { setScenario('live'); cv.pickRoom(rid); }} />,
+  // Extra parts carry on the page's numbering after the three fixed ones.
+  const extra = (id, k) => ({
+    last: <Yesterday key={id} n={4 + k} todayIso={own ? today : CV_NOW.iso} />,
+    locations: <Locations key={id} n={4 + k} eng={eng} today={today} onPick={(rid) => { setScenario('live'); cv.pickRoom(rid); }} />,
   }[id]);
 
   return (
@@ -433,7 +434,7 @@ function CvToday() {
       {tools && <ScenarioBar value={scenario} onPick={setScenario} rooms={(CV_GROUP?.rows || []).map((r) => ({ id: r.id, name: r.name }))} onRoom={cv.pickRoom} />}
       <RefreshNote failedAt={offline || eng.refresh?.failedAt || null} syncedAt={syncedAt || eng.refresh?.syncedAt || null} onRetry={refresh} />
 
-      <Status brief={brief} explain={explain} period={period} now={now} sum={sum} todo={todoCount} onFeeds={() => setFeedsOpen(true)} onCustomize={() => setCustomizing(true)}
+      <Status brief={brief} explain={lead ? null : explain} period={period} now={now} sum={sum} todo={todoCount} onFeeds={() => setFeedsOpen(true)} onCustomize={() => setCustomizing(true)}
         trial={tools ? <><ThemePicker theme={theme} onPick={pickTheme} onCompare={() => setComparing(true)} /><FontPicker font={font} onPick={pickFont} /></> : null} />
       {/* A new group's setup checklist opens from here until its first test is verified. */}
       {eng.mode === 'server' && eng.org && !eng.org.sample && !(eng.windows || []).some((w) => w.status === 'verified') && (
@@ -446,7 +447,7 @@ function CvToday() {
       <Part n={1} title="Your to-do" count={todoCount || null} sub={todoCount ? 'Start at the top. Each one is a tap or two.' : 'Nothing needs you right now.'}>
         {lead ? (
           <ActionCard n={1} q={lead} cards={cards} frame={leadFrame} trust={leadTrust} busy={busy === lead.id}
-            label={leadTrust?.delayed && lead.approval ? 'Verify staffing first' : actLabel(lead, null)}
+            label={leadTrust?.delayed && lead.approval ? 'Check who’s on, then decide' : actLabel(lead, null)}
             due={dueFor(lead, leadTrust)} onPrimary={primaryOf(lead)} onDetails={() => setReview(lead.id)} />
         ) : (
           <div className={s.allClear} role="status">
@@ -467,8 +468,8 @@ function CvToday() {
       </Part>
 
       {/* Everything else Coversight is handling, as one pipeline (lib/ai/handled.js). */}
-      <Part n={3} title="Coversight is handling the rest" sub="Every issue moves left to right. You only step in at “Your to-do”.">
-        <HandledBoard title={null} board={board} onOpen={(i) => (i.cardId ? setReview(i.cardId) : setIssue(i))} onDetails={() => setHandledOpen(true)}
+      <Part n={3} title="Coversight is handling the rest" sub="Every issue moves through these five steps. You only step in at “Your to-do”.">
+        <HandledBoard title={null} youAbove board={board} onOpen={(i) => (i.cardId ? setReview(i.cardId) : setIssue(i))} onDetails={() => setHandledOpen(true)}
           aside={<HandledAside soon={soonItems} confirmed={res.confirmed} onResults={() => setResOpen('confirmed')} onGo={cv.go} />} />
       </Part>
       {covered.length > 0 && (
