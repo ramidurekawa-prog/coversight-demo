@@ -34,7 +34,7 @@ function CvProof() {
   const bookable = rows.reduce((s, r) => s + (r.paused ? 0 : r.bookable), 0);
   return (
     <div className="cv-page wide">
-      <PageHead over="Proof" q="What have we actually proven?"
+      <PageHead over="Proof" q={rows.length ? `${cvMoney(bookable)} a week proven.${count(["testing"]) ? ` ${count(["testing"])} more in test.` : ""}` : "Nothing proven yet. Your first test starts the count."}
         sub={own ? "Every test this group has run: what it proved, at its cautious lower bound, and the ones that didn't, with the reason. Only Verified rows can be billed." : "Every claimed dollar with its controls, interval, gates and how long it lasts. The ones that failed stay on screen with the reason, because a ledger that only goes up isn't a ledger."}
         right={<>
           <Tabs value={scope} onChange={setScope} tabs={roomTabs()} />

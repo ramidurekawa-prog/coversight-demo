@@ -4,6 +4,7 @@ import * as React from 'react';
 
 import { Button, Icon } from '../../kit';
 import { CV_LOCS, Callout, PageHead, Pill, useCv } from '../core';
+import { CV_ROLES } from '../../../lib/pages';
 import { useEngine } from '../../engine';
 
 /* Team & groups: which groups you belong to (and switching), starting your own
@@ -186,7 +187,20 @@ function CvTeam() {
       <PageHead over="Team & groups" q="Who can see what?"
         sub="Owners and admins see every room and can change settings. A GM sees only their rooms. Invite by link; change anyone's role or rooms here." />
       {eng.mode !== 'server' ? (
-        <Callout icon="Info">Accounts and invites need the server. This preview is running in your browser only.</Callout>
+        <>
+          <section className="cv-card" aria-labelledby="sample-people">
+            <div className="cv-card-head"><span className="cv-h4" id="sample-people">People in this group</span><Pill icon="FlaskConical">Sample</Pill></div>
+            <div className="cv-col" style={{ gap: 0 }}>
+              {Object.values(CV_ROLES).map((r, i) => (
+                <div key={r.label} className="cv-row" style={{ justifyContent: 'space-between', padding: '12px 0', borderTop: i ? '1px solid var(--border)' : 0 }}>
+                  <span style={{ fontWeight: 600 }}>{r.person}</span>
+                  <span className="cv-small cv-muted">{r.sub}</span>
+                </div>
+              ))}
+            </div>
+          </section>
+          <Callout icon="Info">These are the sample group’s people. Accounts and invites need the server; this preview is running in your browser only.</Callout>
+        </>
       ) : (
         <div className="cv-grid g2" style={{ alignItems: 'start' }}>
           <People />

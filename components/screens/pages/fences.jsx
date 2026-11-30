@@ -30,8 +30,8 @@ function CvFences() {
   );
   return (
     <div className="cv-page">
-      <PageHead over={`Limits & alerts · ${CV_ROOM.name}`} q="What may the system do without asking, and when does it speak up?"
-        sub="Fences are hard limits. Every draft and every automated change is checked against them, and a breach drops that lever back to recommending." />
+      <PageHead over={`Limits & alerts · ${CV_ROOM.name}`} q="Your limits"
+        sub="What Coversight may do without asking, and when it speaks up. These are hard limits. Every draft and every automated change is checked against them, and a breach drops that lever back to recommending." />
       <div className="cv-grid g2">
         <section className="cv-card">
           <div className="cv-card-head"><span className="cv-h4">Labor</span><Pill icon="Gauge">A2 · Drafts</Pill></div>
