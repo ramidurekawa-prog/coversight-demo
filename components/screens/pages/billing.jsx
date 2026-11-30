@@ -123,7 +123,7 @@ function CvBillingSample() {
   const total = sub + sept * fee;
   return (
     <div className="cv-page">
-      <PageHead over="Billing · Rosewood Restaurant Group" q="What did we charge, and on what?"
+      <PageHead over="Billing · Rosewood Restaurant Group" q={sept - total >= 0 ? <>September: you came out <span className="cv-up">{cvMoney(sept - total, { cents: true })} ahead</span></> : "What did we charge, and on what?"}
         sub="The fee is charged on reconciled savings: the lesser of our measured lower bound and what your books show. Never on an estimate, never on a point estimate." />
       <Callout tone="warn" icon="FlaskConical">The sample group&apos;s billing story: $349 per room per month, plus 15% of reconciled savings. Your own group&apos;s invoices are computed from its own verified tests.</Callout>
       <div className="cv-grid g-hero">

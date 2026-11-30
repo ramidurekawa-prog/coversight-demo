@@ -30,7 +30,7 @@ function CvSystem() {
   const LV = ["Observes", "Recommends", "Drafts", "Executes within a fence", "Holds the line"];
   return (
     <div className="cv-page wide">
-      <PageHead over="System" q="Who is doing what, and how much rope do they have?"
+      <PageHead over="System" q="How much Coversight may do on its own"
         sub="Autonomy is granted per lever and per room, never globally. Each level is earned by evidence, and any guardrail breach drops that lever back to recommending." />
       {cv.tools && <PlatformHealth />}
       {cv.tools && <button type="button" className="cv-link cv-small" style={{ alignSelf: 'flex-start' }} onClick={() => cv.go('levers')}>Lever pilots (demo tools)</button>}
