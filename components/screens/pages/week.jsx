@@ -148,7 +148,7 @@ function PlanRow({ item, children, lead, onData }) {
         {why && <div className={s.whyText}>{(item.talk?.length ? item.talk : [item.why, item.safety].filter(Boolean)).map((x, i) => <p key={i}>{x}</p>)}</div>}
         {children}
       </div>
-      <span className={s.planNum}>{usd(item.conservative ?? item.value)}<span className={s.unit}>/wk</span></span>
+      <span className={s.planNum}>{usd(item.value)}<span className={s.unit}>/wk</span></span>
     </div>
   );
 }
@@ -203,7 +203,7 @@ function PlanDraft({ v, rec, defaults, onCancel }) {
   });
   const visible = [...pool.slice(0, PLAN_TOP), ...(showMore ? [...pool.slice(PLAN_TOP), ...extra] : [])];
   const picked = Object.entries(rows).filter(([, r]) => r.on).map(([id, r]) => ({ id, owner: r.owner, due: r.due }));
-  const total = picked.reduce((t, p) => { const c = [...pool, ...extra].find((x) => x.id === p.id); return t + (c ? c.conservative ?? c.value : 0); }, 0);
+  const total = picked.reduce((t, p) => { const c = [...pool, ...extra].find((x) => x.id === p.id); return t + (c ? c.value : 0); }, 0);
   const commit = async () => {
     const ok = await rec.post({ op: 'commit', week: v.period.start, items: picked });
     if (ok) { cv.toast(`The plan for the week of ${v.period.label} is committed.`); onCancel?.(); }
@@ -355,13 +355,13 @@ function Scorecard({ score, vs }) {
   return (
     <div className={s.score}>
       {score.map((f) => (
-        <div key={f.key} className={`${s.scoreTile} ${f.good ? s.scoreGood : s.scoreBad}`}>
+        <div key={f.key} className={`${s.scoreTile} ${f.good ? s.scoreGood : f.even ? s.scoreEven : s.scoreBad}`}>
           <span className={s.scoreHead}>
             <span className={s.scoreName}>{f.name}</span>
-            <span className={s.scoreState}><Icon name={f.good ? 'CircleCheck' : 'TriangleAlert'} size={15} />{f.good ? 'Working for you' : 'Costing you'}</span>
+            <span className={s.scoreState}><Icon name={f.good ? 'CircleCheck' : f.even ? 'Minus' : 'TriangleAlert'} size={15} />{f.good ? 'Working for you' : f.even ? 'Rose with sales' : 'Costing you'}</span>
           </span>
           <span className={s.scoreNum}>{usd(f.effect, true)}</span>
-          <span className={s.scoreSub}>{f.sub} than {vs}</span>
+          <span className={s.scoreSub}>{f.sub} than {vs}{f.rate ? `: ${(f.rate.now * 100).toFixed(1)}% of sales, ${(f.rate.then * 100).toFixed(1)}% then` : ''}</span>
           {f.fix ? (
             <button type="button" className={s.scoreFix} onClick={() => open(f.fix)}>
               <span className={s.scoreFixLbl}>{f.good ? 'Grow it' : f.fix.prevent ? 'Avoid it' : 'Win it back'}: <b>{usd(f.fix.worth)}/wk</b></span>
@@ -438,7 +438,7 @@ function StepWhy({ v, comparator, setComparator }) {
       <div className={s.links}>
         {v.history.length > 1 && <button type="button" className={s.linkBtn} aria-expanded={weeks} onClick={() => setWeeks((x) => !x)}><Icon name="ChartColumn" size={15} />{weeks ? 'Hide' : 'See'} the last {v.history.length} weeks<Icon name={weeks ? 'ChevronUp' : 'ChevronDown'} size={14} /></button>}
         <More>
-          “Kept” is net sales minus food cost minus hourly labor. It isn’t profit: rent and other costs aren’t taken off. Sales, food and labor add up exactly to the change. That describes the week; it doesn’t prove what caused it, and none of it is a saving we claim. Each fix is the plan’s best ready action for that number, shown at the amount we’d plan on until it’s tested. Food cost is plates sold × recipe cost{c.status === 'estimated' ? '; labor isn’t measured yet, so it’s estimated' : ''}.
+          “Kept” is net sales minus food cost minus hourly labor. It isn’t profit: rent and other costs aren’t taken off. Sales, food and labor add up exactly to the change. That describes the week; it doesn’t prove what caused it, and none of it is a saving we claim. Each fix is the plan’s best ready action for that number, at the same expected amount every page shows for it. Food and labor are judged by their share of sales, so a cost that rose only because sales rose isn’t marked as a problem. Food cost is plates sold × recipe cost{c.status === 'estimated' ? '; labor isn’t measured yet, so it’s estimated' : ''}.
           {dec ? ` Sales ${usd(line('net').now)} from ${Math.round(line('covers').now).toLocaleString('en-US')} covers at ${cvMoney(line('check').now, { cents: true })} each. ${v.comparator.desc}.` : ''}
           {missing.length ? ` Not available yet: ${missing.map((x) => `${x.label.toLowerCase()} (${x.reason.replace(/\.$/, '').toLowerCase()})`).join('; ')}.` : ''}
           {avail.length > 1 && <span className={s.moreToggle}><Toggle label="Compare with" options={avail.map((x) => ({ value: x.id, label: VS[x.id] ? VS[x.id].replace(/^your /, '') : x.label }))} value={comparator || v.comparator?.id} onChange={setComparator} /></span>}
@@ -460,7 +460,7 @@ function GreenTarget({ v, plan }) {
   const items = plan?.committed
     ? plan.items.filter((i) => i.status !== 'dropped')
     : v.plan.proposal.filter((p) => !p.blocked).slice(0, PLAN_TOP);
-  const potential = items.reduce((t, i) => t + (i.conservative ?? i.value), 0);
+  const potential = items.reduce((t, i) => t + i.value, 0);
   const watched = v.attention.length + v.inFlight.length;
   const go = (id) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   return (

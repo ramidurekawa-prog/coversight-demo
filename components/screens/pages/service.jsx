@@ -506,6 +506,8 @@ function CvService() {
   })();
   // A finished service, looked back on (today only): idle or short server-hours from its own counts.
   const recap = isToday && L && nowMin >= L.end && L.serversNow != null ? serviceRecap({ plan, slots: L.actual, start: L.start, servers: L.serversNow, wage }) : null;
+  // The same hold Today shows (cardTrust): a send-home built on a schedule feed that is behind is verified on the floor first.
+  const schedLate = (CV_D.feeds || []).find((f) => f.name === '7shifts' && f.state === 'stale') || null;
   const promise = outcomeFor(role, answer, { impact, perServer, usualRate: plan?.rate ? Math.round(plan.rate) : null, on: cut?.servers, recap, meal: M.label.toLowerCase(), day: dayOf(day) });
 
   /* ---------- level 2 ---------- */
@@ -685,9 +687,10 @@ function CvService() {
           {night?.to && !yes && <span className={s.typedNote}><Icon name="UserPlus" size={14} />Handed to the {HANDOFF[night.to]}.</span>}
           {showManual && <ManualForm key={`${meal}:${manual?.saved ?? 'new'}`} meal={meal} entry={latest(meal)} nowMin={nowMin} onSave={saveManual} primary={!cut || !!state} />}
           {showManual && manual && <span className={s.typedNote}><Icon name="PenLine" size={14} />Typed by you for {clockLabel(clockMinutes(manual.at))}. One count can’t check sections or breaks. Change a number and save to fix it.</span>}
+          {cut && !state && schedLate && <span className={s.typedNote} role="status"><Icon name="TriangleAlert" size={14} />7shifts last updated {schedLate.last}. Check who is on the floor before you approve.</span>}
           {cut && (state ?? (
             <div className={s.heroActions}>
-              <Button className={s.cta} icon="Check" onClick={approve} disabled={busy}>{busy ? 'Checking…' : `Approve ${clockLabel(cut.at)} send-home`}</Button>
+              <Button className={s.cta} icon="Check" onClick={approve} disabled={busy}>{busy ? 'Checking…' : schedLate ? 'Verify staffing first' : `Approve ${clockLabel(cut.at)} send-home`}</Button>
               <Button variant="secondary" onClick={decline} disabled={busy}>Not tonight</Button>
               {!more ? <Button variant="ghost" iconRight="ChevronRight" onClick={() => setMore(true)} aria-expanded={false}>More</Button> : (
                 <span className={s.handoff} role="group" aria-label="More choices">

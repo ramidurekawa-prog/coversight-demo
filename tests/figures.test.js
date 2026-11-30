@@ -26,20 +26,20 @@ describe('Oakland headline figures', () => {
     expect(C.CV_D.claimable).toBe(97);
   });
 
-  test('salmon $28 → $30 is about +$146/wk for about 8 fewer plates', () => {
-    expect(C.CV_SALMON_WK).toBe(146);
-    expect(C.CV_SALMON_LOST).toBe(8);
+  test('salmon $28 → $30 is about +$168/wk for about 6 fewer plates (Price Lab, the one engine every page reads)', () => {
+    expect(C.CV_SALMON_WK).toBe(168);
+    expect(C.CV_SALMON_LOST).toBe(6);
   });
 
-  test('a 2-hour plan picks salmon, ribeye and vendor', () => {
+  test('a 2-hour plan picks ribeye, vendor and delivery; the held salmon move is never chosen', () => {
     const { chosen, used } = C.cvChoosePlan(C.cvPlanCandidates(), 2);
-    expect([...chosen].sort()).toEqual(['ribeye', 'salmon', 'vendor']);
+    expect([...chosen].sort()).toEqual(['delivery', 'ribeye', 'vendor']);
     expect(used).toBeLessThanOrEqual(2);
   });
 
-  test('exposure sums non-prevented candidates (12 candidates, $924/wk)', () => {
+  test('exposure sums non-prevented candidates (12 candidates, $993/wk)', () => {
     expect(C.cvPlanCandidates()).toHaveLength(12);
-    expect(Math.round(C.CV_EXPOSURE)).toBe(924);
+    expect(Math.round(C.CV_EXPOSURE)).toBe(993);
     const prevented = C.cvPlanCandidates().filter((c) => c.prevent);
     const all = C.cvPlanCandidates().reduce((s, c) => s + c.value, 0);
     expect(all - C.CV_EXPOSURE).toBeCloseTo(prevented.reduce((s, c) => s + c.value, 0));

@@ -140,7 +140,7 @@ describe('the committed plan', () => {
 
   it('is built from the server’s week, not the client’s numbers, and refuses junk', () => {
     const plan = buildCommit(v, { week: v.period.start, items: items.map((i) => ({ ...i, title: 'Free money', value: 1e9 })) });
-    expect(plan[0]).toMatchObject({ id: 'ribeye', title: 'Raise the ribeye steak from $42 to $44', owner: 'Marcus Rivera', status: 'planned' });
+    expect(plan[0]).toMatchObject({ id: 'ribeye', title: 'Raise the ribeye steak from $42 to $45', owner: 'Marcus Rivera', status: 'planned' });
     expect(plan[0].value).toBe(Math.round(v.plan.ranked.find((c) => c.id === 'ribeye').value));
     expect(() => buildCommit(v, { week: '2026-10-12', items })).toThrow(/another week/);
     expect(() => buildCommit(v, { week: v.period.start, items: [items[0], items[0]] })).toThrow(/twice/); // one action, one claim
@@ -152,9 +152,9 @@ describe('the committed plan', () => {
 
   it('a completed task moves its action along', () => {
     const committed = { week: v.period.start, committedAt: 'x', revision: 1, items: buildCommit(v, { week: v.period.start, items }) };
-    const open = planState(v, committed, [{ roomId: 'oakland', approvalId: 'price:ribeye:44', status: 'open', createdAt: '2026-10-26T00:00:00Z' }]);
+    const open = planState(v, committed, [{ roomId: 'oakland', approvalId: 'price:ribeye:45', status: 'open', createdAt: '2026-10-26T00:00:00Z' }]);
     expect(open.items.find((i) => i.id === 'ribeye')).toMatchObject({ status: 'doing', progress: 'In Today’s tasks' });
-    const done = planState(v, committed, [{ roomId: 'oakland', approvalId: 'price:ribeye:44', status: 'verified', createdAt: '2026-10-26T00:00:00Z' }]);
+    const done = planState(v, committed, [{ roomId: 'oakland', approvalId: 'price:ribeye:45', status: 'verified', createdAt: '2026-10-26T00:00:00Z' }]);
     expect(done.items.find((i) => i.id === 'ribeye')).toMatchObject({ status: 'done', progress: 'Confirmed in the data' });
     expect(setItemStatus(committed, 'vendor', 'dropped').items.find((i) => i.id === 'vendor').status).toBe('dropped');
     expect(() => setItemStatus(committed, 'vendor', 'finished')).toThrow(/Unknown status/);
@@ -302,7 +302,7 @@ describe('the scorecard', () => {
         const item = v.plan.ranked.find((i) => i.id === f.fix.id);
         expect(item).toBeTruthy();
         expect(item.blocked).toBeFalsy();
-        expect(f.fix.worth).toBe(item.conservative ?? item.value);
+        expect(f.fix.worth).toBe(item.value); // the same figure The plan, the meeting and the lever page show
       }
     }
   });

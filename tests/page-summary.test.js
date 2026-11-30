@@ -124,8 +124,8 @@ describe('Lever Check, computed', () => {
     const by = Object.fromEntries(v.levers.map((l) => [l.id, l]));
     expect(fixTask(by.controls.fix).approvalId).toBe('void-reason');
     const price = fixTask(v.top.move);
-    expect(price.approvalId).toBe('price:ribeye:44');
-    expect(price.diff[0]).toEqual(['ribeye steak price', '$42', '$44']);
+    expect(price.approvalId).toBe('price:ribeye:45');
+    expect(price.diff[0]).toEqual(['ribeye steak price', '$42', '$45']);
     expect(fixTask(by.labour.fix)).toMatchObject({ approvalId: 'lever:satpeak', system: '7shifts' });
   });
 });

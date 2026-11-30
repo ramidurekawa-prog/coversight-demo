@@ -379,6 +379,7 @@
 .scoreTile { display: flex; flex-direction: column; gap: 4px; padding: 16px 16px 14px; border-radius: 12px; background: var(--surface-raised, #fff); box-shadow: inset 0 0 0 1px var(--border); border-top: 4px solid; min-width: 0; }
 .scoreGood { border-top-color: var(--success-600); }
 .scoreBad { border-top-color: var(--error-600); }
+.scoreEven { border-top-color: var(--border-strong, var(--fg-3)); }
 .scoreHead { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
 .scoreName { font-size: 17px; font-weight: 600; color: var(--fg-1); }
 .scoreState { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 600; }

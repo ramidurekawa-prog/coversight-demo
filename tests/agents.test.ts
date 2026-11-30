@@ -40,7 +40,7 @@ describe('the crew on the server', () => {
     const plans = await open('plan');
     expect(plans.length).toBeGreaterThanOrEqual(6);
     const ribeye = plans.find((p) => p.key === 'plan:oakland:ribeye')!;
-    expect(ribeye.payload).toMatchObject({ approval: { approvalId: 'price:ribeye:44', system: 'Toast menu' }, experiment: { metric: 'dishMargin', measurable: true, windowDays: 28 } });
+    expect(ribeye.payload).toMatchObject({ approval: { approvalId: 'price:ribeye:45', system: 'Toast menu' }, experiment: { metric: 'dishMargin', measurable: true, windowDays: 28 } });
     expect((await open('ranking')).map((p) => p.roomId).sort()).toEqual(['berkeley', 'oakland', 'walnut']);
     expect((await db.select().from(notifications).where(eq(notifications.orgId, orgId))).filter((n) => n.title.endsWith('morning brief'))).toHaveLength(3);
     const st = await agentStatus(db, orgId);
@@ -66,7 +66,7 @@ describe('the crew on the server', () => {
     const p = (await open('plan')).find((x) => x.key === 'plan:oakland:ribeye')!;
     const r = await decide(db, owner(), p.id, { decision: 'accept' });
     expect(r.outcome).toMatch(/Task .* created.*28-day test started/);
-    expect((await db.select().from(tasks).where(eq(tasks.orgId, orgId))).map((t) => t.approvalId)).toContain('price:ribeye:44');
+    expect((await db.select().from(tasks).where(eq(tasks.orgId, orgId))).map((t) => t.approvalId)).toContain('price:ribeye:45');
     const [w] = await db.select().from(testWindows).where(and(eq(testWindows.orgId, orgId), eq(testWindows.dish, 'ribeye')));
     expect(w!.status).toBe('running');
     expect(w!.userId).toBe('u1'); // the person started it, not an agent

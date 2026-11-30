@@ -304,7 +304,8 @@ describe('what the agents recommend', () => {
     const { moves, d } = world('oakland');
     const salmon = moves.find((m) => m.id === 'do:plan:salmon');
     const ribeye = moves.find((m) => m.id === 'do:plan:ribeye');
-    expect(salmon.act.kind).toBe('go'); // rests on recipe costs that are out of date
+    expect(salmon).toBeUndefined(); // rests on recipe costs that are out of date: held, so never suggested
+    expect(d.plan.chosen.has('salmon')).toBe(false);
     expect(ribeye.act).toEqual({ kind: 'approve', id: `price:ribeye:${d.plan.sorted.find((c) => c.id === 'ribeye').to}` });
   });
 

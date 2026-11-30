@@ -3,6 +3,7 @@
 import { Button } from '../../kit';
 import { ToastConnectionLine } from '../live';
 import { useCv, cvMoney, CV_D, CV_ROOM, Pill, Callout, PageHead } from '../core';
+import { feedHealth } from '../../../lib/data/model';
 
 /* ================================================================ Sources */
 function CvSources() {
@@ -10,6 +11,7 @@ function CvSources() {
   /* A Toast export more than 8 days old is stale, whatever else is true. */
   const age = (end) => Math.round((Date.now() - Date.parse(`${end}T23:59:59Z`)) / 864e5);
   const CV_FEEDS = CV_D.feeds.map((f) => (f.dataEnd && age(f.dataEnd) > 8 ? { ...f, state: 'stale', note: `The newest week is ${age(f.dataEnd)} days old. Tests pause until the next export is uploaded.` } : f));
+  const health = feedHealth(CV_FEEDS);
   const fixes = CV_FEEDS.filter((f) => f.risk > 0);
   const total = CV_FEEDS.reduce((s, f) => s + f.risk, 0);
   const tone = { healthy: ["good", "CircleCheck", "Healthy"], stale: ["warn", "Clock", "Stale"], partial: ["warn", "CircleDot", "Partial"], off: ["neutral", "CircleMinus", "Not connected"] };
@@ -19,7 +21,7 @@ function CvSources() {
         sub="Freshness for each feed from its last successful sync, and the dollars each one puts at risk. If two feeds touch the same dollar, it's counted once, under the feed that would fix it first." />
       <ToastConnectionLine />
       <div className="cv-grid g3">
-        <div className="cv-card" style={{ gap: 6 }}><span className="cv-xs cv-faint">Feeds healthy</span><span className="cv-fig md">{CV_FEEDS.filter((f) => f.state === "healthy").length} of {CV_FEEDS.length}</span></div>
+        <div className="cv-card" style={{ gap: 6 }}><span className="cv-xs cv-faint">Need updating</span><span className="cv-fig md">{health.stale} of {health.total}</span><span className="cv-xs cv-faint">{[`${health.healthy} healthy`, health.partial && `${health.partial} partial`, health.off && `${health.off} not connected`].filter(Boolean).join(" · ")}</span></div>
         <div className="cv-card" style={{ gap: 6 }}><span className="cv-xs cv-faint">Weekly value at risk</span><span className="cv-fig md cv-exp">{cvMoney(total)}</span><span className="cv-xs cv-faint">counted once across feeds</span></div>
         <div className="cv-card" style={{ gap: 6 }}><span className="cv-xs cv-faint">Fixes that clear it</span><span className="cv-fig md">{fixes.length}</span><span className="cv-xs cv-faint">{fixes.length ? `about ${fixes.length * 3} minutes` : "nothing at risk"}</span></div>
       </div>

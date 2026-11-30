@@ -12,7 +12,8 @@ import {
   checkCrew, checkEntry, costByRole, DAYS, dayName, dayOfTitle, deptSplit, entryTotals, followUps, forecastWeek, gapGrid, groupShare, kitchenLoad, lineCheck, listOf, loadGridFromPlans, loadGridFromServices,
   mathChecks, moves as movesOf, planServices, sampleServices, serverWage, shortPhrase, splitMoves, STAGES, stageOf, STATUS, trustOf, weekDays, weekSummary, weekTotals, withEntry,
 } from '../../../lib/data/page/labour';
-import { useCv, cvMoney, cvApproval, CV_D, CV_GROUP, CV_NOW, CV_ROOM, Claim } from '../core';
+import { useCv, cvMoney, cvApproval, CV_D, CV_DS, CV_GROUP, CV_NOW, CV_ROOM, Claim } from '../core';
+import { costVsNormal } from '../../../lib/data/page/week';
 import { useDense } from '../dense-ui';
 import { useTodayTheme } from './today.themes';
 import { ScheduleGrade } from '../touches';
@@ -579,12 +580,15 @@ function CvLabour() {
   const heroTrust = hero.move ? trust(hero.move) : null;
   const peak = svc && (sel.cov.short || sel.cov.spare) ? (() => { const i = svc.hours.findIndex((h) => (sel.cov.short ? h.sched < h.need : h.sched > h.need)); const a = Math.max(0, Math.min(i - 1, svc.hours.length - 4)); return { ...svc, hours: svc.hours.slice(a, a + 4) }; })() : svc;
 
+  // The same comparison This week makes, so Labor and This week never disagree on whether labor ran high.
+  const vsNormal = costVsNormal(d, 'labour', { matchedWeeks: CV_DS?.matchedWeeks || [], real: eng.mode === 'server' && !!eng.org && !eng.org.sample });
   const drivers = weak.map((x) => x.svc.label);
   const tiles = [
     { k: 'spend', label: 'Labor cost', scope: 'All hourly labor', when: period, fig: cvMoney(Math.round(d.week.labour)), claim: 'obs', lines: [roles.total ? `Front of house ${cvMoney(Math.round(roles.foh))} · Kitchen ${cvMoney(Math.round(roles.boh))}` : 'Hourly labor paid'], on: () => setOpen({ kind: 'cost' }) },
     { k: 'share', label: 'Labor %', scope: 'All hourly labor', when: period, fig: pct1(d.week.labourRate), claim: 'obs', lines: [
       target ? `Target ${pct1(target)} · ${Math.abs((d.week.labourRate - target) * 100).toFixed(1)} pts ${d.week.labourRate > target ? 'above' : 'below'} target` : group != null ? `Your locations together: ${pct1(group)} · ${Math.abs((d.week.labourRate - group) * 100).toFixed(1)} pts ${d.week.labourRate > group ? 'above' : 'below'}` : 'No target set',
       !target && group != null ? 'No target set for this location' : null,
+      vsNormal ? `${pct1(vsNormal.then)} in ${vsNormal.vs} · ${cvMoney(Math.abs(Math.round(vsNormal.change)))} ${vsNormal.change >= 0 ? 'more' : 'less'} in wages` : null,
       drivers.length ? `Main driver: ${listOf(drivers)}` : null,
     ], tone: target && d.week.labourRate > target ? 'down' : '', on: () => setOpen({ kind: 'cost' }) },
     { k: 'gaps', label: 'Hours that need coverage', scope: 'Servers', when: own ? 'Typical week' : period, fig: services.length ? `${totals.short} h` : null, tone: totals.short > 0 ? 'down' : '', claim: 'mod', lines: [services.length ? `${totals.spare} h spare, in other hours` : 'Needs servers and covers by the hour', summary.shortage ? `Worst: ${summary.shortage.svc.label}` : services.length ? 'No day is short' : null], on: () => { if (summary.shortage) pickDay(summary.shortage.day); toChart(); } },

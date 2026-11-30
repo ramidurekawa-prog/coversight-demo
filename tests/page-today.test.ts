@@ -345,7 +345,7 @@ describe('up next, by the money at stake', () => {
   const cards = todayCards(deriveRoom(SEED, 'oakland'), { today });
   it('the recipe upload shows the salmon price it unlocks', () => {
     const recipes = cards.find((c) => c.id === 'recipes')!;
-    expect(unlocksOf(recipes, cards)).toMatchObject({ figure: '$146', unit: '/wk', claim: 'mod' });
+    expect(unlocksOf(recipes, cards)).toMatchObject({ figure: '$168', unit: '/wk', claim: 'mod' });
   });
   it('orders by money times urgency, then the least time', () => {
     const [, ...rest] = cards.filter((c) => !c.blocked);

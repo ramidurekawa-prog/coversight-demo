@@ -100,6 +100,8 @@ function CvPortfolio() {
   const { rooms, ranked, totals: t, open } = v;
   const order = rooms.map((r) => r.id);
   const n = rooms.length, one = n === 1;
+  // Feeds that stopped coming in, across the rooms: the same count each room's top bar shows.
+  const feedsLate = rooms.reduce((sum, r) => sum + (r.stale || 0), 0);
   const tiles = prefs.show === 'attention' ? ranked.filter((r) => r.priority.tier !== 'steady') : ranked;
   const con = t.contribution, sv = t.savings;
   const gc = groupChange(t.series, v.weeks);
@@ -241,7 +243,7 @@ function CvPortfolio() {
           <div className={s.cover} role="img" aria-label={`${t.coverage.complete} of ${n} rooms with complete data`}>
             {rooms.map((r) => <span key={r.id} className={r.counted ? s.covOk : r.state === 'sample' ? s.covSample : s.covBad} title={`${r.short}: ${r.counted ? 'complete' : r.state === 'sample' ? 'sample numbers' : r.state === 'offline' ? 'offline' : 'incomplete'}`} />)}
           </div>
-          <span className={s.kpiNote}>{[t.coverage.sample && `${t.coverage.sample} sample`, t.coverage.offline && `${t.coverage.offline} offline`, t.coverage.stale && `${t.coverage.stale} stale`].filter(Boolean).join(' · ') || 'Every room complete'}</span>
+          <span className={s.kpiNote}>{[t.coverage.sample && `${t.coverage.sample} sample`, t.coverage.offline && `${t.coverage.offline} offline`, t.coverage.stale && `${t.coverage.stale} stale`].filter(Boolean).join(' · ') || (feedsLate ? `This week’s numbers are in · ${feedsLate} feed${feedsLate === 1 ? ' needs' : 's need'} updating` : 'Every room complete')}</span>
         </div>
       </div>
 
