@@ -67,13 +67,13 @@ export function StateChip({ k, label, n, as = 'span', ...rest }) {
 /* ================================================================ status */
 
 /** Context and one status, the headline, and one supporting sentence. */
-export function Status({ brief, explain, period, now, sum, onFeeds, onCustomize, trial }) {
+export function Status({ brief, explain, period, now, sum, onFeeds, onCustomize, trial, todo = 0 }) {
   const calm = brief.tone === 'calm';
   const k = calm ? 'ontrack' : sum.ready ? 'attention' : 'delayed';
   return (
     <header className={s.status}>
       <div className={s.statusRow}>
-        <StateChip k={k} label={k === 'delayed' ? 'Waiting on data' : undefined} />
+        <StateChip k={k} label={k === 'delayed' ? 'Waiting on data' : k === 'attention' && todo ? `${todo} for you to do` : undefined} />
         {period.label && <span className={s.context}>{period.label} · {now.time}</span>}
         {brief.warn.length > 0 && (
           <button type="button" className={s.contextWarn} onClick={onFeeds} aria-haspopup="dialog" title={brief.warn.map((f) => `${f.name}: ${f.what}`).join('. ')}>
@@ -175,7 +175,7 @@ export function tileData({ d, dense, sv, flags, now, live = null }) {
   t.sales = byDay('net', 'Sales') || byWeek('net', 'Sales');
   t.covers = byDay('covers', 'Covers') || byWeek('covers', 'Covers');
   // What's left of sales after food and labor: the owner's "are we making money", by week.
-  t.margin = byWeek('earned', 'After food & labor');
+  t.margin = byWeek('earned', 'Left after food & labor');
   if (last && t.margin.fig) t.margin.facts = [[`Sales, week of ${last.label}`, money(last.net)], ['Food', money(last.food)], ['Labor', money(last.labour)], ['Left after food & labor', `${money(last.earned)} (${((last.earned / last.net) * 100).toFixed(1)}% of sales)`], ...t.margin.facts.filter(([k]) => k !== `Week of ${last.label}`)];
   if (flags.laborDown) {
     t.labor = { label: 'Labor', when: 'Last week', fig: null, cmp: 'Not updating', warn: '7shifts delayed', facts: [['Status', 'Labor shows again once 7shifts updates. Nothing here is guessed in the meantime.']], go: 'sources' };
@@ -435,7 +435,7 @@ export function dueFor(q, trust) {
  * dark treatment is kept for critical cards only. A card resting on a
  * delayed feed says so, and its button asks to verify first.
  */
-export function ActionCard({ q, cards, frame, trust, label, busy, due, onPrimary, onDetails }) {
+export function ActionCard({ q, cards, frame, trust, label, busy, due, onPrimary, onDetails, n = null }) {
   const strong = !!q.critical;
   const one = trust?.delayed ? 'delayed' : q.approval ? 'review' : 'todo';
   return (
@@ -445,12 +445,13 @@ export function ActionCard({ q, cards, frame, trust, label, busy, due, onPrimary
           <StateChip k={one} label={one === 'delayed' ? 'Data delayed' : undefined} />
           {due && <span className={s.actionDue}><Icon name="Clock" size={13} />{due}</span>}
         </div>
-        <h3 id={`a-${q.id}`} className={s.actionTitle}>{frame.problem}</h3>
+        <h3 id={`a-${q.id}`} className={s.actionTitle}>{n != null && <span className={s.actionNum} aria-label={`Number ${n}`}>{n}</span>}{frame.problem}</h3>
         {frame.why && <p className={s.actionWhy}>{frame.why}</p>}
         {frame.context && <p className={s.actionContext}>{frame.context.map((c) => <span key={c.icon}><Icon name={c.icon} size={13} />{c.text}</span>)}</p>}
         {frame.viz && <div className={s.actionViz}>{frame.viz}</div>}
       </div>
       <div className={s.actionSide}>
+        {frame.fix && <span className={s.actionCall}>Coversight’s call</span>}
         {frame.fix && <span className={s.actionFix}><Icon name={q.icon || 'CircleDot'} size={15} />{frame.fix}</span>}
         <Worth q={q} cards={cards} big />
         <Button size="lg" className={s.actionBtn} iconRight="ArrowRight" disabled={busy} aria-busy={busy || undefined} onClick={onPrimary}>{label}</Button>

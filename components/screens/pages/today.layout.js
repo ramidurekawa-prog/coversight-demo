@@ -17,7 +17,7 @@ export const METRICS = {
   sales: 'Sales',
   labor: 'Labor',
   covers: 'Covers',
-  margin: 'After food & labor',
+  margin: 'Left after food & labor',
 };
 /** Optional extras, below the main flow and off by default. */
 export const WIDGETS = {

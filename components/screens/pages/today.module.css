@@ -208,6 +208,8 @@ button.pill { cursor: pointer; }
 .actionWhy { margin: 0; max-width: 58ch; font-size: 17px; line-height: 1.5; color: var(--fg-2); }
 .actionViz { margin-top: 8px; }
 .actionSide { display: flex; flex-direction: column; justify-content: center; gap: 8px; padding-left: var(--s6); border-left: 1px solid var(--border); }
+.actionNum { display: inline-grid; place-items: center; width: 32px; height: 32px; margin-right: 10px; vertical-align: 3px; border-radius: var(--radius-full); background: var(--accent); color: var(--fg-on-accent); font-size: var(--text-base); font-weight: 700; letter-spacing: 0; }
+.actionCall { font-size: var(--text-sm); font-weight: 600; color: var(--fg-2); }
 .actionFix { display: flex; align-items: flex-start; gap: 8px; font-size: 17px; font-weight: 500; line-height: 1.4; color: var(--fg-1); }
 .actionFix svg { flex: none; margin-top: 2px; color: var(--fg-2); }
 .actionBtn { width: 100%; justify-content: center; gap: 8px; min-height: 48px; margin-top: 4px; border-radius: var(--btn-r); font-size: 17px; font-weight: 600; letter-spacing: -0.005em; box-shadow: var(--shadow-box); transition: background var(--dur-base, 160ms), transform 80ms, box-shadow var(--dur-base, 160ms); }

@@ -2,7 +2,7 @@
 
 /**
  * "Coversight is on it": every issue the room has, drawn as a pipeline of five
- * steps (Spotted, Your yes, Being done, Testing, Proven) with a count on each.
+ * steps (Spotted, Your to-do, Being done, Testing, Proven) with a count on each.
  * Tap a step to see its items: one line each, a five-dot track, one figure
  * with its claim. Reads lib/ai/handled.js only; shared by Today and the
  * Levers board.
@@ -10,7 +10,7 @@
 
 import * as React from 'react';
 
-import { TRACK } from '../../lib/ai/handled';
+import { TRACK, TRACK_HINT } from '../../lib/ai/handled';
 import { Icon } from '../kit';
 import { Claim } from './core';
 import s from './handled.module.css';
@@ -66,7 +66,7 @@ function IssueLine({ i, onOpen }) {
  * The pipeline and the list under it.
  * @param {{ board: ReturnType<typeof import('../../lib/ai/handled').handledBoard>, onOpen?: (i: any) => void, onDetails?: () => void, details?: string, initial?: number|null, aside?: React.ReactNode, compact?: boolean }} props `compact` stacks the steps for a side rail
  */
-export function HandledBoard({ board, onOpen, onDetails, details = 'Steps and history', initial = null, aside = null, compact = false }) {
+export function HandledBoard({ board, onOpen, onDetails, details = 'Steps and history', initial = null, aside = null, compact = false, title = 'Coversight is on it' }) {
   const issues = [...board.you, ...board.handling, ...board.proven];
   const extra = board.more ? board.counts.you - board.you.length : 0;
   const per = TRACK.map((_, k) => issues.filter((i) => i.step === k).length + (k === 1 ? extra : 0));
@@ -74,9 +74,9 @@ export function HandledBoard({ board, onOpen, onDetails, details = 'Steps and hi
   const shown = open == null ? [] : issues.filter((i) => i.step === open);
   const id = React.useId();
   return (
-    <section className={`${s.board} ${compact ? s.compact : ''}`} aria-labelledby={`${id}-h`}>
+    <section className={`${s.board} ${compact ? s.compact : ''}`} {...(title ? { 'aria-labelledby': `${id}-h` } : { 'aria-label': 'Every issue, step by step' })}>
       <div className={s.head}>
-        <h3 id={`${id}-h`} className={s.h}>Coversight is on it</h3>
+        {title ? <h3 id={`${id}-h`} className={s.h}>{title}</h3> : <p className={s.hint}>Tap a step to see what is in it.</p>}
         <span className={s.headRight}>
           {aside}
           {onDetails && <button type="button" className={s.link} onClick={onDetails}>{details}<Icon name="ArrowRight" size={14} /></button>}
@@ -90,6 +90,7 @@ export function HandledBoard({ board, onOpen, onDetails, details = 'Steps and hi
               <Icon name={STEP_ICON[k]} size={18} className={s.stepIcon} />
               <span className={s.count}>{per[k]}</span>
               <span className={s.stepLabel}>{t}</span>
+              {!compact && <span className={s.stepHint}>{TRACK_HINT[k]}</span>}
             </button>
           </li>
         ))}
@@ -130,16 +131,17 @@ export function HandledAside({ soon = [], confirmed = null, onResults, onGo }) {
  * with its claim, a due-today tag) and one tap to open it in place.
  * @param {{ items: any[], more?: number, onOpen: (cardId: string) => void }} props
  */
-export function NeedsYou({ items, more = 0, onOpen }) {
+export function NeedsYou({ items, more = 0, onOpen, start = 1, title = 'Next up' }) {
   const id = React.useId();
   if (!items.length) return null;
   return (
     <section className={s.needs} aria-labelledby={`${id}-h`}>
-      <h2 id={`${id}-h`} className={s.h}>Also needs you <span className={s.badge}>{items.length + more}</span></h2>
-      <ul className={s.needList}>
-        {items.map((i) => (
+      <h3 id={`${id}-h`} className={s.h}>{title}</h3>
+      <ol className={s.needList}>
+        {items.map((i, k) => (
           <li key={i.id}>
             <button type="button" className={s.needRow} onClick={() => onOpen(i.cardId)} aria-haspopup="dialog">
+              <span className={s.num} aria-label={`Number ${start + k}`}>{start + k}</span>
               <Icon name={LEVER_ICON[i.lever] || AREA_ICON[i.area] || 'ListChecks'} size={18} className={s.lever} />
               <span className={s.title}>{i.title}</span>
               {i.due === 'today' && <span className={s.due}><Icon name="Clock" size={13} />Today</span>}
@@ -148,8 +150,29 @@ export function NeedsYou({ items, more = 0, onOpen }) {
             </button>
           </li>
         ))}
-      </ul>
+      </ol>
       {more > 0 && <p className={s.moreNote}>+{more} more once these are done</p>}
+    </section>
+  );
+}
+
+/**
+ * One numbered part of a page: a big number, a plain title, a count when it
+ * has one and a one-line "what this is". Today reads as 1, 2, 3.
+ * @param {{ n: number, title: string, sub?: string, count?: number|null, children: React.ReactNode }} props
+ */
+export function Part({ n, title, sub, count = null, children }) {
+  const id = React.useId();
+  return (
+    <section className={s.part} aria-labelledby={`${id}-h`}>
+      <div className={s.partHead}>
+        <span className={s.partNum} aria-hidden="true">{n}</span>
+        <span className={s.partText}>
+          <h2 id={`${id}-h`} className={s.partTitle}>{title}{count != null && <span className={s.badge}>{count}</span>}</h2>
+          {sub && <span className={s.partSub}>{sub}</span>}
+        </span>
+      </div>
+      {children}
     </section>
   );
 }

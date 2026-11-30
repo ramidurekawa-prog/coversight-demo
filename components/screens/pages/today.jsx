@@ -23,7 +23,7 @@ import {
 } from './today.parts';
 import { Panel, ReviewPanel } from './today.review';
 import { Editor } from './inputs-editor';
-import { HandledAside, HandledBoard, IssueMoney, NeedsYou, Track } from '../handled';
+import { HandledAside, HandledBoard, IssueMoney, NeedsYou, Part, Track } from '../handled';
 import { handledBoard, TRACK } from '../../../lib/ai/handled';
 import { useTodayFont, useTodayTheme } from './today.themes';
 import s from './today.module.css';
@@ -417,6 +417,10 @@ function CvToday() {
   const leadW = lead ? worthOf(lead) : null;
   const handled = handledOf({ cards, view, tasks: roomTasks, windows, d });
   const board = handledBoard(d, { cards, view, profile: d.profile });
+  // One count everywhere: the to-do badge, the status chip and the pipeline's "Your to-do" step.
+  const leadInBoard = !!lead && board.you.some((i) => i.cardId === lead.id);
+  const todoCount = board.counts.you + (lead && !leadInBoard ? 1 : 0);
+  const nextUp = board.you.filter((i) => i.cardId !== lead?.id).slice(0, lead ? 4 : 5);
   const soonItems = comingSoon({ d, cards, view, now, todayIso: own ? today : CV_NOW.iso,
     skip: lead && sv && lead.approval === sv.approval ? [`hour-${/at (\d{1,2}):00/.exec(lead.title)?.[1]} pm`] : [] });
   const extra = (id) => ({
@@ -429,7 +433,7 @@ function CvToday() {
       {tools && <ScenarioBar value={scenario} onPick={setScenario} rooms={(CV_GROUP?.rows || []).map((r) => ({ id: r.id, name: r.name }))} onRoom={cv.pickRoom} />}
       <RefreshNote failedAt={offline || eng.refresh?.failedAt || null} syncedAt={syncedAt || eng.refresh?.syncedAt || null} onRetry={refresh} />
 
-      <Status brief={brief} explain={explain} period={period} now={now} sum={sum} onFeeds={() => setFeedsOpen(true)} onCustomize={() => setCustomizing(true)}
+      <Status brief={brief} explain={explain} period={period} now={now} sum={sum} todo={todoCount} onFeeds={() => setFeedsOpen(true)} onCustomize={() => setCustomizing(true)}
         trial={tools ? <><ThemePicker theme={theme} onPick={pickTheme} onCompare={() => setComparing(true)} /><FontPicker font={font} onPick={pickFont} /></> : null} />
       {/* A new group's setup checklist opens from here until its first test is verified. */}
       {eng.mode === 'server' && eng.org && !eng.org.sample && !(eng.windows || []).some((w) => w.status === 'verified') && (
@@ -438,31 +442,35 @@ function CvToday() {
 
       {receipt && <Receipt key={receipt.at} r={receipt} onClose={() => setReceipt(null)} onUndo={receipt.undo ? () => undo(receipt.undo) : undefined} />}
 
-      {lead ? (
-        <ActionCard q={lead} cards={cards} frame={leadFrame} trust={leadTrust} busy={busy === lead.id}
-          label={leadTrust?.delayed && lead.approval ? 'Verify staffing first' : actLabel(lead, null)}
-          due={dueFor(lead, leadTrust)} onPrimary={primaryOf(lead)} onDetails={() => setReview(lead.id)} />
-      ) : (
-        <div className={s.allClear} role="status">
-          <Icon name="CircleCheck" size={22} className={s.allClearIcon} />
-          <span className={s.allClearText}>
-            <b>{waiting.length ? 'Nothing to act on yet.' : 'You’re caught up.'}</b>
-            <span>{waiting.length ? `${waiting.length} ${waiting.length === 1 ? 'decision is' : 'decisions are'} waiting on data.` : 'Nothing needs your decision right now.'}</span>
-          </span>
-        </div>
-      )}
-      {/* The numbers behind the decision, as a slim strip under it (Toast Now): the decision comes first. */}
-      <Tiles ids={layout.metrics} tiles={tiles} onOpen={setTileOpen} />
+      {/* Today reads as three numbered parts: 1 what you do, 2 how it's going, 3 what Coversight is handling. */}
+      <Part n={1} title="Your to-do" count={todoCount || null} sub={todoCount ? 'Start at the top. Each one is a tap or two.' : 'Nothing needs you right now.'}>
+        {lead ? (
+          <ActionCard n={1} q={lead} cards={cards} frame={leadFrame} trust={leadTrust} busy={busy === lead.id}
+            label={leadTrust?.delayed && lead.approval ? 'Verify staffing first' : actLabel(lead, null)}
+            due={dueFor(lead, leadTrust)} onPrimary={primaryOf(lead)} onDetails={() => setReview(lead.id)} />
+        ) : (
+          <div className={s.allClear} role="status">
+            <Icon name="CircleCheck" size={22} className={s.allClearIcon} />
+            <span className={s.allClearText}>
+              <b>{waiting.length ? 'Nothing to act on yet.' : 'You’re caught up.'}</b>
+              <span>{waiting.length ? `${waiting.length} ${waiting.length === 1 ? 'decision is' : 'decisions are'} waiting on data.` : 'Nothing needs your decision right now.'}</span>
+            </span>
+          </div>
+        )}
+        {/* The rest of the list, numbered on from the lead card: at most five asks in all (lib/ai/handled.js). */}
+        <NeedsYou items={nextUp} start={lead ? 2 : 1} more={todoCount - (lead ? 1 : 0) - nextUp.length} onOpen={setReview} />
+      </Part>
 
-      <div className={s.split}>
-        {/* What needs a yes, after the lead card: one line each, at most five asks in all (lib/ai/handled.js). */}
-        <NeedsYou items={board.you.filter((i) => i.cardId !== lead?.id).slice(0, lead ? 4 : 5)} more={board.counts.you - Math.min(board.counts.you, 5)} onOpen={setReview} />
-        <aside className={s.rail} aria-label="Activity and results">
-          {/* Everything Coversight is handling, as one pipeline (lib/ai/handled.js). */}
-          <HandledBoard compact board={board} onOpen={(i) => (i.cardId ? setReview(i.cardId) : setIssue(i))} onDetails={() => setHandledOpen(true)}
-            aside={<HandledAside soon={soonItems} confirmed={res.confirmed} onResults={() => setResOpen('confirmed')} onGo={cv.go} />} />
-        </aside>
-      </div>
+      {/* The numbers behind the decisions, each with its graph. */}
+      <Part n={2} title="How it’s going" sub="Tap a number to see the detail.">
+        <Tiles ids={layout.metrics} tiles={tiles} onOpen={setTileOpen} />
+      </Part>
+
+      {/* Everything else Coversight is handling, as one pipeline (lib/ai/handled.js). */}
+      <Part n={3} title="Coversight is handling the rest" sub="Every issue moves left to right. You only step in at “Your to-do”.">
+        <HandledBoard title={null} board={board} onOpen={(i) => (i.cardId ? setReview(i.cardId) : setIssue(i))} onDetails={() => setHandledOpen(true)}
+          aside={<HandledAside soon={soonItems} confirmed={res.confirmed} onResults={() => setResOpen('confirmed')} onGo={cv.go} />} />
+      </Part>
       {covered.length > 0 && (
         <section className={s.rows} aria-labelledby="covered-head">
           <h3 id="covered-head" className={s.rowGroupHead}>Covered since it was shown</h3>
