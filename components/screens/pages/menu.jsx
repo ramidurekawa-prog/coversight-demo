@@ -35,19 +35,23 @@ const STATUS = {
 /* Every dish by plates a week (across) and what each plate earns (up). The
  * across scale is a square root so the many small sellers spread out instead
  * of piling up in one corner; the ticks show it. Dot size is the money the
- * dish keeps a week. Lines: Now (your average plate) and the Target (the
- * average plate once every ready price change is made). The selected dish
- * shows Coversight's call as an arrow to where its new price moves it. */
+ * dish keeps a week. Now (your average plate) and the Target (the average
+ * plate once every ready price change is made) are a shaded band, labelled in
+ * the right margin. Hover or focus a dot for its name tag; the selected dish
+ * shows Coversight's call as an arrow to where its new price moves it. On a
+ * phone the map becomes the four corners as short lists (CornerLists). */
 const CORNER_ORDER = ['gem', 'star', 'rethink', 'thin']; // reads like the map: top left, top right, bottom left, bottom right
 const CHAR_W = 6.9;
 
 function PlateMap({ v, sel, onSel, only }) {
   const W = 680, H = 420, P = { l: 48, r: 16, t: 14, b: 40 };
-  const LBL = 112; // room right of the dots for the busiest dishes’ names
+  const LBL = 112; // room right of the dots for the busiest dishes' names and the Now / Target marks
+  const [hov, setHov] = React.useState(null);
   const dishes = v.list.filter((m) => !m.balancing);
   const maxU = Math.max(...dishes.map((m) => m.units), 1) * 1.06;
   const maxCM = Math.ceil(Math.max(...dishes.map((m) => m.cm), ...v.calls.map((c) => c.to.cm)) / 4) * 4 + 2;
-  const x = (u) => r1(P.l + Math.sqrt(Math.max(0, u) / maxU) * (W - P.l - P.r - LBL));
+  const plotR = W - P.r - LBL;
+  const x = (u) => r1(P.l + Math.sqrt(Math.max(0, u) / maxU) * (plotR - P.l));
   const yS = cvScale(0, maxCM, H - P.b, P.t);
   const y = (n) => r1(yS(n));
   const mx = x(v.meanUnits), my = y(v.cmWeighted);
@@ -58,8 +62,8 @@ function PlateMap({ v, sel, onSel, only }) {
   const call = v.calls.find((c) => c.key === sel);
 
   /* Names: the selected dish first, then the dishes that keep the most a
-     week, each placed right or left of its dot where it clears every other
-     name and the dots it would cover. */
+     week, placed right, left, above or below their dot wherever they clear
+     every other name and dot. */
   const boxes = [];
   const dotBox = (m) => { const r = rad(m) * 0.7; return { k: m.key, x: x(m.units) - r, y: y(m.cm) - r, w: 2 * r, h: 2 * r }; };
   const dotsAt = dishes.filter((m) => !(only && m.corner !== only)).map(dotBox);
@@ -79,26 +83,45 @@ function PlateMap({ v, sel, onSel, only }) {
     labels.set(k, { x: at.a === 'start' ? at.x : at.a === 'end' ? at.x + w : at.x + w / 2, y: at.y + 12, a: at.a });
   }
 
-  const zones = { gem: [P.l, P.t, mx - P.l, my - P.t], star: [mx, P.t, W - P.r - mx, my - P.t], rethink: [P.l, my, mx - P.l, H - P.b - my], thin: [mx, my, W - P.r - mx, H - P.b - my] };
+  const zones = { gem: [P.l, P.t, mx - P.l, my - P.t], star: [mx, P.t, plotR - mx, my - P.t], rethink: [P.l, my, mx - P.l, H - P.b - my], thin: [mx, my, plotR - mx, H - P.b - my] };
   const xTicks = [0, 10, 25, 50, 100, 150, 200, 300].filter((n) => n <= maxU);
   const yTicks = Array.from({ length: Math.floor(maxCM / 4) + 1 }, (_, i) => i * 4);
-  const closeLines = ty != null && Math.abs(ty - my) < 16;
+  /* The Now and Target marks sit in the right margin; when the two lines are close they stack apart. */
+  const gap = ty != null ? my - ty : 0;
+  const nowY = ty != null && gap >= 0 && gap < 30 ? my + 14 + Math.max(0, 8 - gap) : my + 4;
+  const tgtY = ty != null && gap >= 0 && gap < 30 ? ty - 6 - Math.max(0, 8 - gap) : (ty ?? 0) + 4;
+
+  const tag = hov && dishes.find((m) => m.key === hov);
+  const tagBox = tag ? (() => {
+    const l1 = tag.name, l2 = `${cents(tag.price)} · earns ${cents(tag.cm)} · ${tag.units}/wk`;
+    const w = Math.max(l1.length * 7.4, l2.length * 6.4) + 20, h = 44;
+    const cx = x(tag.units), cy = y(tag.cm), r = rad(tag);
+    const tx = Math.min(Math.max(P.l, cx - w / 2), W - P.r - w);
+    const tyy = cy - r - h - 8 >= P.t ? cy - r - h - 8 : cy + r + 8;
+    return { l1, l2, w, h, x: r1(tx), y: r1(tyy) };
+  })() : null;
 
   return (
-    <svg className={s.map} viewBox={`0 0 ${W} ${H}`} role="group" aria-label="Every dish by how many plates it sells a week and what each plate earns. Each dish is a button.">
+    <svg className={s.map} viewBox={`0 0 ${W} ${H}`} role="group" aria-label="Every dish by how many plates it sells a week and what each plate earns. Each dish is a button." onMouseLeave={() => setHov(null)}>
       {CORNER_ORDER.map((k) => { const [zx, zy, zw, zh] = zones[k]; return <rect key={k} className={`${s.zone} ${s[`zone_${k}`]} ${only && only !== k ? s.zoneDim : ''}`} x={zx} y={zy} width={Math.max(0, zw)} height={Math.max(0, zh)} />; })}
-      {yTicks.map((n) => <g key={`y${n}`}><line className={s.grid} x1={P.l} x2={W - P.r} y1={y(n)} y2={y(n)} /><text className={s.axis} x={P.l - 8} y={y(n) + 4} textAnchor="end">${n}</text></g>)}
+      {CORNER_ORDER.map((k) => {
+        const [zx, zy, zw, zh] = zones[k];
+        const left = k === 'gem' || k === 'rethink', top = k === 'gem' || k === 'star';
+        return <text key={`zl-${k}`} aria-hidden="true" className={`${s.zoneLbl} ${only && only !== k ? s.zoneDim : ''}`} x={left ? zx + 8 : zx + zw - 8} y={top ? zy + 16 : zy + zh - 8} textAnchor={left ? 'start' : 'end'}>{CORNERS[k].short}</text>;
+      })}
+      {yTicks.map((n) => <g key={`y${n}`}><line className={s.grid} x1={P.l} x2={plotR} y1={y(n)} y2={y(n)} /><text className={s.axis} x={P.l - 8} y={y(n) + 4} textAnchor="end">${n}</text></g>)}
       {xTicks.map((n) => <g key={`x${n}`}><line className={s.grid} x1={x(n)} x2={x(n)} y1={P.t} y2={H - P.b} /><text className={s.axis} x={x(n)} y={H - P.b + 16} textAnchor="middle">{n}</text></g>)}
-      <text className={s.axisLbl} x={W - P.r} y={H - 4} textAnchor="end">Plates a week →</text>
+      <text className={s.axisLbl} x={plotR} y={H - 4} textAnchor="end">Plates a week →</text>
       <text className={s.axisLbl} x={4} y={H - 4} textAnchor="start">↑ Earns a plate</text>
 
-      {/* The corners' dividers: average plates (across) and Now, your average plate (up). */}
+      {/* The corners' dividers, and the band from Now (your average plate) up to the Target. */}
       <line className={s.avgLine} x1={mx} x2={mx} y1={P.t} y2={H - P.b} />
-      <line className={s.nowLine} x1={P.l} x2={W - P.r} y1={my} y2={my} />
-      <text className={s.nowLbl} x={P.l + 6} y={closeLines && ty < my ? my + 14 : my - 6}>Now {cents(v.cmWeighted)}</text>
+      {ty != null && ty < my && <rect className={s.band} x={P.l} y={ty} width={plotR - P.l} height={Math.max(2, my - ty)} />}
+      <line className={s.nowLine} x1={P.l} x2={plotR + 6} y1={my} y2={my} />
+      <text className={s.nowLbl} x={plotR + 10} y={r1(nowY)}>Now {cents(v.cmWeighted)}</text>
       {ty != null && <>
-        <line className={s.targetLine} x1={P.l} x2={W - P.r} y1={ty} y2={ty} />
-        <text className={s.targetLbl} x={P.l + 6} y={closeLines && ty < my ? ty - 6 : closeLines ? ty + 14 : ty - 6}>Target {cents(v.target.cm)}</text>
+        <line className={s.targetLine} x1={P.l} x2={plotR + 6} y1={ty} y2={ty} />
+        <text className={s.targetLbl} x={plotR + 10} y={r1(tgtY)}>Target {cents(v.target.cm)}</text>
       </>}
 
       <defs><marker id="cv-menu-call" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L8,4 L0,8 z" className={s.callHeadMark} /></marker></defs>
@@ -109,9 +132,9 @@ function PlateMap({ v, sel, onSel, only }) {
         const cx = x(m.units), cy = y(m.cm), r = rad(m);
         return (
           <g key={m.key} className={`${s.dot} ${dim ? s.dotDim : ''}`} onClick={() => onSel(m.key)} tabIndex={dim ? -1 : 0} role="button" aria-pressed={on}
-            aria-label={`${m.name}: ${m.units} plates a week, earns ${cents(m.cm)} a plate${ready.has(m.key) ? ', price change ready' : ''}`}
+            aria-label={`${m.name}: ${cents(m.price)}, earns ${cents(m.cm)} a plate, ${m.units} plates a week${ready.has(m.key) ? ', price change ready' : ''}`}
+            onMouseEnter={() => setHov(m.key)} onFocus={() => setHov(m.key)} onBlur={() => setHov(null)}
             onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSel(m.key); } }}>
-            <title>{`${m.name} · ${m.units} a week · ${cents(m.cm)} a plate`}</title>
             {ready.has(m.key) && <circle className={s.readyRing} cx={cx} cy={cy} r={r + 3.5} />}
             <circle cx={cx} cy={cy} r={on ? r + 2 : r} className={on ? s.dotOn : s[`dot_${m.corner}`]} strokeDasharray={m.e == null && !on ? '2 2' : undefined} />
           </g>
@@ -125,27 +148,67 @@ function PlateMap({ v, sel, onSel, only }) {
         </g>
       )}
 
-      {[...labels].map(([k, l]) => {
+      {[...labels].filter(([k]) => k !== hov).map(([k, l]) => {
         const m = dishes.find((d) => d.key === k);
         return <text key={`l-${k}`} aria-hidden="true" className={k === sel ? s.dotLblOn : s.dotLbl} x={l.x} y={l.y} textAnchor={l.a}>{m.name}</text>;
       })}
+
+      {tagBox && (
+        <g aria-hidden="true" className={s.tag} pointerEvents="none">
+          <rect x={tagBox.x} y={tagBox.y} width={r1(tagBox.w)} height={tagBox.h} rx={8} />
+          <text className={s.tagName} x={tagBox.x + 10} y={tagBox.y + 18}>{tagBox.l1}</text>
+          <text className={s.tagFacts} x={tagBox.x + 10} y={tagBox.y + 35}>{tagBox.l2}</text>
+        </g>
+      )}
     </svg>
   );
 }
 
-/** The four corners as a key that doubles as a filter, laid out like the map. */
+/** The four corners as one slim row that doubles as a filter. */
 function CornerKey({ v, only, setOnly }) {
   return (
     <div className={s.cornerKey} role="group" aria-label="Show one corner">
       {CORNER_ORDER.map((k) => {
         const c = CORNERS[k];
-        const n = v.corners[k] || 0;
         const on = only === k;
         return (
-          <button key={k} type="button" aria-pressed={on} className={`${s.cornerTile} ${on ? s.cornerTileOn : ''}`} onClick={() => setOnly(on ? null : k)}>
-            <span className={s.cornerTop}><i className={s[`sw_${k}`]} /><b>{c.label}</b><span className={s.cornerN}>{n}</span></span>
-            <span className={s.cornerTip}>{c.tip}</span>
+          <button key={k} type="button" aria-pressed={on} title={`${c.label}. ${c.tip}`} className={`${s.cornerPill} ${on ? s.cornerPillOn : ''}`} onClick={() => setOnly(on ? null : k)}>
+            <i className={s[`sw_${k}`]} /><b>{c.short}</b><span className={s.cornerN}>{v.corners[k] || 0}</span>
           </button>
+        );
+      })}
+      {only && <span className={s.cornerHint}>{CORNERS[only].label}. {CORNERS[only].tip}</span>}
+    </div>
+  );
+}
+
+/** Phone: the same four corners as short lists, busiest first. Tap a dish to see it. */
+function CornerLists({ v, sel, onSel }) {
+  const [openK, setOpenK] = React.useState(null);
+  return (
+    <div className={s.cornerLists}>
+      {CORNER_ORDER.map((k) => {
+        const c = CORNERS[k];
+        const list = v.list.filter((m) => !m.balancing && m.corner === k).sort((a, b) => b.cm * b.units - a.cm * a.units);
+        const all = openK === k;
+        const shown = all ? list : list.slice(0, 4);
+        return (
+          <section key={k} className={s.cornerList} aria-label={c.short}>
+            <div className={s.cornerListHead}><i className={s[`sw_${k}`]} /><b>{c.short}</b><span className={s.cornerN}>{list.length}</span></div>
+            <span className={s.cornerListTip}>{c.label}. {c.tip}</span>
+            <ul>
+              {shown.map((m) => (
+                <li key={m.key}>
+                  <button type="button" aria-pressed={sel === m.key} className={`${s.cornerRow} ${sel === m.key ? s.cornerRowOn : ''}`} onClick={() => { onSel(m.key); requestAnimationFrame(() => { const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches; document.getElementById("menu-dish-card")?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" }); }); }}>
+                    <span className={s.cornerRowName}>{m.name}{v.calls.some((x) => x.key === m.key) && <i className={s.readyDot} aria-label="price change ready" />}</span>
+                    <b className={m.cm >= v.cmWeighted ? s.green : undefined}>{cents(m.cm)}</b>
+                    <span className={s.cornerRowN}>{m.units}/wk</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {list.length > 4 && <button type="button" className={s.textBtn} onClick={() => setOpenK(all ? null : k)}>{all ? 'Show fewer' : `Show all ${list.length}`}</button>}
+          </section>
         );
       })}
     </div>
@@ -548,7 +611,7 @@ function Dishes({ v, moves, onTry }) {
             </button>
           ))}
         </div>
-        <span className={s.cardSub}>{view === 'matrix' ? 'Each dot is a dish. Tap one to see it.' : 'Tap a dish for everything about it.'}</span>
+        <span className={s.cardSub}>{view === 'matrix' ? 'Tap a dish to see it.' : 'Tap a dish for everything about it.'}</span>
       </div>
 
       {view === 'matrix' ? (
@@ -556,17 +619,17 @@ function Dishes({ v, moves, onTry }) {
           <section className={s.card} aria-label="Plate Map">
             <div className={s.cardHead}>
               <h2 className={s.cardTitle}>Plate Map</h2>
-              <span className={s.cardSub}>Up is what a plate earns. Right is how many sell.</span>
+              <span className={`${s.cardSub} ${s.mapOnly}`}>Up is what a plate earns. Right is how many sell.</span>
             </div>
             <CornerKey v={v} only={only} setOnly={setOnly} />
-            <span className={s.swipe}>Swipe the map to see every dish →</span>
-            <div className={s.mapWrap} tabIndex={-1}><PlateMap v={v} sel={dish?.key} onSel={setFocus} only={only} /></div>
+            <div className={s.mapWrap}><PlateMap v={v} sel={dish?.key} onSel={setFocus} only={only} /></div>
+            <CornerLists v={v} sel={dish?.key} onSel={setFocus} />
             <div className={s.legend}>
-              <span><i className={s.lgSize} />Bigger dot: keeps more a week</span>
+              <span className={s.mapOnly}><i className={s.lgSize} />Bigger dot: keeps more a week</span>
               {v.calls.length > 0 && <span><i className={s.lgRing} />Price change ready</span>}
               <span><i className={s.lgNow} />Now {cents(v.cmWeighted)} a plate</span>
-              {v.target && <span><i className={s.lgTarget} />Target {cents(v.target.cm)} after every change <Claim k="mod" /></span>}
-              <span><i className={s.lgDash} />Price never tested</span>
+              {v.target && <span><i className={s.lgBand} />Target {cents(v.target.cm)} a plate after every change <Claim k="mod" /></span>}
+              <span className={s.mapOnly}><i className={s.lgDash} />Price never tested</span>
             </div>
           </section>
           {dish && <DishCard d={dish} v={v} onTry={onTry} />}
@@ -585,10 +648,10 @@ function DishCard({ d, v, onTry, inline }) {
   const high = d.foodRate > HIGH_FOOD;
   const avg = v.cmWeighted;
   return (
-    <section className={inline ? s.dishCardInline : s.dishCard} aria-label={`${d.name} details`}>
+    <section id={inline ? undefined : "menu-dish-card"} className={inline ? s.dishCardInline : s.dishCard} aria-label={`${d.name} details`}>
       {!inline && (
         <div className={s.dishHead}>
-          {corner && <span className={`${s.cornerChip} ${s[`corner_${corner.tone}`]}`}><i />{corner.label}</span>}
+          {corner && <span className={`${s.cornerChip} ${s[`corner_${corner.tone}`]}`}><i /><b>{corner.short}</b> · {corner.label}</span>}
           <h2 className={s.dishTitle}>{d.name}</h2>
           <span className={s.cardSub}>{d.balancing ? 'Sides and add-ons, rolled up' : d.cat}</span>
         </div>
@@ -679,7 +742,7 @@ function DishList({ rows, v, onTry }) {
               <button type="button" className={s.dRow} aria-expanded={on} onClick={() => setOpenKey(on ? null : r.key)}>
                 <span className={s.dName}>
                   <b>{r.name}</b>
-                  <span>{corner ? <span className={`${s.cornerDot} ${s[`corner_${corner.tone}`]}`}><i />{corner.label}</span> : 'Sides and add-ons'}</span>
+                  <span>{corner ? <span className={`${s.cornerDot} ${s[`corner_${corner.tone}`]}`}><i /><b>{corner.short}</b> · {corner.label}</span> : 'Sides and add-ons'}</span>
                 </span>
                 <span className={`${s.dNum} r`}><small>Price</small><b>{cents(r.price)}</b></span>
                 <span className={`${s.dNum} r`}><small>Earns a plate</small><b className={r.cm >= v.cmWeighted ? s.green : undefined}>{cents(r.cm)}</b></span>
