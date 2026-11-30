@@ -18,11 +18,13 @@ import { RefreshNote, approveStaffing, useCanApprove, useCoveredCalls, useStaffi
 import { Yesterday } from './today.last';
 import { applyScenario, useLayout } from './today.layout';
 import {
-  ActionCard, ActivityStrip, comingSoon, ComparePanel, CustomizePanel, dueFor, FeedsPanel, frameFor, handledOf, HandledPanel, IssueRow, Locations, Receipt, ResultsPanel,
+  ActionCard, comingSoon, ComparePanel, CustomizePanel, dueFor, FeedsPanel, frameFor, handledOf, HandledPanel, IssueRow, Locations, Receipt, ResultsPanel,
   FontPicker, ScenarioBar, Status, ThemePicker, TilePanel, Tiles, tileData,
 } from './today.parts';
 import { Panel, ReviewPanel } from './today.review';
 import { Editor } from './inputs-editor';
+import { HandledAside, HandledBoard } from '../handled';
+import { handledBoard } from '../../../lib/ai/handled';
 import { useTodayFont, useTodayTheme } from './today.themes';
 import s from './today.module.css';
 
@@ -418,6 +420,7 @@ function CvToday() {
     : brief.line;
   const leadW = lead ? worthOf(lead) : null;
   const handled = handledOf({ cards, view, tasks: roomTasks, windows, d });
+  const board = handledBoard(d, { cards, view, profile: d.profile });
   const soonItems = comingSoon({ d, cards, view, now, todayIso: own ? today : CV_NOW.iso,
     skip: lead && sv && lead.approval === sv.approval ? [`hour-${/at (\d{1,2}):00/.exec(lead.title)?.[1]} pm`] : [] });
   const extra = (id) => ({
@@ -499,8 +502,9 @@ function CvToday() {
         </section>
       )}
 
-      <ActivityStrip h={handled} confirmed={res.confirmed} soon={soonItems} flash={!!receipt}
-        onHandled={() => setHandledOpen(true)} onResults={() => setResOpen('confirmed')} onGo={cv.go} />
+      {/* Everything Coversight is handling, as one pipeline (lib/ai/handled.js). */}
+      <HandledBoard board={board} onOpen={(i) => setReview(i.cardId)} onDetails={() => setHandledOpen(true)}
+        aside={<HandledAside soon={soonItems} confirmed={res.confirmed} onResults={() => setResOpen('confirmed')} onGo={cv.go} />} />
 
       {layout.widgets.map(extra)}
 

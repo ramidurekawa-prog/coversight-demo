@@ -1,0 +1,125 @@
+'use client';
+
+/**
+ * "Coversight is on it": every issue the room has, drawn as a pipeline of five
+ * steps (Spotted, Your yes, Being done, Testing, Proven) with a count on each.
+ * Tap a step to see its items: one line each, a five-dot track, one figure
+ * with its claim. Reads lib/ai/handled.js only; shared by Today and the
+ * Levers board.
+ */
+
+import * as React from 'react';
+
+import { TRACK } from '../../lib/ai/handled';
+import { Icon } from '../kit';
+import { Claim } from './core';
+import s from './handled.module.css';
+
+const STEP_ICON = ['Search', 'CircleCheck', 'Wrench', 'FlaskConical', 'BadgeCheck'];
+const LEVER_ICON = {
+  Labour: 'Users', Menu: 'UtensilsCrossed', Purchasing: 'Truck', Inventory: 'Package',
+  Controls: 'ShieldCheck', Throughput: 'Armchair', Kitchen: 'ChefHat', Channels: 'Bike',
+};
+
+/** One figure with its claim icon. A prevented cost says so. */
+export function IssueMoney({ m }) {
+  if (!m) return null;
+  return (
+    <span className={s.money}>
+      <b>${m.dollars.toLocaleString('en-US')}</b>{m.unit ? <span className={s.unit}>{m.unit}</span> : null}
+      <Claim k={m.claim || 'none'} label={m.prevent ? 'Prevented' : undefined} />
+    </span>
+  );
+}
+
+/** Five dots, the current one filled. Labelled for screen readers. */
+export function Track({ step, progress = null }) {
+  return (
+    <span className={s.track} role="img" aria-label={`Step ${step + 1} of ${TRACK.length}: ${TRACK[step]}`}>
+      {TRACK.map((t, i) => <span key={t} className={`${s.dot} ${i < step ? s.dotPast : ''} ${i === step ? s.dotNow : ''} ${i === TRACK.length - 1 && i === step ? s.dotWin : ''}`} />)}
+      {progress != null && <span className={s.bar} aria-hidden="true"><span style={{ width: `${Math.round(progress * 100)}%` }} /></span>}
+    </span>
+  );
+}
+
+function IssueLine({ i, onOpen }) {
+  const body = (
+    <>
+      <Icon name={LEVER_ICON[i.lever] || 'ListChecks'} size={16} className={s.lever} />
+      <span className={s.text}>
+        <span className={s.title}>{i.title}</span>
+        <span className={s.sub}>{i.owner !== 'Coversight' && i.owner !== 'You' ? `${i.owner} · ` : ''}{i.doing}</span>
+      </span>
+      <Track step={i.step} progress={i.progress} />
+      <IssueMoney m={i.money} />
+    </>
+  );
+  return (
+    <li className={s.line}>
+      {onOpen && i.cardId ? <button type="button" className={s.lineBtn} onClick={() => onOpen(i)}>{body}</button> : <div className={s.lineBtn}>{body}</div>}
+    </li>
+  );
+}
+
+/**
+ * The pipeline and the list under it.
+ * @param {{ board: ReturnType<typeof import('../../lib/ai/handled').handledBoard>, onOpen?: (i: any) => void, onDetails?: () => void, details?: string, initial?: number|null, aside?: React.ReactNode }} props
+ */
+export function HandledBoard({ board, onOpen, onDetails, details = 'Steps and history', initial = null, aside = null }) {
+  const issues = [...board.you, ...board.handling, ...board.proven];
+  const extra = board.more ? board.counts.you - board.you.length : 0;
+  const per = TRACK.map((_, k) => issues.filter((i) => i.step === k).length + (k === 1 ? extra : 0));
+  const [open, setOpen] = React.useState(initial);
+  const shown = open == null ? [] : issues.filter((i) => i.step === open);
+  const id = React.useId();
+  return (
+    <section className={s.board} aria-labelledby={`${id}-h`}>
+      <div className={s.head}>
+        <h3 id={`${id}-h`} className={s.h}><Icon name="Sparkles" size={16} />Coversight is on it</h3>
+        <span className={s.headRight}>
+          {aside}
+          {onDetails && <button type="button" className={s.link} onClick={onDetails}>{details}<Icon name="ArrowRight" size={14} /></button>}
+        </span>
+      </div>
+      <ol className={s.steps}>
+        {TRACK.map((t, k) => (
+          <li key={t} className={s.stepWrap}>
+            <button type="button" className={`${s.step} ${open === k ? s.stepOpen : ''} ${k === TRACK.length - 1 ? s.stepWin : ''} ${k === 1 ? s.stepYou : ''}`}
+              aria-expanded={open === k} aria-controls={`${id}-list`} disabled={!per[k]} onClick={() => setOpen(open === k ? null : k)}>
+              <Icon name={STEP_ICON[k]} size={18} className={s.stepIcon} />
+              <span className={s.count}>{per[k]}</span>
+              <span className={s.stepLabel}>{t}</span>
+            </button>
+          </li>
+        ))}
+      </ol>
+      <div id={`${id}-list`}>
+        {open != null && (
+          <ul className={s.list} aria-label={TRACK[open]}>
+            {shown.map((i) => <IssueLine key={i.id} i={i} onOpen={onOpen} />)}
+            {open === 1 && extra > 0 && <li className={s.moreNote}>+{extra} more after these</li>}
+          </ul>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** The two small links beside the board's title: what's coming up next, and the results so far. */
+export function HandledAside({ soon = [], confirmed = null, onResults, onGo }) {
+  const next = soon[0];
+  return (
+    <>
+      {next && (
+        <button type="button" className={s.chip} disabled={!next.go} onClick={() => next.go && onGo?.(next.go)}>
+          <Icon name="CalendarClock" size={15} />Next: <b>{next.when}</b>
+        </button>
+      )}
+      {onResults && (
+        <button type="button" className={s.chip} onClick={onResults} aria-haspopup="dialog">
+          <Icon name="BadgeCheck" size={15} />{confirmed?.week > 0 ? 'Results' : 'No results yet'}
+        </button>
+      )}
+    </>
+  );
+}
