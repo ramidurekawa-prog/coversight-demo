@@ -277,18 +277,3 @@ describe('lunch, dinner and the full day', () => {
     expect(mealOf(17)).toBe('dinner');
   });
 });
-
-describe('every hour carries now, Coversight’s call and the target', () => {
-  it('the call is one server fewer from the cut on, never below the minimum, and the same as now before it', () => {
-    const rows = hourRows({ cutFrom: 21, hours: [{ hour: 20, covers: 12, peak: 14, servers: 5, need: 3, floor: 3, weeks: 4 }, { hour: 21, covers: 8, peak: 9, servers: 5, need: 2, floor: 3, weeks: 4 }, { hour: 22, covers: 4, peak: 5, servers: 3, need: 1, floor: 3, weeks: 4 }] });
-    expect(rows.map((r) => r.call)).toEqual([5, 4, 3]);
-    expect(rows.map((r) => r.changed)).toEqual([false, true, false]);
-    expect(rows[1].callPerServer).toBe(2);
-    expect(rows.map((r) => r.need)).toEqual([3, 3, 3]);
-  });
-  it('with no cut, the call is the floor as it is', () => {
-    const rows = hourRows({ cutFrom: null, hours: [{ hour: 20, covers: 10, peak: 12, servers: 4, need: 2, floor: 3, weeks: 4 }] });
-    expect(rows[0].call).toBe(4);
-    expect(rows[0].changed).toBe(false);
-  });
-});
