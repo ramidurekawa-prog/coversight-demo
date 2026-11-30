@@ -22,7 +22,6 @@ export const METRICS = {
 /** Optional extras, below the main flow and off by default. */
 export const WIDGETS = {
   last: { label: 'Last service chart' },
-  locations: { label: 'All your locations' },
 };
 export const MAX_METRICS = 3;
 
@@ -31,7 +30,7 @@ export const MAX_METRICS = 3;
  * left after food and labor) and sees every location ranked by what needs
  * them; a GM, who runs the shift, leads with tonight. */
 export const PRESETS = {
-  owner: { metrics: ['sales', 'margin', 'tonight'], widgets: ['locations'] },
+  owner: { metrics: ['sales', 'margin', 'tonight'], widgets: [] },
   gm: { metrics: ['tonight', 'labor', 'sales'], widgets: [] },
   floor: { metrics: ['tonight', 'covers', 'labor'], widgets: [] },
 };

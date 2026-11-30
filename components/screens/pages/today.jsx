@@ -18,7 +18,7 @@ import { RefreshNote, approveStaffing, useCanApprove, useCoveredCalls, useStaffi
 import { Yesterday } from './today.last';
 import { applyScenario, useLayout } from './today.layout';
 import {
-  ActionCard, comingSoon, IssuePanel, ComparePanel, CustomizePanel, dueFor, FeedsPanel, frameFor, handledOf, HandledPanel, Locations, Receipt, ResultsPanel,
+  ActionCard, comingSoon, IssuePanel, ComparePanel, CustomizePanel, dueFor, FeedsPanel, frameFor, handledOf, HandledPanel, Receipt, ResultsPanel,
   FontPicker, ScenarioBar, Status, ThemePicker, TilePanel, Tiles, tileData,
 } from './today.parts';
 import { Panel, ReviewPanel } from './today.review';
@@ -426,7 +426,6 @@ function CvToday() {
   // Extra parts carry on the page's numbering after the three fixed ones.
   const extra = (id, k) => ({
     last: <Yesterday key={id} n={4 + k} todayIso={own ? today : CV_NOW.iso} />,
-    locations: <Locations key={id} n={4 + k} eng={eng} today={today} onPick={(rid) => { setScenario('live'); cv.pickRoom(rid); }} />,
   }[id]);
 
   return (
