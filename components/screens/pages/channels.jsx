@@ -1,50 +1,55 @@
 'use client';
 
-import { Button } from '../../kit';
-import { CV_D, CV_ROOM, Callout, Claim, PageHead, cvMoney, useCv } from '../core';
+import { CV_D, cvMoney, useCv } from '../core';
 import { DenseChannels } from '../dense-sections';
-import { LoopStrip, Diagnose } from '../areas';
+import { AllGood, Bars, Chip, LeverPage, MoveCard, Notes, Playbook, SeeWhy, leverStyles as s, useLevers } from '../lever';
 
-/* ================================================================ Delivery & channels */
+/* ================================================================ Delivery
+ * What each way of selling leaves you. The headline is the Lever Check card's
+ * (what delivery keeps of every $100); the one move is the delivery markup,
+ * shown as a range because no delivery price here has ever moved. */
 function CvChannels() {
   const cv = useCv();
+  const lever = useLevers()('channels');
   const C = CV_D.chan;
   const dine = C.channels.find((c) => c.k === 'dine');
-  const dd = C.channels.find((c) => c.k === 'dd');
+  const worst = [...C.delivery].filter((c) => c.sales > 0).sort((a, b) => a.per100 - b.per100)[0];
+  const hasDelivery = C.delivery.some((c) => c.sales > 0);
   const offBy = C.total - CV_D.week.net;
+  const fix = lever?.fix;
+  const shown = C.channels.filter((c) => !c.none);
+  const delSales = C.delivery.reduce((t, c) => t + c.sales, 0);
+  const delPer100 = delSales ? (C.delivery.reduce((t, c) => t + c.contrib, 0) / delSales) * 100 : 0;
+  const gap = dine ? Math.round(dine.per100) - Math.round(delPer100) : 0;
+  const title = !hasDelivery ? 'No delivery sales this week'
+    : gap > 0 ? `Delivery keeps ${cvMoney(gap)} less of every $100 than the dining room`
+    : 'Delivery keeps as much as the dining room';
+
   return (
-    <div className="cv-page wide">
-      <PageHead over={`Delivery & channels · ${CV_ROOM.name}`} q="Does every channel make money?"
-        sub="The same plate earns very different money depending on how it leaves the building. Contribution per channel after food, commission, packaging and refunds, before labour." />
-      {CV_D.room.fromToast && <Callout icon="Info"><span>Sales, orders and refunds by channel are from your Toast data through {CV_D.room.fromToast.end}. Commission rates and packaging are standard assumptions until you enter your delivery statements. <button className="cv-link" onClick={() => cv.go('inputs', { kind: 'channels' })}>Enter statements</button>{C.channels.some((c) => c.none) ? ` · No sales in your data on: ${C.channels.filter((c) => c.none).map((c) => c.name).join(', ')}.` : ''}</span></Callout>}
-      <LoopStrip stage="act" notes={{ detect: 'Channel margin from statements', understand: `DoorDash keeps ${Math.round(dd.per100)}¢ of each dollar`, act: '10% delivery markup, ready to review', verify: '6-week test, takeout as control' }} />
-      {Math.abs(offBy) > CV_D.week.net * 0.03 && <Callout tone="warn" icon="TriangleAlert">Channel sales add up to {cvMoney(Math.round(C.total))}, {cvMoney(Math.round(Math.abs(offBy)))} {offBy > 0 ? 'more' : 'less'} than the register&apos;s net sales this week. Hand-entered channel figures are shown as entered; check them against your delivery statements.</Callout>}
-      <div className="cv-grid g-hero">
-        <section className="cv-card">
-          <div className="cv-card-head"><span className="cv-h4">What each $100 of sales keeps, by channel</span><Claim k="obs" /></div>
-          <div className="cv-col" style={{ gap: 12 }}>
-            {C.channels.map((c) => (
-              <div key={c.k} className="cv-hbar" style={{ gridTemplateColumns: 'minmax(0, 110px) minmax(0, 1fr) 130px' }}>
-                <span>{c.name}</span>
-                <span className="bar"><span style={{ width: `${Math.max(0, c.per100)}%`, background: c.per100 < 50 ? 'var(--money-down)' : 'var(--accent)' }} /></span>
-                <span className="cv-num" style={{ textAlign: 'right' }}>${c.per100.toFixed(0)} · {cvMoney(Math.round(c.sales))}/wk</span>
-              </div>
-            ))}
-          </div>
-          <span className="cv-small cv-muted">Delivery is {(C.deliveryShare * 100).toFixed(0)}% of sales. A DoorDash order keeps ${dd.per100.toFixed(0)} of every $100; the same food dine-in keeps ${dine.per100.toFixed(0)}. Refunds for missing or wrong items cost <b className="cv-num">{cvMoney(C.deliveryRefunds)}/wk</b>.</span>
-        </section>
-        <section className="cv-card">
-          <div className="cv-card-head"><span className="cv-over">A 10% delivery markup, per week</span><Claim k="est" /></div>
-          <span className="cv-fig lg">{cvMoney(Math.round(C.markupLo))} to {cvMoney(Math.round(C.markupHi))}</span>
-          <p className="cv-small" style={{ lineHeight: 1.55 }}>Your delivery menu charges dine-in prices. We can&apos;t model how many orders a markup would lose, because no delivery price here has ever moved. So this is a range: from every order staying to one in six leaving. At the low end it {C.markupLo < 0 ? 'loses a little money' : 'barely pays'}, which is exactly why it gets tested, not assumed.</p>
-          <Callout icon="Info">A range with no fitted elasticity gets a low chance-it-verifies in the plan, so it competes fairly with modelled moves. The test is how it earns a better one.</Callout>
-          <div className="cv-row"><Button icon="Tag" onClick={() => cv.approve('delivery-markup')}>Review the markup</Button><Button variant="secondary" onClick={() => cv.go('inputs', { kind: 'channels' })}>Enter this week&apos;s channel sales</Button></div>
-        </section>
-      </div>
-      <section className="cv-card flush">
+    <LeverPage name="Delivery" lever={lever} title={title}
+      chips={<>
+        {hasDelivery && <Chip icon="Bike">Delivery is {(C.deliveryShare * 100).toFixed(0)}% of sales</Chip>}
+        {C.deliveryRefunds > 0 && <Chip tone="bad" icon="TriangleAlert">{cvMoney(Math.round(C.deliveryRefunds))} refunded this week</Chip>}
+      </>}
+      move={fix ? (
+        <MoveCard page="channels" fix={fix} title="Charge 10% more on the delivery apps"
+          why="Your delivery menu charges dine-in prices, but the apps keep a big cut. A small markup is normal on delivery."
+          aim="It’s a range because no delivery price here has ever moved. A 6-week test, with takeout as the comparison, narrows it."
+          cta="Review the markup" icon="Tag" onAct={() => cv.approve('delivery-markup')} />
+      ) : (
+        <AllGood title={hasDelivery ? 'Delivery is paying its way' : 'Nothing to fix here yet'}
+          body={hasDelivery ? 'No change is worth testing right now. We’ll tell you here if the apps’ cut or refunds start to climb.' : 'When delivery orders show up in your sales, this page shows what each app really leaves you.'} />
+      )}
+      picture={<>
+        <div className={s.picHead}><h3 className={s.picTitle}>What you keep from every $100</h3><span className={s.small}>This week, after food, app fees, packaging and refunds</span></div>
+        <p className={s.picLead}>{worst && dine ? <>The same plate keeps <b className={s.badWord}>{cvMoney(Math.round(worst.per100))}</b> on {worst.name} and <b className={s.okWord}>{cvMoney(Math.round(dine.per100))}</b> in the dining room.</> : 'Every way you sell, side by side.'}</p>
+        <Bars label="What each way of selling keeps from every $100" rows={shown.map((c) => ({ key: c.k, label: c.name, sub: `${cvMoney(Math.round(c.sales))} a week`, frac: Math.max(0, c.per100) / 100, text: `${cvMoney(Math.round(c.per100))} kept`, tone: c.per100 < 50 ? 'bad' : 'good' }))} />
+        <div className={s.legend}><span><i className={s.lgOk} />Keeps $50 or more</span><span><i className={s.lgBad} />Keeps less than $50</span></div>
+      </>}>
+      <SeeWhy hint="Every cost by channel, month by month, how it’s worked out">
         <div className="cv-tablewrap" tabIndex={0} role="group" aria-label="Scrollable table">
           <table className="cv-table">
-            <thead><tr><th>Channel</th><th className="r">Sales / wk</th><th className="r">Orders</th><th className="r">Food</th><th className="r">Commission or card fees</th><th className="r">Packaging</th><th className="r">Refunds</th><th className="r">Contribution</th></tr></thead>
+            <thead><tr><th>Channel</th><th className="r">Sales a week</th><th className="r">Orders</th><th className="r">Food</th><th className="r">App or card fees</th><th className="r">Packaging</th><th className="r">Refunds</th><th className="r">Left over</th></tr></thead>
             <tbody>
               {C.channels.map((c) => (
                 <tr key={c.k}>
@@ -61,13 +66,22 @@ function CvChannels() {
             </tbody>
           </table>
         </div>
-      </section>
-      <Diagnose data={['Toast', 'Delivery statements', 'Recipe costs']}
-        manager={`Delivery orders keep about $${dd.per100.toFixed(0)} of every $100 after the apps take their cut, against $${dine.per100.toFixed(0)} dine-in. We're charging the same price for a plate that earns about half as much, and refunds for missing items add another ${cvMoney(C.deliveryRefunds)} a week.`}
-        fix="Raise delivery prices 10% on DoorDash and Uber Eats. Separately, add a bag check at expo for orders with modifiers, where most missing-item refunds start."
-        verify="A 6-week test with takeout as the control channel. Delivery contribution per week is compared before and after; the lower bound books." />
-      <DenseChannels />
-    </div>
+        {hasDelivery && worst && dine && (
+          <Playbook
+            tell={`Delivery orders keep about ${cvMoney(Math.round(worst.per100))} of every $100 after the apps take their cut, against ${cvMoney(Math.round(dine.per100))} dine-in. Refunds for missing items add ${cvMoney(Math.round(C.deliveryRefunds))} a week.`}
+            fix="Raise delivery prices 10% on the apps. Separately, add a bag check at the pass for orders with changes, where most missing-item refunds start."
+            check="A 6-week test with takeout as the comparison. Only the low end of what it measures is ever counted as saved." />
+        )}
+        <DenseChannels />
+        <Notes>
+          <li>Unmarked numbers come from the restaurant’s own data. What’s left is before staff pay.</li>
+          {CV_D.room.fromToast && <li>Sales, orders and refunds are from your Toast data through {CV_D.room.fromToast.end}. App fees and packaging are standard rates until you add your delivery statements. <button className="cv-link" onClick={() => cv.go('inputs', { kind: 'channels' })}>Add statements</button></li>}
+          {!CV_D.room.fromToast && <li>Have this week’s delivery statements? <button className="cv-link" onClick={() => cv.go('inputs', { kind: 'channels' })}>Add them</button> and the fees here become yours.</li>}
+          {C.channels.some((c) => c.none) && <li>No sales in your data on: {C.channels.filter((c) => c.none).map((c) => c.name).join(', ')}.</li>}
+          {Math.abs(offBy) > CV_D.week.net * 0.03 && <li>Channel sales add up to {cvMoney(Math.round(C.total))}, {cvMoney(Math.round(Math.abs(offBy)))} {offBy > 0 ? 'more' : 'less'} than the register’s sales this week. Hand-entered figures are shown as entered; check them against your statements.</li>}
+        </Notes>
+      </SeeWhy>
+    </LeverPage>
   );
 }
 

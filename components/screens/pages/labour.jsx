@@ -18,6 +18,7 @@ import { useDense } from '../dense-ui';
 import { useTodayTheme } from './today.themes';
 import { ScheduleGrade } from '../touches';
 import s from './labour.module.css';
+import { leverStyles as lv, useLevers } from '../lever';
 
 /* ================================================================ Labor
  * Ramidu's redesign concept in Today's finished style, reworked after the
@@ -477,6 +478,8 @@ function CvLabour() {
   const [crew, setCrew] = useSaved('labour.crew', {});
   const [open, setOpen] = React.useState(null); // { kind: 'move' | 'cost' | 'data' | 'kitchen' | 'checks', id? }
   const [showAll, setShowAll] = React.useState(false);
+  const [detail, setDetail] = React.useState(false);
+  const lever = useLevers()('labour');
   const [patterns, setPatterns] = React.useState(false);
   const [mode, setMode] = React.useState('cps');
   const [cell, setCell] = React.useState(null);
@@ -541,7 +544,7 @@ function CvLabour() {
   const weak = week.filter((x) => x.cov?.short).sort((a, b) => b.cov.short - a.cov.short).slice(0, 2);
 
   const pickDay = (day) => { setDayPick(day); setHourSel(null); setCell(null); };
-  const toChart = () => document.getElementById('labor-hours')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const toChart = () => { setDetail(true); setTimeout(() => document.getElementById('labor-hours')?.scrollIntoView({ behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }), 60); };
   const mark = (m, st) => setSaved((cur) => { const next = { ...(cur || {}) }; if (st) next[m.id] = { s: st, at: new Date().toISOString(), t: String(m.title).slice(0, 160) }; else delete next[m.id]; return next; }, `Labor: ${st ? (st === 'planned' ? 'recorded a plan for' : 'not for us:') : 'reopened'} "${m.title}"`);
   const cutTask = (m) => { const p = plans?.[m.svc]; const id = p?.cutFrom != null ? `cut:${m.svc}:${p.cutFrom}` : null; return id ? { id, task: (eng.tasks || []).find((t) => t.roomId === d.id && t.approvalId === id && t.status !== 'cancelled') } : { id: null, task: null }; };
   const onPlan = async (m, { cut } = {}) => {
@@ -909,21 +912,31 @@ function CvLabour() {
     <div className={`cv-page ${s.page}`}>
       <header className={s.head}>
         <div className={s.headText}>
-          <h1 className={s.headline}>The right people, at the right hours.</h1>
-          <span className={s.context}>{CV_ROOM.name} · {period}</span>
+          <h1 className={s.headline}>{lever?.big ? `${lever.big.value} ${lever.big.label} this week` : 'The right people, at the right hours.'}</h1>
+          <span className={s.context}>{CV_ROOM.name} · {period}{lever?.delta ? ` · ${lever.delta.text}` : ''}</span>
         </div>
         <div className={s.headEnd}>
-          <div className={s.seg} role="radiogroup" aria-label="View">
-            {VIEWS.map(([k, l]) => <button key={k} type="button" role="radio" aria-checked={view === k} className={s.segBtn} onClick={() => setView(k)}>{l}</button>)}
-          </div>
           <button type="button" className={s.outBtn} onClick={() => setOpen({ kind: 'data' })}><Icon name="Plus" size={16} />Update data</button>
         </div>
       </header>
 
       {stripBlock}
       {heroBlock}
-      {order}
-      {patternsBlock}
+      <section className={s.card} aria-label="The detail">
+        <div className={s.cardHead}>
+          <button type="button" className={lv.seeWhy} aria-expanded={detail} onClick={() => setDetail((o) => !o)}>
+            <Icon name={detail ? 'ChevronUp' : 'ChevronDown'} size={18} />{detail ? 'Hide the detail' : 'See why'}
+            <span className={lv.small}>Costs, hours by the hour, results, next week, the kitchen{locsBlock ? ', your other rooms' : ''}</span>
+          </button>
+          {detail && (
+            <div className={s.seg} role="radiogroup" aria-label="Order the detail for">
+              {VIEWS.map(([k, l]) => <button key={k} type="button" role="radio" aria-checked={view === k} className={s.segBtn} onClick={() => setView(k)}>{l}</button>)}
+            </div>
+          )}
+        </div>
+      </section>
+      {detail && order}
+      {detail && patternsBlock}
 
       <p className={s.status}>
         <Icon name={held ? 'TriangleAlert' : 'Info'} size={16} className={held ? s.icWarn : undefined} />
