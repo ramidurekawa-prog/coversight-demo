@@ -1,13 +1,14 @@
 // Scheduled jobs. Vercel Cron calls /api/cron/<job> with CRON_SECRET; an owner
 // or admin can also run one for their own org from the System screen. Every
 // run is recorded per org in job_runs.
+import { drainEvents } from './events';
 import { and, desc, eq, inArray, lt, notInArray, sql } from 'drizzle-orm';
 
 import { leverReport } from '../lib/data/levers.js';
 import { deriveRoom } from '../lib/data/model.js';
 import { dataEnd } from '../lib/data/readers.js';
 import type { Db } from './db/client';
-import { jobRuns, linkedSources, memberships, orgs, snapshots, staffConnections, toastConnections, users } from './db/schema';
+import { jobRuns, linkedSources, memberships, orgs, snapshots, staffConnections, toastConnections, users, events, inputRequests } from './db/schema';
 import { loadDataset } from './dataset';
 import { runProofLoop, runReverify } from './proof';
 import { verifyTasks } from './tasks';
@@ -71,7 +72,10 @@ export async function runCleanup(db: Db, now = new Date()) {
   const cutoff = new Date(now.getTime() - 30 * 864e5);
   const gone = await db.delete(users).where(and(eq(users.isAnonymous, true), lt(users.createdAt, cutoff))).returning({ id: users.id });
   const orphans = await db.delete(orgs).where(and(eq(orgs.sample, true), notInArray(orgs.id, db.select({ id: memberships.orgId }).from(memberships)))).returning({ id: orgs.id });
-  return { guests: gone.length, orgs: orphans.length };
+  // Save attempts are only replayable for 30 days; finished outbox events are kept as long. Dead ones stay until a person has looked.
+  const attempts = await db.delete(inputRequests).where(lt(inputRequests.createdAt, cutoff)).returning({ key: inputRequests.key });
+  const worked = await db.delete(events).where(and(eq(events.status, 'done'), lt(events.createdAt, cutoff))).returning({ id: events.id });
+  return { guests: gone.length, orgs: orphans.length, attempts: attempts.length, events: worked.length };
 }
 
 async function record(db: Db, job: JobName, orgId: string | null, trigger: string, fn: () => Promise<unknown>) {
@@ -114,6 +118,8 @@ export async function runJob(db: Db, job: JobName, { orgId, trigger = 'schedule'
     // New data has landed: Mise re-reads the group straight away instead of waiting for the night.
     if (AFTER_DATA.has(job)) await thinkMise(db, id, { now, ...(fetchImpl ? { fetchImpl } : {}) }).catch(() => null);
   }
+  // Outbox events left behind (a save whose server went away before the follow-up ran) are picked up on every job run.
+  await drainEvents(db, { now, ...(fetchImpl ? { fetchImpl } : {}), ...(orgId ? { orgId } : {}) }).catch(() => null);
   await deliverOutbox(db, { now }).catch(() => null);
   // Stripe deliveries that are due (retries with backoff) ride on every job run.
   await deliverInvoices(db, { now, ...(fetchImpl ? { fetchImpl } : {}), ...(orgId ? { orgId } : {}) }).catch(() => null);

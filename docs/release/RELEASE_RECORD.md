@@ -61,6 +61,9 @@ PR here lists its migrations for that reason.
 | 2026-11-30 | Real groups read proof data with `own: true`: only weeks and lever data the room supplied | A new group is created from a copy of the sample, so a baseline could be the sample's numbers | Manual-only groups cannot start lever tests until manual weekly lever inputs exist (backlog B3.2) | `tests/proof-verdict.test.ts` "cannot start a test on sample numbers" |
 | 2026-11-30 | Credits are computed as owed less already returned per (test, billed month), at the billed month's fee rate, under a per-group finalize lock | The same reversal was credited again on every later invoice, at today's rate | No separate credit table yet; the invariant lives in `buildInvoice` plus the lock (ledger events are backlog B6.1) | `tests/billing-credits.test.ts` |
 | 2026-11-30 | An approval names its month and carries server-stamped totals; finalize refuses a mismatch | A month-less approval approved any month, and a correction after approval still finalized | The sample's demo approval now names its month | `tests/billing-credits.test.ts` |
+| 2026-11-30 | One save path (`commitInput`): per room-and-kind advisory lock, a current pointer with a version (`input_heads`), an attempt table unique on (group, person, operation, key) (`input_requests`), audit and an outbox event (`events`) in the same transaction. Replaces are checked against `expectedVersion` (409 on stale); added rows are merged under the lock instead | Two managers could overwrite each other; a retry on another server instance could save twice; follow-up work was lost if the server died after the commit | Pointers are created lazily from history under the lock (no backfill step to interrupt); reads still come from the inputs table until B9.1 | `tests/input-save.test.ts`; additive migration `0017` |
+| 2026-11-30 | Outbox consumer (`drainEvents`) claims with a lease and a claim token, retries with backoff, parks dead events; runs after the reply and on every job run | The follow-up to a save must survive a crashed server and a late worker | Handlers must be idempotent; today the only handler drops caches and lets Mise re-read | `tests/input-save.test.ts` "the outbox" |
+| 2026-11-30 | Every error reply carries a stable `code` (unauthenticated, forbidden, invalid_input, conflict, unavailable, internal) and a `traceId` on 500s | Callers branched on English sentences; a 500 could not be traced | Additive to the JSON body | `server/session.ts` `errorResponse`; `tests/input-save.test.ts` |
 | 2026-11-30 | Action keys can name their `writers`; fences and autonomy are owner, admin, GM; pricing is owner | Room membership alone allowed policy edits through the generic route | A floor manager's save is refused with a plain message; the page does not yet hide the control | `tests/policy-roles.test.ts` |
 
 ## 4. Findings, fixes and evidence
@@ -81,7 +84,7 @@ Status: **Fixed** (regression test passes on the branch head), **Open**, **Block
 | F10 | `draftInvoice` (run by a GET) could rewrite an invoice finalized a moment earlier | Fixed | `702e466` | `tests/billing-credits.test.ts` "never rewrites it" |
 | F11 | Floor managers could change fences and autonomy; admins could change pricing | Fixed | `40a1c2f` | `tests/policy-roles.test.ts` |
 | F12 | New real groups are created from a copy of sample observations (`server/team.ts:createOwnOrg`); pages show sample numbers as the group's own until data arrives | Open | | B3.1 |
-| F13 | Input commit is not one transaction: check, insert, audit and effects are separate; replay is found through an audit row and an in-process map, so two server instances can commit one attempt twice | Open | | B3.3 |
+| F13 | Input commit was not one transaction: check, insert, audit and effects were separate; replay was found through an audit row and an in-process map, so two server instances could commit one attempt twice. The linked-sheet job and the Toast sync wrote the inputs table directly | Fixed | see log | `tests/input-save.test.ts` (15) |
 | F14 | `loadInputs` and `loadBase` read a whole group's history and data, then filter in memory | Open | | B9.1 |
 | F15 | First-load failure in `components/engine.js` falls back to browser demo data | Open (to confirm by trace) | | B3.5 |
 | F16 | Cron runs every tenant in one serial loop; no job leases, retries or dead letters | Open | | B9.2 |
@@ -117,7 +120,8 @@ Each item: the invariant, where it lives, and the test that closes it.
 
 - [ ] B3.1 Real groups start empty (configuration and schemas only); demo data lives only in sample groups. Dry-run migration report for existing real groups (provenance, never numeric equality). Model and pages must render empty and partial rooms honestly. (F12, F21)
 - [ ] B3.2 Manual weekly lever inputs marked as the room's own, so manual-only groups can run tests.
-- [ ] B3.3 One transactional save: input version table + current pointer, request table with unique (org, actor, operation, idempotency key), expected version with 409 on stale edits, audit and outbox event in the same transaction; undo as a new revision. (F13)
+- [x] B3.3 One transactional save: current pointer with a version, attempt table unique on (group, person, operation, key), expected version with 409 on stale replaces, audit and outbox event in the same transaction; undo and reset as new revisions; the linked-sheet job and Toast sync use the same path. (F13)
+- [ ] B3.3b Still owed on the save path: the page shows the colleague's change side by side on a 409 (today it says so, reloads their rows and keeps yours in the editor); a two-connection PostgreSQL race test (B9.3); surface the outbox backlog and dead events on System with an alert (B9.7).
 - [ ] B3.4 Daily close path (net sales, guests, hours, labor cost, optional food cost) with source and status per field; time zone and business-day boundary per location; zero vs missing.
 - [ ] B3.5 Hydration: outage shows unavailable or the last authorized snapshot with its time; stale data cannot approve. (F15)
 - [ ] B3.6 Shared validation and bounds for paste, CSV, Excel and extracted rows; formula-injection safe exports.
@@ -172,7 +176,7 @@ Pass needs a check tied to the tested commit, migration and environment. Today n
 |---|---|---|
 | Build and migrations | Fail | Upgrade-from-production-shape and rollback rehearsal not built (B9.3, B9.5) |
 | Tenant and roles | Fail | B1.3, B1.6 to B1.8; staging role journeys |
-| Manual reliability | Fail | B3.3 |
+| Manual reliability | Fail (in progress) | Save path fixed (B3.3); B3.1, B3.4, B3.5, B3.6 and a PostgreSQL two-connection run open |
 | Operator loop | Fail | Stage 4 |
 | Measurement | Fail (in progress) | F03 to F07 fixed; B5.1 to B5.4 open |
 | Finance | Fail (in progress) | F08 to F10 fixed; Stage 6 open |
@@ -193,6 +197,7 @@ Pass needs a check tied to the tested commit, migration and environment. Today n
 | 2026-11-30 | B1.1 forecast cache isolation | Done | `79d5802` | `vitest run tests/forecast-cache.test.ts tests/forecast.test.ts tests/covercast-v2.test.ts` | pass |
 | 2026-11-30 | B1.2 proof verdict | Done | `b08727b` | `vitest run tests/proof-verdict.test.ts tests/jobs.test.ts tests/pilot.test.js` | pass |
 | 2026-11-30 | B1.4 billing credits and approvals | Done | `702e466` | `vitest run tests/billing-credits.test.ts tests/billing.test.ts` | pass |
+| 2026-11-30 | B3.3 one transactional save, outbox, error codes | Done | see `git log` | `vitest run --testTimeout=60000 tests/input-save.test.ts` | 15 pass |
 | 2026-11-30 | B1.5 policy writers | Done | `40a1c2f` | `vitest run tests/policy-roles.test.ts` | pass |
 
 ## 8. Migrations
@@ -200,12 +205,13 @@ Pass needs a check tied to the tested commit, migration and environment. Today n
 | Migration | What | Applied to production |
 |---|---|---|
 | `0016_numerous_mariko_yashida` | `test_windows.verdict`, `test_windows.verdict_reason` (nullable text, additive; old code ignores them) | No. Applies on the first deploy after merge |
+| `0017_orange_wraith` | New tables `input_heads`, `input_requests`, `events`; nullable `inputs.version`, `inputs.replaces_id`. Additive, no backfill: pointers are made on first use. Old code keeps working against the expanded schema (it ignores the new tables and columns), so the code can be rolled back with the schema in place | No. Applies on the first deploy after merge |
 
 ## 9. Handoff note
 
 - **Branch:** `claude/project-thread-ufzkoo`, from `53b108a`.
-- **Done:** B1.1, B1.2, B1.4, B1.5 with regression tests.
-- **Next change:** B1.3 (permission registry and route matrix), then B3.3 (transactional save) and B3.1 (real groups start empty). These three unblock most of stages 3 to 7.
+- **Done:** B1.1, B1.2, B1.4, B1.5, B3.3 with regression tests.
+- **Next change:** B1.3 (permission registry and route matrix), then B3.1 (real groups start empty) and B4.1 (one action state machine, reusing the lock, version and outbox pattern from B3.3).
 - **Known failing check:** none on CI settings. Locally a few forecast-heavy tests pass the 5 s default only on a fast machine; run with `--testTimeout=60000` as CI does.
 - **Waiting on the founder:** decisions D1 to D5; a staging environment with PostgreSQL (for B9.3 to B9.5); a staging identity provider (B1.9); the audit file with E01 to E14 to map against F01 to F21.
 - **Other open PRs touching nearby code:** 92 (Today), 93 (lever rebuilds), 95 (Menu), 96 (Service graphs), Tables rebuild. This branch changes `server/page/service.ts` (cache guard only) and `components/screens/pages/windows.jsx`, `accountant.jsx` (two small lines each); expect small merge fixes there.
