@@ -10,12 +10,10 @@ import { fixTask, leverSummary } from '../../lib/data/page/summary.js';
 import s from './lever.module.css';
 
 /* ================================================================ The lever page layout
- * Read top to bottom, like Today: the answer in one line, then numbered parts.
- *   1  Coversight's call: one call, one sentence, one number, one button.
- *   2  How it's going: one labelled picture with its one number.
- *   3  Already handled (only when something is).
- * Everything else sits behind "See the detail". A page supplies the words,
- * the call and the picture; nothing here computes a figure. */
+ * Kitchen speed's layout, kept uncluttered: the answer in one line, the call
+ * (one sentence, one number, one button) beside one labelled picture, what is
+ * already handled, and everything else behind "See the detail". A page
+ * supplies the words, the call and the picture; nothing here computes a figure. */
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -33,23 +31,6 @@ export function useLevers() {
 
 export function Chip({ tone = 'mute', icon, children }) {
   return <span className={`${s.chip} ${s[`chip_${tone}`] || ''}`}>{icon && <Icon name={icon} size={14} />}{children}</span>;
-}
-
-/** A numbered part of the page: the number, a short title, one line on what it is. */
-export function Part({ n, title, sub, children }) {
-  const id = React.useId();
-  return (
-    <section className={s.part} aria-labelledby={`${id}-h`}>
-      <div className={s.partHead}>
-        <span className={s.partNum} aria-hidden="true">{n}</span>
-        <span className={s.partText}>
-          <h3 id={`${id}-h`} className={s.partTitle}>{title}</h3>
-          {sub && <span className={s.partSub}>{sub}</span>}
-        </span>
-      </div>
-      {children}
-    </section>
-  );
 }
 
 /** One figure with its label and claim. */
@@ -88,7 +69,7 @@ export function Call({ page, fix, title, line, cta, icon = 'Check', onAct, done,
   const isDone = done ?? !!task;
   return (
     <div className={`${s.call} ${isDone ? s.callDone : ''}`}>
-      <span className={`${s.over} ${isDone ? s.good : ''}`}><Icon name={isDone ? 'CircleCheck' : 'Target'} size={15} />{isDone ? 'On your to-do' : 'Coversight’s call'}</span>
+      <span className={`${s.over} ${isDone ? s.good : ''}`}><Icon name={isDone ? 'CircleCheck' : 'Target'} size={15} />{isDone ? 'Approved' : 'The one thing to do'}</span>
       <h4 className={s.callTitle}>{title}</h4>
       {line && <p className={s.body}>{line}</p>}
       {fix && <span className={s.stake}><Icon name="TrendingUp" size={16} />Could add <b>{winText(fix)}</b><Claim k={fix.claim} /></span>}
@@ -177,7 +158,7 @@ export function Notes({ children }) {
 }
 
 /**
- * The page: the answer, then 1 the call, 2 the picture, 3 what's handled, then the detail behind one click.
+ * The page: the answer, then the call beside the one picture, what's already handled, and the detail behind one click.
  * @param {{ name: string, lever: any, title: string, call: React.ReactNode, picTitle: string, picSub?: string, picture: React.ReactNode, detailHint?: string, children?: React.ReactNode }} props
  */
 export function LeverPage({ name, lever, title, call, picTitle, picSub, picture, detailHint, children }) {
@@ -187,27 +168,29 @@ export function LeverPage({ name, lever, title, call, picTitle, picSub, picture,
   if (lever?.status === 'nodata') {
     const miss = lever.missing?.[0] || 'your data';
     return (
-      <div className={`cv-page ${s.page}`}>
+      <div className={`cv-page wide ${s.page}`}>
         <h2 className={s.title}>Add {miss} to switch {name.toLowerCase()} on</h2>
-        <Part n={1} title="Your to-do">
-          <div className={s.call}>
-            <p className={s.body}>This page reads {miss.toLowerCase()}. Until it arrives there is nothing honest to show.</p>
-            <div className={s.row}><Button icon="Plus" onClick={() => cv.go(lever.next?.go || 'inputs')}>{lever.next?.label || `Add ${miss}`}</Button></div>
-          </div>
-        </Part>
+        <div className={s.call}>
+          <p className={s.body}>This page reads {miss.toLowerCase()}. Until it arrives there is nothing honest to show.</p>
+          <div className={s.row}><Button icon="Plus" onClick={() => cv.go(lever.next?.go || 'inputs')}>{lever.next?.label || `Add ${miss}`}</Button></div>
+        </div>
       </div>
     );
   }
-  const handled = !!lever?.handled;
   return (
-    <div className={`cv-page ${s.page}`}>
+    <div className={`cv-page wide ${s.page}`}>
       <header className={s.head}>
         <span className={s.overHead}>{name} · {CV_ROOM.short || CV_ROOM.name}</span>
         <h2 className={s.title}>{title}</h2>
       </header>
-      <Part n={1} title="Your to-do" sub="The one thing worth doing here this week">{call}</Part>
-      <Part n={2} title={picTitle} sub={picSub}><div className={s.picture}>{picture}</div></Part>
-      {handled && <Part n={3} title="Coversight is handling the rest" sub="Already being tested or proven"><Handled lever={lever} /></Part>}
+      <div className={s.hero}>
+        {call}
+        <section className={s.picture} aria-label={picTitle}>
+          <div className={s.picHeadText}><h3 className={s.picTitle}>{picTitle}</h3>{picSub && <span className={s.small}>{picSub}</span>}</div>
+          {picture}
+        </section>
+      </div>
+      <Handled lever={lever} />
       {children && (
         <section className={s.detail}>
           <button type="button" className={s.seeWhy} aria-expanded={open} onClick={() => setOpen((o) => !o)}>

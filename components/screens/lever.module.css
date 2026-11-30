@@ -1,6 +1,5 @@
-/* The lever page layout (components/screens/lever.jsx). Reads top to bottom like Today:
-   the answer, then numbered parts (1 the call, 2 the picture, 3 what's handled), then the
-   detail behind one click. Type steps 28 / 25 / 20 / 17 / 15 / 13 px, 44 px for the one
+/* The lever page layout (components/screens/lever.jsx): Kitchen speed's layout, uncluttered.
+   The answer, the call beside one picture, what's handled, then the detail behind one click. Type steps 28 / 25 / 20 / 17 / 15 / 13 px, 44 px for the one
    number; the two radii and the box shadow from app/system.css. Persimmon = the one
    action, green = good or potentially good, red = a real problem, navy = structure. */
 
@@ -10,9 +9,9 @@
   --ok-bg: color-mix(in srgb, var(--success-600) 12%, transparent);
   --late: var(--error-600);
   --late-bg: color-mix(in srgb, var(--error-600) 10%, transparent);
-  max-width: 920px;
+  max-width: 1200px;
   margin: 0 auto;
-  gap: 0;
+  gap: 18px;
 }
 .page :where(b) { font-variant-numeric: tabular-nums; }
 
@@ -21,16 +20,13 @@
 .overHead { font-size: 13px; font-weight: 600; color: var(--fg-2); }
 .title { margin: 0; font-size: 28px; font-weight: 700; line-height: 1.2; letter-spacing: -0.02em; color: var(--fg-1); }
 
-/* ---- numbered parts ---------------------------------------------------------- */
-.part { margin-top: 28px; }
-.partHead { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
-.partNum { flex: none; display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 999px; background: var(--fg-1); color: var(--surface); font-size: 15px; font-weight: 700; }
-.partText { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.partTitle { margin: 0; font-size: 20px; font-weight: 700; line-height: 1.2; color: var(--fg-1); }
-.partSub { font-size: 15px; color: var(--fg-2); }
+/* ---- the call beside the picture ------------------------------------------- */
+.hero { display: grid; grid-template-columns: minmax(300px, 0.85fr) 1.4fr; gap: 18px; align-items: stretch; }
+.picHeadText { display: flex; flex-direction: column; gap: 2px; }
+.picTitle { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
 
 /* ---- 1 the call -------------------------------------------------------------- */
-.call { display: flex; flex-direction: column; gap: 12px; padding: 22px 24px; border-radius: var(--r-box); background: var(--surface); box-shadow: var(--soft); }
+.call { display: flex; flex-direction: column; gap: 14px; padding: 22px 24px; border-radius: var(--r-box); background: var(--surface); box-shadow: var(--soft); }
 .callDone { background: color-mix(in srgb, var(--success-600) 5%, var(--surface)); }
 .over { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: var(--primary-active); }
 .good { color: var(--success-700); }
@@ -92,7 +88,7 @@
 .bar span { display: block; height: 100%; border-radius: 99px; background: var(--ok); }
 
 /* ---- the detail -------------------------------------------------------------- */
-.detail { margin-top: 28px; padding: 16px 24px; border-radius: var(--r-box); background: var(--surface); box-shadow: var(--soft); }
+.detail { padding: 16px 24px; border-radius: var(--r-box); background: var(--surface); box-shadow: var(--soft); }
 .seeWhy { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; width: 100%; min-height: 44px; padding: 0; border: 0; background: none; color: var(--fg-1); font: 700 17px/1.2 var(--font-sans); text-align: left; cursor: pointer; border-radius: var(--r-ctl); }
 .seeWhy .small { font-weight: 500; }
 .why { display: flex; flex-direction: column; gap: 16px; padding-top: 14px; }
@@ -103,6 +99,9 @@
 .whyH { margin: 0; font-size: 17px; font-weight: 700; }
 .notes { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 15px; line-height: 1.45; color: var(--fg-2); }
 
+@media (max-width: 900px) {
+  .hero { grid-template-columns: 1fr; }
+}
 @media (max-width: 700px) {
   .title { font-size: 25px; }
   .callTitle { font-size: 22px; }

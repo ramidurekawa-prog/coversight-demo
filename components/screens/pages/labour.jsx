@@ -18,7 +18,7 @@ import { useDense } from '../dense-ui';
 import { useTodayTheme } from './today.themes';
 import { ScheduleGrade } from '../touches';
 import s from './labour.module.css';
-import { Part, leverStyles as lv, useLevers } from '../lever';
+import { leverStyles as lv, useLevers } from '../lever';
 
 /* ================================================================ Labor
  * Ramidu's redesign concept in Today's finished style, reworked after the
@@ -600,6 +600,7 @@ function CvLabour() {
   /* ---- blocks, ordered by view below */
   const stripBlock = (
     <section key="strip" className={s.week} aria-label="This week, day by day">
+      <div className={s.weekHead}><h2 className={s.sectionTitle}>This week</h2><span className={s.sectionSub}>Servers on the schedule against what guests needed · Tap a day</span></div>
       <div className={s.strip} role="tablist" aria-label="Day">
         {week.map((x) => { const st = STATUS[x.status]; return (
           <button key={x.day} type="button" role="tab" aria-selected={x.day === sel.day} className={`${s.dayCard} ${x.day === sel.day ? s.dayOn : ''}`} onClick={() => pickDay(x.day)}>
@@ -876,16 +877,16 @@ function CvLabour() {
     <div className={`cv-page ${s.page}`}>
       <header className={s.head}>
         <div className={s.headText}>
-          <span className={s.context}>Labor · {CV_ROOM.short || CV_ROOM.name} · {period}</span>
           <h1 className={s.headline}>{lever?.big ? `${lever.big.value} ${lever.big.label} this week` : 'The right people, at the right hours.'}</h1>
+          <span className={s.context}>{CV_ROOM.name} · {period}</span>
         </div>
         <div className={s.headEnd}>
           <button type="button" className={s.outBtn} onClick={() => setOpen({ kind: 'data' })}><Icon name="Plus" size={16} />Update data</button>
         </div>
       </header>
 
-      <Part n={1} title="Your to-do" sub="The one staffing call worth making this week">{heroBlock}</Part>
-      <Part n={2} title="This week, day by day" sub="Servers on the schedule against what the guests needed. Tap a day.">{stripBlock}</Part>
+      {stripBlock}
+      {heroBlock}
       <section className={`${lv.detail} ${s.detailFold}`} aria-label="The detail">
         <button type="button" className={lv.seeWhy} aria-expanded={detail} onClick={() => setDetail((o) => !o)}>
           <Icon name={detail ? 'ChevronUp' : 'ChevronDown'} size={18} />{detail ? 'Hide the detail' : 'See the detail'}
