@@ -130,6 +130,9 @@
 .swNeed { background: var(--fg-1); height: 3px !important; }
 .swSpare { background: var(--warning-500); }
 .swShort { background: var(--error-600); }
+.swCall { background: transparent !important; border: 2px dashed var(--primary-active); }
+.swCallDot { background: var(--surface) !important; border: 2.5px solid var(--primary-active); border-radius: 50% !important; width: 10px !important; height: 10px !important; }
+.swCallLine { background: var(--primary); height: 3px !important; }
 .swDot { background: var(--primary-active); border-radius: 50% !important; width: 10px !important; height: 10px !important; }
 .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding-top: 14px; border-top: 1px solid var(--border); }
 .stat { display: flex; flex-direction: column; gap: 2px; }
