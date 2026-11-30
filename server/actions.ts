@@ -64,6 +64,13 @@ const forecastDecisions = z.object({
   })).max(500).optional(),
 });
 
+/**
+ * Who may change a room's policy (its limits and alerts, how much each agent
+ * may do). Being in the room is not enough: a floor manager records what
+ * happened and never sets the rules. Everyone in the room can still read them.
+ */
+const POLICY_WRITERS = ['owner', 'admin', 'gm'] as const;
+
 const layoutRole = z.object({ metrics: z.array(z.string().max(20)).max(6), widgets: z.array(z.string().max(20)).max(6) });
 
 export const ACTION_KEYS = {
@@ -81,7 +88,7 @@ export const ACTION_KEYS = {
   findings: { scope: 'room', schema: z.record(id, isoDate) },
   /** Fences and alert settings, versioned. */
   fences: {
-    scope: 'room',
+    scope: 'room', writers: POLICY_WRITERS,
     schema: z.object({
       version: z.number().int().min(1).max(10_000),
       f: z.object({
@@ -114,9 +121,9 @@ export const ACTION_KEYS = {
   /** Ideas to test later that can't be valued yet (no data source for them). */
   ideas: { scope: 'room', schema: z.array(z.object({ id: id, title: z.string().trim().min(1).max(200), why: z.string().max(400).optional(), at: isoDate })).max(50) },
   /** Autonomy level per lever (0 observes … 4 holds the line), set on System and Consultants. Never above what the lever's consultant has earned (earnedAutonomy). */
-  autonomy: { scope: 'room', schema: z.record(z.string().min(1).max(40), z.number().int().min(0).max(4)) },
+  autonomy: { scope: 'room', writers: POLICY_WRITERS, schema: z.record(z.string().min(1).max(40), z.number().int().min(0).max(4)) },
   /** Pricing on the invoice: per room per month, and the fee on reconciled savings. */
-  pricing: { scope: 'group', schema: z.object({ perRoomMonthlyCents: z.number().int().min(0).max(1_000_000), feePct: z.number().min(0).max(50) }) },
+  pricing: { scope: 'group', writers: ['owner'], schema: z.object({ perRoomMonthlyCents: z.number().int().min(0).max(1_000_000), feePct: z.number().min(0).max(50) }) },
   /** Service: tonight's answer to the one staffing call, per night (the room's local date). */
   'service.night': { scope: 'room', schema: z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), answer: z.enum(['ask', 'yes', 'no', 'later']), at: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable(), approvalId: z.string().max(120).optional(), meal: z.enum(['lunch', 'dinner']).optional(), until: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(), to: z.enum(['gm', 'floor']).optional(),
     /** The last decisions, newest first, so the page can show what was decided and what came of it. */
@@ -190,6 +197,13 @@ export const ACTION_KEYS = {
   'menu.rollout': { scope: 'room', schema: z.record(z.string().regex(/^price:[\w-]+:[\d.]+$/).max(120), z.partialRecord(z.enum(['toast', 'apps', 'print', 'staff', 'check']), isoDate)).refine((r) => Object.keys(r).length <= 300, 'too many changes') },
 } as const;
 
+/** Keys anyone in scope may read but only some roles may change (policy, pricing). */
+const writersFor = (key: string): readonly string[] | null => {
+  const spec = ACTION_KEYS[key as ActionKey] as { writers?: readonly string[] } | undefined;
+  return spec?.writers ?? null;
+};
+const WRITER_SAYS: Record<string, string> = { fences: 'Only an owner, admin or GM can change limits and alerts.', autonomy: 'Only an owner, admin or GM can change what an agent may do.', pricing: 'Only an owner can change pricing.' };
+
 /** Keys only some roles may read or write (people notes). */
 const rolesFor = (key: string): readonly string[] | null => {
   const spec = ACTION_KEYS[key as ActionKey] as { roles?: readonly string[] } | undefined;
@@ -236,6 +250,8 @@ export async function saveAction(
   if (spec.scope === 'group' && roomLevel(v.role)) throw new AuthError(403, 'Only an owner or admin can change this.');
   const only = rolesFor(key);
   if (only && !only.includes(v.role)) throw new AuthError(403, 'Only an owner, admin or GM can change this.');
+  const writers = writersFor(key);
+  if (writers && !writers.includes(v.role)) throw new AuthError(403, WRITER_SAYS[key] ?? 'Your role can’t change this.');
   if (spec.scope === 'room') {
     if (v.rooms && !v.rooms.includes(room)) throw new AuthError(403, 'That room is not one of yours.');
     const [r] = await db.select({ id: rooms.id }).from(rooms).where(and(eq(rooms.orgId, v.orgId), eq(rooms.id, room)));
