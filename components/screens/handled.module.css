@@ -1,0 +1,124 @@
+.board { margin-top: 16px; padding: 18px 20px; border-radius: var(--r-box); background: var(--surface); box-shadow: var(--cv-box); }
+.head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.h { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-size: var(--text-lg); font-weight: 700; color: var(--fg-1); }
+.headRight { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 14px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 4px; border: none; background: none; font: inherit; font-size: var(--text-sm); color: var(--fg-2); cursor: pointer; }
+.chip b { color: var(--fg-1); }
+.link { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 4px; border: none; background: none; font: inherit; font-size: var(--text-sm); color: var(--fg-2); cursor: pointer; }
+.link:hover { color: var(--fg-1); text-decoration: underline; }
+
+/* The pipeline: five steps joined by a line, each a big count and a short label. */
+.steps { position: relative; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.steps::before { content: ''; position: absolute; top: 50%; left: 8%; right: 8%; height: 2px; background: var(--border); z-index: 0; }
+.stepWrap { position: relative; z-index: 1; display: flex; }
+.step { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; min-height: 96px; padding: 12px 6px; border: 1px solid var(--border); border-radius: var(--r-ctl); background: var(--surface); font: inherit; color: var(--fg-1); cursor: pointer; transition: background var(--dur-base), border-color var(--dur-base); }
+.step:hover:not(:disabled) { background: var(--surface-hover); }
+.step:disabled { cursor: default; color: var(--fg-3); }
+.step:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+.stepOpen { border-color: var(--border-strong); background: var(--surface-sunken); }
+.stepIcon { color: var(--fg-3); }
+.count { font-size: var(--text-h2); font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+.stepLabel { font-size: var(--text-xs); font-weight: 600; text-align: center; color: var(--fg-2); }
+.stepYou:not(:disabled) { border-color: var(--accent); }
+.stepYou:not(:disabled) .stepIcon { color: var(--accent); }
+.stepWin:not(:disabled) { border-color: var(--signal-good-line); background: var(--signal-good-bg); }
+.stepWin:not(:disabled) .stepIcon, .stepWin:not(:disabled) .count { color: var(--signal-good); }
+
+/* The list under a step: one line each. */
+.list { margin: 14px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--border); }
+.line + .line { border-top: 1px solid var(--border); }
+.lineBtn { display: grid; grid-template-columns: 20px minmax(0, 1fr) 96px 200px; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 10px 4px; border: none; background: none; font: inherit; color: inherit; text-align: left; }
+button.lineBtn { cursor: pointer; }
+button.lineBtn:hover { background: var(--surface-hover); }
+.lever { color: var(--fg-3); }
+.text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.title { font-size: var(--text-base); font-weight: 600; color: var(--fg-1); }
+.sub { font-size: var(--text-sm); color: var(--fg-2); }
+.moreNote { padding: 10px 4px; font-size: var(--text-sm); color: var(--fg-2); }
+
+.track { display: inline-flex; justify-self: start; align-items: center; gap: 5px; }
+.dot { width: 9px; height: 9px; border-radius: var(--radius-full); background: var(--border); }
+.dotPast { background: var(--fg-3); }
+.dotNow { width: 12px; height: 12px; background: var(--accent); }
+.dotWin { background: var(--signal-good); }
+.bar { display: inline-block; width: 52px; height: 6px; margin-left: 6px; border-radius: var(--radius-full); background: var(--border); overflow: hidden; }
+.bar > span { display: block; height: 100%; background: var(--accent); }
+
+.money { display: inline-flex; justify-self: end; align-items: center; gap: 6px; white-space: nowrap; font-size: var(--text-base); }
+.money b { font-weight: 700; font-variant-numeric: tabular-nums; }
+.unit { font-size: var(--text-xs); color: var(--fg-2); }
+
+@media (max-width: 640px) {
+  .board { padding: 14px; }
+  .head { flex-direction: column; align-items: flex-start; gap: 0; }
+  .headRight { justify-content: flex-start; margin-left: -4px; }
+  .steps { gap: 4px; }
+  .step { min-height: 84px; padding: 10px 2px; }
+  .count { font-size: var(--text-h3); }
+  .stepLabel { font-size: var(--text-xs); }
+  .lineBtn { grid-template-columns: 20px minmax(0, 1fr) auto; row-gap: 6px; }
+  .track { grid-column: 2; }
+  .money { grid-column: 3; grid-row: 1; }
+}
+@media (prefers-reduced-motion: reduce) { .step { transition: none; } }
+
+/* Side rail: the five steps stack as rows (icon, label, count); each item stacks its track and figure under the title. */
+.compact { padding: 14px 16px; }
+.compact .head { flex-direction: column; align-items: flex-start; gap: 0; margin-bottom: 10px; }
+.compact .headRight { justify-content: flex-start; margin-left: -4px; }
+.compact .steps { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.compact .steps::before { top: 8%; bottom: 8%; left: 25px; right: auto; width: 2px; height: auto; }
+.compact .step { flex-direction: row; justify-content: flex-start; gap: 10px; min-height: 48px; padding: 8px 12px; }
+.compact .count { order: 3; margin-left: auto; font-size: var(--text-h3); }
+.compact .stepLabel { font-size: var(--text-sm); text-align: left; }
+.compact .lineBtn { grid-template-columns: 20px minmax(0, 1fr); row-gap: 6px; }
+.compact .track { grid-column: 2; }
+.compact .money { grid-column: 2; justify-self: start; }
+
+/* Needs you: one line per ask. */
+.needs { padding: 18px 20px; border-radius: var(--r-box); background: var(--surface); box-shadow: var(--cv-box); }
+.badge { display: inline-grid; place-items: center; min-width: 26px; height: 26px; padding: 0 8px; border-radius: var(--radius-full); background: var(--accent); color: var(--fg-on-accent); font-size: var(--text-sm); font-weight: 700; }
+.needList { margin: 12px 0 0; padding: 0; list-style: none; }
+.needList li + li { border-top: 1px solid var(--border); }
+.needRow { display: grid; grid-template-columns: 28px 22px minmax(0, 1fr) auto auto 16px; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 8px 4px; border: none; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.needRow:hover { background: var(--surface-hover); }
+.needRow:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+.needRow .title { font-weight: 600; }
+.due { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: var(--radius-full); background: var(--warning-50); color: var(--warning-700); font-size: var(--text-xs); font-weight: 600; white-space: nowrap; }
+.chev { color: var(--fg-3); }
+@media (max-width: 640px) {
+  .needs { padding: 14px; }
+  .needRow { grid-template-columns: 28px minmax(0, 1fr) 16px; row-gap: 4px; }
+  .needRow > .lever { display: none; }
+  .needRow .num { grid-column: 1; grid-row: 1; }
+  .needRow .title { grid-column: 2; grid-row: 1; }
+  .needRow .due, .needRow .money { grid-column: 2; grid-row: 2; justify-self: start; }
+  .needRow .due + .money { grid-row: 3; }
+  .needRow .chev { grid-column: 3; grid-row: 1; }
+}
+
+.num { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: var(--radius-full); background: var(--surface-sunken); color: var(--fg-1); font-size: var(--text-sm); font-weight: 700; font-variant-numeric: tabular-nums; }
+.hint { margin: 0; font-size: var(--text-sm); color: var(--fg-2); }
+.stepHint { font-size: var(--text-xs); text-align: center; color: var(--fg-3); line-height: 1.3; }
+.stepFirst { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); width: 100%; font-size: var(--text-xs); font-weight: 600; text-align: center; color: var(--fg-1); line-height: 1.3; }
+
+/* A numbered part of the page (1, 2, 3): the number, the title, one line on what it is. */
+.part { margin-top: 32px; }
+.partHead { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
+.partNum { flex: none; display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: var(--radius-full); background: var(--fg-1); color: var(--surface); font-size: var(--text-base); font-weight: 700; }
+.partText { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.partTitle { display: inline-flex; align-items: center; gap: 10px; margin: 0; font-size: var(--text-h3); font-weight: 700; line-height: 1.2; color: var(--fg-1); }
+.partSub { font-size: var(--text-sm); color: var(--fg-2); }
+.part > .needs, .part > .board { margin-top: 12px; }
+@media (max-width: 640px) {
+  .part { margin-top: 24px; }
+  /* Phones: the five steps stack as rows (icon, name and what is in it, count), so no label wraps. */
+  .board .steps { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .board .steps::before { top: 8%; bottom: 8%; left: 25px; right: auto; width: 2px; height: auto; }
+  .board .step { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; column-gap: 10px; row-gap: 0; min-height: 56px; padding: 8px 12px; text-align: left; }
+  .board .stepIcon { grid-column: 1; grid-row: 1 / span 2; }
+  .board .stepLabel { grid-column: 2; grid-row: 1; font-size: var(--text-sm); text-align: left; }
+  .board .count { grid-column: 3; grid-row: 1 / span 2; font-size: var(--text-h3); }
+  .board .stepHint { display: none; }
+  .board .stepFirst { grid-column: 2; grid-row: 2; margin: 0; padding: 0; border: 0; font-weight: 500; text-align: left; color: var(--fg-2); -webkit-line-clamp: 1; }
+}

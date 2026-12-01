@@ -45,12 +45,12 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
-        {/* Hide the screens until the org's data has loaded (no flash of the sample). Fails open after 4 s. */}
+        {/* Hide the screens until the org's data has loaded (no flash of the sample). After 4 s it says it is still loading; it never uncovers the sample. The shell lifts it when the load ends, either way. */}
         {/* Apply the saved light/dark choice before paint (no flash). Auto follows the device. */}
         <script dangerouslySetInnerHTML={{ __html: `try{var t=localStorage.getItem('cv-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}` }} />
         <script
           dangerouslySetInnerHTML={{
-            __html: `if(!['/login','/reset-password','/join'].some(function(p){return location.pathname.indexOf(p)===0})){document.documentElement.classList.add('cv-pending');setTimeout(function(){document.documentElement.classList.remove('cv-pending')},4000)}`,
+            __html: `if(!['/login','/reset-password','/join'].some(function(p){return location.pathname.indexOf(p)===0})){document.documentElement.classList.add('cv-pending');setTimeout(function(){document.documentElement.classList.add('cv-slow')},4000)}`,
           }}
         />
       </head>

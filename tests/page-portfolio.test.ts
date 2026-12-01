@@ -5,7 +5,7 @@ import { HANDLED_KEY } from '../lib/data/page/portfolio.js';
 import { saveAction } from '../server/actions';
 import type { Db } from '../server/db/client';
 import { notifications, orgs, testWindows, users } from '../server/db/schema';
-import { createSampleOrg } from '../server/org';
+import { commitInput, createSampleOrg } from '../server/org';
 import { portfolioFor, runPortfolio } from '../server/page/portfolio';
 import { freshDb } from './helpers/db';
 
@@ -89,6 +89,8 @@ describe('All rooms: the daily portfolio job', () => {
 
   it('tells the room once, escalates to the group only if it stays open, and sends one weekly summary', async () => {
     const orgId = await group('u1', { real: true });
+    // Findings are sent only about rooms that hold data of their own.
+    await commitInput(db, { orgId, userId: null, roomId: 'berkeley', kind: 'waste', rows: [{ date: '2026-10-20', item: 'Salmon fillet', qty: 1, unit: 'lb', reason: 'trim' }] });
     const w = await window(orgId, 'berkeley');
     const t0 = new Date();
     const first = await runPortfolio(db, orgId, t0);

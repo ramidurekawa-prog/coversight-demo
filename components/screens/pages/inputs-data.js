@@ -11,7 +11,8 @@ import { currentIds } from '../../../lib/data/page/inputs';
 export async function jfetch(url, init) {
   const r = await fetch(url, { credentials: 'same-origin', headers: { 'content-type': 'application/json' }, ...init });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || `Request failed (${r.status})`);
+  // The server's stable code (invalid_input, conflict, forbidden…) rides on the error, so a caller can branch without reading the sentence.
+  if (!r.ok) throw Object.assign(new Error(j.error || `Request failed (${r.status})`), { code: j.code ?? null, status: r.status, detail: j });
   return j;
 }
 

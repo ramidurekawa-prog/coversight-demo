@@ -16,7 +16,20 @@ const nextConfig: NextConfig = {
     return [{ source: '/coverage/', destination: '/summary/', permanent: true }, { source: '/coverage', destination: '/summary/', permanent: true }];
   },
   async headers() {
-    return [{ source: '/:path*', headers: [{ key: 'x-vercel-skip-toolbar', value: '1' }] }];
+    return [
+      {
+        source: '/:path*',
+        headers: [
+          { key: 'x-vercel-skip-toolbar', value: '1' },
+          // A reply is never read as a different type than it says, and a link out carries only the site, not the page.
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+        ],
+      },
+      // Every API reply is one person's view of one group: never stored by a browser, a proxy or the CDN,
+      // so a shared computer or a cache in between can never hand it to someone else.
+      { source: '/api/:path*', headers: [{ key: 'Cache-Control', value: 'private, no-store' }] },
+    ];
   },
 };
 

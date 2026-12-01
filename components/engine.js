@@ -1,5 +1,8 @@
 'use client';
 
+import { noBackend, staleRefusal } from '../lib/client/backend.js';
+import { claimStorage, clearTenantStorage, ownerOf } from '../lib/client/tenant-storage.js';
+import { taskMove } from '../lib/data/task-state.js';
 import * as React from 'react';
 
 import { applyInputs, KIND_LABEL } from '../lib/data/apply';
@@ -85,7 +88,15 @@ function reload() {
     console.error('Coversight: could not apply inputs, showing the data without them', err);
     state = { ...state, inputs: {}, notice: 'Some entered data couldn’t be applied, so it’s hidden for now.' };
     if (state.mode === 'local') clearSaved();
-    cvLoad(state.base, state.base.rooms[state.room] ? state.room : Object.keys(state.base.rooms)[0]);
+    try {
+      cvLoad(state.base, state.base.rooms[state.room] ? state.room : Object.keys(state.base.rooms)[0]);
+      state = { ...state, failed: false };
+    } catch (err2) {
+      /* This group's data cannot be read at all. What is on screen is then whatever was loaded before (at first
+         load, the sample), and it must never pass for this group's numbers: the shell shows a message instead. */
+      console.error('Coversight: could not read this group’s data', err2);
+      state = { ...state, failed: true, notice: null };
+    }
   }
   state = { ...state, version: state.version + 1 };
   emit();
@@ -96,7 +107,7 @@ const stamp = () => new Date().toLocaleString('en-US', { month: 'short', day: 'n
 async function api(path, init) {
   const res = await fetch(path, { credentials: 'same-origin', headers: { 'content-type': 'application/json' }, ...init });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(body.error || `Request failed (${res.status})`), { status: res.status });
+  if (!res.ok) throw Object.assign(new Error(body.error || `Request failed (${res.status})`), { status: res.status, code: body.code });
   return body;
 }
 
@@ -108,6 +119,7 @@ function savedRoom() {
 }
 
 function hydrateLocal() {
+  try { claimStorage(window.localStorage, ownerOf(null, null)); } catch { /* storage blocked */ }
   let saved = savedRoom();
   try { OLD_KEYS.forEach((k) => window.localStorage.removeItem(k)); } catch { /* ignore */ }
   saved = saved ? sanitizeSaved(saved, SEED) : null;
@@ -124,7 +136,8 @@ export const engine = {
   async hydrate() {
     let body;
     try {
-      body = await api('/api/state');
+      /* A request that never answers is a failed load after 20 s: the shell then says so, with Reload, instead of waiting forever. */
+      body = await api('/api/state', { signal: AbortSignal.timeout(20_000) });
     } catch (err) {
       if (err.status === 401) {
         window.location.assign(`/login/?next=${encodeURIComponent(window.location.pathname)}`);
@@ -132,10 +145,17 @@ export const engine = {
       }
       // Signed in already and a refresh failed (offline, server down): keep what's on screen, say how old it is, offer a retry.
       if (state.mode === 'server') { state = { ...state, refresh: { failedAt: Date.now(), error: err.message || 'No connection', syncedAt: state.refresh?.syncedAt ?? null } }; emit(); return; }
-      // No backend (404 on a static host, 503 with no database, or offline).
-      hydrateLocal();
+      // No backend at all (404 on a static host, or the server says no database is connected): the browser-only demo.
+      if (noBackend(err)) { hydrateLocal(); return; }
+      /* The backend is there and the load failed (outage, server error, dropped connection). The sample must never
+         stand in for a group's own numbers, so nothing is shown and the shell says the data could not be loaded. */
+      console.error('Coversight: could not load from the server', err?.status ?? '', err?.message ?? '');
+      state = { ...state, failed: true, notice: null };
+      emit();
       return;
     }
+    /* Another person or another group used this browser last: what they left (unsaved rows, notes, the room in view) goes before anything reads it. */
+    try { claimStorage(window.localStorage, ownerOf(body.viewer, body.org)); } catch { /* storage blocked: nothing is kept anyway */ }
     const saved = sanitizeSaved(savedRoom() || {}, body.base) || {};
     state = {
       ...state,
@@ -179,7 +199,9 @@ export const engine = {
     };
     if (state.mode === 'server') {
       state = { ...state, saving: true };
-      api('/api/inputs', { method: 'POST', body: JSON.stringify({ roomId, kind, rows, opts, summary }) })
+      /* The version this screen replaced and a key for this one save: a colleague's newer list is not overwritten (409), and a double send stores once. */
+      const attempt = `eng-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+      api('/api/inputs', { method: 'POST', body: JSON.stringify({ roomId, kind, rows, opts, summary, attempt, expectedVersion: prev?.version ?? undefined }) })
         .then((b) => { state = { ...state, inputs: b.inputs, log: b.log, saving: false }; reload(); })
         .catch((err) => { state = { ...state, ...before, saving: false, notice: `Not saved: ${err.message}` }; reload(); });
     }
@@ -229,6 +251,11 @@ export const engine = {
    * refused write rolls back to the last saved value with a notice. Doesn't
    * re-derive figures, so screens keep their local state. */
   act(key, value, { room = state.room, summary = '' } = {}) {
+    /* An approval from a screen whose refresh failed is not recorded: reload first, approve what is true now. */
+    if (key === 'approvals' && state.mode === 'server') {
+      const stale = staleRefusal(state.refresh);
+      if (stale) { state = { ...state, notice: stale }; emit(); void engine.hydrate(); return false; }
+    }
     const slot = `${room}/${key}`;
     if (!pending.has(slot)) pending.set(slot, { confirmed: state.actions[room]?.[key], timer: null });
     const p = pending.get(slot);
@@ -254,6 +281,14 @@ export const engine = {
   createTask(approvalId, a, roomId = state.room) {
     const payload = { roomId, approvalId, title: a.title, system: a.system, diff: (a.diff || []).map((row) => row.map((c) => String(c).slice(0, 120))) };
     if (state.mode === 'server') {
+      /* The last refresh failed, so this screen is old: refuse here, reload, and let the person approve what is true now. */
+      const stale = staleRefusal(state.refresh);
+      if (stale) {
+        if (typeof a.onError === 'function') a.onError(stale); else state = { ...state, notice: stale };
+        emit();
+        void engine.hydrate();
+        return Promise.resolve(null);
+      }
       return api('/api/tasks', { method: 'POST', body: JSON.stringify(payload) })
         .then((b) => { state = { ...state, tasks: b.tasks }; emit(); return b.task; })
         .catch((err) => {
@@ -274,11 +309,21 @@ export const engine = {
   /** done | reopen | cancel */
   taskAction(id, action) {
     if (state.mode === 'server') {
-      return api(`/api/tasks/${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify({ action }) })
+      /* `was` is the status on this screen: if someone else moved the task since, the server refuses and the list is reloaded. */
+      const was = state.tasks.find((t) => t.id === id)?.status;
+      return api(`/api/tasks/${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify({ action, ...(was ? { was } : {}) }) })
         .then((b) => { state = { ...state, tasks: b.tasks }; emit(); return b.task; })
-        .catch((err) => { state = { ...state, notice: `Couldn’t update the task: ${err.message}` }; emit(); return null; });
+        .catch((err) => {
+          state = { ...state, notice: `Couldn’t update the task: ${err.message}` }; emit();
+          if (err.status === 409) api('/api/tasks').then((b) => { state = { ...state, tasks: b.tasks || [] }; emit(); }).catch(() => { /* the next load brings it */ });
+          return null;
+        });
     }
-    const status = action === 'done' ? 'done' : action === 'reopen' ? 'open' : 'cancelled';
+    /* The browser-only demo makes the same moves the server allows (lib/data/task-state.js), and no others. */
+    const now = state.tasks.find((t) => t.id === id);
+    const move = now ? taskMove(now.status, action) : { ok: false, why: 'That task is gone.' };
+    if (!move.ok) { state = { ...state, notice: `Couldn’t update the task: ${move.why}` }; emit(); return Promise.resolve(null); }
+    const status = move.to;
     state = { ...state, tasks: state.tasks.map((t) => (t.id === id ? { ...t, status, ...(action === 'done' ? { doneAt: new Date().toISOString() } : {}) } : t)) };
     persist(); emit();
     return Promise.resolve(state.tasks.find((t) => t.id === id));
@@ -333,6 +378,7 @@ export const engine = {
   async signOut() {
     try { await authClient.signOut(); } catch { /* ignore */ }
     clearSaved();
+    try { clearTenantStorage(window.localStorage); } catch { /* storage blocked */ }
     window.location.assign('/login/');
   },
 };

@@ -134,12 +134,12 @@ describe('operator decisions', () => {
     await saveAction(db, v, { roomId: 'oakland', key: 'plan', value: { hours: 2 } });
     await saveAction(db, v, { roomId: 'oakland', key: 'plan', value: { hours: 3.5 }, summary: 'more hours' });
     await saveAction(db, v, { roomId: 'berkeley', key: 'service', value: 'no' });
-    await saveAction(db, v, { roomId: 'ignored', key: 'billing', value: { status: 'approved', at: '2026-10-27T00:00:00.000Z' } });
+    await saveAction(db, v, { roomId: 'ignored', key: 'billing', value: { status: 'open', at: '2026-10-27T00:00:00.000Z' } });
     const acts = await loadActions(db, v.orgId);
     expect(acts).toEqual({
       oakland: { plan: { hours: 3.5 } },
       berkeley: { service: 'no' },
-      '': { billing: { status: 'approved', at: '2026-10-27T00:00:00.000Z' } },
+      '': { billing: { status: 'open', at: '2026-10-27T00:00:00.000Z' } },
     });
     const audit = await db.select().from(auditLog).where(eq(auditLog.orgId, v.orgId));
     expect(audit.filter((a) => a.action.startsWith('action.')).map((a) => a.action)).toEqual(['action.plan', 'action.plan', 'action.service', 'action.billing']);

@@ -79,7 +79,9 @@ function CvPacket({ params }) {
     const w = (eng.windows || []).find((x) => x.id === id);
     return w ? <RealPacket w={w} /> : <div className="cv-page"><span className="cv-small cv-muted">{eng.mode === "pending" || eng.mode === "server" ? "Loading the packet…" : "This packet belongs to a real test and needs the server."}</span></div>;
   }
-  const p = CV_PROOF.find((r) => r.id === id) || CV_PROOF[0];
+  /* A packet id this group does not have is never answered with a different packet. */
+  const p = id ? CV_PROOF.find((r) => r.id === id) : CV_PROOF[0];
+  if (!p) return <div className="cv-page"><Callout icon="CircleX">{id ? "We couldn’t find that verification packet. The link may be for another location." : "No verified results yet."}</Callout></div>;
   const gates = cvGates(p);
   const passed = gates.filter((g) => g[2] === "ok").length;
   const loc = CV_LOCS.find((l) => l.id === p.loc);

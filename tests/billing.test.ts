@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { accrual, buildInvoice, previousPeriod } from '../lib/data/billing.js';
+import { accrual, billable, buildInvoice, previousPeriod } from '../lib/data/billing.js';
 import { DELIVERY_BACKOFF_HOURS, deliverInvoices, draftInvoice, finalizeInvoice, listInvoices, retryDelivery, runBilling } from '../server/billing';
 import { saveAction } from '../server/actions';
 import type { Db } from '../server/db/client';
@@ -11,7 +11,7 @@ import { createSampleOrg } from '../server/org';
 import { freshDb } from './helpers/db';
 
 const w = (o: Partial<{ id: string; status: string; bookedCents: number; bookedCentsBeforeReversal: number; closedAt: string; reversedAt: string | null }>) =>
-  ({ id: 'w1', title: 'Overtime: kitchen', roomId: 'a', status: 'verified', bookedCents: 700, closedAt: '2026-09-10T12:00:00Z', reversedAt: null, ...o });
+  ({ id: 'w1', title: 'Overtime: kitchen', roomId: 'a', status: 'verified', method: 'diff_in_diff', bookedCents: 700, closedAt: '2026-09-10T12:00:00Z', reversedAt: null, ...o });
 
 describe('the invoice math', () => {
   it('accrues a verified result from the day after it closed, per day of the month', () => {
@@ -44,6 +44,22 @@ describe('the invoice math', () => {
   });
 });
 
+describe('what may be billed (decision D3)', () => {
+  it('only a result measured against a comparison accrues; the rest are listed as shown only', () => {
+    const windows = [
+      { id: 'w1', title: 'Price: burger', roomId: 'a', status: 'verified', method: 'diff_in_diff', bookedCents: 700, closedAt: '2026-09-10T12:00:00Z', reversedAt: null },
+      { id: 'w2', title: 'Overtime: kitchen', roomId: 'a', status: 'verified', method: 'before_after', bookedCents: 700, closedAt: '2026-09-10T12:00:00Z', reversedAt: null },
+      { id: 'w3', title: 'Old result', roomId: 'a', status: 'verified', bookedCents: 700, closedAt: '2026-09-10T12:00:00Z', reversedAt: null },
+    ];
+    const inv = buildInvoice({ period: '2026-10', rooms: 1, windows });
+    expect(inv.accruals.map((a) => a.windowId)).toEqual(['w1']);
+    expect(inv.shownOnly.map((a) => a.windowId)).toEqual(['w2', 'w3']);
+    expect(inv.reconciledCents).toBe(3100); // 31 days at $1 a day, one result
+    expect(billable({ method: 'diff_in_diff' })).toBe(true);
+    for (const m of ['before_after', null, undefined, '', 'DIFF_IN_DIFF']) expect(billable({ method: m })).toBe(false);
+  });
+});
+
 describe('invoices in the database', () => {
   let db: Db;
   let orgId: string;
@@ -54,7 +70,7 @@ describe('invoices in the database', () => {
     orgId = (await createOwnOrg(db, 'u1', { name: 'Harbor Hospitality', rooms: [{ name: 'Harbor Grill', seats: 90 }, { name: 'Pier Nine', seats: 40 }] })).id;
     await db.insert(testWindows).values({
       orgId, roomId: 'harbor-grill', lever: 'overtime', metric: 'otMinutes', title: 'Overtime: Kitchen overtime', direction: 'down', baseline: 240, centsPerUnitWeek: 15,
-      startedAt: '2026-08-08', guard: { avgCheckBase: 30, turnBase: 70 }, status: 'verified', bookedCents: 2800, lowCents: 2800, closedAt: new Date('2026-09-05T12:00:00Z'),
+      startedAt: '2026-08-08', guard: { avgCheckBase: 30, turnBase: 70 }, status: 'verified', method: 'diff_in_diff', bookedCents: 2800, lowCents: 2800, closedAt: new Date('2026-09-05T12:00:00Z'),
     });
   });
   afterEach(() => { delete process.env.STRIPE_SECRET_KEY; });
@@ -80,7 +96,7 @@ describe('invoices in the database', () => {
   });
 
   it('a reversal after a month was finalized credits it on the next one', async () => {
-    await saveAction(db, owner(), { roomId: '', key: 'billing', value: { status: 'approved' } });
+    await saveAction(db, owner(), { roomId: '', key: 'billing', value: { status: 'approved', period: '2026-10' } });
     await finalizeInvoice(db, owner(), '2026-10');
     await db.update(testWindows).set({ status: 'reversed', bookedCents: 0, reversedAt: new Date('2026-10-22T00:00:00Z') }).where(eq(testWindows.orgId, orgId));
     const nov = await draftInvoice(db, orgId, '2026-11');
@@ -111,7 +127,7 @@ describe('invoices in the database', () => {
     }) as unknown as typeof fetch;
     return { calls, fetchImpl, created: () => ids };
   }
-  const approve = () => saveAction(db, owner(), { roomId: '', key: 'billing', value: { status: 'approved' } });
+  const approve = () => saveAction(db, owner(), { roomId: '', key: 'billing', value: { status: 'approved', period: '2026-10' } });
   const oct = async () => (await db.select().from(invoices).where(eq(invoices.period, '2026-10')))[0]!;
   const T = new Date('2026-11-03T15:00:00Z');
   const hours = (h: number) => new Date(T.getTime() + h * 3_600_000);

@@ -98,63 +98,72 @@ function buildDeriv(d) {
   const w = d.week;
   const b = d.banked;
   const lead = b.lead;
-  const out = {
-    "banked-week": {
+  const make = {
+    "banked-week": () => ({
       title: "Banked this week", value: cvMoney(b.week), claim: "book",
       formula: `Σ over active verifications of (weekly lower bound ÷ 7) × persistence(t)\n= ${b.live.length ? b.live.map((p) => `(${p.bookable} ÷ 7) × 1.00 × 7 days`).join(" + ") : "nothing accruing"}\n= ${cvMoney(b.week)}`,
       inputs: [[`Active verifications at ${room.short}`, String(b.live.length)], ...b.live.map((p) => [`${p.title}, weekly lower bound`, cvMoney(p.bookable, { cents: true })]), ...(b.paused ? [["Paused this week (guardrail amber)", cvMoney(b.paused)]] : []), ["Days in window", "7"]],
       sources: [...b.live.map((p) => [`Verification packet · ${p.title}`, `frozen ${p.since}`]), ["Toast · sales and covers", "2 min ago"]],
       eq: "H-02 daily accrual", note: b.week ? "This is accrual of a rate already proven. Nothing new was measured this week, so no new number was born." : "Nothing is accruing. A change has to pass every gate before a dollar of it can be banked.",
-    },
-    "earned-week": {
+    }),
+    "earned-week": () => ({
       title: "Earned this week", value: cvMoney(Math.round(w.earned)), claim: "obs",
       formula: `contribution = net sales − food cost − hourly labor\n= ${cvMoney(Math.round(w.net))} − ${cvMoney(Math.round(w.food))} − ${cvMoney(Math.round(w.labour))}\n= ${cvMoney(Math.round(w.earned))}`,
       inputs: [["Menu sales (Σ price × plates)", cvMoney(Math.round(w.gross))], ["Comps and discounts", cvMoney(-Math.round(w.gross - w.net))], ["Net sales", cvMoney(Math.round(w.net))], [`Food cost (Σ plate cost × plates, ${d.menu.menu.length} dishes)`, cvMoney(Math.round(w.food))], [`Hourly labor (Σ hours × rate, ${d.room.staff.length} people)`, cvMoney(Math.round(w.labour))], ["Covers", w.covers.toLocaleString("en-US")]],
       sources: [["Toast · net sales", "2 min ago"], ["Recipe costs", d.feeds.find((f) => f.name === "Recipe costs").last], ["7shifts · labor", d.feeds.find((f) => f.name === "7shifts").last]],
       eq: "A-01 contribution margin", note: "This is your restaurant's number, not ours. It exists whether or not Coversight does, and it keeps every other figure honest.",
-    },
-    "margin-move": {
+    }),
+    "margin-move": () => ({
       title: "Margin change vs matched weeks", value: cvMoney(Math.round(d.hist.marginMove), { sign: true }), claim: "mod",
       formula: `Δ = contribution this week − mean(contribution, 6 matched weeks)\n= ${cvMoney(Math.round(w.earned))} − ${cvMoney(Math.round(d.hist.matchedMean))}\n= ${cvMoney(Math.round(d.hist.marginMove), { sign: true })}`,
       inputs: [["Matched weeks", "6 (early November last year, late September this year)"], ["Their mean contribution", cvMoney(Math.round(d.hist.matchedMean))], ["Of which we can account for", cvMoney(Math.round(d.claimable))], ["Unexplained", cvMoney(Math.round(d.unexplained))]],
       sources: [["Toast · 52 weeks of history", "2 min ago"]],
       eq: "H-09 margin attribution", note: `We claim the ${cvMoney(Math.round(d.claimable))} we measured. The rest is real, and we don't know its cause, so we don't claim it.`,
-    },
-    "exposure": {
+    }),
+    "exposure": () => ({
       title: "Estimated open exposure", value: `${cvMoney(Math.round(d.exposure))}/wk`, claim: "est",
       formula: "Σ expected weekly effect of open candidates after overlap resolution\n(prevented costs excluded)",
       inputs: d.candidates.filter((c) => !c.prevent).map((c) => [c.title, cvMoney(Math.round(c.value))]),
       sources: [["Toast · item sales and prices", "2 min ago"], ["Invoices · email inbox", "3 days ago"], ["7shifts", d.feeds.find((f) => f.name === "7shifts").last]],
       eq: "E-01 exposure", note: "Estimates, not savings. Nothing here can be invoiced, and it is never added to banked dollars.",
-    },
-    "coverage": {
+    }),
+    "coverage": () => ({
       title: "September coverage", value: `${b.coverage.toFixed(1)}×`, claim: "book",
       formula: `banked in September ÷ subscription\n= ${cvMoney(Math.round(b.sept))} ÷ $${M.SUBSCRIPTION} = ${b.coverage.toFixed(2)}×`,
       inputs: [["Days in September", "30"], ...b.accruing.filter((p) => p.septDays).map((p) => [`${p.title} (${p.septDays} days)`, cvMoney(Math.round((p.bookable / 7) * p.septDays))]), ["Banked in September", cvMoney(Math.round(b.sept))], ["Subscription", `$${M.SUBSCRIPTION}/mo`]],
       sources: [["Savings ledger", "closed Sep 30"]],
       eq: "H-05 coverage ratio", note: "A month is the sum of its days. Never weekly × 4.33.",
-    },
-    "to-date": {
+    }),
+    "to-date": () => ({
       title: "Banked to date", value: cvMoney(Math.round(b.toDate)), claim: "book",
       formula: `Σ daily accruals since each change verified\n= ${b.accruing.length ? b.accruing.map((p) => `(${p.bookable} ÷ 7) × ${p.accrualDays} days`).join(" + ") : "nothing yet"}`,
       inputs: [...b.accruing.map((p) => [`${p.title}, since ${p.since}`, cvMoney(Math.round((p.bookable / 7) * p.accrualDays))]), [`Reversals at ${room.short}`, String(b.reversed.length)]],
       sources: [["Savings ledger", "live"]], eq: "H-03 cumulative", note: "Reversals remove dollars from the day the metric turned, not the day anyone noticed.",
-    },
-    "price-leg": {
+    }),
+    "price-leg": () => ({
       title: "Vendor price movement", value: cvMoney(Math.round(d.inv.priceLeg)), claim: "obs",
       formula: "price leg = Σ (unit price now − unit price before) × quantity now\nmix leg = Σ (quantity now − quantity before) × unit price before\nprice + mix = total change, by construction",
       inputs: d.inv.invoices.filter((r) => Math.abs(r.priceLeg) > 1).sort((a, c) => c.priceLeg - a.priceLeg).map((r) => [r.item, cvMoney(Math.round(r.priceLeg))]),
       sources: [["Invoices · email inbox", d.feeds.find((f) => f.name === "Invoices").last]], eq: "B-14 invoice decomposition",
       note: "This is arithmetic, not inference. The saving, once you renegotiate, is the unit-price change on the next invoices.",
-    },
-    "usage-week": {
+    }),
+    "usage-week": () => ({
       title: "Usage past tolerance", value: `${cvMoney(Math.round(d.usage.week))}/wk`, claim: "est",
       formula: "per item: unexplained = (open + received − close) − Σ plates × recipe qty − logged waste\ncounted only when unexplained ÷ theoretical > tolerance\nweekly = Σ unexplained × unit cost ÷ 4",
       inputs: d.usage.flagged.map((r) => [`${r.label} (${(r.pct * 100).toFixed(1)}% over)`, cvMoney(Math.round(r.dollars))]),
       sources: [["Toast · plates sold", "2 min ago"], ["Inventory counts", d.feeds.find((f) => f.name === "Inventory counts").last], ["Waste log", d.feeds.find((f) => f.name === "Waste log").last]],
       eq: "I-03 usage variance", note: "Manual counts carry about ±3% error, so a gap inside tolerance is never counted.",
-    },
+    }),
   };
+  /* Each card is built on its own. On a room on its own data (lib/data/empty.js) a card whose inputs are not
+     entered yet says so instead of breaking the page; on the sample a card that cannot be built is a bug, and throws. */
+  const out = {};
+  for (const [k, build] of Object.entries(make)) {
+    try { out[k] = build(); } catch (err) {
+      if (!d.room.ownBase) throw err;
+      out[k] = { title: "Not enough data yet", value: "No data yet", claim: "none", formula: "This figure needs data this restaurant has not added yet.", inputs: [], sources: [], eq: "", note: "Add your data on Add & Manage Data and this fills in from your own numbers." };
+    }
+  }
   if (lead) {
     out[lead.id] = {
       title: lead.title, value: `${cvMoney(lead.bookable)}/wk`, claim: "book",
@@ -164,7 +173,7 @@ function buildDeriv(d) {
       eq: "G-07 bookable = lower bound of the measured interval", note: "The multiplier was frozen when the window closed. A better model later cannot re-price this row.",
     };
   }
-  if (d.room.service.mode === "cut") {
+  if (d.room.service?.mode === "cut") {
     const s = d.room.service;
     out["service-cut"] = {
       title: s.title, value: `${cvMoney(s.value)} potential tonight`, claim: "est",
@@ -289,6 +298,8 @@ function DerivDrawer({ id, onClose }) {
    One approval, a preview of exactly what will change, the fence, the
    counter-metrics that would kill it, and the revert. */
 function buildApprovals(d) {
+  /* These are the sample's written approvals (its people, its shifts). A room on its own data has none of them. */
+  if (d.room.ownBase) return {};
   const room = d.profile;
   const out = {
     "tue-cut": {
@@ -443,7 +454,7 @@ function ApprovalModal({ id, onClose, onConfirm, eng }) {
             </div>
             <div className="ft">
               <Button variant="ghost" onClick={onClose}>Not now</Button>
-              <Button icon="Check" disabled={!!breach || !!blockedBy} onClick={() => { setStep("done"); onConfirm && onConfirm(id); }}>Approve</Button>
+              <Button icon="Check" disabled={!!breach || !!blockedBy} onClick={() => { if (onConfirm && onConfirm(id) === false) { onClose(); return; } setStep("done"); }}>Approve</Button>
             </div>
           </>
         ) : (

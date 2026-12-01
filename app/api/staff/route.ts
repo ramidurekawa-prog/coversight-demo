@@ -20,11 +20,10 @@ export async function POST(req: Request) {
   try {
     const db = getDb();
     const v = await viewerFor(req.headers, db);
+    // Every action here is the owner's: checked before the body is read.
+    if (v.role !== 'owner') throw new AuthError(403, 'Only an owner can connect 7shifts.');
     const body = (await req.json().catch(() => null)) as { action?: string } | null;
-    if (body?.action === 'check') {
-      if (v.role !== 'owner') throw new AuthError(403, 'Only an owner can connect 7shifts.');
-      return Response.json(await checkSevenShifts(body));
-    }
+    if (body?.action === 'check') return Response.json(await checkSevenShifts(body));
     if (body?.action === 'connect') return Response.json(await connectSevenShifts(db, v, body));
     if (body?.action === 'disconnect') { await disconnectSevenShifts(db, v); return Response.json({ ok: true }); }
     return Response.json({ error: 'unknown action' }, { status: 400 });

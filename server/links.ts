@@ -11,7 +11,7 @@ import type { Db } from './db/client';
 import { auditLog, inputs, linkedSources, rooms } from './db/schema';
 import { loadDataset } from './dataset';
 import { notify } from './notify';
-import { InputError } from './org';
+import { InputError, commitInput } from './org';
 import { AuthError, type Viewer } from './session';
 
 /** Key-order-independent JSON (jsonb stores keys sorted, so a plain stringify never matches). */
@@ -159,7 +159,8 @@ export async function pullLinks(db: Db, orgId: string, { fetchImpl = fetch, only
         if (v.errors) { res.failed.push({ source: pick.source, why: `${v.errors} row${v.errors === 1 ? ' has an error' : 's have errors'}, e.g. row ${v.issues.find((i: { level: string }) => i.level === 'error')?.row}: ${v.issues.find((i: { level: string }) => i.level === 'error')?.msg}` }); continue; }
         const [last] = await db.select().from(inputs).where(and(eq(inputs.orgId, orgId), eq(inputs.roomId, l.roomId), eq(inputs.kind, pick.kind), eq(inputs.undone, false))).orderBy(desc(inputs.createdAt)).limit(1);
         if (last && stable(last.rows) === stable(v.rows)) { res.unchanged.push(pick.source); continue; }
-        await db.insert(inputs).values({ orgId, roomId: l.roomId, kind: pick.kind, rows: v.rows, summary: `Linked sheet · ${tab(pick.source)} · ${v.rows.length} rows`, userId: null });
+        // Through the one save path: locked, versioned, audited, with its outbox event.
+        await commitInput(db, { orgId, userId: null, roomId: l.roomId, kind: pick.kind, rows: v.rows, summary: `Linked sheet · ${tab(pick.source)} · ${v.rows.length} rows` });
         res.committed.push(pick.source);
       }
       await db.update(linkedSources).set({ pulledAt: new Date(), lastError: res.failed.length ? res.failed.map((x) => `${x.source}: ${x.why}`).join(' · ').slice(0, 500) : null, lastResult: res }).where(eq(linkedSources.id, l.id));

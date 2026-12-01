@@ -166,7 +166,8 @@ function PageAgentLine({ page, role: shellRole = 'owner', onOpen }) {
   }, [target, page]);
 
   // Lever Check already leads with its own "Fix this first": one voice, one first move.
-  if (page === 'summary') return null;
+  // Today leads with its own numbered to-do list, whose first item is this same move.
+  if (page === 'summary' || page === 'today') return null;
   if (!read.lead && !read.move) return null;
   const { move } = read;
   const warn = move?.source === 'noticed' || read.noticed.some((n) => n.tone === 'warn');

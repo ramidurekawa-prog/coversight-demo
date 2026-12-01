@@ -9,6 +9,7 @@ import { Button, Icon } from './kit';
 import { ApprovalModal, Claim, cvApproval, CV_CLAIM, CV_D, CV_LOCS, CvCtx, DerivDrawer, Pill } from './screens/core';
 import { engine, useEngine } from './engine';
 import { useClock } from './clock';
+import { onOwnData, provenance } from '../lib/data/own';
 import { CV_PAGE_DEPS } from './screens/extra';
 import { PageAgent, SousButton, SousPanel } from './sous';
 import { CommandPalette, SearchButton } from './command';
@@ -64,10 +65,16 @@ function useOpenGroups(current) {
   return [(label) => open[label] ?? label === current, toggle];
 }
 
+const ROLE_NAME = { owner: 'Owner', admin: 'Admin', gm: 'GM', manager: 'Manager', accountant: 'Accountant', viewer: 'Viewer' };
+
 function Sidebar({ page, role, onNavigate, onSearch }) {
   const base = CV_ROLES[role];
   const gm = CV_D.profile.gm;
-  const r = role === 'gm' ? { ...base, person: gm, sub: `GM · ${CV_D.profile.short}`, initials: gm.split(' ').map((w) => w[0]).join('') } : base;
+  const eng = useEngine();
+  const sampleRole = role === 'gm' ? { ...base, person: gm, sub: `GM · ${CV_D.profile.short}`, initials: gm.split(' ').map((w) => w[0]).join('') } : base;
+  /* The sample's people (its owner, its GM) belong to the sample. In a real group the chip names the person's own role there. */
+  const mine = eng.org && !eng.org.sample && eng.viewer ? { person: 'You', sub: `${ROLE_NAME[eng.viewer.role] || 'Member'} · ${eng.org.name}`, initials: String(eng.org.name || '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') } : null;
+  const r = mine ? { ...sampleRole, ...mine } : sampleRole;
   const hide = r.hide || [];
   const groups = CV_NAV.filter((g) => !r.nav || r.nav.includes(g.label)).map((g) => ({ ...g, items: g.items.filter((id) => !hide.includes(id)) }));
   const here = familyOf(page).parent;
@@ -223,8 +230,31 @@ function Workspace({ role }) {
   );
 }
 
+/** The same words on a phone, where the top bar has no room for the tag: one line above the page. */
+/**
+ * This group's data could not be read. Whatever was loaded before (at first load, the sample) must never pass for
+ * this group's numbers, so the page is not drawn at all.
+ */
+function DataFailed() {
+  return (
+    <div className="cv-card" role="alert" style={{ margin: 24, display: 'grid', gap: 12, justifyItems: 'start' }}>
+      <span className="cv-h4">We couldn’t load your restaurant’s data</span>
+      <span>Nothing is shown, so no number here can be mistaken for yours. Reload the page. If it keeps happening, your data is safe and we need to look at it.</span>
+      <Button variant="primary" icon="RefreshCw" onClick={() => window.location.reload()}>Reload</Button>
+    </div>
+  );
+}
+
+function OwnNote() {
+  const eng = useEngine();
+  if (eng.mode !== 'server' || eng.org?.sample) return null;
+  const p = provenance(CV_D, { sample: false });
+  return <p className="cv-ownnote" role="note" data-own={p.state}><b>{p.label}.</b> {p.short}<span className="sr-only"> {p.why}</span></p>;
+}
+
 function TopClock() {
-  const clock = useClock({ own: !!CV_D.room?.fromToast, tz: CV_D.room?.tz });
+  /* A room on its own data runs on the real clock, in its own time zone; only the sample has its own moment. */
+  const clock = useClock({ own: onOwnData(CV_D.room), tz: CV_D.room?.tz });
   return (
     <span className="sub cv-clock">
       <span>{clock.label}</span><span className="cv-clock-dot" aria-hidden="true">·</span><time className="cv-clock-time" aria-live="off">{clock.time}</time><SampleTag />
@@ -274,7 +304,7 @@ function TopBar({ page, loc, onLoc, role, onRole, go, onMenu, onAsk, tools }) {
           <i /><span className="cv-wl">{CV_D.staleCount} source{CV_D.staleCount === 1 ? ' needs' : 's need'} updating</span><span className="cv-ws" aria-hidden="true">{CV_D.staleCount}</span>
         </button>
       )}
-      {CV_D.staleCount === 0 && (
+      {CV_D.staleCount === 0 && !CV_D.room?.blank && (
         <span className="cv-fresh cv-hide-sm" title="Every connected source has reported on time.">
           <i aria-hidden="true" />Data up to date
         </span>
@@ -387,13 +417,17 @@ function AccountControls() {
   );
 }
 
-/** "Sample data" beside the date when the group in view is the sample. */
+/**
+ * Whose numbers these are, beside the date. The sample group says "Sample data". A real group's
+ * room says so too while any of it still stands on sample structure (lib/data/own.js), so a
+ * number that is not the restaurant's own is never shown as if it were.
+ */
 function SampleTag() {
   const eng = useEngine();
   if (eng.mode === 'pending') return null;
-  const sample = eng.mode !== 'server' || eng.org?.sample;
-  if (!sample) return null;
-  return <span className="cv-sampletag">{eng.viewer?.anonymous ? 'Sample data · guest' : 'Sample data'}</span>;
+  const p = provenance(CV_D, { sample: eng.mode !== 'server' || !!eng.org?.sample });
+  if (p.state === 'sample') return <span className="cv-sampletag">{eng.viewer?.anonymous ? 'Sample data · guest' : 'Sample data'}</span>;
+  return <span className="cv-sampletag" title={p.why} data-own={p.state}>{p.label}<span className="sr-only">. {p.why}</span></span>;
 }
 
 const THEMES = [['auto', 'Monitor', 'Match this device'], ['light', 'Sun', 'Light'], ['dark', 'Moon', 'Dark']];
@@ -488,7 +522,7 @@ function AppShell({ children }) {
   // Restore a viewer's room and inputs before first paint; the inline head
   // script hides the sample room until this has run, so nothing flashes.
   React.useLayoutEffect(() => {
-    engine.hydrate().finally(() => document.documentElement.classList.remove('cv-pending'));
+    engine.hydrate().finally(() => document.documentElement.classList.remove('cv-pending', 'cv-slow'));
   }, []);
 
   // Each screen opens at the top, like a new page.
@@ -574,6 +608,18 @@ function AppShell({ children }) {
     );
   }
 
+  /* The group's data could not be loaded or read. The sidebar, the room picker and the counts would all be
+     whatever was loaded before (at first load, the sample's), so none of it is drawn: only the message. */
+  if (eng.failed) {
+    return (
+      <CvCtx.Provider value={ctx}>
+        <div className="cv-host">
+          <main id="cv-main" className="scroll" tabIndex={0} aria-label="Coversight"><DataFailed /></main>
+        </div>
+      </CvCtx.Provider>
+    );
+  }
+
   return (
     <CvCtx.Provider value={ctx}>
       <div className={tools ? 'cv-shellwrap' : 'cv-shellwrap cv-notools'}>
@@ -586,6 +632,7 @@ function AppShell({ children }) {
           <div className="content">
             <TopBar page={page} loc={loc} onLoc={chooseLoc} role={role} onRole={chooseRole} go={go} onMenu={() => setNavOpen(true)} onAsk={() => setAsk({})} tools={tools} />
             <main id="cv-main" className="scroll" ref={scrollRef} tabIndex={0} aria-label={CV_PAGES[page].title}>
+              <OwnNote />
               <PageTabs page={page} />
               <PageAgent key={`${eng.room}:${page}`} page={page} role={role} onOpen={(q, run) => (run && run.act.kind === 'approve' ? setApproval({ id: run.act.id }) : run && run.act.kind === 'go' ? (actHere(run.act.page) || go(run.act.page, run.act.goId ? { id: run.act.goId } : undefined)) : setAsk({ q: q || '', run: run || null }))} />
               <React.Fragment key={`${eng.room}-${eng.version}`}>{children}</React.Fragment>
@@ -603,7 +650,8 @@ function AppShell({ children }) {
           eng={eng}
           onClose={() => setApproval(null)}
           onConfirm={(id) => {
-            engine.act('approvals', { ...(engine.saved('approvals') || {}), [id]: { at: new Date().toISOString() } }, { summary: `${cvApproval(id).title}: approved` });
+            // Refused when this screen's last refresh failed: nothing is approved, the reason shows as a notice and the data reloads.
+            if (engine.act('approvals', { ...(engine.saved('approvals') || {}), [id]: { at: new Date().toISOString() } }, { summary: `${cvApproval(id).title}: approved` }) === false) return false;
             approval.onOk && approval.onOk();
             void engine.createTask(id, cvApproval(id));
             showToast(`${cvApproval(id).title}: approved. The steps are on Today under "Being handled".`);

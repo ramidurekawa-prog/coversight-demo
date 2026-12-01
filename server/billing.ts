@@ -7,9 +7,9 @@
 // Stripe's: it resumes from saved progress, sends an Idempotency-Key on every
 // call, and retries with backoff from every scheduled job run, so a timeout
 // or a refusal never leaves a half-made Stripe invoice or a duplicate one.
-import { and, desc, eq, inArray, isNull, lte, ne, or } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
 
-import { buildInvoice, DEFAULT_PRICING, isPeriod } from '../lib/data/billing.js';
+import { buildInvoice, creditSource, DEFAULT_PRICING, isPeriod } from '../lib/data/billing.js';
 import type { Db } from './db/client';
 import { actions, auditLog, invoices, memberships, orgs, rooms, testWindows, users } from './db/schema';
 import { notify } from './notify';
@@ -17,7 +17,7 @@ import { InputError } from './org';
 import { AuthError, type Viewer } from './session';
 
 type Pricing = { perRoomMonthlyCents: number; feePct: number };
-type Accrual = { windowId: string; period: string; days: number; from: number; to: number; cents: number };
+type Accrual = { windowId: string; period: string; days: number; from: number; to: number; cents: number; feePct?: number };
 
 async function latestGroupAction<T>(db: Db, orgId: string, key: string): Promise<T | null> {
   const [row] = await db.select({ value: actions.value }).from(actions).where(and(eq(actions.orgId, orgId), eq(actions.roomId, ''), eq(actions.key, key))).orderBy(desc(actions.at)).limit(1);
@@ -28,25 +28,78 @@ export async function pricingFor(db: Db, orgId: string): Promise<Pricing> {
   return { ...DEFAULT_PRICING, ...((await latestGroupAction<Pricing>(db, orgId, 'pricing')) ?? {}) };
 }
 
-/** Recalculate a month's draft (a final invoice never changes). */
-export async function draftInvoice(db: Db, orgId: string, period: string) {
+type Line = { kind: string; label: string; cents: number; windowId?: string; sourcePeriod?: string };
+
+/**
+ * Recalculate a month's draft (a final invoice never changes). Credits are
+ * worked out against what earlier final invoices billed, at the rate each one
+ * charged, less what later final invoices already returned.
+ */
+/** What one month's invoice comes to right now. Reads only: nothing is stored. A final invoice is returned as it was finalized. */
+async function computeInvoice(db: Db, orgId: string, period: string) {
   if (!isPeriod(period)) throw new InputError('period must be YYYY-MM');
   const [existing] = await db.select().from(invoices).where(and(eq(invoices.orgId, orgId), eq(invoices.period, period)));
-  if (existing?.status === 'final') return existing;
+  if (existing?.status === 'final') return { existing, values: null };
   const roomCount = (await db.select({ id: rooms.id }).from(rooms).where(eq(rooms.orgId, orgId))).filter((r) => r.id !== 'all').length;
   const ws = await db.select().from(testWindows).where(and(eq(testWindows.orgId, orgId), inArray(testWindows.status, ['verified', 'reversed'])));
-  const finals = await db.select({ accruals: invoices.accruals }).from(invoices).where(and(eq(invoices.orgId, orgId), eq(invoices.status, 'final'), ne(invoices.period, period)));
+  const finals = await db.select({ period: invoices.period, accruals: invoices.accruals, lines: invoices.lines, pricing: invoices.pricing }).from(invoices)
+    .where(and(eq(invoices.orgId, orgId), eq(invoices.status, 'final'), ne(invoices.period, period)));
   const pricing = await pricingFor(db, orgId);
   const inv = buildInvoice({
     period, rooms: roomCount, pricing,
-    windows: ws.map((w) => ({ id: w.id, title: w.title, roomId: w.roomId, status: w.status, bookedCents: w.bookedCents, bookedCentsBeforeReversal: Math.max(0, w.lowCents ?? 0), closedAt: w.closedAt ?? undefined, reversedAt: w.reversedAt })),
-    billed: finals.flatMap((f) => f.accruals as Accrual[]),
+    windows: ws.map((w) => ({ id: w.id, title: w.title, roomId: w.roomId, status: w.status, method: w.method, bookedCents: w.bookedCents, bookedCentsBeforeReversal: Math.max(0, w.lowCents ?? 0), closedAt: w.closedAt ?? undefined, reversedAt: w.reversedAt })),
+    // Each billed accrual keeps the fee rate its own invoice charged.
+    billed: finals.flatMap((f) => (f.accruals as Accrual[]).map((a) => ({ ...a, feePct: (a as Accrual & { feePct?: number }).feePct ?? (f.pricing as Pricing).feePct }))),
+    credited: finals.flatMap((f) => (f.lines as Line[]).filter((l) => l.kind === 'credit' && l.windowId).map((l) => ({ windowId: l.windowId!, sourcePeriod: creditSource(l), cents: -l.cents }))),
   });
-  const values = { lines: inv.lines, accruals: inv.accruals, pricing, reconciledCents: inv.reconciledCents, totalCents: inv.totalCents, updatedAt: new Date() };
-  const [row] = existing
-    ? await db.update(invoices).set(values).where(eq(invoices.id, existing.id)).returning()
-    : await db.insert(invoices).values({ orgId, period, ...values }).returning();
-  return row!;
+  return { existing: existing ?? null, values: { lines: inv.lines, accruals: inv.accruals, pricing, reconciledCents: inv.reconciledCents, totalCents: inv.totalCents } };
+}
+
+/**
+ * The invoices to show, with this month so far worked out fresh. A look at
+ * Billing stores nothing: the month's draft row is written by the monthly
+ * job, by "Recalculate" and by finalizing, never by a read.
+ */
+export async function previewInvoices(db: Db, orgId: string, period: string) {
+  const list = await listInvoices(db, orgId);
+  const { existing, values } = await computeInvoice(db, orgId, period);
+  if (!values) return list; // already final
+  if (existing) return list.map((i) => (i.id === existing.id ? { ...i, ...values } : i));
+  // Not stored yet: shown as a draft that exists only in this reply.
+  return [{ id: `preview:${period}`, orgId, period, status: 'draft' as const, ...values, unsaved: true }, ...list].sort((a, b) => (a.period < b.period ? 1 : -1));
+}
+
+export async function draftInvoice(db: Db, orgId: string, period: string) {
+  const { existing, values: computed } = await computeInvoice(db, orgId, period);
+  if (!computed) return existing!;
+  const values = { ...computed, updatedAt: new Date() };
+  if (existing) {
+    // Only a draft is rewritten: a look at Billing racing a finalize can never change a final invoice.
+    const [row] = await db.update(invoices).set(values).where(and(eq(invoices.id, existing.id), eq(invoices.status, 'draft'))).returning();
+    if (row) return row;
+  } else {
+    const [row] = await db.insert(invoices).values({ orgId, period, ...values }).onConflictDoNothing({ target: [invoices.orgId, invoices.period] }).returning();
+    if (row) return row;
+  }
+  const [now] = await db.select().from(invoices).where(and(eq(invoices.orgId, orgId), eq(invoices.period, period)));
+  return now!;
+}
+
+/**
+ * The accountant's approval of one month's package. It names the month and
+ * carries the totals the server calculated when it was given, so it can't be
+ * used for another month or for an invoice that changed afterwards.
+ */
+export type PackageApproval = { status: string; period?: string; totalCents?: number; reconciledCents?: number };
+
+/** Stamp an approval with the month's draft totals as they stand now (called when the approval is saved; never trusted from the browser). */
+export async function stampApproval(db: Db, orgId: string, value: PackageApproval): Promise<PackageApproval> {
+  const { totalCents: _t, reconciledCents: _r, ...clean } = value;
+  if (clean.status !== 'approved') return clean;
+  if (!isPeriod(clean.period)) throw new InputError('An approval must name the month it approves.');
+  const draft = await draftInvoice(db, orgId, clean.period);
+  if (draft.status === 'final') throw new InputError(`The ${clean.period} invoice is already final.`);
+  return { ...clean, totalCents: draft.totalCents, reconciledCents: draft.reconciledCents };
 }
 
 export async function listInvoices(db: Db, orgId: string) {
@@ -173,23 +226,31 @@ export async function retryDelivery(db: Db, v: Pick<Viewer, 'orgId' | 'userId' |
 export async function finalizeInvoice(db: Db, v: Pick<Viewer, 'orgId' | 'userId' | 'role'>, period: unknown, { fetchImpl = fetch, now = new Date() }: { fetchImpl?: typeof fetch; now?: Date } = {}) {
   if (v.role !== 'owner') throw new AuthError(403, 'Only an owner can finalize an invoice.');
   if (!isPeriod(period)) throw new InputError('period must be YYYY-MM');
-  const pkg = await latestGroupAction<{ status: string; period?: string }>(db, v.orgId, 'billing');
-  if (pkg?.status === 'disputed') throw new InputError('The accountant has a dispute open on the package. Resolve it first.');
-  if (pkg?.status !== 'approved' || (pkg.period && pkg.period !== period)) throw new InputError(`The accountant hasn’t approved the ${period} package yet (Accountant screen).`);
-  const draft = await draftInvoice(db, v.orgId, period as string);
-  if (draft.status === 'final') return draft;
-  // A sample copy is never sent anywhere: it finalizes here and stays here.
   const [org] = await db.select({ sample: orgs.sample }).from(orgs).where(eq(orgs.id, v.orgId));
+  // A sample copy is never sent anywhere: it finalizes here and stays here.
   const deliver = !!process.env.STRIPE_SECRET_KEY && !org?.sample;
-  const row = await db.transaction(async (tx) => {
+  const row = await db.transaction(async (t) => {
+    const tx = t as unknown as Db;
+    // One finalize at a time per group: a credit worked out for one month can't also land on another month finalized at the same moment.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`billing:${v.orgId}`}))`);
+    const pkg = await latestGroupAction<PackageApproval>(tx, v.orgId, 'billing');
+    if (pkg?.status === 'disputed' && (!pkg.period || pkg.period === period)) throw new InputError('The accountant has a dispute open on the package. Resolve it first.');
+    // The approval must be for this month: one with no month, or another month's, approves nothing here.
+    if (pkg?.status !== 'approved' || pkg.period !== period) throw new InputError(`The accountant hasn’t approved the ${period} package yet (Accountant screen).`);
+    const draft = await draftInvoice(tx, v.orgId, period as string);
+    if (draft.status === 'final') return null;
+    // And for these numbers: a correction after the approval needs a fresh look before it can be invoiced.
+    if (pkg.totalCents !== draft.totalCents || pkg.reconciledCents !== draft.reconciledCents) {
+      throw new InputError(`The ${period} package changed after it was approved. Ask the accountant to review and approve it again.`);
+    }
     // Only a draft finalizes, so two owners clicking at once finalize it once.
     const [r] = await tx.update(invoices).set({ status: 'final', finalizedAt: now, finalizedBy: v.userId, delivery: deliver ? 'pending' : 'none', nextDeliveryAt: null, updatedAt: now })
       .where(and(eq(invoices.id, draft.id), eq(invoices.status, 'draft'))).returning();
-    if (r) await tx.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'invoice.finalized', detail: { period, totalCents: r.totalCents } });
-    return r;
+    if (r) await tx.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'invoice.finalized', detail: { period, totalCents: r.totalCents, reconciledCents: r.reconciledCents, credits: (r.lines as Line[]).filter((l) => l.kind === 'credit').map((l) => ({ windowId: l.windowId, sourcePeriod: l.sourcePeriod, cents: l.cents })) } });
+    return r ?? null;
   });
   if (row?.delivery === 'pending') await deliverInvoice(db, row.id, { fetchImpl, now });
-  const [fresh] = await db.select().from(invoices).where(eq(invoices.id, draft.id));
+  const [fresh] = await db.select().from(invoices).where(and(eq(invoices.orgId, v.orgId), eq(invoices.period, period as string)));
   return fresh!;
 }
 

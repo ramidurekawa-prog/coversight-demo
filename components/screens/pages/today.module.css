@@ -25,6 +25,7 @@
 
 /* Shared bits */
 .sectionHead { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--s1) var(--s3); margin-bottom: var(--s3); }
+.sectionNum { flex: none; align-self: center; display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: var(--radius-full); background: var(--fg-1); color: var(--surface); font-size: var(--text-base); font-weight: 700; }
 .sectionTitle { margin: 0; font-size: 20px; font-weight: 600; line-height: 1.3; letter-spacing: -0.01em; color: var(--fg-1); }
 .sectionSub { font-size: 15px; color: var(--fg-2); }
 .headEnd { margin-left: auto; align-self: center; }
@@ -208,6 +209,8 @@ button.pill { cursor: pointer; }
 .actionWhy { margin: 0; max-width: 58ch; font-size: 17px; line-height: 1.5; color: var(--fg-2); }
 .actionViz { margin-top: 8px; }
 .actionSide { display: flex; flex-direction: column; justify-content: center; gap: 8px; padding-left: var(--s6); border-left: 1px solid var(--border); }
+.actionNum { display: inline-grid; place-items: center; width: 32px; height: 32px; margin-right: 10px; vertical-align: 3px; border-radius: var(--radius-full); background: var(--accent); color: var(--fg-on-accent); font-size: var(--text-base); font-weight: 700; letter-spacing: 0; }
+.actionCall { font-size: var(--text-sm); font-weight: 600; color: var(--fg-2); }
 .actionFix { display: flex; align-items: flex-start; gap: 8px; font-size: 17px; font-weight: 500; line-height: 1.4; color: var(--fg-1); }
 .actionFix svg { flex: none; margin-top: 2px; color: var(--fg-2); }
 .actionBtn { width: 100%; justify-content: center; gap: 8px; min-height: 48px; margin-top: 4px; border-radius: var(--btn-r); font-size: 17px; font-weight: 600; letter-spacing: -0.005em; box-shadow: var(--shadow-box); transition: background var(--dur-base, 160ms), transform 80ms, box-shadow var(--dur-base, 160ms); }
@@ -514,9 +517,9 @@ button.pill { cursor: pointer; }
  * action card sits right under them instead of three stacked cards down. */
 @media (max-width: 640px) {
   .page { gap: 14px; }
-  .tiles { display: flex; gap: var(--s2); margin: 0 -16px; padding: 2px 16px 4px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding: 0 16px; scrollbar-width: none; }
-  .tiles::-webkit-scrollbar { display: none; }
-  .tile { flex: 0 0 88%; scroll-snap-align: start; padding: 14px 16px 12px; }
+  /* The numbers sit in part 2, under the to-do list, so they stack: nothing runs off the screen. */
+  .tiles { grid-template-columns: 1fr; gap: var(--s2); }
+  .tile { padding: 14px 16px 12px; }
   .action { padding: 16px 16px 16px 22px; gap: 12px; }
   .actionSide { padding-top: var(--s3); }
 }
@@ -591,3 +594,11 @@ button.pill { cursor: pointer; }
 /* Where, which service and who approves, on the lead decision. */
 .actionContext { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; font-size: 13px; color: var(--fg-2); }
 .actionContext span { display: inline-flex; align-items: center; gap: 5px; }
+
+.issueTrack { display: flex; flex-direction: column; gap: 8px; }
+.issueSteps { display: flex; gap: 10px; flex-wrap: wrap; font-size: var(--text-xs); color: var(--fg-3); }
+.issueStepNow { color: var(--fg-1); font-weight: 700; }
+.issueMoney { font-size: var(--text-lg); }
+.issueDoing, .issueHeld { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: var(--text-base); color: var(--fg-1); }
+.issueHeld { color: var(--fg-2); }
+.sectionHead:has(.sectionNum) { align-items: center; margin-top: 16px; }

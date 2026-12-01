@@ -10,7 +10,8 @@ import { shiftCheck, staffingOutcome } from '../lib/data/page/staffing.js';
 import type { Db } from './db/client';
 import { actions, auditLog, rooms, tasks } from './db/schema';
 import { loadDataset } from './dataset';
-import { InputError } from './org';
+import { taskMove } from '../lib/data/task-state.js';
+import { ConflictError, InputError } from './org';
 import { startWindow } from './proof';
 import { notify } from './notify';
 import { AuthError, type Viewer } from './session';
@@ -33,11 +34,15 @@ const body = z.object({
  */
 async function refusePrice(db: Db, orgId: string, roomId: string, approvalId: string) {
   const m = /^price:([\w-]+):([\d.]+)$/.exec(approvalId);
-  if (!m) return;
+  if (!m) return null;
+  const to = Number(m[2]);
+  if (!Number.isFinite(to) || to <= 0) throw new InputError('That isn’t a price.');
   const loaded = await loadDataset(db, orgId);
   const room = loaded?.ds.rooms[roomId];
   const item = room?.menu.find((x: { key: string }) => x.key === m[1]);
   if (!room || !item) throw new InputError(`no dish '${m[1]}' in this room`);
+  if (!Number.isFinite(item.price) || item.price <= 0) throw new InputError(`${item.name} has no price on file yet. Add it on the Data page first.`);
+  if (Math.abs(to - item.price) < 0.005) throw new InputError(`${item.name} is already $${item.price.toFixed(2)}.`);
   const cand = deriveRoom(loaded!.ds, roomId).candidates.find((c: { kind: string; item?: string }) => c.kind === 'price' && c.item === m[1]);
   const why = findingBlocked(cand ?? { kind: 'price', item: m[1] }, room);
   if (why) throw new InputError(why);
@@ -45,12 +50,24 @@ async function refusePrice(db: Db, orgId: string, roomId: string, approvalId: st
     .where(and(eq(actions.orgId, orgId), eq(actions.roomId, roomId), eq(actions.key, 'fences'))).orderBy(desc(actions.at)).limit(1);
   const f = (fr?.value as { f?: { maxPrice?: number; priceGap?: number } } | null)?.f ?? {};
   const maxPrice = f.maxPrice ?? 8, gap = f.priceGap ?? 6;
-  const pct = ((+m[2] - item.price) / item.price) * 100;
+  const pct = ((to - item.price) / item.price) * 100;
   if (Math.abs(pct) > maxPrice + 1e-9) throw new InputError(`A ${pct.toFixed(1)}% move is past this room's fence of ${maxPrice}%.`);
   const last = (await db.select({ at: tasks.createdAt, approvalId: tasks.approvalId }).from(tasks)
     .where(and(eq(tasks.orgId, orgId), eq(tasks.roomId, roomId), inArray(tasks.status, ['open', 'done', 'verified', 'mismatch']))).orderBy(desc(tasks.createdAt)))
     .find((t) => t.approvalId.startsWith(`price:${m[1]}:`));
   if (last && Date.now() - last.at.getTime() < gap * 7 * 864e5) throw new InputError(`This dish was repriced ${Math.round((Date.now() - last.at.getTime()) / 864e5)} days ago; the fence allows one move every ${gap} weeks.`);
+  return { name: item.name as string, from: item.price as number, to };
+}
+
+const usd = (n: number) => `$${n.toFixed(2)}`;
+/**
+ * What a price task tells the person to do is written here, from the price on file and the price in the
+ * approval id. The browser's title and any dollar figure it sent are dropped (its screen may be showing an
+ * older price, or anything at all); a note with no money in it, such as which menus to reprint, is kept.
+ */
+function priceText(p: { name: string; from: number; to: number }, diff: [string, string, string][]) {
+  const notes = diff.filter((row) => !row.some((c) => /\$|\d+\.\d{2}/.test(c)) && !row[0].toLowerCase().includes(p.name.toLowerCase()));
+  return { title: `Change the ${p.name.toLowerCase()} from ${usd(p.from)} to ${usd(p.to)}`, system: 'Toast menu', diff: [[p.name, usd(p.from), usd(p.to)] as [string, string, string], ...notes] };
 }
 
 type CreateOpts = { now?: Date; fetchImpl?: typeof fetch; checked?: boolean };
@@ -58,7 +75,8 @@ type CreateOpts = { now?: Date; fetchImpl?: typeof fetch; checked?: boolean };
 /**
  * One approval becomes one task. Every path that creates one comes here, so
  * the server's checks can't be skipped by calling /api/tasks directly:
- *  - price:<dish>:<price>  refusePrice (estimated cost, the room's price fence)
+ *  - price:<dish>:<price>  refusePrice (estimated cost, the room's price fence); the title and the dollar
+ *    figures in the steps are written by the server from the price on file (priceText)
  *  - cut:<date>:<hh:mm>    refuseCut (tonight's live call or plan, the fences)
  *  - shift:<date>:<meal>:… refuseShift (the staffing call as the data has it
  *    now, who may approve). The title, steps and evidence come from the
@@ -104,7 +122,8 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
         .find((x) => x.approvalId.startsWith(sh[0]) && x.approvalId !== approvalId);
       if (other) throw new InputError(`This service already has an approved staffing change: “${other.title}”.`);
     }
-    await refusePrice(t, v.orgId, roomId, approvalId);
+    const price = await refusePrice(t, v.orgId, roomId, approvalId);
+    if (price) ({ title, system, diff } = priceText(price, diff));
     const [row] = await t.insert(tasks).values({ orgId: v.orgId, roomId, approvalId, title, system, steps: stepsFor(system, diff), expect: expectFor(approvalId), createdBy: v.userId, evidence }).returning();
     await t.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'task.created', detail: { id: row!.id, roomId, approvalId, ...(evidence ? { evidence: true, version: (evidence as { version?: string }).version } : {}) } });
     return row!;
@@ -116,18 +135,29 @@ export async function listTasks(db: Db, orgId: string, roomScope: string[] | nul
   return rows;
 }
 
-export async function updateTask(db: Db, v: V, id: string, action: unknown) {
+/**
+ * Tick a task off, reopen it or cancel it. The moves allowed are lib/data/task-state.js, and nothing else.
+ * The row is locked while it moves, so two people acting at once take turns and the second is judged on
+ * what the first left. `was` is the status the person was looking at: when the task has moved on since,
+ * the change is refused with a conflict (409) instead of being applied to something they did not see.
+ */
+export async function updateTask(db: Db, v: V, id: string, action: unknown, { was }: { was?: unknown } = {}) {
   if (action !== 'done' && action !== 'reopen' && action !== 'cancel') throw new InputError('action must be done, reopen or cancel');
-  const [t] = await db.select().from(tasks).where(and(eq(tasks.orgId, v.orgId), eq(tasks.id, id)));
-  if (!t) throw new InputError('no such task');
-  if (v.rooms && !v.rooms.includes(t.roomId)) throw new AuthError(403, 'That room is not one of yours.');
-  const set =
-    action === 'done' ? { status: 'done' as const, doneAt: new Date(), doneBy: v.userId } :
-    action === 'reopen' ? { status: 'open' as const, doneAt: null, doneBy: null, note: null } :
-    { status: 'cancelled' as const };
-  if (action === 'done' && t.status !== 'open' && t.status !== 'mismatch') throw new InputError('Only an open task can be marked done.');
-  await db.update(tasks).set(set).where(eq(tasks.id, id));
-  await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: `task.${action}`, detail: { id } });
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new InputError('no such task');
+  await db.transaction(async (tx) => {
+    const [t] = await tx.select().from(tasks).where(and(eq(tasks.orgId, v.orgId), eq(tasks.id, id))).for('update');
+    if (!t) throw new InputError('no such task');
+    if (v.rooms && !v.rooms.includes(t.roomId)) throw new AuthError(403, 'That room is not one of yours.');
+    if (typeof was === 'string' && was !== t.status) throw new ConflictError('This task changed since you opened it. Check it, then try again.', { reason: 'stale_status', status: t.status, was });
+    const move = taskMove(t.status, action);
+    if (!move.ok) throw new InputError(action === 'done' ? 'Only an open task can be marked done.' : move.why);
+    const set =
+      action === 'done' ? { status: 'done' as const, doneAt: new Date(), doneBy: v.userId } :
+      action === 'reopen' ? { status: 'open' as const, doneAt: null, doneBy: null, note: null } :
+      { status: 'cancelled' as const };
+    await tx.update(tasks).set(set).where(eq(tasks.id, id));
+    await tx.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: `task.${action}`, detail: { id, from: t.status, to: move.to } });
+  });
   // A price confirmed by the data already, the moment it's ticked off.
   if (action === 'done') await verifyTasks(db, v.orgId);
   const [row] = await db.select().from(tasks).where(eq(tasks.id, id));

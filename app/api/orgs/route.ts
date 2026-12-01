@@ -20,7 +20,9 @@ export async function POST(req: Request) {
     const db = getDb();
     const v = await viewerFor(req.headers, db);
     if (v.anonymous) return Response.json({ error: 'Create an account to start your own group. Sample guests can’t.' }, { status: 403 });
-    const org = await createOwnOrg(db, v.userId, await req.json().catch(() => null));
+    /* OWN_DATA_GROUPS=1 starts new groups with nothing in them instead of a renamed sample room (docs/release/RELEASE_RECORD.md, B3.1g).
+       Off unless set, so a deploy changes nothing until the switch is turned on for that environment. */
+    const org = await createOwnOrg(db, v.userId, await req.json().catch(() => null), { blank: process.env.OWN_DATA_GROUPS === '1' });
     return Response.json({ org }, { headers: { 'set-cookie': setOrgCookie(org.id) } });
   } catch (err) {
     return errorResponse(err);
