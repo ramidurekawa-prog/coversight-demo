@@ -1,6 +1,7 @@
 'use client';
 
 import { noBackend, staleRefusal } from '../lib/client/backend.js';
+import { claimStorage, clearTenantStorage, ownerOf } from '../lib/client/tenant-storage.js';
 import { taskMove } from '../lib/data/task-state.js';
 import * as React from 'react';
 
@@ -118,6 +119,7 @@ function savedRoom() {
 }
 
 function hydrateLocal() {
+  try { claimStorage(window.localStorage, ownerOf(null, null)); } catch { /* storage blocked */ }
   let saved = savedRoom();
   try { OLD_KEYS.forEach((k) => window.localStorage.removeItem(k)); } catch { /* ignore */ }
   saved = saved ? sanitizeSaved(saved, SEED) : null;
@@ -151,6 +153,8 @@ export const engine = {
       emit();
       return;
     }
+    /* Another person or another group used this browser last: what they left (unsaved rows, notes, the room in view) goes before anything reads it. */
+    try { claimStorage(window.localStorage, ownerOf(body.viewer, body.org)); } catch { /* storage blocked: nothing is kept anyway */ }
     const saved = sanitizeSaved(savedRoom() || {}, body.base) || {};
     state = {
       ...state,
@@ -371,6 +375,7 @@ export const engine = {
   async signOut() {
     try { await authClient.signOut(); } catch { /* ignore */ }
     clearSaved();
+    try { clearTenantStorage(window.localStorage); } catch { /* storage blocked */ }
     window.location.assign('/login/');
   },
 };
