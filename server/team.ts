@@ -3,7 +3,7 @@
 // everything, delete the group.
 import { createHash, randomBytes } from 'node:crypto';
 
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { emptyRoom } from '../lib/data/empty.js';
@@ -172,27 +172,49 @@ async function ownersLeft(db: Db, orgId: string, except: string) {
   return owners.filter((o) => o.userId !== except).length;
 }
 
+/**
+ * Every change to who is in a group runs here: one at a time per group, and judged on the acting person's
+ * role as it is now, not as their session remembered it. Two owners demoting or removing each other at the
+ * same moment then take turns, and the second finds itself the last owner and is refused; a person whose own
+ * access was just taken away cannot act on it.
+ */
+async function changingMembers<T>(db: Db, v: V, fn: (tx: Db, actor: V) => Promise<T>): Promise<T> {
+  return db.transaction(async (t) => {
+    const tx = t as unknown as Db;
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`members:${v.orgId}`}))`);
+    const [me] = await tx.select().from(memberships).where(and(eq(memberships.orgId, v.orgId), eq(memberships.userId, v.userId)));
+    if (!me) throw new AuthError(403, 'You are no longer a member of this group.');
+    return fn(tx, { ...v, role: me.role, rooms: me.rooms ?? null } as V);
+  });
+}
+
 export async function updateMember(db: Db, v: V, userId: string, input: unknown) {
   manage(v);
   const p = roleBody.safeParse(input);
   if (!p.success) throw new InputError(`invalid role: ${p.error.issues[0]?.message}`);
-  const [m] = await db.select().from(memberships).where(and(eq(memberships.orgId, v.orgId), eq(memberships.userId, userId)));
-  if (!m) throw new InputError('not a member of this group');
-  if ((m.role === 'owner' || p.data.role === 'owner') && v.role !== 'owner') throw new AuthError(403, 'Only an owner can change an owner.');
-  if (m.role === 'owner' && p.data.role !== 'owner' && !(await ownersLeft(db, v.orgId, userId))) throw new InputError('A group needs at least one owner.');
-  const roomList = await checkRooms(db, v.orgId, p.data.role, p.data.rooms);
-  await db.update(memberships).set({ role: p.data.role, rooms: roomList }).where(and(eq(memberships.orgId, v.orgId), eq(memberships.userId, userId)));
-  await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'member.updated', detail: { userId, role: p.data.role, rooms: roomList } });
+  await changingMembers(db, v, async (tx, actor) => {
+    manage(actor);
+    const [m] = await tx.select().from(memberships).where(and(eq(memberships.orgId, v.orgId), eq(memberships.userId, userId)));
+    if (!m) throw new InputError('not a member of this group');
+    if ((m.role === 'owner' || p.data.role === 'owner') && actor.role !== 'owner') throw new AuthError(403, 'Only an owner can change an owner.');
+    if (m.role === 'owner' && p.data.role !== 'owner' && !(await ownersLeft(tx, v.orgId, userId))) throw new InputError('A group needs at least one owner.');
+    const roomList = await checkRooms(tx, v.orgId, p.data.role, p.data.rooms);
+    await tx.update(memberships).set({ role: p.data.role, rooms: roomList }).where(and(eq(memberships.orgId, v.orgId), eq(memberships.userId, userId)));
+    await tx.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'member.updated', detail: { userId, role: p.data.role, rooms: roomList } });
+  });
 }
 
 export async function removeMember(db: Db, v: V, userId: string) {
   if (userId !== v.userId) manage(v);
-  const [m] = await db.select().from(memberships).where(and(eq(memberships.orgId, v.orgId), eq(memberships.userId, userId)));
-  if (!m) throw new InputError('not a member of this group');
-  if (m.role === 'owner' && v.role !== 'owner') throw new AuthError(403, 'Only an owner can remove an owner.');
-  if (m.role === 'owner' && !(await ownersLeft(db, v.orgId, userId))) throw new InputError('A group needs at least one owner. Delete the group instead.');
-  await db.delete(memberships).where(and(eq(memberships.orgId, v.orgId), eq(memberships.userId, userId)));
-  await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'member.removed', detail: { userId } });
+  await changingMembers(db, v, async (tx, actor) => {
+    if (userId !== v.userId) manage(actor);
+    const [m] = await tx.select().from(memberships).where(and(eq(memberships.orgId, v.orgId), eq(memberships.userId, userId)));
+    if (!m) throw new InputError('not a member of this group');
+    if (m.role === 'owner' && actor.role !== 'owner') throw new AuthError(403, 'Only an owner can remove an owner.');
+    if (m.role === 'owner' && !(await ownersLeft(tx, v.orgId, userId))) throw new InputError('A group needs at least one owner. Delete the group instead.');
+    await tx.delete(memberships).where(and(eq(memberships.orgId, v.orgId), eq(memberships.userId, userId)));
+    await tx.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'member.removed', detail: { userId } });
+  });
 }
 
 /* ------------------------------------------------------------------ export / delete */
