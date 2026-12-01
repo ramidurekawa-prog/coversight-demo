@@ -1,17 +1,18 @@
 // Account-level records that exist before a person belongs to a restaurant
-// group, kept in Better Auth's own `verifications` table so Stage 1 of the
-// sign-in work needs no schema change (tests/auth-schema.test.ts holds that):
+// group. Short-lived ones live in Better Auth's own `verifications` table:
 //
 //   rate:<key>             shared, atomic request limits across every Vercel instance
 //   cooldown:<what>:<id>   "wait before asking again" (resend a code)
 //   shared:<token hash>    a shared-device session: its hard cap and last activity
-//   security:<user>:<n>    the account-level security log (sign-in, failure, recovery, revocation)
+//
+// The security log (sign-in, failure, recovery, devices, two-step, policy) has
+// its own table, `security_events`, so a group's owners can read and export it.
 //
 // Nothing secret is stored here: no codes, links, passwords or session tokens
 // (a shared-device row is keyed by a hash of the token, never the token).
 import { createHash, randomUUID } from 'node:crypto';
 
-import { and, desc, eq, like, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, lt, sql } from 'drizzle-orm';
 
 import type { Db } from './db/client';
 import { verifications } from './db/schema';
@@ -125,38 +126,59 @@ export async function checkShared(db: Db, token: string, now = Date.now()): Prom
 /* ------------------------------------------------------------ security log */
 
 export type SecurityAction =
-  | 'sign-in' | 'sign-in.failed' | 'sign-out' | 'sessions.revoked' | 'code.sent' | 'code.held'
-  | 'recovery.sent' | 'recovery.held' | 'password.reset' | 'email.verified' | 'google.linked' | 'shared.ended' | 'invite.refused';
+  | 'sign-in' | 'sign-in.failed' | 'sign-out' | 'sessions.revoked' | 'session.revoked' | 'code.sent' | 'code.held'
+  | 'recovery.sent' | 'recovery.held' | 'password.reset' | 'email.verified' | 'google.linked' | 'shared.ended' | 'invite.refused'
+  | 'two-step.on' | 'two-step.off' | 'two-step.passed' | 'two-step.failed' | 'backup-codes.new' | 'passkey.added' | 'passkey.removed'
+  | 'sso.added' | 'sso.verified' | 'sso.removed' | 'sso.joined' | 'policy.changed' | 'session.policy-ended';
 
-/** How long the account-level security log keeps an entry. */
+/** How long the security log keeps an entry. */
 export const SECURITY_DAYS = 180;
 
+/** "Chrome on Mac" from a user-agent string: enough to recognise a device, never the full string. */
+export function deviceName(ua: string | null | undefined) {
+  if (!ua) return null;
+  const os = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Mac OS X|Macintosh/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : /CrOS/.test(ua) ? 'Chromebook' : /Linux/.test(ua) ? 'Linux' : null;
+  const browser = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : null;
+  return browser && os ? `${browser} on ${os}` : browser ?? os ?? 'Unknown device';
+}
+
+/** The caller's address as Vercel reports it (first hop), or null. */
+export const requestIp = (headers: Headers | undefined | null) => headers?.get('x-forwarded-for')?.split(',')[0]?.trim().slice(0, 64) || null;
+
+export type SecurityEvent = { userId?: string | null; orgId?: string | null; action: SecurityAction; method?: string | null; headers?: Headers | null; detail?: Record<string, string | number | boolean | null> };
+
 /**
- * One line in a person's security log. Works before they belong to any group.
- * `detail` must never hold a code, link, password, token or address.
+ * One line in the security log. Works before a person belongs to any group.
+ * `detail` must never hold a code, link, password, token, secret or address.
  */
-export async function securityEvent(db: Db, e: { userId?: string | null; action: SecurityAction; method?: string; detail?: Record<string, string | number | boolean | null> }) {
-  const who = e.userId ?? 'unknown';
-  const at = Date.now();
+export async function securityEvent(db: Db, e: SecurityEvent) {
   try {
-    await db.insert(verifications).values({
-      id: randomUUID(),
-      identifier: `security:${who}:${at}:${randomUUID().slice(0, 8)}`,
-      value: JSON.stringify({ action: e.action, method: e.method ?? null, at, ...(e.detail ?? {}) }),
-      expiresAt: new Date(at + SECURITY_DAYS * 864e5),
+    const { securityEvents } = await import('./db/schema');
+    await db.insert(securityEvents).values({
+      userId: e.userId ?? null,
+      orgId: e.orgId ?? null,
+      action: e.action,
+      method: e.method ?? null,
+      device: deviceName(e.headers?.get('user-agent')),
+      ip: requestIp(e.headers),
+      detail: e.detail ?? null,
     });
   } catch {
     /* the log never blocks a sign-in */
   }
 }
 
+/** A person's own security log, newest first. */
 export async function securityLog(db: Db, userId: string, limit = 50) {
-  const rows = await db.select().from(verifications).where(like(verifications.identifier, `security:${userId}:%`)).orderBy(desc(verifications.createdAt)).limit(limit);
-  return rows.map((r) => JSON.parse(r.value) as { action: SecurityAction; method: string | null; at: number });
+  const { securityEvents } = await import('./db/schema');
+  const rows = await db.select().from(securityEvents).where(eq(securityEvents.userId, userId)).orderBy(desc(securityEvents.createdAt)).limit(limit);
+  return rows.map((r) => ({ action: r.action as SecurityAction, method: r.method, device: r.device, at: r.createdAt.getTime(), detail: r.detail }));
 }
 
-/** Expired rate, cooldown, shared and security rows (the nightly cleanup). */
+/** Expired rate, cooldown and shared rows, and security events past their keep time (the nightly cleanup). */
 export async function pruneAuthStore(db: Db, now = new Date()) {
+  const { securityEvents } = await import('./db/schema');
   const gone = await db.delete(verifications).where(and(lt(verifications.expiresAt, now), sql`split_part(${verifications.identifier}, ':', 1) in ('rate','cooldown','shared','security')`)).returning({ id: verifications.id });
-  return gone.length;
+  const old = await db.delete(securityEvents).where(lt(securityEvents.createdAt, new Date(now.getTime() - SECURITY_DAYS * 864e5))).returning({ id: securityEvents.id });
+  return gone.length + old.length;
 }

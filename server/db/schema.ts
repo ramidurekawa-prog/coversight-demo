@@ -6,6 +6,8 @@
 import { relations, sql } from 'drizzle-orm';
 import { boolean, doublePrecision, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
+import { sealedText } from './sealed';
+
 const at = (name: string) => timestamp(name, { withTimezone: true });
 const timestamps = {
   createdAt: at('created_at').notNull().defaultNow(),
@@ -21,6 +23,8 @@ export const users = pgTable('users', {
   image: text('image'),
   /** A "try the sample" visitor: no password, gets a private copy of the sample group. */
   isAnonymous: boolean('is_anonymous').default(false),
+  /** Two-step sign-in is on for this account (an authenticator app, with backup codes). */
+  twoFactorEnabled: boolean('two_factor_enabled').default(false),
   ...timestamps,
 });
 
@@ -33,6 +37,12 @@ export const sessions = pgTable(
     ipAddress: text('ip_address'),
     userAgent: text('user_agent'),
     userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    /** How this session got in: password, code, google, passkey, sso or sample. */
+    authMethod: text('auth_method'),
+    /** For a company sign-in, which provider vouched for it. */
+    authProvider: text('auth_provider'),
+    /** When this session passed the second step (authenticator or backup code). */
+    twoStepAt: at('two_step_at'),
     ...timestamps,
   },
   (t) => [index('sessions_user_id_idx').on(t.userId)],
@@ -67,6 +77,61 @@ export const verifications = pgTable(
     ...timestamps,
   },
   (t) => [index('verifications_identifier_idx').on(t.identifier)],
+);
+
+// Two-step sign-in, passkeys and company sign-in (docs/SIGN_IN.md, "Enterprise").
+// Shapes are Better Auth's (twoFactor, @better-auth/passkey, @better-auth/sso).
+export const twoFactors = pgTable(
+  'two_factors',
+  {
+    id: text('id').primaryKey(),
+    /** The authenticator secret, encrypted with the auth secret. */
+    secret: text('secret').notNull(),
+    /** Backup codes, encrypted; each works once. */
+    backupCodes: text('backup_codes').notNull(),
+    userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    verified: boolean('verified').default(true),
+    failedVerificationCount: integer('failed_verification_count').default(0),
+    lockedUntil: at('locked_until'),
+  },
+  (t) => [index('two_factors_user_id_idx').on(t.userId), index('two_factors_secret_idx').on(t.secret)],
+);
+
+export const passkeys = pgTable(
+  'passkeys',
+  {
+    id: text('id').primaryKey(),
+    name: text('name'),
+    publicKey: text('public_key').notNull(),
+    userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    credentialID: text('credential_id').notNull(),
+    counter: integer('counter').notNull(),
+    deviceType: text('device_type').notNull(),
+    backedUp: boolean('backed_up').notNull(),
+    transports: text('transports'),
+    createdAt: at('created_at'),
+    aaguid: text('aaguid'),
+  },
+  (t) => [index('passkeys_user_id_idx').on(t.userId), index('passkeys_credential_id_idx').on(t.credentialID)],
+);
+
+/** A group's own identity provider (OIDC or SAML). `organizationId` is our orgs.id. */
+export const ssoProviders = pgTable(
+  'sso_providers',
+  {
+    id: text('id').primaryKey(),
+    issuer: text('issuer').notNull(),
+    /** Holds the provider's client secret or signing key: sealed with CREDENTIALS_KEY. */
+    oidcConfig: sealedText('oidc_config'),
+    samlConfig: sealedText('saml_config'),
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    providerId: text('provider_id').notNull().unique(),
+    organizationId: text('organization_id'),
+    domain: text('domain').notNull(),
+    /** Only a domain the group proved it owns (a DNS record) may sign people in. */
+    domainVerified: boolean('domain_verified').default(false),
+  },
+  (t) => [index('sso_providers_org_idx').on(t.organizationId), index('sso_providers_domain_idx').on(t.domain)],
 );
 
 // ── Orgs and who can see them ────────────────────────────────────────────────
@@ -760,4 +825,42 @@ export const staffConnections = pgTable('staff_connections', {
   createdAt: at('created_at').notNull().defaultNow(),
 });
 
-export const schema = { users, sessions, accounts, verifications, orgs, memberships, rooms, roomData, inputs, actions, auditLog, memberRole, windowStatus, testWindows, checkpoints, jobRuns, snapshots, taskStatus, tasks, notifications, notificationReads, outbox, invites, invoices, toastConnections, posDays, linkedSources, agentCycles, agentEvents, agentRuns, agentProposals, meetingSessions, meetingActions, serviceLive, staffConnections };
+// ── Sign-in security ────────────────────────────────────────────────────────
+/** A group's sign-in rules, set by an owner. No row means the defaults. */
+export const orgSecurity = pgTable('org_security', {
+  orgId: uuid('org_id').primaryKey().references(() => orgs.id, { onDelete: 'cascade' }),
+  /** Who must use two-step sign-in: nobody, owners and admins, or everyone. */
+  twoStep: text('two_step').$type<'off' | 'admins' | 'everyone'>().notNull().default('off'),
+  /** Everyone but owners must come in through the group's company sign-in. */
+  ssoOnly: boolean('sso_only').notNull().default(false),
+  /** A colleague who signs in through the company with no invite: wait for one, or join as this role. */
+  ssoJoin: text('sso_join').$type<'invite' | 'floor' | 'gm'>().notNull().default('invite'),
+  /** The longest a session here may last, in hours. */
+  sessionHours: integer('session_hours').notNull().default(720),
+  updatedBy: text('updated_by').references(() => users.id, { onDelete: 'set null' }),
+  ...timestamps,
+});
+
+/**
+ * The security log: sign-ins, failures, recovery, devices, two-step and policy
+ * changes. Never a code, link, password, token or secret. `orgId` is set for
+ * group-level events (a policy change); account events carry the person only.
+ */
+export const securityEvents = pgTable(
+  'security_events',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    orgId: uuid('org_id').references(() => orgs.id, { onDelete: 'cascade' }),
+    action: text('action').notNull(),
+    method: text('method'),
+    /** A short device name ("Chrome on Mac"), never the full user-agent string. */
+    device: text('device'),
+    ip: text('ip'),
+    detail: jsonb('detail').$type<Record<string, string | number | boolean | null>>(),
+    createdAt: at('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('security_events_user_idx').on(t.userId, t.createdAt), index('security_events_org_idx').on(t.orgId, t.createdAt)],
+);
+
+export const schema = { twoFactors, passkeys, ssoProviders, orgSecurity, securityEvents, users, sessions, accounts, verifications, orgs, memberships, rooms, roomData, inputs, actions, auditLog, memberRole, windowStatus, testWindows, checkpoints, jobRuns, snapshots, taskStatus, tasks, notifications, notificationReads, outbox, invites, invoices, toastConnections, posDays, linkedSources, agentCycles, agentEvents, agentRuns, agentProposals, meetingSessions, meetingActions, serviceLive, staffConnections };
