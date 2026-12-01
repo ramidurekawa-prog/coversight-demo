@@ -47,7 +47,7 @@ async function computeInvoice(db: Db, orgId: string, period: string) {
   const pricing = await pricingFor(db, orgId);
   const inv = buildInvoice({
     period, rooms: roomCount, pricing,
-    windows: ws.map((w) => ({ id: w.id, title: w.title, roomId: w.roomId, status: w.status, bookedCents: w.bookedCents, bookedCentsBeforeReversal: Math.max(0, w.lowCents ?? 0), closedAt: w.closedAt ?? undefined, reversedAt: w.reversedAt })),
+    windows: ws.map((w) => ({ id: w.id, title: w.title, roomId: w.roomId, status: w.status, method: w.method, bookedCents: w.bookedCents, bookedCentsBeforeReversal: Math.max(0, w.lowCents ?? 0), closedAt: w.closedAt ?? undefined, reversedAt: w.reversedAt })),
     // Each billed accrual keeps the fee rate its own invoice charged.
     billed: finals.flatMap((f) => (f.accruals as Accrual[]).map((a) => ({ ...a, feePct: (a as Accrual & { feePct?: number }).feePct ?? (f.pricing as Pricing).feePct }))),
     credited: finals.flatMap((f) => (f.lines as Line[]).filter((l) => l.kind === 'credit' && l.windowId).map((l) => ({ windowId: l.windowId!, sourcePeriod: creditSource(l), cents: -l.cents }))),

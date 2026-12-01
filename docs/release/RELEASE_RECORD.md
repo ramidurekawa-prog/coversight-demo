@@ -48,7 +48,7 @@ PR here lists its migrations for that reason.
 |---|---|---|---|---|
 | D1 | Which guardrails must be observed for a test to verify | (a) average check and turn time always; (b) per lever; (c) average check only when turn times are not collected | (b), with a written table per lever | The stricter rule holds: a guardrail with no reading makes the test wait and book nothing |
 | D2 | Minimum services per checkpoint when a week has closed days | keep 5 of 7; or a share of the room's open days | share of open days, once opening days are a room setting | 5 counted days required |
-| D3 (decided 2026-12-01 by the founder: show only, do not bill) | Whether before/after results (no control group) may be billed | bill; bill at a discount; show only | show only until finance accepts a policy | Unchanged for now: billed at the lower bound. Flagged, not yet enforced |
+| D3 (decided 2026-12-01 by the founder: show only, do not bill) | Whether before/after results (no control group) may be billed | bill; bill at a discount; show only | show only until finance accepts a policy | Enforced 2026-12-01 (B5.3b) |
 | D4 | Accountant and regional roles: exact permissions | as the brief's starting policy | adopt the brief's policy | Owner or admin approves the package; owner finalizes |
 | D5 | Review of results verified before this change | dry-run re-evaluation, then mark unsupported ones "pending review" | yes, dry run first | No old record is rewritten |
 
@@ -212,7 +212,8 @@ Each item: the invariant, where it lives, and the test that closes it.
 
 - [ ] B5.1 Registered measurement plan frozen at start; immutable result versions with observation revisions; replay test.
 - [ ] B5.2 Dry-run review of previously verified records (D5).
-- [ ] B5.3a Measure each lever's in-room comparison at every checkpoint and store it (`controlDelta`), so a result can be difference-in-differences; then B5.3b: billing accrues only results whose stored `method` is `diff_in_diff` (D3), with a test that a before/after result never reaches an invoice line (F37).
+- [x] B5.3a (done 2026-12-01, no migration, part) A price test is measured against a comparison: the weekly margin of the room's other dishes with price history (`controlSeries` in `lib/data/readers.js`). Its baseline is frozen in the window's `guard.controlBase` when the test starts; each checkpoint stores `controlDelta`; with a reading at every checkpoint the result is difference-in-differences, one missing and it is before/after. Guests trading to another dish raise the comparison, so it errs against the claim. Tests: `tests/proof-comparison.test.ts`. Open: comparisons for overtime, staffing, giveaways and turns need the test to record what it treats (which role, day or person), which is a schema change; menu mix has none by design. Tests already running keep the method they started with.
+- [x] B5.3b (done 2026-12-01, no migration) Decision D3 enforced: `billable()` in `lib/data/billing.js`. Only a result whose stored `method` is `diff_in_diff` accrues to an invoice; before/after and results from before methods were recorded are returned as `shownOnly` and never reach a line. A result billed earlier and later reversed still gets its credit. Tests: `tests/billing.test.ts`, `tests/billing-credits.test.ts`. Effect on real groups: from the next draft, verified results measured before/after stop adding to the performance fee; finalized invoices are untouched. Open: say so on the Billing page (its file is being edited by PR 105), and the "books $X a week" wording in the verify notice.
 - [ ] B5.3 Guardrail policy per lever (D1); services threshold (D2); billing eligibility by design (D3).
 - [ ] B5.4 Reverification that cannot read a guardrail pauses accrual (needs ledger events, B6.1).
 
