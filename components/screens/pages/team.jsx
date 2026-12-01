@@ -106,7 +106,7 @@ function People() {
   const invite = async (e) => {
     e.preventDefault();
     const r = await run(call('/api/team/invites', { role: inv.role, rooms: roomRole(inv.role) ? inv.rooms : null, email: inv.email.trim() || null }));
-    if (r?.link) { setLink(new URL(r.link, window.location.origin).toString()); setInv({ role: 'gm', rooms: [], email: '' }); }
+    if (r?.link) { setLink({ url: new URL(r.link, window.location.origin).toString(), to: inv.email.trim() || null, mailed: !!r.mail }); setInv({ role: 'gm', rooms: [], email: '' }); }
   };
   const roomName = (id) => CV_LOCS.find((l) => l.id === id)?.short || id;
   if (!team) return <section className="cv-card">{err ? <span className="cv-small cv-muted">{err}</span> : <span className="cv-skel cv-skel-line" role="status" aria-label="Loading" style={{ display: 'block', width: 'min(320px, 100%)' }} />}</section>;
@@ -157,18 +157,18 @@ function People() {
               <select style={inputStyle} value={inv.role} onChange={(e) => setInv({ ...inv, role: e.target.value })} aria-label="Invite role">
                 <option value="gm">GM (their rooms only)</option><option value="floor">Floor manager (their rooms)</option><option value="admin">Admin (every room)</option>{team.role === 'owner' && <option value="owner">Owner</option>}
               </select>
-              <input style={{ ...inputStyle, flex: 1, minWidth: 180 }} type="email" placeholder="Email (optional: we email the link)" value={inv.email} onChange={(e) => setInv({ ...inv, email: e.target.value })} aria-label="Invite email" />
+              <input style={{ ...inputStyle, flex: 1, minWidth: 180 }} type="email" placeholder={roomRole(inv.role) ? 'Email (optional: only they can use the link)' : 'Email (needed: only they can use the link)'} required={!roomRole(inv.role)} value={inv.email} onChange={(e) => setInv({ ...inv, email: e.target.value })} aria-label="Invite email" />
             </span>
             {roomRole(inv.role) && <RoomPicks value={inv.rooms} onChange={(rooms) => setInv({ ...inv, rooms })} />}
-            <span><Button size="sm" icon="UserPlus" type="submit" disabled={roomRole(inv.role) && !inv.rooms.length}>Create invite link</Button></span>
+            <span><Button size="sm" icon="UserPlus" type="submit" disabled={(roomRole(inv.role) && !inv.rooms.length) || (!roomRole(inv.role) && !inv.email.trim())}>Create invite link</Button></span>
           </form>
           {link && (
             <Callout tone="good" icon="Link">
               <span className="cv-col" style={{ gap: 6 }}>
-                <span>Send this link. It works once and expires in 14 days; it won’t be shown again.</span>
+                <span>{link.to && link.mailed ? `We’re emailing this link to ${link.to}. You can also send it yourself.` : link.to ? `Email isn’t set up for Coversight, so nothing was sent. Copy this link and send it to ${link.to} yourself.` : 'Send this link.'} It works once and expires in 14 days; it won’t be shown again.{link.to ? ` Only ${link.to} can use it.` : ''}</span>
                 <span className="cv-row nowrap" style={{ gap: 6 }}>
-                  <input readOnly style={{ ...inputStyle, flex: 1 }} value={link} aria-label="Invite link" onFocus={(e) => e.target.select()} />
-                  <Button size="sm" variant="secondary" icon="Copy" onClick={() => { try { navigator.clipboard.writeText(link); cv.toast('Link copied.'); } catch { /* select it instead */ } }}>Copy</Button>
+                  <input readOnly style={{ ...inputStyle, flex: 1 }} value={link.url} aria-label="Invite link" onFocus={(e) => e.target.select()} />
+                  <Button size="sm" variant="secondary" icon="Copy" onClick={() => { try { navigator.clipboard.writeText(link.url); cv.toast('Link copied.'); } catch { /* select it instead */ } }}>Copy</Button>
                 </span>
               </span>
             </Callout>

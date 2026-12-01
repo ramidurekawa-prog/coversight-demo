@@ -8,6 +8,7 @@ import { CV_FOLDED, CV_NAV, CV_PAGES, CV_ROLES, CV_SETTINGS, familyOf, GROUP_PAG
 import { Button, Icon } from './kit';
 import { ApprovalModal, Claim, cvApproval, CV_CLAIM, CV_D, CV_LOCS, CvCtx, DerivDrawer, Pill } from './screens/core';
 import { engine, useEngine } from './engine';
+import { AccountMenu } from './account-menu';
 import { useClock } from './clock';
 import { onOwnData, provenance } from '../lib/data/own';
 import { CV_PAGE_DEPS } from './screens/extra';
@@ -412,7 +413,7 @@ function AccountControls() {
     <span className="cv-row nowrap" style={{ gap: 4 }}>
       {eng.saving && <span className="cv-xs cv-faint cv-hide-sm">Saving…</span>}
       <Bell />
-      <Button size="sm" variant="ghost" icon="LogOut" onClick={() => engine.signOut()} aria-label="Sign out" title="Sign out" />
+      <AccountMenu />
     </span>
   );
 }

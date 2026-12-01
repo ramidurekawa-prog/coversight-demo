@@ -1,54 +1,37 @@
-'use client';
+import { headers } from 'next/headers';
 
-import { useParams } from 'next/navigation';
-import * as React from 'react';
+import { AuthLayout } from '../../../components/auth/AuthLayout';
+import { InviteProblemView } from '../../../components/auth/InviteProblem';
+import { LoginFlow } from '../../../components/auth/LoginFlow';
+import { sampleTodayCard } from '../../../components/auth/sample-card';
+import { supportEmail } from '../../../server/account-mail';
+import { authMethods, getAuth } from '../../../server/auth';
+import { loadInvite } from './invite';
 
-import { authClient } from '../../../lib/client/auth';
+/* An invite link: who it's for and what it gives, then the same sign-in as /login.
+   Signed in already: one button to join. As someone else: switch accounts, same link. */
+export const dynamic = 'force-dynamic';
 
-/* An invite link: what it's for, then join (signed in) or sign in first. */
-type Peek = { org: string; role: 'owner' | 'gm' | 'admin' | 'floor'; rooms: string[] | null };
-const ROLE = { owner: 'an owner', admin: 'an admin (every room)', gm: 'a GM', floor: 'a floor manager' };
-
-export default function JoinPage() {
-  const { token } = useParams<{ token: string }>();
-  const [peek, setPeek] = React.useState<Peek | null>(null);
-  const [err, setErr] = React.useState<string | null>(null);
-  const [who, setWho] = React.useState<{ anonymous: boolean } | null | undefined>(undefined);
-  const [busy, setBusy] = React.useState(false);
-  React.useEffect(() => {
-    fetch(`/api/invites/${encodeURIComponent(token)}`).then(async (r) => {
-      const b = await r.json().catch(() => ({}));
-      if (r.ok) setPeek(b.invite); else setErr(b.error || 'This invite link has expired or was already used.');
-    });
-    authClient.getSession().then((s) => setWho(s.data ? { anonymous: !!(s.data.user as { isAnonymous?: boolean }).isAnonymous } : null));
-  }, [token]);
-  const join = async () => {
-    setBusy(true);
-    const r = await fetch('/api/invites/accept', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token }) });
-    const b = await r.json().catch(() => ({}));
-    if (r.ok) window.location.assign('/');
-    else { setErr(b.error || 'Couldn’t join.'); setBusy(false); }
-  };
-  const here = `/join/${token}/`;
+export default async function JoinPage({ params }: { params: Promise<{ token: string }> }) {
+  const { token } = await params;
+  const invite = await loadInvite(token);
+  if ('problem' in invite) return <AuthLayout card={sampleTodayCard()}><InviteProblemView text={invite.problem} /></AuthLayout>;
+  let signedIn: { email: string; name: string; anonymous: boolean; emailVerified: boolean } | null = null;
+  try {
+    const s = await getAuth().api.getSession({ headers: await headers() });
+    if (s) signedIn = { email: s.user.email, name: s.user.name, anonymous: !!(s.user as { isAnonymous?: boolean }).isAnonymous, emailVerified: s.user.emailVerified };
+  } catch { /* treated as signed out */ }
+  const member = signedIn && !signedIn.anonymous ? signedIn : null;
   return (
-    <main className="cv-login">
-      <div className="cv-card cv-login-card">
-        <div className="cv-col" style={{ gap: 4 }}>
-          <span className="cv-over">Coversight</span>
-          <h1 className="cv-h3" style={{ margin: 0 }}>{peek ? `Join ${peek.org}` : 'Invite'}</h1>
-          {peek && <span className="cv-small cv-muted">You’re invited as {ROLE[peek.role]}{peek.role !== 'owner' && peek.role !== 'admin' && peek.rooms ? ` for ${peek.rooms.length} room${peek.rooms.length === 1 ? '' : 's'}` : ''}.</span>}
-        </div>
-        {err && <p className="cv-small" role="alert" style={{ margin: 0 }}>{err}</p>}
-        {peek && who === null && (
-          <a className="btn btn-primary" href={`/login/?next=${encodeURIComponent(here)}`}>Sign in or create an account to join</a>
-        )}
-        {peek && who?.anonymous && (
-          <p className="cv-small" style={{ margin: 0 }}>You’re browsing the sample as a guest. <button className="cv-link" type="button" onClick={async () => { await authClient.signOut(); window.location.assign(`/login/?next=${encodeURIComponent(here)}`); }}>Sign out and create an account</button> to join.</p>
-        )}
-        {peek && who && !who.anonymous && (
-          <button className="btn btn-primary" type="button" disabled={busy} onClick={join}>{busy ? 'Joining…' : `Join ${peek.org}`}</button>
-        )}
-      </div>
-    </main>
+    <AuthLayout card={sampleTodayCard()}>
+      <LoginFlow
+        methods={authMethods()}
+        invite={invite}
+        support={supportEmail()}
+        signedIn={member}
+        initialStep={member ? (invite.email && member.email.toLowerCase() !== invite.email.toLowerCase() ? 'wrong' : 'join') : 'email'}
+        guest={!!signedIn?.anonymous}
+      />
+    </AuthLayout>
   );
 }

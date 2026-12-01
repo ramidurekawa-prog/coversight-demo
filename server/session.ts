@@ -4,6 +4,7 @@
 import { asc, eq, sql } from 'drizzle-orm';
 
 import { getAuth } from './auth';
+import { checkShared } from './auth-store';
 import { getDb, type Db } from './db/client';
 import { memberships } from './db/schema';
 import { createSampleOrg } from './org';
@@ -25,6 +26,8 @@ export class AuthError extends Error {
 export async function viewerFor(headers: Headers, db: Db = getDb()): Promise<Viewer> {
   const session = await getAuth().api.getSession({ headers });
   if (!session) throw new AuthError(401, 'Sign in to see Coversight.');
+  // A shared-device session ends after 12 hours or 30 idle minutes, checked on every protected request.
+  if ((await checkShared(db, session.session.token)) === 'ended') throw new AuthError(401, 'You were signed out on this shared device. Sign in to continue.');
   const userId = session.user.id;
   const all = await db.select().from(memberships).where(eq(memberships.userId, userId)).orderBy(asc(memberships.createdAt));
   // The group picked in the switcher (cookie), if this person still belongs to it; else their first.
@@ -76,3 +79,5 @@ export function errorResponse(err: unknown) {
   console.error(`[${traceId}]`, err);
   return Response.json({ error: 'Something went wrong on our side.', code: 'internal', traceId }, { status: 500 });
 }
+
+export { HOME_PATH, safeNext } from '../lib/auth/next.js';

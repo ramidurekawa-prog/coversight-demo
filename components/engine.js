@@ -137,7 +137,9 @@ export const engine = {
       body = await api('/api/state');
     } catch (err) {
       if (err.status === 401) {
-        window.location.assign(`/login/?next=${encodeURIComponent(window.location.pathname)}`);
+        // Signed in a moment ago (or on a shared device that timed out): say why the sign-in screen is back.
+        const reason = /shared device/.test(err.message || '') ? 'shared' : state.mode === 'server' ? 'expired' : null;
+        window.location.assign(`/login/?next=${encodeURIComponent(window.location.pathname + window.location.search)}${reason ? `&reason=${reason}` : ''}`);
         return;
       }
       // Signed in already and a refresh failed (offline, server down): keep what's on screen, say how old it is, offer a retry.
@@ -355,10 +357,10 @@ export const engine = {
     void engine.hydrate();
   },
 
-  async signOut() {
+  async signOut(reason) {
     try { await authClient.signOut(); } catch { /* ignore */ }
     clearSaved();
-    window.location.assign('/login/');
+    window.location.assign(reason === 'shared' ? '/login/?reason=shared' : '/login/');
   },
 };
 

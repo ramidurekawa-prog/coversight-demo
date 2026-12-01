@@ -2,7 +2,7 @@
 import { getDb } from '../../../../server/db/client';
 import { getAuth } from '../../../../server/auth';
 import { AuthError, errorResponse, setOrgCookie } from '../../../../server/session';
-import { acceptInvite } from '../../../../server/team';
+import { acceptInvite, InviteAccountError } from '../../../../server/team';
 
 export async function POST(req: Request) {
   try {
@@ -12,6 +12,7 @@ export async function POST(req: Request) {
     const { orgId } = await acceptInvite(getDb(), session.user.id, !!(session.user as { isAnonymous?: boolean }).isAnonymous, token);
     return Response.json({ orgId }, { headers: { 'set-cookie': setOrgCookie(orgId) } });
   } catch (err) {
+    if (err instanceof InviteAccountError) return Response.json({ error: err.message, code: err.reason, invited: err.invited }, { status: 403 });
     return errorResponse(err);
   }
 }
