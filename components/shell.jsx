@@ -9,6 +9,7 @@ import { Button, Icon } from './kit';
 import { ApprovalModal, Claim, cvApproval, CV_CLAIM, CV_D, CV_LOCS, CvCtx, DerivDrawer, Pill } from './screens/core';
 import { engine, useEngine } from './engine';
 import { useClock } from './clock';
+import { provenance } from '../lib/data/own';
 import { CV_PAGE_DEPS } from './screens/extra';
 import { PageAgent, SousButton, SousPanel } from './sous';
 import { CommandPalette, SearchButton } from './command';
@@ -223,6 +224,14 @@ function Workspace({ role }) {
   );
 }
 
+/** The same words on a phone, where the top bar has no room for the tag: one line above the page. */
+function OwnNote() {
+  const eng = useEngine();
+  if (eng.mode !== 'server' || eng.org?.sample) return null;
+  const p = provenance(CV_D, { sample: false });
+  return <p className="cv-ownnote" role="note" data-own={p.state}><b>{p.label}.</b> {p.short}<span className="sr-only"> {p.why}</span></p>;
+}
+
 function TopClock() {
   const clock = useClock({ own: !!CV_D.room?.fromToast, tz: CV_D.room?.tz });
   return (
@@ -387,13 +396,17 @@ function AccountControls() {
   );
 }
 
-/** "Sample data" beside the date when the group in view is the sample. */
+/**
+ * Whose numbers these are, beside the date. The sample group says "Sample data". A real group's
+ * room says so too while any of it still stands on sample structure (lib/data/own.js), so a
+ * number that is not the restaurant's own is never shown as if it were.
+ */
 function SampleTag() {
   const eng = useEngine();
   if (eng.mode === 'pending') return null;
-  const sample = eng.mode !== 'server' || eng.org?.sample;
-  if (!sample) return null;
-  return <span className="cv-sampletag">{eng.viewer?.anonymous ? 'Sample data · guest' : 'Sample data'}</span>;
+  const p = provenance(CV_D, { sample: eng.mode !== 'server' || !!eng.org?.sample });
+  if (p.state === 'sample') return <span className="cv-sampletag">{eng.viewer?.anonymous ? 'Sample data · guest' : 'Sample data'}</span>;
+  return <span className="cv-sampletag" title={p.why} data-own={p.state}>{p.label}<span className="sr-only">. {p.why}</span></span>;
 }
 
 const THEMES = [['auto', 'Monitor', 'Match this device'], ['light', 'Sun', 'Light'], ['dark', 'Moon', 'Dark']];
@@ -586,6 +599,7 @@ function AppShell({ children }) {
           <div className="content">
             <TopBar page={page} loc={loc} onLoc={chooseLoc} role={role} onRole={chooseRole} go={go} onMenu={() => setNavOpen(true)} onAsk={() => setAsk({})} tools={tools} />
             <main id="cv-main" className="scroll" ref={scrollRef} tabIndex={0} aria-label={CV_PAGES[page].title}>
+              <OwnNote />
               <PageTabs page={page} />
               <PageAgent key={`${eng.room}:${page}`} page={page} role={role} onOpen={(q, run) => (run && run.act.kind === 'approve' ? setApproval({ id: run.act.id }) : run && run.act.kind === 'go' ? (actHere(run.act.page) || go(run.act.page, run.act.goId ? { id: run.act.goId } : undefined)) : setAsk({ q: q || '', run: run || null }))} />
               <React.Fragment key={`${eng.room}-${eng.version}`}>{children}</React.Fragment>

@@ -1,0 +1,249 @@
+# Production release record
+
+The single record for taking Coversight from demo and pilot code to a
+production release. It holds the baseline, the decisions made, the backlog in
+risk order, the evidence behind every closed item, the release scorecard and
+the handoff note. Update it in the same commit as the work it describes.
+
+The brief is the founder's "Coversight production implementation prompt"
+(2026-11-30). Its completion contract is strict: every page 100/100, every
+shared gate passing on the release head, staging evidence, then an authorized
+production rollout. Nothing here is counted as done without a check that
+would fail if the fix were removed.
+
+## 1. Baseline
+
+| | |
+|---|---|
+| Audited commit | `53b108ae626e271ced9345a980d417fa67a70bee` (main, 2026-11-30) |
+| Branch | `claude/project-thread-ufzkoo` |
+| Test baseline (this container, default 5 s timeout) | 881 tests in 67 files: 880 pass, 1 times out (`tests/lanes.test.ts`, a 10 s test on a slow machine; CI runs with `--testTimeout=60000` and passes) |
+| CI command | `pnpm install --frozen-lockfile && pnpm typecheck && pnpm exec vitest run --testTimeout=60000 && pnpm build` |
+| Migration head at baseline | `0015_motionless_doctor_spectrum` |
+
+The audit's own findings list (E01 to E14) is not in the repository and its
+link is private, so findings below were re-derived from the brief and
+confirmed against the code. Each is numbered `F..` here; map them to the
+audit's E-numbers when the audit file is added to the repo.
+
+## 2. Ownership and what needs the founder
+
+| Area | Owner |
+|---|---|
+| Architecture, contracts, APIs, persistence, security, functional UI, tests, release | Engineering (this workstream) |
+| Visual and interaction refinement | UI/UX designer |
+| External integrations (Toast, 7shifts, Stripe, Resend, identity provider), business policy, production authorization | Founder |
+
+**Never done without the founder's explicit go-ahead:** merging to `main`,
+deploying, applying a migration to production, changing real customer data,
+any live financial side effect (Stripe delivery, real invoices).
+
+Note: `vercel-build` runs `pnpm db:migrate` before the build. **Merging a PR
+that carries a migration applies it to production on the next deploy.** Every
+PR here lists its migrations for that reason.
+
+### Decisions waiting on the founder
+
+| # | Decision | Options | Recommended | Until decided |
+|---|---|---|---|---|
+| D1 | Which guardrails must be observed for a test to verify | (a) average check and turn time always; (b) per lever; (c) average check only when turn times are not collected | (b), with a written table per lever | The stricter rule holds: a guardrail with no reading makes the test wait and book nothing |
+| D2 | Minimum services per checkpoint when a week has closed days | keep 5 of 7; or a share of the room's open days | share of open days, once opening days are a room setting | 5 counted days required |
+| D3 | Whether before/after results (no control group) may be billed | bill; bill at a discount; show only | show only until finance accepts a policy | Unchanged for now: billed at the lower bound. Flagged, not yet enforced |
+| D4 | Accountant and regional roles: exact permissions | as the brief's starting policy | adopt the brief's policy | Owner or admin approves the package; owner finalizes |
+| D5 | Review of results verified before this change | dry-run re-evaluation, then mark unsupported ones "pending review" | yes, dry run first | No old record is rewritten |
+
+## 3. Decisions made (engineering)
+
+| Date | Decision | Why | Trade-off | How to validate or reverse |
+|---|---|---|---|---|
+| 2026-11-30 | Forecast results are cached only under an explicit scope (`org:<id>:room:<id>`), keyed by engine version and a fingerprint of every input value; no scope on the server means no shared cache | A slug-and-date key let two tenants with the same room name share a result, and missed corrections | Unscoped server callers recompute; the day loop reuses per derived-room object within a request | `tests/forecast-cache.test.ts`; revert commit `79d5802` |
+| 2026-11-30 | A window's **verdict** (verified, inconclusive, no_effect, guardrail_failed) is stored beside its lifecycle **status**; the status enum is unchanged | "rejected" overloaded three different findings, and a cross-zero range could be "verified" | Two fields to keep in step; done in one function (`windowState`) | `tests/proof-verdict.test.ts`; columns are additive |
+| 2026-11-30 | Real groups read proof data with `own: true`: only weeks and lever data the room supplied | A new group is created from a copy of the sample, so a baseline could be the sample's numbers | Manual-only groups cannot start lever tests until manual weekly lever inputs exist (backlog B3.2) | `tests/proof-verdict.test.ts` "cannot start a test on sample numbers" |
+| 2026-11-30 | Credits are computed as owed less already returned per (test, billed month), at the billed month's fee rate, under a per-group finalize lock | The same reversal was credited again on every later invoice, at today's rate | No separate credit table yet; the invariant lives in `buildInvoice` plus the lock (ledger events are backlog B6.1) | `tests/billing-credits.test.ts` |
+| 2026-11-30 | An approval names its month and carries server-stamped totals; finalize refuses a mismatch | A month-less approval approved any month, and a correction after approval still finalized | The sample's demo approval now names its month | `tests/billing-credits.test.ts` |
+| 2026-11-30 | One save path (`commitInput`): per room-and-kind advisory lock, a current pointer with a version (`input_heads`), an attempt table unique on (group, person, operation, key) (`input_requests`), audit and an outbox event (`events`) in the same transaction. Replaces are checked against `expectedVersion` (409 on stale); added rows are merged under the lock instead | Two managers could overwrite each other; a retry on another server instance could save twice; follow-up work was lost if the server died after the commit | Pointers are created lazily from history under the lock (no backfill step to interrupt); reads still come from the inputs table until B9.1 | `tests/input-save.test.ts`; additive migration `0017` |
+| 2026-11-30 | Outbox consumer (`drainEvents`) claims with a lease and a claim token, retries with backoff, parks dead events; runs after the reply and on every job run | The follow-up to a save must survive a crashed server and a late worker | Handlers must be idempotent; today the only handler drops caches and lets Mise re-read | `tests/input-save.test.ts` "the outbox" |
+| 2026-11-30 | Every error reply carries a stable `code` (unauthenticated, forbidden, invalid_input, conflict, unavailable, internal) and a `traceId` on 500s | Callers branched on English sentences; a 500 could not be traced | Additive to the JSON body | `server/session.ts` `errorResponse`; `tests/input-save.test.ts` |
+| 2026-11-30 | Action keys can name their `writers`; fences and autonomy are owner, admin, GM; pricing is owner | Room membership alone allowed policy edits through the generic route | A floor manager's save is refused with a plain message; the page does not yet hide the control | `tests/policy-roles.test.ts` |
+| 2026-11-30 | Email to an outside address is sent only for an owner, admin or GM of a real group, at most 20 a group a day (`MAIL_DAILY`); anything else is kept as a draft with the reason. Role checks run before a request body is read | An open send route is a spam and phishing risk on Coversight's own sending name | The limit of 20 is a safe starting number, not a product decision: the founder can change it | `tests/mail-guard.test.ts`; no schema change |
+| 2026-11-30 | The route list (`docs/release/routes.json`) is the record of who may call what; the test holds the code to it rather than the other way round | A reviewer can read one file; a new route cannot ship unlisted | Role rules still live in each service until B1.3b | `tests/route-matrix.test.ts` |
+
+## 4. Findings, fixes and evidence
+
+Status: **Fixed** (regression test passes on the branch head), **Open**, **Blocked** (names what it waits on).
+
+| # | Finding (confirmed in code at the baseline) | Status | Commit | Check |
+|---|---|---|---|---|
+| F01 | Forecast accuracy, Service record and model picks cached by room slug + last date + day count: cross-tenant collision, corrections not recomputed (`lib/data/forecast/index.js`, `lib/ai/loop.js`) | Fixed | `79d5802` | `tests/forecast-cache.test.ts` (8) |
+| F02 | Service's 10-minute forecast cache returned a kept forecast before the room check and was never dropped on a save | Fixed | `79d5802` | covered by route tests + `server/invalidate.ts` wiring; a direct test is still owed (B2.1) |
+| F03 | `windowState` returned verified when the last two checkpoints cleared 5% even if the 90% range crossed zero | Fixed | `b08727b` | `tests/proof-verdict.test.ts` "the audited case" |
+| F04 | Missing guardrail readings fell back to the baseline (automatic pass); missing guardrail baseline stored as 0 (zero denominator) | Fixed | `b08727b` | `tests/proof-verdict.test.ts` |
+| F05 | Every checkpoint recorded `services: 7` regardless of data | Fixed for Toast-shaped and hand-entered weeks | `b08727b` | `tests/proof-verdict.test.ts` "services are counted from the source" |
+| F06 | A real group's test baseline could come from sample weeks copied into it | Fixed for proof | `b08727b` | `tests/proof-verdict.test.ts` |
+| F07 | Proof close, reversal and stop were unconditional updates: two runs could both close and notify | Fixed (compare-and-set) | `b08727b` | `tests/proof-verdict.test.ts` "two runs at once" (single-connection PGlite; a two-connection PostgreSQL test is owed, B9.3) |
+| F08 | A reversal was credited on every later invoice; credit used today's fee rate | Fixed | `702e466` | `tests/billing-credits.test.ts` |
+| F09 | Package approval was group-global: no month, or stale totals, still finalized | Fixed | `702e466` | `tests/billing-credits.test.ts` |
+| F10 | `draftInvoice` (run by a GET) could rewrite an invoice finalized a moment earlier | Fixed | `702e466` | `tests/billing-credits.test.ts` "never rewrites it" |
+| F11 | Floor managers could change fences and autonomy; admins could change pricing | Fixed | `40a1c2f` | `tests/policy-roles.test.ts` |
+| F12 | New real groups are created from a copy of sample observations (`server/team.ts:createOwnOrg`); pages show sample numbers as the group's own until data arrives | Open | | B3.1 |
+| F13 | Input commit was not one transaction: check, insert, audit and effects were separate; replay was found through an audit row and an in-process map, so two server instances could commit one attempt twice. The linked-sheet job and the Toast sync wrote the inputs table directly | Fixed | `edc0804` | `tests/input-save.test.ts` (15) |
+| F14 | `loadInputs` and `loadBase` read a whole group's history and data, then filter in memory | Open | | B9.1 |
+| F15 | First-load failure in `components/engine.js` falls back to browser demo data | Open (to confirm by trace) | | B3.5 |
+| F16 | Cron runs every tenant in one serial loop; no job leases, retries or dead letters | Open | | B9.2 |
+| F17 | No accountant or regional role; owner or admin approves the package the owner then finalizes | Open | | B1.3 (needs D4) |
+| F18 | Sous checks AI text by matching numbers, not source-linked fact ids | Open | | B8.2 |
+| F19 | Model selection in `select.js` and the benchmark scripts: validation and final evaluation periods to separate | Open (to confirm by trace) | | B8.1 |
+| F20 | `GET /api/billing` writes a draft (a read with a side effect) | Open | | B6.3 |
+| F21 | Weeks before a real group's own data still hold the sample's values in `history` (only `own` rows are the group's); pages other than proof still read them | Open | | B3.1 |
+| F22 | Any signed-in visitor, a "try the sample" guest included, could queue an email to any outside address from Coversight's own sending address, with no limit (`POST /api/outbox`). No screen sends an address today, so this was reachable only by calling the route directly | Fixed | see log | `tests/mail-guard.test.ts` (6) |
+| F23 | `GET /api/jobs` gave every member, a one-room floor manager included, what each run found (billing totals, other rooms' counts) and the platform-wide cleanup counts | Fixed | see log | `tests/route-matrix.test.ts` "never what it found" |
+| F24 | No list of routes existed, so a new route with no sign-in check or role rule would ship unnoticed | Fixed | see log | `docs/release/routes.json`, `tests/route-matrix.test.ts` (9) |
+| F25 | A real group's room with no data of its own was still told (bell and email) what Sous, Trends, Week, the cross-room page and the agent crew "found", all of it read from sample structure | Fixed for notifications (interim) | see log | `tests/mail-guard.test.ts` "only sent about a room's own data" (2). The pages themselves still show sample-shaped numbers: B3.1 |
+| F26 | Lost rows under real concurrency: an entry's `created_at` defaulted to `now()`, the moment its transaction began, so a save that waited for the room's lock looked older than the save it waited for. "Newest entry" then named the wrong one and the next save merged against stale rows (8 people adding at once kept 3 rows). Invisible on the single-connection test database | Fixed | see log | `tests/postgres-race.test.ts` (6), run on PostgreSQL 16.15 with 12 connections, three runs in a row |
+| F27 | `vercel-build` runs `pnpm db:migrate` on every build, previews included. If the Preview environment's `DATABASE_URL` is the production database, any PR with a migration changes production before it is merged or reviewed. Not verifiable from the repo: asked the founder on 2026-12-01 to check Vercel's environment variables | Open (needs the founder) | | Safe setup: a separate Neon branch for Preview, or no database there. Then migrations run only from a release step the founder approves (B9.5) |
+
+## 5. Backlog, in the order it will be worked
+
+Each item: the invariant, where it lives, and the test that closes it.
+
+### Stage 1. Tenant and financial boundaries
+
+- [x] B1.1 Forecast cache isolation (F01, F02).
+- [x] B1.2 Proof verdict, guardrails, services, own data (F03 to F07).
+- [x] B1.4 Credits once, approval bound to month and totals (F08 to F10).
+- [x] B1.5 Policy writers on action keys (F11).
+- [x] B1.3a Route list: `docs/release/routes.json` names all 79 route methods with sign-in kind, roles and scope. `tests/route-matrix.test.ts` fails on an unlisted route or method, on a sixth route that answers without a session, on any session route that does not answer 401 with none, on a role the list leaves out not getting 403, and on a one-room person reading another room. (F24)
+- [ ] B1.3b Roles: add `accountant` and `regional` (additive enum migration) and move the per-service role checks into one permission registry and policy function. Add action keys and jobs to the machine-readable list. Per-route write tests across rooms (today the cross-room check covers reads; writes are covered service by service). Needs D4.
+- [ ] B1.6 Classify every `ACTION_KEYS` entry (preference, room data, work decision, policy, staffing approval, proof, pricing, finance); move queue, approvals and `service.night` behind typed commands; shrink `/api/actions` to settings and preferences.
+- [ ] B1.7 Output shaping audit: state, input save and undo replies, Staff, Daily, activity, notifications, exports and AI prompts per role; no invite tokens or credentials in normal responses.
+- [ ] B1.8 Invites bound to a verified matching email; last-owner protection inside the membership transaction; session revocation and offboarding; tenant switch clears browser state and discards late responses.
+- [ ] B1.9 SSO, MFA policy, provisioning. **Blocked** on an identity provider for staging (founder).
+
+### Stage 2. Forecast cache and data isolation (remaining)
+
+- [ ] B2.1 Direct tests for `covercastFor`: room check before cache, a save during compute wins, drop on save.
+- [ ] B2.2 Revision-keyed artifacts once input versions exist (B3.3): cross-instance staleness is currently bounded by the 10-minute limit.
+- [ ] B2.3 Response caching audit: every authenticated route `no-store` or private.
+
+### Stage 3. Manual inputs, canonical data, sample separation
+
+- [ ] B3.1 Real groups start empty (configuration and schemas only); demo data lives only in sample groups. Dry-run migration report for existing real groups (provenance, never numeric equality). Model and pages must render empty and partial rooms honestly. (F12, F21)
+  - [x] B3.1a Interim guard: `notify()` holds every figure-based note (`week`, `portfolio.*`, `trends.*`, `agent.*`, `sous.noticed`) for a real group's room until it holds an input, a POS day or a hand-entered day (`roomsWithOwnData`). Narrow on purpose: one own row lets notes through while most of the room is still sample-shaped. (F25)
+  - [x] B3.1a2 Interim label: a real group's room says "Sample numbers" (no data of its own) or "Partly sample numbers" (some) in the top bar, and in one line above the page on a phone, from `lib/data/own.js` `provenance()`. It never says a real room is all its own until B3.1b can prove it per kind. Checked in Chromium at 1440 and 390 wide against a local PostgreSQL: sample group, new real group, real group after one saved row; no page errors, no sideways scroll.
+  - [x] B3.1b Decision (founder, 2026-12-01): the engine first, then honest empty states page by page after PRs 92, 93, 95, 96 merge. No page file is edited for this before then.
+  - [x] B3.1c Engine, step 1: `lib/data/empty.js` `emptyRoom(profile)` is a room with the shape every reader expects and no numbers. `deriveRoom` and `deriveGroup` take it without a crash or a NaN: sums are 0, anything divided is null (`ratio`), no findings, plan, queue or alarms, every feed off, every area "Needs your data", and in a group its comparisons are null ("No data") so it is never ranked. No room is created blank yet, so nothing on screen changes. `tests/empty-room.test.js` (7); the sample's pinned figures did not move.
+  - [ ] B3.1d Engine, step 2 (next): a room with some of its own data, built on `emptyRoom` instead of a rescaled sample template. Read of `lib/data/apply.js` on 2026-12-01, what each kind needs on a blank base:
+    - Already additive on an empty room: `recipes` (new dishes), `invoices`, `counts`, `waste`, `exceptions` (team), `shifts`, `services`, `profile`.
+    - `channels`: only updates channels the room already has, so on a blank room the group's own channel rows are dropped. Must add them, with fee and packaging unknown (null) until entered; `channelStats` then reports sales and share, and contribution as unknown.
+    - `toast` and `days` history: written by position into the sample's 52 rows (`hist[length - 1 - ago]`), and `dayWeeks` drops any week past the template's length. On a blank room the rows must be created from the group's own weeks, in date order.
+    - Food cost: history rows take `net x anchor.foodRate` with a 0.3 fallback, and Toast dishes nobody has costed take the sample's food-cost rate (`costEstimated`). On a blank room both are unknown: `food` and `earned` are null until recipe costs exist, and every reader that adds them must treat null as unknown, not 0.
+    - `scaleToMenu` must never run for a room built on a blank base (it multiplies sample rows by the new menu's sales).
+    - `ds.matchedWeeks` are positions in the sample's history; a real room needs its matched weeks chosen from its own dated rows (same weekday mix, no holiday), or none.
+    - `provenance()` can then say per kind what is the room's own, and "all yours" when nothing sample-shaped is left.
+    - Test plan: for each kind alone and for the common sets (days only; days + recipes; Toast only; everything), derive the room and assert no number equals a sample figure, no NaN, and each stat is either computed from the entered rows (checked by hand in the test) or null.
+  - [ ] B3.1e Engine, step 3: every reader of a derived room outside the pages (`lib/ai/*`, `lib/data/page/*`, `server/page/*`, jobs) takes a blank or partial room: null-safe, and says what data is missing instead of a figure.
+  - [ ] B3.1f Pages: each page shows what it needs, in place (after the open page PRs merge).
+  - [ ] B3.1g `createOwnOrg` writes blank rooms; a dry-run report for existing real groups before any of their rows change (needs the founder's go-ahead).
+- [ ] B3.2 Manual weekly lever inputs marked as the room's own, so manual-only groups can run tests.
+- [x] B3.3 One transactional save: current pointer with a version, attempt table unique on (group, person, operation, key), expected version with 409 on stale replaces, audit and outbox event in the same transaction; undo and reset as new revisions; the linked-sheet job and Toast sync use the same path. (F13)
+- [ ] B3.3b Still owed on the save path: the page shows the colleague's change side by side on a 409 (today it says so, reloads their rows and keeps yours in the editor); surface the outbox backlog and dead events on System with an alert (B9.7).
+- [x] B3.3c Two-connection PostgreSQL race test for the save path and the outbox, wired into CI with a PostgreSQL 16 service; CI also applies every migration to a clean PostgreSQL. Found and fixed F26. The same file finalizes one month six times at once (one final invoice, one audit entry) and two later months at once after a reversal (one credit): the billing lock from F04 holds on real PostgreSQL.
+- [ ] B3.3d The same check for other "newest row wins" reads that order by a `now()` default (`actions.at`, `audit_log`): none sits behind a lock today, so none can be reordered the way F26 was, but the whole suite should run on PostgreSQL once (B9.3).
+- [ ] B3.4 Daily close path (net sales, guests, hours, labor cost, optional food cost) with source and status per field; time zone and business-day boundary per location; zero vs missing.
+- [ ] B3.5 Hydration: outage shows unavailable or the last authorized snapshot with its time; stale data cannot approve. (F15)
+- [ ] B3.6 Shared validation and bounds for paste, CSV, Excel and extracted rows; formula-injection safe exports.
+
+### Stage 4. One action workflow and staffing
+
+- [ ] B4.1 Shared action identity and state machine on the tasks table (typed fields, event history, expected version).
+- [ ] B4.2 Service decision snapshot from the server; Today reads the same snapshot.
+- [ ] B4.3 Approval re-checked on server truth; held with "what to enter" when data is stale.
+- [ ] B4.4 Meeting and Plan outcomes reference one action; reassign on access loss.
+
+### Stage 5. Proof (remaining)
+
+- [ ] B5.1 Registered measurement plan frozen at start; immutable result versions with observation revisions; replay test.
+- [ ] B5.2 Dry-run review of previously verified records (D5).
+- [ ] B5.3 Guardrail policy per lever (D1); services threshold (D2); billing eligibility by design (D3).
+- [ ] B5.4 Reverification that cannot read a guardrail pauses accrual (needs ledger events, B6.1).
+
+### Stage 6. Accounting
+
+- [ ] B6.1 Versioned ledger events; credit application table with a unique constraint; balances from one function.
+- [ ] B6.2 Monthly reconciliation with entered P&L totals; frozen package versions; named accountant approval.
+- [ ] B6.3 Separate reads from mutations on billing routes. (F20)
+- [ ] B6.4 Delivery: explicit "uncertain" state and reconcile before retry.
+
+### Stage 7. Page-by-page acceptance
+
+- [ ] B7.1 Route inventory reconciled with `lib/pages.js` and `app/`; versioned page acceptance matrix (`docs/release/pages.json`) with a test that fails when a route has no record.
+- [ ] B7.2 Per page: capabilities, roles, source of truth, states, and an automated check through the production entry point. Authenticated browser coverage on the built app with PostgreSQL.
+- [ ] B7.3 Designer handoff: staging preview scenarios, screen map, token map, presentation-change demonstration on Today, Service and Data.
+
+### Stage 8. Forecast evaluation and AI correctness
+
+- [ ] B8.1 Separate fitting, tuning, selection and final evaluation; persisted forecast issuances scored against later observations. (F19)
+- [ ] B8.2 Source-linked fact ids for Sous; bounded structured replies; per-tenant and per-actor quotas reserved atomically. (F18)
+
+### Stage 9. Scale, reliability, release
+
+- [ ] B9.1 SQL filters and pagination; current-pointer reads. (F14)
+- [ ] B9.2 Job queue with leases, retries, dead letters; cron only enqueues. (F16)
+- [ ] B9.3 CI on disposable PostgreSQL matching staging, with real migrations and two-connection concurrency tests. Started: CI has a PostgreSQL 16 service, applies every migration to it and runs `tests/postgres-race.test.ts` (saves, outbox, billing). Still owed: proof close and reversal, action saves, and the whole suite on PostgreSQL once.
+- [ ] B9.4 Load harness (10, 50, 100 locations; 50 users; 60-minute hold; 4-hour soak) and the thresholds in the brief. **Blocked** on a staging environment.
+- [ ] B9.5 Rollback and restore rehearsal. **Blocked** on a staging environment.
+- [ ] B9.6 Security headers, rate and size limits, CSP review.
+- [ ] B9.7 Metrics, alerts, runbook, ownership.
+
+## 6. Release scorecard
+
+Pass needs a check tied to the tested commit, migration and environment. Today nothing has run on staging, so no gate is Pass.
+
+| Gate | Status | What it waits on |
+|---|---|---|
+| Build and migrations | Fail | Upgrade-from-production-shape and rollback rehearsal not built (B9.3, B9.5) |
+| Tenant and roles | Fail (in progress) | Route list and deny-by-default guard in place (B1.3a); B1.3b, B1.6 to B1.8 and staging role journeys open |
+| Manual reliability | Fail (in progress) | Save path fixed (B3.3) and raced on real PostgreSQL (B3.3c); B3.1, B3.4, B3.5, B3.6 open |
+| Operator loop | Fail | Stage 4 |
+| Measurement | Fail (in progress) | F03 to F07 fixed; B5.1 to B5.4 open |
+| Finance | Fail (in progress) | F08 to F10 fixed; Stage 6 open |
+| AI and forecast | Fail | Stage 8 |
+| Reliability and scale | Blocked | Staging environment (founder); B9.x |
+| Customer readiness | Fail | B3.1, Stage 7 |
+| Backend completeness for every page | Fail | B7.1, B7.2 (0 of N pages recorded) |
+| Functional UI and designer handoff | Fail | B7.3 |
+
+**Release status: incomplete.** Pages at 100/100: 0.
+
+## 7. Progress log
+
+| Date | Work item | Status | Commit | Check | Result |
+|---|---|---|---|---|---|
+| 2026-11-30 | Baseline recorded | Done | `53b108a` | `pnpm test` | 880 of 881 pass (1 local timeout) |
+| 2026-11-30 | Full check on the stage 1 head | Done | branch head | `pnpm typecheck`, `pnpm test`, `pnpm build` | typecheck clean; 915 of 917 pass at the 5 s default, the 2 others (1 slow-machine timeout, 1 older test updated on purpose) pass on rerun with `--testTimeout=60000`; build ok |
+| 2026-11-30 | B1.1 forecast cache isolation | Done | `79d5802` | `vitest run tests/forecast-cache.test.ts tests/forecast.test.ts tests/covercast-v2.test.ts` | pass |
+| 2026-11-30 | B1.2 proof verdict | Done | `b08727b` | `vitest run tests/proof-verdict.test.ts tests/jobs.test.ts tests/pilot.test.js` | pass |
+| 2026-11-30 | B1.4 billing credits and approvals | Done | `702e466` | `vitest run tests/billing-credits.test.ts tests/billing.test.ts` | pass |
+| 2026-12-01 | B3.3c save path raced on real PostgreSQL; F26 found and fixed; CI gets a PostgreSQL service and a clean-database migration step | Done | see `git log` | `PG_TEST_URL=postgres://… pnpm exec vitest run tests/postgres-race.test.ts` on PostgreSQL 16.15 (local scratch database, not staging) | 6 pass, 3 runs; all 18 migrations applied to a clean database |
+| 2026-12-01 | B3.1c engine takes a room with no data; main (PR 97, Tables) merged in, one additive conflict in `server/toast-schema.ts` | Done | see `git log` | `PG_TEST_URL=… pnpm exec vitest run --testTimeout=60000` | 977 of 977 (77 files) |
+| 2026-12-01 | B3.1a2 provenance tag for real groups | Done | see `git log` | `vitest run tests/own.test.js` (4); Playwright at 1440x900 and 390x844 on a local scratch database | pass; founder chose "engine now, pages after open PRs" for B3.1b on 2026-12-01 |
+| 2026-12-01 | B3.1a figure-based notes held until a room has its own data | Done | see `git log` | `vitest run --testTimeout=60000 tests/mail-guard.test.ts tests/sous.test.ts tests/page-portfolio.test.ts` | 29 pass |
+| 2026-11-30 | B1.3a route list and deny-by-default guard; email sending guard; job run details | Done | see `git log` | `vitest run --testTimeout=120000 tests/route-matrix.test.ts tests/mail-guard.test.ts` | 15 pass |
+| 2026-11-30 | B3.3 one transactional save, outbox, error codes | Done | `edc0804` | `vitest run --testTimeout=60000 tests/input-save.test.ts` | 15 pass |
+| 2026-11-30 | B1.5 policy writers | Done | `40a1c2f` | `vitest run tests/policy-roles.test.ts` | pass |
+
+## 8. Migrations
+
+| Migration | What | Applied to production |
+|---|---|---|
+| `0016_numerous_mariko_yashida` | `test_windows.verdict`, `test_windows.verdict_reason` (nullable text, additive; old code ignores them) | No. Applies on the first deploy after merge |
+| `0017_orange_wraith` | New tables `input_heads`, `input_requests`, `events`; nullable `inputs.version`, `inputs.replaces_id`. Additive, no backfill: pointers are made on first use. Old code keeps working against the expanded schema (it ignores the new tables and columns), so the code can be rolled back with the schema in place | No. Applies on the first deploy after merge |
+
+## 9. Handoff note
+
+- **Branch:** `claude/project-thread-ufzkoo`, from `53b108a`.
+- **Done:** B1.1, B1.2, B1.3a, B1.4, B1.5, B3.1a, B3.1a2, B3.1c, B3.3, B3.3c with regression tests.
+- **Next change:** B3.1d, then B3.1e; after them the rest of B3.1 (real groups start empty) and B4.1 (one action state machine, reusing the lock, version and outbox pattern from B3.3).
+- **Known failing check:** none on CI settings. Locally a few forecast-heavy tests pass the 5 s default only on a fast machine; run with `--testTimeout=60000` as CI does.
+- **Waiting on the founder:** decisions D1 to D5; a staging environment with PostgreSQL (for B9.3 to B9.5); a staging identity provider (B1.9); the audit file with E01 to E14 to map against F01 to F26.
+- **Other open PRs touching nearby code:** 92 (Today), 93 (lever rebuilds), 95 (Menu), 96 (Service graphs), Tables rebuild. This branch changes `server/page/service.ts` (cache guard only) and `components/screens/pages/windows.jsx`, `accountant.jsx` (two small lines each); expect small merge fixes there.

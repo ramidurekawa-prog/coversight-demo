@@ -7,6 +7,8 @@
 // with mapToastDay (the same mapping the nightly sync stores), and paces them
 // against the same weekday on recent weeks from pos_days. A short in-memory
 // cache keeps a room's managers from hitting Toast on every refresh.
+import { onDataChange } from '../invalidate';
+import { dropForecastCache } from '../../lib/data/forecast/index.js';
 import { and, desc, eq, gte, inArray, lt } from 'drizzle-orm';
 import { z } from 'zod';
 
@@ -40,20 +42,39 @@ export const LIVE_TTL_MS = 120_000;
 const COMPARABLE_WEEKS = 4;
 const cache = new Map<string, { at: number; value: Live }>();
 const pulls = new Map<string, { at: number; date: string; m: { orders: Rows; time: Rows } }>();
-export function clearServiceCache() { cache.clear(); pulls.clear(); casts.clear(); }
+export function clearServiceCache() { cache.clear(); pulls.clear(); casts.clear(); castGen.clear(); }
 
 /** Covercast per room, kept 10 minutes: it's the slow part, and it only moves with the nightly sync or a new signal. */
 const CAST_TTL_MS = 600_000;
 const casts = new Map<string, { at: number; date: string; f: any }>();
 /** Today's Covercast for a room, or null (not enough history, or it failed: the old rules then run, never a made-up number). */
 export async function covercastFor(db: Db, v: V, roomId: string, date: string, now: Date, fetchImpl: Fetch) {
+  // The room check comes before the cache, so a kept forecast is never handed to someone the room isn't open to.
+  if (v.rooms && !v.rooms.includes(roomId)) return null;
   const k = `${v.orgId}:${roomId}`;
   const c = casts.get(k);
   if (c && now.getTime() - c.at < CAST_TTL_MS && c.date === date) return c.f;
+  // A save that lands while this is being worked out must win: only publish if nothing was dropped meanwhile.
+  const gen = castGen.get(k) ?? 0;
   let f = null;
   try { const r = await loadForecast(db, v, roomId, { now, fetchImpl, days: 2 }); f = r.forecast?.ready ? r.forecast : null; } catch { f = null; }
-  casts.set(k, { at: now.getTime(), date, f });
+  if ((castGen.get(k) ?? 0) === gen) {
+    casts.set(k, { at: now.getTime(), date, f });
+    if (casts.size > 200) casts.delete(casts.keys().next().value!);
+  }
   return f;
+}
+const castGen = new Map<string, number>();
+onDataChange((orgId, roomId) => { dropCasts(orgId, roomId); dropForecastCache(roomId ? `org:${orgId}:room:${roomId}` : undefined); });
+/**
+ * Forget the kept forecast for a room (or every room of a group) after its
+ * data changes: an input saved or undone, a signal, a correction. The next
+ * read works it out again from what is stored now.
+ */
+export function dropCasts(orgId: string, roomId?: string) {
+  for (const k of [...casts.keys()]) if (roomId ? k === `${orgId}:${roomId}` : k.startsWith(`${orgId}:`)) { casts.delete(k); castGen.set(k, (castGen.get(k) ?? 0) + 1); }
+  if (roomId) castGen.set(`${orgId}:${roomId}`, (castGen.get(`${orgId}:${roomId}`) ?? 0) + 1);
+  if (castGen.size > 2000) castGen.clear();
 }
 
 const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);

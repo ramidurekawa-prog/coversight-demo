@@ -33,7 +33,9 @@ describe('nightly detection', () => {
     await load(summary({}));
     const [res] = await runJob(db, 'detection', { orgId });
     expect(res!.ok).toBe(true);
-    const snaps = await db.select().from(snapshots).where(eq(snapshots.orgId, orgId));
+    // (The saved input's outbox event is worked on this run too, so Mise's own snapshots sit beside these.)
+    const detection = async () => (await db.select().from(snapshots).where(eq(snapshots.orgId, orgId))).filter((s) => s.kind === 'detection');
+    const snaps = await detection();
     expect(snaps.map((s) => s.roomId).sort()).toEqual(['berkeley', 'oakland', 'walnut']);
     const oak = snaps.find((s) => s.roomId === 'oakland')!.data as { own: boolean; dataEnd: string; levers: unknown[] };
     expect(oak.own).toBe(true);
@@ -42,7 +44,7 @@ describe('nightly detection', () => {
     expect((snaps.find((s) => s.roomId === 'walnut')!.data as { own: boolean }).own).toBe(false);
     // Running it again replaces, never duplicates.
     await runJob(db, 'detection', { orgId });
-    expect((await db.select().from(snapshots).where(eq(snapshots.orgId, orgId))).length).toBe(3);
+    expect((await detection()).length).toBe(3);
   });
 });
 
@@ -158,7 +160,7 @@ describe('job runs and cleanup', () => {
     const old = await createSampleOrg(db, { ownerId: 'g-old' });
     await createSampleOrg(db, { ownerId: 'g-new' });
     const res = await runCleanup(db, new Date('2026-11-10'));
-    expect(res).toEqual({ guests: 1, orgs: 1 });
+    expect(res).toEqual({ guests: 1, orgs: 1, attempts: 0, events: 0 });
     expect(await db.select().from(orgs).where(eq(orgs.id, old.id))).toEqual([]);
     expect((await db.select().from(orgs)).length).toBe(2); // the owner's and the new guest's
   });
