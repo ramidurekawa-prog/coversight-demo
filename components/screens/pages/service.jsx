@@ -201,7 +201,7 @@ function fromSampleLunch(lt, plan) {
  * What to do for a service: the headline (what and when), why, what happens if
  * you say yes, and the one cut it allows. Never more than one call.
  */
-function answerFor({ meal, plan, L, manual, isToday, nowMin, day, fences, own }) {
+function answerFor({ meal, plan, L, manual, isToday, nowMin, day, fences, own, mine = own }) {
   const M = MEALS[meal];
   const Day = dayOf(day);
   const usual = plan ? plan.hours.reduce((t, h) => t + h.covers, 0) : null;
@@ -216,7 +216,7 @@ function answerFor({ meal, plan, L, manual, isToday, nowMin, day, fences, own })
     : short ? { tone: 'warn', kicker, short: true, title: `Add ${short.need - Math.round(short.servers)} server${short.need - Math.round(short.servers) === 1 ? '' : 's'} for the ${clockLabel(short.hour * 60)} rush`, why: `Usually ${Math.round(short.servers)} on, and the busiest recent ${Day} needed ${short.need} at that hour.` }
     : { tone: 'good', kicker, blocked: !!plan.blocked, title: plan.blocked ? (plan.blocked.why === 'floor' ? `Keep at least ${meal === 'dinner' ? fences.minDinner : fences.minAny} servers on` : 'Keep everyone on') : `Keep ${Math.round(peak.servers)} servers on for the ${clockLabel(peak.hour * 60)} peak`, why: plan.blocked ? plan.blocked.text : plan.engine ? `Covercast expects ${usual} covers, and every hour needs the servers usually on.` : `Usually ${usual} covers. Every hour on recent ${Day}s used all its servers.` };
 
-  if (!plan && !L && !manual) return { tone: 'neutral', kicker: `${M.label} · no data yet`, title: `No ${M.label.toLowerCase()} history yet`, why: own ? `Needs Toast orders and time entries for ${M.label.toLowerCase()} on ${Day}s.` : `The sample group only has dinner. Pick Dinner to see the sample night.`, empty: own };
+  if (!plan && !L && !manual) return { tone: 'neutral', kicker: `${M.label} · no data yet`, title: `No ${M.label.toLowerCase()} history yet`, why: own ? `Needs Toast orders and time entries for ${M.label.toLowerCase()} on ${Day}s.` : mine ? `Add your past ${M.label.toLowerCase()}s by hour on the Data page, and this plans from your own ${Day}s.` : `The sample group only has dinner. Pick Dinner to see the sample night.`, empty: mine };
   if (!isToday) return planned(`${NAMES.brief} · ${M.label}, ${Day}`);
   if (L && after) return { tone: 'good', done: true, kicker: `${M.label} is done`, title: `${L.so} guests served`, why: `${pct(L.pace)[0].toUpperCase()}${pct(L.pace).slice(1)} ${refOf(L, Day)}${L.engine ? ` of ${Math.round(L.comp.reduce((t, c) => t + c, 0))}` : ''}.` };
   if (manual && after) return { tone: 'good', kicker: `${M.label} is done`, title: `${manual.covers} guests by your count`, why: manual.typical ? `A usual ${Day} has ${manual.typical} by ${clockLabel(clockMinutes(manual.at))}.` : 'Your count.' };
@@ -329,6 +329,8 @@ function CvService() {
   const own = !!CV_D.room.fromToast;
   // A room whose service history is typed on Data (guests and servers by hour): its own plan, no live feed, never the sample's scene.
   const handOwn = !own && !!CV_D.room.serviceOwn;
+  // The restaurant's own room, with or without Toast: it is never described as the sample.
+  const mine = own || !!CV_D.room.ownBase;
   const [view0, setView0] = useView();
   // A link from Today or Data names the service (?date=&meal=&back=). It wins over the remembered view until the manager picks another.
   const [link, setLink] = React.useState(/** @type {{ date: string|null, meal: string|null, back: string|null }|null} */ (null));
@@ -400,7 +402,7 @@ function CvService() {
   const L = lives[meal];
   const manual = manuals[meal];
   const wage = plan?.wage ?? null;
-  const answer = answerFor({ meal, plan, L, manual, isToday, nowMin, day, fences, own });
+  const answer = answerFor({ meal, plan, L, manual, isToday, nowMin, day, fences, own, mine });
   // Coversight's call on the hour charts is the same call as the page's answer: tonight's live send-home when
   // there is one (none while the live read says keep everyone), else the plan's usual spare hour.
   const callFrom = answer?.cut?.at != null ? Math.floor(answer.cut.at / 60) : isToday && L ? null : plan?.cutFrom ?? null;
@@ -667,9 +669,9 @@ function CvService() {
       { icon: 'Users', label: done ? 'Guests served' : 'Guests so far', value: L ? L.so : manual.covers, foot: L ? (done ? `${refWord} ${usualTotal}` : `${refWord} by now ${Math.round(L.cmp)}`) : manual.typical != null ? `usual by then ${manual.typical}` : 'your count', tone: L && Math.abs(L.pace) >= 15 ? 'warn' : '' },
       { icon: 'UserCheck', label: done ? 'Servers on' : 'Servers on now', value: on ?? '—', foot: need != null ? `${need} needed${done ? ' at the peak' : ''}${byRule ? ' · your minimum' : busier && !done ? ' if the pace settles' : ''}` : 'no clock-ins yet', tone: on != null && need != null ? (on < need ? 'bad' : on > need ? 'warn' : 'ok') : '' },
       tk ? { icon: 'Timer', label: 'Ticket time', value: tk.value, foot: `kitchen line ${num(tk.vs)} min`, tone: num(tk.value) > num(tk.vs) ? 'bad' : 'ok' }
-        : { icon: 'Timer', label: 'Ticket time', ...later('ticket', own ? 'Connect a kitchen display' : 'Sample: dinner only', own ? 'connect' : null) },
+        : { icon: 'Timer', label: 'Ticket time', ...later('ticket', mine ? 'Connect a kitchen display' : 'Sample: dinner only', own ? 'connect' : null) },
       tn ? { icon: 'Armchair', label: 'Table turn', value: tn.value, foot: `your limit ${num(tn.vs)} min`, tone: num(tn.value) > num(tn.vs) ? 'bad' : 'ok' }
-        : { icon: 'Armchair', label: 'Table turn', ...later('turn', own ? 'Comes with Toast table data' : 'Sample: dinner only', null) },
+        : { icon: 'Armchair', label: 'Table turn', ...later('turn', mine ? 'Comes with Toast table data' : 'Sample: dinner only', null) },
     ];
   })();
 
@@ -747,7 +749,7 @@ function CvService() {
               )}
             </div>
           ))}
-          {answer.empty && !showManual && <div className={s.heroActions}><Button className={s.cta} iconRight="ArrowRight" onClick={() => cv.go('inputs')}>Add Toast data</Button></div>}
+          {answer.empty && !showManual && <div className={s.heroActions}><Button className={s.cta} iconRight="ArrowRight" onClick={() => cv.go('inputs')}>{own ? 'Add Toast data' : 'Add past services'}</Button></div>}
         </div>
         {pf ? (
           <aside className={`${s.heroSide} ${s.pf}`} aria-label="The problem and the fix">
@@ -855,12 +857,12 @@ function CvService() {
               <thead><tr><th>Time</th><th>{L?.engine ? 'Forecast' : 'Usual'}</th><th>Served</th><th>Expected</th><th>Likely</th></tr></thead>
               <tbody>{slots.map((r) => <tr key={r.at} className={r.at === pick ? s.rowNow : ''} onClick={() => setSel(r.at)}><td>{r.label}</td><td>{r.usual}</td><td>{r.served ?? '—'}</td><td>{r.expected ?? '—'}</td><td>{r.low != null ? `${r.low}–${r.high}` : '—'}</td></tr>)}</tbody>
             </table><p className="cv-xs cv-faint">{L.source === 'sample' ? 'Sample night.' : L.engine ? 'Toast, against Covercast’s forecast.' : `Toast, against your last ${L.nights} ${dayOf(day)}s.`} Guests per 15 minutes. The likely range comes from how far off {L.engine ? 'Covercast' : 'this guess'} was on your own past days{L.calibrated ? '' : ', and is still learning'}.</p></div>
-          ) : <Note icon="Clock">The 15-minute view shows while {M.label.toLowerCase()} is live from Toast{own ? '' : ' (the sample has it for dinner today)'}. The hour-by-hour plan is under Hour by hour.</Note>)}
+          ) : <Note icon="Clock">The 15-minute view shows while {M.label.toLowerCase()} is live from Toast{mine ? '' : ' (the sample has it for dinner today)'}. The hour-by-hour plan is under Hour by hour.</Note>)}
           {view.detail === 'hours' && (rows.length ? (
             <div className={s.tableWrap}><table className="cv-table">
               <thead><tr><th>Hour</th><th>{plan?.engine ? 'Forecast' : 'Usual'}</th><th>{plan?.engine ? 'Likely up to' : 'Busiest'}</th><th>On</th><th>Needed</th><th>Spare / short</th><th>Per server</th></tr></thead>
               <tbody>{rows.map((r) => <tr key={r.hour} className={selHour === r.hour ? s.rowNow : ''} onClick={() => setSel(r.hour)}><td>{r.label}</td><td>{r.usual}</td><td>{r.busiest}</td><td>{r.servers}</td><td>{r.need}{r.byRule ? ' (your minimum)' : ''}</td><td>{r.spare ? `${r.spare} spare` : r.short ? `${r.short} short` : '—'}</td><td>{r.perServer ?? '—'}</td></tr>)}</tbody>
-            </table><p className="cv-xs cv-faint">{plan.engine ? `Covercast’s forecast for this ${dayOf(day)}; servers usually on from your last ${plan.weeks} ${dayOf(day)}s${own ? ' in Toast' : ' (sample)'}. “Needed” is sized to the top of Covercast’s likely range` : `Your last ${plan.weeks} ${dayOf(day)}s${own ? ' from Toast' : ' (sample)'}. “Needed” is sized for the busiest of them`} at your own {plan.rate.toFixed(1)} guests per server-hour, and never below your minimum.</p></div>
+            </table><p className="cv-xs cv-faint">{plan.engine ? `Covercast’s forecast for this ${dayOf(day)}; servers usually on from your last ${plan.weeks} ${dayOf(day)}s${own ? ' in Toast' : mine ? '' : ' (sample)'}. “Needed” is sized to the top of Covercast’s likely range` : `Your last ${plan.weeks} ${dayOf(day)}s${own ? ' from Toast' : mine ? ', as you entered them' : ' (sample)'}. “Needed” is sized for the busiest of them`} at your own {plan.rate.toFixed(1)} guests per server-hour, and never below your minimum.</p></div>
           ) : <Note icon="Clock">No {M.label.toLowerCase()} history for {dayOf(day)}s yet.</Note>)}
           {view.detail === 'rules' && (
             <div className={s.rules}>
@@ -886,7 +888,7 @@ function CvService() {
               {cut && impact != null ? (
                 <>
                   <span className={s.impact}>{cvMoney(impact)} <Claim k="est" /></span>
-                  <span className="cv-sm">{own && wage ? `1 server × ${hl} hour${hoursLeft === 1 ? '' : 's'} (${clockLabel(cut.at)} to close) × ${cvMoney(wage)} an hour, your blended wage from Toast time entries.` : 'Sample: 1 server from the send-home time to close, at the sample wage.'}</span>
+                  <span className="cv-sm">{own && wage ? `1 server × ${hl} hour${hoursLeft === 1 ? '' : 's'} (${clockLabel(cut.at)} to close) × ${cvMoney(wage)} an hour, your blended wage from Toast time entries.` : mine ? (wage ? `1 server × ${hl} hour${hoursLeft === 1 ? '' : 's'} (${clockLabel(cut.at)} to close) × ${cvMoney(wage)} an hour.` : '1 server from the send-home time to close.') : 'Sample: 1 server from the send-home time to close, at the sample wage.'}</span>
                   <span className="cv-xs cv-faint">Potential only. It’s never counted as saved until the change shows in Toast clock-ins.</span>
                 </>
               ) : (

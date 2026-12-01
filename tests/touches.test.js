@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { SEED } from '../lib/data/seed.js';
 import { deriveRoom } from '../lib/data/model.js';
 import { proofPlain, roomReason, scheduleFit, serviceChecks } from '../lib/data/touches.js';
+import { COUNTS, DAYS, ownRoom, TEAM } from './helpers/own-rooms.js';
 
 /* The quiet additions read the derived room and say nothing when there's nothing to say. */
 describe('touches', () => {
@@ -24,6 +25,20 @@ describe('touches', () => {
       expect(c.good).toBe(c.list.filter((x) => x.ok).length);
     }
     expect(serviceChecks(rooms[0]).list.find((x) => x.k === 'kept').ok).toBe(rooms[0].hist.marginMove >= 0);
+  });
+
+  test('a check with no data behind it is not shown, and never green', () => {
+    /* A new restaurant with nothing entered was told "4 of 4 checks green". */
+    expect(serviceChecks(ownRoom({}))).toMatchObject({ total: 0, good: 0 });
+    expect(serviceChecks(ownRoom({ days: DAYS.slice(0, 1) })).total).toBe(0);
+    /* Each check appears with its own data, and only then. */
+    expect(serviceChecks(ownRoom({ exceptions: TEAM })).list.map((x) => x.k)).toEqual(['giveaways']);
+    expect(serviceChecks(ownRoom({ counts: COUNTS })).list.map((x) => x.k)).toEqual(['usage']);
+    for (const kinds of [{}, { days: DAYS }, { exceptions: TEAM }, { counts: COUNTS }]) {
+      for (const x of serviceChecks(ownRoom(kinds)).list) expect(x.detail).not.toMatch(/Infinity|null|NaN|undefined/);
+    }
+    /* The sample keeps all four. */
+    expect(serviceChecks(rooms[0]).total).toBe(4);
   });
 
   test('schedule grade matches the idle and short hours', () => {

@@ -41,6 +41,9 @@ function useLocalNow(tz) {
  * server re-checks an approval with: the room, its fences, its tasks, its
  * saved inputs and (unless the history is typed by hand) Covercast.
  */
+/* One object for "this room has no entries": a fresh {} on every render made every effect and memo that depends on the entries run again each time (an endless redraw on a room with no data yet). */
+const NO_ENTRIES = Object.freeze({});
+
 export function useStaffingInputs() {
   const eng = useEngine();
   const room = CV_D.room;
@@ -49,7 +52,7 @@ export function useStaffingInputs() {
   const cc = useCovercast(room, CV_D.id, eng.mode === 'server', wantsCast);
   const clock = useLocalNow(room.tz);
   const tasks = (eng.tasks || []).filter((t) => t.roomId === CV_D.id);
-  const entries = eng.inputs?.[CV_D.id] || {};
+  const entries = eng.inputs?.[CV_D.id] || NO_ENTRIES;
   // The manager's own changes to the guests expected (a large party, an event): the call is worked out on them.
   const [adjust] = useSaved('staffing.adjust', null);
   return { room, fences, cc: wantsCast ? cc : null, tasks, entries, adjust, today: clock.date, nowMin: clock.minutes };

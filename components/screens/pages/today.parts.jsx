@@ -50,6 +50,7 @@ export const STATES = {
   delayed: { icon: 'TriangleAlert', label: 'Feed delayed', tone: 'warn' },
   ontrack: { icon: 'CircleCheck', label: 'On track', tone: 'good' },
   nodata: { icon: 'Inbox', label: 'No data yet', tone: 'mute' },
+  starting: { icon: 'Inbox', label: 'Getting started', tone: 'mute' },
   attention: { icon: 'CircleDot', label: 'Needs attention', tone: 'attn' },
 };
 
@@ -71,7 +72,7 @@ export function StateChip({ k, label, n, as = 'span', ...rest }) {
 export function Status({ brief, explain, period, now, sum, onFeeds, onCustomize, trial, todo = 0 }) {
   const calm = brief.tone === 'calm';
   /* An empty room is not on track: there is nothing yet to be on track with. */
-  const k = brief.nodata ? 'nodata' : calm ? 'ontrack' : sum.ready ? 'attention' : 'delayed';
+  const k = brief.starting ? 'starting' : brief.nodata ? 'nodata' : calm ? 'ontrack' : sum.ready ? 'attention' : 'delayed';
   return (
     <header className={s.status}>
       <div className={s.statusRow}>

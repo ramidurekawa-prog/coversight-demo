@@ -212,10 +212,13 @@ function Preview({ a }) {
           {a.moves.filter((m) => m.changed).slice(0, 4).map((m) => <MoveTile key={m.label} m={m} />)}
         </div>
       ) : <span className="cv-small cv-muted"><Icon name="Minus" size={13} style={{ verticalAlign: -2 }} /> No figure moves with these rows.</span>}
-      <div className="cv-row" style={{ gap: 8 }}>
-        <Pill tone="neutral" icon="Lock">{plural(a.frozen.length, 'verified saving')} stay{a.frozen.length === 1 ? 's' : ''} frozen</Pill>
-        <Claim k="book" />
-      </div>
+      {/* The pill counted the two frozen figures as "2 verified savings", even for a restaurant with none. */}
+      {a.frozen.some((m) => !m.zero) && (
+        <div className="cv-row" style={{ gap: 8 }}>
+          <Pill tone="neutral" icon="Lock">Verified savings stay frozen</Pill>
+          <Claim k="book" />
+        </div>
+      )}
       <details>
         <summary className="cv-small" style={{ cursor: 'pointer', fontWeight: 600 }}>Every figure, before and after</summary>
         <div className="cv-grid g2" style={{ alignItems: 'start', marginTop: 8 }}>

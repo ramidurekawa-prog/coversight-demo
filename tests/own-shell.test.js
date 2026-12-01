@@ -7,7 +7,10 @@ import { afterAll, describe, expect, it } from 'vitest';
 import * as C from '../components/screens/core.jsx';
 import { seriesFromDays } from '../lib/data/forecast/index.js';
 import { briefing } from '../lib/data/page/today-brief.js';
-import { SEED } from '../lib/data/seed.js';
+import { preview } from '../lib/data/ingest.js';
+import { deriveRoom } from '../lib/data/model.js';
+import { buildSeed, SEED } from '../lib/data/seed.js';
+import { readFileSync } from 'node:fs';
 import { brokenText, DAYS, OWN_SETS, ownDataset, ownRoom } from './helpers/own-rooms.js';
 
 afterAll(() => C.cvLoad(SEED, 'oakland'));
@@ -48,6 +51,46 @@ describe('Today on an empty room', () => {
   it('once days are entered, the usual headline is back', () => {
     expect(briefing(ownRoom({ days: DAYS }), opts).headline).not.toBe('No data yet.');
     expect(briefing(ownRoom({ days: DAYS }), opts).nodata).toBeFalsy();
+  });
+
+  it('a first day or two is "so far", never "on track": no week is complete yet', () => {
+    const one = briefing(ownRoom({ days: DAYS.slice(0, 1) }), opts);
+    expect(one).toMatchObject({ starting: true, nodata: true, headline: '1 day is in so far.' });
+    expect(briefing(ownRoom({ days: DAYS.slice(0, 3) }), opts).headline).toBe('3 days are in so far.');
+    expect(`${one.headline} ${one.line}`).not.toMatch(/on track|Nothing urgent/);
+    /* A full week in, and the sample, are not "starting". */
+    expect(briefing(ownRoom({ days: DAYS.slice(0, 5) }), opts).starting).toBeFalsy();
+    expect(briefing(deriveRoom(buildSeed(), 'oakland'), opts).starting).toBeFalsy();
+  });
+});
+
+describe('what a brand-new restaurant is told while entering data', () => {
+  it('the save review does not speak of verified savings when there are none', () => {
+    const own = preview(ownDataset({}), {}, 'oakland', 'days', DAYS.slice(0, 1));
+    expect(own.frozen.every((f) => f.zero)).toBe(true);
+    /* The sample has verified savings, so its pill stays. */
+    expect(preview(SEED, {}, 'oakland', 'recipes', [{ dish: 'Grilled Salmon', price: 28, cost: 13.2 }]).frozen.some((f) => !f.zero)).toBe(true);
+    const src = readFileSync(new URL('../components/screens/pages/inputs-editor.jsx', import.meta.url), 'utf8');
+    expect(src).toMatch(/a\.frozen\.some\(\(m\) => !m\.zero\)/);
+    expect(src).not.toMatch(/plural\(a\.frozen\.length, 'verified saving'\)/);
+  });
+
+  it('the entries of a room with none are one stable object, so the Data page does not redraw forever', () => {
+    /* `eng.inputs?.[room] || {}` made a new object every render; an effect that depended on it and set state looped ("Maximum update depth exceeded"). */
+    const src = readFileSync(new URL('../components/screens/staffing.jsx', import.meta.url), 'utf8');
+    expect(src).toMatch(/const entries = eng\.inputs\?\.\[CV_D\.id\] \|\| NO_ENTRIES;/);
+    expect(src).not.toMatch(/eng\.inputs\?\.\[CV_D\.id\] \|\| \{\}/);
+  });
+
+  it('Service never calls a restaurant\'s own room the sample', () => {
+    const src = readFileSync(new URL('../components/screens/pages/service.jsx', import.meta.url), 'utf8');
+    expect(src).toMatch(/const mine = own \|\| !!CV_D\.room\.ownBase;/);
+    /* Every sentence that says "sample" is chosen by `mine` (or by the reading's own source), never by "no Toast". */
+    const lines = src.split('\n').filter((l) => /['`( ]Sample[: ]|\(sample\)|sample group only|the sample has it/.test(l) && !/^\s*(\/\/|\*|\/\*)/.test(l) && !/source === 'sample'/.test(l)
+      /* The sample's fixed scene (fromSample) is only built from the seed's own `room.service`, which a restaurant's room never has. */
+      && !/note: 'Sample: check the floor plan\.'/.test(l));
+    expect(lines.length).toBeGreaterThan(3);
+    for (const l of lines) expect(l, l.trim().slice(0, 80)).toMatch(/\bmine\b/);
   });
 });
 
