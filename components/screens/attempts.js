@@ -3,10 +3,13 @@
 // "latest attempt 3:12 pm didn't save" next to the last data that did.
 // Storage can be unavailable (private window, blocked site data): it then
 // lasts for this page load only.
+import { storageClaimed } from '../../lib/client/tenant-storage.js';
+
 const KEY = 'cv-input-attempts';
 const memory = {};
 
 function readAll() {
+  if (!storageClaimed()) return {}; // not yet known whose browser data this is
   try { return JSON.parse(window.localStorage.getItem(KEY) || '{}') || {}; } catch { return memory; }
 }
 
@@ -29,6 +32,7 @@ export function recordAttempt(room, kind, rec) {
 const DRAFT = 'cv-input-draft';
 /** @returns {{ at: string, mode: string, rows?: any[], csv?: string, ctx?: string|null } | null} */
 export function readDraft(room, kind) {
+  if (!storageClaimed()) return null;
   try { return JSON.parse(window.localStorage.getItem(`${DRAFT}:${room}:${kind}`) || 'null'); } catch { return memory[`draft:${room}:${kind}`] || null; }
 }
 export function saveDraft(room, kind, draft) {

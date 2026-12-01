@@ -522,7 +522,7 @@ function AppShell({ children }) {
   // Restore a viewer's room and inputs before first paint; the inline head
   // script hides the sample room until this has run, so nothing flashes.
   React.useLayoutEffect(() => {
-    engine.hydrate().finally(() => document.documentElement.classList.remove('cv-pending'));
+    engine.hydrate().finally(() => document.documentElement.classList.remove('cv-pending', 'cv-slow'));
   }, []);
 
   // Each screen opens at the top, like a new page.
@@ -650,7 +650,8 @@ function AppShell({ children }) {
           eng={eng}
           onClose={() => setApproval(null)}
           onConfirm={(id) => {
-            engine.act('approvals', { ...(engine.saved('approvals') || {}), [id]: { at: new Date().toISOString() } }, { summary: `${cvApproval(id).title}: approved` });
+            // Refused when this screen's last refresh failed: nothing is approved, the reason shows as a notice and the data reloads.
+            if (engine.act('approvals', { ...(engine.saved('approvals') || {}), [id]: { at: new Date().toISOString() } }, { summary: `${cvApproval(id).title}: approved` }) === false) return false;
             approval.onOk && approval.onOk();
             void engine.createTask(id, cvApproval(id));
             showToast(`${cvApproval(id).title}: approved. The steps are on Today under "Being handled".`);
