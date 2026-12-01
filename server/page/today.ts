@@ -65,7 +65,7 @@ async function context(db: Db, v: V, room: string, now: Date) {
   const cc = wantsCast ? await covercastFor(db, v, room, today, now, fetch) : null;
   const staffing = staffingCards(d.room, { today, nowMin: localNow(now, tz).minutes, fences, cc, tasks: roomTasks, entries: loaded.ds.inputs?.[room] ?? {} });
   const cards: Card[] = todayCards(d, { today, testing: running.map((w) => w.lever), dismissed: dismissed ?? {}, tasks: roomTasks, staffing });
-  return { own: !!d.room.fromToast, sample: !!loaded.org.sample, tz, today, through: dataEnd(d.room) as string, stored, cards };
+  return { own: !!(d.room.fromToast || d.room.ownBase), sample: !!loaded.org.sample, tz, today, through: dataEnd(d.room) as string, stored, cards };
 }
 
 /** Who did what on this room's queue since the start of its day, oldest first. */

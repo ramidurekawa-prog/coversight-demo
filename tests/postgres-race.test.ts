@@ -14,11 +14,12 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setDb, type Db } from '../server/db/client';
 import { saveAction } from '../server/actions';
 import { draftInvoice, finalizeInvoice } from '../server/billing';
-import { auditLog, events, inputHeads, inputRequests, inputs, invoices, schema, testWindows, users } from '../server/db/schema';
+import { auditLog, events, inputHeads, inputRequests, inputs, invoices, memberships, schema, tasks, testWindows, users } from '../server/db/schema';
 import { drainEvents, type Handler } from '../server/events';
 import { createSampleOrg } from '../server/org';
 import { commitChecked } from '../server/page/inputs';
-import { createOwnOrg } from '../server/team';
+import { createTask, updateTask } from '../server/tasks';
+import { createOwnOrg, removeMember, updateMember } from '../server/team';
 
 const url = process.env.PG_TEST_URL;
 const ITEMS = ['Salmon fillet', 'Romaine hearts', 'Ribeye, choice', 'Chicken, whole'];
@@ -59,6 +60,36 @@ describe.skipIf(!url)('real PostgreSQL, many connections at once', () => {
     expect(head).toMatchObject({ version: 1 });
     expect(await count(events, eq(events.orgId, orgId))).toBe(1);
   }, 120_000);
+
+  it('two managers act on one task at the same moment (Done and Cancel): one wins, the other is refused, and the log shows one move', async () => {
+    for (let i = 0; i < 6; i++) {
+      const t = await createTask(db, who(people[0]!), { roomId: 'oakland', approvalId: `race-${i}-${randomUUID().slice(0, 8)}`, title: 'Require a reason code', system: 'Toast', diff: [['Void after send', 'Server can void', 'Manager only']] });
+      const res = await Promise.allSettled([updateTask(db, who(people[0]!), t.id, 'done', { was: 'open' }), updateTask(db, who(people[1]!), t.id, 'cancel', { was: 'open' })]);
+      expect(res.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+      const lost = res.find((r) => r.status === 'rejected') as PromiseRejectedResult;
+      expect(lost.reason.name).toBe('ConflictError');
+      const [row] = await db.select().from(tasks).where(eq(tasks.id, t.id));
+      const moves = (await db.select().from(auditLog).where(eq(auditLog.orgId, orgId))).filter((a) => (a.detail as { id?: string })?.id === t.id && a.action !== 'task.created');
+      expect(moves).toHaveLength(1);
+      expect((moves[0]!.detail as { to: string }).to).toBe(row!.status);
+    }
+  }, 60_000);
+
+  it('two owners remove or demote each other at the same moment: the group always keeps an owner', async () => {
+    for (let i = 0; i < 6; i++) {
+      const [a, b] = [`own-a-${randomUUID()}`, `own-b-${randomUUID()}`];
+      await db.insert(users).values([{ id: a, name: 'A', email: `${a}@example.com` }, { id: b, name: 'B', email: `${b}@example.com` }]);
+      const g = await createOwnOrg(db, a, { name: `Two owners ${i}`, rooms: [{ name: 'Room', seats: 40 }] }, { blank: true });
+      await db.insert(memberships).values({ orgId: g.id, userId: b, role: 'owner', rooms: null });
+      const as = (userId: string) => ({ orgId: g.id, userId, role: 'owner' as const, rooms: null });
+      const res = await Promise.allSettled(i % 2
+        ? [removeMember(db, as(a), b), removeMember(db, as(b), a)]
+        : [updateMember(db, as(a), b, { role: 'admin' }), updateMember(db, as(b), a, { role: 'admin' })]);
+      expect(res.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+      const owners = (await db.select().from(memberships).where(eq(memberships.orgId, g.id))).filter((m) => m.role === 'owner');
+      expect(owners).toHaveLength(1);
+    }
+  }, 60_000);
 
   it('one save sent eight times at once (a retry storm): stored once, the rest get the first result', async () => {
     const attempt = `storm-${randomUUID().slice(0, 8)}`;

@@ -31,9 +31,10 @@ describe('a room with no data of its own', () => {
     expect(numbers(d).filter(([, n]) => !Number.isFinite(n))).toEqual([]);
   });
 
-  it('has no money and no rates: sums are 0, anything divided is null', () => {
+  it('has no money and no rates: sums are 0, unknown costs and anything divided are null', () => {
     const d = deriveRoom(withBlank(), 'oakland');
-    expect(d.week).toMatchObject({ gross: 0, net: 0, food: 0, labour: 0, earned: 0, marginPerCover: null, foodRate: null, labourRate: null });
+    // Sales sum to 0; costs nobody entered are unknown (null), never 0.
+    expect(d.week).toMatchObject({ gross: 0, net: 0, food: null, labour: null, earned: null, marginPerCover: null, foodRate: null, labourRate: null });
     expect(d.menu).toMatchObject({ menu: [], cmUnweighted: null, cmWeighted: null, units: 0 });
     expect(d.hist).toEqual({ rows: [], matchedMean: null, marginMove: null });
     expect(d.chan.deliveryShare).toBeNull();

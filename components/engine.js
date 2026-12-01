@@ -1,5 +1,7 @@
 'use client';
 
+import { noBackend } from '../lib/client/backend.js';
+import { taskMove } from '../lib/data/task-state.js';
 import * as React from 'react';
 
 import { applyInputs, KIND_LABEL } from '../lib/data/apply';
@@ -85,7 +87,15 @@ function reload() {
     console.error('Coversight: could not apply inputs, showing the data without them', err);
     state = { ...state, inputs: {}, notice: 'Some entered data couldn’t be applied, so it’s hidden for now.' };
     if (state.mode === 'local') clearSaved();
-    cvLoad(state.base, state.base.rooms[state.room] ? state.room : Object.keys(state.base.rooms)[0]);
+    try {
+      cvLoad(state.base, state.base.rooms[state.room] ? state.room : Object.keys(state.base.rooms)[0]);
+      state = { ...state, failed: false };
+    } catch (err2) {
+      /* This group's data cannot be read at all. What is on screen is then whatever was loaded before (at first
+         load, the sample), and it must never pass for this group's numbers: the shell shows a message instead. */
+      console.error('Coversight: could not read this group’s data', err2);
+      state = { ...state, failed: true, notice: null };
+    }
   }
   state = { ...state, version: state.version + 1 };
   emit();
@@ -96,7 +106,7 @@ const stamp = () => new Date().toLocaleString('en-US', { month: 'short', day: 'n
 async function api(path, init) {
   const res = await fetch(path, { credentials: 'same-origin', headers: { 'content-type': 'application/json' }, ...init });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(body.error || `Request failed (${res.status})`), { status: res.status });
+  if (!res.ok) throw Object.assign(new Error(body.error || `Request failed (${res.status})`), { status: res.status, code: body.code });
   return body;
 }
 
@@ -132,8 +142,13 @@ export const engine = {
       }
       // Signed in already and a refresh failed (offline, server down): keep what's on screen, say how old it is, offer a retry.
       if (state.mode === 'server') { state = { ...state, refresh: { failedAt: Date.now(), error: err.message || 'No connection', syncedAt: state.refresh?.syncedAt ?? null } }; emit(); return; }
-      // No backend (404 on a static host, 503 with no database, or offline).
-      hydrateLocal();
+      // No backend at all (404 on a static host, or the server says no database is connected): the browser-only demo.
+      if (noBackend(err)) { hydrateLocal(); return; }
+      /* The backend is there and the load failed (outage, server error, dropped connection). The sample must never
+         stand in for a group's own numbers, so nothing is shown and the shell says the data could not be loaded. */
+      console.error('Coversight: could not load from the server', err?.status ?? '', err?.message ?? '');
+      state = { ...state, failed: true, notice: null };
+      emit();
       return;
     }
     const saved = sanitizeSaved(savedRoom() || {}, body.base) || {};
@@ -274,11 +289,21 @@ export const engine = {
   /** done | reopen | cancel */
   taskAction(id, action) {
     if (state.mode === 'server') {
-      return api(`/api/tasks/${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify({ action }) })
+      /* `was` is the status on this screen: if someone else moved the task since, the server refuses and the list is reloaded. */
+      const was = state.tasks.find((t) => t.id === id)?.status;
+      return api(`/api/tasks/${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify({ action, ...(was ? { was } : {}) }) })
         .then((b) => { state = { ...state, tasks: b.tasks }; emit(); return b.task; })
-        .catch((err) => { state = { ...state, notice: `Couldn’t update the task: ${err.message}` }; emit(); return null; });
+        .catch((err) => {
+          state = { ...state, notice: `Couldn’t update the task: ${err.message}` }; emit();
+          if (err.status === 409) api('/api/tasks').then((b) => { state = { ...state, tasks: b.tasks || [] }; emit(); }).catch(() => { /* the next load brings it */ });
+          return null;
+        });
     }
-    const status = action === 'done' ? 'done' : action === 'reopen' ? 'open' : 'cancelled';
+    /* The browser-only demo makes the same moves the server allows (lib/data/task-state.js), and no others. */
+    const now = state.tasks.find((t) => t.id === id);
+    const move = now ? taskMove(now.status, action) : { ok: false, why: 'That task is gone.' };
+    if (!move.ok) { state = { ...state, notice: `Couldn’t update the task: ${move.why}` }; emit(); return Promise.resolve(null); }
+    const status = move.to;
     state = { ...state, tasks: state.tasks.map((t) => (t.id === id ? { ...t, status, ...(action === 'done' ? { doneAt: new Date().toISOString() } : {}) } : t)) };
     persist(); emit();
     return Promise.resolve(state.tasks.find((t) => t.id === id));
