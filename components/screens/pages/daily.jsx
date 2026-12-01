@@ -311,13 +311,17 @@ function CvDaily() {
         </div>
       );
     }
+    /* Days typed on the Data page are held, but this page reads Toast's detail (hours, checks, dishes): say so, never "no days". */
+    const typed = (CV_D.inputs?.days?.rows || []).filter((r) => r.sales != null).length;
     return (
       <div className="cv-page wide">
         {head()}
         <div className="cv-empty">
           <span className="ico"><Icon name="CalendarDays" size={22} /></span>
-          <span className="cv-h4">No days for {CV_ROOM.name} yet</span>
-          <span className="cv-small cv-muted" style={{ maxWidth: '52ch' }}>Its days show here once its Toast data is in, 13 weeks back the first time. Coversight never fills in days it wasn’t given.</span>
+          <span className="cv-h4">{typed ? `The ${typed === 1 ? 'day' : `${typed} days`} you typed ${typed === 1 ? 'is' : 'are'} saved` : `No days for ${CV_ROOM.name} yet`}</span>
+          <span className="cv-small cv-muted" style={{ maxWidth: '52ch' }}>{typed
+            ? 'This page shows a day hour by hour, check by check and dish by dish, which comes from Toast. Your typed days are on the Data page and count toward Today and This Week.'
+            : 'Its days show here once its Toast data is in, 13 weeks back the first time. Coversight never fills in days it wasn’t given.'}</span>
         </div>
       </div>
     );

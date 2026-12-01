@@ -114,6 +114,19 @@ The founder shared an outside review of main at `eb6666e` (62/100 for a manual-f
 - **F37 Every real result is before/after today.** `runProof` in `server/proof.ts` calls `windowState` without `controls`, and nothing on the server writes a checkpoint's `controlDelta`; only the sample seed has them. The levers do name a comparison inside the room (`controlNote` in `lib/data/levers.js`: other roles, other days, the rest of the menu), but it is not measured. With D3 decided as show-only, no real result is billable until that comparison is measured (B5.3a), and the founder was told so on 2026-12-01.
 - **F36 The public demo URL has no database (as reported by the review; not re-checked from here).** Its health route answered `database: not configured`, so that address runs the browser-only sample. The founder said Preview uses the production database (F27), so which address is the database-backed one, and which one clients get, needs the founder's answer.
 
+### From walking the manual loop in a browser, 2026-12-01
+
+A blank group (`OWN_DATA_GROUPS=1`, local database), Data page: enter a day, correct it, enter two more, then read Today, Service and Day by day, at 1440 and 390 wide. Entering, correcting (the review says "1 value you're changing") and adding days all save and are kept. What was wrong:
+
+- **F38 (fixed, no migration) The Data page redrew forever on a room with no entries.** `useStaffingInputs` returned a new `{}` each render, and an effect that depended on it set state ("Maximum update depth exceeded"). Now one stable empty object.
+- **F39 (fixed) "4 of 4 checks green" with nothing checked.** `serviceChecks` in `lib/data/touches.js` passed every check a blank room had no data for ("Slowest hour -Infinity min"). A check now exists only when its data does.
+- **F40 (fixed) "Everything looks on track" after one typed day.** Today now says how many days are in until a week is complete; the top bar's "Data up to date" waits for the same.
+- **F41 (fixed) "2 verified savings stay frozen" on the save review for a group with none.** The pill counted the two frozen figures. It now shows only when there is a verified amount.
+- **F42 (fixed) Service described a restaurant's own room as the sample** and ran it on the sample's fixed 7:15 pm clock.
+- **F43 (open) A day typed by hand does not show on Day by day.** That page reads `daily_days` (Toast sync or export) only. Its empty state now says the typed days are saved and where they count. Showing them needs the page to take days with no guests, discounts or hours without printing zeros: its own change.
+- **F44 (open, wording) The save review names a week by its raw start date** ("the week of 2026-11-25"), and the week is the seven days ending on the latest day entered, not a calendar week.
+- **F45 (fixed) Sous on Data suggested "Fill in 27 missing days"** to a restaurant that started today. `dataChecks` in `lib/ai/loop.js` now counts gaps only from the first day on file.
+
 ## 5. Backlog, in the order it will be worked
 
 Each item: the invariant, where it lives, and the test that closes it.
@@ -269,6 +282,7 @@ Pass needs a check tied to the tested commit, migration and environment. Today n
 
 | Date | Work item | Status | Commit | Check | Result |
 |---|---|---|---|---|---|
+| 2026-12-01 | Manual loop walked in a browser on a blank group; F38 to F42 and F45 fixed, F43 and F44 recorded | Done | see `git log` | Playwright at 1440x900 and 390x844 on a local database; `vitest run tests/touches.test.js tests/own-shell.test.js`; full suite, `tsc --noEmit`, `pnpm build` | 1133 of 1133 (89 files) before F45, then its 4 files (116) pass; typecheck clean; build ok |
 | 2026-11-30 | Baseline recorded | Done | `53b108a` | `pnpm test` | 880 of 881 pass (1 local timeout) |
 | 2026-11-30 | Full check on the stage 1 head | Done | branch head | `pnpm typecheck`, `pnpm test`, `pnpm build` | typecheck clean; 915 of 917 pass at the 5 s default, the 2 others (1 slow-machine timeout, 1 older test updated on purpose) pass on rerun with `--testTimeout=60000`; build ok |
 | 2026-11-30 | B1.1 forecast cache isolation | Done | `79d5802` | `vitest run tests/forecast-cache.test.ts tests/forecast.test.ts tests/covercast-v2.test.ts` | pass |

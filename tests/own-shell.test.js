@@ -82,9 +82,18 @@ describe('what a brand-new restaurant is told while entering data', () => {
     expect(src).not.toMatch(/eng\.inputs\?\.\[CV_D\.id\] \|\| \{\}/);
   });
 
+  it('the top bar does not say "Data up to date" before a first week is in', () => {
+    const src = readFileSync(new URL('../components/shell.jsx', import.meta.url), 'utf8');
+    expect(src).toMatch(/staleCount === 0 && !CV_D\.room\?\.blank && !\(CV_D\.room\?\.ownBase && !CV_D\.week\?\.netKnown\) && \(/);
+    expect(ownRoom({ days: DAYS.slice(0, 1) }).week.netKnown).toBe(false);
+    expect(ownRoom({ days: DAYS }).week.netKnown).toBe(true);
+  });
+
   it('Service never calls a restaurant\'s own room the sample', () => {
     const src = readFileSync(new URL('../components/screens/pages/service.jsx', import.meta.url), 'utf8');
     expect(src).toMatch(/const mine = own \|\| !!CV_D\.room\.ownBase;/);
+    /* Nor runs it on the sample's fixed 7:15 pm: its clock is the real one. */
+    expect(src).toMatch(/: mine \? localNow\(new Date\(\), CV_D\.room\.tz\) : \{ date: CV_NOW\.iso,/);
     /* Every sentence that says "sample" is chosen by `mine` (or by the reading's own source), never by "no Toast". */
     const lines = src.split('\n').filter((l) => /['`( ]Sample[: ]|\(sample\)|sample group only|the sample has it/.test(l) && !/^\s*(\/\/|\*|\/\*)/.test(l) && !/source === 'sample'/.test(l)
       /* The sample's fixed scene (fromSample) is only built from the seed's own `room.service`, which a restaurant's room never has. */

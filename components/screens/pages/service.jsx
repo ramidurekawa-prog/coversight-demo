@@ -354,10 +354,10 @@ function CvService() {
   const role = view.role ?? myRole;
   const fences = fencesOf(fencesSaved);
 
-  // The clock: the room's own when Toast answered, the sample's fixed evening, else this device's.
+  // The clock: the room's own when Toast answered; this device's for a restaurant's own room; the sample's fixed evening only for the sample.
   const clock = own
     ? (live?.dinner?.date ? { date: live.dinner.date, day: live.dinner.day, minutes: live.dinner.nowMin } : localNow(new Date()))
-    : handOwn ? localNow(new Date(), CV_D.room.tz) : { date: CV_NOW.iso, day: dayOfDate(CV_NOW.iso), minutes: clockMinutes(CV_NOW.time) ?? 19 * 60 + 15 };
+    : mine ? localNow(new Date(), CV_D.room.tz) : { date: CV_NOW.iso, day: dayOfDate(CV_NOW.iso), minutes: clockMinutes(CV_NOW.time) ?? 19 * 60 + 15 };
   const date = view.when === 'today' ? clock.date : view.when === 'tomorrow' ? addDays(clock.date, 1) : /^\d{4}-\d{2}-\d{2}$/.test(view.when) ? view.when : clock.date;
   const isToday = date === clock.date;
   const day = dayOfDate(date);
