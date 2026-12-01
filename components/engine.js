@@ -1,6 +1,6 @@
 'use client';
 
-import { noBackend } from '../lib/client/backend.js';
+import { noBackend, staleRefusal } from '../lib/client/backend.js';
 import { taskMove } from '../lib/data/task-state.js';
 import * as React from 'react';
 
@@ -244,6 +244,11 @@ export const engine = {
    * refused write rolls back to the last saved value with a notice. Doesn't
    * re-derive figures, so screens keep their local state. */
   act(key, value, { room = state.room, summary = '' } = {}) {
+    /* An approval from a screen whose refresh failed is not recorded: reload first, approve what is true now. */
+    if (key === 'approvals' && state.mode === 'server') {
+      const stale = staleRefusal(state.refresh);
+      if (stale) { state = { ...state, notice: stale }; emit(); void engine.hydrate(); return false; }
+    }
     const slot = `${room}/${key}`;
     if (!pending.has(slot)) pending.set(slot, { confirmed: state.actions[room]?.[key], timer: null });
     const p = pending.get(slot);
@@ -269,6 +274,14 @@ export const engine = {
   createTask(approvalId, a, roomId = state.room) {
     const payload = { roomId, approvalId, title: a.title, system: a.system, diff: (a.diff || []).map((row) => row.map((c) => String(c).slice(0, 120))) };
     if (state.mode === 'server') {
+      /* The last refresh failed, so this screen is old: refuse here, reload, and let the person approve what is true now. */
+      const stale = staleRefusal(state.refresh);
+      if (stale) {
+        if (typeof a.onError === 'function') a.onError(stale); else state = { ...state, notice: stale };
+        emit();
+        void engine.hydrate();
+        return Promise.resolve(null);
+      }
       return api('/api/tasks', { method: 'POST', body: JSON.stringify(payload) })
         .then((b) => { state = { ...state, tasks: b.tasks }; emit(); return b.task; })
         .catch((err) => {

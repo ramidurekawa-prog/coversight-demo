@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import { noBackend } from '../lib/client/backend.js';
+import { noBackend, staleRefusal } from '../lib/client/backend.js';
 
 describe('when the first load fails', () => {
   it('falls back to the browser demo only when there is no backend', () => {
@@ -31,5 +31,44 @@ describe('when the first load fails', () => {
   it('the server names "no database" so the browser can tell it from an outage', () => {
     const src = readFileSync(new URL('../server/session.ts', import.meta.url), 'utf8');
     expect(src).toMatch(/NoDatabaseError[^\n]+code: 'unavailable'[^\n]+status: 503/);
+  });
+});
+
+describe('a screen whose refresh failed', () => {
+  it('is current when the last refresh worked', () => {
+    expect(staleRefusal({ failedAt: null, error: null, syncedAt: Date.now() })).toBeNull();
+    expect(staleRefusal(undefined)).toBeNull();
+    expect(staleRefusal(null)).toBeNull();
+  });
+
+  it('refuses, says how old the numbers are and that nothing was approved', () => {
+    const msg = staleRefusal({ failedAt: Date.now(), syncedAt: new Date(2026, 11, 1, 15, 5).getTime() });
+    expect(msg).toMatch(/3:05 PM/);
+    expect(msg).toMatch(/Nothing was approved/);
+    expect(staleRefusal({ failedAt: Date.now(), syncedAt: null })).toMatch(/out of date/);
+  });
+
+  it('the engine refuses an approval from it before anything is sent', () => {
+    const src = readFileSync(new URL('../components/engine.js', import.meta.url), 'utf8');
+    const create = src.slice(src.indexOf('createTask(approvalId'), src.indexOf('taskAction(id, action)'));
+    const gate = create.indexOf('staleRefusal(state.refresh)');
+    const send = create.indexOf("api('/api/tasks'");
+    expect(gate).toBeGreaterThan(-1);
+    expect(send).toBeGreaterThan(gate);
+    expect(create.slice(gate, send)).toMatch(/return Promise\.resolve\(null\)/);
+    // The approvals record is held the same way, before the screen or the server hears of it.
+    const act = src.slice(src.indexOf('act(key, value'), src.indexOf('createTask(approvalId'));
+    const held = act.indexOf('staleRefusal(state.refresh)');
+    expect(held).toBeGreaterThan(-1);
+    expect(act.indexOf('state.actions[room]')).toBeGreaterThan(held);
+    expect(act.slice(0, held)).toMatch(/key === 'approvals'/);
+    // The shell must not say "approved" or open a task after a refusal.
+    const shell = readFileSync(new URL('../components/screens/../shell.jsx', import.meta.url), 'utf8');
+    const confirm = shell.slice(shell.indexOf('onConfirm={(id) => {'));
+    expect(confirm.indexOf("=== false) return false;")).toBeGreaterThan(-1);
+    expect(confirm.indexOf('engine.createTask(id')).toBeGreaterThan(confirm.indexOf("=== false) return false;"));
+    // And the approval sheet closes instead of showing its "approved" step.
+    const core = readFileSync(new URL('../components/screens/core.jsx', import.meta.url), 'utf8');
+    expect(core).toMatch(/if \(onConfirm && onConfirm\(id\) === false\) \{ onClose\(\); return; \} setStep\("done"\);/);
   });
 });

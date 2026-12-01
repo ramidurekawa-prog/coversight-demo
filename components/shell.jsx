@@ -650,7 +650,8 @@ function AppShell({ children }) {
           eng={eng}
           onClose={() => setApproval(null)}
           onConfirm={(id) => {
-            engine.act('approvals', { ...(engine.saved('approvals') || {}), [id]: { at: new Date().toISOString() } }, { summary: `${cvApproval(id).title}: approved` });
+            // Refused when this screen's last refresh failed: nothing is approved, the reason shows as a notice and the data reloads.
+            if (engine.act('approvals', { ...(engine.saved('approvals') || {}), [id]: { at: new Date().toISOString() } }, { summary: `${cvApproval(id).title}: approved` }) === false) return false;
             approval.onOk && approval.onOk();
             void engine.createTask(id, cvApproval(id));
             showToast(`${cvApproval(id).title}: approved. The steps are on Today under "Being handled".`);

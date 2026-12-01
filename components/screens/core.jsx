@@ -454,7 +454,7 @@ function ApprovalModal({ id, onClose, onConfirm, eng }) {
             </div>
             <div className="ft">
               <Button variant="ghost" onClick={onClose}>Not now</Button>
-              <Button icon="Check" disabled={!!breach || !!blockedBy} onClick={() => { setStep("done"); onConfirm && onConfirm(id); }}>Approve</Button>
+              <Button icon="Check" disabled={!!breach || !!blockedBy} onClick={() => { if (onConfirm && onConfirm(id) === false) { onClose(); return; } setStep("done"); }}>Approve</Button>
             </div>
           </>
         ) : (
