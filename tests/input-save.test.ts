@@ -133,7 +133,8 @@ describe('undo and reset are new revisions', () => {
     expect(await count(inputs, eq(inputs.orgId, orgId))).toBe(2); // nothing erased
     const [audit] = await db.select().from(auditLog).where(and(eq(auditLog.orgId, orgId), eq(auditLog.action, 'input.undone')));
     expect(audit!.detail).toMatchObject({ id: b.id, version: 3, restored: a.id });
-    expect((await db.select().from(events).where(eq(events.orgId, orgId))).map((e) => e.kind)).toEqual(['input.saved', 'input.saved', 'input.undone']);
+    // Counted, not ordered: a select with no order by promises no order.
+    expect((await db.select().from(events).where(eq(events.orgId, orgId))).map((e) => e.kind).sort()).toEqual(['input.saved', 'input.saved', 'input.undone']);
     await expect(undoChecked(db, owner(), b.id)).rejects.toThrow(/Already undone/);
     // A replace made against the version before the undo is stale too.
     await expect(commitInput(db, { orgId, userId: 'u1', roomId: 'oakland', kind: 'waste', rows: [waste('Cod', 1)], expectedVersion: 2 })).rejects.toBeInstanceOf(ConflictError);
