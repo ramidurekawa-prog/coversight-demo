@@ -135,9 +135,9 @@ export function Bars({ rows, label }) {
   );
 }
 
-/** The key under a picture: what each colour or mark means. items: [kind, text], kind 'ok' | 'bad' | 'tick'. */
+/** The key under a picture: what each colour or mark means. items: [kind, text], kind 'ok' | 'bad' | 'tick' | 'mute'. */
 export function Key({ items }) {
-  const cls = { ok: s.lgOk, bad: s.lgBad, tick: s.lgTick };
+  const cls = { ok: s.lgOk, bad: s.lgBad, tick: s.lgTick, mute: s.lgMute };
   return <div className={s.legend}>{items.map(([k, t]) => <span key={t}><i className={cls[k]} />{t}</span>)}</div>;
 }
 

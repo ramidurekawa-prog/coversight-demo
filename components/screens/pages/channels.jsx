@@ -21,7 +21,8 @@ import s from './channels.module.css';
  * come from the restaurant's invoices, or a typical case price until then. */
 
 const c2 = (v) => cvMoney(v, { cents: true });
-const c3 = (v) => (v < 0.1 ? `${(v * 100).toFixed(1)}¢` : c2(v));
+/** Under a dollar, in cents (7.6¢, 20¢): packaging reads in one unit. */
+const c3 = (v) => (v < 1 ? `${v < 0.1 ? (v * 100).toFixed(1) : Math.round(v * 100)}¢` : c2(v));
 const qtyText = (q) => (Math.abs(q - Math.round(q)) < 0.05 ? String(Math.round(q)) : q.toFixed(1));
 const TONE = { food: s.pFood, fees: s.pFees, packaging: s.pPack, refunds: s.pRefund, left: s.pLeft };
 
@@ -66,13 +67,30 @@ function OrderBars({ v }) {
         </div>
       ))}
       <div className={s.legend}>
-        {PARTS.map((p) => <span key={p.k}><i className={TONE[p.k]} />{p.label}</span>)}
+        {PARTS.map((p) => <span key={p.k}><i className={TONE[p.k]} />{p.k === 'left' ? <b>Now: left for you</b> : p.label}</span>)}
+        {v.del?.call != null && <span title="With a 10% delivery menu"><i className={s.swCall} /><b>Coversight’s call</b> {c2(v.del.call)}<Claim k="est" /></span>}
+        {v.groups.some((g) => g.target != null) && <span title="Keep what dine-in keeps of each dollar"><i className={s.swTarget} /><b>Target</b><Claim k="est" label="Potential" /></span>}
       </div>
-      <div className={s.legend}>
-        <span><i className={s.pLeft} /><b>Now</b> left from an average order</span>
-        {v.del?.call != null && <span><i className={s.swCall} /><b>Coversight’s call</b> {c2(v.del.call)} with a 10% delivery menu<Claim k="est" /></span>}
-        {v.groups.some((g) => g.target != null) && <span><i className={s.swTarget} /><b>Target</b> keep what dine-in keeps of each dollar<Claim k="est" label="Potential" /></span>}
-      </div>
+    </div>
+  );
+}
+
+/** Under the call: what one delivery order leaves now against with the markup, as two bars. */
+function CallCompare({ v }) {
+  const d = v.del;
+  if (!d || d.call == null) return null;
+  const top = Math.max(d.left, d.call);
+  const rows = [['Now', d.left, null], ['With the markup', d.call, 'est']];
+  return (
+    <div className={s.compare} role="group" aria-label="Left from each delivery order">
+      <span className={s.faint}>Left from each delivery order</span>
+      {rows.map(([label, val, claim]) => (
+        <div key={label} className={s.cmpRow}>
+          <span className={s.cmpName}>{label}{claim && <Claim k={claim} />}</span>
+          <b className={s.cmpVal}>{c2(val)}</b>
+          <span className={s.cmpTrack}><i className={claim ? s.cmpCall : s.cmpNow} style={{ width: `${(val / top) * 100}%` }} /></span>
+        </div>
+      ))}
     </div>
   );
 }
@@ -80,22 +98,23 @@ function OrderBars({ v }) {
 /* ---------------------------------------------------------------- detail 1: every cent of one order */
 function Receipt({ c, onEdit }) {
   const p = c.parts;
+  const app = c.k === 'dd' || c.k === 'ue';
   const lines = [
-    ['Food', p.food, 'mod', 'food cost rate × the order'],
-    [c.k === 'dd' || c.k === 'ue' ? 'App commission' : 'Card fee', c.per.rateFee, c.feeEntered ? 'obs' : 'est', `${(c.fee * 100).toFixed(1)}% ${c.feeEntered ? '(yours)' : '(standard rate)'}`],
-    c.perOrderFee ? ['Flat fee per order', c.per.flatFee, 'obs', 'yours'] : null,
-    c.box ? ['Packaging', p.packaging, c.box.claim, `${c.box.lines.length} supplies`] : null,
-    ['Refunds', p.refunds, 'obs', 'this week ÷ orders'],
-  ].filter(Boolean);
+    ['Food', p.food, 'mod', 'This week’s food cost rate × the order'],
+    [`${app ? 'App fee' : 'Card fee'} ${+(c.fee * 100).toFixed(1)}%`, c.per.rateFee, c.feeEntered ? 'obs' : 'est', c.feeEntered ? 'Your rate, from your statement' : 'A standard rate until you enter yours'],
+    c.perOrderFee ? ['Flat fee', c.per.flatFee, 'obs', 'Your flat fee per order'] : null,
+    c.box ? ['Packaging', p.packaging, c.box.claim, `${c.box.lines.length} supplies, packed to spec`] : null,
+    ['Refunds', p.refunds, 'obs', 'This week’s refunds ÷ orders'],
+  ].filter((l) => l && (l[1] > 0.004 || l[0] === 'Food'));
   return (
     <div className={s.receipt}>
       <div className={s.receiptHead}><b>{c.name}</b><span className={s.small}>{Math.round(c.orders)} orders this week</span></div>
       <div className={s.rLine}><span>Average order</span><b>{c2(c.per.check)}</b></div>
       {lines.map(([label, val, claim, how]) => (
-        <div key={label} className={s.rLine}><span>{label} <span className={s.faint}>{how}</span></span><span className={s.rVal}>−{c2(val)}{claim !== 'obs' && <Claim k={claim} />}</span></div>
+        <div key={label} className={s.rLine} title={how}><span>{label}</span><span className={s.rVal}>{claim !== 'obs' && <Claim k={claim} bare />}−{c2(val)}</span></div>
       ))}
       <div className={`${s.rLine} ${s.rTotal}`}><span>Left for you</span><b className={c.per.left / c.per.check < 0.5 ? s.bad : s.good}>{c2(c.per.left)}</b></div>
-      <button type="button" className="cv-link" onClick={onEdit}>Enter your {c.k === 'dd' || c.k === 'ue' ? 'commission' : 'card'} fees</button>
+      <button type="button" className="cv-link" onClick={onEdit}>{c.feeEntered ? 'Change' : 'Enter'} your {app ? 'app' : 'card'} fees</button>
     </div>
   );
 }
@@ -142,6 +161,7 @@ function EveryCent({ v }) {
           ? <FeeForm key={c.k} c={c} raw={raw(c.k)} onDone={() => setEdit(null)} />
           : <Receipt key={c.k} c={c} onEdit={() => setEdit(c.k)} />))}
       </div>
+      <span className={s.claimKey}><Claim k="mod" /><Claim k="est" />Unmarked lines are your own data.</span>
       <div className="cv-tablewrap" tabIndex={0} role="group" aria-label="This week by channel">
         <table className="cv-table">
           <thead><tr><th>This week</th><th className="r">Sales</th><th className="r">Orders</th><th className="r">Food</th><th className="r">Fees</th><th className="r">Packaging</th><th className="r">Refunds</th><th className="r">Left over</th></tr></thead>
@@ -213,6 +233,7 @@ function Packaging({ v }) {
   const [edit, setEdit] = React.useState(null);
   const box = kind === 'delivery' ? v.delBox : v.takeBox;
   const supplies = CV_D.pack.supplies;
+  const topCost = Math.max(0.0001, ...(box?.lines || []).map((l) => l.cost));
   if (!box) return <p className={s.small}>No takeout or delivery orders this week, so there is no packaging to cost.</p>;
   return (
     <>
@@ -220,10 +241,10 @@ function Packaging({ v }) {
         <Seg value={kind} onChange={setKind} label="Which order" options={[v.takeBox && ['take', 'A takeout order', 'ShoppingBag'], v.delBox && ['delivery', 'A delivery order', 'Bike']].filter(Boolean)} />
         <span className={s.packTotal}><b>{c2(box.total)}</b> packaging per order<Claim k={box.claim} /></span>
       </div>
-      <span className={s.small}>About {box.dishesPer.toFixed(1)} dishes per order (the average order ÷ the average to-go dish), each packed to its spec, plus the bag, napkins, cutlery and label every order gets.</span>
+      <span className={s.small} title="The average order ÷ the average to-go dish, each packed to its spec, plus the bag, napkins, cutlery and label every order gets">About {box.dishesPer.toFixed(1)} dishes in a {kind === 'delivery' ? 'delivery' : 'takeout'} order. Prices are from your invoices unless marked.</span>
       <div className="cv-tablewrap" tabIndex={0} role="group" aria-label="Packaging for one order">
         <table className="cv-table">
-          <thead><tr><th>Supply</th><th className="r">Per order</th><th className="r">A piece</th><th className="r">Cost</th><th>Price from</th></tr></thead>
+          <thead><tr><th>Supply</th><th className="r">Per order</th><th className="r">A piece</th><th className="r">Cost</th><th><span className="sr-only">Share of the order’s packaging</span></th></tr></thead>
           <tbody>
             {box.lines.map((l) => {
               const sup = supplies.find((x) => x.id === l.id);
@@ -234,8 +255,8 @@ function Packaging({ v }) {
                     <td className="r">{qtyText(l.qty)}</td>
                     <td className="r">{c3(l.unitCost)}</td>
                     <td className="r" style={{ fontWeight: 600 }}>{c3(l.cost)}</td>
-                    <td>{l.src === 'invoice'
-                      ? <span title={sup?.line?.item}><Chip tone="good" icon="Receipt">{sup?.line?.how === 'read' ? 'Read off your invoice' : 'Your invoice'}{sup?.piecesAssumed ? ', count per case assumed' : ''}</Chip></span>
+                    <td className={s.shareCell}>{l.src === 'invoice'
+                      ? <span className={s.share} aria-hidden="true" title={`From your invoice: ${sup?.line?.item || ''}${sup?.piecesAssumed ? ' (count per case assumed)' : ''}`}><i style={{ width: `${Math.max(3, (l.cost / topCost) * 100)}%` }} /></span>
                       : <span className={s.srcRow}><Claim k="est" label="Typical price" /><button type="button" className="cv-link" onClick={() => setEdit(l.id)}>Enter yours</button></span>}</td>
                   </tr>
                   {edit === l.id && sup && <tr><td colSpan={5}><PriceForm supply={sup} onDone={() => setEdit(null)} /></td></tr>}
@@ -297,7 +318,7 @@ function SpecCard({ title, sub, items, cost, src, onEdit }) {
         {items.length ? items.map(([id, q]) => <li key={id}><b>{q}×</b> {supplies.find((x) => x.id === id)?.name || id}</li>) : <li className={s.faint}>Not sold to go</li>}
       </ul>
       <div className={s.specFoot}>
-        {src === 'yours' ? <Chip tone="good" icon="CircleCheck">Your spec</Chip> : <span className={s.faint}>Standard spec</span>}
+        {src === 'yours' ? <Chip tone="good" icon="CircleCheck">Your spec</Chip> : <span />}
         <button type="button" className="cv-link" onClick={onEdit}>Edit</button>
       </div>
     </div>
@@ -314,7 +335,7 @@ function Specs() {
   const kits = [['take', ORDER_LINES[0], 'The bag and extras on top of the dishes'], ['delivery', ORDER_LINES[1], 'Sealed, so nothing is opened on the way']];
   return (
     <>
-      <p className={s.small}>The standard the line packs to. Every to-go order is packed the same way, so it costs the same every time, and nothing is forgotten.</p>
+      <p className={s.small}>Pack every to-go order the same way: it costs the same each time and nothing is forgotten.</p>
       <div className={s.specs}>
         {kits.map(([k, label, sub]) => (edit === label
           ? <SpecEditor key={k} forLabel={label} items={p.kits[k].items} onDone={() => setEdit(null)} />
@@ -341,7 +362,7 @@ function CvChannels() {
   return (
     <LeverPage name="Sales channels" lever={lever} title={v.title}
       call={fix
-        ? <Call page="channels" fix={fix} title="Charge 10% more on the delivery apps" line={`The apps take ${c2(v.appCut)} of every delivery order, but your delivery menu charges dining-room prices.`} cta="Review the 10% markup" icon="Tag" onAct={() => cv.approve('delivery-markup')} />
+        ? <Call page="channels" fix={fix} title="Charge 10% more on the delivery apps" line={`The apps take ${c2(v.appCut)} of every delivery order, but your delivery menu charges dining-room prices.`} cta="Review the 10% markup" icon="Tag" onAct={() => cv.approve('delivery-markup')} after={<CallCompare v={v} />} />
         : <AllGood title={v.del ? 'Every way you sell is paying its way' : 'Nothing to do here yet'} line={v.del ? 'We’ll tell you if the apps’ cut, packaging or refunds start to climb.' : 'When delivery orders show up, this page shows what each one leaves you.'} />}
       picTitle="Where each order’s money goes" picSub="An average order this week, before staff pay"
       picture={<>
@@ -355,8 +376,8 @@ function CvChannels() {
       {tab === 'use' && <PackUse />}
       {tab === 'spec' && <Specs />}
       {tab === 'pack' && <PackPrices />}
-      {tab === 'cents' && <DenseChannels />}
-      <Notes>
+      {tab === 'cents' && <details className={s.more}><summary>Sales by channel, month by month</summary><DenseChannels /></details>}
+      <details className={s.more}><summary>How these numbers are worked out</summary><Notes>
         {v.del && <li>Delivery is {(C.deliveryShare * 100).toFixed(0)}% of sales. Refunds for missing or wrong items cost {cvMoney(Math.round(C.deliveryRefunds))} this week; a bag check against the packing spec catches most of them.</li>}
         {fix && <li>The markup is a range because no delivery price here has ever moved. A 6-week test, with takeout as the comparison, narrows it. Only the low end of what it measures is ever counted as saved.</li>}
         <li>Unmarked numbers come from the restaurant’s own data. An average order is the week’s sales ÷ orders; food is this week’s food cost rate. What’s left is before staff pay.</li>
@@ -365,7 +386,7 @@ function CvChannels() {
         <li>DoorDash, Uber Eats and card-processor statements connect later; until then, enter the fees on any order above.</li>
         {C.channels.some((c) => c.none) && <li>No sales in your data on: {C.channels.filter((c) => c.none).map((c) => c.name).join(', ')}.</li>}
         {Math.abs(offBy) > CV_D.week.net * 0.03 && <li>Channel sales add up to {cvMoney(Math.round(C.total))}, {cvMoney(Math.round(Math.abs(offBy)))} {offBy > 0 ? 'more' : 'less'} than the register’s sales this week. Hand-entered figures are shown as entered.</li>}
-      </Notes>
+      </Notes></details>
     </LeverPage>
   );
 }

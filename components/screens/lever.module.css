@@ -72,6 +72,7 @@
 .barFill { display: block; height: 100%; border-radius: 99px; background: var(--fg-3); }
 .bar_good .barFill { background: color-mix(in srgb, var(--success-600) 70%, var(--surface)); }
 .bar_bad .barFill { background: var(--late); }
+.bar_mute .barFill { background: color-mix(in srgb, var(--fg-3) 45%, var(--surface)); }
 .barTick { position: absolute; top: -5px; bottom: -5px; width: 3px; background: var(--fg-1); border-radius: 2px; }
 .barVal { text-align: right; font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 15px; color: var(--fg-2); }
@@ -79,6 +80,7 @@
 .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
 .lgOk { background: color-mix(in srgb, var(--success-600) 70%, var(--surface)); }
 .lgBad { background: var(--late); }
+.lgMute { background: color-mix(in srgb, var(--fg-3) 45%, var(--surface)); }
 .lgTick { width: 3px !important; height: 16px !important; background: var(--fg-1); border-radius: 2px !important; }
 
 /* ---- 3 what's handled -------------------------------------------------------- */

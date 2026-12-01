@@ -72,3 +72,24 @@
   .track { grid-column: 1 / -1; grid-row: 2; }
   .orderName { flex-direction: row; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 }
+
+/* ---- cleanup pass: share bars, quiet disclosures ------------------------------- */
+.shareCell { width: 30%; }
+.share { display: block; height: 8px; border-radius: var(--r-ctl); background: var(--surface-sunken); overflow: hidden; }
+.share i { display: block; height: 100%; background: color-mix(in srgb, var(--fg-1) 55%, var(--surface)); }
+.more { padding: 10px 12px; border-radius: var(--r-box); background: var(--surface-sunken); }
+.more > summary { font-size: 15px; font-weight: 650; cursor: pointer; }
+.more[open] > summary { margin-bottom: 12px; }
+
+/* ---- under the call: now vs with the markup ------------------------------------- */
+.compare { display: flex; flex-direction: column; gap: 8px; margin-top: auto; padding-top: 14px; border-top: 1px solid var(--border); }
+.cmpRow { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 10px; font-size: 15px; }
+.cmpRow .cmpTrack { grid-column: 1 / -1; }
+.cmpName { display: inline-flex; align-items: center; gap: 8px; color: var(--fg-2); font-weight: 600; }
+.cmpTrack { height: 12px; border-radius: var(--r-ctl); background: var(--surface-sunken); overflow: hidden; }
+.cmpTrack i { display: block; height: 100%; }
+.cmpNow { background: color-mix(in srgb, var(--fg-3) 55%, var(--surface)); }
+.cmpCall { background: var(--success-700); }
+.cmpVal { text-align: right; font-size: 17px; font-variant-numeric: tabular-nums; }
+.claimKey { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--fg-3); }
+.rLine > span:first-child { white-space: nowrap; }
