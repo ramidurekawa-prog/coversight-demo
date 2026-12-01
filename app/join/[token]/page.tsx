@@ -3,7 +3,6 @@ import { headers } from 'next/headers';
 import { AuthLayout } from '../../../components/auth/AuthLayout';
 import { InviteProblemView } from '../../../components/auth/InviteProblem';
 import { LoginFlow } from '../../../components/auth/LoginFlow';
-import { sampleTodayCard } from '../../../components/auth/sample-card';
 import { supportEmail } from '../../../server/account-mail';
 import { authMethods, getAuth } from '../../../server/auth';
 import { loadInvite } from './invite';
@@ -15,7 +14,7 @@ export const dynamic = 'force-dynamic';
 export default async function JoinPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
   const invite = await loadInvite(token);
-  if ('problem' in invite) return <AuthLayout card={sampleTodayCard()}><InviteProblemView text={invite.problem} /></AuthLayout>;
+  if ('problem' in invite) return <AuthLayout><InviteProblemView text={invite.problem} /></AuthLayout>;
   let signedIn: { email: string; name: string; anonymous: boolean; emailVerified: boolean } | null = null;
   try {
     const s = await getAuth().api.getSession({ headers: await headers() });
@@ -23,7 +22,7 @@ export default async function JoinPage({ params }: { params: Promise<{ token: st
   } catch { /* treated as signed out */ }
   const member = signedIn && !signedIn.anonymous ? signedIn : null;
   return (
-    <AuthLayout card={sampleTodayCard()}>
+    <AuthLayout>
       <LoginFlow
         methods={authMethods()}
         invite={invite}

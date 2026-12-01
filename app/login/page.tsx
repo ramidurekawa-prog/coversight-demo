@@ -3,7 +3,6 @@ import { authMethods } from '../../server/auth';
 import { hasDatabase } from '../../server/db/client';
 import { AuthLayout } from '../../components/auth/AuthLayout';
 import { LoginFlow } from '../../components/auth/LoginFlow';
-import { sampleTodayCard } from '../../components/auth/sample-card';
 import { loadInvite } from '../join/[token]/invite';
 
 /* Sign in. The server decides which ways in exist (mail for codes and resets,
@@ -21,7 +20,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const inviteToken = one(q.invite);
   const invite = inviteToken ? await loadInvite(inviteToken) : null;
   return (
-    <AuthLayout card={sampleTodayCard()}>
+    <AuthLayout>
       <LoginFlow
         methods={authMethods()}
         database={hasDatabase()}
