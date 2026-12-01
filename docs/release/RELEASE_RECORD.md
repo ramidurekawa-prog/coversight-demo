@@ -132,15 +132,17 @@ Each item: the invariant, where it lives, and the test that closes it.
   - [x] B3.1a2 Interim label: a real group's room says "Sample numbers" (no data of its own) or "Partly sample numbers" (some) in the top bar, and in one line above the page on a phone, from `lib/data/own.js` `provenance()`. It never says a real room is all its own until B3.1b can prove it per kind. Checked in Chromium at 1440 and 390 wide against a local PostgreSQL: sample group, new real group, real group after one saved row; no page errors, no sideways scroll.
   - [x] B3.1b Decision (founder, 2026-12-01): the engine first, then honest empty states page by page after PRs 92, 93, 95, 96 merge. No page file is edited for this before then.
   - [x] B3.1c Engine, step 1: `lib/data/empty.js` `emptyRoom(profile)` is a room with the shape every reader expects and no numbers. `deriveRoom` and `deriveGroup` take it without a crash or a NaN: sums are 0, anything divided is null (`ratio`), no findings, plan, queue or alarms, every feed off, every area "Needs your data", and in a group its comparisons are null ("No data") so it is never ranked. No room is created blank yet, so nothing on screen changes. `tests/empty-room.test.js` (7); the sample's pinned figures did not move.
-  - [ ] B3.1d Engine, step 2 (next): a room with some of its own data, built on `emptyRoom` instead of a rescaled sample template. Read of `lib/data/apply.js` on 2026-12-01, what each kind needs on a blank base:
-    - Already additive on an empty room: `recipes` (new dishes), `invoices`, `counts`, `waste`, `exceptions` (team), `shifts`, `services`, `profile`.
-    - `channels`: only updates channels the room already has, so on a blank room the group's own channel rows are dropped. Must add them, with fee and packaging unknown (null) until entered; `channelStats` then reports sales and share, and contribution as unknown.
-    - `toast` and `days` history: written by position into the sample's 52 rows (`hist[length - 1 - ago]`), and `dayWeeks` drops any week past the template's length. On a blank room the rows must be created from the group's own weeks, in date order.
-    - Food cost: history rows take `net x anchor.foodRate` with a 0.3 fallback, and Toast dishes nobody has costed take the sample's food-cost rate (`costEstimated`). On a blank room both are unknown: `food` and `earned` are null until recipe costs exist, and every reader that adds them must treat null as unknown, not 0.
-    - `scaleToMenu` must never run for a room built on a blank base (it multiplies sample rows by the new menu's sales).
-    - `ds.matchedWeeks` are positions in the sample's history; a real room needs its matched weeks chosen from its own dated rows (same weekday mix, no holiday), or none.
-    - `provenance()` can then say per kind what is the room's own, and "all yours" when nothing sample-shaped is left.
-    - Test plan: for each kind alone and for the common sets (days only; days + recipes; Toast only; everything), derive the room and assert no number equals a sample figure, no NaN, and each stat is either computed from the entered rows (checked by hand in the test) or null.
+  - [x] B3.1d Engine, step 2 (done 2026-12-01): a room with some of its own data, built on `emptyRoom` (`ownBase`) instead of a rescaled sample template. Rules now in code (`lib/data/apply.js`, `lib/data/model.js`), each with a test in `tests/partial-room.test.js` (25):
+    - Each kind adds only the rows entered. Nothing is rescaled (`scaleToMenu` never runs on an own base).
+    - Weeks are the dated weeks that were entered (by hand or from Toast), in date order, up to 104. A week nobody entered is not a row, and a week with fewer than 5 days in is not a week.
+    - A cost nobody entered is null, never a default: no 0.3 food rate, no sample food-cost rate on uncosted Toast dishes, no $16.50 default pay rate, no channel commission or packaging. `ratio()` and `known()` carry the unknown through, so food, earned, prime cost, contribution and the delivery markup read as unknown until their parts exist.
+    - Food for a week is its sales at the menu's own plate-cost rate, only when every dish is costed. Earned needs sales, food and labor.
+    - No matched weeks on an own base until they are chosen from its own weeks, so no margin move and nothing claimable.
+    - Days and hours are never spread out of weekly totals for an own room (`densify` returns null, as it already did for Toast rooms).
+    - Feeds are off except for the kinds entered; areas speak only from entered data.
+    - `provenance()` says "No data yet" or "Your data" for these rooms.
+    - Also fixed while testing, on main too: the Tables model gave NaN for per-table fit on Toast seatings (no seat count on the seating); it now uses the table's seats.
+    - Not done here: nothing creates an own-base room yet (B3.1g), so no screen changes. Readers outside the model (Sous, page models, jobs) still need the same pass (B3.1e). Matched weeks from a room's own history are not chosen yet.
   - [ ] B3.1e Engine, step 3: every reader of a derived room outside the pages (`lib/ai/*`, `lib/data/page/*`, `server/page/*`, jobs) takes a blank or partial room: null-safe, and says what data is missing instead of a figure.
   - [ ] B3.1f Pages: each page shows what it needs, in place (after the open page PRs merge).
   - [ ] B3.1g `createOwnOrg` writes blank rooms; a dry-run report for existing real groups before any of their rows change (needs the founder's go-ahead).
@@ -225,6 +227,7 @@ Pass needs a check tied to the tested commit, migration and environment. Today n
 | 2026-11-30 | B1.2 proof verdict | Done | `b08727b` | `vitest run tests/proof-verdict.test.ts tests/jobs.test.ts tests/pilot.test.js` | pass |
 | 2026-11-30 | B1.4 billing credits and approvals | Done | `702e466` | `vitest run tests/billing-credits.test.ts tests/billing.test.ts` | pass |
 | 2026-12-01 | B3.3c save path raced on real PostgreSQL; F26 found and fixed; CI gets a PostgreSQL service and a clean-database migration step | Done | see `git log` | `PG_TEST_URL=postgres://… pnpm exec vitest run tests/postgres-race.test.ts` on PostgreSQL 16.15 (local scratch database, not staging) | 6 pass, 3 runs; all 18 migrations applied to a clean database |
+| 2026-12-01 | B3.1d a room on its own data, partly entered, including Toast exports | Done | see `git log` | `PG_TEST_URL=… pnpm exec vitest run --testTimeout=60000`; `tsc --noEmit`; `pnpm build` | 1002 of 1002 (78 files); typecheck and build ok |
 | 2026-12-01 | B3.1c engine takes a room with no data; main (PR 97, Tables) merged in, one additive conflict in `server/toast-schema.ts` | Done | see `git log` | `PG_TEST_URL=… pnpm exec vitest run --testTimeout=60000` | 977 of 977 (77 files) |
 | 2026-12-01 | B3.1a2 provenance tag for real groups | Done | see `git log` | `vitest run tests/own.test.js` (4); Playwright at 1440x900 and 390x844 on a local scratch database | pass; founder chose "engine now, pages after open PRs" for B3.1b on 2026-12-01 |
 | 2026-12-01 | B3.1a figure-based notes held until a room has its own data | Done | see `git log` | `vitest run --testTimeout=60000 tests/mail-guard.test.ts tests/sous.test.ts tests/page-portfolio.test.ts` | 29 pass |
@@ -242,8 +245,8 @@ Pass needs a check tied to the tested commit, migration and environment. Today n
 ## 9. Handoff note
 
 - **Branch:** `claude/project-thread-ufzkoo`, from `53b108a`.
-- **Done:** B1.1, B1.2, B1.3a, B1.4, B1.5, B3.1a, B3.1a2, B3.1c, B3.3, B3.3c with regression tests.
-- **Next change:** B3.1d, then B3.1e; after them the rest of B3.1 (real groups start empty) and B4.1 (one action state machine, reusing the lock, version and outbox pattern from B3.3).
+- **Done:** B1.1, B1.2, B1.3a, B1.4, B1.5, B3.1a, B3.1a2, B3.1c, B3.1d, B3.3, B3.3c with regression tests.
+- **Next change:** B3.1e; after them the rest of B3.1 (real groups start empty) and B4.1 (one action state machine, reusing the lock, version and outbox pattern from B3.3).
 - **Known failing check:** none on CI settings. Locally a few forecast-heavy tests pass the 5 s default only on a fast machine; run with `--testTimeout=60000` as CI does.
 - **Waiting on the founder:** decisions D1 to D5; a staging environment with PostgreSQL (for B9.3 to B9.5); a staging identity provider (B1.9); the audit file with E01 to E14 to map against F01 to F26.
 - **Other open PRs touching nearby code:** 92 (Today), 93 (lever rebuilds), 95 (Menu), 96 (Service graphs), Tables rebuild. This branch changes `server/page/service.ts` (cache guard only) and `components/screens/pages/windows.jsx`, `accountant.jsx` (two small lines each); expect small merge fixes there.
