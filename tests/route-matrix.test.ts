@@ -1,7 +1,7 @@
 // Deny by default. docs/release/routes.json lists every API route, who may
 // call it and what it can reach; this file holds the code to that list:
 //   1. a route or method that is not listed fails the build,
-//   2. only the five named routes may answer without a signed-in member,
+//   2. only the six named routes may answer without a signed-in member,
 //   3. every other route answers 401 with no session,
 //   4. a role the list leaves out is refused (403),
 //   5. a room-level person asking for a room that is not theirs gets nothing.
@@ -27,6 +27,7 @@ const NOT_SESSION: Record<string, string> = {
   '/api/health': 'public', // uptime check: says only whether the database answers
   '/api/invites/[token]': 'invite-token', // shows an invite before the person has an account
   '/api/invites/accept': 'session-no-group', // signed in, joining their first group
+  '/api/account/setup': 'session-no-group', // signed in, finishing a new account before it has a group
 };
 
 function walk(dir: string): string[] {
@@ -53,7 +54,7 @@ describe('the route list', () => {
     expect(listed).toEqual(inCode);
   });
 
-  it('lets only the five named routes answer without a signed-in member', () => {
+  it('lets only the six named routes answer without a signed-in member', () => {
     const open = MATRIX.filter((e) => e.auth !== 'session');
     expect(Object.fromEntries(open.map((e) => [e.route, e.auth]))).toEqual(NOT_SESSION);
     for (const f of FILES) {

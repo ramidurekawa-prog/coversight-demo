@@ -121,6 +121,8 @@ export async function createInvite(db: Db, v: V, input: unknown) {
   const p = roleBody.extend({ email: z.string().trim().email().max(200).nullable().optional() }).safeParse(input);
   if (!p.success) throw new InputError(`invalid invite: ${p.error.issues[0]?.path.join('.')} ${p.error.issues[0]?.message}`);
   if (p.data.role === 'owner' && v.role !== 'owner') throw new AuthError(403, 'Only an owner can invite another owner.');
+  // Owners and admins see money and billing: their invite is bound to one address, and only that verified address can accept it.
+  if (groupWide(p.data.role) && !p.data.email) throw new InputError('An owner or admin invite needs the person’s email, so only they can accept it.');
   const roomList = await checkRooms(db, v.orgId, p.data.role, p.data.rooms);
   const token = randomBytes(24).toString('base64url');
   const [row] = await db.insert(invites).values({
@@ -131,7 +133,7 @@ export async function createInvite(db: Db, v: V, input: unknown) {
     const [org] = await db.select({ name: orgs.name }).from(orgs).where(eq(orgs.id, v.orgId));
     await db.insert(outbox).values({ orgId: v.orgId, channel: 'email', kind: 'invite', toAddress: p.data.email, subject: `You're invited to ${org!.name} on Coversight`, body: `Join as ${roleName(p.data.role)}: ${linkFor(token)}\n\nThe link works once and expires in 14 days.`, createdBy: v.userId });
   }
-  return { invite: row!, token, link: linkFor(token) };
+  return { invite: row!, token, link: linkFor(token), mail: !!(process.env.RESEND_API_KEY && process.env.MAIL_FROM) };
 }
 
 export const linkFor = (token: string) => `/join/${token}/`;
@@ -145,10 +147,23 @@ export async function revokeInvite(db: Db, v: V, id: string) {
 
 /** What an invite link is for, before accepting (shown on /join). */
 export async function peekInvite(db: Db, token: string) {
-  const [i] = await db.select({ role: invites.role, rooms: invites.rooms, expiresAt: invites.expiresAt, acceptedAt: invites.acceptedAt, revokedAt: invites.revokedAt, org: orgs.name })
+  const [i] = await db.select({ role: invites.role, rooms: invites.rooms, email: invites.email, expiresAt: invites.expiresAt, acceptedAt: invites.acceptedAt, revokedAt: invites.revokedAt, org: orgs.name })
     .from(invites).innerJoin(orgs, eq(orgs.id, invites.orgId)).where(eq(invites.tokenHash, hash(token)));
-  if (!i || i.revokedAt || i.acceptedAt || i.expiresAt < new Date()) return null;
-  return { org: i.org, role: i.role, rooms: i.rooms };
+  if (!i) return null;
+  // Why a link no longer works, so the page can say what to do next.
+  const ended = i.revokedAt ? 'revoked' : i.acceptedAt ? 'used' : i.expiresAt < new Date() ? 'expired' : null;
+  if (ended) return { ended, org: i.org };
+  return { org: i.org, role: i.role, rooms: i.rooms, email: i.email ?? null };
+}
+
+/**
+ * An addressed invite was opened by someone signed in as another address, or
+ * as that address before proving it. The link stays usable for the right account.
+ */
+export class InviteAccountError extends AuthError {
+  constructor(public reason: 'wrong_account' | 'verify_email', public invited: string) {
+    super(403, reason === 'wrong_account' ? `This invite is for ${invited}. Switch to that account to join.` : `Confirm ${invited} is your email, then join.`);
+  }
 }
 
 export async function acceptInvite(db: Db, userId: string, anonymous: boolean, token: unknown) {
@@ -157,6 +172,11 @@ export async function acceptInvite(db: Db, userId: string, anonymous: boolean, t
   return db.transaction(async (tx) => {
     const [i] = await tx.select().from(invites).where(eq(invites.tokenHash, hash(token))).for('update');
     if (!i || i.revokedAt || i.acceptedAt || i.expiresAt < new Date()) throw new InputError('This invite link has expired or was already used.');
+    if (i.email) {
+      const [me] = await tx.select({ email: users.email, verified: users.emailVerified }).from(users).where(eq(users.id, userId));
+      if (!me || me.email.toLowerCase() !== i.email.toLowerCase()) throw new InviteAccountError('wrong_account', i.email);
+      if (!me.verified) throw new InviteAccountError('verify_email', i.email);
+    }
     const [existing] = await tx.select().from(memberships).where(and(eq(memberships.orgId, i.orgId), eq(memberships.userId, userId)));
     if (!existing) await tx.insert(memberships).values({ orgId: i.orgId, userId, role: i.role, rooms: i.rooms ?? null });
     await tx.update(invites).set({ acceptedBy: userId, acceptedAt: new Date() }).where(eq(invites.id, i.id));
