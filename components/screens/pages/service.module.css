@@ -124,12 +124,18 @@
 .swServed { background: var(--accent); height: 4px !important; }
 .swExpected { background: repeating-linear-gradient(90deg, var(--primary-active) 0 6px, transparent 6px 10px) !important; height: 3px !important; }
 .swUsual { background: repeating-linear-gradient(90deg, var(--fg-3) 0 4px, transparent 4px 8px) !important; height: 2px !important; }
-.swBand { background: var(--accent); opacity: 0.16; height: 12px !important; }
+.swBand { background: var(--signal-good); opacity: 0.3; height: 12px !important; }
 .swBar { background: var(--accent); opacity: 0.85; }
 .swPeak { background: transparent !important; border: 1.5px dashed var(--fg-3); }
 .swNeed { background: var(--fg-1); height: 3px !important; }
 .swSpare { background: var(--warning-500); }
 .swShort { background: var(--error-600); }
+.swCall { background: transparent !important; border: 2px dashed var(--primary-active); }
+.swCallDot { background: var(--surface) !important; border: 2.5px solid var(--primary-active); border-radius: 50% !important; width: 10px !important; height: 10px !important; }
+.swCallLine { background: var(--primary); height: 3px !important; }
+.swTarget { background: var(--signal-good); height: 4px !important; }
+.swTargetDash { background: repeating-linear-gradient(90deg, var(--signal-good) 0 6px, transparent 6px 10px) !important; height: 3px !important; }
+.swFloor { background: repeating-linear-gradient(90deg, var(--fg-2) 0 2px, transparent 2px 6px) !important; height: 2px !important; }
 .swDot { background: var(--primary-active); border-radius: 50% !important; width: 10px !important; height: 10px !important; }
 .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding-top: 14px; border-top: 1px solid var(--border); }
 .stat { display: flex; flex-direction: column; gap: 2px; }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { addDays, planTotals, serviceRecap, dayOfDate, dayOutlook, hourRows, mealOf, slotRows, toCsv, bandSpread, calibratedBand, clockLabel, clockMinutes, cutApprovalId, cutExecution, fencesOf, isCutFor, lastOrderAt, liveNight, localNow, manualNight, pacing, serviceCall, serviceHealth, servicePlan, serversOn, serviceWindow, slotCovers } from '../lib/data/page/service.js';
+import { addDays, planTotals, serviceRecap, dayOfDate, dayOutlook, hourRows, mealOf, slotRows, toCsv, bandSpread, calibratedBand, clockLabel, clockMinutes, cutApprovalId, cutExecution, fencesOf, isCutFor, lastOrderAt, liveNight, localNow, manualNight, pacing, serviceCall, serviceHealth, servicePlan, serversOn, serviceWindow, slotCovers, needsFrom, tonightRows } from '../lib/data/page/service.js';
 
 const hours = (day, rows) => rows.flatMap(([hour, covers, servers]) => [0, 1, 2, 3].map((week) => ({ week, day, hour, covers, servers })));
 // 24+ busy hours so the room's pace can be measured; Thursday has a spare server from 8 pm.
@@ -275,5 +275,49 @@ describe('lunch, dinner and the full day', () => {
     expect(addDays('2026-10-31', 1)).toBe('2026-11-01');
     expect(mealOf(12)).toBe('lunch');
     expect(mealOf(17)).toBe('dinner');
+  });
+});
+
+describe('every hour carries now, Coversight’s call and the target', () => {
+  it('the call is one server fewer from the cut on, never below the minimum, and the same as now before it', () => {
+    const rows = hourRows({ cutFrom: 21, hours: [{ hour: 20, covers: 12, peak: 14, servers: 5, need: 3, floor: 3, weeks: 4 }, { hour: 21, covers: 8, peak: 9, servers: 5, need: 2, floor: 3, weeks: 4 }, { hour: 22, covers: 4, peak: 5, servers: 3, need: 1, floor: 3, weeks: 4 }] });
+    expect(rows.map((r) => r.call)).toEqual([5, 4, 3]);
+    expect(rows.map((r) => r.changed)).toEqual([false, true, false]);
+    expect(rows[1].callPerServer).toBe(2);
+    expect(rows.map((r) => r.need)).toEqual([3, 3, 3]);
+  });
+  it('with no cut, the call is the floor as it is', () => {
+    const rows = hourRows({ cutFrom: null, hours: [{ hour: 20, covers: 10, peak: 12, servers: 4, need: 2, floor: 3, weeks: 4 }] });
+    expect(rows[0].call).toBe(4);
+    expect(rows[0].changed).toBe(false);
+  });
+});
+
+describe('tonight, hour by hour: one source for the Staffing and Performance charts', () => {
+  const start = 17 * 60, comp = Array(20).fill(4), actual = Array(8).fill(4);
+  const L = { comp, actual, now: 8, start, end: start + 20 * 15, factor: 1, spread: 0.2, serversNow: 5, floor: 3, mode: 'cut', at: 20 * 60 };
+  const rate = 5;
+  const rows = tonightRows({ L, rate, floor: 3 });
+  it('reads the servers on tonight, never a usual night', () => {
+    expect(rows.every((r) => r.on === 5)).toBe(true);
+  });
+  it('needed from the send-home on is the same number the page shows', () => {
+    const { needTop } = needsFrom({ comp, factor: 1, spread: 0.2, fromMin: L.at, win: { start, end: L.end }, rate });
+    expect(Math.max(...rows.filter((r) => r.hour >= 20).map((r) => r.need))).toBe(Math.max(needTop, 3));
+  });
+  it('the call is one fewer from the send-home hour, never below the minimum', () => {
+    expect(rows.filter((r) => r.hour < 20).every((r) => !r.changed)).toBe(true);
+    expect(rows.filter((r) => r.hour >= 20).every((r) => r.call === 4)).toBe(true);
+    const tight = tonightRows({ L: { ...L, serversNow: 3 }, rate, floor: 3 });
+    expect(tight.every((r) => r.call >= 3)).toBe(true);
+  });
+  it('guests per server uses the same guests before and after the call', () => {
+    const r = rows.find((x) => x.changed);
+    expect(r.callPerServer).toBeCloseTo(r.guests / r.call, 1);
+    expect(r.perServer).toBeCloseTo(r.guests / r.on, 1);
+  });
+  it('gives nothing without a pace or a count', () => {
+    expect(tonightRows({ L, rate: null })).toEqual([]);
+    expect(tonightRows({ L: { ...L, serversNow: null }, rate })).toEqual([]);
   });
 });
