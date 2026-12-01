@@ -9,6 +9,7 @@ import { z } from 'zod';
 
 import type { Db } from './db/client';
 import { kitchenSchemas } from './page/kitchen';
+import { throughputSchemas } from './page/throughput';
 import { meetingSchemas } from './page/meeting';
 import { actions, auditLog, rooms } from './db/schema';
 import { InputError } from './org';
@@ -172,6 +173,10 @@ export const ACTION_KEYS = {
   'week.review': { scope: 'room', schema: z.record(z.string().regex(/^\d{4}-\d{2}-\d{2}$/), z.object({ at: isoDate, note: z.string().trim().max(1000).optional() })).refine((r) => Object.keys(r).length <= 26, 'keeps at most 26 weeks') },
   /** Kitchen: Line Trials, one change on the line at a time, measured on matched nights. Recording one never changes a kitchen screen. */
   'kitchen.trials': { scope: 'room', schema: kitchenSchemas.trials },
+  /** Tables: the floor (each table and its seats), entered by hand because Toast doesn't carry seat counts. Changes only what Tables reads. */
+  'throughput.floor': { scope: 'room', schema: throughputSchemas.floor },
+  /** Tables: parties who waited or left, counted by hand per night and hour when no waitlist feed is connected. Labelled hand-entered. */
+  'throughput.waits': { scope: 'room', schema: throughputSchemas.waits },
   /**
    * Staff: a manager's own notes on a person (a note, praise, training done, a
    * talk held, or "I disagree with this read"), newest first, keyed by the
