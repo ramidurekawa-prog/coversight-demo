@@ -8,7 +8,7 @@ import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, ne, notExists, or, 
 import { z } from 'zod';
 
 import type { Db } from './db/client';
-import { actions, auditLog, memberships, notificationReads, notifications, orgs, outbox, users } from './db/schema';
+import { actions, auditLog, dailyDays, inputs, memberships, notificationReads, notifications, orgs, outbox, posDays, users } from './db/schema';
 import { InputError } from './org';
 import { AuthError, roomLevel, groupWide, type Viewer } from './session';
 
@@ -43,7 +43,32 @@ export function isQuiet(now = new Date()) {
   return h >= 22 || h < 7;
 }
 
+/**
+ * Notes whose words come from a room's figures (what Coversight found, noticed or ranks).
+ * A real group's room that has no data of its own yet still stands on sample structure,
+ * so nothing found there is the group's: these are held until the room has data.
+ * Notes about what people did (a card handed over, a teammate joining, a sync that stopped) always go.
+ */
+const FROM_FIGURES = (kind: string) => kind === 'week' || ['portfolio.', 'trends.', 'agent.'].some((p) => kind.startsWith(p)) || kind === 'sous.noticed';
+
+/** The rooms of a group that hold data of their own. Null for a sample group: every room is the sample's, and says so. */
+export async function roomsWithOwnData(db: Db, orgId: string): Promise<Set<string> | null> {
+  const [org] = await db.select({ sample: orgs.sample }).from(orgs).where(eq(orgs.id, orgId));
+  if (!org || org.sample) return null;
+  const [a, b, c] = await Promise.all([
+    db.selectDistinct({ roomId: inputs.roomId }).from(inputs).where(and(eq(inputs.orgId, orgId), eq(inputs.undone, false))),
+    db.selectDistinct({ roomId: posDays.roomId }).from(posDays).where(eq(posDays.orgId, orgId)),
+    db.selectDistinct({ roomId: dailyDays.roomId }).from(dailyDays).where(eq(dailyDays.orgId, orgId)),
+  ]);
+  return new Set([...a, ...b, ...c].map((r) => r.roomId));
+}
+
 export async function notify(db: Db, n: Note) {
+  if (FROM_FIGURES(n.kind)) {
+    const own = await roomsWithOwnData(db, n.orgId);
+    // One room: it needs its own data. The whole group: at least one room does.
+    if (own && (n.roomId ? !own.has(n.roomId) : own.size === 0)) return null;
+  }
   const [row] = await db.insert(notifications).values({
     orgId: n.orgId, roomId: n.roomId ?? null, userId: n.userId ?? null, kind: n.kind, severity: n.severity ?? 'info', title: n.title.slice(0, 200), body: (n.body ?? '').slice(0, 2000), link: n.link ?? null, dedupe: n.dedupe ?? null,
   }).onConflictDoNothing().returning();

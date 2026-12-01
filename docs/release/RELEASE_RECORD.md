@@ -98,6 +98,7 @@ Status: **Fixed** (regression test passes on the branch head), **Open**, **Block
 | F22 | Any signed-in visitor, a "try the sample" guest included, could queue an email to any outside address from Coversight's own sending address, with no limit (`POST /api/outbox`). No screen sends an address today, so this was reachable only by calling the route directly | Fixed | see log | `tests/mail-guard.test.ts` (6) |
 | F23 | `GET /api/jobs` gave every member, a one-room floor manager included, what each run found (billing totals, other rooms' counts) and the platform-wide cleanup counts | Fixed | see log | `tests/route-matrix.test.ts` "never what it found" |
 | F24 | No list of routes existed, so a new route with no sign-in check or role rule would ship unnoticed | Fixed | see log | `docs/release/routes.json`, `tests/route-matrix.test.ts` (9) |
+| F25 | A real group's room with no data of its own was still told (bell and email) what Sous, Trends, Week, the cross-room page and the agent crew "found", all of it read from sample structure | Fixed for notifications (interim) | see log | `tests/mail-guard.test.ts` "only sent about a room's own data" (2). The pages themselves still show sample-shaped numbers: B3.1 |
 
 ## 5. Backlog, in the order it will be worked
 
@@ -125,6 +126,8 @@ Each item: the invariant, where it lives, and the test that closes it.
 ### Stage 3. Manual inputs, canonical data, sample separation
 
 - [ ] B3.1 Real groups start empty (configuration and schemas only); demo data lives only in sample groups. Dry-run migration report for existing real groups (provenance, never numeric equality). Model and pages must render empty and partial rooms honestly. (F12, F21)
+  - [x] B3.1a Interim guard: `notify()` holds every figure-based note (`week`, `portfolio.*`, `trends.*`, `agent.*`, `sous.noticed`) for a real group's room until it holds an input, a POS day or a hand-entered day (`roomsWithOwnData`). Narrow on purpose: one own row lets notes through while most of the room is still sample-shaped. (F25)
+  - [ ] B3.1b Sizing, measured 2026-12-01: `deriveRoom` on an emptied room throws at `historyStats` (fixed week indexes, `ds.matchedWeeks`), and `lib/data/apply.js` overlays own data on a sample template and rescales it (`scaleToMenu`). So this is a change to the model's contract, not a guard: (1) `emptyRoom(profile)` and a per-kind `has` map on the derived room, (2) every stat null instead of NaN or a sample value when its kind is absent, (3) `apply.js` stops rescaling sample rows for real groups, (4) each page shows what it needs, in place, (5) `createOwnOrg` writes empty rooms, (6) a dry-run report for existing real groups before any of their rows change (needs the founder's go-ahead). Touches every page file, so it lands after PRs 92, 93, 95, 96 and the Tables rebuild, or page by page with them.
 - [ ] B3.2 Manual weekly lever inputs marked as the room's own, so manual-only groups can run tests.
 - [x] B3.3 One transactional save: current pointer with a version, attempt table unique on (group, person, operation, key), expected version with 409 on stale replaces, audit and outbox event in the same transaction; undo and reset as new revisions; the linked-sheet job and Toast sync use the same path. (F13)
 - [ ] B3.3b Still owed on the save path: the page shows the colleague's change side by side on a 409 (today it says so, reloads their rows and keeps yours in the editor); a two-connection PostgreSQL race test (B9.3); surface the outbox backlog and dead events on System with an alert (B9.7).
@@ -203,6 +206,7 @@ Pass needs a check tied to the tested commit, migration and environment. Today n
 | 2026-11-30 | B1.1 forecast cache isolation | Done | `79d5802` | `vitest run tests/forecast-cache.test.ts tests/forecast.test.ts tests/covercast-v2.test.ts` | pass |
 | 2026-11-30 | B1.2 proof verdict | Done | `b08727b` | `vitest run tests/proof-verdict.test.ts tests/jobs.test.ts tests/pilot.test.js` | pass |
 | 2026-11-30 | B1.4 billing credits and approvals | Done | `702e466` | `vitest run tests/billing-credits.test.ts tests/billing.test.ts` | pass |
+| 2026-12-01 | B3.1a figure-based notes held until a room has its own data | Done | see `git log` | `vitest run --testTimeout=60000 tests/mail-guard.test.ts tests/sous.test.ts tests/page-portfolio.test.ts` | 29 pass |
 | 2026-11-30 | B1.3a route list and deny-by-default guard; email sending guard; job run details | Done | see `git log` | `vitest run --testTimeout=120000 tests/route-matrix.test.ts tests/mail-guard.test.ts` | 15 pass |
 | 2026-11-30 | B3.3 one transactional save, outbox, error codes | Done | `edc0804` | `vitest run --testTimeout=60000 tests/input-save.test.ts` | 15 pass |
 | 2026-11-30 | B1.5 policy writers | Done | `40a1c2f` | `vitest run tests/policy-roles.test.ts` | pass |
@@ -217,8 +221,8 @@ Pass needs a check tied to the tested commit, migration and environment. Today n
 ## 9. Handoff note
 
 - **Branch:** `claude/project-thread-ufzkoo`, from `53b108a`.
-- **Done:** B1.1, B1.2, B1.3a, B1.4, B1.5, B3.3 with regression tests.
+- **Done:** B1.1, B1.2, B1.3a, B1.4, B1.5, B3.1a, B3.3 with regression tests.
 - **Next change:** B3.1 (real groups start empty) and B4.1 (one action state machine, reusing the lock, version and outbox pattern from B3.3).
 - **Known failing check:** none on CI settings. Locally a few forecast-heavy tests pass the 5 s default only on a fast machine; run with `--testTimeout=60000` as CI does.
-- **Waiting on the founder:** decisions D1 to D5; a staging environment with PostgreSQL (for B9.3 to B9.5); a staging identity provider (B1.9); the audit file with E01 to E14 to map against F01 to F24.
+- **Waiting on the founder:** decisions D1 to D5; a staging environment with PostgreSQL (for B9.3 to B9.5); a staging identity provider (B1.9); the audit file with E01 to E14 to map against F01 to F25.
 - **Other open PRs touching nearby code:** 92 (Today), 93 (lever rebuilds), 95 (Menu), 96 (Service graphs), Tables rebuild. This branch changes `server/page/service.ts` (cache guard only) and `components/screens/pages/windows.jsx`, `accountant.jsx` (two small lines each); expect small merge fixes there.

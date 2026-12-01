@@ -6,8 +6,9 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { Db } from '../server/db/client';
 import { orgs, outbox, users } from '../server/db/schema';
-import { MAIL_DAILY, draftEmail } from '../server/notify';
-import { createSampleOrg } from '../server/org';
+import { MAIL_DAILY, draftEmail, notify, roomsWithOwnData } from '../server/notify';
+import { commitInput, createSampleOrg } from '../server/org';
+import { createOwnOrg } from '../server/team';
 import { freshDb } from './helpers/db';
 
 let db: Db;
@@ -64,5 +65,31 @@ describe('email to an outside address', () => {
     const d = await draftEmail(db, { orgId: sampleId, userId: 'u1' }, { kind: 'vendor', subject: 's', body: 'b' });
     expect(d.status).toBe('draft');
     expect(d.error).toBeNull();
+  });
+});
+
+describe('what Coversight found is only sent about a room\u2019s own data', () => {
+  it('holds findings for a real group\u2019s room until it has data of its own, and lets people\u2019s notes through', async () => {
+    const org = await createOwnOrg(db, 'u1', { name: 'Harbor Hospitality', rooms: [{ name: 'Harbor Grill', seats: 90 }, { name: 'Pier Nine', seats: 60 }] });
+    const [grill, pier] = ['harbor-grill', 'pier-nine'];
+    expect([...(await roomsWithOwnData(db, org.id))!]).toEqual([]);
+    for (const kind of ['sous.noticed', 'trends.signal', 'week', 'portfolio.issue', 'agent.margin']) {
+      expect(await notify(db, { orgId: org.id, roomId: grill, kind, title: 'Salmon is priced low' }), kind).toBeNull();
+    }
+    expect(await notify(db, { orgId: org.id, roomId: null, kind: 'portfolio.weekly', title: 'The week across your rooms' })).toBeNull();
+    // What a person did is not a finding: it always goes.
+    expect(await notify(db, { orgId: org.id, roomId: grill, kind: 'today.assigned', title: 'For you' })).not.toBeNull();
+    expect(await notify(db, { orgId: org.id, kind: 'team.joined', title: 'Someone joined' })).not.toBeNull();
+
+    await commitInput(db, { orgId: org.id, userId: 'u1', roomId: grill, kind: 'waste', rows: [{ date: '2026-11-02', item: 'Salmon fillet', qty: 2, unit: 'lb', reason: 'trim' }] });
+    expect([...(await roomsWithOwnData(db, org.id))!]).toEqual([grill]);
+    expect(await notify(db, { orgId: org.id, roomId: grill, kind: 'sous.noticed', title: 'Salmon is priced low' })).not.toBeNull();
+    expect(await notify(db, { orgId: org.id, roomId: pier, kind: 'sous.noticed', title: 'Salmon is priced low' })).toBeNull();
+    expect(await notify(db, { orgId: org.id, roomId: null, kind: 'portfolio.weekly', title: 'The week across your rooms' })).not.toBeNull();
+  });
+
+  it('changes nothing for a sample group', async () => {
+    expect(await roomsWithOwnData(db, sampleId)).toBeNull();
+    expect(await notify(db, { orgId: sampleId, roomId: 'oakland', kind: 'sous.noticed', title: 'Salmon is priced low' })).not.toBeNull();
   });
 });
