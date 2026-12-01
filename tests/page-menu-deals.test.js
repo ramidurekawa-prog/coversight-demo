@@ -52,3 +52,16 @@ describe('Coversight deal picks come from what the room buys and sells', () => {
     if (v.calls.length) expect(v.target.cm).toBeGreaterThan(v.cmWeighted);
   });
 });
+
+describe('price road', () => {
+  it.each(rooms)('%s: adds up the same changes as the headline', (id) => {
+    const v = menuView(deriveRoom(SEED, id), { tasks: [], windows: null, fence: 8, keepOrders: 0.9 });
+    const r = v.road;
+    expect(r.round).toBeCloseTo(v.openSum, 6);
+    expect(r.call).toBeCloseTo(v.doneSum + v.openSum, 6);
+    expect(r.waiting).toBeCloseTo(v.waitingSum, 6);
+    const ready = v.all.filter((m) => m.ready && !m.done).reduce((t, m) => t + m.value, 0);
+    expect(r.target - r.done).toBeCloseTo(ready, 6);
+    expect(r.now).toBe(v.bankedWeek);
+  });
+});

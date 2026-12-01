@@ -500,3 +500,60 @@
   .step span { display: none; }
   .fixRow :global(.btn), .fixRowCompact :global(.btn) { grid-column: 1 / -1; }
 }
+
+/* ---------------------------------------------------------------- Plate Map: how to read it, zoom, Now to Target */
+.zoneSub { font-size: 12px; font-weight: 500; fill: var(--fg-3); }
+
+.readGuide { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 0; padding: 12px 14px; list-style: none; border-radius: var(--r-ctl); background: var(--surface-sunken); font-size: 15px; color: var(--fg-2); }
+.readGuide li { display: inline-flex; align-items: center; gap: 8px; }
+.readGuide li > svg { color: var(--fg-1); }
+.readGuide b { color: var(--fg-1); }
+.plateGain { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 14px 18px; border-radius: var(--r-ctl); background: var(--g-bg); }
+.pgLbl { flex-basis: 100%; font-size: 15px; font-weight: 600; color: var(--fg-2); }
+.pgNow, .pgTarget { display: inline-flex; flex-direction: column; line-height: 1.1; }
+.pgNow small, .pgTarget small { font-size: 13px; color: var(--fg-2); }
+.pgNow b, .pgTarget b { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.pgTarget b { color: var(--g); }
+.pgArrow { color: var(--g); }
+.pgLift { font-size: 17px; color: var(--fg-1); }
+.pgLift b { color: var(--g); }
+.leader { stroke: var(--fg-3); stroke-width: 1; pointer-events: none; }
+
+/* ---------------------------------------------------------------- Price changes: the road to the target */
+.roadMarks { position: relative; height: 44px; margin: 0 56px; }
+.roadMarks span { position: absolute; bottom: 0; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; line-height: 1.15; white-space: nowrap; }
+.roadMarks small { font-size: 13px; color: var(--fg-2); }
+.roadMarks b { font-size: 17px; font-variant-numeric: tabular-nums; }
+.rmCall b, .rmTarget b { color: var(--g); }
+.road { position: relative; display: flex; height: 18px; margin: 0 56px; border-radius: var(--r-ctl); background: var(--surface-sunken); overflow: visible; }
+.road i { display: block; height: 100%; }
+.road i:first-child { border-radius: var(--r-ctl) 0 0 var(--r-ctl); }
+.road i:last-of-type { border-radius: 0 var(--r-ctl) var(--r-ctl) 0; }
+.rdDone, .lgDone { background: var(--g); }
+.rdRound, .lgRound { background: color-mix(in srgb, var(--success-600) 60%, var(--surface)); }
+.rdLater, .lgLater { background: color-mix(in srgb, var(--success-600) 25%, var(--surface)); }
+.rdWait, .lgWait { background: color-mix(in srgb, var(--warning-600) 30%, var(--surface)); }
+.rdTick { position: absolute; top: -6px; bottom: -6px; width: 2px; margin-left: -1px; background: var(--fg-1); }
+.lgDone, .lgRound, .lgLater, .lgWait { width: 14px; height: 10px; border-radius: 2px; }
+.roadRows { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 0; padding: 0; list-style: none; }
+.roadRow { display: grid; grid-template-columns: minmax(120px, 1.2fr) minmax(110px, auto) minmax(80px, 1.6fr) 72px; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 6px 10px; border: none; border-radius: var(--r-ctl); background: none; font: inherit; font-size: 15px; color: var(--fg-1); text-align: left; cursor: pointer; }
+.roadRow:hover { background: var(--surface-sunken); }
+.roadRow:focus-visible { outline: none; box-shadow: var(--ring); }
+.roadRowOn { background: var(--g-bg); }
+.roadRowOn:hover { background: var(--g-bg); }
+.roadRowDone .rrName { color: var(--g); }
+.rrName { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; }
+.rrPrice { color: var(--fg-2); font-variant-numeric: tabular-nums; }
+.rrPrice b { color: var(--fg-1); }
+.rrBar { display: block; height: 8px; border-radius: 99px; background: var(--surface-sunken); overflow: hidden; }
+.rrBar i { display: block; height: 100%; border-radius: 99px; background: var(--g); }
+.rrVal { color: var(--g); text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width: 720px) {
+  .road { margin: 0; }
+  .roadMarks { display: flex; justify-content: space-between; height: auto; margin: 0; }
+  .roadMarks span { position: static; transform: none; align-items: flex-start; }
+  .roadMarks span:last-child { align-items: flex-end; }
+  .roadRow { grid-template-columns: 1fr auto; }
+  .rrBar { grid-column: 1; grid-row: 2; }
+  .rrVal { grid-column: 2; grid-row: 2; }
+}
