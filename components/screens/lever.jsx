@@ -7,6 +7,7 @@ import { CV_D, CV_DS, CV_ROOM, Claim, cvMoney, useCv } from './core';
 import { engine, useEngine } from '../engine';
 import { deriveRoom } from '../../lib/data/model.js';
 import { fixTask, leverSummary } from '../../lib/data/page/summary.js';
+import { Part } from './handled';
 import s from './lever.module.css';
 
 /* ================================================================ The lever page layout
@@ -159,11 +160,16 @@ export function Notes({ children }) {
 
 /**
  * The page: the answer, then the call beside the one picture, what's already handled, and the detail behind one click.
- * @param {{ name: string, lever: any, title: string, call: React.ReactNode, picTitle: string, picSub?: string, picture: React.ReactNode, detailHint?: string, children?: React.ReactNode }} props
+ * `handling` switches on Today's numbered parts: 1 Your to-do (the call), 2 How it's going (the picture),
+ * 3 Coversight is handling the rest, 4 The detail. `detailOpen`/`onDetail` let the page open its detail in place.
+ * @param {{ name: string, lever: any, title: string, call: React.ReactNode, picTitle: string, picSub?: string, picture: React.ReactNode, detailHint?: string, children?: React.ReactNode, handling?: React.ReactNode, todo?: number, detailOpen?: boolean, onDetail?: (open: boolean) => void }} props
  */
-export function LeverPage({ name, lever, title, call, picTitle, picSub, picture, detailHint, children }) {
+export function LeverPage({ name, lever, title, call, picTitle, picSub, picture, detailHint, children, handling = null, todo = 0, detailOpen, onDetail }) {
   const cv = useCv();
-  const [open, setOpen] = React.useState(false);
+  const [own, setOwn] = React.useState(false);
+  const open = detailOpen ?? own;
+  const setOpen = (f) => { const next = typeof f === 'function' ? f(open) : f; setOwn(next); onDetail?.(next); };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   React.useEffect(() => { setOpen(false); }, [CV_D.id]);
   if (lever?.status === 'nodata') {
     const miss = lever.missing?.[0] || 'your data';
@@ -177,29 +183,52 @@ export function LeverPage({ name, lever, title, call, picTitle, picSub, picture,
       </div>
     );
   }
+  const detail = children && (
+    <section className={s.detail} id="lever-detail">
+      <button type="button" className={s.seeWhy} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <Icon name={open ? 'ChevronUp' : 'ChevronDown'} size={18} />{open ? 'Hide the detail' : 'See the detail'}
+        {detailHint && !handling && <span className={s.small}>{detailHint}</span>}
+      </button>
+      {open && <div className={s.why}>{children}</div>}
+    </section>
+  );
   return (
     <div className={`cv-page wide ${s.page}`}>
       <header className={s.head}>
         <span className={s.overHead}>{name} · {CV_ROOM.short || CV_ROOM.name}</span>
         <h2 className={s.title}>{title}</h2>
       </header>
-      <div className={s.hero}>
-        {call}
-        <section className={s.picture} aria-label={picTitle}>
-          <div className={s.picHeadText}><h3 className={s.picTitle}>{picTitle}</h3>{picSub && <span className={s.small}>{picSub}</span>}</div>
-          {picture}
-        </section>
-      </div>
-      <Handled lever={lever} />
-      {children && (
-        <section className={s.detail}>
-          <button type="button" className={s.seeWhy} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-            <Icon name={open ? 'ChevronUp' : 'ChevronDown'} size={18} />{open ? 'Hide the detail' : 'See the detail'}
-            {detailHint && <span className={s.small}>{detailHint}</span>}
-          </button>
-          {open && <div className={s.why}>{children}</div>}
-        </section>
+      {handling ? (
+        <>
+          <div className={`${s.hero} ${s.heroParts}`}>
+            <Part n={1} title="Your to-do" count={todo || null} sub={todo ? 'One tap. Coversight does the rest.' : 'Nothing needs you here right now.'}>{call}</Part>
+            <Part n={2} title="How it’s going" sub={picSub}>
+              <section className={s.picture} aria-label={picTitle}>
+                <div className={s.picHeadText}><h3 className={s.picTitle}>{picTitle}</h3></div>
+                {picture}
+              </section>
+            </Part>
+          </div>
+          <Part n={3} title="Coversight is handling the rest" sub="Tap one to see it here.">
+            <Handled lever={lever} />
+            {handling}
+          </Part>
+        </>
+      ) : (
+        <>
+          <div className={s.hero}>
+            {call}
+            <section className={s.picture} aria-label={picTitle}>
+              <div className={s.picHeadText}><h3 className={s.picTitle}>{picTitle}</h3>{picSub && <span className={s.small}>{picSub}</span>}</div>
+              {picture}
+            </section>
+          </div>
+          <Handled lever={lever} />
+        </>
       )}
+      {children && (handling
+        ? <Part n={4} title="The detail" sub={detailHint}>{detail}</Part>
+        : detail)}
     </div>
   );
 }

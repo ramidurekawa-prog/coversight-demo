@@ -113,3 +113,8 @@
   .barRow { grid-template-columns: 1fr auto; row-gap: 8px; }
   .barTrack { grid-column: 1 / -1; grid-row: 2; }
 }
+
+/* Numbered parts (Today's 1, 2, 3): each hero column is a Part, its card fills the column. */
+.heroParts { align-items: stretch; }
+.heroParts > section { display: flex; flex-direction: column; }
+.heroParts > section > :last-child { flex: 1; }

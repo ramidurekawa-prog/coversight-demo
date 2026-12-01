@@ -12,6 +12,7 @@ import { ORDER_LINES } from '../../../lib/data/packaging';
 import { analyze, checkRows } from '../../../lib/data/page/inputs';
 import { jfetch } from './inputs-data';
 import s from './channels.module.css';
+import hs from '../handled.module.css';
 
 /* ================================================================ Sales channels
  * What every dine-in, takeout and delivery order leaves you, down to the cent:
@@ -349,6 +350,39 @@ function Specs() {
   );
 }
 
+/* ---------------------------------------------------------------- part 3: what Coversight is doing on its own */
+/** The page's standing work, one line each, the way Today lists what it's handling. Each opens its tab in place. */
+function Handling({ v, onOpen }) {
+  const p = CV_D.pack;
+  const chans = v.groups.flatMap((g) => g.channels).filter((c) => c.per);
+  const ownFees = chans.filter((c) => c.feeEntered).length;
+  const priced = v.priced.invoice + v.priced.standard;
+  const rises = p?.rises || [];
+  const u = p?.use;
+  const ownSpecs = p?.ownSpecs || 0;
+  const specDishes = (p?.dishes || []).filter((d) => d.units > 0 && (d.out || d.src === 'yours')).length;
+  const rows = [
+    { tab: 'cents', icon: 'Receipt', title: 'Costing every order to the cent', sub: ownFees === chans.length ? 'With your own fee rates' : `${chans.length - ownFees} of ${chans.length} use a standard fee until you enter yours`, chip: ownFees === chans.length ? ['good', 'Your fees'] : ['warn', 'Standard fees'] },
+    p && { tab: 'pack', icon: 'Package', title: 'Reading packaging prices off your invoices', sub: `${v.priced.invoice} of ${priced} supplies priced from invoices`, chip: rises.length ? ['bad', `${rises.length} went up`] : ['good', 'No rises'] },
+    u?.rows?.length && { tab: 'use', icon: 'Scale', title: 'Checking what you buy against what orders use', sub: u.flagged.length ? `${u.flagged.map((r) => r.name.toLowerCase()).join(' and ').replace(/^./, (c) => c.toUpperCase())}: more than orders need` : 'Everything in line', chip: u.flagged.length ? ['bad', `${u.flagged.length} over`] : ['good', 'In line'], money: u.flagged.length ? Math.round(u.week) : null },
+    p && { tab: 'spec', icon: 'ClipboardList', title: 'Packing every to-go order the same way', sub: `${specDishes} dishes on a spec`, chip: ownSpecs ? ['good', `${ownSpecs} yours`] : ['mute', 'Standard specs'] },
+  ].filter(Boolean);
+  return (
+    <ul className={`${hs.list} ${s.handling}`} aria-label="What Coversight is doing on this page">
+      {rows.map((r) => (
+        <li key={r.tab} className={hs.line}>
+          <button type="button" className={`${hs.lineBtn} ${s.handlingBtn}`} onClick={() => onOpen(r.tab)}>
+            <Icon name={r.icon} size={16} className={hs.lever} />
+            <span className={hs.text}><span className={hs.title}>{r.title}</span><span className={hs.sub}>{r.sub}</span></span>
+            <Chip tone={r.chip[0]}>{r.chip[1]}</Chip>
+            <span className={hs.money}>{r.money != null && <><b>{cvMoney(r.money)}</b><span className={s.faint}>/wk</span><Claim k="est" label="Potential" /></>}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /* ---------------------------------------------------------------- the page */
 function CvChannels() {
   const cv = useCv();
@@ -356,11 +390,14 @@ function CvChannels() {
   const v = channelsView(CV_D);
   const C = CV_D.chan;
   const [tab, setTab] = React.useState('cents');
+  const [detail, setDetail] = React.useState(false);
+  const openTab = (k) => { setTab(k); setDetail(true); requestAnimationFrame(() => document.getElementById('lever-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' })); };
   const offBy = C.total - CV_D.week.net;
   const fix = lever?.fix;
 
   return (
-    <LeverPage name="Sales channels" lever={lever} title={v.title}
+    <LeverPage name="Sales channels" lever={lever} title={v.title} todo={fix ? 1 : 0}
+      handling={<Handling v={v} onOpen={openTab} />} detailOpen={detail} onDetail={setDetail}
       call={fix
         ? <Call page="channels" fix={fix} title="Charge 10% more on the delivery apps" line={`The apps take ${c2(v.appCut)} of every delivery order, but your delivery menu charges dining-room prices.`} cta="Review the 10% markup" icon="Tag" onAct={() => cv.approve('delivery-markup')} after={<CallCompare v={v} />} />
         : <AllGood title={v.del ? 'Every way you sell is paying its way' : 'Nothing to do here yet'} line={v.del ? 'We’ll tell you if the apps’ cut, packaging or refunds start to climb.' : 'When delivery orders show up, this page shows what each one leaves you.'} />}
