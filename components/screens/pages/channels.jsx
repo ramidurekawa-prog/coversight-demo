@@ -146,18 +146,21 @@ function EveryCent({ v }) {
         <table className="cv-table">
           <thead><tr><th>This week</th><th className="r">Sales</th><th className="r">Orders</th><th className="r">Food</th><th className="r">Fees</th><th className="r">Packaging</th><th className="r">Refunds</th><th className="r">Left over</th></tr></thead>
           <tbody>
-            {CV_D.chan.channels.map((c) => (
-              <tr key={c.k}>
-                <td style={{ fontWeight: 600 }}>{c.name}</td>
-                <td className="r">{cvMoney(Math.round(c.sales))}</td>
-                <td className="r">{Math.round(c.orders)}</td>
-                <td className="r">{cvMoney(Math.round(c.food))}</td>
-                <td className="r">{cvMoney(Math.round(c.fees))}</td>
-                <td className="r">{cvMoney(Math.round(c.packaging))}</td>
-                <td className="r">{cvMoney(Math.round(c.refunds))}</td>
-                <td className="r" style={{ fontWeight: 600 }}>{cvMoney(Math.round(c.contrib))}</td>
-              </tr>
-            ))}
+            {CV_D.chan.channels.map((c) => {
+              const m = (v) => (v == null ? '—' : cvMoney(Math.round(v)));
+              return (
+                <tr key={c.k}>
+                  <td style={{ fontWeight: 600 }}>{c.name}</td>
+                  <td className="r">{m(c.sales)}</td>
+                  <td className="r">{Math.round(c.orders || 0)}</td>
+                  <td className="r">{m(c.food)}</td>
+                  <td className="r">{m(c.fees)}</td>
+                  <td className="r">{m(c.packaging)}</td>
+                  <td className="r">{m(c.refunds)}</td>
+                  <td className="r" style={{ fontWeight: 600 }}>{c.contrib == null ? <span className="cv-xs cv-faint">Add its fees</span> : m(c.contrib)}</td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
