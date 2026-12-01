@@ -482,7 +482,7 @@ function CvLabour() {
   const [cell, setCell] = React.useState(null);
 
   const wage = own ? plans?.[sel.day]?.wage ?? null : serverWage(room.staff);
-  const all = movesOf({ services, candidates: d.candidates, draft: own ? null : room.labour?.draft, wage });
+  const all = movesOf({ services, candidates: d.candidates, draft: own ? null : d.draft, wage });
   const split = splitMoves(all, saved);
   const live = [...split.open, ...split.planned];
   const forDay = live.filter((m) => m.day === sel.day);

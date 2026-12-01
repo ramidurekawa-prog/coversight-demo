@@ -3,17 +3,21 @@
 import * as React from 'react';
 import { Button } from '../../kit';
 import { useEngine, useSaved } from '../../engine';
-import { useCv, cvMoney, CV_D, CV_LOCS, Claim, Pill, Callout, PageHead } from '../core';
+import { useCv, cvMoney, CV_D, CV_DS, CV_LOCS, Claim, Pill, Callout, PageHead } from '../core';
+import { samplePackage } from '../../../lib/data/sample-close.js';
 import { CALENDARS, periodPnl, pnlCsv } from '../../../lib/data/periods';
 
 /* ================================================================ Accountant */
-const CV_RECON = [
-  { claim: "Trim Tuesday close, back of house", room: "Walnut Creek", acct: "6020 Hourly labor, BOH", op: 1637, rec: 1447, status: "Reconciled, with a timing note", tone: "good", icon: "BadgeCheck" },
-  { claim: "Pull Thursday prep start back to 8:00", room: "Oakland", acct: "6020 Hourly labor, BOH", op: 416, rec: 416, status: "Reconciled", tone: "good", icon: "BadgeCheck" },
-  { claim: "Reset the bar comp policy", room: "Walnut Creek", acct: "4090 Comps and discounts", op: 38, rec: 0, status: "Not yet eligible", tone: "neutral", icon: "Hourglass" },
-  { claim: "Purchasing lever mapping", room: "Oakland", acct: "5010 or 5020?", op: 0, rec: 0, status: "Mapping exception", tone: "warn", icon: "TriangleAlert" },
-  { claim: "Cut one Friday dinner server (August)", room: "Berkeley", acct: "6010 Hourly labor, FOH", op: -555, rec: -555, status: "Restated, credit issued", tone: "bad", icon: "Undo2" },
-];
+/** The sample's September claims, computed from its packets and books (lib/data/sample-close.js). */
+function sampleRecon(pk) {
+  const rows = pk.rows.map((r) => ({
+    claim: r.claim, room: r.room, acct: r.gl || 'Unmapped', op: Math.round(r.op), rec: Math.round(r.rec),
+    ...(!r.eligible ? { status: 'Not yet eligible', tone: 'neutral', icon: 'Hourglass' } : r.timing ? { status: 'Reconciled, with a timing note', tone: 'good', icon: 'BadgeCheck' } : { status: 'Reconciled', tone: 'good', icon: 'BadgeCheck' }),
+  }));
+  rows.push({ claim: 'Purchasing lever mapping', room: 'Oakland', acct: '5010 or 5020?', op: 0, rec: 0, status: 'Mapping exception', tone: 'warn', icon: 'TriangleAlert' });
+  for (const r of pk.reversed) rows.push({ claim: `${r.claim} (${r.since.split(' ')[0] === 'Aug' ? 'August' : r.since.split(' ')[0]})`, room: r.room, acct: r.gl || 'Unmapped', op: -r.removed, rec: -r.removed, status: 'Restated, credit issued', tone: 'bad', icon: 'Undo2' });
+  return rows;
+}
 const LEVER_NAMES = { overtime: 'Overtime', labour: 'Labour overstaff', void_comp: 'Voids & comps', menu_margin: 'Menu margin', mix: 'Mix shift', turns: 'Table turns' };
 const DEFAULT_GL = { overtime: '6020 Wages, overtime', labour: '6010 Wages, hourly', void_comp: '4100 Sales, comps and voids', menu_margin: '4000 Food sales', mix: '4000 Food sales', turns: '4000 Food sales' };
 const c$ = (c) => cvMoney(c / 100, { cents: true });
@@ -178,32 +182,35 @@ function CvAccountantSample() {
   const cv = useCv();
   const [pkg, setPkg] = useSaved("billing", { status: "open" }, { group: true });
   const [disputing, setDisputing] = React.useState(false);
-  const [note, setNote] = React.useState("6020 for Walnut Creek shows $1,402 after the Sep 30 accrual, not $1,447.");
+  const pk = React.useMemo(() => samplePackage(CV_DS, CV_DS.close?.period || '2026-09'), []);
+  const CV_RECON = sampleRecon(pk);
+  const lead = [...pk.rows].filter((r) => r.books != null).sort((a, b) => b.op - a.op)[0];
+  const [note, setNote] = React.useState("");
   const state = disputing ? "dispute" : pkg.status;
   const [mapping, setMapping] = React.useState(null);
-  const boxes = [
-    { k: "Operational point estimate", v: 1907, rule: "context only" },
-    { k: "Operational lower bound", v: 1637, rule: "the claim" },
-    { k: "Ledger movement, 6020, September", v: 1447, rule: "observed in your books" },
-    { k: "Timing: lands in October", v: -147, rule: "identified, not netted", minus: true },
-    { k: "Variance: 2 unscheduled overtime hours, Sep 14", v: -43, rule: "explained, not absorbed", minus: true },
-    { k: "Reconciled for September", v: 1447, rule: "lesser of the two", final: true },
-  ];
+  const boxes = lead ? [
+    { k: "Operational point estimate", v: Math.round(lead.point), rule: "context only" },
+    { k: "Operational lower bound", v: Math.round(lead.op), rule: "the claim" },
+    { k: `Ledger movement, ${String(lead.gl || '').split(' ')[0]}, September`, v: lead.books, rule: "observed in your books" },
+    ...(lead.timing ? [{ k: "Timing: lands in October", v: -lead.timing, rule: "identified, not netted", minus: true }] : []),
+    ...(lead.variance ? [{ k: `Variance: ${lead.varianceNote}`, v: -lead.variance, rule: "explained, not absorbed", minus: true }] : []),
+    { k: "Reconciled for September", v: Math.round(lead.rec), rule: "lesser of the two", final: true },
+  ] : [];
   return (
     <div className="cv-page wide">
       <PageHead over="For the group controller · Rosewood Restaurant Group" q="September period package"
         sub="A package, not a dashboard login. Every claim with its source lineage, the evidence that the change happened, the method and interval, the bridge to your ledger, and every reversal in the period."
-        right={state === "open" ? <><Button variant="secondary" onClick={() => setDisputing(true)}>Dispute a line</Button><Button icon="Check" onClick={() => { setPkg({ status: "approved", period: "2026-09", at: new Date().toISOString() }, "September package approved"); cv.toast("September package approved. Fee basis locked at $1,863."); }}>Approve package</Button></> : state === "dispute" ? null : <><Pill tone={state === "approved" ? "good" : "warn"} icon={state === "approved" ? "BadgeCheck" : "MessageSquareWarning"}>{state === "approved" ? `Approved ${pkg.at ? new Date(pkg.at).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}` : "Dispute open"}</Pill><Button size="sm" variant="ghost" icon="Undo2" onClick={() => setPkg({ status: "open" }, "September package reopened")}>Reopen</Button></>} />
+        right={state === "open" ? <><Button variant="secondary" onClick={() => setDisputing(true)}>Dispute a line</Button><Button icon="Check" onClick={() => { setPkg({ status: "approved", period: "2026-09", at: new Date().toISOString() }, "September package approved"); cv.toast(`September package approved. Fee basis locked at ${cvMoney(Math.round(pk.reconciled))}.`); }}>Approve package</Button></> : state === "dispute" ? null : <><Pill tone={state === "approved" ? "good" : "warn"} icon={state === "approved" ? "BadgeCheck" : "MessageSquareWarning"}>{state === "approved" ? `Approved ${pkg.at ? new Date(pkg.at).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}` : "Dispute open"}</Pill><Button size="sm" variant="ghost" icon="Undo2" onClick={() => setPkg({ status: "open" }, "September package reopened")}>Reopen</Button></>} />
       {state === "dispute" && (
         <section className="cv-card">
           <label htmlFor="cv-dispute" className="cv-small" style={{ fontWeight: 600 }}>What doesn't match your books?</label>
-          <textarea id="cv-dispute" rows={3} className="input" style={{ width: "100%", padding: 10, borderRadius: "var(--radius-md)", border: "1px solid var(--border-strong)", background: "var(--surface)", color: "var(--fg-1)", font: "inherit" }} value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} />
+          <textarea id="cv-dispute" rows={3} className="input" style={{ width: "100%", padding: 10, borderRadius: "var(--radius-md)", border: "1px solid var(--border-strong)", background: "var(--surface)", color: "var(--fg-1)", font: "inherit" }} placeholder="Which line, and what your books show for it" value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} />
           <div className="cv-row"><Button size="sm" disabled={!note.trim()} onClick={() => { setPkg({ status: "disputed", note, period: "2026-09", at: new Date().toISOString() }, "Dispute sent on the September package"); setDisputing(false); cv.toast("Dispute sent. The line is frozen until it's resolved."); }}>Send dispute</Button><Button size="sm" variant="ghost" onClick={() => setDisputing(false)}>Cancel</Button></div>
         </section>
       )}
       <section className="cv-card">
         <div className="cv-card-head">
-          <div className="cv-col" style={{ gap: 2 }}><span className="cv-h4">The bridge, for one claim</span><span className="cv-small cv-faint">Walnut Creek · Tuesday close, back of house, 6 fewer hours · September, 30 days</span></div>
+          <div className="cv-col" style={{ gap: 2 }}><span className="cv-h4">The bridge, for one claim</span><span className="cv-small cv-faint">{lead ? `${lead.room} · ${lead.claim} · September, ${lead.days} days` : 'No claim with a ledger figure this month'}</span></div>
           <span className="cv-small cv-muted">Every step subtracts. None may add.</span>
         </div>
         <div className="cv-bridge">
@@ -215,7 +222,7 @@ function CvAccountantSample() {
             </div>
           ))}
         </div>
-        <span className="cv-small cv-muted">Fee basis for this claim: <b className="cv-num">≤ $1,447</b>. If your books support less than our lower bound, the claim is capped at your figure and the gap is shown. We never argue with the books.</span>
+        <span className="cv-small cv-muted">Fee basis for this claim: <b className="cv-num">≤ {lead ? cvMoney(Math.round(lead.rec)) : '$0'}</b>. If your books support less than our lower bound, the claim is capped at your figure and the gap is shown. We never argue with the books.</span>
       </section>
       <section className="cv-card flush">
         <div className="cv-tablewrap" tabIndex={0} role="group" aria-label="Scrollable table">
@@ -238,7 +245,7 @@ function CvAccountantSample() {
       </section>
       <section className="cv-card">
         <div className="cv-card-head"><span className="cv-h4">One mapping needs you</span><Pill tone="warn" icon="TriangleAlert">Blocks reconciliation for 5010</Pill></div>
-        <p className="cv-small cv-muted" style={{ lineHeight: 1.55, maxWidth: "75ch" }}>The new purchasing lever needs to know where vendor price changes land. The reconciliation agent proposes <b>5010 Food cost, proteins</b> for salmon and <b>5020 Food cost, produce</b> for romaine, with 92% confidence from 14 months of your invoices. An agent can propose a mapping. Only a named person can confirm it, once per mapping.</p>
+        <p className="cv-small cv-muted" style={{ lineHeight: 1.55, maxWidth: "75ch" }}>The new purchasing lever needs to know where vendor price changes land. The reconciliation agent proposes <b>5010 Food cost, proteins</b> for salmon and <b>5020 Food cost, produce</b> for romaine from your invoice history. An agent can propose a mapping. Only a named person can confirm it, once per mapping.</p>
         {mapping ? <Callout tone={mapping === "ok" ? "good" : ""} icon={mapping === "ok" ? "CircleCheck" : "Pencil"}>{mapping === "ok" ? "Mapping confirmed by you, version 3, effective Oct 1." : "Opened in the mapping editor."}</Callout> :
           <div className="cv-row"><Button size="sm" variant="secondary" icon="Check" onClick={() => setMapping("ok")}>Confirm mapping</Button><Button size="sm" variant="secondary" onClick={() => setMapping("edit")}>Change it</Button></div>}
       </section>

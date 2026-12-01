@@ -28,7 +28,7 @@ function centsPerUnit(metric: string, room: Room, lever: { weekly?: number; expe
   switch (metric) {
     case 'exceptionDollars': case 'dishMargin': case 'menuMargin': return 100;
     case 'otMinutes': return Math.round(((wage * 0.5) / 60) * 100);
-    case 'idleServerHours': return Math.round(wage * 100);
+    case 'idleServerHours': return Math.round((room.levers?.serverWage ?? wage) * 100);
     default: {
       const w = lever?.weekly, u = lever?.expectedUnits;
       return w && u ? Math.max(1, Math.round(Math.abs(w / u) * 100)) : 100;

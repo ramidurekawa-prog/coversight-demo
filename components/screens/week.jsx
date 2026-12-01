@@ -26,7 +26,7 @@ function tonightPlan(room, dayName) {
   let cutFrom = null;
   for (let i = hours.length - 1; i >= 0 && hours[i].idle >= 1; i--) cutFrom = hours[i].hour;
   const idleHours = cutFrom == null ? 0 : hours.filter((h) => h.hour >= cutFrom).length;
-  return { rate, hours, cutFrom, idleHours, wage: L.wage ?? 18 };
+  return { rate, hours, cutFrom, idleHours, wage: L.serverWage ?? null };
 }
 
 export { tonightPlan };

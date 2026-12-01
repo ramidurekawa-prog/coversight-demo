@@ -101,7 +101,7 @@ describe('per-room stories hold', () => {
   test('content tokens all resolve', () => {
     for (const id of ROOMS) {
       const r = SEED.rooms[id];
-      const texts = [...r.queue.flatMap((q) => [q.value, q.body]), ...r.meeting.map((m) => m.body)];
+      const texts = [...r.queue.flatMap((q) => [q.title, q.value, q.body, q.change].filter(Boolean)), ...r.alarms.map((m) => m.body)];
       for (const t of texts) expect(t.replace(/\{[\w-]+\}/g, (m) => (d[id].tokens[m.slice(1, -1)] != null ? 'ok' : m)), `${id}: ${t}`).not.toMatch(/\{[\w-]+\}/);
     }
   });

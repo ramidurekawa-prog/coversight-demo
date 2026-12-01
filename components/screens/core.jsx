@@ -301,6 +301,11 @@ function buildApprovals(d) {
   /* These are the sample's written approvals (its people, its shifts). A room on its own data has none of them. */
   if (d.room.ownBase) return {};
   const room = d.profile;
+  /* A drafted schedule's rows and figures come from its own changes (lib/data/model.js draftPlan). */
+  const dr = d.draft?.changes ? d.draft : null;
+  const draftDiff = dr ? [...dr.changes.map((c) => c.label ? [c.label, '—', `+${c.hours * 60} min`] : [c.when, `${c.from} ${c.role.toLowerCase()}s`, `${c.to} ${c.role.toLowerCase()}s`]), ["Net hours", "—", `${dr.net > 0 ? '+' : ''}${dr.net} h`]] : [];
+  const draftValue = dr ? (dr.cost == null ? "No pay rate on file for every role" : `${dr.cost >= 0 ? '+' : '−'}${cvMoney(Math.abs(dr.cost), { cents: Math.abs(dr.cost) % 1 !== 0 })} a week at average pay`) : "";
+  const cand = (id) => d.candidates.find((c) => c.id === id);
   const out = {
     "tue-cut": {
       title: "Cut one server at 8:00 tonight", where: `${room.name} · Tuesday dinner`, level: "A2 · Drafts", system: "7shifts",
@@ -308,31 +313,31 @@ function buildApprovals(d) {
       fence: "Never below 4 servers on dinner. Never cut after 8:30 pm.",
       kill: ["Average turn time goes past 52 minutes", "Ticket time at the pass goes past 16 minutes", "Covers per server-hour goes past 7.5"],
       window: "Logged as an execution record in the Tuesday dinner test (closes Nov 3).", revert: "Arlo is notified and kept on call until 8:30. One tap restores the shift.",
-      value: "$37 potential tonight", claim: "est",
+      value: d.tokens.cutTonight === "no estimate" ? "No wage on file" : `${d.tokens.cutTonight} potential tonight`, claim: "est",
     },
     "draft-schedule": {
       title: "Publish next week's drafted schedule", where: `${room.name} · Nov 2 – 8`, level: "A2 · Drafts", system: "7shifts",
-      diff: [["Tue 8–10 pm", "5 servers", "4 servers"], ["Wed 3–5 pm", "3 servers", "2 servers"], ["Sat 6–9 pm", "7 servers", "8 servers"], ["Net hours", "412 h", "413 h"]],
+      diff: draftDiff,
       fence: "Never below 3 servers at any open hour. No change inside 24 hours of a shift without the GM.",
       kill: ["Turn time past 52 minutes on any changed service", "Covers per server-hour past 7.5", "Two or more call-outs on a changed shift"],
       window: "Opens a 3-week monitoring window against matched services at the other two rooms.", revert: "The previous schedule is kept as a version. Restore it in one step until Nov 1.",
-      value: "+$18.50 net cost, protects Saturday's peak", claim: "mod",
+      value: draftValue, claim: "est",
     },
     "bk-draft": {
       title: "Publish next week's drafted schedule", where: `${room.name} · Nov 2 – 8`, level: "A1 · Recommends", system: "7shifts",
-      diff: [["Mon–Tue lunch", "3 servers", "2 servers"], ["Sat 6–9 pm", "6 servers", "8 servers"], ["Net hours", "318 h", "318 h"]],
+      diff: draftDiff,
       fence: "Never below 2 servers at lunch, 4 on weekend dinner. No Friday cuts until the reversal review closes.",
       kill: ["Turn time past 52 minutes on any changed service", "Lunch ticket time past 16 minutes"],
       window: "Opens a 4-week window against matched services at Oakland and Walnut Creek.", revert: "The previous schedule is kept as a version.",
-      value: "Cost-neutral; moves 6 hours to the short peak", claim: "mod",
+      value: draftValue, claim: "est",
     },
     "wc-draft": {
       title: "Start Sunday brunch staff 30 minutes earlier", where: `${room.name} · Sunday Nov 8`, level: "A3 · Executes within a fence", system: "7shifts",
-      diff: [["Line cook (Iris N.)", "10:00 am", "9:30 am"], ["Server (brunch open)", "10:00 am", "9:30 am"], ["Net hours", "301 h", "302 h"]],
+      diff: draftDiff,
       fence: "Brunch labor under 22% of brunch sales. Never more than one hour net added without the owner.",
       kill: ["Brunch labor past 22% of sales", "First-wave ticket time not improving after 3 Sundays"],
       window: "Opens a 6-week window against Sundays before the change.", revert: "One tap restores the old start times.",
-      value: `about ${cvMoney(64)}/wk expected`, claim: "mod",
+      value: cand("wc-brunch") ? `about ${cvMoney(Math.round(cand("wc-brunch").value))}/wk expected, ${draftValue.toLowerCase()}` : draftValue, claim: "mod",
     },
     "void-reason": {
       title: "Require a reason code on post-send voids", where: `${room.name} · Toast permissions`, level: "A1 · Recommends", system: "Toast",

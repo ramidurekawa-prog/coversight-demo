@@ -8,6 +8,7 @@ import { useCv, cvMoney, CV_D, CV_ROOM, CV_NOW, Claim, Money, Pill, PageHead } f
 import { ServiceCheck } from '../touches';
 import { DenseService } from '../dense-sections';
 import { covercastPace, shiftPulseDay } from '../../../lib/data/forecast/index.js';
+import { serviceCut } from '../../../lib/data/model.js';
 import { useCovercastState } from '../covercast';
 import { ShiftCall } from '../staffing';
 import {
@@ -162,13 +163,14 @@ function fromSample(sv, cc, date, plan, fences) {
   const tile = sv.tiles.find((t) => t[0] === 'Servers on');
   const on = tile ? +tile[1] : null;
   // Servers needed come from the same forecast as the pace (the top of its range, from the send-home on), never the scene's typed tile.
-  const at = sv.mode === 'cut' ? start + 12 * SLOT_MIN : start + (sv.now + 1) * SLOT_MIN;
+  const cutM = serviceCut(CV_D.room);
+  const at = sv.mode === 'cut' ? cutM.at : start + (sv.now + 1) * SLOT_MIN;
   const needs = plan?.rate ? needsFrom({ comp, factor: p.factor, spread: p.spread, fromMin: at, win, rate: plan.rate }) : { needTop: null, needMid: null };
   const floor = fences ? fences.minDinner : null;
   return {
     source: 'sample', comp, actual: sv.actual, start, end: win.end, ...p, engine: useCc ? 'Covercast' : null,
     calibrated: true, nights: 4, serversNow: on, needTop: needs.needTop, needMid: needs.needMid, floor, mode: sv.mode === 'cut' ? 'cut' : sv.mode === 'wait' ? 'wait' : 'quiet',
-    at: sv.mode === 'cut' ? at : null, value: sv.mode === 'cut' && plan?.wage ? Math.round(((win.end - at) / 60) * plan.wage) : null, why: null, checkAt: sv.mode === 'wait' ? 19 * 60 + 45 : null,
+    at: sv.mode === 'cut' ? at : null, value: sv.mode === 'cut' ? cutM.value : null, why: null, checkAt: sv.mode === 'wait' ? 19 * 60 + 45 : null,
     stale: false, dataThrough: null, execution: null, fetchedAt: null, approval: sv.approval,
     who: (CV_D.room.queue || []).find((q) => q.approval && q.approval === sv.approval)?.when?.replace(/^staff:/, '') ?? null,
     vitals: Object.fromEntries((sv.tiles || []).map((x) => [x[0], { value: x[1], vs: x[2] }])),
