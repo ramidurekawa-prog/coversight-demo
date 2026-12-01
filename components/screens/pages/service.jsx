@@ -888,7 +888,7 @@ function CvService() {
               {cut && impact != null ? (
                 <>
                   <span className={s.impact}>{cvMoney(impact)} <Claim k="est" /></span>
-                  <span className="cv-sm">{own && wage ? `1 server × ${hl} hour${hoursLeft === 1 ? '' : 's'} (${clockLabel(cut.at)} to close) × ${cvMoney(wage)} an hour, your blended wage from Toast time entries.` : 'Sample: 1 server from the send-home time to close, at the sample wage.'}</span>
+                  <span className="cv-sm">{own && wage ? `1 server × ${hl} hour${hoursLeft === 1 ? '' : 's'} (${clockLabel(cut.at)} to close) × ${cvMoney(wage)} an hour, your servers’ average pay from Toast time entries.` : 'Sample: 1 server from the send-home time to close, at servers’ average pay.'}</span>
                   <span className="cv-xs cv-faint">Potential only. It’s never counted as saved until the change shows in Toast clock-ins.</span>
                 </>
               ) : (
