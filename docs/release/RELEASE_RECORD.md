@@ -123,7 +123,7 @@ Each item: the invariant, where it lives, and the test that closes it.
 
 - [ ] B2.1 Direct tests for `covercastFor`: room check before cache, a save during compute wins, drop on save.
 - [ ] B2.2 Revision-keyed artifacts once input versions exist (B3.3): cross-instance staleness is currently bounded by the 10-minute limit.
-- [ ] B2.3 Response caching audit: every authenticated route `no-store` or private.
+- [x] B2.3 (done 2026-12-01) Response caching: audited every route under `app/api`; only the export set a cache header. `next.config.ts` now sends `Cache-Control: private, no-store` on every `/api/` reply, plus `X-Content-Type-Options: nosniff` and `Referrer-Policy` on everything. Checked on the built app (`next start`): state, tasks, export and cron replies all carry it. `tests/response-headers.test.ts` fails if the rule goes or a route asks for caching. Pages themselves are static shells cached by the CDN and hold only the sample's first paint (see F30).
 
 ### Stage 3. Manual inputs, canonical data, sample separation
 
@@ -221,7 +221,7 @@ Each item: the invariant, where it lives, and the test that closes it.
 - [ ] B9.3 CI on disposable PostgreSQL matching staging, with real migrations and two-connection concurrency tests. Started: CI has a PostgreSQL 16 service, applies every migration to it and runs `tests/postgres-race.test.ts` (saves, outbox, billing). Still owed: proof close and reversal, action saves, and the whole suite on PostgreSQL once.
 - [ ] B9.4 Load harness (10, 50, 100 locations; 50 users; 60-minute hold; 4-hour soak) and the thresholds in the brief. **Blocked** on a staging environment.
 - [ ] B9.5 Rollback and restore rehearsal. **Blocked** on a staging environment.
-- [ ] B9.6 Security headers, rate and size limits, CSP review.
+- [ ] B9.6 Security headers, rate and size limits, CSP review. Started with B2.3 (nosniff, referrer policy). Open: a frame policy (needs the founder: is the demo embedded in another site anywhere?), a Content-Security-Policy (the layout has two inline scripts, so it needs nonces or hashes), rate and size limits per route.
 - [ ] B9.7 Metrics, alerts, runbook, ownership.
 
 ## 6. Release scorecard
