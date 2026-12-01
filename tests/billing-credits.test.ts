@@ -72,10 +72,33 @@ describe('credits and approvals in the database', () => {
     orgId = (await createOwnOrg(db, 'u1', { name: 'Harbor Hospitality', rooms: [{ name: 'Harbor Grill', seats: 90 }] })).id;
     await db.insert(testWindows).values({
       orgId, roomId: 'harbor-grill', lever: 'overtime', metric: 'otMinutes', title: 'Overtime: Kitchen overtime', direction: 'down', baseline: 240, centsPerUnitWeek: 15,
-      startedAt: '2026-08-08', guard: { avgCheckBase: 30, turnBase: 70 }, status: 'verified', bookedCents: 2800, lowCents: 2800, closedAt: new Date('2026-09-05T12:00:00Z'),
+      startedAt: '2026-08-08', guard: { avgCheckBase: 30, turnBase: 70 }, status: 'verified', method: 'diff_in_diff', bookedCents: 2800, lowCents: 2800, closedAt: new Date('2026-09-05T12:00:00Z'),
     });
   });
   const reverse = () => db.update(testWindows).set({ status: 'reversed', bookedCents: 0, reversedAt: new Date('2026-10-22T00:00:00Z') }).where(eq(testWindows.orgId, orgId));
+
+  it('a before/after-only result is shown and never billed (decision D3)', async () => {
+    // The same verified result, measured with no comparison: the fee line is zero and the result is listed as shown only.
+    await db.update(testWindows).set({ method: 'before_after' }).where(eq(testWindows.orgId, orgId));
+    const oct = await draftInvoice(db, orgId, '2026-10');
+    expect(oct.reconciledCents).toBe(0);
+    expect(oct.totalCents).toBe(34900); // the subscription alone
+    expect(oct.accruals).toEqual([]);
+    // A result from before methods were recorded (null) is not billed either.
+    await db.update(testWindows).set({ method: null }).where(eq(testWindows.orgId, orgId));
+    expect((await draftInvoice(db, orgId, '2026-10')).reconciledCents).toBe(0);
+    // Measured against a comparison, it is.
+    await db.update(testWindows).set({ method: 'diff_in_diff' }).where(eq(testWindows.orgId, orgId));
+    expect((await draftInvoice(db, orgId, '2026-10')).reconciledCents).toBe(12400);
+  });
+
+  it('a result billed before the rule, then reversed, still gets its credit', async () => {
+    const oct = await final('2026-10');
+    expect(oct.reconciledCents).toBe(12400);
+    await db.update(testWindows).set({ method: 'before_after' }).where(eq(testWindows.orgId, orgId));
+    await reverse();
+    expect(creditsOf(await final('2026-11')).map((c) => c.cents)).toEqual([-600]);
+  });
 
   it('looking at Billing stores nothing, and shows the same figures the draft would hold (F33)', async () => {
     const seen = await previewInvoices(db, orgId, '2026-10');
