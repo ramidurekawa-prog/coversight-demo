@@ -136,7 +136,8 @@ export const engine = {
   async hydrate() {
     let body;
     try {
-      body = await api('/api/state');
+      /* A request that never answers is a failed load after 20 s: the shell then says so, with Reload, instead of waiting forever. */
+      body = await api('/api/state', { signal: AbortSignal.timeout(20_000) });
     } catch (err) {
       if (err.status === 401) {
         window.location.assign(`/login/?next=${encodeURIComponent(window.location.pathname)}`);

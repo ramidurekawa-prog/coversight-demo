@@ -522,7 +522,7 @@ function AppShell({ children }) {
   // Restore a viewer's room and inputs before first paint; the inline head
   // script hides the sample room until this has run, so nothing flashes.
   React.useLayoutEffect(() => {
-    engine.hydrate().finally(() => document.documentElement.classList.remove('cv-pending'));
+    engine.hydrate().finally(() => document.documentElement.classList.remove('cv-pending', 'cv-slow'));
   }, []);
 
   // Each screen opens at the top, like a new page.

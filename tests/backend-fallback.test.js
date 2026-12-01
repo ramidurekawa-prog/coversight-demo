@@ -34,6 +34,24 @@ describe('when the first load fails', () => {
   });
 });
 
+describe('the first-load cover (F30)', () => {
+  it('never lifts on a timer: only the shell lifts it, when the load has ended', () => {
+    const layout = readFileSync(new URL('../app/layout.tsx', import.meta.url), 'utf8');
+    expect(layout).toMatch(/classList\.add\('cv-pending'\)/);
+    expect(layout).not.toMatch(/classList\.remove\('cv-pending'/);
+    const shell = readFileSync(new URL('../components/shell.jsx', import.meta.url), 'utf8');
+    expect(shell).toMatch(/engine\.hydrate\(\)\.finally\(\(\) => document\.documentElement\.classList\.remove\('cv-pending', 'cv-slow'\)\)/);
+    const css = readFileSync(new URL('../app/globals.css', import.meta.url), 'utf8');
+    expect(css).toMatch(/html\.cv-pending main\.scroll > \*.*visibility: hidden/);
+    expect(css).toMatch(/html\.cv-pending\.cv-slow main\.scroll::before/);
+  });
+
+  it('a load that never answers ends as a failure', () => {
+    const src = readFileSync(new URL('../components/engine.js', import.meta.url), 'utf8');
+    expect(src).toMatch(/api\('\/api\/state', \{ signal: AbortSignal\.timeout\(20_000\) \}\)/);
+  });
+});
+
 describe('a save from the engine', () => {
   it('names the version it replaces and carries a request key (F31)', () => {
     const src = readFileSync(new URL('../components/engine.js', import.meta.url), 'utf8');
