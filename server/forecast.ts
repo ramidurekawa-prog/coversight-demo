@@ -40,12 +40,12 @@ function hoursFromSlots(slots: number[]) {
 }
 
 /** A room's days for reading back (last night, missing days): its Toast pull when it has one, else the sample's. */
-export async function loadSeries(db: Db, orgId: string, roomId: string, room: { fromToast?: unknown; tz?: string }, now = new Date()) {
+export async function loadSeries(db: Db, orgId: string, roomId: string, room: { fromToast?: unknown; ownBase?: unknown; tz?: string }, now = new Date()) {
   const local = localDay(now, room.tz || DEFAULT_TZ);
   const stored = await db.select({ day: posDays.day, orders: posDays.orders }).from(posDays)
     .where(and(eq(posDays.orgId, orgId), eq(posDays.roomId, roomId), gte(posDays.day, addDays(local, -HISTORY_DAYS))));
   const fromPos = stored.length ? seriesFromOrders(stored) : null;
-  return fromPos?.days.length ? fromPos : room.fromToast ? null : seriesFromSample(room);
+  return fromPos?.days.length ? fromPos : room.fromToast || room.ownBase ? null : seriesFromSample(room);
 }
 
 export async function loadForecast(db: Db, v: V, room: unknown, { now = new Date(), fetchImpl = fetch, days = 14 }: { now?: Date; fetchImpl?: Fetch; days?: number } = {}) {
@@ -70,7 +70,7 @@ export async function loadForecast(db: Db, v: V, room: unknown, { now = new Date
   const stored = await db.select({ day: posDays.day, orders: posDays.orders, items: posDays.items }).from(posDays)
     .where(and(eq(posDays.orgId, v.orgId), eq(posDays.roomId, p.data), gte(posDays.day, addDays(local, -HISTORY_DAYS))));
   const fromPos = stored.length ? seriesFromOrders(stored) : null;
-  const series = fromPos?.days.length ? fromPos : r.fromToast ? null : seriesFromSample(r);
+  const series = fromPos?.days.length ? fromPos : r.fromToast || r.ownBase ? null : seriesFromSample(r);
   const source = fromPos?.days.length ? 'toast' : series ? 'sample' : (own.days?.length ? 'manual' : 'none');
   // A sample room's "today" is the day after its data; a real room's is its own local day.
   const today = source === 'sample' && series ? addDays(series.days.at(-1)!.iso, 1) : local;

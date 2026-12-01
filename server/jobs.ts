@@ -58,7 +58,7 @@ export async function runDetection(db: Db, orgId: string) {
     const levers = leverReport(room, d).map((l: Record<string, unknown>) => ({ key: l.key, name: l.name, scope: l.scope, weekly: l.weekly, grade: l.grade, confidence: l.confidence ?? null }));
     const findings = d.candidates.filter((c: { value: number }) => c.value > 0.5).sort((a: { value: number }, b: { value: number }) => b.value - a.value)
       .slice(0, 20).map((c: { id: string; title?: string; lever?: string; value: number }) => ({ id: c.id, title: c.title ?? c.id, lever: c.lever ?? null, value: Math.round(c.value) }));
-    const data = { dataEnd: dataEnd(room), own: !!room.fromToast, week: { net: Math.round(d.week.net), earned: Math.round(d.week.earned), covers: d.week.covers }, levers, findings };
+    const data = { dataEnd: dataEnd(room), own: !!(room.fromToast || room.ownBase), week: { net: Math.round(d.week.net), earned: Math.round(d.week.earned), covers: d.week.covers }, levers, findings };
     await db.insert(snapshots).values({ orgId, roomId: id, kind: 'detection', data })
       .onConflictDoUpdate({ target: [snapshots.orgId, snapshots.roomId, snapshots.kind], set: { data, at: new Date() } });
     out[id] = { levers: levers.length, findings: findings.length, own: data.own };

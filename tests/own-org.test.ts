@@ -89,6 +89,7 @@ describe('a group created on its own data', () => {
 
   it('empty: every page loader answers, with no NaN, no broken figure and no sample name', async () => {
     expect(await sweep()).toEqual([]);
+    expect(await loadToday(db, owner, R, now)).toMatchObject({ dataThrough: null, cards: [] });
     const all = await portfolioFor(db, owner, { now: now.getTime() }) as unknown as { view: { rooms: { state: string; summary: string }[]; open: { title: string }[] } };
     expect(all.view.rooms[0]).toMatchObject({ state: 'nodata', summary: 'No data yet.' });
     expect(all.view.open.map((o) => o.title)).toEqual(['Add Harbor Grill\'s sales']);
@@ -111,6 +112,10 @@ describe('a group created on its own data', () => {
     expect(week.view.dataThrough).toBe('2026-11-29');
     expect(week.view.contribution).toMatchObject({ source: 'Your data through 2026-11-29', claim: 'obs' });
     expect(week.view.contribution.limitations.join(' ')).not.toMatch(/Toast|starting staff/);
+    // Today is built from the room's own data (the sample's written queue never stands in), dated to its last entered day.
+    const td = await loadToday(db, owner, R, now) as unknown as { dataThrough: string; cards: { id: string }[] };
+    expect(td.dataThrough).toBe('2026-11-29');
+    expect(td.cards.map((c) => c.id)).toEqual(['find:own-price-1', 'find:own-price-2']);
     // All rooms: a room with its own typed-in weeks is live, never "sample numbers" or "connect Toast".
     const all = await portfolioFor(db, owner, { now: now.getTime() }) as unknown as { view: { rooms: { state: string; summary: string; dataThrough: string; money: { revenue: { value: number; status: string; source: string } } }[]; open: { title: string; body: string }[] } };
     expect(all.view.rooms[0]).toMatchObject({ state: 'live', dataThrough: '2026-11-29' });
