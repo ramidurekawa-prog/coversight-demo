@@ -41,11 +41,13 @@ describe('Today on an empty room', () => {
   it('says there is no data yet, never that everything is on track', () => {
     const b = briefing(ownRoom({}), opts);
     expect(b.headline).toBe('No data yet.');
+    expect(b.nodata).toBe(true);
     expect(`${b.headline} ${b.line}`).not.toMatch(/on track|Nothing urgent/);
   });
 
   it('once days are entered, the usual headline is back', () => {
     expect(briefing(ownRoom({ days: DAYS }), opts).headline).not.toBe('No data yet.');
+    expect(briefing(ownRoom({ days: DAYS }), opts).nodata).toBeFalsy();
   });
 });
 

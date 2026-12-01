@@ -124,12 +124,19 @@
 .swServed { background: var(--accent); height: 4px !important; }
 .swExpected { background: repeating-linear-gradient(90deg, var(--primary-active) 0 6px, transparent 6px 10px) !important; height: 3px !important; }
 .swUsual { background: repeating-linear-gradient(90deg, var(--fg-3) 0 4px, transparent 4px 8px) !important; height: 2px !important; }
-.swBand { background: var(--accent); opacity: 0.16; height: 12px !important; }
+.swBand { background: var(--signal-good); opacity: 0.3; height: 12px !important; }
 .swBar { background: var(--accent); opacity: 0.85; }
 .swPeak { background: transparent !important; border: 1.5px dashed var(--fg-3); }
 .swNeed { background: var(--fg-1); height: 3px !important; }
 .swSpare { background: var(--warning-500); }
 .swShort { background: var(--error-600); }
+.swCall { background: transparent !important; border: 2px dashed var(--primary-active); }
+.swCallDot { background: var(--surface) !important; border: 2.5px solid var(--primary-active); border-radius: 50% !important; width: 10px !important; height: 10px !important; }
+.swCallLine { background: var(--primary); height: 3px !important; }
+.swTarget { background: var(--signal-good); height: 4px !important; }
+.swTargetDash { background: repeating-linear-gradient(90deg, var(--signal-good) 0 6px, transparent 6px 10px) !important; height: 3px !important; }
+.swUnknown { background: transparent !important; border: 1.5px dashed var(--fg-3); }
+.swFloor { background: repeating-linear-gradient(90deg, var(--fg-2) 0 2px, transparent 2px 6px) !important; height: 2px !important; }
 .swDot { background: var(--primary-active); border-radius: 50% !important; width: 10px !important; height: 10px !important; }
 .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding-top: 14px; border-top: 1px solid var(--border); }
 .stat { display: flex; flex-direction: column; gap: 2px; }
@@ -295,3 +302,12 @@
 .skelStrip > span { height: 82px; border-radius: var(--r-box); }
 .skelHero { height: 340px; border-radius: var(--r-box); }
 @media (max-width: 720px) { .skelStrip { grid-template-columns: minmax(0, 1fr); } .skelStrip > span:nth-child(n + 2) { display: none; } .skelHero { height: 420px; } }
+
+/* Phones: the legend sits in two tidy columns, and each figure is one row (label left, number right) so nothing wraps. */
+@media (max-width: 640px) {
+  .legend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; }
+  .stats { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .stat { flex-direction: row; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .stat b { display: inline-flex; flex: none; align-items: center; gap: 6px; font-size: 20px; white-space: nowrap; }
+  .stat > span { min-width: 0; }
+}

@@ -13,6 +13,7 @@ import { cvApproval, useCv, CV_D, CV_GROUP, CV_NOW } from '../core';
 import { useDense } from '../dense-ui';
 import { reportTodayView } from './today.badge';
 import { useClock } from '../../clock';
+import { onOwnData } from '../../../lib/data/own';
 import { useCovercast } from '../covercast';
 import { RefreshNote, approveStaffing, useCanApprove, useCoveredCalls, useStaffingCards, useSticky } from '../staffing';
 import { Yesterday } from './today.last';
@@ -247,7 +248,8 @@ function CvToday() {
   const tools = !!cv.tools;
   const tz = CV_D.room.tz || DEFAULT_TZ;
   const today = localDay(Date.now(), tz);
-  const own = !!CV_D.room.fromToast;
+  /* The room's own data, from Toast or typed in: real clock, live reads, never the sample's evening. */
+  const own = onOwnData(CV_D.room);
   const role = ['gm', 'floor'].includes(eng.viewer?.role) ? eng.viewer.role : cv.role === 'gm' ? 'gm' : 'owner';
   const { layout, custom, save, restore } = useLayout(role);
   const [scenario, setScenario] = React.useState('live');
@@ -443,17 +445,18 @@ function CvToday() {
       {receipt && <Receipt key={receipt.at} r={receipt} onClose={() => setReceipt(null)} onUndo={receipt.undo ? () => undo(receipt.undo) : undefined} />}
 
       {/* Today reads as three numbered parts: 1 what you do, 2 how it's going, 3 what Coversight is handling. */}
-      <Part n={1} title="Your to-do" count={todoCount || null} sub={todoCount ? 'Start at the top. Each one is a tap or two.' : 'Nothing needs you right now.'}>
+      <Part n={1} title="Your to-do" count={todoCount || null} sub={todoCount ? 'Start at the top. Each one is a tap or two.' : CV_D.room?.blank ? 'Your to-do list starts once your numbers are in.' : 'Nothing needs you right now.'}>
         {lead ? (
           <ActionCard n={1} q={lead} cards={cards} frame={leadFrame} trust={leadTrust} busy={busy === lead.id}
             label={leadTrust?.delayed && lead.approval ? 'Check who’s on, then decide' : actLabel(lead, null)}
             due={dueFor(lead, leadTrust)} onPrimary={primaryOf(lead)} onDetails={() => setReview(lead.id)} />
         ) : (
           <div className={s.allClear} role="status">
-            <Icon name="CircleCheck" size={22} className={s.allClearIcon} />
+            {/* A room with nothing entered is not "caught up": there is nothing to be caught up with yet. */}
+            <Icon name={CV_D.room?.blank ? 'Inbox' : 'CircleCheck'} size={22} className={CV_D.room?.blank ? undefined : s.allClearIcon} />
             <span className={s.allClearText}>
-              <b>{waiting.length ? 'Nothing to act on yet.' : 'You’re caught up.'}</b>
-              <span>{waiting.length ? `${waiting.length} ${waiting.length === 1 ? 'decision is' : 'decisions are'} waiting on data.` : 'Nothing needs your decision right now.'}</span>
+              <b>{CV_D.room?.blank ? 'No data yet.' : waiting.length ? 'Nothing to act on yet.' : 'You’re caught up.'}</b>
+              <span>{CV_D.room?.blank ? 'Add your first day of sales under Data, and what needs you shows up here.' : waiting.length ? `${waiting.length} ${waiting.length === 1 ? 'decision is' : 'decisions are'} waiting on data.` : 'Nothing needs your decision right now.'}</span>
             </span>
           </div>
         )}

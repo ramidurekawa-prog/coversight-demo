@@ -53,7 +53,9 @@ here ships to customers.
   Every account and every "try the sample" visitor gets a private copy of the
   sample group. Schema changes: edit `server/db/schema.ts`, then
   `pnpm db:generate` and commit the migration. `tests/server.test.ts` runs
-  against PGlite (no Postgres needed).
+  against PGlite (no Postgres needed). Vercel Preview shares production's
+  database: only a production deploy runs migrations (`server/db/migrate-guard.js`),
+  and a preview link is real data. Never push a migration without Ramidu's go-ahead.
 - **Operator decisions** (cleared cards, approvals, meetings, fences, plan
   hours, the period package) use `useSaved(key, initial)` from
   `components/engine.js`; each key needs a zod schema and scope in
