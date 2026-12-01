@@ -517,7 +517,6 @@
 .pgArrow { color: var(--g); }
 .pgLift { font-size: 17px; color: var(--fg-1); }
 .pgLift b { color: var(--g); }
-.leader { stroke: var(--fg-3); stroke-width: 1; pointer-events: none; }
 
 /* ---------------------------------------------------------------- Price changes: the road to the target */
 .roadMarks { position: relative; height: 44px; margin: 0 56px; }

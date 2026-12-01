@@ -38,7 +38,7 @@ const STATUS = {
  * dish keeps a week. Now (your average plate) and the Target (the average
  * plate once every ready price change is made) are a shaded band, labelled in
  * the right margin. Tapping a corner zooms the map into it, so every dish in
- * that corner has room for its name. Hover or focus a dot for its name tag;
+ * that corner is easy to pick out. Hover or focus a dot for its name tag;
  * the selected dish shows Coversight's call as an arrow to where its new
  * price moves it. On a phone the map becomes the four corners as short lists
  * (CornerLists). */
@@ -82,8 +82,8 @@ function PlateMap({ v, sel, onSel, only }) {
 
   /* Names: the selected dish first, then the dishes that keep the most a
      week, placed right, left, above, below or on a diagonal from their dot
-     wherever they clear every other name and dot. The whole menu names nine;
-     a zoomed corner names every dish that fits. */
+     wherever they clear every other name and dot. The whole menu names four,
+     a zoomed corner six; the rest show their name tag on hover, focus or tap. */
   const boxes = [];
   const dotsAt = dishes.map((m) => { const r = rad(m) * 0.7; return { k: m.key, x: x(m.units) - r, y: y(m.cm) - r, w: 2 * r, h: 2 * r }; });
   const hit = (a, self) => [...boxes, ...dotsAt.filter((d) => d.k !== self)].some((b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y);
@@ -91,7 +91,12 @@ function PlateMap({ v, sel, onSel, only }) {
   const avgTxt = `Your average plate ${cents(v.cmWeighted)}`;
   if (only && inY(v.cmWeighted)) { const w = avgTxt.length * 6.6; boxes.push({ x: plotR - 4 - w, y: my - 17, w, h: 16 }); }
   if (only) boxes.push({ x: P.l, y: only === 'gem' || only === 'star' ? P.t : H - P.b - 40, w: (CORNERS[only].label.length + 12) * 6.4, h: 40 });
-  const cap = only ? Infinity : 9;
+  /* The Now and Target marks sit in the right margin; when the two lines are close they stack apart. */
+  const gap = ty != null ? my - ty : 0;
+  const nowY = ty != null && gap >= 0 && gap < 30 ? my + 14 + Math.max(0, 8 - gap) : my + 4;
+  const tgtY = ty != null && gap >= 0 && gap < 30 ? ty - 6 - Math.max(0, 8 - gap) : (ty ?? 0) + 4;
+  if (!only) { boxes.push({ x: plotR + 14, y: nowY - 13, w: 90, h: 16 }); if (ty != null) boxes.push({ x: plotR + 14, y: tgtY - 13, w: 96, h: 16 }); }
+  const cap = only ? 6 : 4; // a few names keep the map calm; every other dish names itself on hover, focus or tap
   const order = [sel, ...[...dishes].sort((a, b) => b.cm * b.units - a.cm * a.units).map((m) => m.key)];
   for (const k of order) {
     if (labels.size >= cap || labels.has(k)) continue;
@@ -105,19 +110,11 @@ function PlateMap({ v, sel, onSel, only }) {
       { x: cx - r * 0.7 - w, y: cy - r * 0.7 - h, a: 'end' }, { x: cx - r * 0.7 - w, y: cy + r * 0.7, a: 'end' },
     ];
     const fits = (t) => t.x >= P.l + 2 && t.x + w <= W - P.r - 2 && t.y >= P.t && t.y + h <= H - P.b && !hit({ ...t, w, h }, k);
-    let spot = tries.find(fits);
-    let lead = null;
-    /* A zoomed corner names every dish: a crowded one gets its name a little way off, with a thin line to its dot. */
-    if (!spot && only) {
-      const near = [];
-      for (let dy = -84; dy <= 84; dy += 12) for (let dx = -120; dx <= 120; dx += 12) near.push({ x: cx + dx - (dx < 0 ? w : 0), y: cy + dy - h / 2, a: dx < 0 ? 'end' : 'start', d: Math.hypot(dx, dy) });
-      spot = near.filter((t) => t.d > r + 6).sort((a, b) => a.d - b.d).find(fits);
-      if (spot) lead = { x1: cx, y1: cy, x2: spot.a === 'end' ? spot.x + w : spot.x, y2: spot.y + h / 2 };
-    }
+    const spot = tries.find(fits);
     if (!spot && k !== sel) continue;
     const at = spot || tries[0];
     boxes.push({ x: at.x, y: at.y, w, h });
-    labels.set(k, { x: at.a === 'start' ? at.x : at.a === 'end' ? at.x + w : at.x + w / 2, y: at.y + 12, a: at.a, lead });
+    labels.set(k, { x: at.a === 'start' ? at.x : at.a === 'end' ? at.x + w : at.x + w / 2, y: at.y + 12, a: at.a });
   }
 
   const zones = { gem: [P.l, P.t, mx - P.l, my - P.t], star: [mx, P.t, plotR - mx, my - P.t], rethink: [P.l, my, mx - P.l, H - P.b - my], thin: [mx, my, plotR - mx, H - P.b - my] };
@@ -128,10 +125,6 @@ function PlateMap({ v, sel, onSel, only }) {
   const yTicks = [];
   for (let n = Math.ceil(cLo / step) * step; n <= cHi + 1e-9; n += step) yTicks.push(Math.round(n * 100) / 100);
   const yFmt = (n) => (step < 1 ? `$${n.toFixed(2)}` : `$${n}`);
-  /* The Now and Target marks sit in the right margin; when the two lines are close they stack apart. */
-  const gap = ty != null ? my - ty : 0;
-  const nowY = ty != null && gap >= 0 && gap < 30 ? my + 14 + Math.max(0, 8 - gap) : my + 4;
-  const tgtY = ty != null && gap >= 0 && gap < 30 ? ty - 6 - Math.max(0, 8 - gap) : (ty ?? 0) + 4;
 
   const tag = hov && dishes.find((m) => m.key === hov);
   const tagBox = tag ? (() => {
@@ -218,7 +211,6 @@ function PlateMap({ v, sel, onSel, only }) {
         const m = dishes.find((d) => d.key === k);
         return (
           <g key={`l-${k}`} aria-hidden="true">
-            {l.lead && <line className={s.leader} x1={r1(l.lead.x1)} y1={r1(l.lead.y1)} x2={r1(l.lead.x2)} y2={r1(l.lead.y2)} />}
             <text className={k === sel ? s.dotLblOn : s.dotLbl} x={r1(l.x)} y={r1(l.y)} textAnchor={l.a}>{m.name}</text>
           </g>
         );
@@ -278,7 +270,7 @@ function CornerKey({ v, only, setOnly }) {
       })}
       {only
         ? <span className={s.cornerHint}><b>{CORNERS[only].tip}</b> <button type="button" className={s.textBtn} onClick={() => setOnly(null)}>Show every dish</button></span>
-        : <span className={s.cornerHint}>Tap a corner to zoom in and see every name.</span>}
+        : <span className={s.cornerHint}>Tap a corner to zoom in. Point at or tap a dot for its name.</span>}
     </div>
   );
 }
