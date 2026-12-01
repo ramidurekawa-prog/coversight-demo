@@ -30,7 +30,7 @@ const body = z.object({
 });
 
 const DESCRIBE: Record<(typeof PHOTO_KINDS)[number], string> = {
-  invoices: 'a supplier invoice or delivery receipt: one row per line item',
+  invoices: 'a supplier invoice or delivery receipt: one row per line item. Keep each item as printed, with its pack size (like 200CT or 6/32OZ), and put the case size in the unit when it is shown (like "case of 200"), so to-go packaging lines can be priced per piece',
   counts: 'an inventory count sheet: one row per counted item',
   waste: 'a waste or spoilage log: one row per entry',
   recipes: 'a menu or recipe-costing sheet: one row per dish',

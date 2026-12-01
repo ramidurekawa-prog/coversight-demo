@@ -6,6 +6,7 @@ import { engine, useEngine } from '../../engine';
 import { useCv, cvMoney, CV_D, CV_ROOM, CV_INVOICES, CV_PRICE_LEG, CV_MIX_LEG, Money, cvScale } from '../core';
 import { fixTask } from '../../../lib/data/page/summary.js';
 import { AllGood, Bars, BigFig, Call, Key, LeverPage, Notes, leverStyles as s, useLevers } from '../lever';
+import { PackPrices } from '../packaging';
 
 /* ================================================================ Supplier prices
  * Every invoice line split into the part the supplier did (the price) and the
@@ -130,6 +131,7 @@ function CvPurchasing() {
           </tbody>
         </table>
       </div>
+      <PackPrices />
       <Notes>
         {calls.map((r) => <li key={r.item}>{r.vendor}: {r.item} went from {cvMoney(r.p0, { cents: true })} to {cvMoney(r.p1, { cents: true })} per {r.unit} (up {r.pct.toFixed(1)}%).</li>)}
         {fix && <li>What it could add assumes about 60% of an increase comes back. It only counts once the next invoices show the lower price.</li>}

@@ -8,7 +8,7 @@ import { applyInputs } from '../lib/data/apply.js';
 import { validate } from '../lib/data/ingest.js';
 import { leverSummary } from '../lib/data/page/summary.js';
 import { PARTS, channelsView, feeInputRows, specInputRows, supplyInvoiceRows } from '../lib/data/page/channels.js';
-import { piecesIn } from '../lib/data/packaging.js';
+import { OVER_TOL, matchSupply, packagingLines, piecesIn } from '../lib/data/packaging.js';
 
 const ROOMS = Object.keys(SEED.rooms);
 const D = Object.fromEntries(ROOMS.map((id) => [id, deriveRoom(SEED, id)]));
@@ -39,11 +39,11 @@ describe('packaging, supply by supply', () => {
     expect(ch('dine').per.packaging).toBe(0);
     expect(ch('dd').box.lines.reduce((t, l) => t + l.cost, 0)).toBeCloseTo(ch('dd').per.packaging, 12);
   });
-  it('every price is a typical case price, Estimated, until an invoice replaces it', () => {
-    expect(D.oakland.pack.supplies.every((s) => s.src === 'standard' && s.claim === 'est')).toBe(true);
-    expect(D.oakland.pack.priced).toEqual({ invoice: 0, standard: PACK_SUPPLIES.length });
-    const box = D.oakland.chan.channels.find((c) => c.k === 'dd').box;
-    expect(box.claim).toBe('est');
+  it('a supply with no invoice line is a typical case price, Estimated', () => {
+    for (const x of D.oakland.pack.supplies) expect(x.claim).toBe(x.src === 'invoice' ? 'obs' : 'est');
+    const bare = deriveRoom(SEED, 'oakland').pack.supplies.find((x) => x.id === 'seal');
+    expect(bare.unitCost).toBeCloseTo(PACK_SUPPLIES.find((x) => x.id === 'seal').casePrice / 1000, 12);
+    expect(D.oakland.chan.channels.find((c) => c.k === 'dd').box.claim).toBe('mod');
   });
   it('reads the count per case from the invoice unit', () => {
     expect(piecesIn('case of 200')).toBe(200);
@@ -84,6 +84,31 @@ describe('packaging, supply by supply', () => {
   });
   it('refuses a spec for a dish that isn’t on the menu', () => {
     expect(validate('packaging', [{ for: 'Lobster thermidor', supply: 'Napkin', qty: '2' }], SEED.rooms.oakland, null).errors).toBe(1);
+  });
+});
+
+describe('packaging read off invoices, and used against bought', () => {
+  it('reads distributor lines as the right supply, and no food line as packaging', () => {
+    const want = { 'CLAMSHELL HINGED 9X9 200CT': 'box-lg', 'CLAMSHELL HINGED 6X6 250CT': 'box-md', 'CONTAINER SIDE 8OZ 500CT': 'box-sm', 'BOWL 32OZ W/LID 300CT': 'bowl', 'SOUP CUP 16OZ W/LID 500CT': 'soup', 'PIZZA BOX 12IN KRAFT 50CT': 'pizza', 'PORTION CUP 2OZ W/LID 2500CT': 'sauce', 'COLD CUP 16OZ LID+STRAW 1000CT': 'cup', 'BAG PAPER HANDLE 250CT': 'bag-take', 'BAG DELIVERY FOLD-OVER 250CT': 'bag-del', 'NAPKIN DINNER 6000CT': 'napkin', 'CUTLERY KIT WRAPPED 500CT': 'kit', 'Tamper evident seal sticker': 'seal' };
+    for (const [line, id] of Object.entries(want)) expect(matchSupply(line)?.id, line).toBe(id);
+    for (const id of ROOMS) for (const r of SEED.rooms[id].invoices) expect(matchSupply(r.item), r.item).toBeNull();
+  });
+  it('prices 12 of 14 supplies from the sample’s invoices without moving a figure', () => {
+    expect(D.oakland.pack.priced).toEqual({ invoice: 12, standard: 2 });
+    expect(D.oakland.pack.supplies.filter((x) => x.src === 'standard').map((x) => x.id).sort()).toEqual(['label', 'seal']);
+  });
+  it('finds cutlery and napkins going out beyond the orders, and only past a case and 20%', () => {
+    const u = D.oakland.pack.use;
+    expect(u.flagged.map((r) => r.id).sort()).toEqual(['kit', 'napkin']);
+    for (const r of u.rows) expect(r.flagged).toBe(r.over > r.needed * OVER_TOL && r.over > D.oakland.pack.supplies.find((x) => x.id === r.id).per);
+    expect(u.week).toBeCloseTo(u.flagged.reduce((t, r) => t + (r.over * r.unitCost) / 4, 0), 9);
+    expect(Math.round(u.week)).toBe(31);
+  });
+  it('names the packaging prices that rose', () => {
+    expect(D.oakland.pack.rises.map((r) => r.id)).toEqual(['box-lg', 'bag-del']);
+  });
+  it('a Toast or own-menu room never reads the sample’s packaging lines', () => {
+    expect(packagingLines({ ...SEED.rooms.oakland, fromToast: { end: 'x' } }).length).toBe(0);
   });
 });
 

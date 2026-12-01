@@ -3,6 +3,7 @@
 import * as React from 'react';
 import { CV_D, CV_ROOM, Money, cvMoney, useCv } from '../core';
 import { AllGood, Bars, BigFig, Call, Key, LeverPage, Notes, Seg, leverStyles as s, useLevers } from '../lever';
+import { PackUse } from '../packaging';
 
 /* ================================================================ Food & drink used
  * What the plates and pours you sold should have used, against what actually
@@ -68,6 +69,7 @@ function CvInventory() {
           </tbody>
         </table>
       </div>
+      <PackUse compact />
       <Notes>
         {top && <li>{top.label}: {num(top.unexplained)} {top.unit} more than what you sold needed ({top.why}), {cvMoney(Math.round(top.dollars))} in 4 weeks at the current invoice price.</li>}
         <li>Past the allowance, kitchen and bar together: <Money id="usage-week">{cvMoney(Math.round(U.week))}</Money> a week, estimated. Inside the allowance a count can’t tell a real gap from counting error.</li>

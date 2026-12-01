@@ -5,6 +5,7 @@ import { Button, Icon } from '../../kit';
 import { engine, useEngine } from '../../engine';
 import { CV_D, CV_DS, CV_ROOM, Claim, cvMoney, useCv } from '../core';
 import { DenseChannels } from '../dense-sections';
+import { PackPrices, PackUse } from '../packaging';
 import { AllGood, BigFig, Call, Chip, LeverPage, Notes, Seg, useLevers } from '../lever';
 import { PARTS, channelsView, feeInputRows, specInputRows, supplyInvoiceRows } from '../../../lib/data/page/channels';
 import { ORDER_LINES } from '../../../lib/data/packaging';
@@ -231,7 +232,7 @@ function Packaging({ v }) {
                     <td className="r">{c3(l.unitCost)}</td>
                     <td className="r" style={{ fontWeight: 600 }}>{c3(l.cost)}</td>
                     <td>{l.src === 'invoice'
-                      ? <Chip tone="good" icon="Receipt">Your invoice{sup?.piecesAssumed ? ', count per case assumed' : ''}</Chip>
+                      ? <span title={sup?.line?.item}><Chip tone="good" icon="Receipt">{sup?.line?.how === 'read' ? 'Read off your invoice' : 'Your invoice'}{sup?.piecesAssumed ? ', count per case assumed' : ''}</Chip></span>
                       : <span className={s.srcRow}><Claim k="est" label="Typical price" /><button type="button" className="cv-link" onClick={() => setEdit(l.id)}>Enter yours</button></span>}</td>
                   </tr>
                   {edit === l.id && sup && <tr><td colSpan={5}><PriceForm supply={sup} onDone={() => setEdit(null)} /></td></tr>}
@@ -345,10 +346,12 @@ function CvChannels() {
         <OrderBars v={v} />
       </>}
       detailHint="Every cent of an order, packaging supply by supply, the packing spec per dish">
-      <Seg value={tab} onChange={setTab} label="Detail" options={[['cents', 'Every cent', 'Receipt'], ['pack', 'Packaging', 'Package'], ['spec', 'Packing specs', 'ClipboardList']]} />
+      <Seg value={tab} onChange={setTab} label="Detail" options={[['cents', 'Every cent', 'Receipt'], ['pack', 'Packaging', 'Package'], ['use', 'Used vs bought', 'Scale'], ['spec', 'Packing specs', 'ClipboardList']]} />
       {tab === 'cents' && <EveryCent v={v} />}
       {tab === 'pack' && <Packaging v={v} />}
+      {tab === 'use' && <PackUse />}
       {tab === 'spec' && <Specs />}
+      {tab === 'pack' && <PackPrices />}
       {tab === 'cents' && <DenseChannels />}
       <Notes>
         {v.del && <li>Delivery is {(C.deliveryShare * 100).toFixed(0)}% of sales. Refunds for missing or wrong items cost {cvMoney(Math.round(C.deliveryRefunds))} this week; a bag check against the packing spec catches most of them.</li>}
