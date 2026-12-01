@@ -1,6 +1,7 @@
 'use client';
 
-import { noBackend } from '../lib/client/backend.js';
+import { noBackend, staleRefusal } from '../lib/client/backend.js';
+import { claimStorage, clearTenantStorage, ownerOf } from '../lib/client/tenant-storage.js';
 import { taskMove } from '../lib/data/task-state.js';
 import * as React from 'react';
 
@@ -118,6 +119,7 @@ function savedRoom() {
 }
 
 function hydrateLocal() {
+  try { claimStorage(window.localStorage, ownerOf(null, null)); } catch { /* storage blocked */ }
   let saved = savedRoom();
   try { OLD_KEYS.forEach((k) => window.localStorage.removeItem(k)); } catch { /* ignore */ }
   saved = saved ? sanitizeSaved(saved, SEED) : null;
@@ -134,7 +136,8 @@ export const engine = {
   async hydrate() {
     let body;
     try {
-      body = await api('/api/state');
+      /* A request that never answers is a failed load after 20 s: the shell then says so, with Reload, instead of waiting forever. */
+      body = await api('/api/state', { signal: AbortSignal.timeout(20_000) });
     } catch (err) {
       if (err.status === 401) {
         // Signed in a moment ago (or on a shared device that timed out): say why the sign-in screen is back.
@@ -153,6 +156,8 @@ export const engine = {
       emit();
       return;
     }
+    /* Another person or another group used this browser last: what they left (unsaved rows, notes, the room in view) goes before anything reads it. */
+    try { claimStorage(window.localStorage, ownerOf(body.viewer, body.org)); } catch { /* storage blocked: nothing is kept anyway */ }
     const saved = sanitizeSaved(savedRoom() || {}, body.base) || {};
     state = {
       ...state,
@@ -196,7 +201,9 @@ export const engine = {
     };
     if (state.mode === 'server') {
       state = { ...state, saving: true };
-      api('/api/inputs', { method: 'POST', body: JSON.stringify({ roomId, kind, rows, opts, summary }) })
+      /* The version this screen replaced and a key for this one save: a colleague's newer list is not overwritten (409), and a double send stores once. */
+      const attempt = `eng-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+      api('/api/inputs', { method: 'POST', body: JSON.stringify({ roomId, kind, rows, opts, summary, attempt, expectedVersion: prev?.version ?? undefined }) })
         .then((b) => { state = { ...state, inputs: b.inputs, log: b.log, saving: false }; reload(); })
         .catch((err) => { state = { ...state, ...before, saving: false, notice: `Not saved: ${err.message}` }; reload(); });
     }
@@ -246,6 +253,11 @@ export const engine = {
    * refused write rolls back to the last saved value with a notice. Doesn't
    * re-derive figures, so screens keep their local state. */
   act(key, value, { room = state.room, summary = '' } = {}) {
+    /* An approval from a screen whose refresh failed is not recorded: reload first, approve what is true now. */
+    if (key === 'approvals' && state.mode === 'server') {
+      const stale = staleRefusal(state.refresh);
+      if (stale) { state = { ...state, notice: stale }; emit(); void engine.hydrate(); return false; }
+    }
     const slot = `${room}/${key}`;
     if (!pending.has(slot)) pending.set(slot, { confirmed: state.actions[room]?.[key], timer: null });
     const p = pending.get(slot);
@@ -271,6 +283,14 @@ export const engine = {
   createTask(approvalId, a, roomId = state.room) {
     const payload = { roomId, approvalId, title: a.title, system: a.system, diff: (a.diff || []).map((row) => row.map((c) => String(c).slice(0, 120))) };
     if (state.mode === 'server') {
+      /* The last refresh failed, so this screen is old: refuse here, reload, and let the person approve what is true now. */
+      const stale = staleRefusal(state.refresh);
+      if (stale) {
+        if (typeof a.onError === 'function') a.onError(stale); else state = { ...state, notice: stale };
+        emit();
+        void engine.hydrate();
+        return Promise.resolve(null);
+      }
       return api('/api/tasks', { method: 'POST', body: JSON.stringify(payload) })
         .then((b) => { state = { ...state, tasks: b.tasks }; emit(); return b.task; })
         .catch((err) => {
@@ -360,6 +380,7 @@ export const engine = {
   async signOut(reason) {
     try { await authClient.signOut(); } catch { /* ignore */ }
     clearSaved();
+    try { clearTenantStorage(window.localStorage); } catch { /* storage blocked */ }
     window.location.assign(reason === 'shared' ? '/login/?reason=shared' : '/login/');
   },
 };
