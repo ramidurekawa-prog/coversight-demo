@@ -1,0 +1,74 @@
+/* Sales channels (channels.jsx): the order bars, the per-order receipts, the
+   packaging table and the packing-spec cards. Sizes, radii and shadows from
+   app/system.css; green = left for you, navy = structure, red only when an
+   order keeps less than half. The one filled button is the call's. */
+
+.small { font-size: 15px; line-height: 1.4; color: var(--fg-2); }
+.faint { font-size: 13px; color: var(--fg-3); font-weight: 500; }
+.good { color: var(--success-700); }
+.bad { color: var(--error-700); }
+.err { font-size: 15px; color: var(--error-700); }
+
+/* ---- the picture: one stacked bar per way of selling ------------------------ */
+.orders { display: flex; flex-direction: column; gap: 10px; }
+.orderRow { display: grid; grid-template-columns: minmax(130px, 0.7fr) 2fr minmax(70px, auto); align-items: center; gap: 14px; padding: 8px 0; }
+.orderName { display: flex; flex-direction: column; gap: 2px; font-size: 17px; font-weight: 650; }
+.orderName :global(svg) { color: var(--fg-2); }
+.orderName .small { font-weight: 500; }
+.track { position: relative; height: 26px; }
+.stack { display: flex; height: 100%; border-radius: var(--r-ctl); overflow: hidden; gap: 2px; background: var(--surface); }
+.stack i { display: block; min-width: 3px; }
+.orderVal { display: flex; flex-direction: column; align-items: flex-end; font-size: 20px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.orderVal b { font-weight: 700; }
+
+.pFood { background: color-mix(in srgb, var(--fg-1) 22%, var(--surface)); }
+.pFees { background: var(--fg-1); }
+.pPack { background: color-mix(in srgb, var(--fg-1) 55%, var(--surface)); }
+.pRefund { background: var(--error-600); }
+.pLeft { background: color-mix(in srgb, var(--success-600) 75%, var(--surface)); }
+
+.ghost { position: absolute; top: 4px; bottom: 4px; border-radius: 0 var(--r-ctl) var(--r-ctl) 0; background: color-mix(in srgb, var(--success-600) 14%, transparent); }
+.callTick, .targetTick { position: absolute; top: -6px; bottom: -6px; width: 0; }
+.callTick { border-left: 3px solid var(--fg-1); }
+.targetTick { border-left: 3px dashed var(--success-700); }
+
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 15px; color: var(--fg-2); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
+.legend .swCall { width: 0; height: 16px; border-radius: 0; border-left: 3px solid var(--fg-1); }
+.legend .swTarget { width: 0; height: 16px; border-radius: 0; border-left: 3px dashed var(--success-700); }
+
+/* ---- every cent: one receipt per channel --------------------------------------- */
+.receipts { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+.receipt, .form, .spec { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border-radius: var(--r-box); background: var(--surface-sunken); }
+.receiptHead { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 17px; }
+.rLine { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 15px; font-variant-numeric: tabular-nums; }
+.rVal { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.rTotal { padding-top: 6px; border-top: 1px solid var(--border); font-size: 17px; font-weight: 650; }
+
+/* ---- the small forms (fees, a supply's price, a spec) -------------------------- */
+.formGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 12px; }
+.field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; color: var(--fg-2); }
+.field input, .specEdit input, .specEdit select { min-height: 40px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--r-ctl); background: var(--surface); color: var(--fg-1); font: 500 15px/1.2 var(--font-sans); }
+.field input:focus-visible, .specEdit :is(input, select):focus-visible { outline: none; box-shadow: var(--ring); }
+.formRow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.specEdit { display: grid; grid-template-columns: 1fr 64px auto; gap: 8px; align-items: center; }
+
+/* ---- packaging ------------------------------------------------------------------ */
+.packHead { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.packTotal { display: inline-flex; align-items: center; gap: 8px; font-size: 17px; color: var(--fg-2); }
+.packTotal b { font-size: 25px; color: var(--fg-1); }
+.srcRow { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+/* ---- packing specs ---------------------------------------------------------------- */
+.specs { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.specTop { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 17px; }
+.specCost { font-size: 15px; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--fg-2); }
+.specList { margin: 4px 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; font-size: 15px; }
+.specFoot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: auto; }
+
+@media (max-width: 700px) {
+  .orderRow { grid-template-columns: 1fr auto; row-gap: 8px; }
+  .track { grid-column: 1 / -1; grid-row: 2; }
+  .orderName { flex-direction: row; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+}

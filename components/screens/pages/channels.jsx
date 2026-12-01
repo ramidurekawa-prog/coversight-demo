@@ -1,67 +1,362 @@
 'use client';
 
-import { CV_D, cvMoney, useCv } from '../core';
+import * as React from 'react';
+import { Button, Icon } from '../../kit';
+import { engine, useEngine } from '../../engine';
+import { CV_D, CV_DS, CV_ROOM, Claim, cvMoney, useCv } from '../core';
 import { DenseChannels } from '../dense-sections';
-import { AllGood, Bars, BigFig, Call, Key, LeverPage, Notes, useLevers } from '../lever';
+import { AllGood, BigFig, Call, Chip, LeverPage, Notes, Seg, useLevers } from '../lever';
+import { PARTS, channelsView, feeInputRows, specInputRows, supplyInvoiceRows } from '../../../lib/data/page/channels';
+import { ORDER_LINES } from '../../../lib/data/packaging';
+import { analyze, checkRows } from '../../../lib/data/page/inputs';
+import { jfetch } from './inputs-data';
+import s from './channels.module.css';
 
-/* ================================================================ Delivery
- * What each way of selling leaves you. The figure is the Lever Check card's
- * (what delivery keeps of every $100); the call is the delivery markup, shown
- * as a range because no delivery price here has ever moved. */
-function CvChannels() {
+/* ================================================================ Sales channels
+ * What every dine-in, takeout and delivery order leaves you, down to the cent:
+ * food, the app's or the card's fee, every box, bag, napkin and sauce cup, and
+ * refunds. The big number is the Lever Check card's. The call is the delivery
+ * markup. Packaging specs per dish are the standard the line packs to; costs
+ * come from the restaurant's invoices, or a typical case price until then. */
+
+const c2 = (v) => cvMoney(v, { cents: true });
+const c3 = (v) => (v < 0.1 ? `${(v * 100).toFixed(1)}¢` : c2(v));
+const qtyText = (q) => (Math.abs(q - Math.round(q)) < 0.05 ? String(Math.round(q)) : q.toFixed(1));
+const TONE = { food: s.pFood, fees: s.pFees, packaging: s.pPack, refunds: s.pRefund, left: s.pLeft };
+
+/** Save rows of one input kind for this room, the way the Data page does (same checks on browser and server). */
+function useSaveInput() {
+  const eng = useEngine();
   const cv = useCv();
-  const lever = useLevers()('channels');
-  const C = CV_D.chan;
-  const dine = C.channels.find((c) => c.k === 'dine');
-  const hasDelivery = C.delivery.some((c) => c.sales > 0);
-  const delSales = C.delivery.reduce((t, c) => t + c.sales, 0);
-  const delPer100 = delSales ? (C.delivery.reduce((t, c) => t + c.contrib, 0) / delSales) * 100 : 0;
-  const gap = dine ? Math.round(dine.per100) - Math.round(delPer100) : 0;
-  const offBy = C.total - CV_D.week.net;
-  const fix = lever?.fix;
-  const shown = C.channels.filter((c) => !c.none);
-  const title = !hasDelivery ? 'No delivery sales this week'
-    : gap > 0 ? `Delivery keeps ${cvMoney(gap)} less of every $100 than the dining room`
-    : 'Delivery keeps as much as the dining room';
+  return React.useCallback(async (kind, rows, summary, confirmed = false) => {
+    const room = CV_DS.rooms[CV_D.id];
+    const res = checkRows(kind, rows, room, undefined);
+    if (!res.ok) return { error: res.error };
+    const a = analyze({ base: eng.base, inputs: eng.inputs, roomId: CV_D.id, kind, rows: res.rows, windows: eng.windows, issues: res.issues });
+    if (a.confirm.length && !confirmed) return { confirm: a.confirm };
+    if (eng.mode === 'server') {
+      await jfetch('/api/inputs', { method: 'POST', body: JSON.stringify({ roomId: CV_D.id, kind, rows: res.rows, summary, confirm: confirmed || undefined, provenance: { source: 'grid' } }) });
+      await engine.hydrate();
+    } else {
+      engine.commit(kind, CV_D.id, a.rows, summary);
+    }
+    cv.toast?.(`${summary}. Saved for ${CV_ROOM.short || CV_ROOM.name}; every order here is recomputed.`);
+    return { ok: true };
+  }, [eng, cv]);
+}
 
+/* ---------------------------------------------------------------- the picture: where each order's money goes */
+function OrderBars({ v }) {
+  const pct = (x) => `${Math.max(0, Math.min(100, (x / v.scale) * 100))}%`;
   return (
-    <LeverPage name="Delivery" lever={lever} title={title}
-      call={fix
-        ? <Call page="channels" fix={fix} title="Charge 10% more on the delivery apps" line="The apps take a big cut, but your delivery menu charges dining-room prices." cta="Review the 10% markup" icon="Tag" onAct={() => cv.approve('delivery-markup')} />
-        : <AllGood title={hasDelivery ? 'Delivery is paying its way' : 'Nothing to do here yet'} line={hasDelivery ? 'We’ll tell you if the apps’ cut or refunds start to climb.' : 'When delivery orders show up, this page shows what each app leaves you.'} />}
-      picTitle="What you keep from every $100" picSub="This week, after food, app fees, packaging and refunds"
-      picture={<>
-        {lever?.big && <BigFig value={lever.big.value} label="kept from every $100 of delivery" claim={lever.big.claim} />}
-        <Bars label="What each way of selling keeps from every $100" rows={shown.map((c) => ({ key: c.k, label: c.name, frac: Math.max(0, c.per100) / 100, text: cvMoney(Math.round(c.per100)), tone: c.per100 < 50 ? 'bad' : 'good' }))} />
-        <Key items={[['ok', 'Keeps $50 or more'], ['bad', 'Keeps less than $50']]} />
-      </>}
-      detailHint="Every cost by channel, refunds, month by month">
-      <div className="cv-tablewrap" tabIndex={0} role="group" aria-label="Scrollable table">
+    <div className={s.orders} role="group" aria-label="Where each order’s money goes, by way of selling">
+      {v.groups.map((g) => (
+        <div key={g.k} className={s.orderRow}>
+          <span className={s.orderName}><Icon name={g.icon} size={17} />{g.name}<span className={s.small}>{c2(g.check)} order</span></span>
+          <span className={s.track} role="img" aria-label={`${g.name}: of a ${c2(g.check)} order, ${PARTS.map((p) => `${p.label.toLowerCase()} ${c2(g.parts[p.k])}`).join(', ')}${g.call != null ? `. Coversight’s call: ${c2(g.call)} left` : ''}${g.target != null ? `. Target: ${c2(g.target)} left` : ''}`}>
+            <span className={s.stack} style={{ width: pct(g.check) }}>
+              {PARTS.map((p) => g.parts[p.k] > 0.004 && <i key={p.k} className={TONE[p.k]} style={{ flexGrow: g.parts[p.k] }} title={`${p.label}: ${c2(g.parts[p.k])}`} />)}
+            </span>
+            {(g.call != null || g.target != null) && <i className={s.ghost} style={{ left: pct(g.check), width: `calc(${pct(g.check - g.parts.left + Math.max(g.call || 0, g.target || 0))} - ${pct(g.check)})` }} />}
+            {g.call != null && <i className={s.callTick} style={{ left: pct(g.check - g.parts.left + g.call) }} title={`Coversight’s call: ${c2(g.call)} left`} />}
+            {g.target != null && <i className={s.targetTick} style={{ left: pct(g.check - g.parts.left + g.target) }} title={`Target: ${c2(g.target)} left`} />}
+          </span>
+          <span className={s.orderVal}><b className={g.left / g.check < 0.5 ? s.bad : s.good}>{c2(g.left)}</b><span className={s.small}>left</span></span>
+        </div>
+      ))}
+      <div className={s.legend}>
+        {PARTS.map((p) => <span key={p.k}><i className={TONE[p.k]} />{p.label}</span>)}
+      </div>
+      <div className={s.legend}>
+        <span><i className={s.pLeft} /><b>Now</b> left from an average order</span>
+        {v.del?.call != null && <span><i className={s.swCall} /><b>Coversight’s call</b> {c2(v.del.call)} with a 10% delivery menu<Claim k="est" /></span>}
+        {v.groups.some((g) => g.target != null) && <span><i className={s.swTarget} /><b>Target</b> keep what dine-in keeps of each dollar<Claim k="est" label="Potential" /></span>}
+      </div>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- detail 1: every cent of one order */
+function Receipt({ c, onEdit }) {
+  const p = c.parts;
+  const lines = [
+    ['Food', p.food, 'mod', 'food cost rate × the order'],
+    [c.k === 'dd' || c.k === 'ue' ? 'App commission' : 'Card fee', c.per.rateFee, c.feeEntered ? 'obs' : 'est', `${(c.fee * 100).toFixed(1)}% ${c.feeEntered ? '(yours)' : '(standard rate)'}`],
+    c.perOrderFee ? ['Flat fee per order', c.per.flatFee, 'obs', 'yours'] : null,
+    c.box ? ['Packaging', p.packaging, c.box.claim, `${c.box.lines.length} supplies`] : null,
+    ['Refunds', p.refunds, 'obs', 'this week ÷ orders'],
+  ].filter(Boolean);
+  return (
+    <div className={s.receipt}>
+      <div className={s.receiptHead}><b>{c.name}</b><span className={s.small}>{Math.round(c.orders)} orders this week</span></div>
+      <div className={s.rLine}><span>Average order</span><b>{c2(c.per.check)}</b></div>
+      {lines.map(([label, val, claim, how]) => (
+        <div key={label} className={s.rLine}><span>{label} <span className={s.faint}>{how}</span></span><span className={s.rVal}>−{c2(val)}{claim !== 'obs' && <Claim k={claim} />}</span></div>
+      ))}
+      <div className={`${s.rLine} ${s.rTotal}`}><span>Left for you</span><b className={c.per.left / c.per.check < 0.5 ? s.bad : s.good}>{c2(c.per.left)}</b></div>
+      <button type="button" className="cv-link" onClick={onEdit}>Enter your {c.k === 'dd' || c.k === 'ue' ? 'commission' : 'card'} fees</button>
+    </div>
+  );
+}
+
+function FeeForm({ c, raw, onDone }) {
+  const eng = useEngine();
+  const save = useSaveInput();
+  const [rate, setRate] = React.useState(String(+(c.fee * 100).toFixed(2)));
+  const [flat, setFlat] = React.useState(String(c.perOrderFee || 0));
+  const [msg, setMsg] = React.useState(null);
+  const [ask, setAsk] = React.useState(null);
+  const go = async (confirmed) => {
+    setMsg(null);
+    const prior = eng.inputs?.[CV_D.id]?.channels?.rows;
+    const rows = feeInputRows(prior, raw, { feePct: Number(rate), perOrderFee: Number(flat) });
+    try {
+      const r = await save('channels', rows, `${c.name} fees: ${Number(rate)}% + ${c2(Number(flat))} per order`, confirmed);
+      if (r.error) setMsg(r.error); else if (r.confirm) setAsk(r.confirm); else onDone();
+    } catch (e) { setMsg(e.message); }
+  };
+  return (
+    <div className={s.form}>
+      <b>{c.name} fees, from your statement</b>
+      <label className={s.field}><span>{c.k === 'dd' || c.k === 'ue' ? 'Commission' : 'Card rate'}, % of sales</span><input inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} /></label>
+      <label className={s.field}><span>Flat fee per order, $</span><input inputMode="decimal" value={flat} onChange={(e) => setFlat(e.target.value)} /></label>
+      {msg && <span className={s.err} role="alert">{msg}</span>}
+      {ask && <span className={s.small}>{ask.map((a) => a.text || a).join(' ')}</span>}
+      <div className={s.formRow}>
+        <Button variant="secondary" size="sm" icon="Check" onClick={() => go(!!ask)}>{ask ? 'Save anyway' : 'Save'}</Button>
+        <button type="button" className="cv-link" onClick={onDone}>Cancel</button>
+      </div>
+    </div>
+  );
+}
+
+function EveryCent({ v }) {
+  const [edit, setEdit] = React.useState(null);
+  const chans = v.groups.flatMap((g) => g.channels).filter((c) => c.per);
+  const raw = (k) => CV_D.chan.channels.find((x) => x.k === k);
+  return (
+    <>
+      <div className={s.receipts}>
+        {chans.map((c) => (edit === c.k
+          ? <FeeForm key={c.k} c={c} raw={raw(c.k)} onDone={() => setEdit(null)} />
+          : <Receipt key={c.k} c={c} onEdit={() => setEdit(c.k)} />))}
+      </div>
+      <div className="cv-tablewrap" tabIndex={0} role="group" aria-label="This week by channel">
         <table className="cv-table">
-          <thead><tr><th>Channel</th><th className="r">Sales a week</th><th className="r">Orders</th><th className="r">Food</th><th className="r">App or card fees</th><th className="r">Packaging</th><th className="r">Refunds</th><th className="r">Left over</th></tr></thead>
+          <thead><tr><th>This week</th><th className="r">Sales</th><th className="r">Orders</th><th className="r">Food</th><th className="r">Fees</th><th className="r">Packaging</th><th className="r">Refunds</th><th className="r">Left over</th></tr></thead>
           <tbody>
-            {C.channels.map((c) => (
+            {CV_D.chan.channels.map((c) => (
               <tr key={c.k}>
                 <td style={{ fontWeight: 600 }}>{c.name}</td>
                 <td className="r">{cvMoney(Math.round(c.sales))}</td>
                 <td className="r">{Math.round(c.orders)}</td>
                 <td className="r">{cvMoney(Math.round(c.food))}</td>
-                <td className="r">{cvMoney(Math.round(c.fees))} <span className="cv-xs cv-faint">{Math.round(c.fee * 1000) / 10}%</span></td>
+                <td className="r">{cvMoney(Math.round(c.fees))}</td>
                 <td className="r">{cvMoney(Math.round(c.packaging))}</td>
-                <td className="r">{cvMoney(c.refunds)}</td>
+                <td className="r">{cvMoney(Math.round(c.refunds))}</td>
                 <td className="r" style={{ fontWeight: 600 }}>{cvMoney(Math.round(c.contrib))}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <DenseChannels />
+    </>
+  );
+}
+
+/* ---------------------------------------------------------------- detail 2: packaging, supply by supply */
+function PriceForm({ supply, onDone }) {
+  const eng = useEngine();
+  const save = useSaveInput();
+  const [price, setPrice] = React.useState('');
+  const [per, setPer] = React.useState(String(supply.per));
+  const [cases, setCases] = React.useState('1');
+  const [vendor, setVendor] = React.useState(supply.vendor || '');
+  const [msg, setMsg] = React.useState(null);
+  const [ask, setAsk] = React.useState(null);
+  const unit = Number(price) / Math.max(1, Number(per) || 1);
+  const go = async (confirmed) => {
+    setMsg(null);
+    if (!(Number(price) > 0)) { setMsg('Enter what one case costs.'); return; }
+    const rows = supplyInvoiceRows(eng.inputs?.[CV_D.id]?.invoices?.rows, { name: supply.name, vendor: vendor.trim(), casePrice: Number(price), per: Math.round(Number(per)) || 1, cases: Number(cases) });
+    try {
+      const r = await save('invoices', rows, `${supply.name}: ${c2(Number(price))} a case of ${per}`, confirmed);
+      if (r.error) setMsg(r.error); else if (r.confirm) setAsk(r.confirm); else onDone();
+    } catch (e) { setMsg(e.message); }
+  };
+  return (
+    <div className={s.form}>
+      <b>What you pay for {supply.name.toLowerCase()}</b>
+      <div className={s.formGrid}>
+        <label className={s.field}><span>Case price, $</span><input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} placeholder={String(supply.casePrice)} /></label>
+        <label className={s.field}><span>Pieces in a case</span><input inputMode="numeric" value={per} onChange={(e) => setPer(e.target.value)} /></label>
+        <label className={s.field}><span>Cases bought, last 28 days</span><input inputMode="numeric" value={cases} onChange={(e) => setCases(e.target.value)} /></label>
+        <label className={s.field}><span>Supplier</span><input value={vendor} onChange={(e) => setVendor(e.target.value)} placeholder="Optional" /></label>
+      </div>
+      {Number(price) > 0 && <span className={s.small}>That is {c3(unit)} a piece.</span>}
+      {msg && <span className={s.err} role="alert">{msg}</span>}
+      {ask && <span className={s.small}>{ask.map((a) => a.text || a).join(' ')}</span>}
+      <div className={s.formRow}>
+        <Button variant="secondary" size="sm" icon="Check" onClick={() => go(!!ask)}>{ask ? 'Save anyway' : 'Save as an invoice line'}</Button>
+        <button type="button" className="cv-link" onClick={onDone}>Cancel</button>
+      </div>
+    </div>
+  );
+}
+
+function Packaging({ v }) {
+  const [kind, setKind] = React.useState(v.delBox ? 'delivery' : 'take');
+  const [edit, setEdit] = React.useState(null);
+  const box = kind === 'delivery' ? v.delBox : v.takeBox;
+  const supplies = CV_D.pack.supplies;
+  if (!box) return <p className={s.small}>No takeout or delivery orders this week, so there is no packaging to cost.</p>;
+  return (
+    <>
+      <div className={s.packHead}>
+        <Seg value={kind} onChange={setKind} label="Which order" options={[v.takeBox && ['take', 'A takeout order', 'ShoppingBag'], v.delBox && ['delivery', 'A delivery order', 'Bike']].filter(Boolean)} />
+        <span className={s.packTotal}><b>{c2(box.total)}</b> packaging per order<Claim k={box.claim} /></span>
+      </div>
+      <span className={s.small}>About {box.dishesPer.toFixed(1)} dishes per order (the average order ÷ the average to-go dish), each packed to its spec, plus the bag, napkins, cutlery and label every order gets.</span>
+      <div className="cv-tablewrap" tabIndex={0} role="group" aria-label="Packaging for one order">
+        <table className="cv-table">
+          <thead><tr><th>Supply</th><th className="r">Per order</th><th className="r">A piece</th><th className="r">Cost</th><th>Price from</th></tr></thead>
+          <tbody>
+            {box.lines.map((l) => {
+              const sup = supplies.find((x) => x.id === l.id);
+              return (
+                <React.Fragment key={l.id}>
+                  <tr>
+                    <td><b>{l.name}</b> <span className={s.faint}>{l.size}</span></td>
+                    <td className="r">{qtyText(l.qty)}</td>
+                    <td className="r">{c3(l.unitCost)}</td>
+                    <td className="r" style={{ fontWeight: 600 }}>{c3(l.cost)}</td>
+                    <td>{l.src === 'invoice'
+                      ? <Chip tone="good" icon="Receipt">Your invoice{sup?.piecesAssumed ? ', count per case assumed' : ''}</Chip>
+                      : <span className={s.srcRow}><Claim k="est" label="Typical price" /><button type="button" className="cv-link" onClick={() => setEdit(l.id)}>Enter yours</button></span>}</td>
+                  </tr>
+                  {edit === l.id && sup && <tr><td colSpan={5}><PriceForm supply={sup} onDone={() => setEdit(null)} /></td></tr>}
+                </React.Fragment>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
+/* ---------------------------------------------------------------- detail 3: the packing spec, dish by dish */
+function SpecEditor({ forLabel, items, onDone }) {
+  const eng = useEngine();
+  const save = useSaveInput();
+  const supplies = CV_D.pack.supplies;
+  const [rows, setRows] = React.useState(items.map(([id, q]) => [supplies.find((x) => x.id === id)?.name || id, q]));
+  const [msg, setMsg] = React.useState(null);
+  const set = (i, j, val) => setRows((r) => r.map((x, k) => (k === i ? (j === 0 ? [val, x[1]] : [x[0], val]) : x)));
+  const go = async () => {
+    setMsg(null);
+    const next = specInputRows(eng.inputs?.[CV_D.id]?.packaging?.rows, forLabel, rows.map(([n, q]) => [n, Number(q) || 0]));
+    try {
+      const r = await save('packaging', next, `Packing spec for ${forLabel.toLowerCase()} updated`, true);
+      if (r.error) setMsg(r.error); else onDone();
+    } catch (e) { setMsg(e.message); }
+  };
+  return (
+    <div className={s.form}>
+      <b>{forLabel}: what goes in</b>
+      {rows.map(([n, q], i) => (
+        <div key={i} className={s.specEdit}>
+          <select aria-label="Supply" value={n} onChange={(e) => set(i, 0, e.target.value)}>
+            {supplies.map((x) => <option key={x.id} value={x.name}>{x.name}</option>)}
+          </select>
+          <input aria-label="How many" inputMode="numeric" value={q} onChange={(e) => set(i, 1, e.target.value)} />
+          <button type="button" className="cv-link" onClick={() => setRows((r) => r.filter((_, k) => k !== i))}>Remove</button>
+        </div>
+      ))}
+      <button type="button" className="cv-link" onClick={() => setRows((r) => [...r, [supplies[0].name, 1]])}>Add a supply</button>
+      {msg && <span className={s.err} role="alert">{msg}</span>}
+      <div className={s.formRow}>
+        <Button variant="secondary" size="sm" icon="Check" onClick={go}>Save the spec</Button>
+        <button type="button" className="cv-link" onClick={onDone}>Cancel</button>
+      </div>
+    </div>
+  );
+}
+
+function SpecCard({ title, sub, items, cost, src, onEdit }) {
+  const supplies = CV_D.pack.supplies;
+  return (
+    <div className={s.spec}>
+      <div className={s.specTop}><b>{title}</b><span className={s.specCost}>{c2(cost)}</span></div>
+      {sub && <span className={s.faint}>{sub}</span>}
+      <ul className={s.specList}>
+        {items.length ? items.map(([id, q]) => <li key={id}><b>{q}×</b> {supplies.find((x) => x.id === id)?.name || id}</li>) : <li className={s.faint}>Not sold to go</li>}
+      </ul>
+      <div className={s.specFoot}>
+        {src === 'yours' ? <Chip tone="good" icon="CircleCheck">Your spec</Chip> : <span className={s.faint}>Standard spec</span>}
+        <button type="button" className="cv-link" onClick={onEdit}>Edit</button>
+      </div>
+    </div>
+  );
+}
+
+function Specs() {
+  const [edit, setEdit] = React.useState(null);
+  const [all, setAll] = React.useState(false);
+  const p = CV_D.pack;
+  const cost = (items) => items.reduce((t, [id, q]) => t + q * (p.supplies.find((x) => x.id === id)?.unitCost || 0), 0);
+  const dishes = p.dishes.filter((d) => d.units > 0 && (d.out || d.src === 'yours')).sort((a, b) => b.units - a.units);
+  const shown = all ? dishes : dishes.slice(0, 8);
+  const kits = [['take', ORDER_LINES[0], 'The bag and extras on top of the dishes'], ['delivery', ORDER_LINES[1], 'Sealed, so nothing is opened on the way']];
+  return (
+    <>
+      <p className={s.small}>The standard the line packs to. Every to-go order is packed the same way, so it costs the same every time, and nothing is forgotten.</p>
+      <div className={s.specs}>
+        {kits.map(([k, label, sub]) => (edit === label
+          ? <SpecEditor key={k} forLabel={label} items={p.kits[k].items} onDone={() => setEdit(null)} />
+          : <SpecCard key={k} title={label} sub={sub} items={p.kits[k].items} cost={cost(p.kits[k].items)} src={p.kits[k].src} onEdit={() => setEdit(label)} />))}
+        {shown.map((d) => (edit === d.name
+          ? <SpecEditor key={d.key} forLabel={d.name} items={d.items} onDone={() => setEdit(null)} />
+          : <SpecCard key={d.key} title={d.name} sub={`${d.units} sold a week, all channels`} items={d.items} cost={d.cost} src={d.src} onEdit={() => setEdit(d.name)} />))}
+      </div>
+      {dishes.length > 8 && <button type="button" className="cv-link" onClick={() => setAll((a) => !a)}>{all ? 'Show fewer dishes' : `Show all ${dishes.length} dishes`}</button>}
+    </>
+  );
+}
+
+/* ---------------------------------------------------------------- the page */
+function CvChannels() {
+  const cv = useCv();
+  const lever = useLevers()('channels');
+  const v = channelsView(CV_D);
+  const C = CV_D.chan;
+  const [tab, setTab] = React.useState('cents');
+  const offBy = C.total - CV_D.week.net;
+  const fix = lever?.fix;
+
+  return (
+    <LeverPage name="Sales channels" lever={lever} title={v.title}
+      call={fix
+        ? <Call page="channels" fix={fix} title="Charge 10% more on the delivery apps" line={`The apps take ${c2(v.appCut)} of every delivery order, but your delivery menu charges dining-room prices.`} cta="Review the 10% markup" icon="Tag" onAct={() => cv.approve('delivery-markup')} />
+        : <AllGood title={v.del ? 'Every way you sell is paying its way' : 'Nothing to do here yet'} line={v.del ? 'We’ll tell you if the apps’ cut, packaging or refunds start to climb.' : 'When delivery orders show up, this page shows what each one leaves you.'} />}
+      picTitle="Where each order’s money goes" picSub="An average order this week, before staff pay"
+      picture={<>
+        {lever?.big && <BigFig value={lever.big.value} label={lever.big.label} claim={lever.big.claim} />}
+        <OrderBars v={v} />
+      </>}
+      detailHint="Every cent of an order, packaging supply by supply, the packing spec per dish">
+      <Seg value={tab} onChange={setTab} label="Detail" options={[['cents', 'Every cent', 'Receipt'], ['pack', 'Packaging', 'Package'], ['spec', 'Packing specs', 'ClipboardList']]} />
+      {tab === 'cents' && <EveryCent v={v} />}
+      {tab === 'pack' && <Packaging v={v} />}
+      {tab === 'spec' && <Specs />}
+      {tab === 'cents' && <DenseChannels />}
       <Notes>
-        {hasDelivery && <li>Delivery is {(C.deliveryShare * 100).toFixed(0)}% of sales. Refunds for missing or wrong items cost {cvMoney(Math.round(C.deliveryRefunds))} this week; a bag check at the pass catches most of them.</li>}
+        {v.del && <li>Delivery is {(C.deliveryShare * 100).toFixed(0)}% of sales. Refunds for missing or wrong items cost {cvMoney(Math.round(C.deliveryRefunds))} this week; a bag check against the packing spec catches most of them.</li>}
         {fix && <li>The markup is a range because no delivery price here has ever moved. A 6-week test, with takeout as the comparison, narrows it. Only the low end of what it measures is ever counted as saved.</li>}
-        <li>Unmarked numbers come from the restaurant’s own data. What’s left is before staff pay.</li>
-        {CV_D.room.fromToast && <li>Sales, orders and refunds are from your Toast data through {CV_D.room.fromToast.end}. App fees and packaging are standard rates until you add your delivery statements.</li>}
-        <li><button className="cv-link" onClick={() => cv.go('inputs', { kind: 'channels' })}>Add your delivery statements</button> and the fees here become yours.</li>
+        <li>Unmarked numbers come from the restaurant’s own data. An average order is the week’s sales ÷ orders; food is this week’s food cost rate. What’s left is before staff pay.</li>
+        <li>Packaging prices: {v.priced.invoice ? `${v.priced.invoice} from your invoices, ` : ''}{v.priced.standard ? `${v.priced.standard} typical case prices until your invoice or entry replaces them` : 'all from your invoices'}. Dine-in has no packaging counted; boxes for leftovers aren’t tracked yet.</li>
+        {CV_D.room.fromToast && <li>Sales, orders and refunds are from your Toast data through {CV_D.room.fromToast.end}. App and card fees are standard rates until you enter your statements.</li>}
+        <li>DoorDash, Uber Eats and card-processor statements connect later; until then, enter the fees on any order above.</li>
         {C.channels.some((c) => c.none) && <li>No sales in your data on: {C.channels.filter((c) => c.none).map((c) => c.name).join(', ')}.</li>}
         {Math.abs(offBy) > CV_D.week.net * 0.03 && <li>Channel sales add up to {cvMoney(Math.round(C.total))}, {cvMoney(Math.round(Math.abs(offBy)))} {offBy > 0 ? 'more' : 'less'} than the register’s sales this week. Hand-entered figures are shown as entered.</li>}
       </Notes>
