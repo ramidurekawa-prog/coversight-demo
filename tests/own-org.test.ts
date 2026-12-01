@@ -121,6 +121,10 @@ describe('a group created on its own data', () => {
     expect(all.view.rooms[0]).toMatchObject({ state: 'live', dataThrough: '2026-11-29' });
     expect(all.view.rooms[0]!.money.revenue).toMatchObject({ value: 8400, status: 'observed', source: 'Entered by hand: net sales' });
     expect(JSON.stringify(all.view)).not.toMatch(/[Ss]ample numbers|Connect Harbor/);
+    // Covercast reads the days typed in: the sample's days never stand in, and it says where its days came from.
+    const fc = await loadForecast(db, owner, R, { now, fetchImpl: offline }) as unknown as { source: string; sample: boolean };
+    expect(fc.source).toBe('manual');
+    expect(fc.sample).toBe(false);
   });
 
   it('every nightly job runs on it, empty and with data, and tells nobody a sample figure', async () => {

@@ -85,7 +85,15 @@ function reload() {
     console.error('Coversight: could not apply inputs, showing the data without them', err);
     state = { ...state, inputs: {}, notice: 'Some entered data couldn’t be applied, so it’s hidden for now.' };
     if (state.mode === 'local') clearSaved();
-    cvLoad(state.base, state.base.rooms[state.room] ? state.room : Object.keys(state.base.rooms)[0]);
+    try {
+      cvLoad(state.base, state.base.rooms[state.room] ? state.room : Object.keys(state.base.rooms)[0]);
+      state = { ...state, failed: false };
+    } catch (err2) {
+      /* This group's data cannot be read at all. What is on screen is then whatever was loaded before (at first
+         load, the sample), and it must never pass for this group's numbers: the shell shows a message instead. */
+      console.error('Coversight: could not read this group’s data', err2);
+      state = { ...state, failed: true, notice: null };
+    }
   }
   state = { ...state, version: state.version + 1 };
   emit();
