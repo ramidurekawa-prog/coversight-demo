@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { buildInvoice, creditDue, creditSource } from '../lib/data/billing.js';
 import { saveAction } from '../server/actions';
-import { draftInvoice, finalizeInvoice } from '../server/billing';
+import { draftInvoice, finalizeInvoice, previewInvoices } from '../server/billing';
 import type { Db } from '../server/db/client';
 import { auditLog, invoices, testWindows, users } from '../server/db/schema';
 import { createOwnOrg } from '../server/team';
@@ -76,6 +76,33 @@ describe('credits and approvals in the database', () => {
     });
   });
   const reverse = () => db.update(testWindows).set({ status: 'reversed', bookedCents: 0, reversedAt: new Date('2026-10-22T00:00:00Z') }).where(eq(testWindows.orgId, orgId));
+
+  it('looking at Billing stores nothing, and shows the same figures the draft would hold (F33)', async () => {
+    const seen = await previewInvoices(db, orgId, '2026-10');
+    expect(await db.select().from(invoices)).toEqual([]);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ period: '2026-10', status: 'draft', unsaved: true });
+    const stored = await draftInvoice(db, orgId, '2026-10');
+    expect(seen[0]!.totalCents).toBe(stored.totalCents);
+    expect(seen[0]!.lines).toEqual(stored.lines);
+    // With a stored draft, a look shows fresh figures and still leaves the row as it was.
+    await reverse();
+    const before = await db.select().from(invoices);
+    const again = await previewInvoices(db, orgId, '2026-10');
+    expect(await db.select().from(invoices)).toEqual(before);
+    expect(again).toHaveLength(1);
+    expect(again[0]!.id).toBe(stored.id);
+    // A final invoice is shown exactly as finalized.
+    const oct = await final('2026-10');
+    expect((await previewInvoices(db, orgId, '2026-10'))[0]).toEqual(oct);
+  });
+
+  it('the Billing read route never drafts', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync(new URL('../app/api/billing/route.ts', import.meta.url), 'utf8');
+    const get = src.slice(src.indexOf('export async function GET'));
+    expect(get).not.toMatch(/draftInvoice|finalizeInvoice|\.insert\(|\.update\(/);
+  });
 
   it('month close, later reversal: exactly one credit across every later invoice', async () => {
     const oct = await final('2026-10');

@@ -51,8 +51,23 @@ function CvFinding({ params }) {
   const owner = CV_GROUP.rooms.find((r) => r.candidates.some((x) => x.id === want));
   React.useEffect(() => { if (owner && owner.id !== CV_D.id) engine.setRoom(owner.id); }, [owner]);
   const d = owner || CV_D;
-  const cands = d.candidates;
-  const c = cands.find((x) => x.id === want) || cands[0];
+  const cands = d.candidates || [];
+  const mode = useEngine().mode;
+  /* The finding asked for, or with no id the first one. An id this group does not have is never answered with a different finding. */
+  const c = want ? cands.find((x) => x.id === want) : cands[0];
+  if (!c) {
+    return (
+      <div className="cv-page">
+        {mode === "pending"
+          ? <span className="cv-small cv-muted">Loading the finding…</span>
+          : <Callout icon="CircleX">{want ? "We couldn’t find that finding. It may have been resolved, or the link is for another location." : "No findings yet. They appear here once your numbers are in."}</Callout>}
+      </div>
+    );
+  }
+  return <FindingView c={c} d={d} cands={cands} />;
+}
+function FindingView({ c, d, cands }) {
+  const cv = useCv();
   const ev = cvEvidence(c, d);
   const [dismissed, setDismissed] = useSaved("findings", {});
   const until = dismissed[c.id] && dismissed[c.id] > new Date().toISOString() ? dismissed[c.id] : null;

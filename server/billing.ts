@@ -35,10 +35,11 @@ type Line = { kind: string; label: string; cents: number; windowId?: string; sou
  * worked out against what earlier final invoices billed, at the rate each one
  * charged, less what later final invoices already returned.
  */
-export async function draftInvoice(db: Db, orgId: string, period: string) {
+/** What one month's invoice comes to right now. Reads only: nothing is stored. A final invoice is returned as it was finalized. */
+async function computeInvoice(db: Db, orgId: string, period: string) {
   if (!isPeriod(period)) throw new InputError('period must be YYYY-MM');
   const [existing] = await db.select().from(invoices).where(and(eq(invoices.orgId, orgId), eq(invoices.period, period)));
-  if (existing?.status === 'final') return existing;
+  if (existing?.status === 'final') return { existing, values: null };
   const roomCount = (await db.select({ id: rooms.id }).from(rooms).where(eq(rooms.orgId, orgId))).filter((r) => r.id !== 'all').length;
   const ws = await db.select().from(testWindows).where(and(eq(testWindows.orgId, orgId), inArray(testWindows.status, ['verified', 'reversed'])));
   const finals = await db.select({ period: invoices.period, accruals: invoices.accruals, lines: invoices.lines, pricing: invoices.pricing }).from(invoices)
@@ -51,7 +52,27 @@ export async function draftInvoice(db: Db, orgId: string, period: string) {
     billed: finals.flatMap((f) => (f.accruals as Accrual[]).map((a) => ({ ...a, feePct: (a as Accrual & { feePct?: number }).feePct ?? (f.pricing as Pricing).feePct }))),
     credited: finals.flatMap((f) => (f.lines as Line[]).filter((l) => l.kind === 'credit' && l.windowId).map((l) => ({ windowId: l.windowId!, sourcePeriod: creditSource(l), cents: -l.cents }))),
   });
-  const values = { lines: inv.lines, accruals: inv.accruals, pricing, reconciledCents: inv.reconciledCents, totalCents: inv.totalCents, updatedAt: new Date() };
+  return { existing: existing ?? null, values: { lines: inv.lines, accruals: inv.accruals, pricing, reconciledCents: inv.reconciledCents, totalCents: inv.totalCents } };
+}
+
+/**
+ * The invoices to show, with this month so far worked out fresh. A look at
+ * Billing stores nothing: the month's draft row is written by the monthly
+ * job, by "Recalculate" and by finalizing, never by a read.
+ */
+export async function previewInvoices(db: Db, orgId: string, period: string) {
+  const list = await listInvoices(db, orgId);
+  const { existing, values } = await computeInvoice(db, orgId, period);
+  if (!values) return list; // already final
+  if (existing) return list.map((i) => (i.id === existing.id ? { ...i, ...values } : i));
+  // Not stored yet: shown as a draft that exists only in this reply.
+  return [{ id: `preview:${period}`, orgId, period, status: 'draft' as const, ...values, unsaved: true }, ...list].sort((a, b) => (a.period < b.period ? 1 : -1));
+}
+
+export async function draftInvoice(db: Db, orgId: string, period: string) {
+  const { existing, values: computed } = await computeInvoice(db, orgId, period);
+  if (!computed) return existing!;
+  const values = { ...computed, updatedAt: new Date() };
   if (existing) {
     // Only a draft is rewritten: a look at Billing racing a finalize can never change a final invoice.
     const [row] = await db.update(invoices).set(values).where(and(eq(invoices.id, existing.id), eq(invoices.status, 'draft'))).returning();
