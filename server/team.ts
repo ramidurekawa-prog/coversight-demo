@@ -6,6 +6,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 
+import { emptyRoom } from '../lib/data/empty.js';
 import { SEED } from '../lib/data/seed.js';
 import type { Db } from './db/client';
 import {
@@ -31,8 +32,13 @@ const newGroup = z.object({
  * Your own group. Each room starts from a sample room's structure, renamed,
  * so every page works on day one; it's marked as waiting for its own data,
  * and loading its Toast exports replaces the numbers with its own.
+ *
+ * `blank: true` starts each room with nothing in it instead (lib/data/empty.js):
+ * no sample structure, address, manager, menu or history, so what the group
+ * sees is only ever its own data. It is off until every page has its empty
+ * state (docs/release/RELEASE_RECORD.md, B3.1f and B3.1g).
  */
-export async function createOwnOrg(db: Db, userId: string, input: unknown) {
+export async function createOwnOrg(db: Db, userId: string, input: unknown, { blank = false }: { blank?: boolean } = {}) {
   const p = newGroup.safeParse(input);
   if (!p.success) throw new InputError(`invalid group: ${p.error.issues[0]?.path.join('.')} ${p.error.issues[0]?.message}`);
   const seed = SEED as unknown as { rooms: Record<string, Record<string, unknown>>; locs: { id: string; name: string; short: string }[] } & Record<string, unknown>;
@@ -40,6 +46,28 @@ export async function createOwnOrg(db: Db, userId: string, input: unknown) {
   const templates = Object.keys(seedRooms);
   const used = new Set<string>(['all']);
   const ids = p.data.rooms.map((r) => { let id = slug(r.name); while (used.has(id)) id += '-2'; used.add(id); return id; });
+  const shortOf = (name: string) => name.split(/\s+/).slice(0, 2).join(' ');
+  if (blank) {
+    return db.transaction(async (tx) => {
+      /* Nothing of the sample's is kept: no matched weeks, vendors, recipe map or original menu. */
+      const own = { version: meta.version, now: meta.now, own: true, ownBase: true, proof: [], matchedWeeks: [], vendors: [], recipes: {}, weeks: [], ledgerWeeks: [], originals: { menu: [] } };
+      const [org] = await tx.insert(orgs).values({ name: p.data.name, sample: false, meta: own }).returning();
+      await tx.insert(memberships).values({ orgId: org!.id, userId, role: 'owner', rooms: null });
+      const locRows = [
+        { id: 'all', name: `All of ${p.data.name}`, short: 'All rooms', seats: p.data.rooms.reduce((n, r) => n + r.seats, 0), addr: p.data.name },
+        ...p.data.rooms.map((r, i) => ({ id: ids[i]!, name: r.name, short: shortOf(r.name), seats: r.seats, addr: '', city: '', state: '', gm: '' })),
+      ];
+      await tx.insert(rooms).values(locRows.map((loc, i) => ({ orgId: org!.id, id: String(loc.id), position: i, loc })));
+      const data = p.data.rooms.flatMap((r, i) => {
+        const room = emptyRoom({ id: ids[i]!, name: r.name, short: shortOf(r.name), seats: r.seats }) as Record<string, unknown>;
+        /* A part the room does not have yet (its service plan, its pilot) is simply not stored. */
+        return Object.entries(room).filter(([k, d]) => k !== 'id' && d != null).map(([kind, d]) => ({ orgId: org!.id, roomId: ids[i]!, kind, data: d as object }));
+      });
+      await tx.insert(roomData).values(data);
+      await tx.insert(auditLog).values({ orgId: org!.id, userId, action: 'org.created', detail: { sample: false, blank: true, rooms: ids } });
+      return org!;
+    });
+  }
   return db.transaction(async (tx) => {
     // No verified results yet: the sample's packets belong to the sample's rooms.
     const [org] = await tx.insert(orgs).values({ name: p.data.name, sample: false, meta: { ...meta, proof: [], own: true } }).returning();
