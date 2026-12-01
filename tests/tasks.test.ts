@@ -185,3 +185,29 @@ describe('the moves a task can make (lib/data/task-state.js)', () => {
     await expect(updateTask(db, owner(), '00000000-0000-4000-8000-000000000000', 'done')).rejects.toThrow(/no such task/);
   });
 });
+
+describe('a price task is written by the server, from the price on file', () => {
+  it('the browser’s title and dollar figures are dropped; a note with no money in it is kept', async () => {
+    const t = await createTask(db, owner(), {
+      ...priceTask, title: 'Change the ribeye from $1.00 to $99.00', system: 'Somewhere else',
+      diff: [['Ribeye Steak', '$1.00', '$99.00'], ['House burger', '$18.00', '$1.00'], ['Menu reprint', '—', 'Table cards only']],
+    });
+    expect(t.title).toBe('Change the ribeye steak from $42.00 to $44.00');
+    expect(t.system).toBe('Toast menu');
+    expect(t.steps).toEqual([
+      'Open Toast Web → Menus → Menu manager → find the item → Price',
+      'Ribeye Steak: change “$42.00” to “$44.00”',
+      'Menu reprint: set to “Table cards only”',
+      'Save, then Publish so the change reaches the POS',
+      'Come back here and tap Done',
+    ]);
+    expect(JSON.stringify(t)).not.toMatch(/99\.00|\$1\.00|burger/i);
+  });
+
+  it('refuses a price that is not a price, and one the dish already has', async () => {
+    await expect(createTask(db, owner(), { ...priceTask, approvalId: 'price:ribeye:4.4.4' })).rejects.toThrow(/isn’t a price/);
+    await expect(createTask(db, owner(), { ...priceTask, approvalId: 'price:ribeye:0' })).rejects.toThrow(/isn’t a price/);
+    await expect(createTask(db, owner(), { ...priceTask, approvalId: 'price:ribeye:42' })).rejects.toThrow(/already \$42\.00/);
+    expect(await listTasks(db, orgId)).toEqual([]);
+  });
+});
