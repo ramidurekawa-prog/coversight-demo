@@ -139,10 +139,78 @@ export const inputs = pgTable(
     opts: jsonb('opts'),
     summary: text('summary').notNull().default(''),
     undone: boolean('undone').notNull().default(false),
+    /** The room-and-kind version this entry created (input_heads.version), and the entry it replaced. Null on entries from before versions. */
+    version: integer('version'),
+    replacesId: uuid('replaces_id'),
     userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
     ...timestamps,
   },
   (t) => [index('inputs_org_room_kind_idx').on(t.orgId, t.roomId, t.kind)],
+);
+
+/**
+ * The entry a room holds now for one kind, and its version. Every save, undo
+ * and reset bumps the version under a lock, so a save made against an older
+ * version is told so instead of silently replacing a colleague's rows.
+ */
+export const inputHeads = pgTable(
+  'input_heads',
+  {
+    orgId: uuid('org_id').notNull().references(() => orgs.id, { onDelete: 'cascade' }),
+    roomId: text('room_id').notNull(),
+    kind: text('kind').notNull(),
+    version: integer('version').notNull().default(0),
+    inputId: uuid('input_id').references(() => inputs.id, { onDelete: 'set null' }),
+    updatedAt: at('updated_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.orgId, t.roomId, t.kind] })],
+);
+
+/**
+ * One row per save attempt a person made (their idempotency key). The same
+ * key with the same content returns the stored result; with different
+ * content it is a conflict. Kept 30 days (cleanup job).
+ */
+export const inputRequests = pgTable(
+  'input_requests',
+  {
+    orgId: uuid('org_id').notNull().references(() => orgs.id, { onDelete: 'cascade' }),
+    userId: text('user_id').notNull(),
+    operation: text('operation').notNull(),
+    key: text('key').notNull(),
+    fingerprint: text('fingerprint').notNull(),
+    roomId: text('room_id').notNull(),
+    result: jsonb('result').notNull(),
+    createdAt: at('created_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.orgId, t.userId, t.operation, t.key] })],
+);
+
+/**
+ * The transactional outbox (server/events.ts): work that must follow a
+ * committed write, recorded in the same transaction. Claimed with a lease and
+ * a token; done, pending again with backoff, or dead after the last try.
+ */
+export const events = pgTable(
+  'events',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id').notNull().references(() => orgs.id, { onDelete: 'cascade' }),
+    roomId: text('room_id'),
+    kind: text('kind').notNull(),
+    /** Stable identity per group: the same key is recorded once. */
+    key: text('key').notNull(),
+    payload: jsonb('payload').notNull().default(sql`'{}'::jsonb`),
+    status: text('status').notNull().default('pending'),
+    attempts: integer('attempts').notNull().default(0),
+    claimToken: text('claim_token'),
+    leaseUntil: at('lease_until'),
+    nextAt: at('next_at'),
+    error: text('error'),
+    createdAt: at('created_at').notNull().defaultNow(),
+    doneAt: at('done_at'),
+  },
+  (t) => [unique('events_org_key').on(t.orgId, t.key), index('events_status_idx').on(t.status, t.createdAt)],
 );
 
 /** Operator decisions: queue cards cleared, approvals, meetings, fences, the
@@ -202,6 +270,9 @@ export const testWindows = pgTable(
     lowCents: integer('low_cents'),
     pointCents: integer('point_cents'),
     method: text('method'),
+    /** What a closed window found (verified, inconclusive, no_effect, guardrail_failed), apart from its lifecycle status; and, while it waits, why. */
+    verdict: text('verdict'),
+    verdictReason: text('verdict_reason'),
     day: integer('day').notNull().default(0),
     userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
     createdAt: at('created_at').notNull().defaultNow(),

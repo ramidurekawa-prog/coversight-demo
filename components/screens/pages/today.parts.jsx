@@ -49,6 +49,7 @@ export const STATES = {
   dismissed: { icon: 'CircleMinus', label: 'Not worth acting on', tone: 'mute' },
   delayed: { icon: 'TriangleAlert', label: 'Feed delayed', tone: 'warn' },
   ontrack: { icon: 'CircleCheck', label: 'On track', tone: 'good' },
+  nodata: { icon: 'Inbox', label: 'No data yet', tone: 'mute' },
   attention: { icon: 'CircleDot', label: 'Needs attention', tone: 'attn' },
 };
 
@@ -67,13 +68,14 @@ export function StateChip({ k, label, n, as = 'span', ...rest }) {
 /* ================================================================ status */
 
 /** Context and one status, the headline, and one supporting sentence. */
-export function Status({ brief, explain, period, now, sum, onFeeds, onCustomize, trial }) {
+export function Status({ brief, explain, period, now, sum, onFeeds, onCustomize, trial, todo = 0 }) {
   const calm = brief.tone === 'calm';
-  const k = calm ? 'ontrack' : sum.ready ? 'attention' : 'delayed';
+  /* An empty room is not on track: there is nothing yet to be on track with. */
+  const k = brief.nodata ? 'nodata' : calm ? 'ontrack' : sum.ready ? 'attention' : 'delayed';
   return (
     <header className={s.status}>
       <div className={s.statusRow}>
-        <StateChip k={k} label={k === 'delayed' ? 'Waiting on data' : undefined} />
+        <StateChip k={k} label={k === 'delayed' ? 'Waiting on data' : k === 'attention' && todo ? `${todo} for you to do` : undefined} />
         {period.label && <span className={s.context}>{period.label} · {now.time}</span>}
         {brief.warn.length > 0 && (
           <button type="button" className={s.contextWarn} onClick={onFeeds} aria-haspopup="dialog" title={brief.warn.map((f) => `${f.name}: ${f.what}`).join('. ')}>
@@ -175,7 +177,7 @@ export function tileData({ d, dense, sv, flags, now, live = null }) {
   t.sales = byDay('net', 'Sales') || byWeek('net', 'Sales');
   t.covers = byDay('covers', 'Covers') || byWeek('covers', 'Covers');
   // What's left of sales after food and labor: the owner's "are we making money", by week.
-  t.margin = byWeek('earned', 'After food & labor');
+  t.margin = byWeek('earned', 'Left after food & labor');
   if (last && t.margin.fig) t.margin.facts = [[`Sales, week of ${last.label}`, money(last.net)], ['Food', money(last.food)], ['Labor', money(last.labour)], ['Left after food & labor', `${money(last.earned)} (${((last.earned / last.net) * 100).toFixed(1)}% of sales)`], ...t.margin.facts.filter(([k]) => k !== `Week of ${last.label}`)];
   if (flags.laborDown) {
     t.labor = { label: 'Labor', when: 'Last week', fig: null, cmp: 'Not updating', warn: '7shifts delayed', facts: [['Status', 'Labor shows again once 7shifts updates. Nothing here is guessed in the meantime.']], go: 'sources' };
@@ -191,13 +193,31 @@ export function tileData({ d, dense, sv, flags, now, live = null }) {
     t.labor = {
       label: 'Labor', when: `Week of ${last.label}`, fig: pc(last.labourRate),
       cmp: target ? `${vs(diff, 'target')} · ${pc(avg)} usual` : `${vs(diff, 'usual')} · no target set`, delta: Math.abs(diff) < 0.05 ? 0 : diff / 100,
-      viz: <MarkBar value={last.labourRate} mark={target ?? avg} max={Math.max(last.labourRate, target ?? avg) * 1.25} fmt={pc} label="Share of sales" tickLabel={target ? 'Target' : 'Usual'} />, claim: 'obs',
+      viz: target
+        ? <MarkBar value={last.labourRate} mark={target} max={Math.max(last.labourRate, target) * 1.25} fmt={pc} label="Share of sales" tickLabel="Target" />
+        : <Spark values={rows.slice(-5).map((r) => r.labourRate)} avg={avg} fmt={pc} first={rows.at(-5).label} last={last.label} caption="Last 5 weeks" />, claim: 'obs',
       warn: labor7?.state === 'stale' ? '7shifts delayed' : null,
       facts: [['Labor, share of sales', `${pc(last.labourRate)} (week of ${last.label})`], ...(target ? [['Your target', pc(target)]] : [['Target', 'Not set. Add one in your restaurant profile (Add & Manage Data).']]), ['Usual (the 4 weeks before)', pc(avg)], ['Labor cost', money(last.labour)], ['Source', `${src()}${labor7?.state === 'stale' ? `; 7shifts last updated ${labor7.last}` : ''}`]],
       go: 'labour',
     };
   } else {
     t.labor = { label: 'Labor', when: last ? `Week of ${last.label}` : null, fig: last ? `${(last.labourRate * 100).toFixed(1)}%` : null, cmp: 'Comparisons after 4 weeks of data', facts: [['Source', src()]], go: 'labour' };
+  }
+  // Food cost as a share of sales, by week, against the four weeks before (lower is better).
+  if (last && before.length >= 4 && !flags.noHistory && last.net > 0) {
+    const rate = (r) => r.food / r.net;
+    const avg = mean(before.map(rate));
+    const pc = (v) => `${(v * 100).toFixed(1)}%`;
+    const diff = Math.round(rate(last) * 1000) / 10 - Math.round(avg * 1000) / 10;
+    t.food = {
+      label: 'Food cost', when: `Week of ${last.label}`, fig: pc(rate(last)),
+      cmp: Math.abs(diff) < 0.05 ? 'Same as usual' : `${diff > 0 ? '+' : '−'}${Math.abs(diff).toFixed(1)} pts vs the 4 weeks before`, delta: Math.abs(diff) < 0.05 ? 0 : diff / 100,
+      viz: <Spark values={rows.slice(-5).map(rate)} avg={avg} fmt={pc} first={rows.at(-5).label} last={last.label} caption="Last 5 weeks" />, claim: 'obs',
+      facts: [['Food, share of sales', `${pc(rate(last))} (week of ${last.label})`], ['Food cost', money(last.food)], ['Usual (the 4 weeks before)', pc(avg)], ['Source', src()]],
+      go: 'inventory',
+    };
+  } else {
+    t.food = { label: 'Food cost', when: last ? `Week of ${last.label}` : null, fig: last?.net ? `${((last.food / last.net) * 100).toFixed(1)}%` : null, cmp: 'Comparisons after 4 weeks of data', facts: [['Source', src()]], go: 'inventory' };
   }
   const lt = live?.tonight;
   const clockOf = (iso) => (iso ? new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: live?.tz }).toLowerCase() : null);
@@ -315,6 +335,13 @@ export function TilePanel({ t, onClose, onGo, onEntry }) {
 /* ================================================================ the action */
 
 /** The money on a card: one figure, its unit and how sure. */
+/** The big figure's caption in two or three words ("Potential, tonight"); verified and observed money keeps its own words. */
+function shortMeans(means, claim) {
+  if (!means || claim === 'obs' || claim === 'book') return means;
+  const when = /tonight/i.test(means) ? 'tonight' : /week|\/wk/i.test(means) ? 'per week' : /month/i.test(means) ? 'per month' : null;
+  return /prevent/i.test(means) ? means : `Potential${when ? `, ${when}` : ''}`;
+}
+
 export function Worth({ q, cards, big = false }) {
   const w = worthOf(q);
   const un = w.figure ? null : unlocksOf(q, cards);
@@ -337,7 +364,7 @@ export function Worth({ q, cards, big = false }) {
           <span className={s.worthFig}>{w.about && <span className={s.worthPre}>about </span>}{w.figure || un.figure}{unit?.startsWith('/') && <span className={s.worthUnit}>{unit}</span>}</span>
           <Claim k={un ? un.claim : q.claim} label={un ? undefined : q.claimLabel} />
         </span>
-        <span className={s.worthMeans}>{un ? 'What finishing this unlocks' : w.means}</span>
+        <span className={s.worthMeans}>{un ? 'What finishing this unlocks' : shortMeans(w.means, q.claim)}</span>
       </span>
     );
   }
@@ -402,15 +429,12 @@ export function frameFor(q, d, sv, trust = {}) {
       const viz = <StaffBar on={on} need={need} />;
       const lighter = on > need && sv.pace < 0;
       if (trust.delayed) {
-        return {
-          problem: `Check ${at} pm staffing`,
-          why: `${lighter ? 'Demand is lighter than planned. ' : ''}Confirm current coverage before reducing staff.`,
-          fix, viz,
-        };
+        // The title is the call itself; the one sentence says why to check first.
+        return { problem: fix, why: 'Staffing data is late, so check who’s on first.', fix, viz };
       }
       return {
-        problem: on > need ? `Overstaffed at ${at} pm` : on < need ? `Short-staffed at ${at} pm` : q.title,
-        why: lighter ? 'Demand is lighter than planned.' : first,
+        problem: fix,
+        why: on > need ? `${lighter ? 'Demand is lighter than planned: ' : ''}${on} on, ${need} needed at ${at} pm.` : on < need ? `Short-staffed at ${at} pm: ${on} on, ${need} needed.` : first,
         fix, viz,
       };
     }
@@ -435,7 +459,7 @@ export function dueFor(q, trust) {
  * dark treatment is kept for critical cards only. A card resting on a
  * delayed feed says so, and its button asks to verify first.
  */
-export function ActionCard({ q, cards, frame, trust, label, busy, due, onPrimary, onDetails }) {
+export function ActionCard({ q, cards, frame, trust, label, busy, due, onPrimary, onDetails, n = null }) {
   const strong = !!q.critical;
   const one = trust?.delayed ? 'delayed' : q.approval ? 'review' : 'todo';
   return (
@@ -445,13 +469,13 @@ export function ActionCard({ q, cards, frame, trust, label, busy, due, onPrimary
           <StateChip k={one} label={one === 'delayed' ? 'Data delayed' : undefined} />
           {due && <span className={s.actionDue}><Icon name="Clock" size={13} />{due}</span>}
         </div>
-        <h3 id={`a-${q.id}`} className={s.actionTitle}>{frame.problem}</h3>
+        {frame.fix && <span className={s.actionCall}>Coversight’s call</span>}
+        <h3 id={`a-${q.id}`} className={s.actionTitle}>{n != null && <span className={s.actionNum} aria-label={`Number ${n}`}>{n}</span>}{frame.problem}</h3>
         {frame.why && <p className={s.actionWhy}>{frame.why}</p>}
         {frame.context && <p className={s.actionContext}>{frame.context.map((c) => <span key={c.icon}><Icon name={c.icon} size={13} />{c.text}</span>)}</p>}
         {frame.viz && <div className={s.actionViz}>{frame.viz}</div>}
       </div>
       <div className={s.actionSide}>
-        {frame.fix && <span className={s.actionFix}><Icon name={q.icon || 'CircleDot'} size={15} />{frame.fix}</span>}
         <Worth q={q} cards={cards} big />
         <Button size="lg" className={s.actionBtn} iconRight="ArrowRight" disabled={busy} aria-busy={busy || undefined} onClick={onPrimary}>{label}</Button>
         <button type="button" className={s.seeWhy} onClick={onDetails} aria-haspopup="dialog">See why<Icon name="ChevronRight" size={14} /></button>
@@ -749,13 +773,14 @@ export function ResultsPanel({ which, res, onClose, onGo }) {
 /* ================================================================ locations */
 
 /** Every room the viewer can see, with what needs them; pick one to switch. */
-export function Locations({ eng, onPick, today }) {
+export function Locations({ eng, onPick, today, n = null }) {
   const rows = CV_GROUP?.rows || [];
   if (rows.length < 2) return null;
   const tz = 'America/Los_Angeles';
   return (
     <section className={s.locs} aria-labelledby="locs-head">
       <div className={s.sectionHead}>
+        {n != null && <span className={s.sectionNum} aria-hidden="true">{n}</span>}
         <h3 id="locs-head" className={s.sectionTitle}>Your locations</h3>
         <span className={s.sectionSub}>Ranked by what needs you</span>
       </div>
@@ -959,6 +984,25 @@ export function ComparePanel({ theme, onPick, onClose, metric, lead, worth }) {
           ))}
         </div>
         <button type="button" className={s.textLink} onClick={() => { onPick('original'); onClose(); }}>Reset to original colors<Icon name="RotateCcw" size={13} /></button>
+      </div>
+    </Panel>
+  );
+}
+
+/** One thing Coversight is handling, opened in place: where it is on the track, its figure, what's next. */
+export function IssuePanel({ i, onClose, onGo, Track, Money, trackNames }) {
+  return (
+    <Panel label={i.title} onClose={onClose}>
+      <PanelTop over={i.label} title={i.title} onClose={onClose} />
+      <div className={s.panelBody}>
+        <div className={s.issueTrack}>
+          <Track step={i.step} progress={i.progress} />
+          <span className={s.issueSteps}>{trackNames.map((t, k) => <span key={t} className={k === i.step ? s.issueStepNow : undefined}>{t}</span>)}</span>
+        </div>
+        {i.money && <div className={s.issueMoney}><Money m={i.money} /></div>}
+        <p className={s.issueDoing}><Icon name="Hourglass" size={15} />{i.doing}</p>
+        {i.held && <p className={s.issueHeld}><Icon name="Lock" size={15} />{i.held}</p>}
+        {i.page && onGo && <Button variant="secondary" onClick={() => onGo(i.page)}>See the details<Icon name="ArrowRight" size={15} /></Button>}
       </div>
     </Panel>
   );

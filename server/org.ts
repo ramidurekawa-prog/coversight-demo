@@ -1,14 +1,16 @@
 // Orgs and their data: copy the sample group into the database, read an org's
 // dataset back in the exact shape the model reads, and keep hand-entered
 // inputs with their history.
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 
 import { SEED } from '../lib/data/seed.js';
 import { KIND_LABEL } from '../lib/data/apply.js';
 import { INPUT_KINDS as KINDS } from '../lib/data/apply.js';
 import { toastSummary } from './toast-schema';
 import type { Db } from './db/client';
-import { auditLog, inputs, memberships, orgs, roomData, rooms } from './db/schema';
+import { dataChanged } from './invalidate';
+import { auditLog, inputHeads, inputs, memberships, orgs, roomData, rooms } from './db/schema';
+import { emitEvent } from './events';
 
 type Json = Record<string, unknown>;
 const ROOM_SKIP = new Set(['id']);
@@ -54,14 +56,26 @@ export async function loadBase(db: Db, orgId: string, roomScope: string[] | null
   return { org: { id: org.id, name: org.name, sample: org.sample }, base: { ...(org.meta as Json), locs: visible.map((r) => r.loc), rooms: ordered } };
 }
 
-/** Hand-entered inputs in the engine's shape: the latest live entry per room and kind, plus the log. */
+/** Hand-entered inputs in the engine's shape: the latest live entry per room and kind (with its version), plus the log. */
+const entryOf = (r: typeof inputs.$inferSelect, version: number | null): Json => ({ rows: r.rows, date: dateLabel(r.createdAt), at: r.createdAt.toISOString(), label: KIND_LABEL[r.kind as keyof typeof KIND_LABEL], n: (r.rows as unknown[]).length, id: r.id, version, ...(r.opts ? { opts: r.opts } : {}) });
+
 export async function loadInputs(db: Db, orgId: string) {
   const rows = await db.select().from(inputs).where(eq(inputs.orgId, orgId)).orderBy(desc(inputs.createdAt));
+  const heads = await db.select().from(inputHeads).where(eq(inputHeads.orgId, orgId));
+  const versions = new Map(heads.map((h) => [`${h.roomId}|${h.kind}`, h.version]));
   const current: Record<string, Record<string, Json>> = {};
   for (const r of [...rows].reverse()) {
     if (r.undone) continue;
     current[r.roomId] ??= {};
-    current[r.roomId]![r.kind] = { rows: r.rows, date: dateLabel(r.createdAt), at: r.createdAt.toISOString(), label: KIND_LABEL[r.kind as keyof typeof KIND_LABEL], n: (r.rows as unknown[]).length, ...(r.opts ? { opts: r.opts } : {}) };
+    current[r.roomId]![r.kind] = entryOf(r, versions.get(`${r.roomId}|${r.kind}`) ?? null);
+  }
+  // Where a room and kind has a pointer, the pointer says which entry is current, whatever the timestamps say.
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  for (const h of heads) {
+    const r = h.inputId ? byId.get(h.inputId) : undefined;
+    if (!r || r.undone) continue;
+    current[r.roomId] ??= {};
+    current[r.roomId]![r.kind] = entryOf(r, h.version);
   }
   const log = rows.slice(0, 50).map((r) => ({ id: r.id, kind: r.kind, room: r.roomId, at: stampLabel(r.createdAt), rows: (r.rows as unknown[]).length, summary: r.summary, undone: r.undone }));
   return { inputs: current, log };
@@ -71,9 +85,38 @@ export class InputError extends Error {
   override name = 'InputError';
 }
 
+/** A save made against a version that is no longer current, or an attempt id reused for different content. The browser shows what changed and lets the person decide. */
+export class ConflictError extends Error {
+  override name = 'ConflictError';
+  constructor(message: string, readonly detail: { reason: 'stale_version' | 'key_reused' | 'stale_status'; currentVersion?: number; expectedVersion?: number; roomId?: string; kind?: string; status?: string; was?: string } = { reason: 'stale_version' }) { super(message); }
+}
+
+/** Serialise every writer of one room's one kind for the rest of the transaction. Lock order: an attempt's key first (page/inputs.ts), then this. */
+export const lockInput = (tx: Db, orgId: string, roomId: string, kind: string) => tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`input:${orgId}:${roomId}:${kind}`}))`);
+
+/**
+ * The room's current pointer for a kind, read under lockInput. A room saved
+ * to before pointers existed gets one made from its history here (the newest
+ * live entry; the number of entries so far as its version), so no backfill
+ * has to run first and an interrupted one can't leave a gap.
+ */
+export async function headOf(tx: Db, orgId: string, roomId: string, kind: string) {
+  const [h] = await tx.select().from(inputHeads).where(and(eq(inputHeads.orgId, orgId), eq(inputHeads.roomId, roomId), eq(inputHeads.kind, kind)));
+  if (h) return h;
+  const past = await tx.select({ id: inputs.id, undone: inputs.undone }).from(inputs).where(and(eq(inputs.orgId, orgId), eq(inputs.roomId, roomId), eq(inputs.kind, kind))).orderBy(desc(inputs.createdAt));
+  const [made] = await tx.insert(inputHeads).values({ orgId, roomId, kind, version: past.length, inputId: past.find((r) => !r.undone)?.id ?? null }).returning();
+  return made!;
+}
+
+/**
+ * The one way an input is stored. In a single transaction: lock the room's
+ * kind, check the version the caller saw (when given), write the entry with
+ * its lineage, move the pointer, write the audit row and record the outbox
+ * event. Nothing outside the database is called here.
+ */
 export async function commitInput(
   db: Db,
-  { orgId, userId, roomId, kind, rows, opts, summary }: { orgId: string; userId: string; roomId: string; kind: string; rows: unknown; opts?: unknown; summary?: string },
+  { orgId, userId, roomId, kind, rows, opts, summary, expectedVersion }: { orgId: string; userId: string | null; roomId: string; kind: string; rows: unknown; opts?: unknown; summary?: string; expectedVersion?: number | null },
 ) {
   if (!(KINDS as string[]).includes(kind)) throw new InputError(`unknown kind '${kind}'`);
   if (!Array.isArray(rows) || rows.length > 5_000 || !rows.every((r) => r && typeof r === 'object' && !Array.isArray(r))) throw new InputError('rows must be a list of records (at most 5,000)');
@@ -82,26 +125,72 @@ export async function commitInput(
     if (rows.length !== 1 || !parsed.success) throw new InputError(`invalid Toast summary: ${parsed.success ? 'send exactly one' : `${parsed.error.issues[0]?.path.join('.')}: ${parsed.error.issues[0]?.message}`}`);
     rows = [parsed.data];
   }
-  const [room] = await db.select({ id: rooms.id }).from(rooms).where(and(eq(rooms.orgId, orgId), eq(rooms.id, roomId)));
-  if (!room) throw new InputError(`no room '${roomId}' in this org`);
   const cleanOpts = opts && typeof opts === 'object' && !Array.isArray(opts) ? opts : null;
-  const [row] = await db
-    .insert(inputs)
-    .values({ orgId, roomId, kind, rows, opts: cleanOpts, summary: String(summary ?? '').slice(0, 400), userId })
-    .returning({ id: inputs.id });
-  await db.insert(auditLog).values({ orgId, userId, action: 'input.committed', detail: { roomId, kind, rows: (rows as unknown[]).length } });
-  return row!.id;
+  const saved = await db.transaction(async (t) => {
+    const tx = t as unknown as Db;
+    const [room] = await tx.select({ id: rooms.id }).from(rooms).where(and(eq(rooms.orgId, orgId), eq(rooms.id, roomId)));
+    if (!room) throw new InputError(`no room '${roomId}' in this org`);
+    await lockInput(tx, orgId, roomId, kind);
+    const head = await headOf(tx, orgId, roomId, kind);
+    if (expectedVersion != null && expectedVersion !== head.version) {
+      throw new ConflictError('Someone else saved this list since you opened it. Check their change, then save yours again.', { reason: 'stale_version', currentVersion: head.version, expectedVersion, roomId, kind });
+    }
+    const version = head.version + 1;
+    const [row] = await tx.insert(inputs)
+      // Stamped with the wall clock at the insert, under the room's lock. The column default is now(), which is the
+      // moment the transaction began: a save that waited for the lock would then look older than the one it waited
+      // for, and "the newest entry" would be the wrong one (found on real PostgreSQL, tests/postgres-race.test.ts).
+      .values({ orgId, roomId, kind, rows, opts: cleanOpts, summary: String(summary ?? '').slice(0, 400), userId, version, replacesId: head.inputId, createdAt: sql`clock_timestamp()` })
+      .returning({ id: inputs.id });
+    await tx.update(inputHeads).set({ version, inputId: row!.id, updatedAt: new Date() }).where(and(eq(inputHeads.orgId, orgId), eq(inputHeads.roomId, roomId), eq(inputHeads.kind, kind)));
+    await tx.insert(auditLog).values({ orgId, userId, action: 'input.committed', detail: { inputId: row!.id, roomId, kind, rows: (rows as unknown[]).length, version, replaces: head.inputId } });
+    await emitEvent(tx, { orgId, roomId, kind: 'input.saved', key: `input:${row!.id}:saved`, payload: { inputId: row!.id, kind, version } });
+    return { id: row!.id, version };
+  });
+  dataChanged(orgId, roomId);
+  return saved;
 }
 
-export async function undoInput(db: Db, { orgId, userId, id }: { orgId: string; userId: string; id: string }) {
-  const [row] = await db.update(inputs).set({ undone: true, updatedAt: new Date() }).where(and(eq(inputs.orgId, orgId), eq(inputs.id, id))).returning({ id: inputs.id, kind: inputs.kind, roomId: inputs.roomId });
-  if (!row) throw new InputError('no such entry');
-  await db.insert(auditLog).values({ orgId, userId, action: 'input.undone', detail: row });
+/**
+ * Undo is a new revision, not an erasure: under the same lock the entry is
+ * marked undone, the pointer moves back to the entry before it with a new
+ * version, and the audit row records what was undone and what is in use again.
+ */
+export async function undoInput(db: Db, { orgId, userId, id, onlyCurrent = false }: { orgId: string; userId: string; id: string; onlyCurrent?: boolean }) {
+  const [seen] = await db.select({ roomId: inputs.roomId, kind: inputs.kind }).from(inputs).where(and(eq(inputs.orgId, orgId), eq(inputs.id, id)));
+  if (!seen) throw new InputError('no such entry');
+  const out = await db.transaction(async (t) => {
+    const tx = t as unknown as Db;
+    await lockInput(tx, orgId, seen.roomId, seen.kind);
+    const head = await headOf(tx, orgId, seen.roomId, seen.kind);
+    const live = await tx.select({ id: inputs.id }).from(inputs).where(and(eq(inputs.orgId, orgId), eq(inputs.roomId, seen.roomId), eq(inputs.kind, seen.kind), eq(inputs.undone, false))).orderBy(desc(inputs.createdAt)).limit(2);
+    // Re-checked under the lock: a save that landed while this undo was on its way wins.
+    if (onlyCurrent && live[0]?.id !== id) throw new ConflictError('A later entry already replaced this one. Undo that one first.', { reason: 'stale_version', currentVersion: head.version, roomId: seen.roomId, kind: seen.kind });
+    const [row] = await tx.update(inputs).set({ undone: true, updatedAt: new Date() }).where(and(eq(inputs.orgId, orgId), eq(inputs.id, id), eq(inputs.undone, false))).returning({ id: inputs.id, kind: inputs.kind, roomId: inputs.roomId });
+    if (!row) throw new InputError('Already undone.');
+    const restored = live.find((r) => r.id !== id)?.id ?? null;
+    const version = head.version + 1;
+    await tx.update(inputHeads).set({ version, inputId: live[0]?.id === id ? restored : head.inputId, updatedAt: new Date() }).where(and(eq(inputHeads.orgId, orgId), eq(inputHeads.roomId, seen.roomId), eq(inputHeads.kind, seen.kind)));
+    await tx.insert(auditLog).values({ orgId, userId, action: 'input.undone', detail: { ...row, version, restored } });
+    await emitEvent(tx, { orgId, roomId: row.roomId, kind: 'input.undone', key: `input:${id}:undone`, payload: { inputId: id, kind: row.kind, version, restored } });
+    return { ...row, version };
+  });
+  dataChanged(orgId, out.roomId);
+  return out;
 }
 
 export async function resetInputs(db: Db, { orgId, userId }: { orgId: string; userId: string }) {
-  await db.update(inputs).set({ undone: true, updatedAt: new Date() }).where(eq(inputs.orgId, orgId));
-  await db.insert(auditLog).values({ orgId, userId, action: 'input.reset', detail: {} });
+  await db.transaction(async (t) => {
+    const tx = t as unknown as Db;
+    // Every room and kind with entries, locked in one fixed order so a reset and a save can't wait on each other.
+    const pairs = await tx.selectDistinct({ roomId: inputs.roomId, kind: inputs.kind }).from(inputs).where(eq(inputs.orgId, orgId)).orderBy(asc(inputs.roomId), asc(inputs.kind));
+    for (const p of pairs) { await lockInput(tx, orgId, p.roomId, p.kind); await headOf(tx, orgId, p.roomId, p.kind); }
+    await tx.update(inputs).set({ undone: true, updatedAt: new Date() }).where(and(eq(inputs.orgId, orgId), eq(inputs.undone, false)));
+    await tx.update(inputHeads).set({ version: sql`${inputHeads.version} + 1`, inputId: null, updatedAt: new Date() }).where(eq(inputHeads.orgId, orgId));
+    const [audit] = await tx.insert(auditLog).values({ orgId, userId, action: 'input.reset', detail: { pairs: pairs.length } }).returning({ id: auditLog.id });
+    await emitEvent(tx, { orgId, kind: 'input.reset', key: `input:reset:${audit!.id}` });
+  });
+  dataChanged(orgId);
 }
 
 const dateLabel = (d: Date) => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/Los_Angeles' });

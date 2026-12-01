@@ -88,7 +88,7 @@ function RunChart({ days, stat, dow }) {
  * with how far the data runs. Colour only marks a figure outside the range of
  * the 7 before. Sample rooms only (real rooms have no daily detail here).
  */
-export function Yesterday({ todayIso }) {
+export function Yesterday({ todayIso, n = null }) {
   const cv = useCv();
   const dense = useDense();
   if (!dense) return null;
@@ -110,6 +110,7 @@ export function Yesterday({ todayIso }) {
   return (
     <section className={s.pulse} aria-labelledby="y-head">
       <div className={s.sectionHead}>
+        {n != null && <span className={s.sectionNum} aria-hidden="true">{n}</span>}
         <h3 id="y-head" className={s.sectionTitle}>{isYesterday ? 'Yesterday' : 'Last service'}</h3>
         <span className={s.sectionSub}>{day.dow}, {dayLabel(day.iso)}{isYesterday ? '' : ' · the latest day in your sales data'}</span>
         <span className={s.headEnd}><Claim k="obs" /></span>

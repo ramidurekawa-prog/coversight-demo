@@ -418,6 +418,8 @@ export function Editor({ kind, seed, startMode, lastEntry = null, onUndo, onHist
       if (server) {
         const r = await jfetch('/api/inputs', { method: 'POST', body: JSON.stringify({
           roomId: CV_D.id, kind, rows: result.rows, opts, confirm: a.confirm.length ? yes : undefined, attempt: attemptRef.current.id,
+          // The version of this list on screen: if a colleague saved since, the server says so instead of replacing their rows.
+          expectedVersion: engine.get().inputs[CV_D.id]?.[kind]?.version ?? undefined,
           mappingConfirmed: review?.needsConfirm ? mapOk : undefined,
           provenance: { source, ...(file?.name ? { file: file.name.slice(0, 300) } : {}), ...(mode === 'csv' ? { filePrint: fingerprint(csv), mapping: curMap } : {}), rejected: result.rejected },
         }) });
@@ -435,6 +437,8 @@ export function Editor({ kind, seed, startMode, lastEntry = null, onUndo, onHist
       setSaveError({ message, at: Date.now() });
       recordAttempt(CV_D.id, kind, { at: new Date().toISOString(), ok: false, error: message.slice(0, 120), rows: result.rows.length });
       cv.toast(`Not saved: ${message}`);
+      // A colleague saved first: bring their rows in, so the next save is made against what the room holds now. The rows typed here stay in the editor.
+      if (e?.code === 'conflict' && server) engine.hydrate().catch(() => null);
     } finally { setBusy(false); setPhase(null); }
   };
 

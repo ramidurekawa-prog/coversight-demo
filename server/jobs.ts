@@ -1,13 +1,14 @@
 // Scheduled jobs. Vercel Cron calls /api/cron/<job> with CRON_SECRET; an owner
 // or admin can also run one for their own org from the System screen. Every
 // run is recorded per org in job_runs.
+import { drainEvents } from './events';
 import { and, desc, eq, inArray, lt, notInArray, sql } from 'drizzle-orm';
 
 import { leverReport } from '../lib/data/levers.js';
 import { deriveRoom } from '../lib/data/model.js';
 import { dataEnd } from '../lib/data/readers.js';
 import type { Db } from './db/client';
-import { jobRuns, linkedSources, memberships, orgs, snapshots, staffConnections, toastConnections, users } from './db/schema';
+import { jobRuns, linkedSources, memberships, orgs, snapshots, staffConnections, toastConnections, users, events, inputRequests } from './db/schema';
 import { loadDataset } from './dataset';
 import { runProofLoop, runReverify } from './proof';
 import { verifyTasks } from './tasks';
@@ -57,7 +58,7 @@ export async function runDetection(db: Db, orgId: string) {
     const levers = leverReport(room, d).map((l: Record<string, unknown>) => ({ key: l.key, name: l.name, scope: l.scope, weekly: l.weekly, grade: l.grade, confidence: l.confidence ?? null }));
     const findings = d.candidates.filter((c: { value: number }) => c.value > 0.5).sort((a: { value: number }, b: { value: number }) => b.value - a.value)
       .slice(0, 20).map((c: { id: string; title?: string; lever?: string; value: number }) => ({ id: c.id, title: c.title ?? c.id, lever: c.lever ?? null, value: Math.round(c.value) }));
-    const data = { dataEnd: dataEnd(room), own: !!room.fromToast, week: { net: Math.round(d.week.net), earned: Math.round(d.week.earned), covers: d.week.covers }, levers, findings };
+    const data = { dataEnd: dataEnd(room), own: !!(room.fromToast || room.ownBase), week: { net: Math.round(d.week.net), earned: Math.round(d.week.earned), covers: d.week.covers }, levers, findings };
     await db.insert(snapshots).values({ orgId, roomId: id, kind: 'detection', data })
       .onConflictDoUpdate({ target: [snapshots.orgId, snapshots.roomId, snapshots.kind], set: { data, at: new Date() } });
     out[id] = { levers: levers.length, findings: findings.length, own: data.own };
@@ -71,7 +72,10 @@ export async function runCleanup(db: Db, now = new Date()) {
   const cutoff = new Date(now.getTime() - 30 * 864e5);
   const gone = await db.delete(users).where(and(eq(users.isAnonymous, true), lt(users.createdAt, cutoff))).returning({ id: users.id });
   const orphans = await db.delete(orgs).where(and(eq(orgs.sample, true), notInArray(orgs.id, db.select({ id: memberships.orgId }).from(memberships)))).returning({ id: orgs.id });
-  return { guests: gone.length, orgs: orphans.length };
+  // Save attempts are only replayable for 30 days; finished outbox events are kept as long. Dead ones stay until a person has looked.
+  const attempts = await db.delete(inputRequests).where(lt(inputRequests.createdAt, cutoff)).returning({ key: inputRequests.key });
+  const worked = await db.delete(events).where(and(eq(events.status, 'done'), lt(events.createdAt, cutoff))).returning({ id: events.id });
+  return { guests: gone.length, orgs: orphans.length, attempts: attempts.length, events: worked.length };
 }
 
 async function record(db: Db, job: JobName, orgId: string | null, trigger: string, fn: () => Promise<unknown>) {
@@ -114,6 +118,8 @@ export async function runJob(db: Db, job: JobName, { orgId, trigger = 'schedule'
     // New data has landed: Mise re-reads the group straight away instead of waiting for the night.
     if (AFTER_DATA.has(job)) await thinkMise(db, id, { now, ...(fetchImpl ? { fetchImpl } : {}) }).catch(() => null);
   }
+  // Outbox events left behind (a save whose server went away before the follow-up ran) are picked up on every job run.
+  await drainEvents(db, { now, ...(fetchImpl ? { fetchImpl } : {}), ...(orgId ? { orgId } : {}) }).catch(() => null);
   await deliverOutbox(db, { now }).catch(() => null);
   // Stripe deliveries that are due (retries with backoff) ride on every job run.
   await deliverInvoices(db, { now, ...(fetchImpl ? { fetchImpl } : {}), ...(orgId ? { orgId } : {}) }).catch(() => null);
@@ -122,11 +128,15 @@ export async function runJob(db: Db, job: JobName, { orgId, trigger = 'schedule'
 
 /** The System screen: last runs per job for this org, and the latest snapshots. */
 export async function jobStatus(db: Db, orgId: string, roomScope: string[] | null = null) {
-  const runs = await db.select().from(jobRuns).where(sql`${jobRuns.orgId} = ${orgId} or ${jobRuns.orgId} is null`).orderBy(desc(jobRuns.startedAt)).limit(60);
+  const all = await db.select().from(jobRuns).where(sql`${jobRuns.orgId} = ${orgId} or ${jobRuns.orgId} is null`).orderBy(desc(jobRuns.startedAt)).limit(60);
   const snaps = await db.select().from(snapshots).where(roomScope ? and(eq(snapshots.orgId, orgId), inArray(snapshots.roomId, roomScope)) : eq(snapshots.orgId, orgId));
+  // What a run found (invoice totals, other rooms' counts, platform-wide cleanup counts) is for the
+  // people who run the group. A room-level person, and anyone looking at a run that covered every
+  // group, sees that it ran and whether it worked, nothing more.
+  const shown = all.map((r) => (roomScope || r.orgId == null ? { ...r, detail: null } : r));
   return {
-    jobs: Object.entries(JOBS).map(([k, j]) => ({ job: k, ...j, last: runs.find((r) => r.job === k) ?? null })),
-    runs: runs.slice(0, 30),
+    jobs: Object.entries(JOBS).map(([k, j]) => ({ job: k, ...j, last: shown.find((r) => r.job === k) ?? null })),
+    runs: shown.slice(0, 30),
     snapshots: Object.fromEntries(snaps.map((s) => [`${s.roomId}:${s.kind}`, { ...s }])),
   };
 }

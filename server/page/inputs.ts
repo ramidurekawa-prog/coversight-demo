@@ -21,9 +21,9 @@ import { z } from 'zod';
 import { analyze as analyzeJs, checkRows, cleanOpts, commitSummary, currentIds, fingerprint, roomFor } from '../../lib/data/page/inputs.js';
 import { INPUT_KINDS } from '../../lib/data/apply.js';
 import type { Db } from '../db/client';
-import { auditLog, inputs, testWindows, users } from '../db/schema';
+import { auditLog, inputRequests, inputs, testWindows, users } from '../db/schema';
 import { notify } from '../notify';
-import { InputError, commitInput, loadBase, loadInputs, undoInput } from '../org';
+import { ConflictError, InputError, commitInput, headOf, loadBase, loadInputs, lockInput, undoInput } from '../org';
 import { AuthError, roomLevel, type Viewer } from '../session';
 import { verifyTasks } from '../tasks';
 
@@ -52,6 +52,8 @@ const commitBody = z.object({
   mappingConfirmed: z.boolean().optional(),
   provenance,
   attempt: z.string().regex(/^[\w-]{8,64}$/).optional(),
+  /** The version of this room's list the person was looking at. A replace made against an older version is refused with 409. */
+  expectedVersion: z.number().int().min(0).max(1_000_000_000).nullable().optional(),
 });
 
 type Analysis = {
@@ -75,6 +77,8 @@ export async function scopedInputs(db: Db, v: V) {
 
 export type CommitResult = {
   id: string;
+  /** The room-and-kind version after this save (send it back as expectedVersion on the next replace). Null for saves from before versions. */
+  version: number | null;
   unchanged: boolean;
   duplicates: number;
   verify: { ok: boolean; rows: number; fingerprint: string; expected: string };
@@ -83,29 +87,59 @@ export type CommitResult = {
   replayed?: boolean;
 };
 
-/** Check a commit like the screen does, then save it. */
-/** Saves in flight on this server, by attempt id, so the same attempt sent twice at once is saved once. */
-const inFlight = new Map<string, Promise<CommitResult>>();
+/** Kinds whose new rows are added to what the room holds (so two people adding at once both keep their rows) unless the save says replace. */
+const appends = (kind: string, opts: unknown) => kind === 'waste' || (['days', 'shifts', 'services'].includes(kind) && !(opts as { replace?: boolean } | null | undefined)?.replace);
 
+/**
+ * Check a commit like the screen does, then save it: one transaction.
+ *
+ * Request: { roomId, kind, rows, opts?, confirm?, attempt?, expectedVersion?, provenance? }.
+ * Result:  CommitResult (the stored entry's id and version, the read-back check, what moved).
+ * Errors:  invalid_input 400 (rows refused, or a confirmation is needed) · forbidden 403 (not your room) ·
+ *          conflict 409 { reason: 'stale_version', currentVersion } when the list changed since
+ *          `expectedVersion`, or { reason: 'key_reused' } when `attempt` was already used for other rows.
+ * Retry:   send the same `attempt` again after a lost reply, a timeout or a double tap: the first
+ *          save's result comes back (replayed: true) and nothing new is stored. The attempt row, the
+ *          entry, the pointer, the audit rows and the outbox event commit together or not at all.
+ * Locks:   the attempt's key, then the room's kind (server/org.ts lockInput). Always in that order.
+ */
 export async function commitChecked(db: Db, v: V, raw: unknown): Promise<CommitResult> {
   if (JSON.stringify(raw ?? null).length > MAX_JSON) throw new InputError('That is too much to commit at once. Split it into smaller files.');
   const p = commitBody.safeParse(raw);
   if (!p.success) throw new InputError(p.error.issues[0]?.message ?? 'invalid input');
   const { roomId, kind, attempt } = p.data;
   if (!canSee(v, roomId)) throw new AuthError(403, 'That room is not one of yours.');
-  if (!attempt) return commitOnce(db, v, p.data);
-  const key = `${v.orgId}:${attempt}`;
-  const prior = await replayOf(db, v.orgId, attempt);
-  if (prior) return prior;
-  const running = inFlight.get(key);
-  if (running) return running;
-  const run = commitOnce(db, v, p.data).catch(async (err) => {
+  // What makes two requests "the same save": the target and the content, not the wording around it.
+  const print = fingerprint({ roomId, kind, rows: p.data.rows, opts: p.data.opts ?? null });
+  try {
+    const result = await db.transaction(async (t) => {
+      const tx = t as unknown as Db;
+      if (attempt) {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`inreq:${v.orgId}:${v.userId}:${attempt}`}))`);
+        const [prior] = await tx.select().from(inputRequests).where(and(eq(inputRequests.orgId, v.orgId), eq(inputRequests.userId, v.userId), eq(inputRequests.operation, 'input.commit'), eq(inputRequests.key, attempt)));
+        if (prior) {
+          if (prior.fingerprint !== print) throw new ConflictError('This save was already sent with different rows. Check what was saved, then save again.', { reason: 'key_reused', roomId: prior.roomId });
+          // The stored result is only handed back to someone who may still see that room.
+          if (!canSee(v, prior.roomId)) throw new AuthError(403, 'That room is not one of yours.');
+          return { ...(prior.result as CommitResult), replayed: true };
+        }
+        // Saves made before the request table kept their attempt on the audit row.
+        const legacy = await replayOf(tx, v.orgId, attempt);
+        if (legacy) return legacy;
+      }
+      await lockInput(tx, v.orgId, roomId, kind);
+      const saved = await commitOnce(tx, v, p.data);
+      if (attempt) await tx.insert(inputRequests).values({ orgId: v.orgId, userId: v.userId, operation: 'input.commit', key: attempt, fingerprint: print, roomId, result: saved });
+      return saved;
+    });
+    // A schedule with clock-ins, or the guests of a service, can confirm a staffing change already approved. Best effort, after the save is safely in.
+    if (!result.replayed && !result.unchanged && (kind === 'shifts' || kind === 'services')) await verifyTasks(db, v.orgId).catch(() => null);
+    return result;
+  } catch (err) {
     // A refused save is kept on the record with its reason; what was saved before stays in use.
-    await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'inputs.failed', detail: { roomId, kind, attempt, rows: p.data.rows.length, error: String(err?.message ?? err).slice(0, 300) } }).catch(() => null);
+    await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'inputs.failed', detail: { roomId, kind, attempt: attempt ?? null, rows: p.data.rows.length, error: String((err as Error)?.message ?? err).slice(0, 300) } }).catch(() => null);
     throw err;
-  }).finally(() => inFlight.delete(key));
-  inFlight.set(key, run);
-  return run;
+  }
 }
 
 /** The result of a save already made under this attempt id, read back from its audit row. */
@@ -114,21 +148,28 @@ async function replayOf(db: Db, orgId: string, attempt: string): Promise<CommitR
     .where(and(eq(auditLog.orgId, orgId), eq(auditLog.action, 'inputs.import'), sql`${auditLog.detail}->>'attempt' = ${attempt}`)).limit(1);
   const d = row?.detail as { inputId?: string; verify?: CommitResult['verify']; result?: Partial<CommitResult> } | undefined;
   if (!d?.inputId) return null;
-  return { id: d.inputId, unchanged: false, duplicates: d.result?.duplicates ?? 0, verify: d.verify!, effects: d.result?.effects ?? { moved: 0, unblocked: [], tests: [] }, replayed: true };
+  return { id: d.inputId, version: null, unchanged: false, duplicates: d.result?.duplicates ?? 0, verify: d.verify!, effects: d.result?.effects ?? { moved: 0, unblocked: [], tests: [] }, replayed: true };
 }
 
 async function commitOnce(db: Db, v: V, data: z.infer<typeof commitBody>): Promise<CommitResult> {
   const p = { data };
   const { roomId, kind, rows } = data;
+  // Read under the room's lock: the version this save is made against, and what the room holds now.
+  const head = await headOf(db, v.orgId, roomId, kind);
+  // A list that is replaced whole must be replaced from the version the person was looking at. Rows that are added are merged below instead.
+  const guard = !appends(kind, data.opts) && data.expectedVersion != null ? data.expectedVersion : null;
+  if (guard != null && guard !== head.version) {
+    throw new ConflictError('Someone else saved this list since you opened it. Check their change, then save yours again.', { reason: 'stale_version', currentVersion: head.version, expectedVersion: guard, roomId, kind });
+  }
   const { inputs: live } = await loadInputs(db, v.orgId);
   const prior = (live[roomId]?.[kind] as { rows?: unknown[] } | undefined);
   const [priorEntry] = await db.select({ id: inputs.id }).from(inputs).where(and(eq(inputs.orgId, v.orgId), eq(inputs.roomId, roomId), eq(inputs.kind, kind), eq(inputs.undone, false))).orderBy(desc(inputs.createdAt)).limit(1);
 
   if (kind === 'toast') {
     // Shape-checked by commitInput (server/toast-schema.ts); the summary is the screen's one line.
-    if (prior?.rows && fingerprint(prior.rows) === fingerprint(rows)) return unchangedResult(priorEntry!.id, rows);
-    const id = await commitInput(db, { orgId: v.orgId, userId: v.userId, roomId, kind, rows, summary: String(p.data.summary ?? '').slice(0, 400) });
-    return { id, unchanged: false, duplicates: 0, verify: await verifyStored(db, id, rows), effects: { moved: 0, unblocked: [], tests: [] } };
+    if (prior?.rows && fingerprint(prior.rows) === fingerprint(rows)) return unchangedResult(priorEntry!.id, rows, head.version);
+    const { id, version } = await commitInput(db, { orgId: v.orgId, userId: v.userId, roomId, kind, rows, summary: String(p.data.summary ?? '').slice(0, 400) });
+    return { id, version, unchanged: false, duplicates: 0, verify: await verifyStored(db, id, rows), effects: { moved: 0, unblocked: [], tests: [] } };
   }
 
   const loaded = await loadBase(db, v.orgId);
@@ -143,10 +184,10 @@ async function commitOnce(db: Db, v: V, data: z.infer<typeof commitBody>): Promi
     .from(testWindows).where(and(eq(testWindows.orgId, v.orgId), eq(testWindows.roomId, roomId)));
   const a = analyze({ base, inputs: live, roomId, kind, rows: checked.rows, opts, windows, issues: checked.issues, mappingNeedsConfirm: !!p.data.provenance?.mapping && p.data.mappingConfirmed === false });
   if (a.confirm.length && p.data.confirm !== true) throw new InputError(`Needs your confirmation: ${a.confirm.join(' ')}`);
-  if (a.unchanged) return { ...unchangedResult(priorEntry!.id, a.rows), duplicates: a.duplicates };
+  if (a.unchanged) return { ...unchangedResult(priorEntry!.id, a.rows, head.version), duplicates: a.duplicates };
 
   const summary = `${commitSummary(base, live, roomId, kind, a.rows, opts)}${a.duplicates ? ` (${a.duplicates} already logged, skipped)` : ''}`.slice(0, 400);
-  const id = await commitInput(db, { orgId: v.orgId, userId: v.userId, roomId, kind, rows: a.rows, opts, summary });
+  const { id, version } = await commitInput(db, { orgId: v.orgId, userId: v.userId, roomId, kind, rows: a.rows, opts, summary });
   const verify = await verifyStored(db, id, a.rows);
   const effects = { moved: a.moves.filter((m) => m.changed).length, unblocked: a.findings.unblocked.map((f) => f.title), tests: a.tests.map((t) => t.title) };
   const pv = p.data.provenance ?? {};
@@ -158,20 +199,18 @@ async function commitOnce(db: Db, v: V, data: z.infer<typeof commitBody>): Promi
       validation: { warnings: checked.warnings, rejected: pv.rejected ?? 0 },
       counts: { accepted: checked.rows.length, matched: a.diff.matched, added: a.diff.added, updated: a.diff.updated, unchanged: a.diff.unchanged, removed: a.diff.removed.length, duplicates: a.duplicates },
       effects: { moves: a.moves.filter((m) => m.changed).map((m) => `${m.label}: ${m.before} → ${m.after}`), ...effects },
-      prior: priorEntry?.id ?? null, verify, attempt: p.data.attempt ?? null, result: { duplicates: a.duplicates, effects },
+      prior: priorEntry?.id ?? null, version, verify, attempt: p.data.attempt ?? null, result: { duplicates: a.duplicates, effects },
     },
   });
-  // A schedule with clock-ins, or the guests of a service, can confirm a staffing change already approved.
-  if (kind === 'shifts' || kind === 'services') await verifyTasks(db, v.orgId).catch(() => null);
   for (const t of a.tests) {
     await notify(db, { orgId: v.orgId, roomId, kind: 'inputs.test-data', severity: 'warn', title: `New ${kind === 'exceptions' ? 'register' : kind} data under a running test`, body: `“${t.title}” reads data that just changed on Data inputs. Its readout uses the new data from here on; check it on Windows.`, link: '/windows', dedupe: `inputs-test:${t.id}:${id}` }).catch(() => null);
   }
-  return { id, unchanged: false, duplicates: a.duplicates, verify, effects };
+  return { id, version, unchanged: false, duplicates: a.duplicates, verify, effects };
 }
 
-function unchangedResult(id: string, rows: unknown): CommitResult {
+function unchangedResult(id: string, rows: unknown, version: number | null): CommitResult {
   const f = fingerprint(rows);
-  return { id, unchanged: true, duplicates: 0, verify: { ok: true, rows: Array.isArray(rows) ? rows.length : 0, fingerprint: f, expected: f }, effects: { moved: 0, unblocked: [], tests: [] } };
+  return { id, version, unchanged: true, duplicates: 0, verify: { ok: true, rows: Array.isArray(rows) ? rows.length : 0, fingerprint: f, expected: f }, effects: { moved: 0, unblocked: [], tests: [] } };
 }
 
 /** Read the stored entry back and compare it with what was checked. */
@@ -193,7 +232,8 @@ export async function undoChecked(db: Db, v: V, id: string) {
     .where(and(eq(inputs.orgId, v.orgId), eq(inputs.roomId, row.roomId), eq(inputs.kind, row.kind), eq(inputs.undone, false)))
     .orderBy(desc(inputs.createdAt)).limit(1);
   if (latest?.id !== row.id) throw new InputError('A later entry already replaced this one. Undo that one first.');
-  await undoInput(db, { orgId: v.orgId, userId: v.userId, id });
+  // Checked again under the room's lock, so a save landing in between is never undone by mistake.
+  await undoInput(db, { orgId: v.orgId, userId: v.userId, id, onlyCurrent: true });
 }
 
 const historyQuery = z.object({
