@@ -8,12 +8,15 @@
 // First run backfills 13 weeks, newest first, a few weeks per run so a run
 // never outlasts the serverless limit; after that each run refreshes the last
 // two days plus today. Credentials stay sealed; the token lives for one run.
+import { dataChanged } from './invalidate';
 import { and, desc, eq, gte, lt } from 'drizzle-orm';
 
 import { daysToFiles, localStamp, mapToastDay, toBusinessDate } from '../lib/data/toast-api.js';
 import { summarizeToast } from '../lib/data/toast.js';
 import type { Db } from './db/client';
-import { auditLog, inputs, posDays, toastConnections } from './db/schema';
+import { auditLog, inputHeads, inputs, posDays, toastConnections } from './db/schema';
+import { emitEvent } from './events';
+import { commitInput, headOf, lockInput } from './org';
 import { stable } from './links';
 import { notify } from './notify';
 import { TOAST_MSG, unseal } from './toast-conn';
@@ -133,13 +136,24 @@ export async function rebuildRoom(db: Db, orgId: string, roomId: string, today: 
   const parsed = toastSummary.safeParse(summary);
   if (!parsed.success) return { ok: false as const, why: `${parsed.error.issues[0]?.path.join('.')}: ${parsed.error.issues[0]?.message}` };
   const label = `Toast sync · ${days.length} days to ${days.at(-1)!.day}`;
-  const [last] = await db.select().from(inputs).where(and(eq(inputs.orgId, orgId), eq(inputs.roomId, roomId), eq(inputs.kind, 'toast'), eq(inputs.undone, false))).orderBy(desc(inputs.createdAt)).limit(1);
-  if (last && last.userId == null && last.summary.startsWith('Toast sync')) {
-    if (stable(last.rows) === stable([parsed.data])) return { ok: true as const, changed: false, label };
-    await db.update(inputs).set({ rows: [parsed.data], summary: label, updatedAt: new Date() }).where(eq(inputs.id, last.id));
-  } else {
-    await db.insert(inputs).values({ orgId, roomId, kind: 'toast', rows: [parsed.data], summary: label, userId: null });
-  }
+  const [seen] = await db.select().from(inputs).where(and(eq(inputs.orgId, orgId), eq(inputs.roomId, roomId), eq(inputs.kind, 'toast'), eq(inputs.undone, false))).orderBy(desc(inputs.createdAt)).limit(1);
+  const mine = (r: typeof seen) => !!r && r.userId == null && r.summary.startsWith('Toast sync');
+  if (mine(seen) && stable(seen!.rows) === stable([parsed.data])) return { ok: true as const, changed: false, label };
+  // Under the room's lock, like every other writer: the sync's own row is refreshed in place and the
+  // version moves, so a person replacing the Toast data at the same moment is told rather than overwritten.
+  const refreshed = await db.transaction(async (t) => {
+    const tx = t as unknown as Db;
+    await lockInput(tx, orgId, roomId, 'toast');
+    const head = await headOf(tx, orgId, roomId, 'toast');
+    const [last] = await tx.select().from(inputs).where(and(eq(inputs.orgId, orgId), eq(inputs.roomId, roomId), eq(inputs.kind, 'toast'), eq(inputs.undone, false))).orderBy(desc(inputs.createdAt)).limit(1);
+    if (!mine(last)) return false;
+    const version = head.version + 1;
+    await tx.update(inputs).set({ rows: [parsed.data], summary: label, version, updatedAt: new Date() }).where(eq(inputs.id, last!.id));
+    await tx.update(inputHeads).set({ version, inputId: last!.id, updatedAt: new Date() }).where(and(eq(inputHeads.orgId, orgId), eq(inputHeads.roomId, roomId), eq(inputHeads.kind, 'toast')));
+    await emitEvent(tx, { orgId, roomId, kind: 'input.saved', key: `input:${last!.id}:synced:${version}`, payload: { inputId: last!.id, kind: 'toast', version } });
+    return true;
+  });
+  if (!refreshed) await commitInput(db, { orgId, userId: null, roomId, kind: 'toast', rows: [parsed.data], summary: label });
   return { ok: true as const, changed: true, label };
 }
 
@@ -196,6 +210,7 @@ export async function syncToast(db: Db, orgId: string, { fetchImpl = fetch, now 
       const held = [...have].filter((d) => d > addDays(today, -SYNC.backfillDays)).sort();
       detail[r.roomId] = { days: held.length, missing: plan.missingAfter + skipped, newest: held.at(-1) ?? null, orders: pulledOrders, shifts: pulledShifts };
       await db.delete(posDays).where(and(eq(posDays.orgId, orgId), eq(posDays.roomId, r.roomId), lt(posDays.day, addDays(today, -SYNC.keepDays))));
+      dataChanged(orgId, r.roomId);
     }
   } catch (e) {
     return fail(e instanceof SyncError ? e.message : 'The sync hit an unexpected error. The next run will try again.');

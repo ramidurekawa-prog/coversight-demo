@@ -4,11 +4,11 @@
 // Resend when RESEND_API_KEY and MAIL_FROM are set; otherwise each email is
 // kept as "skipped: no provider", visible on the System screen, so turning
 // email on later is one setting and nothing is lost silently.
-import { and, desc, eq, gt, inArray, isNull, notExists, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, ne, notExists, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import type { Db } from './db/client';
-import { actions, auditLog, memberships, notificationReads, notifications, outbox, users } from './db/schema';
+import { actions, auditLog, dailyDays, inputs, memberships, notificationReads, notifications, orgs, outbox, posDays, users } from './db/schema';
 import { InputError } from './org';
 import { AuthError, roomLevel, groupWide, type Viewer } from './session';
 
@@ -43,7 +43,32 @@ export function isQuiet(now = new Date()) {
   return h >= 22 || h < 7;
 }
 
+/**
+ * Notes whose words come from a room's figures (what Coversight found, noticed or ranks).
+ * A real group's room that has no data of its own yet still stands on sample structure,
+ * so nothing found there is the group's: these are held until the room has data.
+ * Notes about what people did (a card handed over, a teammate joining, a sync that stopped) always go.
+ */
+const FROM_FIGURES = (kind: string) => kind === 'week' || ['portfolio.', 'trends.', 'agent.'].some((p) => kind.startsWith(p)) || kind === 'sous.noticed';
+
+/** The rooms of a group that hold data of their own. Null for a sample group: every room is the sample's, and says so. */
+export async function roomsWithOwnData(db: Db, orgId: string): Promise<Set<string> | null> {
+  const [org] = await db.select({ sample: orgs.sample }).from(orgs).where(eq(orgs.id, orgId));
+  if (!org || org.sample) return null;
+  const [a, b, c] = await Promise.all([
+    db.selectDistinct({ roomId: inputs.roomId }).from(inputs).where(and(eq(inputs.orgId, orgId), eq(inputs.undone, false))),
+    db.selectDistinct({ roomId: posDays.roomId }).from(posDays).where(eq(posDays.orgId, orgId)),
+    db.selectDistinct({ roomId: dailyDays.roomId }).from(dailyDays).where(eq(dailyDays.orgId, orgId)),
+  ]);
+  return new Set([...a, ...b, ...c].map((r) => r.roomId));
+}
+
 export async function notify(db: Db, n: Note) {
+  if (FROM_FIGURES(n.kind)) {
+    const own = await roomsWithOwnData(db, n.orgId);
+    // One room: it needs its own data. The whole group: at least one room does.
+    if (own && (n.roomId ? !own.has(n.roomId) : own.size === 0)) return null;
+  }
   const [row] = await db.insert(notifications).values({
     orgId: n.orgId, roomId: n.roomId ?? null, userId: n.userId ?? null, kind: n.kind, severity: n.severity ?? 'info', title: n.title.slice(0, 200), body: (n.body ?? '').slice(0, 2000), link: n.link ?? null, dedupe: n.dedupe ?? null,
   }).onConflictDoNothing().returning();
@@ -137,11 +162,30 @@ const draftBody = z.object({
  * talking points for a GM). With an address and a provider it's queued; with
  * no address it's saved as a draft to send from their own mail app.
  */
-export async function draftEmail(db: Db, v: Pick<Viewer, 'orgId' | 'userId'>, input: unknown) {
+/** Emails a group may send to an outside address in one day. Past it they are kept as drafts. */
+export const MAIL_DAILY = 20;
+/** Roles that may send an email to an outside address from Coversight. Everyone else gets a draft for their own mail app. */
+const MAIL_SENDERS = ['owner', 'admin', 'gm'];
+
+export async function draftEmail(db: Db, v: Pick<Viewer, 'orgId' | 'userId'> & Partial<Pick<Viewer, 'role' | 'anonymous'>>, input: unknown, now = new Date()) {
   const p = draftBody.safeParse(input);
   if (!p.success) throw new InputError(`invalid email: ${p.error.issues[0]?.path.join('.')} ${p.error.issues[0]?.message}`);
   const { kind, toAddress, subject, body } = p.data;
-  const [row] = await db.insert(outbox).values({ orgId: v.orgId, channel: 'email', kind, toAddress: toAddress ?? null, subject, body, status: toAddress ? 'queued' : 'draft', createdBy: v.userId }).returning();
-  await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'email.drafted', detail: { id: row!.id, kind, to: toAddress ? 'address given' : 'draft' } });
+  // Sending to an outside address is denied unless everything says yes: a named person with a
+  // sending role, in a real group, under the day's limit. Otherwise it stays a draft and says why.
+  let held: string | null = null;
+  if (toAddress) {
+    const [org] = await db.select({ sample: orgs.sample }).from(orgs).where(eq(orgs.id, v.orgId));
+    if (v.anonymous || org?.sample !== false) held = 'The sample group never sends email. Kept as a draft.';
+    else if (!v.role || !MAIL_SENDERS.includes(v.role)) held = 'Only an owner, admin or GM can send email from Coversight. Kept as a draft.';
+    else {
+      const since = new Date(now.getTime() - 864e5);
+      const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(outbox).where(and(eq(outbox.orgId, v.orgId), isNotNull(outbox.createdBy), isNotNull(outbox.toAddress), ne(outbox.status, 'draft'), gte(outbox.createdAt, since)));
+      if (n >= MAIL_DAILY) held = `This group has sent ${MAIL_DAILY} emails in the last day. Kept as a draft.`;
+    }
+  }
+  const status = toAddress && !held ? 'queued' : 'draft';
+  const [row] = await db.insert(outbox).values({ orgId: v.orgId, channel: 'email', kind, toAddress: toAddress ?? null, subject, body, status, error: held, createdBy: v.userId }).returning();
+  await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'email.drafted', detail: { id: row!.id, kind, to: toAddress ? (held ? 'address given, kept as a draft' : 'address given') : 'draft' } });
   return row!;
 }

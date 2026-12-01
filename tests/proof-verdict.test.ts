@@ -1,0 +1,197 @@
+// What a test window may call verified. A range that includes zero, a missing
+// guardrail reading, a zero baseline, too few counted services or a missing
+// week can never verify or book; and a real group's tests read only its own
+// data, with the days behind each week counted from the source.
+import { and, eq } from 'drizzle-orm';
+import { beforeEach, describe, expect, it } from 'vitest';
+
+import { guardrailCheck, windowState } from '../lib/data/pilot.js';
+import { weeklySeries } from '../lib/data/readers.js';
+import { readToastExports } from '../lib/data/toast.js';
+import type { Db } from '../server/db/client';
+import { auditLog, checkpoints, testWindows, users } from '../server/db/schema';
+import { loadDataset } from '../server/dataset';
+import { commitInput, createSampleOrg } from '../server/org';
+import { listWindows, runProofLoop, runReverify, startWindow, stopWindow } from '../server/proof';
+import { createOwnOrg } from '../server/team';
+import { freshDb } from './helpers/db';
+import { toastFixture } from './helpers/toast-fixture.js';
+
+const GUARD = { avgCheck: { label: 'Average check', maxDropPct: 5 }, turn: { label: 'Turn time', maxRisePct: 15 } };
+const week = { avgCheck: 30, turn: 60 };
+/** A down-is-better pilot on a baseline of 100, with healthy guardrails unless told otherwise. */
+function pilot(observed: number[], over: Record<string, unknown> = {}) {
+  return {
+    baseline: 100, direction: 'down', sign: -1, centsPerUnitWeek: 100, windowDays: 28, checkpointEvery: 7,
+    checkpoints: observed.map((o, i) => ({ day: 7 * (i + 1), observed: o, controlDelta: null, services: 7 })),
+    guardrails: { ...GUARD, avgCheckBase: 30, turnBase: 60, weekly: [week, week, week, week, week, week] },
+    ...over,
+  };
+}
+
+describe('the verdict', () => {
+  it('a steady move with a lower bound above zero verifies and books the lower bound', () => {
+    const st = windowState(pilot([80, 82, 79, 81]), { day: 28 });
+    expect(st.status).toBe('verified');
+    expect(st.verdict).toBe('verified');
+    expect(st.effect.lowUnits).toBeGreaterThan(0);
+    expect(st.bookedCents).toBe(st.effect.lowCents);
+    expect(st.bookedCents).toBeGreaterThan(0);
+  });
+
+  it('the audited case: the last two checkpoints clear the floor but the range crosses zero. Never verified, nothing booked', () => {
+    // Moves of -100, -50, +10, +10 units: the trailing two pass the 5% floor, the 90% range is far below zero.
+    const st = windowState(pilot([200, 150, 90, 90]), { day: 28 });
+    expect(st.gates.find((g: any) => g.key === 'magnitude')!.ok).toBe(true);
+    expect(st.effect.lowUnits).toBeLessThan(0);
+    expect(st.gates.find((g: any) => g.key === 'interval')!.ok).toBe(false);
+    expect(st.status).toBe('rejected');
+    expect(st.verdict).toBe('inconclusive');
+    expect(st.bookedCents).toBe(0);
+  });
+
+  it('a positive point estimate whose range still includes zero is inconclusive', () => {
+    const st = windowState(pilot([60, 130, 90, 90]), { day: 28 });
+    expect(st.effect.pointUnits).toBeGreaterThan(0);
+    expect(st.effect.lowUnits).toBeLessThan(0);
+    expect(st.status).toBe('rejected');
+    expect(st.verdict).toBe('inconclusive');
+    expect(st.bookedCents).toBe(0);
+  });
+
+  it('no move is no measurable effect, kept apart from a failed guardrail', () => {
+    const flat = windowState(pilot([100, 101, 99, 100]), { day: 28 });
+    expect([flat.status, flat.verdict, flat.bookedCents]).toEqual(['rejected', 'no_effect', 0]);
+    const low = { avgCheck: 27, turn: 60 }; // average check down 10%
+    const broke = windowState(pilot([80, 82, 79, 81], { guardrails: { ...GUARD, avgCheckBase: 30, turnBase: 60, weekly: [week, week, week, week, low, low] } }), { day: 28 });
+    expect([broke.status, broke.verdict, broke.bookedCents]).toEqual(['rejected', 'guardrail_failed', 0]);
+  });
+
+  it('a guardrail with no reading at the close is not a pass: the window waits with the reason', () => {
+    const none = { avgCheck: 30, turn: null };
+    const st = windowState(pilot([80, 82, 79, 81], { guardrails: { ...GUARD, avgCheckBase: 30, turnBase: 60, weekly: [week, week, week, week, none, none] } }), { day: 28 });
+    expect(st.status).toBe('waiting');
+    expect(st.verdict).toBeNull();
+    expect(st.reason).toMatch(/turn time/);
+    expect(st.bookedCents).toBe(0);
+  });
+
+  it('a guardrail with no baseline is unknown, never a zero denominator', () => {
+    const p = pilot([80, 82, 79, 81], { guardrails: { ...GUARD, avgCheckBase: 30, turnBase: null, weekly: [week, week, week, week, week, week] } });
+    const g = guardrailCheck(p, 4);
+    expect(g.rows[1]).toMatchObject({ missing: true, ok: false, pct: null, base: null });
+    expect(g.breached).toBe(false);
+    expect(windowState(p, { day: 28 }).status).toBe('waiting');
+    // And a zero baseline on the metric itself can't carry a percentage move.
+    const zero = windowState(pilot([0, 0, 0, 0], { baseline: 0 }), { day: 28 });
+    expect(zero.deltas).toEqual([null, null, null, null]);
+    expect(zero.status).not.toBe('verified');
+    expect(zero.bookedCents).toBe(0);
+  });
+
+  it('fewer services than required, or services nobody counted, cannot verify', () => {
+    const few = pilot([80, 82, 79, 81]);
+    few.checkpoints[3]!.services = 4;
+    expect(windowState(few, { day: 28 }).status).toBe('rejected');
+    const uncounted = pilot([80, 82, 79, 81]);
+    uncounted.checkpoints[3]!.services = 0;
+    const st = windowState(uncounted, { day: 28 });
+    expect([st.status, st.bookedCents]).toEqual(['rejected', 0]);
+  });
+
+  it('a week missing inside the window waits; it is not judged on three readings', () => {
+    const p = pilot([80, 82, 79, 81]);
+    p.checkpoints.splice(1, 1);
+    const st = windowState(p, { day: 28 });
+    expect(st.status).toBe('waiting');
+    expect(st.reason).toMatch(/3 of 4/);
+    expect(st.bookedCents).toBe(0);
+  });
+
+  it('after a verified close, a week with no guardrail reading is not a breach; an observed breach reverses', () => {
+    const none = { avgCheck: null, turn: null };
+    const quiet = windowState(pilot([80, 82, 79, 81], { guardrails: { ...GUARD, avgCheckBase: 30, turnBase: 60, weekly: [week, week, week, week, week, none] } }), { day: 35 });
+    expect(quiet.status).toBe('verified');
+    const low = { avgCheck: 27, turn: 60 };
+    const rev = windowState(pilot([80, 82, 79, 81], { guardrails: { ...GUARD, avgCheckBase: 30, turnBase: 60, weekly: [week, week, week, week, week, low] } }), { day: 35 });
+    expect([rev.status, rev.bookedCents]).toEqual(['reversed', 0]);
+  });
+});
+
+describe('proof on the server', () => {
+  let db: Db;
+  const cut = Date.UTC(2026, 9, 25);
+  const summary = (opts: Parameters<typeof toastFixture>[0]) => {
+    const files = toastFixture(opts);
+    const { unknown, ...s } = readToastExports(Object.entries(files).map(([name, text]) => ({ name, text })));
+    return JSON.parse(JSON.stringify(s));
+  };
+  beforeEach(async () => {
+    db = await freshDb();
+    await db.insert(users).values({ id: 'u1', name: 'U', email: 'u@x.co' });
+  });
+
+  it('a real group cannot start a test on sample numbers standing in for its own', async () => {
+    const org = await createOwnOrg(db, 'u1', { name: 'Real Group', rooms: [{ name: 'Main Street', seats: 80 }] });
+    const v = { orgId: org.id, userId: 'u1', rooms: null };
+    const loaded = await loadDataset(db, org.id);
+    const room = loaded!.ds.rooms['main-street'];
+    // The copied structure still holds sample weeks; read as the room's own, there are none.
+    expect(weeklySeries(room, 'otMinutes').length).toBeGreaterThan(0);
+    expect(weeklySeries(room, 'otMinutes', { own: true })).toEqual([]);
+    expect(weeklySeries(room, 'avgCheck', { own: true })).toEqual([]);
+    await expect(startWindow(db, v, { roomId: 'main-street', lever: 'overtime' })).rejects.toThrow(/own data/);
+    expect(await db.select().from(testWindows).where(eq(testWindows.orgId, org.id))).toEqual([]);
+  });
+
+  it('a real group on its own data: services are counted from the source, and the close is recorded once with its evidence', async () => {
+    const org = await createOwnOrg(db, 'u1', { name: 'Real Group', rooms: [{ name: 'Main Street', seats: 80 }] });
+    const v = { orgId: org.id, userId: 'u1', rooms: null };
+    const load = (s: unknown) => commitInput(db, { ...v, roomId: 'main-street', kind: 'toast', rows: [s] });
+    await load(summary({}));
+    const w = await startWindow(db, v, { roomId: 'main-street', lever: 'overtime' });
+    expect(w.baseline).toBe(240);
+    await load(summary({ weeks: 17, end: Date.UTC(2026, 10, 22), otCut: cut }));
+    const now = new Date('2026-11-23T12:00:00Z');
+    // Two runs at once (a cron retry, a manual Run now): one close, one audit entry.
+    const runs = await Promise.all([runProofLoop(db, org.id, now), runProofLoop(db, org.id, now)]);
+    expect(runs.flatMap((r) => r.closed ?? [])).toEqual([w.id]);
+    const cps = await db.select().from(checkpoints).where(eq(checkpoints.windowId, w.id));
+    expect(cps).toHaveLength(4);
+    // Counted from the days with orders that week, and the source has them all.
+    const room = (await loadDataset(db, org.id))!.ds.rooms['main-street'];
+    const counted = new Map(weeklySeries(room, 'otMinutes', { own: true }).map((p: any) => [p.weekEnd, p.services]));
+    for (const c of cps) { expect(c.services).toBe(counted.get(c.weekEnd)); expect(c.services).toBeGreaterThanOrEqual(5); }
+    const [state] = await listWindows(db, org.id);
+    expect(state!.status).toBe('verified');
+    expect(state!.verdict).toBe('verified');
+    expect(state!.bookedCents).toBe(Math.max(0, state!.lowCents!));
+    const closes = await db.select().from(auditLog).where(and(eq(auditLog.orgId, org.id), eq(auditLog.action, 'window.verified')));
+    expect(closes).toHaveLength(1);
+    const detail = closes[0]!.detail as { checkpoints: unknown[]; verdict: string; baseline: number };
+    expect(detail.verdict).toBe('verified');
+    expect(detail.checkpoints).toHaveLength(4);
+    expect(detail.baseline).toBe(240);
+    // A closed test can't be stopped afterwards (a late Stop must not erase the verdict).
+    await expect(stopWindow(db, { ...v, userId: 'u1' }, w.id)).rejects.toThrow(/running test|already closed/);
+    expect((await listWindows(db, org.id))[0]!.status).toBe('verified');
+  });
+
+  it('reverification with no guardrail reading neither passes silently nor reverses', async () => {
+    const org = await createSampleOrg(db, { ownerId: 'u1' });
+    const v = { orgId: org.id, userId: 'u1', rooms: null };
+    const load = (s: unknown) => commitInput(db, { ...v, roomId: 'oakland', kind: 'toast', rows: [s] });
+    await load(summary({}));
+    const w = await startWindow(db, v, { roomId: 'oakland', lever: 'overtime' });
+    await load(summary({ weeks: 17, end: Date.UTC(2026, 10, 22), otCut: cut }));
+    await runProofLoop(db, org.id, new Date('2026-11-23T12:00:00Z'));
+    expect((await listWindows(db, org.id))[0]!.status).toBe('verified');
+    // Lose the turn-time baseline: the guardrail can no longer be read.
+    const g = (await db.select().from(testWindows).where(eq(testWindows.id, w.id)))[0]!.guard as Record<string, number | null>;
+    await db.update(testWindows).set({ guard: { ...g, turnBase: null } }).where(eq(testWindows.id, w.id));
+    const res = await runReverify(db, org.id);
+    expect(res.reversed).toEqual([]);
+    expect(res.unchecked).toEqual([w.id]);
+    expect((await listWindows(db, org.id))[0]!.status).toBe('verified');
+  });
+});

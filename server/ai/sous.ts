@@ -103,7 +103,7 @@ async function context(db: Db, v: V, roomRaw: unknown, now: Date) {
   // The day loop: last night against the forecast, today's plan, and every decision still open.
   // An own room reads its Toast days and the same cached Covercast as Service; a sample room computes both from its data.
   const cc = raw?.fromToast && series ? await covercastFor(db, { ...v, userId: v.userId ?? '' }, roomId, today.today, now, fetch).catch(() => null) : null;
-  const day = { tasks: tasks.filter((t) => t.roomId === roomId), assigned: today.view?.assigned ?? {}, open: today.open, meeting, fences: saved.fences ?? null, series, cc, now: now.getTime(), ...(raw?.fromToast ? { today: today.today } : {}) };
+  const day = { tasks: tasks.filter((t) => t.roomId === roomId), assigned: today.view?.assigned ?? {}, open: today.open, meeting, fences: saved.fences ?? null, series, cc, scope: `org:${v.orgId}:room:${roomId}`, now: now.getTime(), ...(raw?.fromToast ? { today: today.today } : {}) };
   // The group is the viewer's own rooms only (the dataset is already scoped), so a manager never reads another room.
   // What the room has taught Sous: its notebook and which kinds of change have worked or been set aside.
   const learned = sousLearned(d, { mem: saved.sous ?? {}, acts: saved['sous.learn'] ?? [] });
