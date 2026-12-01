@@ -238,7 +238,7 @@ function Workspace({ role }) {
 function DataFailed() {
   return (
     <div className="cv-card" role="alert" style={{ margin: 24, display: 'grid', gap: 12, justifyItems: 'start' }}>
-      <span className="cv-h4">We couldn’t load this restaurant’s data</span>
+      <span className="cv-h4">We couldn’t load your restaurant’s data</span>
       <span>Nothing is shown, so no number here can be mistaken for yours. Reload the page. If it keeps happening, your data is safe and we need to look at it.</span>
       <Button variant="primary" icon="RefreshCw" onClick={() => window.location.reload()}>Reload</Button>
     </div>
@@ -608,6 +608,18 @@ function AppShell({ children }) {
     );
   }
 
+  /* The group's data could not be loaded or read. The sidebar, the room picker and the counts would all be
+     whatever was loaded before (at first load, the sample's), so none of it is drawn: only the message. */
+  if (eng.failed) {
+    return (
+      <CvCtx.Provider value={ctx}>
+        <div className="cv-host">
+          <main id="cv-main" className="scroll" tabIndex={0} aria-label="Coversight"><DataFailed /></main>
+        </div>
+      </CvCtx.Provider>
+    );
+  }
+
   return (
     <CvCtx.Provider value={ctx}>
       <div className={tools ? 'cv-shellwrap' : 'cv-shellwrap cv-notools'}>
@@ -620,12 +632,10 @@ function AppShell({ children }) {
           <div className="content">
             <TopBar page={page} loc={loc} onLoc={chooseLoc} role={role} onRole={chooseRole} go={go} onMenu={() => setNavOpen(true)} onAsk={() => setAsk({})} tools={tools} />
             <main id="cv-main" className="scroll" ref={scrollRef} tabIndex={0} aria-label={CV_PAGES[page].title}>
-              {eng.failed ? <DataFailed /> : <>
               <OwnNote />
               <PageTabs page={page} />
               <PageAgent key={`${eng.room}:${page}`} page={page} role={role} onOpen={(q, run) => (run && run.act.kind === 'approve' ? setApproval({ id: run.act.id }) : run && run.act.kind === 'go' ? (actHere(run.act.page) || go(run.act.page, run.act.goId ? { id: run.act.goId } : undefined)) : setAsk({ q: q || '', run: run || null }))} />
               <React.Fragment key={`${eng.room}-${eng.version}`}>{children}</React.Fragment>
-              </>}
             </main>
           </div>
         </div>

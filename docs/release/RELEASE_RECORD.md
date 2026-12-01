@@ -88,7 +88,7 @@ Status: **Fixed** (regression test passes on the branch head), **Open**, **Block
 | F12 | New real groups are created from a copy of sample observations (`server/team.ts:createOwnOrg`); pages show sample numbers as the group's own until data arrives | Open | | B3.1 |
 | F13 | Input commit was not one transaction: check, insert, audit and effects were separate; replay was found through an audit row and an in-process map, so two server instances could commit one attempt twice. The linked-sheet job and the Toast sync wrote the inputs table directly | Fixed | `edc0804` | `tests/input-save.test.ts` (15) |
 | F14 | `loadInputs` and `loadBase` read a whole group's history and data, then filter in memory | Open | | B9.1 |
-| F15 | First-load failure in `components/engine.js` falls back to browser demo data | Open (to confirm by trace) | | B3.5 |
+| F15 | First-load failure in `components/engine.js` falls back to browser demo data | Fixed 2026-12-01 (confirmed by trace and in a browser: a 500 on `/api/state` showed the whole sample demo to a signed-in person) | `tests/backend-fallback.test.js`; browser check `outage.js` at 1440 and 390 | B3.5a |
 | F16 | Cron runs every tenant in one serial loop; no job leases, retries or dead letters | Open | | B9.2 |
 | F17 | No accountant or regional role; owner or admin approves the package the owner then finalizes | Open | | B1.3 (needs D4) |
 | F18 | Sous checks AI text by matching numbers, not source-linked fact ids | Open | | B8.2 |
@@ -174,6 +174,8 @@ Each item: the invariant, where it lives, and the test that closes it.
 - [ ] B3.3d The same check for other "newest row wins" reads that order by a `now()` default (`actions.at`, `audit_log`): none sits behind a lock today, so none can be reordered the way F26 was, but the whole suite should run on PostgreSQL once (B9.3).
 - [ ] B3.4 Daily close path (net sales, guests, hours, labor cost, optional food cost) with source and status per field; time zone and business-day boundary per location; zero vs missing.
 - [ ] B3.5 Hydration: outage shows unavailable or the last authorized snapshot with its time; stale data cannot approve. (F15)
+  - [x] B3.5a (done 2026-12-01) First load. The browser-only demo is used only when there is no backend: a 404, or the server's own "no database" answer (503 with code `unavailable`), decided by `noBackend()` in `lib/client/backend.js`. Any other failure (500, a bare 503, a dropped connection) marks the load failed, and the shell draws only "We couldn't load your restaurant's data" with Reload: no sidebar, room picker or counts, since those would be the sample's.
+  - [ ] B3.5b A refresh that fails after a good load keeps the last numbers with their time (already so); still to do is refusing approvals from that stale screen in the browser. The server re-checks price, staffing and send-home approvals either way.
 - [ ] B3.6 Shared validation and bounds for paste, CSV, Excel and extracted rows; formula-injection safe exports.
 
 ### Stage 4. One action workflow and staffing

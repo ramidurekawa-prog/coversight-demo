@@ -1,5 +1,6 @@
 'use client';
 
+import { noBackend } from '../lib/client/backend.js';
 import { taskMove } from '../lib/data/task-state.js';
 import * as React from 'react';
 
@@ -105,7 +106,7 @@ const stamp = () => new Date().toLocaleString('en-US', { month: 'short', day: 'n
 async function api(path, init) {
   const res = await fetch(path, { credentials: 'same-origin', headers: { 'content-type': 'application/json' }, ...init });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(body.error || `Request failed (${res.status})`), { status: res.status });
+  if (!res.ok) throw Object.assign(new Error(body.error || `Request failed (${res.status})`), { status: res.status, code: body.code });
   return body;
 }
 
@@ -141,8 +142,13 @@ export const engine = {
       }
       // Signed in already and a refresh failed (offline, server down): keep what's on screen, say how old it is, offer a retry.
       if (state.mode === 'server') { state = { ...state, refresh: { failedAt: Date.now(), error: err.message || 'No connection', syncedAt: state.refresh?.syncedAt ?? null } }; emit(); return; }
-      // No backend (404 on a static host, 503 with no database, or offline).
-      hydrateLocal();
+      // No backend at all (404 on a static host, or the server says no database is connected): the browser-only demo.
+      if (noBackend(err)) { hydrateLocal(); return; }
+      /* The backend is there and the load failed (outage, server error, dropped connection). The sample must never
+         stand in for a group's own numbers, so nothing is shown and the shell says the data could not be loaded. */
+      console.error('Coversight: could not load from the server', err?.status ?? '', err?.message ?? '');
+      state = { ...state, failed: true, notice: null };
+      emit();
       return;
     }
     const saved = sanitizeSaved(savedRoom() || {}, body.base) || {};
