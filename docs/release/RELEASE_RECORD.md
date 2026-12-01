@@ -179,6 +179,8 @@ Each item: the invariant, where it lives, and the test that closes it.
 ### Stage 4. One action workflow and staffing
 
 - [ ] B4.1 Shared action identity and state machine on the tasks table (typed fields, event history, expected version).
+  - [x] B4.1a (done 2026-12-01, no migration) One table of moves, `lib/data/task-state.js`, read by the server and by the browser-only demo. Before: `updateTask` let any task be reopened or cancelled from any state (a verified task, whose change the data confirmed and which may have started a test, could be cancelled; a cancelled one could be reopened beside a newer live task for the same approval), it was not in a transaction, and two people acting at once were last-write-wins. Now: verified and cancelled are final; the row is locked while it moves; the browser sends the status it was showing (`was`) and a task that moved on is refused with 409 `stale_status` and the list reloads; each move is audited with from and to; a malformed id is "no such task", not a server error. Tests: `tests/tasks.test.ts` (7 new), `tests/postgres-race.test.ts` (Done and Cancel at the same moment on real PostgreSQL: one wins, one conflict, one log entry).
+  - [ ] B4.1b Needs a migration, so it waits for the answer on F27: a version number and an event-history table for tasks, owner and due date as typed columns, and the same moves for meeting actions and Today's cards.
 - [ ] B4.2 Service decision snapshot from the server; Today reads the same snapshot.
 - [ ] B4.3 Approval re-checked on server truth; held with "what to enter" when data is stale.
 - [ ] B4.4 Meeting and Plan outcomes reference one action; reassign on access loss.
@@ -270,7 +272,7 @@ Pass needs a check tied to the tested commit, migration and environment. Today n
 
 - **Branch:** `claude/project-thread-ufzkoo`, from `53b108a`.
 - **Done:** B1.1, B1.2, B1.3a, B1.4, B1.5, B3.1a, B3.1a2, B3.1c, B3.1d, B3.1e, B3.1e2, B3.1e3, B3.1e4, B3.1e5, B3.3, B3.3c with regression tests.
-- **Next change:** B4.1 (one action state machine). B3.1g2 waits on the founder reading the dry run (needs the founder's go-ahead before any existing group's rows change); after them the rest of B3.1 (real groups start empty) and B4.1 (one action state machine, reusing the lock, version and outbox pattern from B3.3).
+- **Next change:** B4.3 (approval re-checked on server truth) and B4.2, neither needs a migration. B3.1g2 (turn blank groups on) waits on the founder reading the dry run; B4.1b and B1.3b wait on F27 and D4.
 - **Known failing check:** none on CI settings. Locally a few forecast-heavy tests pass the 5 s default only on a fast machine; run with `--testTimeout=60000` as CI does.
 - **Waiting on the founder:** decisions D1 to D5; a staging environment with PostgreSQL (for B9.3 to B9.5); a staging identity provider (B1.9); the audit file with E01 to E14 to map against F01 to F26.
 - **Other open PRs touching nearby code:** 92 (Today), 93 (lever rebuilds), 95 (Menu), 96 (Service graphs), Tables rebuild. This branch changes `server/page/service.ts` (cache guard only) and `components/screens/pages/windows.jsx`, `accountant.jsx` (two small lines each); expect small merge fixes there.

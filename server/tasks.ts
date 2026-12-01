@@ -10,7 +10,8 @@ import { shiftCheck, staffingOutcome } from '../lib/data/page/staffing.js';
 import type { Db } from './db/client';
 import { actions, auditLog, rooms, tasks } from './db/schema';
 import { loadDataset } from './dataset';
-import { InputError } from './org';
+import { taskMove } from '../lib/data/task-state.js';
+import { ConflictError, InputError } from './org';
 import { startWindow } from './proof';
 import { notify } from './notify';
 import { AuthError, type Viewer } from './session';
@@ -116,18 +117,29 @@ export async function listTasks(db: Db, orgId: string, roomScope: string[] | nul
   return rows;
 }
 
-export async function updateTask(db: Db, v: V, id: string, action: unknown) {
+/**
+ * Tick a task off, reopen it or cancel it. The moves allowed are lib/data/task-state.js, and nothing else.
+ * The row is locked while it moves, so two people acting at once take turns and the second is judged on
+ * what the first left. `was` is the status the person was looking at: when the task has moved on since,
+ * the change is refused with a conflict (409) instead of being applied to something they did not see.
+ */
+export async function updateTask(db: Db, v: V, id: string, action: unknown, { was }: { was?: unknown } = {}) {
   if (action !== 'done' && action !== 'reopen' && action !== 'cancel') throw new InputError('action must be done, reopen or cancel');
-  const [t] = await db.select().from(tasks).where(and(eq(tasks.orgId, v.orgId), eq(tasks.id, id)));
-  if (!t) throw new InputError('no such task');
-  if (v.rooms && !v.rooms.includes(t.roomId)) throw new AuthError(403, 'That room is not one of yours.');
-  const set =
-    action === 'done' ? { status: 'done' as const, doneAt: new Date(), doneBy: v.userId } :
-    action === 'reopen' ? { status: 'open' as const, doneAt: null, doneBy: null, note: null } :
-    { status: 'cancelled' as const };
-  if (action === 'done' && t.status !== 'open' && t.status !== 'mismatch') throw new InputError('Only an open task can be marked done.');
-  await db.update(tasks).set(set).where(eq(tasks.id, id));
-  await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: `task.${action}`, detail: { id } });
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new InputError('no such task');
+  await db.transaction(async (tx) => {
+    const [t] = await tx.select().from(tasks).where(and(eq(tasks.orgId, v.orgId), eq(tasks.id, id))).for('update');
+    if (!t) throw new InputError('no such task');
+    if (v.rooms && !v.rooms.includes(t.roomId)) throw new AuthError(403, 'That room is not one of yours.');
+    if (typeof was === 'string' && was !== t.status) throw new ConflictError('This task changed since you opened it. Check it, then try again.', { reason: 'stale_status', status: t.status, was });
+    const move = taskMove(t.status, action);
+    if (!move.ok) throw new InputError(action === 'done' ? 'Only an open task can be marked done.' : move.why);
+    const set =
+      action === 'done' ? { status: 'done' as const, doneAt: new Date(), doneBy: v.userId } :
+      action === 'reopen' ? { status: 'open' as const, doneAt: null, doneBy: null, note: null } :
+      { status: 'cancelled' as const };
+    await tx.update(tasks).set(set).where(eq(tasks.id, id));
+    await tx.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: `task.${action}`, detail: { id, from: t.status, to: move.to } });
+  });
   // A price confirmed by the data already, the moment it's ticked off.
   if (action === 'done') await verifyTasks(db, v.orgId);
   const [row] = await db.select().from(tasks).where(eq(tasks.id, id));

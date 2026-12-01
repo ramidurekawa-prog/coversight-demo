@@ -1,5 +1,6 @@
 'use client';
 
+import { taskMove } from '../lib/data/task-state.js';
 import * as React from 'react';
 
 import { applyInputs, KIND_LABEL } from '../lib/data/apply';
@@ -282,11 +283,21 @@ export const engine = {
   /** done | reopen | cancel */
   taskAction(id, action) {
     if (state.mode === 'server') {
-      return api(`/api/tasks/${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify({ action }) })
+      /* `was` is the status on this screen: if someone else moved the task since, the server refuses and the list is reloaded. */
+      const was = state.tasks.find((t) => t.id === id)?.status;
+      return api(`/api/tasks/${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify({ action, ...(was ? { was } : {}) }) })
         .then((b) => { state = { ...state, tasks: b.tasks }; emit(); return b.task; })
-        .catch((err) => { state = { ...state, notice: `Couldn’t update the task: ${err.message}` }; emit(); return null; });
+        .catch((err) => {
+          state = { ...state, notice: `Couldn’t update the task: ${err.message}` }; emit();
+          if (err.status === 409) api('/api/tasks').then((b) => { state = { ...state, tasks: b.tasks || [] }; emit(); }).catch(() => { /* the next load brings it */ });
+          return null;
+        });
     }
-    const status = action === 'done' ? 'done' : action === 'reopen' ? 'open' : 'cancelled';
+    /* The browser-only demo makes the same moves the server allows (lib/data/task-state.js), and no others. */
+    const now = state.tasks.find((t) => t.id === id);
+    const move = now ? taskMove(now.status, action) : { ok: false, why: 'That task is gone.' };
+    if (!move.ok) { state = { ...state, notice: `Couldn’t update the task: ${move.why}` }; emit(); return Promise.resolve(null); }
+    const status = move.to;
     state = { ...state, tasks: state.tasks.map((t) => (t.id === id ? { ...t, status, ...(action === 'done' ? { doneAt: new Date().toISOString() } : {}) } : t)) };
     persist(); emit();
     return Promise.resolve(state.tasks.find((t) => t.id === id));

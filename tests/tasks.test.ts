@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { readToastExports } from '../lib/data/toast.js';
+import { TASK_MOVES, taskMove } from '../lib/data/task-state.js';
 import { stepsFor } from '../lib/data/writebacks.js';
 import type { Db } from '../server/db/client';
 import { actions, auditLog, tasks, testWindows, users } from '../server/db/schema';
@@ -109,5 +110,78 @@ describe('guided write-back tasks', () => {
     await expect(updateTask(db, owner(), t.id, 'explode')).rejects.toThrow(/action must be/);
     const audit = (await db.select().from(auditLog).where(eq(auditLog.orgId, orgId))).map((a) => a.action).filter((a) => a.startsWith('task.'));
     expect(audit).toEqual(['task.created', 'task.done', 'task.reopen', 'task.cancel']);
+  });
+});
+
+describe('the moves a task can make (lib/data/task-state.js)', () => {
+  const manual = { roomId: 'oakland', approvalId: 'void-reason', title: 'Require a reason code', system: 'Toast', diff: [['Void after send', 'Server can void', 'Manager only']] };
+  const setStatus = (id: string, status: 'verified' | 'mismatch') => db.update(tasks).set({ status }).where(eq(tasks.id, id));
+
+  it('the table is the whole truth: verified and cancelled are final, and a person never sets verified or mismatch', () => {
+    expect(TASK_MOVES).toEqual({
+      open: { done: 'done', cancel: 'cancelled' },
+      done: { reopen: 'open', cancel: 'cancelled' },
+      mismatch: { done: 'done', reopen: 'open', cancel: 'cancelled' },
+      verified: {},
+      cancelled: {},
+    });
+    const reachable = Object.values(TASK_MOVES).flatMap((m) => Object.values(m));
+    expect(reachable).not.toContain('verified');
+    expect(reachable).not.toContain('mismatch');
+    expect(taskMove('open', 'reopen')).toMatchObject({ ok: false });
+    expect(taskMove('open', 'explode')).toEqual({ ok: false, why: 'action must be done, reopen or cancel' });
+  });
+
+  it('a verified task stays on the record: it cannot be reopened or cancelled', async () => {
+    const t = await createTask(db, owner(), manual);
+    await setStatus(t.id, 'verified');
+    await expect(updateTask(db, owner(), t.id, 'reopen')).rejects.toThrow(/already confirmed/);
+    await expect(updateTask(db, owner(), t.id, 'cancel')).rejects.toThrow(/already confirmed/);
+    await expect(updateTask(db, owner(), t.id, 'done')).rejects.toThrow(/Only an open task/);
+    expect((await db.select().from(tasks).where(eq(tasks.id, t.id)))[0]!.status).toBe('verified');
+  });
+
+  it('a cancelled task is not brought back: approving again makes a new one, never two live tasks for one approval', async () => {
+    const t = await createTask(db, owner(), manual);
+    await updateTask(db, owner(), t.id, 'cancel');
+    await expect(updateTask(db, owner(), t.id, 'reopen')).rejects.toThrow(/Approve it again/);
+    await expect(updateTask(db, owner(), t.id, 'done')).rejects.toThrow(/Only an open task/);
+    const again = await createTask(db, owner(), manual);
+    expect(again.id).not.toBe(t.id);
+    await expect(updateTask(db, owner(), t.id, 'reopen')).rejects.toThrow();
+    const live = (await db.select().from(tasks).where(eq(tasks.approvalId, 'void-reason'))).filter((x) => x.status === 'open' || x.status === 'done');
+    expect(live.map((x) => x.id)).toEqual([again.id]);
+  });
+
+  it('a task that did not show in the data can be redone, reopened or cancelled', async () => {
+    for (const [action, to] of [['done', 'done'], ['reopen', 'open'], ['cancel', 'cancelled']] as const) {
+      const t = await createTask(db, owner(), { ...manual, approvalId: `void-${action}` });
+      await setStatus(t.id, 'mismatch');
+      expect((await updateTask(db, owner(), t.id, action)).status).toBe(to);
+    }
+  });
+
+  it('acting on a task that moved on since the person saw it is refused as a conflict, and nothing changes', async () => {
+    const t = await createTask(db, owner(), manual);
+    await updateTask(db, owner(), t.id, 'done', { was: 'open' });
+    // A second manager still looking at it as open cancels: refused, the first person's Done stands.
+    await expect(updateTask(db, owner(), t.id, 'cancel', { was: 'open' })).rejects.toMatchObject({ name: 'ConflictError', detail: { reason: 'stale_status', status: 'done', was: 'open' } });
+    expect((await db.select().from(tasks).where(eq(tasks.id, t.id)))[0]!.status).toBe('done');
+    // Seeing it as it is, the same cancel goes through.
+    expect((await updateTask(db, owner(), t.id, 'cancel', { was: 'done' })).status).toBe('cancelled');
+  });
+
+  it('every move is on the audit log with where it came from and where it went; a refused move leaves no entry', async () => {
+    const t = await createTask(db, owner(), manual);
+    await updateTask(db, owner(), t.id, 'done');
+    await expect(updateTask(db, owner(), t.id, 'done')).rejects.toThrow();
+    await updateTask(db, owner(), t.id, 'cancel');
+    const log = (await db.select().from(auditLog).where(eq(auditLog.orgId, orgId))).filter((a) => a.action.startsWith('task.') && a.action !== 'task.created').map((a) => [a.action, (a.detail as { from: string; to: string }).from, (a.detail as { to: string }).to]);
+    expect(log).toEqual([['task.done', 'open', 'done'], ['task.cancel', 'done', 'cancelled']]);
+  });
+
+  it('an id that is not a task id is "no such task", never a server error', async () => {
+    await expect(updateTask(db, owner(), 'not-an-id', 'done')).rejects.toThrow(/no such task/);
+    await expect(updateTask(db, owner(), '00000000-0000-4000-8000-000000000000', 'done')).rejects.toThrow(/no such task/);
   });
 });
