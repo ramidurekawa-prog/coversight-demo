@@ -6,6 +6,7 @@ import { safeNext } from '../../lib/auth/next.js';
 import { authClient } from '../../lib/client/auth';
 import { Icon } from '../kit';
 import { CodeInput } from './CodeInput';
+import { TwoStepSetup } from './TwoStepSetup';
 import s from './auth.module.css';
 
 /*
@@ -14,6 +15,10 @@ import s from './auth.module.css';
  * the sample in one tap. /login, /join/<invite> and the "forgot" link all run
  * here, so they look and behave the same. The server decides which methods
  * exist (`methods`) and enforces every rule; this only draws the next step.
+ *
+ * Enterprise steps: a passkey as a way in, the second step (authenticator or
+ * backup code) after a code or password, setting two-step up when a group
+ * requires it, and a group's own company sign-in for its email domain.
  */
 
 const ROLE = { owner: 'an owner', admin: 'an admin', gm: 'a GM', floor: 'a floor manager' };
@@ -34,6 +39,12 @@ function explain(error) {
   if (code === 'INVALID_OTP') return { where: 'field', text: 'That code didn’t work. Check the newest email, or get a new code.' };
   if (code === 'OTP_EXPIRED') return { where: 'field', text: 'That code has expired. Get a new one.' };
   if (code === 'TOO_MANY_ATTEMPTS') return { where: 'field', text: 'Too many tries for that code. Get a new one.' };
+  if (code === 'INVALID_CODE') return { where: 'field', text: 'That code didn’t match. Check the app and type the newest code.' };
+  if (code === 'INVALID_BACKUP_CODE') return { where: 'field', text: 'That backup code didn’t work. Each one works once.' };
+  if (code === 'ACCOUNT_TEMPORARILY_LOCKED') return { where: 'status', text: 'Too many wrong codes. Wait 15 minutes, then try again.' };
+  if (code === 'INVALID_TWO_FACTOR_COOKIE' || code === 'TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE') return { where: 'status', text: 'That sign-in took too long or had too many tries. Start again.' };
+  if (code === 'AUTH_CANCELLED') return { where: 'status', text: 'Passkey sign-in was cancelled. Try again, or use your email.' };
+  if (code === 'PASSKEY_NOT_FOUND' || code === 'AUTHENTICATION_FAILED' || code === 'CHALLENGE_NOT_FOUND') return { where: 'status', text: 'That passkey didn’t work here. Use your email instead.' };
   if (code === 'INVALID_EMAIL_OR_PASSWORD') return { where: 'field', text: 'That email and password don’t match. Try again, or reset your password.' };
   if (code === 'INVALID_EMAIL') return { where: 'field', text: 'Check the email address. It should look like name@restaurant.com.' };
   if (code === 'PASSWORD_TOO_SHORT') return { where: 'field', text: 'Use at least 15 characters. A short phrase you’ll remember works well.' };
@@ -48,6 +59,7 @@ const NOTICE = {
   shared: 'You were signed out on this shared device. Sign in to continue.',
   account_not_linked: 'That Google account isn’t linked yet. Sign in with a code or your password, then link Google from the account menu.',
   google: 'Google sign-in didn’t work. Try again, or use your email.',
+  company: 'Company sign-in didn’t work. Try again, or ask whoever runs your company accounts.',
   reset: 'Password saved. Sign in with your new password.',
 };
 
@@ -88,7 +100,7 @@ function Heading({ headingRef, lede, children }) {
 
 /**
  * @param {{
- *   methods: { code: boolean, password: boolean, google: boolean, mail: boolean },
+ *   methods: { code: boolean, password: boolean, google: boolean, mail: boolean, passkey?: boolean, company?: boolean },
  *   database?: boolean, next?: string | null,
  *   invite?: { token: string, org: string, role: string, rooms: string[] | null, email: string | null } | null,
  *   notice?: string | null, support?: string | null, initialStep?: string,
@@ -110,6 +122,11 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
   const [status, setStatus] = React.useState(notice ? { tone: notice === 'reset' ? 'good' : 'info', text: NOTICE[notice] || null } : null);
   const [resendIn, setResendIn] = React.useState(0);
   const [who, setWho] = React.useState(signedIn);
+  const [company, setCompany] = React.useState(null);
+  const [backup, setBackup] = React.useState('');
+  const [canPasskey, setCanPasskey] = React.useState(false);
+
+  React.useEffect(() => { setCanPasskey(!!methods.passkey && typeof window !== 'undefined' && !!window.PublicKeyCredential); }, [methods.passkey]);
   const heading = React.useRef(null);
   const firstStep = React.useRef(true);
 
@@ -136,8 +153,23 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
   const validEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim());
 
   /* After any sign-in: join the invite first (never a sample before it), then finish a new account, then go. */
-  async function afterSignIn(user) {
+  /* The last check before leaving: does this group ask for anything more (set up two-step, or the company sign-in)? */
+  async function finish(path = next) {
+    try {
+      const r = await fetch('/api/account/security', { credentials: 'same-origin' });
+      if (r.status === 401 || r.status === 403) {
+        const b = await r.json().catch(() => ({}));
+        const owed = { two_step: 'two-step', enroll: 'enroll', sso: 'company-required' }[b.reason];
+        if (owed) { setBusy(null); to(owed); return; }
+      }
+    } catch { /* offline: the app says so itself */ }
+    go(path);
+  }
+
+  /** `passed`: this sign-in already includes its second step (an authenticator code, a passkey, or the company sign-in). */
+  async function afterSignIn(user, passed = false) {
     setWho({ email: user.email, name: user.name, anonymous: false, emailVerified: user.emailVerified });
+    if (user.twoFactorEnabled && !passed) { setBusy(null); setCode(''); to('two-step'); return; }
     if (invite) {
       const r = await fetch('/api/invites/accept', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: invite.token }) });
       const b = await r.json().catch(() => ({}));
@@ -149,12 +181,67 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
         return;
       }
       if (!user.name) { setBusy(null); to('setup'); return; }
-      go('/today/');
+      await finish('/today/');
       return;
     }
     if (!user.name) { setBusy(null); to('setup'); return; }
     if (methods.mail && user.emailVerified === false) { await startVerify(user.email); return; }
-    go();
+    await finish();
+  }
+
+  /* Email first: an address on a group's proved domain goes to that group's company sign-in. */
+  async function continueEmail(e) {
+    e?.preventDefault();
+    if (busy) return;
+    clear();
+    if (!validEmail(email)) { setFieldErr('Enter your email address, like name@restaurant.com.'); return; }
+    if (methods.company) {
+      setBusy('route');
+      const r = await authClient.$fetch('/sign-in/route', { method: 'POST', body: { email: email.trim() } }).catch(() => null);
+      setBusy(null);
+      if (r?.data?.company) { setCompany(r.data.company); to('company'); return; }
+    }
+    if (methods.code) await sendCode(); else to('password');
+  }
+
+  async function companySignIn(address = email.trim()) {
+    if (busy) return;
+    clear();
+    setBusy('company');
+    const back = invite ? `/join/${invite.token}/` : next;
+    const r = await authClient.signIn.sso({ email: address, callbackURL: back, newUserCallbackURL: back, errorCallbackURL: `/login/?error=company${invite ? `&invite=${encodeURIComponent(invite.token)}` : ''}` });
+    if (r?.error) { setBusy(null); setStatus({ tone: 'bad', text: 'Company sign-in isn’t available for that address right now. Use a code or your password.' }); }
+  }
+
+  async function passkey() {
+    if (busy) return;
+    clear();
+    setBusy('passkey');
+    const r = await authClient.signIn.passkey();
+    if (!r || r.error) { setBusy(null); if (r?.error) fail(r.error); return; }
+    await afterSignIn(r.data.user, true);
+  }
+
+  /* The second step: six digits from the authenticator app, or one backup code. */
+  async function verifySecond(value = code) {
+    if (busy) return;
+    clear();
+    if (value.length !== 6) { setFieldErr('Enter all 6 digits.'); return; }
+    setBusy('verify');
+    const r = await authClient.twoFactor.verifyTotp({ code: value });
+    if (r.error) { setBusy(null); setCode(''); fail(r.error); return; }
+    await afterSignIn({ ...(who || {}), ...(r.data?.user || {}) }, true);
+  }
+
+  async function verifyBackup(e) {
+    e.preventDefault();
+    if (busy) return;
+    clear();
+    if (backup.trim().length < 6) { setFieldErr('Enter one of your backup codes.'); return; }
+    setBusy('verify');
+    const r = await authClient.twoFactor.verifyBackupCode({ code: backup.trim() });
+    if (r.error) { setBusy(null); fail(r.error); return; }
+    await afterSignIn({ ...(who || {}), ...(r.data?.user || {}) }, true);
   }
 
   async function sendCode(e) {
@@ -189,6 +276,8 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
     setBusy('password');
     const r = await authClient.signIn.email({ email: email.trim(), password });
     if (r.error) { setBusy(null); fail(r.error); return; }
+    // Two-step is on: no session yet, the code from the app comes next.
+    if (r.data.twoFactorRedirect) { setBusy(null); setPassword(''); setCode(''); setWho({ email: email.trim(), name: '', emailVerified: true }); to('two-step'); return; }
     await afterSignIn(r.data.user);
   }
 
@@ -245,7 +334,7 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
     const r = await fetch('/api/account/setup', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: name.trim(), group: invite ? null : group.trim() }) });
     const b = await r.json().catch(() => ({}));
     if (!r.ok) { setBusy(null); setStatus({ tone: 'bad', text: r.status >= 500 ? 'Coversight can’t finish setting up right now. Try again, your details are kept.' : b.error || 'That didn’t work. Try again.' }); return; }
-    go(invite ? '/today/' : next);
+    await finish(invite ? '/today/' : next);
   }
 
   async function google() {
@@ -273,6 +362,8 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
     try { await authClient.signOut(); } catch { /* signed out either way */ }
     setBusy(null);
     setWho(null);
+    setCompany(null);
+    setBackup('');
     setPassword('');
     setEmail(invite?.email || '');
     to('email');
@@ -349,6 +440,77 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
     );
   }
 
+  if (step === 'company') {
+    return (
+      <>
+        <Head lede={<>{company?.name || 'Your company'} signs in to Coversight with its own company accounts. You’ll use the same sign-in you use for work email.</>}>Sign in with your company</Head>
+        <p className={s.small}>Signing in as <strong>{email.trim()}</strong>.</p>
+        <Status tone={status?.tone}>{status?.text}</Status>
+        <button className={s.primary} type="button" onClick={() => companySignIn()} disabled={!!busy}>{busy === 'company' ? 'Opening your company sign-in…' : 'Continue to company sign-in'}</button>
+        <div className={s.links}>
+          <button className={s.link} type="button" onClick={() => (methods.code ? sendCode() : to('password'))} disabled={!!busy}>{methods.code ? 'Email me a code instead' : 'Use password instead'}</button>
+          <button className={`${s.link} ${s.quiet}`} type="button" onClick={() => to('email')}>Change email</button>
+        </div>
+        <p className={s.small}>If your group allows only company sign-in, a code or password will bring you back here.</p>
+      </>
+    );
+  }
+
+  if (step === 'company-required') {
+    return (
+      <>
+        <Head lede="Your restaurant group lets people in through its company sign-in only.">Use your company sign-in</Head>
+        {who?.email && <p className={s.small}>Signed in as <strong>{who.email}</strong>.</p>}
+        <Status tone={status?.tone}>{status?.text}</Status>
+        <button className={s.primary} type="button" onClick={() => companySignIn(who?.email || email.trim())} disabled={!!busy}>{busy === 'company' ? 'Opening your company sign-in…' : 'Continue to company sign-in'}</button>
+        <div className={s.links}><button className={`${s.link} ${s.quiet}`} type="button" onClick={switchAccount} disabled={!!busy}>Use a different account</button></div>
+      </>
+    );
+  }
+
+  if (step === 'two-step') {
+    return (
+      <>
+        {codeScreen('Enter your authenticator code', 'Open the authenticator app on your phone and type the 6-digit code it shows for Coversight.', verifySecond, '6-digit code from the app')}
+        <div className={s.links}>
+          <button className={s.link} type="button" onClick={() => { setBackup(''); to('backup'); }}>Use a backup code</button>
+          <button className={`${s.link} ${s.quiet}`} type="button" onClick={switchAccount} disabled={!!busy}>Start again</button>
+        </div>
+      </>
+    );
+  }
+
+  if (step === 'backup') {
+    return (
+      <>
+        <form className={s.form} onSubmit={verifyBackup} noValidate>
+          <Head lede="One of the codes you saved when you turned on two-step sign-in. Each works once.">Enter a backup code</Head>
+          <div className={s.field}>
+            <label className={s.label} htmlFor="cv-backup">Backup code</label>
+            <input id="cv-backup" className={`${s.input} ${s.textInput}`} autoComplete="off" autoCapitalize="none" spellCheck={false} value={backup} onChange={(e) => setBackup(e.target.value)} aria-invalid={fe ? 'true' : 'false'} aria-describedby={fe ? errId : undefined} autoFocus />
+            <FieldError id={errId}>{fe}</FieldError>
+          </div>
+          <Status tone={status?.tone}>{status?.text}</Status>
+          <button className={s.primary} type="submit" disabled={!!busy}>{busy === 'verify' ? 'Checking…' : 'Sign in'}</button>
+        </form>
+        <div className={s.links}>
+          <button className={s.link} type="button" onClick={() => { setCode(''); to('two-step'); }}>Use the app instead</button>
+          {support && <a className={`${s.link} ${s.quiet}`} href={`mailto:${support}?subject=${encodeURIComponent('Locked out of Coversight')}`}>No codes left? Email support</a>}
+        </div>
+      </>
+    );
+  }
+
+  if (step === 'enroll') {
+    return (
+      <>
+        <Head lede="Your restaurant group requires it for your role. It takes about a minute, once.">Set up two-step sign-in</Head>
+        <TwoStepSetup onDone={() => go()} onConfirm={switchAccount} />
+        <div className={s.links}><button className={`${s.link} ${s.quiet}`} type="button" onClick={switchAccount} disabled={!!busy}>Use a different account</button></div>
+      </>
+    );
+  }
+
   if (step === 'code') {
     return (
       <>
@@ -369,7 +531,7 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
         {codeScreen('Confirm your email', <>We sent a 6-digit code to <strong>{who?.email || email.trim()}</strong>, so we know it’s yours. After this, you can sign in with a code.</>, verifyEmail, '6-digit code')}
         <div className={s.links}>
           <button className={s.link} type="button" onClick={() => startVerify(who?.email || email.trim())} disabled={!!busy || resendIn > 0}>{resendIn > 0 ? `Resend code in ${resendIn}s` : 'Resend code'}</button>
-          {!invite && <button className={`${s.link} ${s.quiet}`} type="button" onClick={() => go()}>Not now</button>}
+          {!invite && <button className={`${s.link} ${s.quiet}`} type="button" onClick={() => finish()}>Not now</button>}
         </div>
       </>
     );
@@ -494,7 +656,7 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
   /* email (the first screen) */
   return (
     <>
-      <form className={s.form} onSubmit={methods.code ? sendCode : (e) => { e.preventDefault(); clear(); if (!validEmail(email)) { setFieldErr('Enter your email address, like name@restaurant.com.'); return; } to('password'); }} noValidate>
+      <form className={s.form} onSubmit={continueEmail} noValidate>
         <Head lede={invitedLine}>{invite ? `Join ${invite.org}` : 'Sign in to Coversight'}</Head>
         <div className={s.field}>
           <label className={s.label} htmlFor="cv-email">Email address</label>
@@ -507,11 +669,12 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
           <span>This is a shared device<span>Like the host-stand tablet. Signs out after 30 idle minutes, and always within 12 hours.</span></span>
         </label>
         <Status tone={status?.tone}>{status?.text}</Status>
-        <button className={s.primary} type="submit" disabled={!!busy}>{busy === 'code' ? 'Sending your code…' : 'Continue'}</button>
+        <button className={s.primary} type="submit" disabled={!!busy}>{busy === 'code' ? 'Sending your code…' : busy === 'route' ? 'Checking…' : 'Continue'}</button>
       </form>
-      {(methods.code || methods.google) && (
+      {(methods.code || methods.google || canPasskey) && (
         <div className={s.form}>
           {methods.code && <div className={s.links}><button className={s.link} type="button" onClick={() => { clear(); if (!validEmail(email)) { setFieldErr('Enter your email address first, like name@restaurant.com.'); return; } to('password'); }}>Use password</button></div>}
+          {canPasskey && <button className={s.secondary} type="button" onClick={passkey} disabled={!!busy}><Icon name="Fingerprint" size={18} />{busy === 'passkey' ? 'Waiting for your passkey…' : 'Sign in with a passkey'}</button>}
           {methods.google && <button className={`${s.secondary} ${s.google}`} type="button" onClick={google} disabled={!!busy}><GoogleMark />Continue with Google</button>}
         </div>
       )}

@@ -36,6 +36,7 @@ import { CvSources } from './screens/pages/sources';
 import { CvStaff } from './screens/pages/staff';
 import { CvStart } from './screens/pages/start';
 import { CvSystem } from './screens/pages/system';
+import { CvSecurity } from './screens/pages/security';
 import { CvTeam } from './screens/pages/team';
 import { CvThroughput } from './screens/pages/throughput';
 import { CvToday } from './screens/pages/today';
@@ -71,6 +72,7 @@ export const SCREENS = {
   how: CvHow,
   windows: CvWindows,
   levers: CvLevers,
+  security: CvSecurity,
   team: CvTeam,
   packet: CvPacket,
   ledger: CvLedger,

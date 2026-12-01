@@ -2,7 +2,6 @@
 // through Better Auth's real HTTP handler, on the existing schema.
 import { readFileSync } from 'node:fs';
 
-import { getSchema } from 'better-auth/db';
 import { eq, like } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -67,20 +66,16 @@ async function legacyUser(email: string, password = 'oldpass123', withRealGroup 
   return id;
 }
 
-describe('zero schema changes', () => {
-  it('Better Auth, with every Stage 1 plugin on, needs only the tables and columns we already have', () => {
-    mailOn();
-    const need = getSchema(getAuth().options as never) as Record<string, { fields: Record<string, unknown> }>;
-    const ours: Record<string, Record<string, unknown>> = { user: schema.users, session: schema.sessions, account: schema.accounts, verification: schema.verifications } as never;
-    expect(Object.keys(need).sort()).toEqual(['account', 'session', 'user', 'verification']);
-    for (const [model, t] of Object.entries(need)) {
-      for (const field of Object.keys(t.fields)) expect(ours[model], `${model}.${field}`).toHaveProperty(field);
-    }
-  });
-
-  it('adds no migration (the newest is still the one before this work)', () => {
+describe('the schema', () => {
+  // Stage 1 shipped with no schema change. The enterprise work adds one migration (two-step, passkeys,
+  // company sign-in, group rules, the security log); tests/enterprise-sign-in.test.ts holds the schema to
+  // what Better Auth needs. This pins the journal, so any further migration is a deliberate change here.
+  it('adds exactly one migration for sign-in', () => {
     const journal = JSON.parse(readFileSync('server/db/migrations/meta/_journal.json', 'utf8')) as { entries: { tag: string }[] };
-    expect(journal.entries.at(-1)!.tag).toBe('0017_orange_wraith');
+    expect(journal.entries.at(-1)!.tag).toBe('0018_slippery_captain_universe');
+    const sqlText = readFileSync('server/db/migrations/0018_slippery_captain_universe.sql', 'utf8');
+    // Additive only: new tables and nullable or defaulted columns, so the release before it keeps working.
+    expect(sqlText).not.toMatch(/DROP |ALTER COLUMN|RENAME /);
   });
 });
 
@@ -274,7 +269,7 @@ describe('limits and the security log', () => {
     const log = await securityLog(db, id);
     expect(log.map((e) => e.action)).toEqual(expect.arrayContaining(['sign-in', 'sign-in.failed']));
     expect(log.find((e) => e.action === 'sign-in')!.method).toBe('code');
-    const raw = (await db.select().from(verifications).where(like(verifications.identifier, `security:${id}:%`))).map((v) => v.value).join(' ');
+    const raw = JSON.stringify(await db.select().from(schema.securityEvents).where(eq(schema.securityEvents.userId, id)));
     expect(raw).not.toContain(code);
     expect(raw).not.toContain('log@example.com');
   });

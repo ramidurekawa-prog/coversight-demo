@@ -216,7 +216,14 @@ here ships to customers.
   links only from a signed-in account. Addressed invites are accepted only by
   that verified address. Shared-device sessions, shared rate limits and the
   account security log live in `verifications` (`server/auth-store.ts`), so
-  Stage 1 has no migration; `tests/sign-in.test.ts` holds that.
+  Stage 1 had no migration. Enterprise sign-in (same doc; migration `0018`)
+  adds two-step (authenticator + backup codes), passkeys, a group's company
+  sign-in (OIDC/SAML on a DNS-proved domain, set up only through
+  `server/company-sso.ts`, secrets sealed with `CREDENTIALS_KEY`), group rules
+  (`org_security`) and the `security_events` log. `gateFor()` in
+  `server/security.ts` is the one place that decides what a session still
+  owes; `viewerFor` runs it on every request, so a new route gets it for free.
+  Never add a way in that skips it. `tests/enterprise-sign-in.test.ts`.
 - **Secrets:** `DATABASE_URL`, `BETTER_AUTH_SECRET`, `CREDENTIALS_KEY`,
   `CRON_SECRET`, `RESEND_API_KEY`, `STRIPE_SECRET_KEY`, `ANTHROPIC_API_KEY`, `GOOGLE_CLIENT_SECRET` live in Vercel env only. Never log, return or export them, or
   a Toast client secret.
