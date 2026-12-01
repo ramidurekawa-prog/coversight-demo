@@ -12,9 +12,9 @@ import { useCovercastState } from '../covercast';
 import { ShiftCall } from '../staffing';
 import {
   addDays, bandSpread, clockLabel, clockMinutes, cutApprovalId, dayOfDate, dayOutlook, fencesOf, hhmm, hourRows, isCutFor, localNow,
-  manualNight, MEALS, mealOf, MIN_CALIBRATED, needsFrom, pacing, planTotals, serviceRecap, servicePlan, slotRows, SLOT_MIN, toCsv,
+  manualNight, MEALS, mealOf, MIN_CALIBRATED, needsFrom, pacing, planTotals, serviceRecap, servicePlan, slotRows, SLOT_MIN, toCsv, tonightRows,
 } from '../../../lib/data/page/service.js';
-import { GuestsChart, HourChart } from './service.charts';
+import { GuestsChart, HourChart, TonightChart } from './service.charts';
 import s from './service.module.css';
 
 /*
@@ -549,21 +549,33 @@ function CvService() {
   // Tonight, at and after now, the tooltip reads the same servers-on and needed as the vitals; earlier times read the plan.
   const tonightNeed = L && L.needTop != null ? Math.max(L.needTop, L.floor ?? 0) : null;
   const staffAt = (min) => {
-    if (L && L.serversNow != null && tonightNeed != null && min >= L.start + (L.now - 1) * SLOT_MIN && nowMin < L.end) return `${L.serversNow} on · ${tonightNeed} needed${tonightNeed > L.needTop ? ' (your minimum)' : ''}`;
+    if (L && L.serversNow != null && tonightNeed != null && min >= L.start + (L.now - 1) * SLOT_MIN && nowMin < L.end) return `${L.serversNow} on · ${tonightNeed} needed${L.mode === 'cut' && L.at != null ? ` from ${clockLabel(L.at)}` : ''}${tonightNeed > L.needTop ? ' (your minimum)' : ''}`;
     const h = rows.find((r) => r.hour === Math.floor(min / 60));
     return h ? `${Math.round(h.servers)} usually on · ${h.need} needed` : null;
   };
   const refWord = L?.engine ? 'forecast' : 'usual';
 
+  // Tonight, from the live service: the one source for the Staffing and Performance charts while it runs.
+  const tRows = isToday && L && nowMin < L.end ? tonightRows({ L, rate: plan?.rate ?? null, floor: L.floor }) : [];
+  const callAt = L?.mode === 'cut' ? L.at : null;
   const chartTitle = `${NAMES.pace} · ` + (tab === 'forecast' ? (L ? `${M.label} guests through closing` : `${M.label} covers each hour`) : tab === 'staffing' ? `${M.label} servers on and needed` : `${M.label} guests per server`);
   const chartSub = !L && !plan ? '' : tab === 'forecast' ? (L ? `Served so far, ${refOf(L, dayOf(day))}, and the likely finish.` : plan.engine ? 'Covercast’s forecast and the top of its likely range.' : `A usual ${dayOf(day)} and the busiest of your last ${plan.weeks}.`)
-    : tab === 'staffing' ? (plan?.engine ? 'Servers usually on each hour, against what Covercast says is needed (never below your minimum).' : 'Servers usually on each hour, against what the busiest recent week needed.') : 'Guests each server handles each hour, against your own average.';
+    : tab === 'staffing' ? (tRows.length ? 'Tonight’s servers each hour, Coversight’s call, and what Covercast says is needed.' : plan?.engine ? 'Servers usually on each hour, against what Covercast says is needed (never below your minimum).' : 'Servers usually on each hour, against what the busiest recent week needed.')
+    : tRows.length ? 'Guests each server looks after tonight, before and after the call.' : 'Guests each server handles each hour, against what one server can handle at your busiest.';
   const stats = tab === 'forecast' && L ? [
     ['Guests so far', L.so],
     [L.now < L.comp.length ? 'Expected at close' : 'At close', L.so + L.remaining],
     ['Likely finish', L.now < L.comp.length ? `${L.so + L.range[0]}–${L.so + L.range[1]}` : '—'],
+  ] : tab === 'staffing' && tRows.length ? [
+    ['On now', L.serversNow],
+    [callAt != null ? `Needed from ${clockLabel(callAt)}` : 'Needed for the rest of tonight', tonightNeed ?? '—'],
+    [callAt != null ? `Worth sending 1 home at ${clockLabel(callAt)}` : 'Coversight’s call', callAt != null && L.value != null ? <>{cvMoney(L.value)} <Claim k="est" /></> : callAt != null ? '1 home' : 'Keep everyone on'],
+  ] : tab === 'performance' && tRows.length ? [
+    ['Guests per server now', `${tRows.find((r) => r.hour === nowHour)?.perServer ?? tRows.at(-1).perServer}`],
+    ...(callAt != null ? [[`After 1 goes home at ${clockLabel(callAt)}`, `${tRows.find((r) => r.changed)?.callPerServer ?? '—'}`]] : []),
+    ['One server can handle', plan.rate.toFixed(1)],
   ] : rows.length ? (tab === 'performance' ? [
-    ['Your average', plan.rate.toFixed(1)],
+    ['One server can handle', plan.rate.toFixed(1)],
     ['Busiest hour', `${Math.max(...rows.map((r) => r.perServer ?? 0))}`],
     ['Quietest hour', `${Math.min(...rows.map((r) => r.perServer ?? Infinity))}`],
   ] : tab === 'staffing' ? [
@@ -772,7 +784,7 @@ function CvService() {
             </div>
           ) : (
             <div className={s.sideStats}>
-              {(L ? [['Guests so far', L.so, `${refWord} by now ${Math.round(L.cmp)}`], ['Servers on now', L.serversNow ?? '—', tonightNeed != null ? `${tonightNeed} needed${tonightNeed > L.needTop ? ' · your minimum' : ''}` : 'no clock-ins']]
+              {(L ? [['Guests so far', L.so, `${refWord} by now ${Math.round(L.cmp)}`], ['Servers on now', L.serversNow ?? '—', tonightNeed != null ? `${tonightNeed} needed${L.mode === 'cut' && L.at != null ? ` from ${clockLabel(L.at)}` : ''}${tonightNeed > L.needTop ? ' · your minimum' : ''}` : 'no clock-ins']]
                 : manual ? [['Guests, your count', manual.covers, manual.typical != null ? `usual by then ${manual.typical}` : 'no history to compare'], ['Servers on', manual.servers ?? '—', manual.need != null ? `${manual.need} needed this hour` : '']]
                   : rows.length ? [[plan.engine ? 'Covers forecast' : 'Usual covers', planTotals(plan).covers, plan.engine ? `likely ${planTotals(plan).low}–${planTotals(plan).high}` : `busiest week ${planTotals(plan).high}`], ['Servers at the peak', Math.max(...rows.map((r) => Math.round(r.servers))), `${Math.max(...rows.map((r) => r.need))} needed`]]
                     : []).map(([k, v, f]) => <div key={k} className={s.sideStat}><span className={s.sideLabel}>{k}</span><span className={`${s.impact} ${v === '—' ? s.none : ''}`}>{v}</span><span className={s.sideFoot}>{f}</span></div>)}
@@ -804,6 +816,7 @@ function CvService() {
             <Seg label="What to show" value={tab} onChange={(k) => setView({ tab: k })} options={[['forecast', 'Forecast', 'TrendingUp'], ['staffing', 'Staffing', 'Users'], ['performance', 'Performance', 'Gauge']]} wide />
           </div>
           {tab === 'forecast' && L ? <GuestsChart L={L} sel={sel != null && sel >= SLOT_FLOOR ? sel : null} onSel={setSel} staffAt={staffAt} usual={L.engine ? 'Covercast forecast' : `Usual ${dayOf(day)}`} refWord={refWord} />
+            : tab !== 'forecast' && tRows.length ? <TonightChart rows={tRows} mode={tab === 'staffing' ? 'staff' : 'perf'} sel={selHour} onSel={setSel} rate={plan?.rate ?? null} nowHour={nowHour} callAt={callAt} />
             : rows.length ? <HourChart cc={!!plan?.engine} rows={rows} mode={tab === 'forecast' ? 'covers' : tab === 'staffing' ? 'staff' : 'perf'} sel={selHour} onSel={setSel} cutFrom={callFrom} rate={plan?.rate ?? null} nowHour={nowHour} />
               : <Note icon="Clock">No {M.label.toLowerCase()} history for {dayOf(day)}s yet.{showManual ? ' Type your count in the card above.' : ''}</Note>}
           {stats.length > 0 && <div className={s.stats}>{stats.map(([k, v]) => <div key={k} className={s.stat}><span>{k}</span><b>{v}</b></div>)}</div>}
