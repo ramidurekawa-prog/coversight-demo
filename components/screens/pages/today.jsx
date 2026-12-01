@@ -18,11 +18,13 @@ import { RefreshNote, approveStaffing, useCanApprove, useCoveredCalls, useStaffi
 import { Yesterday } from './today.last';
 import { applyScenario, useLayout } from './today.layout';
 import {
-  ActionCard, ActivityStrip, comingSoon, QueueTable, ComparePanel, CustomizePanel, dueFor, FeedsPanel, frameFor, handledOf, HandledPanel, Locations, Receipt, ResultsPanel,
+  ActionCard, comingSoon, IssuePanel, ComparePanel, CustomizePanel, dueFor, FeedsPanel, frameFor, handledOf, HandledPanel, Receipt, ResultsPanel,
   FontPicker, ScenarioBar, Status, ThemePicker, TilePanel, Tiles, tileData,
 } from './today.parts';
 import { Panel, ReviewPanel } from './today.review';
 import { Editor } from './inputs-editor';
+import { HandledAside, HandledBoard, IssueMoney, NeedsYou, Part, Track } from '../handled';
+import { handledBoard, TRACK } from '../../../lib/ai/handled';
 import { useTodayFont, useTodayTheme } from './today.themes';
 import s from './today.module.css';
 
@@ -260,6 +262,7 @@ function CvToday() {
   const [receipt, setReceipt] = React.useState(null); // what just happened, and what's next
   const [handledOpen, setHandledOpen] = useSticky(`today-handled:${CV_D.id}`, false); // stays open while clock-ins are saved in it
   const [comparing, setComparing] = React.useState(false);
+  const [issue, setIssue] = React.useState(null); // a pipeline item that isn't one of today's cards, opened in place
   const { theme, pick: pickTheme } = useTodayTheme(tools);
   const { font, pick: pickFont } = useTodayFont(tools);
   const dense = useDense();
@@ -413,11 +416,16 @@ function CvToday() {
     : brief.line;
   const leadW = lead ? worthOf(lead) : null;
   const handled = handledOf({ cards, view, tasks: roomTasks, windows, d });
+  const board = handledBoard(d, { cards, view, profile: d.profile });
+  // One count everywhere: the to-do badge, the status chip and the pipeline's "Your to-do" step.
+  const leadInBoard = !!lead && board.you.some((i) => i.cardId === lead.id);
+  const todoCount = board.counts.you + (lead && !leadInBoard ? 1 : 0);
+  const nextUp = board.you.filter((i) => i.cardId !== lead?.id).slice(0, lead ? 4 : 5);
   const soonItems = comingSoon({ d, cards, view, now, todayIso: own ? today : CV_NOW.iso,
     skip: lead && sv && lead.approval === sv.approval ? [`hour-${/at (\d{1,2}):00/.exec(lead.title)?.[1]} pm`] : [] });
-  const extra = (id) => ({
-    last: <Yesterday key={id} todayIso={own ? today : CV_NOW.iso} />,
-    locations: <Locations key={id} eng={eng} today={today} onPick={(rid) => { setScenario('live'); cv.pickRoom(rid); }} />,
+  // Extra parts carry on the page's numbering after the three fixed ones.
+  const extra = (id, k) => ({
+    last: <Yesterday key={id} n={4 + k} todayIso={own ? today : CV_NOW.iso} />,
   }[id]);
 
   return (
@@ -425,7 +433,7 @@ function CvToday() {
       {tools && <ScenarioBar value={scenario} onPick={setScenario} rooms={(CV_GROUP?.rows || []).map((r) => ({ id: r.id, name: r.name }))} onRoom={cv.pickRoom} />}
       <RefreshNote failedAt={offline || eng.refresh?.failedAt || null} syncedAt={syncedAt || eng.refresh?.syncedAt || null} onRetry={refresh} />
 
-      <Status brief={brief} explain={explain} period={period} now={now} sum={sum} onFeeds={() => setFeedsOpen(true)} onCustomize={() => setCustomizing(true)}
+      <Status brief={brief} explain={lead ? null : explain} period={period} now={now} sum={sum} todo={todoCount} onFeeds={() => setFeedsOpen(true)} onCustomize={() => setCustomizing(true)}
         trial={tools ? <><ThemePicker theme={theme} onPick={pickTheme} onCompare={() => setComparing(true)} /><FontPicker font={font} onPick={pickFont} /></> : null} />
       {/* A new group's setup checklist opens from here until its first test is verified. */}
       {eng.mode === 'server' && eng.org && !eng.org.sample && !(eng.windows || []).some((w) => w.status === 'verified') && (
@@ -434,36 +442,35 @@ function CvToday() {
 
       {receipt && <Receipt key={receipt.at} r={receipt} onClose={() => setReceipt(null)} onUndo={receipt.undo ? () => undo(receipt.undo) : undefined} />}
 
-      {lead ? (
-        <ActionCard q={lead} cards={cards} frame={leadFrame} trust={leadTrust} busy={busy === lead.id}
-          label={leadTrust?.delayed && lead.approval ? 'Verify staffing first' : actLabel(lead, null)}
-          due={dueFor(lead, leadTrust)} onPrimary={primaryOf(lead)} onDetails={() => setReview(lead.id)} />
-      ) : (
-        <div className={s.allClear} role="status">
-          <Icon name="CircleCheck" size={22} className={s.allClearIcon} />
-          <span className={s.allClearText}>
-            <b>{waiting.length ? 'Nothing to act on yet.' : 'You’re caught up.'}</b>
-            <span>{waiting.length ? `${waiting.length} ${waiting.length === 1 ? 'decision is' : 'decisions are'} waiting on data.` : 'Nothing needs your decision right now.'}</span>
-          </span>
-        </div>
-      )}
-      {/* The numbers behind the decision, as a slim strip under it (Toast Now): the decision comes first. */}
-      <Tiles ids={layout.metrics} tiles={tiles} onOpen={setTileOpen} />
+      {/* Today reads as three numbered parts: 1 what you do, 2 how it's going, 3 what Coversight is handling. */}
+      <Part n={1} title="Your to-do" count={todoCount || null} sub={todoCount ? 'Start at the top. Each one is a tap or two.' : 'Nothing needs you right now.'}>
+        {lead ? (
+          <ActionCard n={1} q={lead} cards={cards} frame={leadFrame} trust={leadTrust} busy={busy === lead.id}
+            label={leadTrust?.delayed && lead.approval ? 'Check who’s on, then decide' : actLabel(lead, null)}
+            due={dueFor(lead, leadTrust)} onPrimary={primaryOf(lead)} onDetails={() => setReview(lead.id)} />
+        ) : (
+          <div className={s.allClear} role="status">
+            <Icon name="CircleCheck" size={22} className={s.allClearIcon} />
+            <span className={s.allClearText}>
+              <b>{waiting.length ? 'Nothing to act on yet.' : 'You’re caught up.'}</b>
+              <span>{waiting.length ? `${waiting.length} ${waiting.length === 1 ? 'decision is' : 'decisions are'} waiting on data.` : 'Nothing needs your decision right now.'}</span>
+            </span>
+          </div>
+        )}
+        {/* The rest of the list, numbered on from the lead card: at most five asks in all (lib/ai/handled.js). */}
+        <NeedsYou items={nextUp} start={lead ? 2 : 1} more={todoCount - (lead ? 1 : 0) - nextUp.length} onOpen={setReview} />
+      </Part>
 
-      <div className={s.split}>
-        <QueueTable
-          items={[
-            ...opps,
-            ...waiting.map((q) => ({ ...q, waitingOn: byId(q.blockedBy)?.title || null })),
-            ...withOthers.map(({ q, a }) => ({ ...q, blocked: true, waitingOn: `${assigneeLabel(a.to, d.profile, a.name)}${q.staffing?.state === 'act' ? ' to approve' : ''}${a.ack ? ' · seen' : ' · not seen yet'}` })),
-            ...fixes,
-          ]}
-          cards={cards} view={view} profile={d.profile} onOpen={setReview} />
-        <aside className={s.rail} aria-label="Activity and results">
-          <ActivityStrip h={handled} confirmed={res.confirmed} soon={soonItems} flash={!!receipt}
-            onHandled={() => setHandledOpen(true)} onResults={() => setResOpen('confirmed')} onGo={cv.go} />
-        </aside>
-      </div>
+      {/* The numbers behind the decisions, each with its graph. */}
+      <Part n={2} title="How it’s going" sub="Tap a number to see the detail.">
+        <Tiles ids={layout.metrics} tiles={tiles} onOpen={setTileOpen} />
+      </Part>
+
+      {/* Everything else Coversight is handling, as one pipeline (lib/ai/handled.js). */}
+      <Part n={3} title="Coversight is handling the rest" sub="Every issue moves through these five steps. You only step in at “Your to-do”.">
+        <HandledBoard title={null} youAbove board={board} onOpen={(i) => (i.cardId ? setReview(i.cardId) : setIssue(i))} onDetails={() => setHandledOpen(true)}
+          aside={<HandledAside soon={soonItems} confirmed={res.confirmed} onResults={() => setResOpen('confirmed')} onGo={cv.go} />} />
+      </Part>
       {covered.length > 0 && (
         <section className={s.rows} aria-labelledby="covered-head">
           <h3 id="covered-head" className={s.rowGroupHead}>Covered since it was shown</h3>
@@ -507,6 +514,7 @@ function CvToday() {
           steps={roomTasks.some((t) => t.status === 'open' || t.status === 'mismatch' || t.status === 'done') ? <TasksPanel /> : null}
           decided={<Decided cards={cards} view={view} history={history} tz={tz} busy={busy} own={own} onUndo={undo} onReset={reset} />} />
       )}
+      {issue && <IssuePanel i={issue} Track={Track} Money={IssueMoney} trackNames={TRACK} onClose={() => setIssue(null)} onGo={issue.page ? (p) => { setIssue(null); cv.go(p); } : undefined} />}
       {comparing && (
         <ComparePanel theme={theme} onPick={pickTheme} onClose={() => setComparing(false)} metric={tiles[layout.metrics[0]]}
           lead={leadFrame?.problem} worth={leadW?.figure ? `${leadW.figure} ${leadW.unit || ''}`.trim() : null} />

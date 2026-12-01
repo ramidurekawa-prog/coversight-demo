@@ -89,7 +89,7 @@ export async function loadForecast(db: Db, v: V, room: unknown, { now = new Date
     events: [...(own.events ?? []), ...(ev?.events ?? []).filter((e) => !manualEv.has(`${e.date}|${e.name.toLowerCase()}`))],
     reservations: (own.reservations ?? []).map((x) => ({ ...x, source: 'manual' })),
   };
-  const f = covercastRoom(r, { series: series ?? undefined, today, days, signals, models: true, live: liveLog, decisions });
+  const f = covercastRoom(r, { scope: `org:${v.orgId}:room:${p.data}`, series: series ?? undefined, today, days, signals, models: true, live: liveLog, decisions });
   const arrivalsStatus = arrivalsFeed().status;
   // Tonight from the host's counts, when the latest check is logged for today.
   let arrivals = null;

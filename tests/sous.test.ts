@@ -6,7 +6,7 @@ import { askSous, loadSous, runSous } from '../server/ai/sous';
 import type { Db } from '../server/db/client';
 import { auditLog, notifications, orgs, snapshots, users } from '../server/db/schema';
 import { runJob } from '../server/jobs';
-import { createSampleOrg } from '../server/org';
+import { commitInput, createSampleOrg } from '../server/org';
 import { freshDb } from './helpers/db';
 import { fakeClaude } from './helpers/fake-claude';
 
@@ -181,7 +181,11 @@ describe('the nightly watch', () => {
   it('tells each room what Sous noticed once per week of data, for real groups only', async () => {
     expect(await runJob(db, 'sous', { now: NOW })).toEqual([]);
     await db.update(orgs).set({ sample: false }).where(eq(orgs.id, orgId));
-    const [r] = await runJob(db, 'sous', { now: NOW });
+    // A real group hears what Sous noticed only about rooms that hold data of their own.
+    await runJob(db, 'sous', { now: NOW });
+    expect((await db.select().from(notifications).where(eq(notifications.orgId, orgId))).filter((n) => n.kind === 'sous.noticed')).toEqual([]);
+    for (const roomId of ['oakland', 'berkeley', 'walnut']) await commitInput(db, { orgId, userId: null, roomId, kind: 'waste', rows: [{ date: '2026-10-20', item: 'Salmon fillet', qty: 1, unit: 'lb', reason: 'trim' }] });
+    const [r] = await runJob(db, 'sous', { now: new Date(NOW.getTime() + 1) });
     expect(r).toMatchObject({ ok: true, detail: { rooms: 3 } });
     const notes = (await db.select().from(notifications).where(eq(notifications.orgId, orgId))).filter((n) => n.kind === 'sous.noticed');
     expect(notes.length).toBeGreaterThanOrEqual(3);

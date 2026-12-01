@@ -169,7 +169,8 @@ function PageAgentLine({ page, role: shellRole = 'owner', onOpen }) {
   }, [target, page]);
 
   // Lever Check already leads with its own "Fix this first": one voice, one first move.
-  if (page === 'summary') return null;
+  // Today leads with its own numbered to-do list, whose first item is this same move.
+  if (page === 'summary' || page === 'today') return null;
   // The lever pages open on Coversight's own call, so the strip would say it twice.
   if (LEADS_WITH_CALL.has(page)) return null;
   if (!read.lead && !read.move) return null;

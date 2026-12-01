@@ -14,6 +14,19 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # A throwaway PostgreSQL for this run only. The other tests use an in-memory database with a
+    # single connection, where two requests never truly overlap; the save path's locks are also
+    # checked here with real concurrent connections (tests/postgres-race.test.ts).
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U ci" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -26,5 +39,11 @@ jobs:
       # The Covercast and Sous tests fit forecast models and are CPU-bound: on the 2-core
       # runner several run past vitest's 5 s default (live, sous, covercast-v2 on 2026-11-23).
       # Same tests, more time; locally the default still applies.
+      # Every migration, in order, on a clean PostgreSQL: a migration that only works on the in-memory database fails here.
+      - run: pnpm db:migrate
+        env:
+          DATABASE_URL: postgres://ci:ci@127.0.0.1:5432/ci
       - run: pnpm exec vitest run --testTimeout=60000
+        env:
+          PG_TEST_URL: postgres://ci:ci@127.0.0.1:5432/ci
       - run: pnpm build

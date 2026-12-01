@@ -22,7 +22,11 @@
 .sidebar .foot { margin-top: auto; padding-top: 16px; border-top: 1px solid var(--side-line); }
 .sidebar .sb-scroll { padding-bottom: 20px; }
 .cv-warnchip .cv-ws { display: none; }
+/* Whose numbers these are, on a phone: the top bar's tag has no room there, so the same words sit above the page. */
+.cv-ownnote { display: none; }
 @media (max-width: 640px) {
+  .cv-ownnote { display: block; margin: 0; padding: 8px 12px; background: var(--surface-sunken); border-bottom: 1px solid var(--border); font-size: 13px; line-height: 1.4; color: var(--fg-2); }
+  .cv-ownnote b { font-weight: 600; color: var(--fg-1); }
   .cv-warnchip .cv-wl, .topbar .cv-sampletag { display: none; }
   .cv-warnchip .cv-ws { display: inline; }
 }

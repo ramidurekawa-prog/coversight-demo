@@ -57,12 +57,22 @@ export function setOrgCookie(orgId: string | null) {
 }
 
 /** Turn a thrown error into a JSON response. */
+/**
+ * Stable error codes every route shares. `error` is the sentence a person
+ * reads; `code` is what code branches on and never changes wording:
+ *   unauthenticated 401 · forbidden 403 · invalid_input 400 · conflict 409
+ *   (a stale version or a reused attempt id: re-read, then decide) ·
+ *   unavailable 503 (retry later) · internal 500 (carries a traceId; the
+ *   stack stays in the server log, never in the reply).
+ */
 export function errorResponse(err: unknown) {
-  if (err instanceof AuthError) return Response.json({ error: err.message }, { status: err.status });
-  const e = err as { name?: string; message?: string };
-  if (e?.name === 'InputError') return Response.json({ error: e.message }, { status: 400 });
+  if (err instanceof AuthError) return Response.json({ error: err.message, code: err.status === 401 ? 'unauthenticated' : 'forbidden' }, { status: err.status });
+  const e = err as { name?: string; message?: string; detail?: Record<string, unknown> };
+  if (e?.name === 'InputError') return Response.json({ error: e.message, code: 'invalid_input' }, { status: 400 });
+  if (e?.name === 'ConflictError') return Response.json({ error: e.message, code: 'conflict', ...(e.detail ?? {}) }, { status: 409 });
   // No database: a 503 the browser reads as "run the demo locally", not a crash with a stack trace on every request.
-  if (e?.name === 'NoDatabaseError') return Response.json({ error: 'No database is connected, so this runs in your browser only.' }, { status: 503 });
-  console.error(err);
-  return Response.json({ error: 'Something went wrong on our side.' }, { status: 500 });
+  if (e?.name === 'NoDatabaseError') return Response.json({ error: 'No database is connected, so this runs in your browser only.', code: 'unavailable' }, { status: 503 });
+  const traceId = crypto.randomUUID();
+  console.error(`[${traceId}]`, err);
+  return Response.json({ error: 'Something went wrong on our side.', code: 'internal', traceId }, { status: 500 });
 }
