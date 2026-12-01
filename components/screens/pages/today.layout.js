@@ -4,39 +4,40 @@ import * as React from 'react';
 
 import { useEngine, useSaved } from '../../engine';
 
-/* Today's layout preferences: which three numbers sit in the tiles, and
+/* Today's layout preferences: which numbers (up to six) sit in the tiles, and
  * which optional extras show below the main flow. A per-viewer convenience
  * saved per person when signed in, else in this browser (it never changes a
  * figure or a decision). Each role
  * starts from its own default; "Restore defaults" goes back to it. The
  * status, the action and the progress line always show. */
 
-/** The numbers the three tiles can show. */
+/** The numbers the tiles can show, each with its own chart. */
 export const METRICS = {
   tonight: 'Tonight',
   sales: 'Sales',
   labor: 'Labor',
   covers: 'Covers',
   margin: 'Left after food & labor',
+  food: 'Food cost',
 };
 /** Optional extras, below the main flow and off by default. */
 export const WIDGETS = {
   last: { label: 'Last service chart' },
 };
-export const MAX_METRICS = 3;
+export const MAX_METRICS = 6;
 
 /**
  * Each role's starting layout. An owner leads with money (sales, then what's
  * left after food and labor) and sees every location ranked by what needs
  * them; a GM, who runs the shift, leads with tonight. */
 export const PRESETS = {
-  owner: { metrics: ['sales', 'margin', 'tonight'], widgets: [] },
-  gm: { metrics: ['tonight', 'labor', 'sales'], widgets: [] },
-  floor: { metrics: ['tonight', 'covers', 'labor'], widgets: [] },
+  owner: { metrics: ['sales', 'margin', 'tonight', 'food', 'labor', 'covers'], widgets: [] },
+  gm: { metrics: ['tonight', 'labor', 'sales', 'covers', 'food', 'margin'], widgets: [] },
+  floor: { metrics: ['tonight', 'covers', 'labor', 'sales', 'food', 'margin'], widgets: [] },
 };
 export const presetFor = (role) => PRESETS[role] || PRESETS.owner;
 
-const KEY = (role) => `cv-today-layout-v3:${role in PRESETS ? role : 'owner'}`;
+const KEY = (role) => `cv-today-layout-v4:${role in PRESETS ? role : 'owner'}`;
 const clean = (v, role) => {
   const base = presetFor(role);
   if (!v || typeof v !== 'object') return base;

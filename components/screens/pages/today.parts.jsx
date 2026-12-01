@@ -191,13 +191,31 @@ export function tileData({ d, dense, sv, flags, now, live = null }) {
     t.labor = {
       label: 'Labor', when: `Week of ${last.label}`, fig: pc(last.labourRate),
       cmp: target ? `${vs(diff, 'target')} · ${pc(avg)} usual` : `${vs(diff, 'usual')} · no target set`, delta: Math.abs(diff) < 0.05 ? 0 : diff / 100,
-      viz: <MarkBar value={last.labourRate} mark={target ?? avg} max={Math.max(last.labourRate, target ?? avg) * 1.25} fmt={pc} label="Share of sales" tickLabel={target ? 'Target' : 'Usual'} />, claim: 'obs',
+      viz: target
+        ? <MarkBar value={last.labourRate} mark={target} max={Math.max(last.labourRate, target) * 1.25} fmt={pc} label="Share of sales" tickLabel="Target" />
+        : <Spark values={rows.slice(-5).map((r) => r.labourRate)} avg={avg} fmt={pc} first={rows.at(-5).label} last={last.label} caption="Last 5 weeks" />, claim: 'obs',
       warn: labor7?.state === 'stale' ? '7shifts delayed' : null,
       facts: [['Labor, share of sales', `${pc(last.labourRate)} (week of ${last.label})`], ...(target ? [['Your target', pc(target)]] : [['Target', 'Not set. Add one in your restaurant profile (Add & Manage Data).']]), ['Usual (the 4 weeks before)', pc(avg)], ['Labor cost', money(last.labour)], ['Source', `${src()}${labor7?.state === 'stale' ? `; 7shifts last updated ${labor7.last}` : ''}`]],
       go: 'labour',
     };
   } else {
     t.labor = { label: 'Labor', when: last ? `Week of ${last.label}` : null, fig: last ? `${(last.labourRate * 100).toFixed(1)}%` : null, cmp: 'Comparisons after 4 weeks of data', facts: [['Source', src()]], go: 'labour' };
+  }
+  // Food cost as a share of sales, by week, against the four weeks before (lower is better).
+  if (last && before.length >= 4 && !flags.noHistory && last.net > 0) {
+    const rate = (r) => r.food / r.net;
+    const avg = mean(before.map(rate));
+    const pc = (v) => `${(v * 100).toFixed(1)}%`;
+    const diff = Math.round(rate(last) * 1000) / 10 - Math.round(avg * 1000) / 10;
+    t.food = {
+      label: 'Food cost', when: `Week of ${last.label}`, fig: pc(rate(last)),
+      cmp: Math.abs(diff) < 0.05 ? 'Same as usual' : `${diff > 0 ? '+' : '−'}${Math.abs(diff).toFixed(1)} pts vs the 4 weeks before`, delta: Math.abs(diff) < 0.05 ? 0 : diff / 100,
+      viz: <Spark values={rows.slice(-5).map(rate)} avg={avg} fmt={pc} first={rows.at(-5).label} last={last.label} caption="Last 5 weeks" />, claim: 'obs',
+      facts: [['Food, share of sales', `${pc(rate(last))} (week of ${last.label})`], ['Food cost', money(last.food)], ['Usual (the 4 weeks before)', pc(avg)], ['Source', src()]],
+      go: 'inventory',
+    };
+  } else {
+    t.food = { label: 'Food cost', when: last ? `Week of ${last.label}` : null, fig: last?.net ? `${((last.food / last.net) * 100).toFixed(1)}%` : null, cmp: 'Comparisons after 4 weeks of data', facts: [['Source', src()]], go: 'inventory' };
   }
   const lt = live?.tonight;
   const clockOf = (iso) => (iso ? new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: live?.tz }).toLowerCase() : null);
