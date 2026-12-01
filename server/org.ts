@@ -57,6 +57,8 @@ export async function loadBase(db: Db, orgId: string, roomScope: string[] | null
 }
 
 /** Hand-entered inputs in the engine's shape: the latest live entry per room and kind (with its version), plus the log. */
+const entryOf = (r: typeof inputs.$inferSelect, version: number | null): Json => ({ rows: r.rows, date: dateLabel(r.createdAt), at: r.createdAt.toISOString(), label: KIND_LABEL[r.kind as keyof typeof KIND_LABEL], n: (r.rows as unknown[]).length, id: r.id, version, ...(r.opts ? { opts: r.opts } : {}) });
+
 export async function loadInputs(db: Db, orgId: string) {
   const rows = await db.select().from(inputs).where(eq(inputs.orgId, orgId)).orderBy(desc(inputs.createdAt));
   const heads = await db.select().from(inputHeads).where(eq(inputHeads.orgId, orgId));
@@ -65,7 +67,15 @@ export async function loadInputs(db: Db, orgId: string) {
   for (const r of [...rows].reverse()) {
     if (r.undone) continue;
     current[r.roomId] ??= {};
-    current[r.roomId]![r.kind] = { rows: r.rows, date: dateLabel(r.createdAt), at: r.createdAt.toISOString(), label: KIND_LABEL[r.kind as keyof typeof KIND_LABEL], n: (r.rows as unknown[]).length, id: r.id, version: versions.get(`${r.roomId}|${r.kind}`) ?? null, ...(r.opts ? { opts: r.opts } : {}) };
+    current[r.roomId]![r.kind] = entryOf(r, versions.get(`${r.roomId}|${r.kind}`) ?? null);
+  }
+  // Where a room and kind has a pointer, the pointer says which entry is current, whatever the timestamps say.
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  for (const h of heads) {
+    const r = h.inputId ? byId.get(h.inputId) : undefined;
+    if (!r || r.undone) continue;
+    current[r.roomId] ??= {};
+    current[r.roomId]![r.kind] = entryOf(r, h.version);
   }
   const log = rows.slice(0, 50).map((r) => ({ id: r.id, kind: r.kind, room: r.roomId, at: stampLabel(r.createdAt), rows: (r.rows as unknown[]).length, summary: r.summary, undone: r.undone }));
   return { inputs: current, log };
@@ -127,7 +137,10 @@ export async function commitInput(
     }
     const version = head.version + 1;
     const [row] = await tx.insert(inputs)
-      .values({ orgId, roomId, kind, rows, opts: cleanOpts, summary: String(summary ?? '').slice(0, 400), userId, version, replacesId: head.inputId })
+      // Stamped with the wall clock at the insert, under the room's lock. The column default is now(), which is the
+      // moment the transaction began: a save that waited for the lock would then look older than the one it waited
+      // for, and "the newest entry" would be the wrong one (found on real PostgreSQL, tests/postgres-race.test.ts).
+      .values({ orgId, roomId, kind, rows, opts: cleanOpts, summary: String(summary ?? '').slice(0, 400), userId, version, replacesId: head.inputId, createdAt: sql`clock_timestamp()` })
       .returning({ id: inputs.id });
     await tx.update(inputHeads).set({ version, inputId: row!.id, updatedAt: new Date() }).where(and(eq(inputHeads.orgId, orgId), eq(inputHeads.roomId, roomId), eq(inputHeads.kind, kind)));
     await tx.insert(auditLog).values({ orgId, userId, action: 'input.committed', detail: { inputId: row!.id, roomId, kind, rows: (rows as unknown[]).length, version, replaces: head.inputId } });
