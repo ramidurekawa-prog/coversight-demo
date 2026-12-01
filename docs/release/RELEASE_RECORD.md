@@ -161,7 +161,7 @@ Each item: the invariant, where it lives, and the test that closes it.
     - The sidebar named the sample's owner ("Maria Reyes, 3 rooms") in a real group; it now shows the person's own role and group.
     - The sample's written approvals no longer load for a room on its own data.
     - Still open, all in page files and left for B3.1f: Today's "On track" chip and "You're caught up" card on an empty room; Lever Check's "Connect your your sales to unlock this"; cards that do not throw may still show $0 and need a card-by-card read.
-  - Finding F30 (open): before the server's data arrives the pages draw the sample for a moment (engine `pending` mode starts from the seed), so a real group sees sample content flash on load. Needs a loading state in the shell; not yet built.
+  - Finding F30 (open, low): the screens are hidden until the group's data has loaded (`cv-pending` in `app/layout.tsx`), but that fails open after 4 seconds, and what is underneath is the sample. On a load slower than 4 seconds a real group would see sample content until its own arrives. Options: keep hidden with a visible "Loading" for groups known to be real, or render nothing of the sample for signed-in real groups. Not built.
   - Finding F28 (2026-12-01, existing behavior on main): a real group created today copies a sample room's location row, so its stored location carries the sample's street address, city and state, and its rooms keep the sample's menu, team, invoices and 52 weeks under their own name. `blank: true` stores none of it. Evidence: `server/team.ts` `createOwnOrg` (the `locs.find(...)` spread and the template loop); `tests/own-org.test.ts` first test asserts the opposite for the blank path.
   - [ ] B3.1f Pages: each page shows what it needs, in place (after the open page PRs merge).
   - [ ] B3.1g `createOwnOrg` writes blank rooms; a dry-run report for existing real groups before any of their rows change (needs the founder's go-ahead).
@@ -268,7 +268,7 @@ Pass needs a check tied to the tested commit, migration and environment. Today n
 
 - **Branch:** `claude/project-thread-ufzkoo`, from `53b108a`.
 - **Done:** B1.1, B1.2, B1.3a, B1.4, B1.5, B3.1a, B3.1a2, B3.1c, B3.1d, B3.1e, B3.1e2, B3.1e3, B3.1e4, B3.1e5, B3.3, B3.3c with regression tests.
-- **Next change:** F30 (loading state), then B3.1g (needs the founder's go-ahead before any existing group's rows change); after them the rest of B3.1 (real groups start empty) and B4.1 (one action state machine, reusing the lock, version and outbox pattern from B3.3).
+- **Next change:** B3.1g (dry-run report first), then B4.1 (needs the founder's go-ahead before any existing group's rows change); after them the rest of B3.1 (real groups start empty) and B4.1 (one action state machine, reusing the lock, version and outbox pattern from B3.3).
 - **Known failing check:** none on CI settings. Locally a few forecast-heavy tests pass the 5 s default only on a fast machine; run with `--testTimeout=60000` as CI does.
 - **Waiting on the founder:** decisions D1 to D5; a staging environment with PostgreSQL (for B9.3 to B9.5); a staging identity provider (B1.9); the audit file with E01 to E14 to map against F01 to F26.
 - **Other open PRs touching nearby code:** 92 (Today), 93 (lever rebuilds), 95 (Menu), 96 (Service graphs), Tables rebuild. This branch changes `server/page/service.ts` (cache guard only) and `components/screens/pages/windows.jsx`, `accountant.jsx` (two small lines each); expect small merge fixes there.
