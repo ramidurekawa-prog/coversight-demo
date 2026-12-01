@@ -395,7 +395,7 @@
 .filterOn:hover { color: var(--surface); }
 .sortField { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; color: var(--fg-2); }
 .sortField select { height: 34px; padding: 0 8px; border-radius: var(--r-ctl); border: 1px solid var(--border-strong); background: var(--surface); font: inherit; font-weight: 700; color: var(--fg-1); }
-.listHead, .dRow { display: grid; grid-template-columns: minmax(180px, 1.7fr) 80px 104px minmax(96px, 1fr) minmax(96px, 1fr) 84px minmax(170px, 1.35fr) 20px; align-items: center; gap: 12px; }
+.listHead, .dRow { display: grid; grid-template-columns: minmax(180px, 1.6fr) minmax(130px, 1.1fr) minmax(110px, 1fr) 96px minmax(180px, 1.35fr) 20px; align-items: center; gap: 14px; }
 .listHead { padding: 4px 12px 8px; border-bottom: 1px solid var(--border); font-size: 13px; font-weight: 700; color: var(--fg-2); }
 .listHead .r, .dNum.r { text-align: right; justify-content: flex-end; align-items: flex-end; }
 .dishList { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
@@ -556,3 +556,64 @@
   .rrBar { grid-column: 1; grid-row: 2; }
   .rrVal { grid-column: 2; grid-row: 2; }
 }
+
+/* ---------------------------------------------------------------- first screen: freshness and the next step */
+.fresh { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; padding: 0; list-style: none; font-size: 13px; color: var(--fg-2); }
+.fresh li { display: inline-flex; align-items: center; gap: 5px; }
+.fresh b { color: var(--fg-1); font-weight: 600; }
+.freshOk svg { color: var(--g); }
+.freshWarn { color: var(--warning-700); }
+.freshWarn svg { color: var(--warning-700); }
+.next { display: flex; flex-direction: column; gap: 12px; padding: 24px 28px; border-radius: var(--r-box); background: var(--surface); box-shadow: var(--soft); border-left: 0; min-width: 0; }
+.nextOver { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: var(--fg-2); }
+.nextTitle { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; font-size: 28px; font-weight: 700; line-height: 1.2; letter-spacing: -0.01em; }
+.nextPrice { display: inline-flex; align-items: center; gap: 8px; font-size: 28px; font-weight: 500; color: var(--fg-2); font-variant-numeric: tabular-nums; }
+.nextPrice b { color: var(--fg-1); font-weight: 700; }
+.nextFacts { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 17px; color: var(--fg-2); }
+.nextFacts b { color: var(--fg-1); }
+.nextFacts b.green { color: var(--g); }
+.nextAlso { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
+.nextAlso .textBtn { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; color: var(--warning-700); }
+@media (max-width: 720px) {
+  .next { padding: 18px; }
+  .nextTitle, .nextPrice { font-size: 25px; }
+}
+
+/* Ranked list: groups, the weekly earnings bar, the reason to watch */
+.groupHead { display: flex; align-items: center; gap: 8px; padding: 16px 12px 6px; font-size: 15px; font-weight: 700; color: var(--fg-2); list-style: none; }
+.groupHead span { font-size: 13px; font-weight: 700; padding: 1px 8px; border-radius: 99px; background: var(--surface-sunken); }
+.groupAct { color: var(--fg-1); }
+.groupAct span { background: var(--primary); color: var(--surface); }
+.watchTxt { display: inline-flex; align-items: center; gap: 4px; color: var(--warning-700); font-weight: 600; }
+.dWeek { font-size: 17px; }
+.weekFill { display: block; height: 100%; border-radius: 99px; background: var(--g); }
+.volRisk { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: -6px 0 0; font-size: 17px; color: var(--fg-2); }
+.volRisk b { color: var(--fg-1); }
+/* History: groups, original and approved price, a trend per change */
+.changeGroup { display: flex; align-items: center; gap: 8px; padding: 10px 0 6px; font-size: 15px; font-weight: 700; color: var(--fg-2); }
+.changeGroup span { font-size: 13px; padding: 1px 8px; border-radius: 99px; background: var(--surface-sunken); }
+.changeTest { font-size: 13px; color: var(--fg-2); }
+.changeRight { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.trend { margin: 0; display: flex; flex-direction: column; gap: 2px; max-width: 420px; }
+.trendSvg { width: 100%; height: auto; display: block; }
+.trendLine { fill: none; stroke: var(--fg-2); stroke-width: 2; }
+.trendMark { stroke: var(--g); stroke-width: 2; stroke-dasharray: 4 3; }
+.trendCap { font-size: 13px; color: var(--fg-2); }
+/* Deals: break-even and what to count, and a deal's two result lines */
+.dealCheck { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin: 0; padding: 10px 12px; border-radius: var(--r-ctl); background: var(--surface-sunken); font-size: 15px; }
+.dealCheck dt { display: inline-flex; align-items: center; gap: 5px; font-weight: 700; color: var(--fg-2); }
+.dealCheck dd { margin: 0 0 6px 19px; color: var(--fg-1); }
+.dealCheck dd:last-child { margin-bottom: 0; }
+.dealLine { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 15px; color: var(--fg-2); }
+.dealLine b { color: var(--fg-1); }
+@media (max-width: 720px) {
+  /* Phone: the three numbers become short rows so the next step sits near the top */
+  .kpi { flex-direction: row; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 10px; padding: 12px 16px; }
+  .kpi .kpiBig { font-size: 25px; }
+  .kpi .kpiSub, .kpi .kpiGood, .kpi .kpiWarn { flex-basis: 100%; font-size: 13px; }
+  .dRow { position: relative; grid-template-columns: repeat(2, minmax(0, 1fr)); padding-right: 36px; }
+  .dName { grid-column: 1 / -1; }
+  .dCall { grid-column: auto; }
+  .dChev { position: absolute; top: 14px; right: 10px; }
+}
+.nextAlso .textBtn { text-align: left; }

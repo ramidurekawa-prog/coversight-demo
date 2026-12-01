@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { deriveRoom } from '../lib/data/model.js';
 import { menuView } from '../lib/data/page/menu.js';
-import { COST_RISE, costTrend, dealEconomics, dealPicks, supplierMoves } from '../lib/data/page/menu-deals.js';
+import { COST_RISE, costTrend, dealChecks, dealEconomics, dealPicks, supplierMoves } from '../lib/data/page/menu-deals.js';
 import { SEED } from '../lib/data/seed.js';
 
 const rooms = Object.keys(SEED.rooms);
@@ -63,5 +63,23 @@ describe('price road', () => {
     const ready = v.all.filter((m) => m.ready && !m.done).reduce((t, m) => t + m.value, 0);
     expect(r.target - r.done).toBeCloseTo(ready, 6);
     expect(r.now).toBe(v.bankedWeek);
+  });
+});
+
+describe('first screen and deal checks', () => {
+  it.each(rooms)('%s: the dishes add up to the contribution figure', (id) => {
+    const d = deriveRoom(SEED, id);
+    const v = menuView(d, { tasks: [], windows: null, fence: 8, keepOrders: 0.9 });
+    expect(v.contribution.week).toBeCloseTo(v.list.reduce((t, m) => t + m.cm * m.units, 0), 6);
+    expect(v.contribution.plates).toBe(v.list.reduce((t, m) => t + m.units, 0));
+  });
+  it.each(rooms)('%s: every pick says when it breaks even and what to count first', (id) => {
+    const d = deriveRoom(SEED, id);
+    const v = menuView(d, { tasks: [], windows: null, fence: 8, keepOrders: 0.9 });
+    for (const p of dealPicks(d, v.lab).picks) {
+      const ck = dealChecks(d, p.econ);
+      expect(ck.measure).toBeTruthy();
+      if (p.kind === 'bundle') expect(ck.breakEven).toMatch(/plates? a week at full price/);
+    }
   });
 });
