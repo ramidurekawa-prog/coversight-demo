@@ -134,7 +134,7 @@ function fromToast(r) {
     factor: c.factor, spread: c.spread, calibrated: !!c.band?.calibrated, nights: n.weeks, so: c.so, cmp: c.cmp, pace: c.pace,
     remaining: c.remaining, range: c.range, serversNow: c.serversNow, needTop: c.needTop, needMid: c.needMid, floor: c.floor ?? null, mode: c.mode,
     at: c.at, value: c.value, checks: c.checks, why: c.why, checkAt: c.checkAt, stale: n.stale, dataThrough: n.dataThrough,
-    execution: n.execution, fetchedAt: r.fetchedAt, engine: n.engine ?? null,
+    execution: n.execution, fetchedAt: r.fetchedAt, engine: n.engine ?? null, onByHour: n.onByHour ?? null,
   };
 }
 
@@ -569,7 +569,7 @@ function CvService() {
   ] : tab === 'staffing' && tRows.length ? [
     ['On now', L.serversNow],
     [callAt != null ? `Needed from ${clockLabel(callAt)}` : 'Needed for the rest of tonight', tonightNeed ?? '—'],
-    [callAt != null ? `Worth sending 1 home at ${clockLabel(callAt)}` : 'Coversight’s call', callAt != null && L.value != null ? <>{cvMoney(L.value)} <Claim k="est" /></> : callAt != null ? '1 home' : 'Keep everyone on'],
+    [callAt != null ? `1 home at ${clockLabel(callAt)} could save` : 'Coversight’s call', callAt != null && L.value != null ? <>{cvMoney(L.value)} <Claim k="est" /></> : callAt != null ? '1 home' : 'Keep everyone on'],
   ] : tab === 'performance' && tRows.length ? [
     ['Guests per server now', `${tRows.find((r) => r.hour === nowHour)?.perServer ?? tRows.at(-1).perServer}`],
     ...(callAt != null ? [[`After 1 goes home at ${clockLabel(callAt)}`, `${tRows.find((r) => r.changed)?.callPerServer ?? '—'}`]] : []),

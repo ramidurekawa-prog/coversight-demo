@@ -298,8 +298,11 @@ describe('tonight, hour by hour: one source for the Staffing and Performance cha
   const L = { comp, actual, now: 8, start, end: start + 20 * 15, factor: 1, spread: 0.2, serversNow: 5, floor: 3, mode: 'cut', at: 20 * 60 };
   const rate = 5;
   const rows = tonightRows({ L, rate, floor: 3 });
-  it('reads the servers on tonight, never a usual night', () => {
-    expect(rows.every((r) => r.on === 5)).toBe(true);
+  it('reads the servers on tonight, never a usual night; hours already over need their own clock-ins', () => {
+    expect(rows.filter((r) => !r.past).every((r) => r.on === 5)).toBe(true);
+    expect(rows.filter((r) => r.past).every((r) => r.on == null && !r.known && r.perServer == null)).toBe(true);
+    const clocked = tonightRows({ L: { ...L, onByHour: { 17: 3 } }, rate, floor: 3 });
+    expect(clocked.find((r) => r.hour === 17)).toMatchObject({ on: 3, known: true });
   });
   it('needed from the send-home on is the same number the page shows', () => {
     const { needTop } = needsFrom({ comp, factor: 1, spread: 0.2, fromMin: L.at, win: { start, end: L.end }, rate });
@@ -309,7 +312,7 @@ describe('tonight, hour by hour: one source for the Staffing and Performance cha
     expect(rows.filter((r) => r.hour < 20).every((r) => !r.changed)).toBe(true);
     expect(rows.filter((r) => r.hour >= 20).every((r) => r.call === 4)).toBe(true);
     const tight = tonightRows({ L: { ...L, serversNow: 3 }, rate, floor: 3 });
-    expect(tight.every((r) => r.call >= 3)).toBe(true);
+    expect(tight.filter((r) => r.known).every((r) => r.call >= 3)).toBe(true);
   });
   it('guests per server uses the same guests before and after the call', () => {
     const r = rows.find((x) => x.changed);

@@ -101,10 +101,10 @@ export function GuestsChart({ L, sel, onSel, staffAt, usual, refWord = 'usual' }
         {L.comp.map((_, k) => <rect key={k} x={x(k)} y={P.t} width={x(k + 1) - x(k)} height={H - P.t - P.b} fill="transparent" style={{ cursor: 'pointer' }}
           onMouseEnter={() => setHover(k)} onClick={() => onSel(L.start + k * SLOT_MIN)} />)}
       </svg>
-      <div className="cv-legend">
-        <span><i className={s.swServed} /><b>Now</b> guests so far, then expected</span>
-        {cutX != null && <span><i className={s.swCallLine} /><b>Coversight’s call</b> send 1 home at {short(L.at)} (guests don’t change)</span>}
-        {L.now < n && <span><i className={s.swBand} /><b>Target</b> finish inside this range{cutX != null && L.serversNow != null ? `, which ${L.serversNow - 1} servers cover` : ''}</span>}
+      <div className={`cv-legend ${s.legend}`}>
+        <span><i className={s.swServed} /><b>Now</b> {W < 560 ? 'guests' : 'guests so far, then expected'}</span>
+        {cutX != null && <span><i className={s.swCallLine} /><b>{W < 560 ? 'Call' : 'Coversight’s call'}</b> {W < 560 ? `1 home ${short(L.at)}` : `send 1 home at ${short(L.at)} (guests don’t change)`}</span>}
+        {L.now < n && <span><i className={s.swBand} /><b>Target</b> {W < 560 ? 'likely finish' : `finish inside this range${cutX != null && L.serversNow != null ? `, which ${L.serversNow - 1} servers cover` : ''}`}</span>}
         <span><i className={s.swUsual} />{usual}</span>
       </div>
     </div>
@@ -168,7 +168,7 @@ export function HourChart({ rows, mode, sel, onSel, cutFrom = null, rate = null,
           <text x={W - P.r} y={y(rate) - 6} textAnchor="end" style={{ fill: 'var(--fg-1)', fontWeight: 600 }}>One server can handle {rate.toFixed(1)}</text>
         </>}
       </svg>
-      <div className="cv-legend">
+      <div className={`cv-legend ${s.legend}`}>
         {mode === 'covers' && <><span><i className={s.swBar} />{cc ? 'Covercast forecast' : 'Usual covers'}</span><span><i className={s.swPeak} />{cc ? 'Top of the likely range' : 'Busiest recent week'}</span>{live && <span><i className={s.swDot} />Tonight</span>}</>}
         {mode === 'staff' && <><span><i className={s.swBar} /><b>Usual</b> servers on</span><span><i className={s.swCall} /><b>Coversight’s call</b> {called ? 'one fewer' : 'no change'}</span><span><i className={s.swTarget} /><b>Target</b> {cc ? 'servers needed (Covercast)' : 'servers needed (busiest week)'}</span>{rows.some((r) => r.short) && <span><i className={s.swShort} />Short</span>}</>}
         {mode === 'perf' && <><span><i className={s.swBar} /><b>Usual</b> guests per server</span><span><i className={s.swCallDot} /><b>Coversight’s call</b> {called ? 'after one goes home' : 'no change'}</span>{rate != null && <span><i className={s.swTargetDash} /><b>Target</b> what one server can handle at your busiest</span>}</>}
@@ -189,8 +189,10 @@ export function TonightChart({ rows, mode, sel, onSel, rate, nowHour = null, cal
   const [ref, W] = useWidth();
   const H = W < 560 ? 240 : 280, P = { l: 40, r: 16, t: 30, b: 34 };
   const staff = mode === 'staff';
-  const val = (r) => (staff ? r.on : r.perServer ?? 0);
+  const val = (r) => (staff ? r.on ?? 0 : r.perServer ?? 0);
   const floor = rows[0]?.floor ?? 0;
+  const narrow = W < 560;
+  const unknown = rows.some((r) => !r.known);
   const top = Math.max(staff ? 4 : 5, ...rows.map((r) => (staff ? Math.max(r.on, r.need, floor) : Math.max(r.perServer ?? 0, r.callPerServer ?? 0, rate ?? 0)))) * 1.22;
   const n = rows.length;
   const bw = (W - P.l - P.r) / Math.max(1, n);
@@ -205,6 +207,7 @@ export function TonightChart({ rows, mode, sel, onSel, rate, nowHour = null, cal
     if (e.key === 'ArrowLeft') { onSel(rows[Math.max(0, k - 1)]?.hour ?? rows[0].hour); e.preventDefault(); }
   };
   const words = (r) => {
+    if (!r.known) return narrow ? '?' : 'Not known';
     if (staff) return r.changed ? `${r.on} → ${r.call}` : !r.past && r.need > r.on ? (W < 560 ? `${r.need - r.on} short` : `${r.on} on · ${r.need - r.on} short`) : `${r.on} on`;
     return r.changed && r.callPerServer != null ? `${r.perServer} → ${r.callPerServer}` : `${r.perServer ?? '—'}`;
   };
@@ -219,11 +222,13 @@ export function TonightChart({ rows, mode, sel, onSel, rate, nowHour = null, cal
           const x0 = P.l + k * bw, w = Math.min(64, bw * 0.56), cx = x0 + bw / 2;
           const v = val(r);
           const picked = r.hour === pick;
-          const lblY = Math.min(y(v), staff ? y(r.need) : Infinity, !staff && r.changed && r.callPerServer != null ? y(r.callPerServer) - 6 : Infinity) - 10;
+          const lblY = Math.min(r.known ? y(v) : y(staff ? Math.max(1, floor) : 1), staff ? y(r.need) : Infinity, !staff && r.changed && r.callPerServer != null ? y(r.callPerServer) - 6 : Infinity) - 10;
           return (
             <g key={r.hour} onMouseEnter={() => setHover(r.hour)} onClick={() => onSel(r.hour)} style={{ cursor: 'pointer' }} opacity={r.past ? 0.45 : 1}>
               <rect x={x0 + 2} y={P.t - 22} width={bw - 4} height={H - P.t - P.b + 22} rx="8" fill={picked ? 'var(--cv-selected-bg)' : r.changed ? 'var(--surface-sunken)' : 'transparent'} />
-              <rect x={cx - w / 2} y={y(v)} width={w} height={Math.max(0, y(0) - y(v))} rx="6" fill="var(--accent)" opacity="0.85" />
+              {r.known
+                ? <rect x={cx - w / 2} y={y(v)} width={w} height={Math.max(0, y(0) - y(v))} rx="6" fill="var(--accent)" opacity="0.85" />
+                : <rect x={cx - w / 2} y={y(staff ? Math.max(1, floor) : 1)} width={w} height={Math.max(0, y(0) - y(staff ? Math.max(1, floor) : 1))} rx="6" fill="none" stroke="var(--fg-3)" strokeWidth="1.5" strokeDasharray="3 4" />}
               {staff && r.changed && <rect x={cx - w / 2 - 3} y={y(r.call)} width={w + 6} height={Math.max(0, y(0) - y(r.call))} rx="7" fill="none" stroke="var(--primary-active)" strokeWidth="2.5" strokeDasharray="6 4" />}
               {!staff && r.changed && r.callPerServer != null && <circle cx={cx} cy={y(r.callPerServer)} r="6.5" fill="var(--surface)" stroke="var(--primary-active)" strokeWidth="3" />}
               {staff && <line x1={cx - w / 2 - 8} x2={cx + w / 2 + 8} y1={y(r.need)} y2={y(r.need)} stroke="var(--signal-good)" strokeWidth="3.5" strokeLinecap="round" />}
@@ -237,19 +242,21 @@ export function TonightChart({ rows, mode, sel, onSel, rate, nowHour = null, cal
         </>}
         {!staff && rate != null && <>
           <line x1={P.l} x2={W - P.r} y1={y(rate)} y2={y(rate)} stroke="var(--signal-good)" strokeWidth="2" strokeDasharray="6 4" />
-          <text x={W - P.r} y={y(rate) - 6} textAnchor="end" style={{ fill: 'var(--fg-1)', fontWeight: 600 }}>One server can handle {rate.toFixed(1)}</text>
+          {!narrow && <text x={W - P.r} y={y(rate) - 6} textAnchor="end" style={{ fill: 'var(--fg-1)', fontWeight: 600 }}>One server can handle {rate.toFixed(1)}</text>}
         </>}
       </svg>
-      <div className="cv-legend">
+      <div className={`cv-legend ${s.legend}`}>
         {staff ? <>
-          <span><i className={s.swBar} /><b>Now</b> servers on tonight</span>
-          <span><i className={s.swCall} /><b>Coversight’s call</b> {called && callAt != null ? `send 1 home at ${short(callAt)}` : 'no change'}</span>
-          <span><i className={s.swTarget} /><b>Target</b> servers needed (Covercast)</span>
-          {floor > 0 && <span><i className={s.swFloor} />Your minimum ({floor})</span>}
+          <span><i className={s.swBar} /><b>Now</b> {narrow ? 'on tonight' : 'servers on tonight'}</span>
+          <span><i className={s.swCall} /><b>{narrow ? 'Call' : 'Coversight’s call'}</b> {called && callAt != null ? `${narrow ? '1 home' : 'send 1 home'} at ${short(callAt)}` : 'no change'}</span>
+          <span><i className={s.swTarget} /><b>Target</b> {narrow ? 'needed' : 'servers needed (Covercast)'}</span>
+          {floor > 0 && <span><i className={s.swFloor} />{narrow ? `Minimum ${floor}` : `Your minimum (${floor})`}</span>}
+          {unknown && <span><i className={s.swUnknown} />{narrow ? 'No clock-ins' : 'Not known: no clock-ins for that hour'}</span>}
         </> : <>
-          <span><i className={s.swBar} /><b>Now</b> guests per server tonight</span>
-          <span><i className={s.swCallDot} /><b>Coversight’s call</b> {called ? 'after 1 goes home' : 'no change'}</span>
-          {rate != null && <span><i className={s.swTargetDash} /><b>Target</b> what one server can handle at your busiest</span>}
+          <span><i className={s.swBar} /><b>Now</b> {narrow ? 'per server' : 'guests per server tonight'}</span>
+          <span><i className={s.swCallDot} /><b>{narrow ? 'Call' : 'Coversight’s call'}</b> {called ? (narrow ? '1 home' : 'after 1 goes home') : 'no change'}</span>
+          {rate != null && <span><i className={s.swTargetDash} /><b>Target</b> {narrow ? `one can handle ${rate.toFixed(1)}` : 'what one server can handle at your busiest'}</span>}
+          {unknown && <span><i className={s.swUnknown} />{narrow ? 'No clock-ins' : 'Not known: no clock-ins for that hour'}</span>}
         </>}
       </div>
     </div>
