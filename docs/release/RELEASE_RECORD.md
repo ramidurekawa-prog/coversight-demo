@@ -143,7 +143,12 @@ Each item: the invariant, where it lives, and the test that closes it.
     - `provenance()` says "No data yet" or "Your data" for these rooms.
     - Also fixed while testing, on main too: the Tables model gave NaN for per-table fit on Toast seatings (no seat count on the seating); it now uses the table's seats.
     - Not done here: nothing creates an own-base room yet (B3.1g), so no screen changes. Readers outside the model (Sous, page models, jobs) still need the same pass (B3.1e). Matched weeks from a room's own history are not chosen yet.
-  - [ ] B3.1e Engine, step 3: every reader of a derived room outside the pages (`lib/ai/*`, `lib/data/page/*`, `server/page/*`, jobs) takes a blank or partial room: null-safe, and says what data is missing instead of a figure.
+  - [x] B3.1e Engine, step 3 (done 2026-12-01): the readers of a derived room outside the pages take a room on its own data at every stage. `tests/own-readers.test.js` (23) runs 44 readers (Sous facts, moves, board and brief; the day loop; the playbook; understanding; Mise; the casebook; the lever summary, week, today, menu, meeting, data, kitchen, staff, service, staffing and scoreboard models; the test levers; the queue; the readers) on 13 stages (nothing, each kind alone, common sets, a missing week, days with no guest counts, Toast exports) and fails on a crash, a NaN, or text that shows a broken figure. What was wrong and is fixed:
+    - Statements made from no data: "nothing unusual, all inside the normal range" with no weeks; "every connected source is up to date" with nothing connected; "nobody's comps are outside the range" with no team; "everything counted is at the expected rate" with no count; "no supplier raised a price" from a single invoice; "leaves about $0 of every $100" when commissions are unknown; "its best week kept $0"; "the average of the four weeks before" with one week before. Each now says what data it needs, or is not said.
+    - Levers: `leverReport` leaves out a lever whose data the room does not have (never graded from nothing); Lever Check reads a lever only from rows entered for it and otherwise says what to add (`ownMissing`); a room on its own data stops "waiting" once it holds any data.
+    - Crashes on missing guest counts, a missing week, and no price history.
+    - A price idea on a dish with no price history now says it uses a typical response, not that "demand barely moved here".
+  - [ ] B3.1e2 Still to check on a room on its own data: the server page loaders (`server/page/*`), Covercast with the room's own days, the nightly jobs, and the page models not in the list above (trends, labor, all rooms, daily, today's brief).
   - [ ] B3.1f Pages: each page shows what it needs, in place (after the open page PRs merge).
   - [ ] B3.1g `createOwnOrg` writes blank rooms; a dry-run report for existing real groups before any of their rows change (needs the founder's go-ahead).
 - [ ] B3.2 Manual weekly lever inputs marked as the room's own, so manual-only groups can run tests.
@@ -227,6 +232,7 @@ Pass needs a check tied to the tested commit, migration and environment. Today n
 | 2026-11-30 | B1.2 proof verdict | Done | `b08727b` | `vitest run tests/proof-verdict.test.ts tests/jobs.test.ts tests/pilot.test.js` | pass |
 | 2026-11-30 | B1.4 billing credits and approvals | Done | `702e466` | `vitest run tests/billing-credits.test.ts tests/billing.test.ts` | pass |
 | 2026-12-01 | B3.3c save path raced on real PostgreSQL; F26 found and fixed; CI gets a PostgreSQL service and a clean-database migration step | Done | see `git log` | `PG_TEST_URL=postgres://… pnpm exec vitest run tests/postgres-race.test.ts` on PostgreSQL 16.15 (local scratch database, not staging) | 6 pass, 3 runs; all 18 migrations applied to a clean database |
+| 2026-12-01 | B3.1e readers outside the pages on a room on its own data | Done | see `git log` | `PG_TEST_URL=… pnpm exec vitest run --testTimeout=60000`; `tsc --noEmit`; `pnpm build` | 1025 of 1025 (79 files); typecheck and build ok |
 | 2026-12-01 | B3.1d a room on its own data, partly entered, including Toast exports | Done | see `git log` | `PG_TEST_URL=… pnpm exec vitest run --testTimeout=60000`; `tsc --noEmit`; `pnpm build` | 1002 of 1002 (78 files); typecheck and build ok |
 | 2026-12-01 | B3.1c engine takes a room with no data; main (PR 97, Tables) merged in, one additive conflict in `server/toast-schema.ts` | Done | see `git log` | `PG_TEST_URL=… pnpm exec vitest run --testTimeout=60000` | 977 of 977 (77 files) |
 | 2026-12-01 | B3.1a2 provenance tag for real groups | Done | see `git log` | `vitest run tests/own.test.js` (4); Playwright at 1440x900 and 390x844 on a local scratch database | pass; founder chose "engine now, pages after open PRs" for B3.1b on 2026-12-01 |
@@ -245,8 +251,8 @@ Pass needs a check tied to the tested commit, migration and environment. Today n
 ## 9. Handoff note
 
 - **Branch:** `claude/project-thread-ufzkoo`, from `53b108a`.
-- **Done:** B1.1, B1.2, B1.3a, B1.4, B1.5, B3.1a, B3.1a2, B3.1c, B3.1d, B3.3, B3.3c with regression tests.
-- **Next change:** B3.1e; after them the rest of B3.1 (real groups start empty) and B4.1 (one action state machine, reusing the lock, version and outbox pattern from B3.3).
+- **Done:** B1.1, B1.2, B1.3a, B1.4, B1.5, B3.1a, B3.1a2, B3.1c, B3.1d, B3.1e, B3.3, B3.3c with regression tests.
+- **Next change:** B3.1e2, then B3.1g (needs the founder's go-ahead before any existing group's rows change); after them the rest of B3.1 (real groups start empty) and B4.1 (one action state machine, reusing the lock, version and outbox pattern from B3.3).
 - **Known failing check:** none on CI settings. Locally a few forecast-heavy tests pass the 5 s default only on a fast machine; run with `--testTimeout=60000` as CI does.
 - **Waiting on the founder:** decisions D1 to D5; a staging environment with PostgreSQL (for B9.3 to B9.5); a staging identity provider (B1.9); the audit file with E01 to E14 to map against F01 to F26.
 - **Other open PRs touching nearby code:** 92 (Today), 93 (lever rebuilds), 95 (Menu), 96 (Service graphs), Tables rebuild. This branch changes `server/page/service.ts` (cache guard only) and `components/screens/pages/windows.jsx`, `accountant.jsx` (two small lines each); expect small merge fixes there.
