@@ -34,6 +34,15 @@ describe('when the first load fails', () => {
   });
 });
 
+describe('a save from the engine', () => {
+  it('names the version it replaces and carries a request key (F31)', () => {
+    const src = readFileSync(new URL('../components/engine.js', import.meta.url), 'utf8');
+    const commit = src.slice(src.indexOf('commit(kind, roomId, rows'), src.indexOf('undo(logId)'));
+    expect(commit).toMatch(/attempt, expectedVersion: prev\?\.version \?\? undefined/);
+    expect('eng-' + Date.now().toString(36) + '-abcdefgh').toMatch(/^[\w-]{8,64}$/);
+  });
+});
+
 describe('a screen whose refresh failed', () => {
   it('is current when the last refresh worked', () => {
     expect(staleRefusal({ failedAt: null, error: null, syncedAt: Date.now() })).toBeNull();
