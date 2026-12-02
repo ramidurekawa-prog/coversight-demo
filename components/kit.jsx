@@ -5,6 +5,9 @@
  * (lucide-react), imported by name so only the icons used ship. */
 
 import {
+  KeyRound,
+  Fingerprint,
+  Laptop,
   ChartLine,
   FilePen,
   MessageSquare,
@@ -198,6 +201,9 @@ import {
 } from 'lucide-react';
 
 const ICONS = {
+  KeyRound,
+  Fingerprint,
+  Laptop,
   ChartLine,
   FilePen,
   MessageSquare,

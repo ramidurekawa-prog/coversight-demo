@@ -1,10 +1,11 @@
-# Sign-in (Stage 1)
+# Sign-in
 
 One quiet, email-first screen at `/login`. A returning manager gets in by code,
 password or an already-linked Google account; an invited person lands in the
 right restaurant with the right role; a visitor tries the sample in one tap.
 Stage 1 is for the demo and the pilot. Broad rollout to owners and admins with
-live billing access waits for enforced two-step sign-in (Stage 2).
+live billing access waits for enforced two-step sign-in, which the Enterprise
+section below adds.
 
 ## Where things are
 
@@ -61,17 +62,66 @@ live billing access waits for enforced two-step sign-in (Stage 2).
   before any group exists (`securityEvent`, kept 180 days). Never a code, link,
   password, token or address.
 
-## No schema change
+## Enterprise
 
-Limits, shared-device records and the security log live in Better Auth's
-`verifications` table under their own prefixes (`rate:`, `cooldown:`,
-`shared:`, `security:`). `tests/sign-in.test.ts` fails if Better Auth's
-configuration needs a table or column the schema lacks, or if a migration is
-added. Stage 2 (two-step sign-in, passkeys, a devices list) should move the
-security log to its own table; that is a migration, so ask first.
+For groups that need more than a code or a password. One migration
+(`0018`), additive only. Stage 1's rules above all still hold.
+
+| Area | File |
+|---|---|
+| Two-step, passkeys, company sign-in (Better Auth plugins) and the hooks that hold them | `server/auth.ts` |
+| A group's rules and the check on every request | `server/security.ts` (`gateFor`), `server/session.ts` (`viewerFor`) |
+| Setting up a group's identity provider | `server/company-sso.ts`, `app/api/org/sso` |
+| Sealed provider settings | `server/db/sealed.ts` (`CREDENTIALS_KEY`) |
+| Your own security, the group's | `app/api/account/security`, `app/api/org/security` |
+| Screens | `components/auth/LoginFlow.jsx`, `components/auth/TwoStepSetup.jsx`, `components/screens/pages/security.jsx` (Settings, Security) |
+| Tests | `tests/enterprise-sign-in.test.ts` |
+
+- **Two-step sign-in:** an authenticator app (TOTP) and ten one-time backup
+  codes. No emailed second step: the mailbox is already a way in. No
+  "remember this device". The library only challenges a password sign-in, so
+  every session records how it got in (`sessions.auth_method`) and when it
+  passed the second step (`two_step_at`). A session that owes the second step
+  can do nothing but finish it, sign out or start over: `viewerFor` refuses it
+  (401, `reason: two_step`) and so do Better Auth's own account endpoints.
+- **Passkeys** always check the person (user verification required), so a
+  passkey sign-in is complete on its own.
+- **Changing how you sign in** (two-step on or off, new backup codes, adding or
+  removing a passkey, password, linked accounts) needs a sign-in or second step
+  in the last 30 minutes (`CONFIRM_IDENTITY`).
+- **A group's rules** (`org_security`, owners only): who must use two-step
+  (nobody, owners and admins, everyone), the longest a session may last, company
+  sign-in only, and whether a colleague with no invite waits or joins as a
+  floor manager or GM. Checked on every protected request; the browser is sent
+  to the step that is owed (`reason`: `enroll`, `sso`, `two_step`). An owner
+  cannot save a rule their own session does not meet, and nobody can turn
+  two-step off while a group they belong to requires it.
+- **Company sign-in** (OIDC or SAML, `@better-auth/sso`): an owner adds the
+  provider from Settings; the library's own admin endpoints are closed to
+  browsers. The provider's secret is stored sealed and never returned. Nobody
+  is signed in through it until a DNS TXT record proves the email domain, one
+  group per domain, and public mail domains can't be claimed. The server only
+  calls providers on the public internet over https (`SSO_TRUSTED_ORIGINS`
+  lists exceptions for development). On the sign-in screen, an address on a
+  proved domain is offered the company sign-in first; the answer is the same
+  whether or not the address has an account. "Company sign-in only" holds for
+  everyone but owners, so a broken provider can't lock a group out, and it
+  turns itself off when the last proved provider is removed.
+- **Devices:** each person sees where they are signed in (never a token) and
+  can sign one device out, or all the others.
+- **Security log:** its own table (`security_events`), 180 days, with device
+  and address. Owners and admins read their group's and download it as CSV.
+- **Passkeys and previews:** a passkey is tied to the site's host name
+  (`PASSKEY_RP_ID`, default the production host), so it does not work on a
+  preview link.
+
+Not built: SCIM (automatic adding and removing of people from the identity
+provider), SAML single logout, and a hardware-key-only rule.
 
 ## To prove on a database-backed preview
 
 Real delivery to Gmail and Outlook inboxes; two instances throttling one
 address; two tabs redeeming one code; provider and database outages; iPhone
-Safari and Android Chrome code autofill.
+Safari and Android Chrome code autofill. Enterprise: a real identity provider
+(Okta, Entra, Google Workspace) over OIDC and over SAML, a real DNS record, a
+real authenticator app and a real passkey on a phone.

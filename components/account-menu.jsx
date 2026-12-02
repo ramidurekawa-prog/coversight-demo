@@ -75,6 +75,7 @@ export function AccountMenu() {
             <Button size="sm" variant="secondary" role="menuitem" disabled={!!busy} onClick={linkGoogle}>{busy === 'google' ? 'Opening Google…' : 'Link your Google account'}</Button>
           )}
           {!anonymous && eng.viewer?.google && linked && <span className="cv-xs cv-muted"><Icon name="ShieldCheck" size={12} /> Google is linked: you can use Continue with Google.</span>}
+          {!anonymous && <a className="btn btn-secondary btn-sm" role="menuitem" href="/security/"><Icon name="ShieldCheck" size={15} />Sign-in security</a>}
           {!anonymous && <Button size="sm" variant="secondary" role="menuitem" icon="LogOut" disabled={!!busy} onClick={everywhere}>{busy === 'all' ? 'Signing out…' : 'Sign out everywhere'}</Button>}
           {!anonymous && <span className="cv-xs cv-faint">Ends every session on every phone, tablet and computer, including this one.</span>}
           {anonymous && <span className="cv-xs cv-muted">You’re looking around the sample as a guest. Sign out to sign in with your own account.</span>}
