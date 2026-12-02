@@ -82,3 +82,27 @@ describe('wiring', () => {
     expect(s.split("account\n            ? '")[1].split("'")[0]).not.toMatch(/sample|demo/i);
   });
 });
+
+// Release record F50: with two weeks on file the comparison is last week, and
+// Lever Check called that one week "a normal week".
+describe('Lever Check names the week it compared with', () => {
+  const text = (d) => JSON.stringify(leverSummary(d).levers.map((l) => [l.delta, l.good, l.bad, l.facts]));
+
+  it('two weeks on file: says last week, never a normal week', () => {
+    const d = ownRoom({ days: DAYS });
+    expect(leverSummary(d).levers.find((l) => l.id === 'sales').delta.text).toMatch(/vs last week$/);
+    expect(text(d)).not.toMatch(/normal week/);
+  });
+
+  it('the page header reads the same comparison, never a typed phrase', () => {
+    expect(src('components/screens/pages/summary.jsx')).toMatch(/compared with \{v\.normal\}/);
+    expect(src('components/screens/pages/summary.jsx')).not.toMatch(/normal week/);
+  });
+
+  it('the sample, with matched weeks, still compares with a normal week', () => {
+    const ds = buildSeed();
+    const d = deriveRoom(ds, 'oakland');
+    expect(ds.matchedWeeks.length).toBeGreaterThan(0);
+    expect(leverSummary(d, { matchedWeeks: ds.matchedWeeks }).levers.find((l) => l.id === 'sales').delta.text).toMatch(/vs a normal week$/);
+  });
+});
