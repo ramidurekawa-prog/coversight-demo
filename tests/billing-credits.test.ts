@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { buildInvoice, creditDue, creditSource } from '../lib/data/billing.js';
 import { saveAction } from '../server/actions';
-import { draftInvoice, finalizeInvoice } from '../server/billing';
+import { draftInvoice, finalizeInvoice, previewInvoices } from '../server/billing';
 import type { Db } from '../server/db/client';
 import { auditLog, invoices, testWindows, users } from '../server/db/schema';
 import { createOwnOrg } from '../server/team';
@@ -72,10 +72,60 @@ describe('credits and approvals in the database', () => {
     orgId = (await createOwnOrg(db, 'u1', { name: 'Harbor Hospitality', rooms: [{ name: 'Harbor Grill', seats: 90 }] })).id;
     await db.insert(testWindows).values({
       orgId, roomId: 'harbor-grill', lever: 'overtime', metric: 'otMinutes', title: 'Overtime: Kitchen overtime', direction: 'down', baseline: 240, centsPerUnitWeek: 15,
-      startedAt: '2026-08-08', guard: { avgCheckBase: 30, turnBase: 70 }, status: 'verified', bookedCents: 2800, lowCents: 2800, closedAt: new Date('2026-09-05T12:00:00Z'),
+      startedAt: '2026-08-08', guard: { avgCheckBase: 30, turnBase: 70 }, status: 'verified', method: 'diff_in_diff', bookedCents: 2800, lowCents: 2800, closedAt: new Date('2026-09-05T12:00:00Z'),
     });
   });
   const reverse = () => db.update(testWindows).set({ status: 'reversed', bookedCents: 0, reversedAt: new Date('2026-10-22T00:00:00Z') }).where(eq(testWindows.orgId, orgId));
+
+  it('a before/after-only result is shown and never billed (decision D3)', async () => {
+    // The same verified result, measured with no comparison: the fee line is zero and the result is listed as shown only.
+    await db.update(testWindows).set({ method: 'before_after' }).where(eq(testWindows.orgId, orgId));
+    const oct = await draftInvoice(db, orgId, '2026-10');
+    expect(oct.reconciledCents).toBe(0);
+    expect(oct.totalCents).toBe(34900); // the subscription alone
+    expect(oct.accruals).toEqual([]);
+    // A result from before methods were recorded (null) is not billed either.
+    await db.update(testWindows).set({ method: null }).where(eq(testWindows.orgId, orgId));
+    expect((await draftInvoice(db, orgId, '2026-10')).reconciledCents).toBe(0);
+    // Measured against a comparison, it is.
+    await db.update(testWindows).set({ method: 'diff_in_diff' }).where(eq(testWindows.orgId, orgId));
+    expect((await draftInvoice(db, orgId, '2026-10')).reconciledCents).toBe(12400);
+  });
+
+  it('a result billed before the rule, then reversed, still gets its credit', async () => {
+    const oct = await final('2026-10');
+    expect(oct.reconciledCents).toBe(12400);
+    await db.update(testWindows).set({ method: 'before_after' }).where(eq(testWindows.orgId, orgId));
+    await reverse();
+    expect(creditsOf(await final('2026-11')).map((c) => c.cents)).toEqual([-600]);
+  });
+
+  it('looking at Billing stores nothing, and shows the same figures the draft would hold (F33)', async () => {
+    const seen = await previewInvoices(db, orgId, '2026-10');
+    expect(await db.select().from(invoices)).toEqual([]);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ period: '2026-10', status: 'draft', unsaved: true });
+    const stored = await draftInvoice(db, orgId, '2026-10');
+    expect(seen[0]!.totalCents).toBe(stored.totalCents);
+    expect(seen[0]!.lines).toEqual(stored.lines);
+    // With a stored draft, a look shows fresh figures and still leaves the row as it was.
+    await reverse();
+    const before = await db.select().from(invoices);
+    const again = await previewInvoices(db, orgId, '2026-10');
+    expect(await db.select().from(invoices)).toEqual(before);
+    expect(again).toHaveLength(1);
+    expect(again[0]!.id).toBe(stored.id);
+    // A final invoice is shown exactly as finalized.
+    const oct = await final('2026-10');
+    expect((await previewInvoices(db, orgId, '2026-10'))[0]).toEqual(oct);
+  });
+
+  it('the Billing read route never drafts', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync(new URL('../app/api/billing/route.ts', import.meta.url), 'utf8');
+    const get = src.slice(src.indexOf('export async function GET'));
+    expect(get).not.toMatch(/draftInvoice|finalizeInvoice|\.insert\(|\.update\(/);
+  });
 
   it('month close, later reversal: exactly one credit across every later invoice', async () => {
     const oct = await final('2026-10');
