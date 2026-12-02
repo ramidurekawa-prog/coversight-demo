@@ -74,4 +74,11 @@ describe('wiring', () => {
     // no unguarded read of the sample test anywhere in the file
     expect(s.replace(/\{wcComps && <section[\s\S]*?<\/section>\}/, '')).not.toMatch(/wcComps\.(?!\?)/);
   });
+
+  it('the "page didn\'t load" screen never offers a signed-in group the sample back', () => {
+    const s = src('app/error.tsx');
+    expect(s).toMatch(/mode === 'server'/);
+    expect(s).toMatch(/account \? 'Reload from my account' : 'Reset the demo'/);
+    expect(s.split("account\n            ? '")[1].split("'")[0]).not.toMatch(/sample|demo/i);
+  });
 });
