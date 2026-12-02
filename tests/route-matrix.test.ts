@@ -1,7 +1,7 @@
 // Deny by default. docs/release/routes.json lists every API route, who may
 // call it and what it can reach; this file holds the code to that list:
 //   1. a route or method that is not listed fails the build,
-//   2. only the six named routes may answer without a signed-in member,
+//   2. only the seven named routes may answer without a signed-in member,
 //   3. every other route answers 401 with no session,
 //   4. a role the list leaves out is refused (403),
 //   5. a room-level person asking for a room that is not theirs gets nothing.
@@ -28,6 +28,7 @@ const NOT_SESSION: Record<string, string> = {
   '/api/invites/[token]': 'invite-token', // shows an invite before the person has an account
   '/api/invites/accept': 'session-no-group', // signed in, joining their first group
   '/api/account/setup': 'session-no-group', // signed in, finishing a new account before it has a group
+  '/api/scim/v2/[...path]': 'scim-secret', // a group's identity provider adding and removing people, with the group's own secret
 };
 
 function walk(dir: string): string[] {
@@ -54,7 +55,7 @@ describe('the route list', () => {
     expect(listed).toEqual(inCode);
   });
 
-  it('lets only the six named routes answer without a signed-in member', () => {
+  it('lets only the seven named routes answer without a signed-in member', () => {
     const open = MATRIX.filter((e) => e.auth !== 'session');
     expect(Object.fromEntries(open.map((e) => [e.route, e.auth]))).toEqual(NOT_SESSION);
     for (const f of FILES) {
@@ -109,6 +110,13 @@ describe('the routes, held to the list', () => {
     expect(accept.status).toBe(401);
     const cron = await call(MATRIX.find((e) => e.route === '/api/cron/[job]')!, new Headers());
     expect([401, 503]).toContain(cron.status);
+    // The provider's address answers nothing without the group's secret, and nothing to a made-up one.
+    const scim = await import('../app/api/scim/v2/[...path]/route');
+    for (const h of [new Headers(), new Headers({ authorization: 'Bearer cvscim_' + 'x'.repeat(43) }), floor]) {
+      const r = await scim.GET(new Request('http://localhost/api/scim/v2/Users', { headers: h }), { params: Promise.resolve({ path: ['Users'] }) });
+      expect(r.status).toBe(401);
+      expect(await r.text()).not.toContain('@');
+    }
     process.env.CRON_SECRET = 'test-secret';
     try {
       const wrong = await call(MATRIX.find((e) => e.route === '/api/cron/[job]')!, new Headers({ authorization: 'Bearer nope' }));

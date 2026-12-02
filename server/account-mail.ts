@@ -70,6 +70,10 @@ export const MAIL = {
     subject: 'Sign in to Coversight with your password',
     text: `Someone asked for a sign-in code for this email. This account still needs its password once: sign in with your password, and Coversight will confirm this email so codes work next time.\n\nIf you didn't ask, you can ignore this email.`,
   }),
+  twoStepReset: (group: string) => ({
+    subject: 'Your Coversight two-step sign-in was reset',
+    text: `An owner of ${group} reset two-step sign-in on your Coversight account, and you were signed out everywhere. Sign in again and set it up with your authenticator app; your old backup codes no longer work.\n\nIf you didn't ask for this, tell that owner right away.`,
+  }),
   reset: (url: string) => ({
     subject: 'Reset your Coversight password',
     text: `Choose a new password: ${url}\n\nThe link works once, for an hour. Saving a new password signs you out everywhere else. If you didn't ask for this, ignore this email.`,

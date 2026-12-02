@@ -220,7 +220,7 @@ export async function refuseCut(db: Db, v: V, input: { roomId: string; date: str
   const fences = await fencesFor(db, v.orgId, input.roomId);
   const cc = await covercastFor(db, v, input.roomId, live.date, opts.now ?? new Date(), opts.fetchImpl ?? (fetch as Fetch));
   const plan = await planFor(db, v.orgId, input.roomId, live.day, fences, meal, cc, live.date);
-  if (!plan) throw new InputError(`Not enough ${live.day} ${MEALS[meal].label.toLowerCase()}s with servers on the floor to plan it.`);
+  if (!plan) throw new InputError(`Not enough ${live.day} ${meal === 'lunch' ? 'lunches' : `${MEALS[meal].label.toLowerCase()}s`} with servers on the floor to plan it.`);
   if (plan.cutFrom == null) throw new InputError(plan.blocked?.text ?? `Every hour to close has used its servers on recent ${live.day}s.`);
   if (hhmm(plan.cutFrom * 60) !== input.at) throw new InputError('Tonight’s plan moved since this was shown. Look again before approving.');
   const top = Math.round(plan.hours.find((h) => h.hour === plan.cutFrom)!.servers);

@@ -129,7 +129,8 @@ export type SecurityAction =
   | 'sign-in' | 'sign-in.failed' | 'sign-out' | 'sessions.revoked' | 'session.revoked' | 'code.sent' | 'code.held'
   | 'recovery.sent' | 'recovery.held' | 'password.reset' | 'email.verified' | 'google.linked' | 'shared.ended' | 'invite.refused'
   | 'two-step.on' | 'two-step.off' | 'two-step.passed' | 'two-step.failed' | 'backup-codes.new' | 'passkey.added' | 'passkey.removed'
-  | 'sso.added' | 'sso.verified' | 'sso.removed' | 'sso.joined' | 'policy.changed' | 'session.policy-ended';
+  | 'sso.added' | 'sso.verified' | 'sso.removed' | 'sso.joined' | 'policy.changed' | 'session.policy-ended'
+  | 'two-step.reset' | 'scim.on' | 'scim.off' | 'scim.added' | 'scim.removed' | 'scim.refused';
 
 /** How long the security log keeps an entry. */
 export const SECURITY_DAYS = 180;

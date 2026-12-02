@@ -305,7 +305,8 @@ function TopBar({ page, loc, onLoc, role, onRole, go, onMenu, onAsk, tools }) {
           <i /><span className="cv-wl">{CV_D.staleCount} source{CV_D.staleCount === 1 ? ' needs' : 's need'} updating</span><span className="cv-ws" aria-hidden="true">{CV_D.staleCount}</span>
         </button>
       )}
-      {CV_D.staleCount === 0 && !CV_D.room?.blank && (
+      {/* Not for a restaurant still filling in its first week: one typed day is not "data up to date". */}
+      {CV_D.staleCount === 0 && !CV_D.room?.blank && !(CV_D.room?.ownBase && !CV_D.week?.netKnown) && (
         <span className="cv-fresh cv-hide-sm" title="Every connected source has reported on time.">
           <i aria-hidden="true" />Data up to date
         </span>

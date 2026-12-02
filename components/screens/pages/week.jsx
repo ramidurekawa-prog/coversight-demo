@@ -112,8 +112,12 @@ const TREND_FIELDS = {
   covers: { label: 'Covers', fmt: (x) => Math.round(x).toLocaleString('en-US') },
 };
 function Weeks({ v }) {
-  const [f, setF] = React.useState('earned');
+  const [f0, setF] = React.useState('earned');
   if (v.history.length < 2) return null;
+  /* Only the lines every week holds can be charted: a week with no food cost has no contribution bar, not a $0 one. */
+  const fields = Object.entries(TREND_FIELDS).filter(([k]) => v.history.every((h) => h[k] != null));
+  if (!fields.length) return null;
+  const f = fields.some(([k]) => k === f0) ? f0 : fields[0][0];
   const field = TREND_FIELDS[f];
   const pts = v.history.map((h) => ({ label: h.label || day(h.iso), value: h[f], current: h.current }));
   const base = v.decomposition && v.comparator ? { earned: v.decomposition.contribution.then, net: v.decomposition.lines.find((l) => l.key === 'net').then, covers: v.decomposition.lines.find((l) => l.key === 'covers').then }[f] : null;
@@ -121,7 +125,7 @@ function Weeks({ v }) {
     <section className={s.inset} aria-labelledby="week-weeks">
       <div className="cv-card-head" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
         <span className={s.insetTitle} id="week-weeks">The last {v.history.length} weeks</span>
-        <Toggle label="Show" options={Object.entries(TREND_FIELDS).map(([k, x]) => ({ value: k, label: x.label }))} value={f} onChange={setF} />
+        <Toggle label="Show" options={fields.map(([k, x]) => ({ value: k, label: x.label }))} value={f} onChange={setF} />
       </div>
       <WeekBars points={pts} baseline={base} baselineLabel={v.comparator?.label.toLowerCase()} fmt={field.fmt} caption={`${field.label} by week`} />
       <span className="cv-xs cv-faint">Hover or tap a week. The dashed line is {v.comparator ? v.comparator.label.toLowerCase() : 'the baseline'}.</span>
@@ -292,6 +296,11 @@ function answerOf(v) {
   const dec = v.decomposition;
   if (!dec) return 'Your week in review';
   const ch = dec.contribution.change;
+  /* Without food and labor there is no "kept": the answer is what is known, sales. */
+  if (ch == null) {
+    const n = dec.lines.find((l) => l.key === 'net').change;
+    return Math.abs(n) < 50 ? `Sales in line with ${vsPhrase(v.comparator)}` : `Sales ${n > 0 ? 'up' : 'down'} ${usd(Math.abs(n))} on ${vsPhrase(v.comparator)}`;
+  }
   if (Math.abs(ch) < Math.max(50, Math.abs(dec.contribution.then) * 0.005)) return `A steady week, in line with ${vsPhrase(v.comparator)}`;
   return ch > 0 ? `A green week: you kept ${usd(ch)} more than ${vsPhrase(v.comparator)}` : `A red week: you kept ${usd(-ch)} less than ${vsPhrase(v.comparator)}`;
 }
@@ -347,7 +356,16 @@ function Scorecard({ score, vs }) {
   };
   return (
     <div className={s.score}>
-      {score.map((f) => (
+      {score.map((f) => (f.missing ? (
+        <div key={f.key} className={`${s.scoreTile} ${s.scoreEven}`}>
+          <span className={s.scoreHead}>
+            <span className={s.scoreName}>{f.name}</span>
+            <span className={s.scoreState}><Icon name="Inbox" size={15} />No data yet</span>
+          </span>
+          <span className={s.scoreNum}>—</span>
+          <span className={s.scoreNone}>{f.need}</span>
+        </div>
+      ) : (
         <div key={f.key} className={`${s.scoreTile} ${f.good ? s.scoreGood : f.even ? s.scoreEven : s.scoreBad}`}>
           <span className={s.scoreHead}>
             <span className={s.scoreName}>{f.name}</span>
@@ -363,7 +381,7 @@ function Scorecard({ score, vs }) {
             </button>
           ) : <span className={s.scoreNone}>No action needed this week</span>}
         </div>
-      ))}
+      )))}
     </div>
   );
 }
@@ -376,13 +394,15 @@ function StepWhy({ v, comparator, setComparator }) {
   const line = (k) => dec?.lines.find((l) => l.key === k);
   const c = v.contribution;
   const ch = dec?.contribution.change;
-  const red = (v.score || []).filter((f) => !f.good);
+  const red = (v.score || []).filter((f) => !f.missing && !f.good);
+  const unknown = (v.score || []).filter((f) => f.missing);
   const back = red.reduce((t, f) => t + (f.fix?.worth || 0), 0);
   const names = red.map((f) => f.name.toLowerCase()).join(' and ');
   const title = !dec ? 'No earlier week to compare with yet'
     : red.length && back >= 1 ? `Win back ${usd(back)} a week on ${names}`
       : red.length ? `${names.charAt(0).toUpperCase()}${names.slice(1)} cost you this week`
-        : 'Sales, food and labor all worked for you';
+        : unknown.length ? `What your data shows so far: ${(v.score || []).filter((f) => !f.missing).map((f) => f.name.toLowerCase()).join(' and ') || 'nothing yet'}`
+          : 'Sales, food and labor all worked for you';
   return (
     <Step n={1} id="week-why" kicker="How the week went" title={title}
       sub={dec ? `Your three numbers against ${vsPhrase(v.comparator)}. Tap a fix to add it to your plan; amounts are potential until tested.` : 'This fills in once there’s an earlier week of your own data.'}>
@@ -424,7 +444,12 @@ function StepWhy({ v, comparator, setComparator }) {
         </div>
         </details>
       )}
-      {dec && (
+      {dec && ch == null && (
+        <div className={s.result}>
+          <span>What you kept after food and labor shows once you add {unknown.map((f) => (f.key === 'food' ? 'recipe costs' : f.key === 'labour' ? 'labor cost' : f.name.toLowerCase())).join(' and ') || 'your costs'}.</span>
+        </div>
+      )}
+      {dec && ch != null && (
         <div className={`${s.result} ${ch >= 0 ? s.resultGood : s.resultBad}`}>
           <span>Together you kept <b><Money id="earned-week">{usd(c.value)}</Money></b> after food and labor</span>
           <span className={s.resultNum}>{usd(ch, true)} vs {vsPhrase(v.comparator)}</span>
