@@ -12,7 +12,7 @@ import * as React from 'react';
 import { Button, Icon, Tabs } from '../../kit';
 import { CV_D, CV_DS, CV_ROOM, Callout, Claim, Pill, useCv } from '../core';
 import { engine, useEngine } from '../../engine';
-import { SCHEMAS, guessColumns, mapColumns, parseCSV, templateRows } from '../../../lib/data/ingest';
+import { replaceCopy, SCHEMAS, guessColumns, mapColumns, parseCSV, templateRows } from '../../../lib/data/ingest';
 import { readDraft, recordAttempt, saveDraft } from '../attempts';
 import { analyze, checkRows, cleanOpts, fingerprint, mappingReview, safeCSV } from '../../../lib/data/page/inputs';
 import { jfetch } from './inputs-data';
@@ -548,7 +548,7 @@ export function Editor({ kind, seed, startMode, lastEntry = null, onUndo, onHist
       {schema.replace && !quick && (
         <label className="cv-row cv-small" style={{ gap: 8, alignItems: 'flex-start', cursor: 'pointer', flexWrap: 'nowrap' }}>
           <input type="checkbox" checked={replace} onChange={(e) => { setReplace(e.target.checked); stale(); }} style={{ marginTop: 3 }} />
-          <span className="cv-col" style={{ gap: 2 }}><b>{schema.replace.label}</b><span className="cv-xs cv-faint">{replace ? schema.replace.note : (CV_D.room.ownBase ? 'Off: these rows are added to what you entered before, and a matching row is replaced.' : 'Off: your rows update matching sample rows, and new names are added.')}</span></span>
+          <span className="cv-col" style={{ gap: 2 }}><b>{replaceCopy(kind, CV_D.room).label}</b><span className="cv-xs cv-faint">{replace ? replaceCopy(kind, CV_D.room).note : (CV_D.room.ownBase ? 'Off: these rows are added to what you entered before, and a matching row is replaced.' : 'Off: your rows update matching sample rows, and new names are added.')}</span></span>
         </label>
       )}
       {result && <Counts result={result} a={a} />}

@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { tileData } from '../components/screens/pages/today.parts.jsx';
-import { SCHEMAS } from '../lib/data/ingest.js';
+import { SCHEMAS, replaceCopy } from '../lib/data/ingest.js';
 import { kindStatus, sourceOf } from '../lib/data/page/inputs.js';
 import { servicePlan, typedServiceDays } from '../lib/data/page/service.js';
 import { staffingCards, staffingDecision, staffingReadiness } from '../lib/data/page/staffing.js';
@@ -111,6 +111,15 @@ describe('Data page rows on a room on its own data', () => {
   it('the sample is still labelled as sample', () => {
     expect(sourceOf({ entry: null, feed: null, linked: false }).key).toBe('sample');
     expect(kindStatus({ feed: { state: 'healthy' } }, undefined)).toBe('ready');
+  });
+
+  it('the replace switch never says "sample" to a real group', () => {
+    for (const kind of Object.keys(SCHEMAS)) {
+      const c = replaceCopy(kind, { ownBase: true });
+      if (c) expect(`${c.label} ${c.note}`, kind).not.toMatch(/sample/i);
+    }
+    expect(replaceCopy('recipes', {}).label).toBe(SCHEMAS.recipes.replace.label);
+    expect(readFileSync(new URL('../components/screens/pages/inputs-editor.jsx', import.meta.url), 'utf8')).not.toMatch(/schema\.replace\.(label|note)/);
   });
 
   it('the save review does not talk about sample rows to a real group', () => {
