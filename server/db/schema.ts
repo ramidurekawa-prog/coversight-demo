@@ -146,7 +146,7 @@ export const orgs = pgTable('orgs', {
 });
 
 /** owner and admin see every room; gm and floor (a floor or shift manager) only their rooms. */
-export const memberRole = pgEnum('member_role', ['owner', 'gm', 'admin', 'floor']);
+export const memberRole = pgEnum('member_role', ['owner', 'gm', 'admin', 'floor', 'accountant', 'regional']);
 
 export const memberships = pgTable(
   'memberships',

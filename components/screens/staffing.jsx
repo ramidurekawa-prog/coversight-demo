@@ -16,6 +16,7 @@ import { CV_D, Claim, useCv } from './core';
 import { useCovercast } from './covercast';
 import { Editor } from './pages/inputs-editor';
 import s from './staffing.module.css';
+import { can } from '../../lib/auth/roles.js';
 
 /* Pages remount when the data changes (shell.jsx keys them by version), so an editor opened in
    place would close the moment its rows are saved. This keeps that one bit of view state. */
@@ -523,11 +524,10 @@ const STATE_CHIP = {
 };
 
 /** Roles that may approve a schedule change (the server enforces it: server/page/staffing.ts STAFFING_APPROVERS). */
-const APPROVER_ROLES = ['owner', 'admin', 'gm'];
 /** Can the person looking approve? Signed in, by their role; the browser-only demo has no floor-manager view. */
 export function useCanApprove() {
   const eng = useEngine();
-  return eng.mode !== 'server' || APPROVER_ROLES.includes(eng.viewer?.role);
+  return eng.mode !== 'server' || can(eng.viewer?.role, 'staffing.approve');
 }
 
 /**

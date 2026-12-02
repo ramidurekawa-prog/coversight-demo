@@ -168,7 +168,7 @@ describe('operator decisions', () => {
     await saveAction(db, v, { roomId: 'oakland', key: 'service', value: 'yes' });
     const gm = { ...v, userId: 'u1', role: 'gm' as const, rooms: ['berkeley'] };
     await expect(saveAction(db, gm, { roomId: 'oakland', key: 'service', value: 'no' })).rejects.toThrow(/not one of yours/);
-    await expect(saveAction(db, gm, { roomId: 'berkeley', key: 'billing', value: { status: 'approved' } })).rejects.toThrow(/owner or admin/);
+    await expect(saveAction(db, gm, { roomId: 'berkeley', key: 'billing', value: { status: 'approved' } })).rejects.toThrow(/owner, admin or accountant/);
     await saveAction(db, gm, { roomId: 'berkeley', key: 'service', value: 'no' });
     expect(await loadActions(db, v.orgId, gm.rooms)).toEqual({ berkeley: { service: 'no' } });
   });

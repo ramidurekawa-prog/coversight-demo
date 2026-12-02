@@ -14,7 +14,7 @@ import {
 } from './db/schema';
 import { notify } from './notify';
 import { InputError } from './org';
-import { AuthError, roomLevel, groupWide, roleName, type Viewer } from './session';
+import { AuthError, allRooms, roomLevel, roleName, type Viewer } from './session';
 
 type V = Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>;
 const manage = (v: V) => { if (roomLevel(v.role)) throw new AuthError(403, 'Only an owner or admin can manage the team.'); };
@@ -105,11 +105,12 @@ export async function listMembers(db: Db, v: V) {
   return { people: people.map((p) => ({ ...p, email: p.guest ? null : p.email, you: p.userId === v.userId })), invites: pending.filter((i) => i.expiresAt > new Date()) };
 }
 
-const roleBody = z.object({ role: z.enum(['owner', 'gm', 'admin', 'floor']), rooms: z.array(z.string().min(1).max(60)).max(50).nullable().optional() });
+const roleBody = z.object({ role: z.enum(['owner', 'gm', 'admin', 'floor', 'accountant', 'regional']), rooms: z.array(z.string().min(1).max(60)).max(50).nullable().optional() });
 
 async function checkRooms(db: Db, orgId: string, role: string, list: string[] | null | undefined) {
-  if (groupWide(role)) return null;
-  if (!list?.length) throw new InputError('A GM needs at least one room.');
+  // An accountant keeps the books for the whole group, so has no list either.
+  if (allRooms(role)) return null;
+  if (!list?.length) throw new InputError(`${role === 'gm' ? 'A GM' : role === 'regional' ? 'A regional manager' : 'A floor manager'} needs at least one room.`);
   const have = (await db.select({ id: rooms.id }).from(rooms).where(eq(rooms.orgId, orgId))).map((r) => r.id).filter((id) => id !== 'all');
   const bad = list.filter((r) => !have.includes(r));
   if (bad.length) throw new InputError(`no room '${bad[0]}' in this group`);
@@ -121,8 +122,8 @@ export async function createInvite(db: Db, v: V, input: unknown) {
   const p = roleBody.extend({ email: z.string().trim().email().max(200).nullable().optional() }).safeParse(input);
   if (!p.success) throw new InputError(`invalid invite: ${p.error.issues[0]?.path.join('.')} ${p.error.issues[0]?.message}`);
   if (p.data.role === 'owner' && v.role !== 'owner') throw new AuthError(403, 'Only an owner can invite another owner.');
-  // Owners and admins see money and billing: their invite is bound to one address, and only that verified address can accept it.
-  if (groupWide(p.data.role) && !p.data.email) throw new InputError('An owner or admin invite needs the person’s email, so only they can accept it.');
+  // Owners, admins and accountants see money and billing: their invite is bound to one address, and only that verified address can accept it.
+  if (allRooms(p.data.role) && !p.data.email) throw new InputError(`An ${p.data.role === 'accountant' ? 'accountant' : 'owner or admin'} invite needs the person’s email, so only they can accept it.`);
   const roomList = await checkRooms(db, v.orgId, p.data.role, p.data.rooms);
   const token = randomBytes(24).toString('base64url');
   const [row] = await db.insert(invites).values({

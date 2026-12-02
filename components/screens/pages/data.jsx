@@ -5,6 +5,7 @@ import { Icon, Button } from '../../kit';
 import { useCv, CV_DS, CV_PROOF, Pill, Callout, PageHead } from '../core';
 import { useEngine } from '../../engine';
 import { ROOM_IDS, GROUP_NAME, SAMPLE_CLIENT } from '../live';
+import { ROLE_WITH_ARTICLE } from '../../../lib/auth/roles.js';
 
 /* ================================================================ Your data */
 function exportBundle() {
@@ -81,7 +82,7 @@ function CvDataReal() {
           {err && <Callout tone="warn" icon="CircleX">{err}</Callout>}
         </section>
       </div>
-      {!isOwner && <Callout icon="Lock">Only an owner can export or delete. You&apos;re signed in as {{ gm: 'a GM', floor: 'a floor manager' }[eng.viewer?.role] || 'an admin'}.</Callout>}
+      {!isOwner && <Callout icon="Lock">Only an owner can export or delete. You&apos;re signed in as {ROLE_WITH_ARTICLE[eng.viewer?.role] || 'a member'}.</Callout>}
     </div>
   );
 }

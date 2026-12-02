@@ -12,6 +12,7 @@ import type { Db } from '../db/client';
 import { actions, rooms, tasks, toastConnections, users } from '../db/schema';
 import { loadDataset } from '../dataset';
 import { InputError } from '../org';
+import { rolesWith } from '../../lib/auth/roles.js';
 import { AuthError, type Viewer } from '../session';
 import { covercastFor } from './service';
 
@@ -20,7 +21,7 @@ type Fetch = typeof fetch;
 type Opts = { now?: Date; fetchImpl?: Fetch; covercast?: boolean };
 
 /** Roles that may approve a change to who works when. A floor manager reviews, records what happened and enters data. */
-export const STAFFING_APPROVERS = ['owner', 'admin', 'gm'];
+export const STAFFING_APPROVERS: string[] = rolesWith('staffing.approve');
 
 const query = z.object({
   roomId: z.string().min(1).max(60),
