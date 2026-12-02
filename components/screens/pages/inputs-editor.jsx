@@ -548,7 +548,7 @@ export function Editor({ kind, seed, startMode, lastEntry = null, onUndo, onHist
       {schema.replace && !quick && (
         <label className="cv-row cv-small" style={{ gap: 8, alignItems: 'flex-start', cursor: 'pointer', flexWrap: 'nowrap' }}>
           <input type="checkbox" checked={replace} onChange={(e) => { setReplace(e.target.checked); stale(); }} style={{ marginTop: 3 }} />
-          <span className="cv-col" style={{ gap: 2 }}><b>{schema.replace.label}</b><span className="cv-xs cv-faint">{replace ? schema.replace.note : 'Off: your rows update matching sample rows, and new names are added.'}</span></span>
+          <span className="cv-col" style={{ gap: 2 }}><b>{schema.replace.label}</b><span className="cv-xs cv-faint">{replace ? schema.replace.note : (CV_D.room.ownBase ? 'Off: these rows are added to what you entered before, and a matching row is replaced.' : 'Off: your rows update matching sample rows, and new names are added.')}</span></span>
         </label>
       )}
       {result && <Counts result={result} a={a} />}

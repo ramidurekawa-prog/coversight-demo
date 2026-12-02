@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 
 import { tileData } from '../components/screens/pages/today.parts.jsx';
 import { SCHEMAS } from '../lib/data/ingest.js';
+import { kindStatus, sourceOf } from '../lib/data/page/inputs.js';
 import { servicePlan, typedServiceDays } from '../lib/data/page/service.js';
 import { staffingCards, staffingDecision, staffingReadiness } from '../lib/data/page/staffing.js';
 import { DAYS, ownRoom } from './helpers/own-rooms.js';
@@ -84,5 +85,35 @@ describe('Today on a room with no count tonight', () => {
     expect(new Set(labels).size).toBe(labels.length);
     expect(t.tonight).toMatchObject({ label: 'Dinner pace', fig: null });
     expect(t.covers.fig).toBe('350'); // 50 guests a day
+  });
+});
+
+// Release record F49: a blank restaurant's Data page listed "Daily sales and
+// labor: Starter data, Ready" with nothing entered.
+describe('Data page rows on a room on its own data', () => {
+  const row = (kind, entry = null) => ({ kind, entry, src: sourceOf({ entry, feed: null, linked: false, own: true, kind }) });
+
+  it('a kind with nothing entered is not started, never sample or ready', () => {
+    for (const kind of ['days', 'shifts', 'services']) {
+      expect(row(kind).src).toMatchObject({ key: 'none', label: 'Nothing yet' });
+      expect(kindStatus(row(kind), undefined)).toBe('none');
+    }
+    expect(row('profile').src.key).toBe('setup');
+    expect(kindStatus(row('profile'), undefined)).toBe('ready');
+  });
+
+  it('is ready once the restaurant has entered it', () => {
+    const r = row('days', { rows: [{}], date: 'Dec 1' });
+    expect(r.src.key).toBe('hand');
+    expect(kindStatus(r, undefined)).toBe('ready');
+  });
+
+  it('the sample is still labelled as sample', () => {
+    expect(sourceOf({ entry: null, feed: null, linked: false }).key).toBe('sample');
+    expect(kindStatus({ feed: { state: 'healthy' } }, undefined)).toBe('ready');
+  });
+
+  it('the save review does not talk about sample rows to a real group', () => {
+    expect(readFileSync(new URL('../components/screens/pages/inputs-editor.jsx', import.meta.url), 'utf8')).toMatch(/CV_D\.room\.ownBase \? 'Off: these rows are added/);
   });
 });
