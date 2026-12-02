@@ -25,11 +25,6 @@ const money = (n, o) => cvMoney(Math.round(n), o);
 const cents = (n) => cvMoney(n, { cents: true });
 const pct = (n, dp = 0) => `${(n * 100).toFixed(dp)}%`;
 const r1 = (n) => Math.round(n * 10) / 10;
-const STATUS = {
-  good: { label: 'On track', icon: 'CircleCheck', cls: 'chip_good' },
-  watch: { label: 'Worth a look', icon: 'Eye', cls: 'chip_warn' },
-  bad: { label: 'Needs you', icon: 'TriangleAlert', cls: 'chip_bad' },
-};
 
 /* ================================================================ Plate Map */
 /* Every dish by plates a week (across) and what each plate earns (up). The
@@ -648,7 +643,6 @@ function NextStep({ v, onWhy }) {
   if ((!pick || !item) && waitDish) {
     return (
       <section className={s.next} aria-label="Your next step">
-        <span className={s.nextOver}><Icon name="Lock" size={15} />Your next step</span>
         <h2 className={s.nextTitle}>Confirm the {waitDish.name.toLowerCase()} plate cost</h2>
         <p className={s.nextFacts}>Then <b>{cents(waiting.from)} → {cents(waiting.to)}</b> is ready · about <b className={s.green}>{money(waiting.value, { sign: true })}/week</b> <Claim k="mod" /></p>
         <CostFix dish={waitDish} unlocks={waiting.value} compact />
@@ -659,7 +653,6 @@ function NextStep({ v, onWhy }) {
   if (pick.kind !== 'price' || !item) {
     return (
       <section className={s.next} aria-label="Your next step">
-        <span className={s.nextOver}><Icon name="Target" size={15} />Your next step</span>
         <h2 className={s.nextTitle}>{pick.title}</h2>
         <p className={s.nextFacts}>About <b className={s.green}>{money(pick.value, { sign: true })}/week</b> <Claim k={pick.claim} /></p>
         <div className={s.ctaRow}><Button iconRight="ArrowRight" className={s.cta} onClick={() => onWhy(pick)}>Review this change</Button></div>
@@ -669,8 +662,7 @@ function NextStep({ v, onWhy }) {
   const plates = Math.round(pick.lost || 0);
   return (
     <section className={s.next} aria-label="Your next step">
-      <span className={s.nextOver}><Icon name="Target" size={15} />Your next step</span>
-      <h2 className={s.nextTitle}>Review the {item.name.toLowerCase()} price <span className={s.nextPrice}>{cents(pick.from)} <Icon name="ArrowRight" size={20} /> <b>{cents(pick.to)}</b></span></h2>
+      <h2 className={s.nextTitle}>Review the {item.name.toLowerCase()} price <span className={s.nextPrice}>{cents(pick.from)} <Icon name="ArrowRight" size={18} /> <b>{cents(pick.to)}</b></span></h2>
       <p className={s.nextFacts}>
         About <b className={s.green}>{money(pick.value, { sign: true })}/week</b> <Claim k={pick.claim} />
         <span aria-hidden="true"> · </span>
@@ -729,7 +721,6 @@ function CvMenu() {
     setSel(m && v.moves.includes(m) ? { move: m.id, dish: key, price: m.to } : { move: null, dish: key, price: m?.to ?? d.price + (d.price < 24 ? 1 : 2) });
     setTab('prices');
   };
-  const st = STATUS[v.status];
   const fixes = [...new Map([...v.waiting.filter((m) => m.needsCost).map((m) => CV_MENU.find((d) => d.key === m.item)).filter(Boolean), ...v.estimated].map((d) => [d.key, d])).values()];
   const firstWaiting = (key) => v.waiting.find((m) => m.item === key)?.value;
   const changes = menuChanges(CV_D, { tasks: eng.tasks || [], windows: eng.windows || [] });
@@ -741,7 +732,6 @@ function CvMenu() {
   return (
     <div className={`cv-page wide ${s.page}`}>
       <header className={s.head}>
-        <span className={`${s.chip} ${s[st.cls]}`}><Icon name={st.icon} size={14} />{st.label}</span>
         <h1 className={s.headline}>{v.headline}</h1>
         <span className={s.context}>{CV_ROOM.name} · last full week, {v.period}</span>
         <Freshness />
@@ -751,9 +741,9 @@ function CvMenu() {
       {tab !== 'prices' && <NextStep v={v} onWhy={(m) => (m.item ? tryDish(m.item) : (setSel({ move: m.id, dish: sel.dish, price: sel.price }), setTab('prices')))} />}
 
       <nav className={s.tabs} role="tablist" aria-label="Menu">
-        {TABS.map(([k, label, icon], i) => (
+        {TABS.map(([k, label]) => (
           <button key={k} type="button" role="tab" id={`menu-tab-${k}`} aria-controls={`menu-panel-${k}`} aria-selected={tab === k} className={`${s.tab} ${tab === k ? s.tabOn : ''}`} onClick={() => setTab(k)}>
-            <span className={s.tabNum} aria-hidden="true">{i + 1}</span><Icon name={icon} size={18} />{label}{badge[k] && <span className={s.tabBadge}>{badge[k]}</span>}
+            {label}{badge[k] && <span className={s.tabBadge}>{badge[k]}</span>}
           </button>
         ))}
       </nav>
@@ -853,9 +843,9 @@ function Dishes({ v, moves, onTry }) {
     <div className={s.stackWide}>
       <div className={s.viewBar}>
         <div className={s.seg} role="radiogroup" aria-label="Show your dishes as">
-          {[['list', 'Ranked list', 'LayoutList'], ['matrix', 'Plate Map', 'LayoutGrid']].map(([k, label, icon]) => (
+          {[['list', 'Ranked list'], ['matrix', 'Plate Map']].map(([k, label]) => (
             <button key={k} type="button" role="radio" aria-checked={view === k} className={`${s.segBtn} ${view === k ? s.segOn : ''}`} onClick={() => setView(k)}>
-              <Icon name={icon} size={17} />{label}
+              {label}
             </button>
           ))}
         </div>
@@ -973,7 +963,6 @@ function DishList({ rows, v, onTry }) {
   const [openKey, setOpenKey] = React.useState(null);
   const cats = ['All', ...new Set(rows.map((r) => GROUP(r.cat)))];
   const list = rows.filter((r) => cat === 'All' || GROUP(r.cat) === cat).sort(SORTS.find((x) => x[0] === sort)[2]);
-  const maxUnits = Math.max(...rows.map((r) => r.units), 1);
   const maxWeek = Math.max(...rows.map((r) => r.week), 1);
   return (
     <section className={s.card} aria-label="Every dish">
@@ -986,7 +975,7 @@ function DishList({ rows, v, onTry }) {
         </label>
       </div>
       <div className={s.listHead} aria-hidden="true">
-        <span>Dish</span><span>Earns a week</span><span>Plates a week</span><span className="r">Earns a plate</span><span>Coversight’s call</span>
+        <span>Dish</span><span>Earns a week</span><span className={s.r}>Plates a week</span><span className={s.r}>Earns a plate</span><span>Coversight’s call</span>
       </div>
       <ul className={s.dishList}>
         {list.map((r, i) => {
@@ -1007,9 +996,9 @@ function DishList({ rows, v, onTry }) {
                       : corner ? <span className={`${s.cornerDot} ${s[`corner_${corner.tone}`]}`}><i /><b>{corner.short}</b> · {corner.label}</span> : 'Sides and add-ons'}</span>
                   </span>
                   <span className={s.dBar}><small>Earns a week</small><b className={s.dWeek}>{money(r.week)}</b><i className={s.miniBar}><i className={s.weekFill} style={{ width: `${(r.week / maxWeek) * 100}%` }} /></i></span>
-                  <span className={s.dBar}><small>Plates a week</small><b>{r.units}</b><i className={s.miniBar}><i className={s.platesFill} style={{ width: `${(r.units / maxUnits) * 100}%` }} /></i></span>
-                  <span className={`${s.dNum} r`}><small>Earns a plate</small><b className={r.cm >= v.cmWeighted ? s.green : undefined}>{cents(r.cm)}</b></span>
-                  <span className={s.dCall}><small>Coversight’s call</small><span className={`${s.callChip} ${s[call.cls]}`}><Icon name={call.icon} size={14} />{call.label}{call.k === 'ready' && <b>{money(r.call.value, { sign: true })}/wk</b>}</span></span>
+                  <span className={`${s.dNum} ${s.r}`}><small>Plates a week</small><b>{r.units}</b></span>
+                  <span className={`${s.dNum} ${s.r}`}><small>Earns a plate</small><b>{cents(r.cm)}</b></span>
+                  <span className={s.dCall}><small>Coversight’s call</small><span className={`${s.callChip} ${s[call.cls]}`}><i aria-hidden="true" />{call.label}{call.k === 'ready' && <b>{money(r.call.value, { sign: true })}/wk</b>}</span></span>
                   <Icon name={on ? 'ChevronUp' : 'ChevronDown'} size={18} className={s.dChev} />
                 </button>
                 {on && <DishCard d={r} v={v} onTry={onTry} inline />}
