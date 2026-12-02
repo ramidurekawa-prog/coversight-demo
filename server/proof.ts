@@ -5,7 +5,7 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
 
 import { leverReport } from '../lib/data/levers.js';
 import { deriveRoom } from '../lib/data/model.js';
-import { guardrailCheck, guardsFor, windowState } from '../lib/data/pilot.js';
+import { guardrailCheck, guardsFor, minServicesFor, windowState } from '../lib/data/pilot.js';
 import { LEVER_METRIC, baselineOf, controlDeltaAt, controlSeries, dataDay, dataEnd, dueCheckpoints, weeklySeries } from '../lib/data/readers.js';
 import type { Db } from './db/client';
 import { auditLog, checkpoints, orgs, testWindows } from './db/schema';
@@ -40,7 +40,7 @@ const last = <T>(a: T[]) => a[a.length - 1];
 
 /** Frozen at the start of a test. controlBase: the comparison's own baseline (null when the lever has no measured comparison, so the result is before/after). */
 /* required / watched: the lever's guardrail list (LEVER_GUARDS), frozen with the test. Absent on a test started before the list existed: every guardrail is then required. */
-type Guard = { avgCheckBase: number | null; turnBase: number | null; controlBase?: number | null; required?: string[]; watched?: string[] };
+type Guard = { avgCheckBase: number | null; turnBase: number | null; controlBase?: number | null; required?: string[]; watched?: string[]; minServices?: number };
 /**
  * How a group's data is read for proof. A real group reads only weeks and
  * lever data it supplied itself, with the days behind each week counted from
@@ -63,7 +63,7 @@ function pilotOf(w: Win, cps: Cp[], room: Room, sample: boolean) {
   });
   return {
     baseline: w.baseline, direction: w.direction, sign: w.direction === 'up' ? 1 : -1, centsPerUnitWeek: w.centsPerUnitWeek,
-    windowDays: WINDOW_DAYS, checkpointEvery: EVERY,
+    windowDays: WINDOW_DAYS, checkpointEvery: EVERY, minServices: g.minServices,
     checkpoints: cps.map((c) => ({ day: c.day, observed: c.observed, controlDelta: c.controlDelta, services: c.services })),
     guardrails: { ...GUARD, avgCheckBase: g.avgCheckBase || null, turnBase: g.turnBase || null, required: g.required, watched: g.watched, weekly },
   };
@@ -104,7 +104,7 @@ export async function startWindow(db: Db, v: { orgId: string; userId: string | n
   const title = `${l?.name ?? lever}: ${spec.metric === 'dishMargin' ? room.menu.find((m: { key: string }) => m.key === dishKey).name : l?.scope ?? room.profile.short}`;
   const [row] = await db.insert(testWindows).values({
     orgId: v.orgId, roomId, lever, metric: spec.metric, dish: dishKey, title, direction: spec.direction, baseline,
-    centsPerUnitWeek: centsPerUnit(spec.metric, room, l), startedAt, guard: { avgCheckBase: check, turnBase: turn, controlBase, ...guardsFor(lever) }, userId: v.userId,
+    centsPerUnitWeek: centsPerUnit(spec.metric, room, l), startedAt, guard: { avgCheckBase: check, turnBase: turn, controlBase, ...guardsFor(lever), minServices: minServicesFor(room.profile?.openDays) }, userId: v.userId,
   }).returning();
   await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'window.started', detail: { id: row!.id, roomId, lever, baseline, startedAt } });
   return row!;
@@ -285,7 +285,8 @@ export async function verifiedReview(db: Db) {
         controlDelta: controlBase ? controlDeltaAt(control, c.weekEnd, w.baseline, controlBase) : null,
       })) as unknown as Cp[];
       // A result from before the per-lever list has none stored: it is read with its lever's list, as a new test would be.
-      const listed = { ...w, guard: { ...g, ...(Array.isArray(g.required) ? {} : guardsFor(w.lever)) } } as Win;
+      // The same for the services a week needs: none stored, so the room's days open today decide.
+      const listed = { ...w, guard: { ...g, ...(Array.isArray(g.required) ? {} : guardsFor(w.lever)), minServices: g.minServices ?? minServicesFor(room.profile?.openDays) } } as Win;
       const st = windowState(pilotOf(listed, cps, room, false), { day: WINDOW_DAYS, controls: true });
       const failing = st.gates.filter((x: { ok: boolean }) => !x.ok).map((x: { label: string; detail: string }) => `${x.label}: ${x.detail}`);
       const today = { status: st.status as string, verdict: st.verdict as string | null, reason: st.reason as string | null, bookedCents: st.bookedCents as number, method: (st.effect.method ?? null) as string | null, checkpoints: cps.length, failing };

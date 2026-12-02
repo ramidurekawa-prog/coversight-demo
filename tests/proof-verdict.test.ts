@@ -5,7 +5,7 @@
 import { and, eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { guardrailCheck, guardsFor, LEVER_GUARDS, windowState } from '../lib/data/pilot.js';
+import { guardrailCheck, guardsFor, LEVER_GUARDS, minServicesFor, windowState } from '../lib/data/pilot.js';
 import { LEVER_METRIC, weeklySeries } from '../lib/data/readers.js';
 import { readToastExports } from '../lib/data/toast.js';
 import type { Db } from '../server/db/client';
@@ -278,5 +278,51 @@ describe('guardrails by lever', () => {
   it('a test of turn time has no turn-time guardrail row', () => {
     const res = guardrailCheck(g(guardsFor('turns')), 0);
     expect(res.rows.map((r: any) => r.key)).toEqual(['avgCheck']);
+  });
+});
+
+// Founder's decision D2 (2026-12-02): a test week needs a share of the days the room is open, not 5 of 7.
+describe('services a test week needs, by days open', () => {
+  const four = (over: Record<string, unknown> = {}) => {
+    const p = pilot([80, 82, 79, 81], over);
+    p.checkpoints = p.checkpoints.map((c) => ({ ...c, services: 4 }));
+    return p;
+  };
+
+  it('the share is 5 of 7, rounded up, and unknown open days keep the old 5', () => {
+    expect([7, 6, 5, 4, 3, 2, 1].map(minServicesFor)).toEqual([5, 5, 4, 3, 3, 2, 1]);
+    for (const x of [undefined, null, 0, 8, 5.5, '5']) expect(minServicesFor(x as never)).toBe(5);
+  });
+
+  it('a room open 5 days verifies on 4 counted services; with no open days on file the same weeks do not', () => {
+    const open5 = windowState(four({ minServices: minServicesFor(5) }), { day: 28 });
+    expect(open5.status).toBe('verified');
+    const unknown = windowState(four(), { day: 28 });
+    expect(unknown.status).toBe('rejected');
+    expect(unknown.bookedCents).toBe(0);
+  });
+
+  it('a stored value can never ask for more than 5 or fewer than 1', () => {
+    expect(windowState(four({ minServices: 9 }), { day: 28 }).status).toBe('rejected');
+    const none = four({ minServices: 0 });
+    none.checkpoints = none.checkpoints.map((c) => ({ ...c, services: 0 }));
+    expect(windowState(none, { day: 28 }).status).toBe('rejected');
+  });
+
+  it('days open are entered on the restaurant profile and frozen on the test when it starts', async () => {
+    const db = await freshDb();
+    await db.insert(users).values({ id: 'u1', name: 'U', email: 'u@x.co' });
+    const org = await createOwnOrg(db, 'u1', { name: 'Real Group', rooms: [{ name: 'Main Street', seats: 80 }] });
+    const v = { orgId: org.id, userId: 'u1', rooms: null };
+    const files = toastFixture({});
+    const { unknown: _u, ...s } = readToastExports(Object.entries(files).map(([name, text]) => ({ name, text })));
+    await commitInput(db, { ...v, roomId: 'main-street', kind: 'toast', rows: [JSON.parse(JSON.stringify(s))] });
+    await commitInput(db, { ...v, roomId: 'main-street', kind: 'profile', rows: [{ name: 'Main Street', seats: 80, covers: 900, openDays: 5 }] });
+    expect((await loadDataset(db, org.id))!.ds.rooms['main-street'].profile.openDays).toBe(5);
+    const w = await startWindow(db, v, { roomId: 'main-street', lever: 'overtime' });
+    expect((w.guard as { minServices: number }).minServices).toBe(4);
+    // Changing the profile later does not move a running test's rule.
+    await commitInput(db, { ...v, roomId: 'main-street', kind: 'profile', rows: [{ name: 'Main Street', seats: 80, covers: 900, openDays: 2 }] });
+    expect(((await db.select().from(testWindows).where(eq(testWindows.id, w.id)))[0]!.guard as { minServices: number }).minServices).toBe(4);
   });
 });
