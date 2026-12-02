@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { CV_D, CV_ROOM, cvMoney, useCv } from '../core';
+import { CV_D, CV_ROOM, Claim, cvMoney, useCv } from '../core';
 import { EXCEPTION_TYPES, controlLimits } from '../../../lib/data/model';
 import { weeklySeries } from '../../../lib/data/readers';
 import { engine, useEngine } from '../../engine';
@@ -62,6 +62,7 @@ function CvControls() {
   const tp = k && lead !== 'postVoid' ? talkingPoints(k, lead, LT) : null;
 
   const own = ownExceptionSeries();
+  const wcComps = CV_D.allProof.find((p) => p.id === 'wc-comps');
   /* A room on its own typed data has a weekly share only for the weeks that hold both sales and exceptions:
      with fewer than two there is no chart and no limit, and the detail says so (it used to throw). */
   const typed = !own && !!CV_D.room.ownBase;
@@ -114,6 +115,11 @@ function CvControls() {
           </tbody>
         </table>
       </div>
+      {/* The sample group's own story (its Walnut Creek test): shown only where that test exists, never to a real group. */}
+      {wcComps && <section className={s.handled}>
+        <span className={s.handledText}><b>The same check, across the group</b><span className={s.small}>Walnut Creek’s bar comps crossed their limit in September. The policy reset verified at {cvMoney(wcComps.bookable)}/wk <Claim k="book" />, then paused itself when comps crossed the line again. That pause is the loop working.</span></span>
+        <button type="button" className="cv-link" onClick={() => cv.go('packet', { id: 'wc-comps' })}>Open the comp-policy packet</button>
+      </section>}
       <DenseControls />
       <Notes>
         {k && <li>{k.name}: {pc2(k[`${lead}Rate`])} of their sales went to {PLAIN[lead][1]}, against everyone else’s {pc2(LT.base)}. That’s {cvMoney(Math.round(LT.excess))} over the last 4 weeks.</li>}
