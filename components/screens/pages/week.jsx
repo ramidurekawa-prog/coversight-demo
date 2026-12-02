@@ -314,8 +314,7 @@ function Step({ n, id, kicker, title, sub, right, fold, icon, done, children }) 
       <div className={s.stepHead}>
         <span className={s.stepNum} aria-hidden="true">{n}</span>
         <div className={s.stepText}>
-          <span className={s.kicker}>{kicker}</span>
-          <h3 id={`${id}-t`} className={s.stepTitle}>{title}</h3>
+          <h3 id={`${id}-t`} className={s.stepTitle}><span className="sr-only">{kicker}: </span>{title}</h3>
           {sub && <p className={s.stepSub}>{sub}</p>}
         </div>
         {right && <div className={s.stepRight}>{right}</div>}
@@ -718,13 +717,13 @@ function CvThisWeek() {
   return (
     <div className={`cv-page ${s.page}`} data-page="week">
       <header className={s.head}>
+        <h2 className={s.headline}>{answerOf(v)}</h2>
         <span className={s.context}>
           <span>{CV_ROOM.name} · Week of {v.period.label}{v.status === 'complete' ? '' : ' (in progress)'}</span>
           <span className={s.contextMute}>Data through {day(v.dataThrough)}</span>
           {v.contribution.status === 'estimated' && <StateChip tone="warn" icon="CircleDashed">Labor estimated</StateChip>}
           {reviewed && <StateChip tone="good" icon="ClipboardCheck">Week reviewed</StateChip>}
         </span>
-        <h2 className={s.headline}>{answerOf(v)}</h2>
       </header>
       <StepWhy v={v} comparator={comparator} setComparator={setComparator} />
       <StepPlan v={v} rec={rec} />

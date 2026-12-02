@@ -145,7 +145,7 @@
 
 /* months */
 .monthBars { display: flex; align-items: flex-end; gap: 4px; height: 150px; }
-.monthCol { all: unset; box-sizing: border-box; flex: 1 1 0; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; cursor: pointer; border-radius: var(--radius-sm); }
+.monthCol { all: unset; box-sizing: border-box; flex: 1 1 0; min-width: 24px; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; cursor: pointer; border-radius: var(--radius-sm); }
 .monthCol:hover, .monthCol:focus-visible { background: var(--surface-sunken); }
 .monthCol:focus-visible { box-shadow: var(--ring); }
 .monthBar { width: 100%; border-radius: 3px 3px 0 0; background: var(--cat-2); }

@@ -17,7 +17,7 @@
 
 /* ---- head: the answer --------------------------------------------------------- */
 .head { display: flex; flex-direction: column; gap: 6px; }
-.overHead { font-size: 13px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--fg-2); }
+.overHead { font-size: 13px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--fg-3); }
 .title { margin: 0; font-size: 28px; font-weight: 700; line-height: 1.2; letter-spacing: -0.02em; color: var(--fg-1); }
 .headline { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px 24px; flex-wrap: wrap; margin-top: 4px; }
 .big { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }

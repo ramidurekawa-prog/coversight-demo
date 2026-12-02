@@ -95,8 +95,8 @@ function Hero({ view }) {
       <div className={s.heroLeft}>
         <HealthRing levers={view.levers} good={c.good} />
         <div className={s.heroText}>
-          <span className={s.heroOver}>Lever Check · {CV_ROOM.name}{view.period ? ` · week of ${view.period}` : ''}</span>
           <h2 className={s.heroH1}>{view.headline}</h2>
+          <span className={s.heroOver}>Lever Check · {CV_ROOM.name}{view.period ? ` · week of ${view.period}` : ''}</span>
         </div>
       </div>
       {!view.waiting && (

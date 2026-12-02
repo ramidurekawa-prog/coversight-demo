@@ -77,7 +77,7 @@ function LocList({ title, tone, icon, list, empty }) {
           {list.map((x) => (
             <li key={x.k} className={x.tone ? s['i' + x.tone] : undefined}>
               <Icon name={x.icon} size={14} />
-              {x.sub ? <details><summary>{x.text}</summary><span className="cv-xs cv-muted">{x.sub}</span></details> : <span>{x.text}</span>}
+              {x.sub ? <details><summary className={s.sumLine}>{x.text}</summary><span className="cv-xs cv-muted">{x.sub}</span></details> : <span>{x.text}</span>}
             </li>
           ))}
         </ul>

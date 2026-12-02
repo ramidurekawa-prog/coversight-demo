@@ -26,7 +26,7 @@
 .chip_good { background: var(--g-bg); color: var(--g); }
 .chip_warn { background: var(--w-bg); color: var(--warning-700); }
 .chip_bad { background: color-mix(in srgb, var(--r) 11%, transparent); color: var(--r); }
-.context { font-size: 15px; font-weight: 500; color: var(--fg-2); }
+.context { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 15px; font-weight: 500; color: var(--fg-2); }
 .headline { margin: 0; font-size: 44px; font-weight: 700; line-height: 1.12; letter-spacing: -0.025em; text-wrap: balance; }
 .lines { display: flex; flex-wrap: wrap; gap: 6px 22px; font-size: 17px; }
 .lineGood, .lineWarn { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; }
