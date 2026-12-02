@@ -216,7 +216,11 @@ function StaffingCheck({ ctx, onFix }) {
   const dec = React.useMemo(() => staffingDecision(x.room, { ...x, date: next.date, meal: next.meal }), [x.room, x.fences, x.cc, x.tasks, x.entries, x.adjust, x.today, x.nowMin, next.date, next.meal]); // eslint-disable-line react-hooks/exhaustive-deps
   // Attempts live in this browser: read after the first paint, so the server's HTML matches.
   const [attempts, setAttempts] = React.useState(/** @type {any} */ (undefined));
-  React.useEffect(() => { setAttempts(readAttempts(CV_D.id)); }, [x.entries]); // eslint-disable-line react-hooks/exhaustive-deps
+  React.useEffect(() => {
+    // Keep the same object when nothing changed: a fresh {} on every read re-rendered this forever.
+    const fresh = readAttempts(CV_D.id);
+    setAttempts((prev) => (prev && JSON.stringify(prev) === JSON.stringify(fresh) ? prev : fresh));
+  }, [x.entries]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!dec?.readiness) return null;
   const r = dec.readiness;
   const sources = staffingSources(x.room, { date: next.date, meal: next.meal, entries: x.entries, readiness: r, attempts });

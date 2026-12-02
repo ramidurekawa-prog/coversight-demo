@@ -3,7 +3,7 @@
 
 .top { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 18px; align-items: stretch; }
 .action { display: flex; flex-direction: column; gap: 12px; }
-.eyebrow { font-size: 13px; font-weight: 700; letter-spacing: 0; color: var(--primary); text-transform: none; }
+.eyebrow { font-size: 13px; font-weight: 700; letter-spacing: 0; color: var(--primary-text); text-transform: none; }
 .actTitle { font-size: 25px; font-weight: 650; line-height: 1.2; letter-spacing: -0.02em; }
 .money { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .btns { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: auto; }
@@ -18,7 +18,7 @@
 .tileSub { font-size: 13px; color: var(--fg-2); }
 
 .good { color: var(--money-up); }
-.warn { color: var(--exposure); }
+.warn { color: var(--warning-600); }
 .bad { color: var(--money-down); }
 .quiet { color: var(--fg-3); }
 

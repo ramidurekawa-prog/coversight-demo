@@ -648,7 +648,7 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
           </div>
         )}
         <Status tone={status?.tone}>{status?.text}</Status>
-        <button className={s.primary} type="submit" disabled={!!busy}>{busy === 'setup' ? 'Getting things ready…' : 'Get started'}</button>
+        <button className={s.primary} type="submit" disabled={!!busy}>{busy === 'setup' ? 'Getting things ready…' : 'Set up my restaurant'}</button>
       </form>
     );
   }

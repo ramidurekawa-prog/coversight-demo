@@ -14,8 +14,8 @@ function CvChannels() {
   const offBy = C.total - CV_D.week.net;
   return (
     <div className="cv-page wide">
-      <PageHead over={`Delivery & channels · ${CV_ROOM.name}`} q="Does every channel make money?"
-        sub="The same plate earns very different money depending on how it leaves the building. Contribution per channel after food, commission, packaging and refunds, before labour." />
+      <PageHead over={`Delivery & channels · ${CV_ROOM.name}`} q={`DoorDash keeps $${dd.per100.toFixed(0)} of every $100 in sales. Dine-in keeps $${dine.per100.toFixed(0)}.`}
+        sub="The same plate earns very different money depending on how it leaves the building. Contribution per channel after food, commission, packaging and refunds, before labor." />
       {CV_D.room.fromToast && <Callout icon="Info"><span>Sales, orders and refunds by channel are from your Toast data through {CV_D.room.fromToast.end}. Commission rates and packaging are standard assumptions until you enter your delivery statements. <button className="cv-link" onClick={() => cv.go('inputs', { kind: 'channels' })}>Enter statements</button>{C.channels.some((c) => c.none) ? ` · No sales in your data on: ${C.channels.filter((c) => c.none).map((c) => c.name).join(', ')}.` : ''}</span></Callout>}
       <LoopStrip stage="act" notes={{ detect: 'Channel margin from statements', understand: `DoorDash keeps ${Math.round(dd.per100)}¢ of each dollar`, act: '10% delivery markup, ready to review', verify: '6-week test, takeout as control' }} />
       {Math.abs(offBy) > CV_D.week.net * 0.03 && <Callout tone="warn" icon="TriangleAlert">Channel sales add up to {cvMoney(Math.round(C.total))}, {cvMoney(Math.round(Math.abs(offBy)))} {offBy > 0 ? 'more' : 'less'} than the register&apos;s net sales this week. Hand-entered channel figures are shown as entered; check them against your delivery statements.</Callout>}
@@ -37,7 +37,7 @@ function CvChannels() {
           <div className="cv-card-head"><span className="cv-over">A 10% delivery markup, per week</span><Claim k="est" /></div>
           <span className="cv-fig lg">{cvMoney(Math.round(C.markupLo))} to {cvMoney(Math.round(C.markupHi))}</span>
           <p className="cv-small" style={{ lineHeight: 1.55 }}>Your delivery menu charges dine-in prices. We can&apos;t model how many orders a markup would lose, because no delivery price here has ever moved. So this is a range: from every order staying to one in six leaving. At the low end it {C.markupLo < 0 ? 'loses a little money' : 'barely pays'}, which is exactly why it gets tested, not assumed.</p>
-          <Callout icon="Info">A range with no fitted elasticity gets a low chance-it-verifies in the plan, so it competes fairly with modelled moves. The test is how it earns a better one.</Callout>
+          <Callout icon="Info">A range with no fitted elasticity gets a low chance-it-verifies in the plan, so it competes fairly with modeled moves. The test is how it earns a better one.</Callout>
           <div className="cv-row"><Button icon="Tag" onClick={() => cv.approve('delivery-markup')}>Review the markup</Button><Button variant="secondary" onClick={() => cv.go('inputs', { kind: 'channels' })}>Enter this week&apos;s channel sales</Button></div>
         </section>
       </div>

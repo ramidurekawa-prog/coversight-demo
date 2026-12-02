@@ -485,8 +485,8 @@ function CvThroughput() {
     return (
       <div className={`cv-page wide ${s.page}`}>
         <header className={s.head}>
-          <span className={s.overHead}>Tables · {CV_ROOM.name}</span>
           <h2 className={s.title}>Add your table times to see how hard every seat works</h2>
+          <span className={s.overHead}>Tables · {CV_ROOM.name}</span>
           <p className={s.body}>{v?.why || 'Tables needs dine-in checks with a table number.'}</p>
         </header>
         <section className={s.card}><div className={s.row}><Button icon="Plug" onClick={() => cv.go('sources')}>Connect Toast</Button><span className={s.small}>Or drop Toast’s OrderDetails export on Data.</span></div></section>
@@ -502,8 +502,8 @@ function CvThroughput() {
   return (
     <div className={`cv-page wide ${s.page}`}>
       <header className={s.head}>
-        <span className={s.overHead}>Tables · {CV_ROOM.name}</span>
         <h2 className={s.title}>{title}</h2>
+        <span className={s.overHead}>Tables · {CV_ROOM.name}</span>
         <div className={s.headline}>
           <div className={s.big}>
             <b className={s.fig}>{full}</b>
