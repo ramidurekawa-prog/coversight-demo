@@ -81,7 +81,7 @@ function LedgerReal() {
   const c = CAD[cad];
   return (
     <div className="cv-page wide">
-      <PageHead over={`Savings ledger · ${name}`} q="What has this been worth, at every zoom level?"
+      <PageHead over={`Savings ledger · ${name}`} q={`${c.fig} proven ${cad === 'day' ? 'today' : cad === 'week' ? 'in the last 7 days' : `this ${cad}`}.`}
         sub="Measured once, over 28 days. Everything after that is bookkeeping on that one measurement: the day is the week spread out, the month is its days added up." />
       <div className="cv-grid g-hero">
         <section className="cv-card">
@@ -140,7 +140,7 @@ function CvLedgerSample() {
   const c = CAD[cad];
   return (
     <div className="cv-page wide">
-      <PageHead over={`Savings ledger · ${name}`} q="What has this been worth, at every zoom level?"
+      <PageHead over={`Savings ledger · ${name}`} q={`${c.fig} proven ${cad === 'day' ? 'today' : cad === 'week' ? 'in the last 7 days' : `this ${cad}`}.`}
         sub="Measured once, over weeks. Everything after that is bookkeeping on that one measurement: the day is the week spread out, the month is its days added up." />
       <div className="cv-grid g-hero">
         <section className="cv-card">

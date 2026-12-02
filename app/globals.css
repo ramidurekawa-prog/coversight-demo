@@ -1642,3 +1642,25 @@ html.cv-pending.cv-slow main.scroll::before, html.cv-pending.cv-slow .cv-host > 
 .cv-login-card { width: 100%; max-width: 400px; display: flex; flex-direction: column; gap: 18px; padding: 28px; }
 .cv-login-sep { display: flex; align-items: center; gap: 10px; color: var(--fg-3); font-size: var(--text-xs); }
 .cv-login-sep::before, .cv-login-sep::after { content: ''; flex: 1; border-top: 1px solid var(--border); }
+
+/* Autonomy (2026-12-02): one row per lever, the crew behind one fold. */
+.cv-auto-row { display: grid; grid-template-columns: minmax(0, 180px) minmax(0, 300px) minmax(0, 1fr); gap: 8px 16px; align-items: center; padding: 12px 0; border-top: 1px solid var(--border); }
+.cv-auto-row:first-child { border-top: 0; }
+.cv-auto-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cv-auto-name b { font-size: 17px; font-weight: 600; }
+.cv-auto-need { display: flex; align-items: flex-start; gap: 6px; }
+.cv-auto-need svg { flex: none; margin-top: 3px; }
+.cv-auto-never { display: flex; align-items: flex-start; gap: 10px; margin: 0; font-size: 15px; line-height: 1.5; color: var(--fg-2); }
+.cv-auto-never svg { flex: none; margin-top: 2px; color: var(--success-600); }
+.cv-auto-fold { border: 1px solid var(--border); border-radius: var(--r-box); background: var(--surface); box-shadow: var(--shadow-box); }
+.cv-auto-fold > summary { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 12px 20px; cursor: pointer; list-style: none; }
+.cv-auto-fold > summary::-webkit-details-marker { display: none; }
+.cv-auto-fold > summary:focus-visible { outline: none; box-shadow: var(--ring); border-radius: var(--r-box); }
+.cv-auto-fold > summary > span { display: flex; flex-direction: column; gap: 2px; }
+.cv-auto-fold > summary b { font-size: 17px; font-weight: 600; }
+.cv-auto-fold > summary > svg { flex: none; color: var(--fg-2); transition: transform 150ms ease-out; }
+.cv-auto-fold[open] > summary > svg { transform: rotate(180deg); }
+.cv-auto-fold[open] { padding-bottom: 20px; }
+.cv-auto-fold > :not(summary) { margin: 0 20px; }
+@media (max-width: 720px) { .cv-auto-row { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: reduce) { .cv-auto-fold > summary > svg { transition: none; } }

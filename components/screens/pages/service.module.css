@@ -311,3 +311,13 @@
   .stat b { display: inline-flex; flex: none; align-items: center; gap: 6px; font-size: 20px; white-space: nowrap; }
   .stat > span { min-width: 0; }
 }
+
+/* One decision, one place (2026-12-02): the seats, the money and the checks sit under the call. */
+.callRow { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px 32px; padding: 16px 0 4px; border-top: 1px solid var(--border); }
+.callSeats, .callMoney { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.baSm { display: flex; align-items: center; gap: 8px; font-size: 28px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+.baSm svg { color: var(--fg-3); }
+.callBig { font-size: 28px; font-weight: 600; line-height: 1; color: var(--success-700); font-variant-numeric: tabular-nums; }
+.callFoot { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--fg-2); }
+.callChecks { display: flex; align-items: flex-start; gap: 8px; flex: 1 1 240px; min-width: 0; font-size: 15px; line-height: 1.4; color: var(--fg-2); }
+.callChecks svg { flex: none; margin-top: 2px; color: var(--success-600); }

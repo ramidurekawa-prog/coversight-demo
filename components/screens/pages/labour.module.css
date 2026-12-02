@@ -420,3 +420,15 @@ button.sumCell:disabled { cursor: default; }
 }
 
 .rowOn td { background: var(--accent-subtle); }
+
+/* The rest of labor, behind one fold (2026-12-02). */
+.moreFold { border: 1px solid var(--border); border-radius: var(--r-box); background: var(--surface); box-shadow: var(--shadow-box); }
+.moreFold > summary { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 12px 20px; cursor: pointer; list-style: none; }
+.moreFold > summary::-webkit-details-marker { display: none; }
+.moreFold > summary:focus-visible { outline: none; box-shadow: var(--ring); border-radius: var(--r-box); }
+.moreFold > summary b { display: block; font-size: 17px; font-weight: 600; color: var(--fg-1); }
+.moreSub { display: block; font-size: 15px; color: var(--fg-2); }
+.moreChev { flex: none; color: var(--fg-2); transition: transform 150ms ease-out; }
+.moreFold[open] .moreChev { transform: rotate(180deg); }
+.moreBody { display: flex; flex-direction: column; gap: 24px; padding: 0 20px 20px; }
+@media (prefers-reduced-motion: reduce) { .moreChev { transition: none; } }

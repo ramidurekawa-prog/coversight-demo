@@ -368,7 +368,7 @@ function CvDaily() {
   const DSORT = { iso: 'iso', net: 'net', vs: 'vs', covers: 'covers', check: 'check', after: 'after', labor: 'labourPct' };
   const boardRows = sortRows(board, DSORT[daySort.key], daySort.dir);
 
-  const chart = (m) => { setMetric(m); setTimeout(() => document.getElementById('daily-history')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30); };
+  const chart = (m) => { setMetric(m); const el = document.getElementById('daily-history'); if (el) el.open = true; setTimeout(() => el?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30); };
 
   // History range.
   const clampFrom = (v) => (v < days[0].iso ? days[0].iso : v);
@@ -532,7 +532,9 @@ function CvDaily() {
       {own && <div id="daily-sold"><DayItems detail={detail} /></div>}
       <DayNote iso={iso} note={notes[iso]} canNote={false} onNote={(d, text) => data.saveNote(d, text, eng.viewer?.name ?? '')} />
 
-      <div className={s.sectionHead} id="daily-history"><span className="cv-h3">Over time</span><span className="cv-small cv-muted">Tap any day to open it above.</span></div>
+      <details className={s.overFold} id="daily-history">
+        <summary><Icon name="ChevronDown" size={18} className={s.overChev} /><span><b>Over time</b><span className={s.overSub}>Sales by day, the calendar, busiest times, month by month and top dishes. Tap any day to open it above.</span></span></summary>
+        <div className={s.overBody}>
 
       <section className="cv-card">
         <div className="cv-card-head">
@@ -602,6 +604,9 @@ function CvDaily() {
           </Fold>
         </section>
       )}
+
+        </div>
+      </details>
 
       {groupSample && (
         <section className="cv-card">

@@ -126,7 +126,7 @@ function CvInputs() {
   const headline = needs ? `${needs} of ${rows.length} need${needs === 1 ? 's' : ''} your data` : 'Your data is up to date';
 
   return (
-    <div className={`cv-page ${s.page} ${s.narrow}`} data-page="inputs" data-state={head.state} {...dropHandlers}>
+    <div className={`cv-page ${s.page}`} data-page="inputs" data-state={head.state} {...dropHandlers}>
       <PageHead over={`Add & Manage Data · ${CV_ROOM.name}`} q={headline}
         sub="Add it any way that’s easy, then keep it right. Use this when a connection is missing or gets something wrong."
         right={sample

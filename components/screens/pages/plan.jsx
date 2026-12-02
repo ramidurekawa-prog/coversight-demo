@@ -38,7 +38,7 @@ function CvPlan() {
   const go = { Menu: 'menu', Purchasing: 'purchasing', Labour: 'labour', Throughput: 'throughput', Controls: 'controls', Inventory: 'inventory', Channels: 'channels', Kitchen: 'kitchen' };
   return (
     <div className="cv-page wide">
-      <PageHead over={`${CV_ROOM.name} · this week`} q="What do I do this week?"
+      <PageHead over={`${CV_ROOM.name} · this week`} q={chosen.size ? `Do these ${chosen.size} ${chosen.size === 1 ? 'change' : 'changes'} this week. ${chosen.size === 1 ? 'It fits' : 'They fit'} your ${hours} manager hours.` : `Nothing fits your ${hours} manager hours this week.`}
         sub={`Not a ranked list of everything. A chosen set that fits the hours you have, ordered by expected value that lasts, per hour of effort.${CV_D.room.fromToast ? ` Valued from your Toast data through ${roomDataEnd(CV_D.room)}.` : ''}`} />
 
       <section className="cv-card">

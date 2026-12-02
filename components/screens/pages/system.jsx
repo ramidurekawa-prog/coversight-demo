@@ -4,8 +4,11 @@ import * as React from 'react';
 import { PlatformHealth } from '../live';
 import { Crew } from '../crew';
 import { useEngine, useSaved } from '../../engine';
-import { useCv, CV_D, CV_NOW, CV_ROOM, Pill, Callout, PageHead } from '../core';
+import { useCv, CV_D, CV_NOW, CV_ROOM, Pill, PageHead } from '../core';
 import { casebook } from '../../../lib/ai/casebook';
+import { LEVER_PAGE } from '../../../lib/ai/handled';
+import { CV_PAGES } from '../../../lib/pages';
+import { Icon } from '../../kit';
 
 /* ================================================================ System (autonomy and the crew) */
 /** Each lever's level and what it has earned: computed from its consultant's casebook (lib/ai/casebook.js), never typed. */
@@ -29,31 +32,42 @@ function CvSystem() {
   }, [eng.mode]);
   const when = (d) => new Date(d).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   const LV = ["Observes", "Recommends", "Drafts", "Executes within a fence", "Holds the line"];
+  const at = (l) => Math.min(levels[l.k] ?? l.now, l.earned);
+  const nameOf = (k) => { const pg = CV_PAGES[LEVER_PAGE[k]]; return pg ? pg.navTitle || pg.title : k; };
+  const drafts = CV_LEVERS.filter((l) => at(l) >= 2).map((l) => nameOf(l.k));
+  // The answer first. Write-back to Toast or 7shifts isn't built, so nothing changes without a person, whatever the level.
+  const answer = drafts.length
+    ? `You approve every change. ${drafts.join(' and ')} may also draft ${drafts.length === 1 ? 'its' : 'their'} changes for you.`
+    : 'You approve every change. Coversight recommends; it never acts on its own.';
   return (
     <div className="cv-page wide">
-      <PageHead over="System" q="How much Coversight may do on its own"
-        sub="Autonomy is granted per lever and per room, never globally. Each level is earned by the lever consultant's own record (see Consultants), and any guardrail breach drops that lever back to recommending." />
+      <PageHead over={`Autonomy · ${CV_ROOM.name}`} q={answer}
+        sub="Coversight can't write to Toast or 7shifts yet, so an approval becomes a task on Today, never a change made for you. Each lever earns a higher level from its own record, and any guardrail breach drops it back." />
       {cv.tools && <PlatformHealth />}
       {cv.tools && <button type="button" className="cv-link cv-small" style={{ alignSelf: 'flex-start' }} onClick={() => cv.go('levers')}>Lever pilots (demo tools)</button>}
-      <Callout icon="Info">Autonomy is saved per room, but in practice every lever is at most <b>Recommends</b> today: Coversight can&apos;t write to Toast or 7shifts yet, so an approval becomes a guided task (Today) rather than a change made for you.</Callout>
       <section className="cv-card">
-        <div className="cv-card-head"><span className="cv-h4">Autonomy at {CV_ROOM.name}</span><span className="cv-small cv-faint">A0 observes · A1 recommends · A2 drafts · A3 executes within a fence · A4 holds the line</span></div>
-        <div className="cv-col" style={{ gap: 14 }}>
+        <div className="cv-card-head"><span className="cv-h4">What each lever may do</span><span className="cv-small cv-faint">Locked levels are not earned yet</span></div>
+        <div className="cv-col" style={{ gap: 0 }}>
           {CV_LEVERS.map((l) => (
-            <div key={l.k} style={{ display: "grid", gridTemplateColumns: "minmax(0, 140px) minmax(0, 320px) minmax(0, 1fr)", gap: 16, alignItems: "center" }} className="cv-lever-row">
-              <span style={{ fontWeight: 600 }}>{l.k}</span>
-              <div className="cv-dial" role="radiogroup" aria-label={`${l.k} autonomy`}>
+            <div key={l.k} className="cv-auto-row">
+              <span className="cv-auto-name"><b>{nameOf(l.k)}</b><span className="cv-small cv-muted">{LV[at(l)]}</span></span>
+              <div className="cv-dial" role="radiogroup" aria-label={`${nameOf(l.k)} autonomy`}>
                 {[0, 1, 2, 3, 4].map((i) => (
-                  <button key={i} role="radio" aria-checked={Math.min(levels[l.k] ?? l.now, l.earned) === i} className={`${Math.min(levels[l.k] ?? l.now, l.earned) === i ? "on" : ""} ${i <= l.earned ? "earned" : ""}`} disabled={i > l.earned}
-                    title={i > l.earned ? l.need : LV[i]} onClick={() => setLevels((s) => ({ ...s, [l.k]: i }))}>A{i}</button>
+                  <button key={i} role="radio" aria-checked={at(l) === i} className={`${at(l) === i ? "on" : ""} ${i <= l.earned ? "earned" : ""}`} disabled={i > l.earned}
+                    title={i > l.earned ? l.need : LV[i]} aria-label={`A${i}: ${LV[i]}${i > l.earned ? ' (not earned yet)' : ''}`} onClick={() => setLevels((s) => ({ ...s, [l.k]: i }))}>A{i}</button>
                 ))}
               </div>
-              <span className="cv-small cv-muted">{LV[Math.min(levels[l.k] ?? l.now, l.earned)]}. {l.need ? l.need + "." : ""}</span>
+              {l.need ? <span className="cv-small cv-muted cv-auto-need"><Icon name="Lock" size={14} />{l.need}.</span> : <span />}
             </div>
           ))}
         </div>
+        <span className="cv-xs cv-faint">A0 observes · A1 recommends · A2 drafts · A3 executes within a fence · A4 holds the line</span>
       </section>
-      <Crew />
+      <p className="cv-auto-never"><Icon name="ShieldCheck" size={18} /><span>No agent may change a price, schedule or menu, start a test, raise its own level, or send messages outside Coversight. Eleven rules in all, checked in code on every action.</span></p>
+      <details className="cv-auto-fold">
+        <summary><Icon name="ChevronDown" size={18} /><span><b>The crew behind it</b><span className="cv-small cv-muted">19 roles, one job each: who does what, what is waiting on a person, and all eleven rules</span></span></summary>
+        <Crew />
+      </details>
       {real && (
         <section className="cv-card flush">
           <div className="cv-row" style={{ padding: "14px 16px", borderBottom: "1px solid var(--border)", justifyContent: "space-between" }}>

@@ -93,3 +93,29 @@
   .n { font-size: 25px; }
   .strip > div { padding: 10px 12px; }
 }
+
+/* Every call as one bar (2026-12-02). Shades of ink for unsettled states; green and red only for held and broke. */
+.calls { display: flex; flex-direction: column; gap: 12px; }
+.callsHead { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.bar { display: flex; gap: 2px; height: 16px; }
+.bar i { display: block; min-width: 6px; border-radius: 4px; }
+.key { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 0; padding: 0; list-style: none; font-size: 15px; color: var(--fg-2); }
+.key li { display: inline-flex; align-items: center; gap: 6px; }
+.key li b { color: var(--fg-1); font-weight: 600; }
+.key i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+.b_held { background: var(--success-600); }
+.b_way { background: var(--cat-2, #5F7189); }
+.b_broke { background: var(--error-600); }
+.b_small { background: var(--cat-3, #A7B2C0); }
+.b_open { background: var(--border-strong); }
+.howFold { border: 1px solid var(--border); border-radius: var(--r-box); background: var(--surface); box-shadow: var(--shadow-box); }
+.howFold > summary { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 12px 20px; cursor: pointer; list-style: none; }
+.howFold > summary::-webkit-details-marker { display: none; }
+.howFold > summary:focus-visible { outline: none; box-shadow: var(--ring); border-radius: var(--r-box); }
+.howFold > summary > span { display: flex; flex-direction: column; gap: 2px; }
+.howFold > summary b { font-size: 17px; font-weight: 600; color: var(--fg-1); }
+.howFold > summary > svg { flex: none; color: var(--fg-2); transition: transform 150ms ease-out; }
+.howFold[open] > summary > svg { transform: rotate(180deg); }
+.howFold[open] { padding: 0 20px 20px; }
+.howFold[open] > summary { padding-left: 0; padding-right: 0; }
+@media (prefers-reduced-motion: reduce) { .howFold > summary > svg { transition: none; } }

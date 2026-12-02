@@ -726,15 +726,27 @@ function CvService() {
       {/* The call before the shift leads while there's one to make; once guests are in, the live call below does. */}
       <ShiftCall date={date} meal={meal} back={link?.back} />
 
-      <section className={`${s.hero} ${s[`h_${answer.tone}`] || ''} ${pf ? s.heroPf : ''}`} aria-labelledby="svc-hero" data-agent-here="today" data-agent-label="Go to the decision">
+      <section className={`${s.hero} ${s[`h_${answer.tone}`] || ''} ${pf && !cut ? s.heroPf : ''}`} aria-labelledby="svc-hero" data-agent-here="today" data-agent-label="Go to the decision">
         <div className={s.heroMain}>
           <span className={s.heroKicker}><Icon name={TONE_ICON[answer.tone] || 'Activity'} size={16} />{view.meal === 'day' ? `Full day · ${M.label} now · ` : ''}{answer.kicker}</span>
           {promise && <p className={s.heroOutcome}><Icon name={role === 'floor' ? 'Users' : role === 'owner' ? 'TrendingUp' : 'Gauge'} size={18} /><span>{promise.text}</span>{promise.money && <Claim k="est" />}</p>}
-          <h2 id="svc-hero" className={s.heroTitle} role="status" aria-live="polite">{(() => {
-            const m = cut ? clockLabel(cut.at) : null;
-            const i = m ? answer.title.lastIndexOf(m) : -1;
-            return i < 0 ? answer.title : <>{answer.title.slice(0, i)}<span className={s.mark}>{m}</span>{answer.title.slice(i + m.length)}</>;
-          })()}</h2>
+          <h2 id="svc-hero" className={s.heroTitle} role="status" aria-live="polite">{cut && !state && L?.who ? `Send ${L.who} home at ${clockLabel(cut.at)}` : answer.title}</h2>
+          {cut && pf && (
+            <div className={s.callRow}>
+              <span className={s.callSeats}>
+                <span className={s.baSm}><b>{before.on}</b><Icon name="ArrowRight" size={16} /><b className={s.baAfter}>{before.need}</b></span>
+                <Seats on={before.on} need={before.need} gone />
+                <span className={s.callFoot}>servers after {clockLabel(cut.at)}</span>
+              </span>
+              {impact != null && (
+                <span className={s.callMoney}>
+                  <span className={s.callBig}>{!own ? <Money id="service-cut">{cvMoney(impact)}</Money> : cvMoney(impact)}</span>
+                  <span className={s.callFoot}>potential tonight <Claim k="est" /></span>
+                </span>
+              )}
+              <span className={s.callChecks}><Icon name="ShieldCheck" size={16} /><span>{pf.fix.foot}</span></span>
+            </div>
+          )}
           {answer.why && <p className={s.heroSub}>{answer.why}</p>}
           {night?.to && !yes && <span className={s.typedNote}><Icon name="UserPlus" size={14} />Handed to the {HANDOFF[night.to]}.</span>}
           {showManual && <ManualForm key={`${meal}:${manual?.saved ?? 'new'}`} meal={meal} entry={latest(meal)} nowMin={nowMin} onSave={saveManual} primary={!cut || !!state} />}
@@ -755,7 +767,7 @@ function CvService() {
           ))}
           {answer.empty && !showManual && <div className={s.heroActions}><Button className={s.cta} iconRight="ArrowRight" onClick={() => cv.go('inputs')}>{own ? 'Add Toast data' : 'Add past services'}</Button></div>}
         </div>
-        {pf ? (
+        {cut ? null : pf ? (
           <aside className={`${s.heroSide} ${s.pf}`} aria-label="The problem and the fix">
             <div className={s.prob}>
               <span className={s.pfLabel}><Icon name="TriangleAlert" size={14} />The problem</span>
@@ -825,7 +837,7 @@ function CvService() {
             : tab !== 'forecast' && tRows.length ? <TonightChart rows={tRows} mode={tab === 'staffing' ? 'staff' : 'perf'} sel={selHour} onSel={setSel} rate={plan?.rate ?? null} nowHour={nowHour} callAt={callAt} />
             : rows.length ? <HourChart cc={!!plan?.engine} rows={rows} mode={tab === 'forecast' ? 'covers' : tab === 'staffing' ? 'staff' : 'perf'} sel={selHour} onSel={setSel} cutFrom={callFrom} rate={plan?.rate ?? null} nowHour={nowHour} />
               : <Note icon="Clock">{typed ? `Not enough busy hours yet to plan ${dayOf(day)} ${mealsOf(M)}.` : `No ${M.label.toLowerCase()} history for ${dayOf(day)}s yet.`}{showManual ? ' Type your count in the card above.' : ''}</Note>}
-          {stats.length > 0 && <div className={s.stats}>{stats.map(([k, v]) => <div key={k} className={s.stat}><span>{k}</span><b>{v}</b></div>)}</div>}
+          {stats.length > 0 && !vit && <div className={s.stats}>{stats.map(([k, v]) => <div key={k} className={s.stat}><span>{k}</span><b>{v}</b></div>)}</div>}
           {pick == null ? null : (() => {
             const h = rows.find((r) => r.hour === Math.floor(pick / 60));
             const sl = slots.find((r) => r.at === pick);

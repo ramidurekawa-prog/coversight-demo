@@ -142,8 +142,7 @@ function CvConsultants() {
     return () => { live = false; };
   }, [eng.mode, eng.room]);
 
-  const withRecord = book.consultants.filter((k) => k.record.calls);
-  const [open, setOpen] = React.useState(/** @type {string | null} */ (withRecord[0]?.page || null));
+  const [open, setOpen] = React.useState(/** @type {string | null} */ (null));
   const r = book.record;
   const room = CV_ROOM.short || CV_ROOM.name;
   const setLevel = (k, n) => saveLevels((cur) => ({ ...seeded, ...(cur || {}), [k.lever]: n }), `${k.name} at ${room}: ${LEVELS[n].name}`);
@@ -156,16 +155,24 @@ function CvConsultants() {
   return (
     <div className="cv-page wide">
       <PageHead over="Settings · Consultants" q={q}
-        sub="Every lever has a consultant. Mise, the brain built into Coversight, keeps each one’s casebook: every call, how it ended, what it taught and how much the consultant may now do on its own. Nothing here counts as saved until a test verifies it." />
+        sub="Every lever has a consultant that learns from each test. Tap one to see its calls, what they taught it and what it may do here." />
 
-      <div className={s.strip} role="list" aria-label="Every call on record">
-        <div role="listitem"><span className={s.n}>{r.calls}</span><span className={s.k}>Calls tested</span></div>
-        <div role="listitem"><span className={`${s.n} cv-up`}>{r.held}</span><span className={s.k}>Held up</span></div>
-        <div role="listitem"><span className={s.n}>{r.reads - r.held - r.reversed}</span><span className={s.k}>Right way, not proven</span></div>
-        <div role="listitem"><span className={`${s.n} ${r.reversed ? 'cv-down' : ''}`}>{r.reversed}</span><span className={s.k}>Broke a guardrail</span></div>
-        <div role="listitem"><span className={s.n}>{r.noRead}</span><span className={s.k}>Too small to tell</span></div>
-        <div role="listitem"><span className={s.n}>{r.open}</span><span className={s.k}>Still open</span></div>
-      </div>
+      {r.calls > 0 && (() => {
+        const parts = [
+          ['held', 'Held up', r.held],
+          ['way', 'Right way, not proven', r.reads - r.held - r.reversed],
+          ['broke', 'Broke a guardrail', r.reversed],
+          ['small', 'Too small to tell', r.noRead],
+          ['open', 'Still open', r.open],
+        ].filter(([, , n]) => n > 0);
+        return (
+          <section className={`cv-card ${s.calls}`} aria-label="Every call on record">
+            <div className={s.callsHead}><span className="cv-h4">{plural(r.calls, 'call')} sent to a test</span><span className={s.faint}>All your rooms</span></div>
+            <div className={s.bar} aria-hidden="true">{parts.map(([k, , n]) => <i key={k} className={s[`b_${k}`]} style={{ flexGrow: n }} />)}</div>
+            <ul className={s.key}>{parts.map(([k, label, n]) => <li key={k}><i className={s[`b_${k}`]} aria-hidden="true" /><b>{n}</b> {label}</li>)}</ul>
+          </section>
+        );
+      })()}
       {best?.record.held > 0 && (
         <p className={s.lead}><Icon name="GraduationCap" size={16} /><span><b>{best.name}</b> is your strongest consultant: {consultantSay(best).charAt(0).toLowerCase()}{consultantSay(best).slice(1)}</span>{best.record.week > 0 && <Claim k="book" />}</p>
       )}
@@ -191,6 +198,8 @@ function CvConsultants() {
         })}
       </section>
 
+      <details className={s.howFold}>
+        <summary><Icon name="ChevronDown" size={18} /><span><b>How they learn, and what we don’t claim yet</b><span className={s.faint}>Learning across your rooms, restaurants like yours, and whether it beats plain rules</span></span></summary>
       <div className={s.honest}>
         <section className="cv-card">
           <h4 className={s.h}><Icon name="Network" size={16} />Where they learn from</h4>
@@ -203,6 +212,7 @@ function CvConsultants() {
           <p className={s.p}>Until then nobody can say these consultants beat plain rules or a person, and we don’t. Rates show as counts until a consultant has {MIN_RATE_N} results.</p>
         </section>
       </div>
+      </details>
       <p className={s.fine}>{mind?.thought ? `Mise last re-read your data ${new Date(mind.thought).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}. ` : 'Mise re-reads your data whenever new data lands and every night. '}Consultants never raise their own level, start a test, change a price or a schedule, or count a saving. A guardrail breach drops a consultant back to Recommends in that room for 90 days. <button type="button" className={s.link} onClick={() => cv.go('system')}>See every agent’s permissions</button></p>
     </div>
   );

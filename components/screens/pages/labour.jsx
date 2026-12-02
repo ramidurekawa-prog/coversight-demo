@@ -615,24 +615,6 @@ function CvLabour() {
           </button>
         ); })}
       </div>
-      <div className={s.summary}>
-        {[
-          ['Biggest shortage', summary.shortage, summary.shortage && `${hrs(summary.shortage.cov.short)} short`, 'No day is short', 'bad'],
-          ['Most spare hours', summary.excess, summary.excess && `${hrs(summary.excess.cov.spare)} spare`, 'No spare hours', 'warn'],
-          ['Best matched', summary.matched, summary.matched && (summary.matched.cov.spare ? `No short hours, ${summary.matched.cov.spare} spare` : 'Staffing matched demand'), 'No day fully matched', 'good'],
-        ].map(([k, x, note, none, tone]) => (
-          <button key={k} type="button" className={s.sumCell} disabled={!x} onClick={() => x && pickDay(x.day)}>
-            <span className={s.sumKey}>{k}</span>
-            <span className={`${s.sumVal} ${x ? s[`st_${tone}`] : ''}`}>{x ? x.svc.label : none}</span>
-            {x && <span className={s.sumNote}>{note}</span>}
-          </button>
-        ))}
-        <div className={s.sumCell}>
-          <span className={s.sumKey}>Missing data</span>
-          <span className={s.sumVal}>{summary.missing.length ? listOf(summary.missing.map(dayName)) : 'None'}</span>
-          <span className={s.sumNote}>{summary.missing.length ? 'No hourly staffing yet' : 'All 7 days have hourly staffing'}</span>
-        </div>
-      </div>
     </section>
   );
 
@@ -934,8 +916,14 @@ function CvLabour() {
 
       {stripBlock}
       {heroBlock}
-      {order}
-      {patternsBlock}
+      {workBlock}
+      <details className={s.moreFold}>
+        <summary><Icon name="ChevronDown" size={18} className={s.moreChev} /><span><b>The rest of labor</b><span className={s.moreSub}>{['Cost and labor %', depts.length ? 'front of house and kitchen' : null, 'did the changes work', ahead ? 'next week' : null, 'kitchen line', rows.length > 1 ? 'other locations' : null].filter(Boolean).join(' · ')}</span></span></summary>
+        <div className={s.moreBody}>
+          {order.filter((b) => b && b !== workBlock)}
+          {patternsBlock}
+        </div>
+      </details>
 
       <p className={s.status}>
         <Icon name={held ? 'TriangleAlert' : 'Info'} size={16} className={held ? s.icWarn : undefined} />

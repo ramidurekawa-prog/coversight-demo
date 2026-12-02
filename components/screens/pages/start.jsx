@@ -37,7 +37,7 @@ function StartReal() {
   const done = steps.filter((x) => x.s === 'done').length;
   return (
     <div className="cv-page">
-      <PageHead over={`Getting started · ${eng.org?.name ?? ''}`} q="What happens between signing up and the first proven dollar?"
+      <PageHead over={`Getting started · ${eng.org?.name ?? ''}`} q={`${done} of ${steps.length} setup steps done.`}
         sub="Read from what has actually happened in your group. Each step links to where it's done." />
       <div className="progress"><span style={{ width: `${(done / steps.length) * 100}%` }} /></div>
       <span className="cv-small cv-muted">{done} of {steps.length} done</span>

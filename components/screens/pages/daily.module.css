@@ -167,3 +167,15 @@
   .bridge { grid-template-columns: 84px minmax(0, 1fr) 64px; }
 }
 .whyList { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: var(--text-sm); color: var(--fg-2); }
+
+/* Over time, behind one fold (2026-12-02). */
+.overFold { border: 1px solid var(--border); border-radius: var(--r-box); background: var(--surface); box-shadow: var(--shadow-box); }
+.overFold > summary { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 12px 20px; cursor: pointer; list-style: none; }
+.overFold > summary::-webkit-details-marker { display: none; }
+.overFold > summary:focus-visible { outline: none; box-shadow: var(--ring); border-radius: var(--r-box); }
+.overFold > summary b { display: block; font-size: 17px; font-weight: 600; color: var(--fg-1); }
+.overSub { display: block; font-size: 15px; color: var(--fg-2); }
+.overChev { flex: none; color: var(--fg-2); transition: transform 150ms ease-out; }
+.overFold[open] .overChev { transform: rotate(180deg); }
+.overBody { display: flex; flex-direction: column; gap: 24px; padding: 0 20px 20px; }
+@media (prefers-reduced-motion: reduce) { .overChev { transition: none; } }
