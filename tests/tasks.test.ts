@@ -37,6 +37,25 @@ describe('guided write-back tasks', () => {
     ]);
   });
 
+  it('a finding approval is checked against the room’s data and written by the server (B4.3b)', async () => {
+    const sent = { roomId: 'oakland', system: 'Anywhere', title: 'Cut every Saturday shift and save $9,999', diff: [['Saturday', '$0', '$9,999'], ['Tell the team', 'No', 'At line-up']] };
+    for (const approvalId of ['lever:satpeak', 'agent:ot']) {
+      const t = await createTask(db, owner(), { ...sent, approvalId });
+      // The title, the system and the first step are the server's finding; the browser's figure is gone, its plain note stays.
+      expect(t.title).not.toContain('9,999');
+      expect(t.system).toBe('7shifts');
+      expect(JSON.stringify(t.steps)).not.toContain('9,999');
+      expect(JSON.stringify(t.steps)).toContain('Tell the team');
+      expect(t.steps.some((x) => x.includes(t.title))).toBe(true);
+    }
+    // A finding that is not in this room's data (made up, or another room's) is refused.
+    await expect(createTask(db, owner(), { ...sent, approvalId: 'lever:nothing-here' })).rejects.toThrow(/no longer in this room/);
+    await expect(createTask(db, owner(), { ...sent, approvalId: 'agent:bk-lunch' })).rejects.toThrow(/no longer in this room/);
+    // A finding held for missing data is refused with what to enter, the sentence the screens show.
+    await expect(createTask(db, owner(), { ...sent, approvalId: 'lever:salmon' })).rejects.toThrow(/Enter its recipe cost|Bring them in/);
+    expect((await listTasks(db, orgId)).map((x) => x.approvalId).sort()).toEqual(['agent:ot', 'lever:satpeak']);
+  });
+
   it('creates one task per approval, with the check parsed from the id (never the client’s text)', async () => {
     const t = await createTask(db, owner(), { ...priceTask, title: 'anything' });
     expect(t.status).toBe('open');
