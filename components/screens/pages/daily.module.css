@@ -159,8 +159,11 @@
 @media (max-width: 560px) {
   .partRow { grid-template-columns: minmax(0, 80px) minmax(0, 1fr) 96px; }
   .hourBars { height: 150px; gap: 2px; }
-  .hourBars .hourLbl { font-size: 9px; }
-  .monthLbl { font-size: 8px; }
+  /* Phone: every other label at the chart size (12px) instead of every label at 9px. */
+  .hourBars .hourLbl { font-size: 12px; }
+  .hourBars > :nth-child(even) .hourLbl { visibility: hidden; }
+  .monthLbl { font-size: 12px; }
+  .monthBars > :nth-child(even) .monthLbl { visibility: hidden; }
   .bridge { grid-template-columns: 84px minmax(0, 1fr) 64px; }
 }
 .whyList { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: var(--text-sm); color: var(--fg-2); }

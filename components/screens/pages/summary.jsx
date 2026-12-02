@@ -201,7 +201,7 @@ function Tile({ l, selected, onPick }) {
     return (
       <button type="button" className={`${s.tile} ${s.tile_nodata} ${selected ? s.tileOn : ''}`} aria-pressed={selected} onClick={onPick}>
         <span className={s.tileHead}><span className={s.tileIcon}><Icon name={l.icon} size={17} /></span><span className={s.tileNameWrap}><span className={s.tileName}>{l.name}</span><span className={s.tileAbout}>{l.about}</span></span><StatusPill status="nodata" /></span>
-        <span className={s.tileLine}><Icon name="Lock" size={14} /><span>{needs(l.missing)} to unlock this.</span></span>
+        <span className={s.tileLine}><Icon name="Lock" size={14} /><span>{needs(l.missing)} to see this.</span></span>
       </button>
     );
   }

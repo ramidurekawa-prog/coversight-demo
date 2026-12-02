@@ -28,9 +28,9 @@ export const THEMES = {
     label: 'Persimmon',
     note: 'Persimmon & Ink: warm cream, rich navy and a persimmon action color',
     p: {
-      bg: '#F8F6F0', surface: '#FFFFFF', muted: '#F2EEE6', text: '#172536', text2: '#536477', text3: '#66717C', border: '#E4E3DF', borderStrong: '#D3D0C8',
+      bg: '#F8F6F0', surface: '#FFFFFF', muted: '#F2EEE6', text: '#172536', text2: '#536477', text3: '#5F6A75', border: '#E4E3DF', borderStrong: '#D3D0C8',
       cta: '#FF8050', ctaHover: '#FF6D39', ctaActive: '#F25E28', ctaText: '#172536', accent: '#FF8050', accentText: '#172536', accentSubtle: '#FFEEE6',
-      good: '#23846A', bad: '#C64C50', caution: '#B97923', side: '#142131',
+      good: '#1E7A61', bad: '#B54046', caution: '#B97923', side: '#142131',
     },
   },
   saffron: {
@@ -62,9 +62,10 @@ export function tokensFor(id, { dark = false } = {}) {
   if (!t) return null;
   const { p } = t;
   const semantic = {
-    ...(p.good ? { '--success-600': p.good, '--success-700': p.good } : {}),
+    ...(p.good ? { '--success-600': p.good } : {}),
     ...(p.bad ? { '--error-600': p.bad } : {}),
-    ...(p.caution ? { '--warning-500': p.caution, '--warning-600': p.caution, '--warning-700': p.caution } : {}),
+    // Only the fill: --warning-600/700 stay the text-safe ambers from app/theme.css (4.8:1), or amber words drop to 3.3:1 here.
+    ...(p.caution ? { '--warning-500': p.caution } : {}),
   };
   const action = {
     '--cv-primary-cta': p.cta, '--cv-primary-cta-text': p.ctaText,

@@ -52,7 +52,7 @@
 .startMain { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1 1 380px; }
 .startLabel { font-size: 13px; font-weight: 700; letter-spacing: 0; text-transform: none; }
 .start_bad .startLabel { color: var(--error-600); }
-.start_move .startLabel { color: var(--primary-active); }
+.start_move .startLabel { color: var(--primary-text); }
 .startTitle { font-size: 25px; font-weight: 700; line-height: 1.2; letter-spacing: -0.02em; color: var(--fg-1); }
 .startSub { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 5px; font-size: 15px; color: var(--fg-2); }
 .startSub b { color: var(--success-700); font-variant-numeric: tabular-nums; }

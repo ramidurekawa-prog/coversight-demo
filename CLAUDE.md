@@ -25,7 +25,7 @@ here ships to customers.
   monorepo's design system. Use existing classes before adding new ones. The
   app's one scale (type sizes, two radii `--r-ctl`/`--r-box`, `--shadow-box`/
   `--shadow-pop`, motion) is `app/system.css`, written down in
-  `docs/DESIGN_SYSTEM.md`: no new sizes, radii or shadows beside it, no
+  `docs/DESIGN_SYSTEM.md` and, with tokens, charts and voice, `DESIGN.md`: no new sizes, radii or shadows beside it, no
   gradients, coloured card stripes, uppercase labels or sparkle icons.
 - **Pages:** one file per page at `components/screens/pages/<pageId>.jsx`.
   The sidebar is four groups (`CV_NAV`); pages that share a sidebar entry are

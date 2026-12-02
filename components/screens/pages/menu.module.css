@@ -79,7 +79,7 @@
 .textBtn:hover { text-decoration: underline; text-underline-offset: 3px; }
 .gain { display: flex; flex-direction: column; gap: 14px; padding: 20px 22px; border-radius: var(--r-box); background: var(--g-bg); }
 .gainMain { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; }
-.gainBig, .lossBig { font-size: 48px; font-weight: 700; line-height: 1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.gainBig, .lossBig { font-size: 44px; font-weight: 700; line-height: 1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .gainBig { color: var(--g); }
 .lossBig { color: var(--r); }
 .gainUnit { font-size: 17px; font-weight: 600; color: var(--fg-2); }
