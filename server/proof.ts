@@ -8,7 +8,7 @@ import { deriveRoom } from '../lib/data/model.js';
 import { guardrailCheck, guardsFor, windowState } from '../lib/data/pilot.js';
 import { LEVER_METRIC, baselineOf, controlDeltaAt, controlSeries, dataDay, dataEnd, dueCheckpoints, weeklySeries } from '../lib/data/readers.js';
 import type { Db } from './db/client';
-import { auditLog, checkpoints, testWindows } from './db/schema';
+import { auditLog, checkpoints, orgs, testWindows } from './db/schema';
 import { loadDataset } from './dataset';
 import { InputError } from './org';
 import { notify } from './notify';
@@ -241,4 +241,69 @@ export async function runReverify(db: Db, orgId: string) {
     }
   }
   return { checked: ws.length, reversed, unchecked };
+}
+
+/**
+ * The dry run for results verified under earlier rules (founder's decision
+ * D5, 2026-12-02; release record B5.2). It reads, and writes nothing.
+ *
+ * Every verified result of every real group is measured again from the data
+ * stored today, by the same estimator and gates a new test meets
+ * (windowState): only the group's own weeks, the days behind each week
+ * counted, the lever's guardrail list, a comparison reading at every
+ * checkpoint for difference-in-differences. It says which results would
+ * still verify, which would not and why, and which are shown but not billed
+ * (before/after only, decision D3). Nothing is marked: that is a second step,
+ * after the founder has read this.
+ */
+export async function verifiedReview(db: Db) {
+  const all = await db.select({ id: orgs.id, name: orgs.name, sample: orgs.sample }).from(orgs);
+  const results: {
+    orgId: string; group: string; roomId: string; windowId: string; title: string; lever: string; startedAt: string;
+    stored: { bookedCents: number; method: string | null; checkpoints: number };
+    today: { status: string; verdict: string | null; reason: string | null; bookedCents: number; method: string | null; checkpoints: number; failing: string[] } | null;
+    outcome: 'holds' | 'holds_shown_not_billed' | 'would_be_pending_review' | 'cannot_be_read';
+    why: string;
+  }[] = [];
+  for (const o of all) {
+    if (o.sample) continue; // the sample never bills, and its results are part of the demo
+    const ws = await db.select().from(testWindows).where(and(eq(testWindows.orgId, o.id), eq(testWindows.status, 'verified')));
+    if (!ws.length) continue;
+    const loaded = await loadDataset(db, o.id);
+    for (const w of ws) {
+      const stored = await db.select().from(checkpoints).where(eq(checkpoints.windowId, w.id)).orderBy(asc(checkpoints.day));
+      const head = { orgId: o.id, group: o.name, roomId: w.roomId, windowId: w.id, title: w.title, lever: w.lever, startedAt: w.startedAt, stored: { bookedCents: w.bookedCents ?? 0, method: w.method ?? null, checkpoints: stored.length } };
+      const room = loaded?.ds.rooms[w.roomId];
+      if (!room) { results.push({ ...head, today: null, outcome: 'cannot_be_read', why: 'The room this result belongs to is no longer in the group.' }); continue; }
+      const g = w.guard as Guard;
+      // Measured again from the data as stored now, read as a real group's always is: its own weeks only.
+      const series = weeklySeries(room, w.metric, { dish: w.dish ?? undefined, own: true });
+      const controlBase = g.controlBase ?? null;
+      const control = controlBase ? controlSeries(room, w.metric, { dish: w.dish ?? undefined, own: true }) : [];
+      const cps = dueCheckpoints(series, w.startedAt, WINDOW_DAYS, EVERY).map((c: { day: number; weekEnd: string; observed: number; services: number | null }) => ({
+        id: '', windowId: w.id, day: c.day, weekEnd: c.weekEnd, observed: c.observed, services: servicesOf(false, c.services),
+        controlDelta: controlBase ? controlDeltaAt(control, c.weekEnd, w.baseline, controlBase) : null,
+      })) as unknown as Cp[];
+      // A result from before the per-lever list has none stored: it is read with its lever's list, as a new test would be.
+      const listed = { ...w, guard: { ...g, ...(Array.isArray(g.required) ? {} : guardsFor(w.lever)) } } as Win;
+      const st = windowState(pilotOf(listed, cps, room, false), { day: WINDOW_DAYS, controls: true });
+      const failing = st.gates.filter((x: { ok: boolean }) => !x.ok).map((x: { label: string; detail: string }) => `${x.label}: ${x.detail}`);
+      const today = { status: st.status as string, verdict: st.verdict as string | null, reason: st.reason as string | null, bookedCents: st.bookedCents as number, method: (st.effect.method ?? null) as string | null, checkpoints: cps.length, failing };
+      const holds = st.status === 'verified';
+      const billed = today.method === 'diff_in_diff';
+      results.push({
+        ...head, today,
+        outcome: !holds ? 'would_be_pending_review' : billed ? 'holds' : 'holds_shown_not_billed',
+        why: !holds ? (st.reason ?? failing[0] ?? 'It does not pass every check a new test must pass.')
+          : billed ? 'Measured again from today\u2019s data, it passes every check a new test must pass.'
+            : 'It passes every check, but it was measured before/after only (no comparison group), so it is shown and not billed.',
+      });
+    }
+  }
+  const count = (k: string) => results.filter((r) => r.outcome === k).length;
+  return {
+    dryRun: true, wrote: 0, verified: results.length,
+    holds: count('holds'), shownNotBilled: count('holds_shown_not_billed'), wouldBePendingReview: count('would_be_pending_review'), cannotBeRead: count('cannot_be_read'),
+    results,
+  };
 }
