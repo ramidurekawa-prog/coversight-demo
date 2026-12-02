@@ -9,7 +9,7 @@
 .big { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .bigLabel { font-size: var(--text-xs); color: var(--fg-3); font-weight: 600; }
 .bigVal { font-family: var(--font-mono); font-size: 36px; font-weight: 600; line-height: 1.05; color: var(--fg-1); font-variant-numeric: tabular-nums; }
-.bigVal small, .vbVal small { font-size: 0.55em; color: var(--fg-3); font-weight: 500; margin-left: 1px; }
+.bigVal small, .vbVal small { font-size: 13px; color: var(--fg-3); font-weight: 500; margin-left: 1px; }
 .bigSub { display: inline-flex; gap: 6px; align-items: center; font-size: var(--text-xs); color: var(--fg-3); }
 
 .chipsRow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
@@ -78,10 +78,10 @@
 .preview li { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 10px; align-items: center; }
 .segTag { width: 24px; height: 24px; border-radius: var(--radius-md); display: inline-grid; place-items: center; flex-shrink: 0; background: var(--surface-sunken); color: var(--fg-2); font: 600 var(--text-xs)/1 var(--font-mono); }
 .tagA, .tbA { background: var(--cat-1); color: var(--fg-on-accent); }
-.tagB, .tbB { background: var(--signal-warn); color: var(--fg-on-accent); }
+.tagB, .tbB { background: var(--warning-600); color: var(--fg-on-accent); } /* text-safe amber under white */
 .tagC, .tbC { background: var(--cat-2); color: var(--fg-on-accent); }
 .tagD, .tbD { background: var(--teal-500); color: #fff; } /* data, not an action: never persimmon */
-.tagE, .tbE { background: var(--cat-3); color: var(--fg-on-accent); }
+.tagE, .tbE { background: var(--cat-3); color: var(--fg-1); } /* light tile: ink text (white on it was 2.2:1) */
 
 /* ---------------------------------------------------------------- charts */
 .chartBox { display: flex; flex-direction: column; gap: 6px; }

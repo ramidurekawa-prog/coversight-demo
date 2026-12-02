@@ -151,6 +151,13 @@ function StaffBoard({ page }) {
   );
 }
 
+/** The bar shows sales only (green ahead, red behind, as the page key says). A closer-look flag is
+ * about something else (cancellations, giveaways), so it rides on the eye icon, never the bar colour. */
+function fillOf(kind, d) {
+  if (kind === 'closer') return d >= 10 ? s.star : d <= -10 ? s.closer : s.solid;
+  return s[kind] || s.solid;
+}
+
 function SalesBars({ people, onOpen }) {
   const ranked = people.filter((p) => p.enough && p.m.fit?.index != null).sort((x, y) => y.m.fit.index - x.m.fit.index);
   const early = people.filter((p) => !p.enough);
@@ -164,7 +171,7 @@ function SalesBars({ people, onOpen }) {
           <button type="button" key={p.id} className={s.bar} onClick={() => onOpen(p.id)} aria-label={`${p.name}: ${d >= 0 ? `${d}% more` : `${-d}% less`} per hour than normal. ${VERDICT[p.read.kind].label}.`}>
             <span className={s.barName}><Icon name={VERDICT[p.read.kind].icon} size={15} className={VERDICT[p.read.kind].cls} />{p.name}</span>
             <span className={s.track}>
-              <span className={`${s.fill} ${s[p.read.kind] || s.solid}`} style={{ width: x(p.m.fit.index) }} />
+              <span className={`${s.fill} ${fillOf(p.read.kind, d)}`} style={{ width: x(p.m.fit.index) }} />
               <span className={s.norm} style={{ left: x(100) }}>{i === 0 && <span className={s.normLbl}>normal</span>}</span>
             </span>
             <span className={`${s.barVal} ${d >= 10 ? s.good : d <= -10 ? s.bad : ''}`}>{d > 0 ? '+' : ''}{d}%</span>

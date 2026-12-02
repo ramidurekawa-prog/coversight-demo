@@ -326,9 +326,8 @@ function CvMenu() {
     <div className={`cv-page wide ${s.page}`}>
       {/* The answer, then four simple parts: one shown at a time. */}
       <header className={s.head}>
-        <span className={`${s.chip} ${s[st.cls]}`}><Icon name={st.icon} size={14} />{st.label}</span>
-        <h1 className={s.headline}>{v.headline}</h1>
-        <span className={s.context}>{CV_ROOM.name} · week of {v.period}</span>
+        <h2 className={s.headline}>{v.headline}</h2>
+        <span className={s.context}><span className={`${s.chip} ${s[st.cls]}`}><Icon name={st.icon} size={14} />{st.label}</span>{CV_ROOM.name} · week of {v.period}</span>
       </header>
 
       <nav className={s.tabs} role="tablist" aria-label="Menu">
