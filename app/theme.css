@@ -25,7 +25,7 @@
   --surface-hover: #F2EEE6;
   --fg-1: #172536;
   --fg-2: #536477;
-  --fg-3: #66717C;
+  --fg-3: #5F6A75;              /* faint text: 4.8:1 on the sunken surface */
   --border: #E4E3DF;
   --border-strong: #D3D0C8;
   --border-focus: #172536;
@@ -34,6 +34,7 @@
   --primary-hover: #FF6D39;
   --primary-active: #F25E28;
   --primary-fg: #172536;
+  --primary-text: #B34318;     /* persimmon for words and links: 4.9:1 or better on every light surface (#FF8050 is 2.5:1, fills and icons only) */
   --fg-on-accent: #FFFFFF;
   --accent: #172536;           /* ink: data, key figures, structure */
   --accent-subtle: #EEF1F5;
@@ -42,8 +43,9 @@
   --ring: 0 0 0 3px rgba(255, 128, 80, 0.4);
 
   /* Status: green verified, red real problem, amber caution (never persimmon). */
-  --success-600: #23846A; --success-700: #23846A;
-  --error-600: #C64C50;
+  /* Status inks are text-safe on every light surface (cream, sunken, their own chips): 4.5:1 or better (design pass 2026-12-01; were #23846A and #C64C50, 4.0 to 4.3:1). */
+  --success-600: #1E7A61; --success-700: #1E7A61;
+  --error-600: #B54046;
   --warning-50: #FBF2E3; --warning-100: #F3E1C2; --warning-500: #B97923; --warning-600: #94600F; /* text-safe amber: 4.8:1 on warning-50 (was #B97923, 3.3:1; UX pass 2026-11-23) */ --warning-700: #8F5C14;
   --exposure-1: #FBF2E3; --exposure-2: #F3E1C2; --exposure-6: #B97923; --exposure: #B97923;
 
@@ -68,7 +70,7 @@
   --background: #0B0C10; --surface: #14161D; --surface-sunken: #0F1116; --surface-hover: #1A1D26;
   --fg-1: #EAEAF0; --fg-2: #A3A6B5; --fg-3: #8E91A2;
   --border: #242734; --border-strong: #333747; --border-focus: #C3CEDC;
-  --primary: #FF8050; --primary-hover: #FF925F; --primary-active: #F25E28; --primary-fg: #172536; --fg-on-accent: #14130F;
+  --primary: #FF8050; --primary-hover: #FF925F; --primary-active: #F25E28; --primary-fg: #172536; --primary-text: #FF8050; --fg-on-accent: #14130F;
   --accent: #C3CEDC; --accent-subtle: #1B2230; --cv-selected: #FF8050; --cv-selected-bg: #2E1D16;
   --ring: 0 0 0 3px rgba(255, 128, 80, 0.4);
   --money-up: #3DDC84; --money-down: #FF5C5C;
@@ -85,7 +87,7 @@
     --background: #0B0C10; --surface: #14161D; --surface-sunken: #0F1116; --surface-hover: #1A1D26;
     --fg-1: #EAEAF0; --fg-2: #A3A6B5; --fg-3: #8E91A2;
     --border: #242734; --border-strong: #333747; --border-focus: #C3CEDC;
-    --primary: #FF8050; --primary-hover: #FF925F; --primary-active: #F25E28; --primary-fg: #172536; --fg-on-accent: #14130F;
+    --primary: #FF8050; --primary-hover: #FF925F; --primary-active: #F25E28; --primary-fg: #172536; --primary-text: #FF8050; --fg-on-accent: #14130F;
     --accent: #C3CEDC; --accent-subtle: #1B2230; --cv-selected: #FF8050; --cv-selected-bg: #2E1D16;
     --ring: 0 0 0 3px rgba(255, 128, 80, 0.4);
     --money-up: #3DDC84; --money-down: #FF5C5C;

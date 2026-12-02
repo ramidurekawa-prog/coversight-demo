@@ -37,7 +37,7 @@
 .mealName svg { color: var(--fg-2); }
 .mealHours { font-size: 15px; font-weight: 500; color: var(--fg-2); }
 .mealState { font-size: 13px; font-weight: 700; padding: 3px 9px; border-radius: 99px; background: var(--surface-sunken); color: var(--fg-2); }
-.ms_now { background: var(--cv-selected-bg); color: var(--primary-active); }
+.ms_now { background: var(--cv-selected-bg); color: var(--primary-text); }
 .ms_done { background: color-mix(in srgb, var(--success-600) 12%, transparent); color: var(--success-700); }
 .ms_typed { background: var(--warning-50); color: var(--warning-700); }
 .mealMain { display: flex; align-items: baseline; gap: 8px; }
@@ -57,7 +57,7 @@
 .h_wait::before { background: var(--accent); }
 .heroMain { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 26px 30px 24px 34px; }
 .heroKicker { display: inline-flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 700; letter-spacing: 0.02em; color: var(--fg-2); }
-.h_act .heroKicker { color: var(--primary-active); }
+.h_act .heroKicker { color: var(--primary-text); }
 .h_good .heroKicker svg { color: var(--success-600); }
 .h_warn .heroKicker svg { color: var(--warning-600); }
 .heroTitle { margin: 0; font-size: 44px; font-weight: 700; line-height: 1.08; letter-spacing: -0.035em; text-wrap: balance; }
@@ -249,7 +249,7 @@
    problem. Fixed ink so the card reads the same in both themes. */
 .ms_bad { background: color-mix(in srgb, var(--error-600) 14%, transparent); color: var(--error-600); }
 .ms_warn { background: var(--warning-50); color: var(--warning-700); }
-.mark { color: var(--primary); }
+.mark { color: var(--primary-active); } /* large type: 3.3:1, the AA floor for 24px+ */
 .h_act { background: var(--surface); color: var(--fg-1); box-shadow: 0 0 0 1px var(--border), var(--shadow-box); }
 .h_act .heroKicker { align-self: flex-start; padding: 4px 10px; border-radius: var(--r-ctl); background: color-mix(in srgb, var(--primary) 14%, var(--surface)); color: var(--primary-active); }
 .h_act .heroKicker svg { color: var(--primary-active); }
@@ -262,14 +262,14 @@
 .fix { background: color-mix(in srgb, var(--primary) 12%, var(--surface)); color: var(--fg-1); }
 .pfLabel { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; letter-spacing: 0; text-transform: none; }
 .prob .pfLabel { color: var(--error-600); }
-.fix .pfLabel { color: var(--primary-active); }
+.fix .pfLabel { color: var(--primary-text); }
 .pfHead { font-size: 15px; font-weight: 700; }
 .pfBig { font-size: 28px; font-weight: 700; line-height: 1.1; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 .pfFoot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; line-height: 1.4; opacity: 0.85; }
 .fix .ba { font-size: 28px; }
 
 @media (max-width: 1080px) { .heroPf { grid-template-columns: 1fr; } }
-.fix .baAfter { color: var(--primary-active); }
+.fix .baAfter { color: var(--primary-text); }
 
 /* ---- service vitals ------------------------------------------------------------- */
 .vitals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
@@ -290,7 +290,7 @@
 .ccTag { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 6px; background: var(--surface-sunken); color: var(--fg-1); font-size: 12px; font-weight: 600; }
 .ccTag svg { color: var(--primary); }
 /* The forecast's reasoning stays one tap away, not in the way of the chart. */
-.ccWhy > summary { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; list-style: none; font-size: 13.5px; font-weight: 600; color: var(--fg-2); border-radius: 8px; }
+.ccWhy > summary { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; list-style: none; font-size: 13px; font-weight: 600; color: var(--fg-2); border-radius: 8px; }
 .ccWhy > summary::-webkit-details-marker { display: none; }
 .ccWhy > summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .ccWhy[open] > summary svg:last-child { transform: rotate(180deg); }

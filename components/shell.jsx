@@ -8,6 +8,7 @@ import { CV_FOLDED, CV_NAV, CV_PAGES, CV_ROLES, CV_SETTINGS, familyOf, GROUP_PAG
 import { Button, Icon } from './kit';
 import { ApprovalModal, Claim, cvApproval, CV_CLAIM, CV_D, CV_LOCS, CvCtx, DerivDrawer, Pill } from './screens/core';
 import { engine, useEngine } from './engine';
+import { AccountMenu } from './account-menu';
 import { useClock } from './clock';
 import { onOwnData, provenance } from '../lib/data/own';
 import { CV_PAGE_DEPS } from './screens/extra';
@@ -141,7 +142,7 @@ function Sidebar({ page, role, onNavigate, onSearch }) {
           <span className="avatar">{r.initials}</span>
           <div className="col" style={{ lineHeight: 1.3 }}>
             <span style={{ fontWeight: 600, fontSize: 13 }}>{r.person}</span>
-            <span className="faint" style={{ fontSize: 11 }}>
+            <span className="faint" style={{ fontSize: 13 }}>
               {r.sub}
             </span>
           </div>
@@ -304,7 +305,8 @@ function TopBar({ page, loc, onLoc, role, onRole, go, onMenu, onAsk, tools }) {
           <i /><span className="cv-wl">{CV_D.staleCount} source{CV_D.staleCount === 1 ? ' needs' : 's need'} updating</span><span className="cv-ws" aria-hidden="true">{CV_D.staleCount}</span>
         </button>
       )}
-      {CV_D.staleCount === 0 && !CV_D.room?.blank && (
+      {/* Not for a restaurant still filling in its first week: one typed day is not "data up to date". */}
+      {CV_D.staleCount === 0 && !CV_D.room?.blank && !(CV_D.room?.ownBase && !CV_D.week?.netKnown) && (
         <span className="cv-fresh cv-hide-sm" title="Every connected source has reported on time.">
           <i aria-hidden="true" />Data up to date
         </span>
@@ -412,7 +414,7 @@ function AccountControls() {
     <span className="cv-row nowrap" style={{ gap: 4 }}>
       {eng.saving && <span className="cv-xs cv-faint cv-hide-sm">Saving…</span>}
       <Bell />
-      <Button size="sm" variant="ghost" icon="LogOut" onClick={() => engine.signOut()} aria-label="Sign out" title="Sign out" />
+      <AccountMenu />
     </span>
   );
 }

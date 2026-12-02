@@ -132,7 +132,8 @@ export function DataRows({ rows, items, sample, server, quiet, onOpen, onLink, o
         const own = r.src.key === 'hand' || r.src.key === 'linked';
         const sub = it ? (it.exposure > 0 ? `Unlocks ${usd(it.exposure)}/wk of potential · ${AFFECTS[k].toLowerCase()}` : `Needed for ${AFFECTS[k].toLowerCase()}`)
           : own ? `${r.src.key === 'linked' ? 'Linked sheet' : 'Entered by your team'} · ${r.entry.date}`
-            : `${sample ? 'Sample data' : 'Starter data'}${r.feed ? ` · updated ${r.feed.last}` : ''}`;
+            : r.src.key === 'none' ? 'Nothing entered yet' : r.src.key === 'setup' ? 'From when you set up the restaurant'
+              : `${sample ? 'Sample data' : 'Starter data'}${r.feed ? ` · updated ${r.feed.last}` : ''}`;
         return (
           <div key={k} className={s.dataRow} role="listitem">
             <button type="button" className={s.dataMain} onClick={() => onDetails(k)} aria-label={`${r.schema.title}: ${st.label}. ${sub}. View and manage.`}>

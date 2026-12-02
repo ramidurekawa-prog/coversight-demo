@@ -732,7 +732,7 @@ function CvMenu() {
   return (
     <div className={`cv-page wide ${s.page}`}>
       <header className={s.head}>
-        <h1 className={s.headline}>{v.headline}</h1>
+        <h2 className={s.headline}>{v.headline}</h2>
         <span className={s.context}>{CV_ROOM.name} · last full week, {v.period}</span>
         <Freshness />
       </header>

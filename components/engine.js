@@ -104,10 +104,18 @@ function reload() {
 const today = () => new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 const stamp = () => new Date().toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
+const STEP_OWED = new Set(['two_step', 'enroll', 'sso']);
+
 async function api(path, init) {
   const res = await fetch(path, { credentials: 'same-origin', headers: { 'content-type': 'application/json' }, ...init });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(body.error || `Request failed (${res.status})`), { status: res.status, code: body.code });
+  if (!res.ok) {
+    // The server says a sign-in step is owed (the second step, setting it up, or the company sign-in): go and do it, then come back here.
+    if (STEP_OWED.has(body.reason) && typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
+      window.location.assign(`/login/?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+    }
+    throw Object.assign(new Error(body.error || `Request failed (${res.status})`), { status: res.status, code: body.code, reason: body.reason });
+  }
   return body;
 }
 
@@ -139,8 +147,11 @@ export const engine = {
       /* A request that never answers is a failed load after 20 s: the shell then says so, with Reload, instead of waiting forever. */
       body = await api('/api/state', { signal: AbortSignal.timeout(20_000) });
     } catch (err) {
+      if (STEP_OWED.has(err.reason)) return; // already on its way to the sign-in screen for that step
       if (err.status === 401) {
-        window.location.assign(`/login/?next=${encodeURIComponent(window.location.pathname)}`);
+        // Signed in a moment ago (or on a shared device that timed out): say why the sign-in screen is back.
+        const reason = /shared device/.test(err.message || '') ? 'shared' : state.mode === 'server' ? 'expired' : null;
+        window.location.assign(`/login/?next=${encodeURIComponent(window.location.pathname + window.location.search)}${reason ? `&reason=${reason}` : ''}`);
         return;
       }
       // Signed in already and a refresh failed (offline, server down): keep what's on screen, say how old it is, offer a retry.
@@ -375,11 +386,11 @@ export const engine = {
     void engine.hydrate();
   },
 
-  async signOut() {
+  async signOut(reason) {
     try { await authClient.signOut(); } catch { /* ignore */ }
     clearSaved();
     try { clearTenantStorage(window.localStorage); } catch { /* storage blocked */ }
-    window.location.assign('/login/');
+    window.location.assign(reason === 'shared' ? '/login/?reason=shared' : '/login/');
   },
 };
 

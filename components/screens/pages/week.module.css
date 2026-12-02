@@ -261,7 +261,7 @@
 .planRow { gap: 14px; padding: 16px 0; align-items: flex-start; }
 .planRow .grow { gap: 6px; }
 .planMeta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 15px; color: var(--fg-2); }
-.inlineLink { padding: 0; border: none; background: none; font: inherit; font-size: 15px; font-weight: 600; color: var(--fg-1); cursor: pointer; text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; border-radius: var(--r-ctl); }
+.inlineLink { min-height: 24px; padding: 0; border: none; background: none; font: inherit; font-size: 15px; font-weight: 600; color: var(--fg-1); cursor: pointer; text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; border-radius: var(--r-ctl); }
 .inlineLink:hover { text-decoration-color: currentColor; }
 .inlineLink:focus-visible { outline: none; box-shadow: var(--ring); }
 .whyText { margin: 2px 0 0; max-width: 62ch; padding: 10px 12px; border-radius: var(--r-ctl); background: var(--surface-sunken); font-size: 15px; line-height: 1.5; color: var(--fg-1); }
@@ -435,7 +435,7 @@
 .foldIco { display: grid; place-items: center; width: 30px; height: 30px; flex: none; border-radius: 99px; background: var(--warning-100, #FBF0DC); color: var(--warning-600, #94600F); }
 .foldDone { background: var(--success-100, #E3F4EA); color: var(--success-600, #1B7A46); }
 .foldText { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; flex: 1; min-width: 0; }
-.foldText b { font-size: 18px; font-weight: 700; color: var(--fg-1); }
+.foldText b { font-size: 20px; font-weight: 600; color: var(--fg-1); }
 .foldText span { font-size: 15px; color: var(--fg-2); }
 .foldChev { flex: none; color: var(--fg-3); transition: transform 0.15s; }
 .fold[open] .foldChev { transform: rotate(180deg); }

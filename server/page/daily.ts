@@ -10,11 +10,11 @@
 import { and, asc, eq, inArray, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
-import { addDays, buildDaily, CALC_VERSION, DAY_STARTS_AT, KEEP_DAYS, MAX_CHECKS, NOTE_MAX, summarizeDays, weeklyItems } from '../../lib/data/page/daily.js';
+import { addDays, buildDaily, CALC_VERSION, DAY_STARTS_AT, KEEP_DAYS, MAX_CHECKS, NOTE_MAX, summarizeDays, weeklyItems, withTyped } from '../../lib/data/page/daily.js';
 import { daysToFiles } from '../../lib/data/toast-api.js';
 import type { Db } from '../db/client';
-import { auditLog, dailyDays, dailyNotes, posDays, rooms, toastConnections, users } from '../db/schema';
-import { InputError } from '../org';
+import { auditLog, dailyDays, dailyNotes, orgs, posDays, rooms, toastConnections, users } from '../db/schema';
+import { InputError, loadInputs } from '../org';
 import { AuthError, type Viewer } from '../session';
 
 export const DAILY = {
@@ -117,6 +117,15 @@ async function prune(db: Db, orgId: string, roomId: string) {
   if (newest?.day) await db.delete(dailyDays).where(and(eq(dailyDays.orgId, orgId), eq(dailyDays.roomId, roomId), lt(dailyDays.day, addDays(newest.day, -KEEP_DAYS + 1))));
 }
 
+/** The room's current hand-entered days (the Data page's "Daily sales and labor"). */
+async function typedRowsOf(db: Db, orgId: string, roomId: string): Promise<unknown[]> {
+  // Only for a group on its own data. On a copy of the sample, typed days fold into the sample's weeks, and this page stays the sample's.
+  const [org] = await db.select({ meta: orgs.meta }).from(orgs).where(eq(orgs.id, orgId));
+  if ((org?.meta as { ownBase?: unknown } | null)?.ownBase !== true) return [];
+  const entry = (await loadInputs(db, orgId)).inputs[roomId]?.days as { rows?: unknown[] } | undefined;
+  return Array.isArray(entry?.rows) ? entry.rows : [];
+}
+
 /**
  * Everything the page needs for one room: the built view (null when the room
  * has no days of its own), notes, and provenance: when the sync last ran is
@@ -127,19 +136,22 @@ export async function loadDaily(db: Db, v: Pick<Viewer, 'orgId' | 'rooms'>, room
   const { pending } = await buildFromSync(db, v.orgId, roomId);
   const stored = await db.select({ day: dailyDays.day, source: dailyDays.source, summary: dailyDays.summary, complete: dailyDays.complete, builtAt: dailyDays.builtAt }).from(dailyDays)
     .where(and(eq(dailyDays.orgId, v.orgId), eq(dailyDays.roomId, roomId))).orderBy(asc(dailyDays.day));
-  const full = stored.map((r) => ({ ...(r.summary as DaySummary), source: r.source, complete: r.complete }));
+  const held = stored.map((r) => ({ ...(r.summary as DaySummary), source: r.source, complete: r.complete }));
+  // Days typed on the Data page show here too, as what they are: a day's totals with no hours, checks or dishes.
+  const typedRows = await typedRowsOf(db, v.orgId, roomId);
+  const full = withTyped(held, typedRows).sort((a: { day: string }, b: { day: string }) => (a.day < b.day ? -1 : 1));
+  const typed = full.length - held.length;
   // Dishes stay on the server: weekly item totals go down, a day's dishes come with the day.
   const view = buildDaily(full.map((x) => ({ ...x, dishes: {} })), { items: weeklyItems(full) });
   const uploaded = stored.filter((r) => r.source === 'toast-export');
   const conn = await connection(db, v.orgId, roomId);
-  const complete = stored.filter((r) => r.complete);
   return {
     roomId, view, pending, notes: await listNotes(db, v.orgId, roomId),
     provenance: {
-      synced: stored.length - uploaded.length, uploaded: uploaded.length,
+      synced: stored.length - uploaded.length, uploaded: uploaded.length, typed,
       uploadedAt: uploaded.reduce<Date | null>((a, r) => (!a || r.builtAt > a ? r.builtAt : a), null)?.toISOString() ?? null,
-      first: stored[0]?.day ?? null, last: stored.at(-1)?.day ?? null,
-      dataThrough: complete.at(-1)?.day ?? null,
+      first: full[0]?.day ?? null, last: full.at(-1)?.day ?? null,
+      dataThrough: full.filter((d: { complete?: boolean }) => d.complete !== false).at(-1)?.day ?? null,
       partial: stored.filter((r) => !r.complete).map((r) => r.day),
       lastSyncAt: conn.syncedAt?.toISOString() ?? null, syncState: conn.syncState, tz: conn.tz, calc: CALC_VERSION,
     },
@@ -152,7 +164,11 @@ export async function loadDay(db: Db, v: Pick<Viewer, 'orgId' | 'rooms'>, roomId
   const day = iso.safeParse(dayIn);
   if (!day.success) throw new InputError('day must be a date like 2026-10-24');
   const [row] = await db.select().from(dailyDays).where(and(eq(dailyDays.orgId, v.orgId), eq(dailyDays.roomId, roomId), eq(dailyDays.day, day.data)));
-  if (!row) return { day: day.data, held: false as const };
+  if (!row) {
+    // A typed day is held, with nothing behind it to drill into.
+    const typed = withTyped([], await typedRowsOf(db, v.orgId, roomId)).some((t: { day: string }) => t.day === day.data);
+    return typed ? { day: day.data, held: true as const, source: 'typed', complete: true, dishes: {}, checks: null, checksKept: false } : { day: day.data, held: false as const };
+  }
   let checks = (row.checks as unknown[] | null) ?? null;
   if (row.source === 'toast-api') {
     const [p] = await db.select().from(posDays).where(and(eq(posDays.orgId, v.orgId), eq(posDays.roomId, roomId), eq(posDays.day, day.data)));

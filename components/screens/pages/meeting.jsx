@@ -44,6 +44,17 @@ function ItemVisual({ item }) {
   if (item.id === 'fin') {
     const rows = rowsFor();
     const [first, second, third] = item.figures;
+    /* Sales only (a cost is missing): the model's own labels, and no contribution chart drawn from unknowns. */
+    if (item.partial) {
+      return (
+        <div className={s.visual}>
+          <div className={s.bigRow}>
+            {first && <BigNum label={first.label} value={first.value} claim={first.claim} />}
+            {second && <BigNum label={second.label} value={second.value} claim={second.claim} tone={second.value.startsWith('−') ? 'down' : 'up'} />}
+          </div>
+        </div>
+      );
+    }
     return (
       <div className={s.visual}>
         <div className={s.bigRow}>

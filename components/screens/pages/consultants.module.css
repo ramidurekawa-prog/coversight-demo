@@ -33,24 +33,24 @@
 .broke { background: var(--money-down); }
 .other { background: var(--border-strong); }
 
-.level { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; flex-wrap: wrap; }
+.level { display: inline-flex; align-items: center; gap: 6px; font-size: 15px; flex-wrap: wrap; }
 .level b { font-size: 12px; font-weight: 700; padding: 2px 6px; border-radius: var(--radius-md); background: var(--accent-subtle); color: var(--fg-1); }
 .level.up b { background: var(--success-50); color: var(--money-up); }
 .room { color: var(--fg-3); font-size: 13px; }
 
 .detail { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 24px; padding: 8px 16px 20px; background: var(--surface-sunken); }
 .h { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 15px; font-weight: 700; color: var(--fg-1); }
-.aim { display: flex; gap: 8px; align-items: flex-start; margin: 0 0 12px; font-size: 14px; color: var(--fg-2); }
+.aim { display: flex; gap: 8px; align-items: flex-start; margin: 0 0 12px; font-size: 15px; color: var(--fg-2); }
 .aim > svg { flex: none; margin-top: 2px; }
 .cases { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .case { padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
 .caseTop { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; flex-wrap: wrap; }
 .caseTitle { font-weight: 600; font-size: 15px; }
-.lesson { margin: 6px 0 4px; font-size: 14px; line-height: 1.5; color: var(--fg-1); }
+.lesson { margin: 6px 0 4px; font-size: 15px; line-height: 1.5; color: var(--fg-1); }
 .caseMeta { margin: 0; font-size: 13px; color: var(--fg-3); display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 
 .authority { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
-.capped { display: flex; gap: 8px; margin: 0; padding: 10px 12px; border-radius: var(--radius-lg); background: var(--warning-50); color: var(--warning-700); font-size: 14px; }
+.capped { display: flex; gap: 8px; margin: 0; padding: 10px 12px; border-radius: var(--radius-lg); background: var(--warning-50); color: var(--warning-700); font-size: 15px; }
 .capped > svg { flex: none; margin-top: 2px; }
 .ladder { list-style: none; margin: 0; padding: 0; width: 100%; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
 .rung { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 10px 12px; border-bottom: 1px solid var(--border); }
@@ -60,20 +60,20 @@
 .on { background: var(--success-50); }
 .locked .rungBody { opacity: 0.72; }
 .rungBody { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.rungHead { display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; font-size: 14px; }
+.rungHead { display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; font-size: 15px; }
 .rungState { font-size: 12px; color: var(--fg-3); }
 .on .rungState { color: var(--money-up); font-weight: 600; }
 .rungMay { font-size: 13px; line-height: 1.45; color: var(--fg-2); }
-.next { font-size: 14px; }
+.next { font-size: 15px; }
 .nextHead { font-weight: 600; }
 .next ul { margin: 4px 0 0; padding-left: 18px; color: var(--fg-2); }
 .fine { margin: 0; font-size: 13px; line-height: 1.5; color: var(--fg-3); }
 
 .honest { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-.p { margin: 0 0 8px; font-size: 14px; line-height: 1.55; color: var(--fg-2); }
+.p { margin: 0 0 8px; font-size: 15px; line-height: 1.55; color: var(--fg-2); }
 .p:last-child { margin-bottom: 0; }
 .p b { color: var(--fg-1); }
-.link { background: none; border: 0; padding: 0; font: inherit; color: var(--fg-1); text-decoration: underline; cursor: pointer; }
+.link { background: none; border: 0; padding: 0; min-height: 24px; font: inherit; color: var(--fg-1); text-decoration: underline; cursor: pointer; }
 .link:focus-visible { outline: none; box-shadow: var(--ring); border-radius: 2px; }
 
 @media (max-width: 900px) {
@@ -90,6 +90,6 @@
   .honest { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 480px) {
-  .n { font-size: 22px; }
+  .n { font-size: 25px; }
   .strip > div { padding: 10px 12px; }
 }

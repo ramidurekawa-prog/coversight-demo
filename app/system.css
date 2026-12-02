@@ -86,7 +86,7 @@ body { font-variant-numeric: tabular-nums lining-nums; -webkit-font-smoothing: a
 /* ---- Chips: one shape --------------------------------------------------------- */
 .badge, .cv-pill, .cv-claim { border-radius: var(--r-ctl); }
 .badge, .cv-pill { font-weight: 500; }
-.cv-claim { font-weight: 600; font-size: 12.5px; }
+.cv-claim { font-weight: 600; font-size: 13px; }
 
 /* ---- Labels: sentence case, never shouted ------------------------------------- */
 .cv-over { text-transform: none; letter-spacing: 0; font-size: var(--text-sm); font-weight: 500; color: var(--fg-2); }
@@ -118,3 +118,14 @@ body { font-variant-numeric: tabular-nums lining-nums; -webkit-font-smoothing: a
 .cv-error-card p { margin: 0; font-size: 15px; line-height: 1.55; color: var(--fg-2); }
 .cv-error-ico { display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--r-ctl); background: var(--error-50); color: var(--error-600); font-weight: 700; }
 .cv-error-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+
+/* ---- Touch: nothing you press is smaller than 24px (WCAG 2.5.8) ------------- */
+input[type='checkbox'], input[type='radio'] { width: 18px; height: 18px; margin: 3px; accent-color: var(--primary-active); flex: none; }
+input[type='range'] { min-height: 24px; accent-color: var(--primary-active); }
+
+/* ---- Browser surfaces: themed, so the app reads as built, not assembled ------- */
+::selection { background: color-mix(in srgb, var(--primary) 28%, transparent); color: var(--fg-1); }
+:root { caret-color: var(--primary-active); }
+a { text-underline-offset: 3px; }
+.cv-head-ctx { color: var(--fg-3); }
+button.cv-money { min-height: 24px; }

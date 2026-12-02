@@ -68,7 +68,7 @@ describe('browser storage belongs to one person in one group', () => {
     expect(hydrate.indexOf('savedRoom()')).toBeGreaterThan(hydrate.indexOf('claimStorage('));
     const local = src.slice(src.indexOf('function hydrateLocal()'), src.indexOf('export const engine'));
     expect(local.indexOf('savedRoom()')).toBeGreaterThan(local.indexOf('claimStorage('));
-    const out = src.slice(src.indexOf('async signOut()'));
+    const out = src.slice(src.indexOf('async signOut('));
     expect(out).toMatch(/clearTenantStorage\(window\.localStorage\)/);
   });
 

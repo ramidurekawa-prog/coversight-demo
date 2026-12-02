@@ -25,7 +25,7 @@ here ships to customers.
   monorepo's design system. Use existing classes before adding new ones. The
   app's one scale (type sizes, two radii `--r-ctl`/`--r-box`, `--shadow-box`/
   `--shadow-pop`, motion) is `app/system.css`, written down in
-  `docs/DESIGN_SYSTEM.md`: no new sizes, radii or shadows beside it, no
+  `docs/DESIGN_SYSTEM.md` and, with tokens, charts and voice, `DESIGN.md`: no new sizes, radii or shadows beside it, no
   gradients, coloured card stripes, uppercase labels or sparkle icons.
 - **Pages:** one file per page at `components/screens/pages/<pageId>.jsx`.
   The sidebar is four groups (`CV_NAV`); pages that share a sidebar entry are
@@ -207,8 +207,30 @@ here ships to customers.
   should hear about (dedupe key per event); email goes through the outbox and
   Resend only when `RESEND_API_KEY` + `MAIL_FROM` are set, else it's kept as
   skipped. Never email a sample guest.
+- **Sign-in** (`docs/SIGN_IN.md`): one flow in `components/auth/` for `/login`,
+  `/join/<token>` and `/reset-password`; every rule lives in `server/auth.ts`
+  and holds when the API is called directly. No page of the platform is served
+  without a session cookie (`proxy.ts`, `lib/auth/gate.js`; a new public page must be listed there). Codes and reset links go by
+  account mail (`server/account-mail.ts`), never a group's outbox. A code is
+  never sent to or accepted for an unverified existing account (Better Auth
+  would strip its password): password first, then confirm the email. Google
+  links only from a signed-in account. Addressed invites are accepted only by
+  that verified address. Shared-device sessions, shared rate limits and the
+  account security log live in `verifications` (`server/auth-store.ts`), so
+  Stage 1 had no migration. Enterprise sign-in (same doc; migration `0018`)
+  adds two-step (authenticator + backup codes), passkeys, a group's company
+  sign-in (OIDC/SAML on a DNS-proved domain, set up only through
+  `server/company-sso.ts`, secrets sealed with `CREDENTIALS_KEY`), group rules
+  (`org_security`) and the `security_events` log. `gateFor()` in
+  `server/security.ts` is the one place that decides what a session still
+  owes; `viewerFor` runs it on every request, so a new route gets it for free.
+  Never add a way in that skips it. A group's identity provider adds and
+  removes people through `/api/scim/v2` with the group's own secret
+  (`server/scim.ts` holds every rule on what it may do: its proved domain only,
+  never an owner, never an unproved account). `tests/enterprise-sign-in.test.ts`,
+  `tests/provisioning.test.ts` (set `PG_FRESH_URL` to run either on a real Postgres).
 - **Secrets:** `DATABASE_URL`, `BETTER_AUTH_SECRET`, `CREDENTIALS_KEY`,
-  `CRON_SECRET`, `RESEND_API_KEY`, `STRIPE_SECRET_KEY`, `ANTHROPIC_API_KEY` live in Vercel env only. Never log, return or export them, or
+  `CRON_SECRET`, `RESEND_API_KEY`, `STRIPE_SECRET_KEY`, `ANTHROPIC_API_KEY`, `GOOGLE_CLIENT_SECRET` live in Vercel env only. Never log, return or export them, or
   a Toast client secret.
 
 `pnpm check` = typecheck + tests + build. Run it before pushing.

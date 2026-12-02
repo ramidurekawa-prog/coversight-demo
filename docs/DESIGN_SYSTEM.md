@@ -2,7 +2,8 @@
 
 One scale for the whole app, so every page looks like it came from the same
 team. Values live in `app/system.css` (loaded last); colours stay in
-`app/theme.css` (Persimmon & Ink). Use these, never a new value beside them.
+`app/theme.css` (Persimmon & Ink). Use these, never a new value beside them. The whole system in one place,
+with charts and voice, is `DESIGN.md` at the repo root.
 
 | Part | The rule |
 |---|---|
@@ -13,6 +14,9 @@ team. Values live in `app/system.css` (loaded last); colours stay in
 | Radius | `--r-ctl` 8 px for buttons, inputs, chips and tiles inside a card. `--r-box` 12 px for cards, panels and dialogs. Pills only for dots and avatars. |
 | Elevation | `--shadow-box` on resting surfaces, always with a 1 px border. `--shadow-pop` only for things that float (menus, dialogs, drawers). No glow under buttons, no lift on hover. |
 | Colour | Persimmon is the one action and the selected thing. Ink is structure and data. Green good, red problem, amber caution, each with an icon and a word. |
+| Words in colour | Persimmon words and links use `--primary-text` (#B34318); #FF8050 is for fills and icons only (2.5:1 as text). Amber words use `--warning-600` (#B97923 is for fills). Green, red and faint text are text-safe as they are. 4.5:1 for words, 3:1 at 24 px and up. |
+| Headline first | Context (page, room, period) goes on a quiet line under the headline, never as an eyebrow above it (`PageHead`). |
+| Touch | Nothing pressable under 24 px; checkboxes and radios 18 px. |
 | Never | Gradients on surfaces, coloured stripes on the edge of a card, sparkle icons for AI, emoji, a second filled button on a page. |
 | Motion | 150 ms ease-out on colour, background, border and shadow. Nothing moves when the device asks for reduced motion. |
 | Tabs | One style: underline tabs (`.cv-pagetabs`). Segmented controls show the chosen option as a white tile with a hairline, never a coloured ring. |

@@ -95,8 +95,8 @@ function Hero({ view }) {
       <div className={s.heroLeft}>
         <HealthRing levers={view.levers} good={c.good} />
         <div className={s.heroText}>
-          <span className={s.heroOver}>Lever Check · {CV_ROOM.name}{view.period ? ` · week of ${view.period}` : ''}</span>
           <h2 className={s.heroH1}>{view.headline}</h2>
+          <span className={s.heroOver}>Lever Check · {CV_ROOM.name}{view.period ? ` · week of ${view.period}` : ''}</span>
         </div>
       </div>
       {!view.waiting && (
@@ -201,7 +201,7 @@ function Tile({ l, selected, onPick }) {
     return (
       <button type="button" className={`${s.tile} ${s.tile_nodata} ${selected ? s.tileOn : ''}`} aria-pressed={selected} onClick={onPick}>
         <span className={s.tileHead}><span className={s.tileIcon}><Icon name={l.icon} size={17} /></span><span className={s.tileNameWrap}><span className={s.tileName}>{l.name}</span><span className={s.tileAbout}>{l.about}</span></span><StatusPill status="nodata" /></span>
-        <span className={s.tileLine}><Icon name="Lock" size={14} /><span>{needs(l.missing)} to unlock this.</span></span>
+        <span className={s.tileLine}><Icon name="Lock" size={14} /><span>{needs(l.missing)} to see this.</span></span>
       </button>
     );
   }
@@ -278,9 +278,10 @@ function Week({ view }) {
   const tone = (st) => (st === 'good' ? s.up : st === 'bad' ? s.down : s.flat);
   const items = [
     { k: 'sales', label: 'Sales', big: cvMoney(Math.round(v.sales.now)), d: signed(v.sales.change), st: v.sales.status },
-    { k: 'food', label: 'Food cost', big: `${(v.food.now * 100).toFixed(1)}%`, d: ptsOf(v.food.change), st: v.food.status },
-    { k: 'labour', label: 'Staff pay', big: `${(v.labour.now * 100).toFixed(1)}%`, d: ptsOf(v.labour.change), st: v.labour.status },
-    { k: 'kept', label: 'Left after food & staff', big: cvMoney(Math.round(v.kept.now)), d: signed(v.kept.change), st: v.kept.status },
+    /* A line the data doesn't hold shows a dash and what it needs, never 0.0% or $0. */
+    v.food ? { k: 'food', label: 'Food cost', big: `${(v.food.now * 100).toFixed(1)}%`, d: ptsOf(v.food.change), st: v.food.status } : { k: 'food', label: 'Food cost', big: '—', d: 'needs recipe costs', st: 'flat' },
+    v.labour ? { k: 'labour', label: 'Staff pay', big: `${(v.labour.now * 100).toFixed(1)}%`, d: ptsOf(v.labour.change), st: v.labour.status } : { k: 'labour', label: 'Staff pay', big: '—', d: 'needs labor cost', st: 'flat' },
+    v.kept ? { k: 'kept', label: 'Left after food & staff', big: cvMoney(Math.round(v.kept.now)), d: signed(v.kept.change), st: v.kept.status } : { k: 'kept', label: 'Left after food & staff', big: '—', d: 'needs both costs', st: 'flat' },
   ];
   return (
     <section className={s.week} aria-label={`The week of ${v.period}`}>

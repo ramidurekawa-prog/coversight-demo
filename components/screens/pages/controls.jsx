@@ -42,22 +42,28 @@ function CvControls() {
   const times = k ? k[`${type}Rate`] / T.base : 0;
   const own = ownExceptionSeries();
   const eng = useEngine();
-  const series = own ? own.series : exceptionSeries();
-  const labels = own ? own.labels : EXC_LABELS;
-  const lim = controlLimits(series);
-  const last = series[series.length - 1];
+  /* A room on its own typed data has a weekly share only for the weeks that hold both sales and exceptions:
+     with fewer than two there is no chart and no limit, and the card says so (it used to throw). */
+  const typed = !own && !!CV_D.room.ownBase;
+  const rows13 = CV_D.hist.rows.slice(-13).filter((r) => !typed || Number.isFinite(r.excPct));
+  const series = own ? own.series : typed ? rows13.map((r) => r.excPct) : exceptionSeries();
+  const labels = own ? own.labels : typed ? rows13.map((r) => r.label) : EXC_LABELS;
+  const charted = series.length >= 2 && series.every((v) => Number.isFinite(v));
+  const lim = charted ? controlLimits(series) : { mean: null, ucl: null, lcl: null };
+  const last = charted ? series[series.length - 1] : null;
   const people = [...S.people].sort((a, b) => b[`${type}Rate`] / b[`${type}Ucl`] - a[`${type}Rate`] / a[`${type}Ucl`]);
   const wcComps = CV_D.allProof.find((p) => p.id === 'wc-comps');
   return (
     <div className="cv-page wide">
-      <PageHead over={`Controls · voids, comps and discounts · ${CV_ROOM.name} · ${S.people.length} people on the register`} q="Is money leaking at the register?"
-        sub="Every void, comp and discount from Toast, per person, against limits set by their own volume. A signal is a reason for a conversation, never an accusation." />
+      <PageHead over={`Controls · voids, comps and discounts · ${CV_ROOM.name} · ${S.people.length} people on the register`} q={charted && last > lim.ucl ? `Giveaways at the register ran above normal last week: ${last.toFixed(1)}% of sales.` : S.signalCount ? `${charted ? 'The register is inside its normal range. ' : ''}${S.signalCount} ${S.signalCount === 1 ? 'person ran' : 'people ran'} above their own limit.` : 'Everyone at the register is inside their limits.'}
+        sub={`Every void, comp and discount ${CV_D.room.ownBase && !CV_D.room.fromToast ? 'you entered' : 'from Toast'}, per person, against limits set by their own volume. A signal is a reason for a conversation, never an accusation.`} />
       <LoopStrip stage={S.signalCount ? 'act' : 'understand'} notes={{ detect: 'Per-person limits on every exception', understand: S.signalCount ? `${S.signalCount} signal${S.signalCount === 1 ? '' : 's'} above a limit` : 'Everyone inside their limits', act: k ? (type === 'comps' ? 'Coach the comp policy' : 'Reason code on post-send voids') : 'Nothing to act on', verify: 'Control chart, 1 false alarm a quarter' }} />
       <div className="cv-grid g-hero">
         <section className="cv-card">
           <div className="cv-card-head"><span className="cv-h4">Room exceptions as a share of sales, {series.length} weeks{own ? ' (your Toast data)' : ''}</span><Claim k="obs" /></div>
-          <ControlChart series={series} mean={lim.mean} ucl={lim.ucl} lcl={lim.lcl} labels={labels} />
-          <span className="cv-small cv-muted">{last > lim.ucl ? <>The room is <b>above</b> its upper limit at <b className="cv-num">{last.toFixed(1)}%</b> last week.</> : <>The room is inside its limits: <b className="cv-num">{last.toFixed(1)}%</b> last week, {cvMoney(Math.round(S.weekTotal))} of {cvMoney(Math.round(CV_D.week.net))}.</>} {S.signalCount ? 'The signal is in individual people, below.' : 'Nothing to chase at the room level.'}</span>
+          {!charted && <span className="cv-small cv-muted">The week-by-week share shows once two weeks hold both your sales and your register exceptions. The per-person limits below use what you entered.</span>}
+          {charted && <ControlChart series={series} mean={lim.mean} ucl={lim.ucl} lcl={lim.lcl} labels={labels} />}
+          {charted && <span className="cv-small cv-muted">{last > lim.ucl ? <>The room is <b>above</b> its upper limit at <b className="cv-num">{last.toFixed(1)}%</b> last week.</> : <>The room is inside its limits: <b className="cv-num">{last.toFixed(1)}%</b> last week, {cvMoney(Math.round(S.weekTotal))} of {cvMoney(Math.round(CV_D.week.net))}.</>} {S.signalCount ? 'The signal is in individual people, below.' : 'Nothing to chase at the room level.'}</span>}
         </section>
         <section className="cv-card">
           <div className="cv-card-head"><span className="cv-over">{meta.label} above the room&apos;s rate, 28 days</span><Claim k={k ? 'obs' : 'none'} /></div>
@@ -95,15 +101,16 @@ function CvControls() {
         </div>
       </section>
       <div className="cv-grid g2">
-        <Diagnose data={['Toast']}
+        <Diagnose data={[CV_D.room.ownBase && !CV_D.room.fromToast ? 'Your register exceptions' : 'Toast']}
           manager={k ? `${k.name}'s ${meta.short} are ${times.toFixed(1)} times the rest of the room's. That's ${cvMoney(Math.round(T.excess))} this month. It could be training or it could be a pattern. Worth a conversation this week.` : `Everyone's ${meta.short} are inside their limits. Nothing to raise this week; the chart keeps watching.`}
           fix={type === 'comps' ? 'Walk the bar through the comp policy with the numbers in hand, and require a manager PIN on comps over $25.' : 'Post-send voids need a manager PIN and a reason code. Takes about 20 seconds; most rooms see the rate settle inside a month.'}
           verify="The same control chart keeps running. If the rate stays under the old baseline for 6 weeks, the difference books at its lower bound. If it creeps back, accrual pauses on its own." />
-        <section className="cv-card">
+        {/* The sample group's own story (its Walnut Creek test): shown only where that test exists, never to a real group. */}
+        {wcComps && <section className="cv-card">
           <span className="cv-h4">The same detector, across the group</span>
           <p className="cv-small cv-muted" style={{ lineHeight: 1.55 }}>Walnut Creek&apos;s bar comps crossed their limit in September. The policy reset verified at <b className="cv-num">{cvMoney(wcComps.bookable)}/wk</b>, then paused itself on Oct 19 when comps crossed the line again. That pause is the loop working.</p>
           <div className="cv-row"><Button variant="secondary" icon="FileCheck" onClick={() => cv.go('packet', { id: 'wc-comps' })}>Open the comp-policy packet</Button></div>
-        </section>
+        </section>}
       </div>
       <DenseControls />
     </div>

@@ -124,7 +124,7 @@ export function MoneyBreakdown({ day, base, has, own }) {
             </tbody>
           </table>
         </div>
-        {!has.labour && <span className="cv-xs cv-faint">No labour: no TimeEntries were loaded. It is never counted as zero.</span>}
+        {!has.labour && <span className="cv-xs cv-faint">No labor: no TimeEntries were loaded. It is never counted as zero.</span>}
       </Fold>
     </section>
   );

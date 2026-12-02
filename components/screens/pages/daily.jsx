@@ -142,7 +142,7 @@ function MonthCalendar({ view, month, setMonth, monthKeys, notes, pick, picked }
           const dv = base ? change(d.net, base.net) : null;
           return (
             <button key={iso} type="button" role="gridcell" className={`${s.cell} ${picked === iso ? s.on : ''}`} onClick={() => pick(iso)} aria-pressed={picked === iso}
-              aria-label={`${dayName(iso)}: ${$(d.net)} net sales, ${d.covers} covers${dv != null ? `, ${dv >= 0 ? 'up' : 'down'} ${Math.abs(dv * 100).toFixed(0)}% on a usual ${d.dow}` : ''}${d.complete === false ? ', partial day' : ''}${notes[iso] ? `. Note: ${notes[iso].text}` : ''}`}>
+              aria-label={`${dayName(iso)}: ${$(d.net)} net sales${d.covers != null ? `, ${d.covers} covers` : ''}${dv != null ? `, ${dv >= 0 ? 'up' : 'down'} ${Math.abs(dv * 100).toFixed(0)}% on a usual ${d.dow}` : ''}${d.complete === false ? ', partial day' : ''}${notes[iso] ? `. Note: ${notes[iso].text}` : ''}`}>
               <span className={s.cellBar} style={{ height: `${(d.net / max) * 100}%` }} aria-hidden="true" />
               <span className={s.cellDate}>{dn}{notes[iso] && <span className={s.noteDot} title={notes[iso].text}><Icon name="StickyNote" size={12} /></span>}</span>
               <span className={s.cellNet}>{d.net ? compact(d.net) : 'Closed'}{d.complete === false ? '*' : ''}</span>
@@ -311,22 +311,29 @@ function CvDaily() {
         </div>
       );
     }
+    /* Days typed on the Data page are held, but this page reads Toast's detail (hours, checks, dishes): say so, never "no days". */
+    const typed = (CV_D.inputs?.days?.rows || []).filter((r) => r.sales != null).length;
     return (
       <div className="cv-page wide">
         {head()}
         <div className="cv-empty">
           <span className="ico"><Icon name="CalendarDays" size={22} /></span>
-          <span className="cv-h4">No days for {CV_ROOM.name} yet</span>
-          <span className="cv-small cv-muted" style={{ maxWidth: '52ch' }}>Its days show here once its Toast data is in, 13 weeks back the first time. Coversight never fills in days it wasn’t given.</span>
+          <span className="cv-h4">{typed ? `The ${typed === 1 ? 'day' : `${typed} days`} you typed ${typed === 1 ? 'is' : 'are'} saved` : `No days for ${CV_ROOM.name} yet`}</span>
+          <span className="cv-small cv-muted" style={{ maxWidth: '52ch' }}>{typed
+            ? 'This page shows a day hour by hour, check by check and dish by dish, which comes from Toast. Your typed days are on the Data page and count toward Today and This Week.'
+            : 'Its days show here once its Toast data is in, 13 weeks back the first time. Coversight never fills in days it wasn’t given.'}</span>
         </div>
       </div>
     );
   }
 
   const day = byIso.get(iso);
+  /* Days typed on the Data page hold a day's totals only: never call them Toast data, and say what a typed day can't show. */
+  const typedDay = day?.source === 'typed';
   const notes = data.notes || {};
   const has = view.has;
   const prov = data.provenance;
+  const typedOnly = own && !!prov?.typed && !prov?.synced && !prov?.uploaded;
   const sampleView = !own;
   const di = days.findIndex((d) => d.iso === iso);
   const go = (next, scroll = false) => { setSel(next); setMonth(next.slice(0, 7)); if (scroll) top.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
@@ -341,7 +348,7 @@ function CvDaily() {
   // Contribution after the costs this data knows. Never called profit; a missing cost is never zero.
   const contrib = has.food && day.earned != null
     ? { label: 'After food and labor', get: (d) => d.earned, sub: 'not profit', metric: 'earned' }
-    : day.labour != null ? { label: 'After labor', get: (d) => (d.labour != null ? d.net - d.labour : null), sub: 'food cost isn’t in Toast; not profit', metric: 'labour' }
+    : day.labour != null ? { label: 'After labor', get: (d) => (d.labour != null ? d.net - d.labour : null), sub: day.source === 'typed' ? 'a day’s food cost isn’t entered; not profit' : 'food cost isn’t in Toast; not profit', metric: 'labour' }
       : { label: 'After known costs', get: () => null, sub: 'needs labor (TimeEntries)', metric: null };
   const contribV = contrib.get(day), contribB = base ? (contrib.metric === 'earned' ? base.earned : base.labour != null ? base.net - base.labour : null) : null;
   // The biggest other deviation against the comparison.
@@ -396,13 +403,13 @@ function CvDaily() {
       {head(dayHeadline(day, change(day.net, base?.net)))}
 
       <div className={s.source} role="status">
-        {own ? <Pill tone="good" icon="Database">Your Toast data</Pill> : <Pill icon="FlaskConical">Sample data</Pill>}
+        {own ? <Pill tone="good" icon="Database">{typedOnly ? 'Your data, as entered' : 'Your Toast data'}</Pill> : <Pill icon="FlaskConical">Sample data</Pill>}
         <span className={s.sourceGrow}>
           {own ? <>Complete through <b>{prov?.dataThrough ? dayName(prov.dataThrough) : '—'}</b>{synced ? ` · synced ${synced}` : ''}{data.pending > 0 ? ` · reading ${data.pending} more day${data.pending === 1 ? '' : 's'}…` : ''}</>
             : <>Not a real restaurant. Your own days replace these once Toast is connected.</>}
         </span>
         {own && <Fold className={s.foldPlain} label="Details">
-          <span className="cv-small">{days.length.toLocaleString('en-US')} days held, {dayName(days[0].iso)} to {dayName(latest)}{prov?.synced ? ` · ${prov.synced} from the sync` : ''}{prov?.uploaded ? ` · ${prov.uploaded} from loaded exports` : ''}. Business day 4 am to 4 am, {tzLabel}.</span>
+          <span className="cv-small">{days.length.toLocaleString('en-US')} days held, {dayName(days[0].iso)} to {dayName(latest)}{prov?.synced ? ` · ${prov.synced} from the sync` : ''}{prov?.uploaded ? ` · ${prov.uploaded} from loaded exports` : ''}{prov?.typed ? ` · ${prov.typed} typed on the Data page` : ''}. Business day 4 am to 4 am, {tzLabel}.</span>
         </Fold>}
       </div>
 
@@ -481,7 +488,7 @@ function CvDaily() {
 
       <div className="cv-grid g4">
         <Tile label="Net sales" value={$(day.net)} sample={sampleView} delta={<Delta v={change(day.net, base?.net)} />} sub={base ? `vs ${$(base.net)}` : 'nothing to compare'} spark={spark((d) => d.net)} pressed={mKey === 'net'} onClick={() => chart('net')} />
-        <Tile label="Guests · checks" value={`${n0(day.covers)} · ${n0(day.orders)}`} sample={sampleView} delta={<Delta v={change(day.covers, base?.covers)} />} sub={day.orders == null ? 'checks aren’t in the sample' : base ? `vs ${n0(base.covers)} guests` : `${day.covers && day.orders ? (day.covers / day.orders).toFixed(1) : '—'} a check`} spark={spark((d) => d.covers)} pressed={mKey === 'covers'} onClick={() => chart('covers')} />
+        <Tile label="Guests · checks" value={`${n0(day.covers)} · ${n0(day.orders)}`} sample={sampleView} delta={<Delta v={change(day.covers, base?.covers)} />} sub={day.source === 'typed' ? (day.covers == null ? 'guests weren’t entered for this day' : base?.covers != null ? `vs ${n0(base.covers)} guests · checks come from Toast` : 'checks come from Toast') : day.orders == null ? 'checks aren’t in the sample' : base ? `vs ${n0(base.covers)} guests` : `${day.covers && day.orders ? (day.covers / day.orders).toFixed(1) : '—'} a check`} spark={spark((d) => d.covers)} pressed={mKey === 'covers'} onClick={() => chart('covers')} />
         <Tile label={`Contribution · ${contrib.label.toLowerCase()}`} value={$(contribV)} sample={sampleView} delta={contribV != null ? <Delta v={change(contribV, contribB)} /> : null} sub={contrib.sub} spark={contribV != null ? spark(contrib.get) : null} pressed={contrib.metric != null && mKey === contrib.metric} onClick={contrib.metric && metrics.some(([k]) => k === contrib.metric) ? () => chart(contrib.metric) : undefined} />
         <Tile word label="Moved most" value={dev ? dev.k : '—'} sample={sampleView} delta={dev ? <Delta v={dev.pts ? dev.d * 100 : dev.d} pts={dev.pts} invert={dev.invert} /> : null} sub={dev ? dev.show : 'nothing else moved much'} spark={dev ? spark(dev.get) : null} pressed={!!dev?.metric && mKey === dev.metric} onClick={dev?.metric && metrics.some(([k]) => k === dev.metric) ? () => chart(dev.metric) : undefined} />
       </div>
@@ -514,6 +521,7 @@ function CvDaily() {
         </div>
       </section>
 
+      {typedDay && <Callout icon="Info"><span>You typed this day’s totals on the Data page. The hour-by-hour view, checks and dishes for a day come from Toast, so they are not shown for it.</span></Callout>}
       <div id="daily-hours"><Hours day={day} base={base} has={has} hour={hour} onHour={own && detail?.checksKept ? (h) => { setHour(h); if (h != null) { setChecksOpen(true); setTimeout(() => document.getElementById('daily-checks')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); } } : null} /></div>
       {own && <Checks detail={detail} hour={hour} setHour={setHour} open={checksOpen} setOpen={setChecksOpen} />}
 

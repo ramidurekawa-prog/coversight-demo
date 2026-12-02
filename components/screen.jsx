@@ -36,12 +36,14 @@ import { CvSources } from './screens/pages/sources';
 import { CvStaff } from './screens/pages/staff';
 import { CvStart } from './screens/pages/start';
 import { CvSystem } from './screens/pages/system';
+import { CvSecurity } from './screens/pages/security';
 import { CvTeam } from './screens/pages/team';
 import { CvThroughput } from './screens/pages/throughput';
 import { CvToday } from './screens/pages/today';
 import { CvTrends } from './screens/pages/trends';
 import { CvThisWeek } from './screens/pages/week';
 import { CvWindows } from './screens/pages/windows';
+import { LeverGate } from './screens/lever-empty';
 import { pathFor } from '../lib/pages';
 
 /** Page id → screen component. Every key in CV_PAGES has one (tests check). */
@@ -71,6 +73,7 @@ export const SCREENS = {
   how: CvHow,
   windows: CvWindows,
   levers: CvLevers,
+  security: CvSecurity,
   team: CvTeam,
   packet: CvPacket,
   ledger: CvLedger,
@@ -96,7 +99,7 @@ export function Screen({ page, id = null }) {
   const C = SCREENS[page];
   return (
     <div data-style={OWN_STYLE.includes(page) ? undefined : 'today'} style={{ display: 'contents' }}>
-      <C params={id ? { id } : {}} />
+      <LeverGate page={page}><C params={id ? { id } : {}} /></LeverGate>
     </div>
   );
 }

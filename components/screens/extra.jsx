@@ -16,8 +16,8 @@ const CV_GAPS = [
   { n: 1, title: "Engine computes intervals and picks matched controls itself", state: "Interval is posted by a caller; the Rosewood row is inserted, not produced by the pipeline", pilot: "Estimator built: the daily proof loop measures each window and books the lower bound of a 90% interval. No reader supplies matched controls yet, so every window is a before/after", value: "The whole \"bill on the lower bound\" promise", effort: "M", grade: "A", wave: 0 },
   { n: 2, title: "All 10 verification outcomes recorded", state: "3 of 10 expressible; \"couldn't tell\" and \"didn't work\" look the same", value: "Ranker learning; honest Proof", effort: "S", grade: "A", wave: 0 },
   { n: 3, title: "Per-feed freshness from last successful sync", state: "76% score averages twelve constants; a dead feed reads healthy", pilot: "Toast connection status, sync alerts and /statusz are live. The per-feed data-quality score still averages constants", value: "Trust on first open", effort: "S", grade: "A", wave: 0 },
-  { n: 4, title: "7shifts read + write-back", state: "Read-only; token goes stale", value: "Labour is the first lever ready for autonomy", effort: "M", grade: "A", wave: 1 },
-  { n: 5, title: "Measured service rate replaces 14 covers/server-hour", state: "Constant; this room's best is 5.29", value: "Flips labour from 137 h idle to 37 h short", effort: "S", grade: "A", wave: 0 },
+  { n: 4, title: "7shifts read + write-back", state: "Read-only; token goes stale", value: "Labor is the first lever ready for autonomy", effort: "M", grade: "A", wave: 1 },
+  { n: 5, title: "Measured service rate replaces 14 covers/server-hour", state: "Constant; this room's best is 5.29", value: "Flips labor from 137 h idle to 37 h short", effort: "S", grade: "A", wave: 0 },
   { n: 6, title: "Invoice ingestion + price/mix decomposition", state: "No purchasing detector", value: "≈$1.3k per 28 days at Rosewood", effort: "M", grade: "B", wave: 3 },
   { n: 7, title: "Elasticity from the room's own price history", state: "Volume assumed to hold when price moves", value: "Menu goes from $11.9k claimed to ≈$1k real", effort: "M", grade: "B", wave: 3 },
   { n: 8, title: "Control-chart alerting with a stated false-alarm rate", state: "Drift found at month end", value: "Days, not quarters; no alert fatigue", effort: "M", grade: "B", wave: 1 },
@@ -37,7 +37,7 @@ const CV_GAPS = [
 ];
 const CV_WAVES = [
   { w: 0, name: "Make the number real", weeks: "1–3", owner: "Engineer + Claude Code", done: "The Rosewood $97 comes out of the pipeline with an interval; a dead feed reads stale" },
-  { w: 1, name: "Close the labour loop", weeks: "3–6", owner: "Engineer", done: "One real \"cut one server at 8\" approved on a phone writes back and opens a window" },
+  { w: 1, name: "Close the labor loop", weeks: "3–6", owner: "Engineer", done: "One real \"cut one server at 8\" approved on a phone writes back and opens a window" },
   { w: 2, name: "Weeks 0–6 and the meeting", weeks: "4–7", owner: "You (design) + Claude Code", done: "A new tenant gets useful value on day 1 with $0 banked" },
   { w: 3, name: "New levers", weeks: "6–10", owner: "Engineer", done: "Purchasing split reconciles to invoices to the cent; menu prices from data or refuses; usage gaps tie counts to invoices" },
   { w: 4, name: "The accountant", weeks: "10–14", owner: "Engineer + a pilot's controller", done: "One September-style package signed by a real controller; invoice cites it" },
