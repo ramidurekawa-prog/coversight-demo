@@ -12,7 +12,7 @@ import { accounts, memberships, orgSecurity, orgs, passkeys, securityEvents, ses
 import { InputError } from './org';
 import { AuthError } from './session';
 
-type Role = 'owner' | 'gm' | 'admin' | 'floor';
+type Role = 'owner' | 'gm' | 'admin' | 'floor' | 'accountant' | 'regional';
 const groupWide = (role: string) => role === 'owner' || role === 'admin';
 
 /** Changing how an account signs in (yours, or a member's) needs a sign-in or a second step this recent. */

@@ -16,7 +16,8 @@ import { InputError } from './org';
 import { stampApproval, type PackageApproval } from './billing';
 import { dataChanged } from './invalidate';
 import { withdraw } from './network';
-import { AuthError, roomLevel, type Viewer } from './session';
+import { rolesWith } from '../lib/auth/roles.js';
+import { AuthError, can, roomLevel, type Viewer } from './session';
 import { CAUSES as TRENDS_CAUSES, NOTE_KEY_RE as TRENDS_NOTE_KEY } from '../lib/data/page/trends.js';
 import { casebook, LEVELS } from '../lib/ai/casebook.js';
 import { deriveRoom } from '../lib/data/model.js';
@@ -71,7 +72,9 @@ const forecastDecisions = z.object({
  * may do). Being in the room is not enough: a floor manager records what
  * happened and never sets the rules. Everyone in the room can still read them.
  */
-const POLICY_WRITERS = ['owner', 'admin', 'gm'] as const;
+const POLICY_WRITERS: readonly string[] = rolesWith('policy.write');
+/** The group-level keys that are the books: an accountant may write these and no other group setting. */
+const BOOKS_KEYS: readonly string[] = ['billing', 'accountant.calendar', 'glmap'];
 
 const layoutRole = z.object({ metrics: z.array(z.string().max(20)).max(6), widgets: z.array(z.string().max(20)).max(6) });
 
@@ -186,7 +189,7 @@ export const ACTION_KEYS = {
    * person's id on the Staff page. Hand-entered and labelled so; never a
    * statistic. Owners, admins and GMs only: other roles neither read nor write it.
    */
-  'staff.notes': { scope: 'room', roles: ['owner', 'admin', 'gm'], schema: z.record(z.string().regex(/^[\w-]{1,60}$/), z.array(z.object({ at: isoDate, kind: z.enum(['note', 'praise', 'training', 'talk', 'disagree']), text: z.string().trim().max(400), by: z.string().max(80).optional() })).max(40)).refine((r) => Object.keys(r).length <= 200, 'too many people') },
+  'staff.notes': { scope: 'room', roles: rolesWith('staff.names') as readonly string[], schema: z.record(z.string().regex(/^[\w-]{1,60}$/), z.array(z.object({ at: isoDate, kind: z.enum(['note', 'praise', 'training', 'talk', 'disagree']), text: z.string().trim().max(400), by: z.string().max(80).optional() })).max(40)).refine((r) => Object.keys(r).length <= 200, 'too many people') },
   /** All rooms: attention items acknowledged or snoozed in this room, by item id (`<roomId>:<kind>:<key>`). */
   'portfolio.handled': { scope: 'room', schema: z.record(z.string().regex(/^[^:\s]{1,60}:[a-z]+:\S{1,100}$/).max(120), z.object({ s: z.enum(['ack', 'snooze']), at: isoDate, until: isoDate.optional() })).refine((v) => Object.keys(v).length <= 50, 'at most 50 handled items') },
   /** Daily detail: this room's day parts, whole hours on the service clock (4 = 4 am … 28 = 4 am next day), no overlaps. */
@@ -210,7 +213,7 @@ const writersFor = (key: string): readonly string[] | null => {
   const spec = ACTION_KEYS[key as ActionKey] as { writers?: readonly string[] } | undefined;
   return spec?.writers ?? null;
 };
-const WRITER_SAYS: Record<string, string> = { 'network.share': 'Only an owner can choose whether to share.', fences: 'Only an owner, admin or GM can change limits and alerts.', autonomy: 'Only an owner, admin or GM can change what an agent may do.', pricing: 'Only an owner can change pricing.' };
+const WRITER_SAYS: Record<string, string> = { 'network.share': 'Only an owner can choose whether to share.', fences: 'Only an owner, admin, regional manager or GM can change limits and alerts.', autonomy: 'Only an owner, admin, regional manager or GM can change what an agent may do.', pricing: 'Only an owner can change pricing.' };
 
 /** Keys only some roles may read or write (people notes). */
 const rolesFor = (key: string): readonly string[] | null => {
@@ -255,9 +258,9 @@ export async function saveAction(
   const spec = ACTION_KEYS[key as ActionKey];
   const room = spec.scope === 'group' ? GROUP : spec.scope === 'person' ? `user:${v.userId}` : roomId;
   if (typeof room !== 'string') throw new InputError('roomId is required');
-  if (spec.scope === 'group' && roomLevel(v.role)) throw new AuthError(403, 'Only an owner or admin can change this.');
+  if (spec.scope === 'group' && roomLevel(v.role) && !(BOOKS_KEYS.includes(key) && can(v.role, 'books.write'))) throw new AuthError(403, BOOKS_KEYS.includes(key) ? 'Only an owner, admin or accountant can change this.' : 'Only an owner or admin can change this.');
   const only = rolesFor(key);
-  if (only && !only.includes(v.role)) throw new AuthError(403, 'Only an owner, admin or GM can change this.');
+  if (only && !only.includes(v.role)) throw new AuthError(403, 'Only an owner, admin, regional manager or GM can change this.');
   const writers = writersFor(key);
   if (writers && !writers.includes(v.role)) throw new AuthError(403, WRITER_SAYS[key] ?? 'Your role can’t change this.');
   if (spec.scope === 'room') {

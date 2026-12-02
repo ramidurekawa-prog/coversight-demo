@@ -7,6 +7,7 @@ import { engine, useEngine, useSaved } from '../../engine';
 import { CV_D, CV_DS, CV_ROOM, Callout, Claim, PageHead, Pill, cvMoney, useCv } from '../core';
 import { METRICS, MIN_SHIFTS, SLOT_LABEL, SLOT_SHORT, fmtMetric, staffPage } from '../../../lib/data/page/staff';
 import s from './staff.module.css';
+import { can } from '../../../lib/auth/roles.js';
 
 /* Staff: every person on the team, ranked against people in the same job on
  * the same kind of shifts, from the restaurant's own POS. One answer, one
@@ -31,7 +32,7 @@ function useCanSeeNames() {
   const cv = useCv();
   const eng = useEngine();
   if (cv.role === 'accountant') return false;
-  if (eng.mode === 'server') return ['owner', 'admin', 'gm'].includes(eng.viewer?.role);
+  if (eng.mode === 'server') return can(eng.viewer?.role, 'staff.names');
   return true;
 }
 
