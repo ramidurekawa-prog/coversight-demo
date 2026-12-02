@@ -168,7 +168,7 @@ Each item: the invariant, where it lives, and the test that closes it.
 
 ### Stage 2. Forecast cache and data isolation (remaining)
 
-- [ ] B2.1 Direct tests for `covercastFor`: room check before cache, a save during compute wins, drop on save.
+- [x] B2.1 (done 2026-12-02, tests only) Direct tests for `covercastFor` in `tests/covercast-for.test.ts`: room check before the cache, one group never gets another's forecast for a same-named room, a save drops that room only, a save during the work wins, a new day or ten minutes works it out again. Removing the room check or the save check fails two of them (tried).
 - [ ] B2.2 Revision-keyed artifacts once input versions exist (B3.3): cross-instance staleness is currently bounded by the 10-minute limit.
 - [x] B2.3 (done 2026-12-01) Response caching: audited every route under `app/api`; only the export set a cache header. `next.config.ts` now sends `Cache-Control: private, no-store` on every `/api/` reply, plus `X-Content-Type-Options: nosniff` and `Referrer-Policy` on everything. Checked on the built app (`next start`): state, tasks, export and cron replies all carry it. `tests/response-headers.test.ts` fails if the rule goes or a route asks for caching. Pages themselves are static shells cached by the CDN and hold only the sample's first paint (see F30).
 
@@ -310,6 +310,7 @@ Pass needs a check tied to the tested commit, migration and environment. Today n
 | 2026-12-02 | F58 Labor on typed hours; F60 recorded | Done | see `git log` | Playwright at 1440x900 on a blank group (10 typed Tuesdays, and none); `vitest run tests/own-staffing.test.js` (17); full suite, `tsc --noEmit`, `pnpm build` | see the PR scorecard |
 | 2026-12-02 | F60 Labor takes servers needed from Service's plan | Done | see `git log` | `vitest run tests/own-staffing.test.js` (19; the new test fails without the change); full suite, `tsc --noEmit`, `pnpm build` | see the PR scorecard |
 | 2026-12-02 | F50 Lever Check names the week it compared with | Done (header waits on PR 113) | see `git log` | `vitest run tests/own-levers.test.js` (9); full suite, `tsc --noEmit`, `pnpm build` | see the PR scorecard |
+| 2026-12-02 | B2.1 direct tests for the kept forecast | Done | see `git log` | `vitest run tests/covercast-for.test.ts` (7; two fail with the protections removed); `tsc --noEmit` | 7 of 7 |
 | 2026-12-02 | Walk of an Excel upload on a blank group (a real .xlsx: date cells, currency formats, a blank guest count, a second tab with a totals row, a notes tab); F44 fixed | Done | see `git log` | Playwright at 1440x900: both data tabs recognised, the notes tab explained, Excel dates saved as the right days, the totals row blocks the save with its reason; `vitest run tests/own-staffing.test.js` (18) | pass |
 | 2026-12-01 | Manual loop walked in a browser on a blank group; F38 to F42 and F45 fixed, F43 and F44 recorded | Done | see `git log` | Playwright at 1440x900 and 390x844 on a local database; `vitest run tests/touches.test.js tests/own-shell.test.js`; full suite, `tsc --noEmit`, `pnpm build` | 1133 of 1133 (89 files) before F45, then its 4 files (116) pass; typecheck clean; build ok |
 | 2026-11-30 | Baseline recorded | Done | `53b108a` | `pnpm test` | 880 of 881 pass (1 local timeout) |
