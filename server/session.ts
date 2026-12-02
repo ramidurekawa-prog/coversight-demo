@@ -4,9 +4,11 @@
 import { asc, eq, sql } from 'drizzle-orm';
 
 import { getAuth } from './auth';
+import { checkShared } from './auth-store';
 import { getDb, type Db } from './db/client';
-import { memberships } from './db/schema';
+import { memberships, sessions } from './db/schema';
 import { createSampleOrg } from './org';
+import { gateFor, GATE_MESSAGE, policyFor, twoStepPending, verifiedProviders, type Gate } from './security';
 
 export type Role = 'owner' | 'gm' | 'admin' | 'floor';
 export type Viewer = { userId: string; anonymous: boolean; orgId: string; role: Role; rooms: string[] | null };
@@ -17,14 +19,29 @@ export const roomLevel = (role: string) => !groupWide(role);
 export const roleName = (role: string) => ({ owner: 'owner', gm: 'GM', admin: 'admin', floor: 'floor manager' } as Record<string, string>)[role] ?? role;
 
 export class AuthError extends Error {
-  constructor(public status: 401 | 403, message: string) {
+  /** `reason` tells the browser which sign-in step is owed (two_step, enroll, sso, expired, shared). */
+  constructor(public status: 401 | 403, message: string, public reason?: string) {
     super(message);
   }
 }
 
+/**
+ * Who is asking, held to the group's sign-in rules (server/security.ts).
+ * `viewerAndGate` is for the sign-in screens and a person's own security
+ * settings only: it returns the viewer together with the step still owed
+ * instead of refusing. Anything that returns group data uses `viewerFor`.
+ */
 export async function viewerFor(headers: Headers, db: Db = getDb()): Promise<Viewer> {
+  const { viewer, gate } = await viewerAndGate(headers, db);
+  if (gate) throw new AuthError(gate === 'two_step' || gate === 'expired' ? 401 : 403, GATE_MESSAGE[gate], gate);
+  return viewer;
+}
+
+export async function viewerAndGate(headers: Headers, db: Db = getDb()): Promise<{ viewer: Viewer; gate: Gate; user: { email: string; name: string; emailVerified: boolean; twoFactorEnabled: boolean }; token: string }> {
   const session = await getAuth().api.getSession({ headers });
   if (!session) throw new AuthError(401, 'Sign in to see Coversight.');
+  // A shared-device session ends after 12 hours or 30 idle minutes, checked on every protected request.
+  if ((await checkShared(db, session.session.token)) === 'ended') throw new AuthError(401, 'You were signed out on this shared device. Sign in to continue.', 'shared');
   const userId = session.user.id;
   const all = await db.select().from(memberships).where(eq(memberships.userId, userId)).orderBy(asc(memberships.createdAt));
   // The group picked in the switcher (cookie), if this person still belongs to it; else their first.
@@ -42,7 +59,32 @@ export async function viewerFor(headers: Headers, db: Db = getDb()): Promise<Vie
     [m] = await db.select().from(memberships).where(eq(memberships.userId, userId));
     if (!m) throw new AuthError(403, 'No organization for this account.');
   }
-  return { userId, anonymous: !!(session.user as { isAnonymous?: boolean }).isAnonymous, orgId: m.orgId, role: m.role, rooms: m.rooms ?? null };
+  const anonymous = !!(session.user as { isAnonymous?: boolean }).isAnonymous;
+  const twoFactorEnabled = !!(session.user as { twoFactorEnabled?: boolean | null }).twoFactorEnabled;
+  const facts = session.session as typeof session.session & { authMethod?: string | null; authProvider?: string | null; twoStepAt?: Date | null };
+  const policy = await policyFor(db, m.orgId);
+  // The group's providers matter only when a rule could turn on them.
+  const providers = policy.ssoOnly || (policy.twoStep !== 'off' && facts.authMethod === 'sso') ? await verifiedProviders(db, m.orgId) : [];
+  const gate = gateFor({ user: { twoFactorEnabled, anonymous }, session: facts, role: m.role, policy, providers });
+  if (gate === 'expired') await db.delete(sessions).where(eq(sessions.token, session.session.token));
+  return {
+    viewer: { userId, anonymous, orgId: m.orgId, role: m.role, rooms: m.rooms ?? null },
+    gate,
+    user: { email: session.user.email, name: session.user.name, emailVerified: session.user.emailVerified, twoFactorEnabled },
+    token: session.session.token,
+  };
+}
+
+/**
+ * The signed-in person, for the two routes that run before they have a group
+ * (accepting an invite, finishing a new account). A session that still owes
+ * its second step is refused here too.
+ */
+export async function signedInFor(headers: Headers) {
+  const session = await getAuth().api.getSession({ headers });
+  if (!session) throw new AuthError(401, 'Sign in first.');
+  if (twoStepPending(session.user as { twoFactorEnabled?: boolean | null }, session.session as never)) throw new AuthError(401, GATE_MESSAGE.two_step, 'two_step');
+  return session;
 }
 
 export const ORG_COOKIE = 'cv-org';
@@ -66,7 +108,7 @@ export function setOrgCookie(orgId: string | null) {
  *   stack stays in the server log, never in the reply).
  */
 export function errorResponse(err: unknown) {
-  if (err instanceof AuthError) return Response.json({ error: err.message, code: err.status === 401 ? 'unauthenticated' : 'forbidden' }, { status: err.status });
+  if (err instanceof AuthError) return Response.json({ error: err.message, code: err.status === 401 ? 'unauthenticated' : 'forbidden', ...(err.reason ? { reason: err.reason } : {}) }, { status: err.status });
   const e = err as { name?: string; message?: string; detail?: Record<string, unknown> };
   if (e?.name === 'InputError') return Response.json({ error: e.message, code: 'invalid_input' }, { status: 400 });
   if (e?.name === 'ConflictError') return Response.json({ error: e.message, code: 'conflict', ...(e.detail ?? {}) }, { status: 409 });
@@ -76,3 +118,5 @@ export function errorResponse(err: unknown) {
   console.error(`[${traceId}]`, err);
   return Response.json({ error: 'Something went wrong on our side.', code: 'internal', traceId }, { status: 500 });
 }
+
+export { HOME_PATH, safeNext } from '../lib/auth/next.js';

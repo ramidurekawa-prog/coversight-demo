@@ -6,7 +6,7 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
 import { leverReport } from '../lib/data/levers.js';
 import { deriveRoom } from '../lib/data/model.js';
 import { guardrailCheck, windowState } from '../lib/data/pilot.js';
-import { baselineOf, dataDay, dataEnd, dueCheckpoints, LEVER_METRIC, weeklySeries } from '../lib/data/readers.js';
+import { LEVER_METRIC, baselineOf, controlDeltaAt, controlSeries, dataDay, dataEnd, dueCheckpoints, weeklySeries } from '../lib/data/readers.js';
 import type { Db } from './db/client';
 import { auditLog, checkpoints, testWindows } from './db/schema';
 import { loadDataset } from './dataset';
@@ -38,7 +38,8 @@ function centsPerUnit(metric: string, room: Room, lever: { weekly?: number; expe
 
 const last = <T>(a: T[]) => a[a.length - 1];
 
-type Guard = { avgCheckBase: number | null; turnBase: number | null };
+/** Frozen at the start of a test. controlBase: the comparison's own baseline (null when the lever has no measured comparison, so the result is before/after). */
+type Guard = { avgCheckBase: number | null; turnBase: number | null; controlBase?: number | null };
 /**
  * How a group's data is read for proof. A real group reads only weeks and
  * lever data it supplied itself, with the days behind each week counted from
@@ -96,10 +97,13 @@ export async function startWindow(db: Db, v: { orgId: string; userId: string | n
   // A guardrail with no baseline stays unknown (null): the window then waits for readings rather than passing unchecked.
   const check = baselineOf(weeklySeries(room, 'avgCheck', readOpts(sample)), startedAt) || null;
   const turn = baselineOf(weeklySeries(room, 'turnMinutes', readOpts(sample)), startedAt) || null;
+  // The comparison's baseline, frozen with the test's own (same weeks, same rule: 2 or more). None, and the result will be before/after.
+  const control = controlSeries(room, spec.metric, { dish: dishKey ?? undefined, ...readOpts(sample) });
+  const controlBase = control.filter((p: { weekEnd: string }) => p.weekEnd <= startedAt).length >= 2 ? baselineOf(control, startedAt) || null : null;
   const title = `${l?.name ?? lever}: ${spec.metric === 'dishMargin' ? room.menu.find((m: { key: string }) => m.key === dishKey).name : l?.scope ?? room.profile.short}`;
   const [row] = await db.insert(testWindows).values({
     orgId: v.orgId, roomId, lever, metric: spec.metric, dish: dishKey, title, direction: spec.direction, baseline,
-    centsPerUnitWeek: centsPerUnit(spec.metric, room, l), startedAt, guard: { avgCheckBase: check, turnBase: turn }, userId: v.userId,
+    centsPerUnitWeek: centsPerUnit(spec.metric, room, l), startedAt, guard: { avgCheckBase: check, turnBase: turn, controlBase }, userId: v.userId,
   }).returning();
   await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'window.started', detail: { id: row!.id, roomId, lever, baseline, startedAt } });
   return row!;
@@ -144,15 +148,20 @@ export async function runProofLoop(db: Db, orgId: string, now = new Date()) {
     const room = loaded.ds.rooms[w.roomId];
     if (!room) continue;
     const series = weeklySeries(room, w.metric, { dish: w.dish ?? undefined, ...readOpts(sample) });
+    const controlBase = (w.guard as Guard).controlBase ?? null;
+    const control = controlBase ? controlSeries(room, w.metric, { dish: w.dish ?? undefined, ...readOpts(sample) }) : [];
     for (const c of dueCheckpoints(series, w.startedAt, WINDOW_DAYS, EVERY)) {
       // Services are the days with data the source counted for that week; a week nobody counted is 0, never assumed full.
-      const res = await db.insert(checkpoints).values({ windowId: w.id, day: c.day, weekEnd: c.weekEnd, observed: c.observed, services: servicesOf(sample, c.services) }).onConflictDoNothing().returning({ id: checkpoints.id });
+      // The comparison's move by this week, against the baseline frozen when the test started. Null when the lever has none: the result is then before/after.
+      const controlDelta = controlBase ? controlDeltaAt(control, c.weekEnd, w.baseline, controlBase) : null;
+      const res = await db.insert(checkpoints).values({ windowId: w.id, day: c.day, weekEnd: c.weekEnd, observed: c.observed, controlDelta, services: servicesOf(sample, c.services) }).onConflictDoNothing().returning({ id: checkpoints.id });
       recorded += res.length;
     }
     const cps = await db.select().from(checkpoints).where(eq(checkpoints.windowId, w.id)).orderBy(asc(checkpoints.day));
     const day = Math.min(WINDOW_DAYS, dataDay(room, w.startedAt));
     const stale = (now.getTime() - Date.parse(`${dataEnd(room)}T23:59:59Z`)) / 864e5 > STALE_DAYS;
-    const st = windowState(pilotOf(w, cps, room, sample), { day, feedFailing: stale && day < WINDOW_DAYS });
+    // With a comparison reading at every checkpoint the result is difference-in-differences; one missing and it is before/after (lib/data/pilot.js).
+    const st = windowState(pilotOf(w, cps, room, sample), { day, controls: true, feedFailing: stale && day < WINDOW_DAYS });
     const isClosed = st.status === 'verified' || st.status === 'rejected';
     // Compare-and-set on the status this run read: two runs (or a run and a Stop) can't both close it, and only the one that did tells anyone.
     const [moved] = await db.update(testWindows).set({

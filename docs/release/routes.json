@@ -2,6 +2,30 @@
   "about": "Every API route, who may call it and what it can reach. tests/route-matrix.test.ts fails when a route or method is missing here, when a route outside the public list has no sign-in check, and when a listed role rule does not hold. auth: session = a signed-in member of the group in view. roles: any = every member (owner, admin, gm, floor). scope: rooms = only the rooms this person may see; group = the whole group; own = the person; none = no group data.",
   "routes": [
     {
+      "route": "/api/account/security",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "own",
+      "note": "Your own two-step, passkeys, devices (never a session token) and security events. A session that still owes a sign-in step is refused with the step as `reason`."
+    },
+    {
+      "route": "/api/account/security",
+      "method": "POST",
+      "auth": "session",
+      "roles": "any",
+      "scope": "own",
+      "note": "Signs out one of your own devices by id."
+    },
+    {
+      "route": "/api/account/setup",
+      "method": "POST",
+      "auth": "session-no-group",
+      "roles": null,
+      "scope": "own",
+      "note": "Signed in, maybe no group yet: sets the person's name and makes their one private sample workspace (a retry returns the same one; an invited person already has a group)."
+    },
+    {
       "route": "/api/actions",
       "method": "POST",
       "auth": "session",
@@ -277,6 +301,67 @@
       "scope": "group"
     },
     {
+      "route": "/api/org/security",
+      "method": "GET",
+      "auth": "session",
+      "roles": [
+        "owner",
+        "admin"
+      ],
+      "scope": "group",
+      "note": "The group's sign-in rules, each person's sign-in methods, and the security log (?log=1, ?log=csv)."
+    },
+    {
+      "route": "/api/org/security",
+      "method": "PUT",
+      "auth": "session",
+      "roles": [
+        "owner"
+      ],
+      "scope": "group",
+      "note": "Changes the group's sign-in rules. Refuses a rule the owner doesn't meet themselves, and company-only without a proved domain."
+    },
+    {
+      "route": "/api/org/security",
+      "method": "POST",
+      "auth": "session",
+      "roles": [
+        "owner"
+      ],
+      "scope": "group",
+      "note": "An owner resets a member's two-step sign-in: needs a recent sign-in, never themselves, never someone who runs another group. The member is signed out and told by account mail."
+    },
+    {
+      "route": "/api/org/scim",
+      "method": "GET",
+      "auth": "session",
+      "roles": [
+        "owner"
+      ],
+      "scope": "group",
+      "note": "Whether the identity provider may add and remove people, since when and how many it manages. Never the secret."
+    },
+    {
+      "route": "/api/org/scim",
+      "method": "POST",
+      "auth": "session",
+      "roles": [
+        "owner"
+      ],
+      "scope": "group",
+      "note": "Makes or replaces the provider's secret (returned once, stored hashed; needs a recent sign-in and a proved domain) or turns it off."
+    },
+    {
+      "route": "/api/org/sso",
+      "method": "POST",
+      "auth": "session",
+      "roles": [
+        "owner"
+      ],
+      "scope": "group",
+      "note": "Adds, checks or removes the group's company sign-in. The provider's secret is stored sealed and never returned."
+    },
+    {
       "route": "/api/orgs",
       "method": "GET",
       "auth": "session",
@@ -464,6 +549,46 @@
       "auth": "session",
       "roles": "any",
       "scope": "rooms"
+    },
+    {
+      "route": "/api/scim/v2/[...path]",
+      "method": "DELETE",
+      "auth": "scim-secret",
+      "roles": null,
+      "scope": "group",
+      "note": "SCIM 2.0 for the group's identity provider, with the group's own secret. Only people at the group's proved domain, never owners, never another group."
+    },
+    {
+      "route": "/api/scim/v2/[...path]",
+      "method": "GET",
+      "auth": "scim-secret",
+      "roles": null,
+      "scope": "group",
+      "note": "SCIM 2.0 for the group's identity provider, with the group's own secret. Only people at the group's proved domain, never owners, never another group."
+    },
+    {
+      "route": "/api/scim/v2/[...path]",
+      "method": "PATCH",
+      "auth": "scim-secret",
+      "roles": null,
+      "scope": "group",
+      "note": "SCIM 2.0 for the group's identity provider, with the group's own secret. Only people at the group's proved domain, never owners, never another group."
+    },
+    {
+      "route": "/api/scim/v2/[...path]",
+      "method": "POST",
+      "auth": "scim-secret",
+      "roles": null,
+      "scope": "group",
+      "note": "SCIM 2.0 for the group's identity provider, with the group's own secret. Only people at the group's proved domain, never owners, never another group."
+    },
+    {
+      "route": "/api/scim/v2/[...path]",
+      "method": "PUT",
+      "auth": "scim-secret",
+      "roles": null,
+      "scope": "group",
+      "note": "SCIM 2.0 for the group's identity provider, with the group's own secret. Only people at the group's proved domain, never owners, never another group."
     },
     {
       "route": "/api/sous",

@@ -34,7 +34,7 @@ export const JOBS = {
   proof: { schedule: 'Daily, 4:00 am Pacific', what: 'Records due checkpoints and closes test windows that reached day 28', cron: '0 12 * * *' },
   reverify: { schedule: 'Mondays, 3:00 am Pacific', what: 'Checks average check and turn time against each verified test’s guardrails; a breach reverses it', cron: '0 11 * * 1' },
   billing: { schedule: '2nd of the month, 6:00 am Pacific', what: 'Drafts last month’s invoice for every group from its verified tests', cron: '0 14 2 * *' },
-  cleanup: { schedule: 'Daily, 5:00 am Pacific', what: 'Deletes “try the sample” guests older than 30 days and their sample copies', cron: '0 13 * * *' },
+  cleanup: { schedule: 'Daily, 5:00 am Pacific', what: 'Deletes “try the sample” guests older than 30 days and their sample copies, removes old reset links from the outbox, and clears expired sign-in records', cron: '0 13 * * *' },
   live: { schedule: 'Off until Vercel Pro (then every 5 minutes: add */5 * * * * for /api/cron/live). Today pulls the same data every 5 minutes while it’s open', what: 'Pulls tonight’s Toast covers and 7shifts shifts for every connected room during dinner', cron: null },
   meeting: { schedule: 'Daily, 7:00 am Pacific', what: 'Reminds each room about weekly-meeting actions due tomorrow or overdue, and about the meeting on its day', cron: '0 15 * * *' },
   trends: { schedule: 'Daily, 2:10 am Pacific', what: 'Judges every room’s latest weeks against its control limits and tells the room about a new, unexplained signal', cron: '10 10 * * *' },
@@ -75,7 +75,12 @@ export async function runCleanup(db: Db, now = new Date()) {
   // Save attempts are only replayable for 30 days; finished outbox events are kept as long. Dead ones stay until a person has looked.
   const attempts = await db.delete(inputRequests).where(lt(inputRequests.createdAt, cutoff)).returning({ key: inputRequests.key });
   const worked = await db.delete(events).where(and(eq(events.status, 'done'), lt(events.createdAt, cutoff))).returning({ id: events.id });
-  return { guests: gone.length, orgs: orphans.length, attempts: attempts.length, events: worked.length };
+  // Old reset links out of the outbox (and ended), and expired sign-in records (limits, shared devices, the security log).
+  const { scrubResetSecrets } = await import('./account');
+  const { pruneAuthStore } = await import('./auth-store');
+  const scrubbed = await scrubResetSecrets(db);
+  const authRows = await pruneAuthStore(db, now);
+  return { guests: gone.length, orgs: orphans.length, attempts: attempts.length, events: worked.length, resetLinksRemoved: scrubbed.rows, resetLinksEnded: scrubbed.linksEnded, authRows };
 }
 
 async function record(db: Db, job: JobName, orgId: string | null, trigger: string, fn: () => Promise<unknown>) {

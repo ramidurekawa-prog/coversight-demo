@@ -63,12 +63,17 @@ describe('invites and roles', () => {
     expect(link).toBe(`/join/${token}/`);
     const [row] = await db.select().from(invites);
     expect(row!.tokenHash).not.toContain(token);
-    expect(await peekInvite(db, token)).toEqual({ org: 'Rosewood Restaurant Group (sample)', role: 'gm', rooms: ['berkeley'] });
+    expect(await peekInvite(db, token)).toEqual({ org: 'Rosewood Restaurant Group (sample)', role: 'gm', rooms: ['berkeley'], email: 'gina@example.com' });
     expect((await db.select().from(outbox).where(eq(outbox.kind, 'invite')))[0]!.toAddress).toBe('gina@example.com');
     await expect(acceptInvite(db, 'u2', true, token)).rejects.toThrow(/Create an account/);
+    // Bound to its address: another account can't use it, and the right one must have proved its email.
+    await expect(acceptInvite(db, 'u3', false, token)).rejects.toMatchObject({ reason: 'wrong_account', invited: 'gina@example.com' });
+    await expect(acceptInvite(db, 'u2', false, token)).rejects.toMatchObject({ reason: 'verify_email' });
+    expect(await db.select().from(memberships).where(eq(memberships.userId, 'u2'))).toHaveLength(0);
+    await db.update(users).set({ emailVerified: true }).where(eq(users.id, 'u2'));
     expect(await acceptInvite(db, 'u2', false, token)).toEqual({ orgId });
     await expect(acceptInvite(db, 'u3', false, token)).rejects.toThrow(/expired or was already used/);
-    expect(await peekInvite(db, token)).toBeNull();
+    expect(await peekInvite(db, token)).toEqual({ ended: 'used', org: 'Rosewood Restaurant Group (sample)' });
     const m = (await listMembers(db, owner())).people.find((p) => p.userId === 'u2')!;
     expect(m).toMatchObject({ role: 'gm', rooms: ['berkeley'] });
     // The GM sees only Berkeley.
@@ -83,9 +88,25 @@ describe('invites and roles', () => {
     await expect(createInvite(db, admin, { role: 'owner' })).rejects.toThrow(/Only an owner can invite another owner/);
     await expect(createInvite(db, owner(), { role: 'gm', rooms: [] })).rejects.toThrow(/at least one room/);
     await expect(createInvite(db, owner(), { role: 'gm', rooms: ['paris'] })).rejects.toThrow(/no room 'paris'/);
-    const { invite } = await createInvite(db, admin, { role: 'admin' });
+    // Owners and admins see money: their invite must name the person.
+    await expect(createInvite(db, admin, { role: 'admin' })).rejects.toThrow(/needs the person’s email/);
+    const { invite } = await createInvite(db, admin, { role: 'admin', email: 'new-admin@example.com' });
     await revokeInvite(db, admin, invite.id);
     expect((await listMembers(db, owner())).invites).toEqual([]);
+  });
+
+  it('a link-only GM invite still works for whoever signs in with it', async () => {
+    const { token } = await createInvite(db, owner(), { role: 'floor', rooms: ['oakland'] });
+    expect(await acceptInvite(db, 'u3', false, token)).toEqual({ orgId });
+  });
+
+  it('a revoked or expired invite says which', async () => {
+    const a = await createInvite(db, owner(), { role: 'gm', rooms: ['oakland'] });
+    await revokeInvite(db, owner(), a.invite.id);
+    expect(await peekInvite(db, a.token)).toMatchObject({ ended: 'revoked' });
+    const b = await createInvite(db, owner(), { role: 'gm', rooms: ['oakland'] });
+    await db.update(invites).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(invites.id, b.invite.id));
+    expect(await peekInvite(db, b.token)).toMatchObject({ ended: 'expired' });
   });
 
   it('roles change, the last owner can’t be demoted or removed, and removing keeps the login', async () => {
@@ -104,7 +125,7 @@ describe('invites and roles', () => {
 describe('export and delete', () => {
   it('exports everything the group owns, and nothing secret', async () => {
     await commitInput(db, { orgId, userId: 'u1', roomId: 'oakland', kind: 'waste', rows: [{ item: 'Salmon', qty: 2, reason: 'spoiled' }] });
-    await createInvite(db, owner(), { role: 'admin' });
+    await createInvite(db, owner(), { role: 'admin', email: 'new-admin@example.com' });
     const out = await exportOrg(db, owner());
     expect(out.format).toBe('coversight-export/v2');
     expect(out.rooms.length).toBe(4);

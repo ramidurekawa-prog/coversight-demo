@@ -278,9 +278,10 @@ function Week({ view }) {
   const tone = (st) => (st === 'good' ? s.up : st === 'bad' ? s.down : s.flat);
   const items = [
     { k: 'sales', label: 'Sales', big: cvMoney(Math.round(v.sales.now)), d: signed(v.sales.change), st: v.sales.status },
-    { k: 'food', label: 'Food cost', big: `${(v.food.now * 100).toFixed(1)}%`, d: ptsOf(v.food.change), st: v.food.status },
-    { k: 'labour', label: 'Staff pay', big: `${(v.labour.now * 100).toFixed(1)}%`, d: ptsOf(v.labour.change), st: v.labour.status },
-    { k: 'kept', label: 'Left after food & staff', big: cvMoney(Math.round(v.kept.now)), d: signed(v.kept.change), st: v.kept.status },
+    /* A line the data doesn't hold shows a dash and what it needs, never 0.0% or $0. */
+    v.food ? { k: 'food', label: 'Food cost', big: `${(v.food.now * 100).toFixed(1)}%`, d: ptsOf(v.food.change), st: v.food.status } : { k: 'food', label: 'Food cost', big: '—', d: 'needs recipe costs', st: 'flat' },
+    v.labour ? { k: 'labour', label: 'Staff pay', big: `${(v.labour.now * 100).toFixed(1)}%`, d: ptsOf(v.labour.change), st: v.labour.status } : { k: 'labour', label: 'Staff pay', big: '—', d: 'needs labor cost', st: 'flat' },
+    v.kept ? { k: 'kept', label: 'Left after food & staff', big: cvMoney(Math.round(v.kept.now)), d: signed(v.kept.change), st: v.kept.status } : { k: 'kept', label: 'Left after food & staff', big: '—', d: 'needs both costs', st: 'flat' },
   ];
   return (
     <section className={s.week} aria-label={`The week of ${v.period}`}>

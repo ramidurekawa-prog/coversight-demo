@@ -8,6 +8,7 @@ import { CV_FOLDED, CV_NAV, CV_PAGES, CV_ROLES, CV_SETTINGS, familyOf, GROUP_PAG
 import { Button, Icon } from './kit';
 import { ApprovalModal, Claim, cvApproval, CV_CLAIM, CV_D, CV_LOCS, CvCtx, DerivDrawer, Pill } from './screens/core';
 import { engine, useEngine } from './engine';
+import { AccountMenu } from './account-menu';
 import { useClock } from './clock';
 import { onOwnData, provenance } from '../lib/data/own';
 import { CV_PAGE_DEPS } from './screens/extra';
@@ -304,7 +305,8 @@ function TopBar({ page, loc, onLoc, role, onRole, go, onMenu, onAsk, tools }) {
           <i /><span className="cv-wl">{CV_D.staleCount} source{CV_D.staleCount === 1 ? ' needs' : 's need'} updating</span><span className="cv-ws" aria-hidden="true">{CV_D.staleCount}</span>
         </button>
       )}
-      {CV_D.staleCount === 0 && !CV_D.room?.blank && (
+      {/* Not for a restaurant still filling in its first week: one typed day is not "data up to date". */}
+      {CV_D.staleCount === 0 && !CV_D.room?.blank && !(CV_D.room?.ownBase && !CV_D.week?.netKnown) && (
         <span className="cv-fresh cv-hide-sm" title="Every connected source has reported on time.">
           <i aria-hidden="true" />Data up to date
         </span>
@@ -412,7 +414,7 @@ function AccountControls() {
     <span className="cv-row nowrap" style={{ gap: 4 }}>
       {eng.saving && <span className="cv-xs cv-faint cv-hide-sm">Saving…</span>}
       <Bell />
-      <Button size="sm" variant="ghost" icon="LogOut" onClick={() => engine.signOut()} aria-label="Sign out" title="Sign out" />
+      <AccountMenu />
     </span>
   );
 }
@@ -522,7 +524,7 @@ function AppShell({ children }) {
   // Restore a viewer's room and inputs before first paint; the inline head
   // script hides the sample room until this has run, so nothing flashes.
   React.useLayoutEffect(() => {
-    engine.hydrate().finally(() => document.documentElement.classList.remove('cv-pending'));
+    engine.hydrate().finally(() => document.documentElement.classList.remove('cv-pending', 'cv-slow'));
   }, []);
 
   // Each screen opens at the top, like a new page.
@@ -650,7 +652,8 @@ function AppShell({ children }) {
           eng={eng}
           onClose={() => setApproval(null)}
           onConfirm={(id) => {
-            engine.act('approvals', { ...(engine.saved('approvals') || {}), [id]: { at: new Date().toISOString() } }, { summary: `${cvApproval(id).title}: approved` });
+            // Refused when this screen's last refresh failed: nothing is approved, the reason shows as a notice and the data reloads.
+            if (engine.act('approvals', { ...(engine.saved('approvals') || {}), [id]: { at: new Date().toISOString() } }, { summary: `${cvApproval(id).title}: approved` }) === false) return false;
             approval.onOk && approval.onOk();
             void engine.createTask(id, cvApproval(id));
             showToast(`${cvApproval(id).title}: approved. The steps are on Today under "Being handled".`);

@@ -13,6 +13,9 @@ import s from './portfolio.module.css';
 
 const PREFS = 'cv-portfolio-view';
 const DEFAULTS = { period: 'week', comparison: 'own', show: 'all', table: false };
+/* A steady room whose contribution can't be counted yet is "not enough data", never "in the green" (roomMark). */
+const NOT_YET = { tone: 'neutral', icon: 'Minus', label: 'Not enough data yet' };
+const tierOf = (r) => (roomMark(r) === 'none' ? NOT_YET : TIER[r.priority.tier]);
 const TIER = { urgent: { tone: 'bad', icon: 'Siren', label: 'Needs you' }, watch: { tone: 'warn', icon: 'TriangleAlert', label: 'Worth a look' }, steady: { tone: 'good', icon: 'ShieldCheck', label: 'In the green' } };
 const pct = (x) => (x == null ? '—' : `${(x * 100).toFixed(1)}%`);
 
@@ -140,7 +143,7 @@ function CvPortfolio() {
         {!prefs.table ? (
           <div className={s.locs}>
             {tiles.map((r) => {
-              const T = TIER[r.priority.tier], m = r.money;
+              const T = tierOf(r), m = r.money;
               const rep = locationReport(r, open.filter((x) => x.roomId === r.id), { badges: badges[r.id] || [] });
               return (
                 <article key={r.id} className={`${s.loc} ${s[r.priority.tier]}`} aria-labelledby={`loc-${r.id}`}>
@@ -219,7 +222,7 @@ function CvPortfolio() {
           <span className={s.big}>{con.value == null ? '—' : cvMoney(Math.round(con.value))}</span>
           <div className={s.kpiFoot}>
             {gc && <Delta c={gc} />}
-            <span className={s.kpiNote}>{con.value == null ? 'Needs a full week of sales and payroll' : `after food & labor · ${t.counted === n ? (one ? 'your room' : `all ${n}`) : `${t.counted} of ${n} rooms`}`}</span>
+            <span className={s.kpiNote}>{con.value == null ? (rooms[0]?.money?.limitations?.[0] ?? 'Needs a full week of sales and payroll') : `after food & labor · ${t.counted === n ? (one ? 'your room' : `all ${n}`) : `${t.counted} of ${n} rooms`}`}</span>
           </div>
           {t.series.some(Boolean) && <Spark values={t.series.map((p) => p?.contribution ?? null)} label="Group contribution, last 12 weeks" />}
         </div>}
@@ -235,8 +238,8 @@ function CvPortfolio() {
         {one && <div className={s.kpi}>
           <div className={s.kpiHead}><span>Open items</span></div>
           <span className={s.big}>{one ? open.length : t.attention}{!one && <small> of {n}</small>}</span>
-          <div className={s.dots} aria-label={rooms.map((r) => `${r.short}: ${TIER[r.priority.tier].label}`).join(', ')}>
-            {ranked.map((r) => <span key={r.id} className={`${s.dot} ${s[r.priority.tier]}`} title={`${r.short}: ${TIER[r.priority.tier].label}`}><Icon name={TIER[r.priority.tier].icon} size={12} />{r.short}</span>)}
+          <div className={s.dots} aria-label={rooms.map((r) => `${r.short}: ${tierOf(r).label}`).join(', ')}>
+            {ranked.map((r) => <span key={r.id} className={`${s.dot} ${s[r.priority.tier]}`} title={`${r.short}: ${tierOf(r).label}`}><Icon name={tierOf(r).icon} size={12} />{r.short}</span>)}
           </div>
         </div>}
         <div className={s.kpi}>
@@ -245,7 +248,7 @@ function CvPortfolio() {
           <div className={s.cover} role="img" aria-label={`${t.coverage.complete} of ${n} rooms with complete data`}>
             {rooms.map((r) => <span key={r.id} className={r.counted ? s.covOk : r.state === 'sample' ? s.covSample : s.covBad} title={`${r.short}: ${r.counted ? 'complete' : r.state === 'sample' ? 'sample numbers' : r.state === 'offline' ? 'offline' : 'incomplete'}`} />)}
           </div>
-          <span className={s.kpiNote}>{[t.coverage.sample && `${t.coverage.sample} sample`, t.coverage.offline && `${t.coverage.offline} offline`, t.coverage.stale && `${t.coverage.stale} stale`].filter(Boolean).join(' · ') || (feedsLate ? `This week’s numbers are in · ${feedsLate} feed${feedsLate === 1 ? ' needs' : 's need'} updating` : 'Every room complete')}</span>
+          <span className={s.kpiNote}>{[t.coverage.sample && `${t.coverage.sample} sample`, t.coverage.offline && `${t.coverage.offline} offline`, t.coverage.stale && `${t.coverage.stale} stale`].filter(Boolean).join(' · ') || (feedsLate ? `This week’s numbers are in · ${feedsLate} feed${feedsLate === 1 ? ' needs' : 's need'} updating` : t.coverage.complete < n ? (one ? 'Not complete yet' : `${n - t.coverage.complete} not complete yet`) : 'Every room complete')}</span>
         </div>
       </div>
 
