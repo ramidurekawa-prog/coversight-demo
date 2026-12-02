@@ -94,6 +94,11 @@ describe('Lever Check names the week it compared with', () => {
     expect(text(d)).not.toMatch(/normal week/);
   });
 
+  it('the page header reads the same comparison, never a typed phrase', () => {
+    expect(src('components/screens/pages/summary.jsx')).toMatch(/compared with \{v\.normal\}/);
+    expect(src('components/screens/pages/summary.jsx')).not.toMatch(/normal week/);
+  });
+
   it('the sample, with matched weeks, still compares with a normal week', () => {
     const ds = buildSeed();
     const d = deriveRoom(ds, 'oakland');

@@ -285,7 +285,7 @@ function Week({ view }) {
   ];
   return (
     <section className={s.week} aria-label={`The week of ${v.period}`}>
-      <span className={s.weekLabel}>This week <span className={s.faint}>compared with a normal week</span></span>
+      <span className={s.weekLabel}>This week <span className={s.faint}>compared with {v.normal}</span></span>
       {items.map((t) => (
         <div key={t.k} className={s.weekItem}>
           <span className={s.weekName}>{t.label}</span>
