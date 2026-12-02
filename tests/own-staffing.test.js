@@ -9,8 +9,11 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { tileData } from '../components/screens/pages/today.parts.jsx';
+import { tonightPlan } from '../components/screens/week.jsx';
+import { deriveRoom } from '../lib/data/model.js';
+import { buildSeed } from '../lib/data/seed.js';
 import { SCHEMAS, replaceCopy } from '../lib/data/ingest.js';
-import { kindStatus, sourceOf } from '../lib/data/page/inputs.js';
+import { extraChecks, kindStatus, sourceOf } from '../lib/data/page/inputs.js';
 import { servicePlan, typedServiceDays } from '../lib/data/page/service.js';
 import { staffingCards, staffingDecision, staffingReadiness } from '../lib/data/page/staffing.js';
 import { DAYS, ownRoom } from './helpers/own-rooms.js';
@@ -124,5 +127,75 @@ describe('Data page rows on a room on its own data', () => {
 
   it('the save review does not talk about sample rows to a real group', () => {
     expect(readFileSync(new URL('../components/screens/pages/inputs-editor.jsx', import.meta.url), 'utf8')).toMatch(/CV_D\.room\.ownBase \? 'Off: these rows are added/);
+  });
+});
+
+// Release record F58: Labor showed "No hourly data" for every day, and
+// "Sample restaurant group", after a restaurant typed its schedule and its
+// guests by hour.
+describe('Labor on a room with typed guests by hour', () => {
+  it('plans a weekday from the typed hours, the same hours Service reads', () => {
+    const r = room({ services: services(10) });
+    const plan = tonightPlan(r, 'Tue');
+    expect(plan.hours.map((h) => h.hour)).toEqual(servicePlan(r, 'Tue', null, 'dinner').hours.map((h) => h.hour));
+    expect(plan.hours.every((h) => h.weeks === 10)).toBe(true);
+    expect(tonightPlan(r, 'Wed')).toBeNull();
+    expect(tonightPlan(room({}), 'Tue')).toBeNull();
+  });
+
+  // Release record F60: Labor sized servers to a typical week and Service to the busiest one,
+  // so one Tuesday could read "Matches demand" on Labor and "Add 1 server" on Service.
+  it('needs the same servers each hour as Service does, on typed hours and on Toast hours', () => {
+    const busy = services(10).map((h, i) => (i < DINNER.length ? { ...h, covers: h.covers * 2 } : h));
+    const toast = deriveRoom(buildSeed(), 'oakland').room;
+    for (const [r, days] of [[room({ services: busy }), ['Tue']], [toast, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']]]) {
+      for (const day of days) {
+        const plan = tonightPlan(r, day);
+        if (!plan) continue;
+        const svc = { lunch: servicePlan(r, day, null, 'lunch'), dinner: servicePlan(r, day, null, 'dinner') };
+        let seen = 0;
+        for (const h of plan.hours) {
+          const s = svc[h.hour >= 16 ? 'dinner' : 'lunch']?.hours.find((x) => x.hour === h.hour);
+          if (!s) continue;
+          seen++;
+          expect([day, h.hour, h.need]).toEqual([day, h.hour, s.need]);
+        }
+        expect(seen).toBeGreaterThan(0);
+      }
+    }
+    // One doubled week must raise what Labor needs (the busiest week, not the average).
+    const flat = tonightPlan(room({ services: services(10) }), 'Tue'), peak = tonightPlan(room({ services: busy }), 'Tue');
+    expect(Math.max(...peak.hours.map((h) => h.need))).toBeGreaterThan(Math.max(...flat.hours.map((h) => h.need)));
+  });
+
+  it('never invents a pay rate: unknown without rates, the schedule’s own server rates with them', () => {
+    expect(tonightPlan(room({ services: services(10) }), 'Tue').wage).toBeNull();
+    const paid = room({ services: services(10), shifts: [{ date: TODAY, role: 'Server', start: '17:00', end: '22:00', name: 'Ana', rate: 18 }, { date: TODAY, role: 'Server', start: '17:00', end: '22:00', name: 'Ben', rate: 20 }, { date: TODAY, role: 'Cook', start: '15:00', end: '22:00', name: 'Cy', rate: 30 }] });
+    expect(tonightPlan(paid, 'Tue').wage).toBe(19);
+  });
+
+  it('the sample still reads its own hours', () => {
+    const sample = deriveRoom(buildSeed(), 'oakland').room;
+    expect(sample.serviceOwn).toBeUndefined();
+    const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((x) => tonightPlan(sample, x)).filter(Boolean);
+    for (const p of days) expect(p.wage).toBe(sample.levers?.wage ?? 18);
+  });
+
+  it('the page treats a room on its own data as its own, and never as the sample or as Toast', () => {
+    const s = readFileSync(new URL('../components/screens/pages/labour.jsx', import.meta.url), 'utf8');
+    expect(s).toMatch(/const onOwn = \(room\) => !!\(room\.fromToast \|\| room\.ownBase\)/);
+    expect(s).toMatch(/own = onOwn\(room\)/);
+    expect(s).toMatch(/byHand \? 'From the guests by hour and schedule you entered on the Data page\.'/);
+  });
+});
+
+// Release record F44: the save review named a week by a raw date
+// ("the week of 2026-11-25").
+describe('the save review for a few typed days', () => {
+  it('names the week in plain words', () => {
+    const rows = ['24', '25', '26'].map((d) => ({ date: `2026-11-${d}`, sales: 5000 }));
+    const notes = extraChecks('days', rows, ownRoom({}).room).map((n) => n.msg).join(' ');
+    expect(notes).toMatch(/3 of 7 days are in for the week starting Nov 20\./);
+    expect(notes).not.toMatch(/\d{4}-\d{2}-\d{2}/);
   });
 });
