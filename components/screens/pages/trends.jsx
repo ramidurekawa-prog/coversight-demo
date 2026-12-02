@@ -878,7 +878,7 @@ function RoomView({ t, notes, setNotes, server }) {
         <summary><Icon name="ChevronDown" size={16} className={s.chev} />About this data</summary>
         <div className={s.about}>
           <dl className={s.facts}>
-            <dt>Source</dt><dd>{t.w.own ? 'Your Toast data, your own weeks only' : 'The sample group'}</dd>
+            <dt>Source</dt><dd>{t.w.own ? (CV_D.room.fromToast ? 'Your Toast data, your own weeks only' : 'Your data, as entered') : CV_D.room.ownBase ? 'Your data, as entered' : 'The sample group'}</dd>
             <dt>Data through</dt><dd>{shortDate(dataThrough || t.rows[n - 1]?.iso)}</dd>
             <dt>Usual range</dt><dd>{x.lim ? `Average ± 3 standard deviations of ${x.lim.n} baseline weeks${x.lim.limited ? ' (limited history)' : ''}` : 'Not enough weeks yet'}</dd>
             <dt>Flagged when</dt><dd>A week leaves its usual range, or {RUN} weeks in a row sit on one side of the average. Holiday and no-sales weeks are never flagged.</dd>
@@ -921,7 +921,7 @@ function CvTrends() {
   };
   return (
     <div className={`cv-page wide ${s.page}`}>
-      <PageHead over={`Trends · ${own ? 'your Toast data' : 'sample data'} through ${shortDate(last?.iso)}`}
+      <PageHead over={`Trends · ${own ? 'your Toast data' : CV_D.room.ownBase ? 'your data' : 'sample data'} through ${shortDate(last?.iso)}`}
         q="How your business is trending, and why"
         sub="What Coversight has added, what's driving your numbers, and what Covercast sees coming."
         right={<Button variant="secondary" size="sm" icon="Download" onClick={exportCsv}>CSV</Button>} />

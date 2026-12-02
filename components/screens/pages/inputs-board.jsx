@@ -12,7 +12,7 @@ export function boardRows(links, history) {
     const schema = SCHEMAS[kind];
     const entry = CV_D.inputs[kind];
     const feed = schema.feed ? CV_D.feeds.find((f) => f.name === schema.feed) : null;
-    const src = sourceOf({ entry, feed, linked: linkedKinds.has(kind) });
+    const src = sourceOf({ entry, feed, linked: linkedKinds.has(kind), own: !!CV_D.room.ownBase, kind });
     const last = history.find((e) => e.kind === kind && e.room === CV_D.id && e.current);
     return { kind, schema, entry, feed, src, last };
   });

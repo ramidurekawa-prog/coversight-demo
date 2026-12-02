@@ -62,10 +62,15 @@ function CvControls() {
   const tp = k && lead !== 'postVoid' ? talkingPoints(k, lead, LT) : null;
 
   const own = ownExceptionSeries();
-  const series = own ? own.series : exceptionSeries();
-  const labels = own ? own.labels : EXC_LABELS;
-  const lim = controlLimits(series);
-  const last = series[series.length - 1];
+  /* A room on its own typed data has a weekly share only for the weeks that hold both sales and exceptions:
+     with fewer than two there is no chart and no limit, and the detail says so (it used to throw). */
+  const typed = !own && !!CV_D.room.ownBase;
+  const rows13 = CV_D.hist.rows.slice(-13).filter((r) => !typed || Number.isFinite(r.excPct));
+  const series = own ? own.series : typed ? rows13.map((r) => r.excPct) : exceptionSeries();
+  const labels = own ? own.labels : typed ? rows13.map((r) => r.label) : EXC_LABELS;
+  const charted = series.length >= 2 && series.every((v) => Number.isFinite(v));
+  const lim = charted ? controlLimits(series) : { mean: null, ucl: null, lcl: null };
+  const last = charted ? series[series.length - 1] : null;
 
   const title = S.signalCount ? (lever?.bad?.text ?? 'Someone gives away too much') : 'No one gives away too much';
   const email = () => { if (eng.mode === 'server') engine.draftEmail({ kind: 'gm-note', subject: tp.subject, body: tp.body }).catch(() => null); setSent(true); window.location.href = `mailto:?subject=${encodeURIComponent(tp.subject)}&body=${encodeURIComponent(tp.body)}`; };
@@ -88,8 +93,9 @@ function CvControls() {
       detailHint="The whole room week by week, every person, how limits work">
       <div>
         <h4 className={s.whyH}>All giveaways as a share of sales, {series.length} weeks{own ? ' (your Toast data)' : ''}</h4>
-        <ControlChart series={series} mean={lim.mean} ucl={lim.ucl} lcl={lim.lcl} labels={labels} />
-        <span className={s.small}>{last > lim.ucl ? <>The room is above its usual range at {last.toFixed(1)}% last week.</> : <>The room is inside its usual range: {last.toFixed(1)}% last week, {cvMoney(Math.round(S.weekTotal))} of {cvMoney(Math.round(CV_D.week.net))}.</>}</span>
+        {!charted && <span className={s.small}>The week-by-week share shows once two weeks hold both your sales and your register exceptions. The per-person limits use what you entered.</span>}
+        {charted && <ControlChart series={series} mean={lim.mean} ucl={lim.ucl} lcl={lim.lcl} labels={labels} />}
+        {charted && <span className={s.small}>{last > lim.ucl ? <>The room is above its usual range at {last.toFixed(1)}% last week.</> : <>The room is inside its usual range: {last.toFixed(1)}% last week, {cvMoney(Math.round(S.weekTotal))} of {cvMoney(Math.round(CV_D.week.net))}.</>}</span>}
       </div>
       <div className="cv-tablewrap" tabIndex={0} role="group" aria-label="Scrollable table" style={{ maxHeight: 420, overflowY: 'auto' }}>
         <table className="cv-table">

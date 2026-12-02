@@ -41,6 +41,9 @@ function useLocalNow(tz) {
  * server re-checks an approval with: the room, its fences, its tasks, its
  * saved inputs and (unless the history is typed by hand) Covercast.
  */
+/* One object for "this room has no entries": a fresh {} on every render made every effect and memo that depends on the entries run again each time (an endless redraw on a room with no data yet). */
+const NO_ENTRIES = Object.freeze({});
+
 export function useStaffingInputs() {
   const eng = useEngine();
   const room = CV_D.room;
@@ -49,7 +52,7 @@ export function useStaffingInputs() {
   const cc = useCovercast(room, CV_D.id, eng.mode === 'server', wantsCast);
   const clock = useLocalNow(room.tz);
   const tasks = (eng.tasks || []).filter((t) => t.roomId === CV_D.id);
-  const entries = eng.inputs?.[CV_D.id] || {};
+  const entries = eng.inputs?.[CV_D.id] || NO_ENTRIES;
   // The manager's own changes to the guests expected (a large party, an event): the call is worked out on them.
   const [adjust] = useSaved('staffing.adjust', null);
   return { room, fences, cc: wantsCast ? cc : null, tasks, entries, adjust, today: clock.date, nowMin: clock.minutes };
@@ -285,7 +288,7 @@ export function StaffingEvidence({ dec }) {
         <dt>Forecast</dt>
         <dd>{f.covers} guests{f.low != null ? `, likely ${f.low}–${f.high}` : f.high ? `, up to ${f.high} on the busiest recent ${dec.label.toLowerCase()}` : ''} · {f.hours}{f.original ? ` · ${f.original.covers} before your change` : ''}</dd>
         <dt>From</dt>
-        <dd>{f.engine ? `Covercast on ${SRC[f.source].toLowerCase()}` : SRC[f.source]} · {f.weeks} past {dec.day} {dec.label.toLowerCase()}s · {f.rate} guests a server an hour</dd>
+        <dd>{f.engine ? `Covercast on ${SRC[f.source].toLowerCase()}` : SRC[f.source]} · {f.weeks} past {dec.day} {dec.label.toLowerCase() === 'lunch' ? 'lunches' : `${dec.label.toLowerCase()}s`} · {f.rate} guests a server an hour</dd>
         <dt>Schedule</dt>
         <dd>{dec.schedule.servers} server shift{dec.schedule.servers === 1 ? '' : 's'} on {shortDate(dec.date)}{dec.schedule.savedLabel ? ` · saved ${dec.schedule.savedLabel}` : ''}{dec.schedule.source === 'sample' ? ' · sample schedule' : ''}</dd>
         {e && <><dt>{e.cost ? 'Cost' : 'Estimate'}</dt><dd className={s.money}><b>{usd(e.cents)}</b> {e.cost ? 'more labor' : 'less labor'} · {e.minutes} min × {usd(e.rateCents)}/hr ({e.rateLabel}) <Claim k="est" label={e.cost ? 'Estimated cost' : 'Estimated, before offsets'} /></dd></>}

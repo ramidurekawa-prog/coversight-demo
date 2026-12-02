@@ -3,13 +3,15 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { densify } from '../lib/data/dense.js';
 import { parseCSV } from '../lib/data/ingest.js';
+import { typedDay, withTyped, weekdayBaseline } from '../lib/data/page/daily.js';
 import { addDays, buildDaily, businessDay, calendar, change, COMPARISONS, compareDay, csvCell, daypartError, dayparts, daysCsv, daysFromExports, DEFAULT_DAYPARTS, explainDay, fromSample, heatGrid, lastYear, months, rangeTotals, ratio, summarizeDays } from '../lib/data/page/daily.js';
 import { mapToastDay } from '../lib/data/toast-api.js';
 import { detectToastFile, parseToastDate, readToastExports } from '../lib/data/toast.js';
 import { SEED } from '../lib/data/seed.js';
 import type { Db } from '../server/db/client';
 import { auditLog, dailyDays, posDays, users } from '../server/db/schema';
-import { createSampleOrg } from '../server/org';
+import { commitInput, createSampleOrg } from '../server/org';
+import { createOwnOrg } from '../server/team';
 import { buildFromSync, businessDayEnd, DAILY, loadDaily, loadDay, removeUploadedDays, saveNote, saveUploadedDays } from '../server/page/daily';
 import { freshDb } from './helpers/db';
 import { ordersFor, timeFor } from './helpers/fake-toast';
@@ -359,5 +361,59 @@ describe('daily backend', () => {
     await expect(saveNote(db, owner(), { roomId: 'oakland', day: '2026-10-24', text: 'x'.repeat(300) })).rejects.toThrow(/at most 280/);
     await expect(saveNote(db, owner(), { roomId: 'oakland', day: 'yesterday', text: 'x' })).rejects.toThrow(/invalid note/);
     expect((await saveNote(db, owner(), { roomId: 'oakland', day: '2026-10-24', text: '' })).notes).toEqual({});
+  });
+});
+
+// Days typed on the Data page (release record F43): a restaurant with no Toast
+// saw "No days yet" on Day by day after typing its days. They show now, as
+// what they are. These fail if typed days stop showing, replace a Toast day,
+// leak into the sample, or if a missing guest count turns into a number.
+describe('days typed on the Data page', () => {
+  const T = (date: string, sales: number, covers?: number, labor?: number) => ({ date, sales, ...(covers == null ? {} : { covers }), ...(labor == null ? {} : { labor_cost: labor }) });
+
+  it('a typed day holds what was typed and nothing else', () => {
+    expect(typedDay(T('2026-11-24', 5000, 120, 1400))).toMatchObject({ day: '2026-11-24', source: 'typed', net: 5000, covers: 120, labour: 1400, orders: null, discounts: null, gross: null, hours: [], dishes: {} });
+    expect(typedDay(T('2026-11-24', 5000))).toMatchObject({ covers: null, labour: null });
+    expect(typedDay({ date: 'yesterday', sales: 10 })).toBeNull();
+    expect(typedDay({ date: '2026-11-24', sales: '' })).toBeNull();
+  });
+
+  it('a day Toast holds is never replaced by a typed one', () => {
+    const stored = [{ day: '2026-11-24', source: 'toast-api', net: 4321 }];
+    const all = withTyped(stored, [T('2026-11-24', 5000), T('2026-11-25', 6000)]);
+    expect(all.map((d: any) => [d.day, d.source, d.net])).toEqual([['2026-11-24', 'toast-api', 4321], ['2026-11-25', 'typed', 6000]]);
+  });
+
+  it('a missing guest count is unknown, never zero, in every total', () => {
+    const view = buildDaily(withTyped([], [T('2026-11-17', 5000, 100), T('2026-11-23', 4000, 100), T('2026-11-24', 6000)]))!;
+    const last = view.days.at(-1)!;
+    expect(last).toMatchObject({ covers: null, check: null, orders: null, discounts: null });
+    const t = rangeTotals(view.days, 8);
+    expect(t.net).toBe(15000);
+    expect(t.covers).toBeNull(); // one day has no count: the total is not known
+    expect(t.check).toBe(45); // $9,000 over the 200 guests that were counted; the uncounted day stays out
+    const m = months(view.days)[0]!;
+    expect(m).toMatchObject({ net: 15000, covers: null, discounts: null, orders: null });
+    const base = compareDay(view.days, '2026-11-24', 'prev')!;
+    expect(explainDay(last, base)).toMatchObject({ coversEffect: null, checkEffect: null });
+    expect(weekdayBaseline(view.days, '2026-12-01', 1)).toMatchObject({ covers: null });
+    expect(JSON.stringify([t, m])).not.toMatch(/NaN/);
+  });
+
+  it('shows on Day by day for a group on its own data, marked as typed', async () => {
+    const mine = await createOwnOrg(db, 'u1', { name: 'Harbor Hospitality', rooms: [{ name: 'Harbor Grill', seats: 90 }] }, { blank: true });
+    const v = { orgId: mine.id, userId: 'u1', role: 'owner' as const, rooms: null };
+    expect((await loadDaily(db, v, 'harbor-grill')).view).toBeNull();
+    await commitInput(db, { orgId: mine.id, userId: 'u1', roomId: 'harbor-grill', kind: 'days', rows: [T('2026-11-24', 5000, 120, 1400), T('2026-11-25', 6000)] });
+    const r = await loadDaily(db, v, 'harbor-grill');
+    expect(r.view!.days.map((d: any) => [d.iso, d.source, d.net, d.covers])).toEqual([['2026-11-24', 'typed', 5000, 120], ['2026-11-25', 'typed', 6000, null]]);
+    expect(r.provenance).toMatchObject({ typed: 2, synced: 0, uploaded: 0, first: '2026-11-24', last: '2026-11-25', dataThrough: '2026-11-25' });
+    expect(await loadDay(db, v, 'harbor-grill', '2026-11-24')).toMatchObject({ held: true, source: 'typed', dishes: {}, checks: null, checksKept: false });
+    expect(await loadDay(db, v, 'harbor-grill', '2026-11-20')).toMatchObject({ held: false });
+  });
+
+  it('a copy of the sample keeps its own Day by day when a day is typed', async () => {
+    await commitInput(db, { orgId, userId: 'u1', roomId: 'oakland', kind: 'days', rows: [T('2026-11-24', 5000, 120)] });
+    expect((await loadDaily(db, owner(), 'oakland')).view).toBeNull();
   });
 });
