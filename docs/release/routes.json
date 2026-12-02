@@ -322,6 +322,36 @@
       "note": "Changes the group's sign-in rules. Refuses a rule the owner doesn't meet themselves, and company-only without a proved domain."
     },
     {
+      "route": "/api/org/security",
+      "method": "POST",
+      "auth": "session",
+      "roles": [
+        "owner"
+      ],
+      "scope": "group",
+      "note": "An owner resets a member's two-step sign-in: needs a recent sign-in, never themselves, never someone who runs another group. The member is signed out and told by account mail."
+    },
+    {
+      "route": "/api/org/scim",
+      "method": "GET",
+      "auth": "session",
+      "roles": [
+        "owner"
+      ],
+      "scope": "group",
+      "note": "Whether the identity provider may add and remove people, since when and how many it manages. Never the secret."
+    },
+    {
+      "route": "/api/org/scim",
+      "method": "POST",
+      "auth": "session",
+      "roles": [
+        "owner"
+      ],
+      "scope": "group",
+      "note": "Makes or replaces the provider's secret (returned once, stored hashed; needs a recent sign-in and a proved domain) or turns it off."
+    },
+    {
       "route": "/api/org/sso",
       "method": "POST",
       "auth": "session",
@@ -519,6 +549,46 @@
       "auth": "session",
       "roles": "any",
       "scope": "rooms"
+    },
+    {
+      "route": "/api/scim/v2/[...path]",
+      "method": "DELETE",
+      "auth": "scim-secret",
+      "roles": null,
+      "scope": "group",
+      "note": "SCIM 2.0 for the group's identity provider, with the group's own secret. Only people at the group's proved domain, never owners, never another group."
+    },
+    {
+      "route": "/api/scim/v2/[...path]",
+      "method": "GET",
+      "auth": "scim-secret",
+      "roles": null,
+      "scope": "group",
+      "note": "SCIM 2.0 for the group's identity provider, with the group's own secret. Only people at the group's proved domain, never owners, never another group."
+    },
+    {
+      "route": "/api/scim/v2/[...path]",
+      "method": "PATCH",
+      "auth": "scim-secret",
+      "roles": null,
+      "scope": "group",
+      "note": "SCIM 2.0 for the group's identity provider, with the group's own secret. Only people at the group's proved domain, never owners, never another group."
+    },
+    {
+      "route": "/api/scim/v2/[...path]",
+      "method": "POST",
+      "auth": "scim-secret",
+      "roles": null,
+      "scope": "group",
+      "note": "SCIM 2.0 for the group's identity provider, with the group's own secret. Only people at the group's proved domain, never owners, never another group."
+    },
+    {
+      "route": "/api/scim/v2/[...path]",
+      "method": "PUT",
+      "auth": "scim-secret",
+      "roles": null,
+      "scope": "group",
+      "note": "SCIM 2.0 for the group's identity provider, with the group's own secret. Only people at the group's proved domain, never owners, never another group."
     },
     {
       "route": "/api/sous",

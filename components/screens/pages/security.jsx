@@ -24,8 +24,10 @@ const EVENT = {
   'two-step.on': 'Two-step turned on', 'two-step.off': 'Two-step turned off', 'two-step.passed': 'Second step passed', 'two-step.failed': 'Second step failed', 'backup-codes.new': 'New backup codes made',
   'passkey.added': 'Passkey added', 'passkey.removed': 'Passkey removed', 'sso.added': 'Company sign-in added', 'sso.verified': 'Company domain proved', 'sso.removed': 'Company sign-in removed',
   'sso.joined': 'Joined through company sign-in', 'policy.changed': 'Sign-in rules changed', 'session.policy-ended': 'Session ended by group rule',
+  'two-step.reset': 'Two-step reset by an owner', 'scim.on': 'Automatic adding and removing turned on', 'scim.off': 'Automatic adding and removing turned off',
+  'scim.added': 'Added by your identity provider', 'scim.removed': 'Removed by your identity provider', 'scim.refused': 'Identity provider refused: owners are managed here',
 };
-const BAD = new Set(['sign-in.failed', 'two-step.failed', 'recovery.held', 'code.held', 'invite.refused']);
+const BAD = new Set(['sign-in.failed', 'two-step.failed', 'recovery.held', 'code.held', 'invite.refused', 'scim.refused']);
 const HOURS = { 8: '8 hours', 12: '12 hours', 24: '1 day', 168: '7 days', 720: '30 days' };
 const field = { height: 40, padding: '0 12px', borderRadius: 'var(--r-ctl)', border: '1px solid var(--border-strong)', background: 'var(--surface)', color: 'var(--fg-1)', font: 'inherit', fontSize: 'var(--text-sm)', minWidth: 0 };
 const row = { gap: 12, padding: '12px 0', borderTop: '1px solid var(--border)' };
@@ -231,6 +233,21 @@ function Mine({ me, reload }) {
 
 /* ----------------------------------------------------------- the group */
 
+/* A value to paste somewhere else: select-on-focus and a copy button. */
+function Copyable({ label, value }) {
+  const cv = useCv();
+  const copy = () => { try { navigator.clipboard.writeText(value); cv.toast('Copied.'); } catch { /* select it instead */ } };
+  return (
+    <label className="cv-col" style={{ gap: 4 }}>
+      <span className="cv-xs" style={{ fontWeight: 600 }}>{label}</span>
+      <span className="cv-row nowrap" style={{ gap: 6 }}>
+        <input readOnly style={{ ...field, flex: 1 }} value={value} onFocus={(e) => e.target.select()} />
+        <Button size="sm" variant="secondary" icon="Copy" onClick={copy} aria-label={`Copy ${label}`} />
+      </span>
+    </label>
+  );
+}
+
 function CompanySignIn({ org, reload }) {
   const cv = useCv();
   const [form, setForm] = React.useState(null);
@@ -256,16 +273,6 @@ function CompanySignIn({ org, reload }) {
     if (r) { setDetails((x) => ({ ...x, [providerId]: r })); cv.toast('Domain proved. Company sign-in is live.'); reload(); }
   };
   const remove = async (providerId) => { if (await run(`r-${providerId}`, { action: 'remove', providerId })) reload(); };
-  const copy = (text) => { try { navigator.clipboard.writeText(text); cv.toast('Copied.'); } catch { /* select it instead */ } };
-  const Copyable = ({ label, value }) => (
-    <label className="cv-col" style={{ gap: 4 }}>
-      <span className="cv-xs" style={{ fontWeight: 600 }}>{label}</span>
-      <span className="cv-row nowrap" style={{ gap: 6 }}>
-        <input readOnly style={{ ...field, flex: 1 }} value={value} onFocus={(e) => e.target.select()} />
-        <Button size="sm" variant="secondary" icon="Copy" onClick={() => copy(value)} aria-label={`Copy ${label}`} />
-      </span>
-    </label>
-  );
   return (
     <Card id="sec-sso" title="Company sign-in" right={<Pill tone={org.providers.some((p) => p.verified) ? 'good' : 'neutral'} icon="Building2">{org.providers.some((p) => p.verified) ? 'Live' : org.providers.length ? 'Waiting on DNS' : 'Not set up'}</Pill>}>
       <span className="cv-small cv-muted">Let everyone at your company email domain sign in with the accounts you already manage (Okta, Microsoft Entra, Google Workspace and others). When someone leaves and you close their work account, they lose Coversight too.</span>
@@ -284,6 +291,7 @@ function CompanySignIn({ org, reload }) {
               <div className="cv-col" style={{ gap: 8 }}>
                 <Copyable label={p.kind === 'saml' ? '1. Paste into your identity provider as the ACS (reply) URL' : '1. Paste into your identity provider as the redirect URI'} value={d.callback} />
                 {d.metadata && <Copyable label="Service provider metadata URL" value={d.metadata} />}
+                {d.logout && <Copyable label="Single logout URL (optional, HTTP-POST): signing out at your provider signs them out here" value={d.logout} />}
                 {d.record && (
                   <>
                     <span className="cv-xs" style={{ fontWeight: 600 }}>2. Add this TXT record where you manage DNS for {p.domain}</span>
@@ -322,6 +330,7 @@ function CompanySignIn({ org, reload }) {
             <>
               <input style={field} placeholder="Identity provider entity ID (issuer)" aria-label="Identity provider entity ID" value={form.issuer} onChange={(e) => set('issuer', e.target.value)} required />
               <input style={field} type="url" placeholder="Sign-in URL (SSO URL)" aria-label="Sign-in URL" value={form.entryPoint} onChange={(e) => set('entryPoint', e.target.value)} required />
+              <input style={field} type="url" placeholder="Sign-out URL (optional)" aria-label="Sign-out URL, optional" value={form.logoutUrl || ''} onChange={(e) => set('logoutUrl', e.target.value)} />
               <textarea style={{ ...field, height: 96, padding: 12, fontSize: 'var(--text-xs)' }} placeholder="Signing certificate (X.509, starts with -----BEGIN CERTIFICATE-----)" aria-label="Signing certificate" value={form.cert} onChange={(e) => set('cert', e.target.value)} required />
             </>
           )}
@@ -331,6 +340,54 @@ function CompanySignIn({ org, reload }) {
             <Button size="sm" variant="ghost" onClick={() => setForm(null)}>Cancel</Button>
           </span>
         </form>
+      )}
+      {err && <Callout tone="warn" icon="CircleX">{err}</Callout>}
+    </Card>
+  );
+}
+
+/* Automatic adding and removing of people from the identity provider (SCIM). Owners only. */
+function AutoPeople({ live }) {
+  const cv = useCv();
+  const [st, setSt] = React.useState(null);
+  const [secret, setSecret] = React.useState(null);
+  const [busy, setBusy] = React.useState(null);
+  const [err, setErr] = React.useState(null);
+  const [sure, setSure] = React.useState(false);
+  React.useEffect(() => { call('/api/org/scim').then(setSt).catch((x) => setErr(x.message)); }, [live]);
+  const run = async (action) => {
+    setBusy(action); setErr(null);
+    try {
+      const r = await call('/api/org/scim', { action });
+      setSt(r); setSecret(r.token || null); setSure(false);
+      if (action === 'off') cv.toast('Turned off. The old secret no longer works.');
+    } catch (x) { setErr(x.message); }
+    setBusy(null);
+  };
+  return (
+    <Card id="sec-scim" title="Add and remove people automatically" right={<Pill tone={st?.on ? 'good' : 'neutral'} icon="RefreshCw">{st?.on ? 'On' : 'Off'}</Pill>}>
+      <span className="cv-small cv-muted">Your identity provider adds people to this group when they start and removes them the moment their work account is closed. Nobody has to remember.</span>
+      {!st ? (err ? null : <Skel />) : !st.ready ? (
+        <span className="cv-xs cv-faint">Set up company sign-in and prove your domain first. Only people at a proved domain can be added.</span>
+      ) : (
+        <>
+          {st.on && <span className="cv-small"><strong>{st.managed}</strong> {st.managed === 1 ? 'person is' : 'people are'} managed by your provider.</span>}
+          {(st.on || secret) && <Copyable label="1. SCIM address (base URL) for your identity provider" value={st.endpoint} />}
+          {secret && (
+            <>
+              <Copyable label="2. Secret (bearer token)" value={secret} />
+              <Callout tone="warn" icon="KeyRound">Copy the secret now. It is shown once and can’t be shown again; you can replace it any time.</Callout>
+            </>
+          )}
+          <span className="cv-xs cv-faint">People join as floor managers, or as GMs if that is what you picked for colleagues with no invite. Owners are never removed by the provider, so a mistake there can’t lock you out.</span>
+          <span className="cv-row" style={{ gap: 8 }}>
+            {!st.on && <Button size="sm" variant="secondary" icon="KeyRound" disabled={!!busy} onClick={() => run('new-secret')}>{busy === 'new-secret' ? 'Making…' : 'Turn on and make a secret'}</Button>}
+            {st.on && !sure && <Button size="sm" variant="secondary" icon="RefreshCw" disabled={!!busy} onClick={() => run('new-secret')}>{busy === 'new-secret' ? 'Making…' : 'Replace the secret'}</Button>}
+            {st.on && !sure && <Button size="sm" variant="ghost" icon="CircleX" disabled={!!busy} onClick={() => setSure(true)}>Turn off</Button>}
+            {st.on && sure && <Button size="sm" variant="secondary" icon="CircleX" disabled={!!busy} onClick={() => run('off')}>{busy === 'off' ? 'Turning off…' : 'Yes, turn it off'}</Button>}
+            {st.on && sure && <Button size="sm" variant="ghost" onClick={() => setSure(false)}>Keep it on</Button>}
+          </span>
+        </>
       )}
       {err && <Callout tone="warn" icon="CircleX">{err}</Callout>}
     </Card>
@@ -395,22 +452,31 @@ function Group({ org, me, reload }) {
       </Card>
 
       <CompanySignIn org={org} reload={reload} />
+      {org.canEdit && <AutoPeople live={live} />}
 
     </div>
   );
 }
 
 /* Who meets the rules, and the log: wide tables, so they sit under the two columns. */
-function GroupPeople({ org }) {
+function GroupPeople({ org, reload }) {
+  const cv = useCv();
   const [log, setLog] = React.useState(null);
   const [err, setErr] = React.useState(null);
+  const [asking, setAsking] = React.useState(null);
+  const [busy, setBusy] = React.useState(false);
+  const reset = async (p) => {
+    setBusy(true); setErr(null);
+    try { await call('/api/org/security', { action: 'reset-two-step', userId: p.userId }); cv.toast(`${p.name} was signed out and can set up two-step again.`); setAsking(null); reload(); } catch (x) { setErr(x.message); }
+    setBusy(false);
+  };
   const short = org.people.filter((p) => p.must && !p.twoStep && !p.passkeys && !p.company);
   return (
     <div className="cv-col" style={{ gap: 16 }}>
       <Card id="sec-people" title="How your people sign in" right={short.length ? <Pill tone="warn" icon="CircleAlert">{short.length} to set up</Pill> : <Pill tone="good" icon="Check">All set</Pill>}>
         <div className="cv-tablewrap" tabIndex={0} role="region" aria-label="How your people sign in">
           <table className="cv-table">
-            <thead><tr><th>Person</th><th>Role</th><th>Second step</th><th>Last sign-in</th></tr></thead>
+            <thead><tr><th>Person</th><th>Role</th><th>Second step</th><th>Last sign-in</th>{org.canEdit && <th><span className="sr-only">Lost phone</span></th>}</tr></thead>
             <tbody>
               {org.people.map((p) => {
                 const has = [p.twoStep && 'Authenticator', p.passkeys > 0 && `Passkey${p.passkeys > 1 ? 's' : ''}`, p.company && 'Company sign-in'].filter(Boolean);
@@ -420,6 +486,16 @@ function GroupPeople({ org }) {
                     <td>{ROLE[p.role]}</td>
                     <td>{has.length ? <Pill tone="good" icon="ShieldCheck">{has.join(' + ')}</Pill> : <Pill tone={p.must ? 'warn' : 'neutral'} icon={p.must ? 'CircleAlert' : 'Lock'}>{p.must ? 'Needed at next sign-in' : 'None'}</Pill>}</td>
                     <td className="cv-muted">{when(p.lastSignIn)}</td>
+                    {org.canEdit && (
+                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                        {p.twoStep && !p.you && (asking === p.userId ? (
+                          <span className="cv-row nowrap" style={{ gap: 6, justifyContent: 'flex-end' }}>
+                            <Button size="sm" variant="secondary" icon="Check" disabled={busy} onClick={() => reset(p)}>{busy ? 'Resetting…' : 'Reset and sign them out'}</Button>
+                            <Button size="sm" variant="ghost" disabled={busy} onClick={() => setAsking(null)}>Cancel</Button>
+                          </span>
+                        ) : <Button size="sm" variant="ghost" icon="KeyRound" onClick={() => { setErr(null); setAsking(p.userId); }} aria-label={`Lost phone: reset two-step for ${p.name}`}>Lost phone?</Button>)}
+                      </td>
+                    )}
                   </tr>
                 );
               })}
@@ -487,7 +563,7 @@ function CvSecurity() {
               <Callout icon="Building2">Your group’s sign-in rules are set by its owners. {me.required ? 'They require two-step sign-in for your role.' : 'Nothing extra is required for your role right now.'}</Callout>
             )}
           </div>
-          {org && <GroupPeople org={org} />}
+          {org && <GroupPeople org={org} reload={load} />}
         </>
       )}
     </div>

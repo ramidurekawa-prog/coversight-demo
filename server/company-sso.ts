@@ -42,6 +42,8 @@ const samlBody = z.object({
   issuer: z.string().trim().min(1).max(500),
   entryPoint: z.string().trim().url().max(1000),
   cert: z.string().trim().min(100).max(20000),
+  /** Where the provider takes sign-out requests (single logout). Optional: without it, signing out here leaves the provider signed in. */
+  logoutUrl: z.string().trim().url().max(1000).optional().or(z.literal('').transform(() => undefined)),
 });
 const body = z.discriminatedUnion('kind', [oidcBody, samlBody]);
 
@@ -113,6 +115,8 @@ export async function setupDetails(db: Db, v: V, providerId: string) {
     verified: !!p.domainVerified,
     callback: p.samlConfig ? `${base}/sso/saml2/sp/acs/${p.providerId}` : `${base}/sso/callback/${p.providerId}`,
     metadata: p.samlConfig ? `${base}/sso/saml2/sp/metadata?providerId=${encodeURIComponent(p.providerId)}` : null,
+    /** Where the provider sends "this person signed out" (single logout), for SAML. */
+    logout: p.samlConfig ? `${base}/sso/saml2/sp/slo/${p.providerId}` : null,
     record: !p.domainVerified && pending ? recordFor(p.providerId, p.domain, pending.value) : null,
   };
 }
@@ -135,7 +139,8 @@ export async function addCompanySignIn(db: Db, v: V, input: unknown, headers: He
       await auth.api.registerSSOProvider({ headers, body: { providerId, issuer: d.issuer.replace(/\/+$/, ''), domain: d.domain, oidcConfig: { clientId: d.clientId, clientSecret: d.clientSecret, skipDiscovery: true, pkce: true, scopes: ['openid', 'email', 'profile'], ...endpoints } } });
     } else {
       await assertPublic(d.entryPoint, 'The sign-in address');
-      await auth.api.registerSSOProvider({ headers, body: { providerId, issuer: d.issuer, domain: d.domain, samlConfig: { entryPoint: d.entryPoint, cert: d.cert, wantAssertionsSigned: true, idpMetadata: { entityID: d.issuer, cert: d.cert, singleSignOnService: [{ Binding: 'urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect', Location: d.entryPoint }] } } } });
+      if (d.logoutUrl) await assertPublic(d.logoutUrl, 'The sign-out address');
+      await auth.api.registerSSOProvider({ headers, body: { providerId, issuer: d.issuer, domain: d.domain, samlConfig: { entryPoint: d.entryPoint, cert: d.cert, wantAssertionsSigned: true, idpMetadata: { entityID: d.issuer, cert: d.cert, singleSignOnService: [{ Binding: 'urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect', Location: d.entryPoint }], ...(d.logoutUrl ? { singleLogoutService: [{ Binding: 'urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect', Location: d.logoutUrl }] } : {}) } } } });
     }
   } catch (err) {
     if ((err as { name?: string }).name === 'InputError') throw err;

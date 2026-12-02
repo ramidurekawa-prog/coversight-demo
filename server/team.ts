@@ -275,5 +275,6 @@ export async function deleteOrg(db: Db, v: V, confirm: unknown) {
   if (!org) throw new InputError('no such group');
   if (confirm !== org.name) throw new InputError('Type the group’s exact name to confirm.');
   await db.delete(orgs).where(eq(orgs.id, v.orgId));
+  await (await import('./scim')).forgetScim(db, v.orgId);
   return { deleted: org.name };
 }

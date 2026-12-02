@@ -27,7 +27,7 @@ import { MAIL, mailConfigured, sendAccountMail } from './account-mail';
 import { checkShared, isSharedRequest, markShared, rateLimitStorage, securityEvent, sessionTokenFrom, sharedCap, SHARED_CAP_MS, type SecurityAction } from './auth-store';
 import { getDb } from './db/client';
 import { accounts, memberships, orgs, passkeys, sessions, ssoProviders, twoFactors, users, verifications } from './db/schema';
-import { companyFor, joinFromCompany, twoStepPending, twoStepRequiredFor } from './security';
+import { companyFor, FRESH_MS, joinFromCompany, twoStepPending, twoStepRequiredFor } from './security';
 
 /** New and reset passwords. Sign-in never checks length, so an existing shorter password still works. */
 export const MIN_PASSWORD = 15;
@@ -41,8 +41,7 @@ export function authMethods() {
   return { code: mailConfigured(), password: true, google: googleConfigured(), mail: mailConfigured(), passkey: true, company: true };
 }
 
-/** Changing how an account signs in needs a sign-in (or a second step) this recent. */
-export const FRESH_MS = 30 * 60e3;
+export { FRESH_MS };
 
 const baseURL = () => {
   const raw = process.env.BETTER_AUTH_URL ?? process.env.VERCEL_PROJECT_PRODUCTION_URL ?? 'http://localhost:3000';
@@ -112,6 +111,8 @@ function makeAuth() {
     basePath: '/api/auth',
     database: drizzleAdapter(getDb(), {
       provider: 'pg',
+      // Real transactions: company sign-in links an existing account and makes its session in one, or not at all.
+      transaction: true,
       schema: { user: users, session: sessions, account: accounts, verification: verifications, twoFactor: twoFactors, passkey: passkeys, ssoProvider: ssoProviders },
     }),
     advanced: { database: { generateId: () => crypto.randomUUID() } },
@@ -321,9 +322,21 @@ function makeAuth() {
       sso({
         domainVerification: { enabled: true, tokenPrefix: 'coversight-verify' },
         organizationProvisioning: { disabled: true },
+        // A person who already has a Coversight account at the group's proved domain signs in to that same
+        // account through the company, instead of being refused or given a second one. Only when the
+        // provider's domain is proved, the address is on it, and the account's own address was proved.
+        resolveUser: async ({ providerId, providerUser }, { database }) => {
+          const email = String(providerUser.email ?? '').trim().toLowerCase();
+          const provider = await database.findOne<{ domain: string; domainVerified?: boolean | null }>({ model: 'ssoProvider', where: [{ field: 'providerId', value: providerId }] });
+          const onDomain = !!provider?.domainVerified && provider.domain.toLowerCase().split(',').map((d) => d.trim()).includes(email.split('@')[1] ?? '');
+          if (!onDomain) return { action: 'reject', code: 'DOMAIN_NOT_PROVED', message: 'That address isn’t on this company’s proved domain.' };
+          const user = await database.findOne<{ id: string; emailVerified: boolean }>({ model: 'user', where: [{ field: 'email', value: email }] });
+          return user?.emailVerified ? { action: 'link', userId: user.id, profile: 'preserve' } : { action: 'continue' };
+        },
         provisionUserOnEveryLogin: true,
         provisionUser: async ({ user, provider }) => { await joinFromCompany(getDb(), user.id, provider.providerId); },
-        saml: { requireTimestamps: true, algorithms: { onDeprecated: 'reject' } },
+        // Single logout: a signed sign-out from the provider ends the Coversight session it started.
+        saml: { requireTimestamps: true, algorithms: { onDeprecated: 'reject' }, enableSingleLogout: true, wantLogoutRequestSigned: true },
       }),
       {
         id: 'coversight-route',
