@@ -46,11 +46,11 @@ PR here lists its migrations for that reason.
 
 | # | Decision | Options | Recommended | Until decided |
 |---|---|---|---|---|
-| D1 | Which guardrails must be observed for a test to verify | (a) average check and turn time always; (b) per lever; (c) average check only when turn times are not collected | (b), with a written table per lever | The stricter rule holds: a guardrail with no reading makes the test wait and book nothing |
-| D2 | Minimum services per checkpoint when a week has closed days | keep 5 of 7; or a share of the room's open days | share of open days, once opening days are a room setting | 5 counted days required |
+| D1 | Which guardrails must be observed for a test to verify | (a) average check and turn time always; (b) per lever; (c) average check only when turn times are not collected | (b), with a written table per lever | The stricter rule holds: a guardrail with no reading makes the test wait and book nothing **Decided 2026-12-02 (Ramidu): (b), a written list per lever.** |
+| D2 | Minimum services per checkpoint when a week has closed days | keep 5 of 7; or a share of the room's open days | share of open days, once opening days are a room setting | 5 counted days required **Decided 2026-12-02 (Ramidu): a share of open days.** |
 | D3 (decided 2026-12-01 by the founder: show only, do not bill) | Whether before/after results (no control group) may be billed | bill; bill at a discount; show only | show only until finance accepts a policy | Enforced 2026-12-01 (B5.3b) |
-| D4 | Accountant and regional roles: exact permissions | as the brief's starting policy | adopt the brief's policy | Owner or admin approves the package; owner finalizes |
-| D5 | Review of results verified before this change | dry-run re-evaluation, then mark unsupported ones "pending review" | yes, dry run first | No old record is rewritten |
+| D4 | Accountant and regional roles: exact permissions | as the brief's starting policy | adopt the brief's policy | Owner or admin approves the package; owner finalizes **Decided 2026-12-02 (Ramidu): adopt the brief's policy.** |
+| D5 | Review of results verified before this change | dry-run re-evaluation, then mark unsupported ones "pending review" | yes, dry run first | No old record is rewritten **Decided 2026-12-02 (Ramidu): dry run first, then flag.** |
 
 ## 3. Decisions made (engineering)
 
@@ -215,7 +215,7 @@ Each item: the invariant, where it lives, and the test that closes it.
     - [x] Lever Check (2026-12-01, no open PR touches it): "Add your sales to unlock this" for data a room enters; "Connect your ..." stays for feeds.
     - [ ] Every other page, as PRs 93, 95 and 96 merge. Seen on Today and not changed: two tiles labelled "Covers" on an empty room.
   - [x] B3.1g1 (done 2026-12-01) The dry run for existing real groups: `ownDataPlan(db)` in `server/own-data.ts`, read at `GET /api/cron/own-data-plan` with the cron secret. For each real group and room it gives what was entered (rows by kind), what the screens show today, what they would show built on only what was entered (both from `deriveRoom`), and what is stored against today's numbers (tasks, test windows, saved decisions, invoices, POS days). It writes nothing (`tests/own-data-plan.test.ts` compares every org, room, room-data, input and audit row before and after). Also seen while testing, part of F28: on a group stored as a copy of the sample, a first menu upload is checked against the sample's menu and asks for confirmation.
-  - [ ] B3.1g2 Needs the founder: read the dry run on production, then decide per group (keep tests and invoices as they are, or clear what was built on sample numbers), then set `OWN_DATA_GROUPS=1` for new groups. No conversion code exists yet, on purpose.
+  - [ ] B3.1g2 **Decided 2026-12-02 (Ramidu): turn blank groups on for new groups now; existing groups stay as they are.** The founder sets `OWN_DATA_GROUPS=1` in Vercel. Also decided: a separate test database for Preview (a Neon branch, `DATABASE_URL` for Preview only, then `MIGRATE_PREVIEW=1`). Earlier note: needs the founder: read the dry run on production, then decide per group (keep tests and invoices as they are, or clear what was built on sample numbers), then set `OWN_DATA_GROUPS=1` for new groups. No conversion code exists yet, on purpose.
   - [ ] B3.1g `createOwnOrg` writes blank rooms; a dry-run report for existing real groups before any of their rows change (needs the founder's go-ahead).
 - [ ] B3.2 Manual weekly lever inputs marked as the room's own, so manual-only groups can run tests.
 - [x] B3.3 One transactional save: current pointer with a version, attempt table unique on (group, person, operation, key), expected version with 409 on stale replaces, audit and outbox event in the same transaction; undo and reset as new revisions; the linked-sheet job and Toast sync use the same path. (F13)
