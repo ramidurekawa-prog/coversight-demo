@@ -163,6 +163,19 @@ describe('the data checkup', () => {
     expect(clean.find((c) => c.id === 'odd-days').status).toBe('clear');
   });
 
+  it('days before a restaurant\'s first day on file are not missing', () => {
+    /* A restaurant that typed its first three days was told to "Fill in 25 missing days". */
+    const d = room('berkeley');
+    const s = seriesFromSample(d.room);
+    const three = { ...s, days: s.days.slice(-3) };
+    const gaps = dataChecks(d, { series: three, now: NOW }).find((c) => c.id === 'gaps');
+    expect(gaps.status).toBe('clear');
+    expect(gaps.say).toBe('Every day since your first one is on file.');
+    /* A gap after the first day still counts. */
+    const holed = { ...s, days: [s.days.at(-4), s.days.at(-2), s.days.at(-1)] };
+    expect(dataChecks(d, { series: holed, now: NOW }).find((c) => c.id === 'gaps').say).toMatch(/^1 day in the last four weeks has no sales/);
+  });
+
   it('a stale feed is found with the manual way when it has one', () => {
     const c = dataChecks(room('oakland'), { now: NOW }).find((x) => x.id === 'stale-recipe-costs');
     expect(c.status).toBe('found');
