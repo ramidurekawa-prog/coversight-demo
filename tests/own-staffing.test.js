@@ -9,6 +9,9 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { tileData } from '../components/screens/pages/today.parts.jsx';
+import { tonightPlan } from '../components/screens/week.jsx';
+import { deriveRoom } from '../lib/data/model.js';
+import { buildSeed } from '../lib/data/seed.js';
 import { SCHEMAS, replaceCopy } from '../lib/data/ingest.js';
 import { kindStatus, sourceOf } from '../lib/data/page/inputs.js';
 import { servicePlan, typedServiceDays } from '../lib/data/page/service.js';
@@ -124,5 +127,39 @@ describe('Data page rows on a room on its own data', () => {
 
   it('the save review does not talk about sample rows to a real group', () => {
     expect(readFileSync(new URL('../components/screens/pages/inputs-editor.jsx', import.meta.url), 'utf8')).toMatch(/CV_D\.room\.ownBase \? 'Off: these rows are added/);
+  });
+});
+
+// Release record F58: Labor showed "No hourly data" for every day, and
+// "Sample restaurant group", after a restaurant typed its schedule and its
+// guests by hour.
+describe('Labor on a room with typed guests by hour', () => {
+  it('plans a weekday from the typed hours, the same hours Service reads', () => {
+    const r = room({ services: services(10) });
+    const plan = tonightPlan(r, 'Tue');
+    expect(plan.hours.map((h) => h.hour)).toEqual(servicePlan(r, 'Tue', null, 'dinner').hours.map((h) => h.hour));
+    expect(plan.hours.every((h) => h.weeks === 10)).toBe(true);
+    expect(tonightPlan(r, 'Wed')).toBeNull();
+    expect(tonightPlan(room({}), 'Tue')).toBeNull();
+  });
+
+  it('never invents a pay rate: unknown without rates, the schedule’s own server rates with them', () => {
+    expect(tonightPlan(room({ services: services(10) }), 'Tue').wage).toBeNull();
+    const paid = room({ services: services(10), shifts: [{ date: TODAY, role: 'Server', start: '17:00', end: '22:00', name: 'Ana', rate: 18 }, { date: TODAY, role: 'Server', start: '17:00', end: '22:00', name: 'Ben', rate: 20 }, { date: TODAY, role: 'Cook', start: '15:00', end: '22:00', name: 'Cy', rate: 30 }] });
+    expect(tonightPlan(paid, 'Tue').wage).toBe(19);
+  });
+
+  it('the sample still reads its own hours', () => {
+    const sample = deriveRoom(buildSeed(), 'oakland').room;
+    expect(sample.serviceOwn).toBeUndefined();
+    const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((x) => tonightPlan(sample, x)).filter(Boolean);
+    for (const p of days) expect(p.wage).toBe(sample.levers?.wage ?? 18);
+  });
+
+  it('the page treats a room on its own data as its own, and never as the sample or as Toast', () => {
+    const s = readFileSync(new URL('../components/screens/pages/labour.jsx', import.meta.url), 'utf8');
+    expect(s).toMatch(/const onOwn = \(room\) => !!\(room\.fromToast \|\| room\.ownBase\)/);
+    expect(s).toMatch(/own = onOwn\(room\)/);
+    expect(s).toMatch(/byHand \? 'From the guests by hour and schedule you entered on the Data page\.'/);
   });
 });
