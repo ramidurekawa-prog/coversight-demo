@@ -8,12 +8,16 @@ import { z } from 'zod';
 
 import { securityEvent, type SecurityAction } from './auth-store';
 import type { Db } from './db/client';
-import { accounts, memberships, orgSecurity, orgs, passkeys, securityEvents, sessions, ssoProviders, users } from './db/schema';
+import { accounts, memberships, orgSecurity, orgs, passkeys, securityEvents, sessions, ssoProviders, twoFactors, users } from './db/schema';
 import { InputError } from './org';
 import { AuthError } from './session';
 
 type Role = 'owner' | 'gm' | 'admin' | 'floor';
 const groupWide = (role: string) => role === 'owner' || role === 'admin';
+
+/** Changing how an account signs in (yours, or a member's) needs a sign-in or a second step this recent. */
+export const FRESH_MS = 30 * 60e3;
+export const isFresh = (s: SessionFacts, now = Date.now()) => now - Math.max(new Date(s.createdAt).getTime(), s.twoStepAt ? new Date(s.twoStepAt).getTime() : 0) <= FRESH_MS;
 
 export const SESSION_HOURS = [8, 12, 24, 168, 720] as const;
 export type Policy = { twoStep: 'off' | 'admins' | 'everyone'; ssoOnly: boolean; ssoJoin: 'invite' | 'floor' | 'gm'; sessionHours: number };
@@ -187,6 +191,42 @@ export async function setPolicy(db: Db, v: V, input: unknown, session: SessionFa
   const changed = (Object.keys(p.data) as (keyof Policy)[]).filter((k) => p.data[k] !== before[k]);
   if (changed.length) await securityEvent(db, { userId: v.userId, orgId: v.orgId, action: 'policy.changed', headers, detail: Object.fromEntries(changed.map((k) => [k, p.data[k]])) });
   return { policy: p.data };
+}
+
+/**
+ * An owner resets a member's two-step sign-in (a lost phone and no backup
+ * codes). The member is signed out everywhere and told by account mail; if the
+ * group requires two-step they set it up again at their next sign-in.
+ *
+ * Guards: owner only, with a recent sign-in; never yourself (use your backup
+ * codes); and never someone who runs another group, since that would weaken an
+ * account this group does not own.
+ */
+export async function resetMemberTwoStep(db: Db, v: V, input: unknown, session: SessionFacts, headers: Headers) {
+  if (v.role !== 'owner' || v.anonymous) throw new AuthError(403, 'Only an owner can reset someone’s two-step sign-in.');
+  const p = z.object({ userId: z.string().min(1).max(100) }).safeParse(input);
+  if (!p.success) throw new InputError('Pick a person.');
+  if (!isFresh(session)) throw new AuthError(403, 'For your security, sign in again before resetting someone’s two-step sign-in.', 'confirm');
+  if (p.data.userId === v.userId) throw new InputError('To reset your own, use a backup code, then turn two-step off and on again.');
+  const [m] = await db.select({ role: memberships.role }).from(memberships).where(and(eq(memberships.orgId, v.orgId), eq(memberships.userId, p.data.userId))).limit(1);
+  if (!m) throw new InputError('That person isn’t in this group.');
+  const [u] = await db.select({ email: users.email, twoStep: users.twoFactorEnabled, guest: users.isAnonymous }).from(users).where(eq(users.id, p.data.userId)).limit(1);
+  if (!u?.twoStep) throw new InputError('That person doesn’t have two-step sign-in on.');
+  const elsewhere = await db.select({ role: memberships.role }).from(memberships).innerJoin(orgs, eq(orgs.id, memberships.orgId))
+    .where(and(eq(memberships.userId, p.data.userId), sql`${memberships.orgId} <> ${v.orgId}`, eq(orgs.sample, false)));
+  if (elsewhere.some((e) => groupWide(e.role))) throw new InputError('This person also runs another group, so their two-step can’t be reset from here. They can use a backup code.');
+  await db.transaction(async (tx) => {
+    await tx.delete(twoFactors).where(eq(twoFactors.userId, p.data.userId));
+    await tx.update(users).set({ twoFactorEnabled: false }).where(eq(users.id, p.data.userId));
+    await tx.delete(sessions).where(eq(sessions.userId, p.data.userId));
+  });
+  await securityEvent(db, { userId: p.data.userId, orgId: v.orgId, action: 'two-step.reset', headers, detail: { by: v.userId } });
+  if (!u.guest) {
+    const [o] = await db.select({ name: orgs.name }).from(orgs).where(eq(orgs.id, v.orgId)).limit(1);
+    const { MAIL, sendAccountMail } = await import('./account-mail');
+    await sendAccountMail({ to: u.email, ...MAIL.twoStepReset(o?.name ?? 'your group') });
+  }
+  return { ok: true };
 }
 
 /* ----------------------------------------------------------- company sign-in */

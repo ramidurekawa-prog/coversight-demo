@@ -374,7 +374,7 @@ describe('company sign-in', () => {
       expect(added.record).toMatchObject({ type: 'TXT', name: `_coversight-verify-${added.providerId}.harbor.example` });
       expect(JSON.stringify(added)).not.toContain('idp-secret-value');
       const raw = await db.execute(sql`select oidc_config from sso_providers`);
-      const stored = String((raw as unknown as { rows: { oidc_config: string }[] }).rows[0]!.oidc_config);
+      const stored = String(((raw as unknown as { rows?: { oidc_config: string }[] }).rows ?? (raw as unknown as { oidc_config: string }[]))[0]!.oidc_config);
       expect(stored.startsWith('v1.')).toBe(true);
       expect(stored).not.toContain('idp-secret-value');
       // Not for an admin, and not by calling the library from a browser.

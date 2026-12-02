@@ -83,7 +83,8 @@ For groups that need more than a code or a password. One migration
 | Sealed provider settings | `server/db/sealed.ts` (`CREDENTIALS_KEY`) |
 | Your own security, the group's | `app/api/account/security`, `app/api/org/security` |
 | Screens | `components/auth/LoginFlow.jsx`, `components/auth/TwoStepSetup.jsx`, `components/screens/pages/security.jsx` (Settings, Security) |
-| Tests | `tests/enterprise-sign-in.test.ts` |
+| The provider adding and removing people (SCIM) | `server/scim.ts`, `app/api/scim/v2/[...path]`, `app/api/org/scim` |
+| Tests | `tests/enterprise-sign-in.test.ts`, `tests/provisioning.test.ts` (SAML end to end, single logout, the two-step reset, SCIM) |
 
 - **Two-step sign-in:** an authenticator app (TOTP) and ten one-time backup
   codes. No emailed second step: the mailbox is already a way in. No
@@ -115,6 +116,34 @@ For groups that need more than a code or a password. One migration
   whether or not the address has an account. "Company sign-in only" holds for
   everyone but owners, so a broken provider can't lock a group out, and it
   turns itself off when the last proved provider is removed.
+- **An account that already exists.** Someone with a Coversight account at a
+  group's proved domain signs in to that same account through the company
+  (`resolveUser` in `server/auth.ts`): only when the provider's domain is
+  proved, the address is on it and the account's own address was proved. An
+  account that never proved its address is not handed over
+  (`account_not_linked`). This runs in one database transaction with the
+  session, so the auth adapter uses real transactions (`transaction: true`).
+- **Single logout (SAML):** when the provider posts a signed logout request to
+  the group's single logout address, the session that sign-in started ends.
+  Unsigned requests are refused. Use the HTTP-POST binding: the library cannot
+  check a signature sent on the redirect binding. Signing out in Coversight
+  does not sign the person out of the provider.
+- **A lost phone:** an owner can reset a member's two-step sign-in from
+  Settings, Security (`resetMemberTwoStep`). It needs a sign-in in the last 30
+  minutes, never works on yourself, and is refused for someone who runs another
+  group. The member is signed out everywhere, told by account mail, and sets it
+  up again at the next sign-in if the group requires it.
+- **Adding and removing people automatically (SCIM 2.0):** an owner turns it
+  on and gets a secret, shown once and stored only as a hash. The provider
+  then calls `/api/scim/v2`. It can add, remove and put back people at the
+  group's proved domain only; they join as floor managers, or GMs if that is
+  the group's rule for colleagues with no invite. Removing someone takes them
+  out of the group and ends every session they have. It never deletes an
+  account, changes an email, touches an owner, gives a seat to an account that
+  never proved its address, or sees anyone it does not manage. Provider groups
+  are not used: roles are set in Coversight. No migration: the secret's hash
+  and each managed person's record live in `verifications`. This is not a way
+  to sign in, so there is no session and `gateFor` does not apply.
 - **Devices:** each person sees where they are signed in (never a token) and
   can sign one device out, or all the others.
 - **Security log:** its own table (`security_events`), 180 days, with device
@@ -123,8 +152,8 @@ For groups that need more than a code or a password. One migration
   (`PASSKEY_RP_ID`, default the production host), so it does not work on a
   preview link.
 
-Not built: SCIM (automatic adding and removing of people from the identity
-provider), SAML single logout, and a hardware-key-only rule.
+Not built: mapping provider groups to roles, signing out of the provider when
+someone signs out here, and a hardware-key-only rule.
 
 ## To prove on a database-backed preview
 
@@ -132,4 +161,6 @@ Real delivery to Gmail and Outlook inboxes; two instances throttling one
 address; two tabs redeeming one code; provider and database outages; iPhone
 Safari and Android Chrome code autofill. Enterprise: a real identity provider
 (Okta, Entra, Google Workspace) over OIDC and over SAML, a real DNS record, a
-real authenticator app and a real passkey on a phone.
+real authenticator app and a real passkey on a phone; a provider's own SCIM
+client (Okta and Entra each send slightly different requests) and its single
+logout.

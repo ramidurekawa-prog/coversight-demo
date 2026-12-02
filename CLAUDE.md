@@ -224,7 +224,11 @@ here ships to customers.
   (`org_security`) and the `security_events` log. `gateFor()` in
   `server/security.ts` is the one place that decides what a session still
   owes; `viewerFor` runs it on every request, so a new route gets it for free.
-  Never add a way in that skips it. `tests/enterprise-sign-in.test.ts`.
+  Never add a way in that skips it. A group's identity provider adds and
+  removes people through `/api/scim/v2` with the group's own secret
+  (`server/scim.ts` holds every rule on what it may do: its proved domain only,
+  never an owner, never an unproved account). `tests/enterprise-sign-in.test.ts`,
+  `tests/provisioning.test.ts` (set `PG_FRESH_URL` to run either on a real Postgres).
 - **Secrets:** `DATABASE_URL`, `BETTER_AUTH_SECRET`, `CREDENTIALS_KEY`,
   `CRON_SECRET`, `RESEND_API_KEY`, `STRIPE_SECRET_KEY`, `ANTHROPIC_API_KEY`, `GOOGLE_CLIENT_SECRET` live in Vercel env only. Never log, return or export them, or
   a Toast client secret.
