@@ -5,7 +5,7 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
 
 import { leverReport } from '../lib/data/levers.js';
 import { deriveRoom } from '../lib/data/model.js';
-import { guardrailCheck, windowState } from '../lib/data/pilot.js';
+import { guardrailCheck, guardsFor, windowState } from '../lib/data/pilot.js';
 import { LEVER_METRIC, baselineOf, controlDeltaAt, controlSeries, dataDay, dataEnd, dueCheckpoints, weeklySeries } from '../lib/data/readers.js';
 import type { Db } from './db/client';
 import { auditLog, checkpoints, testWindows } from './db/schema';
@@ -39,7 +39,8 @@ function centsPerUnit(metric: string, room: Room, lever: { weekly?: number; expe
 const last = <T>(a: T[]) => a[a.length - 1];
 
 /** Frozen at the start of a test. controlBase: the comparison's own baseline (null when the lever has no measured comparison, so the result is before/after). */
-type Guard = { avgCheckBase: number | null; turnBase: number | null; controlBase?: number | null };
+/* required / watched: the lever's guardrail list (LEVER_GUARDS), frozen with the test. Absent on a test started before the list existed: every guardrail is then required. */
+type Guard = { avgCheckBase: number | null; turnBase: number | null; controlBase?: number | null; required?: string[]; watched?: string[] };
 /**
  * How a group's data is read for proof. A real group reads only weeks and
  * lever data it supplied itself, with the days behind each week counted from
@@ -64,7 +65,7 @@ function pilotOf(w: Win, cps: Cp[], room: Room, sample: boolean) {
     baseline: w.baseline, direction: w.direction, sign: w.direction === 'up' ? 1 : -1, centsPerUnitWeek: w.centsPerUnitWeek,
     windowDays: WINDOW_DAYS, checkpointEvery: EVERY,
     checkpoints: cps.map((c) => ({ day: c.day, observed: c.observed, controlDelta: c.controlDelta, services: c.services })),
-    guardrails: { ...GUARD, avgCheckBase: g.avgCheckBase || null, turnBase: g.turnBase || null, weekly },
+    guardrails: { ...GUARD, avgCheckBase: g.avgCheckBase || null, turnBase: g.turnBase || null, required: g.required, watched: g.watched, weekly },
   };
 }
 
@@ -103,7 +104,7 @@ export async function startWindow(db: Db, v: { orgId: string; userId: string | n
   const title = `${l?.name ?? lever}: ${spec.metric === 'dishMargin' ? room.menu.find((m: { key: string }) => m.key === dishKey).name : l?.scope ?? room.profile.short}`;
   const [row] = await db.insert(testWindows).values({
     orgId: v.orgId, roomId, lever, metric: spec.metric, dish: dishKey, title, direction: spec.direction, baseline,
-    centsPerUnitWeek: centsPerUnit(spec.metric, room, l), startedAt, guard: { avgCheckBase: check, turnBase: turn, controlBase }, userId: v.userId,
+    centsPerUnitWeek: centsPerUnit(spec.metric, room, l), startedAt, guard: { avgCheckBase: check, turnBase: turn, controlBase, ...guardsFor(lever) }, userId: v.userId,
   }).returning();
   await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'window.started', detail: { id: row!.id, roomId, lever, baseline, startedAt } });
   return row!;
@@ -215,7 +216,7 @@ export async function runReverify(db: Db, orgId: string) {
     // Only readings from after the window closed count as a re-check.
     const closeDay = new Date(Date.parse(`${w.startedAt}T00:00:00Z`) + WINDOW_DAYS * 864e5).toISOString().slice(0, 10);
     const latest = (metric: string) => { const p = last(weeklySeries(room, metric, readOpts(sample))); return p && p.weekEnd >= closeDay ? p.value : null; };
-    const pilot = { guardrails: { ...GUARD, avgCheckBase: g.avgCheckBase || null, turnBase: g.turnBase || null, weekly: [{ avgCheck: latest('avgCheck'), turn: latest('turnMinutes') }] } };
+    const pilot = { guardrails: { ...GUARD, avgCheckBase: g.avgCheckBase || null, turnBase: g.turnBase || null, required: g.required, watched: g.watched, weekly: [{ avgCheck: latest('avgCheck'), turn: latest('turnMinutes') }] } };
     const res = guardrailCheck(pilot, 0, false);
     if (res.breached) {
       const bad = res.rows.filter((r) => !r.ok && !r.missing).map((r) => ({ label: String(r.label), pct: r.pct ?? 0 }));
@@ -231,7 +232,7 @@ export async function runReverify(db: Db, orgId: string) {
       await db.insert(auditLog).values({ orgId, userId: null, action: 'window.reversed', detail: { id: w.id, rows: bad } });
     } else if (res.missing) {
       unchecked.push(w.id);
-      const what = res.rows.filter((r) => r.missing).map((r) => String(r.label).toLowerCase()).join(' and ');
+      const what = res.rows.filter((r) => r.required && r.missing).map((r) => String(r.label).toLowerCase()).join(' and ');
       await notify(db, {
         orgId, roomId: w.roomId, kind: 'window.unchecked', severity: 'warn', link: '/inputs/', dedupe: `window.unchecked:${w.id}:${dataEnd(room)}`,
         title: `Couldn\u2019t re-check: ${w.title}`,
