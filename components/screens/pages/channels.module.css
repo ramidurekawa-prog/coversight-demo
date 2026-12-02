@@ -45,6 +45,7 @@
 .rLine { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 15px; font-variant-numeric: tabular-nums; }
 .rVal { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .rTotal { padding-top: 6px; border-top: 1px solid var(--border); font-size: 17px; font-weight: 650; }
+.rTotal b { font-size: 20px; font-weight: 700; } /* large text: the green total passes contrast */
 
 /* ---- the small forms (fees, a supply's price, a spec) -------------------------- */
 .formGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 12px; }
@@ -78,8 +79,9 @@
 .share { display: block; height: 8px; border-radius: var(--r-ctl); background: var(--surface-sunken); overflow: hidden; }
 .share i { display: block; height: 100%; background: color-mix(in srgb, var(--fg-1) 55%, var(--surface)); }
 .more { padding: 10px 12px; border-radius: var(--r-box); background: var(--surface-sunken); }
-.more > summary { font-size: 15px; font-weight: 650; cursor: pointer; }
-.more[open] > summary { margin-bottom: 12px; }
+.more > summary { display: flex; align-items: center; gap: 6px; min-height: 44px; margin: -10px -12px; padding: 0 12px; font-size: 15px; font-weight: 650; cursor: pointer; border-radius: var(--r-box); }
+.more > summary:focus-visible { outline: none; box-shadow: var(--ring); }
+.more[open] > summary { margin-bottom: 2px; }
 
 /* ---- under the call: now vs with the markup ------------------------------------- */
 .compare { display: flex; flex-direction: column; gap: 8px; margin-top: auto; padding-top: 14px; border-top: 1px solid var(--border); }

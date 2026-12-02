@@ -28,7 +28,8 @@
 /* ---- 1 the call -------------------------------------------------------------- */
 .call { display: flex; flex-direction: column; gap: 14px; padding: 22px 24px; border-radius: var(--r-box); background: var(--surface); box-shadow: var(--soft); }
 .callDone { background: color-mix(in srgb, var(--success-600) 5%, var(--surface)); }
-.over { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: var(--primary-active); }
+.over { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: var(--fg-1); }
+.over:not(.good) :global(svg) { color: var(--primary-active); } /* persimmon on the icon; the words stay ink so they pass contrast */
 .good { color: var(--success-700); }
 .callTitle { margin: 0; font-size: 25px; font-weight: 700; line-height: 1.25; letter-spacing: -0.01em; }
 .body { margin: 0; font-size: 17px; line-height: 1.5; color: var(--fg-1); max-width: 62ch; }
@@ -45,7 +46,9 @@
 
 .drafts { display: flex; flex-direction: column; gap: 8px; }
 .draft { padding: 10px 12px; border-radius: var(--r-box); background: var(--surface-sunken); }
-.draft summary { font-size: 15px; font-weight: 650; cursor: pointer; }
+.draft summary { display: flex; align-items: center; gap: 6px; min-height: 44px; margin: -10px -12px; padding: 0 12px; font-size: 15px; font-weight: 650; cursor: pointer; border-radius: var(--r-box); }
+.draft summary:focus-visible { outline: none; box-shadow: var(--ring); }
+.draft[open] summary { margin-bottom: 0; }
 .draft pre { margin: 8px 0; font: inherit; font-size: 15px; line-height: 1.45; white-space: pre-wrap; }
 
 /* ---- 2 the picture ----------------------------------------------------------- */
@@ -116,5 +119,7 @@
 
 /* Numbered parts (Today's 1, 2, 3): each hero column is a Part, its card fills the column. */
 .heroParts { align-items: stretch; }
+.detail:focus { outline: none; } /* focused only by script, after a row opens it */
+.heroParts .call:not(.callDone) > .over { display: none; } /* the part's own heading already says “Your to-do” */
 .heroParts > section { display: flex; flex-direction: column; }
 .heroParts > section > :last-child { flex: 1; }

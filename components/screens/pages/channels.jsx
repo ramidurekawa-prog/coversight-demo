@@ -391,7 +391,11 @@ function CvChannels() {
   const C = CV_D.chan;
   const [tab, setTab] = React.useState('cents');
   const [detail, setDetail] = React.useState(false);
-  const openTab = (k) => { setTab(k); setDetail(true); requestAnimationFrame(() => document.getElementById('lever-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' })); };
+  const openTab = (k) => { setTab(k); setDetail(true); requestAnimationFrame(() => {
+    const el = document.getElementById('lever-detail');
+    el?.scrollIntoView({ behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+    el?.focus({ preventScroll: true }); // keyboard and screen-reader users land on what they opened
+  }); };
   const offBy = C.total - CV_D.week.net;
   const fix = lever?.fix;
 
@@ -403,7 +407,9 @@ function CvChannels() {
         : <AllGood title={v.del ? 'Every way you sell is paying its way' : 'Nothing to do here yet'} line={v.del ? 'We’ll tell you if the apps’ cut, packaging or refunds start to climb.' : 'When delivery orders show up, this page shows what each one leaves you.'} />}
       picTitle="Where each order’s money goes" picSub="An average order this week, before staff pay"
       picture={<>
-        {lever?.big && <BigFig value={lever.big.value} label={lever.big.label} claim={lever.big.claim} />}
+        {/* The delivery row carries the Lever Check card's number; the big figure shows only when it can't (costs not entered yet). */}
+        {lever?.big && !v.del && <BigFig value={lever.big.value} label={lever.big.label} claim={lever.big.claim} />}
+        <span className={s.faint}>What each order leaves you, after every cost <Claim k="mod" /></span>
         <OrderBars v={v} />
       </>}
       detailHint="Every cent of an order, packaging supply by supply, the packing spec per dish">

@@ -184,7 +184,7 @@ export function LeverPage({ name, lever, title, call, picTitle, picSub, picture,
     );
   }
   const detail = children && (
-    <section className={s.detail} id="lever-detail">
+    <section className={s.detail} id="lever-detail" tabIndex={-1}>
       <button type="button" className={s.seeWhy} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <Icon name={open ? 'ChevronUp' : 'ChevronDown'} size={18} />{open ? 'Hide the detail' : 'See the detail'}
         {detailHint && !handling && <span className={s.small}>{detailHint}</span>}
@@ -195,7 +195,8 @@ export function LeverPage({ name, lever, title, call, picTitle, picSub, picture,
   return (
     <div className={`cv-page wide ${s.page}`}>
       <header className={s.head}>
-        <span className={s.overHead}>{name} · {CV_ROOM.short || CV_ROOM.name}</span>
+        {/* The breadcrumb already names the page and room; the numbered layout drops the repeat above the headline. */}
+        {!handling && <span className={s.overHead}>{name} · {CV_ROOM.short || CV_ROOM.name}</span>}
         <h2 className={s.title}>{title}</h2>
       </header>
       {handling ? (
