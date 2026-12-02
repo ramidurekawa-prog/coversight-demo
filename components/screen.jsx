@@ -42,6 +42,7 @@ import { CvToday } from './screens/pages/today';
 import { CvTrends } from './screens/pages/trends';
 import { CvThisWeek } from './screens/pages/week';
 import { CvWindows } from './screens/pages/windows';
+import { LeverGate } from './screens/lever-empty';
 import { pathFor } from '../lib/pages';
 
 /** Page id → screen component. Every key in CV_PAGES has one (tests check). */
@@ -96,7 +97,7 @@ export function Screen({ page, id = null }) {
   const C = SCREENS[page];
   return (
     <div data-style={OWN_STYLE.includes(page) ? undefined : 'today'} style={{ display: 'contents' }}>
-      <C params={id ? { id } : {}} />
+      <LeverGate page={page}><C params={id ? { id } : {}} /></LeverGate>
     </div>
   );
 }
