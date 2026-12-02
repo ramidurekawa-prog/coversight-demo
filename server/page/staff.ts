@@ -14,14 +14,14 @@ import type { Db } from '../db/client';
 import { auditLog } from '../db/schema';
 import { loadDataset } from '../dataset';
 import { InputError } from '../org';
-import { AuthError, type Viewer } from '../session';
+import { AuthError, can, type Viewer } from '../session';
 
 type V = Pick<Viewer, 'orgId' | 'rooms' | 'role'>;
 // The page model is plain JS; its shape is checked by tests/page-staff.test.*.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Page = any;
 /** Who may see names and rankings. */
-export const SEES_NAMES = (role: string) => role === 'owner' || role === 'admin' || role === 'gm';
+export const SEES_NAMES = (role: string) => can(role, 'staff.names');
 
 async function pageFor(db: Db, v: V, roomId: unknown): Promise<Page> {
   if (typeof roomId !== 'string' || !roomId) throw new InputError('room is required');
@@ -54,7 +54,7 @@ const COACH_SCHEMA = { type: 'object', properties: { text: { type: 'string' } },
 
 /** The coach's answer: { text, by: 'claude' | 'coversight' }. Goes through the one AI engine (askClaude) and its daily allowance. */
 export async function staffCoach(db: Db, v: V & { userId?: string }, raw: unknown, fetchImpl?: typeof fetch) {
-  if (!SEES_NAMES(v.role)) throw new AuthError(403, 'Only an owner, admin or GM can ask about people.');
+  if (!SEES_NAMES(v.role)) throw new AuthError(403, 'Only an owner, admin, regional manager or GM can ask about people.');
   const b = coachBody.safeParse(raw);
   if (!b.success) throw new InputError('Send a room, and optionally a person and a question.');
   const page = await pageFor(db, v, b.data.room);

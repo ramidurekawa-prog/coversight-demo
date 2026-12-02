@@ -33,7 +33,7 @@ describe('the staff API', () => {
     const gm = { orgId: org.id, userId: 'u1', role: 'gm' as const, rooms: ['oakland'] };
     const value = { 'kayla-p': [{ at: '2026-11-19T10:00:00Z', kind: 'talk', text: 'Talked before Friday.' }] };
     await saveAction(db, gm, { roomId: 'oakland', key: 'staff.notes', value });
-    await expect(saveAction(db, { ...gm, role: 'floor' as const }, { roomId: 'oakland', key: 'staff.notes', value })).rejects.toThrow(/owner, admin or GM/);
+    await expect(saveAction(db, { ...gm, role: 'floor' as const }, { roomId: 'oakland', key: 'staff.notes', value })).rejects.toThrow(/owner, admin, regional manager or GM/);
     await expect(saveAction(db, gm, { roomId: 'oakland', key: 'staff.notes', value: { 'kayla-p': [{ at: 'x', kind: 'fire', text: '' }] } })).rejects.toThrow(/invalid/);
     expect((await loadActions(db, org.id, ['oakland'], 'u1', 'gm')).oakland?.['staff.notes']).toEqual(value);
     expect((await loadActions(db, org.id, ['oakland'], 'u1', 'floor')).oakland?.['staff.notes']).toBeUndefined();
@@ -51,7 +51,7 @@ describe('the staff API', () => {
     const plain = await staffCoach(db, owner, { room: 'oakland', person: 'kayla-p' });
     expect(plain.by).toBe('coversight');
     expect(plain.text).toMatch(/closer look/i);
-    await expect(staffCoach(db, { ...owner, role: 'floor' as const }, { room: 'oakland' })).rejects.toThrow(/owner, admin or GM/);
+    await expect(staffCoach(db, { ...owner, role: 'floor' as const }, { room: 'oakland' })).rejects.toThrow(/owner, admin, regional manager or GM/);
     process.env.ANTHROPIC_API_KEY = 'test';
     const good = fakeClaude({ text: 'Worth a private word with Kayla before her next shift.' });
     const ai = await staffCoach(db, owner, { room: 'oakland', person: 'kayla-p' }, good.f);
