@@ -143,6 +143,31 @@ describe('Labor on a room with typed guests by hour', () => {
     expect(tonightPlan(room({}), 'Tue')).toBeNull();
   });
 
+  // Release record F60: Labor sized servers to a typical week and Service to the busiest one,
+  // so one Tuesday could read "Matches demand" on Labor and "Add 1 server" on Service.
+  it('needs the same servers each hour as Service does, on typed hours and on Toast hours', () => {
+    const busy = services(10).map((h, i) => (i < DINNER.length ? { ...h, covers: h.covers * 2 } : h));
+    const toast = deriveRoom(buildSeed(), 'oakland').room;
+    for (const [r, days] of [[room({ services: busy }), ['Tue']], [toast, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']]]) {
+      for (const day of days) {
+        const plan = tonightPlan(r, day);
+        if (!plan) continue;
+        const svc = { lunch: servicePlan(r, day, null, 'lunch'), dinner: servicePlan(r, day, null, 'dinner') };
+        let seen = 0;
+        for (const h of plan.hours) {
+          const s = svc[h.hour >= 16 ? 'dinner' : 'lunch']?.hours.find((x) => x.hour === h.hour);
+          if (!s) continue;
+          seen++;
+          expect([day, h.hour, h.need]).toEqual([day, h.hour, s.need]);
+        }
+        expect(seen).toBeGreaterThan(0);
+      }
+    }
+    // One doubled week must raise what Labor needs (the busiest week, not the average).
+    const flat = tonightPlan(room({ services: services(10) }), 'Tue'), peak = tonightPlan(room({ services: busy }), 'Tue');
+    expect(Math.max(...peak.hours.map((h) => h.need))).toBeGreaterThan(Math.max(...flat.hours.map((h) => h.need)));
+  });
+
   it('never invents a pay rate: unknown without rates, the schedule’s own server rates with them', () => {
     expect(tonightPlan(room({ services: services(10) }), 'Tue').wage).toBeNull();
     const paid = room({ services: services(10), shifts: [{ date: TODAY, role: 'Server', start: '17:00', end: '22:00', name: 'Ana', rate: 18 }, { date: TODAY, role: 'Server', start: '17:00', end: '22:00', name: 'Ben', rate: 20 }, { date: TODAY, role: 'Cook', start: '15:00', end: '22:00', name: 'Cy', rate: 30 }] });

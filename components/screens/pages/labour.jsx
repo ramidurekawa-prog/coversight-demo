@@ -402,7 +402,7 @@ function ChecksPanel({ checks, own, weeks, onClose }) {
       </ul>
       <Block title="What this page does not do yet">
         <Facts rows={[
-          ['Demand', `${own ? 'This view uses your typical guests by hour from past weeks' : 'This week uses actual guests by hour'}. Next week uses the shared forecast, held against the schedule you run now.`],
+          ['Demand', `${own ? 'This view uses your typical guests by hour from past weeks, and sizes servers needed for the busiest of those weeks, the same as Service' : 'This week uses actual guests by hour'}. Next week uses the shared forecast, held against the schedule you run now.`],
           ['Cost', 'Hours × average wage. Payroll taxes, tips and overtime premiums are not included, so real cost is higher.'],
           ['Kitchen staffing', `Ticket times are observed (${weeks}-week average). Cooks by the hour are entered by hand.`],
           ['Confidence', 'High needs 8 or more weeks behind the hour and a current schedule. Medium needs 4. It is a rule of thumb, not a measured error rate.'],
