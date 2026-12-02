@@ -9,7 +9,7 @@ import { weeklySeries } from '../../../lib/data/readers';
 import { HOURLY_WEEKS } from '../../../lib/data/dense';
 import { covercastRoom, shiftPulseDay } from '../../../lib/data/forecast/index.js';
 import {
-  checkCrew, checkEntry, costByRole, DAYS, dayName, dayOfTitle, deptSplit, entryTotals, followUps, forecastWeek, gapGrid, groupShare, kitchenLoad, lineCheck, listOf, loadGridFromPlans, loadGridFromServices,
+  checkCrew, lunchPace, checkEntry, costByRole, DAYS, dayName, dayOfTitle, deptSplit, entryTotals, followUps, forecastWeek, gapGrid, groupShare, kitchenLoad, lineCheck, listOf, loadGridFromPlans, loadGridFromServices,
   mathChecks, moves as movesOf, planServices, sampleServices, serverWage, shortPhrase, splitMoves, STAGES, stageOf, STATUS, trustOf, weekDays, weekSummary, weekTotals, withEntry,
 } from '../../../lib/data/page/labour';
 import { useCv, cvMoney, cvApproval, CV_D, CV_DS, CV_GROUP, CV_NOW, CV_ROOM, Claim } from '../core';
@@ -498,6 +498,9 @@ function CvLabour() {
   const feed = d.feeds.find((f) => f.name === '7shifts') || null;
   const held = !!feed && feed.state !== 'healthy' && feed.state !== 'off' && !own;
   const rate = own ? plans?.[sel.day]?.rate ?? null : room.labour?.kpis?.rate ?? null;
+  /* Lunch hours are sized at lunch's own pace where the room has one (Service's rule). */
+  const lunchP = rate ? lunchPace(rate, services.flatMap((x) => x.hours)) : null;
+  const paceSay = rate ? `${rate.toFixed(2)} covers per server-hour${lunchP ? ` (${lunchP.toFixed(2)} at lunch)` : ''}` : '';
   const weeksFor = (m) => (own ? Math.min(...(plans?.[m.svc]?.hours || []).map((h) => h.weeks || 0), Infinity) : dense ? HOURLY_WEEKS : null);
   const trust = (m) => { const w = weeksFor(m); return trustOf(m, { weeks: Number.isFinite(w) ? w : null, feed, rate, own }); };
 
@@ -705,7 +708,7 @@ function CvLabour() {
             <div className={s.cardFoot}>
               <div>
                 <span className={s.sumStrong}>{hour ? `${hour.label}: ${hour.sched} scheduled, ${hour.need} needed${hour.covers != null ? `, ${hour.covers} covers` : ''}` : sel.cov.short || sel.cov.spare ? `${sel.cov.short ? `${hrs(sel.cov.short)} short` : ''}${sel.cov.short && sel.cov.spare ? ', ' : ''}${sel.cov.spare ? `${hrs(sel.cov.spare)} spare` : ''}` : 'Every hour matched demand'}</span>
-                <span className={s.sumSub}><Claim k="mod" />Scheduled and covers are observed. Needed is modeled from your pace{rate ? ` of ${rate.toFixed(2)} covers per server-hour` : ''}.</span>
+                <span className={s.sumSub}><Claim k="mod" />Scheduled and covers are observed. Needed is modeled from your pace{rate ? ` of ${paceSay}` : ''}.</span>
               </div>
             </div>
           </>
@@ -898,7 +901,7 @@ function CvLabour() {
           <Grid grid={grid} mode={gmode} fmt={gfmt} day={sel.day} sel={gsel} onSel={(c) => { setCell(c); if (c.day !== sel.day) { setDayPick(c.day); setHourSel(null); } }} />
           <div className={s.scale}>
             {gmode === 'gap' ? <><span className={s.key}><span><i className={s.kShort} />Short</span><span><i className={s.kSpare} />Spare</span></span></> : <><span>Lower</span><i /><span>Higher</span></>}
-            <span className={s.scaleNote}>{gmode === 'cps' ? `Covers divided by servers scheduled${rate ? `. Above your pace of ${rate.toFixed(2)} means the hour was short` : ''}.` : 'Servers scheduled minus servers needed.'}</span>
+            <span className={s.scaleNote}>{gmode === 'cps' ? `Covers divided by servers scheduled${rate ? `. Above your pace of ${paceSay} means the hour was short` : ''}.` : 'Servers scheduled minus servers needed.'}</span>
           </div>
           <div className={s.cardFoot}>
             <span className={s.sumStrong}>{gsel ? `${dayName(gsel.day)} ${grid.hours[gsel.ci].label}: ${gfmt(grid.rows[gsel.ri].cells[gsel.ci], true)}` : `${dayName(sel.day)} is highlighted. Pick any cell.`}</span>

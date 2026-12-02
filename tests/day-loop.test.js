@@ -43,9 +43,9 @@ describe('the day loop reads last night, today and every open decision', () => {
     const call = forecast(s, 'covers', { today: last.iso, days: 1 }).days[0];
     expect(L.night.call.value).toBe(call.value);
     expect(L.night.vs).toBe(last.covers > call.high ? 'above' : last.covers < call.low ? 'below' : 'inside');
-    // The sample's today is the day after its data.
-    expect(L.today).toBe('2026-10-26');
-    expect(L.night.label).toBe('Yesterday');
+    // The sample's today is its scene's date, Tuesday the 27th; its last full day of data is the Sunday before.
+    expect(L.today).toBe('2026-10-27');
+    expect(L.night.label).not.toBe('Yesterday');
     expect(L.record.n).toBe(LOOP.recordDays);
   });
 
@@ -83,7 +83,7 @@ describe('the day loop reads last night, today and every open decision', () => {
       now: NOW,
       tasks: [task({ id: 't2', status: 'mismatch', note: 'Toast data still shows the old price.' })],
       assigned: { recipes: { to: 'user:abc', name: 'Dana', at: '2026-10-25T12:00:00Z' }, seen: { to: 'user:def', name: 'Lee', at: '2026-10-25T12:00:00Z', ack: { at: '2026-10-25T13:00:00Z' } } },
-      meeting: [{ id: 'm1', title: 'Spot-count romaine', owner: 'Marcus', due: '2026-10-26', status: 'open' }, { id: 'm2', title: 'Later thing', due: '2026-10-30', status: 'open' }],
+      meeting: [{ id: 'm1', title: 'Spot-count romaine', owner: 'Marcus', due: '2026-10-27', status: 'open' }, { id: 'm2', title: 'Later thing', due: '2026-10-30', status: 'open' }],
     });
     const ids = checks.filter((c) => c.status === 'found').map((c) => c.id);
     expect(ids).toContain('mismatch:t2');

@@ -126,8 +126,8 @@ describe('Lever Check, computed', () => {
     const price = fixTask(v.top.move);
     expect(price.approvalId).toBe('price:ribeye:45');
     expect(price.diff[0]).toEqual(['ribeye steak price', '$42', '$45']);
-    // Oakland's labor moves are all worth $0 until measured, or prevented cost, so Labor offers no fix there; Berkeley's trim is one.
-    expect(by.labour.fix).toBeNull();
+    // Oakland's one labor move with a measured value is the Wednesday trim, in hours its schedule has spare; Berkeley's trim is one too.
+    expect(fixTask(by.labour.fix)).toMatchObject({ approvalId: 'lever:shoulder', system: '7shifts' });
     const bk = Object.fromEntries(leverSummary(deriveRoom(SEED, 'berkeley'), opts).levers.map((l) => [l.id, l]));
     expect(fixTask(bk.labour.fix)).toMatchObject({ approvalId: 'lever:bk-lunch', system: '7shifts' });
   });

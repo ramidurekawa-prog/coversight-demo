@@ -37,9 +37,9 @@ describe('Oakland headline figures', () => {
     expect(used).toBeLessThanOrEqual(2);
   });
 
-  test('exposure sums non-prevented candidates (11 candidates, $897/wk; was $977 until the Wednesday trim read the Labor schedule, which shows those hours short, and the Saturday server stopped claiming walked covers no waitlist shows)', () => {
-    expect(C.cvPlanCandidates()).toHaveLength(11);
-    expect(Math.round(C.CV_EXPOSURE)).toBe(897);
+  test('exposure sums non-prevented candidates (12 candidates, $926/wk; was $897 until the sample’s past weeks were read from the schedule Labor shows, which put the Wednesday trim on 4–6 pm, the hours that schedule has spare)', () => {
+    expect(C.cvPlanCandidates()).toHaveLength(12);
+    expect(Math.round(C.CV_EXPOSURE)).toBe(926);
     const prevented = C.cvPlanCandidates().filter((c) => c.prevent);
     const all = C.cvPlanCandidates().reduce((s, c) => s + c.value, 0);
     expect(all - C.CV_EXPOSURE).toBeCloseTo(prevented.reduce((s, c) => s + c.value, 0));

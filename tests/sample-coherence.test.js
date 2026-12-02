@@ -6,7 +6,9 @@
 import { describe, expect, it } from 'vitest';
 import { SEED } from '../lib/data/seed.js';
 import { deriveRoom, draftPlan, serviceCut, tmpl } from '../lib/data/model.js';
-import { FENCE_DEFAULTS } from '../lib/data/page/service.js';
+import { FENCE_DEFAULTS, mealOf, servicePlan } from '../lib/data/page/service.js';
+import { leverReport } from '../lib/data/levers.js';
+import { serverRate } from '../lib/data/forecast/index.js';
 
 const ROOMS = Object.keys(SEED.rooms);
 const D = Object.fromEntries(ROOMS.map((id) => [id, deriveRoom(SEED, id)]));
@@ -28,6 +30,12 @@ describe('the sample reads one schedule', () => {
           expect(c.to, `${id} ${c.when} keeps the floor`).toBeGreaterThanOrEqual(Math.min(floor, c.from));
         }
         expect(c.hours, `${id} ${c.when} hours`).toBe(c.at[1] - c.at[0]);
+        /* an added server goes only where the schedule is short, a cut only where it has a spare */
+        for (let h = c.at[0]; h < c.at[1]; h++) {
+          const i = at(svc, h);
+          if (c.to > c.from) expect(svc.need[i], `${id} ${c.when} at ${h}:00 is short`).toBeGreaterThan(svc.sched[i]);
+          else expect(svc.need[i], `${id} ${c.when} at ${h}:00 has a spare`).toBeLessThan(svc.sched[i]);
+        }
       }
     }
   });
@@ -66,6 +74,33 @@ describe('the sample reads one schedule', () => {
       expect(L.kpis.idle, `${id} idle`).toBe(idle);
       const worst = svcs.map((v) => [v.label, v.need.reduce((s, n, i) => s + Math.max(0, n - v.sched[i]), 0)]).sort((a, b) => b[1] - a[1])[0][0];
       expect(tmpl(L.note, D[id].tokens), id).toContain(worst);
+    }
+  });
+
+  it('Labor’s servers needed are Service’s, hour by hour, at one pace the levers and Covercast share', () => {
+    for (const id of ROOMS) {
+      const room = SEED.rooms[id];
+      for (const [key, svc] of Object.entries(room.labour).filter(([, v]) => v && Array.isArray(v.sched))) {
+        const day = key[0].toUpperCase() + key.slice(1);
+        svc.hours.forEach((label, i) => {
+          const plan = servicePlan(room, day, null, mealOf(hourOf(label)));
+          expect(plan.hours.find((h) => h.hour === hourOf(label)).need, `${id} ${day} ${label}`).toBe(svc.need[i]);
+          expect(Math.round(plan.hours.find((h) => h.hour === hourOf(label)).servers), `${id} ${day} ${label} usually on`).toBe(svc.sched[i]);
+        });
+      }
+      expect(serverRate(room), id).toBe(room.labour.kpis.rate);
+    }
+  });
+  it('the Lever math overstaff names the dinner Labor shows with the most spare hours, and the same hours', () => {
+    for (const id of ROOMS) {
+      const room = SEED.rooms[id];
+      const lever = leverReport(room).find((l) => l.key === 'labour');
+      const dinnerSpare = (key) => { const v = room.labour[key]; return v.hours.reduce((t, label, i) => t + (hourOf(label) >= 16 ? Math.max(0, v.sched[i] - v.need[i]) : 0), 0); };
+      const best = Math.max(...Object.keys(room.labour).filter((k) => Array.isArray(room.labour[k]?.sched)).map(dinnerSpare));
+      const day = lever.scope.split(' ')[0].toLowerCase();
+      expect(lever.expectedUnits, `${id} ${lever.scope}`).toBe(dinnerSpare(day));
+      expect(lever.expectedUnits, id).toBe(best);
+      expect(lever.weekly).toBeCloseTo(best * room.levers.serverWage, 6);
     }
   });
 });
