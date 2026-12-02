@@ -604,10 +604,13 @@ function CvLabour() {
     <section key="strip" className={s.week} aria-label="This week, day by day">
       <div className={s.weekHead}><h2 className={s.sectionTitle}>This week</h2><span className={s.sectionSub}>{period} · Servers · Pick a day</span></div>
       <div className={s.strip} role="tablist" aria-label="Day">
-        {week.map((x) => { const st = STATUS[x.status]; return (
+        {week.map((x) => { const st = STATUS[x.status];
+          // Red only for the worst day: when every short day is red, red stops meaning anything.
+          const tone = x.status === 'short' && summary.shortage && summary.shortage.day !== x.day ? 'mute' : st.tone;
+          return (
           <button key={x.day} type="button" role="tab" aria-selected={x.day === sel.day} className={`${s.dayCard} ${x.day === sel.day ? s.dayOn : ''}`} onClick={() => pickDay(x.day)}>
             <span className={s.dayName}>{x.day}</span>
-            <span className={`${s.dayStatus} ${s[`st_${st.tone}`]}`}><Icon name={st.icon} size={15} />{st.label}</span>
+            <span className={`${s.dayStatus} ${s[`st_${tone}`]}`}><Icon name={st.icon} size={15} />{st.label}</span>
             <span className={s.dayNote}>{x.status === 'missing' ? 'No hourly data' : x.cov.short ? `${x.cov.short} h short` : x.cov.spare ? `${x.cov.spare} h spare` : 'Matches demand'}</span>
           </button>
         ); })}
@@ -908,12 +911,17 @@ function CvLabour() {
 
   const order = { gm: [workBlock, aheadBlock, kitchenBlock, tilesBlock, deptBlock, resultsBlock], owner: [tilesBlock, deptBlock, resultsBlock, workBlock, aheadBlock, kitchenBlock, locsBlock], ops: [locsBlock, tilesBlock, deptBlock, workBlock, aheadBlock, kitchenBlock, resultsBlock] }[view] || [];
   const handDays = entryTotals(entries, weekFrom, weekTo).days;
+  const shortDays = week.filter((x) => x.status === 'short').length;
+  const answer = !services.length ? 'Add staff hours to see where staffing missed demand.'
+    : summary.shortage ? `${shortDays} of ${week.length} days are short on servers. ${summary.shortage.svc.label} is the worst.`
+    : summary.excess ? `No day is short on servers. ${summary.excess.svc.label} has hours to spare.`
+    : 'Every day has the servers it needs.';
 
   return (
     <div className={`cv-page ${s.page}`}>
       <header className={s.head}>
         <div className={s.headText}>
-          <h1 className={s.headline}>The right people, at the right hours.</h1>
+          <h2 className={s.headline}>{answer}</h2>
           <span className={s.context}>{CV_ROOM.name} · {period}</span>
         </div>
         <div className={s.headEnd}>

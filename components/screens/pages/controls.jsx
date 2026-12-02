@@ -54,7 +54,7 @@ function CvControls() {
   const wcComps = CV_D.allProof.find((p) => p.id === 'wc-comps');
   return (
     <div className="cv-page wide">
-      <PageHead over={`Controls · voids, comps and discounts · ${CV_ROOM.name} · ${S.people.length} people on the register`} q="Is money leaking at the register?"
+      <PageHead over={`Controls · voids, comps and discounts · ${CV_ROOM.name} · ${S.people.length} people on the register`} q={charted && last > lim.ucl ? `Giveaways at the register ran above normal last week: ${last.toFixed(1)}% of sales.` : S.signalCount ? `${charted ? 'The register is inside its normal range. ' : ''}${S.signalCount} ${S.signalCount === 1 ? 'person ran' : 'people ran'} above their own limit.` : 'Everyone at the register is inside their limits.'}
         sub={`Every void, comp and discount ${CV_D.room.ownBase && !CV_D.room.fromToast ? 'you entered' : 'from Toast'}, per person, against limits set by their own volume. A signal is a reason for a conversation, never an accusation.`} />
       <LoopStrip stage={S.signalCount ? 'act' : 'understand'} notes={{ detect: 'Per-person limits on every exception', understand: S.signalCount ? `${S.signalCount} signal${S.signalCount === 1 ? '' : 's'} above a limit` : 'Everyone inside their limits', act: k ? (type === 'comps' ? 'Coach the comp policy' : 'Reason code on post-send voids') : 'Nothing to act on', verify: 'Control chart, 1 false alarm a quarter' }} />
       <div className="cv-grid g-hero">

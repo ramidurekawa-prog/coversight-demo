@@ -298,8 +298,8 @@ function Locked({ feed, onPreview }) {
   return (
     <div className={`cv-page wide ${s.page}`}>
       <header className={s.head}>
-        <span className={s.overHead}>Kitchen speed · {CV_ROOM.name}</span>
         <h2 className={s.title}>Connect your kitchen screen to see how fast food gets out</h2>
+        <span className={s.overHead}>Kitchen speed · {CV_ROOM.name}</span>
         <p className={s.body}>Ticket times come from a kitchen display (KDS). Your POS alone doesn’t record when food is fired and finished, so this page stays empty until one is connected. Nobody has to time tickets by hand.</p>
       </header>
       <section className={`${s.card} ${s.lockCard}`}>
@@ -360,8 +360,8 @@ function KitchenView({ p, trials, setTrials, preview = false, onClose }) {
         </div>
       )}
       <header className={s.head}>
-        <span className={s.overHead}>Kitchen speed · {preview ? 'Sample kitchen' : CV_ROOM.name}</span>
         <h2 className={s.title}>{p.headline}</h2>
+        <span className={s.overHead}>Kitchen speed · {preview ? 'Sample kitchen' : CV_ROOM.name}</span>
         <div className={s.headline}>
           {p.peak != null && (
             <div className={s.big}>

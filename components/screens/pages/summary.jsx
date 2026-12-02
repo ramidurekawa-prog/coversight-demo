@@ -95,8 +95,8 @@ function Hero({ view }) {
       <div className={s.heroLeft}>
         <HealthRing levers={view.levers} good={c.good} />
         <div className={s.heroText}>
-          <span className={s.heroOver}>Lever Check · {CV_ROOM.name}{view.period ? ` · week of ${view.period}` : ''}</span>
           <h2 className={s.heroH1}>{view.headline}</h2>
+          <span className={s.heroOver}>Lever Check · {CV_ROOM.name}{view.period ? ` · week of ${view.period}` : ''}</span>
         </div>
       </div>
       {!view.waiting && (
@@ -201,7 +201,7 @@ function Tile({ l, selected, onPick }) {
     return (
       <button type="button" className={`${s.tile} ${s.tile_nodata} ${selected ? s.tileOn : ''}`} aria-pressed={selected} onClick={onPick}>
         <span className={s.tileHead}><span className={s.tileIcon}><Icon name={l.icon} size={17} /></span><span className={s.tileNameWrap}><span className={s.tileName}>{l.name}</span><span className={s.tileAbout}>{l.about}</span></span><StatusPill status="nodata" /></span>
-        <span className={s.tileLine}><Icon name="Lock" size={14} /><span>{needs(l.missing)} to unlock this.</span></span>
+        <span className={s.tileLine}><Icon name="Lock" size={14} /><span>{needs(l.missing)} to see this.</span></span>
       </button>
     );
   }

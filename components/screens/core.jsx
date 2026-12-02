@@ -249,10 +249,11 @@ function Interval({ lo, pt, hi, min, max, billedLabel = "billed" }) {
 function PageHead({ over, q, sub, right }) {
   return (
     <div className="cv-head">
+      {/* Headline first: the context line (which page, which room, which period) sits under it, never as an eyebrow above it. */}
       <div className="cv-col" style={{ gap: 8 }}>
-        {over && <span className="cv-over">{over}</span>}
         <h2 className="cv-q">{q}</h2>
         {sub && <p className="cv-sub">{sub}</p>}
+        {over && <span className="cv-over cv-head-ctx">{over}</span>}
       </div>
       {right && <div className="cv-row">{right}</div>}
     </div>

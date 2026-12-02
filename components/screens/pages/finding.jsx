@@ -95,7 +95,7 @@ function FindingView({ c, d, cands }) {
     <div className="cv-page">
       <button className="cv-link" onClick={() => cv.go("plan")}><Icon name="ArrowLeft" size={14} />The plan</button>
       <PageHead over={`Finding · ${c.lever} · ${d.profile.name}`} q={c.title} right={STATE ? STATE.pill : chosen.has(c.id) ? <Pill tone="good" icon="Check">Chosen this week</Pill> : <Pill icon="Clock">Not chosen this week</Pill>} />
-      <LoopStrip stage={STATE ? "verify" : chosen.has(c.id) ? "act" : "understand"} notes={{ detect: ev ? ev.detector : "Found in your data", understand: c.claim === "obs" ? "Read straight from your systems" : "Modelled from your own history", act: STATE ? "Done" : chosen.has(c.id) ? "In this week's plan" : "Waiting for manager time", verify: verifyNote }} />
+      <LoopStrip stage={STATE ? "verify" : chosen.has(c.id) ? "act" : "understand"} notes={{ detect: ev ? ev.detector : "Found in your data", understand: c.claim === "obs" ? "Read straight from your systems" : "Modeled from your own history", act: STATE ? "Done" : chosen.has(c.id) ? "In this week's plan" : "Waiting for manager time", verify: verifyNote }} />
       {blocked && <Callout tone="warn" icon="TriangleAlert">{blocked} Until then this figure is shown for context only, and Coversight won't put it in front of you as a change to make.</Callout>}
       <div className="cv-grid g-hero">
         <section className="cv-card">

@@ -17,7 +17,7 @@ function CvInventory() {
   const salmonTest = CV_D.room.fromToast ? null : CV_D.proofs.find((p) => p.id === 'salmon-plate');
   return (
     <div className="cv-page wide">
-      <PageHead over={`Inventory & waste · theoretical vs actual · ${CV_ROOM.name}`} q="Are we using more than we sell?"
+      <PageHead over={`Inventory & waste · theoretical vs actual · ${CV_ROOM.name}`} q={top ? `${U.flagged.length} ${U.flagged.length === 1 ? 'item' : 'items'} used more than you sold. ${top.label} is the biggest gap.` : 'Everything you counted matches what you sold.'}
         sub="What the plates and pours you sold should have used, against what actually left the walk-in and the bar. Logged waste explains part of any gap; the rest is over-portioning, spoilage or something rung in wrong." />
       {CV_D.room.fromToast && !CV_D.inputs.counts && <Callout tone="warn" icon="Package"><span>Toast doesn&apos;t count stock, so these counts are still the sample&apos;s. Your plates sold are real (from Toast), but a gap needs your own count. <button className="cv-link" onClick={() => cv.go('inputs', { kind: 'counts' })}>Enter a count</button> · <button className="cv-link" onClick={() => cv.go('inputs', { kind: 'waste' })}>Log waste</button></span></Callout>}
       {CV_D.inputs.counts && <Callout icon="ClipboardList">Counts entered by hand {CV_D.inputs.counts.date}: {CV_D.inputs.counts.n} item{CV_D.inputs.counts.n === 1 ? '' : 's'}{CV_D.inputs.waste ? `, plus ${CV_D.inputs.waste.n} waste entries` : ''}. Expected use comes from {CV_D.room.fromToast ? 'your Toast plates sold' : 'the plates sold'} and your recipes.</Callout>}

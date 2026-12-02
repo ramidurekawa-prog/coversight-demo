@@ -37,7 +37,7 @@ function CvPurchasing() {
   return (
     <div className="cv-page wide">
       <PageHead over={`Purchasing · ${CV_ROOM.name} · ${CV_INVOICES.length} invoice lines from ${new Set(CV_INVOICES.map((r) => r.vendor)).size} vendors`}
-        q="Did food cost rise because vendors raised prices, or because you bought differently?"
+        q={CV_PRICE_LEG > 0 ? `Vendor price rises added ${cvMoney(Math.round(CV_PRICE_LEG))} to your food bill in 28 days.` : 'Vendor prices did not raise your food bill in the last 28 days.'}
         sub="Every invoice line split into the part the vendor did and the part you did. The two add up to the total by construction, so this needs no model." />
       {CV_D.room.fromToast && !CV_D.inputs.invoices && <Callout tone="warn" icon="FileSpreadsheet"><span>Toast doesn&apos;t carry invoices, so these lines are still the sample&apos;s, scaled to your sales. <button className="cv-link" onClick={() => cv.go('inputs', { kind: 'invoices' })}>Enter your invoice lines</button> to see your own vendors.</span></Callout>}
       <div className="cv-grid g-hero">
