@@ -13,7 +13,7 @@ import { CV_PAGES } from '../lib/pages';
 import { ME, engine, useEngine, useSaved } from './engine';
 import { Button, Icon } from './kit';
 import { Claim, CV_D, CV_GROUP, CV_NOW, useCv } from './screens/core';
-import { MiseBrief, MiseLine, MiseTest, roomBook } from './mise';
+import { MiseBrief, MiseLine, MiseTest, roomBook, useNetwork } from './mise';
 import './sous.css';
 
 /* Sous, the AI teammate. Every page has its own Sous agent (lib/ai/agents.js):
@@ -41,16 +41,18 @@ function cachedSous(deps, make) {
   SOUS_CACHE.length = Math.min(SOUS_CACHE.length, 6);
   return value;
 }
-function sousDeps(eng, role) {
+function sousDeps(eng, role, network = null) {
   const mem = eng.actions?.[CV_D.id]?.sous;
-  return [role, CV_D, mem, eng.version, eng.room, eng.actions, eng.windows, eng.tasks, eng.mode, eng.org];
+  return [role, CV_D, mem, eng.version, eng.room, eng.actions, eng.windows, eng.tasks, eng.mode, eng.org, network];
 }
 
 /** Everything Sous reads for the room in view, from this browser's copy of the data. */
 function useLocalSous(role, page) {
   const eng = useEngine();
   const mem = eng.actions?.[CV_D.id]?.sous;
-  const deps = sousDeps(eng, role);
+  // What restaurants like this one in other groups learned (signed-in groups only).
+  const network = useNetwork(eng, CV_D.id);
+  const deps = sousDeps(eng, role, network);
   const base = React.useMemo(() => cachedSous(deps, () => {
     const saved = eng.actions?.[CV_D.id] || {};
     const today = sousToday(CV_D, { stored: saved.queue || null, dismissed: saved.findings || {}, windows: eng.windows || [], tasks: eng.tasks || [] });
@@ -61,10 +63,10 @@ function useLocalSous(role, page) {
     const learned = sousLearned(CV_D, { mem: mem || {}, acts: saved['sous.learn'] || [] });
     // The day loop: last night, today's plan and every decision still open, read by Day Captain, Floor Captain and Data Steward.
     const day = { tasks: (eng.tasks || []).filter((t) => t.roomId === CV_D.id), assigned: today.view?.assigned || {}, open: today.open, fences: saved.fences ?? null };
-    const facts = sousFacts(CV_D, { role, windows: eng.windows || [], card: today.card, open: today.open, noticed, group: CV_GROUP, notes, learned, day });
+    const facts = sousFacts(CV_D, { role, windows: eng.windows || [], card: today.card, open: today.open, noticed, group: CV_GROUP, notes, learned, day, network });
     const brief = sousBrief(CV_D, { role, facts, noticed, card: today.card, open: today.open });
     // Mise, the restaurant's brain: the casebook behind every move, so each one carries its how, its record and what went wrong last time.
-    const book = roomBook(CV_D, { own: eng.mode === 'server' && eng.org && !eng.org.sample, windows: eng.windows, group: CV_GROUP, today: CV_NOW.iso, levels: saved.autonomy });
+    const book = roomBook(CV_D, { own: eng.mode === 'server' && eng.org && !eng.org.sample, windows: eng.windows, group: CV_GROUP, today: CV_NOW.iso, levels: saved.autonomy, network });
     const moves = withMise(CV_D, respectNotes(rankMoves(sousMoves(CV_D, { noticed, card: today.card, role, quietIds: memory.quietIds, day }), learned), notes), book);
     return { tests: testReads(CV_D, book), facts, brief, noticed, memory, moves, day, notes, learned, record: agentRecord(CV_D), suggest: sousSuggest(facts, role) };
     // eng.version changes whenever the room or its data does.
@@ -123,7 +125,7 @@ function Stake({ move, size = '' }) {
 export function PageAgent(props) {
   const eng = useEngine();
   const role = sousRole(eng.mode === 'server' ? eng.viewer?.role : props.role || 'owner');
-  const deps = sousDeps(eng, role);
+  const deps = sousDeps(eng, role, useNetwork(eng, CV_D.id));
   const known = SOUS_CACHE.some((c) => c.deps.every((d, i) => d === deps[i]));
   const [ready, setReady] = React.useState(known);
   React.useEffect(() => {

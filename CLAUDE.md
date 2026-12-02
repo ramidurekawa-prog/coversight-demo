@@ -156,6 +156,14 @@ here ships to customers.
   a guardrail breach drops it to Recommends for 90 days, and no agent raises
   its own. Shown on Consultants (a Settings tab, next to Autonomy); System reads the same levels.
   Never say a consultant beats rules or a person before `LIFT_RESULTS`.
+- **Restaurants like yours** (`docs/NETWORK.md`): every call is one standard
+  decision record (`lib/ai/record.js`; money as a share of weekly sales).
+  Only when a real group's owner says yes (`network.share`) does Mise's pass
+  pool its `shareable()` records (`server/network.ts`, `snapshots` kind
+  `network.records`); never a sample group, never a name, dish, dollar or a
+  price-setting lever's record. `lib/ai/network.js` `playbook()` shows nothing
+  below `NETWORK` and needs 3 similar restaurants per lever; results elsewhere
+  are never this room's dollars.
 - **Mise, the restaurant's brain** (`docs/MISE.md`): an always-on system
   built into the platform, never a page. `lib/ai/understanding.js` (pure) knows
   the room at five levels (industry, group, location, management, team), each

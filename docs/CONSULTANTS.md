@@ -51,9 +51,10 @@ same in the browser, on the server and in tests.
   results; below that the screen says "2 of 3".
 - An adjusted estimate is still an estimate (`claim: 'est'`) and needs five
   measured changes.
-- Learning crosses rooms inside one group, never groups. The benchmark network
-  needs 20 comparable restaurants from 5 groups (`NETWORK`); until then the page
-  says "not yet".
+- Learning crosses rooms inside one group. It crosses groups only through the
+  shared playbook (`docs/NETWORK.md`): owners who say yes, records with nothing
+  that names them, shown only once the network holds 20 comparable restaurants
+  from 5 groups (`NETWORK`); until then the page says "not yet".
 - "Is the learning paying off" needs 30 results from calls made after learning
   was switched on (`LIFT_RESULTS`), compared against plain rules. Until then no
   screen says the consultants beat rules or a person.

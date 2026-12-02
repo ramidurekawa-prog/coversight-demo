@@ -15,6 +15,7 @@ import { actions, auditLog, rooms } from './db/schema';
 import { InputError } from './org';
 import { stampApproval, type PackageApproval } from './billing';
 import { dataChanged } from './invalidate';
+import { withdraw } from './network';
 import { AuthError, roomLevel, type Viewer } from './session';
 import { CAUSES as TRENDS_CAUSES, NOTE_KEY_RE as TRENDS_NOTE_KEY } from '../lib/data/page/trends.js';
 import { casebook, LEVELS } from '../lib/ai/casebook.js';
@@ -124,6 +125,8 @@ export const ACTION_KEYS = {
   /** Autonomy level per lever (0 observes … 4 holds the line), set on System and Consultants. Never above what the lever's consultant has earned (earnedAutonomy). */
   autonomy: { scope: 'room', writers: POLICY_WRITERS, schema: z.record(z.string().min(1).max(40), z.number().int().min(0).max(4)) },
   /** Pricing on the invoice: per room per month, and the fee on reconciled savings. */
+  /** The owner's yes to sharing this group's decision records, with nothing that names it, so restaurants like it learn what works (server/network.ts). Off until set. */
+  'network.share': { scope: 'group', writers: ['owner'], schema: z.object({ on: z.boolean(), at: isoDate }) },
   pricing: { scope: 'group', writers: ['owner'], schema: z.object({ perRoomMonthlyCents: z.number().int().min(0).max(1_000_000), feePct: z.number().min(0).max(50) }) },
   /** Service: tonight's answer to the one staffing call, per night (the room's local date). */
   'service.night': { scope: 'room', schema: z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), answer: z.enum(['ask', 'yes', 'no', 'later']), at: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable(), approvalId: z.string().max(120).optional(), meal: z.enum(['lunch', 'dinner']).optional(), until: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(), to: z.enum(['gm', 'floor']).optional(),
@@ -207,7 +210,7 @@ const writersFor = (key: string): readonly string[] | null => {
   const spec = ACTION_KEYS[key as ActionKey] as { writers?: readonly string[] } | undefined;
   return spec?.writers ?? null;
 };
-const WRITER_SAYS: Record<string, string> = { fences: 'Only an owner, admin or GM can change limits and alerts.', autonomy: 'Only an owner, admin or GM can change what an agent may do.', pricing: 'Only an owner can change pricing.' };
+const WRITER_SAYS: Record<string, string> = { 'network.share': 'Only an owner can choose whether to share.', fences: 'Only an owner, admin or GM can change limits and alerts.', autonomy: 'Only an owner, admin or GM can change what an agent may do.', pricing: 'Only an owner can change pricing.' };
 
 /** Keys only some roles may read or write (people notes). */
 const rolesFor = (key: string): readonly string[] | null => {
@@ -274,6 +277,8 @@ export async function saveAction(
     .values({ orgId: v.orgId, roomId: room, key, value: parsed.data ?? null, summary: note, userId: v.userId })
     .returning({ id: actions.id, at: actions.at });
   await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: `action.${key}`, detail: { roomId: room, summary: note } });
+  // A no to sharing takes the group's rooms out of the pool at once; a yes joins on Mise's next pass.
+  if (key === 'network.share' && !(parsed.data as { on: boolean }).on) await withdraw(db, v.orgId);
   // Signals, the host's counts and staffing changes feed the forecast: what was kept for the room is dropped.
   if (key.startsWith('forecast.') || key.startsWith('staffing.') || key === 'fences') dataChanged(v.orgId, spec.scope === 'room' ? room : undefined);
   return { id: row!.id, at: row!.at.toISOString(), value: parsed.data ?? null };

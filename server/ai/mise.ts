@@ -19,6 +19,7 @@ import type { Db } from '../db/client';
 import { auditLog, snapshots, testWindows } from '../db/schema';
 import { InputError } from '../org';
 import type { Viewer } from '../session';
+import { networkFor, shareRoom, sharing } from '../network';
 import { notify } from '../notify';
 import { listTasks } from '../tasks';
 import { BRAIN_MODEL, aiAllowance, aiConfigured, askClaude } from './claude';
@@ -68,10 +69,12 @@ async function build(db: Db, v: V, roomId: string, loaded: Loaded, now: Date) {
   ]);
   const saved = (acts[roomId] ?? {}) as Record<string, unknown>;
   const rooms = Object.fromEntries(group.rows.map((r: { id: string; name: string }) => [r.id, r.name]));
-  const book = casebook(d, { ...(sample ? { today: loaded.ds.now?.iso } : { windows: wins }), rooms, levels: saved.autonomy as Record<string, number> | undefined });
+  // What restaurants like this one in other groups learned (the shared playbook; empty for a sample group).
+  const net = await networkFor(db, v.orgId, d, { sample });
+  const book = casebook(d, { ...(sample ? { today: loaded.ds.now?.iso } : { windows: wins }), rooms, levels: saved.autonomy as Record<string, number> | undefined, playbook: net.playbook });
   const mine = tasks.filter((t) => t.roomId === roomId);
   const m = mise(d, { book, group, tasks: mine, notes: saved['sous.notes'] as unknown[], mem: saved.sous as Record<string, unknown>, moves: roomMoves(d, saved, { windows: wins, tasks: mine, now: now.getTime() }) });
-  return { d, m, book, sample, facts: records(m, book, d.profile?.short ?? roomId) };
+  return { d, m, book, sample, net, facts: records(m, book, d.profile?.short ?? roomId) };
 }
 
 async function load(db: Db, v: V) {
@@ -138,8 +141,11 @@ export async function thinkMise(db: Db, orgId: string, { now = new Date(), fetch
   let changed = 0;
   let learned = 0;
   const ids = Object.keys(loaded.ds.rooms);
+  // Shared only while the owner's latest choice is yes, and never for a sample group.
+  const share = await sharing(db, orgId);
   for (const roomId of ids) {
-    const { m, book, sample, facts } = await build(db, v, roomId, loaded, now);
+    const { d, m, book, sample, facts } = await build(db, v, roomId, loaded, now);
+    await shareRoom(db, orgId, roomId, d, book, { on: share && !sample, now });
     const hash = sousHash(facts);
     const [snap] = await db.select().from(snapshots).where(and(eq(snapshots.orgId, orgId), eq(snapshots.roomId, roomId), eq(snapshots.kind, 'mise.state')));
     const prev = snap?.data as State | undefined;

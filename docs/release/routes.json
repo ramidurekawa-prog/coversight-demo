@@ -278,6 +278,14 @@
       "roomParam": "room"
     },
     {
+      "route": "/api/network",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms",
+      "roomParam": "room"
+    },
+    {
       "route": "/api/notifications",
       "method": "GET",
       "auth": "session",
