@@ -19,11 +19,19 @@ section below adds.
 | New-account setup, outbox scrub | `server/account.ts`, `app/api/account/setup` |
 | Invites | `server/team.ts`, `app/api/invites/*` |
 | Return destinations | `lib/auth/next.js` (`safeNext`, default `/today/`) |
+| The front door (no page without a sign-in cookie) | `proxy.ts`, `lib/auth/gate.js` |
 | Account menu in the app | `components/account-menu.jsx` |
 | Tests | `tests/sign-in.test.ts`, `tests/team.test.ts` |
 
 ## Rules (all enforced on the server)
 
+- **Sign-in is required.** A visitor with no session cookie is sent to
+  `/login` by the server before any page of the platform is served, and comes
+  back to the page they asked for. Only `/login`, `/join/<token>` and
+  `/reset-password` are open. "Try the sample" on the sign-in screen is still
+  the one-tap way in. With no database (the browser-only demo) there are no
+  accounts and the door stays open. The door only checks that a cookie is
+  there; every API route still checks the session itself.
 - **Methods come from configuration.** Codes and resets need `RESEND_API_KEY` +
   `MAIL_FROM`; Google needs `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET`. A
   method that is not configured is not drawn. With no mail, password sign-in

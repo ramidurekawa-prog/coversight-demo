@@ -209,7 +209,8 @@ here ships to customers.
   skipped. Never email a sample guest.
 - **Sign-in** (`docs/SIGN_IN.md`): one flow in `components/auth/` for `/login`,
   `/join/<token>` and `/reset-password`; every rule lives in `server/auth.ts`
-  and holds when the API is called directly. Codes and reset links go by
+  and holds when the API is called directly. No page of the platform is served
+  without a session cookie (`proxy.ts`, `lib/auth/gate.js`; a new public page must be listed there). Codes and reset links go by
   account mail (`server/account-mail.ts`), never a group's outbox. A code is
   never sent to or accepted for an unverified existing account (Better Auth
   would strip its password): password first, then confirm the email. Google
