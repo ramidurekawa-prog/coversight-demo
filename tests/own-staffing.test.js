@@ -13,7 +13,7 @@ import { tonightPlan } from '../components/screens/week.jsx';
 import { deriveRoom } from '../lib/data/model.js';
 import { buildSeed } from '../lib/data/seed.js';
 import { SCHEMAS, replaceCopy } from '../lib/data/ingest.js';
-import { kindStatus, sourceOf } from '../lib/data/page/inputs.js';
+import { extraChecks, kindStatus, sourceOf } from '../lib/data/page/inputs.js';
 import { servicePlan, typedServiceDays } from '../lib/data/page/service.js';
 import { staffingCards, staffingDecision, staffingReadiness } from '../lib/data/page/staffing.js';
 import { DAYS, ownRoom } from './helpers/own-rooms.js';
@@ -161,5 +161,16 @@ describe('Labor on a room with typed guests by hour', () => {
     expect(s).toMatch(/const onOwn = \(room\) => !!\(room\.fromToast \|\| room\.ownBase\)/);
     expect(s).toMatch(/own = onOwn\(room\)/);
     expect(s).toMatch(/byHand \? 'From the guests by hour and schedule you entered on the Data page\.'/);
+  });
+});
+
+// Release record F44: the save review named a week by a raw date
+// ("the week of 2026-11-25").
+describe('the save review for a few typed days', () => {
+  it('names the week in plain words', () => {
+    const rows = ['24', '25', '26'].map((d) => ({ date: `2026-11-${d}`, sales: 5000 }));
+    const notes = extraChecks('days', rows, ownRoom({}).room).map((n) => n.msg).join(' ');
+    expect(notes).toMatch(/3 of 7 days are in for the week starting Nov 20\./);
+    expect(notes).not.toMatch(/\d{4}-\d{2}-\d{2}/);
   });
 });
