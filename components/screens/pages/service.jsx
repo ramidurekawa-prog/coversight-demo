@@ -12,7 +12,7 @@ import { useCovercastState } from '../covercast';
 import { ShiftCall } from '../staffing';
 import {
   addDays, bandSpread, clockLabel, clockMinutes, cutApprovalId, dayOfDate, dayOutlook, fencesOf, hhmm, hourRows, isCutFor, localNow,
-  manualNight, MEALS, mealOf, MIN_CALIBRATED, needsFrom, pacing, planTotals, serviceRecap, servicePlan, slotRows, SLOT_MIN, toCsv, tonightRows,
+  manualNight, MEALS, mealOf, MIN_CALIBRATED, needsFrom, pacing, planTotals, serviceRecap, servicePlan, slotRows, SLOT_MIN, toCsv, tonightRows, typedServiceDays,
 } from '../../../lib/data/page/service.js';
 import { GuestsChart, HourChart, TonightChart } from './service.charts';
 import s from './service.module.css';
@@ -201,7 +201,8 @@ function fromSampleLunch(lt, plan) {
  * What to do for a service: the headline (what and when), why, what happens if
  * you say yes, and the one cut it allows. Never more than one call.
  */
-function answerFor({ meal, plan, L, manual, isToday, nowMin, day, fences, own, mine = own }) {
+const mealsOf = (M) => (M.label === 'Lunch' ? 'lunches' : `${M.label.toLowerCase()}s`);
+function answerFor({ meal, plan, L, manual, isToday, nowMin, day, fences, own, mine = own, typed = 0 }) {
   const M = MEALS[meal];
   const Day = dayOf(day);
   const usual = plan ? plan.hours.reduce((t, h) => t + h.covers, 0) : null;
@@ -216,7 +217,9 @@ function answerFor({ meal, plan, L, manual, isToday, nowMin, day, fences, own, m
     : short ? { tone: 'warn', kicker, short: true, title: `Add ${short.need - Math.round(short.servers)} server${short.need - Math.round(short.servers) === 1 ? '' : 's'} for the ${clockLabel(short.hour * 60)} rush`, why: `Usually ${Math.round(short.servers)} on, and the busiest recent ${Day} needed ${short.need} at that hour.` }
     : { tone: 'good', kicker, blocked: !!plan.blocked, title: plan.blocked ? (plan.blocked.why === 'floor' ? `Keep at least ${meal === 'dinner' ? fences.minDinner : fences.minAny} servers on` : 'Keep everyone on') : `Keep ${Math.round(peak.servers)} servers on for the ${clockLabel(peak.hour * 60)} peak`, why: plan.blocked ? plan.blocked.text : plan.engine ? `Covercast expects ${usual} covers, and every hour needs the servers usually on.` : `Usually ${usual} covers. Every hour on recent ${Day}s used all its servers.` };
 
-  if (!plan && !L && !manual) return { tone: 'neutral', kicker: `${M.label} · no data yet`, title: `No ${M.label.toLowerCase()} history yet`, why: own ? `Needs Toast orders and time entries for ${M.label.toLowerCase()} on ${Day}s.` : mine ? `Add your past ${M.label.toLowerCase()}s by hour on the Data page, and this plans from your own ${Day}s.` : `The sample group only has dinner. Pick Dinner to see the sample night.`, empty: mine };
+  /* Services typed for this weekday, but too few busy hours overall to measure a server's pace: they are saved, never "no history". */
+  if (!plan && !L && !manual && typed) return { tone: 'neutral', kicker: `${M.label} · more history needed`, title: `Your ${typed === 1 ? `${Day} ${M.label.toLowerCase()} is` : `${typed} ${Day} ${mealsOf(M)} are`} saved`, why: `Coversight needs more busy hours before it can tell how many guests a server handles here. Add a few more past ${mealsOf(M)} by hour on the Data page, any day of the week.`, empty: mine };
+  if (!plan && !L && !manual) return { tone: 'neutral', kicker: `${M.label} · no data yet`, title: `No ${M.label.toLowerCase()} history yet`, why: own ? `Needs Toast orders and time entries for ${M.label.toLowerCase()} on ${Day}s.` : mine ? `Add your past ${mealsOf(M)} by hour on the Data page, and this plans from your own ${Day}s.` : `The sample group only has dinner. Pick Dinner to see the sample night.`, empty: mine };
   if (!isToday) return planned(`${NAMES.brief} · ${M.label}, ${Day}`);
   if (L && after) return { tone: 'good', done: true, kicker: `${M.label} is done`, title: `${L.so} guests served`, why: `${pct(L.pace)[0].toUpperCase()}${pct(L.pace).slice(1)} ${refOf(L, Day)}${L.engine ? ` of ${Math.round(L.comp.reduce((t, c) => t + c, 0))}` : ''}.` };
   if (manual && after) return { tone: 'good', kicker: `${M.label} is done`, title: `${manual.covers} guests by your count`, why: manual.typical ? `A usual ${Day} has ${manual.typical} by ${clockLabel(clockMinutes(manual.at))}.` : 'Your count.' };
@@ -402,7 +405,8 @@ function CvService() {
   const L = lives[meal];
   const manual = manuals[meal];
   const wage = plan?.wage ?? null;
-  const answer = answerFor({ meal, plan, L, manual, isToday, nowMin, day, fences, own, mine });
+  const typed = plan ? 0 : typedServiceDays(CV_D.room, day, meal);
+  const answer = answerFor({ meal, plan, L, manual, isToday, nowMin, day, fences, own, mine, typed });
   // Coversight's call on the hour charts is the same call as the page's answer: tonight's live send-home when
   // there is one (none while the live read says keep everyone), else the plan's usual spare hour.
   const callFrom = answer?.cut?.at != null ? Math.floor(answer.cut.at / 60) : isToday && L ? null : plan?.cutFrom ?? null;
@@ -820,7 +824,7 @@ function CvService() {
           {tab === 'forecast' && L ? <GuestsChart L={L} sel={sel != null && sel >= SLOT_FLOOR ? sel : null} onSel={setSel} staffAt={staffAt} usual={L.engine ? 'Covercast forecast' : `Usual ${dayOf(day)}`} refWord={refWord} />
             : tab !== 'forecast' && tRows.length ? <TonightChart rows={tRows} mode={tab === 'staffing' ? 'staff' : 'perf'} sel={selHour} onSel={setSel} rate={plan?.rate ?? null} nowHour={nowHour} callAt={callAt} />
             : rows.length ? <HourChart cc={!!plan?.engine} rows={rows} mode={tab === 'forecast' ? 'covers' : tab === 'staffing' ? 'staff' : 'perf'} sel={selHour} onSel={setSel} cutFrom={callFrom} rate={plan?.rate ?? null} nowHour={nowHour} />
-              : <Note icon="Clock">No {M.label.toLowerCase()} history for {dayOf(day)}s yet.{showManual ? ' Type your count in the card above.' : ''}</Note>}
+              : <Note icon="Clock">{typed ? `Not enough busy hours yet to plan ${dayOf(day)} ${mealsOf(M)}.` : `No ${M.label.toLowerCase()} history for ${dayOf(day)}s yet.`}{showManual ? ' Type your count in the card above.' : ''}</Note>}
           {stats.length > 0 && <div className={s.stats}>{stats.map(([k, v]) => <div key={k} className={s.stat}><span>{k}</span><b>{v}</b></div>)}</div>}
           {pick == null ? null : (() => {
             const h = rows.find((r) => r.hour === Math.floor(pick / 60));
@@ -863,7 +867,7 @@ function CvService() {
               <thead><tr><th>Hour</th><th>{plan?.engine ? 'Forecast' : 'Usual'}</th><th>{plan?.engine ? 'Likely up to' : 'Busiest'}</th><th>On</th><th>Needed</th><th>Spare / short</th><th>Per server</th></tr></thead>
               <tbody>{rows.map((r) => <tr key={r.hour} className={selHour === r.hour ? s.rowNow : ''} onClick={() => setSel(r.hour)}><td>{r.label}</td><td>{r.usual}</td><td>{r.busiest}</td><td>{r.servers}</td><td>{r.need}{r.byRule ? ' (your minimum)' : ''}</td><td>{r.spare ? `${r.spare} spare` : r.short ? `${r.short} short` : '—'}</td><td>{r.perServer ?? '—'}</td></tr>)}</tbody>
             </table><p className="cv-xs cv-faint">{plan.engine ? `Covercast’s forecast for this ${dayOf(day)}; servers usually on from your last ${plan.weeks} ${dayOf(day)}s${own ? ' in Toast' : mine ? '' : ' (sample)'}. “Needed” is sized to the top of Covercast’s likely range` : `Your last ${plan.weeks} ${dayOf(day)}s${own ? ' from Toast' : mine ? ', as you entered them' : ' (sample)'}. “Needed” is sized for the busiest of them`} at your own {plan.rate.toFixed(1)} guests per server-hour, and never below your minimum.</p></div>
-          ) : <Note icon="Clock">No {M.label.toLowerCase()} history for {dayOf(day)}s yet.</Note>)}
+          ) : <Note icon="Clock">{typed ? `Not enough busy hours yet to plan ${dayOf(day)} ${mealsOf(M)}.` : `No ${M.label.toLowerCase()} history for ${dayOf(day)}s yet.`}</Note>)}
           {view.detail === 'rules' && (
             <div className={s.rules}>
               <div className={s.block}><span className={s.blockTitle}>{NAMES.guard} · checks before anyone goes home</span>{checks.length ? <Checks checks={checks} /> : <span className="cv-xs cv-faint">No checks without data.</span>}</div>

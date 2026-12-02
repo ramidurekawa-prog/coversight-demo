@@ -156,6 +156,7 @@ export function tileData({ d, dense, sv, flags, now, live = null }) {
   const known = (v) => v != null && Number.isFinite(v);
   const NEEDS = { earned: 'Needs food cost: add recipe costs', food: 'Needs recipe costs', labourRate: 'Needs labor cost', covers: 'Needs guest counts', net: 'Needs sales' };
   const waiting = 'Comparisons after 4 weeks of data';
+  const count = (v) => Math.round(v).toLocaleString('en-US');
   const t = {};
   const byDay = (k, label) => {
     if (!(day && same.length >= 4) || flags.noHistory) return null;
@@ -172,12 +173,12 @@ export function tileData({ d, dense, sv, flags, now, live = null }) {
   const byWeek = (k, label) => {
     const isMoney = k === 'net' || k === 'earned';
     if (last && !known(last[k])) return { label, when: `Week of ${last.label}`, fig: null, cmp: NEEDS[k] ?? waiting, facts: [['Source', src()]], go: 'trends' };
-    if (!(last && before.length >= 4 && before.every((r) => known(r[k]))) || flags.noHistory) return { label, when: last ? `Week of ${last.label}` : null, fig: last ? (isMoney ? money(last[k]) : String(last[k])) : null, cmp: waiting, facts: [['Source', src()]], go: 'trends' };
+    if (!(last && before.length >= 4 && before.every((r) => known(r[k]))) || flags.noHistory) return { label, when: last ? `Week of ${last.label}` : null, fig: last ? (isMoney ? money(last[k]) : count(last[k])) : null, cmp: waiting, facts: [['Source', src()]], go: 'trends' };
     const avg = mean(before.map((r) => r[k]));
     return {
-      label, when: `Week of ${last.label}`, fig: isMoney ? money(last[k]) : String(last[k]), cmp: `${signPct((last[k] - avg) / avg)} vs the 4 weeks before`, delta: (last[k] - avg) / avg,
+      label, when: `Week of ${last.label}`, fig: isMoney ? money(last[k]) : count(last[k]), cmp: `${signPct((last[k] - avg) / avg)} vs the 4 weeks before`, delta: (last[k] - avg) / avg,
       viz: <Spark values={rows.slice(-5).map((r) => r[k])} avg={avg} fmt={isMoney ? money : (v) => String(Math.round(v))} first={rows.at(-5).label} last={last.label} caption="Last 5 weeks" />, claim: 'obs',
-      facts: [[`Week of ${last.label}`, isMoney ? money(last[k]) : String(last[k])], ['Average of the 4 weeks before', isMoney ? money(avg) : String(Math.round(avg))], ['Source', src()]], go: 'trends',
+      facts: [[`Week of ${last.label}`, isMoney ? money(last[k]) : count(last[k])], ['Average of the 4 weeks before', isMoney ? money(avg) : String(Math.round(avg))], ['Source', src()]], go: 'trends',
     };
   };
   t.sales = byDay('net', 'Sales') || byWeek('net', 'Sales');
@@ -258,6 +259,8 @@ export function tileData({ d, dense, sv, flags, now, live = null }) {
       facts: [['Covers so far', `${sv.so} by ${CV_NOW.time} (the sample’s last count)`], [`A usual ${String(sv.day).split(' ')[0]}`, `${sv.usual} by the same time${sv.engine ? ' (Covercast’s forecast for tonight, the same one Service uses)' : ''}`], ['Pace so far', `${Math.abs(sv.pace)}% ${sv.pace >= 0 ? 'over' : 'under'} a usual ${String(sv.day).split(' ')[0]}`], ...(sv.tiles || []).map(([k, v, g]) => [k, `${v} (${g})`]), ['Source', src('live')]],
       go: 'service',
     }
+    /* A room on its own data with no count tonight: say so, instead of showing the Covers tile twice. */
+    : d.room.ownBase ? { label: 'Dinner pace', when: 'Tonight', fig: null, cmp: 'Shows once tonight’s guest count is in', facts: [['Source', src()]], go: 'service' }
     : { ...t.covers };
   return t;
 }

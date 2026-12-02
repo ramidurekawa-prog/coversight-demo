@@ -288,7 +288,7 @@ export function StaffingEvidence({ dec }) {
         <dt>Forecast</dt>
         <dd>{f.covers} guests{f.low != null ? `, likely ${f.low}–${f.high}` : f.high ? `, up to ${f.high} on the busiest recent ${dec.label.toLowerCase()}` : ''} · {f.hours}{f.original ? ` · ${f.original.covers} before your change` : ''}</dd>
         <dt>From</dt>
-        <dd>{f.engine ? `Covercast on ${SRC[f.source].toLowerCase()}` : SRC[f.source]} · {f.weeks} past {dec.day} {dec.label.toLowerCase()}s · {f.rate} guests a server an hour</dd>
+        <dd>{f.engine ? `Covercast on ${SRC[f.source].toLowerCase()}` : SRC[f.source]} · {f.weeks} past {dec.day} {dec.label.toLowerCase() === 'lunch' ? 'lunches' : `${dec.label.toLowerCase()}s`} · {f.rate} guests a server an hour</dd>
         <dt>Schedule</dt>
         <dd>{dec.schedule.servers} server shift{dec.schedule.servers === 1 ? '' : 's'} on {shortDate(dec.date)}{dec.schedule.savedLabel ? ` · saved ${dec.schedule.savedLabel}` : ''}{dec.schedule.source === 'sample' ? ' · sample schedule' : ''}</dd>
         {e && <><dt>{e.cost ? 'Cost' : 'Estimate'}</dt><dd className={s.money}><b>{usd(e.cents)}</b> {e.cost ? 'more labor' : 'less labor'} · {e.minutes} min × {usd(e.rateCents)}/hr ({e.rateLabel}) <Claim k="est" label={e.cost ? 'Estimated cost' : 'Estimated, before offsets'} /></dd></>}

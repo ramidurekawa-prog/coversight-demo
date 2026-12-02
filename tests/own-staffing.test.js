@@ -1,0 +1,88 @@
+// A restaurant on its own data types its schedule and its past services by
+// hour. Found in a browser walk (release record F55 to F58):
+//  - a cook in at 3 pm for dinner made Today ask a dinner-only restaurant for
+//    "past lunchs by hour", while the Data page asked for dinners;
+//  - Service said "No dinner history yet" with four Tuesday dinners typed in;
+//  - Today showed the Covers tile twice.
+// These fail if any of that comes back.
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+
+import { tileData } from '../components/screens/pages/today.parts.jsx';
+import { SCHEMAS } from '../lib/data/ingest.js';
+import { servicePlan, typedServiceDays } from '../lib/data/page/service.js';
+import { staffingCards, staffingDecision, staffingReadiness } from '../lib/data/page/staffing.js';
+import { DAYS, ownRoom } from './helpers/own-rooms.js';
+
+const TODAY = '2026-12-01'; // a Tuesday
+const DINNER = [['17:00', 22, 2], ['18:00', 48, 3], ['19:00', 61, 3], ['20:00', 44, 3], ['21:00', 18, 2]];
+const tuesdays = (n) => Array.from({ length: n }, (_, i) => new Date(Date.parse(`${TODAY}T12:00:00Z`) - (i + 1) * 7 * 864e5).toISOString().slice(0, 10));
+const services = (n) => tuesdays(n).flatMap((date) => DINNER.map(([hour, covers, servers]) => ({ date, hour, covers, servers })));
+const shifts = (date) => [['Ana', 'Server', '16:30', '22:00'], ['Ben', 'Server', '17:00', '22:00'], ['Cy', 'Cook', '15:00', '22:00']].map(([name, role, start, end]) => ({ date, role, start, end, name }));
+const room = (kinds) => ownRoom({ days: DAYS, ...kinds }).room;
+
+describe('a dinner-only schedule', () => {
+  const r = room({ shifts: [...shifts(TODAY), ...shifts('2026-12-02')] });
+
+  it('lunch is closed: a cook in early for dinner is not a lunch service', () => {
+    const lunch = staffingDecision(r, { date: TODAY, meal: 'lunch', today: TODAY, nowMin: 9 * 60 });
+    expect(lunch.state).toBe('closed');
+    expect(staffingDecision(r, { date: TODAY, meal: 'dinner', today: TODAY, nowMin: 9 * 60 }).state).toBe('blocked');
+  });
+
+  it('Today asks for the same service the Data page does: dinner, never lunch', () => {
+    for (const nowMin of [9 * 60, 16 * 60 + 40]) {
+      const cards = staffingCards(r, { today: TODAY, nowMin });
+      expect(cards.length, String(nowMin)).toBeGreaterThan(0);
+      for (const c of cards) expect(c.staffing.meal, String(nowMin)).toBe('dinner');
+    }
+  });
+
+  it('a lunch with servers scheduled is still asked about', () => {
+    const open = room({ shifts: [{ date: TODAY, role: 'Server', start: '11:00', end: '15:00', name: 'Ana' }] });
+    expect(staffingDecision(open, { date: TODAY, meal: 'lunch', today: TODAY, nowMin: 8 * 60 }).state).toBe('blocked');
+  });
+
+  it('says "lunches", never "lunchs"', () => {
+    const open = room({ shifts: [{ date: TODAY, role: 'Server', start: '11:00', end: '15:00', name: 'Ana' }] });
+    const text = JSON.stringify([staffingReadiness(open, { date: TODAY, meal: 'lunch' }), staffingDecision(room({}), { date: TODAY, meal: 'lunch', today: TODAY, nowMin: 0 })]);
+    expect(text).toMatch(/lunches/);
+    expect(text).not.toMatch(/lunchs/);
+  });
+});
+
+describe('past services typed by hour', () => {
+  it('four Tuesdays are counted as saved even though they are too few to plan from', () => {
+    const r = room({ services: services(4) });
+    expect(servicePlan(r, 'Tue', null, 'dinner')).toBeNull();
+    expect(typedServiceDays(r, 'Tue', 'dinner')).toBe(4);
+    expect(typedServiceDays(r, 'Wed', 'dinner')).toBe(0);
+    expect(typedServiceDays(r, 'Tue', 'lunch')).toBe(0);
+    const history = staffingReadiness(r, { date: TODAY, meal: 'dinner' }).items.find((i) => i.key === 'history');
+    expect(history).toMatchObject({ state: 'limited' });
+    expect(history.detail).toMatch(/4 past Tuesday dinners entered/);
+  });
+
+  it('ten Tuesdays give a plan from the restaurant’s own hours', () => {
+    const plan = servicePlan(room({ services: services(10) }), 'Tue', null, 'dinner');
+    expect(plan).toBeTruthy();
+    expect(plan.hours.map((h) => h.hour)).toEqual([17, 18, 19, 20, 21]);
+  });
+
+  it('Service says typed services are saved, and the Data page does not promise a check from three days', () => {
+    const s = readFileSync(new URL('../components/screens/pages/service.jsx', import.meta.url), 'utf8');
+    expect(s).toMatch(/typedServiceDays\(CV_D\.room, day, meal\)/);
+    expect(s).toMatch(/if \(!plan && !L && !manual && typed\)/);
+    expect(SCHEMAS.services.blurb).toMatch(/about 40 hours with guests/);
+  });
+});
+
+describe('Today on a room with no count tonight', () => {
+  it('never shows the same tile twice', () => {
+    const t = tileData({ d: ownRoom({ days: DAYS }), dense: null, sv: null, flags: {}, now: new Date('2026-11-30T19:15:00-08:00') });
+    const labels = Object.values(t).filter(Boolean).map((x) => x.label);
+    expect(new Set(labels).size).toBe(labels.length);
+    expect(t.tonight).toMatchObject({ label: 'Dinner pace', fig: null });
+    expect(t.covers.fig).toBe('350'); // 50 guests a day
+  });
+});
