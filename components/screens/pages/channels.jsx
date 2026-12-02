@@ -7,7 +7,7 @@ import { CV_D, CV_DS, CV_ROOM, Claim, cvMoney, useCv } from '../core';
 import { DenseChannels } from '../dense-sections';
 import { PackPrices, PackUse } from '../packaging';
 import { AllGood, BigFig, Call, Chip, LeverPage, Notes, Seg, useLevers } from '../lever';
-import { PARTS, channelsView, feeInputRows, specInputRows, supplyInvoiceRows } from '../../../lib/data/page/channels';
+import { bridgeOf, channelsView, feeInputRows, keptOf, specInputRows, supplyInvoiceRows } from '../../../lib/data/page/channels';
 import { ORDER_LINES } from '../../../lib/data/packaging';
 import { analyze, checkRows } from '../../../lib/data/page/inputs';
 import { jfetch } from './inputs-data';
@@ -25,7 +25,6 @@ const c2 = (v) => cvMoney(v, { cents: true });
 /** Under a dollar, in cents (7.6¢, 20¢): packaging reads in one unit. */
 const c3 = (v) => (v < 1 ? `${v < 0.1 ? (v * 100).toFixed(1) : Math.round(v * 100)}¢` : c2(v));
 const qtyText = (q) => (Math.abs(q - Math.round(q)) < 0.05 ? String(Math.round(q)) : q.toFixed(1));
-const TONE = { food: s.pFood, fees: s.pFees, packaging: s.pPack, refunds: s.pRefund, left: s.pLeft };
 
 /** Save rows of one input kind for this room, the way the Data page does (same checks on browser and server). */
 function useSaveInput() {
@@ -48,30 +47,43 @@ function useSaveInput() {
   }, [eng, cv]);
 }
 
-/* ---------------------------------------------------------------- the picture: where each order's money goes */
-function OrderBars({ v }) {
-  const pct = (x) => `${Math.max(0, Math.min(100, (x / v.scale) * 100))}%`;
+/* ---------------------------------------------------------------- the picture: how much of each dollar you keep */
+/** One bar per way of selling on one 0 to $1 scale: the cents of every dollar it keeps. A tap picks the bridge below. */
+function KeepBars({ v, sel, onSel }) {
+  const total = v.groups.reduce((t, g) => t + g.sales, 0) || 1;
+  const leak = (g) => v.dine && g.k !== 'dine' && g.per100 < v.dine.per100 - 20;
   return (
-    <div className={s.orders} role="group" aria-label="Where each order’s money goes, by way of selling">
+    <div className={s.keep} role="group" aria-label="Cents kept of every dollar, by way of selling. Pick one to see where its money goes.">
       {v.groups.map((g) => (
-        <div key={g.k} className={s.orderRow}>
-          <span className={s.orderName}><Icon name={g.icon} size={17} />{g.name}<span className={s.small}>{c2(g.check)} order</span></span>
-          <span className={s.track} role="img" aria-label={`${g.name}: of a ${c2(g.check)} order, ${PARTS.map((p) => `${p.label.toLowerCase()} ${c2(g.parts[p.k])}`).join(', ')}${g.call != null ? `. Coversight’s call: ${c2(g.call)} left` : ''}${g.target != null ? `. Target: ${c2(g.target)} left` : ''}`}>
-            <span className={s.stack} style={{ width: pct(g.check) }}>
-              {PARTS.map((p) => g.parts[p.k] > 0.004 && <i key={p.k} className={TONE[p.k]} style={{ flexGrow: g.parts[p.k] }} title={`${p.label}: ${c2(g.parts[p.k])}`} />)}
-            </span>
-            {(g.call != null || g.target != null) && <i className={s.ghost} style={{ left: pct(g.check), width: `calc(${pct(g.check - g.parts.left + Math.max(g.call || 0, g.target || 0))} - ${pct(g.check)})` }} />}
-            {g.call != null && <i className={s.callTick} style={{ left: pct(g.check - g.parts.left + g.call) }} title={`Coversight’s call: ${c2(g.call)} left`} />}
-            {g.target != null && <i className={s.targetTick} style={{ left: pct(g.check - g.parts.left + g.target) }} title={`Target: ${c2(g.target)} left`} />}
-          </span>
-          <span className={s.orderVal}><b className={g.left / g.check < 0.5 ? s.bad : s.good}>{c2(g.left)}</b><span className={s.small}>left</span></span>
+        <button key={g.k} type="button" className={`${s.keepRow} ${sel === g.k ? s.keepOn : ''}`} aria-pressed={sel === g.k} onClick={() => onSel(g.k)}>
+          <span className={s.keepName}><span className={s.keepLabel}><Icon name={g.icon} size={17} />{g.name}</span>
+            <span className={s.small}>{Math.round((g.sales / total) * 100)}% of sales · {Math.round(g.orders).toLocaleString('en-US')} orders</span></span>
+          <span className={s.keepTrack} aria-hidden="true"><i className={leak(g) ? s.keepBad : s.keepGood} style={{ width: `${Math.max(2, Math.min(100, g.per100))}%` }} /></span>
+          <span className={s.keepVal}><b className={leak(g) ? s.bad : s.good}>{keptOf(g)}</b><span className={s.small}>of $1</span></span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** The bridge from one average order down to what's left: the order, each cost as a step down, then what's left. */
+function Bridge({ g }) {
+  const b = bridgeOf(g);
+  const pct = (x) => `${Math.max(0, Math.min(100, (x / b.check) * 100))}%`;
+  let level = b.check;
+  const rows = b.steps.map((st) => { const r = { ...st, from: level - st.v }; level -= st.v; return r; });
+  return (
+    <div className={s.bridge} role="group" aria-label={`A ${g.name.toLowerCase()} order: ${c2(b.check)}, ${b.steps.map((x) => `${x.label.toLowerCase()} ${c2(x.v)}`).join(', ')}, ${c2(b.left)} left`}>
+      <span className={s.bridgeHead}>A {g.name === 'Delivery apps' ? 'delivery' : g.name.toLowerCase()} order, {c2(b.check)} down to <b className={s.good}>{c2(b.left)}</b> left</span>
+      <div className={s.bRow}><span className={s.bName}>The order</span><span className={s.bTrack}><i className={s.bOrder} style={{ left: 0, width: '100%' }} /></span><span className={s.bVal}>{c2(b.check)}</span></div>
+      {rows.map((r) => (
+        <div key={r.k} className={`${s.bRow} ${r.leak ? s.bLeak : ''}`}>
+          <span className={s.bName}>{r.label}</span>
+          <span className={s.bTrack}><i className={r.leak ? s.bBad : s.bCost} style={{ left: pct(r.from), width: pct(r.v) }} /></span>
+          <span className={s.bVal}>−{c3(r.v)}</span>
         </div>
       ))}
-      <div className={s.legend}>
-        {PARTS.map((p) => <span key={p.k}><i className={TONE[p.k]} />{p.k === 'left' ? <b>Now: left for you</b> : p.label}</span>)}
-        {v.del?.call != null && <span title="With a 10% delivery menu"><i className={s.swCall} /><b>Coversight’s call</b> {c2(v.del.call)}<Claim k="est" /></span>}
-        {v.groups.some((g) => g.target != null) && <span title="Keep what dine-in keeps of each dollar"><i className={s.swTarget} /><b>Target</b><Claim k="est" label="Potential" /></span>}
-      </div>
+      <div className={`${s.bRow} ${s.bTotal}`}><span className={s.bName}>Left for you</span><span className={s.bTrack}><i className={s.bLeft} style={{ left: 0, width: pct(b.left) }} /></span><span className={s.bVal}><b className={s.good}>{c2(b.left)}</b></span></div>
     </div>
   );
 }
@@ -351,7 +363,8 @@ function Specs() {
 }
 
 /* ---------------------------------------------------------------- part 3: what Coversight is doing on its own */
-/** The page's standing work, one line each, the way Today lists what it's handling. Each opens its tab in place. */
+/** The page's standing work as a checklist, one line each, the way Today lists what it's handling: a green check
+ * because Coversight is doing it, a plain status, money only where there is some. Each opens its proof in place. */
 function Handling({ v, onOpen }) {
   const p = CV_D.pack;
   const chans = v.groups.flatMap((g) => g.channels).filter((c) => c.per);
@@ -362,17 +375,17 @@ function Handling({ v, onOpen }) {
   const ownSpecs = p?.ownSpecs || 0;
   const specDishes = (p?.dishes || []).filter((d) => d.units > 0 && (d.out || d.src === 'yours')).length;
   const rows = [
-    { tab: 'cents', icon: 'Receipt', title: 'Costing every order to the cent', sub: ownFees === chans.length ? 'With your own fee rates' : `${chans.length - ownFees} of ${chans.length} use a standard fee until you enter yours`, chip: ownFees === chans.length ? ['good', 'Your fees'] : ['warn', 'Standard fees'] },
-    p && { tab: 'pack', icon: 'Package', title: 'Reading packaging prices off your invoices', sub: `${v.priced.invoice} of ${priced} supplies priced from invoices`, chip: rises.length ? ['bad', `${rises.length} went up`] : ['good', 'No rises'] },
-    u?.rows?.length && { tab: 'use', icon: 'Scale', title: 'Checking what you buy against what orders use', sub: u.flagged.length ? `${u.flagged.map((r) => r.name.toLowerCase()).join(' and ').replace(/^./, (c) => c.toUpperCase())}: more than orders need` : 'Everything in line', chip: u.flagged.length ? ['bad', `${u.flagged.length} over`] : ['good', 'In line'], money: u.flagged.length ? Math.round(u.week) : null },
-    p && { tab: 'spec', icon: 'ClipboardList', title: 'Packing every to-go order the same way', sub: `${specDishes} dishes on a spec`, chip: ownSpecs ? ['good', `${ownSpecs} yours`] : ['mute', 'Standard specs'] },
+    { tab: 'cents', title: 'Costing every order to the cent', sub: ownFees === chans.length ? 'With your own fee rates' : `${chans.length - ownFees} of ${chans.length} use a standard fee until you enter yours`, chip: ownFees === chans.length ? ['good', 'Your fees'] : ['warn', 'Standard fees'] },
+    p && { tab: 'pack', title: 'Reading packaging prices off your invoices', sub: `${v.priced.invoice} of ${priced} supplies priced from invoices`, chip: rises.length ? ['warn', `${rises.length} rose, email drafted`] : ['good', 'No rises'] },
+    u?.rows?.length && { tab: 'use', title: 'Checking what you buy against what orders use', sub: u.flagged.length ? `${u.flagged.map((r) => r.name.toLowerCase()).join(' and ').replace(/^./, (c) => c.toUpperCase())}: more than orders need` : 'Everything in line', chip: u.flagged.length ? ['warn', `${u.flagged.length} over`] : ['good', 'In line'], money: u.flagged.length ? Math.round(u.week) : null },
+    p && { tab: 'spec', title: 'Packing every to-go order the same way', sub: `${specDishes} dishes on a spec`, chip: ownSpecs ? ['good', `${ownSpecs} yours`] : ['mute', 'Standard specs'] },
   ].filter(Boolean);
   return (
     <ul className={`${hs.list} ${s.handling}`} aria-label="What Coversight is doing on this page">
       {rows.map((r) => (
         <li key={r.tab} className={hs.line}>
           <button type="button" className={`${hs.lineBtn} ${s.handlingBtn}`} onClick={() => onOpen(r.tab)}>
-            <Icon name={r.icon} size={16} className={hs.lever} />
+            <Icon name="CircleCheck" size={18} className={s.handledTick} aria-hidden="true" />
             <span className={hs.text}><span className={hs.title}>{r.title}</span><span className={hs.sub}>{r.sub}</span></span>
             <Chip tone={r.chip[0]}>{r.chip[1]}</Chip>
             <span className={hs.money}>{r.money != null && <><b>{cvMoney(r.money)}</b><span className={s.faint}>/wk</span><Claim k="est" label="Potential" /></>}</span>
@@ -391,6 +404,9 @@ function CvChannels() {
   const C = CV_D.chan;
   const [tab, setTab] = React.useState('cents');
   const [detail, setDetail] = React.useState(false);
+  const [sel, setSel] = React.useState(null);
+  const worst = [...v.groups].sort((a, b) => a.per100 - b.per100)[0];
+  const selG = v.groups.find((g) => g.k === sel) || v.del || worst || null;
   const openTab = (k) => { setTab(k); setDetail(true); requestAnimationFrame(() => {
     const el = document.getElementById('lever-detail');
     el?.scrollIntoView({ behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
@@ -405,12 +421,15 @@ function CvChannels() {
       call={fix
         ? <Call page="channels" fix={fix} title="Charge 10% more on the delivery apps" line={`The apps take ${c2(v.appCut)} of every delivery order, but your delivery menu charges dining-room prices.`} cta="Review the 10% markup" icon="Tag" onAct={() => cv.approve('delivery-markup')} after={<CallCompare v={v} />} />
         : <AllGood title={v.del ? 'Every way you sell is paying its way' : 'Nothing to do here yet'} line={v.del ? 'We’ll tell you if the apps’ cut, packaging or refunds start to climb.' : 'When delivery orders show up, this page shows what each one leaves you.'} />}
-      picTitle="Where each order’s money goes" picSub="An average order this week, before staff pay"
+      picTitle="What you keep of every dollar" picSub="This week, after food, fees, packaging and refunds, before staff pay"
       picture={<>
-        {/* The delivery row carries the Lever Check card's number; the big figure shows only when it can't (costs not entered yet). */}
+        {/* The delivery bar carries the Lever Check card's number; the big figure shows only when it can't (costs not entered yet). */}
         {lever?.big && !v.del && <BigFig value={lever.big.value} label={lever.big.label} claim={lever.big.claim} />}
-        <span className={s.faint}>What each order leaves you, after every cost <Claim k="mod" /></span>
-        <OrderBars v={v} />
+        {v.groups.length > 0 && <>
+          <span className={s.faint}>Tap one to see where its money goes <Claim k="mod" /></span>
+          <KeepBars v={v} sel={selG?.k} onSel={setSel} />
+          {selG && <Bridge g={selG} />}
+        </>}
       </>}
       detailHint="Every cent of an order, packaging supply by supply, the packing spec per dish">
       <Seg value={tab} onChange={setTab} label="Detail" options={[['cents', 'Every cent', 'Receipt'], ['pack', 'Packaging', 'Package'], ['use', 'Used vs bought', 'Scale'], ['spec', 'Packing specs', 'ClipboardList']]} />

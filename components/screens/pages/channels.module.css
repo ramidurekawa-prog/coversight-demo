@@ -1,4 +1,4 @@
-/* Sales channels (channels.jsx): the order bars, the per-order receipts, the
+/* Sales channels (channels.jsx): the cents-kept bars and the bridge, the per-order receipts, the
    packaging table and the packing-spec cards. Sizes, radii and shadows from
    app/system.css; green = left for you, navy = structure, red only when an
    order keeps less than half. The one filled button is the call's. */
@@ -9,34 +9,39 @@
 .bad { color: var(--error-700); }
 .err { font-size: 15px; color: var(--error-700); }
 
-/* ---- the picture: one stacked bar per way of selling ------------------------ */
-.orders { display: flex; flex-direction: column; gap: 10px; }
-.orderRow { display: grid; grid-template-columns: minmax(130px, 0.7fr) 2fr minmax(70px, auto); align-items: center; gap: 14px; padding: 8px 0; }
-.orderName { display: flex; flex-direction: column; gap: 2px; font-size: 17px; font-weight: 650; }
-.orderName :global(svg) { color: var(--fg-2); }
-.orderName .small { font-weight: 500; }
-.track { position: relative; height: 26px; }
-.stack { display: flex; height: 100%; border-radius: var(--r-ctl); overflow: hidden; gap: 2px; background: var(--surface); }
-.stack i { display: block; min-width: 3px; }
-.orderVal { display: flex; flex-direction: column; align-items: flex-end; font-size: 20px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.orderVal b { font-weight: 700; }
+/* ---- the picture: cents kept of every $1, then the bridge for the picked one --- */
+.keep { display: flex; flex-direction: column; gap: 4px; }
+.keepRow { display: grid; grid-template-columns: minmax(190px, 0.9fr) 2fr minmax(64px, auto); align-items: center; gap: 14px; width: 100%; min-height: 56px; padding: 8px 12px; border: 0; border-radius: var(--r-box); background: none; color: var(--fg-1); font: inherit; text-align: left; cursor: pointer; }
+.keepRow:hover { background: var(--surface-hover); }
+.keepRow:focus-visible { outline: none; box-shadow: var(--ring); }
+.keepOn { background: var(--surface-sunken); }
+.keepOn:hover { background: var(--surface-sunken); }
+.keepName { display: flex; flex-direction: column; gap: 2px; font-size: 17px; font-weight: 650; }
+.keepLabel { display: inline-flex; align-items: center; gap: 8px; }
+.keepName :global(svg) { color: var(--fg-2); flex: none; }
+.keepName .small { font-weight: 500; }
+.keepTrack { height: 14px; border-radius: 99px; background: color-mix(in srgb, var(--fg-1) 7%, transparent); overflow: hidden; }
+.keepTrack i { display: block; height: 100%; border-radius: 99px; }
+.keepGood { background: color-mix(in srgb, var(--success-600) 75%, var(--surface)); }
+.keepBad { background: var(--error-600); }
+.keepVal { display: flex; flex-direction: column; align-items: flex-end; font-size: 25px; line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.keepVal b { font-weight: 700; }
 
-.pFood { background: color-mix(in srgb, var(--fg-1) 22%, var(--surface)); }
-.pFees { background: var(--fg-1); }
-.pPack { background: color-mix(in srgb, var(--fg-1) 55%, var(--surface)); }
-.pRefund { background: var(--error-600); }
-.pLeft { background: color-mix(in srgb, var(--success-600) 75%, var(--surface)); }
-
-.ghost { position: absolute; top: 4px; bottom: 4px; border-radius: 0 var(--r-ctl) var(--r-ctl) 0; background: color-mix(in srgb, var(--success-600) 14%, transparent); }
-.callTick, .targetTick { position: absolute; top: -6px; bottom: -6px; width: 0; }
-.callTick { border-left: 3px solid var(--fg-1); }
-.targetTick { border-left: 3px dashed var(--success-700); }
-
-.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 15px; color: var(--fg-2); }
-.legend span { display: inline-flex; align-items: center; gap: 6px; }
-.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
-.legend .swCall { width: 0; height: 16px; border-radius: 0; border-left: 3px solid var(--fg-1); }
-.legend .swTarget { width: 0; height: 16px; border-radius: 0; border-left: 3px dashed var(--success-700); }
+.bridge { display: flex; flex-direction: column; gap: 6px; padding-top: 14px; border-top: 1px solid var(--border); }
+.bridgeHead { font-size: 17px; font-weight: 650; margin-bottom: 4px; }
+.bRow { display: grid; grid-template-columns: minmax(190px, 0.9fr) 2fr minmax(64px, auto); align-items: center; gap: 14px; padding: 0 12px; font-size: 15px; }
+.bName { color: var(--fg-2); font-weight: 600; }
+.bTrack { position: relative; height: 14px; }
+.bTrack i { position: absolute; top: 0; bottom: 0; border-radius: 3px; min-width: 2px; }
+.bOrder { background: color-mix(in srgb, var(--fg-1) 22%, var(--surface)); }
+.bCost { background: color-mix(in srgb, var(--fg-1) 45%, var(--surface)); }
+.bBad { background: var(--error-600); }
+.bLeft { background: color-mix(in srgb, var(--success-600) 75%, var(--surface)); }
+.bVal { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bLeak .bName, .bLeak .bVal { color: var(--error-700); font-weight: 700; }
+.bTotal { padding-top: 6px; border-top: 1px dashed var(--border); }
+.bTotal .bName { color: var(--fg-1); font-weight: 700; }
+.bTotal .bVal { font-size: 20px; } /* large text: the green total passes contrast */
 
 /* ---- every cent: one receipt per channel --------------------------------------- */
 .receipts { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
@@ -69,9 +74,11 @@
 .specFoot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: auto; }
 
 @media (max-width: 700px) {
-  .orderRow { grid-template-columns: 1fr auto; row-gap: 8px; }
-  .track { grid-column: 1 / -1; grid-row: 2; }
-  .orderName { flex-direction: row; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .keepRow { grid-template-columns: 1fr auto; row-gap: 8px; padding: 8px; }
+  .keepTrack { grid-column: 1 / -1; grid-row: 2; }
+  .keepVal { flex-direction: row; align-items: baseline; gap: 6px; }
+  .bRow { grid-template-columns: 1fr auto; row-gap: 4px; padding: 0 8px; }
+  .bTrack { grid-column: 1 / -1; grid-row: 2; }
 }
 
 /* ---- cleanup pass: share bars, quiet disclosures ------------------------------- */
@@ -84,7 +91,7 @@
 .more[open] > summary { margin-bottom: 2px; }
 
 /* ---- under the call: now vs with the markup ------------------------------------- */
-.compare { display: flex; flex-direction: column; gap: 8px; margin-top: auto; padding-top: 14px; border-top: 1px solid var(--border); }
+.compare { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--border); }
 .cmpRow { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 10px; font-size: 15px; }
 .cmpRow .cmpTrack { grid-column: 1 / -1; }
 .cmpName { display: inline-flex; align-items: center; gap: 8px; color: var(--fg-2); font-weight: 600; }
@@ -108,3 +115,4 @@
   .handling .handlingBtn > :nth-child(4) { grid-column: 2; grid-row: 3; justify-self: start; }
   .handling .handlingBtn > :nth-child(4):empty { display: none; }
 }
+.handledTick { color: var(--success-700); }

@@ -7,7 +7,7 @@ import { deriveRoom, money } from '../lib/data/model.js';
 import { applyInputs } from '../lib/data/apply.js';
 import { validate } from '../lib/data/ingest.js';
 import { leverSummary } from '../lib/data/page/summary.js';
-import { PARTS, channelsView, feeInputRows, specInputRows, supplyInvoiceRows } from '../lib/data/page/channels.js';
+import { PARTS, bridgeOf, channelsView, keptOf, feeInputRows, specInputRows, supplyInvoiceRows } from '../lib/data/page/channels.js';
 import { OVER_TOL, matchSupply, packagingLines, piecesIn } from '../lib/data/packaging.js';
 
 const ROOMS = Object.keys(SEED.rooms);
@@ -127,12 +127,22 @@ describe('fees from the statement', () => {
 });
 
 describe('the page and Lever Check say the same thing', () => {
-  it.each(ROOMS)('%s: the big number is the delivery group’s money left per order', (id) => {
+  it.each(ROOMS)('%s: the big number is the cents delivery keeps of every $1, the same as the headline', (id) => {
     const card = leverSummary(D[id], opts).levers.find((l) => l.id === 'channels');
     const v = channelsView(D[id]);
     expect(card.name).toBe('Sales channels');
-    expect(card.big.value).toBe(cents(v.del.left));
-    expect(v.title).toMatch(/Delivery orders leave you the least/);
+    expect(card.big.value).toBe(keptOf(v.del));
+    expect(card.big.value).toBe(`${Math.round((v.del.left / v.del.check) * 100)}¢`);
+    expect(v.title).toBe(`Delivery keeps ${card.big.value} of every $1. Dine-in keeps ${keptOf(v.dine)}.`);
+    expect(card.good.text).toBe(`Dine-in keeps ${keptOf(v.dine)} of every $1`);
+  });
+  it('the bridge walks an order down to what it leaves, and only the app’s cut is the leak', () => {
+    const v = channelsView(D.oakland);
+    for (const g of v.groups) {
+      const b = bridgeOf(g);
+      expect(b.check - b.steps.reduce((t, x) => t + x.v, 0)).toBeCloseTo(b.left, 9);
+      expect(b.steps.filter((x) => x.leak).map((x) => x.k)).toEqual(g.k === 'delivery' ? ['fees'] : []);
+    }
   });
   it('three layers: Now, Coversight’s call on delivery, and a target at dine-in’s share', () => {
     const v = channelsView(D.oakland);
