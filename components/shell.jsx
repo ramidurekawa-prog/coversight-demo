@@ -142,7 +142,7 @@ function Sidebar({ page, role, onNavigate, onSearch }) {
           <span className="avatar">{r.initials}</span>
           <div className="col" style={{ lineHeight: 1.3 }}>
             <span style={{ fontWeight: 600, fontSize: 13 }}>{r.person}</span>
-            <span className="faint" style={{ fontSize: 11 }}>
+            <span className="faint" style={{ fontSize: 13 }}>
               {r.sub}
             </span>
           </div>

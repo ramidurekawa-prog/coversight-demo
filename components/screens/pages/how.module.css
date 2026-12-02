@@ -1,6 +1,6 @@
 /* How it works: tokens only (app/theme.css, app/globals.css). */
 .flow { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
-.step { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); font-size: 14px; line-height: 1.45; color: var(--fg-2); }
+.step { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); font-size: 15px; line-height: 1.45; color: var(--fg-2); }
 .step b { font-size: 16px; color: var(--fg-1); }
 .stepIcon { display: inline-grid; place-items: center; width: 40px; height: 40px; margin-bottom: 6px; border-radius: var(--radius-lg); background: var(--accent-subtle); color: var(--fg-1); }
 .stepN { position: absolute; top: 14px; right: 16px; font-size: 13px; font-weight: 700; color: var(--fg-3); }
@@ -9,20 +9,20 @@
 .sysHead { display: flex; align-items: center; gap: 10px; }
 .sysHead > span:last-child { display: flex; flex-direction: column; }
 .sysIcon { display: inline-grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: var(--radius-lg); background: var(--surface-sunken); color: var(--fg-1); }
-.sysName { font-size: 18px; color: var(--fg-1); }
+.sysName { font-size: 20px; color: var(--fg-1); }
 .tag { font-size: 13px; color: var(--fg-3); }
 .p { margin: 0; font-size: 15px; line-height: 1.55; color: var(--fg-1); }
-.never { display: flex; gap: 6px; margin: auto 0 0; padding-top: 10px; border-top: 1px solid var(--border); font-size: 14px; line-height: 1.5; color: var(--fg-2); }
+.never { display: flex; gap: 6px; margin: auto 0 0; padding-top: 10px; border-top: 1px solid var(--border); font-size: 15px; line-height: 1.5; color: var(--fg-2); }
 .never > svg { flex: none; margin-top: 3px; color: var(--money-up); }
 .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-.h3 { margin: 0 0 12px; font-size: 18px; font-weight: 700; color: var(--fg-1); }
+.h3 { margin: 0 0 12px; font-size: 20px; font-weight: 700; color: var(--fg-1); }
 .claims, .promises { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-.claims li { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 10px; align-items: start; font-size: 14px; line-height: 1.5; color: var(--fg-2); }
+.claims li { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 10px; align-items: start; font-size: 15px; line-height: 1.5; color: var(--fg-2); }
 .promises li { display: flex; gap: 8px; font-size: 15px; line-height: 1.5; color: var(--fg-1); }
 .promises li > svg { flex: none; margin-top: 3px; color: var(--money-up); }
 .fine { display: flex; flex-direction: column; gap: 6px; padding: 0 4px; font-size: 13px; line-height: 1.6; color: var(--fg-3); }
 .fine p { margin: 0; max-width: 820px; }
-.fineH { margin: 0; font-size: 14px; font-weight: 700; color: var(--fg-2); }
+.fineH { margin: 0; font-size: 15px; font-weight: 700; color: var(--fg-2); }
 @media (max-width: 1100px) { .flow { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); } }
 @media (max-width: 720px) { .two { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 480px) {
@@ -53,8 +53,8 @@
 .acc { margin-top: 4px; }
 .accLead { margin: 0 0 12px; font-size: 15px; line-height: 1.5; color: var(--fg-1); }
 .bars { display: flex; flex-direction: column; gap: 10px; max-width: 640px; }
-.barRow { display: grid; grid-template-columns: 96px minmax(0, 1fr) 56px; gap: 12px; align-items: center; font-size: 14px; color: var(--fg-2); }
-.barRow b { font-size: 18px; color: var(--fg-1); text-align: right; }
+.barRow { display: grid; grid-template-columns: 96px minmax(0, 1fr) 56px; gap: 12px; align-items: center; font-size: 15px; color: var(--fg-2); }
+.barRow b { font-size: 20px; color: var(--fg-1); text-align: right; }
 .barTrack { display: block; height: 14px; border-radius: 7px; background: var(--surface-sunken); overflow: hidden; }
 .barTrack i { display: block; height: 100%; border-radius: 7px; }
 .barCc { background: var(--accent); }
