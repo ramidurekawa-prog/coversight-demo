@@ -5,6 +5,7 @@ import { Icon, Button } from '../../kit';
 import { useCv, cvMoney, CV_D, CV_GROUP, CV_PERSIST, cvChoosePlan, Claim, Pill, Callout, Interval, PageHead } from '../core';
 import { engine, useEngine, useSaved } from '../../engine';
 import { LoopStrip } from '../areas';
+import { VENDOR_WIN_BACK } from '../../../lib/data/model';
 import { findingBlocked, findingStatus, findingTest } from '../../../lib/data/findings';
 
 /* ================================================================ Finding detail */
@@ -24,7 +25,7 @@ function cvEvidence(c, d) {
   }
   if (c.kind === "vendor") {
     const rows = c.skus.map((k) => d.inv.invoices.find((r) => r.item === k)).filter(Boolean);
-    return { detector: "Invoice price/mix decomposition", evidence: [["Invoice lines read", `${d.inv.invoices.length}, last 28 days vs the 28 before`], ...rows.map((r) => [`${r.item}, unit price`, `${cvMoney(r.p0, { cents: true })} → ${cvMoney(r.p1, { cents: true })} per ${r.unit}`]), ["Vendor's share of these increases", `${cvMoney(Math.round(rows.reduce((s, r) => s + r.priceLeg, 0)))} per 28 days`], ["Typical win-back", "60%"]],
+    return { detector: "Invoice price/mix decomposition", evidence: [["Invoice lines read", `${d.inv.invoices.length}, last 28 days vs the 28 before`], ...rows.map((r) => [`${r.item}, unit price`, `${cvMoney(r.p0, { cents: true })} → ${cvMoney(r.p1, { cents: true })} per ${r.unit}`]), ["Vendor's share of these increases", `${cvMoney(Math.round(rows.reduce((s, r) => s + r.priceLeg, 0)))} per 28 days`], ["Typical win-back", `${Math.round(VENDOR_WIN_BACK * 100)}%`]],
       overlap: "Counted before any price move on the same dish, which is valued after it." };
   }
   if (c.kind === "usage") {

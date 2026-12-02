@@ -164,7 +164,7 @@ function CvBillingSample() {
           </table>
         </div>
       </section>
-      {behind.length > 0 && <Callout icon="Info">{behind.join(' and ')} cost more than {behind.length === 1 ? 'it' : 'they'} saved: tests take time to close. {cur.kept >= 0 ? `The coverage turned positive in September, when ${pk.rows.filter((r) => r.rec > 0).length} changes were reconciled.` : ''}</Callout>}
+      {behind.length > 0 && <Callout icon="Info">{behind.join(' and ')} cost more than {behind.length === 1 ? 'it' : 'they'} saved: tests take time to close. {cur.kept >= 0 ? `The coverage turned positive in ${monthName(cur.period).split(' ')[0]}, when ${pk.rows.filter((r) => r.rec > 0).length} changes were reconciled.` : ''}</Callout>}
     </div>
   );
 }

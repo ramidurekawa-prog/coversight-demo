@@ -8,6 +8,10 @@ import { LoopStrip, Diagnose } from '../areas';
 function CvInventory() {
   const cv = useCv();
   const U = CV_D.usage;
+  /* Each count's own tolerance, as entered with it: "3% for kitchen counts, 4% for the bar". */
+  const tolOf = (cat) => [...new Set(U.rows.filter((r) => r.cat === cat).map((r) => `${Math.round(r.tol * 1000) / 10}%`))].join(' or ');
+  const tolParts = [['Kitchen', 'kitchen counts'], ['Bar', 'the bar']].map(([c, w]) => (tolOf(c) ? `${tolOf(c)} for ${w}` : null)).filter(Boolean);
+  const tolNote = tolParts.length ? `: ${tolParts.join(', ')}` : '';
   const top = [...U.flagged].sort((a, b) => b.dollars - a.dollars)[0];
   const max = Math.max(0.12, ...U.rows.map((r) => r.pct)) * 1.15;
   const salmonTest = CV_D.room.fromToast ? null : CV_D.proofs.find((p) => p.id === 'salmon-plate');
@@ -33,7 +37,7 @@ function CvInventory() {
               </div>
             ))}
           </div>
-          <span className="cv-xs cv-faint">The tick on each bar is its tolerance: 3% for kitchen counts, 4% for the bar. Inside it, the count can&apos;t tell a real gap from counting error.</span>
+          <span className="cv-xs cv-faint">The tick on each bar is its tolerance{tolNote}. Inside it, the count can&apos;t tell a real gap from counting error.</span>
         </section>
         <section className="cv-card">
           <div className="cv-card-head"><span className="cv-over">Past tolerance, per week</span><Claim k="est" /></div>

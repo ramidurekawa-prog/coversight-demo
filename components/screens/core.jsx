@@ -8,6 +8,7 @@ import { LOCS, NOW, SEED } from '../../lib/data/seed';
 import * as M from '../../lib/data/model';
 import { findingBlocked } from '../../lib/data/findings';
 import { payRuleCheck } from '../../lib/ai/playbook';
+import { FENCE_DEFAULTS } from '../../lib/data/page/service';
 
 /* Coversight demo core: the current room's data (loaded from lib/data),
    money helpers, claim chips, derivation drawer, approval modal and shared
@@ -175,10 +176,13 @@ function buildDeriv(d) {
   }
   if (d.room.service?.mode === "cut") {
     const s = d.room.service;
+    const cut = M.serviceCut(d.room);
+    const on = (s.tiles || []).find((t) => t[0] === "Servers on")?.[1];
+    const clock = (m) => `${Math.floor(m / 60) % 12 || 12}${m % 60 ? `:${String(m % 60).padStart(2, "0")}` : ""} ${m >= 720 ? "pm" : "am"}`;
     out["service-cut"] = {
-      title: s.title, value: `${cvMoney(s.value)} potential tonight`, claim: "est",
-      formula: `hours removed × loaded rate\n= 2.0 h (8–10 pm) × $18.50\n= ${cvMoney(s.value)}`,
-      inputs: [["Covers pacing vs comparable night", `${M.servicePace(s)?.pace ?? 0}%`], ["Servers needed at the upper band", "4"], ["Servers on now", "5"]],
+      title: `Cut one server at ${d.tokens.cutAt ?? "the send-home time"} tonight`, value: cut?.value != null ? `${cvMoney(cut.value)} potential tonight` : "No wage on file", claim: "est",
+      formula: cut?.wage ? `hours removed × servers’ average pay\n= ${cut.hours.toFixed(1)} h (${clock(cut.at)} to ${clock(cut.end)}) × ${cvMoney(cut.wage, { cents: true })}\n= ${cvMoney(cut.value)}` : "No server pay on file, so no dollar figure.",
+      inputs: [["Covers pacing vs comparable night", `${M.servicePace(s)?.pace ?? 0}%`], ...(on ? [["Servers on now", on]] : []), ["Servers needed", "From Covercast’s forecast on Service"]],
       sources: [["Toast · live covers", "live"], ["7shifts · tonight's schedule", "write-back ready"]],
       eq: "C-04 square-root staffing", note: "Potential until the hours are removed: the schedule is planned, not yet worked. Once the cut happens it goes into the running test as an execution record.",
     };
@@ -306,13 +310,19 @@ function buildApprovals(d) {
   const draftDiff = dr ? [...dr.changes.map((c) => c.label ? [c.label, '—', `+${c.hours * 60} min`] : [c.when, `${c.from} ${c.role.toLowerCase()}s`, `${c.to} ${c.role.toLowerCase()}s`]), ["Net hours", "—", `${dr.net > 0 ? '+' : ''}${dr.net} h`]] : [];
   const draftValue = dr ? (dr.cost == null ? "No pay rate on file for every role" : `${dr.cost >= 0 ? '+' : '−'}${cvMoney(Math.abs(dr.cost), { cents: Math.abs(dr.cost) % 1 !== 0 })} a week at average pay`) : "";
   const cand = (id) => d.candidates.find((c) => c.id === id);
+  /* Tonight's cut, from the same send-home time, close and servers on as Service. */
+  const cut = M.serviceCut(d.room);
+  const hm = (m) => `${Math.floor(m / 60) % 12 || 12}:${String(m % 60).padStart(2, "0")}`;
+  const cutWho = (d.room.queue || []).find((q) => q.approval === "tue-cut")?.when?.replace(/^staff:/, "") || "One server";
+  const onNow = +((d.room.service?.tiles || []).find((t) => t[0] === "Servers on")?.[1]) || null;
+  const testOf = (id) => (CV_DS?.proof || []).find((p) => p.id === id);
   const out = {
     "tue-cut": {
-      title: "Cut one server at 8:00 tonight", where: `${room.name} · Tuesday dinner`, level: "A2 · Drafts", system: "7shifts",
-      diff: [["Arlo Y.", "5:00 – 10:00 pm", "5:00 – 8:00 pm"], ["Floor count 8–10 pm", "5 servers", "4 servers"]],
-      fence: "Never below 4 servers on dinner. Never cut after 8:30 pm.",
+      title: `Cut one server at ${d.tokens.cutAt ?? "the send-home time"} tonight`, where: `${room.name} · Tuesday dinner`, level: "A2 · Drafts", system: "7shifts",
+      diff: cut ? [[cutWho, `5:00 – ${hm(cut.end)} pm`, `5:00 – ${hm(cut.at)} pm`], ...(onNow ? [[`Floor count ${hm(cut.at)}–${hm(cut.end)} pm`, `${onNow} servers`, `${onNow - 1} servers`]] : [])] : [],
+      fence: `Never below ${FENCE_DEFAULTS.minDinner} servers on dinner. Never cut after ${FENCE_DEFAULTS.cutBy}.`,
       kill: ["Average turn time goes past 52 minutes", "Ticket time at the pass goes past 16 minutes", "Covers per server-hour goes past 7.5"],
-      window: "Logged as an execution record in the Tuesday dinner test (closes Nov 3).", revert: "Arlo is notified and kept on call until 8:30. One tap restores the shift.",
+      window: `Logged as an execution record in the Tuesday dinner test${testOf("tue-dinner")?.held ? ` (${testOf("tue-dinner").held.replace(/^Window closes/, "closes")})` : ""}.`, revert: `${cutWho.split(" ")[0]} is notified and kept on call until ${FENCE_DEFAULTS.cutBy.replace(" pm", "")}. One tap restores the shift.`,
       value: d.tokens.cutTonight === "no estimate" ? "No wage on file" : `${d.tokens.cutTonight} potential tonight`, claim: "est",
     },
     "draft-schedule": {
@@ -337,7 +347,7 @@ function buildApprovals(d) {
       fence: "Brunch labor under 22% of brunch sales. Never more than one hour net added without the owner.",
       kill: ["Brunch labor past 22% of sales", "First-wave ticket time not improving after 3 Sundays"],
       window: "Opens a 6-week window against Sundays before the change.", revert: "One tap restores the old start times.",
-      value: cand("wc-brunch") ? `about ${cvMoney(Math.round(cand("wc-brunch").value))}/wk expected, ${draftValue.toLowerCase()}` : draftValue, claim: "mod",
+      value: cand("wc-brunch")?.value >= 1 ? `about ${cvMoney(Math.round(cand("wc-brunch").value))}/wk expected, ${draftValue.toLowerCase()}` : draftValue, claim: cand("wc-brunch")?.value >= 1 ? "mod" : "est",
     },
     "void-reason": {
       title: "Require a reason code on post-send voids", where: `${room.name} · Toast permissions`, level: "A1 · Recommends", system: "Toast",

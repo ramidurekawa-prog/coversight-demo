@@ -10,7 +10,6 @@ import { DenseControls } from '../dense-sections';
 import { LoopStrip, Diagnose, ControlChart } from '../areas';
 
 /* ================================================================ Controls */
-const EXC_LABELS = ['Jul 27', 'Aug 3', 'Aug 10', 'Aug 17', 'Aug 24', 'Aug 31', 'Sep 7', 'Sep 14', 'Sep 21', 'Sep 28', 'Oct 5', 'Oct 12', 'Oct 19'];
 /** Room exceptions as a share of sales, last 13 weeks of the room's history (this week from the register). */
 const exceptionSeries = () => CV_D.hist.rows.slice(-13).map((r) => r.excPct);
 /** On a room's own Toast data: voids, comps and discounts as a share of sales, from the export's 12 weeks. */
@@ -47,7 +46,7 @@ function CvControls() {
   const typed = !own && !!CV_D.room.ownBase;
   const rows13 = CV_D.hist.rows.slice(-13).filter((r) => !typed || Number.isFinite(r.excPct));
   const series = own ? own.series : typed ? rows13.map((r) => r.excPct) : exceptionSeries();
-  const labels = own ? own.labels : typed ? rows13.map((r) => r.label) : EXC_LABELS;
+  const labels = own ? own.labels : typed ? rows13.map((r) => r.label) : CV_D.hist.rows.slice(-13).map((r) => r.label);
   const charted = series.length >= 2 && series.every((v) => Number.isFinite(v));
   const lim = charted ? controlLimits(series) : { mean: null, ucl: null, lcl: null };
   const last = charted ? series[series.length - 1] : null;
@@ -108,7 +107,7 @@ function CvControls() {
         {/* The sample group's own story (its Walnut Creek test): shown only where that test exists, never to a real group. */}
         {wcComps && <section className="cv-card">
           <span className="cv-h4">The same detector, across the group</span>
-          <p className="cv-small cv-muted" style={{ lineHeight: 1.55 }}>Walnut Creek&apos;s bar comps crossed their limit in September. The policy reset verified at <b className="cv-num">{cvMoney(wcComps.bookable)}/wk</b>, then paused itself on Oct 19 when comps crossed the line again. That pause is the loop working.</p>
+          <p className="cv-small cv-muted" style={{ lineHeight: 1.55 }}>Walnut Creek&apos;s bar comps crossed their limit in September. The policy reset verified at <b className="cv-num">{cvMoney(wcComps.bookable)}/wk</b>, then {wcComps.paused ? <>paused itself on {String(wcComps.held || '').replace(/^Paused /, '')}</> : 'would pause itself'} when comps crossed the line again. That pause is the loop working.</p>
           <div className="cv-row"><Button variant="secondary" icon="FileCheck" onClick={() => cv.go('packet', { id: 'wc-comps' })}>Open the comp-policy packet</Button></div>
         </section>}
       </div>

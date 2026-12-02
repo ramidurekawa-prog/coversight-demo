@@ -3,6 +3,7 @@
 import * as React from 'react';
 import { Icon, Button } from '../../kit';
 import { engine, useEngine } from '../../engine';
+import { VENDOR_WIN_BACK } from '../../../lib/data/model';
 import { useCv, cvMoney, CV_D, CV_ROOM, CV_INVOICES, CV_PRICE_LEG, CV_MIX_LEG, Claim, Money, Callout, PageHead, cvScale } from '../core';
 
 /* ================================================================ Purchasing */
@@ -70,7 +71,7 @@ function CvPurchasing() {
               <span className="cv-num cv-down" style={{ fontWeight: 600 }}>{cvMoney(Math.round(r.priceLeg), { sign: true })}</span>
             </div>
           ))}
-          <p className="cv-small cv-muted" style={{ lineHeight: 1.5 }}>Groups like yours win back about 60% of an increase this size. Once you do, the saving is the unit-price change on the next invoices, and the same check catches the next increase.</p>
+          <p className="cv-small cv-muted" style={{ lineHeight: 1.5 }}>Groups like yours win back about {Math.round(VENDOR_WIN_BACK * 100)}% of an increase this size. Once you do, the saving is the unit-price change on the next invoices, and the same check catches the next increase.</p>
           {!drafts ? (
             <Button icon="Mail" onClick={async () => {
               const ds = calls.map((r) => ({ vendor: r.vendor, ...vendorEmail(r) }));
