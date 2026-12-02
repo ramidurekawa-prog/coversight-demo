@@ -6,6 +6,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 
 import * as C from '../components/screens/core.jsx';
 import { seriesFromDays } from '../lib/data/forecast/index.js';
+import { tileData } from '../components/screens/pages/today.parts.jsx';
 import { briefing } from '../lib/data/page/today-brief.js';
 import { preview } from '../lib/data/ingest.js';
 import { deriveRoom } from '../lib/data/model.js';
@@ -59,8 +60,40 @@ describe('Today on an empty room', () => {
     expect(briefing(ownRoom({ days: DAYS.slice(0, 3) }), opts).headline).toBe('3 days are in so far.');
     expect(`${one.headline} ${one.line}`).not.toMatch(/on track|Nothing urgent/);
     /* A full week in, and the sample, are not "starting". */
-    expect(briefing(ownRoom({ days: DAYS.slice(0, 5) }), opts).starting).toBeFalsy();
+    /* A full week of sales with no recipe costs: nothing waits, but food was never checked, so not "everything". */
+    const noFood = briefing(ownRoom({ days: DAYS }), opts);
+    expect(noFood).toMatchObject({ starting: true, headline: 'Nothing needs you yet.', line: 'Coversight can’t check food cost until you add recipe costs on the Data page.' });
     expect(briefing(deriveRoom(buildSeed(), 'oakland'), opts).starting).toBeFalsy();
+  });
+});
+
+describe('Today\'s tiles on days typed by hand', () => {
+  const tiles = (kinds) => tileData({ d: ownRoom(kinds), dense: null, sv: null, flags: {}, now: new Date('2026-11-30T19:15:00-08:00') });
+  const text = (t) => Object.values(t).filter(Boolean).map((x) => `${x.fig ?? '-'} ${x.cmp} ${JSON.stringify(x.facts)}`).join(' | ');
+
+  it('a cost the data does not hold is a dash with what it needs, never $0 or 0.0%', () => {
+    /* Two weeks of sales, guests and labor, no recipe costs: food cost and what is left are unknown. */
+    const t = tiles({ days: DAYS });
+    expect(t.sales.fig).toBe('$8,400');
+    expect(t.labor.fig).toBe('25.0%');
+    expect(t.food).toMatchObject({ fig: null, cmp: 'Needs recipe costs' });
+    expect(t.margin).toMatchObject({ fig: null, cmp: 'Needs food cost: add recipe costs' });
+    expect(text(t)).not.toMatch(/\$0\b|\b0\.0%|null|NaN|undefined/);
+  });
+
+  it('missing guests or labor are dashes too', () => {
+    const t = tiles({ days: DAYS.map(({ covers, labor_cost, ...r }) => r) });
+    expect(t.covers).toMatchObject({ fig: null, cmp: 'Needs guest counts' });
+    expect(t.labor).toMatchObject({ fig: null, cmp: 'Needs labor cost' });
+    expect(text(t)).not.toMatch(/null|NaN|undefined/);
+  });
+
+  it('typed data is never sourced as the sample', () => {
+    expect(text(tiles({ days: DAYS }))).toMatch(/Your data, as entered/);
+    expect(text(tiles({ days: DAYS }))).not.toMatch(/Sample/);
+    const sample = tileData({ d: deriveRoom(buildSeed(), 'oakland'), dense: null, sv: null, flags: {}, now: new Date() });
+    expect(text(sample)).toMatch(/Sample restaurant data/);
+    expect(sample.food.fig).toMatch(/^\d+\.\d%$/);
   });
 });
 

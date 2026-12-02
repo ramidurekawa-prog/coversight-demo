@@ -151,7 +151,11 @@ export function tileData({ d, dense, sv, flags, now, live = null }) {
   const day = dense?.days?.at(-1);
   const same = day ? dense.days.filter((x) => x.dow === day.dow).slice(-8) : [];
   const labor7 = d.feeds.find((f) => f.name === '7shifts');
-  const src = (x) => (d.room.fromToast ? `Your Toast data${x ? `, ${x}` : ''}` : `Sample restaurant data${x ? `, ${x}` : ''}`);
+  const src = (x) => `${d.room.fromToast ? 'Your Toast data' : d.room.ownBase ? 'Your data, as entered' : 'Sample restaurant data'}${x ? `, ${x}` : ''}`;
+  /* A figure the room's data doesn't hold is unknown, never $0 or 0.0%: the tile shows a dash and says what it needs. */
+  const known = (v) => v != null && Number.isFinite(v);
+  const NEEDS = { earned: 'Needs food cost: add recipe costs', food: 'Needs recipe costs', labourRate: 'Needs labor cost', covers: 'Needs guest counts', net: 'Needs sales' };
+  const waiting = 'Comparisons after 4 weeks of data';
   const t = {};
   const byDay = (k, label) => {
     if (!(day && same.length >= 4) || flags.noHistory) return null;
@@ -167,7 +171,8 @@ export function tileData({ d, dense, sv, flags, now, live = null }) {
   };
   const byWeek = (k, label) => {
     const isMoney = k === 'net' || k === 'earned';
-    if (!(last && before.length >= 4) || flags.noHistory) return { label, when: last ? `Week of ${last.label}` : null, fig: last ? (isMoney ? money(last[k]) : String(last[k])) : null, cmp: 'Comparisons after 4 weeks of data', facts: [['Source', src()]], go: 'trends' };
+    if (last && !known(last[k])) return { label, when: `Week of ${last.label}`, fig: null, cmp: NEEDS[k] ?? waiting, facts: [['Source', src()]], go: 'trends' };
+    if (!(last && before.length >= 4 && before.every((r) => known(r[k]))) || flags.noHistory) return { label, when: last ? `Week of ${last.label}` : null, fig: last ? (isMoney ? money(last[k]) : String(last[k])) : null, cmp: waiting, facts: [['Source', src()]], go: 'trends' };
     const avg = mean(before.map((r) => r[k]));
     return {
       label, when: `Week of ${last.label}`, fig: isMoney ? money(last[k]) : String(last[k]), cmp: `${signPct((last[k] - avg) / avg)} vs the 4 weeks before`, delta: (last[k] - avg) / avg,
@@ -182,7 +187,7 @@ export function tileData({ d, dense, sv, flags, now, live = null }) {
   if (last && t.margin.fig) t.margin.facts = [[`Sales, week of ${last.label}`, money(last.net)], ['Food', money(last.food)], ['Labor', money(last.labour)], ['Left after food & labor', `${money(last.earned)} (${((last.earned / last.net) * 100).toFixed(1)}% of sales)`], ...t.margin.facts.filter(([k]) => k !== `Week of ${last.label}`)];
   if (flags.laborDown) {
     t.labor = { label: 'Labor', when: 'Last week', fig: null, cmp: 'Not updating', warn: '7shifts delayed', facts: [['Status', 'Labor shows again once 7shifts updates. Nothing here is guessed in the meantime.']], go: 'sources' };
-  } else if (last && before.length >= 4 && !flags.noHistory) {
+  } else if (last && before.length >= 4 && !flags.noHistory && known(last.labourRate) && before.every((r) => known(r.labourRate))) {
     const avg = mean(before.map((r) => r.labourRate));
     // Compare the figures as shown, so the words and the two numbers always agree.
     const pts = (a, b) => Math.round(a * 1000) / 10 - Math.round(b * 1000) / 10;
@@ -202,10 +207,10 @@ export function tileData({ d, dense, sv, flags, now, live = null }) {
       go: 'labour',
     };
   } else {
-    t.labor = { label: 'Labor', when: last ? `Week of ${last.label}` : null, fig: last ? `${(last.labourRate * 100).toFixed(1)}%` : null, cmp: 'Comparisons after 4 weeks of data', facts: [['Source', src()]], go: 'labour' };
+    t.labor = { label: 'Labor', when: last ? `Week of ${last.label}` : null, fig: last && known(last.labourRate) ? `${(last.labourRate * 100).toFixed(1)}%` : null, cmp: last && !known(last.labourRate) ? NEEDS.labourRate : waiting, facts: [['Source', src()]], go: 'labour' };
   }
   // Food cost as a share of sales, by week, against the four weeks before (lower is better).
-  if (last && before.length >= 4 && !flags.noHistory && last.net > 0) {
+  if (last && before.length >= 4 && !flags.noHistory && last.net > 0 && known(last.food) && before.every((r) => known(r.food) && r.net > 0)) {
     const rate = (r) => r.food / r.net;
     const avg = mean(before.map(rate));
     const pc = (v) => `${(v * 100).toFixed(1)}%`;
@@ -218,7 +223,7 @@ export function tileData({ d, dense, sv, flags, now, live = null }) {
       go: 'inventory',
     };
   } else {
-    t.food = { label: 'Food cost', when: last ? `Week of ${last.label}` : null, fig: last?.net ? `${((last.food / last.net) * 100).toFixed(1)}%` : null, cmp: 'Comparisons after 4 weeks of data', facts: [['Source', src()]], go: 'inventory' };
+    t.food = { label: 'Food cost', when: last ? `Week of ${last.label}` : null, fig: last?.net && known(last.food) ? `${((last.food / last.net) * 100).toFixed(1)}%` : null, cmp: last && !known(last.food) ? NEEDS.food : waiting, facts: [['Source', src()]], go: 'inventory' };
   }
   const lt = live?.tonight;
   const clockOf = (iso) => (iso ? new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: live?.tz }).toLowerCase() : null);

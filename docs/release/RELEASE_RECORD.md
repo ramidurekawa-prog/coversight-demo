@@ -127,6 +127,15 @@ A blank group (`OWN_DATA_GROUPS=1`, local database), Data page: enter a day, cor
 - **F44 (open, wording) The save review names a week by its raw start date** ("the week of 2026-11-25"), and the week is the seven days ending on the latest day entered, not a calendar week.
 - **F45 (fixed) Sous on Data suggested "Fill in 27 missing days"** to a restaurant that started today. `dataChecks` in `lib/ai/loop.js` now counts gaps only from the first day on file.
 
+Second walk, the same blank group with two full weeks of sales, guests and labor typed in and no recipe costs (so food cost is unknown):
+
+- **F46 (fixed, no migration) An unknown cost was printed as zero.** JavaScript arithmetic on a `null` food cost gave "$0", "0.0%" and verdicts built on them: Today ("Left after food & labor $0", "Food cost 0.0%"), This Week (prime cost "$0 food + ...", the food tile "Working for you $0", "Together you kept"), Meeting ("Contribution after food and labor $0"), Lever Check's week strip. Each model now carries unknown as unknown (`known: false`, `null`), and each page shows a dash and what to add. `tests/own-partial.test.js` pins it.
+- **F47 (fixed) "In the green" and "Everything looks on track" with a cost never checked.** The Scoreboard marks a steady room with no countable contribution "Not enough data yet"; Today says "Nothing needs you yet" and names what to add.
+- **F48 (fixed) Typed data labelled as the sample.** Today's tile sources and the Trends header said "Sample restaurant data" / "sample data" for a room on its own typed data.
+- **F49 (open) The Data page lists "Staff schedule: Starter data, Ready"** (and guests by hour, profile) for a blank group whose panel above says the same things are missing.
+- **F50 (open) "A normal week" is one week** when only two are on file (Lever Check: "3 fewer guests than a normal week"; This Week compares with last week and says so).
+- **Not walked yet:** recipes, invoices, counts, channels, schedule, hourly guests, uploads and paste on a blank group; the lever pages beyond Labor; anything on a phone beyond load and sideways scroll.
+
 ## 5. Backlog, in the order it will be worked
 
 Each item: the invariant, where it lives, and the test that closes it.
@@ -282,6 +291,7 @@ Pass needs a check tied to the tested commit, migration and environment. Today n
 
 | Date | Work item | Status | Commit | Check | Result |
 |---|---|---|---|---|---|
+| 2026-12-01 | Second walk, two weeks typed with no recipe costs; F46 to F48 fixed, F49 and F50 recorded | Done | see `git log` | Playwright at 1440x900 and 390x844; `vitest run tests/own-partial.test.js tests/own-shell.test.js`; full suite, `tsc --noEmit`, `pnpm build` | 1144 of 1144 (90 files); typecheck clean; build ok |
 | 2026-12-01 | Manual loop walked in a browser on a blank group; F38 to F42 and F45 fixed, F43 and F44 recorded | Done | see `git log` | Playwright at 1440x900 and 390x844 on a local database; `vitest run tests/touches.test.js tests/own-shell.test.js`; full suite, `tsc --noEmit`, `pnpm build` | 1133 of 1133 (89 files) before F45, then its 4 files (116) pass; typecheck clean; build ok |
 | 2026-11-30 | Baseline recorded | Done | `53b108a` | `pnpm test` | 880 of 881 pass (1 local timeout) |
 | 2026-11-30 | Full check on the stage 1 head | Done | branch head | `pnpm typecheck`, `pnpm test`, `pnpm build` | typecheck clean; 915 of 917 pass at the 5 s default, the 2 others (1 slow-machine timeout, 1 older test updated on purpose) pass on rerun with `--testTimeout=60000`; build ok |
