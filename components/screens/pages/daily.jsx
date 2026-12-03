@@ -6,7 +6,7 @@ import { Button, Icon, Tabs } from '../../kit';
 import { useEngine, useSaved } from '../../engine';
 import { CV_D, CV_GROUP, CV_ROOM, Callout, Claim, PageHead, Pill, cvMoney, useCv } from '../core';
 import { densify } from '../../../lib/data/dense';
-import { COMPARISONS, DEFAULT_DAYPARTS, addDays, calendar, change, compareDay, daysCsv, explainDay, fromSample, heatGrid, lastYear, months, rangeTotals, ratio, weekdayBaseline } from '../../../lib/data/page/daily';
+import { COMPARISONS, DEFAULT_DAYPARTS, addDays, calendar, change, closeFields, compareDay, daysCsv, explainDay, fromSample, heatGrid, lastYear, months, rangeTotals, ratio, tileNotes, tzNote, weekdayBaseline } from '../../../lib/data/page/daily';
 import { DayChart } from './daily-chart';
 import { Checks, DayItems, DayNote, DayParts, Delta, Fold, Hours, MoneyBreakdown } from './daily-day';
 import { useDailyData } from './daily-store';
@@ -345,12 +345,14 @@ function CvDaily() {
   const weeks = Array.from({ length: 8 }, (_, i) => byIso.get(addDays(iso, -7 * (7 - i))) ?? null);
   const spark = (f) => weeks.map((d) => (d ? f(d) : null));
 
+  // Each close figure's status as the server read it for this day (the same closeFields() the page can run on the day
+  // while that loads): the tiles say "not entered" and "as entered" from it. The sample says nothing extra.
+  const fields = own ? (detail && !detail.error && detail.day === iso && detail.fields) || closeFields(day) : null;
+  const tileSub = tileNotes(day, base, fields, { has, money: $, count: n0 });
   // Contribution after the costs this data knows. Never called profit; a missing cost is never zero.
-  const contrib = has.food && day.earned != null
-    ? { label: 'After food and labor', get: (d) => d.earned, sub: 'not profit', metric: 'earned' }
-    : day.labour != null ? { label: 'After labor', get: (d) => (d.labour != null ? d.net - d.labour : null), sub: day.source === 'typed' ? 'a day’s food cost isn’t entered; not profit' : 'food cost isn’t in Toast; not profit', metric: 'labour' }
-      : { label: 'After known costs', get: () => null, sub: 'needs labor (TimeEntries)', metric: null };
-  const contribV = contrib.get(day), contribB = base ? (contrib.metric === 'earned' ? base.earned : base.labour != null ? base.net - base.labour : null) : null;
+  const contribGet = { earned: (d) => d.earned, labour: (d) => (d.labour != null ? d.net - d.labour : null) };
+  const contrib = { ...tileSub.contrib, get: contribGet[tileSub.contrib.metric] ?? (() => null) };
+  const contribV = contrib.value, contribB = contrib.base;
   // The biggest other deviation against the comparison.
   const lp = (d) => ratio(d.labour, d.net);
   const devs = base ? [
@@ -392,7 +394,7 @@ function CvDaily() {
     const u = it.units.slice(-wk), net = it.net ? it.net.slice(-wk) : null;
     return { ...it, u, U: u.reduce((a, b) => a + b, 0), N: net ? net.reduce((a, b) => a + b, 0) : null };
   }).sort((a, b) => (b.N ?? b.U) - (a.N ?? a.U)).slice(0, 15);
-  const tzLabel = prov?.tz ? `${prov.tz} wall clock` : 'restaurant wall clock';
+  const tzLabel = tzNote(prov);
   const status = day.complete === false
     ? <Pill tone="warn" icon="Clock">Partial day</Pill>
     : sampleView ? <Pill icon="FlaskConical">Sample day</Pill> : <Pill tone="good" icon="CircleCheck">Final</Pill>;
@@ -487,8 +489,8 @@ function CvDaily() {
       </section>
 
       <div className="cv-grid g4">
-        <Tile label="Net sales" value={$(day.net)} sample={sampleView} delta={<Delta v={change(day.net, base?.net)} />} sub={base ? `vs ${$(base.net)}` : 'nothing to compare'} spark={spark((d) => d.net)} pressed={mKey === 'net'} onClick={() => chart('net')} />
-        <Tile label="Guests · checks" value={`${n0(day.covers)} · ${n0(day.orders)}`} sample={sampleView} delta={<Delta v={change(day.covers, base?.covers)} />} sub={day.source === 'typed' ? (day.covers == null ? 'guests weren’t entered for this day' : base?.covers != null ? `vs ${n0(base.covers)} guests · checks come from Toast` : 'checks come from Toast') : day.orders == null ? 'checks aren’t in the sample' : base ? `vs ${n0(base.covers)} guests` : `${day.covers && day.orders ? (day.covers / day.orders).toFixed(1) : '—'} a check`} spark={spark((d) => d.covers)} pressed={mKey === 'covers'} onClick={() => chart('covers')} />
+        <Tile label="Net sales" value={$(day.net)} sample={sampleView} delta={<Delta v={change(day.net, base?.net)} />} sub={tileSub.net} spark={spark((d) => d.net)} pressed={mKey === 'net'} onClick={() => chart('net')} />
+        <Tile label="Guests · checks" value={`${n0(day.covers)} · ${n0(day.orders)}`} sample={sampleView} delta={<Delta v={change(day.covers, base?.covers)} />} sub={tileSub.guests} spark={spark((d) => d.covers)} pressed={mKey === 'covers'} onClick={() => chart('covers')} />
         <Tile label={`Contribution · ${contrib.label.toLowerCase()}`} value={$(contribV)} sample={sampleView} delta={contribV != null ? <Delta v={change(contribV, contribB)} /> : null} sub={contrib.sub} spark={contribV != null ? spark(contrib.get) : null} pressed={contrib.metric != null && mKey === contrib.metric} onClick={contrib.metric && metrics.some(([k]) => k === contrib.metric) ? () => chart(contrib.metric) : undefined} />
         <Tile word label="Moved most" value={dev ? dev.k : '—'} sample={sampleView} delta={dev ? <Delta v={dev.pts ? dev.d * 100 : dev.d} pts={dev.pts} invert={dev.invert} /> : null} sub={dev ? dev.show : 'nothing else moved much'} spark={dev ? spark(dev.get) : null} pressed={!!dev?.metric && mKey === dev.metric} onClick={dev?.metric && metrics.some(([k]) => k === dev.metric) ? () => chart(dev.metric) : undefined} />
       </div>

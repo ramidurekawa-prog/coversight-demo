@@ -1,9 +1,10 @@
 import { and, eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 
 import { densify } from '../lib/data/dense.js';
 import { parseCSV } from '../lib/data/ingest.js';
-import { closeFields, DAY_STARTS_AT, typedDay, withTyped, weekdayBaseline } from '../lib/data/page/daily.js';
+import { closeFields, DAY_STARTS_AT, fieldNote, tileNotes, typedDay, tzNote, withTyped, weekdayBaseline } from '../lib/data/page/daily.js';
 import { addDays, buildDaily, businessDay, calendar, change, COMPARISONS, compareDay, csvCell, daypartError, dayparts, daysCsv, daysFromExports, DEFAULT_DAYPARTS, explainDay, fromSample, heatGrid, lastYear, months, rangeTotals, ratio, summarizeDays } from '../lib/data/page/daily.js';
 import { mapToastDay } from '../lib/data/toast-api.js';
 import { detectToastFile, parseToastDate, readToastExports } from '../lib/data/toast.js';
@@ -467,6 +468,38 @@ describe('days typed on the Data page', () => {
     const toast = (complete: boolean) => buildDaily([{ day: '2026-11-24', source: 'toast-api', complete, net: 4321, covers: 80, labour: 1200, labourHours: null, food: 3000 } as any])!.days[0];
     expect(closeFields(toast(true))).toMatchObject({ net: { value: 4321, source: 'toast-api', status: 'final' }, labour: { status: 'final' }, labourHours: { status: 'missing' }, food: { value: null, status: 'missing' } }); // Toast's food sales are not a food cost
     expect(closeFields(toast(false))).toMatchObject({ net: { status: 'partial' }, covers: { status: 'partial' }, labourHours: { status: 'missing' } });
+  });
+
+  it('the tiles say "not entered" and "as entered" from each figure\'s status, and the zone says when it is assumed', () => {
+    const money = (v: number | null) => (v == null ? '—' : `$${v}`), count = (v: number | null) => (v == null ? '—' : String(v));
+    const view = buildDaily(withTyped([], [F('2026-11-17', 4000, { covers: 100, labor_cost: 1200, food_cost: 1100 }), F('2026-11-24', 5000, { covers: 120, labor_cost: 1500, food_cost: 1400 }), F('2026-11-25', 5000, {}), F('2026-11-26', 5000, { food_cost: 1400 }), F('2026-11-27', 5000, { labor_cost: 1500 })]))!;
+    const [prev, full, bare, foodOnly, labourOnly] = view.days;
+    const notes = (day: any, base: any = null) => tileNotes(day, base, closeFields(day), { has: view.has, money, count });
+    expect(fieldNote({ status: 'missing' })).toBe('not entered');
+    expect(fieldNote({ status: 'entered' })).toBe('as entered');
+    expect([fieldNote({ status: 'final' }), fieldNote({ status: 'partial' }), fieldNote(undefined)]).toEqual(['', '', '']);
+    // A typed day with everything: each tile says the figure is as entered, and the day's food cost shows where it was entered.
+    expect(notes(full, prev)).toEqual({ net: 'vs $4000 · as entered', guests: 'as entered · vs 100 guests · checks come from Toast', contrib: { label: 'After food and labor', value: 5000 - 1400 - 1500, base: 4000 - 1100 - 1200, sub: 'food cost $1400 as entered; not profit', metric: 'earned' } });
+    // Missing is said, never drawn as a zero.
+    expect(notes(bare)).toEqual({ net: 'nothing to compare · as entered', guests: 'guests not entered', contrib: { label: 'After known costs', value: null, base: null, sub: 'labor cost not entered', metric: null } });
+    expect(notes(foodOnly).contrib).toMatchObject({ value: null, sub: 'labor cost not entered · food cost $1400 as entered' });
+    expect(notes(labourOnly).contrib).toEqual({ label: 'After labor', value: 3500, base: null, sub: 'food cost not entered; not profit', metric: 'labour' });
+    // A register day says nothing extra, and keeps its own words for what the register does not hold.
+    const [t0, t1] = buildDaily([{ day: '2026-11-17', source: 'toast-api', complete: true, net: 4000, covers: 90, orders: 40, labour: 1000 } as any, { day: '2026-11-24', source: 'toast-api', complete: true, net: 4321, covers: 80, orders: 40, labour: 1200 } as any])!.days;
+    expect(tileNotes(t1, t0, closeFields(t1), { has: { food: false }, money, count })).toEqual({ net: 'vs $4000', guests: 'vs 90 guests', contrib: { label: 'After labor', value: 3121, base: 3000, sub: 'food cost isn’t in Toast; not profit', metric: 'labour' } });
+    // The sample (no fields) reads as it did.
+    const sample = { ...t1, source: null, orders: null, food: 1300, earned: 4321 - 1300 - 1200 };
+    expect(tileNotes(sample, null, null, { has: { food: true }, money, count })).toEqual({ net: 'nothing to compare', guests: 'checks aren’t in the sample', contrib: { label: 'After food and labor', value: 1821, base: null, sub: 'not profit', metric: 'earned' } });
+    expect(tzNote({ tz: 'America/Los_Angeles', tzSource: 'default' })).toBe('America/Los_Angeles wall clock (assumed)');
+    expect(tzNote({ tz: 'America/New_York', tzSource: 'toast' })).toBe('America/New_York wall clock');
+    expect(tzNote(null)).toBe('restaurant wall clock');
+    // The page reads these, with the server's fields for the day when it has them.
+    const page = readFileSync('components/screens/pages/daily.jsx', 'utf8');
+    expect(page).toContain('detail.fields) || closeFields(day)');
+    expect(page).toContain('sub={tileSub.net}');
+    expect(page).toContain('sub={tileSub.guests}');
+    expect(page).toContain('const tzLabel = tzNote(prov);');
+    expect(readFileSync('components/screens/pages/daily-day.jsx', 'utf8')).toContain("has.foodEntered ? [line('fc', 'Food cost (as entered)'");
   });
 
   it('the server sends each day its fields, the day boundary, and whether the time zone is assumed', async () => {
