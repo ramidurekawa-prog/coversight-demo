@@ -14,7 +14,7 @@ import { addDays, buildDaily, CALC_VERSION, DAY_STARTS_AT, KEEP_DAYS, MAX_CHECKS
 import { daysToFiles } from '../../lib/data/toast-api.js';
 import type { Db } from '../db/client';
 import { auditLog, dailyDays, dailyNotes, orgs, posDays, rooms, toastConnections, users } from '../db/schema';
-import { InputError, loadInputs } from '../org';
+import { InputError, currentInput } from '../org';
 import { AuthError, type Viewer } from '../session';
 
 export const DAILY = {
@@ -122,7 +122,7 @@ async function typedRowsOf(db: Db, orgId: string, roomId: string): Promise<unkno
   // Only for a group on its own data. On a copy of the sample, typed days fold into the sample's weeks, and this page stays the sample's.
   const [org] = await db.select({ meta: orgs.meta }).from(orgs).where(eq(orgs.id, orgId));
   if ((org?.meta as { ownBase?: unknown } | null)?.ownBase !== true) return [];
-  const entry = (await loadInputs(db, orgId)).inputs[roomId]?.days as { rows?: unknown[] } | undefined;
+  const entry = (await currentInput(db, orgId, roomId, 'days')) as { rows?: unknown[] } | null;
   return Array.isArray(entry?.rows) ? entry.rows : [];
 }
 

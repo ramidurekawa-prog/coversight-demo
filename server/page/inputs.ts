@@ -15,15 +15,15 @@
 //    mapping, counts, effects, the entry it replaced).
 //  - Propagation: running tests on a lever this kind feeds get a notification.
 // Undo and the history are scoped to the viewer's rooms.
-import { and, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
-import { analyze as analyzeJs, checkRows, cleanOpts, commitSummary, currentIds, fingerprint, roomFor } from '../../lib/data/page/inputs.js';
+import { analyze as analyzeJs, checkRows, cleanOpts, commitSummary, fingerprint, roomFor } from '../../lib/data/page/inputs.js';
 import { INPUT_KINDS } from '../../lib/data/apply.js';
 import type { Db } from '../db/client';
 import { auditLog, inputRequests, inputs, testWindows, users } from '../db/schema';
 import { notify } from '../notify';
-import { ConflictError, InputError, commitInput, headOf, loadBase, loadInputs, lockInput, undoInput } from '../org';
+import { ConflictError, InputError, commitInput, headOf, loadBase, loadInputs, lockInput, rowCount, undoInput } from '../org';
 import { AuthError, roomLevel, type Viewer } from '../session';
 import { verifyTasks } from '../tasks';
 
@@ -70,7 +70,8 @@ const canSee = (v: V, roomId: string) => !v.rooms || v.rooms.includes(roomId);
 
 /** Inputs and log as the engine wants them, trimmed to the viewer's rooms. */
 export async function scopedInputs(db: Db, v: V) {
-  const { inputs: all, log } = await loadInputs(db, v.orgId);
+  // Scoped in SQL; the filter below is a second check.
+  const { inputs: all, log } = await loadInputs(db, v.orgId, v.rooms);
   const mine = Object.fromEntries(Object.entries(all).filter(([room]) => canSee(v, room)));
   return { inputs: mine, log: log.filter((e) => canSee(v, e.room)) };
 }
@@ -161,6 +162,7 @@ async function commitOnce(db: Db, v: V, data: z.infer<typeof commitBody>): Promi
   if (guard != null && guard !== head.version) {
     throw new ConflictError('Someone else saved this list since you opened it. Check their change, then save yours again.', { reason: 'stale_version', currentVersion: head.version, expectedVersion: guard, roomId, kind });
   }
+  // Every room's current entries (the checks below read the group's data as the pages do); no history is loaded.
   const { inputs: live } = await loadInputs(db, v.orgId);
   const prior = (live[roomId]?.[kind] as { rows?: unknown[] } | undefined);
   const [priorEntry] = await db.select({ id: inputs.id }).from(inputs).where(and(eq(inputs.orgId, v.orgId), eq(inputs.roomId, roomId), eq(inputs.kind, kind), eq(inputs.undone, false))).orderBy(desc(inputs.createdAt)).limit(1);
@@ -263,16 +265,17 @@ export async function inputHistory(db: Db, v: V, raw: Record<string, string | un
     kind ? eq(inputs.kind, kind) : undefined,
     before ? lt(inputs.createdAt, new Date(before)) : undefined,
   );
-  const rows = await db.select({ id: inputs.id, roomId: inputs.roomId, kind: inputs.kind, rows: inputs.rows, summary: inputs.summary, undone: inputs.undone, userId: inputs.userId, createdAt: inputs.createdAt, name: users.name, anonymous: users.isAnonymous })
+  const rows = await db.select({ id: inputs.id, roomId: inputs.roomId, kind: inputs.kind, n: rowCount, summary: inputs.summary, undone: inputs.undone, userId: inputs.userId, createdAt: inputs.createdAt, name: users.name, anonymous: users.isAnonymous })
     .from(inputs).leftJoin(users, eq(users.id, inputs.userId)).where(where).orderBy(desc(inputs.createdAt)).limit(limit + 1);
   const page = rows.slice(0, limit);
   // "Current" needs the newest live entry per room and kind, which may sit on an earlier page.
-  const live = await db.select({ id: inputs.id, roomId: inputs.roomId, kind: inputs.kind }).from(inputs)
-    .where(and(eq(inputs.orgId, v.orgId), eq(inputs.undone, false), rooms ? inArray(inputs.roomId, rooms) : undefined)).orderBy(desc(inputs.createdAt));
-  const current = currentIds(live.map((r) => ({ id: r.id, room: r.roomId, kind: r.kind })));
+  // One id per room and kind, picked in SQL, however long the history is.
+  const live = await db.selectDistinctOn([inputs.roomId, inputs.kind], { id: inputs.id }).from(inputs)
+    .where(and(eq(inputs.orgId, v.orgId), eq(inputs.undone, false), rooms ? inArray(inputs.roomId, rooms) : undefined)).orderBy(asc(inputs.roomId), asc(inputs.kind), desc(inputs.createdAt));
+  const current = new Set(live.map((r) => r.id));
   // Provenance rows for this page's entries.
   const ids = new Set(page.map((r) => r.id));
-  const prov = page.length ? await db.select({ detail: auditLog.detail }).from(auditLog).where(and(eq(auditLog.orgId, v.orgId), eq(auditLog.action, 'inputs.import'), page.length ? gteAt(page[page.length - 1]!.createdAt) : undefined)) : [];
+  const prov = page.length ? await db.select({ detail: auditLog.detail }).from(auditLog).where(and(eq(auditLog.orgId, v.orgId), eq(auditLog.action, 'inputs.import'), gteAt(page[page.length - 1]!.createdAt), inArray(sql<string>`${auditLog.detail}->>'inputId'`, [...ids]))) : [];
   const byId = new Map<string, Json>();
   for (const pr of prov) { const d = pr.detail as Json; if (typeof d.inputId === 'string' && ids.has(d.inputId)) byId.set(d.inputId, d); }
   return {
@@ -284,7 +287,7 @@ export async function inputHistory(db: Db, v: V, raw: Record<string, string | un
         room: r.roomId,
         at: stamp(r.createdAt),
         createdAt: r.createdAt.toISOString(),
-        rows: Array.isArray(r.rows) ? r.rows.length : 0,
+        rows: r.n,
         summary: r.summary,
         undone: r.undone,
         current: current.has(r.id),
