@@ -160,11 +160,12 @@ export function Notes({ children }) {
 
 /**
  * The page: the answer, then the call beside the one picture, what's already handled, and the detail behind one click.
+ * `after`: a page's own section under the call and picture, above the detail.
  * `handling` switches on Today's numbered parts: 1 Your to-do (the call), 2 How it's going (the picture),
  * 3 Coversight is handling the rest, 4 The detail. `detailOpen`/`onDetail` let the page open its detail in place.
  * @param {{ name: string, lever: any, title: string, call: React.ReactNode, picTitle: string, picSub?: string, picture: React.ReactNode, detailHint?: string, children?: React.ReactNode, handling?: React.ReactNode, todo?: number, detailOpen?: boolean, onDetail?: (open: boolean) => void }} props
  */
-export function LeverPage({ name, lever, title, call, picTitle, picSub, picture, detailHint, children, handling = null, todo = 0, detailOpen, onDetail }) {
+export function LeverPage({ name, lever, title, call, picTitle, picSub, picture, detailHint, children, handling = null, todo = 0, detailOpen, onDetail, after = null }) {
   const cv = useCv();
   const [own, setOwn] = React.useState(false);
   const open = detailOpen ?? own;
@@ -180,6 +181,7 @@ export function LeverPage({ name, lever, title, call, picTitle, picSub, picture,
           <p className={s.body}>This page reads {miss.toLowerCase()}. Until it arrives there is nothing honest to show.</p>
           <div className={s.row}><Button icon="Plus" onClick={() => cv.go(lever.next?.go || 'inputs')}>{lever.next?.label || `Add ${miss}`}</Button></div>
         </div>
+        {after}
       </div>
     );
   }
@@ -214,6 +216,7 @@ export function LeverPage({ name, lever, title, call, picTitle, picSub, picture,
             <Handled lever={lever} />
             {handling}
           </Part>
+          {after}
         </>
       ) : (
         <>
@@ -225,6 +228,7 @@ export function LeverPage({ name, lever, title, call, picTitle, picSub, picture,
             </section>
           </div>
           <Handled lever={lever} />
+          {after}
         </>
       )}
       {children && (handling

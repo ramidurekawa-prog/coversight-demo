@@ -118,7 +118,7 @@ function useLocalSous(role, page) {
     const notes = saved['sous.notes'] || [];
     const learned = sousLearned(CV_D, { mem: mem || {}, acts: saved['sous.learn'] || [] });
     // The day loop: last night, today's plan and every decision still open, read by Day Captain, Floor Captain and Data Steward.
-    const day = { tasks: (eng.tasks || []).filter((t) => t.roomId === CV_D.id), assigned: today.view?.assigned || {}, open: today.open, fences: saved.fences ?? null };
+    const day = { tasks: (eng.tasks || []).filter((t) => t.roomId === CV_D.id), assigned: today.view?.assigned || {}, open: today.open, fences: saved.fences ?? null, credits: saved['receiving.credits'] ?? null };
     // What the person's own taps and the room's call log have taught it (lib/ai/brain.js); never pooled.
     const signals = saved['brain.signals'] || [];
     const calls = saved['sous.calls'] || [];

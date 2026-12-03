@@ -103,7 +103,7 @@ async function context(db: Db, v: V, roomRaw: unknown, now: Date) {
       .where(and(eq(meetingActions.orgId, v.orgId), eq(meetingActions.roomId, roomId), inArray(meetingActions.status, ['open', 'deferred']))).limit(50),
     raw?.fromToast ? loadSeries(db, v.orgId, roomId, raw, now).catch(() => null) : Promise.resolve(null),
   ]);
-  const saved = (acts[roomId] ?? {}) as { queue?: unknown; findings?: unknown; fences?: unknown; sous?: Record<string, { at: string; how: 'handled' | 'dismissed'; sig: string; title?: string }>; 'sous.notes'?: { id: string; text: string; at: string }[]; 'sous.learn'?: { topic: string; id: string; at: string }[] };
+  const saved = (acts[roomId] ?? {}) as { queue?: unknown; findings?: unknown; fences?: unknown; 'receiving.credits'?: Record<string, { state: string; at?: string; cents?: number }>; sous?: Record<string, { at: string; how: 'handled' | 'dismissed'; sig: string; title?: string }>; 'sous.notes'?: { id: string; text: string; at: string }[]; 'sous.learn'?: { topic: string; id: string; at: string }[] };
   const role = sousRole(v.role);
   const today = sousToday(d, { stored: saved.queue ?? null, dismissed: saved.findings ?? {}, windows: wins, tasks, now: now.getTime() });
   // What the room already answered stays quiet until it is due again or its numbers change.
@@ -112,7 +112,7 @@ async function context(db: Db, v: V, roomRaw: unknown, now: Date) {
   // The day loop: last night against the forecast, today's plan, and every decision still open.
   // An own room reads its Toast days and the same cached Covercast as Service; a sample room computes both from its data.
   const cc = raw?.fromToast && series ? await covercastFor(db, { ...v, userId: v.userId ?? '' }, roomId, today.today, now, fetch).catch(() => null) : null;
-  const day = { tasks: tasks.filter((t) => t.roomId === roomId), assigned: today.view?.assigned ?? {}, open: today.open, meeting, fences: saved.fences ?? null, series, cc, scope: `org:${v.orgId}:room:${roomId}`, now: now.getTime(), ...(raw?.fromToast ? { today: today.today } : {}) };
+  const day = { tasks: tasks.filter((t) => t.roomId === roomId), assigned: today.view?.assigned ?? {}, open: today.open, meeting, fences: saved.fences ?? null, credits: saved['receiving.credits'] ?? null, series, cc, scope: `org:${v.orgId}:room:${roomId}`, now: now.getTime(), ...(raw?.fromToast ? { today: today.today } : {}) };
   // The group is the viewer's own rooms only (the dataset is already scoped), so a manager never reads another room.
   // What the room has taught Sous: its notebook and which kinds of change have worked or been set aside.
   const learned = sousLearned(d, { mem: saved.sous ?? {}, acts: saved['sous.learn'] ?? [] });
