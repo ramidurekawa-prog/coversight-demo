@@ -102,7 +102,6 @@ function CvHow() {
       <ol className={s.flow} aria-label="How a decision moves through Coversight">
         {FLOW.map((f, i) => (
           <li key={f.t} className={s.step}>
-            <span className={s.stepIcon} aria-hidden="true"><Icon name={f.icon} size={20} /></span>
             <span className={s.stepN}>{i + 1}</span>
             <b>{f.t}</b>
             <span>{f.d}</span>

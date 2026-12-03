@@ -80,7 +80,7 @@ function Grid({ kind, rows, setRows, issues, find = '', onRemove, only = null, c
                   </td>
                 );
               })}
-              <td>{only == null && <button type="button" className="iconbtn" style={{ width: 28, height: 28 }} aria-label={`Delete row ${i + 1}`} title="Delete this row" onClick={() => { setRows(rows.filter((_, j) => j !== i)); onRemove?.(); }}><Icon name="Trash2" size={14} /></button>}</td>
+              <td>{only == null && <button type="button" className="iconbtn" style={{ width: 28, height: 28 }} aria-label={`Delete row ${i + 1}`} title="Delete this row" onClick={() => { setRows(rows.filter((_, j) => j !== i)); onRemove?.(); }}><Icon name="Trash2" size={14} keep /></button>}</td>
             </tr>
           )))}
           {q && !rows.some((r, i) => shows(r, i)) && <tr><td colSpan={cols.length + 2} className="cv-small cv-muted" style={{ padding: 16 }}>Nothing matches “{find}”.</td></tr>}
@@ -275,7 +275,7 @@ function Verified({ r, onClose }) {
           </span>
         )}
       </div>
-      <button type="button" className="iconbtn" style={{ width: 28, height: 28 }} aria-label="Dismiss" onClick={onClose}><Icon name="X" size={14} /></button>
+      <button type="button" className="iconbtn" style={{ width: 28, height: 28 }} aria-label="Dismiss" onClick={onClose}><Icon name="X" size={14} keep /></button>
     </div>
   );
 }
@@ -301,8 +301,8 @@ export function Editor({ kind, seed, startMode, lastEntry = null, onUndo, onHist
   const [mode, setMode] = React.useState(seed ? 'csv' : startMode || 'grid');
   const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   // Quick add: the rows that are there, plus one new one (the waste log only ever adds).
-  const quickRows = () => { const blank = { ...blankRow(), ...(schema.columns.some((c) => c.k === 'date') ? { date: today() } : {}) }; return kind === 'waste' || kind === 'days' ? [blank] : [...initialRows(), blank]; };
-  const [rows, setRowsState] = React.useState(quick ? quickRows : () => { const r = initialRows(); return kind === 'days' && !r.length ? quickRows() : r; });
+  const quickRows = () => { const blank = { ...blankRow(), ...(schema.columns.some((c) => c.k === 'date') ? { date: today() } : {}) }; return kind === 'waste' || kind === 'days' || kind === 'deliveries' ? [blank] : [...initialRows(), blank]; };
+  const [rows, setRowsState] = React.useState(quick ? quickRows : () => { const r = initialRows(); return (kind === 'days' && !r.length) || kind === 'deliveries' ? quickRows() : r; });
   // Pick-lists: what's already in this room's data, per text column, so a name is chosen instead of retyped.
   const picks = React.useMemo(() => {
     const base = templateRows(kind, room);
@@ -514,7 +514,7 @@ export function Editor({ kind, seed, startMode, lastEntry = null, onUndo, onHist
       )}
       {mode === 'grid' ? (
         <>
-          {!quick && <span className="cv-xs cv-faint">{kind === 'waste' ? `Each row adds to the log${eng.inputs[CV_D.id]?.waste?.rows?.length ? ` (${plural(eng.inputs[CV_D.id].waste.rows.length, 'entry', 'entries')} logged so far)` : ''}. A row already logged isn’t added twice.` : 'Click any value to change it. Nothing is saved until you press Save.'}</span>}
+          {!quick && <span className="cv-xs cv-faint">{kind === 'waste' ? `Each row adds to the log${eng.inputs[CV_D.id]?.waste?.rows?.length ? ` (${plural(eng.inputs[CV_D.id].waste.rows.length, 'entry', 'entries')} logged so far)` : ''}. A row already logged isn’t added twice.` : kind === 'deliveries' ? 'One row per invoice line: what was billed and what arrived. Rows add to the deliveries already checked; the same line typed again replaces it.' : 'Click any value to change it. Nothing is saved until you press Save.'}</span>}
           {mode === 'grid' && result?.rejected > 0 && (
             <label className={s.fixOnly}><input type="checkbox" checked={fixOnly} onChange={(e) => setFixOnly(e.target.checked)} /> Show only the {plural(result.rejected, 'row')} to fix</label>
           )}

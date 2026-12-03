@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { Button, Icon } from '../../kit';
+import { Button, Icon, RowMark } from '../../kit';
 import { engine, useEngine } from '../../engine';
 import { CV_D, CV_DS, CV_ROOM, Claim, cvMoney, useCv } from '../core';
 import { DenseChannels } from '../dense-sections';
@@ -385,7 +385,7 @@ function Handling({ v, onOpen }) {
       {rows.map((r) => (
         <li key={r.tab} className={hs.line}>
           <button type="button" className={`${hs.lineBtn} ${s.handlingBtn}`} onClick={() => onOpen(r.tab)}>
-            <Icon name="CircleCheck" size={18} className={s.handledTick} aria-hidden="true" />
+            <RowMark name="CircleCheck" size={18} className={s.handledTick} />
             <span className={hs.text}><span className={hs.title}>{r.title}</span><span className={hs.sub}>{r.sub}</span></span>
             <Chip tone={r.chip[0]}>{r.chip[1]}</Chip>
             <span className={hs.money}>{r.money != null && <><b>{cvMoney(r.money)}</b><span className={s.faint}>/wk</span><Claim k="est" label="Potential" /></>}</span>

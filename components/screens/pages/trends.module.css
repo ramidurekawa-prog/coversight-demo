@@ -305,7 +305,7 @@
 .change[data-kind="bad"]::before { background: var(--t-caution); }
 .change[data-kind="crit"]::before { background: var(--t-crit); }
 .change[data-kind="good"]::before { background: var(--t-good); }
-.changeMain { display: grid; grid-template-columns: 40px minmax(0, 1fr) 240px; gap: 14px 18px; align-items: start; }
+.changeMain { display: grid; grid-template-columns: minmax(0, 1fr) 240px; gap: 14px 18px; align-items: start; }
 .changeMain > .sigIco { width: 40px; height: 40px; border-radius: var(--r-box); }
 .changeText { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .changeTitleRow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
@@ -321,7 +321,7 @@
 .change .linkBtn { gap: 4px; }
 .change .details { padding-left: 58px; }
 @media (max-width: 760px) {
-  .changeMain { grid-template-columns: 36px minmax(0, 1fr); }
+  .changeMain { grid-template-columns: minmax(0, 1fr); }
   .changeMain > .sigIco { width: 36px; height: 36px; }
   .changeFig { grid-column: 1 / -1; padding-left: 0; border-left: none; padding-top: 12px; border-top: 1px solid var(--border); }
   .change { padding: 16px 16px 16px 20px; }

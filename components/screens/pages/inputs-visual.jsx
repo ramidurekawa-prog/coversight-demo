@@ -137,7 +137,6 @@ export function DataRows({ rows, items, sample, server, quiet, onOpen, onLink, o
         return (
           <div key={k} className={s.dataRow} role="listitem">
             <button type="button" className={s.dataMain} onClick={() => onDetails(k)} aria-label={`${r.schema.title}: ${st.label}. ${sub}. View and manage.`}>
-              <span className={s.dataIco}><Icon name={r.schema.icon} size={20} /></span>
               <span className={s.dataText}><b>{r.schema.title}</b><span>{sub}</span></span>
               <Pill tone={st.tone} icon={st.icon}>{st.label}</Pill>
             </button>
@@ -182,7 +181,6 @@ export function AddWays({ over, onFiles, onPhoto, onWay }) {
       <div className={s.wayGrid}>
         {ADD_WAYS.map((w) => (
           <button key={w.id} type="button" className={s.wayTile} onClick={() => go(w.id)}>
-            <span className={s.dataIco}><Icon name={w.icon} size={20} /></span>
             <span className={s.dataText}><b>{w.title}</b><span>{w.sub}</span></span>
           </button>
         ))}

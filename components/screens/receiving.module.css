@@ -1,0 +1,16 @@
+/* Deliveries checked at the door (components/screens/receiving.jsx). Sizes, radii and shadows from app/system.css only. */
+.box { display: flex; flex-direction: column; gap: 14px; padding: 22px 24px; border-radius: var(--r-box); background: var(--surface); box-shadow: var(--soft); min-width: 0; }
+.list { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.item { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border-radius: var(--r-box); background: var(--surface-sunken); }
+.itemHead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.who { display: flex; flex-direction: column; gap: 2px; font-size: 17px; }
+.owed { font-size: 17px; font-variant-numeric: tabular-nums; color: var(--fg-1); }
+.owedBad { color: var(--error-700); }
+.owedGood { color: var(--success-700); }
+.lines { margin: 0; padding-left: 18px; font-size: 15px; line-height: 1.45; color: var(--fg-1); }
+.credit { display: flex; align-items: flex-end; gap: 10px 14px; flex-wrap: wrap; }
+.field { display: flex; flex-direction: column; gap: 4px; font-size: 15px; color: var(--fg-2); }
+.field input { min-height: 44px; width: 140px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--r-ctl); background: var(--surface); color: var(--fg-1); font: 500 17px/1 var(--font-sans); }
+.field input:focus-visible { outline: none; box-shadow: var(--ring); }
+.dup { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; }
+.dupText { flex: 1; min-width: 220px; font-size: 15px; line-height: 1.45; color: var(--fg-1); }

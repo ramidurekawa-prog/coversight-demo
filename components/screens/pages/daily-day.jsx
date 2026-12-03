@@ -189,7 +189,7 @@ function PartsEditor({ parts, onSave }) {
           <select className="input" style={{ width: 'auto', height: 34 }} value={p.from} onChange={(e) => set(i, 'from', +e.target.value)} aria-label={`${p.name} starts`}>{opts.slice(0, -1).map((h) => <option key={h} value={h}>{hourLabel(h % 24)}</option>)}</select>
           <span className="cv-xs cv-faint">to</span>
           <select className="input" style={{ width: 'auto', height: 34 }} value={p.to} onChange={(e) => set(i, 'to', +e.target.value)} aria-label={`${p.name} ends`}>{opts.slice(1).map((h) => <option key={h} value={h}>{hourLabel(h % 24)}{h >= 24 ? ' (next day)' : ''}</option>)}</select>
-          <button className="iconbtn" onClick={() => setRows((r) => r.filter((_, j) => j !== i))} aria-label={`Remove ${p.name}`} disabled={rows.length === 1}><Icon name="Trash2" size={16} /></button>
+          <button className="iconbtn" onClick={() => setRows((r) => r.filter((_, j) => j !== i))} aria-label={`Remove ${p.name}`} disabled={rows.length === 1}><Icon name="Trash2" size={16} keep /></button>
         </div>
       ))}
       <div className="cv-row" style={{ gap: 8 }}>
@@ -377,7 +377,7 @@ export function DayNote({ iso, note, canNote, onNote }) {
       <input id="daily-note" className="input" value={text} maxLength={280} onChange={(e) => { setText(e.target.value); setSaved(false); }} onKeyDown={(e) => { if (e.key === 'Enter' && text.trim() && text.trim() !== note?.text) save(text); }}
         placeholder="What was different about this day? Rain, a party, short-staffed…" aria-label="Note for this day" />
       <Button size="sm" icon="Check" disabled={busy || !text.trim() || text.trim() === note?.text} onClick={() => save(text)}>{busy ? 'Saving…' : note ? 'Update' : 'Save note'}</Button>
-      {note && <button className="iconbtn" disabled={busy} onClick={() => save('')} aria-label="Remove the note"><Icon name="Trash2" size={16} /></button>}
+      {note && <button className="iconbtn" disabled={busy} onClick={() => save('')} aria-label="Remove the note"><Icon name="Trash2" size={16} keep /></button>}
       {(() => {
         const msg = err ? <span className="cv-down" role="alert">Not saved: {err}</span> : saved ? (text.trim() ? 'Saved. It shows on the chart and calendar.' : 'Removed.') : note?.by ? `${note.by} · ${new Date(note.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : null;
         return msg ? <span className="cv-xs cv-faint" aria-live="polite" style={{ flexBasis: '100%' }}>{msg}</span> : null;
