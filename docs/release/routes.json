@@ -31,7 +31,7 @@
       "auth": "session",
       "roles": "any",
       "scope": "rooms",
-      "note": "Per key: server/actions.ts ACTION_KEYS names scope and writers (group keys owner/admin; fences and autonomy owner/admin/GM; pricing owner)."
+      "note": "Per key: server/actions.ts ACTION_KEYS names scope, class and writers. The class names the permission (CLASS_RULES): a person's own preferences any member; room records, work, staffing answers, trials and menu settings need room.write (not the accountant); fences and autonomy policy.write; the books books.write; pricing group.own. What a person tells Sous (sous, sous.notes, sous.learn) is open to any member of the room."
     },
     {
       "route": "/api/activity",

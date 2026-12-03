@@ -72,30 +72,26 @@ const forecastDecisions = z.object({
  * happened and never sets the rules. Everyone in the room can still read them.
  */
 const POLICY_WRITERS: readonly string[] = rolesWith('policy.write');
-/** The group-level keys that are the books: an accountant may write these and no other group setting. */
-const BOOKS_KEYS: readonly string[] = ['billing', 'accountant.calendar', 'glmap'];
-/** Group keys that hold the books (package status and totals, prices, GL accounts): read only by roles that may see the books. */
-const BOOKS_READ_KEYS: readonly string[] = [...BOOKS_KEYS, 'pricing'];
 const BOOKS_READERS: readonly string[] = rolesWith('books.view');
 
 const layoutRole = z.object({ metrics: z.array(z.string().max(20)).max(6), widgets: z.array(z.string().max(20)).max(6) });
 
 export const ACTION_KEYS = {
   /** Today's layout for one person, per role they view it as: which numbers and extras show. Never changes a figure. */
-  'today.layout': { scope: 'person', schema: z.object({ owner: layoutRole.optional(), gm: layoutRole.optional(), floor: layoutRole.optional() }) },
+  'today.layout': { scope: 'person', class: 'preference', schema: z.object({ owner: layoutRole.optional(), gm: layoutRole.optional(), floor: layoutRole.optional() }) },
   /** Today's work queue: cards done or declined (with when, and why declined), snoozed (until which day) and assigned (to which role). Written by /api/page/today. */
-  queue: { scope: 'room', schema: z.object({ done: flags, refused: flags, snoozed: flags.optional(), assigned: z.record(id, z.object({ to: z.union([z.enum(['gm', 'kitchen', 'bar', 'owner']), z.string().regex(/^user:[\w-]{1,80}$/)]), at: isoDate, name: z.string().max(80).optional(), from: z.string().max(80).optional(), ack: z.object({ at: isoDate, by: z.string().max(80).optional() }).optional() })).optional(), meta: z.record(id, z.object({ reason: z.enum(['not_relevant', 'handled', 'disagree', 'not_now']).optional(), worth: z.number().min(0).max(1e7).optional() })).optional() }).refine((q) => Object.keys(q.done).length + Object.keys(q.refused).length + Object.keys(q.snoozed ?? {}).length + Object.keys(q.assigned ?? {}).length <= 300, 'too many cards') },
+  queue: { scope: 'room', class: 'work', schema: z.object({ done: flags, refused: flags, snoozed: flags.optional(), assigned: z.record(id, z.object({ to: z.union([z.enum(['gm', 'kitchen', 'bar', 'owner']), z.string().regex(/^user:[\w-]{1,80}$/)]), at: isoDate, name: z.string().max(80).optional(), from: z.string().max(80).optional(), ack: z.object({ at: isoDate, by: z.string().max(80).optional() }).optional() })).optional(), meta: z.record(id, z.object({ reason: z.enum(['not_relevant', 'handled', 'disagree', 'not_now']).optional(), worth: z.number().min(0).max(1e7).optional() })).optional() }).refine((q) => Object.keys(q.done).length + Object.keys(q.refused).length + Object.keys(q.snoozed ?? {}).length + Object.keys(q.assigned ?? {}).length <= 300, 'too many cards') },
   /** Tonight's one labour suggestion on the Service screen. */
-  service: { scope: 'room', schema: z.enum(['ask', 'yes', 'no']) },
+  service: { scope: 'room', class: 'work', schema: z.enum(['ask', 'yes', 'no']) },
   /** Approvals written back, by approval id. */
-  approvals: { scope: 'room', schema: z.record(id, z.object({ at: isoDate })) },
+  approvals: { scope: 'room', class: 'staffing-approval', schema: z.record(id, z.object({ at: isoDate })) },
   /** The last weekly meeting: what was logged and when it finished. */
-  meeting: { scope: 'room', schema: z.object({ log: z.array(z.string().max(200)).max(20), at: isoDate }).nullable() },
+  meeting: { scope: 'room', class: 'work', schema: z.object({ log: z.array(z.string().max(200)).max(20), at: isoDate }).nullable() },
   /** Findings dismissed ("Not for us"), with the date they may come back. */
-  findings: { scope: 'room', schema: z.record(id, isoDate) },
+  findings: { scope: 'room', class: 'work', schema: z.record(id, isoDate) },
   /** Fences and alert settings, versioned. */
   fences: {
-    scope: 'room', writers: POLICY_WRITERS,
+    scope: 'room', class: 'policy', writers: POLICY_WRITERS,
     schema: z.object({
       version: z.number().int().min(1).max(10_000),
       f: z.object({
@@ -106,33 +102,33 @@ export const ACTION_KEYS = {
     }),
   },
   /** The plan: manager hours available this week. */
-  plan: { scope: 'room', schema: z.object({ hours: z.number().min(0.5).max(5) }) },
+  plan: { scope: 'room', class: 'work', schema: z.object({ hours: z.number().min(0.5).max(5) }) },
   /** The accountant's period package. */
-  billing: { scope: 'group', schema: z.object({ status: z.enum(['open', 'approved', 'disputed']), note: z.string().max(2000).optional(), at: isoDate.optional(), period: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional(), /** Set by the server when an approval is saved: the month's totals as approved. */ totalCents: z.number().int().optional(), reconciledCents: z.number().int().optional() }) },
+  billing: { scope: 'group', class: 'finance', schema: z.object({ status: z.enum(['open', 'approved', 'disputed']), note: z.string().max(2000).optional(), at: isoDate.optional(), period: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional(), /** Set by the server when an approval is saved: the month's totals as approved. */ totalCents: z.number().int().optional(), reconciledCents: z.number().int().optional() }) },
   /** How the group closes its books: calendar months or a 52-week retail calendar. Only groups weeks into periods; never changes a figure. */
-  'accountant.calendar': { scope: 'group', schema: z.object({ calendar: z.enum(['month', '445', '454', '544']) }) },
+  'accountant.calendar': { scope: 'group', class: 'finance', schema: z.object({ calendar: z.enum(['month', '445', '454', '544']) }) },
   /** Where each lever's savings land in the group's chart of accounts, confirmed by a named person. */
-  glmap: { scope: 'group', schema: z.record(z.string().min(1).max(40), z.object({ account: z.string().trim().min(1).max(80), by: z.string().max(80), at: isoDate })) },
+  glmap: { scope: 'group', class: 'finance', schema: z.record(z.string().min(1).max(40), z.object({ account: z.string().trim().min(1).max(80), by: z.string().max(80), at: isoDate })) },
   /** What the room has told Sous about things it noticed: handled (checked again after two weeks) or set aside (until the numbers change). */
-  sous: { scope: 'room', schema: z.record(z.string().min(1).max(80).regex(/^[\w:.-]+$/), z.object({ at: isoDate, how: z.enum(['handled', 'dismissed']), sig: z.string().max(40), title: z.string().max(200).optional() })).refine((r) => Object.keys(r).length <= 100, 'too many') },
+  sous: { scope: 'room', class: 'work', anyMember: true, schema: z.record(z.string().min(1).max(80).regex(/^[\w:.-]+$/), z.object({ at: isoDate, how: z.enum(['handled', 'dismissed']), sig: z.string().max(40), title: z.string().max(200).optional() })).refine((r) => Object.keys(r).length <= 100, 'too many') },
   /** The room's notebook: what people told Sous to remember. Read as records in every answer. */
-  'sous.notes': { scope: 'room', schema: z.array(z.object({ id: z.string().min(1).max(40).regex(/^[\w-]+$/), text: z.string().trim().min(3).max(240), at: isoDate, by: z.string().max(80).optional() })).max(50) },
+  'sous.notes': { scope: 'room', class: 'room-data', anyMember: true, schema: z.array(z.object({ id: z.string().min(1).max(40).regex(/^[\w-]+$/), text: z.string().trim().min(3).max(240), at: isoDate, by: z.string().max(80).optional() })).max(50) },
   /** Suggestions this room acted on, by area, so Sous learns what gets used here. */
-  'sous.learn': { scope: 'room', schema: z.array(z.object({ topic: z.string().min(1).max(40).regex(/^[\w-]+$/), id: z.string().max(120), at: isoDate })).max(100) },
+  'sous.learn': { scope: 'room', class: 'work', anyMember: true, schema: z.array(z.object({ topic: z.string().min(1).max(40).regex(/^[\w-]+$/), id: z.string().max(120), at: isoDate })).max(100) },
   /** What this person asks Sous about, by area, so their usual questions are offered first. */
-  'sous.me': { scope: 'person', schema: z.object({ asked: z.record(z.string().min(1).max(40).regex(/^[\w-]+$/), z.number().int().min(0).max(999)).refine((r) => Object.keys(r).length <= 40, 'too many') }) },
+  'sous.me': { scope: 'person', class: 'preference', schema: z.object({ asked: z.record(z.string().min(1).max(40).regex(/^[\w-]+$/), z.number().int().min(0).max(999)).refine((r) => Object.keys(r).length <= 40, 'too many') }) },
   /** What each page's agent last told this person, by "room:page", so it only speaks up when something is new. */
-  'sous.seen': { scope: 'person', schema: z.record(z.string().min(1).max(110), z.string().max(40)).refine((r) => Object.keys(r).length <= 300, 'too many') },
+  'sous.seen': { scope: 'person', class: 'preference', schema: z.record(z.string().min(1).max(110), z.string().max(40)).refine((r) => Object.keys(r).length <= 300, 'too many') },
   /** Every call a lever consultant made in this room (the moves it put forward), once each, with what it estimated then. lib/ai/casebook.js recordCalls. */
-  'sous.calls': { scope: 'room', schema: z.array(z.object({ id: z.string().min(1).max(120), topic: z.string().min(1).max(40).regex(/^[\w-]+$/), title: z.string().max(200), value: z.string().max(40).optional(), claim: z.string().max(10).optional(), at: isoDate })).max(100) },
+  'sous.calls': { scope: 'room', class: 'proof', schema: z.array(z.object({ id: z.string().min(1).max(120), topic: z.string().min(1).max(40).regex(/^[\w-]+$/), title: z.string().max(200), value: z.string().max(40).optional(), claim: z.string().max(10).optional(), at: isoDate })).max(100) },
   /** Ideas to test later that can't be valued yet (no data source for them). */
-  ideas: { scope: 'room', schema: z.array(z.object({ id: id, title: z.string().trim().min(1).max(200), why: z.string().max(400).optional(), at: isoDate })).max(50) },
+  ideas: { scope: 'room', class: 'room-data', schema: z.array(z.object({ id: id, title: z.string().trim().min(1).max(200), why: z.string().max(400).optional(), at: isoDate })).max(50) },
   /** Autonomy level per lever (0 observes … 4 holds the line), set on System and Consultants. Never above what the lever's consultant has earned (earnedAutonomy). */
-  autonomy: { scope: 'room', writers: POLICY_WRITERS, schema: z.record(z.string().min(1).max(40), z.number().int().min(0).max(4)) },
+  autonomy: { scope: 'room', class: 'policy', writers: POLICY_WRITERS, schema: z.record(z.string().min(1).max(40), z.number().int().min(0).max(4)) },
   /** Pricing on the invoice: per room per month, and the fee on reconciled savings. */
-  pricing: { scope: 'group', writers: ['owner'], schema: z.object({ perRoomMonthlyCents: z.number().int().min(0).max(1_000_000), feePct: z.number().min(0).max(50) }) },
+  pricing: { scope: 'group', class: 'pricing', writers: rolesWith('group.own') as readonly string[], schema: z.object({ perRoomMonthlyCents: z.number().int().min(0).max(1_000_000), feePct: z.number().min(0).max(50) }) },
   /** Service: tonight's answer to the one staffing call, per night (the room's local date). */
-  'service.night': { scope: 'room', schema: z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), answer: z.enum(['ask', 'yes', 'no', 'later']), at: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable(), approvalId: z.string().max(120).optional(), meal: z.enum(['lunch', 'dinner']).optional(), until: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(), to: z.enum(['gm', 'floor']).optional(),
+  'service.night': { scope: 'room', class: 'staffing-approval', schema: z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), answer: z.enum(['ask', 'yes', 'no', 'later']), at: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable(), approvalId: z.string().max(120).optional(), meal: z.enum(['lunch', 'dinner']).optional(), until: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(), to: z.enum(['gm', 'floor']).optional(),
     /** The last decisions, newest first, so the page can show what was decided and what came of it. */
     past: z.array(z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), meal: z.enum(['lunch', 'dinner']).optional(), answer: z.enum(['yes', 'no', 'later', 'ask']), at: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable(), approvalId: z.string().max(120).optional(), to: z.enum(['gm', 'floor']).optional(), when: z.string().max(40) })).max(30).optional() }) },
   /**
@@ -141,72 +137,109 @@ export const ACTION_KEYS = {
    * days typed in where no feed has them, and where the room is (for the
    * weather feed). Feeds add to these; a hand entry is never overwritten.
    */
-  'forecast.signals': { scope: 'room', schema: forecastSignals },
+  'forecast.signals': { scope: 'room', class: 'room-data', schema: forecastSignals },
   /** Covercast live: services logged with the host's counts (arrivals, walk-ins, bookings as they stood). */
-  'forecast.live': { scope: 'room', schema: forecastLive },
+  'forecast.live': { scope: 'room', class: 'room-data', schema: forecastLive },
   /** Covercast decisions: what a short server-hour costs, and the pilot ledger. */
-  'forecast.decisions': { scope: 'room', schema: forecastDecisions },
+  'forecast.decisions': { scope: 'room', class: 'proof', schema: forecastDecisions },
   /**
    * Pre-shift staffing: the manager's own changes to the guests expected in
    * an hour of one service (a large party, an event, a closure), each with its
    * reason, who and when. The forecast they change is kept as it was; the
    * staffing call is worked out again on the changed hours (lib/data/page/staffing.js).
    */
-  'staffing.adjust': { scope: 'room', schema: z.object({ list: z.array(z.object({
+  'staffing.adjust': { scope: 'room', class: 'room-data', schema: z.object({ list: z.array(z.object({
     id: z.string().min(1).max(40).regex(/^[\w-]+$/), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), meal: z.enum(['lunch', 'dinner']),
     hour: z.number().int().min(0).max(23), guests: z.number().int().min(-500).max(500).refine((n) => n !== 0, 'a change of 0 guests'),
     reason: z.enum(['party', 'event', 'weather', 'closure', 'other']), note: z.string().trim().max(80).optional(), at: isoDate, by: z.string().max(80).optional(),
   })).max(60) }) },
   /** Pre-shift staffing: the last call each service showed that needed a decision, so one that's covered later is kept as history, not lost. */
-  'staffing.seen': { scope: 'room', schema: z.record(z.string().regex(/^staff:\d{4}-\d{2}-\d{2}:(lunch|dinner)$/), z.object({
+  'staffing.seen': { scope: 'room', class: 'work', schema: z.record(z.string().regex(/^staff:\d{4}-\d{2}-\d{2}:(lunch|dinner)$/), z.object({
     title: z.string().max(200), kind: z.enum(['add', 'start', 'end']).optional(), version: z.string().max(20), at: isoDate, approvalId: z.string().max(120).optional(),
   })).refine((r) => Object.keys(r).length <= 30, 'too many') },
   /** Weekly meeting: the room's slot (day of week, 0 = Sunday, local time, length) and who usually attends. */
-  'meeting.schedule': { scope: 'room', schema: meetingSchemas.schedule },
+  'meeting.schedule': { scope: 'room', class: 'room-data', schema: meetingSchemas.schedule },
   /** Labor: days entered by hand (cost and hours), for when no schedule or payroll feed is connected or one is down. One entry per date. */
-  'labour.entries': { scope: 'room', schema: z.array(z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), cost: z.number().min(0).max(200_000).optional(), hours: z.number().min(0).max(5000).optional(), sched: z.number().min(0).max(5000).optional() })).max(120) },
+  'labour.entries': { scope: 'room', class: 'room-data', schema: z.array(z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), cost: z.number().min(0).max(200_000).optional(), hours: z.number().min(0).max(5000).optional(), sched: z.number().min(0).max(5000).optional() })).max(120) },
   /** Labor: which view one person opens the page in (GM, owner or operations). Never changes a figure. */
-  'labour.view': { scope: 'person', schema: z.enum(['gm', 'owner', 'ops']) },
+  'labour.view': { scope: 'person', class: 'preference', schema: z.enum(['gm', 'owner', 'ops']) },
   /** Labor: what the operator said about each suggested move (planned or not for us). Advice only: never changes a schedule. */
-  'labour.moves': { scope: 'room', schema: z.record(id, z.object({ s: z.enum(['planned', 'skipped']), at: isoDate, t: z.string().max(160).optional() })) },
+  'labour.moves': { scope: 'room', class: 'work', schema: z.record(id, z.object({ s: z.enum(['planned', 'skipped']), at: isoDate, t: z.string().max(160).optional() })) },
   /** Labor: cooks on the line by hour for each weekday, entered by hand when no schedule feed carries kitchen roles. Read-only analysis: never changes a schedule. */
-  'labour.crew': { scope: 'room', schema: z.record(z.string().regex(/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)$/), z.record(z.string().regex(/^([01]?\d|2[0-3])$/), z.number().min(0).max(40))) },
+  'labour.crew': { scope: 'room', class: 'room-data', schema: z.record(z.string().regex(/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)$/), z.record(z.string().regex(/^([01]?\d|2[0-3])$/), z.number().min(0).max(40))) },
   /** Trends: why a week or a run of weeks was unusual, per "<week start>:<metric>". */
-  'trends.notes': { scope: 'room', schema: z.record(z.string().regex(TRENDS_NOTE_KEY), z.object({ cause: z.enum(TRENDS_CAUSES.map((c: { value: string }) => c.value) as [string, ...string[]]), text: z.string().trim().max(280), at: isoDate })).refine((r) => Object.keys(r).length <= 300, 'too many notes') },
+  'trends.notes': { scope: 'room', class: 'room-data', schema: z.record(z.string().regex(TRENDS_NOTE_KEY), z.object({ cause: z.enum(TRENDS_CAUSES.map((c: { value: string }) => c.value) as [string, ...string[]]), text: z.string().trim().max(280), at: isoDate })).refine((r) => Object.keys(r).length <= 300, 'too many notes') },
   /** Service: tonight's count entered by hand when no live feed is on (covers so far, servers on), per night. */
-  'service.manual': { scope: 'room', schema: z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), entries: z.array(z.object({ meal: z.enum(['lunch', 'dinner']), at: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), covers: z.number().int().min(0).max(5000), servers: z.number().int().min(0).max(200).nullable(), saved: z.string().max(40) })).max(24) }) },
+  'service.manual': { scope: 'room', class: 'room-data', schema: z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), entries: z.array(z.object({ meal: z.enum(['lunch', 'dinner']), at: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), covers: z.number().int().min(0).max(5000), servers: z.number().int().min(0).max(200).nullable(), saved: z.string().max(40) })).max(24) }) },
   /** This week: weeks marked reviewed, keyed by the data week's first day, with an optional note. Who reviewed comes from the row's user. */
-  'week.review': { scope: 'room', schema: z.record(z.string().regex(/^\d{4}-\d{2}-\d{2}$/), z.object({ at: isoDate, note: z.string().trim().max(1000).optional() })).refine((r) => Object.keys(r).length <= 26, 'keeps at most 26 weeks') },
+  'week.review': { scope: 'room', class: 'work', schema: z.record(z.string().regex(/^\d{4}-\d{2}-\d{2}$/), z.object({ at: isoDate, note: z.string().trim().max(1000).optional() })).refine((r) => Object.keys(r).length <= 26, 'keeps at most 26 weeks') },
   /** Kitchen: Line Trials, one change on the line at a time, measured on matched nights. Recording one never changes a kitchen screen. */
-  'kitchen.trials': { scope: 'room', schema: kitchenSchemas.trials },
+  'kitchen.trials': { scope: 'room', class: 'proof', schema: kitchenSchemas.trials },
   /** Tables: the floor (each table and its seats), entered by hand because Toast doesn't carry seat counts. Changes only what Tables reads. */
-  'throughput.floor': { scope: 'room', schema: throughputSchemas.floor },
+  'throughput.floor': { scope: 'room', class: 'room-data', schema: throughputSchemas.floor },
   /** Tables: parties who waited or left, counted by hand per night and hour when no waitlist feed is connected. Labelled hand-entered. */
-  'throughput.waits': { scope: 'room', schema: throughputSchemas.waits },
+  'throughput.waits': { scope: 'room', class: 'room-data', schema: throughputSchemas.waits },
   /**
    * Staff: a manager's own notes on a person (a note, praise, training done, a
    * talk held, or "I disagree with this read"), newest first, keyed by the
    * person's id on the Staff page. Hand-entered and labelled so; never a
    * statistic. Owners, admins and GMs only: other roles neither read nor write it.
    */
-  'staff.notes': { scope: 'room', roles: rolesWith('staff.names') as readonly string[], schema: z.record(z.string().regex(/^[\w-]{1,60}$/), z.array(z.object({ at: isoDate, kind: z.enum(['note', 'praise', 'training', 'talk', 'disagree']), text: z.string().trim().max(400), by: z.string().max(80).optional() })).max(40)).refine((r) => Object.keys(r).length <= 200, 'too many people') },
+  'staff.notes': { scope: 'room', class: 'room-data', roles: rolesWith('staff.names') as readonly string[], schema: z.record(z.string().regex(/^[\w-]{1,60}$/), z.array(z.object({ at: isoDate, kind: z.enum(['note', 'praise', 'training', 'talk', 'disagree']), text: z.string().trim().max(400), by: z.string().max(80).optional() })).max(40)).refine((r) => Object.keys(r).length <= 200, 'too many people') },
   /** All rooms: attention items acknowledged or snoozed in this room, by item id (`<roomId>:<kind>:<key>`). */
-  'portfolio.handled': { scope: 'room', schema: z.record(z.string().regex(/^[^:\s]{1,60}:[a-z]+:\S{1,100}$/).max(120), z.object({ s: z.enum(['ack', 'snooze']), at: isoDate, until: isoDate.optional() })).refine((v) => Object.keys(v).length <= 50, 'at most 50 handled items') },
+  'portfolio.handled': { scope: 'room', class: 'work', schema: z.record(z.string().regex(/^[^:\s]{1,60}:[a-z]+:\S{1,100}$/).max(120), z.object({ s: z.enum(['ack', 'snooze']), at: isoDate, until: isoDate.optional() })).refine((v) => Object.keys(v).length <= 50, 'at most 50 handled items') },
   /** Daily detail: this room's day parts, whole hours on the service clock (4 = 4 am … 28 = 4 am next day), no overlaps. */
-  'daily.dayparts': { scope: 'room', schema: z.array(z.object({ name: z.string().trim().min(1).max(30), from: z.number().int().min(4).max(27), to: z.number().int().min(5).max(28) })).min(1).max(8).refine((a) => a.every((p) => p.to > p.from) && [...a].sort((x, y) => x.from - y.from).every((p, i, s) => !i || s[i - 1]!.to <= p.from), 'day parts must run forward and not overlap') },
+  'daily.dayparts': { scope: 'room', class: 'room-data', schema: z.array(z.object({ name: z.string().trim().min(1).max(30), from: z.number().int().min(4).max(27), to: z.number().int().min(5).max(28) })).min(1).max(8).refine((a) => a.every((p) => p.to > p.from) && [...a].sort((x, y) => x.from - y.from).every((p, i, s) => !i || s[i - 1]!.to <= p.from), 'day parts must run forward and not overlap') },
   /** Menu prices: the Balanced menu's limit, the least share of a dish's orders a price move may keep. */
-  'menu.lab': { scope: 'room', schema: z.object({ keepOrders: z.number().min(0.5).max(1) }) },
+  'menu.lab': { scope: 'room', class: 'pricing', schema: z.object({ keepOrders: z.number().min(0.5).max(1) }) },
   /** Menu prices: each approved price change's rollout steps, ticked with the time (toast, apps, print, staff, check). */
   /** Menu prices: specials and deals (draft, live, ended) with the weekly redemption counts entered by hand. */
-  'menu.deals': { scope: 'room', schema: z.array(z.object({
+  'menu.deals': { scope: 'room', class: 'pricing', schema: z.array(z.object({
     id: id, kind: z.enum(['bundle', 'threshold', 'comeback']), status: z.enum(['draft', 'live', 'ended']),
     dish: z.string().max(80).optional(), buy: z.number().int().min(1).max(12).optional(), free: z.string().max(80).optional(),
     threshold: z.number().min(1).max(2000).optional(), checks: z.number().min(0).max(100_000).optional(), takeUp: z.number().min(0).max(1).optional(),
     cards: z.number().min(0).max(100_000).optional(), days: z.number().int().min(1).max(365).optional(), at: isoDate, liveAt: isoDate.optional(),
     counts: z.array(z.object({ week: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), redeemed: z.number().int().min(0).max(100_000), given: z.number().int().min(0).max(100_000).optional() })).max(104).optional(),
   })).max(40) },
-  'menu.rollout': { scope: 'room', schema: z.record(z.string().regex(/^price:[\w-]+:[\d.]+$/).max(120), z.partialRecord(z.enum(['toast', 'apps', 'print', 'staff', 'check']), isoDate)).refine((r) => Object.keys(r).length <= 300, 'too many changes') },
+  'menu.rollout': { scope: 'room', class: 'work', schema: z.record(z.string().regex(/^price:[\w-]+:[\d.]+$/).max(120), z.partialRecord(z.enum(['toast', 'apps', 'print', 'staff', 'check']), isoDate)).refine((r) => Object.keys(r).length <= 300, 'too many changes') },
 } as const;
+
+/**
+ * What kind of thing each key is. Every key must have one (tests/action-classes.test.ts
+ * fails for a key without), and the class names the permission a role needs to
+ * write it, on top of the key's scope and the rooms the person is given.
+ */
+export const ACTION_CLASSES = ['preference', 'room-data', 'work', 'policy', 'staffing-approval', 'proof', 'pricing', 'finance'] as const;
+export type ActionClass = (typeof ACTION_CLASSES)[number];
+const ROOM_SAYS = 'Only an owner, admin, regional manager, GM or floor manager can change this.';
+/**
+ * The permission (lib/auth/roles.js) each class needs. `null` = any member,
+ * for their own row only. A key marked `anyMember` (what a person tells Sous,
+ * which opens on every page) skips the class rule and nothing else.
+ */
+export const CLASS_RULES: Record<ActionClass, { permission: string | null; says: string }> = {
+  preference: { permission: null, says: '' },
+  'room-data': { permission: 'room.write', says: ROOM_SAYS },
+  work: { permission: 'room.write', says: ROOM_SAYS },
+  policy: { permission: 'policy.write', says: 'Only an owner, admin, regional manager or GM can change this.' },
+  'staffing-approval': { permission: 'room.write', says: ROOM_SAYS },
+  proof: { permission: 'room.write', says: ROOM_SAYS },
+  pricing: { permission: 'room.write', says: ROOM_SAYS },
+  finance: { permission: 'books.write', says: 'Only an owner, admin or accountant can change this.' },
+};
+type Spec = { scope: 'room' | 'group' | 'person'; class?: ActionClass; anyMember?: boolean };
+/** The permission a role needs to write this key, or null when any member may. An unclassified key is refused. */
+export function permissionFor(key: string): string | null {
+  const spec = ACTION_KEYS[key as ActionKey] as Spec;
+  const rule = spec.class ? CLASS_RULES[spec.class] : undefined;
+  if (!rule) throw new InputError(`action '${key}' has no class`);
+  return spec.anyMember ? null : rule.permission;
+}
+
+/** The group-level keys that are the books: an accountant may write these and no other group setting. */
+const BOOKS_KEYS: readonly string[] = Object.entries(ACTION_KEYS).filter(([, spec]) => (spec as Spec).class === 'finance').map(([k]) => k);
+/** Group keys that hold the books (package status and totals, prices, GL accounts): read only by roles that may see the books. */
+const BOOKS_READ_KEYS: readonly string[] = [...BOOKS_KEYS, 'pricing'];
 
 /** Keys anyone in scope may read but only some roles may change (policy, pricing). */
 const writersFor = (key: string): readonly string[] | null => {
@@ -265,6 +298,8 @@ export async function saveAction(
   if (only && !only.includes(v.role)) throw new AuthError(403, 'Only an owner, admin, regional manager or GM can change this.');
   const writers = writersFor(key);
   if (writers && !writers.includes(v.role)) throw new AuthError(403, WRITER_SAYS[key] ?? 'Your role can’t change this.');
+  const needs = permissionFor(key);
+  if (needs && !can(v.role, needs)) throw new AuthError(403, CLASS_RULES[(spec as Spec).class!].says);
   if (spec.scope === 'room') {
     if (v.rooms && !v.rooms.includes(room)) throw new AuthError(403, 'That room is not one of yours.');
     const [r] = await db.select({ id: rooms.id }).from(rooms).where(and(eq(rooms.orgId, v.orgId), eq(rooms.id, room)));

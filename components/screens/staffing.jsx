@@ -67,10 +67,13 @@ const sigOf = (x) => [x.room, x.fences, x.cc, x.tasks, x.entries, x.adjust, x.to
  * nothing keeps warning about it.
  */
 export function useSeenCalls(decisions) {
+  const eng = useEngine();
   const [seen, setSeen] = useSaved('staffing.seen', null);
   const acts = (decisions || []).filter((d) => d && d.state === 'act');
   const sig = acts.map((d) => `${d.id}:${d.version}`).join('|');
   React.useEffect(() => {
+    /* A role that cannot write the room's record (the accountant) is shown the calls and remembers none. */
+    if (eng.mode === 'server' && !can(eng.viewer?.role, 'room.write')) return;
     const cur = seen || {};
     const fresh = acts.filter((d) => cur[d.id]?.version !== d.version);
     if (!fresh.length) return;
