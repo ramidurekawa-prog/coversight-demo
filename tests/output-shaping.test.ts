@@ -4,7 +4,7 @@ import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { answer } from '../lib/agents/copilot.js';
-import { GROUP, loadActions, saveAction } from '../server/actions';
+import { GROUP, loadActions, ME, saveAction } from '../server/actions';
 import { activity } from '../server/activity';
 import { ask, factsFor } from '../server/agents/service';
 import type { Db } from '../server/db/client';
@@ -178,5 +178,23 @@ describe('the jobs list', () => {
       expect(JSON.stringify(st)).not.toMatch(/written-for-the-owner|another-room/);
     }
     expect(Object.keys((await jobStatus(db, orgId, ['oakland'])).snapshots)).toEqual(['oakland:sous:owner']);
+  });
+});
+
+describe('the owner’s export', () => {
+  it('holds the invoices, and nobody else’s own settings', async () => {
+    await db.insert(invoices).values({ ...invoiceRow(), stripeInvoiceId: 'in_provider_id', stripeUrl: 'https://pay.example/hosted' });
+    await saveAction(db, owner(), { key: 'today.layout', value: {} });
+    await saveAction(db, gm(), { key: 'labour.view', value: 'gm' });
+    await createInvite(db, owner(), { role: 'admin', email: 'new-admin@example.com' });
+    const out = await exportOrg(db, owner());
+    const [stored] = await db.select().from(invoices).where(eq(invoices.orgId, orgId));
+    expect(out.invoices).toEqual([expect.objectContaining({ period: stored!.period, status: 'final', totalCents: stored!.totalCents, reconciledCents: stored!.reconciledCents, lines: stored!.lines })]);
+    expect(out.decisions.map((d) => d.roomId).filter((r) => r.startsWith('user:'))).toEqual(['user:u1']);
+    expect(out.emails).toHaveLength(1);
+    expect(JSON.stringify(out)).not.toMatch(/tokenHash|token_hash|secretSealed|in_provider_id|pay\.example|Join as/);
+    // The read is one snapshot and writes nothing inside it; the audit line is written after.
+    expect((await db.select().from(auditLog).where(eq(auditLog.orgId, orgId))).filter((a) => a.action === 'org.exported')).toHaveLength(1);
+    expect((await loadActions(db, orgId, null, 'u1', 'owner'))[ME]).toBeDefined();
   });
 });

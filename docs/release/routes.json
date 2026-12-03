@@ -137,7 +137,8 @@
       "roles": [
         "owner"
       ],
-      "scope": "group"
+      "scope": "group",
+      "note": "One read-only snapshot. Invoices included. Never invite links, email bodies, provider ids or another person's own settings."
     },
     {
       "route": "/api/forecast",

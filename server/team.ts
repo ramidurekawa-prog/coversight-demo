@@ -3,14 +3,14 @@
 // everything, delete the group.
 import { createHash, randomBytes } from 'node:crypto';
 
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, notLike, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { emptyRoom } from '../lib/data/empty.js';
 import { SEED } from '../lib/data/seed.js';
 import type { Db } from './db/client';
 import {
-  actions, auditLog, checkpoints, inputs, invites, memberships, notifications, orgs, outbox, roomData, rooms, snapshots, tasks, testWindows, users,
+  actions, auditLog, checkpoints, inputs, invites, invoices, memberships, notifications, orgs, outbox, roomData, rooms, snapshots, tasks, testWindows, users,
 } from './db/schema';
 import { notify } from './notify';
 import { InputError } from './org';
@@ -241,30 +241,43 @@ export async function removeMember(db: Db, v: V, userId: string) {
 /* ------------------------------------------------------------------ export / delete */
 /**
  * Everything the group owns, as plain JSON. Never: password hashes, sessions,
- * invite tokens (only their existence), other groups' data, or provider keys.
+ * invite tokens (only their existence), email bodies, other groups' data,
+ * provider keys or ids, or another person's own settings (rows under `user:<id>`
+ * that are not the exporting owner's).
+ *
+ * Every table is read inside one read-only repeatable-read transaction, so the
+ * file is the group at one moment: an invoice in it always matches the test
+ * windows and decisions beside it, whatever was being saved while it was read.
  */
 export async function exportOrg(db: Db, v: V) {
   ownerOnly(v);
-  const [org] = await db.select().from(orgs).where(eq(orgs.id, v.orgId));
-  const w = await db.select().from(testWindows).where(eq(testWindows.orgId, v.orgId));
-  const wIds = w.map((x) => x.id);
-  const out = {
-    format: 'coversight-export/v2',
-    exportedAt: new Date().toISOString(),
-    org: { id: org!.id, name: org!.name, sample: org!.sample, createdAt: org!.createdAt },
-    members: (await listMembers(db, { ...v, role: 'owner' })).people.map(({ name, email, role, rooms: r, since }) => ({ name, email, role, rooms: r, since })),
-    rooms: await db.select({ id: rooms.id, position: rooms.position, loc: rooms.loc }).from(rooms).where(eq(rooms.orgId, v.orgId)).orderBy(asc(rooms.position)),
-    roomData: await db.select({ roomId: roomData.roomId, kind: roomData.kind, data: roomData.data }).from(roomData).where(eq(roomData.orgId, v.orgId)),
-    inputs: await db.select({ id: inputs.id, roomId: inputs.roomId, kind: inputs.kind, rows: inputs.rows, opts: inputs.opts, summary: inputs.summary, undone: inputs.undone, createdAt: inputs.createdAt }).from(inputs).where(eq(inputs.orgId, v.orgId)),
-    decisions: await db.select({ roomId: actions.roomId, key: actions.key, value: actions.value, summary: actions.summary, at: actions.at }).from(actions).where(eq(actions.orgId, v.orgId)),
-    testWindows: w,
-    checkpoints: wIds.length ? await db.select().from(checkpoints).where(inArray(checkpoints.windowId, wIds)) : [],
-    tasks: await db.select().from(tasks).where(eq(tasks.orgId, v.orgId)),
-    snapshots: await db.select().from(snapshots).where(eq(snapshots.orgId, v.orgId)),
-    notifications: await db.select().from(notifications).where(eq(notifications.orgId, v.orgId)),
-    emails: await db.select({ kind: outbox.kind, toAddress: outbox.toAddress, subject: outbox.subject, status: outbox.status, createdAt: outbox.createdAt, sentAt: outbox.sentAt }).from(outbox).where(eq(outbox.orgId, v.orgId)),
-    auditLog: await db.select({ action: auditLog.action, detail: auditLog.detail, at: auditLog.at }).from(auditLog).where(eq(auditLog.orgId, v.orgId)).orderBy(asc(auditLog.at)),
-  };
+  const out = await db.transaction(async (t) => {
+    const tx = t as unknown as Db;
+    const [org] = await tx.select().from(orgs).where(eq(orgs.id, v.orgId));
+    const w = await tx.select().from(testWindows).where(eq(testWindows.orgId, v.orgId));
+    const wIds = w.map((x) => x.id);
+    return {
+      format: 'coversight-export/v2',
+      exportedAt: new Date().toISOString(),
+      org: { id: org!.id, name: org!.name, sample: org!.sample, createdAt: org!.createdAt },
+      members: (await listMembers(tx, { ...v, role: 'owner' })).people.map(({ name, email, role, rooms: r, since }) => ({ name, email, role, rooms: r, since })),
+      rooms: await tx.select({ id: rooms.id, position: rooms.position, loc: rooms.loc }).from(rooms).where(eq(rooms.orgId, v.orgId)).orderBy(asc(rooms.position)),
+      roomData: await tx.select({ roomId: roomData.roomId, kind: roomData.kind, data: roomData.data }).from(roomData).where(eq(roomData.orgId, v.orgId)),
+      inputs: await tx.select({ id: inputs.id, roomId: inputs.roomId, kind: inputs.kind, rows: inputs.rows, opts: inputs.opts, summary: inputs.summary, undone: inputs.undone, createdAt: inputs.createdAt }).from(inputs).where(eq(inputs.orgId, v.orgId)),
+      decisions: await tx.select({ roomId: actions.roomId, key: actions.key, value: actions.value, summary: actions.summary, at: actions.at }).from(actions)
+        .where(and(eq(actions.orgId, v.orgId), or(notLike(actions.roomId, 'user:%'), eq(actions.roomId, `user:${v.userId}`)))),
+      testWindows: w,
+      checkpoints: wIds.length ? await tx.select().from(checkpoints).where(inArray(checkpoints.windowId, wIds)) : [],
+      // Each invoice with its lines (credits are lines of kind 'credit') and the daily accruals they were built from.
+      invoices: await tx.select({ period: invoices.period, status: invoices.status, lines: invoices.lines, accruals: invoices.accruals, pricing: invoices.pricing, reconciledCents: invoices.reconciledCents, totalCents: invoices.totalCents, delivery: invoices.delivery, createdAt: invoices.createdAt, updatedAt: invoices.updatedAt })
+        .from(invoices).where(eq(invoices.orgId, v.orgId)).orderBy(asc(invoices.period)),
+      tasks: await tx.select().from(tasks).where(eq(tasks.orgId, v.orgId)),
+      snapshots: await tx.select().from(snapshots).where(eq(snapshots.orgId, v.orgId)),
+      notifications: await tx.select().from(notifications).where(eq(notifications.orgId, v.orgId)),
+      emails: await tx.select({ kind: outbox.kind, toAddress: outbox.toAddress, subject: outbox.subject, status: outbox.status, createdAt: outbox.createdAt, sentAt: outbox.sentAt }).from(outbox).where(eq(outbox.orgId, v.orgId)),
+      auditLog: await tx.select({ action: auditLog.action, detail: auditLog.detail, at: auditLog.at }).from(auditLog).where(eq(auditLog.orgId, v.orgId)).orderBy(asc(auditLog.at)),
+    };
+  }, { isolationLevel: 'repeatable read', accessMode: 'read only' });
   await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'org.exported', detail: {} });
   return out;
 }
