@@ -325,6 +325,35 @@
       "roomParam": "room"
     },
     {
+      "route": "/api/network/benchmarks",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms",
+      "roomParam": "room",
+      "note": "Where this room sits among restaurants like it in other groups, as a fifth (bands only: never another restaurant's value, an id or a dollar). Off below the floors, for a sample group, and for anything Simulated."
+    },
+    {
+      "route": "/api/network/industry",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms",
+      "roomParam": "room",
+      "note": "Public industry data on file for this room's group (fed with a key or entered by hand), each feed's state and what is missing. Never pooled; never a key. A sample group gets the empty form."
+    },
+    {
+      "route": "/api/network/status",
+      "method": "GET",
+      "auth": "session",
+      "roles": [
+        "owner",
+        "admin"
+      ],
+      "scope": "group",
+      "note": "can(role, 'group.manage'): whether this group shares, the pool's size against the floor (other groups only) and each model's registry summary. Never params, ids or examples; Simulated summaries are not shown."
+    },
+    {
       "route": "/api/notifications",
       "method": "GET",
       "auth": "session",

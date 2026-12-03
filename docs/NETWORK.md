@@ -67,3 +67,53 @@ How We Work, where the owner says yes or no.
 The record has an `industry` field and the playbook only compares within one
 industry, so the core can serve any business with daily, repeated operating
 decisions later. Sell only to restaurants until the playbook is proven.
+
+## The network layer (patterns, benchmarks, models)
+
+The full contract is `docs/NETWORK_LAYER.md`. In short:
+
+- **Patterns** (`lib/ai/patterns.js`, pure). One pattern per room, rebuilt by
+  Mise's nightly pass over the room's recent history: busy days, busy hours,
+  seasons, lunch and dinner, food and drink, labor and comps, each as a share
+  or an index of the room's own average, with a coarse cohort (kind of place,
+  US region, sales band). `shareablePattern()` is the strict allow-list: it
+  rejects, never trims. Stored as snapshot kind `network.patterns`, one row per
+  room, only while the group pools.
+- **The store** (`server/network-layer.ts`). `NetworkStore` is the one
+  interface over the pooled kinds (`network.records`, `network.patterns`,
+  `network.models`) and the per-group `network.industry` kind.
+  `pooling(orgId)` is the only consent check (a real group whose owner's latest
+  `network.share` is yes). Only a room's own data pools (`ownsData()`: Toast
+  or entered by hand, never a room made from the template that still holds the
+  sample's figures). A person who owns several groups counts once, through
+  their oldest group (`onePerOwner()`), so making groups adds nothing to the
+  floors. A no removes every pooled kind at once (`withdraw()`, every group's
+  model copy included); reads re-check the latest choice even from the cache,
+  so a no saved on another server counts at once. Industry data stays.
+  `memoryStore()` holds the same rules (one group per owner aside) for tests
+  and the browser preview.
+- **Benchmarks** (`lib/ai/benchmarks.js`, pure, `GET /api/network/benchmarks`).
+  Where a room sits among restaurants like it in other groups, as a fifth.
+  Never another restaurant's value, a cut point or a dollar. Off below
+  `NETWORK` (20 restaurants, 5 groups) and below `BENCH_MIN` (10, 3) in the
+  cell; the viewer's own group never counts.
+- **Models** (`lib/data/forecast/network-prior.js`, `lib/ai/network-ranker.js`).
+  A forecast prior for young rooms and a ranking of suggestions, trained by the
+  `train` job (`lib/ai/train/`) only on what real groups share. A model is
+  promoted only when it beats a plain baseline on restaurants it never saw;
+  for a viewer it is refitted on other groups only, with the promoted trainer's
+  own fit (the procedure that was scored), so the stored params are never what
+  a viewer gets. A rollback therefore turns the refit off until a later
+  promote (`servable()`). Sous's server context passes the promoted network
+  ranking to `brainRank()` for a real group; the browser preview and Mise's
+  nightly pass do not yet. With
+  no promoted model, the forecast and the order of moves are exactly what they
+  were.
+- **Industry data** (`lib/data/industry/`, `server/industry-feeds.ts`,
+  `GET /api/network/industry`). Public data per group, never pooled: a feed
+  with `BLS_API_KEY` or `FRED_API_KEY`, else what was entered by hand under
+  `industry.entries`. With neither, Sous says what is missing.
+
+Status today: zero real restaurants. Everything computed on the synthetic
+network (`tests/helpers/synthetic-network.js`) is Simulated and is never
+shown as a real result; routes refuse it.

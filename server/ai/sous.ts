@@ -32,6 +32,7 @@ import type { Viewer } from '../session';
 import { listTasks } from '../tasks';
 import { loadSeries } from '../forecast';
 import { covercastFor } from '../page/service';
+import { rankerFor, snapshotStore } from '../network-layer';
 import { aiAllowance, aiConfigured, askClaude } from './claude';
 
 type V = Pick<Viewer, 'orgId' | 'role' | 'rooms'> & { userId: string | null };
@@ -126,7 +127,10 @@ async function context(db: Db, v: V, roomRaw: unknown, now: Date) {
   const talk = (acts[ME]?.['sous.thread'] as Record<string, TalkEntry> | undefined)?.[roomId] ?? null;
   const open = talkFact(talk?.thread ?? null) as Fact | null;
   const personal = open ? [...facts, open] : facts;
-  const moves = respectNotes(brainRank(rankMoves(sousMoves(d, { noticed, card: today.card, role, quietIds: memory.quietIds, day }), learned), d, taps), saved['sous.notes'] ?? []);
+  // The network ranking (docs/NETWORK_LAYER.md 4.2): only for a real group, only a promoted model, and brainRank still
+  // uses it only while it beats the rules and this room's own ranking on calls it has not seen. Null leaves the order as is.
+  const ranker = (loaded.org as { sample?: boolean }).sample ? null : await rankerFor(snapshotStore(db), v.orgId).catch(() => null);
+  const moves = respectNotes(brainRank(rankMoves(sousMoves(d, { noticed, card: today.card, role, quietIds: memory.quietIds, day }), learned), d, { ...taps, network: ranker ? { ranker } : null }), saved['sous.notes'] ?? []);
   return { org: loaded.org as { sample?: boolean }, roomId, d, role, noticed, facts, personal, brief, moves, memory, saved: saved as Record<string, unknown>, talk, tz: raw?.tz };
 }
 

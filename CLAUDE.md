@@ -213,6 +213,24 @@ here ships to customers.
   explains Mise, Covercast, Sous and the consultants in plain, careful words
   (no models, thresholds or formulas; no promises), with each consultant's
   record and Covercast's accuracy computed from the room in view.
+- **Network layer** (`docs/NETWORK_LAYER.md`): every POS lands in the
+  canonical day (`lib/data/pos/index.js`), rooms pool a *pattern* (shares and
+  indexes of their own average, `lib/ai/patterns.js`) beside their records,
+  and models learn across restaurants (`network-prior.js`, `network-ranker.js`,
+  trained by the `train` job through `lib/ai/train/`). All pooled state goes
+  through `server/network-layer.ts` (`NetworkStore` over snapshot kinds
+  `network.records`, `network.patterns`, `network.models`; `pooling()` is the
+  one consent and sample check; a no removes all three). Nothing is pooled but
+  patterns and records, each through its reject-never-trim validator; never a
+  name, dollar, price, date finer than a month or a price-setting lever.
+  Floors: `NETWORK` 20/5 pool-wide, `K_ANON` 5/3 per cell, `BENCH_MIN` 10/3,
+  `PROMOTE_MIN` 10/3 held out, never below 3, and the viewer's own group never
+  counts. A model is used only once promoted and only when its gate passes;
+  with none the forecast and the move order are byte-for-byte unchanged.
+  Anything from `tests/helpers/synthetic-network.js` is Simulated, never shown
+  as real (routes refuse it) and never imported by app code. Industry data
+  (`lib/data/industry/`) is per group, never pooled, from a feed with a key or
+  the `industry.entries` action key; never typed from memory.
 - **Forecasting (Covercast):** `lib/data/forecast/` (pure) forecasts covers and
   sales by day, week, service, hour and 15 minutes, with a measured 80% range;
   `server/forecast.ts` + `GET /api/forecast?room=`. Pages that show a forecast
@@ -272,7 +290,7 @@ here ships to customers.
   never an owner, never an unproved account). `tests/enterprise-sign-in.test.ts`,
   `tests/provisioning.test.ts` (set `PG_FRESH_URL` to run either on a real Postgres).
 - **Secrets:** `DATABASE_URL`, `BETTER_AUTH_SECRET`, `CREDENTIALS_KEY`,
-  `CRON_SECRET`, `RESEND_API_KEY`, `STRIPE_SECRET_KEY`, `ANTHROPIC_API_KEY`, `GOOGLE_CLIENT_SECRET` live in Vercel env only. Never log, return or export them, or
+  `CRON_SECRET`, `RESEND_API_KEY`, `STRIPE_SECRET_KEY`, `ANTHROPIC_API_KEY`, `GOOGLE_CLIENT_SECRET`, `BLS_API_KEY`, `FRED_API_KEY` live in Vercel env only. Never log, return or export them, or
   a Toast client secret.
 
 `pnpm check` = typecheck + tests + build. Run it before pushing.

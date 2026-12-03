@@ -52,7 +52,7 @@ describe('the canonical POS day', () => {
   it('refuses a day that is not in shape, and says why', () => {
     const day = fromToast(toastDay('2026-10-20'));
     const broken = {
-      ...day, date: '10/20/26', source: 'clover',
+      ...day, date: '10/20/26', source: 'nope',
       orders: [{ ...day.orders[0], channel: 'drive_thru', guests: 2.5, net: Number.NaN }, { ...day.orders[1], id: day.orders[0].id, closedAt: '2020-01-01T00:00:00.000Z' }],
       labor: [{ ...day.labor[0], employeeRef: 'Ana Ruiz', hours: -1 }],
     };

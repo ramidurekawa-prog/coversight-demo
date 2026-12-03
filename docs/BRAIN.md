@@ -120,6 +120,28 @@ savings behind any credit returned after a reversal, never below zero.
 **Price levers.** Menu and Channels records never leave the group. Trust on
 them is learned from the room's own taps only.
 
+**The network ranking** (`lib/ai/network-ranker.js`, docs/NETWORK_LAYER.md 4.2).
+Trained on pooled decision records (label: tested or set aside; outcome
+fields are never features). `brainRank()` takes it as `network.ranker`,
+passed by the server for a real group's room only, refitted on other groups
+only. After the taps it is used *instead of* the room's own learned ranking,
+never with it, and only when `pickNetworkRanker()` says it ordered this
+room's own answered calls better: from 15 answered calls against the rules,
+from 55 on the newest 30% against the better of the rules and the room's own
+ranking. Urgent moves never move. With none passed the order is exactly as
+before. Sous's server context (`server/ai/sous.ts`) passes the promoted one for a real
+group (`rankerFor()`); the browser preview and Mise's nightly pass do not yet.
+
+**The training registry** (`lib/ai/train/`, the `train` job). One registry
+per model (`prior`, `ranker`): each nightly attempt is a record (trained on,
+held out, value, baseline, decision, reason, `simulated`). A candidate is
+promoted only when the pool meets `NETWORK`, it was checked on at least 10
+held-out restaurants from 3 groups, and it beats the baseline (and the model
+in use) by 5% on them; otherwise it is kept, with the first failed rule as the
+reason. A model in use that stops beating the baseline is rolled back. Params
+are stored only for a promoted, `shareable()` model; routes return
+`registrySummary()` only (`GET /api/network/status`, owner and admin).
+
 ## Routes (`server/brain.ts`, read-only, session required)
 
 | Route | Who | Returns |

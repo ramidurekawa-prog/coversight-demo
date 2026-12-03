@@ -3,7 +3,7 @@
 import * as React from 'react';
 
 import { brainFor } from '../../lib/ai/brain';
-import { CONSULTANTS } from '../../lib/ai/casebook';
+import { CONSULTANTS, NETWORK } from '../../lib/ai/casebook';
 import { EVIDENCE } from '../../lib/ai/evidence';
 import { FORMAT_PROFILES, formatCalls, formatFact, formatProfile, hiddenPagesFor } from '../../lib/ai/formats';
 import { rankerFact } from '../../lib/ai/ranker';
@@ -56,9 +56,33 @@ function download(name, text, type) {
 
 const LESSON_ICON = { good: 'CircleCheck', quiet: 'CircleMinus', info: 'Pencil' };
 
+/**
+ * Restaurants like yours, in one line: whether the network is on yet, from
+ * /api/network/status (owner and admin; counts and reasons only). Everyone
+ * else, the sample and the browser preview read the floor and nothing more.
+ */
+function useNetworkStatus(eng, role) {
+  const live = eng.mode === 'server' && !!eng.org && !eng.org.sample && can(role, 'group.manage');
+  const [st, setSt] = React.useState(null);
+  React.useEffect(() => {
+    if (!live) return undefined;
+    let on = true;
+    fetch('/api/network/status', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).then((b) => { if (on && b) setSt(b); }).catch(() => { /* the plain floor stays on screen */ });
+    return () => { on = false; };
+  }, [live]);
+  const sample = eng.mode !== 'server' || !!eng.org?.sample;
+  if (sample) return { say: 'Off. Sample data never joins restaurants like yours.', models: null };
+  // Only an owner or admin reads the status; anyone else is told where it is, never a guess at it.
+  if (!can(role, 'group.manage')) return { say: 'Your owner or admin can see whether this is on.', models: null };
+  if (!st) return { say: `Off until ${NETWORK.locations} restaurants from ${NETWORK.groups} groups share.`, models: null };
+  return st;
+}
+const MODEL_SAY = { prior: 'Forecast help', ranker: 'Ordering suggestions' };
+
 /** What the person's taps taught Sous, whether approved changes show in the data, and which ranking is in use. Counts only. */
 export function LearningFromYou() {
   const eng = useEngine();
+  const net = useNetworkStatus(eng, useRole());
   const saved = eng.actions?.[CV_D.id];
   const b = React.useMemo(() => brainFor(CV_D, saved || {}, { tasks: (eng.tasks || []).filter((t) => t.roomId === CV_D.id) }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -114,6 +138,14 @@ export function LearningFromYou() {
           <span className={s.k}>How suggestions are ordered</span>
           <p className={s.rank}><Icon name="ListOrdered" size={16} /><span><b>{b.ranker.use ? 'Learned from your answers.' : 'Simple rules.'}</b> {rank.say}</span></p>
           <p className={s.fine}>Anything urgent always stays first. Your answers stay at this restaurant and are never shared.</p>
+        </div>
+        <div className={s.block}>
+          <span className={s.k}>Restaurants like yours</span>
+          <p className={s.rank}><Icon name="Network" size={16} /><span>{net.say}</span></p>
+          {net.models && Object.entries(net.models).map(([k, m]) => m && (
+            <p key={k} className={s.fine}>{MODEL_SAY[k] || k}: {m.simulated ? 'Simulated only, so not used.' : m.say || 'Not trained yet.'}</p>
+          ))}
+          <p className={s.fine}>Nothing from other restaurants is shown or used until enough of them share. It never counts as saved.</p>
         </div>
       </div>
     </section>

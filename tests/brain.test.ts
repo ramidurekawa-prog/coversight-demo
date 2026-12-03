@@ -18,7 +18,7 @@ import { getAuth } from '../server/auth';
 import { brainRoom, clientsFor, trainingStatus, verifiedFor } from '../server/brain';
 import { loadDataset } from '../server/dataset';
 import type { Db } from '../server/db/client';
-import { memberships, orgSecurity, orgs, snapshots, testWindows, users } from '../server/db/schema';
+import { memberships, orgSecurity, orgs, roomData, snapshots, testWindows, users } from '../server/db/schema';
 import { NETWORK_KIND, forgetPool } from '../server/network';
 import { createSampleOrg } from '../server/org';
 import { viewerFor } from '../server/session';
@@ -379,6 +379,8 @@ describe('the brain’s read-only routes', () => {
 describe('Mise carries the brain', () => {
   it('re-reads a room when its taps change, shares whether changes were made, and never the taps', async () => {
     const v = await group(await person('u1'), { real: true });
+    // A real group on its own Toast data (only a room's own data pools: server/network.ts ownsData).
+    for (const roomId of ['oakland', 'berkeley', 'walnut']) await db.insert(roomData).values({ orgId: v.orgId, roomId, kind: 'fromToast', data: { end: '2026-10-27', weeks: 13, files: [] } });
     await saveAction(db, v, { key: 'network.share', value: { on: true, at: AT } });
     expect((await thinkMise(db, v.orgId, { now: NOW })).changed).toBe(3);
     expect((await thinkMise(db, v.orgId, { now: NOW })).changed).toBe(0);

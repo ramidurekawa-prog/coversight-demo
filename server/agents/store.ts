@@ -1,7 +1,7 @@
 // The crew's store on Postgres: facts loaded from the group's data, effects
 // applied through the same services a person's actions go through, and every
 // event, run and proposal written down.
-import { and, desc, eq, gt } from 'drizzle-orm';
+import { and, desc, eq, gt, ne } from 'drizzle-orm';
 
 import { mergePayload, proposalAction, roomFacts, updatedPayload } from '../../lib/agents/cycle.js';
 import { previousPeriod } from '../../lib/data/billing.js';
@@ -11,6 +11,7 @@ import { GROUP, loadActions } from '../actions';
 import { runBilling } from '../billing';
 import { loadDataset } from '../dataset';
 import { pullLinks } from '../links';
+import { MODELS_KIND } from '../network';
 import { notify } from '../notify';
 import { syncToast } from '../pos-sync';
 import { runProofLoop, runReverify, listWindows } from '../proof';
@@ -53,7 +54,8 @@ export function dbStore(db: Db, orgId: string, { now = new Date(), fetchImpl }: 
       const windows = (await listWindows(db, orgId, null, now)).map((w) => ({ ...w, closedAt: iso(w.closedAt), reversedAt: iso(w.reversedAt), createdAt: iso(w.createdAt), updatedAt: iso(w.updatedAt) }));
       const tasks = (await listTasks(db, orgId)).map((t) => ({ id: t.id, roomId: t.roomId, approvalId: t.approvalId, title: t.title, status: t.status, createdAt: iso(t.createdAt), updatedAt: iso(t.checkedAt ?? t.doneAt ?? t.createdAt) }));
       const links = (await db.select().from(linkedSources).where(eq(linkedSources.orgId, orgId))).map((l) => ({ id: l.id, roomId: l.roomId, lastError: l.lastError, pulledAt: iso(l.pulledAt) }));
-      const snaps = await db.select().from(snapshots).where(eq(snapshots.orgId, orgId));
+      // The network's model copy (one per pooling group) is not this group's data: agents never read it.
+      const snaps = await db.select().from(snapshots).where(and(eq(snapshots.orgId, orgId), ne(snapshots.kind, MODELS_KIND)));
       const invs = await db.select({ period: invoices.period, status: invoices.status }).from(invoices).where(eq(invoices.orgId, orgId));
       const pkg = acts[GROUP]?.billing as { status?: string; period?: string } | undefined;
       const autonomy: Record<string, Record<string, number>> = {};

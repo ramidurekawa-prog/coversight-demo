@@ -4,8 +4,9 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { thinkMise } from '../server/ai/mise';
 import { saveAction } from '../server/actions';
 import type { Db } from '../server/db/client';
-import { orgs, snapshots, users } from '../server/db/schema';
-import { NETWORK_KIND, forgetPool, loadPool, networkFor } from '../server/network';
+import { actions, orgs, roomData, snapshots, users } from '../server/db/schema';
+import { NETWORK_KIND, PATTERNS_KIND, forgetPool, loadPatternPool, loadPool, networkFor } from '../server/network';
+import { createOwnOrg } from '../server/team';
 import { createSampleOrg } from '../server/org';
 import { deriveRoom } from '../lib/data/model.js';
 import { SEED } from '../lib/data/seed.js';
@@ -14,12 +15,18 @@ import { freshDb } from './helpers/db';
 const NOW = new Date('2026-10-28T03:15:00Z');
 let db: Db;
 
-/** A group holding the sample's data but marked as a real customer, as an own-data group would be. */
+/**
+ * A real group on its own Toast data: the sample's figures stand in for its
+ * exports, and each room says its data came from Toast (`fromToast`), as an
+ * own-data group's rooms do. Only such rooms may pool (server/network.ts ownsData).
+ */
 async function realGroup(n: number) {
   const id = `u${n}`;
   await db.insert(users).values({ id, name: `Owner ${n}`, email: `owner${n}@example.com` });
   const org = await createSampleOrg(db, { ownerId: id });
   await db.update(orgs).set({ sample: false }).where(eq(orgs.id, org.id));
+  const ids = (await db.select({ roomId: roomData.roomId }).from(roomData).where(eq(roomData.orgId, org.id))).map((r) => r.roomId);
+  for (const roomId of new Set(ids)) await db.insert(roomData).values({ orgId: org.id, roomId, kind: 'fromToast', data: { end: '2026-10-27', weeks: 13, files: [] } });
   return { orgId: org.id, userId: id, role: 'owner' as const, rooms: null };
 }
 const shared = (orgId: string) => db.select().from(snapshots).where(and(eq(snapshots.orgId, orgId), eq(snapshots.kind, NETWORK_KIND)));
@@ -63,6 +70,34 @@ describe('the shared playbook on the server', () => {
     await thinkMise(db, org.id, { now: NOW });
     expect(await shared(org.id)).toHaveLength(0);
   }, 60_000);
+
+  it('a real group made from the template pools nothing while its rooms hold the sample’s figures', async () => {
+    // POST /api/orgs without blank: sample: false, but every room is a copy of Rosewood's data.
+    await db.insert(users).values({ id: 't1', name: 'Tess', email: 't@example.com' });
+    const org = await createOwnOrg(db, 't1', { name: 'Template Group', rooms: [{ name: 'Room A', seats: 60 }, { name: 'Room B', seats: 70 }, { name: 'Room C', seats: 80 }] });
+    const v = { orgId: org.id, userId: 't1', role: 'owner' as const, rooms: null };
+    await saveAction(db, v, { key: 'network.share', value: { on: true, at: NOW.toISOString() } });
+    await thinkMise(db, v.orgId, { now: NOW });
+    expect(await shared(v.orgId)).toHaveLength(0);
+    expect(await db.select().from(snapshots).where(and(eq(snapshots.orgId, v.orgId), eq(snapshots.kind, PATTERNS_KIND)))).toHaveLength(0);
+    forgetPool();
+    expect(await loadPool(db)).toEqual([]);
+    expect(await loadPatternPool(db)).toEqual([]);
+  }, 60_000);
+
+  it('a no saved on another server is honoured by a cached read at once', async () => {
+    const a = await realGroup(1);
+    const b = await realGroup(2);
+    for (const v of [a, b]) {
+      await saveAction(db, v, { key: 'network.share', value: { on: true, at: NOW.toISOString() } });
+      await thinkMise(db, v.orgId, { now: NOW });
+    }
+    forgetPool();
+    expect(new Set((await loadPool(db)).map((p) => p.group))).toEqual(new Set([a.orgId, b.orgId]));
+    // Another instance saves A's no: this instance's cache is not cleared, and its rows are not yet deleted here.
+    await db.insert(actions).values({ orgId: a.orgId, roomId: '', key: 'network.share', value: { on: false, at: NOW.toISOString() } });
+    expect(new Set((await loadPool(db)).map((p) => p.group))).toEqual(new Set([b.orgId]));
+  }, 120_000);
 
   it('pools sharing groups and reads them for a room, leaving out its own group', async () => {
     const groups = [];

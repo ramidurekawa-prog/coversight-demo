@@ -24,6 +24,7 @@ import { runTrendsWatch } from './page/trends';
 import { runWeekDigest } from './page/week';
 import { runPortfolio } from './page/portfolio';
 import { thinkMise } from './ai/mise';
+import { isPooledKind, MODELS_KIND, runIndustry, runTraining, snapshotStore, TRAIN_BUDGET_MS } from './network-layer';
 import { runSous } from './ai/sous';
 
 export const JOBS = {
@@ -42,6 +43,9 @@ export const JOBS = {
   portfolio: { schedule: 'Daily, 5:30 am Pacific', what: 'Ranks every real group’s rooms, tells each room’s people about an urgent issue once, raises it to the group if it stays open 2 days, and sends the owner a weekly summary on Mondays', cron: '30 13 * * *' },
   mise: { schedule: 'Daily, 4:30 am Pacific, and right after new data lands (a Toast sync, a linked sheet, an entry or import, a test checkpoint)', what: 'Mise, the restaurant’s brain, re-reads every room: keeps what it now knows, tells the room what it learned from any test that closed, and with the AI engine on re-writes its read', cron: '30 12 * * *' },
   sous: { schedule: 'Daily, 2:50 am Pacific', what: 'Sous, the AI teammate, re-reads every room of every real group: tells its people what it noticed (once per finding per week of data) and writes the morning briefs', cron: '50 10 * * *' },
+  // No cron of their own: both ride in Mise's nightly slot (docs/NETWORK_LAYER.md 7.2).
+  industry: { schedule: 'Daily, with Mise at 4:30 am Pacific, before it re-reads each group', what: 'Reads public industry data for every real group (price indexes, minimum wage) from each feed that has a key, and keeps what was entered by hand. Never for a sample group', cron: null },
+  train: { schedule: 'Daily, with Mise at 4:30 am Pacific, after every group', what: 'Trains the models that learn from restaurants like yours on what real groups chose to share, checks each on restaurants it never saw, and keeps or promotes it. Nothing runs below the network floor. From the schedule only, never Run now', cron: null, manual: false },
 } as const;
 export type JobName = keyof typeof JOBS;
 /** Jobs that bring in new data or new results; Mise re-reads the group after each. */
@@ -101,6 +105,12 @@ async function record(db: Db, job: JobName, orgId: string | null, trigger: strin
 /** Run a job for one org (owner's "Run now") or every org (the schedule). */
 export async function runJob(db: Db, job: JobName, { orgId, trigger = 'schedule', now = new Date(), fetchImpl }: { orgId?: string; trigger?: string; now?: Date; fetchImpl?: typeof fetch } = {}) {
   if (job === 'cleanup') return [await record(db, job, null, trigger, () => runCleanup(db, now))];
+  // Training is one pass over the whole pool (like cleanup), from the schedule only: no group can start it,
+  // read its counts or rewrite every pooling group's model copy on demand (a sample visitor owns their copy).
+  if (job === 'train') {
+    if (orgId) return [{ orgId, ok: false, detail: { refused: TRAIN_REFUSED } }];
+    return [await record(db, job, null, trigger, () => trainWithin(db, now))];
+  }
   if (job === 'live') {
     const ids = orgId ? [orgId] : [...new Set([...(await db.select({ id: toastConnections.orgId }).from(toastConnections)).map((o) => o.id), ...(await db.select({ id: staffConnections.orgId }).from(staffConnections)).map((o) => o.id)])];
     const out = [];
@@ -116,19 +126,31 @@ export async function runJob(db: Db, job: JobName, { orgId, trigger = 'schedule'
   }
   // The sync and linked sheets run only for groups that have them, the crew only for real groups
   // (a sample visitor runs it from System); every other job, for every group.
-  const ids = orgId ? [orgId] : job === 'sync' ? (await db.select({ id: toastConnections.orgId }).from(toastConnections)).map((o) => o.id) : job === 'links' ? [...new Set((await db.select({ id: linkedSources.orgId }).from(linkedSources)).map((o) => o.id))] : (job === 'agents' || job === 'week' || job === 'trends' || job === 'portfolio' || job === 'sous' || job === 'mise') ? (await db.select({ id: orgs.id }).from(orgs).where(eq(orgs.sample, false))).map((o) => o.id) : (await db.select({ id: orgs.id }).from(orgs)).map((o) => o.id);
+  const ids = orgId ? [orgId] : job === 'sync' ? (await db.select({ id: toastConnections.orgId }).from(toastConnections)).map((o) => o.id) : job === 'links' ? [...new Set((await db.select({ id: linkedSources.orgId }).from(linkedSources)).map((o) => o.id))] : (job === 'agents' || job === 'week' || job === 'trends' || job === 'portfolio' || job === 'sous' || job === 'mise' || job === 'industry') ? (await db.select({ id: orgs.id }).from(orgs).where(eq(orgs.sample, false))).map((o) => o.id) : (await db.select({ id: orgs.id }).from(orgs)).map((o) => o.id);
   const results = [];
+  // Mise's scheduled slot also runs, per group, the industry pass first, and after every group, training once.
+  const nightly = job === 'mise' && !orgId;
   for (const id of ids) {
-    results.push(await record(db, job, id, trigger, () => (job === 'sync' ? syncToast(db, id, { now, ...(fetchImpl ? { fetchImpl } : {}) }) : job === 'links' ? pullLinks(db, id, fetchImpl ? { fetchImpl } : {}) : job === 'agents' ? runAgents(db, id, { trigger, now, ...(fetchImpl ? { fetchImpl } : {}) }) : job === 'detection' ? runDetection(db, id) : job === 'proof' ? runProofLoop(db, id, now) : job === 'billing' ? runBilling(db, id, previousPeriod(now)) : job === 'week' ? runWeekDigest(db, id, now) : job === 'trends' ? runTrendsWatch(db, id) : job === 'portfolio' ? runPortfolio(db, id, now) : job === 'sous' ? runSous(db, id, { now, ...(fetchImpl ? { fetchImpl } : {}) }) : job === 'mise' ? thinkMise(db, id, { now, ...(fetchImpl ? { fetchImpl } : {}) }) : runReverify(db, id))));
+    if (nightly) await record(db, 'industry', id, trigger, () => runIndustry(db, id, { now, ...(fetchImpl ? { fetchImpl } : {}) }));
+    results.push(await record(db, job, id, trigger, () => (job === 'sync' ? syncToast(db, id, { now, ...(fetchImpl ? { fetchImpl } : {}) }) : job === 'links' ? pullLinks(db, id, fetchImpl ? { fetchImpl } : {}) : job === 'agents' ? runAgents(db, id, { trigger, now, ...(fetchImpl ? { fetchImpl } : {}) }) : job === 'detection' ? runDetection(db, id) : job === 'proof' ? runProofLoop(db, id, now) : job === 'billing' ? runBilling(db, id, previousPeriod(now)) : job === 'week' ? runWeekDigest(db, id, now) : job === 'trends' ? runTrendsWatch(db, id) : job === 'portfolio' ? runPortfolio(db, id, now) : job === 'sous' ? runSous(db, id, { now, ...(fetchImpl ? { fetchImpl } : {}) }) : job === 'mise' ? thinkMise(db, id, { now, ...(fetchImpl ? { fetchImpl } : {}) }) : job === 'industry' ? runIndustry(db, id, { now, ...(fetchImpl ? { fetchImpl } : {}) }) : runReverify(db, id))));
     // New data has landed: Mise re-reads the group straight away instead of waiting for the night.
     if (AFTER_DATA.has(job)) await thinkMise(db, id, { now, ...(fetchImpl ? { fetchImpl } : {}) }).catch(() => null);
   }
+  if (nightly) await record(db, 'train', null, trigger, () => trainWithin(db, now));
   // Outbox events left behind (a save whose server went away before the follow-up ran) are picked up on every job run.
   await drainEvents(db, { now, ...(fetchImpl ? { fetchImpl } : {}), ...(orgId ? { orgId } : {}) }).catch(() => null);
   await deliverOutbox(db, { now }).catch(() => null);
   // Stripe deliveries that are due (retries with backoff) ride on every job run.
   await deliverInvoices(db, { now, ...(fetchImpl ? { fetchImpl } : {}), ...(orgId ? { orgId } : {}) }).catch(() => null);
   return results;
+}
+
+/** Why "Run now" never starts training. */
+export const TRAIN_REFUSED = 'Training runs on its own each night, after every group. It cannot be started from here.';
+
+/** One training pass, stopped at TRAIN_BUDGET_MS (recorded as skipped: time) so Mise's slot always finishes. */
+async function trainWithin(db: Db, now: Date) {
+  return runTraining(snapshotStore(db), { now, budgetMs: TRAIN_BUDGET_MS });
 }
 
 /** The System screen: last runs per job for this org, and the latest snapshots. */
@@ -138,11 +160,13 @@ export async function jobStatus(db: Db, orgId: string, roomScope: string[] | nul
   // What a run found (invoice totals, other rooms' counts, platform-wide cleanup counts) is for the
   // people who run the group. A room-level person, and anyone looking at a run that covered every
   // group, sees that it ran and whether it worked, nothing more.
-  const shown = all.map((r) => (roomScope || r.orgId == null ? { ...r, detail: null } : r));
+  // A training run is about the whole pool, so its detail is never shown to a group (an old "Run now" row included).
+  const shown = all.map((r) => (roomScope || r.orgId == null || r.job === 'train' ? { ...r, detail: null } : r));
   return {
     jobs: Object.entries(JOBS).map(([k, j]) => ({ job: k, ...j, last: shown.find((r) => r.job === k) ?? null })),
     runs: shown.slice(0, 30),
     // A person's own conversation never belongs on a screen other members open (an old 'sous.talk:<user>' cache row included).
-    snapshots: Object.fromEntries(snaps.filter((s) => !s.kind.startsWith('sous.talk')).map((s) => [`${s.roomId}:${s.kind}`, { ...s }])),
+    // The network's model copy is not this group's data (it is kept per pooling group only because a snapshot needs one).
+    snapshots: Object.fromEntries(snaps.filter((s) => !s.kind.startsWith('sous.talk') && !(isPooledKind(s.kind) && s.kind === MODELS_KIND)).map((s) => [`${s.roomId}:${s.kind}`, { ...s }])),
   };
 }

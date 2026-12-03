@@ -28,6 +28,7 @@ import { QUOTE_KEEP, QUOTE_LIMITS } from '../lib/data/purchasing-scan.js';
 import { LEVER_METRIC, dataEnd } from '../lib/data/readers.js';
 import { MAX_WEEKS, MIN_WEEKS } from '../lib/data/switchback.js';
 import { deriveRoom } from '../lib/data/model.js';
+import { MANUAL_MAX, validateEntry } from '../lib/data/industry/manual.js';
 import { loadDataset } from './dataset';
 import { testWindows } from './db/schema';
 
@@ -192,6 +193,18 @@ export const ACTION_KEYS = {
   /** Pricing on the invoice: per room per month, and the fee on reconciled savings. */
   /** The owner's yes to sharing this group's decision records, with nothing that names it, so restaurants like it learn what works (server/network.ts). Off until set. */
   'network.share': { scope: 'group', writers: ['owner'], schema: z.object({ on: z.boolean(), at: isoDate }) },
+  /**
+   * Public industry figures typed in by hand (lib/data/industry/manual.js): a price index month, the minimum wage,
+   * a local event. The manual path for every industry feed. Kept per group, never pooled. Each entry must pass
+   * validateEntry() (known series, the right period form, a value of the right kind, a label on local events only).
+   */
+  'industry.entries': {
+    scope: 'group', writers: POLICY_WRITERS,
+    schema: z.array(z.object({
+      id: z.string().regex(/^[\w-]{1,40}$/), series: z.string().max(80), period: z.string().max(10), value: z.number().nullable(),
+      label: z.string().max(60).optional(), asOf: day, at: isoDate,
+    }).strict().refine((e) => validateEntry(e).ok, 'Not a valid industry entry.')).max(MANUAL_MAX),
+  },
   pricing: { scope: 'group', writers: ['owner'], schema: z.object({ perRoomMonthlyCents: z.number().int().min(0).max(1_000_000), feePct: z.number().min(0).max(50) }) },
   /** Service: tonight's answer to the one staffing call, per night (the room's local date). */
   'service.night': { scope: 'room', schema: z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), answer: z.enum(['ask', 'yes', 'no', 'later']), at: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable(), approvalId: z.string().max(120).optional(), meal: z.enum(['lunch', 'dinner']).optional(), until: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(), to: z.enum(['gm', 'floor']).optional(),
@@ -275,7 +288,7 @@ const writersFor = (key: string): readonly string[] | null => {
   const spec = ACTION_KEYS[key as ActionKey] as { writers?: readonly string[] } | undefined;
   return spec?.writers ?? null;
 };
-const WRITER_SAYS: Record<string, string> = { 'sous.thread': 'A conversation is saved by Sous as you talk.', 'network.share': 'Only an owner can choose whether to share.', fences: 'Only an owner, admin, regional manager or GM can change limits and alerts.', autonomy: 'Only an owner, admin, regional manager or GM can change what an agent may do.', pricing: 'Only an owner can change pricing.', 'brain.format': 'Only an owner, admin, regional manager or GM can say what kind of place this is.', 'brain.bonus': 'Only an owner can set the suggested bonus.', 'brain.switchback': 'Only an owner, admin, regional manager or GM can plan a test.' };
+const WRITER_SAYS: Record<string, string> = { 'sous.thread': 'A conversation is saved by Sous as you talk.', 'network.share': 'Only an owner can choose whether to share.', 'industry.entries': 'Only an owner, admin, regional manager or GM can enter industry figures.', fences: 'Only an owner, admin, regional manager or GM can change limits and alerts.', autonomy: 'Only an owner, admin, regional manager or GM can change what an agent may do.', pricing: 'Only an owner can change pricing.', 'brain.format': 'Only an owner, admin, regional manager or GM can say what kind of place this is.', 'brain.bonus': 'Only an owner can set the suggested bonus.', 'brain.switchback': 'Only an owner, admin, regional manager or GM can plan a test.' };
 
 /** Keys anyone allowed may write but only some roles are sent back (the suggested bonus: a pay setting, for those who read the books). */
 const readersFor = (key: string): readonly string[] | null => {

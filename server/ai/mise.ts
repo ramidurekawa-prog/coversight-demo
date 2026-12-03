@@ -24,7 +24,10 @@ import { keepSwitchback } from '../brain';
 import { auditLog, snapshots, testWindows } from '../db/schema';
 import { InputError } from '../org';
 import type { Viewer } from '../session';
-import { networkFor, shareRoom, sharing } from '../network';
+import { networkFor, ownsData, sharePattern, shareRoom, sharing } from '../network';
+import { ownPattern, snapshotStore } from '../network-layer';
+import { loadSeries } from '../forecast';
+import { localDay } from '../../lib/data/page/today.js';
 import { notify } from '../notify';
 import { listTasks } from '../tasks';
 import { BRAIN_MODEL, aiAllowance, aiConfigured, askClaude } from './claude';
@@ -75,7 +78,7 @@ async function build(db: Db, v: V, roomId: string, loaded: Loaded, now: Date) {
   const saved = (acts[roomId] ?? {}) as Record<string, unknown>;
   const rooms = Object.fromEntries(group.rows.map((r: { id: string; name: string }) => [r.id, r.name]));
   // What restaurants like this one in other groups learned (the shared playbook; empty for a sample group).
-  const net = await networkFor(db, v.orgId, d, { sample });
+  const net = await networkFor(db, v.orgId, d, { sample, now });
   const book = casebook(d, { ...(sample ? { today: loaded.ds.now?.iso } : { windows: wins }), rooms, levels: saved.autonomy as Record<string, number> | undefined, playbook: net.playbook });
   const mine = tasks.filter((t) => t.roomId === roomId);
   const m = mise(d, { book, group, tasks: mine, notes: saved['sous.notes'] as unknown[], mem: saved.sous as Record<string, unknown>, moves: roomMoves(d, saved, { windows: wins, tasks: mine, now: now.getTime() }) });
@@ -137,6 +140,23 @@ export async function loadMise(db: Db, v: V, roomRaw: unknown, { fetchImpl, now 
   return { ...base, engine, reads };
 }
 
+/**
+ * Pool the room's pattern (lib/ai/patterns.js) or take it out. Built from the
+ * derived room and the room's own Covercast series, as of the room's local day.
+ * The store refuses anything that fails the allow-list or a group that does not share.
+ */
+async function keepPattern(db: Db, orgId: string, roomId: string, d: unknown, loaded: Loaded, { on, now }: { on: boolean; now: Date }) {
+  const store = snapshotStore(db);
+  if (!on) { await store.removeRoom(orgId, roomId); return; }
+  const room = loaded.ds.rooms[roomId] as { tz?: string; fromToast?: unknown; ownBase?: unknown };
+  const series = await loadSeries(db, orgId, roomId, room, now);
+  // The sample's days never stand in for a restaurant's own (a room made from the template before its data lands).
+  const built = series && series.source !== 'sample' ? ownPattern(d, series, localDay(now, room.tz || 'America/Los_Angeles')) : { pattern: null };
+  // Refused or not ready: an old pattern never stays behind.
+  const put = built.pattern ? await store.putPattern(orgId, roomId, built.pattern).then(() => true, () => false) : false;
+  if (!put) await sharePattern(db, orgId, roomId, null, { on: false });
+}
+
 /** What Mise keeps between passes for a room: enough to tell what changed. */
 type State = { hash: string; at: string; known: number; gaps: number; smarter: string[]; closed: string[]; before: number; during: number };
 
@@ -161,8 +181,13 @@ export async function thinkMise(db: Db, orgId: string, { now = new Date(), fetch
   await keepSwitchback(db, orgId, loaded, now).catch(() => null);
   for (const roomId of ids) {
     const { d, m, book, sample, facts, tasks } = await build(db, v, roomId, loaded, now);
+    // Pooled only from a room's own data: never a sample group, and never a room made from the
+    // template that still holds the sample's figures (ownsData), whatever the owner chose.
+    const pools = share && !sample && ownsData(loaded.ds.rooms[roomId]);
     // Each shared record says whether its change was made (`exec`), read from the room's tasks; still shareable() only.
-    await shareRoom(db, orgId, roomId, d, book, { on: share && !sample, now, tasks });
+    await shareRoom(db, orgId, roomId, d, book, { on: pools, now, tasks });
+    // The room's weekly rhythm (docs/NETWORK_LAYER.md): pooled under the same yes, never for a sample group.
+    await keepPattern(db, orgId, roomId, d, loaded, { on: pools, now }).catch(() => null);
     const hash = sousHash(facts);
     const [snap] = await db.select().from(snapshots).where(and(eq(snapshots.orgId, orgId), eq(snapshots.roomId, roomId), eq(snapshots.kind, 'mise.state')));
     const prev = snap?.data as State | undefined;
