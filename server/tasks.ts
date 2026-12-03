@@ -6,7 +6,8 @@ import { z } from 'zod';
 import { findingBlocked } from '../lib/data/findings.js';
 import { approvalFor } from '../lib/agents/crew.js';
 import { deriveRoom } from '../lib/data/model.js';
-import { checkExpect, expectFor, stepsFor } from '../lib/data/writebacks.js';
+import { checkExpect, expectFor, markupTask, stepsFor, VOID_TASK } from '../lib/data/writebacks.js';
+import { MARKUP, markupOffered } from '../lib/data/page/channels.js';
 import { shiftCheck, staffingOutcome } from '../lib/data/page/staffing.js';
 import type { Db } from './db/client';
 import { actions, auditLog, rooms, tasks } from './db/schema';
@@ -69,18 +70,65 @@ async function refusePrice(db: Db, orgId: string, roomId: string, approvalId: st
  * a plain note with no money in it is kept.
  */
 async function refuseFinding(db: Db, orgId: string, roomId: string, approvalId: string, diff: [string, string, string][]) {
-  const m = /^(?:agent|lever):([\w.-]+)$/.exec(approvalId);
+  const m = /^(agent|lever|menu):([\w.-]+)$/.exec(approvalId);
   if (!m) return null;
   const loaded = await loadDataset(db, orgId);
   const room = loaded?.ds.rooms[roomId];
   if (!room) throw new InputError(`no room '${roomId}' in this org`);
-  const c = deriveRoom(loaded!.ds, roomId).candidates.find((x: { id: string }) => x.id === m[1]) as { id: string; title: string; kind: string; item?: string } | undefined;
+  const c = deriveRoom(loaded!.ds, roomId).candidates.find((x: { id: string }) => x.id === m[2]) as { id: string; title: string; kind: string; lever?: string; item?: string } | undefined;
+  // menu:<id> is the Menu page's id for a menu finding that is not a price (a price goes by price:<dish>:<price>).
+  if (!c || (m[1] === 'menu' && (c.lever !== 'Menu' || c.kind === 'price'))) throw new InputError('That finding is no longer in this room’s data. Reload for the latest.');
+  const why = findingBlocked(c, room);
+  if (why) throw new InputError(why);
+  // The Menu page files its findings under Menu and sends its own "change X to Y" row, which the server's row replaces.
+  const system = m[1] === 'menu' ? 'Menu' : (approvalFor(c, room) as { system: string }).system;
+  const notes = m[1] === 'menu' ? plainNotes(diff, [c.title]) : diff.filter((row) => !row.some((cell) => /\$|\d/.test(cell)) && row[0].toLowerCase() !== c.title.toLowerCase());
+  return { title: c.title, system, diff: [[c.title, '—', 'Done'] as [string, string, string], ...notes] };
+}
+
+/** A plain note from the browser that the server keeps beside its own rows: no figure, and never a "change X to Y" of its own. */
+const plainNotes = (diff: [string, string, string][], own: string[]) =>
+  diff.filter((row) => !row.some((cell) => /\$|\d/.test(cell)) && (!row[1] || row[1] === '—') && !own.some((o) => o.toLowerCase() === row[0].toLowerCase()));
+
+/**
+ * `delivery-markup`: the delivery price rise. Checked against the room's own markup finding as the
+ * server has it: refused when the room has none, when it is held, and when the model cannot size
+ * it or sizes it at nothing (the rule the Channels page uses to offer it). The text is the one
+ * Lever Check shows; the size of the rise is the model's.
+ */
+async function refuseMarkup(db: Db, orgId: string, roomId: string, approvalId: string, diff: [string, string, string][]) {
+  if (approvalId !== 'delivery-markup') return null;
+  const loaded = await loadDataset(db, orgId);
+  const room = loaded?.ds.rooms[roomId];
+  if (!room) throw new InputError(`no room '${roomId}' in this org`);
+  const c = deriveRoom(loaded!.ds, roomId).candidates.find((x: { kind: string }) => x.kind === 'markup') as { title: string; kind: string; hi?: number | null } | undefined;
   if (!c) throw new InputError('That finding is no longer in this room’s data. Reload for the latest.');
   const why = findingBlocked(c, room);
   if (why) throw new InputError(why);
-  const system = (approvalFor(c, room) as { system: string }).system;
-  const notes = diff.filter((row) => !row.some((cell) => /\$|\d/.test(cell)) && row[0].toLowerCase() !== c.title.toLowerCase());
-  return { title: c.title, system, diff: [[c.title, '—', 'Done'] as [string, string, string], ...notes] };
+  if (c.hi == null) throw new InputError('Delivery isn’t costed in this room yet, so a price rise can’t be sized. Enter each delivery app’s fee and packaging on the Data page first.');
+  if (!markupOffered(c)) throw new InputError('A delivery price rise is worth nothing as the data stands now (no delivery sales to raise). Reload for the latest.');
+  const text = markupTask(MARKUP) as { system: string; diff: [string, string, string][] };
+  return { title: c.title, system: text.system, diff: [...text.diff, ...plainNotes(diff, [c.title, ...text.diff.map((r) => r[0])])] };
+}
+
+/**
+ * `void-reason`: a manager PIN and a reason on voids after an order is sent. It stands while
+ * someone in the room is past their own limit on those voids, which is exactly when the Giveaways
+ * page offers it, and it reads the register exceptions the room entered (a room on its own data
+ * has no written finding, so the finding is not required). Held findings are refused as elsewhere.
+ */
+async function refuseVoidRule(db: Db, orgId: string, roomId: string, approvalId: string, diff: [string, string, string][]) {
+  if (approvalId !== 'void-reason') return null;
+  const loaded = await loadDataset(db, orgId);
+  const room = loaded?.ds.rooms[roomId];
+  if (!room) throw new InputError(`no room '${roomId}' in this org`);
+  const d = deriveRoom(loaded!.ds, roomId);
+  const c = d.candidates.find((x: { kind: string }) => x.kind === 'voids');
+  const why = c ? findingBlocked(c, room) : null;
+  if (why) throw new InputError(why);
+  if (!(d.staff?.types?.postVoid?.signals?.length > 0)) throw new InputError('Nobody in this room is past their limit on voids after an order is sent, as the data stands now. Enter the latest register exceptions on the Data page, or reload for the latest.');
+  const text = VOID_TASK as { title: string; system: string; diff: [string, string, string][] };
+  return { title: text.title, system: text.system, diff: [...text.diff, ...plainNotes(diff, [text.title, ...text.diff.map((r) => r[0])])] };
 }
 
 const usd = (n: number) => `$${n.toFixed(2)}`;
@@ -105,7 +153,9 @@ type CreateOpts = { now?: Date; fetchImpl?: typeof fetch; checked?: boolean };
  *  - shift:<date>:<meal>:… refuseShift (the staffing call as the data has it
  *    now, who may approve). The title, steps and evidence come from the
  *    server's own decision; what the browser sent is ignored.
- *  - agent:<id>, lever:<id>  refuseFinding (the finding still stands in the room's data and is not
+ *  - delivery-markup, void-reason  refuseMarkup, refuseVoidRule (the rule still stands in the room's
+ *    data); one server text each, shared with Lever Check.
+ *  - agent:<id>, lever:<id>, menu:<id>  refuseFinding (the finding still stands in the room's data and is not
  *    held); the title and first step are the server's finding.
  * `checked` is for a caller that has just run the same check (approveCut).
  */
@@ -152,6 +202,8 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
     if (price) ({ title, system, diff } = priceText(price, diff));
     const finding = await refuseFinding(t, v.orgId, roomId, approvalId, diff);
     if (finding) ({ title, system, diff } = finding);
+    const rule = (await refuseMarkup(t, v.orgId, roomId, approvalId, diff)) ?? (await refuseVoidRule(t, v.orgId, roomId, approvalId, diff));
+    if (rule) ({ title, system, diff } = rule);
     const [row] = await t.insert(tasks).values({ orgId: v.orgId, roomId, approvalId, title, system, steps: stepsFor(system, diff), expect: expectFor(approvalId), createdBy: v.userId, evidence }).returning();
     await t.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'task.created', detail: { id: row!.id, roomId, approvalId, ...(evidence ? { evidence: true, version: (evidence as { version?: string }).version } : {}) } });
     return row!;

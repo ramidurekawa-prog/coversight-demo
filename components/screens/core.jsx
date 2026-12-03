@@ -207,8 +207,8 @@ function Claim({ k, label, bare = false }) {
   if (k === 'Simulated') k = 'sim';
   const c = CV_CLAIM[k] || CV_CLAIM.none;
   // bare: the icon alone (the word stays for screen readers), for tight rows that carry a key nearby.
-  if (bare) return <span className={`cv-claim ${k}`} title={`${label || c.label}: ${c.tip}`}><Icon name={c.icon} size={12} /><span className="sr-only">{label || c.label}</span></span>;
-  return <span className={`cv-claim ${k}`} title={c.tip}><Icon name={c.icon} size={12} />{label || c.label}</span>;
+  if (bare) return <span className={`cv-claim ${k}`} title={`${label || c.label}: ${c.tip}`}><Icon name={c.icon} size={12} keep /><span className="sr-only">{label || c.label}</span></span>;
+  return <span className={`cv-claim ${k}`} title={c.tip}><Icon name={c.icon} size={12} keep />{label || c.label}</span>;
 }
 
 /** A dollar figure that opens its derivation. */
@@ -281,7 +281,7 @@ function DerivDrawer({ id, onClose }) {
             <span className="cv-h3">{d.title}</span>
             <div className="cv-row"><span className="cv-fig md">{d.value}</span><Claim k={d.claim} /></div>
           </div>
-          <button className="iconbtn" onClick={onClose} aria-label="Close"><Icon name="X" size={18} /></button>
+          <button className="iconbtn" onClick={onClose} aria-label="Close"><Icon name="X" size={18} keep /></button>
         </div>
         <div className="bd">
           <div className="cv-col" style={{ gap: 8 }}>
@@ -439,7 +439,7 @@ function ApprovalModal({ id, onClose, onConfirm, eng }) {
             <span className="cv-h3" id="cv-approval-title" tabIndex={-1} data-autofocus>{a.title}</span>
             <div className="cv-row"><Pill icon="UserCheck" title={`Autonomy ${a.level}`}>Needs your approval</Pill><Claim k={a.claim} /><span className="cv-small cv-muted">{a.value}</span></div>
           </div>
-          <button className="iconbtn" onClick={onClose} aria-label="Close"><Icon name="X" size={18} /></button>
+          <button className="iconbtn" onClick={onClose} aria-label="Close"><Icon name="X" size={18} keep /></button>
         </div>
         {step === "review" ? (
           <>

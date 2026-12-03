@@ -252,10 +252,10 @@
 .lbad .locListHead { color: var(--signal-bad); }
 .locList ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .locList li { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 8px; align-items: start; font-size: var(--text-base); color: var(--fg-1); }
-.locList li > svg { margin-top: 3px; }
-.lgood li > svg { color: var(--signal-good); }
-.lbad li.ibad > svg { color: var(--signal-bad); }
-.lbad li.iwarn > svg { color: var(--signal-warn); }
+.locList li > :first-child { margin-top: 3px; }
+.lgood li > :first-child { color: var(--signal-good); }
+.lbad li.ibad > :first-child { color: var(--signal-bad); }
+.lbad li.iwarn > :first-child { color: var(--signal-warn); }
 .locList summary { cursor: pointer; list-style: none; }
 .locList summary::-webkit-details-marker { display: none; }
 .locList summary::after { content: ' ›'; color: var(--fg-3); }

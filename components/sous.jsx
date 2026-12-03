@@ -118,7 +118,7 @@ function useLocalSous(role, page) {
     const notes = saved['sous.notes'] || [];
     const learned = sousLearned(CV_D, { mem: mem || {}, acts: saved['sous.learn'] || [] });
     // The day loop: last night, today's plan and every decision still open, read by Day Captain, Floor Captain and Data Steward.
-    const day = { tasks: (eng.tasks || []).filter((t) => t.roomId === CV_D.id), assigned: today.view?.assigned || {}, open: today.open, fences: saved.fences ?? null };
+    const day = { tasks: (eng.tasks || []).filter((t) => t.roomId === CV_D.id), assigned: today.view?.assigned || {}, open: today.open, fences: saved.fences ?? null, credits: saved['receiving.credits'] ?? null };
     // What the person's own taps and the room's call log have taught it (lib/ai/brain.js); never pooled.
     const signals = saved['brain.signals'] || [];
     const calls = saved['sous.calls'] || [];
@@ -701,10 +701,10 @@ export function SousPanel({ onClose, go, role: shellRole = 'owner', tools = fals
           <span className="cv-sous-mark" aria-hidden="true"><Icon name="MessageSquare" size={20} /></span>
           <form className="cv-pass-ask" onSubmit={(e) => { e.preventDefault(); ask(text); }}>
             <input id="cv-sous-q" ref={inputRef} data-autofocus value={text} onChange={(e) => setText(e.target.value)} placeholder={listen?.on ? 'Listening…' : showTalk && talk.turn?.ask ? 'Type your answer' : 'Ask me anything'} maxLength={500} autoComplete="off" aria-label={`Ask ${SOUS.name} about ${brief.room}`} />
-            {listen && <button type="button" className={`cv-sous-mic${listen.on ? ' on' : ''}`} onClick={listen.start} aria-pressed={listen.on} aria-label={listen.on ? 'Stop listening' : 'Ask out loud'} title="Ask out loud"><Icon name="Mic" size={18} /></button>}
-            <button type="submit" className="cv-sous-send" disabled={!text.trim() || busy || talk.busy} aria-label="Ask"><Icon name="ArrowUp" size={18} /></button>
+            {listen && <button type="button" className={`cv-sous-mic${listen.on ? ' on' : ''}`} onClick={listen.start} aria-pressed={listen.on} aria-label={listen.on ? 'Stop listening' : 'Ask out loud'} title="Ask out loud"><Icon name="Mic" size={18} keep /></button>}
+            <button type="submit" className="cv-sous-send" disabled={!text.trim() || busy || talk.busy} aria-label="Ask"><Icon name="ArrowUp" size={18} keep /></button>
           </form>
-          <button className="iconbtn" onClick={onClose} aria-label="Close the Pass"><Icon name="X" size={18} /></button>
+          <button className="iconbtn" onClick={onClose} aria-label="Close the Pass"><Icon name="X" size={18} keep /></button>
         </header>
 
         <div className="cv-pass-bd">

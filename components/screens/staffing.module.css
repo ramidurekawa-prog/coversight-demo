@@ -48,15 +48,15 @@
 
 .ready { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .ready li { display: grid; grid-template-columns: 20px 1fr auto; gap: 8px; align-items: start; }
-.ready li > svg { margin-top: 2px; }
+.ready li > :first-child { margin-top: 2px; }
 .rMain { display: flex; flex-direction: column; gap: 2px; font-size: 15px; }
 .rMain b { color: var(--fg-1); font-weight: 600; }
 .rMain small { color: var(--fg-2); font-size: 15px; }
 .rState { font-size: 13px; color: var(--fg-2); }
-.r_ready > svg { color: var(--success-600, #16a34a); }
-.r_limited > svg, .r_stale > svg { color: var(--warning-600, #d97706); }
-.r_missing > svg { color: var(--error-600, #dc2626); }
-.r_later > svg { color: var(--fg-2); }
+.r_ready > :first-child { color: var(--success-600, #16a34a); }
+.r_limited > :first-child, .r_stale > :first-child { color: var(--warning-600, #d97706); }
+.r_missing > :first-child { color: var(--error-600, #dc2626); }
+.r_later > :first-child { color: var(--fg-3); }
 .fix { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; color: var(--primary-text); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; padding: 2px 0; white-space: nowrap; }
 .fix:hover { text-decoration: underline; }
 .fix:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }

@@ -62,7 +62,7 @@ export function SortTh({ k, label, sort, setSort, right, first = 'desc' }) {
   return (
     <th scope="col" className={right ? 'r' : undefined} aria-sort={on ? (dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
       <button type="button" className={`${s.sortBtn} ${on ? s.on : ''}`} onClick={() => setSort({ key: k, dir: on ? (dir === 'asc' ? 'desc' : 'asc') : first })}>
-        {label}<Icon name={!on ? 'ArrowUpDown' : dir === 'asc' ? 'ArrowUp' : 'ArrowDown'} size={12} />
+        {label}<Icon name={!on ? 'ArrowUpDown' : dir === 'asc' ? 'ArrowUp' : 'ArrowDown'} size={12} keep />
       </button>
     </th>
   );

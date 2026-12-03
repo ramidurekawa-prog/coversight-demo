@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { Button, Icon } from '../../kit';
+import { Button, Icon, RowMark } from '../../kit';
 import { useBrain } from '../brain';
 import { LearningFromYou, PlaceType } from '../brain-ui';
 import { leversFor } from '../../../lib/ai/formats';
@@ -64,7 +64,7 @@ function Ladder({ k, onSet, canSet }) {
         const state = working ? 'Working at' : L.n < k.working ? 'Allowed' : earned ? 'Earned, not switched on' : 'Not earned yet';
         return (
           <li key={L.n} className={`${s.rung} ${working ? s.on : ''} ${earned ? s.earned : s.locked}`}>
-            <span className={s.rungMark} aria-hidden="true"><Icon name={earned ? (working ? 'CircleCheck' : 'Check') : 'Lock'} size={14} /></span>
+            <span className={s.rungMark} aria-hidden="true"><RowMark name={earned ? 'Check' : 'Circle'} size={14} /></span>
             <span className={s.rungBody}>
               <span className={s.rungHead}><b>A{L.n} {L.name}</b><span className={s.rungState}>{state}</span></span>
               <span className={s.rungMay}>{L.may}</span>

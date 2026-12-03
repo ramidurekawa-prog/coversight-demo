@@ -15,12 +15,6 @@ import { Icon } from '../kit';
 import { Claim } from './core';
 import s from './handled.module.css';
 
-const STEP_ICON = ['Search', 'CircleCheck', 'Wrench', 'FlaskConical', 'BadgeCheck'];
-const AREA_ICON = { labor: 'Users', data: 'Database', stock: 'Package', comps: 'ShieldCheck', menu: 'UtensilsCrossed', delivery: 'Bike' };
-const LEVER_ICON = {
-  Labour: 'Users', Menu: 'UtensilsCrossed', Purchasing: 'Truck', Inventory: 'Package',
-  Controls: 'ShieldCheck', Throughput: 'Armchair', Kitchen: 'ChefHat', Channels: 'Bike',
-};
 
 /** One figure with its claim icon. A prevented cost says so. */
 export function IssueMoney({ m }) {
@@ -46,7 +40,6 @@ export function Track({ step, progress = null }) {
 function IssueLine({ i, onOpen }) {
   const body = (
     <>
-      <Icon name={LEVER_ICON[i.lever] || AREA_ICON[i.area] || 'ListChecks'} size={16} className={s.lever} />
       <span className={s.text}>
         <span className={s.title}>{i.title}</span>
         <span className={s.sub}>{i.owner !== 'Coversight' && i.owner !== 'You' ? `${i.owner} · ` : ''}{i.doing}</span>
@@ -89,7 +82,6 @@ export function HandledBoard({ board, onOpen, onDetails, details = 'Steps and hi
           <li key={t} className={s.stepWrap}>
             <button type="button" className={`${s.step} ${open === k ? s.stepOpen : ''} ${k === TRACK.length - 1 ? s.stepWin : ''} ${k === 1 ? s.stepYou : ''}`}
               aria-expanded={open === k} aria-controls={`${id}-list`} disabled={!per[k] || (k === 1 && youAbove)} onClick={() => setOpen(open === k ? null : k)}>
-              <Icon name={STEP_ICON[k]} size={18} className={s.stepIcon} />
               <span className={s.count}>{per[k]}</span>
               <span className={s.stepLabel}>{t}</span>
               {!compact && <span className={s.stepHint}>{k === 1 && youAbove ? 'Listed in 1 above' : TRACK_HINT[k]}</span>}
@@ -145,7 +137,6 @@ export function NeedsYou({ items, more = 0, onOpen, start = 1, title = 'Next up'
           <li key={i.id}>
             <button type="button" className={s.needRow} onClick={() => onOpen(i.cardId)} aria-haspopup="dialog">
               <span className={s.num} aria-label={`Number ${start + k}`}>{start + k}</span>
-              <Icon name={LEVER_ICON[i.lever] || AREA_ICON[i.area] || 'ListChecks'} size={18} className={s.lever} />
               <span className={s.title}>{i.title}</span>
               {i.due === 'today' && <span className={s.due}><Icon name="Clock" size={13} />Today</span>}
               <IssueMoney m={i.money} />
