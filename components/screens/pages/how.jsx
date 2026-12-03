@@ -10,6 +10,9 @@ import { backtestDays, seriesFromSample } from '../../../lib/data/forecast';
 import { CV_PAGES } from '../../../lib/pages';
 import { forgetNetwork, roomBook, useNetwork } from '../../mise';
 import { networkSay } from '../../../lib/ai/network';
+import { readinessSay } from '../../../lib/ai/training';
+import { can } from '../../../lib/auth/roles.js';
+import { SWITCHBACK_BILLABLE } from '../../../lib/data/switchback';
 import s from './how.module.css';
 
 /* ================================================================ How We Work
@@ -111,6 +114,46 @@ function Network({ sample }) {
   );
 }
 
+/* How Coversight gets better at one restaurant: the brain's five habits, in plain words (docs/BRAIN.md). */
+const LEARNS = [
+  { icon: 'MousePointerClick', t: 'It learns from every tap', d: 'When you approve a suggestion or set it aside, Sous remembers. The kinds of change you take up come first next time, and the kinds you pass on come up less. Anything urgent always stays first. Your answers stay at your restaurant.' },
+  { icon: 'ListChecks', t: 'It checks the change was really made', d: 'Approving a change is not the same as making it. Where your own data can show it, such as a new price ringing up or a shift on the clock, Coversight looks. A change the data does not show never counts as a result.' },
+  { icon: 'Repeat', t: 'One restaurant can test on its own days', d: `With a single location there is no second restaurant to compare with, so the change runs on some days and not on matching days, picked ahead of time. The difference between them is what the change did.${SWITCHBACK_BILLABLE ? '' : ' That result is measured, not billed.'}` },
+  { icon: 'Store', t: 'It knows what kind of place you are', d: 'A cafe, a bar, a pizza shop, a counter and a full-service dining room are run differently. You tell Coversight which you are, and it looks at the things that matter most there first.' },
+];
+
+/** The fifth habit: a model of Coversight's own, only once the measured results exist. Counts for an owner or admin; no promise for anyone. */
+function ModelLine({ sample }) {
+  const eng = useEngine();
+  const admin = eng.mode === 'server' && !sample && can(eng.viewer?.role, 'group.manage');
+  const [say, setSay] = React.useState(/** @type {string | null} */ (null));
+  React.useEffect(() => {
+    if (!admin) return undefined;
+    let live = true;
+    fetch('/api/brain/training', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).then((b) => { if (live && b?.say) setSay(String(b.say)); }).catch(() => {});
+    return () => { live = false; };
+  }, [admin]);
+  // Without the count (the sample, or a role that may not see it) only the first sentence is shown: what it takes, not where it stands.
+  const text = say || readinessSay(null).split('. ')[0].concat('.');
+  return <>{text} Until then every suggestion comes from your own records and plain rules. We do not promise a date, and a model would have to do better than those rules on results it had not seen before it was used.</>;
+}
+
+function Learns({ sample }) {
+  return (
+    <section className="cv-card" aria-labelledby="how-learn">
+      <h3 id="how-learn" className={s.h3}>How it gets better at your restaurant</h3>
+      <p className={s.lead}>Every suggestion Coversight makes is kept as a record: what was going on, what it suggested, what you did, and what the data showed afterwards. That record is what it learns from.</p>
+      <ul className={s.learns}>
+        {LEARNS.map((x) => (
+          <li key={x.t}><span className={s.memberIcon} aria-hidden="true"><Icon name={x.icon} size={18} /></span><span className={s.memberBody}><b>{x.t}</b><span className={s.learnD}>{x.d}</span></span></li>
+        ))}
+        <li><span className={s.memberIcon} aria-hidden="true"><Icon name="Brain" size={18} /></span><span className={s.memberBody}><b>A Coversight model comes when the data earns it</b><span className={s.learnD}><ModelLine sample={sample} /></span></span></li>
+      </ul>
+      <p className={s.small}>What Coversight has learned from you is on the Consultants tab in Settings. Results from other restaurants are never counted as yours, and menu and delivery prices are never pooled.</p>
+    </section>
+  );
+}
+
 function CvHow() {
   const eng = useEngine();
   const sample = eng.mode !== 'server' || !!eng.org?.sample;
@@ -178,6 +221,8 @@ function CvHow() {
         </ul>
         <p className={s.small}>Records are across your rooms, counted from tests, not opinions. A consultant earns more room to help only as its record grows, and you grant it in Settings.</p>
       </section>
+
+      <Learns sample={sample} />
 
       <Network sample={sample} />
 

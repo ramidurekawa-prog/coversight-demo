@@ -49,7 +49,7 @@ function CvInventory() {
           </div>
         </section>
       </div>
-      <section className="cv-card flush">
+      <section className="cv-card flush" data-agent-here="inventory" data-agent-label="Show me the items" aria-label="Items used beyond what was sold">
         <div className="cv-tablewrap" tabIndex={0} role="group" aria-label="Scrollable table">
           <table className="cv-table">
             <thead><tr><th>Item</th><th>Should use</th><th className="r">Theoretical</th><th className="r">Actual</th><th className="r">Logged waste</th><th className="r">Unexplained</th><th className="r">Gap</th><th className="r">Unit cost</th><th className="r">28-day cost</th></tr></thead>

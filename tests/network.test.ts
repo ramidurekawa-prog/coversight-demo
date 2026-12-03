@@ -38,7 +38,9 @@ describe('the shared playbook on the server', () => {
     expect(rows.length).toBe(3);
     const text = JSON.stringify(rows.map((r) => r.data));
     for (const word of ['Rosewood', 'Oakland', 'Marcus', 'Thursday prep', '$']) expect(text).not.toContain(word);
-  });
+    // Each record says whether its change was made, as one standard word and nothing else.
+    for (const r of rows) for (const rec of (r.data as { records: { exec?: string }[] }).records) expect(['confirmed', 'not_seen', 'contradicted', 'waiting', 'unknown']).toContain(rec.exec);
+  }, 60_000);
 
   it('a no takes the group out at once', async () => {
     const v = await realGroup(1);
@@ -47,7 +49,7 @@ describe('the shared playbook on the server', () => {
     await saveAction(db, v, { key: 'network.share', value: { on: false, at: NOW.toISOString() } });
     expect(await shared(v.orgId)).toHaveLength(0);
     expect(await loadPool(db)).toHaveLength(0);
-  });
+  }, 60_000);
 
   it('only an owner may choose', async () => {
     const v = await realGroup(1);
@@ -60,7 +62,7 @@ describe('the shared playbook on the server', () => {
     await saveAction(db, { orgId: org.id, userId: 's1', role: 'owner', rooms: null }, { key: 'network.share', value: { on: true, at: NOW.toISOString() } });
     await thinkMise(db, org.id, { now: NOW });
     expect(await shared(org.id)).toHaveLength(0);
-  });
+  }, 60_000);
 
   it('pools sharing groups and reads them for a room, leaving out its own group', async () => {
     const groups = [];

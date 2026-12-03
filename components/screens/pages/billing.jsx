@@ -4,6 +4,7 @@ import * as React from 'react';
 import { Icon, Button } from '../../kit';
 import { useCv, cvMoney, Pill, Callout, PageHead } from '../core';
 import { useEngine, useSaved } from '../../engine';
+import { GmBonus } from '../brain-ui';
 
 /* ================================================================ Billing */
 const $c = (c) => cvMoney(c / 100, { cents: true });
@@ -96,6 +97,7 @@ function BillingReal() {
           </table>
         </div>
       </section>
+      <GmBonus />
       <Callout icon="Info">A month finalizes only after your accountant approves its package on the Accountant screen; an open dispute holds it. If a verified saving is later reversed, the fee on any days billed after the reversal comes back as a credit on the next invoice.</Callout>
     </>
   );
@@ -156,6 +158,7 @@ function CvBillingSample() {
           </table>
         </div>
       </section>
+      <GmBonus />
       <Callout icon="Info">July and August cost more than they saved. That's the first six weeks: tests take time to close. The coverage turned positive in September, when two changes were reconciled.</Callout>
     </div>
   );

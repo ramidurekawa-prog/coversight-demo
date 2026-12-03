@@ -1277,6 +1277,8 @@ body { background: var(--background); color: var(--fg-1); }
 .cv-claim.cau { color: var(--claim-cau); background: var(--claim-cau-bg); border-color: var(--claim-cau-line); }
 .cv-claim.book { color: var(--claim-book); background: var(--claim-book-bg); border-color: var(--claim-book-line); }
 .cv-claim.obs { color: var(--claim-obs); background: var(--surface-sunken); border-color: var(--border); }
+/* Simulated: a backtest on past days. Same quiet surface as Observed, dashed like an estimate, with its own icon. */
+.cv-claim.sim { color: var(--claim-est); background: var(--surface-sunken); border-color: var(--border-strong); border-style: dashed; }
 .cv-claim.none { color: var(--fg-3); background: var(--surface); border-color: var(--border); border-style: dashed; }
 
 /* ---- Status pill (lifecycle) ---------------------------------------------- */

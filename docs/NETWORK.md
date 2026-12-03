@@ -15,10 +15,13 @@ result), so a POS or scheduler that only sees sales can't build it.
 | `month`, `done`, `ending` | When, whether it was tested or set aside, how it ended (casebook endings, `open` while running) |
 | `est`, `measured` | Estimate and result as a **share of weekly sales**, never dollars |
 | `design`, `heldWeeks` | Matched comparison or before/after only, and how long it held |
+| `exec` | Whether the change was really made, as one standard word from `lib/ai/evidence.js`: `confirmed` (the data shows it), `not_seen`, `contradicted`, `waiting`, or `unknown` (no data can show it, or nothing ties the call to an approved task). A record written before the field existed has none and is read as `unknown` (`execState()`), so `RECORD_VERSION` stays `record-1`. |
 
-`decisionRecords(d, book)` is the room's own full form (with titles).
-`shareable(records)` is the only form that leaves a group: the fields above,
-no title, name, room, person, dish or dollar figure, and never a record from a
+`decisionRecords(d, book, { tasks })` is the room's own full form (with
+titles); `tasks` are the room's approved changes, read only to fill `exec`.
+`shareable(records)` is the only form that leaves a group: the fields above
+(`SHARED_FIELDS`; `exec` only as one of `EXEC_STATES`), no title, name, room,
+person, dish or dollar figure, and never a record from a
 price-setting lever (`PRIVATE_LEVERS`: Menu, Channels). Pooling what
 competitors charge to suggest prices is the kind of information sharing
 antitrust law forbids; those levers stay in-house until a lawyer signs off.
@@ -46,6 +49,11 @@ Honesty rules:
 - Nothing shows until the whole pool holds `NETWORK` (20 restaurants from 5 groups).
 - A lever needs `MIN_LOCATIONS` (3) similar restaurants, so no entry points at one place.
 - Counts before rates: `typical` shows only with `MIN_RATE_N` (5) clear reads.
+- Tested, not confirmed: a result whose change is still `waiting`, is
+  `not_seen` in the data or is `contradicted` by it (`notMade()`) counts in
+  `tested` and `unconfirmed`, never in `held` or `typical`. `unknown` is not a
+  no: most changes are made by hand and leave nothing to check. `confirmed`
+  says how many held results the data itself shows were made.
 - Results elsewhere are never turned into this room's dollars, never added to
   anything and never count as saved. They say what happened there.
 

@@ -164,6 +164,26 @@ here ships to customers.
   price-setting lever's record. `lib/ai/network.js` `playbook()` shows nothing
   below `NETWORK` and needs 3 similar restaurants per lever; results elsewhere
   are never this room's dollars.
+- **The brain** (`docs/BRAIN.md`): every call is a decision record, every tap
+  teaches it, and nothing counts until the data shows it. Taps go in
+  `brain.signals` (`lib/ai/signals.js`; counts only, never pooled). Done or
+  not (`lib/ai/evidence.js`) only reads what `verifyTasks` left; a change the
+  data does not show is never a held result (`record.js` `exec`, `notMade()`).
+  Moves are ordered in one place, `brainRank()` in `lib/ai/brain.js`, after
+  `rankMoves`: kind of place (`lib/ai/formats.js`, saved as `brain.format` and
+  put on the profile by `server/dataset.ts`), then taps, then the learned
+  ranking (`lib/ai/ranker.js`) only while it beats the rules on calls it has
+  not seen; nothing urgent ever moves. The alternating-day test
+  (`lib/data/switchback.js`, `switchback-room.js`, plans in `brain.switchback`)
+  is shown as Causal and books and bills nothing while `SWITCHBACK_BILLABLE`
+  is false. The standard POS day is `lib/data/pos/` (names only in `people`;
+  call `withoutPeople()` before anything is shared). The training export
+  (`lib/ai/training.js`) returns counts, never examples, from a route. The
+  verified record and the GM bonus (`lib/data/verified-record.js`,
+  `gm-bonus.js`) read verified test windows only; the bonus is a suggestion
+  the owner sets (`brain.bonus`) and pays themselves. Routes: `/api/brain`,
+  `/api/brain/training`, `/api/brain/verified`, `/api/brain/clients`
+  (`server/brain.ts`, read-only). `tests/brain.test.ts`.
 - **Mise, the restaurant's brain** (`docs/MISE.md`): an always-on system
   built into the platform, never a page. `lib/ai/understanding.js` (pure) knows
   the room at five levels (industry, group, location, management, team), each

@@ -94,7 +94,7 @@ function CvPurchasing() {
           )}
         </section>
       </div>
-      <section className="cv-card flush">
+      <section className="cv-card flush" data-agent-here="purchasing" data-agent-label="Show me the invoices" aria-label="Invoice lines">
         <div className="cv-tablewrap" tabIndex={0} role="group" aria-label="Scrollable table">
           <table className="cv-table">
             <thead><tr><th>Item</th><th>Vendor</th><th className="r">Unit price before</th><th className="r">Now</th><th className="r">Change</th><th className="r">Vendor's part</th><th className="r">Your part</th></tr></thead>

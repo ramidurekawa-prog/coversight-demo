@@ -7,7 +7,11 @@
 // stay. With no key, or the provider down, the built-in words are the read.
 import { and, eq } from 'drizzle-orm';
 
+import { rankerExamples } from '../../lib/ai/brain.js';
 import { casebook, casebookFacts, endingOf } from '../../lib/ai/casebook.js';
+import { evidenceFact, evidenceFor } from '../../lib/ai/evidence.js';
+import { evaluateRanker, rankerFact } from '../../lib/ai/ranker.js';
+import { signalFact, signalStats } from '../../lib/ai/signals.js';
 import { mise } from '../../lib/ai/mise.js';
 import { roomMoves } from '../../lib/ai/room-moves.js';
 import { numbersOk, sousHash, sousSheet } from '../../lib/ai/sous.js';
@@ -16,6 +20,7 @@ import { deriveGroup, deriveRoom, money } from '../../lib/data/model.js';
 import { loadActions } from '../actions';
 import { loadDataset } from '../dataset';
 import type { Db } from '../db/client';
+import { keepSwitchback } from '../brain';
 import { auditLog, snapshots, testWindows } from '../db/schema';
 import { InputError } from '../org';
 import type { Viewer } from '../session';
@@ -74,7 +79,16 @@ async function build(db: Db, v: V, roomId: string, loaded: Loaded, now: Date) {
   const book = casebook(d, { ...(sample ? { today: loaded.ds.now?.iso } : { windows: wins }), rooms, levels: saved.autonomy as Record<string, number> | undefined, playbook: net.playbook });
   const mine = tasks.filter((t) => t.roomId === roomId);
   const m = mise(d, { book, group, tasks: mine, notes: saved['sous.notes'] as unknown[], mem: saved.sous as Record<string, unknown>, moves: roomMoves(d, saved, { windows: wins, tasks: mine, now: now.getTime() }) });
-  return { d, m, book, sample, net, facts: records(m, book, d.profile?.short ?? roomId) };
+  // What the room's taps taught it, whether approved changes show in the data, and which ranking is in use
+  // (docs/BRAIN.md). Counts from the saved logs only; the tap log itself never leaves the room.
+  const signals = (Array.isArray(saved['brain.signals']) ? saved['brain.signals'] : []) as unknown[];
+  const name = d.profile?.short ?? roomId;
+  const brain = [
+    signalFact(signalStats(signals)),
+    evidenceFact(evidenceFor(mine, roomId, { room: d.room }), name),
+    signals.length ? rankerFact(evaluateRanker(rankerExamples(d, { signals, calls: saved['sous.calls'] as unknown[] }))) : null,
+  ].filter(Boolean) as Fact[];
+  return { d, m, book, sample, net, tasks: mine, facts: [...records(m, book, name), ...brain] };
 }
 
 async function load(db: Db, v: V) {
@@ -143,9 +157,12 @@ export async function thinkMise(db: Db, orgId: string, { now = new Date(), fetch
   const ids = Object.keys(loaded.ds.rooms);
   // Shared only while the owner's latest choice is yes, and never for a sample group.
   const share = await sharing(db, orgId);
+  // Alternating-day tests: keep each planned day's reading while the data still holds it.
+  await keepSwitchback(db, orgId, loaded, now).catch(() => null);
   for (const roomId of ids) {
-    const { d, m, book, sample, facts } = await build(db, v, roomId, loaded, now);
-    await shareRoom(db, orgId, roomId, d, book, { on: share && !sample, now });
+    const { d, m, book, sample, facts, tasks } = await build(db, v, roomId, loaded, now);
+    // Each shared record says whether its change was made (`exec`), read from the room's tasks; still shareable() only.
+    await shareRoom(db, orgId, roomId, d, book, { on: share && !sample, now, tasks });
     const hash = sousHash(facts);
     const [snap] = await db.select().from(snapshots).where(and(eq(snapshots.orgId, orgId), eq(snapshots.roomId, roomId), eq(snapshots.kind, 'mise.state')));
     const prev = snap?.data as State | undefined;

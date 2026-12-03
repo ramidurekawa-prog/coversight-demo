@@ -3,6 +3,8 @@
 import * as React from 'react';
 import { Button, Icon } from '../../kit';
 import { useBrain } from '../brain';
+import { LearningFromYou, PlaceType } from '../brain-ui';
+import { leversFor } from '../../../lib/ai/formats';
 import { CV_D, CV_ROOM, Claim, Outcome, PageHead, cvMoney, useCv } from '../core';
 import { LEVELS, MIN_RATE_N, consultantSay, endingOf } from '../../../lib/ai/casebook';
 import s from './consultants.module.css';
@@ -143,7 +145,11 @@ function CvConsultants() {
     return () => { live = false; };
   }, [eng.mode, eng.room]);
 
-  const withRecord = book.consultants.filter((k) => k.record.calls);
+  // The kind of place this room is puts its lead levers first; a lever the format has no use for goes last.
+  const order = leversFor(CV_D.profile);
+  const at = (k) => { const i = order.indexOf(k.lever); return i < 0 ? order.length : i; };
+  const consultants = [...book.consultants].sort((a, b) => at(a) - at(b));
+  const withRecord = consultants.filter((k) => k.record.calls);
   const [open, setOpen] = React.useState(/** @type {string | null} */ (withRecord[0]?.page || null));
   const r = book.record;
   const room = CV_ROOM.short || CV_ROOM.name;
@@ -175,12 +181,12 @@ function CvConsultants() {
         <div className={s.thead} aria-hidden="true">
           <span>Consultant</span><span>Record, your rooms</span><span>Estimates</span><span>At {room}</span><span />
         </div>
-        {book.consultants.map((k) => {
+        {consultants.map((k) => {
           const isOpen = open === k.page;
           return (
             <div key={k.page} className={`${s.row} ${isOpen ? s.open : ''}`}>
               <button type="button" className={s.summary} aria-expanded={isOpen} aria-controls={`cb-${k.page}`} onClick={() => setOpen(isOpen ? null : k.page)}>
-                <span className={s.who}><b>{k.name}</b><span className={s.faint}>{k.area}</span></span>
+                <span className={s.who}><b>{k.name}</b><span className={s.faint}>{k.area}{order.includes(k.lever) ? '' : ' · not used for this kind of place'}</span></span>
                 <span className={s.cell}><span className={s.cellK}>Record</span><RecordCell k={k} /></span>
                 <span className={s.cell}><span className={s.cellK}>Estimates</span><AimCell k={k} /></span>
                 <span className={s.cell}><span className={s.cellK}>At {room}</span><LevelChip n={k.working} earned={k.earned.level} /></span>
@@ -191,6 +197,9 @@ function CvConsultants() {
           );
         })}
       </section>
+
+      <LearningFromYou />
+      <PlaceType />
 
       <div className={s.honest}>
         <section className="cv-card">

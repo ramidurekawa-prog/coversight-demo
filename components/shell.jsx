@@ -13,6 +13,7 @@ import { useClock } from './clock';
 import { onOwnData, provenance } from '../lib/data/own';
 import { CV_PAGE_DEPS } from './screens/extra';
 import { PageAgent, SousButton, SousPanel } from './sous';
+import { formatProfile, hiddenPagesFor, pagesFor } from '../lib/ai/formats';
 import { CommandPalette, SearchButton } from './command';
 import { GROUP_NAME } from './screens/live';
 import { useTodayCounts } from './screens/pages/today.badge';
@@ -68,6 +69,31 @@ function useOpenGroups(current) {
 
 const ROLE_NAME = { owner: 'Owner', admin: 'Admin', gm: 'GM', floor: 'Floor manager', regional: 'Regional manager', manager: 'Manager', accountant: 'Accountant', viewer: 'Viewer' };
 
+/**
+ * A sidebar group as this kind of place sees it (lib/ai/formats.js): a lever page the format has no use
+ * for is left out, and the format's lead levers come first within their own stretch. The page in view
+ * always stays, so a direct link to a left-out page still shows where you are. Full service is unchanged.
+ */
+function leverNav(g, fmt, here) {
+  const gone = new Set(hiddenPagesFor(fmt.id));
+  const lead = pagesFor(fmt.id).slice(0, fmt.lead.length);
+  if (!g.sections || (!gone.size && !lead.length)) return g;
+  const stretches = [{ label: null, items: [] }];
+  for (const id of g.items) {
+    if (g.sections[id]) stretches.push({ label: g.sections[id], items: [] });
+    stretches.at(-1).items.push(id);
+  }
+  const rank = (id) => { const i = lead.indexOf(id); return i < 0 ? lead.length : i; };
+  const items = [];
+  const sections = {};
+  for (const st of stretches) {
+    const kept = st.items.filter((id) => !gone.has(id) || id === here).map((id, i) => ({ id, i })).sort((a, b) => rank(a.id) - rank(b.id) || a.i - b.i).map((x) => x.id);
+    if (kept.length && st.label) sections[kept[0]] = st.label;
+    items.push(...kept);
+  }
+  return { ...g, items, sections };
+}
+
 function Sidebar({ page, role, onNavigate, onSearch }) {
   const base = CV_ROLES[role];
   const gm = CV_D.profile.gm;
@@ -77,8 +103,10 @@ function Sidebar({ page, role, onNavigate, onSearch }) {
   const mine = eng.org && !eng.org.sample && eng.viewer ? { person: 'You', sub: `${ROLE_NAME[eng.viewer.role] || 'Member'} · ${eng.org.name}`, initials: String(eng.org.name || '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') } : null;
   const r = mine ? { ...sampleRole, ...mine } : sampleRole;
   const hide = r.hide || [];
-  const groups = CV_NAV.filter((g) => !r.nav || r.nav.includes(g.label)).map((g) => ({ ...g, items: g.items.filter((id) => !hide.includes(id)) }));
   const here = familyOf(page).parent;
+  // The kind of place this room is ('brain.format') decides which lever pages show and which come first.
+  const fmt = formatProfile(CV_D.profile);
+  const groups = CV_NAV.filter((g) => !r.nav || r.nav.includes(g.label)).map((g) => leverNav({ ...g, items: g.items.filter((id) => !hide.includes(id)) }, fmt, here));
   const current = groups.find((g) => g.items.includes(here))?.label ?? null;
   const [isOpen, toggle] = useOpenGroups(current);
   return (
@@ -532,8 +560,25 @@ function AppShell({ children }) {
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
     setNavOpen(false);
   }, [pathname]);
+  /* The Why: a page reached from a Sous move opens where the move points (the same data-agent-here mark a
+     fix in place uses), as soon as the page has drawn it. A page with no such place just opens at the top. */
+  React.useEffect(() => {
+    const want = arrive.current;
+    if (!want || want !== page) return undefined;
+    arrive.current = null;
+    let tries = 0;
+    let t = setTimeout(function look() {
+      const el = document.querySelector(`[data-agent-here="${want}"]`);
+      // Scroll to it and focus it; never press anything on the person's behalf on arrival.
+      if (el && el.tagName !== 'BUTTON') { actHere(want); return; }
+      if (!el && ++tries < 15) t = setTimeout(look, 120);
+    }, 150);
+    return () => clearTimeout(t);
+  }, [page, pathname]);
 
-  const go = React.useCallback((p, params) => router.push(pathFor(p, params)), [router]);
+  // Where a Sous move sent the person: once that page is up, it opens at the place the move is about.
+  const arrive = React.useRef(/** @type {string | null} */ (null));
+  const go = React.useCallback((p, params, opts) => { arrive.current = opts?.why ? p : null; router.push(pathFor(p, params)); }, [router]);
   // ⌘K / Ctrl+K opens Search or jump to, even while typing.
   const [cmd, setCmd] = React.useState(false);
   React.useEffect(() => {
@@ -636,7 +681,7 @@ function AppShell({ children }) {
             <main id="cv-main" className="scroll" ref={scrollRef} tabIndex={0} aria-label={CV_PAGES[page].title}>
               <OwnNote />
               <PageTabs page={page} />
-              <PageAgent key={`${eng.room}:${page}`} page={page} role={role} onOpen={(q, run) => (run && run.act.kind === 'approve' ? setApproval({ id: run.act.id }) : run && run.act.kind === 'go' ? (actHere(run.act.page) || go(run.act.page, run.act.goId ? { id: run.act.goId } : undefined)) : setAsk({ q: q || '', run: run || null }))} />
+              <PageAgent key={`${eng.room}:${page}`} page={page} role={role} onOpen={(q, run, onYes) => (run && run.act.kind === 'approve' ? setApproval({ id: run.act.id, onOk: onYes }) : run && run.act.kind === 'go' ? (actHere(run.act.page) || go(run.act.page, run.act.goId ? { id: run.act.goId } : undefined, { why: true })) : setAsk({ q: q || '', run: run || null }))} />
               <React.Fragment key={`${eng.room}-${eng.version}`}>{children}</React.Fragment>
             </main>
           </div>

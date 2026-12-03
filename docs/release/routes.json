@@ -120,6 +120,44 @@
       "scope": "group"
     },
     {
+      "route": "/api/brain",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms",
+      "roomParam": "room"
+    },
+    {
+      "route": "/api/brain/clients",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "own",
+      "note": "Only the signed-in person's own groups, and only those whose books their role there may read."
+    },
+    {
+      "route": "/api/brain/training",
+      "method": "GET",
+      "auth": "session",
+      "roles": [
+        "owner",
+        "admin"
+      ],
+      "scope": "group",
+      "note": "Counts from the shared pool only; never an example."
+    },
+    {
+      "route": "/api/brain/verified",
+      "method": "GET",
+      "auth": "session",
+      "roles": [
+        "owner",
+        "admin",
+        "accountant"
+      ],
+      "scope": "group"
+    },
+    {
       "route": "/api/cron/[job]",
       "method": "GET",
       "auth": "cron-secret",

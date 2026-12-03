@@ -12,6 +12,7 @@ import { agentAnswer, agentBrief, agentFor, agentRead } from '../../lib/ai/agent
 import { agentRecord, sousMoves, sousRemember } from '../../lib/ai/moves.js';
 import { rankMoves, respectNotes, sousLearned } from '../../lib/ai/learn.js';
 import { recordCalls } from '../../lib/ai/casebook.js';
+import { brainRank } from '../../lib/ai/brain.js';
 import { roomMoves } from '../../lib/ai/room-moves.js';
 import { deriveGroup, deriveRoom } from '../../lib/data/model.js';
 import { CV_PAGES } from '../../lib/pages.js';
@@ -107,9 +108,11 @@ async function context(db: Db, v: V, roomRaw: unknown, now: Date) {
   // The group is the viewer's own rooms only (the dataset is already scoped), so a manager never reads another room.
   // What the room has taught Sous: its notebook and which kinds of change have worked or been set aside.
   const learned = sousLearned(d, { mem: saved.sous ?? {}, acts: saved['sous.learn'] ?? [] });
-  const facts = sousFacts(d, { role, windows: wins, card: today.card, open: today.open, noticed, group: deriveGroup(loaded.ds), notes: saved['sous.notes'] ?? [], learned, day }) as Fact[];
+  // The brain's own logs for this room: every tap on a call, and the calls as they were first made (docs/BRAIN.md).
+  const taps = { signals: ((saved as Record<string, unknown>)['brain.signals'] ?? []) as unknown[], calls: ((saved as Record<string, unknown>)['sous.calls'] ?? []) as unknown[] };
+  const facts = sousFacts(d, { role, windows: wins, card: today.card, open: today.open, noticed, group: deriveGroup(loaded.ds), notes: saved['sous.notes'] ?? [], learned, day, ...taps, ...(cc ? { forecast: cc } : {}) }) as Fact[];
   const brief = sousBrief(d, { role, facts, noticed, card: today.card, open: today.open }) as Brief;
-  const moves = respectNotes(rankMoves(sousMoves(d, { noticed, card: today.card, role, quietIds: memory.quietIds, day }), learned), saved['sous.notes'] ?? []);
+  const moves = respectNotes(brainRank(rankMoves(sousMoves(d, { noticed, card: today.card, role, quietIds: memory.quietIds, day }), learned), d, taps), saved['sous.notes'] ?? []);
   return { org: loaded.org as { sample?: boolean }, roomId, d, role, noticed, facts, brief, moves, memory };
 }
 

@@ -198,6 +198,8 @@ import {
   Gift,
   Repeat,
   Sparkles,
+  Coffee,
+  Pizza,
 } from 'lucide-react';
 
 const ICONS = {
@@ -394,6 +396,8 @@ const ICONS = {
   Gift,
   Repeat,
   Sparkles,
+  Coffee,
+  Pizza,
 };
 
 /** Every icon name the screens use. A unit test keeps this list complete. */

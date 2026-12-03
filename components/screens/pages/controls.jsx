@@ -78,7 +78,7 @@ function CvControls() {
           {k && type !== 'postVoid' && (() => { const tp = talkingPoints(k, meta, T); return <div className="cv-row"><a className="btn btn-primary btn-sm" href={`mailto:?subject=${encodeURIComponent(tp.subject)}&body=${encodeURIComponent(tp.body)}`} onClick={() => { if (eng.mode === 'server') engine.draftEmail({ kind: 'gm-note', subject: tp.subject, body: tp.body }).catch(() => null); }}><Icon name="MessageSquare" size={14} /> Email talking points to the GM</a></div>; })()}
         </section>
       </div>
-      <section className="cv-card flush">
+      <section className="cv-card flush" data-agent-here="controls" data-agent-label="Show me who" aria-label="Giveaways by person">
         <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border)' }} className="cv-row">
           <Tabs value={type} onChange={setType} tabs={EXCEPTION_TYPES.map((t) => ({ value: t.k, label: `${t.label}${S.types[t.k].signals.length ? ` · ${S.types[t.k].signals.length}` : ''}` }))} />
         </div>

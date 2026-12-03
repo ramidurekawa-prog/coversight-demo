@@ -5,6 +5,7 @@ import { Button } from '../../kit';
 import { useEngine, useSaved } from '../../engine';
 import { useCv, cvMoney, CV_D, CV_LOCS, Claim, Pill, Callout, PageHead } from '../core';
 import { CALENDARS, periodPnl, pnlCsv } from '../../../lib/data/periods';
+import { ClientList, VerifiedRecordCard } from '../brain-ui';
 
 /* ================================================================ Accountant */
 const CV_RECON = [
@@ -166,7 +167,9 @@ function CvAccountant() {
       <div className="cv-page wide">
         <PageHead over={`For the group controller · ${eng.org.name}`} q="The period package"
           sub="Every verified saving in the month, at its cautious lower bound, where it lands in your books, and the approval the invoice waits on. Download it as CSV for your close." />
+        <ClientList />
         <AccountantReal />
+        <VerifiedRecordCard />
         <PeriodPnl />
       </div>
     );
@@ -242,6 +245,7 @@ function CvAccountantSample() {
         {mapping ? <Callout tone={mapping === "ok" ? "good" : ""} icon={mapping === "ok" ? "CircleCheck" : "Pencil"}>{mapping === "ok" ? "Mapping confirmed by you, version 3, effective Oct 1." : "Opened in the mapping editor."}</Callout> :
           <div className="cv-row"><Button size="sm" variant="secondary" icon="Check" onClick={() => setMapping("ok")}>Confirm mapping</Button><Button size="sm" variant="secondary" onClick={() => setMapping("edit")}>Change it</Button></div>}
       </section>
+      <VerifiedRecordCard />
       <PeriodPnl />
     </div>
   );

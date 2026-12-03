@@ -5,6 +5,7 @@
 // says yes, and never when the group is a sample copy. What is kept per room is
 // the `shareable()` form only: the kind of place, a wide size band, the state,
 // and each call's lever, month, ending and result as a share of weekly sales.
+// and whether the change was made, as one standard word (`exec`).
 // No name, room, person, dish, title or dollar figure leaves the group. Saying
 // no takes the group's rooms out of the pool at once.
 //
@@ -35,14 +36,15 @@ export async function sharing(db: Db, orgId: string): Promise<boolean> {
 
 /**
  * Keep one room's shared records in the pool, or take them out when the group
- * doesn't share. `book` is the room's casebook.
+ * doesn't share. `book` is the room's casebook; `tasks` the room's approved
+ * changes, read only to say whether each one was made (`exec`).
  */
-export async function shareRoom(db: Db, orgId: string, roomId: string, d: unknown, book: unknown, { on, now = new Date() }: { on: boolean; now?: Date }) {
+export async function shareRoom(db: Db, orgId: string, roomId: string, d: unknown, book: unknown, { on, now = new Date(), tasks = [] }: { on: boolean; now?: Date; tasks?: unknown[] }) {
   if (!on) {
     await db.delete(snapshots).where(and(eq(snapshots.orgId, orgId), eq(snapshots.roomId, roomId), eq(snapshots.kind, NETWORK_KIND)));
     return false;
   }
-  const data = { v: RECORD_VERSION, situation: situationOf(d), records: shareable(decisionRecords(d, book)) };
+  const data = { v: RECORD_VERSION, situation: situationOf(d), records: shareable(decisionRecords(d, book, { tasks })) };
   await db.insert(snapshots).values({ orgId, roomId, kind: NETWORK_KIND, data })
     .onConflictDoUpdate({ target: [snapshots.orgId, snapshots.roomId, snapshots.kind], set: { data, at: now } });
   return true;
