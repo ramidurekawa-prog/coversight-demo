@@ -8,6 +8,7 @@ import { fixTask } from '../../../lib/data/page/summary.js';
 import { VENDOR_WIN_BACK } from '../../../lib/data/model';
 import { AllGood, Bars, BigFig, Call, Key, LeverPage, Notes, leverStyles as s, useLevers } from '../lever';
 import { PackPrices } from '../packaging';
+import { DeliveryCheck } from '../receiving';
 
 /* ================================================================ Supplier prices
  * Every invoice line split into the part the supplier did (the price) and the
@@ -85,7 +86,7 @@ function CvPurchasing() {
     : `${raised.length} suppliers raised their prices`;
   const items = calls.map((r) => r.item.split(',')[0].toLowerCase());
   return (
-    <LeverPage name="Supplier prices" lever={lever} title={title}
+    <LeverPage name="Supplier prices" lever={lever} title={title} after={<DeliveryCheck />}
       call={calls.length
         ? <Call page="purchasing" fix={fix || null} title={`Ask for the old price back on ${items.join(' and ')}`}
             line={`The ${drafts.length === 1 ? 'email is' : 'emails are'} already written from your invoices. You just send ${drafts.length === 1 ? 'it' : 'them'}.`}

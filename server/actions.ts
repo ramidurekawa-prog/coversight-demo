@@ -139,6 +139,8 @@ export const ACTION_KEYS = {
    * weather feed). Feeds add to these; a hand entry is never overwritten.
    */
   'forecast.signals': { scope: 'room', schema: forecastSignals },
+  /** Credits for short deliveries (lib/data/receiving.js creditBook): per invoice, asked, received (with what the supplier actually credited, in cents) or not owed; a repeated invoice number marked checked is 'dropped'. */
+  'receiving.credits': { scope: 'room', schema: z.record(id, z.object({ state: z.enum(['asked', 'received', 'dropped']), at: isoDate, cents: z.number().int().min(0).max(10_000_000).optional() })).refine((m) => Object.keys(m).length <= 1000, 'too many invoices') },
   /** Covercast live: services logged with the host's counts (arrivals, walk-ins, bookings as they stood). */
   'forecast.live': { scope: 'room', schema: forecastLive },
   /** Covercast decisions: what a short server-hour costs, and the pilot ledger. */

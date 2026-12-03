@@ -18,7 +18,7 @@
 import { and, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
-import { analyze as analyzeJs, checkRows, cleanOpts, commitSummary, currentIds, fingerprint, roomFor } from '../../lib/data/page/inputs.js';
+import { analyze as analyzeJs, appendsKind, checkRows, cleanOpts, commitSummary, currentIds, fingerprint, roomFor } from '../../lib/data/page/inputs.js';
 import { INPUT_KINDS } from '../../lib/data/apply.js';
 import type { Db } from '../db/client';
 import { auditLog, inputRequests, inputs, testWindows, users } from '../db/schema';
@@ -88,7 +88,7 @@ export type CommitResult = {
 };
 
 /** Kinds whose new rows are added to what the room holds (so two people adding at once both keep their rows) unless the save says replace. */
-const appends = (kind: string, opts: unknown) => kind === 'waste' || (['days', 'shifts', 'services'].includes(kind) && !(opts as { replace?: boolean } | null | undefined)?.replace);
+const appends = (kind: string, opts: unknown) => appendsKind(kind, opts as { replace?: boolean } | null | undefined);
 
 /**
  * Check a commit like the screen does, then save it: one transaction.
