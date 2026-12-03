@@ -250,7 +250,7 @@ function CvToday() {
   const today = localDay(Date.now(), tz);
   /* The room's own data, from Toast or typed in: real clock, live reads, never the sample's evening. */
   const own = onOwnData(CV_D.room);
-  const role = ['gm', 'floor'].includes(eng.viewer?.role) ? eng.viewer.role : cv.role === 'gm' ? 'gm' : 'owner';
+  const role = ['gm', 'floor'].includes(eng.viewer?.role) ? eng.viewer.role : eng.viewer?.role === 'regional' || cv.role === 'gm' ? 'gm' : 'owner';
   const { layout, custom, save, restore } = useLayout(role);
   const [scenario, setScenario] = React.useState('live');
   const [dismissed, setDismissed] = useSaved('findings', {});

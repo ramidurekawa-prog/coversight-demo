@@ -5,6 +5,7 @@ import { Icon, Button } from '../../kit';
 import { useCv, CV_LOCS, Pill, Callout, PageHead } from '../core';
 import { TOAST_ERRORS } from '../../../lib/data/pilot.js';
 import { engine, useEngine } from '../../engine';
+import { can } from '../../../lib/auth/roles.js';
 import { ToastImport } from '../toast-import';
 import { ROOM_IDS, GROUP_NAME, pilotOf, locOf, SAMPLE_CLIENT } from '../live';
 
@@ -112,7 +113,7 @@ function CvConnectReal() {
               <dt>Last checked</dt><dd>{new Date(st.checkedAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</dd>
             </dl>
             {st.lastError && <Callout tone="bad" icon="CircleX">{st.lastError}</Callout>}
-            <SyncPanel st={st} rooms={rooms} canRun={!['gm', 'floor'].includes(eng.viewer?.role)} busy={busy} onRun={() => act('sync', async () => {
+            <SyncPanel st={st} rooms={rooms} canRun={can(eng.viewer?.role, 'group.manage')} busy={busy} onRun={() => act('sync', async () => {
               const j = await jpost('/api/jobs', { job: 'sync' });
               const t = await fetch('/api/toast', { credentials: 'same-origin' }).then((r) => r.json());
               setSt(t.connection);
@@ -120,7 +121,7 @@ function CvConnectReal() {
               cv.toast(j.result?.ok ? 'Synced. Every figure now reads the newest Toast data.' : `Sync failed: ${j.result?.detail?.error ?? 'see the error above'}`);
             })} />
             <div className="cv-row" style={{ gap: 8 }}>
-              <Button size="sm" variant="secondary" icon="RefreshCw" disabled={!!busy || ['gm', 'floor'].includes(eng.viewer?.role)} onClick={() => act('recheck', async () => { const j = await jpost('/api/toast/recheck'); setSt(j.connection); cv.toast(j.connection.status === 'connected' ? 'Toast accepted the credentials.' : 'Toast refused them. See the error.'); })}>{busy === 'recheck' ? 'Checking…' : 'Check again'}</Button>
+              <Button size="sm" variant="secondary" icon="RefreshCw" disabled={!!busy || !can(eng.viewer?.role, 'group.manage')} onClick={() => act('recheck', async () => { const j = await jpost('/api/toast/recheck'); setSt(j.connection); cv.toast(j.connection.status === 'connected' ? 'Toast accepted the credentials.' : 'Toast refused them. See the error.'); })}>{busy === 'recheck' ? 'Checking…' : 'Check again'}</Button>
               {isOwner && <Button size="sm" variant="ghost" icon="CircleMinus" disabled={!!busy} onClick={() => act('off', async () => { await jpost('/api/toast/disconnect'); setSt(null); cv.toast('Disconnected. The stored credentials were deleted.'); })}>Disconnect</Button>}
             </div>
           </>

@@ -66,7 +66,7 @@ function useOpenGroups(current) {
   return [(label) => open[label] ?? label === current, toggle];
 }
 
-const ROLE_NAME = { owner: 'Owner', admin: 'Admin', gm: 'GM', manager: 'Manager', accountant: 'Accountant', viewer: 'Viewer' };
+const ROLE_NAME = { owner: 'Owner', admin: 'Admin', gm: 'GM', floor: 'Floor manager', regional: 'Regional manager', manager: 'Manager', accountant: 'Accountant', viewer: 'Viewer' };
 
 function Sidebar({ page, role, onNavigate, onSearch }) {
   const base = CV_ROLES[role];

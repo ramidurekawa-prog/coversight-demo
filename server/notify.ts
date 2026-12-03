@@ -10,6 +10,7 @@ import { z } from 'zod';
 import type { Db } from './db/client';
 import { actions, auditLog, dailyDays, inputs, memberships, notificationReads, notifications, orgs, outbox, posDays, users } from './db/schema';
 import { InputError } from './org';
+import { rolesWith } from '../lib/auth/roles.js';
 import { AuthError, roomLevel, groupWide, type Viewer } from './session';
 
 export type Note = { orgId: string; roomId?: string | null; kind: string; severity?: 'info' | 'good' | 'warn'; title: string; body?: string; link?: string; dedupe?: string; userId?: string | null };
@@ -165,7 +166,7 @@ const draftBody = z.object({
 /** Emails a group may send to an outside address in one day. Past it they are kept as drafts. */
 export const MAIL_DAILY = 20;
 /** Roles that may send an email to an outside address from Coversight. Everyone else gets a draft for their own mail app. */
-const MAIL_SENDERS = ['owner', 'admin', 'gm'];
+const MAIL_SENDERS: string[] = rolesWith('mail.send');
 
 export async function draftEmail(db: Db, v: Pick<Viewer, 'orgId' | 'userId'> & Partial<Pick<Viewer, 'role' | 'anonymous'>>, input: unknown, now = new Date()) {
   const p = draftBody.safeParse(input);
@@ -177,7 +178,7 @@ export async function draftEmail(db: Db, v: Pick<Viewer, 'orgId' | 'userId'> & P
   if (toAddress) {
     const [org] = await db.select({ sample: orgs.sample }).from(orgs).where(eq(orgs.id, v.orgId));
     if (v.anonymous || org?.sample !== false) held = 'The sample group never sends email. Kept as a draft.';
-    else if (!v.role || !MAIL_SENDERS.includes(v.role)) held = 'Only an owner, admin or GM can send email from Coversight. Kept as a draft.';
+    else if (!v.role || !MAIL_SENDERS.includes(v.role)) held = 'Only an owner, admin, regional manager or GM can send email from Coversight. Kept as a draft.';
     else {
       const since = new Date(now.getTime() - 864e5);
       const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(outbox).where(and(eq(outbox.orgId, v.orgId), isNotNull(outbox.createdBy), isNotNull(outbox.toAddress), ne(outbox.status, 'draft'), gte(outbox.createdAt, since)));

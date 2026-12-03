@@ -305,7 +305,7 @@ function CvWindows() {
                   <td className="r">{g.base == null ? 'No baseline' : g.unit === '$' ? `$${g.base.toFixed(2)}` : `${g.base} min`}</td>
                   <td className="r">{g.missing ? 'No reading' : <>{g.unit === '$' ? `$${g.now.toFixed(2)}` : `${g.now} min`} <span className="cv-xs cv-faint">({g.pct >= 0 ? '+' : '−'}{Math.abs(g.pct).toFixed(1)}%)</span></>}</td>
                   <td className="cv-small cv-muted">{g.limit}</td>
-                  <td><Icon name={g.ok ? 'CircleCheck' : 'CircleX'} size={16} className={g.ok ? 'ok' : 'no'} /></td>
+                  <td>{g.waived ? <span className="cv-xs cv-faint">Not needed for this test</span> : <Icon name={g.ok ? 'CircleCheck' : 'CircleX'} size={16} className={g.ok ? 'ok' : 'no'} />}</td>
                 </tr>
               ))}
             </tbody>

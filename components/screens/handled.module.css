@@ -30,6 +30,7 @@
 .lineBtn { display: grid; grid-template-columns: 20px minmax(0, 1fr) 96px 200px; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 10px 4px; border: none; background: none; font: inherit; color: inherit; text-align: left; }
 button.lineBtn { cursor: pointer; }
 button.lineBtn:hover { background: var(--surface-hover); }
+button.lineBtn:focus-visible { outline: none; box-shadow: var(--ring); border-radius: var(--r-ctl); }
 .lever { color: var(--fg-3); }
 .text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .title { font-size: var(--text-base); font-weight: 600; color: var(--fg-1); }

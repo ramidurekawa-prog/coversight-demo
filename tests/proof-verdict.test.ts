@@ -5,8 +5,8 @@
 import { and, eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { guardrailCheck, windowState } from '../lib/data/pilot.js';
-import { weeklySeries } from '../lib/data/readers.js';
+import { guardrailCheck, guardsFor, LEVER_GUARDS, minServicesFor, windowState } from '../lib/data/pilot.js';
+import { LEVER_METRIC, weeklySeries } from '../lib/data/readers.js';
 import { readToastExports } from '../lib/data/toast.js';
 import type { Db } from '../server/db/client';
 import { auditLog, checkpoints, testWindows, users } from '../server/db/schema';
@@ -186,12 +186,143 @@ describe('proof on the server', () => {
     await load(summary({ weeks: 17, end: Date.UTC(2026, 10, 22), otCut: cut }));
     await runProofLoop(db, org.id, new Date('2026-11-23T12:00:00Z'));
     expect((await listWindows(db, org.id))[0]!.status).toBe('verified');
-    // Lose the turn-time baseline: the guardrail can no longer be read.
-    const g = (await db.select().from(testWindows).where(eq(testWindows.id, w.id)))[0]!.guard as Record<string, number | null>;
-    await db.update(testWindows).set({ guard: { ...g, turnBase: null } }).where(eq(testWindows.id, w.id));
+    // Lose the guest-spend baseline (required for every lever, D1): the guardrail can no longer be read.
+    const g = (await db.select().from(testWindows).where(eq(testWindows.id, w.id)))[0]!.guard as Record<string, unknown>;
+    // The list for the lever was frozen on the test when it started.
+    expect(g.required).toEqual(['avgCheck']);
+    expect(g.watched).toEqual(['turn']);
+    await db.update(testWindows).set({ guard: { ...g, avgCheckBase: null } }).where(eq(testWindows.id, w.id));
     const res = await runReverify(db, org.id);
     expect(res.reversed).toEqual([]);
     expect(res.unchecked).toEqual([w.id]);
     expect((await listWindows(db, org.id))[0]!.status).toBe('verified');
+  });
+
+  it('a test started before the per-lever list (no list stored) still needs every guardrail', async () => {
+    const org = await createSampleOrg(db, { ownerId: 'u1' });
+    const v = { orgId: org.id, userId: 'u1', rooms: null };
+    const load = (s: unknown) => commitInput(db, { ...v, roomId: 'oakland', kind: 'toast', rows: [s] });
+    await load(summary({}));
+    const w = await startWindow(db, v, { roomId: 'oakland', lever: 'overtime' });
+    await load(summary({ weeks: 17, end: Date.UTC(2026, 10, 22), otCut: cut }));
+    await runProofLoop(db, org.id, new Date('2026-11-23T12:00:00Z'));
+    const g = (await db.select().from(testWindows).where(eq(testWindows.id, w.id)))[0]!.guard as Record<string, unknown>;
+    const { required: _r, watched: _w, ...old } = g;
+    await db.update(testWindows).set({ guard: { ...old, turnBase: null } }).where(eq(testWindows.id, w.id));
+    const res = await runReverify(db, org.id);
+    expect(res.reversed).toEqual([]);
+    expect(res.unchecked).toEqual([w.id]);
+  });
+});
+
+// Founder's decision D1 (2026-12-02): each lever has its own written guardrail list.
+describe('guardrails by lever', () => {
+  const lists = { required: ['avgCheck'], watched: ['turn'] };
+  const noTurn = { avgCheck: 30, turn: null };
+  const g = (over: Record<string, unknown>, wk: Record<string, number | null> = week) => ({ guardrails: { ...GUARD, avgCheckBase: 30, turnBase: 60, weekly: [wk], ...over } });
+
+  it('every lever that can be tested has a list, and guest spend is required on all of them', () => {
+    for (const lever of Object.keys(LEVER_METRIC)) {
+      expect(LEVER_GUARDS[lever as keyof typeof LEVER_GUARDS], lever).toBeTruthy();
+      expect(guardsFor(lever).required, lever).toContain('avgCheck');
+    }
+    // Turn time cannot be the guardrail of a test that measures turn time.
+    expect([...guardsFor('turns').required, ...guardsFor('turns').watched]).not.toContain('turn');
+    // Cutting server-hours must read both.
+    expect(guardsFor('labour').required).toEqual(['avgCheck', 'turn']);
+    // A lever nobody listed gets the strict rule.
+    expect(guardsFor('something-new')).toEqual({ required: ['avgCheck', 'turn'], watched: [] });
+  });
+
+  it('no list stored: both are required, as before', () => {
+    const res = guardrailCheck(g({}, noTurn), 0);
+    expect(res.missing).toBe(true);
+    expect(res.ok).toBe(false);
+  });
+
+  it('a watched guardrail with no reading does not hold the test up, and is never shown as passed', () => {
+    const res = guardrailCheck(g(lists, noTurn), 0);
+    expect(res.missing).toBe(false);
+    expect(res.breached).toBe(false);
+    expect(res.ok).toBe(true);
+    const turn = res.rows.find((r: any) => r.key === 'turn')!;
+    expect(turn.waived).toBe(true);
+    expect(turn.ok).toBe(false);
+  });
+
+  it('a watched guardrail with a reading outside its limit still fails the test', () => {
+    const res = guardrailCheck(g(lists, { avgCheck: 30, turn: 80 }), 0);
+    expect(res.breached).toBe(true);
+    expect(res.ok).toBe(false);
+  });
+
+  it('a required guardrail with no reading makes the test wait and book nothing', () => {
+    const res = guardrailCheck(g(lists, { avgCheck: null, turn: 60 }), 0);
+    expect(res.missing).toBe(true);
+    const wk = { avgCheck: null, turn: 60 };
+    const st = windowState(pilot([80, 82, 79, 81], { guardrails: { ...GUARD, ...lists, avgCheckBase: 30, turnBase: 60, weekly: [wk, wk, wk, wk, wk, wk] } }), { day: 28 });
+    expect(st.status).toBe('waiting');
+    expect(st.bookedCents).toBe(0);
+  });
+
+  it('a test whose list only watches turn time can verify in a room that does not collect it; one that requires it waits', () => {
+    const weekly = [noTurn, noTurn, noTurn, noTurn, noTurn, noTurn];
+    const watched = windowState(pilot([80, 82, 79, 81], { guardrails: { ...GUARD, ...lists, avgCheckBase: 30, turnBase: null, weekly } }), { day: 28 });
+    expect(watched.status).toBe('verified');
+    expect(watched.gates.find((x: any) => x.key === 'guardrails')!.detail).toBe('average check inside its limit');
+    const required = windowState(pilot([80, 82, 79, 81], { guardrails: { ...GUARD, ...guardsFor('labour'), avgCheckBase: 30, turnBase: null, weekly } }), { day: 28 });
+    expect(required.status).toBe('waiting');
+    expect(required.bookedCents).toBe(0);
+  });
+
+  it('a test of turn time has no turn-time guardrail row', () => {
+    const res = guardrailCheck(g(guardsFor('turns')), 0);
+    expect(res.rows.map((r: any) => r.key)).toEqual(['avgCheck']);
+  });
+});
+
+// Founder's decision D2 (2026-12-02): a test week needs a share of the days the room is open, not 5 of 7.
+describe('services a test week needs, by days open', () => {
+  const four = (over: Record<string, unknown> = {}) => {
+    const p = pilot([80, 82, 79, 81], over);
+    p.checkpoints = p.checkpoints.map((c) => ({ ...c, services: 4 }));
+    return p;
+  };
+
+  it('the share is 5 of 7, rounded up, and unknown open days keep the old 5', () => {
+    expect([7, 6, 5, 4, 3, 2, 1].map(minServicesFor)).toEqual([5, 5, 4, 3, 3, 2, 1]);
+    for (const x of [undefined, null, 0, 8, 5.5, '5']) expect(minServicesFor(x as never)).toBe(5);
+  });
+
+  it('a room open 5 days verifies on 4 counted services; with no open days on file the same weeks do not', () => {
+    const open5 = windowState(four({ minServices: minServicesFor(5) }), { day: 28 });
+    expect(open5.status).toBe('verified');
+    const unknown = windowState(four(), { day: 28 });
+    expect(unknown.status).toBe('rejected');
+    expect(unknown.bookedCents).toBe(0);
+  });
+
+  it('a stored value can never ask for more than 5 or fewer than 1', () => {
+    expect(windowState(four({ minServices: 9 }), { day: 28 }).status).toBe('rejected');
+    const none = four({ minServices: 0 });
+    none.checkpoints = none.checkpoints.map((c) => ({ ...c, services: 0 }));
+    expect(windowState(none, { day: 28 }).status).toBe('rejected');
+  });
+
+  it('days open are entered on the restaurant profile and frozen on the test when it starts', async () => {
+    const db = await freshDb();
+    await db.insert(users).values({ id: 'u1', name: 'U', email: 'u@x.co' });
+    const org = await createOwnOrg(db, 'u1', { name: 'Real Group', rooms: [{ name: 'Main Street', seats: 80 }] });
+    const v = { orgId: org.id, userId: 'u1', rooms: null };
+    const files = toastFixture({});
+    const { unknown: _u, ...s } = readToastExports(Object.entries(files).map(([name, text]) => ({ name, text })));
+    await commitInput(db, { ...v, roomId: 'main-street', kind: 'toast', rows: [JSON.parse(JSON.stringify(s))] });
+    await commitInput(db, { ...v, roomId: 'main-street', kind: 'profile', rows: [{ name: 'Main Street', seats: 80, covers: 900, openDays: 5 }] });
+    expect((await loadDataset(db, org.id))!.ds.rooms['main-street'].profile.openDays).toBe(5);
+    const w = await startWindow(db, v, { roomId: 'main-street', lever: 'overtime' });
+    expect((w.guard as { minServices: number }).minServices).toBe(4);
+    // Changing the profile later does not move a running test's rule.
+    await commitInput(db, { ...v, roomId: 'main-street', kind: 'profile', rows: [{ name: 'Main Street', seats: 80, covers: 900, openDays: 2 }] });
+    expect(((await db.select().from(testWindows).where(eq(testWindows.id, w.id)))[0]!.guard as { minServices: number }).minServices).toBe(4);
   });
 });

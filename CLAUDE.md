@@ -191,6 +191,10 @@ here ships to customers.
   host's counts (`forecast.live`); `decisions.js` sizes staffing and prep by
   cost and keeps the pilot ledger (`forecast.decisions`). Backtest savings are
   Simulated; only logged outcomes are Observed.
+- **Roles:** `lib/auth/roles.js` is the one list (owner, admin, regional, gm,
+  floor, accountant) and what each may do; `can(role, permission)` refuses
+  anything it does not name. Check a role with `can()` on the server and in
+  screens, never with a hand-written list of role names. `tests/roles.test.ts`.
 - **Groups and people:** `server/team.ts`. A person can belong to several
   groups; the `cv-org` cookie picks the one in view (`viewerFor` only honours
   it for their own memberships). Invite tokens are stored hashed. Never

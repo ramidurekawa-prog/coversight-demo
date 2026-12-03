@@ -5,10 +5,10 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
 
 import { leverReport } from '../lib/data/levers.js';
 import { deriveRoom } from '../lib/data/model.js';
-import { guardrailCheck, windowState } from '../lib/data/pilot.js';
+import { guardrailCheck, guardsFor, minServicesFor, windowState } from '../lib/data/pilot.js';
 import { LEVER_METRIC, baselineOf, controlDeltaAt, controlSeries, dataDay, dataEnd, dueCheckpoints, weeklySeries } from '../lib/data/readers.js';
 import type { Db } from './db/client';
-import { auditLog, checkpoints, testWindows } from './db/schema';
+import { auditLog, checkpoints, orgs, testWindows } from './db/schema';
 import { loadDataset } from './dataset';
 import { InputError } from './org';
 import { notify } from './notify';
@@ -39,7 +39,8 @@ function centsPerUnit(metric: string, room: Room, lever: { weekly?: number; expe
 const last = <T>(a: T[]) => a[a.length - 1];
 
 /** Frozen at the start of a test. controlBase: the comparison's own baseline (null when the lever has no measured comparison, so the result is before/after). */
-type Guard = { avgCheckBase: number | null; turnBase: number | null; controlBase?: number | null };
+/* required / watched: the lever's guardrail list (LEVER_GUARDS), frozen with the test. Absent on a test started before the list existed: every guardrail is then required. */
+type Guard = { avgCheckBase: number | null; turnBase: number | null; controlBase?: number | null; required?: string[]; watched?: string[]; minServices?: number };
 /**
  * How a group's data is read for proof. A real group reads only weeks and
  * lever data it supplied itself, with the days behind each week counted from
@@ -62,9 +63,9 @@ function pilotOf(w: Win, cps: Cp[], room: Room, sample: boolean) {
   });
   return {
     baseline: w.baseline, direction: w.direction, sign: w.direction === 'up' ? 1 : -1, centsPerUnitWeek: w.centsPerUnitWeek,
-    windowDays: WINDOW_DAYS, checkpointEvery: EVERY,
+    windowDays: WINDOW_DAYS, checkpointEvery: EVERY, minServices: g.minServices,
     checkpoints: cps.map((c) => ({ day: c.day, observed: c.observed, controlDelta: c.controlDelta, services: c.services })),
-    guardrails: { ...GUARD, avgCheckBase: g.avgCheckBase || null, turnBase: g.turnBase || null, weekly },
+    guardrails: { ...GUARD, avgCheckBase: g.avgCheckBase || null, turnBase: g.turnBase || null, required: g.required, watched: g.watched, weekly },
   };
 }
 
@@ -103,7 +104,7 @@ export async function startWindow(db: Db, v: { orgId: string; userId: string | n
   const title = `${l?.name ?? lever}: ${spec.metric === 'dishMargin' ? room.menu.find((m: { key: string }) => m.key === dishKey).name : l?.scope ?? room.profile.short}`;
   const [row] = await db.insert(testWindows).values({
     orgId: v.orgId, roomId, lever, metric: spec.metric, dish: dishKey, title, direction: spec.direction, baseline,
-    centsPerUnitWeek: centsPerUnit(spec.metric, room, l), startedAt, guard: { avgCheckBase: check, turnBase: turn, controlBase }, userId: v.userId,
+    centsPerUnitWeek: centsPerUnit(spec.metric, room, l), startedAt, guard: { avgCheckBase: check, turnBase: turn, controlBase, ...guardsFor(lever), minServices: minServicesFor(room.profile?.openDays) }, userId: v.userId,
   }).returning();
   await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'window.started', detail: { id: row!.id, roomId, lever, baseline, startedAt } });
   return row!;
@@ -215,7 +216,7 @@ export async function runReverify(db: Db, orgId: string) {
     // Only readings from after the window closed count as a re-check.
     const closeDay = new Date(Date.parse(`${w.startedAt}T00:00:00Z`) + WINDOW_DAYS * 864e5).toISOString().slice(0, 10);
     const latest = (metric: string) => { const p = last(weeklySeries(room, metric, readOpts(sample))); return p && p.weekEnd >= closeDay ? p.value : null; };
-    const pilot = { guardrails: { ...GUARD, avgCheckBase: g.avgCheckBase || null, turnBase: g.turnBase || null, weekly: [{ avgCheck: latest('avgCheck'), turn: latest('turnMinutes') }] } };
+    const pilot = { guardrails: { ...GUARD, avgCheckBase: g.avgCheckBase || null, turnBase: g.turnBase || null, required: g.required, watched: g.watched, weekly: [{ avgCheck: latest('avgCheck'), turn: latest('turnMinutes') }] } };
     const res = guardrailCheck(pilot, 0, false);
     if (res.breached) {
       const bad = res.rows.filter((r) => !r.ok && !r.missing).map((r) => ({ label: String(r.label), pct: r.pct ?? 0 }));
@@ -231,7 +232,7 @@ export async function runReverify(db: Db, orgId: string) {
       await db.insert(auditLog).values({ orgId, userId: null, action: 'window.reversed', detail: { id: w.id, rows: bad } });
     } else if (res.missing) {
       unchecked.push(w.id);
-      const what = res.rows.filter((r) => r.missing).map((r) => String(r.label).toLowerCase()).join(' and ');
+      const what = res.rows.filter((r) => r.required && r.missing).map((r) => String(r.label).toLowerCase()).join(' and ');
       await notify(db, {
         orgId, roomId: w.roomId, kind: 'window.unchecked', severity: 'warn', link: '/inputs/', dedupe: `window.unchecked:${w.id}:${dataEnd(room)}`,
         title: `Couldn\u2019t re-check: ${w.title}`,
@@ -240,4 +241,70 @@ export async function runReverify(db: Db, orgId: string) {
     }
   }
   return { checked: ws.length, reversed, unchecked };
+}
+
+/**
+ * The dry run for results verified under earlier rules (founder's decision
+ * D5, 2026-12-02; release record B5.2). It reads, and writes nothing.
+ *
+ * Every verified result of every real group is measured again from the data
+ * stored today, by the same estimator and gates a new test meets
+ * (windowState): only the group's own weeks, the days behind each week
+ * counted, the lever's guardrail list, a comparison reading at every
+ * checkpoint for difference-in-differences. It says which results would
+ * still verify, which would not and why, and which are shown but not billed
+ * (before/after only, decision D3). Nothing is marked: that is a second step,
+ * after the founder has read this.
+ */
+export async function verifiedReview(db: Db) {
+  const all = await db.select({ id: orgs.id, name: orgs.name, sample: orgs.sample }).from(orgs);
+  const results: {
+    orgId: string; group: string; roomId: string; windowId: string; title: string; lever: string; startedAt: string;
+    stored: { bookedCents: number; method: string | null; checkpoints: number };
+    today: { status: string; verdict: string | null; reason: string | null; bookedCents: number; method: string | null; checkpoints: number; failing: string[] } | null;
+    outcome: 'holds' | 'holds_shown_not_billed' | 'would_be_pending_review' | 'cannot_be_read';
+    why: string;
+  }[] = [];
+  for (const o of all) {
+    if (o.sample) continue; // the sample never bills, and its results are part of the demo
+    const ws = await db.select().from(testWindows).where(and(eq(testWindows.orgId, o.id), eq(testWindows.status, 'verified')));
+    if (!ws.length) continue;
+    const loaded = await loadDataset(db, o.id);
+    for (const w of ws) {
+      const stored = await db.select().from(checkpoints).where(eq(checkpoints.windowId, w.id)).orderBy(asc(checkpoints.day));
+      const head = { orgId: o.id, group: o.name, roomId: w.roomId, windowId: w.id, title: w.title, lever: w.lever, startedAt: w.startedAt, stored: { bookedCents: w.bookedCents ?? 0, method: w.method ?? null, checkpoints: stored.length } };
+      const room = loaded?.ds.rooms[w.roomId];
+      if (!room) { results.push({ ...head, today: null, outcome: 'cannot_be_read', why: 'The room this result belongs to is no longer in the group.' }); continue; }
+      const g = w.guard as Guard;
+      // Measured again from the data as stored now, read as a real group's always is: its own weeks only.
+      const series = weeklySeries(room, w.metric, { dish: w.dish ?? undefined, own: true });
+      const controlBase = g.controlBase ?? null;
+      const control = controlBase ? controlSeries(room, w.metric, { dish: w.dish ?? undefined, own: true }) : [];
+      const cps = dueCheckpoints(series, w.startedAt, WINDOW_DAYS, EVERY).map((c: { day: number; weekEnd: string; observed: number; services: number | null }) => ({
+        id: '', windowId: w.id, day: c.day, weekEnd: c.weekEnd, observed: c.observed, services: servicesOf(false, c.services),
+        controlDelta: controlBase ? controlDeltaAt(control, c.weekEnd, w.baseline, controlBase) : null,
+      })) as unknown as Cp[];
+      // A result from before the per-lever list has none stored: it is read with its lever's list, as a new test would be.
+      // The same for the services a week needs: none stored, so the room's days open today decide.
+      const listed = { ...w, guard: { ...g, ...(Array.isArray(g.required) ? {} : guardsFor(w.lever)), minServices: g.minServices ?? minServicesFor(room.profile?.openDays) } } as Win;
+      const st = windowState(pilotOf(listed, cps, room, false), { day: WINDOW_DAYS, controls: true });
+      const failing = st.gates.filter((x: { ok: boolean }) => !x.ok).map((x: { label: string; detail: string }) => `${x.label}: ${x.detail}`);
+      const today = { status: st.status as string, verdict: st.verdict as string | null, reason: st.reason as string | null, bookedCents: st.bookedCents as number, method: (st.effect.method ?? null) as string | null, checkpoints: cps.length, failing };
+      const holds = st.status === 'verified';
+      const billed = today.method === 'diff_in_diff';
+      results.push({
+        ...head, today,
+        outcome: !holds ? 'would_be_pending_review' : billed ? 'holds' : 'holds_shown_not_billed',
+        why: !holds ? (st.reason ?? failing[0] ?? 'It does not pass every check a new test must pass.')
+          : billed ? 'Measured again from today\u2019s data, it passes every check a new test must pass.'
+            : 'It passes every check, but it was measured before/after only (no comparison group), so it is shown and not billed.',
+      });
+    }
+  }
+  const count = (k: string) => results.filter((r) => r.outcome === k).length;
+  return {
+    dryRun: true, wrote: 0, verified: results.length,
+    holds: count('holds'), shownNotBilled: count('holds_shown_not_billed'), wouldBePendingReview: count('would_be_pending_review'), cannotBeRead: count('cannot_be_read'),
+    results,
+  };
 }

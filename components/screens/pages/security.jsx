@@ -8,6 +8,7 @@ import { TwoStepSetup } from '../../auth/TwoStepSetup';
 import { engine, useEngine } from '../../engine';
 import { Button, Icon } from '../../kit';
 import { Callout, PageHead, Pill, useCv } from '../core';
+import { ROLE_LABEL } from '../../../lib/auth/roles.js';
 
 /* Sign-in security (a Settings tab). Left: your own sign-in, two-step,
  * passkeys and the devices signed in as you. Right, for owners and admins:
@@ -15,7 +16,7 @@ import { Callout, PageHead, Pill, useCv } from '../core';
  * security log. Every rule is the server's (server/security.ts, server/auth.ts);
  * this page only asks. */
 
-const ROLE = { owner: 'Owner', admin: 'Admin', gm: 'GM', floor: 'Floor manager' };
+const ROLE = ROLE_LABEL;
 const METHOD = { password: 'Password', code: 'Email code', google: 'Google', passkey: 'Passkey', sso: 'Company sign-in', sample: 'Sample', authenticator: 'Authenticator app', 'backup-code': 'Backup code', oidc: 'OpenID Connect', saml: 'SAML' };
 const EVENT = {
   'sign-in': 'Signed in', 'sign-in.failed': 'Sign-in failed', 'sign-out': 'Signed out', 'sessions.revoked': 'Signed out everywhere', 'session.revoked': 'Signed a device out',

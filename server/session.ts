@@ -7,16 +7,22 @@ import { getAuth } from './auth';
 import { checkShared } from './auth-store';
 import { getDb, type Db } from './db/client';
 import { memberships, sessions } from './db/schema';
+import { can as roleCan, ROLE_LABEL } from '../lib/auth/roles.js';
 import { createSampleOrg } from './org';
 import { gateFor, GATE_MESSAGE, policyFor, twoStepPending, verifiedProviders, type Gate } from './security';
 
-export type Role = 'owner' | 'gm' | 'admin' | 'floor';
+export type Role = 'owner' | 'gm' | 'admin' | 'floor' | 'accountant' | 'regional';
 export type Viewer = { userId: string; anonymous: boolean; orgId: string; role: Role; rooms: string[] | null };
-/** Owners and admins see and run the whole group; a GM or floor manager only their rooms. */
-export const groupWide = (role: string) => role === 'owner' || role === 'admin';
-/** A room-level role (GM or floor manager): limited to their rooms, no group settings. */
+/** The one permission check (lib/auth/roles.js). An unknown role or permission is refused. */
+export const can = (role: string | null | undefined, permission: string): boolean => (roleCan as (r: unknown, p: string) => boolean)(role, permission);
+/** Owners and admins run the whole group. Nobody else does, whatever they can see. */
+export const groupWide = (role: string) => can(role, 'group.manage');
+/** Everyone who does not run the group: no group settings, no team. */
 export const roomLevel = (role: string) => !groupWide(role);
-export const roleName = (role: string) => ({ owner: 'owner', gm: 'GM', admin: 'admin', floor: 'floor manager' } as Record<string, string>)[role] ?? role;
+/** Sees every location without a list of them (owner, admin, accountant). */
+export const allRooms = (role: string) => can(role, 'rooms.all');
+const SPOKEN: Record<string, string> = { owner: 'owner', admin: 'admin', gm: 'GM' };
+export const roleName = (role: string) => SPOKEN[role] ?? (ROLE_LABEL as Record<string, string>)[role]?.toLowerCase() ?? role;
 
 export class AuthError extends Error {
   /** `reason` tells the browser which sign-in step is owed (two_step, enroll, sso, expired, shared). */

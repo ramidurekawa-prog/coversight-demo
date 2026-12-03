@@ -8,6 +8,7 @@ import { Icon } from '../kit';
 import { CodeInput } from './CodeInput';
 import { TwoStepSetup } from './TwoStepSetup';
 import s from './auth.module.css';
+import { needsRooms, ROLE_WITH_ARTICLE } from '../../lib/auth/roles.js';
 
 /*
  * The one sign-in flow (docs/SIGN_IN.md): email first, then a 6-digit code by
@@ -21,7 +22,7 @@ import s from './auth.module.css';
  * requires it, and a group's own company sign-in for its email domain.
  */
 
-const ROLE = { owner: 'an owner', admin: 'an admin', gm: 'a GM', floor: 'a floor manager' };
+const ROLE = ROLE_WITH_ARTICLE;
 const SHARED_COOKIE = 'cv-shared';
 const RESEND_SECONDS = 30;
 
@@ -378,7 +379,7 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
 
   const errId = 'cv-auth-error';
   const invitedLine = invite && (
-    <>You’re invited as {ROLE[invite.role] || 'a member'}{invite.rooms?.length && invite.role !== 'owner' && invite.role !== 'admin' ? ` for ${invite.rooms.length} room${invite.rooms.length === 1 ? '' : 's'}` : ''}{invite.email ? <> with <strong>{invite.email}</strong></> : null}.</>
+    <>You’re invited as {ROLE[invite.role] || 'a member'}{invite.rooms?.length && needsRooms(invite.role) ? ` for ${invite.rooms.length} room${invite.rooms.length === 1 ? '' : 's'}` : ''}{invite.email ? <> with <strong>{invite.email}</strong></> : null}.</>
   );
   const Head = React.useCallback(({ children, lede }) => <Heading headingRef={heading} lede={lede}>{children}</Heading>, []);
   const fe = typeof fieldErr === 'string' ? fieldErr : null;

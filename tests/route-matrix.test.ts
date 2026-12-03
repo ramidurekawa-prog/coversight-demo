@@ -15,6 +15,7 @@ import { getAuth, resetAuth } from '../server/auth';
 import { setDb, type Db } from '../server/db/client';
 import { jobRuns, memberships } from '../server/db/schema';
 import { viewerFor } from '../server/session';
+import { ROLES } from '../lib/auth/roles.js';
 import { freshDb } from './helpers/db';
 
 type Entry = { route: string; method: string; auth: string; roles: 'any' | string[] | null; scope: string; roomParam?: string; note?: string };
@@ -70,7 +71,7 @@ describe('the route list', () => {
     for (const e of MATRIX) {
       expect(['rooms', 'group', 'own', 'none', 'all-groups'], e.route).toContain(e.scope);
       if (e.auth === 'session') expect(e.roles === 'any' || (Array.isArray(e.roles) && e.roles.length > 0), e.route).toBe(true);
-      for (const r of Array.isArray(e.roles) ? e.roles : []) expect(['owner', 'admin', 'gm', 'floor']).toContain(r);
+      for (const r of Array.isArray(e.roles) ? e.roles : []) expect(ROLES).toContain(r);
     }
   });
 });

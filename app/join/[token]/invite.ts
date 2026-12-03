@@ -1,7 +1,7 @@
 import { getDb, hasDatabase } from '../../../server/db/client';
 import { peekInvite } from '../../../server/team';
 
-export type Invite = { token: string; org: string; role: 'owner' | 'gm' | 'admin' | 'floor'; rooms: string[] | null; email: string | null };
+export type Invite = { token: string; org: string; role: 'owner' | 'gm' | 'admin' | 'floor' | 'accountant' | 'regional'; rooms: string[] | null; email: string | null };
 export type InviteProblem = { problem: string };
 
 /** What an invite link is for, read on the server so the page draws it at once. */

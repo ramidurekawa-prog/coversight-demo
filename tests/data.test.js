@@ -66,7 +66,8 @@ describe('per-room stories hold', () => {
   });
 
   test('delivery markup ranges are honest (low end can lose money)', () => {
-    expect(Math.round(d.oakland.chan.markupLo)).toBe(-7);
+    // -11 (was -7) since packaging is costed supply by supply: a delivery order's box, bag and seal, to the cent.
+    expect(Math.round(d.oakland.chan.markupLo)).toBe(-11);
     expect(Math.round(d.oakland.chan.markupHi)).toBe(258);
     for (const id of ROOMS) expect(d[id].chan.markupLo).toBeLessThan(d[id].chan.markupHi);
   });

@@ -12,7 +12,7 @@ Only start building when Ramidu has asked for this page's redesign.
 
 ## The lever
 
-- Lever Check card: **Delivery**, "What delivery apps leave you" (group Guests &
+- Lever Check card: **Sales channels** (was Delivery), "What each dine-in, takeout and delivery order leaves you" (group Guests &
   sales). Headline and status match that card.
 - Outcome to sell: know what each delivery order really leaves you, and keep
   more of it. Owners' real complaints: commissions of 15 to 30%, refunds and
@@ -42,6 +42,6 @@ Only start building when Ramidu has asked for this page's redesign.
 
 - The money left after commission, refunds and packaging is the headline,
   not gross delivery sales.
-- Sous specialist: **Delivery Desk**.
+- Sous specialist: **Channel Desk**. Packaging is costed supply by supply in `lib/data/packaging.js` (specs per dish, invoice prices first, typical case prices labeled Estimated).
 - Memory to read: `eight-year-old-rule.md`, `lever-check.md`,
   `integrations-rule.md`.

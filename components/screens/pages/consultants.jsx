@@ -6,6 +6,7 @@ import { useBrain } from '../brain';
 import { CV_D, CV_ROOM, Claim, Outcome, PageHead, cvMoney, useCv } from '../core';
 import { LEVELS, MIN_RATE_N, consultantSay, endingOf } from '../../../lib/ai/casebook';
 import s from './consultants.module.css';
+import { can } from '../../../lib/auth/roles.js';
 
 /* ================================================================ Consultants
    Every lever has a consultant agent. This is where an owner sees how good
@@ -130,7 +131,7 @@ function CvConsultants() {
   const cv = useCv();
   const { eng, seeded, saveLevels, book, rooms } = useBrain();
   const role = eng.mode === 'server' ? eng.viewer?.role : 'owner';
-  const canSet = !role || ['owner', 'admin', 'gm'].includes(role);
+  const canSet = !role || can(role, 'policy.write');
 
   // Mise's own read of each consultant, written in the background when the AI engine is on.
   const [mind, setMind] = React.useState(/** @type {{ thought: string | null, reads: { consultants: Record<string, string> } } | null} */ (null));

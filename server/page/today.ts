@@ -20,7 +20,7 @@ import { actions, memberships, snapshots, tasks, testWindows, users } from '../d
 import { notify } from '../notify';
 import { loadDataset } from '../dataset';
 import { InputError } from '../org';
-import { AuthError, groupWide, roleName, type Viewer } from '../session';
+import { AuthError, allRooms, groupWide, roleName, type Viewer } from '../session';
 
 type V = Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>;
 type QueueValue = { done?: Record<string, string>; refused?: Record<string, string>; snoozed?: Record<string, string>; assigned?: Record<string, { to: string; at: string; name?: string; from?: string; ack?: { at: string; by?: string } }>; meta?: Record<string, unknown> };
@@ -106,11 +106,12 @@ async function changes(db: Db, orgId: string, room: string, ctx: { today: string
 /**
  * Teammates who can see this room (to hand a card to), never guests. A GM or
  * floor manager sees only their rooms, so only people with this room are offered.
+ * An accountant keeps the books and is never handed a card from the floor.
  */
 export async function peopleFor(db: Db, orgId: string, room: string) {
   const rows = await db.select({ userId: memberships.userId, role: memberships.role, rooms: memberships.rooms, name: users.name, anonymous: users.isAnonymous })
     .from(memberships).innerJoin(users, eq(users.id, memberships.userId)).where(eq(memberships.orgId, orgId));
-  return rows.filter((r) => !r.anonymous && (groupWide(r.role) || !r.rooms || r.rooms.includes(room)))
+  return rows.filter((r) => !r.anonymous && (groupWide(r.role) || (!allRooms(r.role) && (!r.rooms || r.rooms.includes(room)))))
     .map((r) => ({ id: `user:${r.userId}`, userId: r.userId, name: r.name || 'Teammate', role: r.role, roleLabel: roleName(r.role) }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }

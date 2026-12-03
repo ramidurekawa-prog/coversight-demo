@@ -6,12 +6,13 @@ import { Button, Icon } from '../../kit';
 import { CV_LOCS, Callout, PageHead, Pill, useCv } from '../core';
 import { CV_ROLES } from '../../../lib/pages';
 import { useEngine } from '../../engine';
+import { can, needsRooms, ROLE_LABEL } from '../../../lib/auth/roles.js';
 
 /* Team & groups: which groups you belong to (and switching), starting your own
  * group, the people in this one, invite links, roles and rooms. */
 
-const roomRole = (r) => r === 'gm' || r === 'floor';
-const ROLE = { owner: 'Owner', admin: 'Admin', gm: 'GM', floor: 'Floor manager' };
+const roomRole = needsRooms;
+const ROLE = ROLE_LABEL;
 const inputStyle = { height: 32, padding: '0 8px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-strong)', background: 'var(--surface)', color: 'var(--fg-1)', font: 'inherit', fontSize: 'var(--text-sm)' };
 
 async function call(path, body) {
@@ -101,7 +102,7 @@ function People() {
   const [edit, setEdit] = React.useState(null);
   const load = React.useCallback(() => call('/api/team').then(setTeam).catch((e) => setErr(e.message)), []);
   React.useEffect(() => { load(); }, [load]);
-  const can = team && !roomRole(team.role);
+  const canManage = team && can(team.role, 'group.manage');
   const run = (p) => p.then((t) => { if (t.people) setTeam((x) => ({ ...x, ...t })); setErr(null); return t; }).catch((e) => { setErr(e.message); return null; });
   const invite = async (e) => {
     e.preventDefault();
@@ -122,7 +123,7 @@ function People() {
                 <span className="cv-xs cv-faint">{p.email || '—'}{roomRole(p.role) && p.rooms ? ` · ${p.rooms.map(roomName).join(', ')}` : ''}</span>
               </span>
               <Pill>{ROLE[p.role]}</Pill>
-              {can && !p.you && <Button size="sm" variant="ghost" icon="Pencil" onClick={() => setEdit(edit?.userId === p.userId ? null : { userId: p.userId, role: p.role, rooms: p.rooms || [] })}>Change</Button>}
+              {canManage && !p.you && <Button size="sm" variant="ghost" icon="Pencil" onClick={() => setEdit(edit?.userId === p.userId ? null : { userId: p.userId, role: p.role, rooms: p.rooms || [] })}>Change</Button>}
               {p.you && team.people.length > 1 && <Button size="sm" variant="ghost" onClick={async () => { const r = await run(call(`/api/team/members/${p.userId}/remove`, {})); if (r?.left) window.location.assign('/'); }}>Leave</Button>}
             </div>
             {edit?.userId === p.userId && (
@@ -138,7 +139,7 @@ function People() {
           </div>
         ))}
       </div>
-      {can && (
+      {canManage && (
         <>
           {team.invites.length > 0 && (
             <div className="cv-col" style={{ gap: 4 }}>
@@ -155,7 +156,7 @@ function People() {
             <span className="cv-small" style={{ fontWeight: 600 }}>Invite someone</span>
             <span className="cv-row" style={{ gap: 8 }}>
               <select style={inputStyle} value={inv.role} onChange={(e) => setInv({ ...inv, role: e.target.value })} aria-label="Invite role">
-                <option value="gm">GM (their rooms only)</option><option value="floor">Floor manager (their rooms)</option><option value="admin">Admin (every room)</option>{team.role === 'owner' && <option value="owner">Owner</option>}
+                <option value="gm">GM (their rooms only)</option><option value="floor">Floor manager (their rooms)</option><option value="regional">Regional manager (their rooms)</option><option value="accountant">Accountant (the books, every room)</option><option value="admin">Admin (every room)</option>{team.role === 'owner' && <option value="owner">Owner</option>}
               </select>
               <input style={{ ...inputStyle, flex: 1, minWidth: 180 }} type="email" placeholder={roomRole(inv.role) ? 'Email (optional: only they can use the link)' : 'Email (needed: only they can use the link)'} required={!roomRole(inv.role)} value={inv.email} onChange={(e) => setInv({ ...inv, email: e.target.value })} aria-label="Invite email" />
             </span>
@@ -185,7 +186,7 @@ function CvTeam() {
   return (
     <div className="cv-page">
       <PageHead over="Team & groups" q="Who can see what?"
-        sub="Owners and admins see every room and can change settings. A GM sees only their rooms. Invite by link; change anyone's role or rooms here." />
+        sub="Owners and admins see every room and can change settings. A GM, regional manager or floor manager sees only their rooms. An accountant sees the books for every room, never people’s names. Invite by link; change anyone's role or rooms here." />
       {eng.mode !== 'server' ? (
         <>
           <section className="cv-card" aria-labelledby="sample-people">
