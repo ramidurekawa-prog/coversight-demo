@@ -15,7 +15,6 @@ import { AllGood, Bars, BigFig, Call, Chip, Key, LeverPage, Notes, Seg, leverSty
  * card's. A person over their limit is a reason for a conversation, never an
  * accusation, and nothing here is counted as a saving. */
 const PLAIN = { postVoid: ['Cancelled after cooking', 'orders cancelled after cooking'], comps: ['Free food', 'free food'], disc: ['Discounts', 'discounts'] };
-const EXC_LABELS = ['Jul 27', 'Aug 3', 'Aug 10', 'Aug 17', 'Aug 24', 'Aug 31', 'Sep 7', 'Sep 14', 'Sep 21', 'Sep 28', 'Oct 5', 'Oct 12', 'Oct 19'];
 /** Room giveaways as a share of sales, last 13 weeks of the room's history (this week from the register). */
 const exceptionSeries = () => CV_D.hist.rows.slice(-13).map((r) => r.excPct);
 /** On a room's own Toast data: the same share, from the export's weeks. */
@@ -68,7 +67,7 @@ function CvControls() {
   const typed = !own && !!CV_D.room.ownBase;
   const rows13 = CV_D.hist.rows.slice(-13).filter((r) => !typed || Number.isFinite(r.excPct));
   const series = own ? own.series : typed ? rows13.map((r) => r.excPct) : exceptionSeries();
-  const labels = own ? own.labels : typed ? rows13.map((r) => r.label) : EXC_LABELS;
+  const labels = own ? own.labels : typed ? rows13.map((r) => r.label) : CV_D.hist.rows.slice(-13).map((r) => r.label);
   const charted = series.length >= 2 && series.every((v) => Number.isFinite(v));
   const lim = charted ? controlLimits(series) : { mean: null, ucl: null, lcl: null };
   const last = charted ? series[series.length - 1] : null;

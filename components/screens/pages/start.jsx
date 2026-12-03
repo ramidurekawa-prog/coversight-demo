@@ -2,7 +2,8 @@
 
 import * as React from 'react';
 import { Icon, Button } from '../../kit';
-import { useCv, CV_DS, Claim, Callout, PageHead } from '../core';
+import { useCv, CV_DS, Claim, Callout, PageHead, cvMoney } from '../core';
+import * as M from '../../../lib/data/model';
 import { useEngine } from '../../engine';
 import { ShadowSaved } from '../brain-ui';
 
@@ -63,25 +64,55 @@ function CvStart() {
   return <CvStartSample />;
 }
 
+/**
+ * The sample's first weeks, read from its own record: the room whose first
+ * verified test ran a stated window, that test's dates (the window ends the day
+ * it started accruing), and the room's findings, prevented costs and vendor
+ * moves as its data shows them. The days before the first change (connecting,
+ * the baseline, the first plan) are the onboarding steps, placed before it.
+ */
+function sampleStart() {
+  const year = +String(CV_DS.now?.iso || '2026').slice(0, 4);
+  const day = (s) => { const t = Date.parse(`${s}, ${year} 00:00 UTC`); return Number.isFinite(t) ? t : null; };
+  const fmt = (t) => new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  const firsts = (CV_DS.proof || []).filter((p) => (p.outcome === 'verified' || p.outcome === 'limited') && /(\d+)-week window/.test(p.method || '') && day(p.since) != null && CV_DS.rooms[p.loc]);
+  const p = firsts.sort((a, b) => day(a.since) - day(b.since))[0];
+  if (!p) return null;
+  const weeks = +/(\d+)-week window/.exec(p.method)[1];
+  const close = day(p.since), start = close - weeks * 7 * 864e5, at = (n) => fmt(start + n * 864e5);
+  const d = M.deriveRoom(CV_DS, p.loc);
+  const prevent = d.candidates.filter((c) => c.prevent);
+  const found = d.candidates.filter((c) => !c.prevent);
+  const rise = [...(d.inv.invoices || [])].filter((r) => r.pct > 0).sort((a, b) => b.pct - a.pct)[0];
+  return {
+    room: d.profile.short, p, recipesOn: at(-18), firstWeeks: Math.round((21 + weeks * 7) / 7),
+    steps: [
+      { when: at(-21), k: "Connected Toast, 7shifts and your invoice inbox", s: "done" },
+      { when: at(-20), k: "Built a baseline from 13 weeks of history", s: "done" },
+      { when: at(-19), k: "First findings, as estimates", s: "done" },
+      { when: at(-13), k: `First weekly plan chosen (${d.room.managerHours} manager-hours)`, s: "done" },
+      { when: at(0), k: `First change starts: ${p.title.charAt(0).toLowerCase()}${p.title.slice(1)}`, s: "now" },
+      { when: at(weeks * 7 / 2), k: "First checkpoint", s: "next" },
+      { when: fmt(close), k: "First window closes: first dollar you can bank", s: "next" },
+    ],
+    prevented: prevent.reduce((t, c) => t + c.value, 0), preventN: prevent.length, preventBefore: prevent[0]?.title.match(/before (\w+)/)?.[1] || null,
+    foundN: found.length, exposure: d.exposure, rise,
+  };
+}
+
 function CvStartSample() {
   const cv = useCv();
-  const steps = [
-    { when: "Jul 6", k: "Connected Toast, 7shifts and your invoice inbox", s: "done" },
-    { when: "Jul 7", k: "Built a baseline from 13 weeks of history", s: "done" },
-    { when: "Jul 8", k: "First findings, as estimates", s: "done" },
-    { when: "Jul 14", k: "First weekly plan chosen (2 manager-hours)", s: "done" },
-    { when: "Jul 27", k: "First change starts: Tuesday close, back of house", s: "now" },
-    { when: "Aug 10", k: "First checkpoint", s: "next" },
-    { when: "Aug 24", k: "First window closes: first dollar you can bank", s: "next" },
-  ];
+  const S = sampleStart();
+  if (!S) return null;
+  const steps = S.steps;
   return (
     <div className="cv-page">
-      <PageHead over="Getting started · how Walnut Creek looked on Jul 20, two weeks after connecting" q="What do I get before anything is proven?"
-        sub="Nothing is counted as saved until a test closes, and the first one takes about six weeks. So the first six weeks have to be useful on their own: findings, prevented costs, data fixes and tests in flight." />
+      <PageHead over={`Getting started · ${S.room}: the first weeks, and what its data finds before anything is proven`} q="What do I get before anything is proven?"
+        sub={`Nothing is counted as saved until a test closes, and here the first one closed ${S.firstWeeks} weeks after connecting. So the first weeks have to be useful on their own: findings, prevented costs, data fixes and tests in flight.`} />
       <div className="cv-grid g4">
         <div className="cv-card" style={{ gap: 6 }}><span className="cv-xs cv-faint">Banked so far</span><span className="cv-fig md">$0</span><span className="cv-xs cv-faint">Expected. Nothing counts until a window closes.</span></div>
-        <div className="cv-card" style={{ gap: 6 }}><span className="cv-xs cv-faint">Prevented so far</span><span className="cv-fig md cv-up">$96</span><div className="cv-row" style={{ gap: 6 }}><Claim k="obs" /><span className="cv-xs cv-faint">never counted as saved</span></div></div>
-        <div className="cv-card" style={{ gap: 6 }}><span className="cv-xs cv-faint">Findings</span><span className="cv-fig md cv-exp">5</span><div className="cv-row" style={{ gap: 6 }}><Claim k="est" /><span className="cv-xs cv-faint">$1,140/wk</span></div></div>
+        <div className="cv-card" style={{ gap: 6 }}><span className="cv-xs cv-faint">Prevented so far</span><span className="cv-fig md cv-up">{cvMoney(Math.round(S.prevented))}</span><div className="cv-row" style={{ gap: 6 }}><Claim k="obs" /><span className="cv-xs cv-faint">never counted as saved</span></div></div>
+        <div className="cv-card" style={{ gap: 6 }}><span className="cv-xs cv-faint">Findings</span><span className="cv-fig md cv-exp">{S.foundN}</span><div className="cv-row" style={{ gap: 6 }}><Claim k="est" /><span className="cv-xs cv-faint">{cvMoney(Math.round(S.exposure))}/wk</span></div></div>
         <div className="cv-card" style={{ gap: 6 }}><span className="cv-xs cv-faint">Data problems fixed</span><span className="cv-fig md">2</span><span className="cv-xs cv-faint">KDS export, recipe costs</span></div>
       </div>
       <ShadowSaved />
@@ -101,8 +132,8 @@ function CvStartSample() {
         <section className="cv-card">
           <span className="cv-h4">Useful already</span>
           <ul className="cv-ul">
-            <li><Icon name="ShieldCheck" size={15} />Two overtime moves before Thursday kept $96 of premium from happening. We show it, and we never bill it.</li>
-            <li><Icon name="Truck" size={15} />Valley Greens raised romaine 29.7%. That's a phone call you can make today, no test needed.</li>
+            {S.preventN > 0 && <li><Icon name="ShieldCheck" size={15} />{S.preventN === 1 ? 'One overtime move' : `${S.preventN} overtime moves`}{S.preventBefore ? ` before ${S.preventBefore}` : ''} {S.preventN === 1 ? 'keeps' : 'keep'} {cvMoney(Math.round(S.prevented))} of premium from happening. We show it, and we never bill it.</li>}
+            {S.rise && <li><Icon name="Truck" size={15} />{S.rise.vendor} raised {S.rise.item.toLowerCase()} {S.rise.pct.toFixed(1)}%. That&apos;s a phone call you can make today, no test needed.</li>}
             <li><Icon name="Cable" size={15} />Your kitchen display was exporting hourly averages only. Fixed, so ticket times can now be measured.</li>
             <li><Icon name="Timer" size={15} />The first test is registered before it starts, so nobody can move the goalposts later.</li>
           </ul>
@@ -112,7 +143,7 @@ function CvStartSample() {
       <section className="cv-card">
         <span className="cv-h4">Setup checklist</span>
         <div className="cv-grid g3">
-          {[["Toast", "Connected", true], ["7shifts", "Connected, write-back on", true], ["Invoice inbox", "Forwarding set up", true], ["Recipe costs, top 15 items", "Uploaded Jul 9", true], ["QuickBooks Online", "Connect for reconciliation", false], ["Fences", "Set your limits", false]].map(([k, v, ok]) => (
+          {[["Toast", "Connected", true], ["7shifts", "Connected, write-back on", true], ["Invoice inbox", "Forwarding set up", true], ["Recipe costs, top 15 items", `Uploaded ${S.recipesOn}`, true], ["QuickBooks Online", "Connect for reconciliation", false], ["Fences", "Set your limits", false]].map(([k, v, ok]) => (
             <div key={k} className="cv-row nowrap" style={{ gap: 10, alignItems: "flex-start" }}>
               <Icon name={ok ? "CircleCheck" : "Circle"} size={18} color={ok ? "var(--success-600)" : "var(--fg-3)"} />
               <div className="cv-col" style={{ gap: 2 }}><span style={{ fontWeight: 600 }}>{k}</span><span className="cv-xs cv-faint">{v}</span></div>

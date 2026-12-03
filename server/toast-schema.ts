@@ -26,6 +26,7 @@ export const toastSummary = z.object({
   }),
   toast: z.object({
     wage: n(300).optional(),
+    serverWage: n(300).optional(),
     covers: z.number().int().min(0).max(200_000).optional(),
     ot: z.object({ boh: z.array(n(100_000)).length(4), foh: z.array(n(100_000)).length(4), bar: z.array(n(100_000)).length(4) }).optional(),
     serviceHours: z.array(z.object({ week: z.number().int().min(0).max(3), day: DAY, hour: z.number().int().min(0).max(23), covers: n(5_000), parties: n(2_000), servers: n(200) })).max(2000).optional(),

@@ -2,32 +2,48 @@
 
 import { Icon, Button } from '../../kit';
 import { useEngine } from '../../engine';
-import { useCv, cvMoney, CV_D, CV_LOCS, CV_PROOF, CV_OUTCOME, Claim, Money, Outcome, Callout, Interval, PageHead } from '../core';
+import { useCv, cvMoney, CV_D, CV_DS, CV_LOCS, CV_PROOF, CV_OUTCOME, Claim, Money, Outcome, Callout, Interval, PageHead } from '../core';
 
 /* ================================================================ Verification packet */
+/**
+ * The twelve gates for a sample packet, read from that packet's own record
+ * (`evidence` in lib/data/seed.js). A gate the record holds nothing for says
+ * so: no packet borrows another's evidence.
+ */
 function cvGates(p) {
+  const e = p.evidence || {};
+  const none = "not in this packet's record";
+  const g = (k, label, ok = "ok") => (e[k] != null ? [label, e[k], ok] : [label, none, "warn"]);
   const base = [
-    ["Measurement plan registered before the change", "registered 14 days before", "ok"],
-    ["Evidence the change happened", "7shifts diff, 9 of 9 services", "ok"],
-    ["Window at least as long as policy", "6 of 6 weeks", "ok"],
-    ["Matched control services", "9 services · balance 0.06", "ok"],
-    ["Parallel trends before the change", "placebo p = 0.71", "ok"],
-    ["Enough data to see the effect", `detectable $${Math.round((p.point || 100) * 0.36)} ≤ expected $${p.point || 0}`, "ok"],
-    ["Interval excludes zero", `lower bound $${p.lo ?? 0} > $0`, "ok"],
-    ["Guardrails held", "covers +0.4% · ticket 13.8 min", "ok"],
-    ["Source data complete", "99.2% of services", "ok"],
-    ["No competing explanation", "no other change on the lever", "ok"],
-    ["One lever key per dollar", "no overlapping claim", "ok"],
-    ["Multiplier frozen at verify", "hash 7f3a…c21", "ok"],
+    g("registered", "Measurement plan registered before the change"),
+    g("happened", "Evidence the change happened"),
+    g("window", "Window at least as long as policy"),
+    g("controls", "Matched control services"),
+    g("trends", "Parallel trends before the change"),
+    e.mde != null && p.point != null ? ["Enough data to see the effect", `detectable ${cvMoney(e.mde)} ≤ expected ${cvMoney(p.point)}`, e.mde <= p.point ? "ok" : "no"] : ["Enough data to see the effect", none, "warn"],
+    p.lo != null ? ["Interval excludes zero", `lower bound ${cvMoney(p.lo)} ${p.lo > 0 ? ">" : "≤"} $0`, p.lo > 0 ? "ok" : "no"] : ["Interval excludes zero", none, "warn"],
+    g("guard", "Guardrails held"),
+    g("complete", "Source data complete"),
+    g("competing", "No competing explanation"),
+    g("overlap", "One lever key per dollar"),
+    g("hash", "Multiplier frozen at verify"),
   ];
   const set = (i, v, s) => { base[i] = [base[i][0], v, s]; };
-  if (p.outcome === "limited") { set(2, "4 of 6 weeks", "warn"); set(6, `lower bound $${p.lo} > $0`, "ok"); }
+  if (p.outcome === "limited" && p.limitation) set(2, p.limitation, "warn");
   if (p.outcome === "testing") { [2, 5, 6, 7, 11].forEach((i) => set(i, `pending until ${p.closes}`, "warn")); set(2, `${p.checkpoint || "in progress"}`, "warn"); }
   if (p.outcome === "data") { set(8, "source data stale or missing", "no"); [5, 6, 11].forEach((i) => set(i, "not computed", "warn")); }
   if (p.outcome === "reversed") { set(7, "guardrail breached", "no"); set(11, `removed ${p.held.replace("Reversed ", "")}`, "no"); }
   if (p.outcome === "inconclusive") { set(5, "underpowered", "no"); set(6, "interval crosses zero", "no"); set(3, "too few matched services", "warn"); }
   if (p.outcome === "directional") { set(6, "interval crosses zero", "no"); }
   return base;
+}
+/** The day a packet retires into the baseline: 52 weeks after it started accruing. */
+function retireOn(p) {
+  const m = /([A-Z][a-z]{2}) (\d{1,2})/.exec(p.since || "");
+  if (!m) return null;
+  const start = Date.parse(`${m[1]} ${m[2]}, ${String(CV_DS?.now?.iso || '').slice(0, 4)} 00:00 UTC`);
+  if (!Number.isFinite(start)) return null;
+  return new Date(start + 52 * 7 * 864e5).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 }
 function downloadJson(name, obj) {
   const a = document.createElement("a");
@@ -128,23 +144,21 @@ function CvPacket({ params }) {
           ))}
         </div>
       </section>
-      {p.id === "thu-prep" && (
+      {p.evidence?.diff && (
         <div className="cv-grid g2">
           <section className="cv-card">
             <span className="cv-h4">Evidence it happened</span>
             <div className="cv-diff">
-              <div className="r h"><span>Thursday</span><span>Before</span><span>After</span></div>
-              <div className="r"><span>Prep start</span><span className="was">6:30 am</span><span className="now">8:00 am</span></div>
-              <div className="r"><span>Prep hours</span><span className="was">14.0 h</span><span className="now">8.0 h</span></div>
-              <div className="r"><span>Covers</span><span className="was">118</span><span className="now">118.5</span></div>
+              <div className="r h"><span>{p.evidence.diffHead || "What changed"}</span><span>Before</span><span>After</span></div>
+              {p.evidence.diff.map(([k, was, now]) => <div key={k} className="r"><span>{k}</span><span className="was">{was}</span><span className="now">{now}</span></div>)}
             </div>
           </section>
           <section className="cv-card">
             <span className="cv-h4">After verification</span>
             <ul className="cv-ul">
-              <li><Icon name="Activity" size={15} />Monitored weekly for 26 weeks. No drift so far, so it accrues at the full rate.</li>
-              <li><Icon name="Lock" size={15} />The rate was frozen on Jun 22. A better model later can't re-price it.</li>
-              <li><Icon name="Archive" size={15} />Retires into your baseline after 52 weeks, on Jun 21, 2027. After that it's held, not saved.</li>
+              <li><Icon name="Activity" size={15} />Monitored weekly for {p.held}. No drift so far, so it accrues at the full rate.</li>
+              <li><Icon name="Lock" size={15} />The rate was frozen on {p.since}. A better model later can't re-price it.</li>
+              <li><Icon name="Archive" size={15} />Retires into your baseline after 52 weeks{retireOn(p) ? `, on ${retireOn(p)}` : ""}. After that it's held, not saved.</li>
             </ul>
           </section>
         </div>
