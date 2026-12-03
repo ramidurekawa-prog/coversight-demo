@@ -89,7 +89,7 @@ async function context(db: Db, v: V, roomRaw: unknown, now: Date) {
   const [acts, wins, tasks, meeting, series] = await Promise.all([
     loadActions(db, v.orgId, v.rooms, v.userId),
     db.select({ roomId: testWindows.roomId, lever: testWindows.lever, title: testWindows.title, status: testWindows.status }).from(testWindows).where(and(eq(testWindows.orgId, v.orgId), eq(testWindows.roomId, roomId))),
-    listTasks(db, v.orgId, v.rooms),
+    listTasks(db, v.orgId, v.rooms, v.role),
     db.select({ id: meetingActions.id, title: meetingActions.title, owner: meetingActions.owner, due: meetingActions.due, status: meetingActions.status }).from(meetingActions)
       .where(and(eq(meetingActions.orgId, v.orgId), eq(meetingActions.roomId, roomId), inArray(meetingActions.status, ['open', 'deferred']))).limit(50),
     raw?.fromToast ? loadSeries(db, v.orgId, roomId, raw, now).catch(() => null) : Promise.resolve(null),

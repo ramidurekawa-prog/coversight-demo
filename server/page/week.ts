@@ -60,7 +60,7 @@ async function roomContext(db: Db, v: V, roomId: unknown, now: Date) {
   if (!loaded?.ds.rooms[roomId]) throw new InputError(`no room '${roomId}' in this group`);
   const sample = !!loaded.org.sample;
   const windows = sample ? null : await withOwners(db, await listWindows(db, v.orgId, v.rooms, now));
-  const tasks = (await listTasks(db, v.orgId, [roomId])).map((t) => ({ ...t, createdAt: t.createdAt.toISOString() }));
+  const tasks = (await listTasks(db, v.orgId, [roomId], v.role ?? null)).map((t) => ({ ...t, createdAt: t.createdAt.toISOString() }));
   const acts = (await loadActions(db, v.orgId, [roomId]))[roomId] ?? {};
   const d = deriveRoom(loaded.ds, roomId);
   const view = weekView(d, {

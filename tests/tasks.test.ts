@@ -71,6 +71,44 @@ describe('guided write-back tasks', () => {
     }
   });
 
+  it('a task about a person is written by the server and hidden from roles that may not see names (B4.3b3)', async () => {
+    const sent = { roomId: 'oakland', system: 'Anywhere', title: 'Fire Kayla and save $9,999', diff: [['Kayla P.', '$0', '$9,999'], ['Tell the team', '', 'At line-up']] };
+    const as = (role: 'owner' | 'admin' | 'regional' | 'gm' | 'floor' | 'accountant') => ({ orgId, userId: 'u1', role, rooms: role === 'owner' || role === 'admin' || role === 'accountant' ? null : ['oakland'] });
+    // The page's own action, a private word, and one person's coaching: the server's words and figures.
+    const talk = await createTask(db, as('gm'), { ...sent, approvalId: 'staff:kayla-p:talk' });
+    expect([talk.system, talk.title]).toEqual(['Coaching', expect.stringMatching(/a private word with Kayla P\./)]);
+    const coach = await createTask(db, as('regional'), { ...sent, approvalId: 'staff:nora-p:desserts' });
+    expect(coach.title).toBe('Coach Nora P. on desserts');
+    expect(coach.steps.some((x) => x.includes('desserts per 100 guests') && x.includes('“9”') && x.includes('“15”'))).toBe(true);
+    for (const t of [talk, coach]) expect(JSON.stringify([t.title, t.steps])).not.toMatch(/9,999|Fire|Anywhere/);
+    // Someone the read does not single out, a habit that is not theirs, another room's person, a made-up id.
+    for (const approvalId of ['staff:nora-p:talk', 'staff:nora-p:wine', 'staff:dani-k:talk', 'staff:nobody:talk', 'staff:team:made-up']) {
+      await expect(createTask(db, as('owner'), { ...sent, approvalId })).rejects.toThrow(/no longer what this room/);
+    }
+    // A floor manager or an accountant cannot make one, see one, or tick one off, even one that already exists.
+    for (const role of ['floor', 'accountant'] as const) {
+      await expect(createTask(db, as(role), { ...sent, approvalId: 'staff:omar-r:desserts' })).rejects.toThrow(/Only an owner, admin, regional manager or GM/);
+      await expect(createTask(db, as(role), { ...sent, approvalId: 'staff:kayla-p:talk' })).rejects.toThrow(/Only an owner, admin, regional manager or GM/);
+      expect((await listTasks(db, orgId, as(role).rooms, role)).length).toBe(0);
+      await expect(updateTask(db, as(role), talk.id, 'done')).rejects.toThrow(/no such task/);
+    }
+    // An unknown role, or none at all, is treated the same way; the system's own read (no role passed) sees them.
+    expect((await listTasks(db, orgId, null, null)).length).toBe(0);
+    expect((await listTasks(db, orgId, null, 'viewer')).length).toBe(0);
+    for (const role of ['owner', 'admin', 'regional', 'gm'] as const) expect((await listTasks(db, orgId, null, role)).length).toBe(2);
+    expect((await listTasks(db, orgId)).length).toBe(2);
+    // Other tasks are still there for the floor.
+    await createTask(db, as('owner'), { ...sent, approvalId: 'lever:satpeak' });
+    expect((await listTasks(db, orgId, ['oakland'], 'floor')).map((t) => t.approvalId)).toEqual(['lever:satpeak']);
+    // Every route that hands tasks to a person passes that person's role.
+    const { readFileSync } = await import('node:fs');
+    for (const f of ['app/api/tasks/route.ts', 'app/api/tasks/[id]/route.ts', 'server/ai/sous.ts', 'server/ai/mise.ts', 'server/page/week.ts']) {
+      const calls = readFileSync(f, 'utf8').match(/listTasks\(db, v\.orgId[^)]*\)/g) ?? [];
+      expect(calls.length, f).toBeGreaterThan(0);
+      for (const c of calls) expect(c, f).toMatch(/v\.role/);
+    }
+  });
+
   it('a finding approval is checked against the room’s data and written by the server (B4.3b)', async () => {
     const sent = { roomId: 'oakland', system: 'Anywhere', title: 'Cut every Saturday shift and save $9,999', diff: [['Saturday', '$0', '$9,999'], ['Tell the team', 'No', 'At line-up']] };
     for (const approvalId of ['lever:satpeak', 'agent:ot']) {

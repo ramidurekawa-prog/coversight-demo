@@ -9,6 +9,7 @@ import { deriveRoom } from '../lib/data/model.js';
 import { checkExpect, expectFor, markupTask, stepsFor, VOID_TASK } from '../lib/data/writebacks.js';
 import { MARKUP, markupOffered } from '../lib/data/page/channels.js';
 import { kitchenPage } from '../lib/data/page/kitchen.js';
+import { staffPage } from '../lib/data/page/staff.js';
 import { tablesModel, tablesMove } from '../lib/data/page/throughput.js';
 import { DEFAULT_TZ, localDay, todayCards } from '../lib/data/page/today.js';
 import { shiftCheck, staffingOutcome } from '../lib/data/page/staffing.js';
@@ -19,7 +20,7 @@ import { taskMove } from '../lib/data/task-state.js';
 import { ConflictError, InputError } from './org';
 import { startWindow } from './proof';
 import { notify } from './notify';
-import { AuthError, type Viewer } from './session';
+import { AuthError, can, type Viewer } from './session';
 
 type V = Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>;
 
@@ -179,6 +180,34 @@ async function refusePageMove(db: Db, orgId: string, roomId: string, approvalId:
   return { ...move, diff: [...move.diff, ...plainNotes(diff, [move.title, ...move.diff.map((r) => r[0])])] };
 }
 
+/** A task about a person (`staff:…`): coaching, a private word, a schedule ask. Only roles that may see names see or touch these. */
+export const isStaffTask = (approvalId: string) => approvalId.startsWith('staff:');
+const seesStaffTasks = (role: string | null | undefined) => can(role, 'staff.names');
+
+/**
+ * `staff:…`: refused for a role that may not see people's names, then rebuilt from the Staff page's
+ * own read of the room (lib/data/page/staff.js) as the server has it: the page's one action, or the
+ * coaching or private word the page offers for that person. A person the read does not single out,
+ * a habit that is not theirs, and anything made up are refused; the words and figures are the server's.
+ */
+async function refuseStaff(db: Db, v: V, roomId: string, approvalId: string, diff: [string, string, string][]): Promise<Move | null> {
+  if (!isStaffTask(approvalId)) return null;
+  if (!seesStaffTasks(v.role)) throw new AuthError(403, 'Only an owner, admin, regional manager or GM can plan coaching.');
+  const loaded = await loadDataset(db, v.orgId);
+  if (!loaded?.ds.rooms[roomId]) throw new InputError(`no room '${roomId}' in this org`);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const page = staffPage(loaded.ds, roomId) as any;
+  const act = page?.team?.action;
+  let move: Move | null = act?.approvalId === approvalId ? { title: act.task.title, system: act.task.system, diff: act.task.diff } : null;
+  const m = /^staff:([\w.-]+):([\w.-]+)$/.exec(approvalId);
+  const p = m && !move ? (page?.people ?? []).find((x: { id: string }) => x.id === m[1]) : null;
+  const r = p?.read;
+  if (r?.kind === 'closer' && m![2] === 'talk') move = { title: `A private word with ${p.name}`, system: 'Coaching', diff: [[`${p.name}: ${r.habit}`, 'Not yet', 'Talk before their next shift']] };
+  else if (r?.habitKey && m![2] === r.habitKey) move = { title: `Coach ${p.name} on ${r.habitKey}`, system: 'Coaching', diff: [[`${r.habitKey} per 100 guests`, String(r.now), String(r.goal)]] };
+  if (!move) throw new InputError(GONE);
+  return { ...move, diff: [...move.diff, ...plainNotes(diff, [move.title, ...move.diff.map((row) => row[0])])] };
+}
+
 const usd = (n: number) => `$${n.toFixed(2)}`;
 /**
  * What a price task tells the person to do is written here, from the price on file and the price in the
@@ -207,6 +236,7 @@ type CreateOpts = { now?: Date; fetchImpl?: typeof fetch; checked?: boolean };
  *    held); the title and first step are the server's finding.
  *  - kitchen:…, throughput:hold:…, today:<card>  refusePageMove (the page's own move, rebuilt on the
  *    server's data; the id must be the one the server would build now).
+ *  - staff:…  refuseStaff (a role that may see names; the Staff page's own read of that person).
  * `checked` is for a caller that has just run the same check (approveCut).
  */
 export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts = {}) {
@@ -219,6 +249,7 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
   if (!room) throw new InputError(`no room '${roomId}' in this org`);
   const live = () => db.select().from(tasks).where(and(eq(tasks.orgId, v.orgId), eq(tasks.roomId, roomId), eq(tasks.approvalId, approvalId), inArray(tasks.status, ['open', 'done'])));
   // A retry, a double tap or a second manager on the same change resolves to the task already there.
+  if (isStaffTask(approvalId) && !seesStaffTasks(v.role)) throw new AuthError(403, 'Only an owner, admin, regional manager or GM can plan coaching.');
   const [early] = await live();
   if (early) return early;
   let evidence: unknown = null;
@@ -256,14 +287,21 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
     if (rule) ({ title, system, diff } = rule);
     const move = await refusePageMove(t, v.orgId, roomId, approvalId, diff);
     if (move) ({ title, system, diff } = move);
+    const person = await refuseStaff(t, v, roomId, approvalId, diff);
+    if (person) ({ title, system, diff } = person);
     const [row] = await t.insert(tasks).values({ orgId: v.orgId, roomId, approvalId, title, system, steps: stepsFor(system, diff), expect: expectFor(approvalId), createdBy: v.userId, evidence }).returning();
     await t.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'task.created', detail: { id: row!.id, roomId, approvalId, ...(evidence ? { evidence: true, version: (evidence as { version?: string }).version } : {}) } });
     return row!;
   });
 }
 
-export async function listTasks(db: Db, orgId: string, roomScope: string[] | null = null) {
-  const rows = await db.select().from(tasks).where(roomScope ? and(eq(tasks.orgId, orgId), inArray(tasks.roomId, roomScope)) : eq(tasks.orgId, orgId)).orderBy(desc(tasks.createdAt)).limit(200);
+/**
+ * The group's tasks, newest first. `role` is the reader's: a role that may not see people's names
+ * gets no task about a person (`staff:…`). Leave it out only for the system's own reads (jobs, the crew).
+ */
+export async function listTasks(db: Db, orgId: string, roomScope: string[] | null = null, role?: string | null) {
+  const hide = role !== undefined && !seesStaffTasks(role) ? sql`${tasks.approvalId} not like 'staff:%'` : undefined;
+  const rows = await db.select().from(tasks).where(and(eq(tasks.orgId, orgId), roomScope ? inArray(tasks.roomId, roomScope) : undefined, hide)).orderBy(desc(tasks.createdAt)).limit(200);
   return rows;
 }
 
@@ -278,7 +316,7 @@ export async function updateTask(db: Db, v: V, id: string, action: unknown, { wa
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw new InputError('no such task');
   await db.transaction(async (tx) => {
     const [t] = await tx.select().from(tasks).where(and(eq(tasks.orgId, v.orgId), eq(tasks.id, id))).for('update');
-    if (!t) throw new InputError('no such task');
+    if (!t || (isStaffTask(t.approvalId) && !seesStaffTasks(v.role))) throw new InputError('no such task');
     if (v.rooms && !v.rooms.includes(t.roomId)) throw new AuthError(403, 'That room is not one of yours.');
     if (typeof was === 'string' && was !== t.status) throw new ConflictError('This task changed since you opened it. Check it, then try again.', { reason: 'stale_status', status: t.status, was });
     const move = taskMove(t.status, action);

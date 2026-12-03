@@ -64,7 +64,7 @@ async function build(db: Db, v: V, roomId: string, loaded: Loaded, now: Date) {
   const [acts, wins, tasks] = await Promise.all([
     loadActions(db, v.orgId, v.rooms, v.userId),
     sample ? Promise.resolve([]) : db.select().from(testWindows).where(eq(testWindows.orgId, v.orgId)),
-    listTasks(db, v.orgId, v.rooms),
+    listTasks(db, v.orgId, v.rooms, v.role),
   ]);
   const saved = (acts[roomId] ?? {}) as Record<string, unknown>;
   const rooms = Object.fromEntries(group.rows.map((r: { id: string; name: string }) => [r.id, r.name]));

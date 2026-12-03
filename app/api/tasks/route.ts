@@ -9,7 +9,7 @@ export async function GET(req: Request) {
   try {
     const db = getDb();
     const v = await viewerFor(req.headers, db);
-    return Response.json({ tasks: await listTasks(db, v.orgId, v.rooms) });
+    return Response.json({ tasks: await listTasks(db, v.orgId, v.rooms, v.role) });
   } catch (err) {
     return errorResponse(err);
   }
@@ -20,7 +20,7 @@ export async function POST(req: Request) {
     const db = getDb();
     const v = await viewerFor(req.headers, db);
     const task = await createTask(db, v, await req.json().catch(() => null));
-    return Response.json({ task, tasks: await listTasks(db, v.orgId, v.rooms) });
+    return Response.json({ task, tasks: await listTasks(db, v.orgId, v.rooms, v.role) });
   } catch (err) {
     return errorResponse(err);
   }

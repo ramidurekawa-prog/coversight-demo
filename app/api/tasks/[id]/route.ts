@@ -10,7 +10,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const v = await viewerFor(req.headers, db);
     const { action, was } = ((await req.json().catch(() => ({}))) ?? {}) as { action?: unknown; was?: unknown };
     const task = await updateTask(db, v, id, action, { was });
-    return Response.json({ task, tasks: await listTasks(db, v.orgId, v.rooms) });
+    return Response.json({ task, tasks: await listTasks(db, v.orgId, v.rooms, v.role) });
   } catch (err) {
     return errorResponse(err);
   }
