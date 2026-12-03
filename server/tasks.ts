@@ -4,6 +4,7 @@ import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { findingBlocked } from '../lib/data/findings.js';
+import { approvalFor } from '../lib/agents/crew.js';
 import { deriveRoom } from '../lib/data/model.js';
 import { checkExpect, expectFor, stepsFor } from '../lib/data/writebacks.js';
 import { shiftCheck, staffingOutcome } from '../lib/data/page/staffing.js';
@@ -59,6 +60,29 @@ async function refusePrice(db: Db, orgId: string, roomId: string, approvalId: st
   return { name: item.name as string, from: item.price as number, to };
 }
 
+/**
+ * An approval that names a finding (`agent:<id>` from the crew, `lever:<id>` from Lever Check) is
+ * checked against the room's data as the server has it now. Refused when the finding is no longer
+ * there (the data moved on, or the id was made up) and when it is held for missing or stale data,
+ * with the same sentence the screens show, which says what to enter. The task's title and first
+ * step are then written from the server's own finding; a figure the browser sent is dropped, and
+ * a plain note with no money in it is kept.
+ */
+async function refuseFinding(db: Db, orgId: string, roomId: string, approvalId: string, diff: [string, string, string][]) {
+  const m = /^(?:agent|lever):([\w.-]+)$/.exec(approvalId);
+  if (!m) return null;
+  const loaded = await loadDataset(db, orgId);
+  const room = loaded?.ds.rooms[roomId];
+  if (!room) throw new InputError(`no room '${roomId}' in this org`);
+  const c = deriveRoom(loaded!.ds, roomId).candidates.find((x: { id: string }) => x.id === m[1]) as { id: string; title: string; kind: string; item?: string } | undefined;
+  if (!c) throw new InputError('That finding is no longer in this room’s data. Reload for the latest.');
+  const why = findingBlocked(c, room);
+  if (why) throw new InputError(why);
+  const system = (approvalFor(c, room) as { system: string }).system;
+  const notes = diff.filter((row) => !row.some((cell) => /\$|\d/.test(cell)) && row[0].toLowerCase() !== c.title.toLowerCase());
+  return { title: c.title, system, diff: [[c.title, '—', 'Done'] as [string, string, string], ...notes] };
+}
+
 const usd = (n: number) => `$${n.toFixed(2)}`;
 /**
  * What a price task tells the person to do is written here, from the price on file and the price in the
@@ -81,6 +105,8 @@ type CreateOpts = { now?: Date; fetchImpl?: typeof fetch; checked?: boolean };
  *  - shift:<date>:<meal>:… refuseShift (the staffing call as the data has it
  *    now, who may approve). The title, steps and evidence come from the
  *    server's own decision; what the browser sent is ignored.
+ *  - agent:<id>, lever:<id>  refuseFinding (the finding still stands in the room's data and is not
+ *    held); the title and first step are the server's finding.
  * `checked` is for a caller that has just run the same check (approveCut).
  */
 export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts = {}) {
@@ -124,6 +150,8 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
     }
     const price = await refusePrice(t, v.orgId, roomId, approvalId);
     if (price) ({ title, system, diff } = priceText(price, diff));
+    const finding = await refuseFinding(t, v.orgId, roomId, approvalId, diff);
+    if (finding) ({ title, system, diff } = finding);
     const [row] = await t.insert(tasks).values({ orgId: v.orgId, roomId, approvalId, title, system, steps: stepsFor(system, diff), expect: expectFor(approvalId), createdBy: v.userId, evidence }).returning();
     await t.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'task.created', detail: { id: row!.id, roomId, approvalId, ...(evidence ? { evidence: true, version: (evidence as { version?: string }).version } : {}) } });
     return row!;
