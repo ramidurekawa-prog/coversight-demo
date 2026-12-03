@@ -3,10 +3,12 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { readToastExports } from '../lib/data/toast.js';
 import { TASK_MOVES, taskMove } from '../lib/data/task-state.js';
+import { fixTask } from '../lib/data/page/summary.js';
 import { stepsFor } from '../lib/data/writebacks.js';
 import type { Db } from '../server/db/client';
-import { actions, auditLog, tasks, testWindows, users } from '../server/db/schema';
+import { actions, auditLog, rooms, tasks, testWindows, users } from '../server/db/schema';
 import { commitInput, createSampleOrg } from '../server/org';
+import { createOwnOrg } from '../server/team';
 import { createTask, listTasks, updateTask, verifyTasks } from '../server/tasks';
 import { runJob } from '../server/jobs';
 import { freshDb } from './helpers/db';
@@ -54,6 +56,56 @@ describe('guided write-back tasks', () => {
     // A finding held for missing data is refused with what to enter, the sentence the screens show.
     await expect(createTask(db, owner(), { ...sent, approvalId: 'lever:salmon' })).rejects.toThrow(/Enter its recipe cost|Bring them in/);
     expect((await listTasks(db, orgId)).map((x) => x.approvalId).sort()).toEqual(['agent:ot', 'lever:satpeak']);
+  });
+
+  it('the delivery price rise, the void rule and a menu finding are checked and written by the server (B4.3b2)', async () => {
+    const sent = { title: 'Raise delivery prices 40% and save $9,999', system: 'Anywhere', diff: [['DoorDash prices', 'Dine-in prices', '+40%'], ['Cancel after cooking', 'Manager only', 'Anyone'], ['Tell the team', '', 'At line-up']] as [string, string, string][] };
+    // The delivery price rise: the server's title and one row, the model's own size, the browser's figures and its own "change X to Y" dropped.
+    const markup = await createTask(db, owner(), { ...sent, roomId: 'walnut', approvalId: 'delivery-markup' });
+    expect(markup.title).toBe('Raise delivery prices 10%');
+    expect(markup.system).toBe('Toast delivery menus');
+    expect(markup.steps).toContain('Delivery prices: change “Same as dine-in” to “10% higher”');
+    expect(markup.steps).toContain('Tell the team: set to “At line-up”');
+    expect(JSON.stringify(markup.steps)).not.toMatch(/40%|9,999|Cancel after cooking|DoorDash prices: change/);
+    // The same text Lever Check shows for it.
+    const fix = fixTask({ kind: 'markup', title: 'Raise delivery prices 10%' }) as unknown as { system: string; diff: [string, string, string][] };
+    expect(stepsFor(fix.system, fix.diff)[1]).toBe(markup.steps[1]);
+    // The void rule stands only where someone is past their limit on voids after send: Oakland on the sample, not Berkeley.
+    const rule = await createTask(db, owner(), { ...sent, roomId: 'oakland', approvalId: 'void-reason' });
+    expect(rule.title).toBe('Require a reason code on post-send voids');
+    // Lever Check's task for the same rule carries the same title and step.
+    const voidFix = fixTask({ kind: 'voids', title: 'anything' }) as unknown as { title: string; system: string; diff: [string, string, string][] };
+    expect([voidFix.title, stepsFor(voidFix.system, voidFix.diff)[1]]).toEqual([rule.title, rule.steps[1]]);
+    expect(rule.system).toBe('Toast');
+    expect(rule.steps).toContain('Voids after an order is sent: change “Anyone can void” to “Manager PIN and a reason”');
+    expect(JSON.stringify(rule.steps)).not.toMatch(/40%|9,999|Cancel after cooking/);
+    await expect(createTask(db, owner(), { ...sent, roomId: 'berkeley', approvalId: 'void-reason' })).rejects.toThrow(/Nobody in this room is past their limit/);
+    // A menu finding that is not a price goes by menu:<id>; a price, another room's finding and a made-up id are refused.
+    // Posted exactly as the Menu page posts it: one change step, filed under Menu, the browser's own "change X to Y" row gone.
+    const mixTitle = 'Move the burger and half chicken to the top of the menu';
+    const mix = await createTask(db, owner(), { roomId: 'berkeley', approvalId: 'menu:bk-mix', title: 'Something else for $9,999', system: 'Menu', diff: [['Menu', 'As now', mixTitle], ['Tell the team', '', 'At line-up']] });
+    expect([mix.title, mix.system]).toEqual([mixTitle, 'Menu']);
+    expect(mix.steps.filter((x) => x.includes(mixTitle))).toEqual([`${mixTitle}: set to “Done”`]);
+    expect(mix.steps).toContain('Tell the team: set to “At line-up”');
+    expect(JSON.stringify(mix.steps)).not.toMatch(/9,999|As now/);
+    for (const [roomId, approvalId] of [['berkeley', 'menu:bk-ribeye'], ['oakland', 'menu:bk-mix'], ['berkeley', 'menu:nothing'], ['berkeley', 'menu:bk-vendor']]) {
+      await expect(createTask(db, owner(), { ...sent, roomId, approvalId }), approvalId).rejects.toThrow(/no longer in this room/);
+    }
+  });
+
+  it('a room with no delivery finding, or delivery that cannot be sized, gets no delivery price task', async () => {
+    const sent = { title: 'Raise delivery prices 10%', system: 'Toast delivery menus', diff: [] };
+    // A group on its own data has no written findings: nothing to approve, whatever is posted.
+    await db.insert(users).values({ id: 'u2', name: 'O', email: 'o@x.co' });
+    const own = await createOwnOrg(db, 'u2', { name: 'Harbor', rooms: [{ name: 'Harbor Grill', seats: 60 }] }, { blank: true });
+    const ownRoom = (await db.select({ id: rooms.id }).from(rooms).where(eq(rooms.orgId, own.id))).map((r) => r.id).find((id) => id !== 'all')!;
+    const them = { orgId: own.id, userId: 'u2', role: 'owner' as const, rooms: null };
+    await expect(createTask(db, them, { ...sent, roomId: ownRoom, approvalId: 'delivery-markup' })).rejects.toThrow(/no longer in this room/);
+    await expect(createTask(db, them, { ...sent, roomId: ownRoom, approvalId: 'void-reason' })).rejects.toThrow(/Nobody in this room is past their limit/);
+    // The sample room once its delivery apps show no sales: the finding is still written, but it is worth nothing.
+    await commitInput(db, { orgId, userId: 'u1', roomId: 'walnut', kind: 'channels', rows: [{ channel: 'DoorDash', sales: 0, orders: 0 }, { channel: 'Uber Eats', sales: 0, orders: 0 }] });
+    await expect(createTask(db, owner(), { ...sent, roomId: 'walnut', approvalId: 'delivery-markup' })).rejects.toThrow(/worth nothing as the data stands/);
+    expect(await listTasks(db, orgId)).toEqual([]);
   });
 
   it('creates one task per approval, with the check parsed from the id (never the client’s text)', async () => {
