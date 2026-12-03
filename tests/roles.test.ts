@@ -63,8 +63,12 @@ describe('the list of roles', () => {
     const { readdirSync } = await import('node:fs');
     const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(`${dir}/${e.name}`) : /\.tsx?$/.test(e.name) ? [`${dir}/${e.name}`] : []));
     const typed = [...files('server'), ...files('app/api')].flatMap((f) => readFileSync(f, 'utf8').split('\n')
-      .filter((line) => /\b(v|actor|viewer)\.role\s*[!=]==\s*'(owner|admin)'/.test(line)).map((line) => `${f}: ${line.trim()}`));
-    expect(typed).toEqual([]);
+      .filter((line) => /\brole\s*[!=]==?\s*['"](owner|admin)['"]|['"](owner|admin)['"]\s*[!=]==?\s*[\w.?]*role\b|\[[^\]]*['"](owner|admin)['"][^\]]*\]\.includes\([\w.?]*role\)/.test(line))
+      // What may stay asks about the member being acted on, never about the person asking.
+      .filter((line) => !/\b(m|p\.data|u)\??\.role\b/.test(line.replace(/!can\([^)]*\)/g, '')) || /\b(v|actor|viewer)\.role\s*[!=]==/.test(line))
+      .map((line) => `${f}: ${line.trim()}`));
+    // The one exception: an owner can always get in past company sign-in, so a broken provider cannot lock the group out.
+    expect(typed).toEqual(["server/security.ts: if (a.policy.ssoOnly && a.providers.length > 0 && a.role !== 'owner' && !viaCompany) return 'sso';"]);
   });
 
   it('gives a regional manager exactly what a GM has', () => {

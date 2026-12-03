@@ -92,7 +92,7 @@ async function refuseFinding(db: Db, orgId: string, roomId: string, approvalId: 
 
 /** A plain note from the browser that the server keeps beside its own rows: no figure, and never a "change X to Y" of its own. */
 const plainNotes = (diff: [string, string, string][], own: string[]) =>
-  diff.filter((row) => !row.some((cell) => /\$|\d/.test(cell)) && (!row[1] || row[1] === '—') && !own.some((o) => o.toLowerCase() === row[0].toLowerCase()));
+  diff.filter((row) => !row.some((cell) => /[\p{N}\p{Sc}%]/u.test(cell)) && (!row[1] || row[1] === '—') && !own.some((o) => o.toLowerCase() === row[0].toLowerCase())).slice(0, 3);
 
 /**
  * `delivery-markup`: the delivery price rise. Checked against the room's own markup finding as the

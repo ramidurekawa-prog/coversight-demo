@@ -54,6 +54,11 @@ describe('guided write-back tasks', () => {
       expect(JSON.stringify([t.title, t.steps])).not.toMatch(/9,999|Anywhere/);
       expect(t.steps).toContain('Tell the team: set to “At line-up”');
     }
+    // A figure written in other digits, a percent or another currency is dropped too, and at most three notes are kept.
+    await db.delete(tasks).where(eq(tasks.id, h.id));
+    const odd = await createTask(db, owner(), { roomId: 'oakland', approvalId: 'throughput:hold:Fri:19-20', title: 'x', system: 'x', diff: [['Comp', '', '５００ dollars'], ['Refund', '', '٩٩٩٩'], ['Cut', '', 'half%'], ['Pay', '', '€ lots'], ['a', '', 'b'], ['c', '', 'd'], ['e', '', 'f'], ['g', '', 'h']] });
+    expect(JSON.stringify(odd.steps)).not.toMatch(/５００|٩٩٩٩|half%|€|g: set/);
+    expect(odd.steps.filter((x) => /^[ace]: set to/.test(x)).length).toBe(3);
     // Another room's hours, a made-up id, a card that is not a task and a room with nothing to change are refused.
     await expect(made('oakland', 'throughput:hold:Fri:19-21')).rejects.toThrow(/no longer what this room/);
     await expect(made('oakland', 'kitchen:oakland:grill:frisat:17-22')).rejects.toThrow(/no longer what this room/);
