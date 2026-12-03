@@ -8,7 +8,7 @@ import { TwoStepSetup } from '../../auth/TwoStepSetup';
 import { engine, useEngine } from '../../engine';
 import { Button, Icon } from '../../kit';
 import { Callout, PageHead, Pill, useCv } from '../core';
-import { ROLE_LABEL } from '../../../lib/auth/roles.js';
+import { can, ROLE_LABEL } from '../../../lib/auth/roles.js';
 
 /* Sign-in security (a Settings tab). Left: your own sign-in, two-step,
  * passkeys and the devices signed in as you. Right, for owners and admins:
@@ -537,7 +537,7 @@ function CvSecurity() {
   const [org, setOrg] = React.useState(undefined);
   const [err, setErr] = React.useState(null);
   const server = eng.mode === 'server';
-  const groupWide = eng.viewer?.role === 'owner' || eng.viewer?.role === 'admin';
+  const groupWide = can(eng.viewer?.role, 'group.manage');
   const load = React.useCallback(() => {
     call('/api/account/security').then(setMe).catch((e) => setErr(e.message));
     if (groupWide) call('/api/org/security').then(setOrg).catch(() => setOrg(null)); else setOrg(null);

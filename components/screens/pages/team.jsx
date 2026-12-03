@@ -133,7 +133,7 @@ function People() {
                 </select>
                 {roomRole(edit.role) && <RoomPicks value={edit.rooms} onChange={(rooms) => setEdit({ ...edit, rooms })} />}
                 <Button size="sm" icon="Check" onClick={async () => { if (await run(call(`/api/team/members/${p.userId}`, { role: edit.role, rooms: roomRole(edit.role) ? edit.rooms : null }))) { setEdit(null); cv.toast('Role saved.'); } }}>Save</Button>
-                <Button size="sm" variant="ghost" icon="Trash2" onClick={async () => { if (await run(call(`/api/team/members/${p.userId}/remove`, {}))) { setEdit(null); cv.toast('Removed from the group. Their login stays.'); } }}>Remove from group</Button>
+                <Button size="sm" variant="ghost" icon="Trash2" onClick={async () => { if (await run(call(`/api/team/members/${p.userId}/remove`, {}))) { setEdit(null); cv.toast('Removed from the group and signed out everywhere. Their login stays.'); } }}>Remove from group</Button>
               </div>
             )}
           </div>

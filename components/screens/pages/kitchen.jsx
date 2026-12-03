@@ -153,9 +153,11 @@ function TrialCard({ p, trials, setTrials, preview = false }) {
   const start = async () => {
     setBusy(true);
     const m = p.move;
-    await engine.createTask(m.id, { title: m.title, system: m.task.system, diff: m.task.diff });
-    setTrials((list) => [...list.filter((x) => x.id !== m.id), { id: m.id, title: m.title, station: m.station, days: m.days, from: m.from, to: m.to, start: todayIso(), status: 'running', at: new Date().toISOString() }], `Line Trial started: ${m.title}`);
+    // The server can refuse (the engine then shows why): only a task that was made starts a trial.
+    const made = await engine.createTask(m.id, { title: m.title, system: m.task.system, diff: m.task.diff });
     setBusy(false);
+    if (!made) return;
+    setTrials((list) => [...list.filter((x) => x.id !== m.id), { id: m.id, title: m.title, station: m.station, days: m.days, from: m.from, to: m.to, start: todayIso(), status: 'running', at: new Date().toISOString() }], `Line Trial started: ${m.title}`);
     cv.toast('Trial started. The chef’s steps are on Today, and we measure the next weekend against the ones before.');
   };
   return (

@@ -5,7 +5,7 @@ import { Icon, Button } from '../../kit';
 import { useCv, CV_DS, CV_PROOF, Pill, Callout, PageHead } from '../core';
 import { useEngine } from '../../engine';
 import { ROOM_IDS, GROUP_NAME, SAMPLE_CLIENT } from '../live';
-import { ROLE_WITH_ARTICLE } from '../../../lib/auth/roles.js';
+import { can, ROLE_WITH_ARTICLE } from '../../../lib/auth/roles.js';
 
 /* ================================================================ Your data */
 function exportBundle() {
@@ -38,7 +38,7 @@ function CvData() {
 function CvDataReal() {
   const cv = useCv();
   const eng = useEngine();
-  const isOwner = eng.viewer?.role === 'owner';
+  const isOwner = can(eng.viewer?.role, 'group.own');
   const name = eng.org?.name || '';
   const [typed, setTyped] = React.useState('');
   const [busy, setBusy] = React.useState(null);
@@ -89,7 +89,7 @@ function CvDataReal() {
 
 function CvDataDemo() {
   const cv = useCv();
-  const canManage = cv.role === 'owner';
+  const canManage = can(cv.role, 'group.own');
   const [typed, setTyped] = React.useState('');
   const [deleted, setDeleted] = React.useState(false);
   const bundle = React.useMemo(exportBundle, []);

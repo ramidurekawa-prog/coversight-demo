@@ -69,6 +69,13 @@ describe('the list of roles', () => {
       .map((line) => `${f}: ${line.trim()}`));
     // The one exception: an owner can always get in past company sign-in, so a broken provider cannot lock the group out.
     expect(typed).toEqual(["server/security.ts: if (a.policy.ssoOnly && a.providers.length > 0 && a.role !== 'owner' && !viaCompany) return 'sso';"]);
+    // The same for the setup screens that show or hide owner and admin controls: they ask the list, with no exception.
+    const screens = ['security', 'data', 'connect'].map((p) => `components/screens/pages/${p}.jsx`);
+    const byHand = screens.flatMap((f) => readFileSync(f, 'utf8').split('\n')
+      .filter((line) => /['"](owner|admin)['"]/.test(line) && /role/i.test(line) && /[!=]==?|\.includes\(/.test(line))
+      .map((line) => `${f}: ${line.trim()}`));
+    expect(byHand).toEqual([]);
+    for (const f of screens) expect(readFileSync(f, 'utf8'), f).toMatch(/\bcan\([\w.?]*role, 'group\.(own|manage)'\)/);
   });
 
   it('gives a regional manager exactly what a GM has', () => {
