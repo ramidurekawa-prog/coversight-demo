@@ -1,5 +1,5 @@
 // The activity feed on System: the org's audit log in plain words, newest first.
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray, or, sql } from 'drizzle-orm';
 
 import type { Db } from './db/client';
 import { auditLog, users } from './db/schema';
@@ -14,11 +14,13 @@ const WORDS: Record<string, string> = {
 };
 
 export async function activity(db: Db, v: Pick<Viewer, 'orgId' | 'rooms'>, limit = 40) {
+  // The room filter runs in SQL, before the limit: a busy room next door can't empty a scoped reader's feed.
+  // Lines with no room (group events) are for everyone.
+  const room = sql<string>`coalesce(${auditLog.detail}->>'roomId', '')`;
+  const scope = !v.rooms ? undefined : v.rooms.length ? or(eq(room, ''), inArray(room, v.rooms)) : eq(room, '');
   const rows = await db.select({ action: auditLog.action, detail: auditLog.detail, at: auditLog.at, who: users.name, guest: users.isAnonymous })
-    .from(auditLog).leftJoin(users, eq(users.id, auditLog.userId)).where(and(eq(auditLog.orgId, v.orgId))).orderBy(desc(auditLog.at)).limit(limit * 2);
+    .from(auditLog).leftJoin(users, eq(users.id, auditLog.userId)).where(and(eq(auditLog.orgId, v.orgId), scope)).orderBy(desc(auditLog.at)).limit(limit);
   return rows
-    .filter((r) => { const room = (r.detail as { roomId?: string })?.roomId; return !v.rooms || !room || v.rooms.includes(room); })
-    .slice(0, limit)
     .map((r) => {
       const d = r.detail as { summary?: string; roomId?: string };
       const what = r.action.startsWith('action.') ? `decided: ${d.summary || r.action.slice(7)}` : WORDS[r.action] ?? r.action;

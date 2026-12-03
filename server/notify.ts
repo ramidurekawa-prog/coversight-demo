@@ -121,26 +121,51 @@ export async function deliverOutbox(db: Db, { now = new Date(), fetchImpl = fetc
   return { due: due.length, sent, skipped, failed };
 }
 
+/** What a viewer may see: room notes for the rooms they see, and person notes only for that person. */
+function scopeFor(v: Pick<Viewer, 'orgId' | 'userId' | 'rooms'>) {
+  const mine = or(isNull(notifications.userId), eq(notifications.userId, v.userId));
+  const rooms = !v.rooms ? undefined : v.rooms.length ? or(isNull(notifications.roomId), inArray(notifications.roomId, v.rooms)) : isNull(notifications.roomId);
+  return and(eq(notifications.orgId, v.orgId), mine, rooms);
+}
+const unreadBy = (db: Db, userId: string) => notExists(db.select().from(notificationReads).where(and(eq(notificationReads.notificationId, notifications.id), eq(notificationReads.userId, userId))));
+
 /** A viewer's notifications for the bell: newest first, with read state. */
 export async function listNotifications(db: Db, v: Pick<Viewer, 'orgId' | 'userId' | 'rooms'>, limit = 30) {
-  // Room notes for the rooms they see, and person notes only for that person.
-  const mine = or(isNull(notifications.userId), eq(notifications.userId, v.userId));
-  const scope = v.rooms ? and(mine, or(isNull(notifications.roomId), inArray(notifications.roomId, v.rooms))) : mine;
-  const rows = await db.select().from(notifications).where(scope ? and(eq(notifications.orgId, v.orgId), scope) : eq(notifications.orgId, v.orgId)).orderBy(desc(notifications.createdAt)).limit(limit);
+  const scope = scopeFor(v);
+  const rows = await db.select().from(notifications).where(scope).orderBy(desc(notifications.createdAt)).limit(limit);
   const reads = rows.length ? await db.select({ id: notificationReads.notificationId }).from(notificationReads).where(and(eq(notificationReads.userId, v.userId), inArray(notificationReads.notificationId, rows.map((r) => r.id)))) : [];
   const read = new Set(reads.map((r) => r.id));
-  const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(notifications).where(and(
-    eq(notifications.orgId, v.orgId), ...(scope ? [scope] : []),
-    notExists(db.select().from(notificationReads).where(and(eq(notificationReads.notificationId, notifications.id), eq(notificationReads.userId, v.userId)))),
-  ));
+  const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(notifications).where(and(scope, unreadBy(db, v.userId)));
   return { items: rows.map((r) => ({ ...r, read: read.has(r.id) })), unread: n };
 }
 
+/** Ids marked read in one statement, and the most ids one request may name. */
+const READ_BATCH = 500;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Mark notifications read. Only ids the viewer may see are accepted, checked
+ * in SQL by id (no list of notifications is loaded). 'all' clears every unread
+ * one in scope, in batches, so the count reaches zero however many there are.
+ */
 export async function markRead(db: Db, v: Pick<Viewer, 'orgId' | 'userId' | 'rooms'>, ids: unknown) {
-  const { items } = await listNotifications(db, v, 200);
-  const want = ids === 'all' ? items.map((i) => i.id) : Array.isArray(ids) ? ids.filter((x): x is string => typeof x === 'string') : [];
-  const allowed = want.filter((id) => items.some((i) => i.id === id));
-  if (allowed.length) await db.insert(notificationReads).values(allowed.map((id) => ({ notificationId: id, userId: v.userId }))).onConflictDoNothing();
+  const scope = scopeFor(v);
+  const mark = async (allowed: string[]) => { if (allowed.length) await db.insert(notificationReads).values(allowed.map((id) => ({ notificationId: id, userId: v.userId }))).onConflictDoNothing(); };
+  if (ids === 'all') {
+    let done = 0;
+    // Bounded, so a statement that marked nothing could never spin here.
+    for (let i = 0; i < 400; i++) {
+      const batch = await db.select({ id: notifications.id }).from(notifications).where(and(scope, unreadBy(db, v.userId))).limit(READ_BATCH);
+      await mark(batch.map((r) => r.id));
+      done += batch.length;
+      if (batch.length < READ_BATCH) break;
+    }
+    return done;
+  }
+  const want = Array.isArray(ids) ? [...new Set(ids.filter((x): x is string => typeof x === 'string' && UUID.test(x)))].slice(0, READ_BATCH) : [];
+  if (!want.length) return 0;
+  const allowed = (await db.select({ id: notifications.id }).from(notifications).where(and(scope, inArray(notifications.id, want)))).map((r) => r.id);
+  await mark(allowed);
   return allowed.length;
 }
 

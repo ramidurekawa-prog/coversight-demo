@@ -1,6 +1,6 @@
 // Guided write-back tasks: created when a change is approved, ticked off by the
 // manager, confirmed by the next data upload where the data can show it.
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { findingBlocked } from '../lib/data/findings.js';
@@ -343,8 +343,8 @@ const GRACE_DAYS = 7;
  */
 export async function verifyTasks(db: Db, orgId: string) {
   // Open staffing changes are read too: clock-ins can show a change was made before anyone ticks it off.
-  const open = (await db.select().from(tasks).where(and(eq(tasks.orgId, orgId), inArray(tasks.status, ['open', 'done', 'mismatch']))))
-    .filter((t) => t.status !== 'open' || (t.expect as { type?: string } | null)?.type === 'shift');
+  // Picked in SQL: a group's open price and menu tasks are never loaded here.
+  const open = await db.select().from(tasks).where(and(eq(tasks.orgId, orgId), or(inArray(tasks.status, ['done', 'mismatch']), and(eq(tasks.status, 'open'), sql`${tasks.expect}->>'type' = 'shift'`))));
   if (!open.length) return { checked: 0, verified: [], mismatched: [] };
   const loaded = await loadDataset(db, orgId);
   const verified: string[] = [], mismatched: string[] = [];
