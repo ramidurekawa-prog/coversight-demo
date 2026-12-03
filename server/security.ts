@@ -11,6 +11,7 @@ import type { Db } from './db/client';
 import { accounts, memberships, orgSecurity, orgs, passkeys, securityEvents, sessions, ssoProviders, twoFactors, users } from './db/schema';
 import { InputError } from './org';
 import { AuthError, can } from './session';
+import { safeCell } from '../lib/data/csv.js';
 
 type Role = 'owner' | 'gm' | 'admin' | 'floor' | 'accountant' | 'regional';
 const groupWide = (role: string) => can(role, 'group.manage');
@@ -160,7 +161,7 @@ export async function orgSecurityLog(db: Db, v: V, limit = 200) {
   return rows.map((e) => ({ ...eventOut(e), who: names.find((n) => n.id === e.userId)?.name || names.find((n) => n.id === e.userId)?.email || null, ip: e.ip, detail: e.detail }));
 }
 
-const csvCell = (v: unknown) => { const s = v == null ? '' : String(v); return /[",\n]|^[=+\-@]/.test(s) ? `"${(/^[=+\-@]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"` : s; };
+const csvCell = safeCell as (v: unknown) => string;
 export function securityCsv(rows: Awaited<ReturnType<typeof orgSecurityLog>>) {
   return [['time', 'person', 'event', 'method', 'device', 'ip'], ...rows.map((r) => [new Date(r.at).toISOString(), r.who, r.action, r.method, r.device, r.ip])].map((l) => l.map(csvCell).join(',')).join('\n');
 }

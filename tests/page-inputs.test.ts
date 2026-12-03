@@ -11,6 +11,9 @@ import { analyze, attention, checkRows, cleanOpts, commitSummary, currentIds, ex
 import { applyInputs } from '../lib/data/apply.js';
 import { mapColumns } from '../lib/data/ingest.js';
 import { deriveRoom } from '../lib/data/model.js';
+import { safeCell } from '../lib/data/csv.js';
+import { toCsv } from '../lib/data/page/service.js';
+import { readFileSync } from 'node:fs';
 import { SEED } from '../lib/data/seed.js';
 import { freshDb } from './helpers/db';
 
@@ -104,6 +107,20 @@ describe('shared rules', () => {
   it('neutralises formula cells in CSV exports', () => {
     const out = safeCSV(['a', 'b', 'c'], [{ a: '=HYPERLINK("x")', b: '-12.5', c: '@SUM(A1)' }]);
     expect(out.split('\n')[1]).toBe(`"'=HYPERLINK(""x"")",-12.5,'@SUM(A1)`);
+  });
+
+  it('every CSV the app hands out uses the one safe cell (B3.6)', () => {
+    const bad = '=HYPERLINK("x")';
+    const safe = `"'=HYPERLINK(""x"")"`;
+    expect(safeCell(bad)).toBe(safe);
+    expect([safeCell('-12.5'), safeCell(-3), safeCell('+1+1'), safeCell('\tx'), safeCell(null)]).toEqual(['-12.5', '-3', "'+1+1", "'\tx", '']);
+    expect(toCsv([{ note: bad }])).toBe(`note\n${safe}`);
+    // No page or service writes its own cell rule: each one imports this one.
+    for (const f of ['lib/data/page/trends.js', 'lib/data/page/service.js', 'lib/data/page/inputs.js', 'server/security.ts']) {
+      const src = readFileSync(f, 'utf8');
+      expect(src, f).toContain('safeCell');
+      expect(src, f).not.toMatch(/replace\(\/"\/g, '""'\)/);
+    }
   });
 
   it('preview and commit summary come from the same computation', () => {

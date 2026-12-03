@@ -93,7 +93,7 @@ Status: **Fixed** (regression test passes on the branch head), **Open**, **Block
 | F17 | No accountant or regional role; owner or admin approves the package the owner then finalizes | Fixed (roles added; migration `0019` waits on a production deploy) | `tests/roles.test.ts` | B1.3b1 |
 | F18 | Sous checks AI text by matching numbers, not source-linked fact ids | Open | | B8.2 |
 | F19 | Model selection in `select.js` and the benchmark scripts: validation and final evaluation periods to separate | Open (to confirm by trace) | | B8.1 |
-| F20 | `GET /api/billing` writes a draft (a read with a side effect) | Open | | B6.3 |
+| F20 | `GET /api/billing` writes a draft (a read with a side effect) | Fixed | 2026-12-01 (F33) | B6.3 |
 | F21 | Weeks before a real group's own data still hold the sample's values in `history` (only `own` rows are the group's); pages other than proof still read them | Open | | B3.1 |
 | F22 | Any signed-in visitor, a "try the sample" guest included, could queue an email to any outside address from Coversight's own sending address, with no limit (`POST /api/outbox`). No screen sends an address today, so this was reachable only by calling the route directly | Fixed | see log | `tests/mail-guard.test.ts` (6) |
 | F23 | `GET /api/jobs` gave every member, a one-room floor manager included, what each run found (billing totals, other rooms' counts) and the platform-wide cleanup counts | Fixed | see log | `tests/route-matrix.test.ts` "never what it found" |
@@ -229,6 +229,7 @@ Each item: the invariant, where it lives, and the test that closes it.
 - [ ] B3.5 Hydration: outage shows unavailable or the last authorized snapshot with its time; stale data cannot approve. (F15)
   - [x] B3.5a (done 2026-12-01) First load. The browser-only demo is used only when there is no backend: a 404, or the server's own "no database" answer (503 with code `unavailable`), decided by `noBackend()` in `lib/client/backend.js`. Any other failure (500, a bare 503, a dropped connection) marks the load failed, and the shell draws only "We couldn't load your restaurant's data" with Reload: no sidebar, room picker or counts, since those would be the sample's.
   - [x] B3.5b (done 2026-12-01, no migration) A refresh that fails after a good load keeps the last numbers. Before: approving from that old screen went straight to the server. Now `staleRefusal()` in `lib/client/backend.js` holds it in the browser: `createTask` and the `approvals` record refuse, say what time the numbers are from and that nothing was approved, and reload. The server still re-checks price, staffing and send-home approvals. Tests: `tests/backend-fallback.test.js`. Rollback: revert the commit. Not done: only the staffing panel shows the "couldn't refresh" line before a person taps; other pages say it at the moment of the tap. Other saved decisions (fences, plan hours, cleared cards) are not held.
+- [x] B3.6a (done 2026-12-03, no migration) One safe CSV cell (`lib/data/csv.js` `safeCell`): a cell a spreadsheet would run as a formula opens as text. Trends, Service, the Data page template and the sign-in log now use it (Trends and Service had no protection). `tests/page-inputs.test.ts` fails if one of them writes its own rule. Rollback: revert. Still open: the accountant package download (`accountant.jsx`, a held page file) quotes but does not neutralise; Daily keeps its own stricter cell (rounds numbers).
 - [ ] B3.6 Shared validation and bounds for paste, CSV, Excel and extracted rows; formula-injection safe exports.
 
 ### Stage 4. One action workflow and staffing
@@ -262,7 +263,7 @@ Each item: the invariant, where it lives, and the test that closes it.
 
 - [ ] B6.1 Versioned ledger events; credit application table with a unique constraint; balances from one function.
 - [ ] B6.2 Monthly reconciliation with entered P&L totals; frozen package versions; named accountant approval.
-- [ ] B6.3 Separate reads from mutations on billing routes. (F20)
+- [x] B6.3 (done 2026-12-01 with F33) `GET /api/billing` works the month out and stores nothing; drafts are written only by the monthly job, Recalculate and finalize. `tests/billing-credits.test.ts` ('the Billing read route never drafts').
 - [ ] B6.4 Delivery: explicit "uncertain" state and reconcile before retry.
 
 ### Stage 7. Page-by-page acceptance
