@@ -10,10 +10,10 @@ import { securityEvent, type SecurityAction } from './auth-store';
 import type { Db } from './db/client';
 import { accounts, memberships, orgSecurity, orgs, passkeys, securityEvents, sessions, ssoProviders, twoFactors, users } from './db/schema';
 import { InputError } from './org';
-import { AuthError } from './session';
+import { AuthError, can } from './session';
 
 type Role = 'owner' | 'gm' | 'admin' | 'floor' | 'accountant' | 'regional';
-const groupWide = (role: string) => role === 'owner' || role === 'admin';
+const groupWide = (role: string) => can(role, 'group.manage');
 
 /** Changing how an account signs in (yours, or a member's) needs a sign-in or a second step this recent. */
 export const FRESH_MS = 30 * 60e3;
@@ -138,7 +138,7 @@ export async function orgSecurityView(db: Db, v: V) {
   const last = ids.length ? await db.select({ userId: securityEvents.userId, at: sql<Date>`max(${securityEvents.createdAt})` }).from(securityEvents).where(and(inArray(securityEvents.userId, ids), eq(securityEvents.action, 'sign-in'))).groupBy(securityEvents.userId) : [];
   return {
     role: v.role,
-    canEdit: v.role === 'owner' && !v.anonymous,
+    canEdit: can(v.role, 'group.own') && !v.anonymous,
     policy,
     sessionHours: SESSION_HOURS,
     providers,
@@ -178,7 +178,7 @@ const policyBody = z.object({
  * and "company sign-in only" needs a provider whose domain is proved.
  */
 export async function setPolicy(db: Db, v: V, input: unknown, session: SessionFacts & { twoFactorEnabled?: boolean | null }, headers: Headers) {
-  if (v.role !== 'owner' || v.anonymous) throw new AuthError(403, 'Only an owner can change the group’s sign-in rules.');
+  if (!can(v.role, 'group.own') || v.anonymous) throw new AuthError(403, 'Only an owner can change the group’s sign-in rules.');
   const p = policyBody.safeParse(input);
   if (!p.success) throw new InputError(p.error.issues[0]?.message || 'Those settings aren’t valid.');
   const before = await policyFor(db, v.orgId);
@@ -203,7 +203,7 @@ export async function setPolicy(db: Db, v: V, input: unknown, session: SessionFa
  * account this group does not own.
  */
 export async function resetMemberTwoStep(db: Db, v: V, input: unknown, session: SessionFacts, headers: Headers) {
-  if (v.role !== 'owner' || v.anonymous) throw new AuthError(403, 'Only an owner can reset someone’s two-step sign-in.');
+  if (!can(v.role, 'group.own') || v.anonymous) throw new AuthError(403, 'Only an owner can reset someone’s two-step sign-in.');
   const p = z.object({ userId: z.string().min(1).max(100) }).safeParse(input);
   if (!p.success) throw new InputError('Pick a person.');
   if (!isFresh(session)) throw new AuthError(403, 'For your security, sign in again before resetting someone’s two-step sign-in.', 'confirm');

@@ -10,7 +10,7 @@ import { z } from 'zod';
 import type { Db } from './db/client';
 import { auditLog, rooms, toastConnections } from './db/schema';
 import { InputError } from './org';
-import { AuthError, roomLevel, type Viewer } from './session';
+import { AuthError, can, roomLevel, type Viewer } from './session';
 
 const keyBytes = () => {
   const k = process.env.CREDENTIALS_KEY;
@@ -75,7 +75,7 @@ export async function checkToast(raw: unknown, fetchImpl: typeof fetch = fetch) 
 }
 
 export async function connectToast(db: Db, v: Pick<Viewer, 'orgId' | 'userId' | 'role'>, raw: unknown, fetchImpl: typeof fetch = fetch) {
-  if (v.role !== 'owner') throw new AuthError(403, 'Only an owner can connect Toast.');
+  if (!can(v.role, 'group.own')) throw new AuthError(403, 'Only an owner can connect Toast.');
   keyBytes(); // refuse before calling Toast if we can't store the result
   const res = await checkToast(raw, fetchImpl);
   if (!res.ok || !('restaurants' in res)) return { connected: false, check: res };
@@ -110,7 +110,7 @@ export async function recheckToast(db: Db, v: Pick<Viewer, 'orgId' | 'role'>, fe
 }
 
 export async function disconnectToast(db: Db, v: Pick<Viewer, 'orgId' | 'userId' | 'role'>) {
-  if (v.role !== 'owner') throw new AuthError(403, 'Only an owner can disconnect Toast.');
+  if (!can(v.role, 'group.own')) throw new AuthError(403, 'Only an owner can disconnect Toast.');
   await db.delete(toastConnections).where(eq(toastConnections.orgId, v.orgId));
   await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'toast.disconnected', detail: {} });
 }

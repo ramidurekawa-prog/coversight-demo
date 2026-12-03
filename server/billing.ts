@@ -14,7 +14,7 @@ import type { Db } from './db/client';
 import { actions, auditLog, invoices, memberships, orgs, rooms, testWindows, users } from './db/schema';
 import { notify } from './notify';
 import { InputError } from './org';
-import { AuthError, type Viewer } from './session';
+import { AuthError, can, type Viewer } from './session';
 
 type Pricing = { perRoomMonthlyCents: number; feePct: number };
 type Accrual = { windowId: string; period: string; days: number; from: number; to: number; cents: number; feePct?: number };
@@ -206,7 +206,7 @@ export async function deliverInvoices(db: Db, { fetchImpl = fetch, now = new Dat
 
 /** An owner's Retry after a delivery stopped: queue it again now. */
 export async function retryDelivery(db: Db, v: Pick<Viewer, 'orgId' | 'userId' | 'role'>, period: unknown, { fetchImpl = fetch, now = new Date() }: { fetchImpl?: typeof fetch; now?: Date } = {}) {
-  if (v.role !== 'owner') throw new AuthError(403, 'Only an owner can retry an invoice.');
+  if (!can(v.role, 'group.own')) throw new AuthError(403, 'Only an owner can retry an invoice.');
   if (!isPeriod(period)) throw new InputError('period must be YYYY-MM');
   if (!process.env.STRIPE_SECRET_KEY) throw new InputError('Stripe isn’t connected.');
   const [inv] = await db.update(invoices).set({ delivery: 'pending', deliveryAttempts: 0, nextDeliveryAt: null })
@@ -224,7 +224,7 @@ export async function retryDelivery(db: Db, v: Pick<Viewer, 'orgId' | 'userId' |
  * together, then one delivery attempt runs.
  */
 export async function finalizeInvoice(db: Db, v: Pick<Viewer, 'orgId' | 'userId' | 'role'>, period: unknown, { fetchImpl = fetch, now = new Date() }: { fetchImpl?: typeof fetch; now?: Date } = {}) {
-  if (v.role !== 'owner') throw new AuthError(403, 'Only an owner can finalize an invoice.');
+  if (!can(v.role, 'group.own')) throw new AuthError(403, 'Only an owner can finalize an invoice.');
   if (!isPeriod(period)) throw new InputError('period must be YYYY-MM');
   const [org] = await db.select({ sample: orgs.sample }).from(orgs).where(eq(orgs.id, v.orgId));
   // A sample copy is never sent anywhere: it finalizes here and stays here.

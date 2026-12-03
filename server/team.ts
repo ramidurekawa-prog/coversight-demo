@@ -14,11 +14,11 @@ import {
 } from './db/schema';
 import { notify } from './notify';
 import { InputError } from './org';
-import { AuthError, allRooms, roomLevel, roleName, type Viewer } from './session';
+import { AuthError, can, allRooms, roomLevel, roleName, type Viewer } from './session';
 
 type V = Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>;
 const manage = (v: V) => { if (roomLevel(v.role)) throw new AuthError(403, 'Only an owner or admin can manage the team.'); };
-const ownerOnly = (v: V) => { if (v.role !== 'owner') throw new AuthError(403, 'Only an owner can do this.'); };
+const ownerOnly = (v: V) => { if (!can(v.role, 'group.own')) throw new AuthError(403, 'Only an owner can do this.'); };
 const hash = (t: string) => createHash('sha256').update(t).digest('hex');
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) || 'room';
 
@@ -121,7 +121,7 @@ export async function createInvite(db: Db, v: V, input: unknown) {
   manage(v);
   const p = roleBody.extend({ email: z.string().trim().email().max(200).nullable().optional() }).safeParse(input);
   if (!p.success) throw new InputError(`invalid invite: ${p.error.issues[0]?.path.join('.')} ${p.error.issues[0]?.message}`);
-  if (p.data.role === 'owner' && v.role !== 'owner') throw new AuthError(403, 'Only an owner can invite another owner.');
+  if (p.data.role === 'owner' && !can(v.role, 'group.own')) throw new AuthError(403, 'Only an owner can invite another owner.');
   // Owners, admins and accountants see money and billing: their invite is bound to one address, and only that verified address can accept it.
   if (allRooms(p.data.role) && !p.data.email) throw new InputError(`An ${p.data.role === 'accountant' ? 'accountant' : 'owner or admin'} invite needs the person’s email, so only they can accept it.`);
   const roomList = await checkRooms(db, v.orgId, p.data.role, p.data.rooms);
@@ -217,7 +217,7 @@ export async function updateMember(db: Db, v: V, userId: string, input: unknown)
     manage(actor);
     const [m] = await tx.select().from(memberships).where(and(eq(memberships.orgId, v.orgId), eq(memberships.userId, userId)));
     if (!m) throw new InputError('not a member of this group');
-    if ((m.role === 'owner' || p.data.role === 'owner') && actor.role !== 'owner') throw new AuthError(403, 'Only an owner can change an owner.');
+    if ((m.role === 'owner' || p.data.role === 'owner') && !can(actor.role, 'group.own')) throw new AuthError(403, 'Only an owner can change an owner.');
     if (m.role === 'owner' && p.data.role !== 'owner' && !(await ownersLeft(tx, v.orgId, userId))) throw new InputError('A group needs at least one owner.');
     const roomList = await checkRooms(tx, v.orgId, p.data.role, p.data.rooms);
     await tx.update(memberships).set({ role: p.data.role, rooms: roomList }).where(and(eq(memberships.orgId, v.orgId), eq(memberships.userId, userId)));
@@ -231,7 +231,7 @@ export async function removeMember(db: Db, v: V, userId: string) {
     if (userId !== v.userId) manage(actor);
     const [m] = await tx.select().from(memberships).where(and(eq(memberships.orgId, v.orgId), eq(memberships.userId, userId)));
     if (!m) throw new InputError('not a member of this group');
-    if (m.role === 'owner' && actor.role !== 'owner') throw new AuthError(403, 'Only an owner can remove an owner.');
+    if (m.role === 'owner' && !can(actor.role, 'group.own')) throw new AuthError(403, 'Only an owner can remove an owner.');
     if (m.role === 'owner' && !(await ownersLeft(tx, v.orgId, userId))) throw new InputError('A group needs at least one owner. Delete the group instead.');
     await tx.delete(memberships).where(and(eq(memberships.orgId, v.orgId), eq(memberships.userId, userId)));
     await tx.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'member.removed', detail: { userId } });

@@ -5,7 +5,7 @@
 import { getAuth } from '../../../../server/auth';
 import { getDb } from '../../../../server/db/client';
 import { orgSecurityLog, orgSecurityView, resetMemberTwoStep, securityCsv, setPolicy } from '../../../../server/security';
-import { AuthError, errorResponse, groupWide, viewerFor } from '../../../../server/session';
+import { AuthError, can, errorResponse, groupWide, viewerFor } from '../../../../server/session';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,7 +29,7 @@ export async function PUT(req: Request) {
   try {
     const db = getDb();
     const v = await viewerFor(req.headers, db);
-    if (v.role !== 'owner') throw new AuthError(403, 'Only an owner can change the group’s sign-in rules.');
+    if (!can(v.role, 'group.own')) throw new AuthError(403, 'Only an owner can change the group’s sign-in rules.');
     const session = await getAuth().api.getSession({ headers: req.headers });
     if (!session) throw new AuthError(401, 'Sign in first.');
     const facts = { ...(session.session as unknown as { createdAt: Date; authMethod?: string | null; twoStepAt?: Date | null }), twoFactorEnabled: (session.user as { twoFactorEnabled?: boolean | null }).twoFactorEnabled };
@@ -43,7 +43,7 @@ export async function POST(req: Request) {
   try {
     const db = getDb();
     const v = await viewerFor(req.headers, db);
-    if (v.role !== 'owner') throw new AuthError(403, 'Only an owner can reset someone’s two-step sign-in.');
+    if (!can(v.role, 'group.own')) throw new AuthError(403, 'Only an owner can reset someone’s two-step sign-in.');
     const session = await getAuth().api.getSession({ headers: req.headers });
     if (!session) throw new AuthError(401, 'Sign in first.');
     const b = (await req.json().catch(() => null)) as { action?: string } | null;

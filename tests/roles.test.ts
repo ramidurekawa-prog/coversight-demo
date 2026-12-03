@@ -56,6 +56,17 @@ describe('the list of roles', () => {
     expect(ROLES.filter((r: string) => groupWide(r))).toEqual(['owner', 'admin']);
   });
 
+  it('keeps the owner-only things with the owner, checked from the list (B1.3b2)', async () => {
+    expect(ROLES.filter((r: string) => can(r, 'group.own'))).toEqual(['owner']);
+    // No server file or route decides "is this person an owner?" for itself any more. What may stay is a
+    // question about the member being acted on (m.role), and the owner's way in past company sign-in.
+    const { readdirSync } = await import('node:fs');
+    const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(`${dir}/${e.name}`) : /\.tsx?$/.test(e.name) ? [`${dir}/${e.name}`] : []));
+    const typed = [...files('server'), ...files('app/api')].flatMap((f) => readFileSync(f, 'utf8').split('\n')
+      .filter((line) => /\b(v|actor|viewer)\.role\s*[!=]==\s*'(owner|admin)'/.test(line)).map((line) => `${f}: ${line.trim()}`));
+    expect(typed).toEqual([]);
+  });
+
   it('gives a regional manager exactly what a GM has', () => {
     for (const p of Object.keys(PERMISSIONS)) expect(can('regional', p), p).toBe(can('gm', p));
     expect(needsRooms('regional')).toBe(true);

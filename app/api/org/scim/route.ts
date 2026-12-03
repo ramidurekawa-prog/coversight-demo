@@ -5,7 +5,7 @@ import { getAuth } from '../../../../server/auth';
 import { getDb } from '../../../../server/db/client';
 import { InputError } from '../../../../server/org';
 import { scimNewToken, scimOff, scimStatus } from '../../../../server/scim';
-import { AuthError, errorResponse, viewerFor } from '../../../../server/session';
+import { AuthError, can, errorResponse, viewerFor } from '../../../../server/session';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,7 +25,7 @@ export async function POST(req: Request) {
   try {
     const db = getDb();
     const v = await viewerFor(req.headers, db);
-    if (v.role !== 'owner') throw new AuthError(403, 'Only an owner can set up automatic adding and removing of people.');
+    if (!can(v.role, 'group.own')) throw new AuthError(403, 'Only an owner can set up automatic adding and removing of people.');
     const b = (await req.json().catch(() => null)) as { action?: string } | null;
     if (b?.action === 'off') return Response.json(await scimOff(db, v, req.headers, base()));
     if (b?.action === 'new-secret') {
