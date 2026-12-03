@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import { GROUP_HEADER, lateResponse, noBackend, staleRefusal } from '../lib/client/backend.js';
+import { GROUP_HEADER, HELD_WHEN_STALE, heldWhenStale, lateResponse, noBackend, staleRefusal } from '../lib/client/backend.js';
 
 describe('when the first load fails', () => {
   it('falls back to the browser demo only when there is no backend', () => {
@@ -86,10 +86,13 @@ describe('a screen whose refresh failed', () => {
     expect(create.slice(gate, send)).toMatch(/return Promise\.resolve\(null\)/);
     // The approvals record is held the same way, before the screen or the server hears of it.
     const act = src.slice(src.indexOf('act(key, value'), src.indexOf('createTask(approvalId'));
-    const held = act.indexOf('staleRefusal(state.refresh)');
+    const held = act.indexOf('staleRefusal(state.refresh, held)');
     expect(held).toBeGreaterThan(-1);
     expect(act.indexOf('state.actions[room]')).toBeGreaterThan(held);
-    expect(act.slice(0, held)).toMatch(/key === 'approvals'/);
+    // (2026-12-03, B3.5c: the gate was `key === 'approvals'`; it now covers every held key, approvals among them.)
+    expect(act.slice(0, held)).toMatch(/const held = heldWhenStale\(key\);\s+if \(held && state\.mode === 'server'\)/);
+    expect(act.slice(held, act.indexOf('state.actions[room]'))).toMatch(/return false;/);
+    expect(heldWhenStale('approvals')).toBe('approve');
     // The shell must not say "approved" or open a task after a refusal.
     const shell = readFileSync(new URL('../components/screens/../shell.jsx', import.meta.url), 'utf8');
     const confirm = shell.slice(shell.indexOf('onConfirm={(id) => {'));
@@ -98,6 +101,37 @@ describe('a screen whose refresh failed', () => {
     // And the approval sheet closes instead of showing its "approved" step.
     const core = readFileSync(new URL('../components/screens/core.jsx', import.meta.url), 'utf8');
     expect(core).toMatch(/if \(onConfirm && onConfirm\(id\) === false\) \{ onClose\(\); return; \} setStep\("done"\);/);
+  });
+});
+
+describe('decisions held while the last refresh failed (B3.5c)', () => {
+  const actions = readFileSync(new URL('../server/actions.ts', import.meta.url), 'utf8');
+  const engineSrc = readFileSync(new URL('../components/engine.js', import.meta.url), 'utf8');
+
+  it('holds approvals and rule changes, and words each refusal for what was tried', () => {
+    expect(Object.keys(HELD_WHEN_STALE).sort()).toEqual(['approvals', 'autonomy', 'billing', 'fences', 'pricing']);
+    const refresh = { failedAt: Date.now(), syncedAt: null };
+    for (const key of ['approvals', 'billing']) expect(staleRefusal(refresh, heldWhenStale(key)), key).toMatch(/Nothing was approved/);
+    for (const key of ['autonomy', 'pricing', 'fences']) expect(staleRefusal(refresh, heldWhenStale(key)), key).toMatch(/Nothing was saved/);
+    expect(staleRefusal(refresh, 'test')).toMatch(/No test was started/);
+    expect(staleRefusal({ failedAt: null, syncedAt: Date.now() }, 'save')).toBeNull();
+  });
+
+  it('does not hold notes, layouts or typed entries: an outage must not lose typing', () => {
+    for (const key of ['sous.notes', 'today.layout', 'trends.notes', 'labour.entries', 'forecast.signals', 'queue', 'toString', 'constructor', '']) expect(heldWhenStale(key), key).toBeNull();
+  });
+
+  it('every held key is a real saved-decision key on the server', () => {
+    for (const key of Object.keys(HELD_WHEN_STALE)) expect(actions, key).toMatch(new RegExp(`\\n  '?${key.replace('.', '\\.')}'?: \\{`));
+  });
+
+  it('a test is not started from an old screen: the gate comes before the request', () => {
+    const start = engineSrc.slice(engineSrc.indexOf('startWindow(lever'), engineSrc.indexOf('stopWindow(id)'));
+    const gate = start.indexOf("staleRefusal(state.refresh, 'test')");
+    const send = start.indexOf("api('/api/windows'");
+    expect(gate).toBeGreaterThan(-1);
+    expect(send).toBeGreaterThan(gate);
+    expect(start.slice(gate, send)).toMatch(/return Promise\.resolve\(\{ ok: false, error: stale \}\)/);
   });
 });
 

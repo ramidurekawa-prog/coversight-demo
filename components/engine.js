@@ -1,6 +1,6 @@
 'use client';
 
-import { GROUP_HEADER, lateResponse, noBackend, staleRefusal } from '../lib/client/backend.js';
+import { GROUP_HEADER, heldWhenStale, lateResponse, noBackend, staleRefusal } from '../lib/client/backend.js';
 import { claimStorage, clearTenantStorage, OWNER_KEY, ownerOf } from '../lib/client/tenant-storage.js';
 import { taskMove } from '../lib/data/task-state.js';
 import * as React from 'react';
@@ -283,9 +283,10 @@ export const engine = {
    * refused write rolls back to the last saved value with a notice. Doesn't
    * re-derive figures, so screens keep their local state. */
   act(key, value, { room = state.room, summary = '' } = {}) {
-    /* An approval from a screen whose refresh failed is not recorded: reload first, approve what is true now. */
-    if (key === 'approvals' && state.mode === 'server') {
-      const stale = staleRefusal(state.refresh);
+    /* An approval or a rule change from a screen whose refresh failed is not recorded: reload first, decide on what is true now. */
+    const held = heldWhenStale(key);
+    if (held && state.mode === 'server') {
+      const stale = staleRefusal(state.refresh, held);
       if (stale) { state = { ...state, notice: stale }; emit(); void engine.hydrate(); return false; }
     }
     const slot = `${room}/${key}`;
@@ -369,6 +370,9 @@ export const engine = {
   /** Start a 28-day test on a lever in a room. Resolves to { ok, error? }. */
   startWindow(lever, { roomId = state.room, dish } = {}) {
     if (state.mode !== 'server') return Promise.resolve({ ok: false, error: 'Tests need the server; this preview runs in your browser only.' });
+    /* A test is started on the numbers in view: not from a screen whose refresh failed. */
+    const stale = staleRefusal(state.refresh, 'test');
+    if (stale) { void engine.hydrate(); return Promise.resolve({ ok: false, error: stale }); }
     return api('/api/windows', { method: 'POST', body: JSON.stringify({ roomId, lever, dish }) })
       .then((b) => { state = { ...state, windows: b.windows }; emit(); return { ok: true, window: b.window }; })
       .catch((err) => ({ ok: false, error: err.message }));
