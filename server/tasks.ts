@@ -8,6 +8,9 @@ import { approvalFor } from '../lib/agents/crew.js';
 import { deriveRoom } from '../lib/data/model.js';
 import { checkExpect, expectFor, markupTask, stepsFor, VOID_TASK } from '../lib/data/writebacks.js';
 import { MARKUP, markupOffered } from '../lib/data/page/channels.js';
+import { kitchenPage } from '../lib/data/page/kitchen.js';
+import { tablesModel, tablesMove } from '../lib/data/page/throughput.js';
+import { DEFAULT_TZ, localDay, todayCards } from '../lib/data/page/today.js';
 import { shiftCheck, staffingOutcome } from '../lib/data/page/staffing.js';
 import type { Db } from './db/client';
 import { actions, auditLog, rooms, tasks } from './db/schema';
@@ -131,6 +134,51 @@ async function refuseVoidRule(db: Db, orgId: string, roomId: string, approvalId:
   return { title: text.title, system: text.system, diff: [...text.diff, ...plainNotes(diff, [text.title, ...text.diff.map((r) => r[0])])] };
 }
 
+type Move = { title: string; system: string; diff: [string, string, string][] };
+const GONE = 'That is no longer what this room’s data calls for. Reload for the latest.';
+
+/**
+ * The three approvals a page builds from the room's own figures: the kitchen's weekend trial
+ * (`kitchen:…`), the Tables hold (`throughput:hold:…`) and a Today card that becomes steps in
+ * another system (`today:<card>`). Each is rebuilt here by the same code the page runs, on the data
+ * and saved floor the server holds. The id carries the day and hours, so an id the server would not
+ * build now (the data moved on, or the id was made up) is refused; the title and steps are the
+ * server's, and of what the browser sent only a figure-free note is kept.
+ */
+async function refusePageMove(db: Db, orgId: string, roomId: string, approvalId: string, diff: [string, string, string][], now = new Date()): Promise<Move | null> {
+  const family = /^(kitchen|throughput:hold|today):/.exec(approvalId)?.[1];
+  if (!family) return null;
+  const loaded = await loadDataset(db, orgId);
+  const room = loaded?.ds.rooms[roomId];
+  if (!room) throw new InputError(`no room '${roomId}' in this org`);
+  const d = deriveRoom(loaded!.ds, roomId);
+  const latest = async (key: string) => {
+    const [r] = await db.select({ value: actions.value }).from(actions)
+      .where(and(eq(actions.orgId, orgId), eq(actions.roomId, roomId), eq(actions.key, key))).orderBy(desc(actions.at), desc(actions.id)).limit(1);
+    return r?.value ?? null;
+  };
+  let move: Move | null = null;
+  if (family === 'kitchen') {
+    const feed = (d.feeds as { name: string; state: string }[]).find((f) => f.name === 'Kitchen display') ?? null;
+    const p = kitchenPage(d.room, { proofs: d.proofs, feed, roomId }) as { locked: boolean; move?: { id: string; title: string; task: { system: string; diff: [string, string, string][] } } | null };
+    if (p.locked) throw new InputError('Kitchen times aren’t connected for this room, so there is no trial to add yet.');
+    if (p.move?.id === approvalId) move = { title: p.move.title, system: p.move.task.system, diff: p.move.task.diff };
+  } else if (family === 'throughput:hold') {
+    const [floor, waits] = (await Promise.all([latest('throughput.floor'), latest('throughput.waits')])) as [any[] | null, any[] | null];
+    const v = floor?.length || waits?.length ? tablesModel(d.room, { floor: floor ?? [], waits: waits ?? [] }) : d.tables;
+    const m = tablesMove(v) as { id: string; title: string; diff: [string, string, string][] } | null;
+    if (m?.id === approvalId) move = { title: m.title, system: 'The floor', diff: m.diff };
+  } else {
+    const dismissed = ((await latest('findings')) ?? {}) as Record<string, string>;
+    const cards = todayCards(d, { today: localDay(now, d.room.tz || DEFAULT_TZ), dismissed }) as { id: string; title: string; blocked?: string | null; task?: { system: string; diff: [string, string, string][] } }[];
+    const c = cards.find((x) => `today:${x.id}` === approvalId && x.task);
+    if (c?.blocked) throw new InputError(c.blocked);
+    if (c) move = { title: c.title, system: c.task!.system, diff: c.task!.diff };
+  }
+  if (!move) throw new InputError(GONE);
+  return { ...move, diff: [...move.diff, ...plainNotes(diff, [move.title, ...move.diff.map((r) => r[0])])] };
+}
+
 const usd = (n: number) => `$${n.toFixed(2)}`;
 /**
  * What a price task tells the person to do is written here, from the price on file and the price in the
@@ -157,6 +205,8 @@ type CreateOpts = { now?: Date; fetchImpl?: typeof fetch; checked?: boolean };
  *    data); one server text each, shared with Lever Check.
  *  - agent:<id>, lever:<id>, menu:<id>  refuseFinding (the finding still stands in the room's data and is not
  *    held); the title and first step are the server's finding.
+ *  - kitchen:…, throughput:hold:…, today:<card>  refusePageMove (the page's own move, rebuilt on the
+ *    server's data; the id must be the one the server would build now).
  * `checked` is for a caller that has just run the same check (approveCut).
  */
 export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts = {}) {
@@ -204,6 +254,8 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
     if (finding) ({ title, system, diff } = finding);
     const rule = (await refuseMarkup(t, v.orgId, roomId, approvalId, diff)) ?? (await refuseVoidRule(t, v.orgId, roomId, approvalId, diff));
     if (rule) ({ title, system, diff } = rule);
+    const move = await refusePageMove(t, v.orgId, roomId, approvalId, diff);
+    if (move) ({ title, system, diff } = move);
     const [row] = await t.insert(tasks).values({ orgId: v.orgId, roomId, approvalId, title, system, steps: stepsFor(system, diff), expect: expectFor(approvalId), createdBy: v.userId, evidence }).returning();
     await t.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'task.created', detail: { id: row!.id, roomId, approvalId, ...(evidence ? { evidence: true, version: (evidence as { version?: string }).version } : {}) } });
     return row!;

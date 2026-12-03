@@ -39,6 +39,38 @@ describe('guided write-back tasks', () => {
     ]);
   });
 
+  it('the kitchen trial, the tables hold and Today’s overtime task are rebuilt on the server (B4.3b3)', async () => {
+    const sent = { system: 'Anywhere', title: 'Save $9,999 tonight', diff: [['Tickets', '30 min', '$9,999'], ['Tell the team', '', 'At line-up']] };
+    const made = async (roomId: string, approvalId: string) => createTask(db, owner(), { ...sent, roomId, approvalId });
+    // Each id is the one the page builds from the sample; the task's words are the server's.
+    const k = await made('oakland', 'kitchen:oakland:grill:frisat:19-20');
+    expect([k.system, k.title]).toEqual(['Kitchen display', expect.stringMatching(/^Take load off the grill, Friday and Saturday/)]);
+    const h = await made('oakland', 'throughput:hold:Fri:19-20');
+    expect([h.system, h.title]).toEqual(['The floor', expect.stringMatching(/^Turn tables in \d+ minutes on Friday/)]);
+    const o = await made('oakland', 'today:ot');
+    expect(o.system).toBe('7shifts');
+    expect(o.steps.some((x) => x.includes('Move 4 hours to Luis'))).toBe(true);
+    for (const t of [k, h, o]) {
+      expect(JSON.stringify([t.title, t.steps])).not.toMatch(/9,999|Anywhere/);
+      expect(t.steps).toContain('Tell the team: set to “At line-up”');
+    }
+    // Another room's hours, a made-up id, a card that is not a task and a room with nothing to change are refused.
+    await expect(made('oakland', 'throughput:hold:Fri:19-21')).rejects.toThrow(/no longer what this room/);
+    await expect(made('oakland', 'kitchen:oakland:grill:frisat:17-22')).rejects.toThrow(/no longer what this room/);
+    await expect(made('walnut', 'kitchen:walnut:grill:frisat:19-20')).rejects.toThrow(/no longer what this room/);
+    await expect(made('oakland', 'today:cut')).rejects.toThrow(/no longer what this room/);
+    await expect(made('oakland', 'today:made-up')).rejects.toThrow(/no longer what this room/);
+    expect((await listTasks(db, orgId)).length).toBe(3);
+    // A group on its own data, with nothing entered, has none of the three.
+    await db.insert(users).values({ id: 'u2', name: 'V', email: 'v@x.co' });
+    const own = await createOwnOrg(db, 'u2', { name: 'Harbor', rooms: [{ name: 'Harbor Grill', seats: 60 }] }, { blank: true });
+    const r = (await db.select({ id: rooms.id }).from(rooms).where(eq(rooms.orgId, own.id))).find((x) => x.id !== 'all');
+    const me = { orgId: own.id, userId: 'u2', role: 'owner' as const, rooms: null };
+    for (const approvalId of ['kitchen:x:grill:frisat:19-20', 'throughput:hold:Fri:19-20', 'today:ot']) {
+      await expect(createTask(db, me, { ...sent, roomId: r!.id, approvalId })).rejects.toThrow(/no longer what this room|aren’t connected/);
+    }
+  });
+
   it('a finding approval is checked against the room’s data and written by the server (B4.3b)', async () => {
     const sent = { roomId: 'oakland', system: 'Anywhere', title: 'Cut every Saturday shift and save $9,999', diff: [['Saturday', '$0', '$9,999'], ['Tell the team', 'No', 'At line-up']] };
     for (const approvalId of ['lever:satpeak', 'agent:ot']) {
