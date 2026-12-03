@@ -5,6 +5,8 @@ import { Icon, Button } from '../../kit';
 import { useCv, cvMoney, Pill, Callout, PageHead } from '../core';
 import { useEngine, useSaved } from '../../engine';
 import { GmBonus } from '../brain-ui';
+import { CV_DS } from '../core';
+import { samplePackage, sampleInvoices } from '../../../lib/data/sample-close.js';
 
 /* ================================================================ Billing */
 const $c = (c) => cvMoney(c / 100, { cents: true });
@@ -118,31 +120,37 @@ function CvBilling() {
 }
 
 function CvBillingSample() {
-  const fee = 0.15;
-  const months = [["July", 430], ["August", 867], ["September", 1863]];
-  const sub = 349 * 3;
-  const sept = 1863;
+  /* Computed from the sample's packets and its September books (lib/data/sample-close.js), at the standard pricing. */
+  const inv = sampleInvoices(CV_DS, ['2026-07', '2026-08', '2026-09']);
+  const months = inv.map((m) => [monthName(m.period).split(' ')[0], m.reconciled]);
+  const cur = inv[inv.length - 1];
+  const fee = cur.feePct / 100;
+  const sub = cur.sub;
+  const sept = cur.reconciled;
   const total = sub + sept * fee;
+  const pk = samplePackage(CV_DS, '2026-09');
+  const back = pk.reversed[0];
+  const behind = inv.filter((m) => m.kept < 0).map((m) => monthName(m.period).split(' ')[0]);
   return (
     <div className="cv-page">
       <PageHead over="Billing · Rosewood Restaurant Group" q={sept - total >= 0 ? <>September: you came out <span className="cv-up">{cvMoney(sept - total, { cents: true })} ahead</span></> : "What did we charge, and on what?"}
         sub="The fee is charged on reconciled savings: the lesser of our measured lower bound and what your books show. Never on an estimate, never on a point estimate." />
-      <Callout tone="warn" icon="FlaskConical">The sample group&apos;s billing story: $349 per room per month, plus 15% of reconciled savings. Your own group&apos;s invoices are computed from its own verified tests.</Callout>
+      <Callout tone="warn" icon="FlaskConical">The sample group&apos;s billing story: {cvMoney(cur.perRoom)} per room per month, plus {cur.feePct}% of reconciled savings. Your own group&apos;s invoices are computed from its own verified tests.</Callout>
       <div className="cv-grid g-hero">
         <section className="cv-card">
-          <div className="cv-card-head"><span className="cv-h4">September invoice</span><Pill tone="good" icon="BadgeCheck">Package approved Oct 27</Pill></div>
+          <div className="cv-card-head"><span className="cv-h4">September invoice</span>{pk.approvedOn && <Pill tone="good" icon="BadgeCheck">Package approved {new Date(`${pk.approvedOn}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}</Pill>}</div>
           <div className="cv-diff">
             <div className="r h" style={{ gridTemplateColumns: "minmax(0, 1fr) 140px" }}><span>Line</span><span style={{ textAlign: "right" }}>Amount</span></div>
-            {[["Subscription, 3 rooms × $349", sub], [`Performance fee, 15% × $${sept.toLocaleString()} reconciled`, sept * fee], ["Credits", 0]].map(([k, v]) => (
+            {[[`Subscription, ${cur.rooms} rooms × ${cvMoney(cur.perRoom)}`, sub], [`Performance fee, ${cur.feePct}% × ${cvMoney(sept)} reconciled`, sept * fee], ["Credits", 0]].map(([k, v]) => (
               <div key={k} className="r" style={{ gridTemplateColumns: "minmax(0, 1fr) 140px" }}><span>{k}</span><span className="now" style={{ textAlign: "right" }}>{cvMoney(v, { cents: true })}</span></div>
             ))}
             <div className="r" style={{ gridTemplateColumns: "minmax(0, 1fr) 140px", background: "var(--surface-sunken)" }}><span style={{ fontWeight: 700 }}>Total</span><span className="now" style={{ textAlign: "right" }}>{cvMoney(total, { cents: true })}</span></div>
           </div>
-          <span className="cv-small cv-muted">Reconciled savings ($1,863) minus everything billed ({cvMoney(total, { cents: true })}) leaves you {cvMoney(sept - total, { cents: true })} ahead this month.</span>
+          <span className="cv-small cv-muted">Reconciled savings ({cvMoney(sept)}) minus everything billed ({cvMoney(total, { cents: true })}) leaves you {cvMoney(sept - total, { cents: true })} ahead this month.</span>
         </section>
         <section className="cv-card">
           <span className="cv-h4">Credits and reversals</span>
-          <Callout icon="Undo2">Berkeley's Friday server cut was reversed on Aug 24, before August was invoiced. Its $555 was removed first, so no fee was ever charged on it.</Callout>
+          {back && <Callout icon="Undo2">{back.room}&apos;s {back.claim.charAt(0).toLowerCase() + back.claim.slice(1)} was {back.held.replace(/^Reversed/, 'reversed on')}, before that month was invoiced. Its {cvMoney(back.removed)} was removed first, so no fee was ever charged on it.</Callout>}
           <span className="cv-small cv-muted">If a reversal lands after we've invoiced, the fee on it comes back as a credit on the next invoice, with the reason.</span>
         </section>
       </div>
@@ -159,7 +167,7 @@ function CvBillingSample() {
         </div>
       </section>
       <GmBonus />
-      <Callout icon="Info">July and August cost more than they saved. That's the first six weeks: tests take time to close. The coverage turned positive in September, when two changes were reconciled.</Callout>
+      {behind.length > 0 && <Callout icon="Info">{behind.join(' and ')} cost more than {behind.length === 1 ? 'it' : 'they'} saved: tests take time to close. {cur.kept >= 0 ? `The coverage turned positive in ${monthName(cur.period).split(' ')[0]}, when ${pk.rows.filter((r) => r.rec > 0).length} changes were reconciled.` : ''}</Callout>}
     </div>
   );
 }

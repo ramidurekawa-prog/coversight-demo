@@ -178,7 +178,7 @@ describe('Labor on a room with typed guests by hour', () => {
     const sample = deriveRoom(buildSeed(), 'oakland').room;
     expect(sample.serviceOwn).toBeUndefined();
     const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((x) => tonightPlan(sample, x)).filter(Boolean);
-    for (const p of days) expect(p.wage).toBe(sample.levers?.wage ?? 18);
+    for (const p of days) expect(p.wage).toBe(sample.levers?.serverWage ?? null);
   });
 
   it('the page treats a room on its own data as its own, and never as the sample or as Toast', () => {

@@ -273,7 +273,8 @@ describe('Trends: explanations never claim a cause', () => {
     const d = deriveRoom(SEED, 'berkeley');
     const t = trendsFor(d.hist.rows);
     const e = explainSignal(t.signals[0], t, { proofs: d.proofs, candidates: d.candidates });
-    expect(e.finding?.id).toBe('bk-mix');
+    // The largest move on the same lever (the menu mix itself is worth $0 until a menu test reads it).
+    expect(e.finding?.id).toBe('bk-salmon');
     expect(d.candidates.map((c) => c.id)).toContain(e.finding.id);
   });
 

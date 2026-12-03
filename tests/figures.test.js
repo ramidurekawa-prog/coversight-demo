@@ -37,10 +37,10 @@ describe('Oakland headline figures', () => {
     expect(used).toBeLessThanOrEqual(2);
   });
 
-  // $991 since packaging is costed supply by supply (Sales channels): the delivery markup's midpoint moved $2.
-  test('exposure sums non-prevented candidates (12 candidates, $991/wk)', () => {
+  // $924: the sample's past weeks read from the schedule Labor shows (the Wednesday trim on its spare 4–6 pm, $29), and packaging costed supply by supply (Sales channels: the delivery markup's midpoint moved $2).
+  test('exposure sums non-prevented candidates (12 candidates, $924/wk)', () => {
     expect(C.cvPlanCandidates()).toHaveLength(12);
-    expect(Math.round(C.CV_EXPOSURE)).toBe(991);
+    expect(Math.round(C.CV_EXPOSURE)).toBe(924);
     const prevented = C.cvPlanCandidates().filter((c) => c.prevent);
     const all = C.cvPlanCandidates().reduce((s, c) => s + c.value, 0);
     expect(all - C.CV_EXPOSURE).toBeCloseTo(prevented.reduce((s, c) => s + c.value, 0));

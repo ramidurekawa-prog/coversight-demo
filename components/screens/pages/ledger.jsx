@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { Icon, Tabs } from '../../kit';
 import { useEngine } from '../../engine';
-import { bookedBetween, utcDay } from '../../../lib/data/billing';
+import { bookedBetween, utcDay, DEFAULT_PRICING } from '../../../lib/data/billing';
 import { useCv, cvMoney, CV_D, CV_DS, CV_GROUP, CV_ROOM, CV_LOCS, CV_PROOF, Claim, Pill, Callout, PageHead, cvScale } from '../core';
 
 /* ================================================================ Savings ledger */
@@ -128,14 +128,19 @@ function CvLedgerSample() {
   const d = wk / 7;
   const sumDays = (k) => accr.reduce((s2, p) => s2 + (p.bookable / 7) * (p[k] || 0), 0);
   const toDate = sumDays("accrualDays"), oct = sumDays("octDays"), q3 = sumDays("q3Days");
+  const octN = Math.max(0, ...accr.map((p) => p.octDays || 0));
+  const firstSince = [...accr].sort((a, b) => (b.accrualDays || 0) - (a.accrualDays || 0))[0]?.since;
+  const perRoom = DEFAULT_PRICING.perRoomMonthlyCents / 100;
+  const pausedList = ds.flatMap((r) => r.banked.accruing.filter((p) => p.paused).map((p) => ({ p, room: r.profile.short })));
+  const reversedList = ds.flatMap((r) => r.banked.reversed.filter((p) => p.removed).map((p) => ({ p, room: r.profile.short })));
   const name = scope === "all" ? "All three rooms" : CV_ROOM.name;
   const n = ds.reduce((s2, r) => s2 + r.banked.live.length, 0);
   const CAD = {
     day: { fig: cvMoney(Math.round(d)), say: wk ? `Today you banked ${cvMoney(Math.round(d))} from ${n === 1 ? "one change" : `${n} changes`} holding.` : "Nothing accrued today. Nothing here has passed every gate and is holding.", math: "Σ (weekly lower bound ÷ 7) × persistence", note: "An accrual of a rate already proven, not a new measurement." },
     week: { fig: cvMoney(wk), say: `${cvMoney(wk)} this week. Nothing new verified, nothing reversed.`, math: "seven daily accruals + any window that closed this week", note: "The only cadence where a new number can be born." },
-    month: { fig: cvMoney(Math.round(oct)), say: `October so far: ${cvMoney(Math.round(oct))} over 26 days, against $349 a room of subscription.`, math: "Σ of the month's daily accruals, never weekly × 4.33", note: "Months differ in length, and the ledger simply reflects that." },
+    month: { fig: cvMoney(Math.round(oct)), say: `October so far: ${cvMoney(Math.round(oct))} over ${octN} days, against ${cvMoney(perRoom)} a room of subscription.`, math: "Σ of the month's daily accruals, never weekly × 4.33", note: "Months differ in length, and the ledger simply reflects that." },
     quarter: { fig: cvMoney(Math.round(q3)), say: `Q3: ${cvMoney(Math.round(q3))} banked, counted day by day from each change's verification date.`, math: "Σ of each day in Jul–Sep a change was accruing", note: "One re-test per standard per quarter." },
-    year: { fig: cvMoney(Math.round(toDate)), say: `${cvMoney(Math.round(toDate))} since June 22. The first annual reconciliation against your books is in June 2027.`, math: "Σ of days, then checked against the margin your P&L actually shows", note: "If the claim ever exceeds the improvement, it's capped and the gap is shown." },
+    year: { fig: cvMoney(Math.round(toDate)), say: `${cvMoney(Math.round(toDate))}${firstSince ? ` since ${firstSince}` : ''}. The first annual reconciliation against your books is a year after that.`, math: "Σ of days, then checked against the margin your P&L actually shows", note: "If the claim ever exceeds the improvement, it's capped and the gap is shown." },
   };
   const c = CAD[cad];
   return (
@@ -175,8 +180,8 @@ function CvLedgerSample() {
         <div className="cv-legend">
           {(series.length ? series : all).map((s) => <span key={s.key}><i style={s.reversed ? { border: `1.5px dashed ${s.color}`, background: "transparent" } : { background: s.color }} />{s.label}</span>)}
         </div>
-        {(scope === "all" || scope === "walnut") && <Callout tone="warn" icon="PauseCircle">Walnut Creek's comp reset stopped accruing the week of Oct 19. Its control chart is outside the limit, and nothing accrues while a guardrail is amber.</Callout>}
-        {(scope === "all" || scope === "berkeley") && <Callout tone="bad" icon="Undo2">Berkeley's Friday server cut was removed back to Aug 3, the day turn time started to slip, not the day anyone noticed. The $555 left every figure and was credited.</Callout>}
+        {pausedList.map(({ p, room }) => <Callout key={p.id} tone="warn" icon="PauseCircle">{room}&apos;s {p.title.charAt(0).toLowerCase() + p.title.slice(1)} stopped accruing: {p.held.toLowerCase()}. Nothing accrues while a guardrail is amber.</Callout>)}
+        {reversedList.map(({ p, room }) => <Callout key={p.id} tone="bad" icon="Undo2">{room}&apos;s {p.title.charAt(0).toLowerCase() + p.title.slice(1)} was removed back to {p.since}, the day the guardrail started to slip, not the day anyone noticed. The {cvMoney(p.removed)} left every figure and was credited.</Callout>)}
       </section>
       <section className="cv-card">
         <span className="cv-h4">The life of one saved dollar</span>
