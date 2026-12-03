@@ -10,8 +10,9 @@ import { emptyRoom } from '../lib/data/empty.js';
 import { SEED } from '../lib/data/seed.js';
 import type { Db } from './db/client';
 import {
-  actions, auditLog, checkpoints, inputs, invites, invoices, memberships, notifications, orgs, outbox, roomData, rooms, snapshots, tasks, testWindows, users,
+  actions, auditLog, checkpoints, inputs, invites, invoices, memberships, notifications, orgs, outbox, roomData, rooms, sessions, snapshots, tasks, testWindows, users,
 } from './db/schema';
+import { securityEvent } from './auth-store';
 import { notify } from './notify';
 import { InputError } from './org';
 import { AuthError, can, allRooms, roomLevel, roleName, type Viewer } from './session';
@@ -225,6 +226,7 @@ export async function updateMember(db: Db, v: V, userId: string, input: unknown)
   });
 }
 
+/** Take someone out of the group (or leave it yourself). Someone removed by another person is signed out everywhere. */
 export async function removeMember(db: Db, v: V, userId: string) {
   if (userId !== v.userId) manage(v);
   await changingMembers(db, v, async (tx, actor) => {
@@ -235,7 +237,12 @@ export async function removeMember(db: Db, v: V, userId: string) {
     if (m.role === 'owner' && !(await ownersLeft(tx, v.orgId, userId))) throw new InputError('A group needs at least one owner. Delete the group instead.');
     await tx.delete(memberships).where(and(eq(memberships.orgId, v.orgId), eq(memberships.userId, userId)));
     await tx.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'member.removed', detail: { userId } });
+    /* Removed by someone else: every session they have ends in the same transaction (as a removal by the group's
+       identity provider does, server/scim.ts), so no open tab carries on in another group or a new sample.
+       Leaving on your own keeps you signed in. */
+    if (userId !== v.userId) await tx.delete(sessions).where(eq(sessions.userId, userId));
   });
+  if (userId !== v.userId) await securityEvent(db, { userId, orgId: v.orgId, action: 'sessions.revoked', detail: { by: v.userId, reason: 'removed' } });
 }
 
 /* ------------------------------------------------------------------ export / delete */

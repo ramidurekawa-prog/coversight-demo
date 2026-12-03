@@ -7,7 +7,7 @@ import * as core from '../components/screens/core.jsx';
 import { deriveRoom } from '../lib/data/model.js';
 import { getAuth } from '../server/auth';
 import type { Db } from '../server/db/client';
-import { auditLog, inputs, invites, memberships, orgs, outbox, roomData, users } from '../server/db/schema';
+import { auditLog, inputs, invites, memberships, orgs, outbox, roomData, securityEvents, sessions, users } from '../server/db/schema';
 import { loadDataset } from '../server/dataset';
 import { commitInput, createSampleOrg } from '../server/org';
 import { errorResponse, orgCookie, setOrgCookie, viewerAndGate, viewerFor } from '../server/session';
@@ -118,6 +118,38 @@ describe('your own group', () => {
     }
     const other = await createOwnOrg(db, 'u1', group);
     expect((await post(ask(a, a), other.id)).status).toBe(403);
+  });
+
+  it('removing someone ends every session they have and says so in the security log; leaving keeps yours', async () => {
+    const { session, b, zId, ask } = await twoGroups();
+    // A second device, signed in as the same person.
+    await getAuth().api.signInEmail({ body: { email: 'z@example.com', password: 'correct horse battery' }, asResponse: true });
+    expect(await db.select().from(sessions).where(eq(sessions.userId, zId))).toHaveLength(2);
+    expect((await viewerFor(ask(b), db)).orgId).toBe(b);
+    // The owner's own session is not touched by removing someone else.
+    const mine = await getAuth().api.signUpEmail({ body: { email: 'boss@example.com', password: 'correct horse battery', name: 'Boss' }, asResponse: true });
+    const bossId = (await db.select().from(users).where(eq(users.email, 'boss@example.com')))[0]!.id;
+    await db.insert(memberships).values({ orgId, userId: bossId, role: 'owner', rooms: null });
+    const boss = { orgId, userId: bossId, role: 'owner' as const, rooms: null };
+
+    await removeMember(db, boss, zId);
+    expect(await db.select().from(sessions).where(eq(sessions.userId, zId))).toHaveLength(0);
+    await expect(viewerFor(new Headers({ cookie: session }), db)).rejects.toMatchObject({ status: 401 });
+    await expect(viewerFor(ask(b, b), db)).rejects.toMatchObject({ status: 401 });
+    expect(await db.select().from(sessions).where(eq(sessions.userId, bossId))).toHaveLength(1);
+    const log = await db.select().from(securityEvents).where(and(eq(securityEvents.userId, zId), eq(securityEvents.action, 'sessions.revoked')));
+    expect(log).toHaveLength(1);
+    expect(log[0]).toMatchObject({ orgId, detail: { by: bossId, reason: 'removed' } });
+    // Their login stays: they can sign in again, and land in a group of their own.
+    const back = await getAuth().api.signInEmail({ body: { email: 'z@example.com', password: 'correct horse battery' }, asResponse: true });
+    expect((await viewerFor(new Headers({ cookie: back.headers.get('set-cookie')!.split(';')[0]! }), db)).orgId).not.toBe(b);
+
+    // Leaving on your own: out of the group, still signed in.
+    const bossCookie = mine.headers.get('set-cookie')!.split(';')[0]!;
+    await removeMember(db, boss, bossId);
+    expect(await db.select().from(sessions).where(eq(sessions.userId, bossId))).toHaveLength(1);
+    expect((await viewerFor(new Headers({ cookie: bossCookie }), db)).orgId).not.toBe(orgId);
+    expect(await db.select().from(securityEvents).where(and(eq(securityEvents.userId, bossId), eq(securityEvents.action, 'sessions.revoked')))).toHaveLength(0);
   });
 });
 

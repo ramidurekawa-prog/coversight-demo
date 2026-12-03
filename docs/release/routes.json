@@ -705,7 +705,7 @@
       "auth": "session",
       "roles": "any",
       "scope": "group",
-      "note": "Owner or admin; anyone may remove themselves."
+      "note": "Owner or admin; anyone may remove themselves. Someone removed by another person is signed out everywhere; leaving keeps your session."
     },
     {
       "route": "/api/toast",

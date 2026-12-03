@@ -57,6 +57,10 @@ section below adds.
   is accepted only by that verified address, inside the accept transaction;
   the wrong account can switch and reuse the same link. The join runs before
   anything that could make a sample workspace.
+- **Removal:** taking someone out of a group on the Team page ends every
+  session they have, in the same transaction (`removeMember`), as a removal by
+  the group's identity provider does, and writes `sessions.revoked` to the
+  security log. Their login stays. Leaving a group yourself keeps you signed in.
 - **One tab, one group:** a tab tells the server which group it is showing
   (`x-cv-group`, sent by `components/engine.js` on everything after its first
   load). `viewerAndGate` refuses a request for a group the browser has since
