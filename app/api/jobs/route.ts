@@ -1,6 +1,7 @@
 // The System screen: job status for the signed-in org, and "Run now" for owners and admins.
 import { getDb } from '../../../server/db/client';
 import { JOBS, jobStatus, runJob, type JobName } from '../../../server/jobs';
+import { limit, RATE, readJson } from '../../../server/http';
 import { AuthError, roomLevel, errorResponse, viewerFor } from '../../../server/session';
 
 export const dynamic = 'force-dynamic';
@@ -20,8 +21,9 @@ export async function POST(req: Request) {
   try {
     const db = getDb();
     const v = await viewerFor(req.headers, db);
+    await limit(db, 'jobs-run', RATE.run, v);
     if (roomLevel(v.role)) throw new AuthError(403, 'Only an owner or admin can run jobs.');
-    const { job } = ((await req.json().catch(() => ({}))) ?? {}) as { job?: string };
+    const { job } = ((await readJson(req)) ?? {}) as { job?: string };
     if (!job || !(job in JOBS) || job === 'cleanup') return Response.json({ error: 'Pick sync, links, agents, detection, proof, reverify or billing.' }, { status: 400 });
     const [result] = await runJob(db, job as JobName, { orgId: v.orgId, trigger: 'manual' });
     return Response.json({ result, status: await jobStatus(db, v.orgId, v.rooms) });

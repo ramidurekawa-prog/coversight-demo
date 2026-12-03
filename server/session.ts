@@ -110,7 +110,8 @@ export function setOrgCookie(orgId: string | null) {
  * reads; `code` is what code branches on and never changes wording:
  *   unauthenticated 401 · forbidden 403 · invalid_input 400 · conflict 409
  *   (a stale version or a reused attempt id: re-read, then decide) ·
- *   unavailable 503 (retry later) · internal 500 (carries a traceId; the
+ *   too_large 413 (past the route's byte limit) · rate_limited 429 (wait
+ *   Retry-After seconds) · unavailable 503 (retry later) · internal 500 (carries a traceId; the
  *   stack stays in the server log, never in the reply).
  */
 export function errorResponse(err: unknown) {
@@ -118,6 +119,10 @@ export function errorResponse(err: unknown) {
   const e = err as { name?: string; message?: string; detail?: Record<string, unknown> };
   if (e?.name === 'InputError') return Response.json({ error: e.message, code: 'invalid_input' }, { status: 400 });
   if (e?.name === 'ConflictError') return Response.json({ error: e.message, code: 'conflict', ...(e.detail ?? {}) }, { status: 409 });
+  // Past a route's byte limit (server/http.ts): refused before the body is parsed.
+  if (e?.name === 'TooLargeError') return Response.json({ error: 'That is too large to send.', code: 'too_large' }, { status: 413 });
+  // A costly route called too often: the browser is told how many seconds to wait.
+  if (e?.name === 'RateLimitError') return Response.json({ error: 'Too many requests. Try again in a moment.', code: 'rate_limited' }, { status: 429, headers: { 'Retry-After': String(Math.max(1, Math.ceil((err as { retryAfter?: number }).retryAfter ?? 1))) } });
   // No database: a 503 the browser reads as "run the demo locally", not a crash with a stack trace on every request.
   if (e?.name === 'NoDatabaseError') return Response.json({ error: 'No database is connected, so this runs in your browser only.', code: 'unavailable' }, { status: 503 });
   const traceId = crypto.randomUUID();

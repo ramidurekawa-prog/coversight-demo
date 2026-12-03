@@ -2,14 +2,17 @@
 import { getDb } from '../../../../server/db/client';
 import { route } from '../../../../lib/data/sniff.js';
 import { fetchLink } from '../../../../server/links';
+import { limit, RATE, readJson } from '../../../../server/http';
 import { errorResponse, viewerFor } from '../../../../server/session';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: Request) {
   try {
-    await viewerFor(req.headers, getDb());
-    const { url } = ((await req.json().catch(() => ({}))) ?? {}) as { url?: string };
+    const db = getDb();
+    const v = await viewerFor(req.headers, db);
+    await limit(db, 'link-fetch', RATE.fetch, v);
+    const { url } = ((await readJson(req)) ?? {}) as { url?: string };
     const f = await fetchLink(String(url ?? ''));
     // Recognised here, so only tables (not the raw file) go back to the browser.
     const r = route([{ name: f.name, bytes: f.bytes, type: f.type }]);

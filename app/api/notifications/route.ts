@@ -1,6 +1,7 @@
 // The bell: list notifications, or mark some (or 'all') read.
 import { getDb } from '../../../server/db/client';
 import { listNotifications, markRead } from '../../../server/notify';
+import { readJson } from '../../../server/http';
 import { errorResponse, viewerFor } from '../../../server/session';
 
 export const dynamic = 'force-dynamic';
@@ -19,7 +20,7 @@ export async function POST(req: Request) {
   try {
     const db = getDb();
     const v = await viewerFor(req.headers, db);
-    const { ids } = ((await req.json().catch(() => ({}))) ?? {}) as { ids?: unknown };
+    const { ids } = ((await readJson(req)) ?? {}) as { ids?: unknown };
     await markRead(db, v, ids);
     return Response.json(await listNotifications(db, v));
   } catch (err) {
