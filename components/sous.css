@@ -439,3 +439,59 @@ button.cv-ticket-h:focus-visible { outline: none; box-shadow: var(--ring); borde
 .cv-agent-wait { min-height: 62px; gap: 12px; }
 .cv-agent-wait .cv-skel:first-child { width: 36px; height: 36px; flex: none; }
 .cv-agent-wait .cv-skel:last-child { height: 16px; flex: 0 1 420px; }
+
+/* The working session (components/talk.jsx): one ticket, a step trail, one step at a time. No bubbles, no transcript. */
+.cv-talk.drop { border-style: dashed; border-color: var(--primary); }
+.cv-talk .cv-talk-trail { grid-template-columns: repeat(5, minmax(0, 1fr)); margin: 2px 0 0; }
+.cv-talk .cv-talk-trail li, .cv-talk .cv-talk-trail li.on { display: block; padding: 0; margin: 0; border: 0; background: none; box-shadow: none; }
+.cv-talk .cv-talk-trail button { min-height: 44px; padding: 8px 10px; }
+.cv-talk .cv-talk-trail button:disabled { cursor: default; color: var(--fg-3); background: var(--surface-sunken); border-color: transparent; }
+.cv-talk .cv-talk-trail button:focus-visible { outline: none; box-shadow: var(--ring); }
+.cv-talk .cv-talk-trail .ic { width: 24px; height: 24px; }
+.cv-talk .cv-talk-trail .lb { font-size: 13px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv-talk .cv-talk-trail li.clear .st { color: var(--success-600); }
+.cv-talk-q { display: flex; flex-direction: column; gap: 10px; }
+.cv-ticket.answer .a .cv-talk-q .ask { font: 700 17px/1.4 var(--font-sans); color: var(--fg-1); max-width: 60ch; }
+.cv-talk-q .cv-sous-chips.big button { min-height: 44px; }
+/* Every tap target in the working session and on the lane ticket is at least 44px tall (WCAG 2.5.5), the size the trail already uses. */
+.cv-talk .cv-sous-more, .cv-talk .cv-sous-chips button, .cv-talk-opts .cv-sous-more, .cv-ticket-acts .cv-sous-more, .cv-talk-log .cv-sous-more { display: inline-flex; align-items: center; min-height: 44px; }
+.cv-agent.slim { min-height: 44px; }
+.cv-sous-chips button:disabled { opacity: 0.6; cursor: default; }
+.cv-talk-opts { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 12px; }
+.cv-talk-opts > li { display: flex; min-width: 0; }
+.cv-talk-opts .cv-ticket { flex: 1; min-width: 0; padding: 14px 16px 16px; gap: 8px; }
+.cv-talk-opts .cv-ticket.open { border-color: var(--fg-1); }
+.cv-ticket.answer .a .cv-talk-opts p.t { font: 700 17px/1.3 var(--font-sans); }
+.cv-ticket.answer .a .cv-talk-opts p.note, .cv-ticket.answer .a .cv-talk-opts .cv-ticket-why p { font: 500 15px/1.45 var(--font-sans); color: var(--fg-2); }
+.cv-ticket.answer .a .cv-talk-opts .cv-ticket-learned { font: 600 13px/1.45 var(--font-sans); color: var(--fg-2); }
+.cv-talk-pick { display: inline-flex; align-items: center; gap: 6px; font: 700 13px/1.3 var(--font-sans); color: var(--primary-text); }
+.cv-talk-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.cv-talk-draft { display: flex; flex-direction: column; gap: 10px; }
+.cv-talk-draft textarea, .cv-talk-quote textarea { width: 100%; min-height: 120px; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: var(--r-ctl); background: var(--surface); font: 500 15px/1.5 var(--font-sans); color: var(--fg-1); resize: vertical; }
+.cv-talk-quote textarea { min-height: 96px; }
+.cv-talk-draft textarea:focus, .cv-talk-quote textarea:focus { outline: none; border-color: var(--border-focus); box-shadow: var(--ring); }
+.cv-talk-quote { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); }
+.cv-talk-quote .input { height: 44px; }
+.cv-talk-file { position: relative; cursor: pointer; }
+.cv-talk-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
+.cv-talk-file:focus-within { box-shadow: var(--ring); }
+.cv-ticket.answer .a .cv-ticket-learned { font: 600 15px/1.45 var(--font-sans); color: var(--fg-2); }
+.cv-talk-read { display: flex; flex-direction: column; gap: 6px; }
+.cv-talk-unmatched { margin: 0; padding-left: 20px; font: 500 13px/1.5 var(--font-sans); color: var(--fg-2); }
+.cv-talk-peek { padding: 12px 14px; border-radius: var(--r-box); background: var(--surface-sunken); }
+.cv-talk-log { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
+.cv-talk-log ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.cv-talk-log li { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 13px/1.5 var(--font-sans); color: var(--fg-2); }
+.cv-talk-log li b { display: inline-block; width: 44px; font-weight: 600; color: var(--fg-3); }
+@media (max-width: 640px) {
+  .cv-talk .cv-talk-trail { display: flex; gap: 6px; }
+  .cv-talk .cv-talk-trail li { flex: none; }
+  .cv-talk .cv-talk-trail li::after { display: none; }
+  .cv-talk .cv-talk-trail li.on { flex: 1; min-width: 0; }
+  .cv-talk .cv-talk-trail button { display: flex; justify-content: center; min-width: 44px; padding: 8px; }
+  .cv-talk .cv-talk-trail li:not(.on) .lb, .cv-talk .cv-talk-trail .st { display: none; }
+  .cv-talk .cv-talk-trail li.on button { justify-content: flex-start; }
+  .cv-talk-opts { grid-template-columns: 1fr; }
+  .cv-talk > .cv-ticket-h .q { display: none; }
+  .cv-talk-q .cv-sous-chips.big button { flex: 1 1 100%; }
+}

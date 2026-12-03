@@ -23,6 +23,8 @@ import { casebook, LEVELS } from '../lib/ai/casebook.js';
 import { FORMATS } from '../lib/ai/record.js';
 import { SIGNAL_ACTS, SIGNALS_MAX, URGENT_SOURCES } from '../lib/ai/signals.js';
 import { GM_BONUS } from '../lib/data/gm-bonus.js';
+import { THREAD_MAX, TALK_ROOMS } from '../lib/ai/converse.js';
+import { QUOTE_KEEP, QUOTE_LIMITS } from '../lib/data/purchasing-scan.js';
 import { LEVER_METRIC, dataEnd } from '../lib/data/readers.js';
 import { MAX_WEEKS, MIN_WEEKS } from '../lib/data/switchback.js';
 import { deriveRoom } from '../lib/data/model.js';
@@ -126,6 +128,27 @@ export const ACTION_KEYS = {
   'sous.learn': { scope: 'room', schema: z.array(z.object({ topic: z.string().min(1).max(40).regex(/^[\w-]+$/), id: z.string().max(120), at: isoDate })).max(100) },
   /** What this person asks Sous about, by area, so their usual questions are offered first. */
   'sous.me': { scope: 'person', schema: z.object({ asked: z.record(z.string().min(1).max(40).regex(/^[\w-]+$/), z.number().int().min(0).max(999)).refine((r) => Object.keys(r).length <= 40, 'too many') }) },
+  /**
+   * This person's conversation with Sous in each room (lib/ai/converse.js, docs/CONVERSATIONS.md): the thread
+   * (bounded like readThread, THREAD_MAX), the supplier quotes they added in it (kept here only, never in the
+   * invoices) and the AI's cached re-wording of the last turn (`reword`, kept here rather than in the group's
+   * snapshots, which other members can read). Private to the person. Only the server's conversation path writes
+   * it (POST /api/sous/converse), so a thread's words, which feed the figure check, are never taken from a
+   * browser: `writers: []` refuses it on /api/actions. One row per person, updated in place (server/ai/sous.ts
+   * saveTalk); maxBytes is the real worst case (a full thread, two full quotes and a re-wording per room).
+   */
+  'sous.thread': {
+    scope: 'person', writers: [] as readonly string[], maxBytes: TALK_ROOMS * (THREAD_MAX + 2 * QUOTE_KEEP * (QUOTE_LIMITS.item + QUOTE_LIMITS.unit + QUOTE_LIMITS.vendor + 60) + 4_000),
+    schema: z.record(z.string().min(1).max(60).regex(/^[\w-]+$/), z.object({
+      thread: z.object({ v: z.literal(1), area: z.string().min(1).max(40) }).passthrough().refine((t) => JSON.stringify(t).length <= THREAD_MAX, 'thread too long').nullable(),
+      quotes: z.array(z.object({
+        vendor: z.string().max(QUOTE_LIMITS.vendor), at: isoDate,
+        rows: z.array(z.object({ item: z.string().min(1).max(QUOTE_LIMITS.item), unit: z.string().max(QUOTE_LIMITS.unit), price: z.number().positive().max(QUOTE_LIMITS.price), vendor: z.string().max(QUOTE_LIMITS.vendor) })).min(1).max(QUOTE_KEEP),
+      })).max(2).optional(),
+      reword: z.object({ hash: z.string().max(80), reply: z.object({ say: z.string().max(600), detail: z.string().max(2400), ask: z.string().max(400) }) }).optional(),
+      at: isoDate,
+    })).refine((r) => Object.keys(r).length <= TALK_ROOMS, 'too many rooms'),
+  },
   /** What each page's agent last told this person, by "room:page", so it only speaks up when something is new. */
   'sous.seen': { scope: 'person', schema: z.record(z.string().min(1).max(110), z.string().max(40)).refine((r) => Object.keys(r).length <= 300, 'too many') },
   /** Every call a lever consultant made in this room (the moves it put forward), once each, with what it estimated then. lib/ai/casebook.js recordCalls. */
@@ -252,7 +275,7 @@ const writersFor = (key: string): readonly string[] | null => {
   const spec = ACTION_KEYS[key as ActionKey] as { writers?: readonly string[] } | undefined;
   return spec?.writers ?? null;
 };
-const WRITER_SAYS: Record<string, string> = { 'network.share': 'Only an owner can choose whether to share.', fences: 'Only an owner, admin, regional manager or GM can change limits and alerts.', autonomy: 'Only an owner, admin, regional manager or GM can change what an agent may do.', pricing: 'Only an owner can change pricing.', 'brain.format': 'Only an owner, admin, regional manager or GM can say what kind of place this is.', 'brain.bonus': 'Only an owner can set the suggested bonus.', 'brain.switchback': 'Only an owner, admin, regional manager or GM can plan a test.' };
+const WRITER_SAYS: Record<string, string> = { 'sous.thread': 'A conversation is saved by Sous as you talk.', 'network.share': 'Only an owner can choose whether to share.', fences: 'Only an owner, admin, regional manager or GM can change limits and alerts.', autonomy: 'Only an owner, admin, regional manager or GM can change what an agent may do.', pricing: 'Only an owner can change pricing.', 'brain.format': 'Only an owner, admin, regional manager or GM can say what kind of place this is.', 'brain.bonus': 'Only an owner can set the suggested bonus.', 'brain.switchback': 'Only an owner, admin, regional manager or GM can plan a test.' };
 
 /** Keys anyone allowed may write but only some roles are sent back (the suggested bonus: a pay setting, for those who read the books). */
 const readersFor = (key: string): readonly string[] | null => {

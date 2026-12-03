@@ -50,7 +50,7 @@ export function isQuiet(now = new Date()) {
  * so nothing found there is the group's: these are held until the room has data.
  * Notes about what people did (a card handed over, a teammate joining, a sync that stopped) always go.
  */
-const FROM_FIGURES = (kind: string) => kind === 'week' || ['portfolio.', 'trends.', 'agent.'].some((p) => kind.startsWith(p)) || kind === 'sous.noticed';
+const FROM_FIGURES = (kind: string) => kind === 'week' || ['portfolio.', 'trends.', 'agent.'].some((p) => kind.startsWith(p)) || kind === 'sous.noticed' || kind === 'sous.talk';
 
 /** The rooms of a group that hold data of their own. Null for a sample group: every room is the sample's, and says so. */
 export async function roomsWithOwnData(db: Db, orgId: string): Promise<Set<string> | null> {

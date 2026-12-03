@@ -654,6 +654,23 @@
       "scope": "rooms"
     },
     {
+      "route": "/api/sous/converse",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms",
+      "roomParam": "room",
+      "note": "The signed-in person's own conversation in one of their rooms; never another person's."
+    },
+    {
+      "route": "/api/sous/converse",
+      "method": "POST",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms",
+      "note": "One turn of the person's own conversation. The thread is read from what the server saved, never from the request."
+    },
+    {
       "route": "/api/staff",
       "method": "GET",
       "auth": "session",

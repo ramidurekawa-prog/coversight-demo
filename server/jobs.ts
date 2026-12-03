@@ -142,6 +142,7 @@ export async function jobStatus(db: Db, orgId: string, roomScope: string[] | nul
   return {
     jobs: Object.entries(JOBS).map(([k, j]) => ({ job: k, ...j, last: shown.find((r) => r.job === k) ?? null })),
     runs: shown.slice(0, 30),
-    snapshots: Object.fromEntries(snaps.map((s) => [`${s.roomId}:${s.kind}`, { ...s }])),
+    // A person's own conversation never belongs on a screen other members open (an old 'sous.talk:<user>' cache row included).
+    snapshots: Object.fromEntries(snaps.filter((s) => !s.kind.startsWith('sous.talk')).map((s) => [`${s.roomId}:${s.kind}`, { ...s }])),
   };
 }

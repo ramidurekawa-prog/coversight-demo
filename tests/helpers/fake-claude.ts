@@ -16,3 +16,8 @@ export function fakeClaude(reply: unknown | ((body: Record<string, any>) => unkn
   }) as unknown as typeof fetch;
   return { f, calls };
 }
+
+/** A reply to Sous's conversation re-wording (lib/ai/converse.js REWORD_SCHEMA): empty fields keep the built-in words. */
+export function rewordReply(r: { say?: string; detail?: string; ask?: string }) {
+  return { say: r.say ?? '', detail: r.detail ?? '', ask: r.ask ?? '' };
+}

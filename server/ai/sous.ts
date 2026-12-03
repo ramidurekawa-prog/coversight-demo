@@ -4,23 +4,29 @@
 // writes from those facts and every figure it writes is checked against them.
 // With the engine off, busy or over its daily allowance, the built-in brief
 // and answers are returned instead, so Sous always answers.
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, like } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { numbersOk, sousBrief, sousCites, sousFacts, sousHash, sousNoticed, sousRole, sousSheet, sousSuggest, sousToday } from '../../lib/ai/sous.js';
 import { agentAnswer, agentBrief, agentFor, agentRead } from '../../lib/ai/agents.js';
 import { agentRecord, sousMoves, sousRemember } from '../../lib/ai/moves.js';
-import { rankMoves, respectNotes, sousLearned } from '../../lib/ai/learn.js';
+import { addNote, rankMoves, respectNotes, sousLearned } from '../../lib/ai/learn.js';
+import { CLASSIFY_RULES, REWORD_RULES, TALK_ROOMS, aiBrief, aiReword, classifySchema, converse, needsReading, openQuestion, readThread, talkFact, talkFollowUp, talkLog, validClass } from '../../lib/ai/converse.js';
+import { consultantFor } from '../../lib/ai/consult/index.js';
+import { turnCorpus, validateTurn } from '../../lib/ai/consult/contract.js';
+import { addSignal, tapFor } from '../../lib/ai/signals.js';
+import { QUOTE_KEEP, cleanQuoteRows, compareQuote, quoteRowsFrom } from '../../lib/data/purchasing-scan.js';
+import { localDay } from '../../lib/data/page/today.js';
 import { recordCalls } from '../../lib/ai/casebook.js';
 import { brainRank } from '../../lib/ai/brain.js';
 import { roomMoves } from '../../lib/ai/room-moves.js';
 import { deriveGroup, deriveRoom } from '../../lib/data/model.js';
 import { CV_PAGES } from '../../lib/pages.js';
-import { loadActions } from '../actions';
+import { ACTION_KEYS, ME, loadActions, saveAction } from '../actions';
 import { loadDataset } from '../dataset';
 import type { Db } from '../db/client';
-import { actions, auditLog, meetingActions, snapshots, testWindows } from '../db/schema';
-import { notify } from '../notify';
+import { actions, auditLog, meetingActions, memberships, orgs, snapshots, testWindows } from '../db/schema';
+import { draftEmail, notify } from '../notify';
 import { InputError } from '../org';
 import type { Viewer } from '../session';
 import { listTasks } from '../tasks';
@@ -29,6 +35,8 @@ import { covercastFor } from '../page/service';
 import { aiAllowance, aiConfigured, askClaude } from './claude';
 
 type V = Pick<Viewer, 'orgId' | 'role' | 'rooms'> & { userId: string | null };
+/** One room's entry in the person's 'sous.thread' (server/actions.ts). */
+type TalkEntry = { thread: Record<string, unknown> | null; quotes?: { vendor: string; at: string; rows: { item: string; unit: string; price: number; vendor: string }[] }[]; at: string; reword?: { hash: string; reply: { say: string; detail: string; ask: string } } };
 type Fact = { id: string; topic: string; text: string; claim?: string; go?: string; label: string };
 type Line = { id: string; icon: string; label: string; text: string; claim: string | null; go?: string };
 type Brief = { room: string; role: string; headline: string; lines: Line[]; action: { title: string; why: string; value: string | null; claim: string | null; go: string; cta: string } | null; noticed: { id: string; topic: string; tone: string; icon: string; title: string; text: string; claim: string; go: string }[] };
@@ -112,8 +120,14 @@ async function context(db: Db, v: V, roomRaw: unknown, now: Date) {
   const taps = { signals: ((saved as Record<string, unknown>)['brain.signals'] ?? []) as unknown[], calls: ((saved as Record<string, unknown>)['sous.calls'] ?? []) as unknown[] };
   const facts = sousFacts(d, { role, windows: wins, card: today.card, open: today.open, noticed, group: deriveGroup(loaded.ds), notes: saved['sous.notes'] ?? [], learned, day, ...taps, ...(cc ? { forecast: cc } : {}) }) as Fact[];
   const brief = sousBrief(d, { role, facts, noticed, card: today.card, open: today.open }) as Brief;
+  // This person's open conversation in the room, as one record ("You and I are working on ..."). It is private to them:
+  // it goes only into `personal`, the records for their own answers, never into `facts`, which the cached brief and
+  // anything shared with others in the room are written from.
+  const talk = (acts[ME]?.['sous.thread'] as Record<string, TalkEntry> | undefined)?.[roomId] ?? null;
+  const open = talkFact(talk?.thread ?? null) as Fact | null;
+  const personal = open ? [...facts, open] : facts;
   const moves = respectNotes(brainRank(rankMoves(sousMoves(d, { noticed, card: today.card, role, quietIds: memory.quietIds, day }), learned), d, taps), saved['sous.notes'] ?? []);
-  return { org: loaded.org as { sample?: boolean }, roomId, d, role, noticed, facts, brief, moves, memory };
+  return { org: loaded.org as { sample?: boolean }, roomId, d, role, noticed, facts, personal, brief, moves, memory, saved: saved as Record<string, unknown>, talk, tz: raw?.tz };
 }
 
 const records = (facts: Fact[]) => `Records for this restaurant:\n${sousSheet(facts)}`;
@@ -168,7 +182,7 @@ export async function loadSous(db: Db, v: V, roomRaw: unknown, { fetchImpl, now 
       await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'sous.brief', detail: { roomId: c.roomId, role: c.role, engine: written ? 'ai' : 'builtin' } });
     }
   }
-  return { roomId: c.roomId, role: c.role, engine, ai: aiConfigured(), brief, suggest: sousSuggest(c.facts, c.role) as string[], agent: agentRead(pageId(page), c.facts, c.noticed, { role: c.role, moves: c.moves }), record: agentRecord(c.d), resolved: c.memory.resolved };
+  return { roomId: c.roomId, role: c.role, engine, ai: aiConfigured(), brief, suggest: sousSuggest(c.personal, c.role) as string[], agent: agentRead(pageId(page), c.personal, c.noticed, { role: c.role, moves: c.moves }), record: agentRecord(c.d), resolved: c.memory.resolved };
 }
 
 /** A page id the app really has; anything else is Sous with no specialty. */
@@ -190,8 +204,8 @@ export async function askSous(db: Db, v: V, raw: unknown, { fetchImpl, now = new
   const c = await context(db, v, p.data.roomId, now);
   const page = pageId(p.data.page);
   const agent = agentFor(page) as { id: string; name: string };
-  const move = agentRead(page, c.facts, c.noticed, { role: c.role, moves: c.moves }).move;
-  const local = agentAnswer(page, p.data.question, c.facts, { room: c.brief.room, role: c.role, move }) as { text: string; short?: string; move?: unknown; used: string[]; cites: { label: string; go: string }[]; claim: string | null; grounded: boolean; suggest: string[] };
+  const move = agentRead(page, c.personal, c.noticed, { role: c.role, moves: c.moves }).move;
+  const local = agentAnswer(page, p.data.question, c.personal, { room: c.brief.room, role: c.role, move }) as { text: string; short?: string; move?: unknown; used: string[]; cites: { label: string; go: string }[]; claim: string | null; grounded: boolean; suggest: string[] };
   let out = { ...local, engine: 'builtin' as 'ai' | 'builtin' };
   if (aiConfigured() && (await aiAllowance(db, v.orgId, 'ask'))) {
     const turns = (p.data.history ?? []).flatMap((t) => [{ role: 'user' as const, content: t.q }, { role: 'assistant' as const, content: t.a }]);
@@ -199,21 +213,21 @@ export async function askSous(db: Db, v: V, raw: unknown, { fetchImpl, now = new
       system: WHO,
       schema: ANSWER_SCHEMA,
       messages: [
-        { role: 'user', content: [{ type: 'text', text: `${records(c.facts)}\n\nYou are talking with ${ROLE_WORD[c.role]} of ${c.brief.room}.`, cache_control: { type: 'ephemeral' } }] },
+        { role: 'user', content: [{ type: 'text', text: `${records(c.personal)}\n\nYou are talking with ${ROLE_WORD[c.role]} of ${c.brief.room}.`, cache_control: { type: 'ephemeral' } }] },
         { role: 'assistant', content: 'I have read the records. What would you like to know?' },
         ...turns,
         // Which specialist is answering goes with the question, after the cached records, so every page shares one cache.
         { role: 'user', content: [agentBrief(page, (CV_PAGES as Record<string, { title: string }>)[page]?.title, c.role), p.data.question].filter(Boolean).join('\n\n') },
       ],
     }, fetchImpl);
-    const sheet = sousSheet(c.facts);
+    const sheet = sousSheet(c.personal);
     const text = r.ok ? String(r.data.answer ?? '').trim() : '';
     // Earlier answers were checked when they were written, so their figures may be repeated.
     if (r.ok && text && text.length <= 2000 && numbersOk(text, `${sheet}\n${turns.map((t) => t.content).join('\n')}`, p.data.question)) {
-      const used = c.facts.filter((f) => (r.data.used ?? []).includes(f.id));
+      const used = c.personal.filter((f) => (r.data.used ?? []).includes(f.id));
       const grounded = r.data.answered !== false && used.length > 0;
       const follow = String(r.data.follow_up ?? '').trim().slice(0, 120);
-      out = { text, short: text, move: local.move, used: used.map((f) => f.id), cites: grounded ? sousCites(used) : [], claim: grounded ? (used.find((f) => f.claim)?.claim ?? null) : null, grounded, suggest: grounded ? (follow ? [follow] : []) : (sousSuggest(c.facts, c.role) as string[]), engine: 'ai' };
+      out = { text, short: text, move: local.move, used: used.map((f) => f.id), cites: grounded ? sousCites(used) : [], claim: grounded ? (used.find((f) => f.claim)?.claim ?? null) : null, grounded, suggest: grounded ? (follow ? [follow] : []) : (sousSuggest(c.personal, c.role) as string[]), engine: 'ai' };
     }
   }
   // The question itself is not kept: only that one was asked, how it was answered and what it drew on.
@@ -229,7 +243,7 @@ export async function askSous(db: Db, v: V, raw: unknown, { fetchImpl, now = new
 export async function runSous(db: Db, orgId: string, { fetchImpl, now = new Date() }: { fetchImpl?: typeof fetch; now?: Date } = {}) {
   const loaded = await loadDataset(db, orgId);
   if (!loaded) return { rooms: 0 };
-  const byRoom: Record<string, { noticed: number; told: number; briefs: number; calls: number }> = {};
+  const byRoom: Record<string, { noticed: number; told: number; briefs: number; calls: number; talked: number }> = {};
   const [acts, wins, tasks] = await Promise.all([
     loadActions(db, orgId),
     db.select().from(testWindows).where(eq(testWindows.orgId, orgId)),
@@ -249,6 +263,9 @@ export async function runSous(db: Db, orgId: string, { fetchImpl, now = new Date
       const row = await notify(db, { orgId, roomId, kind: 'sous.noticed', severity: 'warn', title: `Sous noticed: ${n.title}`, body: n.text, link: `/${n.go}`, dedupe: `sous:${roomId}:${n.id}:${week}` });
       if (row) told += 1;
     }
+    // Conversations whose plan is done: the data read again, and the person told when there is news. Never a sample group.
+    const notes = (saved['sous.notes'] ?? []) as unknown[];
+    const talked = (loaded.org as { sample?: boolean }).sample ? 0 : await followTalks(db, orgId, roomId, d, { facts: sousFacts(d, { noticed: sousNoticed(d), notes }) as Fact[], notes });
     let briefs = 0;
     if (aiConfigured()) {
       for (const role of ['owner', 'gm'] as const) {
@@ -256,7 +273,284 @@ export async function runSous(db: Db, orgId: string, { fetchImpl, now = new Date
         if (r.engine === 'ai') briefs += 1;
       }
     }
-    byRoom[roomId] = { noticed: noticed.length, told, briefs, calls: next.length - log.length };
+    byRoom[roomId] = { noticed: noticed.length, told, briefs, calls: next.length - log.length, talked };
   }
   return { rooms: Object.keys(byRoom).length, byRoom };
+}
+
+/* ------------------------------------------------------------------ conversations (docs/CONVERSATIONS.md) */
+
+const talkBody = z.object({
+  page: z.string().max(40).optional(),
+  roomId: z.string().min(1).max(60).optional(),
+  /** What the person typed. */
+  text: z.string().trim().max(500).optional(),
+  /** A quick answer tapped (its id), or an option picked (its id). Checked against what the thread offers. */
+  answer: z.string().max(40).regex(/^[\w:-]+$/).optional(),
+  pick: z.string().max(80).regex(/^[\w:.-]+$/).optional(),
+  /** A supplier quote or price sheet: pasted text (CSV or a spreadsheet paste) or rows a screen read from a dropped file. */
+  quote: z.object({
+    vendor: z.string().trim().max(40).optional(),
+    text: z.string().max(20_000).optional(),
+    rows: z.array(z.object({ item: z.string().max(60), unit: z.string().max(20).optional(), price: z.union([z.number(), z.string().max(20)]), vendor: z.string().max(40).optional() })).max(200).optional(),
+  }).optional(),
+  /** Start over: the saved thread is cleared. */
+  reset: z.boolean().optional(),
+  /** Pick up the saved conversation: its open step again, worked out here with everything saved (quotes included). Nothing moves or is logged. */
+  resume: z.boolean().optional(),
+}).refine((b) => !!(b.text || b.answer || b.pick || b.quote || b.reset || b.resume), 'empty');
+
+/** The person's saved conversations, by room ('sous.thread'), newest value. */
+async function loadTalk(db: Db, orgId: string, userId: string): Promise<Record<string, TalkEntry>> {
+  const [row] = await db.select({ value: actions.value }).from(actions)
+    .where(and(eq(actions.orgId, orgId), eq(actions.roomId, `user:${userId}`), eq(actions.key, 'sous.thread'))).orderBy(desc(actions.at), desc(actions.id)).limit(1);
+  const v = row?.value;
+  return v && typeof v === 'object' ? (v as Record<string, TalkEntry>) : {};
+}
+
+/**
+ * Save the person's conversations: the schema's bounds and size, the most
+ * recent rooms kept. Only this path writes the key. A conversation is a
+ * working copy, not a decision log, so it is kept as one row per person,
+ * updated in place: talking more never adds rows.
+ */
+async function saveTalk(db: Db, v: V & { userId: string }, all: Record<string, TalkEntry>, now = new Date()) {
+  const keep = Object.fromEntries(Object.entries(all).sort((a, b) => String(b[1].at).localeCompare(String(a[1].at))).slice(0, TALK_ROOMS));
+  const spec = ACTION_KEYS['sous.thread'];
+  const parsed = spec.schema.safeParse(keep);
+  if (!parsed.success || JSON.stringify(parsed.data).length > spec.maxBytes) return false;
+  const roomId = `user:${v.userId}`;
+  const [row] = await db.select({ id: actions.id }).from(actions)
+    .where(and(eq(actions.orgId, v.orgId), eq(actions.roomId, roomId), eq(actions.key, 'sous.thread'))).orderBy(desc(actions.at), desc(actions.id)).limit(1);
+  if (row) await db.update(actions).set({ value: parsed.data, at: now }).where(eq(actions.id, row.id));
+  else await db.insert(actions).values({ orgId: v.orgId, roomId, key: 'sous.thread', value: parsed.data, summary: '', userId: v.userId });
+  return true;
+}
+
+/** The quote the person added, as quote rows, or why it could not be read. Never written into the invoices. */
+function readQuote(q: NonNullable<z.infer<typeof talkBody>['quote']>) {
+  if (q.rows?.length) {
+    const rows = cleanQuoteRows(q.rows.map((r) => ({ ...r, price: Number(String(r.price).replace(/[$,\s]/g, '')) }))).filter((r) => r.price > 0).slice(0, QUOTE_KEEP);
+    return rows.length ? { rows, vendor: q.vendor || rows.find((r) => r.vendor)?.vendor || '', problem: null } : { rows: [], vendor: '', problem: 'I could not find an item and a price in those rows.' };
+  }
+  return quoteRowsFrom({ text: q.text || '' }) as { rows: { item: string; unit: string; price: number; vendor: string }[]; vendor: string; problem: string | null };
+}
+
+type Turn = Record<string, any> & { say: string; area: string; stage: string };
+
+/**
+ * The model re-words a turn like a warm, sharp consultant, from aiBrief() only:
+ * the structured turn, the records it may use, what the person told Sous here
+ * and the notebook. Its text is kept field by field only where it passes the
+ * figure check against those records and the turn's stakes, names nothing the
+ * records do not, and leaves the options and acts exactly as they were.
+ * Cached by hash in the person's own saved conversation ('sous.thread', person
+ * scope), never in the group's snapshots: what they said is theirs alone.
+ */
+type Reword = NonNullable<TalkEntry['reword']>;
+async function rewordTurn(db: Db, v: V & { userId: string }, roomId: string, thread: unknown, turn: Turn, facts: Fact[], cache: Reword | null, fetchImpl?: typeof fetch): Promise<{ turn: Turn; cache: Reword | null }> {
+  const brief = aiBrief(thread, turn, facts) as { records: string; told: string[]; turn: unknown; corpus: string; schema: Record<string, unknown>; rules: string[] };
+  const hash = sousHash([{ id: 'talk', topic: '', label: '', text: JSON.stringify([brief.records, brief.told, brief.turn]) }]) as string;
+  let reply = cache?.hash === hash ? cache.reply : null;
+  let kept: Reword | null = cache;
+  if (!reply) {
+    if (!(await aiAllowance(db, v.orgId, 'ask'))) return { turn, cache };
+    const r = await askClaude<{ say: string; detail: string; ask: string }>({
+      system: WHO,
+      schema: brief.schema,
+      maxTokens: 1500,
+      messages: [{
+        role: 'user',
+        content: [
+          { type: 'text', text: `Records you may use:\n${brief.records}` },
+          { type: 'text', text: `${brief.rules.join('\n')}\n\nWhat this person told you in this conversation:\n${brief.told.join('\n') || 'Nothing yet.'}\n\nThe turn to re-word, as JSON:\n${JSON.stringify(brief.turn)}` },
+        ],
+      }],
+    }, fetchImpl);
+    await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'sous.talk', detail: { roomId, step: 'reword', area: turn.area, stage: turn.stage, engine: r.ok ? 'ai' : 'builtin' } });
+    if (!r.ok) return { turn, cache };
+    reply = { say: String(r.data.say ?? '').slice(0, 600), detail: String(r.data.detail ?? '').slice(0, 2400), ask: String(r.data.ask ?? '').slice(0, 400) };
+    kept = { hash, reply };
+  }
+  const out = aiReword(turn, reply, brief) as Turn;
+  // The whole turn still passes every check the built-in one did, with the same choices and acts; otherwise the built-in words stand.
+  const corpus = turnCorpus(facts, turn);
+  const before = validateTurn(turn, corpus).length;
+  const same = JSON.stringify([out.options, out.act, out.recommend?.id, out.ask?.answers]) === JSON.stringify([turn.options, turn.act, turn.recommend?.id, turn.ask?.answers]);
+  return { turn: same && validateTurn(out, corpus).length <= before ? out : turn, cache: kept };
+}
+
+/** The model reads a typed reply as one of the open question's quick answers, checked against the ids offered. */
+async function readReply(db: Db, v: V & { userId: string }, roomId: string, question: { id: string; text: string; answers: { id: string; label: string }[] }, text: string, fetchImpl?: typeof fetch): Promise<string | null> {
+  if (!(await aiAllowance(db, v.orgId, 'ask'))) return null;
+  const r = await askClaude<{ answer: string }>({
+    system: WHO,
+    schema: classifySchema(question.answers.map((a) => a.id)),
+    maxTokens: 200,
+    messages: [{ role: 'user', content: `${CLASSIFY_RULES.join('\n')}\n\nQuestion: ${question.text}\nQuick answers:\n${question.answers.map((a) => `${a.id}: ${a.label}`).join('\n')}\n\nTheir reply: ${text}` }],
+  }, fetchImpl);
+  await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'sous.talk', detail: { roomId, step: 'read', engine: r.ok ? 'ai' : 'builtin' } });
+  return r.ok ? (validClass(r.data, question) as string | null) : null;
+}
+
+/**
+ * One turn of a conversation with Sous (lib/ai/converse.js), for the person
+ * signed in. The thread comes from their saved 'sous.thread', never from the
+ * request. The built-in turn is always computed first and is a complete
+ * answer; with the AI engine on and allowance left, the model may only read a
+ * typed reply as one of the offered answers and re-word the turn. What the
+ * conversation decides is logged like an acted move; lasting things the
+ * person said go to the room's notebook.
+ */
+export async function talkSous(db: Db, v: V, raw: unknown, { fetchImpl, now = new Date() }: { fetchImpl?: typeof fetch; now?: Date } = {}) {
+  const p = talkBody.safeParse(raw);
+  if (!p.success) throw new InputError('Say something to Sous (up to 500 characters).');
+  if (!v.userId) throw new InputError('A conversation needs a signed-in person.');
+  const me = { ...v, userId: v.userId };
+  const c = await context(db, v, p.data.roomId, now);
+  const page = pageId(p.data.page);
+  const all = await loadTalk(db, v.orgId, me.userId);
+  const entry: TalkEntry = all[c.roomId] ?? { thread: null, at: now.toISOString() };
+  let thread = p.data.reset ? null : (readThread(entry.thread) as Record<string, unknown> | null);
+  let quotes = entry.quotes ?? [];
+  const notes = (c.saved['sous.notes'] ?? []) as { id: string; text: string; at: string }[];
+  const move = agentRead(page, c.personal, c.noticed, { role: c.role, moves: c.moves }).move;
+  let input: string | Record<string, unknown> = p.data.reset ? 'start over' : { ...(p.data.text ? { text: p.data.text } : {}), ...(p.data.answer ? { answer: p.data.answer } : {}), ...(p.data.pick ? { pick: p.data.pick } : {}) };
+  let quoteProblem: string | null = null;
+  if (p.data.quote) {
+    const q = readQuote(p.data.quote);
+    if (q.rows.length) {
+      const vendor = (p.data.quote.vendor || q.vendor || 'The quote').slice(0, 40);
+      quotes = [{ vendor, at: now.toISOString(), rows: q.rows }, ...quotes.filter((x) => x.vendor !== vendor)].slice(0, 2);
+      input = { quote: true };
+    } else quoteProblem = q.problem;
+  }
+  const ctx = {
+    facts: c.personal, notes, quotes: quotes.map((q) => ({ vendor: q.vendor, rows: q.rows })), role: v.role, voice: c.role, room: c.brief.room, page, now: now.getTime(), move,
+    fences: c.saved.fences ?? null, approvals: c.saved.approvals ?? null, trials: c.saved['kitchen.trials'] ?? [], floor: c.saved['throughput.floor'] ?? [], waits: c.saved['throughput.waits'] ?? [],
+  };
+  const ai = aiConfigured();
+  // Picking the conversation up: its open step, worked out with everything saved (the quotes too), exactly as the next turn would be. Nothing is saved or logged.
+  if (p.data.resume) {
+    const r = converse(c.d, thread, { resume: true }, ctx) as { thread: Record<string, unknown> | null; turn: Turn };
+    const chosen = (thread?.chosen ?? null) as { draft?: string } | null;
+    const { answer: _r, ...shown } = r.turn;
+    return { roomId: c.roomId, turn: <Turn>{ ...shown, ...(chosen?.draft && r.turn.stage === 'plan' ? { draftSaved: true } : {}) }, thread, quotes: quoteSummary(c.d, quotes), engine: 'builtin' as const, saved: null };
+  }
+  if (quoteProblem) {
+    const turn: Turn = { say: 'I could not read that quote. Paste it with an item column and a price column.', detail: quoteProblem, stage: (thread?.stage as string) || 'done', area: 'purchasing', cites: ['purchasing'], suggest: [] };
+    return { roomId: c.roomId, turn, thread, quotes: quoteSummary(c.d, quotes), engine: 'builtin' as const, saved: null };
+  }
+  // A typed reply the built-in matcher cannot place: the model may read it as one of the offered answers (checked against their ids).
+  if (ai && typeof input === 'object' && typeof input.text === 'string' && !input.answer && thread) {
+    const q = openQuestion(c.d, thread, ctx) as { id: string; text: string; answers: { id: string; label: string }[] } | null;
+    if (q && needsReading(input.text, q)) {
+      const id = await readReply(db, me, c.roomId, q, input.text, fetchImpl);
+      // Marked as the model's reading: it moves the conversation on, but never becomes a note in the shared notebook.
+      if (id) input = { ...input, answer: id, read: 'ai' };
+    }
+  }
+  const before = thread;
+  const out = converse(c.d, thread, input, ctx) as { thread: Record<string, unknown> | null; turn: Turn };
+  thread = out.thread;
+  let turn: Turn = out.turn;
+  let engine: 'ai' | 'builtin' = 'builtin';
+  let reword: Reword | null = entry.reword ?? null;
+  if (ai && turn.area !== 'general') {
+    const cons = consultantFor(turn.area) as { facts?: (d: unknown, ctx: unknown) => Fact[] } | null;
+    const facts = [...c.personal, ...(cons?.facts ? cons.facts(c.d, { ...ctx, notes }) : [])];
+    const r = await rewordTurn(db, me, c.roomId, thread, turn, facts, reword, fetchImpl);
+    turn = r.turn; reword = r.cache;
+    if (turn.engine === 'ai') engine = 'ai';
+  }
+  // Lasting things the person said go to the room's notebook, through the same saved key the Pass uses.
+  const keep = [turn.note, turn.remember].filter((x): x is string => typeof x === 'string' && x.trim().length >= 3);
+  let saved: { note: string } | null = null;
+  if (keep.length) {
+    let list = notes as unknown[];
+    for (const n of keep) list = addNote(list, n, { by: v.role, now: now.getTime() });
+    if (list !== notes) {
+      await saveAction(db, v as Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>, { roomId: c.roomId, key: 'sous.notes', value: list, summary: `Sous will remember: ${keep[keep.length - 1]!.slice(0, 120)}` });
+      saved = { note: keep[keep.length - 1]! };
+    }
+  }
+  // A choice is logged the way an acted move is: 'sous.learn', a tap and a call in the casebook.
+  const log = talkLog(before, thread, turn) as { learn: { topic: string; id: string } | null; tap: 'opened' | 'approved' | null; move: { id: string; topic: string; title: string; value: string | null; claim: string | null; act: unknown; source: string } | null };
+  if (log.move && log.tap) {
+    // The room's own day, as the Pass's taps are (lib/ai/signals.js), so the once-a-day count lines up whichever path wrote it.
+    const day = localDay(now, c.tz) as string;
+    const sig = tapFor(log.move, log.tap, day);
+    const signals = (c.saved['brain.signals'] ?? []) as unknown[];
+    const nextSignals = sig ? addSignal(signals, sig, now.getTime()) : signals;
+    if (nextSignals !== signals) await saveAction(db, v as Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>, { roomId: c.roomId, key: 'brain.signals', value: nextSignals, summary: log.tap === 'approved' ? `Sous: approved: ${log.move.title}` : '' });
+    if (log.learn) {
+      const acts = ((c.saved['sous.learn'] ?? []) as { topic: string; id: string; at: string }[]);
+      await saveAction(db, v as Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>, { roomId: c.roomId, key: 'sous.learn', value: [{ ...log.learn, at: now.toISOString() }, ...acts].slice(0, 100), summary: `Sous: chose ${log.move.title}` });
+      const calls = (c.saved['sous.calls'] ?? []) as unknown[];
+      const next = recordCalls(calls, [log.move], now.getTime());
+      if (next !== calls) await db.insert(actions).values({ orgId: v.orgId, roomId: c.roomId, key: 'sous.calls', value: next, summary: 'Logged a conversation call', userId: null });
+    }
+  }
+  // A picked plan's email is saved to the person's drafts once, here, when it is picked: never again on a re-show or a resume.
+  const act = turn.act as { kind?: string; private?: boolean; subject?: string; body?: string } | null | undefined;
+  if (log.tap === 'opened' && turn.stage === 'plan' && act?.kind === 'email' && !act.private && act.subject && act.body && thread?.chosen) {
+    const row = await draftEmail(db, me, { kind: turn.area === 'purchasing' ? 'vendor' : 'gm-note', subject: String(act.subject).slice(0, 200), body: String(act.body).slice(0, 5000) }, now).catch(() => null);
+    if (row) { thread = { ...thread, chosen: { ...(thread.chosen as Record<string, unknown>), draft: 'saved' } }; turn = { ...turn, draftSaved: true }; }
+  } else if (turn.stage === 'plan' && (thread?.chosen as { draft?: string } | undefined)?.draft) turn = { ...turn, draftSaved: true };
+  await saveTalk(db, me, { ...all, [c.roomId]: { thread, ...(quotes.length ? { quotes } : {}), ...(reword ? { reword } : {}), at: now.toISOString() } }, now);
+  // Only that a turn happened, in which area and stage: never what was typed.
+  await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'sous.turn', detail: { roomId: c.roomId, role: c.role, area: turn.area, stage: turn.stage, engine } });
+  const { answer: _a, ...shown } = turn;
+  return { roomId: c.roomId, turn: <Turn>{ ...shown, ...(turn.answer ? { answer: { text: turn.answer.text, short: turn.answer.short, used: turn.answer.used, cites: turn.answer.cites, claim: turn.answer.claim, grounded: turn.answer.grounded } } : {}) }, thread, quotes: quoteSummary(c.d, quotes), engine, saved };
+}
+
+/** What each saved quote matched, for the screen: counts and the vendor, never the rows. */
+function quoteSummary(d: unknown, quotes: TalkEntry['quotes'] = []) {
+  return (quotes ?? []).map((q) => {
+    const cmp = compareQuote(d, q.rows, { vendor: q.vendor }) as { lines: unknown[]; cheaper: unknown[]; unmatched: unknown[] };
+    return { vendor: q.vendor, at: q.at, rows: q.rows.length, matched: cmp.lines.length, cheaper: cmp.cheaper.length, unmatched: cmp.unmatched.length };
+  });
+}
+
+/**
+ * The person's conversation in one room, to resume it when the Pass opens:
+ * the saved thread, the open-conversation record and the quotes they added.
+ */
+export async function loadTalkFor(db: Db, v: V, roomRaw: unknown) {
+  if (!v.userId) throw new InputError('A conversation needs a signed-in person.');
+  const loaded = await loadDataset(db, v.orgId, v.rooms);
+  if (!loaded) throw new InputError('Organization not found.');
+  const ids = Object.keys(loaded.ds.rooms);
+  const roomId = typeof roomRaw === 'string' && roomRaw ? roomRaw : ids[0];
+  if (!roomId || !ids.includes(roomId)) throw new InputError('That room is not one of yours.');
+  const entry = (await loadTalk(db, v.orgId, v.userId))[roomId];
+  const thread = readThread(entry?.thread ?? null);
+  const d = deriveRoom(loaded.ds, roomId);
+  const last = thread ? [...(thread.turns as { by: string }[])].reverse().find((t) => t.by === 'sous') ?? null : null;
+  return { roomId, thread, last, open: talkFact(thread), quotes: quoteSummary(d, entry?.quotes ?? []) };
+}
+
+/**
+ * The nightly follow-up on conversations: for each person whose plan is done
+ * (they said so), read the data again and tell them when there is news (it
+ * worked, it got worse, a quote reopened the choices). Once per thread and
+ * result. Never for a sample group, so a sample guest is never emailed.
+ */
+async function followTalks(db: Db, orgId: string, roomId: string, d: unknown, ctx: { facts: Fact[]; notes: unknown[] }) {
+  const rows = await db.selectDistinctOn([actions.roomId], { roomId: actions.roomId, value: actions.value }).from(actions)
+    .where(and(eq(actions.orgId, orgId), eq(actions.key, 'sous.thread'), like(actions.roomId, 'user:%'))).orderBy(actions.roomId, desc(actions.at), desc(actions.id));
+  let told = 0;
+  for (const r of rows) {
+    const userId = r.roomId.slice(5);
+    const entry = (r.value as Record<string, TalkEntry> | null)?.[roomId];
+    if (!entry?.thread) continue;
+    const [m] = await db.select({ role: memberships.role, rooms: memberships.rooms }).from(memberships).where(and(eq(memberships.orgId, orgId), eq(memberships.userId, userId)));
+    if (!m || (m.rooms && !m.rooms.includes(roomId))) continue;
+    const news = talkFollowUp(d, entry.thread, { facts: ctx.facts, notes: ctx.notes, quotes: (entry.quotes ?? []).map((q) => ({ vendor: q.vendor, rows: q.rows })), role: m.role }) as { area: string; name: string; status: string; say: string } | null;
+    if (!news) continue;
+    const t = entry.thread as { id?: string };
+    const row = await notify(db, { orgId, roomId, userId, kind: 'sous.talk', severity: news.status === 'worse' ? 'warn' : 'info', title: `Sous on ${news.name}: ${news.status === 'worked' ? 'it worked' : news.status === 'worse' ? 'it got worse' : 'something new'}`, body: news.say, link: `/${(consultantFor(news.area) as { page: string } | null)?.page ?? 'today'}`, dedupe: `talk:${userId}:${roomId}:${t.id ?? ''}:${news.status}` });
+    if (row) told += 1;
+  }
+  return told;
 }

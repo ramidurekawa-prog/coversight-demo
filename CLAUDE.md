@@ -147,6 +147,16 @@ here ships to customers.
   what it noticed and pre-writes briefs. `tests/sous.test.js` and
   `tests/sous.test.ts` cover it; `tests/helpers/fake-claude.ts` stands in for
   the API.
+- **Conversations** (`docs/CONVERSATIONS.md`): Sous talks a decision through
+  per area (`lib/ai/converse.js`, one consultant per area in
+  `lib/ai/consult/`, written to `contract.js`): diagnose from the records, at
+  most three questions with quick answers, choices with honest tradeoffs and
+  claims, a draft, sheet or screen, then a follow-up from the data. It is
+  complete with no AI; the AI only re-words a turn or reads a typed reply as
+  an offered answer, and is discarded when a figure, name or choice is not in
+  the records. The thread is per person in `sous.thread`, written only by
+  `POST /api/sous/converse`; supplier quotes stay in it, never in invoices. A
+  new area is a consultant plus its messages in `tests/consult-route.test.js`.
 - **Consultant agents that learn:** each lever's consultant keeps a casebook
   (`lib/ai/casebook.js`, contract in `docs/CONSULTANTS.md`): every call it made
   (`sous.calls`), every call that went to a test as an outcome record, its
