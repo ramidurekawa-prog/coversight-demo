@@ -295,7 +295,7 @@ function AttendeesEditor({ attendees, onSave, onCancel }) {
   return (
     <div className={`cv-card ${s.panel}`}>
       <span className="cv-h4">Who attends</span>
-      {list.length > 0 && <ul className={s.chips}>{list.map((n) => <li key={n}>{n}<button type="button" className={s.iconBtn} aria-label={`Remove ${n}`} onClick={() => setList(list.filter((x) => x !== n))}><Icon name="Trash2" size={12} /></button></li>)}</ul>}
+      {list.length > 0 && <ul className={s.chips}>{list.map((n) => <li key={n}>{n}<button type="button" className={s.iconBtn} aria-label={`Remove ${n}`} onClick={() => setList(list.filter((x) => x !== n))}><Icon name="Trash2" size={12} keep /></button></li>)}</ul>}
       <form className={s.addRow} onSubmit={(e) => { e.preventDefault(); add(); }}>
         <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={ML.owner} placeholder="Name" aria-label="Attendee name" list="cv-meeting-owners" />
         <Button size="sm" variant="secondary" icon="Plus" type="submit" disabled={!name.trim()}>Add</Button>

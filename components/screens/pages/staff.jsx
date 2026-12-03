@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 
-import { Button, Icon, Tabs } from '../../kit';
+import { Button, Icon, RowMark, Tabs } from '../../kit';
 import { engine, useEngine, useSaved } from '../../engine';
 import { CV_D, CV_DS, CV_ROOM, Callout, Claim, PageHead, Pill, cvMoney, useCv } from '../core';
 import { METRICS, MIN_SHIFTS, SLOT_LABEL, SLOT_SHORT, fmtMetric, staffPage } from '../../../lib/data/page/staff';
@@ -196,7 +196,7 @@ function NoteList({ items, empty, icon, onOpen }) {
     <div className={s.notes}>
       {items.map((m, i) => {
         const [ic, cls] = icon(m);
-        const body = <><Icon name={ic} size={18} className={cls} /><div><b>{m.title}</b><span>{m.line}</span></div></>;
+        const body = <><RowMark name={ic} size={18} className={cls} /><div><b>{m.title}</b><span>{m.line}</span></div></>;
         return m.person
           ? <button type="button" key={i} className={s.note} onClick={() => onOpen(m.person)}>{body}</button>
           : <div key={i} className={s.note} style={{ cursor: 'default' }}>{body}</div>;
@@ -345,7 +345,7 @@ function Profile({ p, page, onClose }) {
             <span className="cv-h3">{p.name}</span>
             <div className="cv-row" style={{ gap: 8, flexWrap: 'wrap' }}><Verdict k={r.kind} /><span className="cv-small">{r.line}</span></div>
           </div>
-          <button type="button" className="iconbtn" aria-label="Close" onClick={onClose}><Icon name="X" /></button>
+          <button type="button" className="iconbtn" aria-label="Close" onClick={onClose}><Icon name="X" keep /></button>
         </div>
         <div className="bd">
           {(r.why.length > 0 || r.alt.length > 0) && (

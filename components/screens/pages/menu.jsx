@@ -182,11 +182,11 @@ function Tester({ v, sel, setSel, onAll }) {
         <h2 className={s.dishName}>{item.name}</h2>
         {r && (
           <div className={s.stepper}>
-            <button type="button" className={s.stepBtn} onClick={() => step(-1)} aria-label="A step lower"><Icon name="Minus" size={18} /></button>
+            <button type="button" className={s.stepBtn} onClick={() => step(-1)} aria-label="A step lower"><Icon name="Minus" size={18} keep /></button>
             <span className={s.priceWas}>{cents(item.price)}</span>
             <Icon name="ArrowRight" size={18} className={s.priceArrow} />
             <output className={s.priceOut} aria-live="polite" aria-label="New price">{cents(price)}</output>
-            <button type="button" className={s.stepBtn} onClick={() => step(1)} aria-label="A step higher"><Icon name="Plus" size={18} /></button>
+            <button type="button" className={s.stepBtn} onClick={() => step(1)} aria-label="A step higher"><Icon name="Plus" size={18} keep /></button>
           </div>
         )}
       </div>
@@ -276,8 +276,8 @@ function MoveNav({ v, sel, setSel, onAll }) {
       <span className={s.over}>{i >= 0 ? (list[i].ready ? `Change ${i + 1} of ${list.filter((x) => x.ready).length}` : 'Waiting on a plate cost') : 'Your own price'}</span>
       <span className={s.navBtns}>
         {i < 0 ? <button type="button" className={s.textBtn} onClick={() => go(0)}>Back to our picks</button> : <>
-          <button type="button" className={s.navBtn} onClick={() => go(i - 1)} aria-label="Previous change"><Icon name="ChevronLeft" size={18} /></button>
-          <button type="button" className={s.navBtn} onClick={() => go(i + 1)} aria-label="Next change"><Icon name="ChevronRight" size={18} /></button>
+          <button type="button" className={s.navBtn} onClick={() => go(i - 1)} aria-label="Previous change"><Icon name="ChevronLeft" size={18} keep /></button>
+          <button type="button" className={s.navBtn} onClick={() => go(i + 1)} aria-label="Next change"><Icon name="ChevronRight" size={18} keep /></button>
         </>}
         <button type="button" className={s.textBtn} onClick={onAll}>See all</button>
       </span>

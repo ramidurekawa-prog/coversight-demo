@@ -463,7 +463,7 @@ button.mRow.on { background: var(--accent-subtle); }
 .dataRow:first-child { border-top: 0; padding-top: 4px; }
 .dataRow:last-child { padding-bottom: 4px; }
 .dataRow > :global(.btn) { justify-content: center; min-height: 40px; }
-.dataMain { all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 6px 8px; margin: -6px -8px; border-radius: var(--r-box); min-width: 0; }
+.dataMain { all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 6px 8px; margin: -6px -8px; border-radius: var(--r-box); min-width: 0; }
 .dataMain:hover { background: var(--surface-sunken); }
 .dataMain:focus-visible { box-shadow: var(--ring); }
 .dataIco { display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--r-box); background: var(--surface-sunken); color: var(--fg-1); }
@@ -478,8 +478,8 @@ button.mRow.on { background: var(--accent-subtle); }
 .page .dropStrip { padding: 22px 20px; }
 @media (max-width: 700px) {
   .dataRow { grid-template-columns: minmax(0, 1fr); gap: 10px; }
-  .dataMain { grid-template-columns: 40px minmax(0, 1fr); }
-  .dataMain > :global(.cv-pill) { grid-column: 2; justify-self: start; }
+  .dataMain { grid-template-columns: minmax(0, 1fr); }
+  .dataMain > :global(.cv-pill) { grid-column: 1; justify-self: start; }
 }
 
 /* ---------------------------------------------------------------- every way in, and manage */
@@ -488,7 +488,7 @@ button.mRow.on { background: var(--accent-subtle); }
 .addHead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .addHint { font-size: 15px; color: var(--fg-2); }
 .wayGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-.wayTile { all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 12px; align-items: center; padding: 12px 14px; border-radius: var(--r-box); box-shadow: 0 0 0 1px var(--border-strong); background: var(--surface); transition: background var(--dur-fast), box-shadow var(--dur-fast); }
+.wayTile { all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: center; padding: 12px 14px; border-radius: var(--r-box); box-shadow: 0 0 0 1px var(--border-strong); background: var(--surface); transition: background var(--dur-fast), box-shadow var(--dur-fast); }
 .wayTile:hover { background: var(--surface-sunken); box-shadow: 0 0 0 1px var(--fg-1); }
 .wayTile:focus-visible { box-shadow: var(--ring); }
 .wayTile .dataText b { font-size: 17px; }
@@ -543,13 +543,13 @@ button.mRow.on { background: var(--accent-subtle); }
 @media (max-width: 700px) { .page .gridTable td[data-unit]::after { content: attr(data-unit); display: block; font-size: 13px; color: var(--fg-3); padding-top: 4px; } }
 
 /* The daily entry: one obvious button for today's sales and labor. */
-.todayBar { all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 16px 20px; border-radius: var(--card-r); background: var(--surface); box-shadow: var(--soft); }
+.todayBar { all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 16px 20px; border-radius: var(--card-r); background: var(--surface); box-shadow: var(--soft); }
 .todayBar:hover { box-shadow: 0 0 0 1.5px var(--fg-1); }
 .todayBar:focus-visible { box-shadow: var(--ring); }
 .todayBar b { display: block; font-size: 17px; }
 .todayBar .todaySub { font-size: 15px; color: var(--fg-2); }
 .todayGo { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; color: var(--fg-1); white-space: nowrap; }
-@media (max-width: 700px) { .todayBar { grid-template-columns: 40px minmax(0, 1fr); padding: 14px 16px; } .todayGo { display: none; } }
+@media (max-width: 700px) { .todayBar { grid-template-columns: minmax(0, 1fr); padding: 14px 16px; } .todayGo { display: none; } }
 
 /* The staffing check readiness card, and a staffing link's context in the editor */
 .staffCheck { display: flex; flex-direction: column; gap: 14px; }

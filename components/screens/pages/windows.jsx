@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { Icon, Button, Tabs } from '../../kit';
+import { Icon, Button, Tabs, RowMark } from '../../kit';
 import { useCv, cvMoney, CV_D, CV_ROOM, Claim, Pill, Callout, Interval, PageHead, cvScale } from '../core';
 import { leverReport } from '../../../lib/data/levers.js';
 import { windowState, METHOD_LABEL, MAGNITUDE_FLOOR_PCT } from '../../../lib/data/pilot.js';
@@ -251,7 +251,7 @@ function CvWindows() {
           <div className="cv-col" style={{ gap: 10 }}>
             {w.gates.map((g) => (
               <div key={g.key} className="cv-row nowrap" style={{ gap: 8, alignItems: 'flex-start' }}>
-                <Icon name={g.ok ? 'CircleCheck' : g.pending ? 'CircleDot' : 'CircleX'} size={17} className={g.ok ? 'ok' : g.pending ? 'warn' : 'no'} />
+                <RowMark name={g.ok ? 'CircleCheck' : g.pending ? 'CircleDot' : 'CircleX'} size={17} className={g.ok ? 'ok' : g.pending ? 'warn' : 'no'} />
                 <div className="cv-col" style={{ gap: 2 }}><span className="cv-small" style={{ fontWeight: 600 }}>{g.label}</span><span className="cv-xs cv-faint">{g.detail}</span></div>
               </div>
             ))}
@@ -305,7 +305,7 @@ function CvWindows() {
                   <td className="r">{g.base == null ? 'No baseline' : g.unit === '$' ? `$${g.base.toFixed(2)}` : `${g.base} min`}</td>
                   <td className="r">{g.missing ? 'No reading' : <>{g.unit === '$' ? `$${g.now.toFixed(2)}` : `${g.now} min`} <span className="cv-xs cv-faint">({g.pct >= 0 ? '+' : '−'}{Math.abs(g.pct).toFixed(1)}%)</span></>}</td>
                   <td className="cv-small cv-muted">{g.limit}</td>
-                  <td>{g.waived ? <span className="cv-xs cv-faint">Not needed for this test</span> : <Icon name={g.ok ? 'CircleCheck' : 'CircleX'} size={16} className={g.ok ? 'ok' : 'no'} />}</td>
+                  <td>{g.waived ? <span className="cv-xs cv-faint">Not needed for this test</span> : <span className={g.ok ? 'cv-up' : 'cv-down'}><RowMark name={g.ok ? 'CircleCheck' : 'CircleX'} size={16} className={g.ok ? 'ok' : 'no'} /> {g.ok ? 'Passed' : 'Not yet'}</span>}</td>
                 </tr>
               ))}
             </tbody>

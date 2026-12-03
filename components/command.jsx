@@ -50,7 +50,7 @@ export function CommandPalette({ onClose, onGo, onLoc }) {
     <div className="cv-cmd-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div ref={ref} className="cv-cmd" role="dialog" aria-modal="true" aria-label="Search or jump to">
         <div className="cv-cmd-field">
-          <Icon name="Search" size={16} />
+          <Icon name="Search" size={16} keep />
           <input data-autofocus value={q} onChange={(e) => { setQ(e.target.value); setAt(0); }} onKeyDown={onKey}
             placeholder="Search pages and locations" aria-label="Search pages and locations"
             role="combobox" aria-expanded="true" aria-controls="cv-cmd-list" aria-activedescendant={list[at] ? `cmd-${list[at].key}` : undefined} />
@@ -78,7 +78,7 @@ export function SearchButton({ onClick }) {
   React.useEffect(() => { setMac(/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)); }, []);
   return (
     <button type="button" className="cv-search" onClick={onClick}>
-      <Icon name="Search" size={15} />
+      <Icon name="Search" size={15} keep />
       <span>Search or jump to</span>
       <kbd>{mac ? '⌘K' : 'Ctrl K'}</kbd>
     </button>

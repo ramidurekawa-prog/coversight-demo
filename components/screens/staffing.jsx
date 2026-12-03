@@ -7,7 +7,7 @@
 // is worked out here.
 import * as React from 'react';
 
-import { Button, Icon } from '../kit';
+import { Button, Icon, RowMark } from '../kit';
 import { localNow } from '../../lib/data/page/service.js';
 import { ADJUST_REASONS, coveredNote, shortDate, staffingCardId, staffingCards, staffingDecision, staffingOutcome } from '../../lib/data/page/staffing.js';
 import { applyOp, cardState, queueView } from '../../lib/data/page/today.js';
@@ -498,13 +498,13 @@ export function RefreshNote({ failedAt, syncedAt, onRetry, busy = false }) {
 /** "What the call needs": each input ready, limited, stale, missing or later, with its fix. */
 export function StaffingReadiness({ readiness, onFix }) {
   if (!readiness) return null;
-  const ICON = { ready: 'CircleCheck', limited: 'CircleDot', stale: 'TriangleAlert', missing: 'CircleX', later: 'Clock' };
+  const ICON = { ready: 'CircleCheck', limited: 'CircleDot', stale: 'TriangleAlert', missing: 'CircleX', later: 'Circle' };
   const WORD = { ready: 'Ready', limited: 'Limited', stale: 'Out of date', missing: 'Missing', later: 'After the shift' };
   return (
     <ul className={s.ready}>
       {readiness.items.map((it) => (
         <li key={it.key} className={s[`r_${it.state}`]}>
-          <Icon name={ICON[it.state]} size={16} />
+          <RowMark name={ICON[it.state]} size={16} />
           <span className={s.rMain}><b>{it.label}</b> <span className={s.rState}>{WORD[it.state]}{it.state === 'ready' ? '' : it.need === 'required' ? ' · blocks the staffing check' : it.need === 'dollars' ? ' · needed for the dollar figure' : it.need === 'proof' ? ' · needed to prove it worked' : ''}</span><small>{it.detail}</small></span>
           {it.fix && it.state !== 'ready' && onFix && <button type="button" className={s.fix} onClick={() => onFix(it.fix)}>{it.fix.label}<Icon name="ArrowRight" size={13} /></button>}
         </li>
