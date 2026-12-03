@@ -137,3 +137,6 @@ button.cv-money { min-height: 24px; }
 /* RowMark (components/kit.jsx): the dot that stands in for a decorative row icon. */
 .cv-bullet { display: inline-grid; place-items: center; flex: none; }
 .cv-bullet::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.cv-bullet.ok { color: var(--success-600); }
+.cv-bullet.warn { color: var(--warning-600); }
+.cv-bullet.no { color: var(--error-600); }

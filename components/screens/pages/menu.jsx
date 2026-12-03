@@ -276,8 +276,8 @@ function MoveNav({ v, sel, setSel, onAll }) {
       <span className={s.over}>{i >= 0 ? (list[i].ready ? `Change ${i + 1} of ${list.filter((x) => x.ready).length}` : 'Waiting on a plate cost') : 'Your own price'}</span>
       <span className={s.navBtns}>
         {i < 0 ? <button type="button" className={s.textBtn} onClick={() => go(0)}>Back to our picks</button> : <>
-          <button type="button" className={s.navBtn} onClick={() => go(i - 1)} aria-label="Previous change"><Icon name="ChevronLeft" size={18} /></button>
-          <button type="button" className={s.navBtn} onClick={() => go(i + 1)} aria-label="Next change"><Icon name="ChevronRight" size={18} /></button>
+          <button type="button" className={s.navBtn} onClick={() => go(i - 1)} aria-label="Previous change"><Icon name="ChevronLeft" size={18} keep /></button>
+          <button type="button" className={s.navBtn} onClick={() => go(i + 1)} aria-label="Next change"><Icon name="ChevronRight" size={18} keep /></button>
         </>}
         <button type="button" className={s.textBtn} onClick={onAll}>See all</button>
       </span>

@@ -39,8 +39,8 @@ function Status({ m }) {
   if (m.status === 'verified') return <Claim k="book" />;
   if (m.status === 'observed') return <Claim k="obs" />;
   if (m.status === 'estimated') return <Claim k="est" />;
-  if (m.status === 'calculated') return <span className="cv-claim obs" title={tip}><Icon name="Calculator" size={12} />Calculated</span>;
-  return <span className="cv-claim none" title={tip}><Icon name="Ban" size={12} />Unavailable</span>;
+  if (m.status === 'calculated') return <span className="cv-claim obs" title={tip}><Icon name="Calculator" size={12} keep />Calculated</span>;
+  return <span className="cv-claim none" title={tip}><Icon name="Ban" size={12} keep />Unavailable</span>;
 }
 
 function Seg({ label, value, options, onChange }) {

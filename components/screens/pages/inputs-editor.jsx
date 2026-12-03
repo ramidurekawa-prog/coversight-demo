@@ -80,7 +80,7 @@ function Grid({ kind, rows, setRows, issues, find = '', onRemove, only = null, c
                   </td>
                 );
               })}
-              <td>{only == null && <button type="button" className="iconbtn" style={{ width: 28, height: 28 }} aria-label={`Delete row ${i + 1}`} title="Delete this row" onClick={() => { setRows(rows.filter((_, j) => j !== i)); onRemove?.(); }}><Icon name="Trash2" size={14} /></button>}</td>
+              <td>{only == null && <button type="button" className="iconbtn" style={{ width: 28, height: 28 }} aria-label={`Delete row ${i + 1}`} title="Delete this row" onClick={() => { setRows(rows.filter((_, j) => j !== i)); onRemove?.(); }}><Icon name="Trash2" size={14} keep /></button>}</td>
             </tr>
           )))}
           {q && !rows.some((r, i) => shows(r, i)) && <tr><td colSpan={cols.length + 2} className="cv-small cv-muted" style={{ padding: 16 }}>Nothing matches “{find}”.</td></tr>}
@@ -275,7 +275,7 @@ function Verified({ r, onClose }) {
           </span>
         )}
       </div>
-      <button type="button" className="iconbtn" style={{ width: 28, height: 28 }} aria-label="Dismiss" onClick={onClose}><Icon name="X" size={14} /></button>
+      <button type="button" className="iconbtn" style={{ width: 28, height: 28 }} aria-label="Dismiss" onClick={onClose}><Icon name="X" size={14} keep /></button>
     </div>
   );
 }

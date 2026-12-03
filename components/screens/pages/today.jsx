@@ -503,7 +503,7 @@ function CvToday() {
       {fixing && (
         <Panel label="Add the data the staffing check needs" wide onClose={() => setFixing(null)}>
           <div className={s.fixPanel}>
-            <button type="button" className={s.iconBtn} aria-label="Close" onClick={() => setFixing(null)}><Icon name="X" size={18} /></button>
+            <button type="button" className={s.iconBtn} aria-label="Close" onClick={() => setFixing(null)}><Icon name="X" size={18} keep /></button>
             <Editor key={`${CV_D.id}-${fixing.kind}-${fixing.date}`} kind={fixing.kind} seed={null} startMode="grid"
               context={{ date: fixing.date, meal: fixing.meal, back: null, today }}
               onBack={() => { const id = `staff:${fixing.date}:${fixing.meal}`; setFixing(null); setReview(id); }} />

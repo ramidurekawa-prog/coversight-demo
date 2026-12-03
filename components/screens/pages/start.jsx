@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { Icon, Button } from '../../kit';
+import { Icon, Button, RowMark } from '../../kit';
 import { useCv, CV_DS, Claim, Callout, PageHead } from '../core';
 import { useEngine } from '../../engine';
 
@@ -89,7 +89,7 @@ function CvStartSample() {
             {steps.map((s, i) => (
               <div key={s.k} style={{ display: "grid", gridTemplateColumns: "64px 22px minmax(0, 1fr)", gap: 10, alignItems: "start", padding: "8px 0" }}>
                 <span className="cv-xs cv-num cv-faint" style={{ paddingTop: 2 }}>{s.when}</span>
-                <Icon name={s.s === "done" ? "CircleCheck" : s.s === "now" ? "CircleDot" : "Circle"} size={18} color={s.s === "done" ? "var(--success-600)" : s.s === "now" ? "var(--accent)" : "var(--fg-3)"} />
+                <RowMark name={s.s === "done" ? "CircleCheck" : "Circle"} size={18} color={s.s === "done" ? "var(--success-600)" : s.s === "now" ? "var(--accent)" : "var(--fg-3)"} />
                 <span className="cv-small" style={{ fontWeight: s.s === "now" ? 700 : 400, color: s.s === "next" ? "var(--fg-2)" : "var(--fg-1)" }}>{s.k}{s.s === "now" && <span className="cv-faint" style={{ fontWeight: 400 }}> · you are here</span>}</span>
               </div>
             ))}

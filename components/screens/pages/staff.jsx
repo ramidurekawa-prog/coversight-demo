@@ -345,7 +345,7 @@ function Profile({ p, page, onClose }) {
             <span className="cv-h3">{p.name}</span>
             <div className="cv-row" style={{ gap: 8, flexWrap: 'wrap' }}><Verdict k={r.kind} /><span className="cv-small">{r.line}</span></div>
           </div>
-          <button type="button" className="iconbtn" aria-label="Close" onClick={onClose}><Icon name="X" /></button>
+          <button type="button" className="iconbtn" aria-label="Close" onClick={onClose}><Icon name="X" keep /></button>
         </div>
         <div className="bd">
           {(r.why.length > 0 || r.alt.length > 0) && (

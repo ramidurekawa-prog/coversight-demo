@@ -28,7 +28,7 @@ const TONE = { bad: 'var(--error-600)', watch: 'var(--warning-500)', good: 'var(
 function ClaimDot({ k, light }) {
   if (!k || k === 'none' || k === 'obs') return null;
   const c = CV_CLAIM[k];
-  return <span className={`${s.claimDot} ${light ? s.claimLight : ''}`} title={`${c.label}: ${c.tip}`} aria-label={c.label} role="img"><Icon name={c.icon} size={13} /></span>;
+  return <span className={`${s.claimDot} ${light ? s.claimLight : ''}`} title={`${c.label}: ${c.tip}`} aria-label={c.label} role="img"><Icon name={c.icon} size={13} keep /></span>;
 }
 
 function StatusPill({ status }) {
@@ -238,7 +238,7 @@ function Detail({ l, go, onClose, onFix }) {
         <span className={s.detailName}>{l.name}</span><span className={s.faint}>{l.about}</span>
         <StatusPill status={l.status} />
         {l.rank && <span className={`${s.rank} ${s[`rank_${l.rank.tone}`]}`}><Icon name={l.rank.rank === 1 ? 'Trophy' : 'Building2'} size={13} />{l.rank.text}</span>}
-        <button type="button" className={s.close} onClick={onClose} aria-label="Close"><Icon name="X" size={16} /></button>
+        <button type="button" className={s.close} onClick={onClose} aria-label="Close"><Icon name="X" size={16} keep /></button>
       </header>
       {l.status === 'nodata' ? (
         <div className={s.detailBody}><p className={s.note}>{needs(l.missing)} and we can check this. Until then we don’t guess.</p>

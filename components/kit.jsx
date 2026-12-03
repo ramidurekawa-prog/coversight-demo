@@ -402,21 +402,18 @@ const ICONS = {
 export const ICON_NAMES = Object.keys(ICONS);
 
 /**
- * Icons that say something a word beside them can't (Ramidu, 2026-12-02:
- * "only keep icons in the whole platform if they are truly needed"): a
- * status mark, a claim's mark, a direction, or a control people know by its
- * shape. Every other glyph is decoration and draws nothing, unless the icon
- * is the only thing on a control (`keep`, which an icon-only Button sets).
+ * Icons that are truly needed (Ramidu, 2026-12-02: "only keep icons in the
+ * whole platform if they are truly needed"). Words and colour carry status;
+ * an icon draws only when nothing else can say it: the few glyphs below,
+ * and, with `keep`, a claim's mark (every dollar carries one), a sort
+ * arrow, the search box, or the only thing on an icon-only control (an
+ * icon-only Button sets it). Everything else draws nothing.
  */
 const MEANINGFUL = new Set([
-  // status
-  'Check', 'CircleCheck', 'X', 'CircleX', 'TriangleAlert', 'CircleAlert', 'ShieldAlert', 'Info', 'Ban', 'Lock', 'CircleMinus', 'Circle', 'CircleDot', 'Loader',
-  // claim strength (CV_CLAIM): every dollar carries its claim's mark
-  'CircleDashed', 'Sigma', 'GitCompareArrows', 'BadgeCheck', 'Eye',
-  // direction
-  'ChevronDown', 'ChevronUp', 'ChevronLeft', 'ChevronRight', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'ArrowUpRight', 'ArrowDownRight', 'ArrowUpDown', 'TrendingUp', 'TrendingDown',
-  // controls known by their shape
-  'Settings', 'Menu', 'Search', 'CircleHelp', 'EyeOff', 'Sun', 'Moon', 'Monitor', 'SunMoon',
+  // a done mark inside a step or rank circle, and the close cross
+  'Check', 'X',
+  // disclosure, paging, breadcrumbs and the back link
+  'ChevronDown', 'ChevronUp', 'ChevronLeft', 'ChevronRight', 'ArrowLeft',
 ]);
 
 /** Whether an icon draws: meaningful glyphs always, any glyph when it is the only thing on a control. */
@@ -434,14 +431,18 @@ export function Icon({ name, size = 18, stroke = 2, color, style, className, kee
   return <Glyph size={size} strokeWidth={stroke} color={color} style={style} className={className} aria-hidden="true" />;
 }
 
+const PASS = new Set(['Check', 'CircleCheck', 'BadgeCheck']);
+const FAIL = new Set(['X', 'CircleX']);
+
 /**
- * A status mark at the start of a list row: the icon when its shape means
- * something, else a plain dot in the row's colour, so the row keeps its
- * tone and its column without a decorative glyph.
+ * A status mark at the start of a list row: a plain tick for passed or done,
+ * a cross for failed, and otherwise a dot in the row's colour, so a checklist
+ * keeps its state and its column without a decorative glyph.
  */
-export function RowMark({ name, size = 14, className }) {
-  if (iconShows(name)) return <Icon name={name} size={size} className={className} />;
-  return <span className={['cv-bullet', className].filter(Boolean).join(' ')} style={{ width: size, height: size }} aria-hidden="true" />;
+export function RowMark({ name, size = 14, className, color }) {
+  if (PASS.has(name)) return <Icon name="Check" size={size} className={className} color={color} />;
+  if (FAIL.has(name)) return <Icon name="X" size={size} className={className} color={color} />;
+  return <span className={['cv-bullet', className].filter(Boolean).join(' ')} style={{ width: size, height: size, color }} aria-hidden="true" />;
 }
 
 export function Button({ variant = 'primary', size, icon, iconRight, children, className = '', ...props }) {

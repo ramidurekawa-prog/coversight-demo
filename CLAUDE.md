@@ -40,10 +40,11 @@ here ships to customers.
   screens (`/packet/:id`, `/finding/:id`) list their ids in `lib/pages.js`.
 - **Icons:** lucide-react, imported by name in `components/kit.jsx`. A new icon
   must be added there (`tests/icons.test.js` catches misses). Only icons that are
-  truly needed draw (Ramidu, 2026-12-02): `Icon` shows the glyphs in `MEANINGFUL`
-  (status, claim marks, direction, known controls) and any glyph on an
-  icon-only control (`keep`); labelled buttons carry no icon. Never add a
-  decorative icon.
+  truly needed draw (Ramidu, 2026-12-02): `Icon` shows only the glyphs in
+  `MEANINGFUL` (tick, close, chevrons, back arrow) unless `keep` is passed:
+  claim marks, sort arrows, the search box and icon-only controls. Status is
+  said in words and colour; checklist rows use `RowMark`. Labelled buttons
+  carry no icon. Never add a decorative icon.
 - **Dependencies:** latest stable behind pnpm's 14-day release-age gate, same
   as the monorepo's ADR-0010. Exceptions go in `minimumReleaseAgeExclude`
   with a reason.

@@ -73,7 +73,7 @@ function Panel({ over, title, onClose, children, foot }) {
       <aside className={s.panel} role="dialog" aria-modal="true" aria-label={title} ref={ref}>
         <div className={s.panelHead}>
           <div className={s.panelHeadText}>{over && <span className={s.panelOver}>{over}</span>}<h2 className={s.panelTitle} tabIndex={-1} data-autofocus>{title}</h2></div>
-          <button type="button" className={s.iconBtn} aria-label="Close" onClick={onClose}><Icon name="X" size={18} /></button>
+          <button type="button" className={s.iconBtn} aria-label="Close" onClick={onClose}><Icon name="X" size={18} keep /></button>
         </div>
         <div className={s.panelBody}>{children}</div>
         {foot && <div className={s.panelFoot}>{foot}</div>}
@@ -329,7 +329,7 @@ function DataPanel({ feed, own, byHand = false, entries, today, weekFrom, weekTo
             {entries.slice(0, 14).map((e) => (
               <li key={e.date}><span className={s.entryDate}>{fmtDay(e.date)}</span>
                 <span className={s.entryVals}>{[e.cost != null && cvMoney(Math.round(e.cost)), e.hours != null && `${e.hours} h worked`, e.sched != null && `${e.sched} h scheduled`].filter(Boolean).join(' · ')}</span>
-                <button type="button" className={s.iconBtn} aria-label={`Remove ${fmtDay(e.date)}`} onClick={() => onRemove(e.date)}><Icon name="Trash2" size={15} /></button></li>
+                <button type="button" className={s.iconBtn} aria-label={`Remove ${fmtDay(e.date)}`} onClick={() => onRemove(e.date)}><Icon name="Trash2" size={15} keep /></button></li>
             ))}
           </ul>
         )}

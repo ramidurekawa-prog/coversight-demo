@@ -25,7 +25,7 @@ function PanelTop({ over, title, onClose }) {
   return (
     <div className={s.panelHead}>
       <div className={s.panelHeadText}>{over && <span className={s.panelOver}>{over}</span>}<h2 className={s.panelTitle} tabIndex={-1} data-autofocus>{title}</h2></div>
-      <button type="button" className={s.iconBtn} aria-label="Close" onClick={onClose}><Icon name="X" size={18} /></button>
+      <button type="button" className={s.iconBtn} aria-label="Close" onClick={onClose}><Icon name="X" size={18} keep /></button>
     </div>
   );
 }
@@ -113,7 +113,7 @@ export function Receipt({ r, onUndo, onClose }) {
       </div>
       <span className={s.receiptActs}>
         {onUndo && <button type="button" className={s.textBtn} onClick={onUndo}>Undo</button>}
-        <button type="button" className={s.iconBtn} aria-label="Dismiss" onClick={onClose}><Icon name="X" size={16} /></button>
+        <button type="button" className={s.iconBtn} aria-label="Dismiss" onClick={onClose}><Icon name="X" size={16} keep /></button>
       </span>
     </section>
   );
@@ -721,7 +721,7 @@ export function ResultsPanel({ which, res, onClose, onGo }) {
     <Panel label={title} onClose={onClose}>
       <div className={s.panelHead}>
         <div className={s.panelHeadText}><span className={s.panelOver}>Your results</span><h2 className={s.panelTitle} tabIndex={-1} data-autofocus>{title}</h2></div>
-        <button type="button" className={s.iconBtn} aria-label="Close" onClick={onClose}><Icon name="X" size={18} /></button>
+        <button type="button" className={s.iconBtn} aria-label="Close" onClick={onClose}><Icon name="X" size={18} keep /></button>
       </div>
       <div className={s.panelBody}>
         {which === 'confirmed' && (
@@ -867,8 +867,8 @@ export function CustomizePanel({ layout, custom, role, tiles, onSave, onRestore,
                   </button>
                   {on && (
                     <span className={s.orderBtns}>
-                      <button type="button" className={s.iconBtn} aria-label={`Move ${METRICS[id]} up`} disabled={i === 0} onClick={() => move(id, -1)}><Icon name="ChevronUp" size={16} /></button>
-                      <button type="button" className={s.iconBtn} aria-label={`Move ${METRICS[id]} down`} disabled={i === m.length - 1} onClick={() => move(id, 1)}><Icon name="ChevronDown" size={16} /></button>
+                      <button type="button" className={s.iconBtn} aria-label={`Move ${METRICS[id]} up`} disabled={i === 0} onClick={() => move(id, -1)}><Icon name="ChevronUp" size={16} keep /></button>
+                      <button type="button" className={s.iconBtn} aria-label={`Move ${METRICS[id]} down`} disabled={i === m.length - 1} onClick={() => move(id, 1)}><Icon name="ChevronDown" size={16} keep /></button>
                     </span>
                   )}
                 </li>
@@ -960,7 +960,7 @@ export function ThemePicker({ theme, onPick, onCompare }) {
       <select className={s.trialSelect} aria-label="Color trial" value={theme} onChange={(e) => onPick(e.target.value)}>
         {TRIAL.map(([id, label]) => <option key={id} value={id}>{id === 'original' ? 'Original colors' : label}</option>)}
       </select>
-      <button type="button" className={s.iconBtn} onClick={onCompare} aria-haspopup="dialog" aria-label="Compare color themes" title="Compare themes"><Icon name="Columns3" size={16} /></button>
+      <button type="button" className={s.iconBtn} onClick={onCompare} aria-haspopup="dialog" aria-label="Compare color themes" title="Compare themes"><Icon name="Columns3" size={16} keep /></button>
     </div>
   );
 }

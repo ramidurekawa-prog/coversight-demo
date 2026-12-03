@@ -1,6 +1,6 @@
 'use client';
 
-import { Icon, Button } from '../../kit';
+import { Icon, Button, RowMark } from '../../kit';
 import { useEngine } from '../../engine';
 import { useCv, cvMoney, CV_D, CV_LOCS, CV_PROOF, CV_OUTCOME, Claim, Money, Outcome, Callout, Interval, PageHead } from '../core';
 
@@ -121,7 +121,7 @@ function CvPacket({ params }) {
         <div className="cv-gates">
           {gates.map(([k, v, s]) => (
             <div key={k} className="cv-gate">
-              <Icon name={s === "ok" ? "CircleCheck" : s === "no" ? "CircleX" : "CircleDot"} size={18} className={s} />
+              <RowMark name={s === "ok" ? "CircleCheck" : s === "no" ? "CircleX" : "CircleDot"} size={18} className={s} />
               <span>{k}</span>
               <span className="v">{v}</span>
             </div>
