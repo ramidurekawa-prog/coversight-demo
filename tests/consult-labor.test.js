@@ -86,7 +86,7 @@ describe('diagnose: the records first', () => {
   it('leads with the overtime that has not happened yet, observed, at the line check\'s own figure', () => {
     expect(dx.lead.id).toBe('ot');
     // Oakland has three people called Ana: the owner hears which one.
-    expect(dx.lead.say).toBe('Ana B. is about to hit overtime. That costs you $44 this week.');
+    expect(dx.lead.say).toBe('Ana B. is about to hit overtime. That costs you $40 this week.');
     expect(dx.lead.stake).toEqual({ value: dollars(check(oak, 'ot-coming').value), unit: 'this week', claim: 'obs' });
     expect(dx.lead.detail).toMatch(/never counted as saved/);
     expect(dx.clear).toBe(false);
@@ -154,26 +154,28 @@ describe('options with honest tradeoffs, never under the minimum', () => {
     const draft = opts.find((o) => o.id === 'draft');
     expect(draft.act).toEqual({ kind: 'approve', id: oak.room.labour.draft.approval });
     const sat = oak.candidates.find((c) => c.id === 'satpeak');
-    expect(draft.stake).toEqual({ value: sat.value, unit: 'a week', claim: 'mod' });
+    // The plan puts no dollar on Friday's short hours (no waitlist counts the guests lost), so the draft carries none.
+    expect(sat.value).toBe(0);
+    expect(draft.stake).toBeUndefined();
     expect(opts.map((o) => o.id)).not.toContain('cand:satpeak');
   });
   it('overtime is prevented cost from the plan, never saved', () => {
     const ot = opts.find((o) => o.id === 'ot');
-    expect(ot.stake).toEqual({ value: 44, unit: 'this week', claim: 'obs' });
+    expect(ot.stake).toEqual({ value: 40, unit: 'this week', claim: 'obs' });
     expect(ot.tradeoff).toMatch(/never counts as saved/);
     expect(ot.act).toEqual({ kind: 'go', page: 'finding', goId: 'ot' });
   });
   it('a higher minimum takes fewer spare hours out, and the figure shrinks with it', () => {
     const spare = dollars(check(oak, 'spare').value);
     const at = (floor) => labor.options(oak, {}, { floor }).find((o) => o.id === 'stagger');
-    // Floor four: 3 of the 11 spare hours come off a shift's start or end on days with no test running
+    // Floor four: 10 of the 28 spare hours come off a shift's start or end on days with no test running
     // (Tuesday's dinner test keeps Tuesday out; worked out from the week's services in the facts).
-    expect(at('f4').say).toMatch(/so 3 of the 11 spare server-hours come out/);
-    expect(at('f4').stake.value).toBeCloseTo((spare * 3) / 11);
+    expect(at('f4').say).toMatch(/so 10 of the 28 spare server-hours come out/);
+    expect(at('f4').stake.value).toBeCloseTo((spare * 10) / 28);
     expect(at('f5').stake.value).toBeLessThanOrEqual(at('f4').stake.value);
     expect(at('f2').stake.value).toBeGreaterThan(at('f4').stake.value);
     // The same figures are in the records the guard reads.
-    expect(labor.facts(oak, {}).find((f) => f.id === 'labor:floor:4').text).toMatch(/3 of the 11 spare server-hours/);
+    expect(labor.facts(oak, {}).find((f) => f.id === 'labor:floor:4').text).toMatch(/10 of the 28 spare server-hours/);
   });
   it('promised shifts take the trim off the table and make shorter shifts high risk', () => {
     const p = labor.options(oak, {}, { promised: 'yes' });
@@ -187,9 +189,9 @@ describe('different answers lead to a different pick', () => {
   it('picks by what the person told it', () => {
     expect(labor.recommend(opts({}), {}).id).toBe('ot');
     expect(labor.recommend(opts({ aim: 'service' }), { aim: 'service' }).id).toBe('move');
-    // Without the week, a smaller bill means the spare hours; with Oakland's week (more short than spare), hours move first.
+    // Without the week, a smaller bill means the spare hours; Oakland's week has more spare than short, so the spare hours come first there too.
     expect(labor.recommend(opts({ aim: 'cost', promised: 'no' }), { aim: 'cost', promised: 'no' }).id).toBe('stagger');
-    expect(labor.recommend(opts({ aim: 'cost', promised: 'no' }), { aim: 'cost', promised: 'no' }, oak).id).toBe('move');
+    expect(labor.recommend(opts({ aim: 'cost', promised: 'no' }), { aim: 'cost', promised: 'no' }, oak).id).toBe('stagger');
     expect(labor.recommend(opts({ aim: 'cost', promised: 'yes' }), { aim: 'cost', promised: 'yes' }).id).toBe('ot');
   });
   it('where schedule notice is a rule and the schedule is posted, the fix goes in the next schedule', () => {
@@ -205,7 +207,7 @@ describe('a labor conversation on the Oakland sample, start to finish, with no A
     const c = talk();
     const t1 = c.say('How can I save money on labor?');
     expect(t1.area).toBe('labor');
-    expect(t1.say).toBe('Ana B. is about to hit overtime. That costs you $44 this week.');
+    expect(t1.say).toBe('Ana B. is about to hit overtime. That costs you $40 this week.');
     expect(t1.stake.claim).toBe('obs');
     expect(t1.ask.id).toBe('aim');
 
@@ -226,7 +228,7 @@ describe('a labor conversation on the Oakland sample, start to finish, with no A
     expect(c.thread.asked).toHaveLength(3);
     expect(t4.stage).toBe('options');
     expect(t4.recommend.id).toBe('ot');
-    expect(t4.say).toBe("Here are your choices. I would move 4 hours off Ana's week before Thursday.");
+    expect(t4.say).toBe("Here are your choices. I would move 4 hours off Ana’s week before Thursday.");
 
     const t5 = c.say('the first one');
     expect(t5.stage).toBe('plan');
@@ -264,8 +266,8 @@ describe('a labor conversation on the Oakland sample, start to finish, with no A
     expect(plan.act).toEqual({ kind: 'go', page: 'labour' });
     c.say('I did it');
     const f = c.say('did it work?');
-    expect(f.check).toMatchObject({ status: 'waiting', before: 37, now: 37 });
-    expect(f.say).toBe('No change yet. Your schedule still has 37 server-hours short at the rush.');
+    expect(f.check).toMatchObject({ status: 'waiting', before: 5, now: 5 });
+    expect(f.say).toBe('No change yet. Your schedule still has 5 server-hours short at the rush.');
   });
 
   it('the approval sheet waits on the approval, then on the clock-ins', () => {
@@ -295,7 +297,7 @@ describe('a labor conversation on the Oakland sample, start to finish, with no A
     const c = talk();
     c.say('How can I save money on labor?');
     const more = c.say('what else?');
-    expect(more.say).toMatch(/^You are paying for 11 server-hours a week with nobody to serve/);
+    expect(more.say).toMatch(/^You are paying for 28 server-hours a week with nobody to serve/);
     expect(more.ask.id).toBe('aim');
     const moved = c.say('Can you scan for better supplier options?');
     expect(moved.area).toBe('purchasing');
@@ -371,11 +373,11 @@ describe('graded conversations that went wrong, now scripted', () => {
     const c = talk();
     c.say('How can I save money on labor?'); c.say('cost'); c.say({ answer: 'no' });
     const t = c.say("no, I can't cut hours, I'll lose my best people");
-    expect(t.say).toBe('No cutting hours, then. I would move spare hours to Friday dinner.');
+    expect(t.say).toBe('No cutting hours, then. I would move 4 hours off Ana’s week before Thursday.');
     const ids = t.options.map((o) => o.id);
     expect(ids).not.toContain('stagger');
     expect(ids).not.toContain('cand:shoulder');
-    expect(t.recommend.id).toBe('move');
+    expect(t.recommend.id).toBe('ot');
   });
 
   it('owner B and E: a hedge or a refusal to "are any shifts promised?" is never read as "no"', () => {
@@ -394,7 +396,7 @@ describe('graded conversations that went wrong, now scripted', () => {
     const end = t.options ? t : c.say('not yet');
     expect(end.options.map((o) => o.id)).not.toContain('stagger');
     expect(end.options.map((o) => o.id)).not.toContain('cand:shoulder');
-    expect(end.recommend.id).toBe('move');
+    expect(end.recommend.id).toBe('ot');
   });
 
   it('shorter shifts come only off a shift\'s start or end; a spare hour mid-shift is never counted', () => {
@@ -408,7 +410,7 @@ describe('graded conversations that went wrong, now scripted', () => {
     expect(st.tradeoff).toMatch(/Spare hours in the middle of a shift stay in: taking them out would split the shift\./);
     expect(labor.facts(mid, {}).find((f) => f.id === 'labor:floor:4').text).toMatch(/1 more sit in the middle of a shift/);
     // The option names what it does: later starts and earlier ends, by day.
-    expect(base.say).toBe('Start a server later on Wednesday and Saturday and send one home earlier on Saturday, so 3 of the 11 spare server-hours come out. Never under your minimum.');
+    expect(base.say).toBe('Start a server later on Monday, Wednesday, Thursday and Saturday and send one home earlier on Saturday, so 10 of the 28 spare server-hours come out. Never under your minimum.');
   });
 
   it('owner A: a day with a labor test running is left alone, by every option', () => {
@@ -430,12 +432,16 @@ describe('graded conversations that went wrong, now scripted', () => {
   it('owner D: "are we overstaffed?" is answered first, from the week', () => {
     const c = talk();
     const t = c.say('are we overstaffed?');
-    expect(t.say).toBe('Not overall: you are 37 server-hours short at the rush and 11 over on quiet nights. Move hours before you cut any.');
+    expect(t.say).toBe('Yes, on quiet nights: you are 5 server-hours short at the rush and 28 over on quiet nights. Take out the quiet hours first.');
     const u = talk().say('am I understaffed?');
-    expect(u.say).toMatch(/^Yes, at the rush: you are 37 server-hours short/);
+    expect(u.say).toMatch(/^Not overall: you are 5 server-hours short/);
     // Wanting a smaller bill while short at the rush: move first, never the cut.
-    c.say('a smaller labor bill'); c.say({ answer: 'no' });
-    const o = c.say('three');
+    // A week that is shorter at the rush than it is over on quiet nights (Friday needs six more every hour).
+    const fri = oak.room.labour.fri;
+    const s = talk({ ...oak, room: { ...oak.room, labour: { ...oak.room.labour, fri: { ...fri, need: fri.need.map((n) => n + 6) } } } });
+    expect(s.say('are we overstaffed?').say).toMatch(/^Not overall: you are \d+ server-hours short at the rush/);
+    s.say('a smaller labor bill'); s.say({ answer: 'no' });
+    const o = s.say('three');
     expect(o.recommend.id).toBe('move');
     expect(o.recommend.why).toMatch(/cutting now loses guests/);
   });
@@ -476,9 +482,13 @@ describe('graded conversations that went wrong, now scripted', () => {
   });
 
   it('a draft that adds pay says so, and is not low risk for someone who wants a smaller bill', () => {
-    const draft = labor.options(oak, {}, { aim: 'cost' }).find((o) => o.id === 'draft');
+    // Oakland's draft moves hours and adds none, so it never says it adds pay.
+    expect(labor.options(oak, {}, { aim: 'cost' }).find((o) => o.id === 'draft').tradeoff).not.toMatch(/adds pay/);
+    const wc = room('walnut');
+    const draft = labor.options(wc, {}, { aim: 'cost' }).find((o) => o.id === 'draft');
+    expect(wc.draft.net).toBeGreaterThan(0);
     expect(draft.tradeoff).toMatch(/^It adds pay now, and the covers it wins back are modeled\./);
     expect(draft.risk.level).toBe('medium');
-    expect(labor.options(oak, {}, { aim: 'service' }).find((o) => o.id === 'draft').risk.level).toBe('low');
+    expect(labor.options(wc, {}, { aim: 'service' }).find((o) => o.id === 'draft').risk.level).toBe('low');
   });
 });

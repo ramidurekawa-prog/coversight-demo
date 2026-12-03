@@ -269,13 +269,13 @@ describe('options with honest tradeoffs', () => {
     expect(rib.risk.level).toBe('low');
     expect(menu.recommend([rib], {}).why).toMatch(/guests here take it well/);
   });
-  it('Berkeley’s placement change keeps the plan’s own figure and opens its finding', () => {
+  it('Berkeley’s placement change has no measured value, so the placement choice carries no dollar figure', () => {
     const bk = room('berkeley');
-    const place = menu.options(bk, {}, {}).find((o) => o.id === 'place');
     const c = bk.candidates.find((x) => x.id === 'bk-mix');
-    expect(place.title).toBe(c.title);
-    expect(place.stake.value).toBeCloseTo(c.value);
-    expect(place.act).toEqual({ kind: 'go', page: 'finding', goId: 'bk-mix' });
+    expect(c.value).toBe(0);
+    const place = menu.options(bk, {}, {}).find((o) => o.id === 'place');
+    expect(place.stake).toBeUndefined();
+    expect(place.title).not.toBe(c.title);
   });
   it('a dessert is judged against desserts, and its downside is a smaller check, not shelf space', () => {
     const d = own({ recipes: [
