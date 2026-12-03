@@ -24,6 +24,11 @@ const nextConfig: NextConfig = {
           // A reply is never read as a different type than it says, and a link out carries only the site, not the page.
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+          // Browsers that have reached the site over HTTPS keep using HTTPS for two years. No `preload`: that is hard to undo.
+          { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains' },
+          // Device features no screen uses are off for the page and anything it embeds. The camera stays on for the
+          // site itself: Data inputs opens it to photograph an invoice (components/screens/bring-in.jsx).
+          { key: 'Permissions-Policy', value: 'camera=(self), microphone=(), geolocation=(), payment=()' },
         ],
       },
       // Every API reply is one person's view of one group: never stored by a browser, a proxy or the CDN,

@@ -23,6 +23,20 @@ describe('response headers', () => {
     expect(all?.headers).toContainEqual({ key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' });
   });
 
+  it('keeps browsers on HTTPS and turns off device features no screen uses', async () => {
+    const all = (await nextConfig.headers!()).find((r) => r.source === '/:path*');
+    // No `preload`: that list is hard to leave, so it stays a founder's decision.
+    expect(all?.headers).toContainEqual({ key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains' });
+    // The camera stays on for the site itself: Data inputs photographs an invoice with it.
+    expect(all?.headers).toContainEqual({ key: 'Permissions-Policy', value: 'camera=(self), microphone=(), geolocation=(), payment=()' });
+  });
+
+  it('sets no content or frame policy yet, so adding one stays a deliberate change', async () => {
+    const keys = (await nextConfig.headers!()).flatMap((r) => r.headers.map((h) => h.key.toLowerCase()));
+    expect(keys).not.toContain('content-security-policy');
+    expect(keys).not.toContain('x-frame-options');
+  });
+
   it('no API route asks to be cached', () => {
     const asking = walk(new URL('../app/api', import.meta.url).pathname)
       .filter((f) => /route\.tsx?$/.test(f))

@@ -303,6 +303,7 @@ Each item: the invariant, where it lives, and the test that closes it.
 - [ ] B9.4 Load harness (10, 50, 100 locations; 50 users; 60-minute hold; 4-hour soak) and the thresholds in the brief. **Blocked** on a staging environment.
 - [ ] B9.5 Rollback and restore rehearsal. **Blocked** on a staging environment.
 - [ ] B9.6 Security headers, rate and size limits, CSP review. Started with B2.3 (nosniff, referrer policy). Open: a frame policy (needs the founder: is the demo embedded in another site anywhere?), a Content-Security-Policy (the layout has two inline scripts, so it needs nonces or hashes), rate and size limits per route.
+  - [x] B9.6c (done 2026-12-03, no migration) Headers. `next.config.ts` adds `Strict-Transport-Security: max-age=63072000; includeSubDomains` (no `preload`) and `Permissions-Policy: camera=(self), microphone=(), geolocation=(), payment=()`. The camera stays on for the site itself because Data inputs opens it to photograph an invoice. Invariant: both are sent on every path; no content or frame policy is sent yet, and a test fails if one appears without a decision. Data impact: none. Tests: `tests/response-headers.test.ts`. Rollback: revert; a browser that already saw the HTTPS header keeps to HTTPS for up to two years, which is harmless while the site is served over HTTPS.
 - [ ] B9.7 Metrics, alerts, runbook, ownership.
 
 ## 6. Release scorecard
@@ -329,6 +330,7 @@ Pass needs a check tied to the tested commit, migration and environment. Today n
 
 | Date | Work item | Status | Commit | Check | Result |
 |---|---|---|---|---|---|
+| 2026-12-03 | B9.6c HTTPS and device-feature headers | Done | see `git log` | `vitest run tests/response-headers.test.ts` (5; one fails with a header removed); `tsc --noEmit` | pass; full suite left to CI |
 | 2026-12-03 | B9.1b activity feed, read marks and the task check filter in SQL | Done | see `git log` | `vitest run tests/list-reads.test.ts` (4; all fail with the protections removed), `tests/notify.test.ts`, `tests/tasks.test.ts`, `tests/server.test.ts`; `tsc --noEmit` | pass; full suite left to CI |
 | 2026-12-03 | B9.1a inputs and room data picked in SQL (F14) | Done | see `git log` | `vitest run tests/input-reads.test.ts` (6; two fail with the protections removed) and 15 other server test files; `tsc --noEmit` | pass; full suite left to CI |
 | 2026-12-01 | Second walk, two weeks typed with no recipe costs; F46 to F48 fixed, F49 and F50 recorded | Done | see `git log` | Playwright at 1440x900 and 390x844; `vitest run tests/own-partial.test.js tests/own-shell.test.js`; full suite, `tsc --noEmit`, `pnpm build` | 1144 of 1144 (90 files); typecheck clean; build ok |
