@@ -401,22 +401,56 @@ const ICONS = {
 /** Every icon name the screens use. A unit test keeps this list complete. */
 export const ICON_NAMES = Object.keys(ICONS);
 
-export function Icon({ name, size = 18, stroke = 2, color, style, className }) {
+/**
+ * Icons that say something a word beside them can't (Ramidu, 2026-12-02:
+ * "only keep icons in the whole platform if they are truly needed"): a
+ * status mark, a claim's mark, a direction, or a control people know by its
+ * shape. Every other glyph is decoration and draws nothing, unless the icon
+ * is the only thing on a control (`keep`, which an icon-only Button sets).
+ */
+const MEANINGFUL = new Set([
+  // status
+  'Check', 'CircleCheck', 'X', 'CircleX', 'TriangleAlert', 'CircleAlert', 'ShieldAlert', 'Info', 'Ban', 'Lock', 'CircleMinus', 'Circle', 'CircleDot', 'Loader',
+  // claim strength (CV_CLAIM): every dollar carries its claim's mark
+  'CircleDashed', 'Sigma', 'GitCompareArrows', 'BadgeCheck', 'Eye',
+  // direction
+  'ChevronDown', 'ChevronUp', 'ChevronLeft', 'ChevronRight', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'ArrowUpRight', 'ArrowDownRight', 'ArrowUpDown', 'TrendingUp', 'TrendingDown',
+  // controls known by their shape
+  'Settings', 'Menu', 'Search', 'CircleHelp', 'EyeOff', 'Sun', 'Moon', 'Monitor', 'SunMoon',
+]);
+
+/** Whether an icon draws: meaningful glyphs always, any glyph when it is the only thing on a control. */
+export function iconShows(name, keep = false) {
+  return !!ICONS[name] && (keep || MEANINGFUL.has(name));
+}
+
+export function Icon({ name, size = 18, stroke = 2, color, style, className, keep = false }) {
   const Glyph = ICONS[name];
   if (!Glyph) {
     if (process.env.NODE_ENV !== 'production') console.warn(`Icon "${name}" is not registered in components/kit.jsx`);
     return null;
   }
+  if (!keep && !MEANINGFUL.has(name)) return null;
   return <Glyph size={size} strokeWidth={stroke} color={color} style={style} className={className} aria-hidden="true" />;
+}
+
+/**
+ * A status mark at the start of a list row: the icon when its shape means
+ * something, else a plain dot in the row's colour, so the row keeps its
+ * tone and its column without a decorative glyph.
+ */
+export function RowMark({ name, size = 14, className }) {
+  if (iconShows(name)) return <Icon name={name} size={size} className={className} />;
+  return <span className={['cv-bullet', className].filter(Boolean).join(' ')} style={{ width: size, height: size }} aria-hidden="true" />;
 }
 
 export function Button({ variant = 'primary', size, icon, iconRight, children, className = '', ...props }) {
   const cls = ['btn', `btn-${variant}`, size && `btn-${size}`, !children && 'btn-icon', className].filter(Boolean).join(' ');
   return (
     <button type="button" className={cls} {...props}>
-      {icon && <Icon name={icon} size={size === 'sm' ? 15 : 17} />}
+      {icon && !children && <Icon name={icon} size={size === 'sm' ? 15 : 17} keep />}
       {children}
-      {iconRight && <Icon name={iconRight} size={16} />}
+      {iconRight && /^Chevron/.test(iconRight) && <Icon name={iconRight} size={16} />}
     </button>
   );
 }

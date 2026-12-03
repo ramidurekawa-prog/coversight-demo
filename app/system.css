@@ -129,3 +129,11 @@ input[type='range'] { min-height: 24px; accent-color: var(--primary-active); }
 a { text-underline-offset: 3px; }
 .cv-head-ctx { color: var(--fg-3); }
 button.cv-money { min-height: 24px; }
+
+/* Icons (Ramidu, 2026-12-02): only icons that are truly needed draw
+   (components/kit.jsx MEANINGFUL). A tile or badge that only held a
+   decorative glyph is now empty: take it out of the layout, gap and all. */
+:is(.ico, .ic, [class*="ico"], [class*="Ico"], [class*="icon"], [class*="Icon"], [class*="Mark"], [class*="-mark"]):empty { display: none; }
+/* RowMark (components/kit.jsx): the dot that stands in for a decorative row icon. */
+.cv-bullet { display: inline-grid; place-items: center; flex: none; }
+.cv-bullet::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }

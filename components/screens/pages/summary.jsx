@@ -200,7 +200,7 @@ function Tile({ l, selected, onPick }) {
   if (l.status === 'nodata') {
     return (
       <button type="button" className={`${s.tile} ${s.tile_nodata} ${selected ? s.tileOn : ''}`} aria-pressed={selected} onClick={onPick}>
-        <span className={s.tileHead}><span className={s.tileIcon}><Icon name={l.icon} size={17} /></span><span className={s.tileNameWrap}><span className={s.tileName}>{l.name}</span><span className={s.tileAbout}>{l.about}</span></span><StatusPill status="nodata" /></span>
+        <span className={s.tileHead}><span className={s.tileNameWrap}><span className={s.tileName}>{l.name}</span><span className={s.tileAbout}>{l.about}</span></span><StatusPill status="nodata" /></span>
         <span className={s.tileLine}><Icon name="Lock" size={14} /><span>{needs(l.missing)} to see this.</span></span>
       </button>
     );
@@ -210,7 +210,6 @@ function Tile({ l, selected, onPick }) {
   return (
     <button type="button" className={`${s.tile} ${s[`tile_${l.status}`]} ${selected ? s.tileOn : ''}`} aria-pressed={selected} onClick={onPick}>
       <span className={s.tileHead}>
-        <span className={s.tileIcon}><Icon name={l.icon} size={17} /></span>
         <span className={s.tileNameWrap}><span className={s.tileName}>{l.name}</span><span className={s.tileAbout}>{l.about}</span></span>
         <StatusPill status={l.status} />
       </span>
@@ -235,7 +234,7 @@ function Detail({ l, go, onClose, onFix }) {
   return (
     <section ref={ref} className={`${s.detail} ${s[`detail_${l.status}`]}`} aria-label={`${l.name} in detail`}>
       <header className={s.detailHead}>
-        <span className={s.tileIcon}><Icon name={l.icon} size={17} /></span>
+        
         <span className={s.detailName}>{l.name}</span><span className={s.faint}>{l.about}</span>
         <StatusPill status={l.status} />
         {l.rank && <span className={`${s.rank} ${s[`rank_${l.rank.tone}`]}`}><Icon name={l.rank.rank === 1 ? 'Trophy' : 'Building2'} size={13} />{l.rank.text}</span>}

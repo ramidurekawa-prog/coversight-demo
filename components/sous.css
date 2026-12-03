@@ -12,7 +12,7 @@
 @media (prefers-color-scheme: dark) { :root:not([data-theme='light']) .cv-sous-btn { background: var(--surface); } }
 @media (max-width: 640px) {
   .cv-sous-btn { height: 36px; padding: 0 10px; gap: 6px; }
-  .cv-sous-btn-l { display: none; }
+  .cv-sous-btn-l { display: inline; }
 }
 
 /* ---- the panel ----------------------------------------------------------- */

@@ -498,7 +498,7 @@ export function RefreshNote({ failedAt, syncedAt, onRetry, busy = false }) {
 /** "What the call needs": each input ready, limited, stale, missing or later, with its fix. */
 export function StaffingReadiness({ readiness, onFix }) {
   if (!readiness) return null;
-  const ICON = { ready: 'CircleCheck', limited: 'CircleDot', stale: 'TriangleAlert', missing: 'CircleX', later: 'Clock' };
+  const ICON = { ready: 'CircleCheck', limited: 'CircleDot', stale: 'TriangleAlert', missing: 'CircleX', later: 'Circle' };
   const WORD = { ready: 'Ready', limited: 'Limited', stale: 'Out of date', missing: 'Missing', later: 'After the shift' };
   return (
     <ul className={s.ready}>

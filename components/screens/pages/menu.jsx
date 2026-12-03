@@ -182,11 +182,11 @@ function Tester({ v, sel, setSel, onAll }) {
         <h2 className={s.dishName}>{item.name}</h2>
         {r && (
           <div className={s.stepper}>
-            <button type="button" className={s.stepBtn} onClick={() => step(-1)} aria-label="A step lower"><Icon name="Minus" size={18} /></button>
+            <button type="button" className={s.stepBtn} onClick={() => step(-1)} aria-label="A step lower"><Icon name="Minus" size={18} keep /></button>
             <span className={s.priceWas}>{cents(item.price)}</span>
             <Icon name="ArrowRight" size={18} className={s.priceArrow} />
             <output className={s.priceOut} aria-live="polite" aria-label="New price">{cents(price)}</output>
-            <button type="button" className={s.stepBtn} onClick={() => step(1)} aria-label="A step higher"><Icon name="Plus" size={18} /></button>
+            <button type="button" className={s.stepBtn} onClick={() => step(1)} aria-label="A step higher"><Icon name="Plus" size={18} keep /></button>
           </div>
         )}
       </div>

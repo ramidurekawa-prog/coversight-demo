@@ -39,7 +39,11 @@ here ships to customers.
   agents work on pages at once, follow `docs/PAGE_THREADS.md`. Id
   screens (`/packet/:id`, `/finding/:id`) list their ids in `lib/pages.js`.
 - **Icons:** lucide-react, imported by name in `components/kit.jsx`. A new icon
-  must be added there (`tests/icons.test.js` catches misses).
+  must be added there (`tests/icons.test.js` catches misses). Only icons that are
+  truly needed draw (Ramidu, 2026-12-02): `Icon` shows the glyphs in `MEANINGFUL`
+  (status, claim marks, direction, known controls) and any glyph on an
+  icon-only control (`keep`); labelled buttons carry no icon. Never add a
+  decorative icon.
 - **Dependencies:** latest stable behind pnpm's 14-day release-age gate, same
   as the monorepo's ADR-0010. Exceptions go in `minimumReleaseAgeExclude`
   with a reason.

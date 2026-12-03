@@ -134,7 +134,6 @@ function CvInputs() {
           : <Pill tone="good" icon="Cloud">Saved to your account</Pill>} />
 
       <button type="button" className={s.todayBar} onClick={() => open('days', 'grid', true)}>
-        <span className="cv-q-ico"><Icon name="CalendarDays" size={20} /></span>
         <span><b>Enter today’s sales and labor</b><span className={s.todaySub}>{daysIn ? `${daysIn} day${daysIn === 1 ? '' : 's'} entered so far. ` : ''}Net sales, guests and labor for one day. About 30 seconds.</span></span>
         <span className={s.todayGo}>Enter<Icon name="ChevronRight" size={16} /></span>
       </button>

@@ -117,9 +117,6 @@ function Sidebar({ page, role, onNavigate, onSearch }) {
                         aria-current={active ? 'page' : undefined}
                         onClick={onNavigate}
                       >
-                        <span className="ico">
-                          <Icon name={p.icon} size={18} />
-                        </span>
                         {p.navTitle || p.title}
                         {id === 'today' && <TodayCount />}
                       </Link>
