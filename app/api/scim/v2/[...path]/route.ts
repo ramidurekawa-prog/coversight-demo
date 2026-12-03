@@ -17,10 +17,14 @@ async function handle(req: Request, ctx: { params: Promise<{ path: string[] }> }
   try {
     if (!hasDatabase()) return error(503, 'Not available.');
     const db = getDb();
-    // Counted by address before the secret is looked up, so guesses are slowed too.
-    await limit(db, 'scim', RATE.scim, req.headers);
     const orgId = await scimOrg(db, req.headers.get('authorization'));
-    if (!orgId) return error(401, 'The secret is missing or no longer valid.');
+    // A wrong secret is counted by address, so guessing is slowed. A right one is counted per group, so
+    // two groups whose provider calls from the same address never use up each other's allowance.
+    if (!orgId) {
+      await limit(db, 'scim-guess', RATE.scimGuess, req.headers);
+      return error(401, 'The secret is missing or no longer valid.');
+    }
+    await limit(db, 'scim', RATE.scim, { group: orgId });
     let body: unknown = null;
     if (req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH') {
       const text = await readText(req, BODY.scim);

@@ -82,6 +82,8 @@ export const RATE = {
   invite: { window: 60, max: 20 },
   /** A group's identity provider. A first sync sends many calls from one address, so this is wide. */
   scim: { window: 60, max: 600 },
+  /** A provisioning call with a wrong or missing secret, per address. */
+  scimGuess: { window: 60, max: 20 },
   /** The server fetches an outside link. */
   fetch: { window: 60, max: 20 },
   /** An AI answer, on top of the group's daily allowance. */
@@ -106,14 +108,14 @@ export const RATE = {
   export: { window: 60, max: 5 },
 } as const;
 
-type Who = { orgId: string; userId: string } | { userId: string } | Headers;
+type Who = { orgId: string; userId: string } | { userId: string } | { group: string } | Headers;
 
 /**
  * Count one call to `name` for this person (or, given headers, this address).
  * Throws RateLimitError with the seconds to wait once the rule is used up.
  */
 export async function limit(db: Db, name: string, rule: { window: number; max: number }, who: Who) {
-  const id = who instanceof Headers ? `ip:${requestIp(who) ?? 'unknown'}` : `${'orgId' in who ? who.orgId : '-'}:${who.userId}`;
+  const id = who instanceof Headers ? `ip:${requestIp(who) ?? 'unknown'}` : 'group' in who ? `group:${who.group}` : `${'orgId' in who ? who.orgId : '-'}:${who.userId}`;
   const r = await rateLimitStorage(() => db).consume(`api:${name}:${id}`, rule);
   if (!r.allowed) throw new RateLimitError(r.retryAfter ?? rule.window);
 }

@@ -24,7 +24,7 @@ export async function POST(req: Request) {
   try {
     const db = getDb();
     const v = await viewerFor(req.headers, db);
-    await limit(db, 'account-security', RATE.admin, v);
+    await limit(db, 'account-security', RATE.admin, { userId: v.userId });
     return Response.json(await revokeDevice(db, v, await readJson(req), req.headers));
   } catch (err) {
     return errorResponse(err);

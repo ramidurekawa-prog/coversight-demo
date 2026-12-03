@@ -125,6 +125,23 @@ describe('on the routes', () => {
     await limit(db, 'test', rule, me);
   }, 60_000);
 
+  it('limits that protect the platform follow the person across groups; provisioning is counted per group', async () => {
+    const rule = { window: 60, max: 2 };
+    // Creating a group moves the person into it, so this count must not be keyed on the group in view.
+    for (let i = 0; i < rule.max; i++) await limit(db, 'p', rule, { userId: 'u1' });
+    await expect(limit(db, 'p', rule, { userId: 'u1' })).rejects.toBeInstanceOf(RateLimitError);
+    for (const f of ['app/api/orgs/route.ts', 'app/api/export/route.ts', 'app/api/org/delete/route.ts', 'app/api/account/security/route.ts']) {
+      expect(readFileSync(f, 'utf8'), f).toMatch(/limit\(db, '[\w-]+', RATE\.\w+, \{ userId: v\.userId \}\)/);
+    }
+    // Two groups whose provider calls from one address never use up each other's allowance.
+    for (let i = 0; i < rule.max; i++) await limit(db, 's', rule, { group: 'g1' });
+    await expect(limit(db, 's', rule, { group: 'g1' })).rejects.toBeInstanceOf(RateLimitError);
+    await limit(db, 's', rule, { group: 'g2' });
+    const scim = readFileSync('app/api/scim/v2/[...path]/route.ts', 'utf8');
+    expect(scim).toMatch(/limit\(db, 'scim', RATE\.scim, \{ group: orgId \}\)/);
+    expect(scim).toMatch(/limit\(db, 'scim-guess', RATE\.scimGuess, req\.headers\)/);
+  }, 60_000);
+
   it('an invite link looked up too often from one address answers 429 with Retry-After, then answers again', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const { GET } = await import('../app/api/invites/[token]/route');

@@ -8,7 +8,7 @@ export async function POST(req: Request) {
   try {
     const db = getDb();
     const v = await viewerFor(req.headers, db);
-    await limit(db, 'org-delete', RATE.remove, v);
+    await limit(db, 'org-delete', RATE.remove, { userId: v.userId });
     const { confirm } = ((await readJson(req)) ?? {}) as { confirm?: unknown };
     const res = await deleteOrg(db, v, confirm);
     return Response.json(res, { headers: { 'set-cookie': setOrgCookie(null) } });
