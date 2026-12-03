@@ -12,7 +12,7 @@
 @media (prefers-color-scheme: dark) { :root:not([data-theme='light']) .cv-sous-btn { background: var(--surface); } }
 @media (max-width: 640px) {
   .cv-sous-btn { height: 36px; padding: 0 10px; gap: 6px; }
-  .cv-sous-btn-l { display: none; }
+  .cv-sous-btn-l { display: inline; }
 }
 
 /* ---- the panel ----------------------------------------------------------- */
@@ -196,13 +196,13 @@
 .cv-sous-draft pre { margin: 0; white-space: pre-wrap; font: inherit; color: var(--fg-2); max-height: 220px; overflow: auto; }
 
 .cv-sous-team { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.cv-sous-team button { display: grid; grid-template-columns: auto 1fr auto; align-items: center; column-gap: 10px; width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--r-box); background: var(--surface); text-align: left; font: inherit; color: var(--fg-1); cursor: pointer; }
+.cv-sous-team button { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 10px; width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--r-box); background: var(--surface); text-align: left; font: inherit; color: var(--fg-1); cursor: pointer; }
 .cv-sous-team button:hover { border-color: var(--fg-3); }
 .cv-sous-team button.on { border-color: var(--fg-1); box-shadow: inset 0 0 0 1px var(--fg-1); }
 .cv-sous-team .ic { grid-row: 1 / span 2; display: grid; place-items: center; width: 30px; height: 30px; border-radius: var(--r-ctl); background: var(--surface-sunken); }
 .cv-sous-team .nm { font: 700 15px/1.2 var(--font-sans); }
-.cv-sous-team .pg { grid-column: 2; font: 500 13px/1.3 var(--font-sans); color: var(--fg-3); }
-.cv-sous-team .n { grid-row: 1 / span 2; grid-column: 3; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--warning-50, #FBF1DD); color: var(--warning-700, #7A4B0A); font: 700 12px/20px var(--font-sans); text-align: center; }
+.cv-sous-team .pg { grid-column: 1; font: 500 13px/1.3 var(--font-sans); color: var(--fg-3); }
+.cv-sous-team .n { grid-row: 1 / span 2; grid-column: 2; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--warning-50, #FBF1DD); color: var(--warning-700, #7A4B0A); font: 700 12px/20px var(--font-sans); text-align: center; }
 @media (max-width: 480px) { .cv-sous-team { grid-template-columns: 1fr; } .cv-sous-hero .cv-sous-headline { font-size: 20px; } .cv-stake.lg b { font-size: 28px; } }
 
 /* A long page title gives way to the top bar's buttons on a phone instead of sliding under them. */

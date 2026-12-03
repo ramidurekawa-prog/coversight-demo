@@ -145,9 +145,6 @@ function Sidebar({ page, role, onNavigate, onSearch }) {
                         aria-current={active ? 'page' : undefined}
                         onClick={onNavigate}
                       >
-                        <span className="ico">
-                          <Icon name={p.icon} size={18} />
-                        </span>
                         {p.navTitle || p.title}
                         {id === 'today' && <TodayCount />}
                       </Link>
@@ -162,7 +159,6 @@ function Sidebar({ page, role, onNavigate, onSearch }) {
       <div className="foot navsec">
         {r.settings && (
           <Link href={pathFor(CV_SETTINGS)} className={`navitem ${here === CV_SETTINGS ? 'active' : ''}`} aria-current={here === CV_SETTINGS ? 'page' : undefined} onClick={onNavigate}>
-            <span className="ico"><Icon name="Settings" size={18} /></span>
             Settings
           </Link>
         )}
@@ -308,7 +304,7 @@ function TopBar({ page, loc, onLoc, role, onRole, go, onMenu, onAsk, tools }) {
   return (
     <header className="topbar cv-top" ref={ref}>
       <button className="iconbtn cv-menu-btn" onClick={onMenu} aria-label="Open navigation">
-        <Icon name="Menu" size={18} />
+        <Icon name="Menu" size={18} keep />
       </button>
       <div className="col" style={{ lineHeight: 1.25, minWidth: 0 }}>
         <div className="cv-crumbs">
@@ -370,7 +366,7 @@ function TopBar({ page, loc, onLoc, role, onRole, go, onMenu, onAsk, tools }) {
       </div>
       <div className="cv-pop-wrap cv-hide-sm">
         <button className="iconbtn cv-quiet" data-tip="What Observed, Estimated and Modeled mean" onClick={() => setPop(pop === 'legend' ? null : 'legend')} aria-expanded={pop === 'legend'} aria-label="What the money labels mean">
-          <Icon name="CircleHelp" size={17} />
+          <Icon name="CircleHelp" size={17} keep />
         </button>
         {pop === 'legend' && <LegendPop onClose={() => setPop(null)} />}
       </div>
@@ -474,7 +470,7 @@ function ThemeButton() {
   const label = `Appearance: ${THEMES[i][2]}. Switch to ${nextT[2].toLowerCase()}`;
   return (
     <button type="button" className="iconbtn cv-quiet cv-hide-sm" aria-label={label} data-tip={`Theme: ${THEMES[i][2].toLowerCase()}`} onClick={() => { setT(nextT[0]); applyTheme(nextT[0]); }}>
-      <Icon name={THEMES[i][1]} size={17} />
+      <Icon name={THEMES[i][1]} size={17} keep />
     </button>
   );
 }
@@ -712,7 +708,7 @@ function AppShell({ children }) {
             {toast}
           </span>
           <button className="iconbtn" style={{ width: 26, height: 26 }} onClick={() => setToast(null)} aria-label="Dismiss">
-            <Icon name="X" size={14} />
+            <Icon name="X" size={14} keep />
           </button>
         </div>
       )}

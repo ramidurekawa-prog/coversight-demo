@@ -578,7 +578,6 @@ function StepBlockers({ v }) {
           {list.map((a) => (
             <li key={a.id}>
               <button type="button" className={s.rowBtn} onClick={() => cv.go(a.go, a.goId ? { id: a.goId } : undefined)}>
-                <span className={`cv-q-ico ${a.tone === 'neutral' ? '' : a.tone}`} aria-hidden="true"><Icon name={a.icon} size={17} /></span>
                 <span className={s.rowText}><span className={s.attTitle}>{a.title}</span><span className={s.rowSub}>{a.cta}</span></span>
                 <Icon name="ChevronRight" size={16} className={s.rowChev} />
               </button>

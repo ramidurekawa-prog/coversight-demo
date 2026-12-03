@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { Icon, Button } from '../../kit';
+import { Icon, Button, RowMark } from '../../kit';
 import { useCv, CV_DS, Claim, Callout, PageHead, cvMoney } from '../core';
 import * as M from '../../../lib/data/model';
 import { useEngine } from '../../engine';
@@ -47,7 +47,7 @@ function StartReal() {
       <section className="cv-card">
         {steps.map((x) => (
           <div key={x.k} className="cv-row nowrap" style={{ gap: 10, padding: '8px 0', borderTop: '1px solid var(--border)' }}>
-            <Icon name={x.s === 'done' ? 'CircleCheck' : x.s === 'now' ? 'CircleDot' : 'Circle'} size={18} className={x.s === 'done' ? 'ok' : ''} />
+            <RowMark name={x.s === 'done' ? 'CircleCheck' : 'Circle'} size={18} className={x.s === 'done' ? 'ok' : ''} />
             <span className="cv-small" style={{ flex: 1, fontWeight: x.s === 'now' ? 700 : 400 }}>{x.k}</span>
             {x.s !== 'done' && <Button size="sm" variant={x.s === 'now' ? 'primary' : 'ghost'} onClick={() => cv.go(x.go)}>Go</Button>}
           </div>
@@ -123,7 +123,7 @@ function CvStartSample() {
             {steps.map((s, i) => (
               <div key={s.k} style={{ display: "grid", gridTemplateColumns: "64px 22px minmax(0, 1fr)", gap: 10, alignItems: "start", padding: "8px 0" }}>
                 <span className="cv-xs cv-num cv-faint" style={{ paddingTop: 2 }}>{s.when}</span>
-                <Icon name={s.s === "done" ? "CircleCheck" : s.s === "now" ? "CircleDot" : "Circle"} size={18} color={s.s === "done" ? "var(--success-600)" : s.s === "now" ? "var(--accent)" : "var(--fg-3)"} />
+                <RowMark name={s.s === "done" ? "CircleCheck" : "Circle"} size={18} color={s.s === "done" ? "var(--success-600)" : s.s === "now" ? "var(--accent)" : "var(--fg-3)"} />
                 <span className="cv-small" style={{ fontWeight: s.s === "now" ? 700 : 400, color: s.s === "next" ? "var(--fg-2)" : "var(--fg-1)" }}>{s.k}{s.s === "now" && <span className="cv-faint" style={{ fontWeight: 400 }}> · you are here</span>}</span>
               </div>
             ))}
@@ -145,7 +145,7 @@ function CvStartSample() {
         <div className="cv-grid g3">
           {[["Toast", "Connected", true], ["7shifts", "Connected, write-back on", true], ["Invoice inbox", "Forwarding set up", true], ["Recipe costs, top 15 items", `Uploaded ${S.recipesOn}`, true], ["QuickBooks Online", "Connect for reconciliation", false], ["Fences", "Set your limits", false]].map(([k, v, ok]) => (
             <div key={k} className="cv-row nowrap" style={{ gap: 10, alignItems: "flex-start" }}>
-              <Icon name={ok ? "CircleCheck" : "Circle"} size={18} color={ok ? "var(--success-600)" : "var(--fg-3)"} />
+              <RowMark name={ok ? "CircleCheck" : "Circle"} size={18} color={ok ? "var(--success-600)" : "var(--fg-3)"} />
               <div className="cv-col" style={{ gap: 2 }}><span style={{ fontWeight: 600 }}>{k}</span><span className="cv-xs cv-faint">{v}</span></div>
             </div>
           ))}

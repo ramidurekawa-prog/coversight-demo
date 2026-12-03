@@ -29,7 +29,7 @@ function LoopStrip({ stage, notes = {} }) {
     <ol className="cv-loop" aria-label="Where this is in the loop">
       {CV_LOOP.map((s, i) => (
         <li key={s.k} className={i < at ? 'done' : i === at ? 'on' : ''} aria-current={i === at ? 'step' : undefined}>
-          <span className="n">{i < at ? <Icon name="Check" size={14} /> : <Icon name={s.icon} size={14} />}</span>
+          <span className="n">{i < at ? <Icon name="Check" size={14} /> : i + 1}</span>
           <span className="cv-col" style={{ gap: 1 }}>
             <b>{s.label}</b>
             <span className="cv-xs cv-muted">{notes[s.k] || s.sub}</span>

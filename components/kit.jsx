@@ -405,22 +405,57 @@ const ICONS = {
 /** Every icon name the screens use. A unit test keeps this list complete. */
 export const ICON_NAMES = Object.keys(ICONS);
 
-export function Icon({ name, size = 18, stroke = 2, color, style, className }) {
+/**
+ * Icons that are truly needed (Ramidu, 2026-12-02: "only keep icons in the
+ * whole platform if they are truly needed"). Words and colour carry status;
+ * an icon draws only when nothing else can say it: the few glyphs below,
+ * and, with `keep`, a claim's mark (every dollar carries one), a sort
+ * arrow, the search box, or the only thing on an icon-only control (an
+ * icon-only Button sets it). Everything else draws nothing.
+ */
+const MEANINGFUL = new Set([
+  // a done mark inside a step or rank circle, and the close cross
+  'Check', 'X',
+  // disclosure, paging, breadcrumbs and the back link
+  'ChevronDown', 'ChevronUp', 'ChevronLeft', 'ChevronRight', 'ArrowLeft',
+]);
+
+/** Whether an icon draws: meaningful glyphs always, any glyph when it is the only thing on a control. */
+export function iconShows(name, keep = false) {
+  return !!ICONS[name] && (keep || MEANINGFUL.has(name));
+}
+
+export function Icon({ name, size = 18, stroke = 2, color, style, className, keep = false }) {
   const Glyph = ICONS[name];
   if (!Glyph) {
     if (process.env.NODE_ENV !== 'production') console.warn(`Icon "${name}" is not registered in components/kit.jsx`);
     return null;
   }
+  if (!keep && !MEANINGFUL.has(name)) return null;
   return <Glyph size={size} strokeWidth={stroke} color={color} style={style} className={className} aria-hidden="true" />;
+}
+
+const PASS = new Set(['Check', 'CircleCheck', 'BadgeCheck']);
+const FAIL = new Set(['X', 'CircleX']);
+
+/**
+ * A status mark at the start of a list row: a plain tick for passed or done,
+ * a cross for failed, and otherwise a dot in the row's colour, so a checklist
+ * keeps its state and its column without a decorative glyph.
+ */
+export function RowMark({ name, size = 14, className, color }) {
+  if (PASS.has(name)) return <Icon name="Check" size={size} className={className} color={color} />;
+  if (FAIL.has(name)) return <Icon name="X" size={size} className={className} color={color} />;
+  return <span className={['cv-bullet', className].filter(Boolean).join(' ')} style={{ width: size, height: size, color }} aria-hidden="true" />;
 }
 
 export function Button({ variant = 'primary', size, icon, iconRight, children, className = '', ...props }) {
   const cls = ['btn', `btn-${variant}`, size && `btn-${size}`, !children && 'btn-icon', className].filter(Boolean).join(' ');
   return (
     <button type="button" className={cls} {...props}>
-      {icon && <Icon name={icon} size={size === 'sm' ? 15 : 17} />}
+      {icon && !children && <Icon name={icon} size={size === 'sm' ? 15 : 17} keep />}
       {children}
-      {iconRight && <Icon name={iconRight} size={16} />}
+      {iconRight && /^Chevron/.test(iconRight) && <Icon name={iconRight} size={16} />}
     </button>
   );
 }

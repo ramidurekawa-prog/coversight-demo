@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 
-import { Icon } from '../../kit';
+import { Icon, RowMark } from '../../kit';
 import { useCv, cvMoney, CV_GROUP, CV_NOW, Claim, Pill, PageHead } from '../core';
 import { useEngine } from '../../engine';
 import { COMPARISONS, dayLabel, HANDLED_KEY, PERIODS, portfolioView } from '../../../lib/data/page/portfolio';
@@ -39,8 +39,8 @@ function Status({ m }) {
   if (m.status === 'verified') return <Claim k="book" />;
   if (m.status === 'observed') return <Claim k="obs" />;
   if (m.status === 'estimated') return <Claim k="est" />;
-  if (m.status === 'calculated') return <span className="cv-claim obs" title={tip}><Icon name="Calculator" size={12} />Calculated</span>;
-  return <span className="cv-claim none" title={tip}><Icon name="Ban" size={12} />Unavailable</span>;
+  if (m.status === 'calculated') return <span className="cv-claim obs" title={tip}><Icon name="Calculator" size={12} keep />Calculated</span>;
+  return <span className="cv-claim none" title={tip}><Icon name="Ban" size={12} keep />Unavailable</span>;
 }
 
 function Seg({ label, value, options, onChange }) {
@@ -79,7 +79,7 @@ function LocList({ title, tone, icon, list, empty }) {
         <ul>
           {list.map((x) => (
             <li key={x.k} className={x.tone ? s['i' + x.tone] : undefined}>
-              <Icon name={x.icon} size={14} />
+              <RowMark name={x.icon} />
               {x.sub ? <details><summary className={s.sumLine}>{x.text}</summary><span className="cv-xs cv-muted">{x.sub}</span></details> : <span>{x.text}</span>}
             </li>
           ))}

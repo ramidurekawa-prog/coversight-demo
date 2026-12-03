@@ -55,7 +55,7 @@ function PanelHead({ over, title, onClose }) {
         {over && <span className={s.panelOver}>{over}</span>}
         <h2 className={s.panelTitle} tabIndex={-1} data-autofocus>{title}</h2>
       </div>
-      <button type="button" className={s.iconBtn} aria-label="Close" onClick={onClose}><Icon name="X" size={18} /></button>
+      <button type="button" className={s.iconBtn} aria-label="Close" onClick={onClose}><Icon name="X" size={18} keep /></button>
     </div>
   );
 }

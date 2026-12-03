@@ -34,7 +34,7 @@ export function SidePanel({ over, title, onClose, children, foot, wide = false, 
           </div>
           {workspace
             ? <Button size="sm" variant="secondary" icon="X" onClick={onClose}>Close</Button>
-            : <button type="button" className={s.iconBtn} onClick={onClose} aria-label="Close"><Icon name="X" size={18} /></button>}
+            : <button type="button" className={s.iconBtn} onClick={onClose} aria-label="Close"><Icon name="X" size={18} keep /></button>}
         </header>
         <div className={s.panelBody}>{children}</div>
         {foot && <footer className={s.panelFoot}>{foot}</footer>}
