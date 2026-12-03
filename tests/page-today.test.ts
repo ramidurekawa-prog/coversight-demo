@@ -420,7 +420,7 @@ describe('the briefing, coming up and results (pure)', () => {
     const { d, cards } = for_('oakland');
     const items = comingUp(d, { cards, view, now: NOW });
     expect(items.map((x: { when: string }) => x.when)).toEqual(['8 pm', '9 pm', 'Nov 3', 'Nov 30']);
-    expect(items[0]).toMatchObject({ title: 'Usually 18 covers', detail: '5 scheduled, 4 forecast need' });
+    expect(items[0]).toMatchObject({ title: 'Up to 18 covers', detail: '5 scheduled, 3 needed' });
     for (const x of items) expect(cards.some((c: C) => c.title === x.title)).toBe(false);
   });
 

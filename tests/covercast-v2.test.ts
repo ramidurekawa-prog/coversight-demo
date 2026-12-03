@@ -127,8 +127,10 @@ describe('Covercast optimizes for the decision', () => {
     expect(costPoint({ shortHour: null, idleHour: 20 })).toBeNull();
     const cc = covercastRoom(ds.rooms.oakland, { decisions: { costs: { shortHour: 60 } } }) as any;
     const st = cc.decisions.staffing.dinner;
-    expect(st).toMatchObject({ claim: 'Simulated', point: 0.75 });
-    expect(st.covercast.cost).toBe(st.covercast.shortHours * 60 + st.covercast.idleHours * ds.rooms.oakland.levers.wage);
+    // The idle hour is a server's own pay, so the point is where 60 for a short hour meets it.
+    expect(st).toMatchObject({ claim: 'Simulated' });
+    expect(st.point).toBeCloseTo(costPoint({ shortHour: 60, idleHour: ds.rooms.oakland.levers.serverWage })!, 1);
+    expect(st.covercast.cost).toBe(Math.round(st.covercast.shortHours * 60 + st.covercast.idleHours * ds.rooms.oakland.levers.serverWage));
     expect(staffingCost(null, { shortHour: 60, idleHour: 18 })).toBeNull();
   });
   it('preps each dish to its own margin and food cost', () => {

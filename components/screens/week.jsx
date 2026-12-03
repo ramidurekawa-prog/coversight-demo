@@ -35,9 +35,10 @@ function tonightPlan(room, dayName) {
   let cutFrom = null;
   for (let i = hours.length - 1; i >= 0 && hours[i].idle >= 1; i--) cutFrom = hours[i].hour;
   const idleHours = cutFrom == null ? 0 : hours.filter((h) => h.hour >= cutFrom).length;
-  /* A typed room's wage is the average of the server rates on its own schedule, or unknown: never a default rate. */
+  /* A typed room's wage is the average of the server rates on its own schedule; a POS room's is its
+     servers' average pay. Unknown stays unknown: never a default rate. */
   const rates = hand ? (room.shifts || []).filter((r) => isServer(r.role) && Number.isFinite(r.rate) && r.rate > 0).map((r) => r.rate) : [];
-  const wage = hand ? (rates.length ? Math.round((rates.reduce((a, b) => a + b, 0) / rates.length) * 100) / 100 : null) : L.wage ?? 18;
+  const wage = hand ? (rates.length ? Math.round((rates.reduce((a, b) => a + b, 0) / rates.length) * 100) / 100 : null) : L.serverWage ?? null;
   return { rate, hours, cutFrom, idleHours, wage };
 }
 
