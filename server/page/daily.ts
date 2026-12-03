@@ -15,7 +15,7 @@ import { daysToFiles } from '../../lib/data/toast-api.js';
 import type { Db } from '../db/client';
 import { auditLog, dailyDays, dailyNotes, orgs, posDays, rooms, toastConnections, users } from '../db/schema';
 import { InputError, currentInput } from '../org';
-import { AuthError, type Viewer } from '../session';
+import { AuthError, can, type Viewer } from '../session';
 
 export const DAILY = {
   /** Synced days summarised per request; the page asks again while more are waiting. */
@@ -159,7 +159,14 @@ export async function loadDaily(db: Db, v: Pick<Viewer, 'orgId' | 'rooms'>, room
 }
 
 /** One day in full: its dishes and its checks (from the sync's rows, or the upload's). */
-export async function loadDay(db: Db, v: Pick<Viewer, 'orgId' | 'rooms'>, roomIdIn: unknown, dayIn: unknown) {
+/** A check row's server name is at this place (see checkRow). */
+const CHECK_SERVER = 4;
+
+/**
+ * One day to drill into. A check names who rang it up, beside its amount, discount and void: a role
+ * that may not see people's names gets every check with that name blank. Amounts, times and tables stay.
+ */
+export async function loadDay(db: Db, v: Pick<Viewer, 'orgId' | 'rooms' | 'role'>, roomIdIn: unknown, dayIn: unknown) {
   const roomId = await assertRoom(db, v, roomIdIn);
   const day = iso.safeParse(dayIn);
   if (!day.success) throw new InputError('day must be a date like 2026-10-24');
@@ -174,6 +181,7 @@ export async function loadDay(db: Db, v: Pick<Viewer, 'orgId' | 'rooms'>, roomId
     const [p] = await db.select().from(posDays).where(and(eq(posDays.orgId, v.orgId), eq(posDays.roomId, roomId), eq(posDays.day, day.data)));
     checks = p ? summarizeDays(daysToFiles([p]), { day: day.data }).checks[day.data] ?? [] : null;
   }
+  if (checks && !can(v.role, 'staff.names')) checks = checks.map((c) => (Array.isArray(c) ? c.map((x, i) => (i === CHECK_SERVER ? '' : x)) : c));
   const s = row.summary as DaySummary;
   return { day: day.data, held: true as const, source: row.source, complete: row.complete, dishes: s.dishes, checks, checksKept: checks != null };
 }

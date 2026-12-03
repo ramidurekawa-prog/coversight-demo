@@ -91,7 +91,13 @@ describe('the crew on the server', () => {
     const oak = (await open('plan')).find((x) => x.roomId === 'oakland')!;
     await expect(decide(db, gm(), oak.id, { decision: 'reject' })).rejects.toThrow(/not one of yours/);
     const st = await agentStatus(db, orgId, ['berkeley']);
-    expect(st.proposals.every((p) => !p.roomId || p.roomId === 'berkeley')).toBe(true);
+    // Lines with no room are about the whole group: a one-room person gets none of them (B1.7).
+    expect(st.proposals.length).toBeGreaterThan(0);
+    expect(st.proposals.every((p) => p.roomId === 'berkeley')).toBe(true);
+    expect(st.last!.events.length).toBeGreaterThan(0);
+    expect(st.last!.events.every((e) => e.roomId === 'berkeley')).toBe(true);
+    const all = await agentStatus(db, orgId);
+    expect(all.last!.events.some((e) => !e.roomId)).toBe(true);
   }, 60_000);
 
   it('the policy refuses what no agent may do, logs it, and nothing happens', async () => {

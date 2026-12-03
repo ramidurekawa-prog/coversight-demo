@@ -18,7 +18,7 @@ import { loadDataset } from '../dataset';
 import { InputError } from '../org';
 import { startWindow } from '../proof';
 import { AuthError, can, type Viewer } from '../session';
-import { createTask } from '../tasks';
+import { createTask, isStaffTask } from '../tasks';
 import { aiAllowance, aiConfigured, askClaude } from '../ai/claude';
 import { dbStore } from './store';
 
@@ -37,7 +37,9 @@ const crewMeta = () => CREW.map((a) => ({ id: a.id, name: a.name, does: a.does, 
 
 /** System screen: the crew, its last cycle's handoffs, and what waits on a person. */
 export async function agentStatus(db: Db, orgId: string, roomScope: string[] | null = null) {
-  const inScope = (roomId: string | null) => !roomScope || !roomId || roomScope.includes(roomId);
+  // A person with a room list sees what the crew did in those rooms. Lines with no room are about the
+  // whole group (billing, account mappings, every room's sync), so they stay with people who see every room.
+  const inScope = (roomId: string | null) => !roomScope || (!!roomId && roomScope.includes(roomId));
   const cycles = await db.select().from(agentCycles).where(eq(agentCycles.orgId, orgId)).orderBy(desc(agentCycles.startedAt)).limit(10);
   const last = cycles.find((c) => c.finishedAt) ?? null;
   const events = last ? (await db.select().from(agentEvents).where(eq(agentEvents.cycleId, last.id)).orderBy(agentEvents.seq)).filter((e) => inScope(e.roomId)) : [];
@@ -107,14 +109,34 @@ export async function decide(db: Db, v: V, id: string, raw: unknown) {
   return { ok: true, outcome: outcome || 'Rejected. The crew won’t propose it again for 14 days.' };
 }
 
+type Scopable = { rooms: { id: string }[]; windows: { roomId: string }[]; proposals: { roomId?: string | null }[]; tasks: { roomId: string; approvalId: string }[]; invoices: unknown[]; glmap: object };
+
+/**
+ * The crew's facts cover the whole group. A copilot's answer is built only from the viewer's part of
+ * them: their rooms, group-wide proposals only for people who run the group, no task about a person
+ * for a role that may not see names, and no invoices or accounts without the books.
+ */
+export function factsFor<F extends Scopable>(v: Pick<Viewer, 'role' | 'rooms'>, facts: F): F {
+  const mine = (roomId: string | null | undefined) => (roomId ? !v.rooms || v.rooms.includes(roomId) : can(v.role, 'group.manage'));
+  return {
+    ...facts,
+    rooms: facts.rooms.filter((r) => mine(r.id)),
+    windows: facts.windows.filter((w) => mine(w.roomId)),
+    proposals: facts.proposals.filter((p) => mine(p.roomId)),
+    tasks: facts.tasks.filter((t) => mine(t.roomId) && (can(v.role, 'staff.names') || !isStaffTask(t.approvalId))),
+    ...(can(v.role, 'books.view') ? {} : { invoices: [], glmap: {} }),
+  };
+}
+
 /** Ask a copilot. The answer is built from facts; Claude (when configured) only rephrases them. */
 export async function ask(db: Db, v: V, raw: unknown, fetchImpl?: typeof fetch) {
   const { who: role, question, roomId } = (raw ?? {}) as { who?: string; question?: string; roomId?: string };
   const q = String(question ?? '').trim().slice(0, 500);
   if (!q) throw new InputError('Ask a question.');
-  const copilot = role === 'accountant' ? 'accountant' : 'operator';
+  // The accountant copilot is for the roles that may see the books; anyone else gets the operator.
+  const copilot = role === 'accountant' && can(v.role, 'books.view') ? 'accountant' : 'operator';
   const facts = await dbStore(db, v.orgId).facts();
-  const scoped = { ...facts, rooms: facts.rooms.filter((r) => !v.rooms || v.rooms.includes(r.id)), windows: facts.windows.filter((w) => !v.rooms || v.rooms.includes(w.roomId)) };
+  const scoped = factsFor(v, facts);
   const base = answer(copilot, q, scoped, { roomId: roomId && (!v.rooms || v.rooms.includes(roomId)) ? roomId : undefined });
   let text = base.text, phrased = false;
   if (base.topic !== 'help' && aiConfigured() && (await aiAllowance(db, v.orgId, 'ask'))) {

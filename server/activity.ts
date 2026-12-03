@@ -1,9 +1,9 @@
 // The activity feed on System: the org's audit log in plain words, newest first.
-import { and, desc, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, like, ne, not, notLike, or, sql } from 'drizzle-orm';
 
 import type { Db } from './db/client';
 import { auditLog, users } from './db/schema';
-import type { Viewer } from './session';
+import { can, type Viewer } from './session';
 
 const WORDS: Record<string, string> = {
   'input.committed': 'entered data', 'input.undone': 'undid an entry', 'input.reset': 'reset every hand-entered row',
@@ -13,13 +13,28 @@ const WORDS: Record<string, string> = {
   'org.created': 'created the group', 'org.exported': 'downloaded the group’s data', 'invoice.finalized': 'finalized an invoice', 'email.drafted': 'drafted an email',
 };
 
-export async function activity(db: Db, v: Pick<Viewer, 'orgId' | 'rooms'>, limit = 40) {
-  // The room filter runs in SQL, before the limit: a busy room next door can't empty a scoped reader's feed.
-  // Lines with no room (group events) are for everyone.
+/** Group decisions that hold the books: the package, prices, GL accounts, the fiscal calendar. */
+const BOOKS_ACTIONS = ['action.billing', 'action.pricing', 'action.glmap', 'action.accountant.calendar'];
+
+/**
+ * What a viewer's feed holds, beyond the room filter:
+ *  - a person's own settings (room `user:<id>`) only for that person;
+ *  - invoice lines and decisions about the books only with `books.view`;
+ *  - any other line with no room (invites, role changes, removals, the export, sign-in rules)
+ *    only with `group.manage`, or when the viewer did it themselves;
+ *  - notes about people (`staff.notes`) only with `staff.names`.
+ */
+export async function activity(db: Db, v: Pick<Viewer, 'orgId' | 'rooms' | 'role' | 'userId'>, limit = 40) {
+  // Every filter runs in SQL, before the limit: a busy room next door, or lines hidden from this role, can't empty a reader's feed.
   const room = sql<string>`coalesce(${auditLog.detail}->>'roomId', '')`;
   const scope = !v.rooms ? undefined : v.rooms.length ? or(eq(room, ''), inArray(room, v.rooms)) : eq(room, '');
+  const person = or(notLike(room, 'user:%'), eq(room, `user:${v.userId}`));
+  const booksLine = or(like(auditLog.action, 'invoice.%'), inArray(auditLog.action, BOOKS_ACTIONS))!;
+  const books = can(v.role, 'books.view') ? undefined : not(booksLine);
+  const group = can(v.role, 'group.manage') ? undefined : or(ne(room, ''), booksLine, eq(auditLog.userId, v.userId));
+  const people = can(v.role, 'staff.names') ? undefined : ne(auditLog.action, 'action.staff.notes');
   const rows = await db.select({ action: auditLog.action, detail: auditLog.detail, at: auditLog.at, who: users.name, guest: users.isAnonymous })
-    .from(auditLog).leftJoin(users, eq(users.id, auditLog.userId)).where(and(eq(auditLog.orgId, v.orgId), scope)).orderBy(desc(auditLog.at)).limit(limit);
+    .from(auditLog).leftJoin(users, eq(users.id, auditLog.userId)).where(and(eq(auditLog.orgId, v.orgId), scope, person, books, group, people)).orderBy(desc(auditLog.at)).limit(limit);
   return rows
     .map((r) => {
       const d = r.detail as { summary?: string; roomId?: string };

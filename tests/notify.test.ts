@@ -33,13 +33,13 @@ describe('notifications', () => {
     const o = await listNotifications(db, { orgId, ...owner });
     expect(o.items.map((i) => i.title)).toEqual(['Berkeley thing', 'Oakland thing']);
     expect(o.unread).toBe(2);
-    const g = await listNotifications(db, { orgId, userId: 'gm-b', rooms: ['berkeley'] });
+    const g = await listNotifications(db, { orgId, userId: 'gm-b', role: 'gm', rooms: ['berkeley'] });
     expect(g.items.map((i) => i.title)).toEqual(['Berkeley thing']);
     await markRead(db, { orgId, ...owner }, 'all');
     expect((await listNotifications(db, { orgId, ...owner })).unread).toBe(0);
-    expect((await listNotifications(db, { orgId, userId: 'gm-b', rooms: ['berkeley'] })).unread).toBe(1);
+    expect((await listNotifications(db, { orgId, userId: 'gm-b', role: 'gm', rooms: ['berkeley'] })).unread).toBe(1);
     // A GM can't mark another room's notification read.
-    expect(await markRead(db, { orgId, userId: 'gm-b', rooms: ['berkeley'] }, o.items.map((i) => i.id))).toBe(1);
+    expect(await markRead(db, { orgId, userId: 'gm-b', role: 'gm', rooms: ['berkeley'] }, o.items.map((i) => i.id))).toBe(1);
   });
 
   it('a closed test window notifies, and emails when the room asks for email', async () => {

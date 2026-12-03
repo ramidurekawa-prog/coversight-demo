@@ -319,6 +319,26 @@ describe('daily backend', () => {
     await expect(loadDay(db, gm(), 'oakland', '2026-10-24')).rejects.toThrow(/not one of yours/);
   });
 
+  it('a check names its server only for roles that may see people’s names (B1.7)', async () => {
+    const up = (daysFromExports(FILES) as any).days.slice(0, 1);
+    await saveUploadedDays(db, owner(), { roomId: 'oakland', days: up });
+    await db.insert(posDays).values(posRow(orgId, '2026-10-24'));
+    await loadDaily(db, owner(), 'oakland');
+    const as = (role: 'gm' | 'floor' | 'accountant') => ({ orgId, userId: 'u2', role, rooms: role === 'accountant' ? null : ['oakland'] });
+    // Both ways a day arrives: the upload, and the sync.
+    for (const day of [up[0].summary.day, '2026-10-24']) {
+      const checks = async (v: Parameters<typeof loadDay>[1]) => ((await loadDay(db, v, 'oakland', day)) as any).checks as unknown[][];
+      const servers = async (v: Parameters<typeof loadDay>[1]) => [...new Set((await checks(v)).map((c) => c[4]))];
+      expect((await servers(owner())).some((s) => s !== ''), day).toBe(true);
+      expect((await servers(as('gm'))).some((s) => s !== ''), day).toBe(true);
+      expect(await servers(as('floor')), day).toEqual(['']);
+      expect(await servers(as('accountant')), day).toEqual(['']);
+      // Everything else about a check is the same for both.
+      const rest = (cs: unknown[][]) => cs.map((c) => c.filter((_, i) => i !== 4));
+      expect(rest(await checks(as('floor')))).toEqual(rest(await checks(owner())));
+    }
+  });
+
   it('marks a synced day pulled before it ended as partial, and final once pulled after', async () => {
     // Saturday 2026-10-24 ends 4 am Sunday Pacific (11:00 UTC, daylight time).
     expect(businessDayEnd('2026-10-24').toISOString()).toBe('2026-10-25T11:00:00.000Z');

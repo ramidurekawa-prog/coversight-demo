@@ -74,6 +74,9 @@ const forecastDecisions = z.object({
 const POLICY_WRITERS: readonly string[] = rolesWith('policy.write');
 /** The group-level keys that are the books: an accountant may write these and no other group setting. */
 const BOOKS_KEYS: readonly string[] = ['billing', 'accountant.calendar', 'glmap'];
+/** Group keys that hold the books (package status and totals, prices, GL accounts): read only by roles that may see the books. */
+const BOOKS_READ_KEYS: readonly string[] = [...BOOKS_KEYS, 'pricing'];
+const BOOKS_READERS: readonly string[] = rolesWith('books.view');
 
 const layoutRole = z.object({ metrics: z.array(z.string().max(20)).max(6), widgets: z.array(z.string().max(20)).max(6) });
 
@@ -241,6 +244,8 @@ export async function loadActions(db: Db, orgId: string, roomScope: string[] | n
     if (!(r.key in ACTION_KEYS)) continue;
     const only = role ? rolesFor(r.key) : null;
     if (only && !only.includes(role!)) continue;
+    // The books stay with the roles that may see them. Jobs and agents pass no role and read everything.
+    if (role && BOOKS_READ_KEYS.includes(r.key) && !BOOKS_READERS.includes(role)) continue;
     (out[r.roomId.startsWith('user:') ? ME : r.roomId] ??= {})[r.key] = r.value;
   }
   return out;

@@ -38,21 +38,24 @@
       "method": "GET",
       "auth": "session",
       "roles": "any",
-      "scope": "rooms"
+      "scope": "rooms",
+      "note": "Lines with no room (invites, role changes, the export) only for owner and admin, or the person who did them. Invoice lines and decisions about the books only for owner, admin and accountant. Notes about people only for roles that see staff names. A person's own settings only for that person."
     },
     {
       "route": "/api/agents",
       "method": "GET",
       "auth": "session",
       "roles": "any",
-      "scope": "rooms"
+      "scope": "rooms",
+      "note": "A person with a room list gets only their rooms' events, runs and proposals, none of the group-wide ones."
     },
     {
       "route": "/api/agents/ask",
       "method": "POST",
       "auth": "session",
       "roles": "any",
-      "scope": "rooms"
+      "scope": "rooms",
+      "note": "The accountant copilot only for owner, admin and accountant; anyone else gets the operator. Answers use the viewer's rooms only, no invoices without the books, no tasks about a person for floor or accountant."
     },
     {
       "route": "/api/agents/proposals/[id]",
@@ -258,7 +261,7 @@
       "auth": "session",
       "roles": "any",
       "scope": "rooms",
-      "note": "What a run found is shown to owner and admin only; room-level people see that it ran."
+      "note": "What a run found is shown to owner and admin only; room-level people see that it ran. Snapshots are listed by room, kind and time, never with their data."
     },
     {
       "route": "/api/jobs",
@@ -283,14 +286,16 @@
       "method": "GET",
       "auth": "session",
       "roles": "any",
-      "scope": "rooms"
+      "scope": "rooms",
+      "note": "Invoice notes only for owner, admin and accountant. The group roll-up and its escalations only for people who see every room."
     },
     {
       "route": "/api/notifications",
       "method": "POST",
       "auth": "session",
       "roles": "any",
-      "scope": "rooms"
+      "scope": "rooms",
+      "note": "Marks read only what the viewer's list may hold (same rule as GET)."
     },
     {
       "route": "/api/org/delete",
@@ -394,7 +399,8 @@
         "owner",
         "admin"
       ],
-      "scope": "group"
+      "scope": "group",
+      "note": "An invite email's join link is masked."
     },
     {
       "route": "/api/outbox",
@@ -432,7 +438,8 @@
       "auth": "session",
       "roles": "any",
       "scope": "rooms",
-      "roomParam": "room"
+      "roomParam": "room",
+      "note": "Checks come without the server's name for floor and accountant."
     },
     {
       "route": "/api/page/daily/notes",
@@ -630,7 +637,7 @@
       "auth": "session",
       "roles": "any",
       "scope": "rooms",
-      "note": "Staff names redacted for a floor manager."
+      "note": "Staff names redacted for a floor manager. The books' saved decisions (package, prices, GL accounts, fiscal calendar) only for owner, admin and accountant."
     },
     {
       "route": "/api/tasks",

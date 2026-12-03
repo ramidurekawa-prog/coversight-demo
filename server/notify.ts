@@ -4,14 +4,14 @@
 // Resend when RESEND_API_KEY and MAIL_FROM are set; otherwise each email is
 // kept as "skipped: no provider", visible on the System screen, so turning
 // email on later is one setting and nothing is lost silently.
-import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, ne, notExists, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, ne, notExists, notInArray, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import type { Db } from './db/client';
 import { actions, auditLog, dailyDays, inputs, memberships, notificationReads, notifications, orgs, outbox, posDays, users } from './db/schema';
 import { InputError } from './org';
 import { rolesWith } from '../lib/auth/roles.js';
-import { AuthError, roomLevel, groupWide, type Viewer } from './session';
+import { AuthError, can, roomLevel, groupWide, type Viewer } from './session';
 
 export type Note = { orgId: string; roomId?: string | null; kind: string; severity?: 'info' | 'good' | 'warn'; title: string; body?: string; link?: string; dedupe?: string; userId?: string | null };
 
@@ -31,11 +31,21 @@ async function alertsFor(db: Db, orgId: string, roomId: string | null): Promise<
   return { ...DEFAULT_ALERTS, ...((row?.value as { al?: Partial<Alerts> } | null)?.al ?? {}) };
 }
 
-/** Members who can see this room, with a real (non-guest) email. */
-async function recipients(db: Db, orgId: string, roomId: string | null) {
+/**
+ * Kinds that are not for everyone who sees the room. An invoice note carries the invoice's total, so it
+ * goes to the roles that may see the books. The group roll-up and its escalations carry every room's
+ * figures, so they go to people who see every room. The bell, read marks and email all use this one rule.
+ */
+const BOOKS_KIND = 'invoice.';
+const ALL_ROOMS_KINDS = ['portfolio.weekly', 'portfolio.escalation'];
+export const seesKind = (kind: string, who: { role: string; rooms: string[] | null }) =>
+  (!kind.startsWith(BOOKS_KIND) || can(who.role, 'books.view')) && (!ALL_ROOMS_KINDS.includes(kind) || who.rooms == null);
+
+/** Members who can see this room and this kind of note, with a real (non-guest) email. */
+async function recipients(db: Db, orgId: string, roomId: string | null, kind: string) {
   const rows = await db.select({ userId: memberships.userId, role: memberships.role, rooms: memberships.rooms, email: users.email, anonymous: users.isAnonymous })
     .from(memberships).innerJoin(users, eq(users.id, memberships.userId)).where(eq(memberships.orgId, orgId));
-  return rows.filter((r) => !r.anonymous && (groupWide(r.role) || !roomId || !r.rooms || r.rooms.includes(roomId)));
+  return rows.filter((r) => !r.anonymous && (groupWide(r.role) || !roomId || !r.rooms || r.rooms.includes(roomId)) && seesKind(kind, { role: r.role, rooms: r.rooms ?? null }));
 }
 
 /** Hours 10 pm – 7 am Pacific are quiet when the room asks for it. */
@@ -77,7 +87,7 @@ export async function notify(db: Db, n: Note) {
   const al = await alertsFor(db, n.orgId, n.roomId ?? null);
   if (al.email) {
     // A note for one person (a card handed to them) emails only that person.
-    for (const r of (await recipients(db, n.orgId, n.roomId ?? null)).filter((r) => !n.userId || r.userId === n.userId)) {
+    for (const r of (await recipients(db, n.orgId, n.roomId ?? null, n.kind)).filter((r) => !n.userId || r.userId === n.userId)) {
       if (al.onePerService && n.roomId && !n.userId) {
         const [recent] = await db.select({ id: outbox.id }).from(outbox).innerJoin(notifications, eq(notifications.id, outbox.notificationId))
           .where(and(eq(outbox.toUserId, r.userId), eq(notifications.roomId, n.roomId), gt(outbox.createdAt, new Date(Date.now() - 4 * 36e5)))).limit(1);
@@ -121,16 +131,19 @@ export async function deliverOutbox(db: Db, { now = new Date(), fetchImpl = fetc
   return { due: due.length, sent, skipped, failed };
 }
 
-/** What a viewer may see: room notes for the rooms they see, and person notes only for that person. */
-function scopeFor(v: Pick<Viewer, 'orgId' | 'userId' | 'rooms'>) {
+type Reader = Pick<Viewer, 'orgId' | 'userId' | 'rooms' | 'role'>;
+/** What a viewer may see: room notes for the rooms they see, person notes only for that person, and each kind only for the roles it is for (seesKind, in SQL). */
+function scopeFor(v: Reader) {
   const mine = or(isNull(notifications.userId), eq(notifications.userId, v.userId));
   const rooms = !v.rooms ? undefined : v.rooms.length ? or(isNull(notifications.roomId), inArray(notifications.roomId, v.rooms)) : isNull(notifications.roomId);
-  return and(eq(notifications.orgId, v.orgId), mine, rooms);
+  const books = can(v.role, 'books.view') ? undefined : sql`${notifications.kind} not like ${`${BOOKS_KIND}%`}`;
+  const rollup = v.rooms == null ? undefined : notInArray(notifications.kind, ALL_ROOMS_KINDS);
+  return and(eq(notifications.orgId, v.orgId), mine, rooms, books, rollup);
 }
 const unreadBy = (db: Db, userId: string) => notExists(db.select().from(notificationReads).where(and(eq(notificationReads.notificationId, notifications.id), eq(notificationReads.userId, userId))));
 
 /** A viewer's notifications for the bell: newest first, with read state. */
-export async function listNotifications(db: Db, v: Pick<Viewer, 'orgId' | 'userId' | 'rooms'>, limit = 30) {
+export async function listNotifications(db: Db, v: Reader, limit = 30) {
   const scope = scopeFor(v);
   const rows = await db.select().from(notifications).where(scope).orderBy(desc(notifications.createdAt)).limit(limit);
   const reads = rows.length ? await db.select({ id: notificationReads.notificationId }).from(notificationReads).where(and(eq(notificationReads.userId, v.userId), inArray(notificationReads.notificationId, rows.map((r) => r.id)))) : [];
@@ -148,7 +161,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * in SQL by id (no list of notifications is loaded). 'all' clears every unread
  * one in scope, in batches, so the count reaches zero however many there are.
  */
-export async function markRead(db: Db, v: Pick<Viewer, 'orgId' | 'userId' | 'rooms'>, ids: unknown) {
+export async function markRead(db: Db, v: Reader, ids: unknown) {
   const scope = scopeFor(v);
   const mark = async (allowed: string[]) => { if (allowed.length) await db.insert(notificationReads).values(allowed.map((id) => ({ notificationId: id, userId: v.userId }))).onConflictDoNothing(); };
   if (ids === 'all') {
@@ -169,11 +182,19 @@ export async function markRead(db: Db, v: Pick<Viewer, 'orgId' | 'userId' | 'roo
   return allowed.length;
 }
 
-/** Owner/admin: what's been sent, drafted or held. */
+/** A join link in an email body, with the token taken out. */
+export const maskJoinLinks = (body: string) => body.replace(/\/join\/[^/\s?#]+/g, '/join/…');
+
+/**
+ * Owner/admin: what's been sent, drafted or held. An invite email's join link is the invite itself,
+ * and it is shown once, when the invite is made: here the link is masked. The stored row and the
+ * email that is sent are unchanged.
+ */
 export async function listOutbox(db: Db, v: Pick<Viewer, 'orgId' | 'role'>) {
   if (roomLevel(v.role)) throw new AuthError(403, 'Only an owner or admin can see the outbox.');
-  return db.select({ id: outbox.id, channel: outbox.channel, kind: outbox.kind, toAddress: outbox.toAddress, subject: outbox.subject, body: outbox.body, status: outbox.status, error: outbox.error, createdAt: outbox.createdAt, sentAt: outbox.sentAt })
+  const rows = await db.select({ id: outbox.id, channel: outbox.channel, kind: outbox.kind, toAddress: outbox.toAddress, subject: outbox.subject, body: outbox.body, status: outbox.status, error: outbox.error, createdAt: outbox.createdAt, sentAt: outbox.sentAt })
     .from(outbox).where(eq(outbox.orgId, v.orgId)).orderBy(desc(outbox.createdAt)).limit(100);
+  return rows.map((m) => (m.kind === 'invite' ? { ...m, body: maskJoinLinks(m.body) } : m));
 }
 
 const draftBody = z.object({

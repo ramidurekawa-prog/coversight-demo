@@ -216,11 +216,12 @@ describe('activity feed', () => {
     const org = await createSampleOrg(db, { ownerId: 'u1' });
     await commitInput(db, { orgId: org.id, userId: 'u1', roomId: 'oakland', kind: 'waste', rows: [{ item: 'Salmon', qty: 1, reason: 'spoiled' }] });
     await saveAction(db, { orgId: org.id, userId: 'u1', role: 'owner', rooms: null }, { roomId: 'berkeley', key: 'autonomy', value: { Labour: 0 }, summary: 'Autonomy changed' });
-    const all = await activity(db, { orgId: org.id, rooms: null });
+    const all = await activity(db, { orgId: org.id, userId: 'u1', role: 'owner', rooms: null });
     expect(all.map((a) => a.what)).toEqual(['decided: Autonomy changed', 'entered data', 'created the group']);
     expect(all[0]!.who).toBe('Maria');
-    const gm = await activity(db, { orgId: org.id, rooms: ['berkeley'] });
-    expect(gm.map((a) => a.what)).toEqual(['decided: Autonomy changed', 'created the group']);
+    // Changed on purpose (B1.7): a group line ("created the group") is for owners and admins, not a room's GM.
+    const gm = await activity(db, { orgId: org.id, userId: 'u-gm', role: 'gm', rooms: ['berkeley'] });
+    expect(gm.map((a) => a.what)).toEqual(['decided: Autonomy changed']);
   });
 });
 

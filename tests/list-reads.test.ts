@@ -34,17 +34,17 @@ describe('the activity feed filters by room before it limits', () => {
     await db.insert(auditLog).values(Array.from({ length: 120 }, (_, i) => row(100 + i, { roomId: 'oakland' })));
     await db.insert(auditLog).values({ orgId: otherOrg, userId: 'u9', action: 'input.committed', detail: { roomId: 'berkeley' }, at: at(400) });
 
-    const mine = await activity(db, { orgId, rooms: ['berkeley'] });
+    // Changed on purpose (B1.7): lines with no room are group events, kept for owners and admins
+    // (and the person who did them). A GM's feed is their room's lines, and it is still full.
+    const mine = await activity(db, gm(['berkeley']));
     expect(mine).toHaveLength(40);
-    expect(mine.every((a) => a.room === 'berkeley' || a.room === null)).toBe(true);
-    // Group lines: the five above and the group's own "created" line, which is the newest row of all.
-    expect(mine.filter((a) => a.room === null)).toHaveLength(6);
-    expect(mine[0]!.what).toBe('created the group');
-    expect(mine[1]!.at).toEqual(at(54));
-    expect(mine[39]!.at).toEqual(at(11));
-    expect((await activity(db, { orgId, rooms: null })).slice(1).every((a) => a.room === 'oakland')).toBe(true);
-    // No rooms at all: group lines only.
-    expect((await activity(db, { orgId, rooms: [] }, 200)).map((a) => a.room)).toEqual([null, null, null, null, null, null]);
+    expect(mine.every((a) => a.room === 'berkeley')).toBe(true);
+    expect(mine[0]!.at).toEqual(at(44));
+    expect(mine[39]!.at).toEqual(at(5));
+    expect((await activity(db, owner())).slice(1).every((a) => a.room === 'oakland')).toBe(true);
+    // No rooms at all: group lines only. The five above and the group's own "created" line, for an owner; none for a GM.
+    expect((await activity(db, { ...owner(), rooms: [] }, 200)).map((a) => a.room)).toEqual([null, null, null, null, null, null]);
+    expect(await activity(db, gm([]), 200)).toEqual([]);
   });
 });
 
@@ -75,7 +75,7 @@ describe('marking notifications read', () => {
     expect(seen.unread).toBe(214);
     expect(await markRead(db, g, undefined)).toBe(0);
     expect(await markRead(db, g, { ids: 'all' })).toBe(0);
-    expect((await listNotifications(db, { orgId: otherOrg, userId: 'u9', rooms: null })).unread).toBe(1);
+    expect((await listNotifications(db, { orgId: otherOrg, userId: 'u9', role: 'owner', rooms: null })).unread).toBe(1);
   });
 });
 

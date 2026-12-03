@@ -134,7 +134,7 @@ export async function runJob(db: Db, job: JobName, { orgId, trigger = 'schedule'
 /** The System screen: last runs per job for this org, and the latest snapshots. */
 export async function jobStatus(db: Db, orgId: string, roomScope: string[] | null = null) {
   const all = await db.select().from(jobRuns).where(sql`${jobRuns.orgId} = ${orgId} or ${jobRuns.orgId} is null`).orderBy(desc(jobRuns.startedAt)).limit(60);
-  const snaps = await db.select().from(snapshots).where(roomScope ? and(eq(snapshots.orgId, orgId), inArray(snapshots.roomId, roomScope)) : eq(snapshots.orgId, orgId));
+  const snaps = await db.select({ roomId: snapshots.roomId, kind: snapshots.kind, at: snapshots.at }).from(snapshots).where(roomScope ? and(eq(snapshots.orgId, orgId), inArray(snapshots.roomId, roomScope)) : eq(snapshots.orgId, orgId));
   // What a run found (invoice totals, other rooms' counts, platform-wide cleanup counts) is for the
   // people who run the group. A room-level person, and anyone looking at a run that covered every
   // group, sees that it ran and whether it worked, nothing more.
@@ -142,6 +142,8 @@ export async function jobStatus(db: Db, orgId: string, roomScope: string[] | nul
   return {
     jobs: Object.entries(JOBS).map(([k, j]) => ({ job: k, ...j, last: shown.find((r) => r.job === k) ?? null })),
     runs: shown.slice(0, 30),
-    snapshots: Object.fromEntries(snaps.map((s) => [`${s.roomId}:${s.kind}`, { ...s }])),
+    // Which snapshots exist and when they were taken. Never their data: a snapshot can hold a brief
+    // written from another role's facts, and no screen reads it from here.
+    snapshots: Object.fromEntries(snaps.map((s) => [`${s.roomId}:${s.kind}`, { roomId: s.roomId, kind: s.kind, at: s.at }])),
   };
 }
