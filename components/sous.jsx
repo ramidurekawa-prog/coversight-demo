@@ -194,6 +194,9 @@ export function PageAgent(props) {
   return <PageAgentLine {...props} />;
 }
 
+/** Pages whose first part is already Coversight's call. */
+const LEADS_WITH_CALL = new Set(['channels', 'controls', 'purchasing', 'inventory', 'labour']);
+
 function PageAgentLine({ page, role: shellRole = 'owner', onOpen }) {
   const eng = useEngine();
   const role = sousRole(eng.mode === 'server' ? eng.viewer?.role : shellRole);
@@ -225,7 +228,8 @@ function PageAgentLine({ page, role: shellRole = 'owner', onOpen }) {
 
   // A move on screen is noted as shown, once per call per day; it is written with the person's next tap.
   const tap = useTap();
-  const quiet = page === 'summary' || page === 'today';
+  // Lever Check and Today lead with their own first move; the lever pages open on Coversight's own call, so the strip would say it twice.
+  const quiet = page === 'summary' || page === 'today' || LEADS_WITH_CALL.has(page);
   const onScreen = !quiet && read.move ? read.move : null;
   const shownId = onScreen?.id || '';
   React.useEffect(() => {

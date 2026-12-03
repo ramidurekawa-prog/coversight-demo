@@ -17,7 +17,7 @@ page, and that page is what these agents redesign.
 |---|---|---|---|
 | Sales & guests | Guests & sales | `week` (has its own thread) | none |
 | Tables | Guests & sales | `throughput` | `lever-throughput` |
-| Delivery | Guests & sales | `channels` | `lever-channels` |
+| Sales channels (was Delivery) | Guests & sales | `channels` | `lever-channels` |
 | Labor (was "Staff" before PR 78's rename) | Your team & the shift | `labour` | `lever-labour` |
 | (new) Staff, the people | Your team & the shift | `staff` (to be added under Labor) | `lever-staff` |
 | Kitchen speed | Your team & the shift | `kitchen` | `lever-kitchen` |
@@ -46,6 +46,14 @@ The page must answer, in this order:
    without reading.
 4. **The detail.** Tables, breakdowns, method, data sources and the quiet notes
    about feeds sit behind a click ("See why", a fold or a drawer).
+
+**The shared layout.** `components/screens/lever.jsx` (styles in
+`lever.module.css`) is Kitchen speed's layout as parts: `LeverPage` (answer,
+the Lever Check card's own number via `useLevers()`, chips), `MoveCard` (the
+one move, its stake and claim, the single filled button), `Bars` and `Seg`
+for the picture, `Handled` (a test running or a saving proven) and `SeeWhy`
+for the detail. Delivery, Giveaways, Supplier prices and Food & drink used
+are built on it; build a new lever page from these parts before adding styles.
 
 ## The rules every lever page follows
 

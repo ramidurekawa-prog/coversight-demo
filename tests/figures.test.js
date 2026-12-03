@@ -37,9 +37,10 @@ describe('Oakland headline figures', () => {
     expect(used).toBeLessThanOrEqual(2);
   });
 
-  test('exposure sums non-prevented candidates (12 candidates, $993/wk)', () => {
+  // $991 since packaging is costed supply by supply (Sales channels): the delivery markup's midpoint moved $2.
+  test('exposure sums non-prevented candidates (12 candidates, $991/wk)', () => {
     expect(C.cvPlanCandidates()).toHaveLength(12);
-    expect(Math.round(C.CV_EXPOSURE)).toBe(993);
+    expect(Math.round(C.CV_EXPOSURE)).toBe(991);
     const prevented = C.cvPlanCandidates().filter((c) => c.prevent);
     const all = C.cvPlanCandidates().reduce((s, c) => s + c.value, 0);
     expect(all - C.CV_EXPOSURE).toBeCloseTo(prevented.reduce((s, c) => s + c.value, 0));

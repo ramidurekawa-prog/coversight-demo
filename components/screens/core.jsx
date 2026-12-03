@@ -198,10 +198,12 @@ const CV_CLAIM = {
   none: { label: "No claim", icon: "Ban", tip: "Nothing is claimed for this." },
 };
 /** A claim chip. `label` can say more precisely what was observed or estimated ("Refunds observed"); the icon and meaning stay the claim's. */
-function Claim({ k, label }) {
+function Claim({ k, label, bare = false }) {
   // The forecast code spells its backtest claim 'Simulated' (lib/data/forecast/decisions.js); the chip's key is `sim`.
   if (k === 'Simulated') k = 'sim';
   const c = CV_CLAIM[k] || CV_CLAIM.none;
+  // bare: the icon alone (the word stays for screen readers), for tight rows that carry a key nearby.
+  if (bare) return <span className={`cv-claim ${k}`} title={`${label || c.label}: ${c.tip}`}><Icon name={c.icon} size={12} /><span className="sr-only">{label || c.label}</span></span>;
   return <span className={`cv-claim ${k}`} title={c.tip}><Icon name={c.icon} size={12} />{label || c.label}</span>;
 }
 
