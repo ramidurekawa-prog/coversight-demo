@@ -5,6 +5,7 @@ import { Icon } from '../../kit';
 import { engine, useEngine } from '../../engine';
 import { useCv, cvMoney, CV_D, CV_ROOM, CV_INVOICES, CV_PRICE_LEG, CV_MIX_LEG, Money, cvScale } from '../core';
 import { fixTask } from '../../../lib/data/page/summary.js';
+import { VENDOR_WIN_BACK } from '../../../lib/data/model';
 import { AllGood, Bars, BigFig, Call, Key, LeverPage, Notes, leverStyles as s, useLevers } from '../lever';
 import { PackPrices } from '../packaging';
 
@@ -134,7 +135,7 @@ function CvPurchasing() {
       <PackPrices />
       <Notes>
         {calls.map((r) => <li key={r.item}>{r.vendor}: {r.item} went from {cvMoney(r.p0, { cents: true })} to {cvMoney(r.p1, { cents: true })} per {r.unit} (up {r.pct.toFixed(1)}%).</li>)}
-        {fix && <li>What it could add assumes about 60% of an increase comes back. It only counts once the next invoices show the lower price.</li>}
+        {fix && <li>What it could add assumes about {Math.round(VENDOR_WIN_BACK * 100)}% of an increase comes back. It only counts once the next invoices show the lower price.</li>}
         <li>The supplier’s part is the price change on what you bought. Your part is buying more or less at the old price. The two always add up to the total.</li>
         <li>{sampleLines ? 'Your POS doesn’t carry invoices, so these lines are the sample’s, scaled to your sales. ' : `${CV_INVOICES.length} invoice lines from ${new Set(CV_INVOICES.map((r) => r.vendor)).size} suppliers. `}<button className="cv-link" onClick={() => cv.go('inputs', { kind: 'invoices' })}>Add invoice lines</button></li>
       </Notes>

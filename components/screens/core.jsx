@@ -8,6 +8,7 @@ import { LOCS, NOW, SEED } from '../../lib/data/seed';
 import * as M from '../../lib/data/model';
 import { findingBlocked } from '../../lib/data/findings';
 import { payRuleCheck } from '../../lib/ai/playbook';
+import { FENCE_DEFAULTS } from '../../lib/data/page/service';
 
 /* Coversight demo core: the current room's data (loaded from lib/data),
    money helpers, claim chips, derivation drawer, approval modal and shared
@@ -175,10 +176,13 @@ function buildDeriv(d) {
   }
   if (d.room.service?.mode === "cut") {
     const s = d.room.service;
+    const cut = M.serviceCut(d.room);
+    const on = (s.tiles || []).find((t) => t[0] === "Servers on")?.[1];
+    const clock = (m) => `${Math.floor(m / 60) % 12 || 12}${m % 60 ? `:${String(m % 60).padStart(2, "0")}` : ""} ${m >= 720 ? "pm" : "am"}`;
     out["service-cut"] = {
-      title: s.title, value: `${cvMoney(s.value)} potential tonight`, claim: "est",
-      formula: `hours removed × loaded rate\n= 2.0 h (8–10 pm) × $18.50\n= ${cvMoney(s.value)}`,
-      inputs: [["Covers pacing vs comparable night", `${M.servicePace(s)?.pace ?? 0}%`], ["Servers needed at the upper band", "4"], ["Servers on now", "5"]],
+      title: `Cut one server at ${d.tokens.cutAt ?? "the send-home time"} tonight`, value: cut?.value != null ? `${cvMoney(cut.value)} potential tonight` : "No wage on file", claim: "est",
+      formula: cut?.wage ? `hours removed × servers’ average pay\n= ${cut.hours.toFixed(1)} h (${clock(cut.at)} to ${clock(cut.end)}) × ${cvMoney(cut.wage, { cents: true })}\n= ${cvMoney(cut.value)}` : "No server pay on file, so no dollar figure.",
+      inputs: [["Covers pacing vs comparable night", `${M.servicePace(s)?.pace ?? 0}%`], ...(on ? [["Servers on now", on]] : []), ["Servers needed", "From Covercast’s forecast on Service"]],
       sources: [["Toast · live covers", "live"], ["7shifts · tonight's schedule", "write-back ready"]],
       eq: "C-04 square-root staffing", note: "Potential until the hours are removed: the schedule is planned, not yet worked. Once the cut happens it goes into the running test as an execution record.",
     };
@@ -304,38 +308,49 @@ function buildApprovals(d) {
   /* These are the sample's written approvals (its people, its shifts). A room on its own data has none of them. */
   if (d.room.ownBase) return {};
   const room = d.profile;
+  /* A drafted schedule's rows and figures come from its own changes (lib/data/model.js draftPlan). */
+  const dr = d.draft?.changes ? d.draft : null;
+  const draftDiff = dr ? [...dr.changes.map((c) => c.label ? [c.label, '—', `+${c.hours * 60} min`] : [c.when, `${c.from} ${c.role.toLowerCase()}s`, `${c.to} ${c.role.toLowerCase()}s`]), ["Net hours", "—", `${dr.net > 0 ? '+' : ''}${dr.net} h`]] : [];
+  const draftValue = dr ? (dr.cost == null ? "No pay rate on file for every role" : `${dr.cost >= 0 ? '+' : '−'}${cvMoney(Math.abs(dr.cost), { cents: Math.abs(dr.cost) % 1 !== 0 })} a week at average pay`) : "";
+  const cand = (id) => d.candidates.find((c) => c.id === id);
+  /* Tonight's cut, from the same send-home time, close and servers on as Service. */
+  const cut = M.serviceCut(d.room);
+  const hm = (m) => `${Math.floor(m / 60) % 12 || 12}:${String(m % 60).padStart(2, "0")}`;
+  const cutWho = (d.room.queue || []).find((q) => q.approval === "tue-cut")?.when?.replace(/^staff:/, "") || "One server";
+  const onNow = +((d.room.service?.tiles || []).find((t) => t[0] === "Servers on")?.[1]) || null;
+  const testOf = (id) => (CV_DS?.proof || []).find((p) => p.id === id);
   const out = {
     "tue-cut": {
-      title: "Cut one server at 8:00 tonight", where: `${room.name} · Tuesday dinner`, level: "A2 · Drafts", system: "7shifts",
-      diff: [["Arlo Y.", "5:00 – 10:00 pm", "5:00 – 8:00 pm"], ["Floor count 8–10 pm", "5 servers", "4 servers"]],
-      fence: "Never below 4 servers on dinner. Never cut after 8:30 pm.",
+      title: `Cut one server at ${d.tokens.cutAt ?? "the send-home time"} tonight`, where: `${room.name} · Tuesday dinner`, level: "A2 · Drafts", system: "7shifts",
+      diff: cut ? [[cutWho, `5:00 – ${hm(cut.end)} pm`, `5:00 – ${hm(cut.at)} pm`], ...(onNow ? [[`Floor count ${hm(cut.at)}–${hm(cut.end)} pm`, `${onNow} servers`, `${onNow - 1} servers`]] : [])] : [],
+      fence: `Never below ${FENCE_DEFAULTS.minDinner} servers on dinner. Never cut after ${FENCE_DEFAULTS.cutBy}.`,
       kill: ["Average turn time goes past 52 minutes", "Ticket time at the pass goes past 16 minutes", "Covers per server-hour goes past 7.5"],
-      window: "Logged as an execution record in the Tuesday dinner test (closes Nov 3).", revert: "Arlo is notified and kept on call until 8:30. One tap restores the shift.",
-      value: "$37 potential tonight", claim: "est",
+      window: `Logged as an execution record in the Tuesday dinner test${testOf("tue-dinner")?.held ? ` (${testOf("tue-dinner").held.replace(/^Window closes/, "closes")})` : ""}.`, revert: `${cutWho.split(" ")[0]} is notified and kept on call until ${FENCE_DEFAULTS.cutBy.replace(" pm", "")}. One tap restores the shift.`,
+      value: d.tokens.cutTonight === "no estimate" ? "No wage on file" : `${d.tokens.cutTonight} potential tonight`, claim: "est",
     },
     "draft-schedule": {
       title: "Publish next week's drafted schedule", where: `${room.name} · Nov 2 – 8`, level: "A2 · Drafts", system: "7shifts",
-      diff: [["Tue 8–10 pm", "5 servers", "4 servers"], ["Wed 3–5 pm", "3 servers", "2 servers"], ["Sat 6–9 pm", "7 servers", "8 servers"], ["Net hours", "412 h", "413 h"]],
+      diff: draftDiff,
       fence: "Never below 3 servers at any open hour. No change inside 24 hours of a shift without the GM.",
       kill: ["Turn time past 52 minutes on any changed service", "Covers per server-hour past 7.5", "Two or more call-outs on a changed shift"],
       window: "Opens a 3-week monitoring window against matched services at the other two rooms.", revert: "The previous schedule is kept as a version. Restore it in one step until Nov 1.",
-      value: "+$18.50 net cost, protects Saturday's peak", claim: "mod",
+      value: draftValue, claim: "est",
     },
     "bk-draft": {
       title: "Publish next week's drafted schedule", where: `${room.name} · Nov 2 – 8`, level: "A1 · Recommends", system: "7shifts",
-      diff: [["Mon–Tue lunch", "3 servers", "2 servers"], ["Sat 6–9 pm", "6 servers", "8 servers"], ["Net hours", "318 h", "318 h"]],
+      diff: draftDiff,
       fence: "Never below 2 servers at lunch, 4 on weekend dinner. No Friday cuts until the reversal review closes.",
       kill: ["Turn time past 52 minutes on any changed service", "Lunch ticket time past 16 minutes"],
       window: "Opens a 4-week window against matched services at Oakland and Walnut Creek.", revert: "The previous schedule is kept as a version.",
-      value: "Cost-neutral; moves 6 hours to the short peak", claim: "mod",
+      value: draftValue, claim: "est",
     },
     "wc-draft": {
       title: "Start Sunday brunch staff 30 minutes earlier", where: `${room.name} · Sunday Nov 8`, level: "A3 · Executes within a fence", system: "7shifts",
-      diff: [["Line cook (Iris N.)", "10:00 am", "9:30 am"], ["Server (brunch open)", "10:00 am", "9:30 am"], ["Net hours", "301 h", "302 h"]],
+      diff: draftDiff,
       fence: "Brunch labor under 22% of brunch sales. Never more than one hour net added without the owner.",
       kill: ["Brunch labor past 22% of sales", "First-wave ticket time not improving after 3 Sundays"],
       window: "Opens a 6-week window against Sundays before the change.", revert: "One tap restores the old start times.",
-      value: `about ${cvMoney(64)}/wk expected`, claim: "mod",
+      value: cand("wc-brunch")?.value >= 1 ? `about ${cvMoney(Math.round(cand("wc-brunch").value))}/wk expected, ${draftValue.toLowerCase()}` : draftValue, claim: cand("wc-brunch")?.value >= 1 ? "mod" : "est",
     },
     "void-reason": {
       title: "Require a reason code on post-send voids", where: `${room.name} · Toast permissions`, level: "A1 · Recommends", system: "Toast",

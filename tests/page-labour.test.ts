@@ -27,12 +27,14 @@ describe('Labor page', () => {
   });
 
   test('coverage is counted from the hours, never typed', () => {
-    const sat = sampleServices(ds.rooms.walnut.labour).find((s) => s.key === 'sat')!;
-    const c = coverage(sat);
-    expect(c.short).toBe(2);
-    expect(c.shortAt.map((x) => x.label)).toEqual(['7 PM', '8 PM']);
-    expect(c.spare).toBe(1);
-    expect(shortPhrase(c.shortAt)).toBe('one server short at 7 PM and 8 PM');
+    for (const id of rooms) for (const svc of sampleServices(ds.rooms[id].labour)) {
+      const c = coverage(svc);
+      const gaps = svc.hours.map((h: any) => h.sched - h.need);
+      expect(c.short, `${id} ${svc.key}`).toBe(gaps.reduce((t: number, g: number) => t + Math.max(0, -g), 0));
+      expect(c.spare, `${id} ${svc.key}`).toBe(gaps.reduce((t: number, g: number) => t + Math.max(0, g), 0));
+      expect(c.shortAt.map((x) => x.label)).toEqual(svc.hours.filter((h: any) => h.sched < h.need).map((h: any) => h.label));
+    }
+    expect(shortPhrase([{ label: '7 PM', by: 1 }, { label: '8 PM', by: 1 }])).toBe('one server short at 7 PM and 8 PM');
     expect(shortPhrase([{ label: '6 PM', by: 1 }, { label: '7 PM', by: 2 }])).toBe('up to 2 servers short, 6 PM to 8 PM');
     expect(shortPhrase([{ label: '5 PM', by: 1 }, { label: '8 PM', by: 2 }])).toBe('short at 5 PM (1) and 8 PM (2)');
   });
@@ -171,10 +173,10 @@ describe('Labor page', () => {
     expect(ACTION_KEYS['labour.view'].schema.safeParse('chef').success).toBe(false);
   });
 
-  test('servers needed follows one rule in every hour: guests ÷ pace, rounded up', () => {
+  test('servers needed follows one rule in every hour: the busiest week’s guests ÷ that meal’s pace, rounded up', () => {
     for (const id of rooms) {
       const L = ds.rooms[id].labour;
-      for (const svc of sampleServices(L)) for (const h of svc.hours) expect(needFor(h.covers, L.kpis.rate), `${id} ${svc.key} ${h.label}`).toBe(h.need);
+      for (const svc of sampleServices(L)) for (const h of svc.hours) expect(needFor(h.covers, h.pace ?? L.kpis.rate), `${id} ${svc.key} ${h.label}`).toBe(h.need);
     }
     expect(needFor(0, 5)).toBe(1);
     expect(needFor(11, 5)).toBe(3);
@@ -191,7 +193,7 @@ describe('Labor page', () => {
           const h = svc.hours.find((x: any) => x.label === g.hours[i].label);
           expect(v).toBe(h ? Math.round((h.covers / h.sched) * 10) / 10 : null);
           /* above the pace exactly when the hour is short */
-          if (h) expect(h.covers / h.sched > L.kpis.rate).toBe(h.sched < h.need);
+          if (h) expect(h.covers / h.sched > (h.pace ?? L.kpis.rate)).toBe(h.sched < h.need);
         });
       }
     }
