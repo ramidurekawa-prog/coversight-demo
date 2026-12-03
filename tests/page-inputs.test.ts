@@ -179,6 +179,19 @@ describe('daily sales and labor', () => {
     expect(odd.issues.some((i: { msg: string }) => /above sales/.test(i.msg))).toBe(true);
   });
 
+  // Release record B3.4: food cost is an optional figure of the day. Fails if the
+  // column goes, if a blank becomes a zero, or if a typed zero stops being a zero.
+  it('takes an optional food cost for the day, and a blank stays unknown', () => {
+    const got = checkRows('days', [{ date: '2026-10-20', sales: '5,000', food_cost: '1,450.50' }, { date: '2026-10-21', sales: '5,000', food_cost: '' }, { date: '2026-10-22', sales: '5,000', food_cost: '0' }, { date: '2026-10-23', sales: '5,000' }], S.rooms.oakland, undefined, { now: NOW });
+    expect(got.ok).toBe(true);
+    expect(got.rows.map((r: { food_cost: number | null }) => r.food_cost)).toEqual([1450.5, null, 0, null]);
+    expect(got.issues.filter((i: { col: string | null }) => i.col === 'food_cost')).toEqual([]);
+    const high = checkRows('days', [{ date: '2026-10-20', sales: 5000, food_cost: 5001 }], S.rooms.oakland, undefined, { now: NOW });
+    expect(high.ok).toBe(true);
+    expect(high.issues.filter((i: { col: string | null }) => i.col === 'food_cost')).toMatchObject([{ level: 'warn', msg: 'Food cost is above sales for the day' }]);
+    expect(checkRows('days', [{ date: '2026-10-20', sales: 5000, food_cost: -1 }], S.rooms.oakland, undefined, { now: NOW }).error).toMatch(/Food cost can't be negative/);
+  });
+
   it('a day entered again replaces that day; other days stay', () => {
     const m = mergeRows('days', [day('2026-10-20', 100), day('2026-10-21', 200)], [day('2026-10-21', 250), day('2026-10-22', 300)]);
     expect(m.rows).toEqual([day('2026-10-20', 100), day('2026-10-21', 250), day('2026-10-22', 300)]);
@@ -223,7 +236,7 @@ describe('daily sales and labor', () => {
   it('saving on the server adds days to the ones already there', async () => {
     await commitChecked(db, owner(), { roomId: 'oakland', kind: 'days', rows: [{ date: '2026-10-20', sales: 5000 }] });
     await commitChecked(db, owner(), { roomId: 'oakland', kind: 'days', rows: [{ date: '2026-10-21', sales: 6000 }, { date: '2026-10-20', sales: 5100 }] });
-    expect((await loadInputs(db, orgId)).inputs.oakland!.days!.rows).toEqual([{ date: '2026-10-20', sales: 5100, covers: null, labor_cost: null, labor_hours: null }, { date: '2026-10-21', sales: 6000, covers: null, labor_cost: null, labor_hours: null }]);
+    expect((await loadInputs(db, orgId)).inputs.oakland!.days!.rows).toEqual([{ date: '2026-10-20', sales: 5100, covers: null, labor_cost: null, labor_hours: null, food_cost: null }, { date: '2026-10-21', sales: 6000, covers: null, labor_cost: null, labor_hours: null, food_cost: null }]);
     await commitChecked(db, owner(), { roomId: 'oakland', kind: 'days', rows: [{ date: '2026-10-22', sales: 7000 }], opts: { replace: true }, confirm: true });
     expect((await loadInputs(db, orgId)).inputs.oakland!.days!.n).toBe(1);
   });

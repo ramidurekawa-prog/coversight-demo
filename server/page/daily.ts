@@ -10,7 +10,7 @@
 import { and, asc, eq, inArray, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
-import { addDays, buildDaily, CALC_VERSION, DAY_STARTS_AT, KEEP_DAYS, MAX_CHECKS, NOTE_MAX, summarizeDays, weeklyItems, withTyped } from '../../lib/data/page/daily.js';
+import { addDays, buildDaily, CALC_VERSION, closeFields, DAY_STARTS_AT, KEEP_DAYS, MAX_CHECKS, NOTE_MAX, summarizeDays, weeklyItems, withTyped } from '../../lib/data/page/daily.js';
 import { daysToFiles } from '../../lib/data/toast-api.js';
 import type { Db } from '../db/client';
 import { auditLog, dailyDays, dailyNotes, orgs, posDays, rooms, toastConnections, users } from '../db/schema';
@@ -80,7 +80,9 @@ export function businessDayEnd(day: string, tz: string = DEFAULT_TZ) {
 
 async function connection(db: Db, orgId: string, roomId: string) {
   const [c] = await db.select({ restaurants: toastConnections.restaurants, syncedAt: toastConnections.syncedAt, syncState: toastConnections.syncState }).from(toastConnections).where(eq(toastConnections.orgId, orgId));
-  return { tz: c?.restaurants.find((r) => r.roomId === roomId)?.tz || DEFAULT_TZ, syncedAt: c?.syncedAt ?? null, syncState: c?.syncState ?? null };
+  // Only Toast tells us a room's zone today. Without it the zone is assumed, and says so.
+  const own = c?.restaurants.find((r) => r.roomId === roomId)?.tz || null;
+  return { tz: own || DEFAULT_TZ, tzSource: (own ? 'toast' : 'default') as 'toast' | 'default', syncedAt: c?.syncedAt ?? null, syncState: c?.syncState ?? null };
 }
 
 /**
@@ -153,10 +155,13 @@ export async function loadDaily(db: Db, v: Pick<Viewer, 'orgId' | 'rooms'>, room
       first: full[0]?.day ?? null, last: full.at(-1)?.day ?? null,
       dataThrough: full.filter((d: { complete?: boolean }) => d.complete !== false).at(-1)?.day ?? null,
       partial: stored.filter((r) => !r.complete).map((r) => r.day),
-      lastSyncAt: conn.syncedAt?.toISOString() ?? null, syncState: conn.syncState, tz: conn.tz, calc: CALC_VERSION,
+      lastSyncAt: conn.syncedAt?.toISOString() ?? null, syncState: conn.syncState, tz: conn.tz, tzSource: conn.tzSource, dayStartsAt: DAY_STARTS_AT, calc: CALC_VERSION,
     },
   };
 }
+
+/** A day's close figures, each with its source and status, read the same way the page's view is. */
+const fieldsOf = (summary: unknown) => closeFields(buildDaily([{ ...(summary as DaySummary), dishes: {} }], { items: [] })!.days[0]);
 
 /** One day in full: its dishes and its checks (from the sync's rows, or the upload's). */
 /** A check row's server name is at this place (see checkRow). */
@@ -173,8 +178,8 @@ export async function loadDay(db: Db, v: Pick<Viewer, 'orgId' | 'rooms' | 'role'
   const [row] = await db.select().from(dailyDays).where(and(eq(dailyDays.orgId, v.orgId), eq(dailyDays.roomId, roomId), eq(dailyDays.day, day.data)));
   if (!row) {
     // A typed day is held, with nothing behind it to drill into.
-    const typed = withTyped([], await typedRowsOf(db, v.orgId, roomId)).some((t: { day: string }) => t.day === day.data);
-    return typed ? { day: day.data, held: true as const, source: 'typed', complete: true, dishes: {}, checks: null, checksKept: false } : { day: day.data, held: false as const };
+    const typed = withTyped([], await typedRowsOf(db, v.orgId, roomId)).find((t: { day: string }) => t.day === day.data);
+    return typed ? { day: day.data, held: true as const, source: 'typed', complete: true, fields: fieldsOf(typed), dishes: {}, checks: null, checksKept: false } : { day: day.data, held: false as const };
   }
   let checks = (row.checks as unknown[] | null) ?? null;
   if (row.source === 'toast-api') {
@@ -183,7 +188,7 @@ export async function loadDay(db: Db, v: Pick<Viewer, 'orgId' | 'rooms' | 'role'
   }
   if (checks && !can(v.role, 'staff.names')) checks = checks.map((c) => (Array.isArray(c) ? c.map((x, i) => (i === CHECK_SERVER ? '' : x)) : c));
   const s = row.summary as DaySummary;
-  return { day: day.data, held: true as const, source: row.source, complete: row.complete, dishes: s.dishes, checks, checksKept: checks != null };
+  return { day: day.data, held: true as const, source: row.source, complete: row.complete, fields: fieldsOf({ ...s, source: row.source, complete: row.complete }), dishes: s.dishes, checks, checksKept: checks != null };
 }
 
 /** Days parsed from dropped Toast exports. Synced days are kept; the rest are added or replaced. */

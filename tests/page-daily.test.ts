@@ -3,13 +3,13 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { densify } from '../lib/data/dense.js';
 import { parseCSV } from '../lib/data/ingest.js';
-import { typedDay, withTyped, weekdayBaseline } from '../lib/data/page/daily.js';
+import { closeFields, DAY_STARTS_AT, typedDay, withTyped, weekdayBaseline } from '../lib/data/page/daily.js';
 import { addDays, buildDaily, businessDay, calendar, change, COMPARISONS, compareDay, csvCell, daypartError, dayparts, daysCsv, daysFromExports, DEFAULT_DAYPARTS, explainDay, fromSample, heatGrid, lastYear, months, rangeTotals, ratio, summarizeDays } from '../lib/data/page/daily.js';
 import { mapToastDay } from '../lib/data/toast-api.js';
 import { detectToastFile, parseToastDate, readToastExports } from '../lib/data/toast.js';
 import { SEED } from '../lib/data/seed.js';
 import type { Db } from '../server/db/client';
-import { auditLog, dailyDays, posDays, users } from '../server/db/schema';
+import { auditLog, dailyDays, posDays, toastConnections, users } from '../server/db/schema';
 import { commitInput, createSampleOrg } from '../server/org';
 import { createOwnOrg } from '../server/team';
 import { buildFromSync, businessDayEnd, DAILY, loadDaily, loadDay, removeUploadedDays, saveNote, saveUploadedDays } from '../server/page/daily';
@@ -430,6 +430,59 @@ describe('days typed on the Data page', () => {
     expect(r.provenance).toMatchObject({ typed: 2, synced: 0, uploaded: 0, first: '2026-11-24', last: '2026-11-25', dataThrough: '2026-11-25' });
     expect(await loadDay(db, v, 'harbor-grill', '2026-11-24')).toMatchObject({ held: true, source: 'typed', dishes: {}, checks: null, checksKept: false });
     expect(await loadDay(db, v, 'harbor-grill', '2026-11-20')).toMatchObject({ held: false });
+  });
+
+  // Release record B3.4: the day's close figures, each with where it came from and
+  // how far to trust it. These fail if food cost stops reaching the day, if a
+  // missing figure turns into a zero, or if the page can no longer tell an
+  // assumed time zone from one the register gave.
+  const F = (date: string, sales: number, extra: Record<string, number | string>) => ({ date, sales, ...extra });
+
+  it('a typed food cost reaches the day; without it food and what is left are unknown', () => {
+    const view = buildDaily(withTyped([], [F('2026-11-23', 5000, { labor_cost: 1500, food_cost: 1400 }), F('2026-11-24', 5000, { food_cost: 1400 }), F('2026-11-25', 5000, { labor_cost: 1500 }), F('2026-11-26', 5000, { labor_cost: 1500, food_cost: 0 })]))!;
+    expect(view.days.map((d: any) => [d.food, d.earned])).toEqual([[1400, 5000 - 1400 - 1500], [1400, null], [null, null], [0, 5000 - 1500]]);
+    expect(view.days.every((d: any) => d.foodSales == null)).toBe(true); // a cost is never read as Toast's food sales
+    // The sample's food lines stay off, so nothing entered shows under a sample label.
+    expect(view.has).toMatchObject({ food: false, earned: false, foodEntered: true });
+    expect(buildDaily(withTyped([], [T('2026-11-24', 5000, 120, 1400)]))!.has).toMatchObject({ food: false, earned: false, foodEntered: false });
+    expect(typedDay(F('2026-11-24', 5000, { food_cost: '' }))).toMatchObject({ foodCost: null, food: null });
+    const csv = daysCsv(view, { from: '2026-11-23', to: '2026-11-26' });
+    expect(csv).toContain('# food_cost_usd,As entered on the Data page');
+    expect(csv).not.toContain('Sample: food cost');
+    const lines = csv.split('\n');
+    const head = lines.find((l) => l.startsWith('business_date'))!.split(',');
+    const cell = (iso: string, col: string) => lines.find((l) => l.startsWith(iso))!.split(',')[head.indexOf(col)];
+    expect(cell('2026-11-23', 'food_cost_usd')).toBe('1400');
+    expect(cell('2026-11-25', 'food_cost_usd')).toBe(''); // not entered: blank, not 0
+    expect(cell('2026-11-26', 'food_cost_usd')).toBe('0'); // a typed zero is a zero
+    expect(cell('2026-11-24', 'contribution_after_food_and_labour_usd')).toBe('');
+  });
+
+  it('every close figure says its source and whether it is missing, entered, partial or final', () => {
+    const [typed, bare] = buildDaily(withTyped([], [F('2026-11-24', 0, { covers: 0, labor_hours: 40, labor_cost: 1500, food_cost: 900 }), F('2026-11-25', 5000, {})]))!.days;
+    expect(Object.keys(closeFields(typed))).toEqual(['net', 'covers', 'labourHours', 'labour', 'food']);
+    // A zero is a real figure, never a missing one.
+    expect(closeFields(typed)).toMatchObject({ net: { value: 0, source: 'typed', status: 'entered' }, covers: { value: 0, status: 'entered' }, labourHours: { value: 40, status: 'entered' }, labour: { value: 1500, status: 'entered' }, food: { value: 900, source: 'typed', status: 'entered' } });
+    expect(closeFields(bare)).toMatchObject({ net: { value: 5000, status: 'entered' }, covers: { value: null, source: null, status: 'missing' }, labourHours: { status: 'missing' }, labour: { status: 'missing' }, food: { value: null, source: null, status: 'missing' } });
+    const toast = (complete: boolean) => buildDaily([{ day: '2026-11-24', source: 'toast-api', complete, net: 4321, covers: 80, labour: 1200, labourHours: null, food: 3000 } as any])!.days[0];
+    expect(closeFields(toast(true))).toMatchObject({ net: { value: 4321, source: 'toast-api', status: 'final' }, labour: { status: 'final' }, labourHours: { status: 'missing' }, food: { value: null, status: 'missing' } }); // Toast's food sales are not a food cost
+    expect(closeFields(toast(false))).toMatchObject({ net: { status: 'partial' }, covers: { status: 'partial' }, labourHours: { status: 'missing' } });
+  });
+
+  it('the server sends each day its fields, the day boundary, and whether the time zone is assumed', async () => {
+    const mine = await createOwnOrg(db, 'u1', { name: 'Harbor Hospitality', rooms: [{ name: 'Harbor Grill', seats: 90 }] }, { blank: true });
+    const v = { orgId: mine.id, userId: 'u1', role: 'owner' as const, rooms: null };
+    await commitInput(db, { orgId: mine.id, userId: 'u1', roomId: 'harbor-grill', kind: 'days', rows: [F('2026-11-24', 5000, { covers: 120, labor_cost: 1400, food_cost: 1500 }), F('2026-11-25', 6000, {})] });
+    const r = await loadDaily(db, v, 'harbor-grill');
+    // No register has told us this room's zone: it is the default, and says so.
+    expect(r.provenance).toMatchObject({ tz: 'America/Los_Angeles', tzSource: 'default', dayStartsAt: DAY_STARTS_AT });
+    expect(r.view!.days.map((d: any) => [d.food, d.earned])).toEqual([[1500, 5000 - 1500 - 1400], [null, null]]);
+    const day = await loadDay(db, v, 'harbor-grill', '2026-11-24');
+    expect(day).toMatchObject({ held: true, source: 'typed', fields: { net: { value: 5000, source: 'typed', status: 'entered' }, covers: { value: 120, status: 'entered' }, labour: { value: 1400, status: 'entered' }, labourHours: { value: null, status: 'missing' }, food: { value: 1500, status: 'entered' } } });
+    expect(await loadDay(db, v, 'harbor-grill', '2026-11-25')).toMatchObject({ fields: { net: { value: 6000 }, covers: { status: 'missing' }, food: { status: 'missing' } } });
+    // Once the register gives the room's zone, it is the register's and no longer assumed.
+    await db.insert(toastConnections).values({ orgId: mine.id, host: 'toast.test', clientId: 'c', secretSealed: 'sealed', restaurants: [{ guid: 'g', roomId: 'harbor-grill', name: 'Harbor Grill', tz: 'America/New_York' }] });
+    expect((await loadDaily(db, v, 'harbor-grill')).provenance).toMatchObject({ tz: 'America/New_York', tzSource: 'toast', dayStartsAt: DAY_STARTS_AT });
   });
 
   it('a copy of the sample keeps its own Day by day when a day is typed', async () => {
