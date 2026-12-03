@@ -219,21 +219,25 @@ describe('the Today API', () => {
     const t0 = await loadToday(db, owner(), 'oakland', now);
     // Offered: everyone who can see Oakland (owner, Luis), not Jess or Ana, who see Berkeley only.
     expect(t0.people.map((x: { name: string }) => x.name)).toEqual(['Luis', 'Maria']);
-    await expect(actOnToday(db, owner(), { roomId: 'oakland', op: 'assign', cardId: 'ot', to: 'user:u4' }, now)).rejects.toThrow(/can’t see this room/);
-    const t = await actOnToday(db, owner(), { roomId: 'oakland', op: 'assign', cardId: 'ot', to: 'user:u3' }, now);
-    expect(t.state.assigned.ot).toMatchObject({ to: 'user:u3', name: 'Luis', from: 'user:u1' });
+    await expect(actOnToday(db, owner(), { roomId: 'oakland', op: 'assign', cardId: 'cut', to: 'user:u4' }, now)).rejects.toThrow(/can’t see this room/);
+    // Changed on purpose (B1.7b): the overtime card is about one person's hours and pay, which a floor manager no longer sees,
+    // so it cannot be handed to one. This test now hands over the staffing card instead.
+    await expect(actOnToday(db, owner(), { roomId: 'oakland', op: 'assign', cardId: 'ot', to: 'user:u3' }, now)).rejects.toThrow(/one person’s hours or pay/);
+    expect((await loadToday(db, floor, 'oakland', now)).cards.some((c: { id: string }) => c.id === 'ot')).toBe(false);
+    const t = await actOnToday(db, owner(), { roomId: 'oakland', op: 'assign', cardId: 'cut', to: 'user:u3' }, now);
+    expect(t.state.assigned.cut).toMatchObject({ to: 'user:u3', name: 'Luis', from: 'user:u1' });
     const notes = await listNotifications(db, floor);
-    expect(notes.items.find((n: { kind: string }) => n.kind === 'today.assigned')).toMatchObject({ title: expect.stringMatching(/^For you: /), link: '/today/?card=ot' });
+    expect(notes.items.find((n: { kind: string }) => n.kind === 'today.assigned')).toMatchObject({ title: expect.stringMatching(/^For you: /), link: '/today/?card=cut' });
     // The alert is for Luis alone: the owner's bell doesn't show it.
     expect((await listNotifications(db, owner())).items.some((n: { kind: string }) => n.kind === 'today.assigned')).toBe(false);
     // Only Luis can mark it seen.
-    await expect(actOnToday(db, owner(), { roomId: 'oakland', op: 'ack', cardId: 'ot' }, now)).rejects.toThrow(/Only the person/);
-    const seen = await actOnToday(db, floor, { roomId: 'oakland', op: 'ack', cardId: 'ot' }, now);
-    expect(seen.state.assigned.ot.ack).toMatchObject({ by: 'Luis' });
+    await expect(actOnToday(db, owner(), { roomId: 'oakland', op: 'ack', cardId: 'cut' }, now)).rejects.toThrow(/Only the person/);
+    const seen = await actOnToday(db, floor, { roomId: 'oakland', op: 'ack', cardId: 'cut' }, now);
+    expect(seen.state.assigned.cut.ack).toMatchObject({ by: 'Luis' });
     expect(seen.history.map((h: { op: string }) => h.op)).toEqual(['assign', 'ack']);
     expect((await listNotifications(db, owner())).items.find((n: { kind: string }) => n.kind === 'today.seen')?.body).toMatch(/Luis has seen it/);
     // Luis can hand it back; a floor manager can't change group settings.
-    const done = await actOnToday(db, floor, { roomId: 'oakland', op: 'undo', cardId: 'ot' }, now);
+    const done = await actOnToday(db, floor, { roomId: 'oakland', op: 'undo', cardId: 'cut' }, now);
     expect(done.state.assigned).toEqual({});
     await expect(saveAction(db, floor, { key: 'pricing', value: { perRoomMonthlyCents: 1, feePct: 1 } })).rejects.toThrow(/owner or admin/);
   });

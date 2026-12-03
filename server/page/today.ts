@@ -20,7 +20,8 @@ import { actions, memberships, snapshots, tasks, testWindows, users } from '../d
 import { notify } from '../notify';
 import { loadDataset } from '../dataset';
 import { InputError } from '../org';
-import { AuthError, allRooms, groupWide, roleName, type Viewer } from '../session';
+import { ROLE_WITH_ARTICLE } from '../../lib/auth/roles.js';
+import { AuthError, allRooms, can, groupWide, roleName, type Viewer } from '../session';
 
 type V = Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>;
 type QueueValue = { done?: Record<string, string>; refused?: Record<string, string>; snoozed?: Record<string, string>; assigned?: Record<string, { to: string; at: string; name?: string; from?: string; ack?: { at: string; by?: string } }>; meta?: Record<string, unknown> };
@@ -40,7 +41,7 @@ const OP_SUMMARY: Record<string, string> = { assign: 'assigned', ack: 'seen', do
 /** Everything the queue rules need for one room, read on the server. */
 async function context(db: Db, v: V, room: string, now: Date) {
   if (v.rooms && !v.rooms.includes(room)) throw new AuthError(403, 'That room is not one of yours.');
-  const loaded = await loadDataset(db, v.orgId, v.rooms);
+  const loaded = await loadDataset(db, v.orgId, v.rooms, v.role);
   if (!loaded?.ds.rooms[room]) throw new InputError(`no room '${room}' in this group`);
   const d = deriveRoom(loaded.ds, room);
   const tz: string = d.room.tz || DEFAULT_TZ;
@@ -157,6 +158,11 @@ export async function actOnToday(db: Db, v: V, input: unknown, now = new Date())
         const who = (await peopleFor(t, v.orgId, room)).find((x) => x.id === to);
         if (!who) throw new Error('That person can’t see this room. Add them to it on the Team page first.');
         name = who.name;
+        // A card about one person's hours or pay is not in the queue of a role that does not see people, so it cannot be handed to one.
+        if (!can(who.role, 'staff.names') && can(v.role, 'staff.names') && ctx.cards.some((c) => c.id === cardId)) {
+          const theirs = await context(t, { ...v, role: who.role, rooms: [room] }, room, now);
+          if (!theirs.cards.some((c) => c.id === cardId)) throw new Error(`This card is about one person’s hours or pay, which ${ROLE_WITH_ARTICLE[who.role as keyof typeof ROLE_WITH_ARTICLE] ?? 'that role'} does not see. Hand it to an owner, admin, regional manager or GM.`);
+        }
       }
       if (op === 'ack') {
         const a = (ctx.stored?.assigned ?? {})[cardId!];

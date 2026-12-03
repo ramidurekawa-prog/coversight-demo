@@ -56,7 +56,7 @@ export async function loadWeekPlan(db: Db, orgId: string, roomId: string) {
 async function roomContext(db: Db, v: V, roomId: unknown, now: Date) {
   if (typeof roomId !== 'string' || !roomId) throw new InputError('room is required');
   if (v.rooms && !v.rooms.includes(roomId)) throw new AuthError(403, 'That room is not one of yours.');
-  const loaded = await loadDataset(db, v.orgId, v.rooms);
+  const loaded = await loadDataset(db, v.orgId, v.rooms, v.role);
   if (!loaded?.ds.rooms[roomId]) throw new InputError(`no room '${roomId}' in this group`);
   const sample = !!loaded.org.sample;
   const windows = sample ? null : await withOwners(db, await listWindows(db, v.orgId, v.rooms, now));

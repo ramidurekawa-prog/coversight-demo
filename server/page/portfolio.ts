@@ -20,8 +20,8 @@ const DAY = 864e5;
 type Opts = { period?: 'week' | '4w'; comparison?: 'own' | 'ly' | 'budget'; now?: number };
 
 /** The view for one viewer: only their group's rooms, and only the rooms they can see. */
-export async function portfolioFor(db: Db, v: { orgId: string; rooms: string[] | null }, { period = 'week', comparison = 'own', now = Date.now() }: Opts = {}) {
-  const loaded = await loadDataset(db, v.orgId, v.rooms);
+export async function portfolioFor(db: Db, v: { orgId: string; rooms: string[] | null; role?: string | null }, { period = 'week', comparison = 'own', now = Date.now() }: Opts = {}) {
+  const loaded = await loadDataset(db, v.orgId, v.rooms, v.role ?? null);
   if (!loaded) return null;
   const [windows, acts] = await Promise.all([listWindows(db, v.orgId, v.rooms), loadActions(db, v.orgId, v.rooms)]);
   const handled = Object.fromEntries(Object.entries(acts).map(([room, keys]) => [room, (keys as Record<string, unknown>)[HANDLED_KEY] ?? {}]));

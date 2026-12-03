@@ -97,7 +97,7 @@ function CvDataDemo() {
     ['Locations', bundle.locations.length],
     ['Menu items', bundle.locations.reduce((s, l) => s + l.menuItems.length, 0)],
     ['Invoice lines', bundle.locations.reduce((s, l) => s + l.invoices.length, 0)],
-    ['Staff', bundle.locations.reduce((s, l) => s + l.staff.length, 0)],
+    ['Staff', bundle.locations.reduce((s, l) => s + l.staff.reduce((n, p) => n + (p.people ?? 1), 0), 0)],
     ['Weeks of history', bundle.locations.reduce((s, l) => s + l.weeklyHistory.length, 0)],
     ['Test windows', bundle.locations.length],
     ['Verifications', bundle.verifications.length],

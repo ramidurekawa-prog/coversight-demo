@@ -25,6 +25,7 @@ import { auditLog, inputRequests, inputs, testWindows, users } from '../db/schem
 import { notify } from '../notify';
 import { ConflictError, InputError, commitInput, headOf, loadBase, loadInputs, lockInput, rowCount, undoInput } from '../org';
 import { AuthError, roomLevel, type Viewer } from '../session';
+import { hiddenKinds, keepRates, peoplePatch, reduceFor, seesPeople } from '../people';
 import { verifyTasks } from '../tasks';
 
 type V = Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>;
@@ -68,12 +69,49 @@ const analyze = analyzeJs as unknown as (a: Record<string, unknown>) => Analysis
 
 const canSee = (v: V, roomId: string) => !v.rooms || v.rooms.includes(roomId);
 
-/** Inputs and log as the engine wants them, trimmed to the viewer's rooms. */
-export async function scopedInputs(db: Db, v: V) {
+/** Inputs and log as stored, trimmed to the viewer's rooms. */
+async function storedInputs(db: Db, v: V) {
   // Scoped in SQL; the filter below is a second check.
   const { inputs: all, log } = await loadInputs(db, v.orgId, v.rooms);
   const mine = Object.fromEntries(Object.entries(all).filter(([room]) => canSee(v, room)));
   return { inputs: mine, log: log.filter((e) => canSee(v, e.room)) };
+}
+
+/**
+ * The viewer's dataset, inputs and log (GET /api/state). A role that may not see people gets
+ * both halves without anyone's rows and with the room's totals kept (server/people.ts).
+ */
+export async function scopedView<T extends { rooms?: Record<string, Record<string, unknown>> }>(db: Db, v: V, base: T) {
+  const { inputs: mine, log } = await storedInputs(db, v);
+  const seen = reduceFor(base, mine as Record<string, Record<string, unknown>>, v.role);
+  return { base: seen.base, inputs: seen.inputs, log };
+}
+
+/**
+ * Inputs and log as the engine wants them, trimmed to the viewer's rooms: the reply to a save,
+ * an undo and a reset. For a role that may not see people the inputs come without anyone's rows,
+ * with `people`: each room's team totals as they stand now, which the browser puts on the base it holds.
+ */
+export async function scopedInputs(db: Db, v: V) {
+  const stored = await storedInputs(db, v);
+  if (seesPeople(v.role)) return stored;
+  const loaded = await loadBase(db, v.orgId, v.rooms);
+  if (!loaded) return { inputs: {}, log: stored.log };
+  const seen = reduceFor(loaded.base as { rooms?: Record<string, Record<string, unknown>> }, stored.inputs as Record<string, Record<string, unknown>>, v.role);
+  return { inputs: seen.inputs, log: stored.log, people: peoplePatch(seen.base) };
+}
+
+/** Refuse a write to a kind this role holds without its people: it cannot see what it would replace. */
+function refuseHidden(v: V, kind: string, rows?: unknown[]) {
+  if (hiddenKinds(v.role).includes(kind)) {
+    throw new AuthError(403, kind === 'shifts'
+      ? 'The schedule lists people by name, which your role does not see. Ask a manager to save it.'
+      : 'This list holds each person’s sales and pay, which your role does not see. Ask an owner, admin, regional manager or GM to save it.');
+  }
+  // A Toast summary handed back without its people would replace the stored one and lose them.
+  if (!seesPeople(v.role) && kind === 'toast' && (rows || []).some((r) => !!(r as Json | null)?.peopleHidden)) {
+    throw new AuthError(403, 'This Toast data came to you without people’s rows, so saving it back would remove them. Upload the Toast files again, or ask a manager.');
+  }
 }
 
 export type CommitResult = {
@@ -110,6 +148,7 @@ export async function commitChecked(db: Db, v: V, raw: unknown): Promise<CommitR
   if (!p.success) throw new InputError(p.error.issues[0]?.message ?? 'invalid input');
   const { roomId, kind, attempt } = p.data;
   if (!canSee(v, roomId)) throw new AuthError(403, 'That room is not one of yours.');
+  refuseHidden(v, kind, p.data.rows);
   // What makes two requests "the same save": the target and the content, not the wording around it.
   const print = fingerprint({ roomId, kind, rows: p.data.rows, opts: p.data.opts ?? null });
   try {
@@ -154,7 +193,8 @@ async function replayOf(db: Db, orgId: string, attempt: string): Promise<CommitR
 
 async function commitOnce(db: Db, v: V, data: z.infer<typeof commitBody>): Promise<CommitResult> {
   const p = { data };
-  const { roomId, kind, rows } = data;
+  const { roomId, kind } = data;
+  let rows = data.rows;
   // Read under the room's lock: the version this save is made against, and what the room holds now.
   const head = await headOf(db, v.orgId, roomId, kind);
   // A list that is replaced whole must be replaced from the version the person was looking at. Rows that are added are merged below instead.
@@ -165,6 +205,8 @@ async function commitOnce(db: Db, v: V, data: z.infer<typeof commitBody>): Promi
   // Every room's current entries (the checks below read the group's data as the pages do); no history is loaded.
   const { inputs: live } = await loadInputs(db, v.orgId);
   const prior = (live[roomId]?.[kind] as { rows?: unknown[] } | undefined);
+  // A floor manager is given the schedule without pay rates: the rates the room holds stay on the shifts they save back.
+  if (kind === 'shifts' && !seesPeople(v.role)) rows = keepRates(rows, prior?.rows ?? []) as typeof rows;
   const [priorEntry] = await db.select({ id: inputs.id }).from(inputs).where(and(eq(inputs.orgId, v.orgId), eq(inputs.roomId, roomId), eq(inputs.kind, kind), eq(inputs.undone, false))).orderBy(desc(inputs.createdAt)).limit(1);
 
   if (kind === 'toast') {
@@ -229,6 +271,7 @@ export async function undoChecked(db: Db, v: V, id: string) {
   const [row] = await db.select({ id: inputs.id, roomId: inputs.roomId, kind: inputs.kind, undone: inputs.undone }).from(inputs).where(and(eq(inputs.orgId, v.orgId), eq(inputs.id, id)));
   if (!row) throw new InputError('no such entry');
   if (!canSee(v, row.roomId)) throw new AuthError(403, 'That room is not one of yours.');
+  refuseHidden(v, row.kind);
   if (row.undone) throw new InputError('Already undone.');
   const [latest] = await db.select({ id: inputs.id }).from(inputs)
     .where(and(eq(inputs.orgId, v.orgId), eq(inputs.roomId, row.roomId), eq(inputs.kind, row.kind), eq(inputs.undone, false)))
@@ -278,6 +321,7 @@ export async function inputHistory(db: Db, v: V, raw: Record<string, string | un
   const prov = page.length ? await db.select({ detail: auditLog.detail }).from(auditLog).where(and(eq(auditLog.orgId, v.orgId), eq(auditLog.action, 'inputs.import'), gteAt(page[page.length - 1]!.createdAt), inArray(sql<string>`${auditLog.detail}->>'inputId'`, [...ids]))) : [];
   const byId = new Map<string, Json>();
   for (const pr of prov) { const d = pr.detail as Json; if (typeof d.inputId === 'string' && ids.has(d.inputId)) byId.set(d.inputId, d); }
+  const quiet = seesPeople(v.role) ? [] : [...hiddenKinds(v.role), 'toast'];
   return {
     entries: page.map((r) => {
       const d = byId.get(r.id);
@@ -296,7 +340,8 @@ export async function inputHistory(db: Db, v: V, raw: Record<string, string | un
         file: (d?.file as string | null | undefined) ?? null,
         counts: (d?.counts as Json | undefined) ?? null,
         mapping: (d?.mapping as Json | undefined) ?? null,
-        validation: (d?.validation as Json | undefined) ?? null,
+        // Warnings on a list of people can quote a name.
+        validation: quiet.includes(r.kind) ? null : ((d?.validation as Json | undefined) ?? null),
         effects: (d?.effects as Json | undefined) ?? null,
         verified: d ? !!(d.verify as { ok?: boolean } | undefined)?.ok : null,
         replaces: (d?.prior as string | null | undefined) ?? null,

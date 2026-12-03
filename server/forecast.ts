@@ -53,7 +53,7 @@ export async function loadForecast(db: Db, v: V, room: unknown, { now = new Date
   const p = roomId.safeParse(room);
   if (!p.success) throw new InputError('room is required');
   if (v.rooms && !v.rooms.includes(p.data)) throw new AuthError(403, 'That room is not one of yours.');
-  const loaded = await loadDataset(db, v.orgId, v.rooms);
+  const loaded = await loadDataset(db, v.orgId, v.rooms, v.role);
   const r = loaded?.ds.rooms[p.data];
   if (!loaded || !r) throw new InputError(`no room '${p.data}' in this group`);
   const tz: string = r.tz || DEFAULT_TZ;

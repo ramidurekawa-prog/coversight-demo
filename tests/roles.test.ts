@@ -146,7 +146,9 @@ describe('the two roles, on the server', () => {
     const v = await as('accountant', null);
     expect((await staffSummary(db, v, 'berkeley')).names).toBe(false);
     const stripped = redactStaff({ rooms: { berkeley: { staffShifts: [{ name: 'A' }], other: 1 } } }, {}, 'accountant');
-    expect(stripped.base.rooms.berkeley).toEqual({ other: 1 });
+    // Changed on purpose (B1.7b): a room reduced for a role without names also says so and holds the team as totals, not only without staffShifts.
+    expect(stripped.base.rooms.berkeley).not.toHaveProperty('staffShifts');
+    expect(stripped.base.rooms.berkeley).toMatchObject({ other: 1, peopleHidden: true, staff: [] });
     expect(await status(() => saveAction(db, v, { roomId: 'berkeley', key: 'staff.notes', value: {} }))).toBe(403);
     expect(await status(() => saveAction(db, v, { roomId: 'berkeley', key: 'fences', value: {} }))).toBe(403);
     expect(await status(() => saveAction(db, v, { roomId: 'berkeley', key: 'autonomy', value: {} }))).toBe(403);

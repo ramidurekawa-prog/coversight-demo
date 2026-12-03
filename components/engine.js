@@ -6,6 +6,7 @@ import { taskMove } from '../lib/data/task-state.js';
 import * as React from 'react';
 
 import { applyInputs, KIND_LABEL } from '../lib/data/apply';
+import { withPeoplePatch } from '../lib/data/people';
 import { SEED } from '../lib/data/seed';
 import { INPUT_KINDS as KINDS } from '../lib/data/apply';
 import { authClient } from '../lib/client/auth';
@@ -234,7 +235,7 @@ export const engine = {
       /* The version this screen replaced and a key for this one save: a colleague's newer list is not overwritten (409), and a double send stores once. */
       const attempt = `eng-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
       api('/api/inputs', { method: 'POST', body: JSON.stringify({ roomId, kind, rows, opts, summary, attempt, expectedVersion: prev?.version ?? undefined }) })
-        .then((b) => { state = { ...state, inputs: b.inputs, log: b.log, saving: false }; reload(); })
+        .then((b) => { state = { ...state, base: withPeoplePatch(state.base, b.people), inputs: b.inputs, log: b.log, saving: false }; reload(); })
         .catch((err) => { state = { ...state, ...before, saving: false, notice: `Not saved: ${err.message}` }; reload(); });
     }
     persist();
@@ -248,7 +249,7 @@ export const engine = {
     if (!e || e.undone) return;
     if (state.mode === 'server') {
       api(`/api/inputs/${encodeURIComponent(logId)}/undo`, { method: 'POST' })
-        .then((b) => { state = { ...state, inputs: b.inputs, log: b.log }; reload(); })
+        .then((b) => { state = { ...state, base: withPeoplePatch(state.base, b.people), inputs: b.inputs, log: b.log }; reload(); })
         .catch((err) => { state = { ...state, notice: `Couldn’t undo: ${err.message}` }; emit(); });
       return;
     }
@@ -266,7 +267,7 @@ export const engine = {
   reset() {
     if (state.mode === 'server') {
       api('/api/inputs/reset', { method: 'POST' })
-        .then((b) => { state = { ...state, inputs: b.inputs, log: b.log, notice: null }; reload(); })
+        .then((b) => { state = { ...state, base: withPeoplePatch(state.base, b.people), inputs: b.inputs, log: b.log, notice: null }; reload(); })
         .catch((err) => { state = { ...state, notice: `Couldn’t reset: ${err.message}` }; emit(); });
       return;
     }

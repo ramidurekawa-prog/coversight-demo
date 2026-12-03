@@ -14,6 +14,7 @@ import type { Db } from '../db/client';
 import { auditLog } from '../db/schema';
 import { loadDataset } from '../dataset';
 import { InputError } from '../org';
+import { reduceFor } from '../people';
 import { AuthError, can, type Viewer } from '../session';
 
 type V = Pick<Viewer, 'orgId' | 'rooms' | 'role'>;
@@ -36,18 +37,8 @@ export async function staffSummary(db: Db, v: V, roomId: unknown) {
   return SEES_NAMES(v.role) ? { view: page, names: true } : { view: anonymize(page), names: false };
 }
 
-/** Strip per-person POS rows from a dataset before it reaches a role that may not see them. */
-export function redactStaff<T extends { rooms?: Record<string, Record<string, unknown>> }>(base: T, inputs: Record<string, Record<string, unknown>> | undefined, role: string) {
-  if (SEES_NAMES(role)) return { base, inputs };
-  const rooms = Object.fromEntries(Object.entries(base.rooms || {}).map(([id, r]) => { const { staffShifts: _drop, ...rest } = r; void _drop; return [id, rest]; }));
-  const ins = Object.fromEntries(Object.entries(inputs || {}).map(([id, kinds]) => {
-    const t = kinds.toast as { rows?: { toast?: Record<string, unknown> }[] } | undefined;
-    if (!t?.rows?.[0]?.toast?.staffShifts) return [id, kinds];
-    const { staffShifts: _s, ...toast } = t.rows[0].toast; void _s;
-    return [id, { ...kinds, toast: { ...t, rows: [{ ...t.rows[0], toast }, ...t.rows.slice(1)] } }];
-  }));
-  return { base: { ...base, rooms }, inputs: ins };
-}
+/** A dataset and its inputs as a role may hold them: for a role without names, no person's rows and the room's totals kept (server/people.ts). */
+export const redactStaff = reduceFor;
 
 const coachBody = z.object({ room: z.string().min(1).max(60), person: z.string().regex(/^[\w-]{1,60}$/).nullable().optional(), question: z.string().trim().max(300).optional() });
 const COACH_SCHEMA = { type: 'object', properties: { text: { type: 'string' } }, required: ['text'], additionalProperties: false };

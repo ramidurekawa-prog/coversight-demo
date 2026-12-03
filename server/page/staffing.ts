@@ -54,7 +54,7 @@ export async function staffingContext(db: Db, v: V, roomId: string, { now = new 
   if (v.rooms && !v.rooms.includes(roomId)) throw new AuthError(403, 'That room is not one of yours.');
   const [r] = await db.select({ id: rooms.id }).from(rooms).where(and(eq(rooms.orgId, v.orgId), eq(rooms.id, roomId)));
   if (!r) throw new InputError(`no room '${roomId}' in this group`);
-  const loaded = await loadDataset(db, v.orgId, v.rooms);
+  const loaded = await loadDataset(db, v.orgId, v.rooms, v.role);
   const room = loaded?.ds.rooms[roomId];
   if (!room) throw new InputError(`no room '${roomId}' in this group`);
   const tz = await tzFor(db, v.orgId, roomId, room);

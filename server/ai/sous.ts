@@ -79,7 +79,7 @@ const BRIEF_SCHEMA = {
 
 /** The room in view and everything Sous reads about it, scoped to what this viewer may see. */
 async function context(db: Db, v: V, roomRaw: unknown, now: Date) {
-  const loaded = await loadDataset(db, v.orgId, v.rooms);
+  const loaded = await loadDataset(db, v.orgId, v.rooms, v.role);
   if (!loaded) throw new InputError('Organization not found.');
   const ids = Object.keys(loaded.ds.rooms);
   const roomId = typeof roomRaw === 'string' && roomRaw ? roomRaw : ids[0];

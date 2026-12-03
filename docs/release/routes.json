@@ -146,7 +146,8 @@
       "auth": "session",
       "roles": "any",
       "scope": "rooms",
-      "roomParam": "room"
+      "roomParam": "room",
+      "note": "Built from the dataset as the viewer's role may hold it: for a role without staff.names, no person's rows (room totals unchanged)."
     },
     {
       "route": "/api/health",
@@ -161,14 +162,16 @@
       "method": "POST",
       "auth": "session",
       "roles": "any",
-      "scope": "rooms"
+      "scope": "rooms",
+      "note": "For a role without staff.names (floor manager, accountant) the reply's inputs come without people's rows, with `people` (each room's team totals as they stand). 403 for register exceptions; 403 for the schedule from an accountant; 403 for a Toast summary handed back without its people. A floor manager's schedule save keeps the stored pay rates."
     },
     {
       "route": "/api/inputs/[id]/undo",
       "method": "POST",
       "auth": "session",
       "roles": "any",
-      "scope": "rooms"
+      "scope": "rooms",
+      "note": "For a role without staff.names (floor manager, accountant) the reply is shaped as on a save; 403 to undo register exceptions, and for an accountant the schedule."
     },
     {
       "route": "/api/inputs/extract",
@@ -192,7 +195,8 @@
       "auth": "session",
       "roles": "any",
       "scope": "rooms",
-      "roomParam": "roomId"
+      "roomParam": "roomId",
+      "note": "For a role without staff.names (floor manager, accountant) entries for register exceptions, Toast and (accountant) the schedule come without their validation warnings, which can quote a name."
     },
     {
       "route": "/api/inputs/link",
@@ -238,7 +242,8 @@
         "owner",
         "admin"
       ],
-      "scope": "group"
+      "scope": "group",
+      "note": "Reply shaped as on a save."
     },
     {
       "route": "/api/invites/[token]",
@@ -280,7 +285,8 @@
       "auth": "session",
       "roles": "any",
       "scope": "rooms",
-      "roomParam": "room"
+      "roomParam": "room",
+      "note": "Built from the dataset as the viewer's role may hold it: for a role without staff.names, no person's rows (room totals unchanged)."
     },
     {
       "route": "/api/notifications",
@@ -469,7 +475,8 @@
       "method": "GET",
       "auth": "session",
       "roles": "any",
-      "scope": "rooms"
+      "scope": "rooms",
+      "note": "Built from the dataset as the viewer's role may hold it: for a role without staff.names, no person's rows (room totals unchanged)."
     },
     {
       "route": "/api/page/service",
@@ -513,7 +520,8 @@
       "auth": "session",
       "roles": "any",
       "scope": "rooms",
-      "roomParam": "roomId"
+      "roomParam": "roomId",
+      "note": "Built from the dataset as the viewer's role may hold it: for a role without staff.names, no person's rows (room totals unchanged)."
     },
     {
       "route": "/api/page/today",
@@ -521,14 +529,16 @@
       "auth": "session",
       "roles": "any",
       "scope": "rooms",
-      "roomParam": "room"
+      "roomParam": "room",
+      "note": "Built from the dataset as the viewer's role may hold it: for a role without staff.names, no person's rows (room totals unchanged)."
     },
     {
       "route": "/api/page/today",
       "method": "POST",
       "auth": "session",
       "roles": "any",
-      "scope": "rooms"
+      "scope": "rooms",
+      "note": "Handing a card about one person's hours or pay to a floor manager or accountant is refused (400)."
     },
     {
       "route": "/api/page/today/live",
@@ -551,7 +561,8 @@
       "auth": "session",
       "roles": "any",
       "scope": "rooms",
-      "roomParam": "room"
+      "roomParam": "room",
+      "note": "Built from the dataset as the viewer's role may hold it: for a role without staff.names, no person's rows (room totals unchanged)."
     },
     {
       "route": "/api/page/week/plan",
@@ -606,7 +617,8 @@
       "auth": "session",
       "roles": "any",
       "scope": "rooms",
-      "roomParam": "room"
+      "roomParam": "room",
+      "note": "Built from the dataset as the viewer's role may hold it: for a role without staff.names, no person's rows (room totals unchanged)."
     },
     {
       "route": "/api/sous",
@@ -638,7 +650,7 @@
       "auth": "session",
       "roles": "any",
       "scope": "rooms",
-      "note": "Staff names redacted for a floor manager. The books' saved decisions (package, prices, GL accounts, fiscal calendar) only for owner, admin and accountant."
+      "note": "For a role without staff.names (floor manager, accountant) the dataset and inputs hold no row about one person: the team as job totals (jobs of three or more), giveaways as room totals, voids by week, no staffShifts, no register-exception rows, no pay rate on a shift, no card or call written about one person. Room totals are the same for every role. A floor manager keeps names on schedule rows (schedule.names); an accountant does not. The books' saved decisions (package, prices, GL accounts, fiscal calendar) only for owner, admin and accountant."
     },
     {
       "route": "/api/tasks",

@@ -75,7 +75,7 @@ async function build(db: Db, v: V, roomId: string, loaded: Loaded, now: Date) {
 }
 
 async function load(db: Db, v: V) {
-  const loaded = await loadDataset(db, v.orgId, v.rooms);
+  const loaded = await loadDataset(db, v.orgId, v.rooms, v.role);
   if (!loaded) throw new InputError('Organization not found.');
   return loaded;
 }
