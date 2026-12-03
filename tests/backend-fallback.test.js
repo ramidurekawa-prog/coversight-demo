@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import { noBackend, staleRefusal } from '../lib/client/backend.js';
+import { GROUP_HEADER, lateResponse, noBackend, staleRefusal } from '../lib/client/backend.js';
 
 describe('when the first load fails', () => {
   it('falls back to the browser demo only when there is no backend', () => {
@@ -48,7 +48,8 @@ describe('the first-load cover (F30)', () => {
 
   it('a load that never answers ends as a failure', () => {
     const src = readFileSync(new URL('../components/engine.js', import.meta.url), 'utf8');
-    expect(src).toMatch(/api\('\/api\/state', \{ signal: AbortSignal\.timeout\(20_000\) \}\)/);
+    // (2026-12-03: the call gained a second argument, `bind: false`; the 20 s limit is unchanged.)
+    expect(src).toMatch(/api\('\/api\/state', \{ signal: AbortSignal\.timeout\(20_000\) \}, \{ bind: false \}\)/);
   });
 });
 
@@ -97,5 +98,55 @@ describe('a screen whose refresh failed', () => {
     // And the approval sheet closes instead of showing its "approved" step.
     const core = readFileSync(new URL('../components/screens/core.jsx', import.meta.url), 'utf8');
     expect(core).toMatch(/if \(onConfirm && onConfirm\(id\) === false\) \{ onClose\(\); return; \} setStep\("done"\);/);
+  });
+});
+
+describe('a reply that arrives after the tab moved to another group (B1.8b)', () => {
+  it('is late only when the tab knew its group then and shows a different one now', () => {
+    expect(lateResponse('a', 'b')).toBe(true);
+    expect(lateResponse('a', 'a')).toBe(false);
+    expect(lateResponse(null, 'b')).toBe(false);
+    expect(lateResponse('a', null)).toBe(false);
+    expect(lateResponse(undefined, undefined)).toBe(false);
+    expect(GROUP_HEADER).toBe('x-cv-group');
+  });
+
+  const src = readFileSync(new URL('../components/engine.js', import.meta.url), 'utf8');
+  const api = src.slice(src.indexOf('async function api('), src.indexOf('function savedRoom()'));
+  const hydrate = src.slice(src.indexOf('async hydrate()'), src.indexOf('dismissNotice()'));
+
+  it('every engine request names the group the tab is showing; the load itself and the browser-only demo do not', () => {
+    expect(api).toMatch(/async function api\(path, init, \{ bind = true \} = \{\}\)/);
+    expect(api).toMatch(/const sentFor = bind && state\.mode === 'server' \? state\.org\?\.id \?\? null : null;/);
+    expect(api).toMatch(/\.\.\.\(sentFor \? \{ \[GROUP_HEADER\]: sentFor \} : \{\}\)/);
+    // Only the load opts out.
+    expect([...src.matchAll(/\{ bind: false \}\)/g)]).toHaveLength(1);
+    expect(hydrate).toMatch(/api\('\/api\/state', [^\n]+\{ bind: false \}\)/);
+  });
+
+  it('a late reply is dropped before it can be applied or rolled back, and a refusal reloads', () => {
+    const late = api.indexOf('if (lateResponse(sentFor, state.org?.id)) return never();');
+    expect(late).toBeGreaterThan(api.indexOf('await res.json()'));
+    expect(api.indexOf('if (!res.ok)')).toBeGreaterThan(late);
+    expect(api).toMatch(/body\.reason === 'group_switched'[^\n]+window\.location\.assign\('\/'\); return never\(\);/);
+    expect(src).toMatch(/const never = \(\) => new Promise\(\(\) => \{\}\);/);
+  });
+
+  it('a refresh that comes back as another group reloads before anything of it is read or stored', () => {
+    const moved = hydrate.indexOf("if (state.mode === 'server' && state.org && body.org?.id !== state.org.id) { window.location.assign('/'); return; }");
+    expect(moved).toBeGreaterThan(-1);
+    expect(hydrate.indexOf('claimStorage(')).toBeGreaterThan(moved);
+    expect(hydrate.indexOf("mode: 'server'")).toBeGreaterThan(moved);
+  });
+
+  it('a tab reloads when another tab moves the browser to another group or person', () => {
+    expect(hydrate).toMatch(/window\.addEventListener\('storage', \(e\) => \{ if \(e\.key === OWNER_KEY && e\.newValue && state\.mode === 'server' && e\.newValue !== ownerOf\(state\.viewer, state\.org\)\) window\.location\.assign\('\/'\); \}\);/);
+  });
+
+  it('the server reads the same header name, and the switch route does not hold it against the tab', () => {
+    const session = readFileSync(new URL('../server/session.ts', import.meta.url), 'utf8');
+    expect(session).toMatch(/headers\.get\(GROUP_HEADER\)/);
+    const sw = readFileSync(new URL('../app/api/orgs/switch/route.ts', import.meta.url), 'utf8');
+    expect(sw).toMatch(/viewerFor\(anyGroup\(req\.headers\), db\)/);
   });
 });

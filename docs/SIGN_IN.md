@@ -57,6 +57,13 @@ section below adds.
   is accepted only by that verified address, inside the accept transaction;
   the wrong account can switch and reuse the same link. The join runs before
   anything that could make a sample workspace.
+- **One tab, one group:** a tab tells the server which group it is showing
+  (`x-cv-group`, sent by `components/engine.js` on everything after its first
+  load). `viewerAndGate` refuses a request for a group the browser has since
+  left (switched in another tab, or no longer a member) with 409
+  `group_switched`, and the tab reloads; a reply that arrives after the tab
+  moved is dropped. A request that names no group is served as before, and
+  `/api/orgs/switch` ignores the header.
 - **New accounts:** after the address is proved, name and restaurant group
   name, then one private sample workspace (`setupAccount`, idempotent under
   the same lock as the first page load). Invited people skip the group name.

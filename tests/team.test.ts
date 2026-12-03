@@ -1,4 +1,6 @@
-import { eq } from 'drizzle-orm';
+import { readFileSync } from 'node:fs';
+
+import { and, eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import * as core from '../components/screens/core.jsx';
@@ -8,7 +10,8 @@ import type { Db } from '../server/db/client';
 import { auditLog, inputs, invites, memberships, orgs, outbox, roomData, users } from '../server/db/schema';
 import { loadDataset } from '../server/dataset';
 import { commitInput, createSampleOrg } from '../server/org';
-import { orgCookie, setOrgCookie, viewerFor } from '../server/session';
+import { errorResponse, orgCookie, setOrgCookie, viewerAndGate, viewerFor } from '../server/session';
+import { POST as switchGroup } from '../app/api/orgs/switch/route';
 import { acceptInvite, createInvite, createOwnOrg, deleteOrg, exportOrg, listMembers, listOrgs, peekInvite, removeMember, revokeInvite, updateMember } from '../server/team';
 import { freshDb } from './helpers/db';
 
@@ -54,6 +57,67 @@ describe('your own group', () => {
     expect(setOrgCookie(own.id)).toMatch(/^cv-org=.*HttpOnly; SameSite=Lax/);
     const tricked = await viewerFor(new Headers({ cookie: `${session}; cv-org=${own.id}` }), db);
     expect(tricked.orgId).toBe(first.orgId);
+  });
+
+  /* A person in two groups, signed in, with the cookie for each request. */
+  const twoGroups = async () => {
+    const res = await getAuth().api.signUpEmail({ body: { email: 'z@example.com', password: 'correct horse battery', name: 'Z' }, asResponse: true });
+    const session = res.headers.get('set-cookie')!.split(';')[0]!;
+    const a = (await viewerFor(new Headers({ cookie: session }), db)).orgId; // Z's own sample group
+    const zId = (await db.select().from(users).where(eq(users.email, 'z@example.com')))[0]!.id;
+    await db.insert(memberships).values({ orgId, userId: zId, role: 'gm', rooms: null });
+    const ask = (cookieOrg: string | null, showing?: string) => new Headers({ cookie: cookieOrg ? `${session}; cv-org=${cookieOrg}` : session, ...(showing ? { 'x-cv-group': showing } : {}) });
+    return { session, a, b: orgId, zId, ask };
+  };
+
+  it('a tab showing one group is refused once the browser is in another, and nothing is served from the wrong one', async () => {
+    const { a, b, zId, ask } = await twoGroups();
+    // The tab and the browser agree: served.
+    expect((await viewerFor(ask(a, a), db)).orgId).toBe(a);
+    expect((await viewerFor(ask(b, b), db)).orgId).toBe(b);
+    // The browser moved to B in another tab; this tab still shows A.
+    await expect(viewerFor(ask(b, a), db)).rejects.toMatchObject({ name: 'ConflictError', detail: { reason: 'group_switched' } });
+    await expect(viewerFor(ask(a, b), db)).rejects.toMatchObject({ name: 'ConflictError', detail: { reason: 'group_switched' } });
+    // The reply is a 409 the browser can branch on.
+    const refused = errorResponse(await viewerFor(ask(b, a), db).catch((e) => e));
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ code: 'conflict', reason: 'group_switched' });
+    // Taken out of A while the cookie and the tab still say A: refused, not quietly served from B.
+    await db.delete(memberships).where(and(eq(memberships.orgId, a), eq(memberships.userId, zId)));
+    await expect(viewerFor(ask(a, a), db)).rejects.toMatchObject({ detail: { reason: 'group_switched' } });
+    expect((await viewerFor(ask(a), db)).orgId).toBe(b);
+  });
+
+  it('a request that names no group is served as before: the first load, the sign-in screens and a sample visitor', async () => {
+    const { a, b, ask } = await twoGroups();
+    // The first load of a tab (/api/state) names no group, whatever the cookie says.
+    expect((await viewerFor(ask(null), db)).orgId).toBe(a);
+    expect((await viewerFor(ask(b), db)).orgId).toBe(b);
+    // The sign-in screens read the viewer and what is still owed, with no group named.
+    expect((await viewerAndGate(ask(b), db)).viewer.orgId).toBe(b);
+    // A sample visitor: no group yet on the first request (one is made), then every request names it.
+    const guest = await getAuth().api.signInAnonymous({ asResponse: true });
+    const cookie = guest.headers.get('set-cookie')!.split(';')[0]!;
+    const first = await viewerFor(new Headers({ cookie }), db);
+    expect(first.anonymous).toBe(true);
+    expect((await viewerFor(new Headers({ cookie, 'x-cv-group': first.orgId }), db)).orgId).toBe(first.orgId);
+    // The engine sends the header only once it knows its group, and never on the load itself.
+    const src = readFileSync(new URL('../components/engine.js', import.meta.url), 'utf8');
+    expect(src).toMatch(/const sentFor = bind && state\.mode === 'server' \? state\.org\?\.id \?\? null : null;/);
+    expect(src).toMatch(/api\('\/api\/state', \{ signal: AbortSignal\.timeout\(20_000\) \}, \{ bind: false \}\)/);
+  });
+
+  it('switching group works from a tab that still shows the old one, and only to your own groups', async () => {
+    const { a, b, ask } = await twoGroups();
+    const post = (h: Headers, to: string) => { h.set('content-type', 'application/json'); return switchGroup(new Request('http://localhost/api/orgs/switch', { method: 'POST', headers: h, body: JSON.stringify({ orgId: to }) })); };
+    // Cookie already on B (moved in another tab), this tab shows A and asks to go to B, or back to A.
+    for (const to of [b, a]) {
+      const res = await post(ask(b, a), to);
+      expect(res.status).toBe(200);
+      expect(res.headers.get('set-cookie')).toContain(`cv-org=${to}`);
+    }
+    const other = await createOwnOrg(db, 'u1', group);
+    expect((await post(ask(a, a), other.id)).status).toBe(403);
   });
 });
 

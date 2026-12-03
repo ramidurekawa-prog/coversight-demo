@@ -8,7 +8,8 @@ import { checkShared } from './auth-store';
 import { getDb, type Db } from './db/client';
 import { memberships, sessions } from './db/schema';
 import { can as roleCan, ROLE_LABEL } from '../lib/auth/roles.js';
-import { createSampleOrg } from './org';
+import { GROUP_HEADER } from '../lib/client/backend.js';
+import { ConflictError, createSampleOrg } from './org';
 import { gateFor, GATE_MESSAGE, policyFor, twoStepPending, verifiedProviders, type Gate } from './security';
 
 export type Role = 'owner' | 'gm' | 'admin' | 'floor' | 'accountant' | 'regional';
@@ -65,6 +66,11 @@ export async function viewerAndGate(headers: Headers, db: Db = getDb()): Promise
     [m] = await db.select().from(memberships).where(eq(memberships.userId, userId));
     if (!m) throw new AuthError(403, 'No organization for this account.');
   }
+  /* A tab says which group it is showing (components/engine.js). If the browser has since moved to another group
+     (the switcher in another tab, or this person was taken out of that one), nothing is read or saved for the
+     wrong group: the tab is told and reloads. A request that names no group is served as before. */
+  const showing = headers.get(GROUP_HEADER);
+  if (showing && showing !== m.orgId) throw new ConflictError('This tab was showing another group. Nothing was saved. Reloading now.', { reason: 'group_switched' });
   const anonymous = !!(session.user as { isAnonymous?: boolean }).isAnonymous;
   const twoFactorEnabled = !!(session.user as { twoFactorEnabled?: boolean | null }).twoFactorEnabled;
   const facts = session.session as typeof session.session & { authMethod?: string | null; authProvider?: string | null; twoStepAt?: Date | null };
@@ -91,6 +97,13 @@ export async function signedInFor(headers: Headers) {
   if (!session) throw new AuthError(401, 'Sign in first.');
   if (twoStepPending(session.user as { twoFactorEnabled?: boolean | null }, session.session as never)) throw new AuthError(401, GATE_MESSAGE.two_step, 'two_step');
   return session;
+}
+
+/** The same request without the group a tab says it is showing: for the one route whose job is to change group. */
+export function anyGroup(headers: Headers) {
+  const h = new Headers(headers);
+  h.delete(GROUP_HEADER);
+  return h;
 }
 
 export const ORG_COOKIE = 'cv-org';

@@ -1,7 +1,7 @@
 'use client';
 
-import { noBackend, staleRefusal } from '../lib/client/backend.js';
-import { claimStorage, clearTenantStorage, ownerOf } from '../lib/client/tenant-storage.js';
+import { GROUP_HEADER, lateResponse, noBackend, staleRefusal } from '../lib/client/backend.js';
+import { claimStorage, clearTenantStorage, OWNER_KEY, ownerOf } from '../lib/client/tenant-storage.js';
 import { taskMove } from '../lib/data/task-state.js';
 import * as React from 'react';
 
@@ -106,10 +106,24 @@ const stamp = () => new Date().toLocaleString('en-US', { month: 'short', day: 'n
 
 const STEP_OWED = new Set(['two_step', 'enroll', 'sso']);
 
-async function api(path, init) {
-  const res = await fetch(path, { credentials: 'same-origin', headers: { 'content-type': 'application/json' }, ...init });
+/* A promise that never settles: the page is on its way to a reload, and neither the caller's "saved" nor its roll-back may run. */
+const never = () => new Promise(() => {});
+let watching = false;
+
+/**
+ * Every request names the group this tab is showing (`bind`), so the server
+ * refuses it if the browser has moved to another group since. The load itself
+ * (`/api/state`) passes `bind: false`: it is how the tab learns its group.
+ */
+async function api(path, init, { bind = true } = {}) {
+  const sentFor = bind && state.mode === 'server' ? state.org?.id ?? null : null;
+  const res = await fetch(path, { credentials: 'same-origin', headers: { 'content-type': 'application/json', ...(sentFor ? { [GROUP_HEADER]: sentFor } : {}) }, ...init });
   const body = await res.json().catch(() => ({}));
+  // Answered after this tab moved to another group: dropped, so the old group's rows are neither applied nor rolled back onto this one.
+  if (lateResponse(sentFor, state.org?.id)) return never();
   if (!res.ok) {
+    // The browser is in another group now (switched in another tab, or removed from this one). Nothing was saved: start again from what it shows.
+    if (body.reason === 'group_switched' && typeof window !== 'undefined') { window.location.assign('/'); return never(); }
     // The server says a sign-in step is owed (the second step, setting it up, or the company sign-in): go and do it, then come back here.
     if (STEP_OWED.has(body.reason) && typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
       window.location.assign(`/login/?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
@@ -145,7 +159,7 @@ export const engine = {
     let body;
     try {
       /* A request that never answers is a failed load after 20 s: the shell then says so, with Reload, instead of waiting forever. */
-      body = await api('/api/state', { signal: AbortSignal.timeout(20_000) });
+      body = await api('/api/state', { signal: AbortSignal.timeout(20_000) }, { bind: false });
     } catch (err) {
       if (STEP_OWED.has(err.reason)) return; // already on its way to the sign-in screen for that step
       if (err.status === 401) {
@@ -165,6 +179,8 @@ export const engine = {
       emit();
       return;
     }
+    /* This tab was showing one group and the browser is now in another: what the screens hold belongs to the old one, so start again. */
+    if (state.mode === 'server' && state.org && body.org?.id !== state.org.id) { window.location.assign('/'); return; }
     /* Another person or another group used this browser last: what they left (unsaved rows, notes, the room in view) goes before anything reads it. */
     try { claimStorage(window.localStorage, ownerOf(body.viewer, body.org)); } catch { /* storage blocked: nothing is kept anyway */ }
     const saved = sanitizeSaved(savedRoom() || {}, body.base) || {};
@@ -184,6 +200,11 @@ export const engine = {
     api('/api/tasks').then((b) => { state = { ...state, tasks: b.tasks || [] }; emit(); }).catch(() => { /* tasks load best-effort */ });
     engine.refreshNotes();
     engine.refreshWindows();
+    /* Another tab moved this browser to another group or person (it stamps storage when it loads): reload now, before any button here is pressed. */
+    if (!watching) {
+      watching = true;
+      window.addEventListener('storage', (e) => { if (e.key === OWNER_KEY && e.newValue && state.mode === 'server' && e.newValue !== ownerOf(state.viewer, state.org)) window.location.assign('/'); });
+    }
     if (!notesTimer) notesTimer = setInterval(() => { if (document.visibilityState === 'visible') engine.refreshNotes(); }, 60_000);
   },
 

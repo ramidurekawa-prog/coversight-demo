@@ -390,7 +390,7 @@
       "auth": "session",
       "roles": "any",
       "scope": "own",
-      "note": "Only to a group this person belongs to."
+      "note": "Only to a group this person belongs to. The one route that ignores the `x-cv-group` header: switching is how a tab leaves the group it shows."
     },
     {
       "route": "/api/outbox",
