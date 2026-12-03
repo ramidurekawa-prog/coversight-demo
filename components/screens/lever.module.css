@@ -1,0 +1,125 @@
+/* The lever page layout (components/screens/lever.jsx): Kitchen speed's layout, uncluttered.
+   The answer, the call beside one picture, what's handled, then the detail behind one click. Type steps 28 / 25 / 20 / 17 / 15 / 13 px, 44 px for the one
+   number; the two radii and the box shadow from app/system.css. Persimmon = the one
+   action, green = good or potentially good, red = a real problem, navy = structure. */
+
+.page {
+  --soft: var(--cv-box);
+  --ok: var(--success-600);
+  --ok-bg: color-mix(in srgb, var(--success-600) 12%, transparent);
+  --late: var(--error-600);
+  --late-bg: color-mix(in srgb, var(--error-600) 10%, transparent);
+  max-width: 1200px;
+  margin: 0 auto;
+  gap: 18px;
+}
+.page :where(b) { font-variant-numeric: tabular-nums; }
+
+/* ---- the answer -------------------------------------------------------------- */
+.head { display: flex; flex-direction: column; gap: 4px; }
+.overHead { font-size: 13px; font-weight: 600; color: var(--fg-2); }
+.title { margin: 0; font-size: 28px; font-weight: 700; line-height: 1.2; letter-spacing: -0.02em; color: var(--fg-1); }
+
+/* ---- the call beside the picture ------------------------------------------- */
+.hero { display: grid; grid-template-columns: minmax(300px, 0.85fr) 1.4fr; gap: 18px; align-items: stretch; }
+.picHeadText { display: flex; flex-direction: column; gap: 2px; }
+.picTitle { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
+
+/* ---- 1 the call -------------------------------------------------------------- */
+.call { display: flex; flex-direction: column; gap: 14px; padding: 22px 24px; border-radius: var(--r-box); background: var(--surface); box-shadow: var(--soft); }
+.callDone { background: color-mix(in srgb, var(--success-600) 5%, var(--surface)); }
+.over { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: var(--fg-1); }
+.over:not(.good) :global(svg) { color: var(--primary-active); } /* persimmon on the icon; the words stay ink so they pass contrast */
+.good { color: var(--success-700); }
+.callTitle { margin: 0; font-size: 25px; font-weight: 700; line-height: 1.25; letter-spacing: -0.01em; }
+.body { margin: 0; font-size: 17px; line-height: 1.5; color: var(--fg-1); max-width: 62ch; }
+.stake { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; align-self: flex-start; padding: 8px 12px; border-radius: var(--r-ctl); background: var(--ok-bg); font-size: 17px; color: var(--success-700); }
+.row { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; }
+.small { font-size: 15px; line-height: 1.4; color: var(--fg-2); }
+
+.chip { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 11px 0 9px; border-radius: var(--r-ctl); font-size: 15px; font-weight: 650; line-height: 1.2; background: var(--surface-sunken); color: var(--fg-1); }
+.chip_good { background: var(--ok-bg); color: var(--success-700); }
+.chip_bad { background: var(--late-bg); color: var(--error-700); }
+.chip_warn { background: color-mix(in srgb, var(--warning-600) 12%, transparent); color: var(--warning-700); }
+.chip_info { background: color-mix(in srgb, var(--fg-1) 7%, transparent); color: var(--fg-1); }
+.chip_mute { color: var(--fg-2); }
+
+.drafts { display: flex; flex-direction: column; gap: 8px; }
+.draft { padding: 10px 12px; border-radius: var(--r-box); background: var(--surface-sunken); }
+.draft summary { display: flex; align-items: center; gap: 6px; min-height: 44px; margin: -10px -12px; padding: 0 12px; font-size: 15px; font-weight: 650; cursor: pointer; border-radius: var(--r-box); }
+.draft summary:focus-visible { outline: none; box-shadow: var(--ring); }
+.draft[open] summary { margin-bottom: 0; }
+.draft pre { margin: 8px 0; font: inherit; font-size: 15px; line-height: 1.45; white-space: pre-wrap; }
+
+/* ---- 2 the picture ----------------------------------------------------------- */
+.picture { display: flex; flex-direction: column; gap: 14px; padding: 22px 24px; border-radius: var(--r-box); background: var(--surface); box-shadow: var(--soft); min-width: 0; }
+.picHead { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.big { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.fig { font-size: 44px; font-weight: 700; line-height: 1; letter-spacing: -0.02em; color: var(--fg-1); }
+.figBad { color: var(--late); }
+.figGood { color: var(--success-700); }
+.figLabel { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 17px; color: var(--fg-2); }
+.seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: var(--r-box); background: var(--surface-sunken); flex-wrap: wrap; }
+.segBtn { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--fg-2); font: 600 15px/1 var(--font-sans); cursor: pointer; }
+.segBtn:hover { color: var(--fg-1); }
+.segOn { background: var(--surface); color: var(--fg-1); box-shadow: 0 0 0 1px var(--border), 0 1px 2px rgba(23, 37, 54, 0.08), inset 0 -2px 0 var(--cv-selected); }
+:is(.segBtn, .seeWhy):focus-visible { outline: none; box-shadow: var(--ring); }
+
+.bars { display: flex; flex-direction: column; gap: 6px; }
+.barRow { display: grid; grid-template-columns: minmax(110px, 0.8fr) 2fr minmax(80px, auto); align-items: center; gap: 14px; padding: 10px 12px; border-radius: var(--r-box); }
+.bar_good { background: color-mix(in srgb, var(--success-600) 6%, transparent); }
+.bar_bad { background: var(--late-bg); }
+.barName { display: flex; align-items: center; gap: 6px; font-size: 17px; font-weight: 650; min-width: 0; }
+.bar_bad .barName { color: var(--error-700); }
+.barTrack { position: relative; height: 14px; border-radius: 99px; background: color-mix(in srgb, var(--fg-1) 7%, transparent); }
+.barFill { display: block; height: 100%; border-radius: 99px; background: var(--fg-3); }
+.bar_good .barFill { background: color-mix(in srgb, var(--success-600) 70%, var(--surface)); }
+.bar_bad .barFill { background: var(--late); }
+.bar_mute .barFill { background: color-mix(in srgb, var(--fg-3) 45%, var(--surface)); }
+.barTick { position: absolute; top: -5px; bottom: -5px; width: 3px; background: var(--fg-1); border-radius: 2px; }
+.barVal { text-align: right; font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 15px; color: var(--fg-2); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
+.lgOk { background: color-mix(in srgb, var(--success-600) 70%, var(--surface)); }
+.lgBad { background: var(--late); }
+.lgMute { background: color-mix(in srgb, var(--fg-3) 45%, var(--surface)); }
+.lgTick { width: 3px !important; height: 16px !important; background: var(--fg-1); border-radius: 2px !important; }
+
+/* ---- 3 what's handled -------------------------------------------------------- */
+.handled { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; padding: 16px 24px; border-radius: var(--r-box); background: var(--surface); box-shadow: var(--soft); }
+.handledText { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 200px; font-size: 17px; }
+.bar { flex: 0 1 180px; height: 8px; border-radius: 99px; background: var(--surface-sunken); overflow: hidden; }
+.bar span { display: block; height: 100%; border-radius: 99px; background: var(--ok); }
+
+/* ---- the detail -------------------------------------------------------------- */
+.detail { padding: 16px 24px; border-radius: var(--r-box); background: var(--surface); box-shadow: var(--soft); }
+.seeWhy { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; width: 100%; min-height: 44px; padding: 0; border: 0; background: none; color: var(--fg-1); font: 700 17px/1.2 var(--font-sans); text-align: left; cursor: pointer; border-radius: var(--r-ctl); }
+.seeWhy .small { font-weight: 500; }
+.why { display: flex; flex-direction: column; gap: 16px; padding-top: 14px; }
+.whyGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.whyBox { display: flex; flex-direction: column; gap: 6px; padding: 14px; border-radius: var(--r-box); background: var(--surface-sunken); }
+.whyLabel { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: var(--fg-2); }
+.whyText { font-size: 15px; line-height: 1.45; color: var(--fg-1); }
+.whyH { margin: 0; font-size: 17px; font-weight: 700; }
+.notes { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 15px; line-height: 1.45; color: var(--fg-2); }
+
+@media (max-width: 900px) {
+  .hero { grid-template-columns: 1fr; }
+}
+@media (max-width: 700px) {
+  .title { font-size: 25px; }
+  .callTitle { font-size: 22px; }
+  .fig { font-size: 36px; }
+  .call, .picture, .handled, .detail { padding: 18px 16px; }
+  .whyGrid { grid-template-columns: 1fr; }
+  .barRow { grid-template-columns: 1fr auto; row-gap: 8px; }
+  .barTrack { grid-column: 1 / -1; grid-row: 2; }
+}
+
+/* Numbered parts (Today's 1, 2, 3): each hero column is a Part, its card fills the column. */
+.heroParts { align-items: stretch; }
+.detail:focus { outline: none; } /* focused only by script, after a row opens it */
+.heroParts .call:not(.callDone) > .over { display: none; } /* the part's own heading already says “Your to-do” */
+.heroParts > section { display: flex; flex-direction: column; }
+.heroParts > section > :last-child { flex: 1; }

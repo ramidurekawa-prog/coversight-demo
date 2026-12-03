@@ -1,0 +1,118 @@
+/* Sales channels (channels.jsx): the cents-kept bars and the bridge, the per-order receipts, the
+   packaging table and the packing-spec cards. Sizes, radii and shadows from
+   app/system.css; green = left for you, navy = structure, red only when an
+   order keeps less than half. The one filled button is the call's. */
+
+.small { font-size: 15px; line-height: 1.4; color: var(--fg-2); }
+.faint { font-size: 13px; color: var(--fg-3); font-weight: 500; }
+.good { color: var(--success-700); }
+.bad { color: var(--error-700); }
+.err { font-size: 15px; color: var(--error-700); }
+
+/* ---- the picture: cents kept of every $1, then the bridge for the picked one --- */
+.keep { display: flex; flex-direction: column; gap: 4px; }
+.keepRow { display: grid; grid-template-columns: minmax(190px, 0.9fr) 2fr minmax(64px, auto); align-items: center; gap: 14px; width: 100%; min-height: 56px; padding: 8px 12px; border: 0; border-radius: var(--r-box); background: none; color: var(--fg-1); font: inherit; text-align: left; cursor: pointer; }
+.keepRow:hover { background: var(--surface-hover); }
+.keepRow:focus-visible { outline: none; box-shadow: var(--ring); }
+.keepOn { background: var(--surface-sunken); }
+.keepOn:hover { background: var(--surface-sunken); }
+.keepName { display: flex; flex-direction: column; gap: 2px; font-size: 17px; font-weight: 650; }
+.keepLabel { display: inline-flex; align-items: center; gap: 8px; }
+.keepName :global(svg) { color: var(--fg-2); flex: none; }
+.keepName .small { font-weight: 500; }
+.keepTrack { height: 14px; border-radius: 99px; background: color-mix(in srgb, var(--fg-1) 7%, transparent); overflow: hidden; }
+.keepTrack i { display: block; height: 100%; border-radius: 99px; }
+.keepGood { background: color-mix(in srgb, var(--success-600) 75%, var(--surface)); }
+.keepBad { background: var(--error-600); }
+.keepVal { display: flex; flex-direction: column; align-items: flex-end; font-size: 25px; line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.keepVal b { font-weight: 700; }
+
+.bridge { display: flex; flex-direction: column; gap: 6px; padding-top: 14px; border-top: 1px solid var(--border); }
+.bridgeHead { font-size: 17px; font-weight: 650; margin-bottom: 4px; }
+.bRow { display: grid; grid-template-columns: minmax(190px, 0.9fr) 2fr minmax(64px, auto); align-items: center; gap: 14px; padding: 0 12px; font-size: 15px; }
+.bName { color: var(--fg-2); font-weight: 600; }
+.bTrack { position: relative; height: 14px; }
+.bTrack i { position: absolute; top: 0; bottom: 0; border-radius: 3px; min-width: 2px; }
+.bOrder { background: color-mix(in srgb, var(--fg-1) 22%, var(--surface)); }
+.bCost { background: color-mix(in srgb, var(--fg-1) 45%, var(--surface)); }
+.bBad { background: var(--error-600); }
+.bLeft { background: color-mix(in srgb, var(--success-600) 75%, var(--surface)); }
+.bVal { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bLeak .bName, .bLeak .bVal { color: var(--error-700); font-weight: 700; }
+.bTotal { padding-top: 6px; border-top: 1px dashed var(--border); }
+.bTotal .bName { color: var(--fg-1); font-weight: 700; }
+.bTotal .bVal { font-size: 20px; } /* large text: the green total passes contrast */
+
+/* ---- every cent: one receipt per channel --------------------------------------- */
+.receipts { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+.receipt, .form, .spec { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border-radius: var(--r-box); background: var(--surface-sunken); }
+.receiptHead { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 17px; }
+.rLine { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 15px; font-variant-numeric: tabular-nums; }
+.rVal { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.rTotal { padding-top: 6px; border-top: 1px solid var(--border); font-size: 17px; font-weight: 650; }
+.rTotal b { font-size: 20px; font-weight: 700; } /* large text: the green total passes contrast */
+
+/* ---- the small forms (fees, a supply's price, a spec) -------------------------- */
+.formGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 12px; }
+.field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; color: var(--fg-2); }
+.field input, .specEdit input, .specEdit select { min-height: 40px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--r-ctl); background: var(--surface); color: var(--fg-1); font: 500 15px/1.2 var(--font-sans); }
+.field input:focus-visible, .specEdit :is(input, select):focus-visible { outline: none; box-shadow: var(--ring); }
+.formRow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.specEdit { display: grid; grid-template-columns: 1fr 64px auto; gap: 8px; align-items: center; }
+
+/* ---- packaging ------------------------------------------------------------------ */
+.packHead { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.packTotal { display: inline-flex; align-items: center; gap: 8px; font-size: 17px; color: var(--fg-2); }
+.packTotal b { font-size: 25px; color: var(--fg-1); }
+.srcRow { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+/* ---- packing specs ---------------------------------------------------------------- */
+.specs { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.specTop { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 17px; }
+.specCost { font-size: 15px; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--fg-2); }
+.specList { margin: 4px 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; font-size: 15px; }
+.specFoot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: auto; }
+
+@media (max-width: 700px) {
+  .keepRow { grid-template-columns: 1fr auto; row-gap: 8px; padding: 8px; }
+  .keepTrack { grid-column: 1 / -1; grid-row: 2; }
+  .keepVal { flex-direction: row; align-items: baseline; gap: 6px; }
+  .bRow { grid-template-columns: 1fr auto; row-gap: 4px; padding: 0 8px; }
+  .bTrack { grid-column: 1 / -1; grid-row: 2; }
+}
+
+/* ---- cleanup pass: share bars, quiet disclosures ------------------------------- */
+.shareCell { width: 30%; }
+.share { display: block; height: 8px; border-radius: var(--r-ctl); background: var(--surface-sunken); overflow: hidden; }
+.share i { display: block; height: 100%; background: color-mix(in srgb, var(--fg-1) 55%, var(--surface)); }
+.more { padding: 10px 12px; border-radius: var(--r-box); background: var(--surface-sunken); }
+.more > summary { display: flex; align-items: center; gap: 6px; min-height: 44px; margin: -10px -12px; padding: 0 12px; font-size: 15px; font-weight: 650; cursor: pointer; border-radius: var(--r-box); }
+.more > summary:focus-visible { outline: none; box-shadow: var(--ring); }
+.more[open] > summary { margin-bottom: 2px; }
+
+/* ---- under the call: now vs with the markup ------------------------------------- */
+.compare { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--border); }
+.cmpRow { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 10px; font-size: 15px; }
+.cmpRow .cmpTrack { grid-column: 1 / -1; }
+.cmpName { display: inline-flex; align-items: center; gap: 8px; color: var(--fg-2); font-weight: 600; }
+.cmpTrack { height: 12px; border-radius: var(--r-ctl); background: var(--surface-sunken); overflow: hidden; }
+.cmpTrack i { display: block; height: 100%; }
+.cmpNow { background: color-mix(in srgb, var(--fg-3) 55%, var(--surface)); }
+.cmpCall { background: var(--success-700); }
+.cmpVal { text-align: right; font-size: 17px; font-variant-numeric: tabular-nums; }
+.claimKey { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--fg-3); }
+.rLine > span:first-child { white-space: nowrap; }
+
+/* ---- part 3: what Coversight is handling on this page ---------------------------- */
+.handling { padding: 4px 20px; border-top: 0; border-radius: var(--r-box); background: var(--surface); box-shadow: var(--soft); }
+.handlingBtn { grid-template-columns: 20px minmax(0, 1fr) auto 150px; }
+@media (max-width: 700px) {
+  .handling { padding: 4px 14px; }
+  .handling .handlingBtn { grid-template-columns: 20px minmax(0, 1fr); row-gap: 6px; }
+  .handling .handlingBtn > :nth-child(1) { grid-column: 1; grid-row: 1; }
+  .handling .handlingBtn > :nth-child(2) { grid-column: 2; grid-row: 1; }
+  .handling .handlingBtn > :nth-child(3) { grid-column: 2; grid-row: 2; justify-self: start; }
+  .handling .handlingBtn > :nth-child(4) { grid-column: 2; grid-row: 3; justify-self: start; }
+  .handling .handlingBtn > :nth-child(4):empty { display: none; }
+}
+.handledTick { color: var(--success-700); }

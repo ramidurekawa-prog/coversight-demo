@@ -18,6 +18,7 @@ import { useDense } from '../dense-ui';
 import { useTodayTheme } from './today.themes';
 import { ScheduleGrade } from '../touches';
 import s from './labour.module.css';
+import { leverStyles as lv } from '../lever';
 
 /* ================================================================ Labor
  * Ramidu's redesign concept in Today's finished style, reworked after the
@@ -45,7 +46,6 @@ import s from './labour.module.css';
  * station problem); and the page lists the checks it runs on its own math. */
 
 const MOVE_ICON = { risk: 'UserPlus', ready: 'CalendarClock', potential: 'Sigma', check: 'UserMinus' };
-const VIEWS = [['gm', 'GM'], ['owner', 'Owner'], ['ops', 'Operations']];
 const MODES = { cps: 'Covers per server', gap: 'Short or spare' };
 const fmtDay = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const addDays = (iso, n) => new Date(Date.parse(`${iso}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
@@ -469,7 +469,7 @@ function CvLabour() {
   const summary = weekSummary(week);
   const worst = summary.shortage || summary.excess || null;
 
-  const [view, setView] = useSaved('labour.view', cv.role === 'gm' ? 'gm' : 'owner', { person: true });
+  const [view] = useSaved('labour.view', cv.role === 'gm' ? 'gm' : 'owner', { person: true });
   const [dayPick, setDayPick] = React.useState(null);
   const sel = week.find((x) => x.day === dayPick) || worst || week[0];
   const svc = sel.svc;
@@ -481,6 +481,7 @@ function CvLabour() {
   const [crew, setCrew] = useSaved('labour.crew', {});
   const [open, setOpen] = React.useState(null); // { kind: 'move' | 'cost' | 'data' | 'kitchen' | 'checks', id? }
   const [showAll, setShowAll] = React.useState(false);
+  const [detail, setDetail] = React.useState(false);
   const [patterns, setPatterns] = React.useState(false);
   const [mode, setMode] = React.useState('cps');
   const [cell, setCell] = React.useState(null);
@@ -545,7 +546,7 @@ function CvLabour() {
   const weak = week.filter((x) => x.cov?.short).sort((a, b) => b.cov.short - a.cov.short).slice(0, 2);
 
   const pickDay = (day) => { setDayPick(day); setHourSel(null); setCell(null); };
-  const toChart = () => document.getElementById('labor-hours')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const toChart = () => { setDetail(true); setTimeout(() => document.getElementById('labor-hours')?.scrollIntoView({ behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }), 60); };
   const mark = (m, st) => setSaved((cur) => { const next = { ...(cur || {}) }; if (st) next[m.id] = { s: st, at: new Date().toISOString(), t: String(m.title).slice(0, 160) }; else delete next[m.id]; return next; }, `Labor: ${st ? (st === 'planned' ? 'recorded a plan for' : 'not for us:') : 'reopened'} "${m.title}"`);
   const cutTask = (m) => { const p = plans?.[m.svc]; const id = p?.cutFrom != null ? `cut:${m.svc}:${p.cutFrom}` : null; return id ? { id, task: (eng.tasks || []).find((t) => t.roomId === d.id && t.approvalId === id && t.status !== 'cancelled') } : { id: null, task: null }; };
   const onPlan = async (m, { cut } = {}) => {
@@ -602,7 +603,7 @@ function CvLabour() {
   /* ---- blocks, ordered by view below */
   const stripBlock = (
     <section key="strip" className={s.week} aria-label="This week, day by day">
-      <div className={s.weekHead}><h2 className={s.sectionTitle}>This week</h2><span className={s.sectionSub}>{period} · Servers · Pick a day</span></div>
+      <div className={s.weekHead}><h2 className={s.sectionTitle}>This week</h2><span className={s.sectionSub}>Servers on the schedule against what guests needed · Tap a day</span></div>
       <div className={s.strip} role="tablist" aria-label="Day">
         {week.map((x) => { const st = STATUS[x.status];
           // Red only for the worst day: when every short day is red, red stops meaning anything.
@@ -614,24 +615,6 @@ function CvLabour() {
             <span className={s.dayNote}>{x.status === 'missing' ? 'No hourly data' : x.cov.short ? `${x.cov.short} h short` : x.cov.spare ? `${x.cov.spare} h spare` : 'Matches demand'}</span>
           </button>
         ); })}
-      </div>
-      <div className={s.summary}>
-        {[
-          ['Biggest shortage', summary.shortage, summary.shortage && `${hrs(summary.shortage.cov.short)} short`, 'No day is short', 'bad'],
-          ['Most spare hours', summary.excess, summary.excess && `${hrs(summary.excess.cov.spare)} spare`, 'No spare hours', 'warn'],
-          ['Best matched', summary.matched, summary.matched && (summary.matched.cov.spare ? `No short hours, ${summary.matched.cov.spare} spare` : 'Staffing matched demand'), 'No day fully matched', 'good'],
-        ].map(([k, x, note, none, tone]) => (
-          <button key={k} type="button" className={s.sumCell} disabled={!x} onClick={() => x && pickDay(x.day)}>
-            <span className={s.sumKey}>{k}</span>
-            <span className={`${s.sumVal} ${x ? s[`st_${tone}`] : ''}`}>{x ? x.svc.label : none}</span>
-            {x && <span className={s.sumNote}>{note}</span>}
-          </button>
-        ))}
-        <div className={s.sumCell}>
-          <span className={s.sumKey}>Missing data</span>
-          <span className={s.sumVal}>{summary.missing.length ? listOf(summary.missing.map(dayName)) : 'None'}</span>
-          <span className={s.sumNote}>{summary.missing.length ? 'No hourly staffing yet' : 'All 7 days have hourly staffing'}</span>
-        </div>
       </div>
     </section>
   );
@@ -865,23 +848,6 @@ function CvLabour() {
     </section>
   );
 
-  const locsBlock = rows.length > 1 ? (
-    <section key="locs" className={s.card} aria-label="Compare locations">
-      <div className={s.cardHead}><div><h2 className={s.cardTitle}>Compare locations</h2><p className={s.cardSub}>{period}. Pick a location to open it.</p></div></div>
-      <ul className={s.locs}>
-        {rows.map((r) => { const wk = weekDays(servicesOf(r.d.room)); const t = weekTotals(wk); const sm = weekSummary(wk); const on = r.id === d.id; return (
-          <li key={r.id}><button type="button" className={`${s.loc} ${on ? s.locOn : ''}`} onClick={() => cv.pickRoom(r.id)} aria-current={on ? 'true' : undefined}>
-            <span className={s.locName}>{r.name}{on && <small>Showing</small>}</span>
-            <span className={s.locFig}><b>{pct1(r.d.week.labourRate)}</b><small>Labor %</small></span>
-            <span className={s.locFig}><b>{cvMoney(Math.round(r.d.week.labour))}</b><small>Labor cost</small></span>
-            <span className={s.locFig}><b className={t.short ? s.down : ''}>{t.short} h</b><small>Short a server</small></span>
-            <span className={s.locNote}>{sm.shortage ? `Worst: ${sm.shortage.svc.label}` : sm.missing.length === 7 ? 'No hourly staffing yet' : 'No day is short'}</span>
-            <Icon name="ChevronRight" size={18} className={s.chev} />
-          </button></li>
-        ); })}
-      </ul>
-    </section>
-  ) : null;
 
   const patternsBlock = (
     <section key="patterns" className={s.card} aria-label="Patterns by day and hour">
@@ -909,7 +875,8 @@ function CvLabour() {
     </section>
   );
 
-  const order = { gm: [workBlock, aheadBlock, kitchenBlock, tilesBlock, deptBlock, resultsBlock], owner: [tilesBlock, deptBlock, resultsBlock, workBlock, aheadBlock, kitchenBlock, locsBlock], ops: [locsBlock, tilesBlock, deptBlock, workBlock, aheadBlock, kitchenBlock, resultsBlock] }[view] || [];
+  /* One site for now: the other rooms' comparison stays out. The detail reads in the viewer's order. */
+  const order = { gm: [workBlock, aheadBlock, kitchenBlock, tilesBlock, deptBlock, resultsBlock], owner: [tilesBlock, deptBlock, resultsBlock, workBlock, aheadBlock, kitchenBlock], ops: [tilesBlock, deptBlock, workBlock, aheadBlock, kitchenBlock, resultsBlock] }[view] || [];
   const handDays = entryTotals(entries, weekFrom, weekTo).days;
   const shortDays = week.filter((x) => x.status === 'short').length;
   const answer = !services.length ? 'Add staff hours to see where staffing missed demand.'
@@ -925,24 +892,27 @@ function CvLabour() {
           <span className={s.context}>{CV_ROOM.name} · {period}</span>
         </div>
         <div className={s.headEnd}>
-          <div className={s.seg} role="radiogroup" aria-label="View">
-            {VIEWS.map(([k, l]) => <button key={k} type="button" role="radio" aria-checked={view === k} className={s.segBtn} onClick={() => setView(k)}>{l}</button>)}
-          </div>
           <button type="button" className={s.outBtn} onClick={() => setOpen({ kind: 'data' })}><Icon name="Plus" size={16} />Update data</button>
         </div>
       </header>
 
       {stripBlock}
       {heroBlock}
-      {order}
-      {patternsBlock}
+      <section className={`${lv.detail} ${s.detailFold}`} aria-label="The detail">
+        <button type="button" className={lv.seeWhy} aria-expanded={detail} onClick={() => setDetail((o) => !o)}>
+          <Icon name={detail ? 'ChevronUp' : 'ChevronDown'} size={18} />{detail ? 'Hide the detail' : 'See the detail'}
+          <span className={lv.small}>Costs, hour by hour, results, next week, the kitchen</span>
+        </button>
+      </section>
+      {detail && order}
+      {detail && patternsBlock}
 
-      <p className={s.status}>
+      {detail && <p className={s.status}>
         <Icon name={held ? 'TriangleAlert' : 'Info'} size={16} className={held ? s.icWarn : undefined} />
         <span>{byHand ? 'From the guests by hour and schedule you entered on the Data page.' : own ? `From your Toast clock-ins and covers through ${room.fromToast.end}.` : 'Sample restaurant group.'} {feed ? `Schedules: 7shifts, ${feed.state === 'off' ? 'not connected' : feed.last}.` : ''} {handDays > 0 ? `${handDays} days entered by hand this week.` : ''}</span>
         {ran.length > 0 && <button type="button" className={s.textLink} onClick={() => setOpen({ kind: 'checks' })}><Icon name={ran.every((c) => c.ok) ? 'CircleCheck' : 'TriangleAlert'} size={15} />{ran.filter((c) => c.ok).length} of {ran.length} math checks pass</button>}
         <button type="button" className={s.textLink} onClick={() => setOpen({ kind: 'data' })}>Where the numbers come from<Icon name="ChevronRight" size={15} /></button>
-      </p>
+      </p>}
 
       {openMove && <MovePanel m={openMove} svc={moveSvc(openMove)} trust={trust(openMove)} state={saved?.[openMove.id]?.s} own={own && !byHand} plan={plans?.[openMove.svc]} task={cutTask(openMove).task} cv={cv}
         onPlan={onPlan} onSkip={(m) => { mark(m, 'skipped'); setOpen(null); }} onUndo={(m) => mark(m, null)} onClose={() => setOpen(null)} />}
