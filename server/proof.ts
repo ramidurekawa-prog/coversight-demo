@@ -12,6 +12,7 @@ import { auditLog, checkpoints, orgs, testWindows } from './db/schema';
 import { loadDataset } from './dataset';
 import { InputError } from './org';
 import { notify } from './notify';
+import { AuthError, can, ROOM_WRITE_REFUSAL } from './session';
 
 const WINDOW_DAYS = 28;
 const EVERY = 7;
@@ -69,7 +70,15 @@ function pilotOf(w: Win, cps: Cp[], room: Room, sample: boolean) {
   };
 }
 
-export async function startWindow(db: Db, v: { orgId: string; userId: string | null; rooms: string[] | null }, { roomId, lever, dish }: { roomId: unknown; lever: unknown; dish?: unknown }) {
+/**
+ * Who may start or stop a test: a role with `room.write`. `role` is the person's; it is left out only by
+ * the system's own start (a verified price change opens its test, server/tasks.ts verifyTasks) and never by a route.
+ */
+type Actor = { orgId: string; rooms: string[] | null; role?: string | null };
+const mayRunTests = (v: Actor) => { if (v.role !== undefined && !can(v.role, 'room.write')) throw new AuthError(403, ROOM_WRITE_REFUSAL); };
+
+export async function startWindow(db: Db, v: Actor & { userId: string | null }, { roomId, lever, dish }: { roomId: unknown; lever: unknown; dish?: unknown }) {
+  mayRunTests(v);
   if (typeof roomId !== 'string' || typeof lever !== 'string' || !(lever in LEVER_METRIC)) throw new InputError('roomId and a known lever are required');
   if (v.rooms && !v.rooms.includes(roomId)) throw new InputError('That room is not one of yours.');
   const loaded = await loadDataset(db, v.orgId);
@@ -110,7 +119,8 @@ export async function startWindow(db: Db, v: { orgId: string; userId: string | n
   return row!;
 }
 
-export async function stopWindow(db: Db, v: { orgId: string; userId: string; rooms: string[] | null }, id: string) {
+export async function stopWindow(db: Db, v: Actor & { userId: string }, id: string) {
+  mayRunTests(v);
   const [w] = await db.select().from(testWindows).where(and(eq(testWindows.orgId, v.orgId), eq(testWindows.id, id)));
   if (!w) throw new InputError('no such test');
   if (v.rooms && !v.rooms.includes(w.roomId)) throw new InputError('That room is not one of yours.');

@@ -17,6 +17,8 @@ export type Viewer = { userId: string; anonymous: boolean; orgId: string; role: 
 /** The one permission check (lib/auth/roles.js). An unknown role or permission is refused. */
 export const can = (role: string | null | undefined, permission: string): boolean => (roleCan as (r: unknown, p: string) => boolean)(role, permission);
 /** Owners and admins run the whole group. Nobody else does, whatever they can see. */
+/** What a role without `room.write` is told when it tries to act on a room's work (the accountant keeps the books only, D4). One sentence, wherever it is refused. */
+export const ROOM_WRITE_REFUSAL = 'Only an owner, admin, regional manager, GM or floor manager can change this.';
 export const groupWide = (role: string) => can(role, 'group.manage');
 /** Everyone who does not run the group: no group settings, no team. */
 export const roomLevel = (role: string) => !groupWide(role);

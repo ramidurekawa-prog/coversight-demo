@@ -16,7 +16,7 @@ import { InputError } from './org';
 import { stampApproval, type PackageApproval } from './billing';
 import { dataChanged } from './invalidate';
 import { rolesWith } from '../lib/auth/roles.js';
-import { AuthError, can, roomLevel, type Viewer } from './session';
+import { AuthError, can, roomLevel, ROOM_WRITE_REFUSAL, type Viewer } from './session';
 import { CAUSES as TRENDS_CAUSES, NOTE_KEY_RE as TRENDS_NOTE_KEY } from '../lib/data/page/trends.js';
 import { casebook, LEVELS } from '../lib/ai/casebook.js';
 import { deriveRoom } from '../lib/data/model.js';
@@ -213,7 +213,7 @@ export const ACTION_KEYS = {
  */
 export const ACTION_CLASSES = ['preference', 'room-data', 'work', 'policy', 'staffing-approval', 'proof', 'pricing', 'finance'] as const;
 export type ActionClass = (typeof ACTION_CLASSES)[number];
-const ROOM_SAYS = 'Only an owner, admin, regional manager, GM or floor manager can change this.';
+const ROOM_SAYS = ROOM_WRITE_REFUSAL;
 /**
  * The permission (lib/auth/roles.js) each class needs. `null` = any member,
  * for their own row only. A key marked `anyMember` (what a person tells Sous,

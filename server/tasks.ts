@@ -21,7 +21,7 @@ import { taskMove } from '../lib/data/task-state.js';
 import { ConflictError, InputError } from './org';
 import { startWindow } from './proof';
 import { notify } from './notify';
-import { AuthError, can, type Viewer } from './session';
+import { AuthError, can, ROOM_WRITE_REFUSAL, type Viewer } from './session';
 
 type V = Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>;
 
@@ -282,9 +282,12 @@ type CreateOpts = { now?: Date; fetchImpl?: typeof fetch; checked?: boolean };
  *  - kitchen:…, throughput:hold:…, today:<card>  refusePageMove (the page's own move, rebuilt on the
  *    server's data; the id must be the one the server would build now).
  *  - staff:…  refuseStaff (a role that may see names; the Staff page's own read of that person).
+ * Whatever the id, the caller needs `room.write` (lib/auth/roles.js), as for any other decision on a room's work.
  * `checked` is for a caller that has just run the same check (approveCut).
  */
 export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts = {}) {
+  // Approving a change is acting on a room's work: not for a role that keeps the books only (the accountant, D4).
+  if (!can(v.role, 'room.write')) throw new AuthError(403, ROOM_WRITE_REFUSAL);
   const p = body.safeParse(input);
   if (!p.success) throw new InputError(`invalid task: ${p.error.issues[0]?.path.join('.')} ${p.error.issues[0]?.message}`);
   const { roomId, approvalId } = p.data;

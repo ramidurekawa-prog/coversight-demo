@@ -663,7 +663,13 @@
       "route": "/api/tasks",
       "method": "POST",
       "auth": "session",
-      "roles": "any",
+      "roles": [
+        "owner",
+        "admin",
+        "regional",
+        "gm",
+        "floor"
+      ],
       "scope": "rooms"
     },
     {
@@ -775,14 +781,26 @@
       "route": "/api/windows",
       "method": "POST",
       "auth": "session",
-      "roles": "any",
+      "roles": [
+        "owner",
+        "admin",
+        "regional",
+        "gm",
+        "floor"
+      ],
       "scope": "rooms"
     },
     {
       "route": "/api/windows/[id]/stop",
       "method": "POST",
       "auth": "session",
-      "roles": "any",
+      "roles": [
+        "owner",
+        "admin",
+        "regional",
+        "gm",
+        "floor"
+      ],
       "scope": "rooms"
     }
   ]

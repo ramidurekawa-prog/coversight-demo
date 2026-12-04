@@ -92,8 +92,10 @@ describe('guided write-back tasks', () => {
     }
     // A floor manager or an accountant cannot make one, see one, or tick one off, even one that already exists.
     for (const role of ['floor', 'accountant'] as const) {
-      await expect(createTask(db, as(role), { ...sent, approvalId: 'staff:omar-r:desserts' })).rejects.toThrow(/Only an owner, admin, regional manager or GM/);
-      await expect(createTask(db, as(role), { ...sent, approvalId: 'staff:kayla-p:talk' })).rejects.toThrow(/Only an owner, admin, regional manager or GM/);
+      // Changed on purpose (review finding B): an accountant is refused sooner, for having no `room.write`, so the sentence names the floor manager too.
+      const says = role === 'floor' ? /Only an owner, admin, regional manager or GM can plan coaching/ : /Only an owner, admin, regional manager, GM or floor manager can change this/;
+      await expect(createTask(db, as(role), { ...sent, approvalId: 'staff:omar-r:desserts' })).rejects.toThrow(says);
+      await expect(createTask(db, as(role), { ...sent, approvalId: 'staff:kayla-p:talk' })).rejects.toThrow(says);
       expect((await listTasks(db, orgId, as(role).rooms, role)).length).toBe(0);
       await expect(updateTask(db, as(role), talk.id, 'done')).rejects.toThrow(/no such task/);
     }
@@ -179,6 +181,37 @@ describe('guided write-back tasks', () => {
     await db.update(tasks).set({ approvalId: `lever:${free}`, status: 'open' }).where(eq(tasks.id, made[4]!.id));
     await expect(createTask(db, as('floor'), { ...sent, roomId: 'berkeley', approvalId: `lever:${free}` })).rejects.toThrow(/no longer in this room/);
     expect((await createTask(db, as('gm'), { ...sent, roomId: 'berkeley', approvalId: `lever:${free}` })).id).toBe(made[4]!.id);
+  }, 120_000);
+
+  it('an accountant makes no task and starts or stops no test; ticking one off is left as it was (review finding B)', async () => {
+    const { startWindow, stopWindow } = await import('../server/proof');
+    const as = (role: string) => ({ orgId, userId: 'u1', role: role as 'owner', rooms: role === 'floor' || role === 'gm' || role === 'regional' ? ['oakland'] : null });
+    const SAYS = 'Only an owner, admin, regional manager, GM or floor manager can change this.';
+    const refused = async (f: () => Promise<unknown>) => f().then(() => null, (e: { status?: number; message: string }) => [e.status, e.message]);
+    // Whatever is sent, valid or not, an accountant, an unknown role and no role get the same 403 before anything is read.
+    for (const role of ['accountant', 'viewer']) {
+      expect(await refused(() => createTask(db, as(role), priceTask)), role).toEqual([403, SAYS]);
+      expect(await refused(() => createTask(db, as(role), {})), role).toEqual([403, SAYS]);
+      expect(await refused(() => startWindow(db, as(role), { roomId: 'oakland', lever: 'labour' })), role).toEqual([403, SAYS]);
+    }
+    expect(await refused(() => startWindow(db, { ...as('owner'), role: null }, { roomId: 'oakland', lever: 'labour' }))).toEqual([403, SAYS]);
+    expect(await listTasks(db, orgId)).toEqual([]);
+    expect(await db.select().from(testWindows)).toEqual([]);
+    // The five roles that act on a room still can.
+    const made: string[] = [];
+    for (const role of ['owner', 'admin', 'regional', 'gm', 'floor']) {
+      const w = await startWindow(db, as(role), { roomId: 'oakland', lever: 'labour' });
+      expect(await refused(() => stopWindow(db, as('accountant'), w.id)), role).toEqual([403, SAYS]);
+      expect((await db.select().from(testWindows).where(eq(testWindows.id, w.id)))[0]!.status).toBe('running');
+      await stopWindow(db, as(role), w.id);
+      made.push((await createTask(db, as(role), { ...priceTask, approvalId: `price:ribeye:${43 + made.length * 0.25}` }).catch((e: Error) => ({ id: e.message }))).id);
+    }
+    expect(made[0]).toMatch(/^[0-9a-f-]{36}$/);
+    for (const id of made.slice(1)) expect(id).toMatch(/^[0-9a-f-]{36}$|fence allows one move/);
+    // The system's own start (a verified price change opens its test) passes no role and is not refused.
+    expect((await startWindow(db, { orgId, userId: null, rooms: null }, { roomId: 'oakland', lever: 'labour' })).status).toBe('running');
+    // Left as it was, an open question for the founder: an accountant can still tick off a task that is not about a person.
+    expect((await updateTask(db, as('accountant'), made[0]!, 'done')).status).not.toBe('open');
   }, 120_000);
 
   it('a finding approval is checked against the room’s data and written by the server (B4.3b)', async () => {
