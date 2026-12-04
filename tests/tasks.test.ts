@@ -114,6 +114,73 @@ describe('guided write-back tasks', () => {
     }
   });
 
+  it('a finding or Today-card task about one person is not made, listed or ticked off by a role that may not see people (B1.7b)', async () => {
+    const sent = { system: 'Anywhere', title: 'x', diff: [] as [string, string, string][] };
+    const ALL = ['owner', 'admin', 'regional', 'gm', 'floor', 'accountant'] as const;
+    const as = (role: (typeof ALL)[number]) => ({ orgId, userId: 'u1', role, rooms: role === 'owner' || role === 'admin' || role === 'accountant' ? null : ['oakland', 'berkeley', 'walnut'] });
+    // The sample's overtime call names whose hours to move: one Today card and one finding in each room.
+    const ONE = [['oakland', 'today:ot'], ['oakland', 'agent:ot'], ['oakland', 'lever:ot'], ['berkeley', 'today:ot'], ['berkeley', 'lever:bk-ot'], ['walnut', 'agent:wc-ot']] as const;
+    // A role without names cannot make one: the words are the ones a made-up id gets, so nothing says it exists.
+    for (const [roomId, approvalId] of ONE) {
+      await expect(createTask(db, as('floor'), { ...sent, roomId, approvalId }), approvalId).rejects.toThrow(approvalId.startsWith('today:') ? /no longer what this room/ : /no longer in this room/);
+      await expect(createTask(db, as('accountant'), { ...sent, roomId, approvalId }), approvalId).rejects.toThrow();
+    }
+    await expect(createTask(db, as('floor'), { ...sent, roomId: 'oakland', approvalId: 'today:made-up' })).rejects.toThrow(/no longer what this room/);
+    await expect(createTask(db, as('floor'), { ...sent, roomId: 'oakland', approvalId: 'agent:made-up' })).rejects.toThrow(/no longer in this room/);
+    expect(await listTasks(db, orgId)).toEqual([]);
+    // The four roles that see people make them, one each.
+    const makers = ['owner', 'admin', 'regional', 'gm', 'owner', 'gm'] as const;
+    const made: Awaited<ReturnType<typeof createTask>>[] = [];
+    for (const [i, [roomId, approvalId]] of ONE.entries()) made.push(await createTask(db, as(makers[i]!), { ...sent, roomId, approvalId }));
+    expect(made.map((t) => t.approvalId)).toEqual(ONE.map((x) => x[1]));
+    expect(JSON.stringify(made.map((t) => [t.title, t.steps]))).toMatch(/Ana|Luis/);
+    // Every other finding the sample can act on becomes a task too, so the rule is shown to hide only the six.
+    const { deriveRoom } = await import('../lib/data/model.js');
+    const { loadDataset } = await import('../server/dataset');
+    const ds = (await loadDataset(db, orgId))!.ds;
+    const other: string[] = [];
+    for (const roomId of ['oakland', 'berkeley', 'walnut']) {
+      for (const c of deriveRoom(ds, roomId).candidates as { id: string }[]) {
+        if (/ot$/.test(c.id)) continue;
+        const t = await createTask(db, as('owner'), { ...sent, roomId, approvalId: `agent:${c.id}` }).catch(() => null);
+        if (t) other.push(t.id);
+      }
+    }
+    const kitchen = await createTask(db, as('owner'), { ...sent, roomId: 'oakland', approvalId: 'kitchen:oakland:grill:frisat:19-20' });
+    other.push(kitchen.id);
+    expect(other.length).toBeGreaterThan(6);
+    const total = made.length + other.length;
+    for (const role of ALL) {
+      const seen = await listTasks(db, orgId, as(role).rooms, role);
+      const sees = role !== 'floor' && role !== 'accountant';
+      expect(seen.length, role).toBe(sees ? total : other.length);
+      expect(seen.filter((t) => made.some((m) => m.id === t.id)).length, role).toBe(sees ? made.length : 0);
+      if (!sees) expect(JSON.stringify(seen.map((t) => [t.title, t.steps])), role).not.toMatch(/Ana|Luis|Theo|Iris/);
+    }
+    // No role and an unknown role are read as the reduced one; the system's own read (no role passed) is unchanged.
+    expect((await listTasks(db, orgId, null, null)).length).toBe(other.length);
+    expect((await listTasks(db, orgId, null, 'viewer')).length).toBe(other.length);
+    expect((await listTasks(db, orgId)).length).toBe(total);
+    // Asking again for one a GM made does not hand it back, and it cannot be ticked off or cancelled.
+    for (const role of ['floor', 'accountant'] as const) {
+      await expect(createTask(db, as(role), { ...sent, roomId: 'oakland', approvalId: 'today:ot' }), role).rejects.toThrow();
+      for (const t of made) for (const action of ['done', 'cancel'] as const) await expect(updateTask(db, as(role), t.id, action), `${role} ${t.approvalId}`).rejects.toThrow(/no such task/);
+    }
+    // A task that is not about a person is still theirs to tick off.
+    expect((await updateTask(db, as('floor'), kitchen.id, 'done')).status).toBe('done');
+    for (const [i, role] of (['owner', 'admin', 'regional', 'gm'] as const).entries()) expect((await updateTask(db, as(role), made[i]!.id, 'done')).status, role).not.toBe('open');
+    // Once the data has moved on and no longer builds the id, the name in the task still keeps it hidden.
+    await db.update(tasks).set({ approvalId: 'agent:since-gone' }).where(eq(tasks.id, made[5]!.id));
+    expect((await listTasks(db, orgId, null, 'accountant')).some((t) => t.id === made[5]!.id)).toBe(false);
+    await expect(updateTask(db, as('floor'), made[5]!.id, 'cancel')).rejects.toThrow(/no such task/);
+    expect((await listTasks(db, orgId, null, 'gm')).some((t) => t.id === made[5]!.id)).toBe(true);
+    // And an id the reduced room does build never hands back a stored task that names someone.
+    const free = (deriveRoom(ds, 'berkeley').candidates as { id: string }[]).find((c) => !/ot$/.test(c.id))!.id;
+    await db.update(tasks).set({ approvalId: `lever:${free}`, status: 'open' }).where(eq(tasks.id, made[4]!.id));
+    await expect(createTask(db, as('floor'), { ...sent, roomId: 'berkeley', approvalId: `lever:${free}` })).rejects.toThrow(/no longer in this room/);
+    expect((await createTask(db, as('gm'), { ...sent, roomId: 'berkeley', approvalId: `lever:${free}` })).id).toBe(made[4]!.id);
+  }, 120_000);
+
   it('a finding approval is checked against the room’s data and written by the server (B4.3b)', async () => {
     const sent = { roomId: 'oakland', system: 'Anywhere', title: 'Cut every Saturday shift and save $9,999', diff: [['Saturday', '$0', '$9,999'], ['Tell the team', 'No', 'At line-up']] };
     for (const approvalId of ['lever:satpeak', 'agent:ot']) {

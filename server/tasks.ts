@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { findingBlocked } from '../lib/data/findings.js';
 import { approvalFor } from '../lib/agents/crew.js';
 import { deriveRoom } from '../lib/data/model.js';
+import { namesAnyone, peopleOf } from '../lib/data/people.js';
 import { checkExpect, expectFor, markupTask, stepsFor, VOID_TASK } from '../lib/data/writebacks.js';
 import { MARKUP, markupOffered } from '../lib/data/page/channels.js';
 import { kitchenPage } from '../lib/data/page/kitchen.js';
@@ -81,7 +82,7 @@ async function refuseFinding(db: Db, orgId: string, roomId: string, approvalId: 
   if (!room) throw new InputError(`no room '${roomId}' in this org`);
   const c = deriveRoom(loaded!.ds, roomId).candidates.find((x: { id: string }) => x.id === m[2]) as { id: string; title: string; kind: string; lever?: string; item?: string } | undefined;
   // menu:<id> is the Menu page's id for a menu finding that is not a price (a price goes by price:<dish>:<price>).
-  if (!c || (m[1] === 'menu' && (c.lever !== 'Menu' || c.kind === 'price'))) throw new InputError('That finding is no longer in this room’s data. Reload for the latest.');
+  if (!c || (m[1] === 'menu' && (c.lever !== 'Menu' || c.kind === 'price'))) throw new InputError(FINDING_GONE);
   const why = findingBlocked(c, room);
   if (why) throw new InputError(why);
   // The Menu page files its findings under Menu and sends its own "change X to Y" row, which the server's row replaces.
@@ -106,7 +107,7 @@ async function refuseMarkup(db: Db, orgId: string, roomId: string, approvalId: s
   const room = loaded?.ds.rooms[roomId];
   if (!room) throw new InputError(`no room '${roomId}' in this org`);
   const c = deriveRoom(loaded!.ds, roomId).candidates.find((x: { kind: string }) => x.kind === 'markup') as { title: string; kind: string; hi?: number | null } | undefined;
-  if (!c) throw new InputError('That finding is no longer in this room’s data. Reload for the latest.');
+  if (!c) throw new InputError(FINDING_GONE);
   const why = findingBlocked(c, room);
   if (why) throw new InputError(why);
   if (c.hi == null) throw new InputError('Delivery isn’t costed in this room yet, so a price rise can’t be sized. Enter each delivery app’s fee and packaging on the Data page first.');
@@ -184,6 +185,50 @@ async function refusePageMove(db: Db, orgId: string, roomId: string, approvalId:
 export const isStaffTask = (approvalId: string) => approvalId.startsWith('staff:');
 const seesStaffTasks = (role: string | null | undefined) => can(role, 'staff.names');
 
+/** Approvals that name a finding or a Today card. One of these can be about one person without being `staff:…` (an overtime call names whose hours to move). */
+const FINDING_FAMILY = /^(agent|lever|menu|today):/;
+const FINDING_GONE = 'That finding is no longer in this room’s data. Reload for the latest.';
+
+/** The finding and Today-card approvals a room's data builds now, as ids. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function builtIds(ds: any, roomId: string, now: Date) {
+  const ids = new Set<string>();
+  if (!ds?.rooms?.[roomId]) return ids;
+  const d = deriveRoom(ds, roomId);
+  for (const c of (d.candidates ?? []) as { id: string }[]) for (const family of ['agent', 'lever', 'menu']) ids.add(`${family}:${c.id}`);
+  for (const c of todayCards(d, { today: localDay(now, d.room.tz || DEFAULT_TZ) }) as { id: string; task?: unknown }[]) if (c.task) ids.add(`today:${c.id}`);
+  return ids;
+}
+
+type Told = { roomId: string; approvalId: string; title: string; steps: unknown };
+/**
+ * Which finding and Today-card tasks a role without `staff.names` may hold (release record B1.7b).
+ * The room is read twice, as stored and as that role is given it (loadDataset with the role, the one
+ * place that removes people), each room once per call:
+ *  - `offered`: the id is one the reduced room builds. Anything else may not be made by this role.
+ *  - `hidden`: a stored task is about one person. Its id is built by the full room and not by the
+ *    reduced one, or (for a task made before the data moved on) its title or steps say the name of
+ *    someone on the room's team or schedule.
+ * No column says "about a person", so this is worked out from the data each time.
+ */
+async function personRule(db: Db, orgId: string, role: string | null | undefined, now = new Date()) {
+  const [full, seen] = await Promise.all([loadDataset(db, orgId), loadDataset(db, orgId, null, role ?? '')]);
+  const rooms = new Map<string, { full: Set<string>; seen: Set<string>; people: string[] }>();
+  const of = (roomId: string) => {
+    let r = rooms.get(roomId);
+    if (!r) rooms.set(roomId, (r = { full: builtIds(full?.ds, roomId, now), seen: builtIds(seen?.ds, roomId, now), people: peopleOf(full?.ds.rooms[roomId]) as string[] }));
+    return r;
+  };
+  return {
+    offered: (roomId: string, approvalId: string) => of(roomId).seen.has(approvalId),
+    hidden: (t: Told) => {
+      if (!FINDING_FAMILY.test(t.approvalId)) return false;
+      const r = of(t.roomId);
+      return (r.full.has(t.approvalId) && !r.seen.has(t.approvalId)) || namesAnyone([t.title, t.steps], r.people);
+    },
+  };
+}
+
 /**
  * `staff:…`: refused for a role that may not see people's names, then rebuilt from the Staff page's
  * own read of the room (lib/data/page/staff.js) as the server has it: the page's one action, or the
@@ -250,7 +295,12 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
   const live = () => db.select().from(tasks).where(and(eq(tasks.orgId, v.orgId), eq(tasks.roomId, roomId), eq(tasks.approvalId, approvalId), inArray(tasks.status, ['open', 'done'])));
   // A retry, a double tap or a second manager on the same change resolves to the task already there.
   if (isStaffTask(approvalId) && !seesStaffTasks(v.role)) throw new AuthError(403, 'Only an owner, admin, regional manager or GM can plan coaching.');
+  // A finding or a Today card about one person is not in the room this role is given: refused with the words a made-up id gets, before anything is read back.
+  const people = !seesStaffTasks(v.role) && FINDING_FAMILY.test(approvalId) ? await personRule(db, v.orgId, v.role) : null;
+  const gone = () => new InputError(approvalId.startsWith('today:') ? GONE : FINDING_GONE);
+  if (people && !people.offered(roomId, approvalId)) throw gone();
   const [early] = await live();
+  if (early && people?.hidden(early)) throw gone();
   if (early) return early;
   let evidence: unknown = null;
   if (/^shift:/.test(approvalId)) {
@@ -297,12 +347,17 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
 
 /**
  * The group's tasks, newest first. `role` is the reader's: a role that may not see people's names
- * gets no task about a person (`staff:…`). Leave it out only for the system's own reads (jobs, the crew).
+ * gets no task about a person: none of `staff:…`, and no finding or Today-card task about one
+ * person either (personRule). Leave it out only for the system's own reads (jobs, the crew).
  */
 export async function listTasks(db: Db, orgId: string, roomScope: string[] | null = null, role?: string | null) {
-  const hide = role !== undefined && !seesStaffTasks(role) ? sql`${tasks.approvalId} not like 'staff:%'` : undefined;
+  const reduced = role !== undefined && !seesStaffTasks(role);
+  const hide = reduced ? sql`${tasks.approvalId} not like 'staff:%'` : undefined;
   const rows = await db.select().from(tasks).where(and(eq(tasks.orgId, orgId), roomScope ? inArray(tasks.roomId, roomScope) : undefined, hide)).orderBy(desc(tasks.createdAt)).limit(200);
-  return rows;
+  // The data is read only when there is a task it could hide.
+  if (!reduced || !rows.some((t) => FINDING_FAMILY.test(t.approvalId))) return rows;
+  const people = await personRule(db, orgId, role);
+  return rows.filter((t) => !people.hidden(t));
 }
 
 /**
@@ -317,6 +372,8 @@ export async function updateTask(db: Db, v: V, id: string, action: unknown, { wa
   await db.transaction(async (tx) => {
     const [t] = await tx.select().from(tasks).where(and(eq(tasks.orgId, v.orgId), eq(tasks.id, id))).for('update');
     if (!t || (isStaffTask(t.approvalId) && !seesStaffTasks(v.role))) throw new InputError('no such task');
+    // A finding or Today-card task about one person is not there for a role that may not see people, as in the list.
+    if (!seesStaffTasks(v.role) && FINDING_FAMILY.test(t.approvalId) && (await personRule(tx as unknown as Db, v.orgId, v.role)).hidden(t)) throw new InputError('no such task');
     if (v.rooms && !v.rooms.includes(t.roomId)) throw new AuthError(403, 'That room is not one of yours.');
     if (typeof was === 'string' && was !== t.status) throw new ConflictError('This task changed since you opened it. Check it, then try again.', { reason: 'stale_status', status: t.status, was });
     const move = taskMove(t.status, action);
