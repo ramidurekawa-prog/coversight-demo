@@ -63,7 +63,7 @@ defaults equal the owner's constants (`tests/network-layer.test.ts`).
 | `K_ANON` | `{ restaurants: 5, groups: 3 }` (smallest cell any aggregate is built from) | `lib/ai/patterns.js` |
 | `BENCH_MIN` | `{ restaurants: 10, groups: 3 }` (smallest cell a benchmark is shown from) | `lib/ai/benchmarks.js` |
 | `PRIOR_VERSION` | `'prior-1'` | `lib/data/forecast/network-prior.js` |
-| `NET_RANKER_VERSION` | `'net-ranker-1'` | `lib/ai/network-ranker.js` |
+| `NET_RANKER_VERSION` | `'net-ranker-2'` (a shrunk rate table; `'net-ranker-1'` models are refused) | `lib/ai/network-ranker.js` |
 | `REGISTRY_VERSION` | `'registry-1'` | `lib/ai/train/registry.js` |
 | `INDUSTRY_VERSION` | `'industry-1'` | `lib/data/industry/series.js` |
 
@@ -349,24 +349,32 @@ Prior = {
   dow: number[7],                  // pooled median of dow indexes, renormalized to mean 1
   season: number[12] | null,       // only when >= K_ANON restaurants in the cell have a season
   hours: number[7][24] | null,     // per weekday, pooled median shares, each row renormalized to sum 1
+  through: 'YYYY-MM',              // the last month any pattern behind it covers (point in time)
   simulated?: true
 }
-PRIOR_STRENGTH = 4        // weeks of the room's own same-weekday history that weigh as much as the prior
-PRIOR_LEVEL_DAYS = 28     // days of the room's own data that set its level
+PRIOR_STRENGTH = 0.25     // weeks of the room's own same-weekday history that weigh as much as the prior
+PRIOR_LEVEL_DAYS = 56     // days of the room's own data that set its level
+PRIOR_LEVEL_ALPHA = 0.1   // the level is an EWMA: each newer known day moves it by this share
+LADDER_GROUPS = 6         // groups at a finer cohort level that weigh as much as the coarser level
 PRIOR_MIN_DAYS = 7        // known days before the prior forecasts at all
 YOUNG_FROM = 42           // days of history before the young-room check can run
 // young rooms: YOUNG_FROM <= days < TUNING.minHistory + 60 (pickModels' own floor)
 
 fitPrior(rows: PoolPattern[], { cohort: string, level, minRestaurants = 5, minGroups = 3 }) -> Prior | null
   // rows: one cohort cell, already chosen by the caller. null below the minimums.
+knownAt(prior: Prior, D, o: number) -> boolean
+  // the point-in-time rule: true only when prior.through is a month before D[o]'s month.
+  // One rule for the whole prior, in the young-room check and live. A prior without `through` is never known.
 blendDow(prior: Prior, D, o: number) -> number[7]
   // per weekday: (n_wd * own_wd + PRIOR_STRENGTH * prior.dow[wd]) / (n_wd + PRIOR_STRENGTH),
   // own_wd from the room's known days <= o only (n_wd = known same-weekday days, capped at 8). Mean 1.
 priorDay(D, o: number, t: number, prior: Prior | null) -> number | null
-  // level = mean over the last PRIOR_LEVEL_DAYS known, non-skip days <= o of v / (dow[wd] * season[month])
-  // forecast = level * dow[D[t].wd] * season[month of D[t].iso] (season 1 when null)
-  // null when prior is null or fewer than PRIOR_MIN_DAYS known days <= o. Reads nothing after o.
-priorMethod(prior: Prior | null) -> { label: 'Restaurants like yours: weekday and season shape', fn: (D, o, t) => number | null }
+  // dow = blendDow(prior, D, o); z = v / dow[wd] over the last PRIOR_LEVEL_DAYS known, non-skip days <= o
+  // level = mean of the oldest PRIOR_MIN_DAYS z, then an EWMA (PRIOR_LEVEL_ALPHA) over the newer ones
+  // forecast = level * dow[D[t].wd]. The pooled season is kept in the prior but no day forecast uses it.
+  // null when prior is null, not knownAt(prior, D, o), or fewer than PRIOR_MIN_DAYS known days <= o.
+  // Reads nothing after o.
+priorMethod(prior: Prior | null) -> { label: 'Restaurants like yours: weekday shape', fn: (D, o, t) => number | null }
   // the same shape as a METHODS entry, for the wiring step's walk and solo use. Never put in METHODS.
 priorShape(prior: Prior | null, wd: number) -> { shares: Map<number, number>, from: 'network' } | null
   // the hourly fallback when engine.shapeFor() returns null (manual rooms). Same `shares` Map shape as shapeFor.
@@ -376,15 +384,28 @@ pickPrior(series, { prior, signals = {} }) -> {
   uses?: { day: 'v1' | 'prior' }
 }
   // Young rooms only. Walks V1 at h=1 (engine.walk) over the available days and scores rows
-  // { t, actual, v1, prior } with select.choose(rows, ['v1','prior']) after splitting by unique t
+  // { t, actual, v1, prior } on the days both can forecast (a day the prior cannot forecast, e.g.
+  // not knownAt yet, is scored for neither) with select.choose(rows, ['v1','prior']) after splitting by unique t
   // exactly as select.js split() does (half 0 before the median t; quarters 0/1 within half 0).
   // choose's own rules apply unchanged (MARGIN 5%, both quarters, holds up on half 1, n >= 10 per half).
   // Outside the young range: { ready:false, why }.
 priorStatus({ prior, have: { restaurants, groups }, need }) -> { on: boolean, say: string }
   // e.g. 'Off: 3 of 20 restaurants like yours so far.' Never says 'on' for a simulated prior.
 priorFact(status) -> Fact     // id 'forecast:network', topic 'track', go 'how'
-PRIOR_TRAINER: Trainer        // section 6.1
+shrinkLadder(fits: Prior[]) -> Prior
+  // fits finest first (cell, format_size, format, whichever qualify). Each key's dow and hours are
+  // pulled down the ladder: coarsest first, each finer level weighted groups / (groups + LADDER_GROUPS).
+PRIOR_TRAINER: Trainer        // section 6.1; fits every key through the whole ladder, then shrinkLadder
 ```
+
+**Serving the prior (open).** Under `knownAt`, a prior refitted from this
+month's pool is not known on any day of this month, and a young room's scored
+days all fall in or before it. So `server/network-layer.ts` `priorFor()`,
+which refits from the current pool, never has the young-room check pick the
+prior, and every young room keeps V1. Serving it needs a prior frozen from
+patterns that end before the room's first scored days (for example, keep the
+promoted prior at each month end). That is stored state: a design decision for
+the server, and possibly a migration, which needs Ramidu's go-ahead.
 
 **Wiring contract for the prior** (done by `wire`, listed so `models` can test
 against it): `pickModels` adds `row.prior = priorDay(D, row.t - h, row.t, prior)`
@@ -403,14 +424,19 @@ room ranker's approved / set aside). Outcome fields (`ending`, `measured`,
 the decision).
 
 ```
-NET_FEATURES = [ ...RANKER_TOPICS.map(t => `topic:${t}`), ...RANKER_KINDS.map(k => `kind:${k}`),
-                 ...Object.keys(FORMATS).map(f => `format:${f}`), 'size', 'size:missing', 'est', 'est:missing', 'bias' ]
-  // topic from the record's lever via CONSULTANTS; size = bandIndex / 3; est = clipped share like ranker.js
+NET_FEATURES = [ ...topic x kind cells `topic:${t}|kind:${k}`, ...topic x format cells `topic:${t}|format:${f}`, 'bias' ]
+  // indicators only; topic from the record's lever via CONSULTANTS. No size and no `est`: in the pooled
+  // form only a tested call carries an estimate, so `est` (or its absence) would give the label away.
 NET_MIN = { restaurants: 20, groups: 5, rows: 200 }      // before any fit
-NET_FIT = { iterations: 400, rate: 0.5, l2: 0.05 }       // same as ranker.js
-toNetworkExample(example: { topic, kind, est }, situation) -> NetExample   // a room's moveExample() row + situationOf(d)
-recordExample(record) -> NetExample & { label: 0|1 } | null                // a pooled record; null when open or private lever
-trainNetworkRanker(rows: NetExample[]) -> { version: 'net-ranker-1', weights, mean, sd, n }
+NET_FIT = { minCells: 3, fallback: 20, minStrength: 1, minSpread: 1e-4 }
+  // empirical-Bayes shrinkage (beta-binomial, method of moments): how strongly a thin cell's rate is
+  // pulled toward its parent (lever x kind -> lever -> all calls; lever x format -> lever)
+toNetworkExample(example: { topic, kind }, situation) -> NetExample   // a room's moveExample() row + situationOf(d)
+recordExample(record) -> NetExample & { label: 0|1 } | null           // a pooled record; null when open or private lever
+trainNetworkRanker(rows: NetExample[], { cellOk }) -> { version: 'net-ranker-2', weights, mean, sd, n }
+  // score = logit(rate[lever,kind]) + logit(rate[lever,format]) - logit(rate[lever]), written as weights.
+  // cellOk(kind, key): the trainer's per-cell floor; rankerTrainer.fit passes one of max(3, K_ANON)
+  // restaurants and groups, and a cell below it keeps its parent's rate.
 scoreNetwork(model, ex) -> number      // 0.5 on version or length mismatch
 leverRateScore(trainRows) -> (ex) => number   // the rules baseline on pooled data: the lever+kind tested rate in training rows (Laplace)
 evaluateNetworkRanker(pool: PoolRecords[]) -> {
@@ -634,7 +660,8 @@ promote.js
   HOLDOUT_SHARE = 0.3
   decide(trainer, evalResult, currentResult) -> { decision: 'promote' | 'keep', reason }
     // promote only if: pool met NETWORK and trainer.min; heldOut meets PROMOTE_MIN; candidate beats the
-    // baseline by PROMOTE_MARGIN (relative, in the trainer's direction); and, when a current model exists,
+    // baseline by PROMOTE_MARGIN (relative, in the trainer's direction; a trainer with a coin-flip value,
+    // `chance` 0.5 for the ranker's AUC, is measured against max(baseline, chance), see beats()); and, when a current model exists,
     // beats the current on the same held-out units by PROMOTE_MARGIN; and trainer.shareable(model).
     // Anything else: keep, with the first failed rule as the reason in plain words.
   shouldRollback(trainer, currentResult, baselineResult) -> boolean
@@ -898,3 +925,14 @@ sign test at `CHANCE_ALPHA` 0.05. Groups are the unit because sister
 restaurants move together. In practice a model needs five or more held-out
 groups, all or nearly all won. On seeded noise networks this keeps a noise
 model out on all but a rare seed; it is a statistical floor, not a guarantee.
+
+## Addendum: a baseline below a coin (added after review)
+
+`beats()` compares in relative terms, and AUC is symmetric around 0.5, so a
+lever-rate baseline below 0.5 on the held-out groups made the bar easy: on
+one Simulated seed a candidate at 0.517 passed a baseline of 0.459 (0.459 x
+1.05 = 0.482) while being no better than a coin on those calls. A trainer now
+names its metric's coin-flip value (`chance`, 0.5 on the ranker trainer), and
+`beats()` measures against the stronger of the baseline and that value, in
+promotion, head to head and rollback alike. A trainer without `chance` (the
+prior's shape error) is unchanged.

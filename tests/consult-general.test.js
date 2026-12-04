@@ -51,6 +51,9 @@ function talk(d = oak, ctx = {}) {
   return { say, get thread() { return thread; }, set thread(t) { thread = t; }, log };
 }
 
+/** The questions a conversation put to the person, each once, in order (not the plan's own "tell me once it is done"). */
+const askedIn = (log) => log.filter((x) => x.ask && !String(x.ask.id).startsWith('_')).map((x) => x.ask.id).filter((id, i, a) => a.indexOf(id) === i);
+
 /** The model's own top move per lever, for checking stakes against one source. */
 const cand = (d, id) => d.candidates.find((c) => c.id === id);
 
@@ -92,13 +95,14 @@ describe('diagnose: the whole room first, where the money is', () => {
     expect(dx.findings.map((f) => f.id)).not.toContain('week');
   });
   it('names both figures when the area’s own check opens with a different one (graded: $172 then $296 with no reason)', () => {
-    // The purchasing consultant opens with what the price rises cost; the triage figure is the part it can win back.
+    // The purchasing consultant opens with what supplier prices added (the Supplier prices page's figure, by the week); the triage figure is the part it can win back.
     const own = purchasing.diagnose(oak, { facts: oakFacts }).lead.stake.value;
+    expect(own).toBeCloseTo(oak.inv.priceLeg / 4, 6);
     expect(Math.round(own)).not.toBe(Math.round(cand(oak, 'vendor').value));
-    expect(dx.lead.detail).toContain(`The price rises cost you about $${Math.round(own)} a week. About $172 of that is what I think you can win back.`);
+    expect(dx.lead.detail).toContain(`Altogether, supplier prices added about $${Math.round(own)} a week. About $172 of that is what I think you can win back.`);
     const opt = general.options(oak, ctx, {}).find((o) => o.id === 'area:purchasing');
     expect(opt.say).toContain(`about $${Math.round(own)} a week. About $172 of that is what I think you can win back.`);
-    expect(ctx.facts.find((f) => f.id === 'restaurant:gaps').text).toMatch(/supplier prices, its check opens at about \$\d+ a week \(from your records\), and the move I think you can win back is about \$172 a week/);
+    expect(ctx.facts.find((f) => f.id === 'restaurant:gaps').text).toMatch(/supplier prices: supplier prices added about \$\d+ a week in all \(from your records\), and the move I think you can win back is about \$172 a week/);
   });
   it('says every move in plain words, never a POS term (graded: "post-send voids")', () => {
     const texts = [...dx.findings.flatMap((f) => [f.title, f.say, f.detail]), ...general.options(oak, ctx, {}).flatMap((o) => [o.title, o.say, o.proves, o.risk.why]), ...general.facts(oak, { facts: oakFacts }).flatMap((f) => [f.text, f.say, f.todo])].filter(Boolean).join(' ');
@@ -270,24 +274,28 @@ describe('a conversation about the whole restaurant, start to finish, with no AI
     expect(c.thread.asked).toEqual(['goal', 'worry', 'hours']);
     // Before the handoff, both figures are named for what they measure (graded A).
     const own = Math.round(purchasing.diagnose(oak, { facts: oakFacts }).lead.stake.value);
-    expect(t4.detail).toContain(`The price rises cost you about $${own} a week. About $172 of that is what I think you can win back.`);
+    // The whole is the Supplier prices page's own figure, by the week; the part is the model's move.
+    expect(own).toBe(Math.round(oak.inv.priceLeg / 4));
+    expect(t4.detail).toContain(`Altogether, supplier prices added about $${own} a week. About $172 of that is what I think you can win back.`);
     // Picking it hands over to the purchasing consultant, keeping what was said.
     const t5 = c.say('your pick');
     expect(t5.handoff).toEqual({ from: 'restaurant', area: 'purchasing', name: 'supplier prices', option: 'area:purchasing' });
     expect(t5.area).toBe('purchasing');
-    expect(t5.say).toMatch(/^Salmon fillet from Bay Fish Co\. went up 20%/);
+    // Straight to the choices, the spoken line is the sentence with the stake's figure; the rest of the lead opens the detail.
+    expect(t5.say).toMatch(new RegExp(`^Altogether, supplier prices added about \\$${own} a week\\. I would `));
     // The figure the purchasing consultant opens with is the one the triage already named.
-    expect(t5.say).toContain(`about $${own} a week`);
-    expect(t5.ask.id).toBe('contract');
+    expect(Math.round(t5.stake.value)).toBe(own);
+    expect(t5.stake.claim).toBe('obs');
+    expect(t5.detail).toMatch(/^Salmon fillet from Bay Fish Co\. went up 20%\. The weekly figure counts every price change on your invoices, the same as Supplier prices shows for 28 days\./);
+    // Three questions were already asked, so it asks none: straight to the choices.
+    expect(t5.ask).toBeUndefined();
+    expect(t5.stage).toBe('options');
     expect(c.thread.area).toBe('purchasing');
     expect(c.thread.from).toBe('restaurant');
     expect(c.thread.told.map((x) => x.id)).toEqual(['goal', 'worry', 'hours']);
     expect(readThread(JSON.parse(JSON.stringify(c.thread)))).toEqual(c.thread);
+    expect(askedIn(c.log).length).toBeLessThanOrEqual(3);
     // And that consultant carries on to the email the person sends.
-    c.say({ answer: 'locked' });
-    c.say({ answer: 'no' });
-    const t8 = c.say({ answer: 'no' });
-    expect(t8.stage).toBe('options');
     const t9 = c.say('your pick');
     expect(t9.stage).toBe('plan');
     expect(t9.act.kind).toBe('email');
@@ -356,6 +364,23 @@ describe('a conversation about the whole restaurant, start to finish, with no AI
     expect(general.followUp(fixed, {}, {}, chosen).check.status).toBe('worked');
     const worse = { ...oak, candidates: oak.candidates.map((x) => (x.id === 'vendor' ? { ...x, value: x.value * 2 } : x)) };
     expect(general.followUp(worse, {}, {}, chosen).check.status).toBe('worse');
+  });
+
+  it('never more than three questions in all: the consultant it hands to asks only what is left', () => {
+    // Short on time: the triage asks two (goal, worry), so supplier prices may ask one more.
+    const c = talk();
+    c.say('Where should I start?');
+    c.say({ answer: 'time' });
+    const o = c.say({ answer: 'costs' });
+    expect(o.stage).toBe('options');
+    expect(c.thread.asked).toEqual(['goal', 'worry']);
+    const h = c.say({ pick: 'area:purchasing' });
+    expect(h.handoff?.area).toBe('purchasing');
+    expect(h.ask.id).toBe('contract');
+    const after = c.say({ answer: 'free' });
+    expect(after.ask).toBeUndefined();
+    expect(after.stage).toBe('options');
+    expect(askedIn(c.log)).toEqual(['goal', 'worry', 'contract']);
   });
 
   it('the notebook answers a question it already knows', () => {

@@ -20,11 +20,12 @@
 import { NETWORK } from '../lib/ai/casebook.js';
 import { benchmark, shownCount } from '../lib/ai/benchmarks.js';
 import { NET_MIN, RANKER_TRAINER, rankerTrainer } from '../lib/ai/network-ranker.js';
+import { networkPick } from '../lib/ai/room-moves.js';
 import { K_ANON, buildPattern, cohortOf, regionOf, shareablePattern } from '../lib/ai/patterns.js';
 import { trainStep } from '../lib/ai/train/promote.js';
 import { currentModel, registrySummary } from '../lib/ai/train/registry.js';
 import { PRIOR_TRAINER, priorStatus } from '../lib/data/forecast/network-prior.js';
-import { SERIES, entriesToPoints, eventSeriesFor, industryNeeds, keepLastFeed, mergePoints, wageSeriesFor } from '../lib/data/industry/index.js';
+import { FOOD_CATEGORIES, SERIES, entriesToPoints, eventSeriesFor, industryNeeds, keepLastFeed, mergePoints, wageSeriesFor } from '../lib/data/industry/index.js';
 import { and, desc, eq } from 'drizzle-orm';
 import { loadDataset } from './dataset';
 import { localDay } from '../lib/data/page/today.js';
@@ -332,16 +333,21 @@ export async function benchmarksFor(store: NetworkStore, orgId: string, own: Pat
 
 /**
  * The network layer's parts for one real group's room, as Sous reads them
- * (lib/ai/sous.js networkFacts): `prior` (the forecast prior's state, a plain
- * sentence from coarse counts), `benchmarks` (bands only, off below the
- * floors) and `industry` (fed or entered points and what is missing). Never
- * params or another group's value. A room still holding the sample's days
- * (made from the template) gets no benchmark. Each part is left out on error.
+ * (lib/ai/sous.js networkFacts): `sharing` (the group's choice), `pattern`
+ * (the room's own pattern, only while the group shares), `prior` (the forecast
+ * prior's state, a plain sentence from coarse counts), `benchmarks` (bands
+ * only, off below the floors) and `industry` (fed or entered points, what is
+ * missing, and each supplier category's rise from the room's own invoices).
+ * Never params or another group's value. A room still holding the sample's
+ * days (made from the template) gets no benchmark or pattern. Each part is
+ * left out on error.
  */
 export async function layerFor(db: Db, orgId: string, d: unknown, { now = new Date(), store = snapshotStore(db) }: { now?: Date; store?: NetworkStore } = {}) {
   const dd = (d ?? {}) as { id?: string; room?: { tz?: string; fromToast?: unknown; ownBase?: unknown; profile?: { state?: string; city?: string } } };
   const room = dd.room ?? null;
   const out: Record<string, unknown> = {};
+  const on = await store.pooling(orgId).catch(() => undefined);
+  if (typeof on === 'boolean') out.sharing = on;
   const p = await priorFor(store, orgId, d).catch(() => null);
   if (p) out.prior = p.status;
   if (dd.id && room) {
@@ -350,10 +356,125 @@ export async function layerFor(db: Db, orgId: string, d: unknown, { now = new Da
     const { loadSeries } = await import('./forecast');
     const series = await loadSeries(db, orgId, dd.id, room, now).catch(() => null);
     const own = series && (series as { source?: string }).source !== 'sample' ? ownPattern(d, series, today).pattern : null;
+    // The room's own pattern, said only while the group shares (it is what pools, behind the owner's yes).
+    if (on === true && own) out.pattern = { pattern: own };
     out.benchmarks = await benchmarksFor(store, orgId, own).catch(() => undefined);
-    out.industry = await industryFor(db, orgId, room, { today, store }).catch(() => undefined);
+    const supplier = supplierRises(d, today);
+    const ind = await industryFor(db, orgId, room, { today, store, categories: invoiceCategories(d) }).catch(() => undefined);
+    out.industry = ind ? { ...ind, supplier } : undefined;
   }
   return Object.fromEntries(Object.entries(out).filter(([, v]) => v !== undefined));
+}
+
+/**
+ * Everything the network gives one room's Sous and moves on the server: the
+ * promoted network ranking for brainRank() / roomMoves() (`ranker`, null
+ * unless a ranking is promoted and servable, refitted on other groups only)
+ * and the parts networkFacts() reads (`network`: layerFor() plus the ranking
+ * gate's report for this room). A sample group gets neither, so its facts and
+ * order are exactly what they were. The browser preview never calls this.
+ */
+export async function networkContext(db: Db, orgId: string, d: unknown, saved: Record<string, unknown> = {}, { sample = false, now = new Date(), store = snapshotStore(db) }: { sample?: boolean; now?: Date; store?: NetworkStore } = {}) {
+  if (sample) return { ranker: null, network: null };
+  const [ranker, layer] = await Promise.all([
+    rankerFor(store, orgId).catch(() => null),
+    layerFor(db, orgId, d, { now, store }).catch(() => ({})),
+  ]);
+  const report = ranker ? networkPick(d, saved, ranker) : null;
+  return { ranker: ranker ?? null, network: { ...layer, ...(report ? { ranker: report } : {}) } as Record<string, unknown> };
+}
+
+/* ------------------------------------------------------------------ a room's invoices against the food indexes */
+
+/**
+ * Invoice item words to the industry food categories (FOOD_CATEGORIES). A
+ * word list, not a figure: an item that matches none has no category and is
+ * never guessed. Alcohol is left out (the beverage index is not confirmed to
+ * cover it), and so is anything that is not food. Checked in this order.
+ */
+const CATEGORY_WORDS: [string, RegExp][] = [
+  ['eggs', /\beggs?\b/],
+  ['seafood', /\b(salmon|cod|shrimp|prawns?|tuna|halibut|scallops?|oysters?|clams?|mussels?|crab|lobster|fish|squid|calamari|trout|snapper|tilapia|anchov\w*|sardines?|sea bass)\b/],
+  ['poultry', /\b(chicken|turkey|duck|poultry|quail)\b/],
+  ['pork', /\b(pork|bacon|pancetta|ham|prosciutto|guanciale|chorizo)\b/],
+  ['beef', /\b(beef|ribeye|rib eye|chuck|brisket|sirloin|short rib|steak|strip loin|ground round)\b/],
+  ['fats_oils', /\b(oil|evoo|shortening|lard)\b/],
+  ['dairy', /\b(butter|cream|milk|cheese|parmigiano|parmesan|mozzarella|ricotta|burrata|yogurt|cheddar|mascarpone)\b/],
+  ['grains_bakery', /\b(flour|rice|pasta|spaghetti|penne|linguine|rigatoni|noodles?|bread|buns?|rolls?|baguettes?|tortillas?|oats|cornmeal|arborio)\b/],
+  ['produce', /\b(lettuce|romaine|tomato(es)?|mushrooms?|lemons?|limes?|avocados?|potato(es)?|onions?|garlic|basil|parsley|cilantro|greens|spinach|kale|arugula|apples?|berries|carrots?|celery|peppers?|cucumbers?|oranges?|cabbage|herbs?)\b/],
+  ['beverages', /\b(coffee|tea|juice|soda|sparkling water)\b/],
+];
+const ALCOHOL = /\b(wine|beer|ipa|lager|ale|keg|bourbon|whiskey|whisky|vodka|gin|rum|tequila|mezcal|liqueur|vermouth|sake|cider|spirits?)\b/;
+
+/** The food category of one invoice item, or null when its name says nothing certain. */
+export function invoiceCategory(item: unknown): string | null {
+  const name = String(item ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  if (!name || ALCOHOL.test(name)) return null;
+  for (const [cat, re] of CATEGORY_WORDS) if (re.test(name) && (FOOD_CATEGORIES as readonly string[]).includes(cat)) return cat;
+  return null;
+}
+
+type InvRow = { item?: string; added?: boolean; lines?: number; p0?: number; p1?: number; q1?: number; priceLeg?: number };
+/**
+ * The room's own invoice rows that show a price move: both prices entered by
+ * the room. lib/data/apply.js applyInvoices keeps a sample row's typed `p0`
+ * when a hand-entered line matches it (only `p1` moves), so a sample row is
+ * never a comparison of the room's own prices, however many lines it has. An
+ * item the room entered first (`added`) keeps its first price as `p0` and
+ * gets `lines` > 1 from the second line on: that is the room's own move.
+ */
+function ownInvoiceRows(d: unknown): InvRow[] {
+  const dd = (d ?? {}) as { inputs?: { invoices?: unknown }; inv?: { invoices?: InvRow[] } };
+  if (!dd.inputs?.invoices) return [];
+  return (dd.inv?.invoices ?? []).filter((r) => r.added === true && (r.lines ?? 1) > 1 && Number(r.p0) > 0 && Number(r.q1) > 0 && Number.isFinite(r.priceLeg));
+}
+
+/** The food categories the room buys, from its own invoices only (a room on the sample's invoices buys nothing of its own yet). */
+export function invoiceCategories(d: unknown): string[] {
+  const seen = new Set<string>();
+  const dd = (d ?? {}) as { inputs?: { invoices?: unknown }; inv?: { invoices?: InvRow[] } };
+  if (!dd.inputs?.invoices) return [];
+  // Only lines the room entered: a new item (`added`) or one whose price it entered again (`lines` > 1), never a sample row.
+  for (const r of dd.inv?.invoices ?? []) { if (!r.added && !((r.lines ?? 1) > 1)) continue; const c = invoiceCategory(r.item); if (c) seen.add(c); }
+  return FOOD_CATEGORIES.filter((c: string) => seen.has(c));
+}
+
+const monthOf = (iso: string, days: number) => new Date(Date.parse(`${iso}T12:00:00Z`) + days * 864e5).toISOString().slice(0, 7);
+
+/**
+ * The months an index is read over for the two invoice periods (the 28 days
+ * before and the last 28 days, lib/data/purchasing-scan.js PERIOD): the month
+ * holding the middle of each. Null when both middles fall in one month (no
+ * change over the same months can be read then) or `today` is not a day.
+ */
+export function invoiceMonths(today: unknown): { from: string; to: string } | null {
+  if (typeof today !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(today) || !Number.isFinite(Date.parse(`${today}T12:00:00Z`))) return null;
+  const from = monthOf(today, -42), to = monthOf(today, -14);
+  return from === to ? null : { from, to };
+}
+
+/**
+ * Each category's supplier price change between the two invoice periods,
+ * from the model's own invoice figures: the category's price leg (lib/data/
+ * model.js invoiceStats, (p1 - p0) x q1 per line, summed) over what the same
+ * quantities cost at the earlier price (p0 x q1). For one line this is exactly
+ * the line's own `pct`. supplierRiseFact() then says it only next to a fresh
+ * index point for the same months. Empty for a room with no invoices of its own.
+ */
+export function supplierRises(d: unknown, today: unknown): { category: string; supplierPct: number; from: string; to: string }[] {
+  const months = invoiceMonths(today);
+  if (!months) return [];
+  const by = new Map<string, { leg: number; base: number }>();
+  for (const r of ownInvoiceRows(d)) {
+    const c = invoiceCategory(r.item);
+    if (!c) continue;
+    const t = by.get(c) ?? { leg: 0, base: 0 };
+    t.leg += Number(r.priceLeg);
+    t.base += Number(r.p0) * Number(r.q1);
+    by.set(c, t);
+  }
+  return FOOD_CATEGORIES.filter((c: string) => (by.get(c)?.base ?? 0) > 0)
+    .map((c: string) => ({ category: c, supplierPct: (by.get(c)!.leg / by.get(c)!.base) * 100, ...months }));
 }
 
 /** This room's own pattern (never pooled here: Mise's pass does that, behind consent). */
@@ -372,8 +493,8 @@ type Summary = ReturnType<typeof registrySummary> & { inUse?: boolean };
 /**
  * One model's state for an owner, in plain words: never the trainer's own
  * reason (it names internal baselines) and never an exact pool count. The
- * network ranking is trained but not yet wired into the order of moves, so it
- * never says it is in use.
+ * network ranking, once served, orders a room's moves only while its gate
+ * passes there, so it is said as ready, never as in use everywhere.
  */
 export function modelSay(model: ModelName, m: Summary | null) {
   if (!m) return 'Not trained yet.';
@@ -441,13 +562,13 @@ export async function runIndustry(db: Db, orgId: string, { now = new Date(), fet
  * each feed's state, and what is missing. Manual entries saved since the last
  * nightly pass are merged in here too. A sample group gets the empty form.
  */
-export async function industryFor(db: Db, orgId: string, room: { profile?: { state?: string; city?: string } } | null, { sample = false, today, store = snapshotStore(db) }: { sample?: boolean; today: string; store?: NetworkStore }) {
+export async function industryFor(db: Db, orgId: string, room: { profile?: { state?: string; city?: string } } | null, { sample = false, today, store = snapshotStore(db), categories = [] }: { sample?: boolean; today: string; store?: NetworkStore; categories?: string[] }) {
   const state = typeof room?.profile?.state === 'string' ? room.profile.state : null;
   const city = typeof room?.profile?.city === 'string' && room.profile.city ? room.profile.city : null;
   if (sample) return { sample: true, state, city, today, points: [] as IndustryPoint[], statuses: [] as IndustryFeedStatus[], needs: [] as unknown[], at: null, why: 'Sample data has no outside data.' };
   const kept = await store.getIndustry(orgId);
   const points = mergePoints((kept?.points ?? []).filter((p) => p.from === 'feed'), entriesToPoints(await manualEntries(db, orgId))) as IndustryPoint[];
-  // Which food categories a room buys is not mapped to the price indexes yet, so only the wage is asked for here.
-  const needs = (industryNeeds as (...a: any[]) => unknown[])(points, { state, city, categories: [], today });
+  // The food indexes are asked for only for categories the caller mapped from the room's own invoices (invoiceCategories()).
+  const needs = (industryNeeds as (...a: any[]) => unknown[])(points, { state, city, categories, today });
   return { sample: false, state, city, today, points, statuses: kept?.statuses ?? [], needs, at: kept?.at ?? null };
 }

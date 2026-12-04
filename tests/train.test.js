@@ -7,8 +7,9 @@ import { describe, expect, test } from 'vitest';
 import { buildDataset, countUnits, fnv1a32, recordOk, splitByGroup } from '../lib/ai/train/dataset.js';
 import { evaluateCandidate, evaluateCurrent } from '../lib/ai/train/evaluate.js';
 import { REGISTRY_MAX, REGISTRY_VERSION, addRecord, currentModel, emptyRegistry, registrySummary } from '../lib/ai/train/registry.js';
-import { HOLDOUT_SHARE, PROMOTE_MARGIN, PROMOTE_MIN, beyondChance, decide, rollback, shouldRollback, trainStep } from '../lib/ai/train/promote.js';
+import { HOLDOUT_SHARE, PROMOTE_MARGIN, PROMOTE_MIN, beats, beyondChance, decide, rollback, shouldRollback, trainStep } from '../lib/ai/train/promote.js';
 import { syntheticNetwork } from './helpers/synthetic-network.js';
+import { rankerTrainer } from '../lib/ai/network-ranker.js';
 
 const NOW = '2026-12-03T12:00:00.000Z';
 const validate = (p) => p && typeof p === 'object' && p.v === 'pattern-1' && Array.isArray(p.dow) && p.dow.length === 7;
@@ -328,6 +329,23 @@ describe('promote or keep', () => {
     const small = trainStep(t, syntheticNetwork({ seed: 2, restaurants: 12, groups: 4 }), null, { now: NOW, validate });
     expect(small.record.decision).toBe('keep');
     expect(small.registry.params).toEqual({});
+  });
+
+  test('a baseline worse than a coin does not lower the bar: the ranker is measured against max(baseline, 0.5)', () => {
+    // The seed-20 case from the review: lever rates 0.459 on held-out groups, candidate 0.517.
+    // 0.517 beats 0.459 x 1.05 = 0.482, but it does not beat a coin by the margin (0.525).
+    const real = rankerTrainer();
+    expect(real.chance).toBe(0.5);
+    expect(beats(real, 0.517, 0.459)).toBe(false);
+    expect(beats(real, 0.53, 0.459)).toBe(true);
+    expect(beats(real, 0.70, 0.62)).toBe(beats({ better: 'higher' }, 0.70, 0.62));
+    const higher = { ...rankTrainer(), chance: 0.5, min: { restaurants: 5, groups: 3 } };
+    const low = { name: 'lever rates', value: 0.459, n: 100 };
+    expect(decide(higher, evalOf({ baseline: low, candidate: { value: 0.517, n: 100 } }), null).decision).toBe('keep');
+    // rollback: a model in use at a coin's value no longer counts as beating a baseline below it
+    expect(shouldRollback(higher, { value: 0.49 }, { value: 0.45 })).toBe(true);
+    // a trainer without a chance value is unchanged
+    expect(beats({ better: 'lower' }, 0.1, 0.2)).toBe(true);
   });
 
   test('keep within the margin, both directions', () => {

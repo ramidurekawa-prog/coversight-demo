@@ -129,8 +129,14 @@ never with it, and only when `pickNetworkRanker()` says it ordered this
 room's own answered calls better: from 15 answered calls against the rules,
 from 55 on the newest 30% against the better of the rules and the room's own
 ranking. Urgent moves never move. With none passed the order is exactly as
-before. Sous's server context (`server/ai/sous.ts`) passes the promoted one for a real
-group (`rankerFor()`); the browser preview and Mise's nightly pass do not yet.
+before. Every server caller passes the same promoted one for a real group
+(`rankerFor()`, refitted on other groups, never for a sample): Sous's context
+and nightly watch (`server/ai/sous.ts`, the call log included) and Mise's pass
+(`server/ai/mise.ts`), through `roomMoves(d, saved, { network })`. The gate's
+own report for the room (`networkPick()` in `lib/ai/room-moves.js`, the same
+`pickNetworkRanker()` call brainRank makes) becomes Sous's and Mise's ranking
+fact once the room has 15 answered calls. The browser preview passes none, so
+its order is what it was.
 
 **The training registry** (`lib/ai/train/`, the `train` job). One registry
 per model (`prior`, `ranker`): each nightly attempt is a record (trained on,

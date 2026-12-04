@@ -13,8 +13,8 @@ import { evidenceFact, evidenceFor } from '../../lib/ai/evidence.js';
 import { evaluateRanker, rankerFact } from '../../lib/ai/ranker.js';
 import { signalFact, signalStats } from '../../lib/ai/signals.js';
 import { mise } from '../../lib/ai/mise.js';
-import { roomMoves } from '../../lib/ai/room-moves.js';
-import { numbersOk, sousHash, sousSheet } from '../../lib/ai/sous.js';
+import { networkPick, roomMoves } from '../../lib/ai/room-moves.js';
+import { networkFacts, numbersOk, sousHash, sousSheet } from '../../lib/ai/sous.js';
 import { understandingFacts } from '../../lib/ai/understanding.js';
 import { deriveGroup, deriveRoom, money } from '../../lib/data/model.js';
 import { loadActions } from '../actions';
@@ -25,7 +25,7 @@ import { auditLog, snapshots, testWindows } from '../db/schema';
 import { InputError } from '../org';
 import type { Viewer } from '../session';
 import { networkFor, ownsData, sharePattern, shareRoom, sharing } from '../network';
-import { ownPattern, snapshotStore } from '../network-layer';
+import { ownPattern, rankerFor, snapshotStore } from '../network-layer';
 import { loadSeries } from '../forecast';
 import { localDay } from '../../lib/data/page/today.js';
 import { notify } from '../notify';
@@ -81,7 +81,9 @@ async function build(db: Db, v: V, roomId: string, loaded: Loaded, now: Date) {
   const net = await networkFor(db, v.orgId, d, { sample, now });
   const book = casebook(d, { ...(sample ? { today: loaded.ds.now?.iso } : { windows: wins }), rooms, levels: saved.autonomy as Record<string, number> | undefined, playbook: net.playbook });
   const mine = tasks.filter((t) => t.roomId === roomId);
-  const m = mise(d, { book, group, tasks: mine, notes: saved['sous.notes'] as unknown[], mem: saved.sous as Record<string, unknown>, moves: roomMoves(d, saved, { windows: wins, tasks: mine, now: now.getTime() }) });
+  // The promoted network ranking, the same one Sous passes (real groups only, refitted on other groups; brainRank's gate decides).
+  const ranker = sample ? null : await rankerFor(snapshotStore(db), v.orgId).catch(() => null);
+  const m = mise(d, { book, group, tasks: mine, notes: saved['sous.notes'] as unknown[], mem: saved.sous as Record<string, unknown>, moves: roomMoves(d, saved, { windows: wins, tasks: mine, now: now.getTime(), network: ranker ? { ranker } : null }) });
   // What the room's taps taught it, whether approved changes show in the data, and which ranking is in use
   // (docs/BRAIN.md). Counts from the saved logs only; the tap log itself never leaves the room.
   const signals = (Array.isArray(saved['brain.signals']) ? saved['brain.signals'] : []) as unknown[];
@@ -91,7 +93,11 @@ async function build(db: Db, v: V, roomId: string, loaded: Loaded, now: Date) {
     evidenceFact(evidenceFor(mine, roomId, { room: d.room }), name),
     signals.length ? rankerFact(evaluateRanker(rankerExamples(d, { signals, calls: saved['sous.calls'] as unknown[] }))) : null,
   ].filter(Boolean) as Fact[];
-  return { d, m, book, sample, net, tasks: mine, facts: [...records(m, book, name), ...brain] };
+  // What the network says about this room (benchmarks, the forecast head start, the ranking's gate, industry data), each
+  // silent below its floor, so a sample group or an empty network reads, and hashes, exactly as before.
+  const report = ranker ? networkPick(d, saved, ranker) : null;
+  const layer = sample ? [] : networkFacts({ ...net, ...(report ? { ranker: report } : {}) }) as Fact[];
+  return { d, m, book, sample, net, tasks: mine, facts: [...records(m, book, name), ...brain, ...layer] };
 }
 
 async function load(db: Db, v: V) {

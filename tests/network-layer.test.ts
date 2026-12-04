@@ -10,19 +10,20 @@ import { join } from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 
-import { BENCH_MIN } from '../lib/ai/benchmarks.js';
+import { BANDS, BENCH_METRICS, BENCH_MIN } from '../lib/ai/benchmarks.js';
 import { brainRank } from '../lib/ai/brain.js';
 import { NETWORK } from '../lib/ai/casebook.js';
 import { MIN_LOCATIONS } from '../lib/ai/network.js';
-import { DEFAULT_K_ANON as RANKER_K_ANON, NET_RANKER_VERSION, rankerTrainer, trainNetworkRanker } from '../lib/ai/network-ranker.js';
+import { DEFAULT_K_ANON as RANKER_K_ANON, NET_RANKER_VERSION, RANKER_TRAINER, rankerTrainer, trainNetworkRanker } from '../lib/ai/network-ranker.js';
 import { INDEX_MAX, K_ANON, PATTERN_VERSION, REGIONS, regionOf, shareablePattern } from '../lib/ai/patterns.js';
-import { networkFacts, numbersOk } from '../lib/ai/sous.js';
+import { networkPick, roomMoves } from '../lib/ai/room-moves.js';
+import { networkFacts, numbersOk, sousFacts } from '../lib/ai/sous.js';
 import { REGISTRY_VERSION } from '../lib/ai/train/registry.js';
 import { trainStep } from '../lib/ai/train/promote.js';
 import { applyInputs } from '../lib/data/apply.js';
 import { forecast } from '../lib/data/forecast/engine.js';
 import { covercastRoom, PRIOR_HOOKS } from '../lib/data/forecast/index.js';
-import { DEFAULT_K_ANON as PRIOR_K_ANON, DEFAULT_NEED, DEFAULT_REGIONS, PRIOR_TRAINER, PRIOR_VERSION, fitPrior } from '../lib/data/forecast/network-prior.js';
+import { DEFAULT_K_ANON as PRIOR_K_ANON, DEFAULT_NEED, DEFAULT_REGIONS, PRIOR_TRAINER, PRIOR_VERSION, fitPrior, priorStatus } from '../lib/data/forecast/network-prior.js';
 import { pickModels } from '../lib/data/forecast/select.js';
 import { seriesFromSample } from '../lib/data/forecast/series.js';
 import { INDUSTRY_VERSION } from '../lib/data/industry/series.js';
@@ -35,8 +36,11 @@ import { setDb, type Db } from '../server/db/client';
 import { actions, jobRuns, memberships, orgs, snapshots, users } from '../server/db/schema';
 import { forgetPool, INDUSTRY_KIND, loadPatternPool, POOLED_KINDS, withdraw } from '../server/network';
 import {
-  benchmarksFor, isPooledKind, memoryStore, modelSay, priorFor, rankerFor, runTraining, servable, shownSummary, snapshotStore, TRAINERS, type NetworkStore, type PoolPattern,
+  benchmarksFor, forgetRefits, invoiceCategories, invoiceCategory, invoiceMonths, isPooledKind, memoryStore, modelSay, networkContext, offBenchmark, priorFor, rankerFor, runTraining, servable, shownSummary, snapshotStore, supplierRises, TRAINERS, type NetworkStore, type PoolPattern,
 } from '../server/network-layer';
+import { loadMise, thinkMise } from '../server/ai/mise';
+import { loadSous, runSous } from '../server/ai/sous';
+import { commitInput, createSampleOrg } from '../server/org';
 import { viewerFor } from '../server/session';
 import { createOwnOrg } from '../server/team';
 import { freshDb } from './helpers/db';
@@ -70,7 +74,7 @@ describe('section 1: one owner per constant', () => {
     expect(K_ANON).toEqual({ restaurants: 5, groups: 3 });
     expect(BENCH_MIN).toEqual({ restaurants: 10, groups: 3 });
     expect(PRIOR_VERSION).toBe('prior-1');
-    expect(NET_RANKER_VERSION).toBe('net-ranker-1');
+    expect(NET_RANKER_VERSION).toBe('net-ranker-2');
     expect(REGISTRY_VERSION).toBe('registry-1');
     expect(INDUSTRY_VERSION).toBe('industry-1');
     expect(INDEX_MAX).toBe(5);
@@ -448,25 +452,258 @@ describe('with no network the forecast and the move order are unchanged', () => 
 /* ------------------------------------------------------------------ Sous facts, the action key, the importer */
 
 describe('Sous facts from the network layer', () => {
-  it('none unless passed, each with say and todo, every figure its own', () => {
+  const sayOk = (facts: any[]) => {
+    for (const f of facts) {
+      expect(typeof f.say, f.id).toBe('string');
+      expect(f.say.length, f.id).toBeGreaterThan(0);
+      expect(typeof f.todo, f.id).toBe('string');
+      expect(numbersOk(f.say, `${f.text} ${f.say}`), f.id).toBe(true);
+      expect(`${f.text} ${f.say} ${f.todo}`, f.id).not.toMatch(/—/);
+    }
+  };
+
+  it('none unless passed, and each part is silent below its floor', () => {
     expect(networkFacts(undefined)).toEqual([]);
     expect(networkFacts({ sharing: false, playbook: {} })).toEqual([]);
-    const facts = networkFacts({
-      sharing: false,
-      pattern: { pattern: fixturePattern(0) },
-      prior: { on: false, say: 'Off: 4 of 20 restaurants like yours so far.' },
-      ranker: { n: 0, need: 15, holdout: 0, use: false, reason: 'No network ranking has been trained yet.' },
-      industry: { points: [], state: 'CA', city: 'Oakland', today: '2026-12-01', needs: [{ series: 'wage.floor.CA.oakland', label: 'Minimum wage, Oakland', needs: 'The current minimum wage for Oakland, CA, from the state or city labor office.' }] },
+    const below = networkFacts({
+      sharing: true,
+      pattern: { pattern: null, why: 'There is not enough history yet.' },
+      benchmarks: offBenchmark('Your restaurant needs a few weeks of history before it can be compared.'),
+      prior: { on: false, say: 'Off: fewer than 5 of 20 restaurants like yours so far.' },
+      ranker: { n: 3, need: 15, holdout: 0, use: false, reason: 'Not enough answered calls here yet: 3 of 15.' },
+      // No outside data on file: neither the wage ask nor the list of what is missing is said.
+      industry: { points: [], state: 'CA', city: 'Oakland', today: '2026-12-01', supplier: [{ category: 'seafood', supplierPct: 14, from: '2026-10', to: '2026-11' }], needs: [{ series: 'wage.floor.CA.oakland', label: 'Minimum wage, Oakland', needs: 'The current minimum wage for Oakland, CA, from the state or city labor office.' }] },
     });
-    expect(facts.map((f: any) => f.id)).toEqual(['network:pattern', 'forecast:network', 'learn:network-ranking', 'industry:wage', 'industry:needs']);
-    for (const f of facts as any[]) {
-      expect(typeof f.say).toBe('string');
-      expect(typeof f.todo).toBe('string');
-      expect(numbersOk(f.say, `${f.text} ${f.say}`)).toBe(true);
-      expect(`${f.text} ${f.say}`).not.toMatch(/—/);
+    expect(below).toEqual([]);
+  });
+
+  it('the one fact a yes adds below every floor is what the group shares', () => {
+    // An empty pool: the group's own pattern is passed only because its owner said yes (layerFor()).
+    const yes = networkFacts({ sharing: true, pattern: { pattern: fixturePattern(0) }, prior: { on: false }, ranker: null }) as any[];
+    expect(yes.map((f) => f.id)).toEqual(['network:pattern']);
+    expect(yes[0].say).toMatch(/^Your weekly rhythm is shared/);
+    sayOk(yes);
+  });
+
+  it('above each floor: the pattern, benchmarks, the forecast head start, the ranking and industry, each with say and todo', () => {
+    const facts = networkFacts({
+      sharing: true,
+      pattern: { pattern: fixturePattern(0) },
+      benchmarks: { on: true, simulated: false, rows: [{ k: BENCH_METRICS[0]!.k, label: BENCH_METRICS[0]!.label, own: 1, band: 2, bandLabel: BANDS[2], cohortN: 10 }] },
+      prior: priorStatus({ prior: { restaurants: 25 }, have: { restaurants: 25, groups: 6 } }),
+      ranker: { n: 20, need: 15, holdout: 20, use: true, reason: 'What restaurants like yours chose ordered your last 20 calls better than the simple rules.' },
+      // Made-up fixture points (not real index values or rates): a wage and the seafood index for the two invoice months.
+      industry: {
+        state: 'CA', city: 'Oakland', today: '2026-12-01',
+        points: [
+          { series: 'wage.floor.CA.oakland', period: '2026', value: 1, asOf: '2026-11-20', from: 'manual' },
+          { series: 'food.index.seafood', period: '2026-10', value: 100, asOf: '2026-11-20', from: 'manual' },
+          { series: 'food.index.seafood', period: '2026-11', value: 104, asOf: '2026-11-20', from: 'manual' },
+        ],
+        supplier: [{ category: 'seafood', supplierPct: 14.035, from: '2026-10', to: '2026-11' }],
+        needs: [{ series: 'food.index.beef', label: 'Beef prices, producer index', needs: 'The beef prices, producer index for the latest month, from the US Bureau of Labor Statistics, Producer Price Index.' }],
+      },
+    }) as any[];
+    expect(facts.map((f) => f.id)).toEqual(['network:pattern', `bench:${BENCH_METRICS[0]!.k}`, 'forecast:network', 'learn:network-ranking', 'industry:seafood', 'industry:wage', 'industry:needs']);
+    sayOk(facts);
+    const sea = facts.find((f) => f.id === 'industry:seafood');
+    expect(sea.say).toBe('Your seafood prices went up 14.0%. The seafood price index rose 4.0% over the same months.');
+    // Above the index: ask the supplier why.
+    expect(sea.todo).toMatch(/supplier/);
+    expect(sea.claim).toBe('Observed');
+    expect(facts.find((f) => f.id === 'industry:wage').text).toMatch(/summary to confirm with payroll/);
+  });
+
+  it('a supplier rise is said only against an index point for the same months', () => {
+    const base = { state: 'CA', city: 'Oakland', today: '2026-12-01', supplier: [{ category: 'seafood', supplierPct: 14, from: '2026-10', to: '2026-11' }], needs: [] };
+    const wage = { series: 'wage.floor.CA.oakland', period: '2026', value: 1, asOf: '2026-11-20', from: 'manual' };
+    const ids = (points: unknown[]) => (networkFacts({ industry: { ...base, points } }) as any[]).map((f) => f.id);
+    expect(ids([wage])).toEqual(['industry:wage']);
+    // Only one end of the months: no comparison.
+    expect(ids([wage, { series: 'food.index.seafood', period: '2026-11', value: 104, asOf: '2026-11-20', from: 'manual' }])).toEqual(['industry:wage']);
+    // An index that is stale for today: no comparison.
+    expect(ids([wage, { series: 'food.index.seafood', period: '2026-07', value: 100, asOf: '2026-08-20', from: 'manual' }, { series: 'food.index.seafood', period: '2026-08', value: 104, asOf: '2026-09-20', from: 'manual' }].map((p) => p))).toEqual(['industry:wage']);
+  });
+});
+
+describe('a room’s invoices against the food indexes', () => {
+  const withInvoices = (rows: unknown[]) => deriveRoom(applyInputs(SEED, { oakland: { invoices: { rows } } } as any), 'oakland') as any;
+
+  it('maps invoice items by their words only; alcohol and packaging stay unmapped', () => {
+    const map = Object.fromEntries((SEED as any).rooms.oakland.invoices.map((r: any) => [r.item, invoiceCategory(r.item)]));
+    expect(map).toMatchObject({ 'Salmon fillet': 'seafood', 'Ribeye, choice': 'beef', 'Chicken, whole': 'poultry', Pancetta: 'pork', 'Butter, unsalted': 'dairy', 'Arborio rice': 'grains_bakery', 'Olive oil, EVOO': 'fats_oils', 'Romaine hearts': 'produce' });
+    for (const k of ['House red, bottle', 'Bourbon, 1L', 'IPA, half barrel', 'To-go containers']) expect(map[k], k).toBeNull();
+    expect(invoiceCategory('Eggs, large')).toBe('eggs');
+    expect(invoiceCategory('')).toBeNull();
+  });
+
+  it('supplierPct is the model’s own invoice figures: one item is exactly its pct; a basket is its price leg over the old cost', () => {
+    // Both prices entered by the room: an item it entered first, then again at a new price.
+    const one = withInvoices([{ item: 'Halibut fillet', vendor: 'Bay Fish Co.', unit: 'lb', unit_price: 20, qty: 100 }, { item: 'Halibut fillet', vendor: 'Bay Fish Co.', unit: 'lb', unit_price: 22.8, qty: 120 }]);
+    const line = one.inv.invoices.find((r: any) => r.item === 'Halibut fillet');
+    expect(line).toMatchObject({ added: true, lines: 2, p0: 20, p1: 22.8 });
+    const [sea] = supplierRises(one, '2026-12-01');
+    expect(sea).toMatchObject({ category: 'seafood', from: '2026-10', to: '2026-11' });
+    expect(sea!.supplierPct).toBeCloseTo(line.pct, 9);
+    const two = withInvoices([
+      { item: 'Halibut fillet', vendor: 'Bay Fish Co.', unit: 'lb', unit_price: 20, qty: 100 }, { item: 'Scallops, dry', vendor: 'Bay Fish Co.', unit: 'lb', unit_price: 18, qty: 40 },
+      { item: 'Halibut fillet', vendor: 'Bay Fish Co.', unit: 'lb', unit_price: 22.8, qty: 120 }, { item: 'Scallops, dry', vendor: 'Bay Fish Co.', unit: 'lb', unit_price: 17.1, qty: 50 },
+    ]);
+    const rows = two.inv.invoices.filter((r: any) => r.item === 'Halibut fillet' || r.item === 'Scallops, dry');
+    const want = (rows.reduce((s: number, r: any) => s + r.priceLeg, 0) / rows.reduce((s: number, r: any) => s + r.p0 * r.q1, 0)) * 100;
+    expect(supplierRises(two, '2026-12-01')[0]!.supplierPct).toBeCloseTo(want, 9);
+    expect(invoiceCategories(two)).toEqual(['seafood']);
+  });
+
+  it('a sample row is never a supplier rise: its earlier price is the sample’s, not the room’s', () => {
+    // One hand line on the sample's salmon: p0 is the sample's typed price, so no comparison is made.
+    const one = withInvoices([{ item: 'Salmon fillet', vendor: 'Bay Fish Co.', unit: 'lb', unit_price: 13, qty: 388 }]);
+    expect(one.inv.invoices.find((r: any) => r.item === 'Salmon fillet')).toMatchObject({ lines: 2 });
+    expect(supplierRises(one, '2026-12-01')).toEqual([]);
+    // Two hand lines still compare against the sample's p0: still nothing.
+    const two = withInvoices([{ item: 'Salmon fillet', vendor: 'Bay Fish Co.', unit: 'lb', unit_price: 12, qty: 300 }, { item: 'Salmon fillet', vendor: 'Bay Fish Co.', unit: 'lb', unit_price: 13, qty: 388 }]);
+    expect(supplierRises(two, '2026-12-01')).toEqual([]);
+    // The room still buys seafood, so the index is still asked for.
+    expect(invoiceCategories(one)).toEqual(['seafood']);
+  });
+
+  it('an own room’s repeat purchase is a supplier rise', () => {
+    const own = { ...(SEED as any), rooms: { ...(SEED as any).rooms, oakland: { ...(SEED as any).rooms.oakland, invoices: [] } } };
+    const d = deriveRoom(applyInputs(own, { oakland: { invoices: { rows: [{ item: 'Salmon fillet', vendor: 'Bay Fish Co.', unit: 'lb', unit_price: 11, qty: 100 }, { item: 'Salmon fillet', vendor: 'Bay Fish Co.', unit: 'lb', unit_price: 13, qty: 100 }] } } } as any), 'oakland') as any;
+    const [sea] = supplierRises(d, '2026-12-01');
+    expect(sea!.category).toBe('seafood');
+    expect(sea!.supplierPct).toBeCloseTo((13 / 11 - 1) * 100, 9);
+  });
+
+  it('nothing for a room on the sample’s invoices, or when both invoice periods sit in one month', () => {
+    const d = deriveRoom(ds, 'oakland') as any;
+    expect(supplierRises(d, '2026-12-01')).toEqual([]);
+    expect(invoiceCategories(d)).toEqual([]);
+    expect(invoiceMonths('2026-12-01')).toEqual({ from: '2026-10', to: '2026-11' });
+    expect(invoiceMonths('2026-09-14')).toBeNull();
+    expect(invoiceMonths('nope')).toBeNull();
+  });
+});
+
+/* ------------------------------------------------------------------ every server surface */
+
+describe('the network on every server surface (PGlite)', () => {
+  let db: Db;
+  let real = '';
+  let sampleOrg = '';
+  const pool: string[] = [];
+
+  beforeAll(async () => {
+    db = await freshDb();
+    forgetPool();
+    forgetRefits();
+    await db.insert(users).values([{ id: 'own', name: 'Own', email: 'own@example.com' }, { id: 'smp', name: 'Smp', email: 'smp@example.com' }]);
+    real = (await createOwnOrg(db, 'own', { name: 'Harbor Hospitality', rooms: [{ name: 'Harbor Grill', seats: 90 }] }, { blank: true })).id;
+    sampleOrg = (await createSampleOrg(db, { ownerId: 'smp' })).id;
+  }, 180_000);
+
+  const ctxOf = (d: any, network: unknown) => ({ role: 'owner', windows: [], noticed: [], notes: [], ...(network ? { network } : {}) });
+
+  it('a sample group gets nothing: no ranking, no network facts', async () => {
+    const d = deriveRoom(ds, 'oakland');
+    expect(await networkContext(db, sampleOrg, d, {}, { sample: true, now: NOW })).toEqual({ ranker: null, network: null });
+    const s = await loadSous(db, { orgId: sampleOrg, userId: null, role: 'owner', rooms: null }, 'oakland', { now: NOW });
+    expect(s.roomId).toBe('oakland');
+  }, 120_000);
+
+  it('a real group with an empty network gets exactly today’s facts and order', async () => {
+    const d = deriveRoom(ds, 'oakland') as any;
+    const net = await networkContext(db, real, d, {}, { now: NOW });
+    expect(net.ranker).toBeNull();
+    expect(networkFacts(net.network)).toEqual([]);
+    expect(JSON.stringify(sousFacts(d, ctxOf(d, net.network)))).toBe(JSON.stringify(sousFacts(d, ctxOf(d, null))));
+    expect(JSON.stringify(roomMoves(d, {}, { now: NOW.getTime(), network: net.ranker ? { ranker: net.ranker } : null }))).toBe(JSON.stringify(roomMoves(d, {}, { now: NOW.getTime() })));
+    // And the server's own Sous and Mise run on it.
+    const v = { orgId: real, userId: null, role: 'owner' as const, rooms: null };
+    expect((await loadSous(db, v, null, { now: NOW })).roomId).toBe('harbor-grill');
+    expect((await thinkMise(db, real, { now: NOW })).rooms).toBe(1);
+  }, 120_000);
+
+  it('industry data on file: the supplier rise against the index, the wage, and what is missing', async () => {
+    // An item the room entered itself, twice: $20.00 then $22.80 a pound (+14.0%).
+    const d = deriveRoom(applyInputs(SEED, { oakland: { invoices: { rows: [{ item: 'Halibut fillet', vendor: 'Bay Fish Co.', unit: 'lb', unit_price: 20, qty: 100 }, { item: 'Halibut fillet', vendor: 'Bay Fish Co.', unit: 'lb', unit_price: 22.8, qty: 120 }] } } } as any), 'oakland') as any;
+    const store = memoryStore();
+    store.setGroup(real, { on: false });
+    // Made-up fixture entries (not real index values or rates), saved the way the manual path saves them.
+    const wage = { id: 'w1', series: 'wage.floor.CA.oakland', period: '2026', value: 1, asOf: '2026-11-20', at: '2026-11-20T10:00:00Z' };
+    await db.insert(actions).values({ orgId: real, roomId: '', key: 'industry.entries', value: [wage], at: new Date('2026-11-20T10:00:00Z') });
+    let net = await networkContext(db, real, d, {}, { now: NOW, store });
+    let facts = networkFacts(net.network) as any[];
+    // No index yet: no rise is said, and the seafood index the room buys is asked for.
+    expect(facts.map((f) => f.id)).toEqual(['industry:wage', 'industry:needs']);
+    expect(facts[1].text).toMatch(/seafood/i);
+    await db.insert(actions).values({ orgId: real, roomId: '', key: 'industry.entries', at: new Date('2026-11-21T10:00:00Z'), value: [wage,
+      { id: 's10', series: 'food.index.seafood', period: '2026-10', value: 100, asOf: '2026-11-20', at: '2026-11-20T10:00:00Z' },
+      { id: 's11', series: 'food.index.seafood', period: '2026-11', value: 104, asOf: '2026-11-20', at: '2026-11-20T10:00:00Z' }] });
+    net = await networkContext(db, real, d, {}, { now: NOW, store });
+    facts = networkFacts(net.network) as any[];
+    expect(facts.map((f) => f.id)).toEqual(['industry:seafood', 'industry:wage']);
+    expect(facts[0].say).toBe('Your seafood prices went up 14.0%. The seafood price index rose 4.0% over the same months.');
+    // It reaches Sous's facts for an owner, and never a floor lead's (whole-room records).
+    expect((sousFacts(d, ctxOf(d, net.network)) as any[]).some((f) => f.id === 'industry:seafood')).toBe(true);
+    expect((sousFacts(d, { ...ctxOf(d, net.network), role: 'floor' }) as any[]).some((f) => f.id === 'industry:seafood')).toBe(false);
+    await db.delete(actions).where(and(eq(actions.orgId, real), eq(actions.key, 'industry.entries')));
+  }, 120_000);
+
+  it('a promoted ranking reaches Sous, Mise and the nightly calls, refitted on other groups, gate unchanged', async () => {
+    // Five other real groups that said yes, five rooms each: made-up record fixtures with nothing Simulated on them.
+    const net = syntheticNetwork({ seed: 7, restaurants: 25, groups: 5, signal: 'cohort' });
+    const owners = [...new Set(net.records.map((r: any) => r.group))];
+    for (const [i, g] of owners.entries()) {
+      await db.insert(users).values({ id: `n${i}`, name: `N${i}`, email: `n${i}@example.com` });
+      const id = (await createOwnOrg(db, `n${i}`, { name: `Net ${i}`, rooms: [{ name: `Net Room ${i}`, seats: 50 }] }, { blank: true })).id;
+      pool.push(id);
+      await db.insert(actions).values({ orgId: id, roomId: '', key: 'network.share', value: { on: true, at: NOW.toISOString() } });
+      for (const [j, r] of net.records.filter((x: any) => x.group === g).entries()) {
+        await db.insert(snapshots).values({ orgId: id, roomId: `r${j}`, kind: 'network.records', data: { situation: r.situation, records: r.records } });
+      }
     }
-    // No wage was entered, so no rate is stated.
-    expect(JSON.stringify(facts)).not.toMatch(/\$\d/);
+    await db.insert(actions).values({ orgId: real, roomId: '', key: 'network.share', value: { on: true, at: NOW.toISOString() } });
+    forgetPool();
+    const store = snapshotStore(db);
+    const units = TRAINERS.ranker.toUnits({ records: await store.loadRecords() });
+    const model = TRAINERS.ranker.fit(units);
+    const rec = { v: REGISTRY_VERSION, model: 'ranker', version: 1, format: RANKER_TRAINER.version, trainedAt: NOW.toISOString(), trainedOn: { restaurants: 20, groups: 5, rows: 200 }, heldOut: { restaurants: 10, groups: 3, rows: 100 }, metric: 'auc', value: 0.7, baseline: { name: 'rules', value: 0.6 }, current: 1, decision: 'promote', reason: 'x', simulated: false };
+    await store.putRegistry('ranker', { v: REGISTRY_VERSION, model: 'ranker', current: 1, history: [rec], params: { 1: model } } as any);
+    forgetPool();
+    forgetRefits();
+    const ranker = await rankerFor(store, real);
+    expect(ranker).not.toBeNull();
+    expect(await rankerFor(store, real, { sample: true })).toBeNull();
+
+    const d = deriveRoom(ds, 'oakland') as any;
+    const ctx = await networkContext(db, real, d, {}, { now: NOW });
+    expect(ctx.ranker).not.toBeNull();
+    // The gate's own report for this room: no answered calls yet, so it is not used and Sous stays quiet about it.
+    expect((ctx.network as any).ranker).toMatchObject({ n: 0, need: 15, use: false });
+    expect(networkFacts(ctx.network).some((f: any) => f.id === 'learn:network-ranking')).toBe(false);
+    expect(networkPick(d, {}, ctx.ranker)).toEqual((ctx.network as any).ranker);
+    expect(JSON.stringify(roomMoves(d, {}, { now: NOW.getTime(), network: { ranker: ctx.ranker } }))).toBe(JSON.stringify(roomMoves(d, {}, { now: NOW.getTime() })));
+    // Never refitted on the viewer's own group.
+    expect(JSON.stringify(ranker)).not.toContain(real);
+
+    // The server surfaces run with it in play.
+    const v = { orgId: real, userId: null, role: 'owner' as const, rooms: null };
+    expect((await loadSous(db, v, null, { now: NOW })).roomId).toBe('harbor-grill');
+    expect((await runSous(db, real, { now: NOW })).rooms).toBe(1);
+    expect((await thinkMise(db, real, { now: NOW })).rooms).toBe(1);
+    expect((await loadMise(db, v, null, { now: NOW })).roomId).toBe('harbor-grill');
+  }, 300_000);
+
+  it('every server caller of roomMoves and brainRank passes the network ranking', () => {
+    const walk = (dir: string): string[] => readdirSync(dir).flatMap((n) => {
+      const p = join(dir, n);
+      return statSync(p).isDirectory() ? walk(p) : /\.ts$/.test(n) ? [p] : [];
+    });
+    const calls = [...walk('server'), ...walk('app')].flatMap((f) => readFileSync(f, 'utf8').split('\n').map((line, i) => ({ f, i, line })))
+      .filter((x) => /\b(roomMoves|brainRank)\(/.test(x.line) && !/^\s*(\/\/|\*|import)/.test(x.line));
+    expect(calls.length).toBeGreaterThanOrEqual(3);
+    for (const c of calls) expect(c.line, `${c.f}:${c.i + 1}`).toMatch(/network:/);
   });
 });
 
@@ -610,6 +847,14 @@ describe('the network routes', () => {
     expect(leaks(body)).toEqual([]);
     const s = await (await call('industry', H.sample!)).json() as any;
     expect(s).toMatchObject({ sample: true, points: [], statuses: [], needs: [] });
+  });
+
+  it('industry: the route asks for the food indexes the room’s own invoices buy, the same ones Sous asks for', async () => {
+    const before = await (await call(`industry?room=${R}`, H.owner!)).json() as any;
+    expect(before.needs.map((n: any) => n.series)).not.toContain('food.index.seafood');
+    await commitInput(db, { orgId: real, userId: null, roomId: R, kind: 'invoices', rows: [{ item: 'Halibut fillet', vendor: 'Bay Fish Co.', unit: 'lb', unit_price: 20, qty: 100 }], summary: 'fixture' });
+    const after = await (await call(`industry?room=${R}`, H.owner!)).json() as any;
+    expect(after.needs.map((n: any) => n.series)).toContain('food.index.seafood');
   });
 
   it('a room-level person gets nothing from a room that is not theirs', async () => {

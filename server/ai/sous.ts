@@ -32,7 +32,7 @@ import type { Viewer } from '../session';
 import { listTasks } from '../tasks';
 import { loadSeries } from '../forecast';
 import { covercastFor } from '../page/service';
-import { rankerFor, snapshotStore } from '../network-layer';
+import { networkContext, rankerFor, snapshotStore } from '../network-layer';
 import { aiAllowance, aiConfigured, askClaude } from './claude';
 
 type V = Pick<Viewer, 'orgId' | 'role' | 'rooms'> & { userId: string | null };
@@ -119,7 +119,12 @@ async function context(db: Db, v: V, roomRaw: unknown, now: Date) {
   const learned = sousLearned(d, { mem: saved.sous ?? {}, acts: saved['sous.learn'] ?? [] });
   // The brain's own logs for this room: every tap on a call, and the calls as they were first made (docs/BRAIN.md).
   const taps = { signals: ((saved as Record<string, unknown>)['brain.signals'] ?? []) as unknown[], calls: ((saved as Record<string, unknown>)['sous.calls'] ?? []) as unknown[] };
-  const facts = sousFacts(d, { role, windows: wins, card: today.card, open: today.open, noticed, group: deriveGroup(loaded.ds), notes: saved['sous.notes'] ?? [], learned, day, ...taps, ...(cc ? { forecast: cc } : {}) }) as Fact[];
+  // The network (docs/NETWORK_LAYER.md): for a real group only, the promoted ranking (refitted on other groups, gate unchanged)
+  // and the parts Sous reads as facts (benchmarks, the forecast head start, the ranking's gate, industry data). Each is
+  // silent below its floor (lib/ai/sous.js networkFacts), so a sample group or an empty network reads exactly as before.
+  const sample = !!(loaded.org as { sample?: boolean }).sample;
+  const net = sample ? { ranker: null, network: null } : await networkContext(db, v.orgId, d, saved as Record<string, unknown>, { now }).catch(() => ({ ranker: null, network: null }));
+  const facts = sousFacts(d, { role, windows: wins, card: today.card, open: today.open, noticed, group: deriveGroup(loaded.ds), notes: saved['sous.notes'] ?? [], learned, day, ...taps, ...(cc ? { forecast: cc } : {}), ...(net.network ? { network: net.network } : {}) }) as Fact[];
   const brief = sousBrief(d, { role, facts, noticed, card: today.card, open: today.open }) as Brief;
   // This person's open conversation in the room, as one record ("You and I are working on ..."). It is private to them:
   // it goes only into `personal`, the records for their own answers, never into `facts`, which the cached brief and
@@ -129,7 +134,7 @@ async function context(db: Db, v: V, roomRaw: unknown, now: Date) {
   const personal = open ? [...facts, open] : facts;
   // The network ranking (docs/NETWORK_LAYER.md 4.2): only for a real group, only a promoted model, and brainRank still
   // uses it only while it beats the rules and this room's own ranking on calls it has not seen. Null leaves the order as is.
-  const ranker = (loaded.org as { sample?: boolean }).sample ? null : await rankerFor(snapshotStore(db), v.orgId).catch(() => null);
+  const ranker = net.ranker;
   const moves = respectNotes(brainRank(rankMoves(sousMoves(d, { noticed, card: today.card, role, quietIds: memory.quietIds, day }), learned), d, { ...taps, network: ranker ? { ranker } : null }), saved['sous.notes'] ?? []);
   return { org: loaded.org as { sample?: boolean }, roomId, d, role, noticed, facts, personal, brief, moves, memory, saved: saved as Record<string, unknown>, talk, tz: raw?.tz };
 }
@@ -253,12 +258,14 @@ export async function runSous(db: Db, orgId: string, { fetchImpl, now = new Date
     db.select().from(testWindows).where(eq(testWindows.orgId, orgId)),
     listTasks(db, orgId, null),
   ]);
+  // The promoted network ranking, the same one Sous's context passes (real groups only; brainRank's gate still decides per room).
+  const ranker = (loaded.org as { sample?: boolean }).sample ? null : await rankerFor(snapshotStore(db), orgId).catch(() => null);
   for (const roomId of Object.keys(loaded.ds.rooms)) {
     const d = deriveRoom(loaded.ds, roomId);
     // The consultants' casebook: every move put forward tonight is a call, logged once with what it estimated then.
     const saved = (acts[roomId] ?? {}) as Record<string, unknown>;
     const log = (saved['sous.calls'] ?? []) as unknown[];
-    const next = recordCalls(log, roomMoves(d, saved, { windows: wins, tasks, now: now.getTime() }), now.getTime());
+    const next = recordCalls(log, roomMoves(d, saved, { windows: wins, tasks, now: now.getTime(), network: ranker ? { ranker } : null }), now.getTime());
     if (next !== log) await db.insert(actions).values({ orgId, roomId, key: 'sous.calls', value: next, summary: `Logged ${next.length - log.length} consultant call${next.length - log.length === 1 ? '' : 's'}`, userId: null });
     const week = d.hist?.rows?.at(-1)?.iso ?? 'now';
     const noticed = sousNoticed(d).filter((n: { tone: string }) => n.tone === 'warn');

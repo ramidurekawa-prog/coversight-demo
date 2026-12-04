@@ -2,10 +2,11 @@
 // the points on file (fed with a key, or entered by hand under
 // `industry.entries`), each feed's state, and what is missing. Never pooled,
 // never a key or a feed's error text. A sample group gets the empty form.
+import { deriveRoom } from '../../../../lib/data/model.js';
 import { localDay } from '../../../../lib/data/page/today.js';
 import { loadDataset } from '../../../../server/dataset';
 import { getDb } from '../../../../server/db/client';
-import { industryFor } from '../../../../server/network-layer';
+import { industryFor, invoiceCategories } from '../../../../server/network-layer';
 import { InputError } from '../../../../server/org';
 import { errorResponse, viewerFor } from '../../../../server/session';
 
@@ -23,7 +24,9 @@ export async function GET(req: Request) {
     const sample = !!(loaded.org as { sample?: boolean } | undefined)?.sample;
     const room = loaded.ds.rooms[roomId] as { tz?: string; profile?: { state?: string; city?: string } };
     const today = localDay(new Date(), room.tz || 'America/Los_Angeles');
-    return Response.json({ ...(await industryFor(db, v.orgId, room, { sample, today })) });
+    // The food indexes asked for are the ones Sous asks for: the categories on the room's own invoices.
+    const categories = sample ? [] : invoiceCategories(deriveRoom(loaded.ds as any, roomId));
+    return Response.json({ ...(await industryFor(db, v.orgId, room, { sample, today, categories })) });
   } catch (err) {
     return errorResponse(err);
   }

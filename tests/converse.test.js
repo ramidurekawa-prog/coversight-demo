@@ -239,7 +239,7 @@ describe('the AI may only re-word a turn', () => {
     expect(brief.rules.join(' ')).not.toMatch(/\d/);
   });
   it('keeps a re-wording only when its figures are in the records', () => {
-    const ok = aiReword(turn, { say: 'Bay Fish Co. put salmon up 20%. All told that is about $296 a week.', detail: '' }, brief);
+    const ok = aiReword(turn, { say: 'Bay Fish Co. put salmon up 20%. All told that is about $426 a week.', detail: '' }, brief);
     expect(ok.say).toMatch(/^Bay Fish Co\. put salmon up/);
     expect(ok.engine).toBe('ai');
     const bad = aiReword(turn, { say: 'You are losing $5,044 a week on salmon.', detail: 'Trust me, 37% of it.' }, brief);
@@ -276,6 +276,24 @@ describe('handoff: a triage option hands the person to an area’s consultant', 
     expect(t.handoff).toBeUndefined();
     expect(t.stage).toBe('plan');
     expect(t.act).toEqual({ kind: 'go', page: 'purchasing' });
+  });
+  it('the questions asked before a handoff count toward the cap in any area, not just supplier prices', () => {
+    const q = (id) => ({ id, ask: `Question ${id}?`, why: 'It changes the pick.', answers: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }] });
+    const asker = { ...triage, questions: (_d, _f, slots) => ['goal', 'worry'].filter((id) => !(id in slots)).map(q), options: () => [{ ...triage.options()[0], handoff: { area: 'menuish' } }] };
+    // A consultant that does not count earlier questions itself, with three of its own (one shares an id with the triage).
+    const target = { ...purchasing, area: 'menuish', page: 'menu', name: 'the menu', questions: (_d, _f, slots) => ['goal', 'price', 'portion'].filter((id) => !(id in slots)).map(q) };
+    const c = talk(oak, { consultants: [target, asker] });
+    expect(c.say('Where do I start?').ask.id).toBe('goal');
+    expect(c.say({ answer: 'yes' }).ask.id).toBe('worry');
+    expect(c.say({ answer: 'no' }).stage).toBe('options');
+    const t = c.say('your pick');
+    expect(t.handoff).toMatchObject({ from: 'triage', area: 'menuish' });
+    // Two asked already: one more, then the choices.
+    expect(t.ask.id).toBe('goal');
+    expect(c.thread.asked).toEqual(['triage:goal', 'triage:worry', 'goal']);
+    expect(c.say({ answer: 'yes' }).ask).toBeUndefined();
+    expect(c.thread.stage).toBe('options');
+    expect(readThread(JSON.parse(JSON.stringify(c.thread)))).toEqual(c.thread);
   });
   it('the validator refuses a handoff with no area', () => {
     expect(validateTurn({ say: 'Hi.', stage: 'ask', handoff: {} }, '')).toContainEqual({ field: 'handoff', problem: 'no-area' });

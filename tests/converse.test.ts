@@ -184,10 +184,10 @@ describe('a conversation with the AI engine on', () => {
   beforeEach(() => { process.env.ANTHROPIC_API_KEY = 'sk-test-key'; });
 
   it('re-words a turn with Sous’s model, from the turn and its records only', async () => {
-    const c = fakeClaude(rewordReply({ say: 'Bay Fish Co. put salmon up 20%. All told that is about $296 a week.' }));
+    const c = fakeClaude(rewordReply({ say: 'Bay Fish Co. put salmon up 20%. All told that is about $426 a week.' }));
     const r = await talkSous(db, owner(), { roomId: 'oakland', page: 'purchasing', text: 'How can I save money on purchasing?' }, { fetchImpl: c.f, now: NOW });
     expect(r.engine).toBe('ai');
-    expect(r.turn.say).toBe('Bay Fish Co. put salmon up 20%. All told that is about $296 a week.');
+    expect(r.turn.say).toBe('Bay Fish Co. put salmon up 20%. All told that is about $426 a week.');
     expect(r.turn.ask.id).toBe('contract');
     const body = c.calls[0]!.body;
     expect(body.model).toBe('claude-opus-5-5');
@@ -202,7 +202,7 @@ describe('a conversation with the AI engine on', () => {
   }, 60_000);
 
   it('keeps a person’s re-worded turn with them only: never in the group’s snapshots, the System screen or the shared brief', async () => {
-    const c = fakeClaude((body: Record<string, any>) => (JSON.stringify(body.output_config.format.schema).includes('headline') ? { headline: '', lines: [] } : { say: 'Bay Fish Co. put salmon up 20%. All told that is about $296 a week.', detail: '', ask: '' }));
+    const c = fakeClaude((body: Record<string, any>) => (JSON.stringify(body.output_config.format.schema).includes('headline') ? { headline: '', lines: [] } : { say: 'Bay Fish Co. put salmon up 20%. All told that is about $426 a week.', detail: '', ask: '' }));
     await purchasingToPlan(owner(), { fetchImpl: c.f });
     const snaps = await db.select().from(snapshots).where(eq(snapshots.orgId, orgId));
     expect(snaps.filter((x) => x.kind.startsWith('sous.talk'))).toEqual([]);

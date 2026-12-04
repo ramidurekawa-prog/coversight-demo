@@ -9,8 +9,8 @@ import { addDays } from '../lib/data/forecast/calendar.js';
 import { buildDays } from '../lib/data/forecast/engine.js';
 import { METHOD_KEYS, METHODS, V1_KEYS } from '../lib/data/forecast/methods.js';
 import {
-  PRIOR_LEVEL_DAYS, PRIOR_MIN_DAYS, PRIOR_STRENGTH, PRIOR_TRAINER, PRIOR_VERSION, YOUNG_FROM,
-  blendDow, fitPrior, pickPrior, priorDay, priorFact, priorMethod, priorShape, priorStatus,
+  LADDER_GROUPS, PRIOR_LEVEL_ALPHA, PRIOR_LEVEL_DAYS, PRIOR_MIN_DAYS, PRIOR_STRENGTH, PRIOR_TRAINER, PRIOR_VERSION, YOUNG_FROM,
+  blendDow, fitPrior, knownAt, pickPrior, priorDay, priorFact, priorMethod, priorShape, priorStatus, shrinkLadder,
 } from '../lib/data/forecast/network-prior.js';
 
 function rng(seed) {
@@ -166,13 +166,14 @@ describe('fitPrior', () => {
 });
 
 describe('blendDow and priorDay', () => {
-  const prior = { v: PRIOR_VERSION, cohort: OPT.cohort, level: 'cell', restaurants: 12, groups: 4, dow: COHORT_DOW, season: null, hours: null };
+  // Seen through December 2025: known at every origin of these 2026 rooms.
+  const prior = { v: PRIOR_VERSION, cohort: OPT.cohort, level: 'cell', restaurants: 12, groups: 4, through: '2025-12', dow: COHORT_DOW, season: null, hours: null };
   const flat = [1, 1, 1, 1, 1, 1, 1];
 
   it('moves from the prior toward the room\'s own shape as history grows', () => {
     const { D } = buildDays(room(120, flat, 0, 1).days, 'covers');
     const dist = (a) => sum(a.map((x, i) => Math.abs(x - flat[i])));
-    const early = blendDow(prior, D, 6), mid = blendDow(prior, D, 20), late = blendDow(prior, D, 100);
+    const early = blendDow(prior, D, 0), mid = blendDow(prior, D, 20), late = blendDow(prior, D, 100);
     expect(dist(early)).toBeGreaterThan(dist(mid));
     expect(dist(mid)).toBeGreaterThan(dist(late));
     // Capped at 8 same weekdays: the prior always keeps PRIOR_STRENGTH / (8 + PRIOR_STRENGTH) of the say.
@@ -201,36 +202,43 @@ describe('blendDow and priorDay', () => {
     expect(priorDay(D, 10, 10, prior)).toBeNull(); // the target must be after the origin
   });
 
-  it('forecasts level × weekday × season, the level from the last PRIOR_LEVEL_DAYS days', () => {
+  it('forecasts level × weekday, the level smoothed over the last PRIOR_LEVEL_DAYS days, newest weighing most', () => {
     const p = { ...prior, through: '2027-01', dow: [1, 1, 1, 1, 1, 1, 1], season: Array.from({ length: 12 }, (_, m) => (m === 2 ? 1.5 : 1)) };
-    // 60 flat days of 100 from February 1 (no holidays in the window): March days are worth 150.
-    const days = Array.from({ length: 60 }, (_, i) => { const iso = addDays('2027-02-01', i); return { iso, covers: iso.slice(5, 7) === '03' ? 150 : 100 }; });
-    const { D } = buildDays(days, 'covers');
+    expect(PRIOR_LEVEL_DAYS).toBe(56);
+    // Flat 100: the forecast is 100, and the pooled season is not applied (March is not worth 150).
+    const flatDays = Array.from({ length: 60 }, (_, i) => ({ iso: addDays('2027-02-01', i), covers: 100 }));
+    const { D: F } = buildDays(flatDays, 'covers');
+    expect(F[41].iso.slice(5, 7)).toBe('03');
+    expect(priorDay(F, 40, 41, p)).toBeCloseTo(100, 6);
+    // A step from 100 to 200 after day 29: the level is the smoothing of the steps, by PRIOR_LEVEL_ALPHA.
+    const step = Array.from({ length: 60 }, (_, i) => ({ iso: addDays('2027-02-01', i), covers: i < 30 ? 100 : 200 }));
+    const { D } = buildDays(step, 'covers');
     const f = priorDay(D, 40, 41, p);
-    expect(D[41].iso.slice(5, 7)).toBe('03');
-    expect(f).toBeCloseTo(150, 6);
-    expect(PRIOR_LEVEL_DAYS).toBe(28);
+    // Plain mean of the 41 days would be about 127; the smoothed level is near 200 - 100 * 0.9^11 (the room's own weekdays move it a little).
+    expect(PRIOR_LEVEL_ALPHA).toBe(0.1);
+    expect(f).toBeGreaterThan(150);
+    expect(f).toBeLessThan(200);
+    expect(Math.abs(f - (200 - 100 * (1 - PRIOR_LEVEL_ALPHA) ** 11))).toBeLessThan(10);
   });
 
-  it('never uses a season seen after the origin (a backtest on the past cannot read other restaurants\' same months)', () => {
-    const season = Array.from({ length: 12 }, (_, m) => (m === 8 ? 1.6 : 0.95));
-    const p = { ...prior, dow: [1, 1, 1, 1, 1, 1, 1], season, through: '2026-11' };
+  it('is used only from an origin in a later month than everything behind it (no lookahead, in the check and live alike)', () => {
+    const p = { ...prior, dow: [1, 1, 1, 1, 1, 1, 1], through: '2026-08' };
     const days = Array.from({ length: 120 }, (_, i) => ({ iso: addDays('2026-07-01', i), covers: 100 }));
     const { D } = buildDays(days, 'covers');
-    const t = D.findIndex((x) => x.iso === '2026-09-15');
-    // The pooled data runs to November 2026: on September 14 its September was not known yet.
-    expect(priorDay(D, t - 1, t, p)).toBeCloseTo(priorDay(D, t - 1, t, { ...p, season: null }), 9);
-    expect(priorDay(D, t - 1, t, p)).toBeCloseTo(100, 6);
-    // A prior that does not say when it was seen does not use its season.
-    expect(priorDay(D, t - 1, t, { ...p, through: undefined })).toBeCloseTo(100, 6);
-    // Live: the data ends no later than the origin's month, so the season is used.
-    const live = { ...p, through: '2026-08' };
-    expect(priorDay(D, t - 1, t, live)).toBeGreaterThan(130);
+    const at = (iso) => D.findIndex((x) => x.iso === iso);
+    // Seen through August: not known on any August origin, known from September 1.
+    expect(knownAt(p, D, at('2026-08-31'))).toBe(false);
+    expect(priorDay(D, at('2026-08-31'), at('2026-09-01'), p)).toBeNull();
+    expect(knownAt(p, D, at('2026-09-01'))).toBe(true);
+    expect(priorDay(D, at('2026-09-01'), at('2026-09-02'), p)).toBeCloseTo(100, 6);
+    // A prior that does not say when it was seen is never used.
+    expect(knownAt({ ...p, through: undefined }, D, at('2026-10-01'))).toBe(false);
+    expect(priorDay(D, at('2026-10-01'), at('2026-10-02'), { ...p, through: 'soon' })).toBeNull();
   });
 
   it('priorMethod has a METHODS entry\'s shape and is never in METHODS', () => {
     const m = priorMethod(prior);
-    expect(m.label).toBe('Restaurants like yours: weekday and season shape');
+    expect(m.label).toBe('Restaurants like yours: weekday shape');
     const { D } = buildDays(room(40, COHORT_DOW, 0.1, 2).days, 'covers');
     expect(m.fn(D, 30, 31)).toBe(priorDay(D, 30, 31, prior));
     expect(V1_KEYS).not.toContain('prior');
@@ -256,7 +264,17 @@ describe('priorShape', () => {
 });
 
 describe('pickPrior', () => {
-  const prior = { v: PRIOR_VERSION, cohort: OPT.cohort, level: 'cell', restaurants: 12, groups: 4, dow: COHORT_DOW, season: null, hours: null };
+  const prior = { v: PRIOR_VERSION, cohort: OPT.cohort, level: 'cell', restaurants: 12, groups: 4, through: '2025-12', dow: COHORT_DOW, season: null, hours: null };
+
+  it('judges the prior on the same days as V1, and never one seen during the room\'s days', () => {
+    const s = room(80, COHORT_DOW, 0.3, 1);
+    const p = pickPrior(s, { prior });
+    expect(p.tasks.day.candidates.prior.pick.n).toBe(p.tasks.day.candidates.v1.pick.n);
+    // A prior seen through the room's own months is never known on its days: V1 stays.
+    const late = pickPrior(s, { prior: { ...prior, through: '2026-04' } });
+    expect(late.uses.day).toBe('v1');
+    expect(late.tasks.day.candidates.prior.pick).toBeNull();
+  });
 
   it('runs on young rooms only', () => {
     expect(pickPrior(room(YOUNG_FROM - 1, COHORT_DOW, 0.2, 1), { prior })).toMatchObject({ ready: false });
@@ -280,7 +298,7 @@ describe('pickPrior', () => {
     for (const n of [60, 80]) {
       const p = pickPrior(room(n, unlike, 0.08, 7), { prior });
       expect(p.uses.day).toBe('v1');
-      expect(p.tasks.day.candidates.prior.pick.wape).toBeGreaterThan(p.tasks.day.candidates.v1.pick.wape);
+      expect(p.tasks.day.use).toBe('v1');
     }
   });
 
@@ -355,6 +373,24 @@ describe('PRIOR_TRAINER', () => {
     expect(s.value).toBeLessThan(b.value);
     expect(PRIOR_TRAINER.score(null, test).value).toBeNull();
     expect(PRIOR_TRAINER.score({ ...m, version: 'prior-0' }, test).value).toBeNull();
+  });
+
+  it('pulls a cell toward its format by how many groups back the cell (shrinkLadder)', () => {
+    const fine = { v: PRIOR_VERSION, cohort: OPT.cohort, level: 'cell', restaurants: 5, groups: 3, through: '2026-08', dow: meanOne([2, 1, 1, 1, 1, 1, 1]), season: null, hours: null, simulated: true };
+    const coarse = { ...fine, level: 'format', restaurants: 30, groups: 9, through: '2026-09', dow: [1, 1, 1, 1, 1, 1, 1], hours: Array.from({ length: 7 }, () => sumOne(DINNER)) };
+    const p = shrinkLadder([fine, coarse]);
+    const w = 3 / (3 + LADDER_GROUPS);
+    // Sunday: the cell's 1.75 pulled toward the format's 1 by w, then the whole row back to mean 1.
+    const raw = fine.dow.map((x) => (1 - w) + w * x);
+    expect(p.dow[0]).toBeCloseTo(raw[0] / (sum(raw) / 7), 3);
+    expect(p.dow[0]).toBeLessThan(fine.dow[0]);
+    expect(p.dow[0]).toBeGreaterThan(1);
+    // Named for the finest level and its own counts; the latest month of any level; hours from the level that has them.
+    expect(p).toMatchObject({ level: 'cell', restaurants: 5, groups: 3, through: '2026-09', simulated: true });
+    expect(sum(p.hours[2])).toBeCloseTo(1, 3);
+    expect(Object.keys(p).sort()).toEqual(['cohort', 'dow', 'groups', 'hours', 'level', 'restaurants', 'season', 'simulated', 'through', 'v']);
+    // One level alone is that level.
+    expect(shrinkLadder([coarse]).dow).toEqual(coarse.dow);
   });
 
   it('is not shareable with an id, a name, a small cell or an extra key', () => {

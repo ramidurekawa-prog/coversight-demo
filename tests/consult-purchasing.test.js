@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { CLAIMS, EFFORT, validateConsultant } from '../lib/ai/consult/contract.js';
 import { CONSULTANTS, consultantFor } from '../lib/ai/consult/index.js';
-import { contractDraft, holdDraft, matchDraft, nameFrom, purchasing, recordFacts } from '../lib/ai/consult/purchasing.js';
+import { contractDraft, holdDraft, matchDraft, nameFrom, purchasing, recordFacts, riseTotal } from '../lib/ai/consult/purchasing.js';
 import { converse, readThread, talkFollowUp } from '../lib/ai/converse.js';
 import { vendorDraft } from '../lib/ai/moves.js';
 import { sousFacts, sousNoticed } from '../lib/ai/sous.js';
@@ -48,9 +48,30 @@ describe('diagnose: the records first', () => {
     expect(dx.lead.id).toBe('creep');
     expect(dx.lead.say).toMatch(/^Salmon fillet from Bay Fish Co\. went up 20%/);
     expect(dx.lead.stake.claim).toBe('obs');
-    const jumps = oak.inv.invoices.filter((r) => r.pct >= 10 && r.priceLeg > 0);
-    expect(dx.lead.stake.value).toBeCloseTo(jumps.reduce((s, r) => s + r.priceLeg, 0) / 4);
+    // One figure for what supplier prices cost: the page's own (the invoices' price change over 28 days), by the week.
+    expect(dx.lead.stake.value).toBeCloseTo(oak.inv.priceLeg / 4);
+    expect(riseTotal(oak)).toEqual({ period: oak.inv.priceLeg, weekly: oak.inv.priceLeg / 4, claim: 'obs' });
+    expect(dx.lead.say).toContain(`Altogether, supplier prices added about $${Math.round(oak.inv.priceLeg / 4)} a week.`);
+    expect(dx.lead.detail).toMatch(/^The weekly figure counts every price change on your invoices, the same as Supplier prices shows for 28 days\./);
     expect(dx.clear).toBe(false);
+  });
+  it('when prices that came down leave the whole below the rise it names, it says so', () => {
+    // Salmon is still up 20% (about $218 a week); chicken and chuck come down hard, so the net is smaller than salmon alone.
+    const d = deriveRoom(applyInputs(SEED, { oakland: { invoices: { rows: [
+      { item: 'Chicken, whole', vendor: 'Golden Gate Poultry', unit: 'lb', unit_price: 2, qty: 660 },
+      { item: 'Ground chuck', vendor: 'Golden Gate Poultry', unit: 'lb', unit_price: 3.6, qty: 334 },
+    ] } } }), 'oakland');
+    const lead = purchasing.diagnose(d, { facts: factsOf(d) }).lead;
+    const top = d.inv.invoices.find((r) => r.item === 'Salmon fillet');
+    expect(riseTotal(d).weekly).toBeLessThan(top.priceLeg / 4);
+    expect(lead.say).toContain(`Other prices came down, so altogether supplier prices added about $${Math.round(d.inv.priceLeg / 4)} a week.`);
+    expect(lead.say).not.toMatch(/Altogether, supplier/);
+    expect(lead.stake.value).toBeCloseTo(d.inv.priceLeg / 4);
+  });
+  it('the whole-prices fact has its one thing to do', () => {
+    const f = purchasing.facts(oak, { facts: factsOf(oak) }).find((x) => x.id === 'purchasing:total');
+    expect(f.say).toBe(`Altogether, supplier prices added about $${Math.round(oak.inv.priceLeg / 4)} a week.`);
+    expect(f.todo).toBe('Start with salmon fillet from Bay Fish Co., the biggest rise.');
   });
   it('says what it cannot see instead of guessing a second price', () => {
     expect(dx.needs).toContain('A price list or quote from a second supplier');
@@ -64,6 +85,19 @@ describe('diagnose: the records first', () => {
 });
 
 describe('questions only the person can answer', () => {
+  it('counts the questions another consultant asked before the handoff, three in all', () => {
+    const told = (ids) => ids.map((id) => ({ id: `told:${id}`, topic: 'notes', text: 'Asked. You said: yes.' }));
+    const ask = (ids) => purchasing.questions(oak, { facts: [...factsOf(oak), ...told(ids)] }, {}).map((q) => q.id);
+    expect(ask([])).toEqual(['contract', 'keep', 'second', 'pack']);
+    expect(ask(['goal'])).toEqual(['contract', 'keep']);
+    expect(ask(['goal', 'worry'])).toEqual(['contract']);
+    expect(ask(['goal', 'worry', 'hours'])).toEqual([]);
+    // Its own answers, a choice set aside, the plan chosen and a notebook answer are not someone else's question.
+    expect(ask(['contract', 'aside:hold', 'chosen', '_tried'])).toEqual(['contract', 'keep', 'second', 'pack']);
+    const fromNotebook = [{ id: 'told:goal', topic: 'notes', text: 'What matters most? You said: More cash in the bank (from your notebook).' }];
+    expect(purchasing.questions(oak, { facts: fromNotebook }, {}).length).toBe(4);
+  });
+
   it('asks about the contract, the relationship and a second supplier, each with quick answers', () => {
     const qs = purchasing.questions(oak, { facts: factsOf(oak) }, {});
     expect(qs.map((q) => q.id)).toEqual(['contract', 'keep', 'second', 'pack']);

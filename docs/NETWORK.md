@@ -104,15 +104,31 @@ The full contract is `docs/NETWORK_LAYER.md`. In short:
   for a viewer it is refitted on other groups only, with the promoted trainer's
   own fit (the procedure that was scored), so the stored params are never what
   a viewer gets. A rollback therefore turns the refit off until a later
-  promote (`servable()`). Sous's server context passes the promoted network
-  ranking to `brainRank()` for a real group; the browser preview and Mise's
-  nightly pass do not yet. With
-  no promoted model, the forecast and the order of moves are exactly what they
-  were.
+  promote (`servable()`). Every server caller of `roomMoves()` / `brainRank()`
+  (Sous's context and nightly watch, Mise's pass) passes the promoted network
+  ranking for a real group; the per-room gate decides use. The browser preview
+  passes none. With no promoted model, the forecast and the order of moves are
+  exactly what they were.
+- **What Sous and Mise say** (`server/network-layer.ts` `networkContext()`,
+  `lib/ai/sous.js` `networkFacts()`). For a real group the server hands Sous
+  and Mise `{ sharing, pattern, benchmarks, prior, ranker, industry }`; a
+  sample group gets nothing. Each part is silent below its floor: the pattern
+  until it is built (and only while the group shares), benchmarks only rows
+  with a band, the forecast head start only while the prior is on, the ranking
+  only once the room has enough answered calls for its gate, a wage only when
+  one is on file, and what outside data is missing only once some is on file.
+  So a group with an empty network reads exactly as before.
 - **Industry data** (`lib/data/industry/`, `server/industry-feeds.ts`,
   `GET /api/network/industry`). Public data per group, never pooled: a feed
   with `BLS_API_KEY` or `FRED_API_KEY`, else what was entered by hand under
-  `industry.entries`. With neither, Sous says what is missing.
+  `industry.entries`. Once some is on file, Sous says what is missing.
+  A room's own invoice lines (entered, never the sample's) are mapped to the
+  food categories by their words (`invoiceCategory()`; alcohol and packaging
+  stay unmapped, nothing is guessed). Each category's supplier change is the
+  model's own price leg over what the same quantities cost before
+  (`supplierRises()`, exactly a line's `pct` for one line), and Sous says it
+  next to the index only when a fresh index point exists for both months that
+  hold the middle of the two invoice periods (`invoiceMonths()`).
 
 Status today: zero real restaurants. Everything computed on the synthetic
 network (`tests/helpers/synthetic-network.js`) is Simulated and is never

@@ -13,6 +13,8 @@ import {
 } from '../lib/ai/network-ranker.js';
 import { RANKER_KINDS, RANKER_TOPICS } from '../lib/ai/ranker.js';
 import { FORMATS, PRIVATE_LEVERS, SIZE_BANDS } from '../lib/ai/record.js';
+import { evaluateCandidate } from '../lib/ai/train/evaluate.js';
+import { realisticNetwork } from './helpers/realistic-network.js';
 
 function rng(seed) {
   let a = seed >>> 0;
@@ -48,15 +50,17 @@ function pool({ seed = 1, restaurants = 40, groups = 10, per = 25, signal = 'coh
 const at = (i) => new Date(Date.UTC(2026, 0, 1) + i * 86_400_000).toISOString();
 
 describe('features and examples', () => {
-  it('has one column per topic, kind and format, plus size and bias, and no estimate', () => {
-    expect(NET_FEATURES).toHaveLength(RANKER_TOPICS.length + RANKER_KINDS.length + Object.keys(FORMATS).length + 3);
-    expect(featurizeNet({ topic: 'labor', kind: 'cut', format: 'bar', size: 's3' })).toHaveLength(NET_FEATURES.length);
+  it('has one indicator per lever and kind, one per lever and format, and a bias, and no estimate or size', () => {
+    expect(NET_FEATURES).toHaveLength(RANKER_TOPICS.length * RANKER_KINDS.length + RANKER_TOPICS.length * Object.keys(FORMATS).length + 1);
     expect(NET_FEATURES.at(-1)).toBe('bias');
-    expect(NET_FEATURES.some((f) => f.startsWith('est'))).toBe(false);
+    expect(NET_FEATURES.some((f) => /est|size/.test(f))).toBe(false);
     const x = featurizeNet({ topic: 'labor', kind: 'cut', format: 'bar', size: 's3' });
-    expect(x[NET_FEATURES.indexOf('size')]).toBeCloseTo(2 / 3);
-    const m = featurizeNet({});
-    expect(m[NET_FEATURES.indexOf('size:missing')]).toBe(1);
+    expect(x).toHaveLength(NET_FEATURES.length);
+    expect(x.filter((v) => v === 1)).toHaveLength(3);
+    for (const f of ['topic:labor|kind:cut', 'topic:labor|format:bar', 'bias']) expect(x[NET_FEATURES.indexOf(f)]).toBe(1);
+    // No format: the lever and kind cell and the bias only. Unknown words fall to 'other'.
+    expect(featurizeNet({ topic: 'labor', kind: 'cut' }).filter((v) => v === 1)).toHaveLength(2);
+    expect(featurizeNet({ topic: 'Canary', kind: 'x' })[NET_FEATURES.indexOf('topic:other|kind:other')]).toBe(1);
     // An estimate, or none, changes nothing.
     expect(featurizeNet({ topic: 'labor', kind: 'cut', format: 'bar', size: 's3', est: 0.05 })).toEqual(featurizeNet({ topic: 'labor', kind: 'cut', format: 'bar', size: 's3', est: null }));
   });
@@ -132,6 +136,73 @@ describe('scoring and the lever-rate baseline', () => {
     const rows = pool().flatMap((p) => p.records.map(recordExample).filter(Boolean));
     expect(JSON.stringify(trainNetworkRanker(rows))).toBe(JSON.stringify(trainNetworkRanker(rows)));
     expect(JSON.stringify(evaluateNetworkRanker(pool({ seed: 4 })))).toBe(JSON.stringify(evaluateNetworkRanker(pool({ seed: 4 }))));
+  });
+});
+
+describe('the shrunk rate model', () => {
+  const ex = (topic, kind, format, label) => ({ topic, kind, format, size: null, label });
+  const rows = (topic, kind, format, t, n) => Array.from({ length: n }, (_, i) => ex(topic, kind, format, i < t ? 1 : 0));
+
+  it('with no rows scores every call 0.5', () => {
+    const m = trainNetworkRanker([]);
+    expect(m.n).toBe(0);
+    expect(scoreNetwork(m, { topic: 'labor', kind: 'cut', format: 'bar' })).toBeCloseTo(0.5, 12);
+  });
+
+  it('learns lever x format, which lever and format alone cannot express', () => {
+    // Labour is tested at bars and set aside at cafes; Kitchen the other way round. Each lever, and each format, is 50% overall.
+    const data = [
+      ...rows('labor', 'cut', 'bar', 40, 50), ...rows('labor', 'cut', 'cafe', 10, 50),
+      ...rows('kitchen', 'cut', 'bar', 10, 50), ...rows('kitchen', 'cut', 'cafe', 40, 50),
+    ];
+    const m = trainNetworkRanker(data);
+    expect(scoreNetwork(m, ex('labor', 'cut', 'bar'))).toBeGreaterThan(scoreNetwork(m, ex('labor', 'cut', 'cafe')) + 0.3);
+    expect(scoreNetwork(m, ex('kitchen', 'cut', 'cafe'))).toBeGreaterThan(scoreNetwork(m, ex('kitchen', 'cut', 'bar')) + 0.3);
+    // With no format it falls back to the lever and kind rate.
+    expect(scoreNetwork(m, ex('labor', 'cut', null))).toBeCloseTo(0.5, 1);
+  });
+
+  it('pulls a thin cell toward its lever rate, and a format it never saw sits at the lever rate', () => {
+    const data = [...rows('labor', 'cut', 'bar', 60, 100), ...rows('labor', 'cut', 'cafe', 60, 100), ...rows('kitchen', 'cut', 'bar', 30, 100), ...rows('labor', 'cut', 'pizza', 2, 2)];
+    const m = trainNetworkRanker(data);
+    const lever = scoreNetwork(m, ex('labor', 'cut', null));
+    const thin = scoreNetwork(m, ex('labor', 'cut', 'pizza'));
+    expect(thin).toBeGreaterThan(lever);
+    expect(thin).toBeLessThan(0.9); // two of two is not read as 100%
+    expect(scoreNetwork(m, ex('labor', 'cut', 'quick_service'))).toBeCloseTo(lever, 12);
+  });
+
+  it('the trainer leaves a cell seen at too few restaurants or groups at its lever rate', () => {
+    const unit = (i, g, format, rs) => ({ unit: `sim-r${i}`, group: `sim-g${g}`, cohort: 'x', rows: rs, simulated: true });
+    const units = [];
+    for (let i = 0; i < 24; i++) units.push(unit(i, i % 6, 'bar', [...rows('labor', 'cut', 'bar', 3, 5), ...rows('kitchen', 'cut', 'bar', 2, 5)]));
+    // Pizza only at two restaurants of one group: below the per-cell floor.
+    units.push(unit(30, 0, 'pizza', rows('labor', 'cut', 'pizza', 10, 10)), unit(31, 0, 'pizza', rows('labor', 'cut', 'pizza', 10, 10)));
+    const m = RANKER_TRAINER.fit(units);
+    expect(m.weights[NET_FEATURES.indexOf('topic:labor|format:pizza')]).toBe(0);
+    expect(m.weights[NET_FEATURES.indexOf('topic:labor|format:bar')]).not.toBe(0);
+    expect(RANKER_TRAINER.shareable(m)).toBe(true);
+    // Without the floor the same rows would move the pizza cell.
+    expect(trainNetworkRanker(units.flatMap((u) => u.rows)).weights[NET_FEATURES.indexOf('topic:labor|format:pizza')]).toBeGreaterThan(0);
+  });
+});
+
+describe('on the realistic Simulated network (docs/MODEL_BENCHMARK.md), whole groups held out', () => {
+  const run = (signal, seeds) => seeds.map((seed) => {
+    const net = realisticNetwork({ seed, signal, restaurants: 80, groups: 24, parts: { series: false } });
+    const ev = evaluateCandidate(RANKER_TRAINER, RANKER_TRAINER.toUnits({ records: net.records }));
+    return ev.candidate.value - ev.baseline.value;
+  });
+  const mean = (a) => a.reduce((s, x) => s + x, 0) / a.length;
+  const seeds = [1, 2, 3, 4, 5, 6, 7, 8];
+
+  it('orders held-out calls better than the lever rates on average, and most seeds', () => {
+    const d = run('realistic', seeds);
+    expect(mean(d)).toBeGreaterThan(0.01);
+    expect(d.filter((x) => x > 0).length).toBeGreaterThanOrEqual(5);
+  });
+  it('finds nothing in the noise control', () => {
+    expect(Math.abs(mean(run('none', seeds)))).toBeLessThan(0.03);
   });
 });
 
