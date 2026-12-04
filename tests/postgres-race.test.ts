@@ -11,6 +11,10 @@ import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { deriveRoom } from '../lib/data/model.js';
+import { buildAgenda, setOutcome } from '../lib/data/page/meeting.js';
+import { SEED } from '../lib/data/seed.js';
+import { changeAction, storedAction, writeAction } from '../server/action-lock';
 import { setDb, type Db } from '../server/db/client';
 import { readToastExports } from '../lib/data/toast.js';
 import { saveAction } from '../server/actions';
@@ -22,6 +26,7 @@ import { drainEvents, type Handler } from '../server/events';
 import { limitSaves, RATE, RateLimitError } from '../server/http';
 import { commitInput, createSampleOrg } from '../server/org';
 import { commitChecked } from '../server/page/inputs';
+import { finalizeMeeting, loadMeeting, saveMeeting, startMeeting } from '../server/page/meeting';
 import { actOnToday, loadToday } from '../server/page/today';
 import { commitWeekPlan, loadWeekPlan, updateWeekPlanItem } from '../server/page/week';
 import { runProofLoop, runReverify, startWindow, stopWindow } from '../server/proof';
@@ -416,6 +421,36 @@ describe.skipIf(!url)('real PostgreSQL, many connections at once', () => {
         expect(await count(actions, and(eq(actions.orgId, orgId), eq(actions.roomId, `user:${me.userId}`), eq(actions.key, 'sous.thread')))).toBe(1);
       }
     }, 240_000);
+
+    it('a weekly meeting is finalized while a save of the room’s set-aside findings is in flight: both stay set aside', async () => {
+      const at = new Date('2026-11-10T17:00:00Z');
+      const before = await loadMeeting(db, all(), 'oakland', at);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const agenda = buildAgenda(deriveRoom(SEED, 'oakland'), { sample: true, now: at, actions: before.actions }) as any;
+      const live = (await startMeeting(db, all(), { roomId: 'oakland', agenda, attendees: ['Racer'] }, at)).live!;
+      // The meeting decides the ribeye finding is not for this room.
+      const state = setOutcome(live.state, agenda.items.find((x: { id: string }) => x.id === 'dec:ribeye'), { status: 'rejected' }, at);
+      const saved = await saveMeeting(db, all(), { id: live.id, version: live.version, state }, at);
+      // A save of the same key that has read the stored value and holds the key's lock, as saveAction does, until let go.
+      let letGo!: () => void;
+      let holding!: () => void;
+      const gate = new Promise<void>((r) => { letGo = r; });
+      const held = new Promise<void>((r) => { holding = r; });
+      const save = changeAction(db, orgId, 'oakland', 'findings', async (tx) => {
+        const cur = ((await storedAction(tx, orgId, 'oakland', 'findings'))?.value ?? {}) as Record<string, string>;
+        holding();
+        await gate;
+        await writeAction(tx, { orgId, roomId: 'oakland', key: 'findings', value: { ...cur, vendor: '2027-03-01T00:00:00.000Z' }, userId: people[1]! });
+      });
+      await held;
+      const fin = finalizeMeeting(db, all(), { id: live.id, version: saved.version, state }, new Date(at.getTime() + 14 * 60_000));
+      // The meeting gets as far as it can on its own (to the end, with no lock; to the lock, with one), then the save lands.
+      await Promise.race([fin.catch(() => {}), new Promise((r) => setTimeout(r, 1500))]);
+      letGo();
+      await Promise.all([save, fin]);
+      const findings = ((await storedAction(db, orgId, 'oakland', 'findings'))?.value ?? {}) as Record<string, string>;
+      expect(Object.keys(findings).sort()).toEqual(['ribeye', 'vendor']);
+    }, 120_000);
 
     it('the nightly job logs its calls while someone chooses a plan with Sous: the casebook keeps both', async () => {
       // What the nightly job logs for Oakland when nobody else is writing.

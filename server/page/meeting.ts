@@ -13,6 +13,7 @@ import {
 import { findingBlocked } from '../../lib/data/findings.js';
 import { deriveRoom } from '../../lib/data/model.js';
 import { groupPeople, wordsAbout } from '../../lib/data/people.js';
+import { lockAction, storedAction, writeAction } from '../action-lock';
 import { loadDataset } from '../dataset';
 import type { Db } from '../db/client';
 import { actions, auditLog, meetingActions, meetingSessions, rooms, users } from '../db/schema';
@@ -486,9 +487,13 @@ export async function finalizeMeeting(db: Db, v: Who, body: { id?: unknown; vers
       }).where(eq(meetingActions.id, cur.id));
     }
     if (Object.keys(dismiss).length) {
-      const [cur] = await tx.select({ value: actions.value }).from(actions).where(and(eq(actions.orgId, v.orgId), eq(actions.roomId, room.id), eq(actions.key, 'findings'))).orderBy(desc(actions.at)).limit(1);
+      // The room's set-aside findings are added to as they stand when this is written: the key's lock first
+      // (server/action-lock.ts, held to the end of this transaction), then the stored value, then a row timed now.
+      // It is taken last, after the meeting is claimed, so a save of the key never waits on a meeting it has no part in.
+      await lockAction(tx as unknown as Db, v.orgId, room.id, 'findings');
+      const cur = await storedAction(tx as unknown as Db, v.orgId, room.id, 'findings');
       const value = { ...((cur?.value as Record<string, string> | null) ?? {}), ...dismiss };
-      await tx.insert(actions).values({ orgId: v.orgId, roomId: room.id, key: 'findings', value, summary: `Weekly meeting: ${Object.keys(dismiss).join(', ')} not for us`.slice(0, 400), userId: v.userId });
+      await writeAction(tx as unknown as Db, { orgId: v.orgId, roomId: room.id, key: 'findings', value, summary: `Weekly meeting: ${Object.keys(dismiss).join(', ')} not for us`.slice(0, 400), userId: v.userId });
     }
     await tx.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'meeting.finalized', detail: { meetingId: s.id, roomId: room.id, actions: upserts.length, updated: updates.length, dismissed: Object.keys(dismiss) } });
   });
