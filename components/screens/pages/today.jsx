@@ -29,6 +29,7 @@ import { handledBoard, TRACK } from '../../../lib/ai/handled';
 import { useTodayFont, useTodayTheme } from './today.themes';
 import s from './today.module.css';
 import { groupFetch } from '../../../lib/client/backend.js';
+import { pageVoice } from '../../../lib/auth/roles.js';
 
 /* ================================================================ Today
  * The room's daily command center: how it's doing (briefing and quick
@@ -251,7 +252,7 @@ function CvToday() {
   const today = localDay(Date.now(), tz);
   /* The room's own data, from Toast or typed in: real clock, live reads, never the sample's evening. */
   const own = onOwnData(CV_D.room);
-  const role = ['gm', 'floor'].includes(eng.viewer?.role) ? eng.viewer.role : eng.viewer?.role === 'regional' || cv.role === 'gm' ? 'gm' : 'owner';
+  const role = pageVoice(eng.viewer?.role) ?? (cv.role === 'gm' ? 'gm' : 'owner');
   const { layout, custom, save, restore } = useLayout(role);
   const [scenario, setScenario] = React.useState('live');
   const [dismissed, setDismissed] = useSaved('findings', {});

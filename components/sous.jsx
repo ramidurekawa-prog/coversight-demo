@@ -11,6 +11,7 @@ import { testReads, withMise } from '../lib/ai/mise';
 import { lineCheck } from '../lib/ai/playbook';
 import { SOUS, firstSentence, sousBrief, sousCites, sousFacts, sousNoticed, sousRelevant, sousRole, sousSuggest, sousToday } from '../lib/ai/sous';
 import { money } from '../lib/data/model';
+import { groupFetch } from '../lib/client/backend.js';
 import { CV_PAGES } from '../lib/pages';
 import { ME, engine, useEngine, useSaved } from './engine';
 import { Button, Icon } from './kit';
@@ -661,7 +662,7 @@ export function SousPanel({ onClose, go, role: shellRole = 'owner', tools = fals
     let a = null;
     if (server) {
       try {
-        const res = await fetch('/api/sous', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ roomId, page, question: q, history: turns.filter((t) => t.a).slice(-4).map((t) => ({ q: t.q, a: t.a })) }) });
+        const res = await groupFetch('/api/sous', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ roomId, page, question: q, history: turns.filter((t) => t.a).slice(-4).map((t) => ({ q: t.q, a: t.a })) }) });
         if (res.ok) a = await res.json();
       } catch { /* fall through to the built-in answer */ }
     }

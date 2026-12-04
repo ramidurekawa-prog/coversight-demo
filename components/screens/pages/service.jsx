@@ -18,6 +18,7 @@ import {
 import { GuestsChart, HourChart, TonightChart } from './service.charts';
 import s from './service.module.css';
 import { groupFetch } from '../../../lib/client/backend.js';
+import { pageVoice } from '../../../lib/auth/roles.js';
 
 /*
  * The Service page: during the day, which service needs you and what to do.
@@ -356,7 +357,7 @@ function CvService() {
   const [showDetail, setShowDetail] = React.useState(false);
   const live = useLive(CV_D.id, server && own);
   const [fencesSaved] = useSaved('fences', null);
-  const myRole = ['gm', 'floor'].includes(eng.viewer?.role) ? eng.viewer.role : eng.viewer?.role === 'regional' || cv.role === 'gm' ? 'gm' : 'owner';
+  const myRole = pageVoice(eng.viewer?.role) ?? (cv.role === 'gm' ? 'gm' : 'owner');
   const role = view.role ?? myRole;
   const fences = fencesOf(fencesSaved);
 

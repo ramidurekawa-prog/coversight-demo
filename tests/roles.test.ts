@@ -85,6 +85,34 @@ describe('the list of roles', () => {
     for (const f of screens) expect(readFileSync(f, 'utf8'), f).toMatch(/\bcan\([\w.?]*role, 'group\.(own|manage)'\)/);
   });
 
+  it('Staff, Today, Service, Billing and Accountant ask the one list, with the same answer for every role', async () => {
+    const { pageVoice } = await import('../lib/auth/roles.js');
+    // Today and Service speak three ways. What the pages wrote by hand, for every role and for nobody signed in:
+    const byHandVoice = (role: string | undefined) => (['gm', 'floor'].includes(role as string) ? role : role === 'regional' ? 'gm' : null);
+    for (const role of [...ROLES, undefined, 'viewer']) expect(pageVoice(role), String(role)).toBe(byHandVoice(role));
+    // Staff hid names from the demo's accountant view by name; the demo's views are owner, GM and accountant.
+    const { CV_ROLES } = await import('../lib/pages.js');
+    for (const role of Object.keys(CV_ROLES)) expect(!can(role, 'staff.names'), role).toBe(role === 'accountant');
+    // Billing: the owner's controls were `role === 'owner'`.
+    for (const role of ROLES) expect(can(role, 'group.own'), role).toBe(role === 'owner');
+    // Billing and Accountant showed a real group's books to everyone but a GM and a floor manager. The list says who
+    // reads the books; the one role that changes is the regional manager, whom the server refused the books anyway
+    // (GET /api/billing needs books.view), so they now get the sample's story like a GM instead of an error.
+    expect(ROLES.filter((r: string) => !['gm', 'floor'].includes(r) && !can(r, 'books.view'))).toEqual(['regional']);
+    expect(ROLES.filter((r: string) => ['gm', 'floor'].includes(r) && can(r, 'books.view'))).toEqual([]);
+    const pages = ['staff', 'today', 'service', 'billing', 'accountant'].map((p) => `components/screens/pages/${p}.jsx`);
+    // No line asks who the signed-in person is by a role's name, and none hides something from "the accountant" by name.
+    const byHand = pages.flatMap((f) => readFileSync(f, 'utf8').split('\n')
+      .filter((line) => /viewer\??\.role\s*[!=]==?\s*['"]|['"]\s*[!=]==?\s*[\w.?]*viewer\??\.role\b|\]\.includes\([\w.?]*role\)|\bcv\.role\s*[!=]==?\s*['"](accountant|owner|admin|floor|regional)['"]/.test(line))
+      .map((line) => `${f}: ${line.trim().slice(0, 120)}`));
+    expect(byHand).toEqual([]);
+    const src = (p: string) => readFileSync(`components/screens/pages/${p}.jsx`, 'utf8');
+    expect(src('staff')).toMatch(/if \(!can\(cv\.role, 'staff\.names'\)\) return false;/);
+    for (const p of ['today', 'service']) expect(src(p), p).toMatch(/pageVoice\(eng\.viewer\?\.role\) \?\? \(cv\.role === 'gm' \? 'gm' : 'owner'\)/);
+    expect(src('billing')).toMatch(/const isOwner = can\(eng\.viewer\?\.role, 'group\.own'\);/);
+    for (const p of ['billing', 'accountant']) expect(src(p), p).toMatch(/!eng\.org\.sample && can\(eng\.viewer\?\.role, 'books\.view'\)/);
+  });
+
   it('gives a regional manager exactly what a GM has', () => {
     for (const p of Object.keys(PERMISSIONS)) expect(can('regional', p), p).toBe(can('gm', p));
     expect(needsRooms('regional')).toBe(true);

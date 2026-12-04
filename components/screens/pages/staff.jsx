@@ -32,7 +32,7 @@ const first = (name) => String(name).split(' ')[0];
 function useCanSeeNames() {
   const cv = useCv();
   const eng = useEngine();
-  if (cv.role === 'accountant') return false;
+  if (!can(cv.role, 'staff.names')) return false;
   if (eng.mode === 'server') return can(eng.viewer?.role, 'staff.names');
   return true;
 }
