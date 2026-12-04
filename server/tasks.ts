@@ -313,7 +313,7 @@ function priceText(p: { name: string; from: number; to: number }, diff: [string,
   return { title: `Change the ${p.name.toLowerCase()} from ${usd(p.from)} to ${usd(p.to)}`, system: 'Toast menu', diff: [[p.name, usd(p.from), usd(p.to)] as [string, string, string], ...notes] };
 }
 
-type CreateOpts = { now?: Date; fetchImpl?: typeof fetch; checked?: boolean };
+type CreateOpts = { now?: Date; fetchImpl?: typeof fetch; checked?: boolean; /** Where the approval came from when it was not a screen's own button (server/outcome-task.ts): kept on the log line. */ from?: 'meeting' | 'week' };
 
 /**
  * One approval becomes one task. Every path that creates one comes here, so
@@ -331,6 +331,8 @@ type CreateOpts = { now?: Date; fetchImpl?: typeof fetch; checked?: boolean };
  *  - kitchen:…, throughput:hold:…, today:<card>  refusePageMove (the page's own move, rebuilt on the
  *    server's data; the id must be the one the server would build now).
  *  - staff:…  refuseStaff (a role that may see names; the Staff page's own read of that person).
+ * A finding accepted in the weekly meeting or committed to This Week's plan comes here too, as `agent:<id>`
+ * (server/outcome-task.ts), so both are the one task.
  * Whatever the id, the caller needs `room.write` (lib/auth/roles.js), as for any other decision on a room's work.
  * `checked` is for a caller that has just run the same check (approveCut).
  */
@@ -399,7 +401,7 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
     const person = await refuseStaff(t, v, roomId, approvalId, diff);
     if (person) ({ title, system, diff } = person);
     const [row] = await t.insert(tasks).values({ orgId: v.orgId, roomId, approvalId, title, system, steps: stepsFor(system, diff), expect: expectFor(approvalId), createdBy: v.userId, evidence }).returning();
-    await t.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'task.created', detail: { id: row!.id, roomId, approvalId, ...(evidence ? { evidence: true, version: (evidence as { version?: string }).version } : {}) } });
+    await t.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'task.created', detail: { id: row!.id, roomId, approvalId, ...(opts.from ? { from: opts.from } : {}), ...(evidence ? { evidence: true, version: (evidence as { version?: string }).version } : {}) } });
     return { row: row!, fresh: true };
   });
   const mine = await hand(made.row);

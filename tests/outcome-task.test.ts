@@ -1,0 +1,129 @@
+// B4.4: a decision in the weekly meeting and an item of This Week's plan about the same finding are one
+// action: one task on Today, made through createTask, whichever of the two came first.
+import { and, eq } from 'drizzle-orm';
+import { beforeEach, describe, expect, it } from 'vitest';
+
+import { SEED } from '../lib/data/seed.js';
+import { deriveRoom } from '../lib/data/model.js';
+import { buildAgenda, setOutcome, startState } from '../lib/data/page/meeting.js';
+import type { Db } from '../server/db/client';
+import { auditLog, meetingActions, tasks, users } from '../server/db/schema';
+import { createSampleOrg } from '../server/org';
+import { finalizeMeeting, loadMeeting, saveMeeting, startMeeting } from '../server/page/meeting';
+import { commitWeekPlan, weekSummary } from '../server/page/week';
+import { createTask } from '../server/tasks';
+import { freshDb } from './helpers/db';
+
+type Item = { id: string; title: string; action?: { sourceKey: string; title: string } };
+type Agenda = { roomId: string; items: Item[] };
+type St = ReturnType<typeof startState>;
+type Who = { orgId: string; userId: string; role: 'owner' | 'gm' | 'floor' | 'accountant'; rooms: string[] | null };
+const MEETING = new Date('2026-11-10T17:00:00Z');
+const WEEK = new Date('2026-10-27T12:00:00Z');
+
+let db: Db;
+let orgId: string;
+const owner = (): Who => ({ orgId, userId: 'u1', role: 'owner', rooms: null });
+beforeEach(async () => {
+  db = await freshDb();
+  await db.insert(users).values([{ id: 'u1', name: 'Maria', email: 'u@x.co' }, { id: 'u2', name: 'Gina', email: 'g@x.co' }]);
+  orgId = (await createSampleOrg(db, { ownerId: 'u1' })).id;
+});
+
+/** Run one meeting on Oakland and finalize it with the outcomes `decide` records. */
+async function meet(v: Who, decide: (a: Agenda, st: St) => St, at = MEETING) {
+  const before = await loadMeeting(db, v, 'oakland', at);
+  const agenda = buildAgenda(deriveRoom(SEED, 'oakland'), { sample: true, now: at, actions: before.actions }) as unknown as Agenda;
+  const live = (await startMeeting(db, v, { roomId: 'oakland', agenda, attendees: ['Maria'] }, at)).live!;
+  const state = decide(agenda, live.state as St);
+  const saved = await saveMeeting(db, v, { id: live.id, version: live.version, state }, at);
+  return finalizeMeeting(db, v, { id: live.id, version: saved.version, state }, new Date(at.getTime() + 10 * 60_000));
+}
+const accept = (itemId: string, edit: { title?: string } = {}, status = 'accepted') => (a: Agenda, st: St) => {
+  const it = a.items.find((x) => x.id === itemId)!;
+  return setOutcome(st, it, { status, action: { title: edit.title ?? it.title, owner: 'Gina', due: '2026-11-13', priority: 'normal', doneWhen: 'Confirmed in writing', approval: 'None' } }, MEETING) as St;
+};
+const both = (...fs: ((a: Agenda, st: St) => St)[]) => (a: Agenda, st: St) => fs.reduce((s, f) => f(a, s), st);
+const plan = (v: Who, ids: string[]) => commitWeekPlan(db, v, { roomId: 'oakland', week: '2026-10-19', items: ids.map((id) => ({ id, owner: 'Gina', due: '2026-10-30' })) }, WEEK);
+const roomTasks = () => db.select().from(tasks).where(and(eq(tasks.orgId, orgId), eq(tasks.roomId, 'oakland')));
+
+describe('one action per outcome', () => {
+  it('a finding accepted in the meeting is one task on Today, written by the server', async () => {
+    await meet(owner(), accept('dec:vendor'));
+    const rows = await roomTasks();
+    expect(rows.map((t) => [t.approvalId, t.status, t.createdBy])).toEqual([['agent:vendor', 'open', 'u1']]);
+    // The words are the server's finding, as for any `agent:` approval (refuseFinding).
+    const c = deriveRoom(SEED, 'oakland').candidates.find((x: { id: string }) => x.id === 'vendor') as { title: string };
+    expect(rows[0]!.title).toBe(c.title);
+    expect(rows[0]!.system).toBe('Vendor');
+    // Still one meeting action: the meeting's record of who and when is not replaced by the task.
+    expect(await db.select().from(meetingActions).where(eq(meetingActions.orgId, orgId))).toHaveLength(1);
+    const made = (await db.select().from(auditLog).where(and(eq(auditLog.orgId, orgId), eq(auditLog.action, 'task.created')))).map((a) => a.detail as { from?: string });
+    expect(made).toEqual([expect.objectContaining({ approvalId: 'agent:vendor', from: 'meeting' })]);
+  });
+
+  it('the plan committing the same finding points at the same task, and commits twice without a second one', async () => {
+    await meet(owner(), accept('dec:vendor'));
+    const [first] = await roomTasks();
+    const res = await plan(owner(), ['vendor']);
+    expect((await roomTasks()).map((t) => t.id)).toEqual([first!.id]);
+    const item = res.plan.items.find((i: { id: string }) => i.id === 'vendor') as { status: string; progress: string | null; task: { id: string; status: string } | null };
+    expect(item.task).toEqual({ id: first!.id, status: 'open' });
+    expect(item.progress).toBe('In Today’s tasks');
+    // The item's own status is still the plan's: a person moves it along.
+    expect(item.status).toBe('planned');
+    await plan(owner(), ['vendor']);
+    expect(await roomTasks()).toHaveLength(1);
+    // And what This Week reads later is the same.
+    const later = await weekSummary(db, owner(), 'oakland', WEEK);
+    expect((later.plan.items.find((i: { id: string }) => i.id === 'vendor') as { task: { id: string } | null }).task?.id).toBe(first!.id);
+  });
+
+  it('the plan first, the meeting second: still one task', async () => {
+    await plan(owner(), ['vendor']);
+    expect((await roomTasks()).map((t) => t.approvalId)).toEqual(['agent:vendor']);
+    await meet(owner(), accept('dec:vendor'));
+    expect(await roomTasks()).toHaveLength(1);
+  });
+
+  it('a task another screen already made for the finding is the one both point at', async () => {
+    const c = deriveRoom(SEED, 'oakland').candidates.find((x: { id: string }) => x.id === 'vendor') as { title: string };
+    const lever = await createTask(db, owner(), { roomId: 'oakland', approvalId: 'lever:vendor', title: c.title, system: 'Vendor', diff: [] });
+    await meet(owner(), accept('dec:vendor'));
+    const res = await plan(owner(), ['vendor']);
+    expect((await roomTasks()).map((t) => t.id)).toEqual([lever.id]);
+    expect((res.plan.items.find((i: { id: string }) => i.id === 'vendor') as { task: { id: string } | null }).task?.id).toBe(lever.id);
+  });
+
+  it('an outcome that still needs someone’s approval makes no task by itself; once approved, it is the one the plan shows', async () => {
+    // A price change says "Owner approves the price change": the meeting and the plan do not stand in for that approval.
+    await meet(owner(), both(accept('dec:ribeye'), accept('dec:vendor')));
+    await plan(owner(), ['ribeye', 'vendor']);
+    expect((await roomTasks()).map((t) => t.approvalId)).toEqual(['agent:vendor']);
+    const c = deriveRoom(SEED, 'oakland').candidates.find((x: { id: string }) => x.id === 'ribeye') as { item: string; to: number };
+    const approved = await createTask(db, owner(), { roomId: 'oakland', approvalId: `price:${c.item}:${c.to}`, title: 'x', system: 'Toast menu', diff: [] });
+    const later = await weekSummary(db, owner(), 'oakland', WEEK);
+    const item = later.plan.items.find((i: { id: string }) => i.id === 'ribeye') as { status: string; task: { id: string } | null };
+    expect(item.task?.id).toBe(approved.id);
+    expect(item.status).toBe('doing'); // as before: an approved price change is under way
+    expect(await roomTasks()).toHaveLength(2);
+  });
+
+  it('what the room agreed in other words, or only wants evidence for, is not turned into the finding’s task', async () => {
+    await meet(owner(), accept('dec:vendor', { title: 'Ask the fish vendor for a second quote' }));
+    expect(await roomTasks()).toHaveLength(0);
+    await meet(owner(), (a, st) => setOutcome(st, a.items.find((x) => x.id.startsWith('follow:'))!, { status: 'cancelled' }, MEETING) as St, new Date(MEETING.getTime() + 7 * 864e5));
+    await meet(owner(), accept('dec:vendor', {}, 'evidence'), new Date(MEETING.getTime() + 14 * 864e5));
+    expect(await roomTasks()).toHaveLength(0);
+  });
+
+  it('a role that may not act on a room’s work gets no task made for it, and the outcome is still saved', async () => {
+    const accountant: Who = { orgId, userId: 'u2', role: 'accountant', rooms: null };
+    const res = await plan(accountant, ['vendor']);
+    expect(res.plan.committed).toMatchObject({ revision: 1 });
+    expect(await roomTasks()).toHaveLength(0);
+    // A floor manager acts on the room's work: theirs is made.
+    await plan({ orgId, userId: 'u2', role: 'floor', rooms: ['oakland'] }, ['vendor']);
+    expect((await roomTasks()).map((t) => [t.approvalId, t.createdBy])).toEqual([['agent:vendor', 'u2']]);
+  });
+});

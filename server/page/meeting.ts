@@ -19,6 +19,7 @@ import type { Db } from '../db/client';
 import { actions, auditLog, meetingActions, meetingSessions, rooms, users } from '../db/schema';
 import { notify } from '../notify';
 import { InputError } from '../org';
+import { tasksForOutcomes } from '../outcome-task';
 import { AuthError, can, type Viewer } from '../session';
 
 /** How long an editor holds the meeting without saving before someone else may pick it up. */
@@ -497,6 +498,13 @@ export async function finalizeMeeting(db: Db, v: Who, body: { id?: unknown; vers
     }
     await tx.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'meeting.finalized', detail: { meetingId: s.id, roomId: room.id, actions: upserts.length, updated: updates.length, dismissed: Object.keys(dismiss) } });
   });
+  // One action per outcome (server/outcome-task.ts): a finding accepted as it stands is the finding's task on Today,
+  // the same one This Week's plan points at. After the meeting is saved, so nothing about a task can undo it.
+  const accepted = upserts.flatMap((u) => {
+    const item = agenda.items.find((x) => x.action?.sourceKey === u.sourceKey);
+    return u.status === 'open' && u.findingId && u.sourceKey === `finding:${u.findingId}` && item && state.outcomes[item.id]?.status === 'accepted' ? [{ findingId: u.findingId, title: u.title }] : [];
+  });
+  await tasksForOutcomes(db, v, room.id, accepted, 'meeting');
   const after = await loadMeeting(db, v, room.id, now);
   // For a role that is not given people the reply's record is the one their history now holds (shaped), never the stored one.
   const mine = can(v.role, 'staff.names') ? null : (after.history.find((h) => h.id === s.id) as Record<string, unknown> | undefined);

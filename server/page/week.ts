@@ -17,6 +17,7 @@ import { loadActions, seenSaved } from '../actions';
 import { loadDataset } from '../dataset';
 import { notify } from '../notify';
 import { InputError } from '../org';
+import { tasksForOutcomes } from '../outcome-task';
 import { listWindows } from '../proof';
 import { listTasks } from '../tasks';
 import { meetingReader, OWNER_SAYS, type MeetingReader } from './meeting';
@@ -145,7 +146,11 @@ export async function commitWeekPlan(outer: Db, v: V & { userId: string }, body:
     const plan: Plan = { week: view.period!.start, committedAt: now.toISOString(), revision: same ? same.revision + 1 : 1, items: [...kept, ...items.filter((i) => !kept.some((k) => k.id === i.id))] };
     await save(db, v, body.roomId as string, plan, `commit r${plan.revision}: ${items.map((i) => `${i.title} (${i.owner}, due ${i.due})`).join('; ')}`.slice(0, 400));
   });
-  return weekSummaryFrom(outer, v, body.roomId as string, view, tasks, d);
+  // One action per outcome (server/outcome-task.ts): each committed finding is its task on Today, the same one a
+  // decision in the weekly meeting makes. After the plan is saved; committing again finds the tasks already there.
+  const made = await tasksForOutcomes(outer, v, body.roomId as string, sent.map((i) => ({ findingId: i.id })), 'week');
+  const now2 = made.some((m) => m.taskId) ? (await listTasks(outer, v.orgId, [body.roomId as string], v.role ?? null)).map((t) => ({ ...t, createdAt: t.createdAt.toISOString() })) : tasks;
+  return weekSummaryFrom(outer, v, body.roomId as string, view, now2, d);
 }
 
 /** Move one committed action along: planned, doing, done, dropped. One step under the key's lock, as a commit is. */
