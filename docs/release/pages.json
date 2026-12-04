@@ -915,6 +915,7 @@
         "tests/page-week.test.js",
         "tests/page-week.test.ts",
         "tests/people-by-role.test.ts",
+        "tests/postgres-race.test.ts",
         "tests/tasks.test.ts"
       ],
       "acceptance": null
@@ -1333,6 +1334,7 @@
         "tests/own-readers.test.js",
         "tests/page-meeting.test.ts",
         "tests/people-by-role.test.ts",
+        "tests/postgres-race.test.ts",
         "tests/role-table.test.ts",
         "tests/roles.test.ts"
       ],
