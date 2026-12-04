@@ -66,7 +66,13 @@ const exceptionRows = [
   { employee: 'Zed Quill', role: 'Server', sales: 9000, post_send_voids: 900, comps: 40, discounts: 30, hours: 30, rate: 15 },
   { employee: 'Mara Voss', role: 'Bartender', sales: 7000, post_send_voids: 10, comps: 400, discounts: 20, hours: 28, rate: 16 },
 ];
-const day = (offset: number) => new Date(Date.now() + offset * 864e5).toISOString().slice(0, 10);
+/**
+ * One moment for every read of Staffing. Its reply carries the minute of the day (nowMin) and its call changes
+ * state as a service nears, so two roles read a minute apart did not get the same reply, and the comparison of
+ * manager roles below failed on whichever role's walk crossed the minute. The typed schedule's dates count from it too.
+ */
+const NOW = new Date();
+const day = (offset: number) => new Date(NOW.getTime() + offset * 864e5).toISOString().slice(0, 10);
 const shiftRows = () => [
   { date: day(1), role: 'Server', start: '17:00', end: '22:00', name: 'Zed Quill', rate: 15 },
   { date: day(1), role: 'Bartender', start: '17:00', end: '23:00', name: 'Mara Voss', rate: 16 },
@@ -165,8 +171,8 @@ async function replies(v: V): Promise<Record<string, unknown>> {
   for (const room of ROOMS) {
     await add(`page/today ${room}`, () => loadToday(db, v, room));
     await add(`page/week ${room}`, () => weekSummary(db, v, room));
-    await add(`page/staffing ${room}`, () => loadStaffing(db, v, { roomId: room }, { fetchImpl: offline as Any }));
-    await add(`page/staffing ${room} tomorrow`, () => loadStaffing(db, v, { roomId: room, date: day(1) }, { fetchImpl: offline as Any }));
+    await add(`page/staffing ${room}`, () => loadStaffing(db, v, { roomId: room }, { fetchImpl: offline as Any, now: NOW }));
+    await add(`page/staffing ${room} tomorrow`, () => loadStaffing(db, v, { roomId: room, date: day(1) }, { fetchImpl: offline as Any, now: NOW }));
     await add(`page/service ${room}`, () => liveDay(db, v, room, { fetchImpl: offline as Any }));
     await add(`page/today/live ${room}`, () => loadLive(db, v, room, { fetchImpl: offline as Any, refresh: false }));
     await add(`page/meeting ${room}`, () => loadMeeting(db, v, room));
@@ -293,7 +299,9 @@ describe('per-person data by role', () => {
       expect(await scopedInputs(db, viewer(role)), role).not.toHaveProperty('people');
     }
     // The pages a manager reads come to a GM over every room, an admin and a regional manager as they come to the owner.
-    const same = Object.keys(all.owner).filter((k) => /^(page\/(week|meeting|daily|staff)|forecast|tasks|windows)/.test(k)); // Staffing says who saved the schedule ("you"), so it differs by person.
+    // Staffing is among them ("page/staff" matches it too): read at one pinned moment (NOW), it is the same for each of them.
+    const same = Object.keys(all.owner).filter((k) => /^(page\/(week|meeting|daily|staff)|forecast|tasks|windows)/.test(k));
+    expect(same.filter((k) => k.startsWith('page/staffing')).length).toBe(2 * ROOMS.length);
     expect(same.length).toBeGreaterThan(15);
     for (const role of ['admin', 'regional', 'gm'] as Role[]) expect(same.filter((k) => JSON.stringify(all[role][k]) !== JSON.stringify(all.owner[k])), role).toEqual([]);
     expect(state.gm.base.rooms.oakland.staff.some((s: Any) => s.name && s.sales > 0)).toBe(true);
