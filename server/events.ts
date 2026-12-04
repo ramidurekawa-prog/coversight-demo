@@ -42,9 +42,22 @@ export type Handler = (db: Db, batch: Row[], opts: { now: Date; fetchImpl?: type
 const afterData: Handler = async (db, batch, opts) => {
   const orgs = new Set<string>();
   for (const e of batch) { dataChanged(e.orgId, e.roomId ?? undefined); orgs.add(e.orgId); }
+  // Invoice, delivery and count entries are also kept as lines, per entry (docs/STORAGE.md).
+  const rooms = new Set(batch.filter((e) => e.roomId && LINE_KINDS.has(String((e.payload as { kind?: unknown })?.kind ?? ''))).map((e) => `${e.orgId}\u0000${e.roomId}`));
+  const resets = [...new Set(batch.filter((e) => e.kind === 'input.reset').map((e) => e.orgId))];
+  if (resets.length) {
+    const { roomsWithLines } = await import('./storage');
+    for (const o of resets) for (const r of await roomsWithLines(db, o)) rooms.add(`${o}\u0000${r}`);
+  }
+  if (rooms.size) {
+    const { syncLines } = await import('./storage');
+    for (const k of rooms) { const [o, r] = k.split('\u0000'); await syncLines(db, o!, r!); }
+  }
   const { thinkMise } = await import('./ai/mise');
   for (const orgId of orgs) await thinkMise(db, orgId, { now: opts.now, ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}) });
 };
+
+const LINE_KINDS = new Set(['deliveries', 'invoices', 'counts']);
 
 const HANDLERS: Record<EventKind, Handler> = { 'input.saved': afterData, 'input.undone': afterData, 'input.reset': afterData };
 
