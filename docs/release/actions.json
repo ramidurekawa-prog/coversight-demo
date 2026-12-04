@@ -1,0 +1,424 @@
+{
+  "about": "Every saved decision key (server/actions.ts ACTION_KEYS) and every job (server/jobs.ts JOBS), and who may write or start each. tests/action-matrix.test.ts fails when a key or a job is missing here or listed here and gone, when a key's scope or class differs, when a role's answer from saveAction differs from `writers`, and when a job's cron differs from vercel.json. writers: the roles saveAction lets past its role rules (lib/auth/roles.js), before the room and the value are checked; any = every member; [] = nobody through /api/actions. A room key is also held to the rooms the person is given, a person key to the person's own row. jobs: cron = the schedule in vercel.json (UTC), null = none of its own; runNow = an owner or admin (group.manage) may start it for their own group from System (POST /api/jobs); scope: group = runs group by group, all-groups = one pass over every group. cronReads: names /api/cron/[job] answers that are not jobs: read-only reports, with CRON_SECRET only.",
+  "actions": [
+    {
+      "key": "today.layout",
+      "scope": "person",
+      "class": "preference",
+      "writers": "any"
+    },
+    {
+      "key": "queue",
+      "scope": "room",
+      "class": "work",
+      "writers": ["owner", "admin", "regional", "gm", "floor"]
+    },
+    {
+      "key": "service",
+      "scope": "room",
+      "class": "work",
+      "writers": ["owner", "admin", "regional", "gm", "floor"]
+    },
+    {
+      "key": "approvals",
+      "scope": "room",
+      "class": "staffing-approval",
+      "writers": ["owner", "admin", "regional", "gm", "floor"]
+    },
+    {
+      "key": "meeting",
+      "scope": "room",
+      "class": "work",
+      "writers": ["owner", "admin", "regional", "gm", "floor"]
+    },
+    {
+      "key": "findings",
+      "scope": "room",
+      "class": "work",
+      "writers": ["owner", "admin", "regional", "gm", "floor"]
+    },
+    {
+      "key": "fences",
+      "scope": "room",
+      "class": "policy",
+      "writers": ["owner", "admin", "regional", "gm"]
+    },
+    {
+      "key": "plan",
+      "scope": "room",
+      "class": "work",
+      "writers": ["owner", "admin", "regional", "gm", "floor"]
+    },
+    {
+      "key": "billing",
+      "scope": "group",
+      "class": "finance",
+      "writers": ["owner", "admin", "accountant"]
+    },
+    {
+      "key": "accountant.calendar",
+      "scope": "group",
+      "class": "finance",
+      "writers": ["owner", "admin", "accountant"]
+    },
+    {
+      "key": "glmap",
+      "scope": "group",
+      "class": "finance",
+      "writers": ["owner", "admin", "accountant"]
+    },
+    {
+      "key": "sous",
+      "scope": "room",
+      "class": "work",
+      "writers": "any"
+    },
+    {
+      "key": "sous.notes",
+      "scope": "room",
+      "class": "room-data",
+      "writers": "any"
+    },
+    {
+      "key": "sous.learn",
+      "scope": "room",
+      "class": "work",
+      "writers": "any"
+    },
+    {
+      "key": "sous.me",
+      "scope": "person",
+      "class": "preference",
+      "writers": "any"
+    },
+    {
+      "key": "sous.thread",
+      "scope": "person",
+      "class": "preference",
+      "writers": [],
+      "note": "Written only by the server as a person talks to Sous (POST /api/sous/converse); refused for every role on /api/actions."
+    },
+    {
+      "key": "sous.seen",
+      "scope": "person",
+      "class": "preference",
+      "writers": "any"
+    },
+    {
+      "key": "sous.calls",
+      "scope": "room",
+      "class": "proof",
+      "writers": ["owner", "admin", "regional", "gm", "floor"]
+    },
+    {
+      "key": "brain.signals",
+      "scope": "room",
+      "class": "work",
+      "writers": ["owner", "admin", "regional", "gm", "floor"]
+    },
+    {
+      "key": "brain.format",
+      "scope": "room",
+      "class": "policy",
+      "writers": ["owner", "admin", "regional", "gm"]
+    },
+    {
+      "key": "brain.bonus",
+      "scope": "group",
+      "class": "pricing",
+      "writers": ["owner"]
+    },
+    {
+      "key": "brain.switchback",
+      "scope": "room",
+      "class": "policy",
+      "writers": ["owner", "admin", "regional", "gm"]
+    },
+    {
+      "key": "ideas",
+      "scope": "room",
+      "class": "room-data",
+      "writers": ["owner", "admin", "regional", "gm", "floor"]
+    },
+    {
+      "key": "autonomy",
+      "scope": "room",
+      "class": "policy",
+      "writers": ["owner", "admin", "regional", "gm"]
+    },
+    {
+      "key": "network.share",
+      "scope": "group",
+      "class": "policy",
+      "writers": ["owner"]
+    },
+    {
+      "key": "industry.entries",
+      "scope": "group",
+      "class": "policy",
+      "writers": ["owner", "admin"]
+    },
+    {
+      "key": "pricing",
+      "scope": "group",
+      "class": "pricing",
+      "writers": ["owner"]
+    },
+    {
+      "key": "service.night",
+      "scope": "room",
+      "class": "staffing-approval",
+      "writers": ["owner", "admin", "regional", "gm", "floor"]
+    },
+    {
+      "key": "forecast.signals",
+      "scope": "room",
+      "class": "room-data",
+      "writers": ["owner", "admin", "regional", "gm", "floor"]
+    },
+    {
+      "key": "receiving.credits",
+      "scope": "room",
+      "class": "work",
+      "writers": ["owner", "admin", "regional", "gm", "floor"]
+    },
+    {
+      "key": "forecast.live",
+      "scope": "room",
+      "class": "room-data",
+      "writers": ["owner", "admin", "regional", "gm", "floor"]
+    },
+    {
+      "key": "forecast.decisions",
+      "scope": "room",
+      "class": "proof",
+      "writers": ["owner", "admin", "regional", "gm", "floor"]
+    },
+    {
+      "key": "staffing.adjust",
+      "scope": "room",
+      "class": "room-data",
+      "writers": ["owner", "admin", "regional", "gm", "floor"]
+    },
+    {
+      "key": "staffing.seen",
+      "scope": "room",
+      "class": "work",
+      "writers": ["owner", "admin", "regional", "gm", "floor"]
+    },
+    {
+      "key": "meeting.schedule",
+      "scope": "room",
+      "class": "room-data",
+      "writers": ["owner", "admin", "regional", "gm", "floor"]
+    },
+    {
+      "key": "labour.entries",
+      "scope": "room",
+      "class": "room-data",
+      "writers": ["owner", "admin", "regional", "gm", "floor"]
+    },
+    {
+      "key": "labour.view",
+      "scope": "person",
+      "class": "preference",
+      "writers": "any"
+    },
+    {
+      "key": "labour.moves",
+      "scope": "room",
+      "class": "work",
+      "writers": ["owner", "admin", "regional", "gm", "floor"]
+    },
+    {
+      "key": "labour.crew",
+      "scope": "room",
+      "class": "room-data",
+      "writers": ["owner", "admin", "regional", "gm", "floor"]
+    },
+    {
+      "key": "trends.notes",
+      "scope": "room",
+      "class": "room-data",
+      "writers": ["owner", "admin", "regional", "gm", "floor"]
+    },
+    {
+      "key": "service.manual",
+      "scope": "room",
+      "class": "room-data",
+      "writers": ["owner", "admin", "regional", "gm", "floor"]
+    },
+    {
+      "key": "week.review",
+      "scope": "room",
+      "class": "work",
+      "writers": ["owner", "admin", "regional", "gm", "floor"]
+    },
+    {
+      "key": "kitchen.trials",
+      "scope": "room",
+      "class": "proof",
+      "writers": ["owner", "admin", "regional", "gm", "floor"]
+    },
+    {
+      "key": "throughput.floor",
+      "scope": "room",
+      "class": "room-data",
+      "writers": ["owner", "admin", "regional", "gm", "floor"]
+    },
+    {
+      "key": "throughput.waits",
+      "scope": "room",
+      "class": "room-data",
+      "writers": ["owner", "admin", "regional", "gm", "floor"]
+    },
+    {
+      "key": "staff.notes",
+      "scope": "room",
+      "class": "room-data",
+      "writers": ["owner", "admin", "regional", "gm"]
+    },
+    {
+      "key": "portfolio.handled",
+      "scope": "room",
+      "class": "work",
+      "writers": ["owner", "admin", "regional", "gm", "floor"]
+    },
+    {
+      "key": "daily.dayparts",
+      "scope": "room",
+      "class": "room-data",
+      "writers": ["owner", "admin", "regional", "gm", "floor"]
+    },
+    {
+      "key": "menu.lab",
+      "scope": "room",
+      "class": "pricing",
+      "writers": ["owner", "admin", "regional", "gm", "floor"]
+    },
+    {
+      "key": "menu.deals",
+      "scope": "room",
+      "class": "pricing",
+      "writers": ["owner", "admin", "regional", "gm", "floor"]
+    },
+    {
+      "key": "menu.rollout",
+      "scope": "room",
+      "class": "work",
+      "writers": ["owner", "admin", "regional", "gm", "floor"]
+    }
+  ],
+  "jobs": [
+    {
+      "job": "sync",
+      "cron": "20 10 * * *",
+      "runNow": true,
+      "scope": "group"
+    },
+    {
+      "job": "links",
+      "cron": "30 9 * * *",
+      "runNow": true,
+      "scope": "group"
+    },
+    {
+      "job": "agents",
+      "cron": "40 10 * * *",
+      "runNow": true,
+      "scope": "group"
+    },
+    {
+      "job": "detection",
+      "cron": "0 10 * * *",
+      "runNow": true,
+      "scope": "group"
+    },
+    {
+      "job": "proof",
+      "cron": "0 12 * * *",
+      "runNow": true,
+      "scope": "group"
+    },
+    {
+      "job": "reverify",
+      "cron": "0 11 * * 1",
+      "runNow": true,
+      "scope": "group"
+    },
+    {
+      "job": "billing",
+      "cron": "0 14 2 * *",
+      "runNow": true,
+      "scope": "group"
+    },
+    {
+      "job": "cleanup",
+      "cron": "0 13 * * *",
+      "runNow": false,
+      "scope": "all-groups",
+      "note": "One pass over every group; never started from System."
+    },
+    {
+      "job": "live",
+      "cron": null,
+      "runNow": true,
+      "scope": "group",
+      "note": "No cron on the Hobby plan; Today pulls the same data while it is open."
+    },
+    {
+      "job": "meeting",
+      "cron": "0 15 * * *",
+      "runNow": true,
+      "scope": "group"
+    },
+    {
+      "job": "trends",
+      "cron": "10 10 * * *",
+      "runNow": true,
+      "scope": "group"
+    },
+    {
+      "job": "week",
+      "cron": "0 15 * * 1",
+      "runNow": true,
+      "scope": "group"
+    },
+    {
+      "job": "portfolio",
+      "cron": "30 13 * * *",
+      "runNow": true,
+      "scope": "group"
+    },
+    {
+      "job": "mise",
+      "cron": "30 12 * * *",
+      "runNow": true,
+      "scope": "group"
+    },
+    {
+      "job": "sous",
+      "cron": "50 10 * * *",
+      "runNow": true,
+      "scope": "group"
+    },
+    {
+      "job": "industry",
+      "cron": null,
+      "runNow": true,
+      "scope": "group",
+      "note": "No cron of its own: runs per group in Mise's nightly slot."
+    },
+    {
+      "job": "train",
+      "cron": null,
+      "runNow": false,
+      "scope": "all-groups",
+      "note": "One pass over the whole pool, from the schedule only (in Mise's nightly slot); never started from System."
+    }
+  ],
+  "cronReads": [
+    "own-data-plan",
+    "verified-review"
+  ]
+}
