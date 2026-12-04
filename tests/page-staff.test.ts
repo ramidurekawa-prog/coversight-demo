@@ -82,6 +82,9 @@ describe('the staff API', () => {
     expect((await coach(() => ({ text: 'She sells $324 an hour.', used: ['f99'] }))).r.by).toBe('coversight');
     // The same kind of figure: the fact's $324 is not 324%.
     expect((await coach((b) => ({ text: 'Her sales are up 324%.', used: [idOf(b, 'Sales per hour')] }))).r.by).toBe('coversight');
+    // B8.2e: the same wrong sentence with every fact cited passed (the desserts fact holds the 15). At most one fact per sentence.
+    const every = await coach((b) => ({ text: 'Her starters run 15 per 100 guests, so start there.', used: [...String(b.messages[0].content).matchAll(/^\[(\w+)\]/gm)].map((m) => m[1]) }));
+    expect(every.r.by).toBe('coversight');
     // Cited to the fact that holds it, it is shown.
     const right = await coach((b) => ({ text: 'She sells $324 an hour, in the top third. Worth a private word about the cancelled orders.', used: [idOf(b, 'Sales per hour')] }));
     expect(right.r).toMatchObject({ by: 'claude', text: 'She sells $324 an hour, in the top third. Worth a private word about the cancelled orders.' });

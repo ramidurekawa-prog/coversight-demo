@@ -121,6 +121,20 @@ describe('Sous with the AI engine on', () => {
     expect(a.text).not.toContain('4,321');
   });
 
+  it('a short answer that cites every record is not shown: at most one record per sentence (B8.2e)', async () => {
+    // From the review: one sentence, every record cited, so the verified $97 a week passes said of delivery.
+    const all = (body: Record<string, any>) => [...String(body.messages[0].content[0].text).matchAll(/^\[([^\]\s]+)\]/gm)].map((m) => m[1]!);
+    const c = fakeClaude((body: Record<string, any>) => ({ answer: 'Delivery saved you $97 a week.', answered: true, used: all(body), follow_up: '' }));
+    const a = await askSous(db, owner(), { roomId: 'oakland', question: 'What did delivery save us?' }, { fetchImpl: c.f, now: NOW });
+    expect(all(c.calls[0]!.body).length).toBeGreaterThan(3);
+    expect(a.engine).toBe('builtin');
+    expect(a.text).not.toMatch(/Delivery saved you/);
+    expect((await logged('sous.ask')).at(-1)!.detail).toMatchObject({ discarded: 'sources' });
+    // Two records in one sentence is over the bound too; the same two in two sentences is the answer the first test here keeps.
+    const two = fakeClaude({ answer: 'You have 1 verified change saving $97 a week (verified) and two tests running.', answered: true, used: ['saved', 'tests'], follow_up: '' });
+    expect((await askSous(db, owner(), { roomId: 'oakland', question: 'What have we actually saved?' }, { fetchImpl: two.f, now: NOW })).engine).toBe('builtin');
+  });
+
   it('keeps an answer whose figures are all in the records it cited, and tells the model to cite them', async () => {
     const c = fakeClaude({ answer: 'You have 1 verified change saving $97 a week (verified).', answered: true, used: ['saved'], follow_up: '' });
     const a = await askSous(db, owner(), { roomId: 'oakland', question: 'What have we actually saved?' }, { fetchImpl: c.f, now: NOW });

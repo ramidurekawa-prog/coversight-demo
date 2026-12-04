@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { claimWords, claimsOk, numbersOk, sourcedOk, sousAnswer, sousBrief, sousFacts, sousHash, sousNoticed, sousRelevant, sousSheet, sousSuggest, sousToday } from '../lib/ai/sous.js';
+import { citesOk, claimWords, claimsOk, numbersOk, sourcedOk, sousAnswer, sousBrief, sousFacts, sousHash, sousNoticed, sousRelevant, sousSheet, sousSuggest, sousToday } from '../lib/ai/sous.js';
 import { CLAIM_SAY } from '../lib/ai/consult/contract.js';
 import { applyInputs } from '../lib/data/apply.js';
 import { deriveRoom, money } from '../lib/data/model.js';
@@ -248,6 +248,20 @@ describe('the source-linked check on AI-written text', () => {
     const odd = [{ id: 'trial:9999', label: 'Line Trial', text: 'The trial is still running.' }];
     expect(numbersOk('It ran 9999 nights.', sousSheet(odd))).toBe(true);
     expect(sourcedOk('It ran 9999 nights.', ['trial:9999'], odd).ok).toBe(false);
+  });
+  it('an answer may cite at most one record per sentence, so a short one cannot stand on every record (B8.2e)', () => {
+    const text = 'Delivery saved you $97 a week.';
+    // The source check alone lets it through when every record is cited: the $97 is in one of them.
+    expect(sourcedOk(text, facts.map((f) => f.id), facts).ok).toBe(true);
+    expect(citesOk(text, facts)).toMatchObject({ ok: false, sentences: 1, max: 1 });
+    expect(citesOk(text, [saved]).ok).toBe(true);
+    // Sentences are counted, not full stops: a decimal, an amount and "Co." do not end one.
+    expect(citesOk('Bay Fish Co. raised salmon fillet from $11.40 to $13.65 a lb. Call them first.', [saved, kept])).toMatchObject({ ok: true, sentences: 2 });
+    expect(citesOk('Delivery is 8.4% of sales.', [saved, kept]).ok).toBe(false);
+    expect(citesOk('You have 1 verified change saving $97 a week (verified). Next, finish the two tests that are running.', [saved, kept]).ok).toBe(true);
+    // Nothing cited is always within the bound.
+    expect(citesOk('I don’t have that yet.', []).ok).toBe(true);
+    expect(citesOk('', [saved]).ok).toBe(false);
   });
   it('text with no figures needs no source, and the person’s own figures may be said back', () => {
     expect(sourcedOk('I don’t have that yet.', [], facts)).toMatchObject({ ok: true, used: [] });
