@@ -256,12 +256,42 @@ describe('the source-linked check on AI-written text', () => {
     expect(citesOk(text, facts)).toMatchObject({ ok: false, sentences: 1, max: 1 });
     expect(citesOk(text, [saved]).ok).toBe(true);
     // Sentences are counted, not full stops: a decimal, an amount and "Co." do not end one.
-    expect(citesOk('Bay Fish Co. raised salmon fillet from $11.40 to $13.65 a lb. Call them first.', [saved, kept])).toMatchObject({ ok: true, sentences: 2 });
+    // Changed on purpose (review of B8.2e): this line pinned ok: true for two records. "Call them first." holds no
+    // figure, so it no longer earns a record: the same two sentences stand on one. The sentence count is as it was.
+    expect(citesOk('Bay Fish Co. raised salmon fillet from $11.40 to $13.65 a lb. Call them first.', [saved, kept])).toMatchObject({ ok: false, sentences: 2, max: 1 });
+    expect(citesOk('Bay Fish Co. raised salmon fillet from $11.40 to $13.65 a lb. Call them first.', [saved])).toMatchObject({ ok: true, sentences: 2 });
     expect(citesOk('Delivery is 8.4% of sales.', [saved, kept]).ok).toBe(false);
     expect(citesOk('You have 1 verified change saving $97 a week (verified). Next, finish the two tests that are running.', [saved, kept]).ok).toBe(true);
     // Nothing cited is always within the bound.
     expect(citesOk('I don’t have that yet.', []).ok).toBe(true);
     expect(citesOk('', [saved]).ok).toBe(false);
+  });
+  it('only a sentence that holds a figure earns a record: filler and abbreviations do not raise the bound (review of B8.2e)', () => {
+    // Three sentences, one figure: the two in front say nothing a record could back.
+    const padded = 'Good question. Here it is. Delivery saved you $97 a week.';
+    expect(sourcedOk(padded, facts.slice(0, 3).map((f) => f.id).concat('saved'), facts).ok).toBe(true);
+    expect(citesOk(padded, [saved, kept, facts[0]])).toMatchObject({ ok: false, sentences: 3, max: 1 });
+    expect(citesOk(padded, [saved, kept]).ok).toBe(false);
+    expect(citesOk(padded, [saved]).ok).toBe(true);
+    expect(citesOk('Delivery saved you $97 a week. Thanks for asking. Hope that helps!', [saved, kept]).ok).toBe(false);
+    // An abbreviation's full stop does not end a sentence, whatever follows it.
+    for (const one of [
+      'Delivery saved you $97 a week vs. Tuesday’s plan.',
+      'Delivery saved you approx. $97 a week.',
+      'Some changes held up, e.g. Delivery at $97 a week.',
+      'One change held up, i.e. Delivery at $97 a week.',
+      'Delivery starts at 11 a.m. Tuesday to Friday.',
+      'The 5 p.m. Friday rush is the busiest.',
+    ]) {
+      expect(citesOk(one, [saved, kept]), one).toMatchObject({ ok: false, sentences: 1, max: 1 });
+      expect(citesOk(one, [saved]).ok, one).toBe(true);
+    }
+    // Two sentences that each hold a figure still stand on two records; a count said in words is a figure.
+    expect(citesOk('You saved $97 a week. Oakland kept $18,940.', [saved, kept])).toMatchObject({ ok: true, sentences: 2, max: 2 });
+    expect(citesOk('You saved $97 a week. Two tests are still running.', [saved, kept]).ok).toBe(true);
+    // An answer with no figure may still stand on one record, not on several.
+    expect(citesOk('Bay Fish Co. is your biggest supplier. Call them first.', [saved]).ok).toBe(true);
+    expect(citesOk('Bay Fish Co. is your biggest supplier. Call them first.', [saved, kept]).ok).toBe(false);
   });
   it('text with no figures needs no source, and the person’s own figures may be said back', () => {
     expect(sourcedOk('I don’t have that yet.', [], facts)).toMatchObject({ ok: true, used: [] });

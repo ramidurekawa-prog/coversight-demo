@@ -70,7 +70,7 @@ const ANSWER_SCHEMA = {
   properties: {
     answer: { type: 'string', description: 'The reply: one or two short sentences. The first sentence is the answer or the thing to do; the second, only if needed, is the reason with its figure. The person can open the records for more, so do not list them.' },
     answered: { type: 'boolean', description: 'False when the records do not answer the question.' },
-    used: { type: 'array', items: { type: 'string' }, description: 'The ids of the records the answer draws on, exactly as written in the square brackets. Every figure in the answer must be in one of these records. List only the records the answer stands on, at most one for each sentence of it: an answer that lists more is thrown away.' },
+    used: { type: 'array', items: { type: 'string' }, description: 'The ids of the records the answer draws on, exactly as written in the square brackets. Every figure in the answer must be in one of these records. List only the records the answer stands on, at most one for each sentence of it that holds a figure (one in all when none does): an answer that lists more is thrown away.' },
     follow_up: { type: 'string', description: 'One short question the person would naturally ask next that the records can answer, or an empty string.' },
   },
 };
@@ -265,7 +265,7 @@ export async function askSous(db: Db, v: V, raw: unknown, { fetchImpl, now = new
     // by a reply that cites no record (sourcedOk), so a figure the person typed is never shown as checked. The earlier turns
     // come from the browser, so a figure repeated from one still needs its record cited.
     const src = r.ok && floor ? sourcedOk(text, r.data.used, c.personal, { question: p.data.question }) : null;
-    // And how many: at most one cited record per sentence (citesOk), so a short reply cannot stand on every record.
+    // And how many: at most one cited record per sentence that holds a figure (citesOk), so a short reply cannot stand on every record.
     const within = !!src?.ok && citesOk(text, src.used).ok;
     if (r.ok && text && text.length <= 2000) discarded = !floor ? 'figures' : within ? null : 'sources';
     if (r.ok && floor && within && src) {

@@ -44,7 +44,7 @@ export async function staffSummary(db: Db, v: V, roomId: unknown) {
 export const redactStaff = reduceFor;
 
 const coachBody = z.object({ room: z.string().min(1).max(60), person: z.string().regex(/^[\w-]{1,60}$/).nullable().optional(), question: z.string().trim().max(300).optional() });
-const COACH_SCHEMA = { type: 'object', properties: { text: { type: 'string' }, used: { type: 'array', items: { type: 'string' }, description: 'The ids of the facts the answer draws on, exactly as written in the square brackets. Every figure in the answer must be in one of these facts. Empty when the answer holds no figure. List only the facts the answer stands on, at most one for each sentence of it: an answer that lists more is thrown away.' } }, required: ['text', 'used'], additionalProperties: false };
+const COACH_SCHEMA = { type: 'object', properties: { text: { type: 'string' }, used: { type: 'array', items: { type: 'string' }, description: 'The ids of the facts the answer draws on, exactly as written in the square brackets. Every figure in the answer must be in one of these facts. Empty when the answer holds no figure. List only the facts the answer stands on, at most one for each sentence of it that holds a figure (one in all when none does): an answer that lists more is thrown away.' } }, required: ['text', 'used'], additionalProperties: false };
 
 /** The coach's answer: { text, by: 'claude' | 'coversight' }. Goes through the one AI engine (askClaude) and its daily allowance. */
 export async function staffCoach(db: Db, v: V & { userId?: string }, raw: unknown, fetchImpl?: typeof fetch) {
@@ -77,7 +77,7 @@ export async function staffCoach(db: Db, v: V & { userId?: string }, raw: unknow
   // Discard anything that adds a figure the facts don't hold (the floor), puts a figure on a fact it did not cite
   // (the source: sourcedOk), or talks about firing. A figure the manager typed in the question is not a fact: an
   // answer that says it back is discarded, since there is no "unchecked" answer here to show it as.
-  // And it may cite at most one fact per sentence (citesOk), so a short answer cannot stand on every fact.
+  // And it may cite at most one fact per sentence that holds a figure (citesOk), so a short answer cannot stand on every fact.
   const src = text ? sourcedOk(text, res.ok ? res.data.used : null, records) : null;
   const ok = !!text && numbersOk(text, plain) && !!src?.ok && citesOk(text, src.used).ok && !/\b(fire|fired|firing|terminate|let (him|her|them) go|dismiss)\b/i.test(text);
   if (v.userId) await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'agents.ask', detail: { roomId: b.data.room, agent: 'staff', engine: ok ? 'ai' : 'builtin' } });
