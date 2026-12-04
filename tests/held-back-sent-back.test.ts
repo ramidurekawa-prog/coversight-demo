@@ -88,4 +88,58 @@ describe('1: a stand-in handed to a reduced role is never stored when their save
     await commitWeekPlan(db, viewer('floor'), { roomId: 'walnut', week, items: [{ id: a.id, owner: 'Floor', due: week }, { id: b.id, owner: 'GM', due: week }] });
     expect((await plan()).value.items.map((i: Any) => i.owner)).toEqual(['Floor', 'GM']);
   }, 120_000);
+
+  it('the meeting: an action’s owner, a follow-up’s line and a note said in plain words are never stored as the plain words', async () => {
+    const NOW = new Date('2026-11-10T17:00:00Z');
+    const act = (title: string, owner: string) => ({ orgId, roomId: 'walnut', sourceKey: `manual:${title}`, title, owner, due: '2026-11-12', priority: 'normal', doneWhen: '', approval: '', status: 'open', history: [] });
+    const rows = await db.insert(meetingActions).values([act('Count the walk-in twice a week', who), act('Call the linen supplier', 'GM')] as Any).returning({ id: meetingActions.id });
+    const owned = rows[0]!.id;
+    const ownerOf = async (id: string) => (await db.select().from(meetingActions).where(eq(meetingActions.id, id)))[0]!;
+    for (const role of REDUCED) {
+      const m = await loadMeeting(db, viewer(role), 'walnut', NOW);
+      expect(m.actions.find((x) => x.id === owned)!.owner, role).toBe(OWNER_SAYS);
+      // The follow-through form sent with the owner as given and a new date: the date moves, the owner stands.
+      const back = await updateAction(db, viewer(role), { id: owned, patch: { owner: OWNER_SAYS, due: role === 'floor' ? '2026-11-14' : '2026-11-15' } }, NOW);
+      expect(json(back), role).not.toContain(first);
+      expect(await ownerOf(owned), role).toMatchObject({ owner: who, due: role === 'floor' ? '2026-11-14' : '2026-11-15' });
+    }
+    // A floor manager starts the meeting from the room as they are given it: the follow-up line reads "A team member · due …".
+    const seen = (await loadDataset(db, orgId, ROOMS, 'floor'))!.ds;
+    const mine = await loadMeeting(db, viewer('floor'), 'walnut', NOW);
+    const agenda = buildAgenda(deriveRoom(seen, 'walnut'), { sample: true, now: NOW, actions: mine.actions, hours: 5 }) as Any;
+    const follow = agenda.items.find((x: Any) => x.follow === owned);
+    expect(follow.body).toMatch(new RegExp(`^${OWNER_SAYS} · due 2026-11-15`));
+    const started = await startMeeting(db, viewer('floor'), { roomId: 'walnut', agenda, attendees: ['Floor'] }, NOW);
+    expect((started.live!.agenda as Any).items.find((x: Any) => x.follow === owned).body).toMatch(new RegExp(`^${OWNER_SAYS} · due`));
+    const full = (await loadMeeting(db, viewer('gm'), 'walnut', NOW)).live!;
+    expect((full.agenda as Any).items.find((x: Any) => x.follow === owned).body).toMatch(new RegExp(`^${who} · due 2026-11-15`));
+    expect(json(full)).not.toContain(OWNER_SAYS);
+    // The floor manager hands the action on with the owner box as given, types the note stand-in on an item, and finishes.
+    const other = agenda.items.find((x: Any) => !x.follow)!;
+    const st = { ...setOutcome(started.live!.state as Any, follow, { status: 'reassigned', action: { owner: OWNER_SAYS, due: '2026-11-20' } }, NOW), notes: { [other.id]: NOTE_SAYS } };
+    const saved = await saveMeeting(db, viewer('floor'), { id: started.live!.id, version: started.live!.version, state: st }, NOW);
+    expect(json((await loadMeeting(db, viewer('gm'), 'walnut', NOW)).live!.state)).not.toContain(NOTE_SAYS);
+    await finalizeMeeting(db, viewer('floor'), { id: started.live!.id, version: saved.version, state: st }, new Date(NOW.getTime() + 60_000));
+    expect(await ownerOf(owned)).toMatchObject({ owner: who, due: '2026-11-20', status: 'open' });
+    const after = await loadMeeting(db, viewer('gm'), 'walnut', NOW);
+    expect(json(after)).not.toContain(OWNER_SAYS);
+    expect(json(after)).not.toContain(NOTE_SAYS);
+    // An owner a floor manager names themselves is their own decision.
+    await updateAction(db, viewer('floor'), { id: owned, patch: { owner: 'Floor' } }, NOW);
+    expect((await ownerOf(owned)).owner).toBe('Floor');
+  }, 120_000);
+
+  it('an event said as "An event" and sent back on another day keeps its own name; it is never stored twice', async () => {
+    const named = `${first} leaving party`;
+    await saveAction(db, viewer('gm'), { roomId: 'walnut', key: 'forecast.signals', value: { events: [{ date: '2026-12-10', name: named, lift: 10 }, { date: '2026-12-06', name: 'Street fair', lift: 5 }] }, summary: '' });
+    const seen = await given('floor', 'walnut', 'forecast.signals');
+    expect(seen.events.map((e: Any) => e.name)).toEqual([EVENT_SAYS, 'Street fair']);
+    // Sent back with its day moved and its lift changed.
+    const reply = await saveAction(db, viewer('floor'), { roomId: 'walnut', key: 'forecast.signals', value: { events: [{ date: '2026-12-11', name: EVENT_SAYS, lift: 12 }, seen.events[1]] }, summary: '' });
+    expect(json(reply)).not.toContain(first);
+    expect((await stored('walnut', 'forecast.signals')).events).toEqual([{ date: '2026-12-11', name: named, lift: 12 }, { date: '2026-12-06', name: 'Street fair', lift: 5 }]);
+    // Left out of a save, it stays.
+    await saveAction(db, viewer('floor'), { roomId: 'walnut', key: 'forecast.signals', value: { events: [seen.events[1]] }, summary: '' });
+    expect((await stored('walnut', 'forecast.signals')).events.map((e: Any) => e.name)).toEqual([named, 'Street fair']);
+  });
 });

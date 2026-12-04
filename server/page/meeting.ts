@@ -131,7 +131,11 @@ function mayEdit(s: typeof meetingSessions.$inferSelect, v: Who, now: Date, take
  *  - an action's owner is not schedule-level, so a floor manager does not keep it either: an owner who is
  *    someone the group names reads "A team member" (the action itself stays when nothing else names anyone);
  *  - a save by such a role never wipes what it was not given (mergeState): held outcomes, notes, attendees and
- *    events stay as stored, whatever was sent.
+ *    events stay as stored, whatever was sent;
+ *  - the plain words that stand in for what was held ("A team member", the note's line) are for reading only. Sent
+ *    back by such a role they are never stored: an owner sent as "A team member" leaves the named owner in place
+ *    (standIn), a follow-up line built from it gets the name back before the agenda is frozen (ownersBack), and
+ *    the note's line typed anywhere else is not kept.
  * Deriving the room is needed only to tell a one-person finding that names nobody; it runs once per call, and
  * only when something carries a finding id.
  */
@@ -184,6 +188,24 @@ export function seenAction<T extends ActionRow>(a: T, r: MeetingReader | null): 
   if (!r) return a;
   if (signal(a.sourceKey) || r.one(a.findingId) || r.one(findingOf(String(a.sourceKey ?? '').replace(/^finding:/, 'dec:'))) || r.says([a.title, a.doneWhen, a.approval, a.reason])) return null;
   return a.owner && r.says([a.owner]) ? { ...a, owner: OWNER_SAYS } : a;
+}
+
+/** Is this owner, as a reduced role sent it, only the stand-in it was handed for the stored owner? Then the stored owner stands. */
+const standIn = (sent: unknown, was: string | null | undefined, r: MeetingReader | null) => !!r && sent === OWNER_SAYS && !!was && was !== OWNER_SAYS && r.says([was]);
+
+/**
+ * An agenda built in the browser of a role that is not given people says a follow-up's owner as it was handed to
+ * them ("A team member · due …"). The agenda is frozen for everyone, so the owner's name goes back in before it
+ * is stored; the same role reads it shaped again (seenItem).
+ */
+async function ownersBack<T extends { items: { follow?: string; body: string }[] }>(db: Db, v: Who, roomId: string, agenda: T, now: Date): Promise<T> {
+  if (can(v.role, 'staff.names') || !agenda.items.some((x) => x.follow && x.body.startsWith(`${OWNER_SAYS} · `))) return agenda;
+  const rows = new Map((await listActions(db, v.orgId, roomId, now)).map((a) => [a.id, a]));
+  const r = await meetingReader(db, v, roomId);
+  return { ...agenda, items: agenda.items.map((x) => {
+    const owner = x.follow ? rows.get(x.follow)?.owner : null;
+    return x.follow && x.body.startsWith(`${OWNER_SAYS} · `) && standIn(OWNER_SAYS, owner, r) ? { ...x, body: `${owner}${x.body.slice(OWNER_SAYS.length)}`.slice(0, ML.body) } : x;
+  }) };
 }
 
 /** One agenda item for the reader: as stored, in the reduced room's words, or the placeholder. */
@@ -254,7 +276,8 @@ export function mergeState(stored: State, sent: State, hold: Hold): State {
   for (const id of hold.items) if (stored.outcomes?.[id]) outcomes[id] = stored.outcomes[id]!;
   for (const id of hold.outcomes) if (outcomes[id] && stored.outcomes?.[id] && outcomes[id]!.status === stored.outcomes[id]!.status) outcomes[id] = stored.outcomes[id]!;
   const notes: State['notes'] = {};
-  for (const [id, n] of Object.entries(sent.notes)) if (!hold.notes.has(id)) notes[id] = n;
+  // The line that stands in for a held note is never a note of its own: sent on another item, what is stored there stays.
+  for (const [id, n] of Object.entries(sent.notes)) if (!hold.notes.has(id)) { if (n !== NOTE_SAYS) notes[id] = n; else if (stored.notes?.[id]) notes[id] = stored.notes[id]!; }
   for (const id of hold.notes) notes[id] = stored.notes[id]!;
   const attendees = [...hold.attendees, ...sent.attendees.filter((a) => !hold.attendees.includes(a))].slice(0, ML.attendees);
   const back = new Set<string>();
@@ -357,8 +380,9 @@ async function listActions(db: Db, orgId: string, roomId: string, now: Date) {
 /** Start this week's meeting, or pick up the one already running (nothing is duplicated by starting twice). */
 export async function startMeeting(db: Db, v: Who, body: { roomId?: unknown; agenda?: unknown; attendees?: unknown }, now = new Date()) {
   const room = await roomFor(db, v, body.roomId);
-  const agenda = parse(agendaSchema, body.agenda, 'agenda');
-  if (agenda.roomId !== room.id) throw new InputError('the agenda is for another room');
+  const sentAgenda = parse(agendaSchema, body.agenda, 'agenda');
+  if (sentAgenda.roomId !== room.id) throw new InputError('the agenda is for another room');
+  const agenda = await ownersBack(db, v, room.id, sentAgenda, now);
   const attendees = parse(z.array(text(ML.owner).min(1)).max(ML.attendees), body.attendees ?? [], 'attendees');
   const state = { i: 0, itemAt: now.toISOString(), outcomes: {}, notes: {}, attendees, events: [] };
   const [row] = await db.insert(meetingSessions).values({
@@ -417,6 +441,8 @@ export async function finalizeMeeting(db: Db, v: Who, body: { id?: unknown; vers
   const by = (await nameOf(db, v.userId)) ?? 'Someone';
   const { record, upserts, updates, dismiss } = (finalizePure as unknown as (a: unknown, st: unknown, o: object) => Finalized)(agenda, state, { now, startedAt: s.startedAt.toISOString(), roomName: room.name, defaultOwner: roomLevel(v.role) ? by : 'Owner' });
   const at = now.toISOString();
+  // A follow-up handed on with the owner as this role was given it ("A team member") keeps its named owner.
+  const plain = !can(v.role, 'staff.names') && updates.some((u) => u.owner === OWNER_SAYS) ? await meetingReader(db, v, room.id) : null;
   await db.transaction(async (tx) => {
     const [claimed] = await tx.update(meetingSessions).set({ status: 'finalized', state, record, endedAt: now, version: s.version + 1, editorId: null, lockedUntil: null, updatedAt: now })
       .where(and(eq(meetingSessions.id, s.id), eq(meetingSessions.version, s.version), eq(meetingSessions.status, 'live'))).returning({ id: meetingSessions.id });
@@ -432,7 +458,7 @@ export async function finalizeMeeting(db: Db, v: Who, body: { id?: unknown; vers
       if (!cur || cur.status !== 'open') continue;
       const closing = u.status === 'done' || u.status === 'cancelled';
       await tx.update(meetingActions).set({
-        ...(u.status ? { status: u.status } : {}), ...(u.owner ? { owner: u.owner } : {}), ...(u.due ? { due: u.due } : {}),
+        ...(u.status ? { status: u.status } : {}), ...(u.owner && !standIn(u.owner, cur.owner, plain) ? { owner: u.owner } : {}), ...(u.due ? { due: u.due } : {}),
         ...(closing ? { closedAt: now } : {}), updatedAt: now,
         history: event(cur.history, { at, by, event: closing ? `${u.status} (confirmed in a meeting)` : 'owner or date changed in a meeting' }),
       }).where(eq(meetingActions.id, cur.id));
@@ -469,12 +495,17 @@ export async function updateAction(db: Db, v: Who, body: { id?: unknown; patch?:
   }
   const by = (await nameOf(db, v.userId)) ?? 'Someone';
   const closing = patch.status === 'done' || patch.status === 'cancelled';
-  const what = patch.status ? (patch.status === 'open' ? 'reopened' : patch.status) : [patch.owner && `owner → ${patch.owner}`, patch.due && `due → ${patch.due}`].filter(Boolean).join(', ');
-  await db.update(meetingActions).set({
-    ...(patch.status ? { status: patch.status, closedAt: closing ? now : null } : {}), ...(patch.owner ? { owner: patch.owner } : {}), ...(patch.due ? { due: patch.due } : {}),
-    updatedAt: now, history: event(cur.history, { at: now.toISOString(), by, event: what || 'updated', ...(patch.reason ? { detail: patch.reason } : {}) }),
-  }).where(eq(meetingActions.id, cur.id));
-  await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'meeting.action', detail: { actionId: cur.id, roomId: cur.roomId, change: what } });
+  // The owner as this role was given it ("A team member"), sent back with the form, is not a new owner: the named one stands.
+  const owner = standIn(patch.owner, cur.owner, r) ? undefined : patch.owner;
+  const what = patch.status ? (patch.status === 'open' ? 'reopened' : patch.status) : [owner && `owner → ${owner}`, patch.due && `due → ${patch.due}`].filter(Boolean).join(', ');
+  // Only the stand-in was sent: nothing changes, so nothing is written.
+  if (patch.status || owner || patch.due || patch.reason || !patch.owner) {
+    await db.update(meetingActions).set({
+      ...(patch.status ? { status: patch.status, closedAt: closing ? now : null } : {}), ...(owner ? { owner } : {}), ...(patch.due ? { due: patch.due } : {}),
+      updatedAt: now, history: event(cur.history, { at: now.toISOString(), by, event: what || 'updated', ...(patch.reason ? { detail: patch.reason } : {}) }),
+    }).where(eq(meetingActions.id, cur.id));
+    await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'meeting.action', detail: { actionId: cur.id, roomId: cur.roomId, change: what } });
+  }
   const rows = await listActions(db, v.orgId, cur.roomId, now);
   return { actions: seenActions(rows, r && (await meetingReader(db, v, cur.roomId, findingIdsOf(null, [], rows)))).acts };
 }

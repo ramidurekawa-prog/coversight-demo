@@ -537,8 +537,12 @@ const HELD_KEYS: Record<string, (value: Any, r: Reader) => Shaped> = {
       settle: (sent) => {
         const mine = [...((Array.isArray(sent?.events) ? sent.events : []) as Any[])];
         const lost: Any[] = [];
-        // A held event sent back under its plain name gets its own name again; one that was not sent back stays.
-        for (const h of held) { const i = mine.findIndex((e) => e?.date === h.date && e?.name === EVENT_SAYS); if (i >= 0) mine[i] = { ...mine[i], name: h.name }; else lost.push(h); }
+        // A held event sent back under its plain name gets its own name again, on its own day first; one sent back
+        // on another day is that event moved, so the plain name is never stored beside the event it stands for.
+        const back = (h: Any, i: number) => { if (i >= 0) mine[i] = { ...mine[i], name: h.name }; return i >= 0; };
+        const moved = held.filter((h) => !back(h, mine.findIndex((e) => e?.date === h.date && e?.name === EVENT_SAYS)));
+        // One that was not sent back at all stays.
+        for (const h of moved) if (!back(h, mine.findIndex((e) => e?.name === EVENT_SAYS))) lost.push(h);
         return { ...sent, events: [...lost, ...mine.slice(0, Math.max(0, 100 - lost.length))] };
       },
     };
