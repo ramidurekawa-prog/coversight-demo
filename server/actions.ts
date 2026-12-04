@@ -29,7 +29,7 @@ import { LEVER_METRIC, dataEnd } from '../lib/data/readers.js';
 import { MAX_WEEKS, MIN_WEEKS } from '../lib/data/switchback.js';
 import { deriveRoom } from '../lib/data/model.js';
 import { MANUAL_MAX, validateEntry } from '../lib/data/industry/manual.js';
-import { callAbout, keepNotes, noteAbout, peopleOf, talkCall, talkSeen } from '../lib/data/people.js';
+import { callAbout, groupPeople, keepNotes, noteAbout, talkCall, talkSeen } from '../lib/data/people.js';
 import { loadDataset } from './dataset';
 import { peopleView, type Call } from './people-view';
 import { testWindows } from './db/schema';
@@ -421,14 +421,17 @@ function seenValue(key: string, value: unknown, people: string[] | null): unknow
 const needsNames = (key: string, value: unknown) => Array.isArray(value) && value.length > 0 && (key === 'sous.notes' || (key === 'sous.calls' && unmarked(value as Call[])));
 /** Does reading this log need the room's names? Only for a call with no mark that its words decide; a conversation's is held back without them. */
 const unmarked = (log: Call[]) => log.some((c) => typeof c?.person !== 'boolean' && !talkCall(c));
-/** Who each room names, from the dataset as stored. No figure is worked out: this never derives a room. A room the dataset does not hold answers null. */
+/**
+ * Who the group names, from the dataset as stored: everyone on any room's team or schedule, including rooms the
+ * viewer cannot open (a full read, for the names only). A note or a call written in one room can name someone on
+ * another room's team ("Cruz covers Oakland on Fridays"), so the words are read against the whole group whichever
+ * room is asked about. No figure is worked out: this never derives a room.
+ */
 async function roomPeople(db: Db, orgId: string) {
   const full = await loadDataset(db, orgId);
-  const by = new Map<string, string[] | null>();
-  return (roomId: string): string[] | null => {
-    if (!by.has(roomId)) by.set(roomId, full?.ds.rooms[roomId] ? (peopleOf(full.ds.rooms[roomId]) as string[]) : null);
-    return by.get(roomId) ?? null;
-  };
+  const everyone = groupPeople(full?.ds) as string[] | null;
+  // A room the dataset does not hold answers null: nothing can be told about what was written there, so it is held back.
+  return (roomId: string): string[] | null => (full?.ds.rooms[roomId] ? everyone : null);
 }
 
 /**

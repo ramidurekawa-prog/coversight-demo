@@ -12,12 +12,13 @@ import { and, desc, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import { SEED } from '../lib/data/seed.js';
+import { activity } from '../server/activity';
 import { loadActions, saveAction } from '../server/actions';
-import { runSous } from '../server/ai/sous';
+import { askSous, runSous } from '../server/ai/sous';
 import { loadDataset } from '../server/dataset';
 import type { Db } from '../server/db/client';
 import { actions, memberships, users } from '../server/db/schema';
-import { peopleOf } from '../lib/data/people.js';
+import { callAbout, groupPeople, namesAnyone, noteAbout, peopleOf } from '../lib/data/people.js';
 import { createSampleOrg } from '../server/org';
 import { freshDb } from './helpers/db';
 
@@ -100,5 +101,72 @@ describe('A: the reply to a save is the value as the saver’s role is given it'
       expect((await saveAction(db, viewer(role), { roomId: 'walnut', key: 'sous.notes', value: notes, summary: '' })).value, role).toEqual(notes);
     }
     expect(notes.map((n) => n.text)).toContain(NOTED);
+  });
+});
+
+describe('C: a name from another room of the same group is still a name', () => {
+  it('a note, its feed line, Sous’s answer and a call that name someone on another room’s team are held back', async () => {
+    const ds = (await loadDataset(db, orgId))!.ds;
+    const here = new Set((peopleOf(ds.rooms.oakland) as string[]).map((n) => n.split(' ')[0]));
+    // Someone Walnut Creek names and Oakland does not, written about in Oakland.
+    const other = (peopleOf(ds.rooms.walnut) as string[]).find((n) => !here.has(n.split(' ')[0]))!;
+    expect(other).toBeTruthy();
+    const first = other.split(' ')[0]!;
+    const covers = `${other} covers Oakland on Fridays`;
+    const before = await stored('oakland', 'sous.notes');
+    await saveAction(db, viewer('gm'), { roomId: 'oakland', key: 'sous.notes', value: [note('n-covers', covers), note('n-patio-o', PATIO), ...before], summary: `Sous: remembered: ${covers}` });
+    const calls = await stored('oakland', 'sous.calls');
+    const call = { id: 'do:cover-friday', topic: 'labor', title: `Ask ${other} to cover Friday`, at: new Date().toISOString() };
+    await put('oakland', 'sous.calls', [call, ...calls]);
+    const ask = async (role: Role) => JSON.stringify(await askSous(db, viewer(role), { roomId: 'oakland', question: 'What did I tell you to remember about Fridays?' }, { fetchImpl: offline }));
+    const feed = async (role: Role) => (await activity(db, viewer(role), 200)).map((a) => a.what);
+    for (const role of MANAGERS) {
+      expect((await given(role, 'oakland', 'sous.notes')).map((n) => n.text), role).toContain(covers);
+      expect(await given(role, 'oakland', 'sous.calls'), role).toContainEqual(call);
+      expect(await feed(role), role).toContain(`decided: Sous: remembered: ${covers}`);
+    }
+    expect(await ask('gm')).toContain(covers);
+    for (const role of REDUCED) {
+      const notes = (await given(role, 'oakland', 'sous.notes')).map((n) => n.text);
+      expect(notes, role).toContain(PATIO);
+      expect(notes.filter((t) => t.includes(first)), role).toEqual([]);
+      expect((await given(role, 'oakland', 'sous.calls')).filter((c) => c.id === call.id), role).toEqual([]);
+      const mine = await feed(role);
+      expect(mine.filter((w) => w.includes(first)), role).toEqual([]);
+      expect(mine, role).toContain('told Sous something to remember');
+      expect(await ask(role), role).not.toContain(first);
+    }
+    // The nightly job marks the call as about a person, by the group's names.
+    await runSous(db, orgId, { fetchImpl: offline });
+    expect((await stored('oakland', 'sous.calls')).find((c) => c.id === call.id)).toMatchObject({ person: true });
+    await put('oakland', 'sous.calls', calls);
+  }, 120_000);
+
+  it('the rule on its own: everyone the group names; a surname when the roster has one, never a bare initial', async () => {
+    const ds = (await loadDataset(db, orgId))!.ds;
+    const everyone = groupPeople(ds) as string[];
+    for (const room of ROOMS) for (const n of peopleOf(ds.rooms[room]) as string[]) expect(everyone).toContain(n);
+    expect(groupPeople(null)).toBeNull();
+    // The sample's roster is a first name and an initial ("Cruz C."): the initial letter alone is never a name.
+    const initial = everyone.find((n) => /^\p{L}+ \p{L}\.$/u.test(n))!;
+    expect(initial).toBeTruthy();
+    const letter = initial.split(' ')[1]!.charAt(0);
+    expect(noteAbout({ text: `Plan ${letter} is the patio. Section ${letter} closes first` }, [initial])).toBe(false);
+    expect(namesAnyone([`Plan ${letter} for Friday`], [initial])).toBe(false);
+    // A roster with full surnames: the surname alone is a name, as a whole word and with its capital.
+    const roster = ['Dana Whitlock', 'Don Price', 'Luz de la Cruz'];
+    expect(noteAbout({ text: 'Whitlock never works Sundays' }, roster)).toBe(true);
+    expect(noteAbout({ text: 'Ask Whitlock’s section to close first' }, roster)).toBe(true);
+    expect(namesAnyone(['Move 4 hours off Whitlock’s week'], roster)).toBe(true);
+    expect(callAbout({ id: 'a', title: 'Have a word with Cruz' }, roster)).toBe(true);
+    expect(noteAbout({ text: 'Whitlocks Bakery delivers on Mondays' }, roster)).toBe(false);
+    // A surname that is also a word is a name only where it is written as one; a first name typed by hand in any capitals.
+    expect(noteAbout({ text: 'ask for the old price back from the fish supplier' }, roster)).toBe(false);
+    expect(noteAbout({ text: 'de la mesa' }, roster)).toBe(false);
+    expect(noteAbout({ text: 'dana never works sundays' }, roster)).toBe(true);
+    // The guard on “don’t” stays.
+    expect(noteAbout({ text: 'We don’t open the patio in rain' }, roster)).toBe(false);
+    expect(namesAnyone(['Clock-ins don’t match yet'], roster)).toBe(false);
+    expect(noteAbout({ text: 'Don’s section closes first' }, roster)).toBe(true);
   });
 });

@@ -80,7 +80,8 @@ export async function peopleView(db: Db, orgId: string, role: string | null | un
       if (!r || !Array.isArray(log) || !log.length) return log;
       const ctx: Ctx = opts.ctx ?? (await context());
       const ids = (d: Any) => new Set<string>((roomMoves(d, saved, { ...ctx, network: ctx.network ?? null }) as { id: string }[]).map((m) => m.id));
-      return markCalls(log, { fullIds: ids(opts.derived ?? r.full()), seenIds: ids(r.seen()), people: r.people, only: opts.only ?? null }) as T[];
+      // A title is read against everyone the group names: a call in one room can name someone on another room's team.
+      return markCalls(log, { fullIds: ids(opts.derived ?? r.full()), seenIds: ids(r.seen()), people: people(null), only: opts.only ?? null }) as T[];
     },
   };
 }

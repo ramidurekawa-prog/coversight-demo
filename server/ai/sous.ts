@@ -19,7 +19,7 @@ import { QUOTE_KEEP, cleanQuoteRows, compareQuote, quoteRowsFrom } from '../../l
 import { localDay } from '../../lib/data/page/today.js';
 import { recordCalls } from '../../lib/ai/casebook.js';
 import { peopleView, type Call, type PeopleView } from '../people-view';
-import { givenOf, namesAnyone, noteAbout, peopleOf, talkSeen } from '../../lib/data/people.js';
+import { givenOf, groupPeople, namesAnyone, noteAbout, talkSeen } from '../../lib/data/people.js';
 import { brainRank } from '../../lib/ai/brain.js';
 import { roomMoves } from '../../lib/ai/room-moves.js';
 import { deriveGroup, deriveRoom } from '../../lib/data/model.js';
@@ -284,7 +284,7 @@ export async function runSous(db: Db, orgId: string, { fetchImpl, now = new Date
     }
     // Conversations whose plan is done: the data read again, and the person told when there is news. Never a sample group.
     const notes = (saved['sous.notes'] ?? []) as unknown[];
-    const talked = (loaded.org as { sample?: boolean }).sample ? 0 : await followTalks(db, orgId, roomId, roomView(roomId, d, notes, (role) => loadDataset(db, orgId, null, role), peopleOf(loaded.ds.rooms[roomId]) as string[]));
+    const talked = (loaded.org as { sample?: boolean }).sample ? 0 : await followTalks(db, orgId, roomId, roomView(roomId, d, notes, (role) => loadDataset(db, orgId, null, role), groupPeople(loaded.ds) as string[]));
     let briefs = 0;
     if (aiConfigured()) {
       for (const role of ['owner', 'gm'] as const) {
@@ -309,7 +309,7 @@ type Loaded = NonNullable<Awaited<ReturnType<typeof loadDataset>>>;
 export function roomView(roomId: string, d: unknown, notes: unknown[], reduced: (role: string) => Promise<Loaded | null>, people: string[] | null = null) {
   const facts = (room: unknown, told: unknown[] = notes) => sousFacts(room, { noticed: sousNoticed(room), notes: told }) as Fact[];
   // The notebook as a role without people is given it (server/actions.ts loadActions): no note that names someone
-  // in `people` (peopleOf the room as stored), and none at all when the caller cannot say who the room names.
+  // in `people` (everyone the group names, groupPeople), and none at all when the caller cannot say who that is.
   const seenNotes = (notes as { text?: string }[]).filter((n) => !noteAbout(n, people));
   const by = new Map<string, Promise<{ d: unknown; facts: Fact[]; notes: unknown[] } | null>>();
   return (role: string) => {
@@ -360,8 +360,8 @@ async function loadTalk(db: Db, orgId: string, userId: string): Promise<Record<s
  */
 async function talkEntry(db: Db, v: Pick<V, 'orgId' | 'role'>, roomId: string, entry: TalkEntry | undefined): Promise<TalkEntry | undefined> {
   if (!entry || can(v.role, 'staff.names')) return entry;
-  const room = entry.given || !(entry.thread || entry.reword) ? null : (await loadDataset(db, v.orgId))?.ds.rooms[roomId];
-  return talkSeen(entry, v.role, room ? peopleOf(room) : null) as TalkEntry;
+  const full = entry.given || !(entry.thread || entry.reword) ? null : await loadDataset(db, v.orgId);
+  return talkSeen(entry, v.role, full?.ds.rooms[roomId] ? (groupPeople(full.ds) as string[]) : null) as TalkEntry;
 }
 
 /**
@@ -577,7 +577,7 @@ export async function talkSous(db: Db, v: V, raw: unknown, { fetchImpl, now = ne
 
 /**
  * Is the call a conversation is logging about one person? Decided here, where it is logged:
- *  - its title says the name of someone the room names (the overtime choice: "Move 4 hours off Iris’s week"), or
+ *  - its title says the name of someone the group names, in any room (the overtime choice: "Move 4 hours off Iris’s week"), or
  *  - the same consultant, on the room without its people, does not offer that choice with the same words and
  *    stake (lib/ai/converse.js talkOffered): "Have a private word with the server", worth one server's excess
  *    comps, names nobody and is still one person's.
@@ -588,9 +588,10 @@ async function talkAbout(db: Db, v: V, c: Awaited<ReturnType<typeof context>>, t
   const full = await loadDataset(db, v.orgId);
   const room = full?.ds.rooms[c.roomId];
   if (!room) return true;
-  if (namesAnyone([move.title], peopleOf(room) as string[])) return true;
+  const everyone = groupPeople(full!.ds) as string[];
+  if (namesAnyone([move.title], everyone)) return true;
   if (givenOf(v.role) === 'none') return false;
-  const seen = await roomView(c.roomId, c.d, notes, (role) => loadDataset(db, v.orgId, null, role), peopleOf(room) as string[])('');
+  const seen = await roomView(c.roomId, c.d, notes, (role) => loadDataset(db, v.orgId, null, role), everyone)('');
   if (!seen) return true;
   return !talkOffered(seen.d, thread, move, { ...ctx, facts: seen.facts, notes: seen.notes });
 }

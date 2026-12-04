@@ -2,7 +2,7 @@
 import { and, desc, eq, inArray, like, ne, not, notLike, or, sql } from 'drizzle-orm';
 
 import type { Db } from './db/client';
-import { callAbout, namesAnyone, noteAbout, peopleOf } from '../lib/data/people.js';
+import { callAbout, groupPeople, namesAnyone, noteAbout } from '../lib/data/people.js';
 import { actions, auditLog, users } from './db/schema';
 import { loadDataset } from './dataset';
 import { can, type Viewer } from './session';
@@ -73,8 +73,7 @@ export async function activity(db: Db, v: Pick<Viewer, 'orgId' | 'rooms' | 'role
 
 /**
  * For a role that is not given people: is this decision's summary about one person? Asked per line as
- * (room, key, summary). True when the summary says the name of someone the room names (a group line: anyone the
- * group names), as a whole word; a note's text is typed by hand, so its name is read in any capitals. True also
+ * (room, key, summary). True when the summary says the name of someone the group names, in any room, as a whole word; a note's text is typed by hand, so its name is read in any capitals. True also
  * when it carries the title of a call the room's log holds back (a one-person call can name nobody), and when the
  * room's names cannot be read. Null when no line has a summary, so nothing is loaded.
  */
@@ -86,14 +85,10 @@ async function heldSummaries(db: Db, orgId: string, rooms: string[]) {
     ids.length ? db.selectDistinctOn([actions.roomId], { roomId: actions.roomId, value: actions.value }).from(actions)
       .where(and(eq(actions.orgId, orgId), eq(actions.key, 'sous.calls'), inArray(actions.roomId, ids))).orderBy(actions.roomId, desc(actions.at), desc(actions.id)) : Promise.resolve([]),
   ]);
-  const people = new Map<string, string[] | null>();
-  const of = (room: string): string[] | null => {
-    if (!people.has(room)) {
-      const all = full?.ds.rooms ?? null;
-      people.set(room, !all ? null : room ? (all[room] ? (peopleOf(all[room]) as string[]) : null) : [...new Set(Object.values(all).flatMap((r) => peopleOf(r) as string[]))]);
-    }
-    return people.get(room) ?? null;
-  };
+  // Everyone the group names, in every room (a full read, for the names only): a line in one room can name someone on another room's team.
+  const everyone = groupPeople(full?.ds) as string[] | null;
+  // A group line (no room) is read against everyone too; a room the dataset does not hold cannot be read, so its lines are held.
+  const of = (room: string): string[] | null => (!room || full?.ds.rooms[room] ? everyone : null);
   const titles = new Map<string, string[]>();
   for (const l of logs) titles.set(l.roomId, (Array.isArray(l.value) ? (l.value as { title?: unknown }[]) : []).filter((c) => callAbout(c, of(l.roomId))).map((c) => String(c.title ?? '')).filter((t) => t.length >= 8));
   return (room: string, key: string, summary: string) => {
