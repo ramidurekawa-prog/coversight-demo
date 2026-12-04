@@ -39,9 +39,15 @@ const newGroup = z.object({
  * sees is only ever its own data. It is off until every page has its empty
  * state (docs/release/RELEASE_RECORD.md, B3.1f and B3.1g).
  */
-export async function createOwnOrg(db: Db, userId: string, input: unknown, { blank = false }: { blank?: boolean } = {}) {
+/** A new group's name and rooms, checked. Throws InputError (400) on anything else. The route checks this before it counts the request. */
+export function parseNewGroup(input: unknown) {
   const p = newGroup.safeParse(input);
   if (!p.success) throw new InputError(`invalid group: ${p.error.issues[0]?.path.join('.')} ${p.error.issues[0]?.message}`);
+  return p.data;
+}
+
+export async function createOwnOrg(db: Db, userId: string, input: unknown, { blank = false }: { blank?: boolean } = {}) {
+  const p = { data: parseNewGroup(input) };
   const seed = SEED as unknown as { rooms: Record<string, Record<string, unknown>>; locs: { id: string; name: string; short: string }[] } & Record<string, unknown>;
   const { rooms: seedRooms, locs, ...meta } = seed;
   const templates = Object.keys(seedRooms);

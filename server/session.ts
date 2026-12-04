@@ -9,6 +9,7 @@ import { getDb, type Db } from './db/client';
 import { memberships, sessions } from './db/schema';
 import { can as roleCan, ROLE_LABEL } from '../lib/auth/roles.js';
 import { GROUP_HEADER } from '../lib/client/backend.js';
+import { rateLimitMessage } from './http';
 import { ConflictError, createSampleOrg } from './org';
 import { gateFor, GATE_MESSAGE, policyFor, twoStepPending, verifiedProviders, type Gate } from './security';
 
@@ -137,7 +138,10 @@ export function errorResponse(err: unknown) {
   // Past a route's byte limit (server/http.ts): refused before the body is parsed.
   if (e?.name === 'TooLargeError') return Response.json({ error: 'That is too large to send.', code: 'too_large' }, { status: 413 });
   // A costly route called too often: the browser is told how many seconds to wait.
-  if (e?.name === 'RateLimitError') return Response.json({ error: 'Too many requests. Try again in a moment.', code: 'rate_limited' }, { status: 429, headers: { 'Retry-After': String(Math.max(1, Math.ceil((err as { retryAfter?: number }).retryAfter ?? 1))) } });
+  if (e?.name === 'RateLimitError') {
+    const wait = Math.max(1, Math.ceil((err as { retryAfter?: number }).retryAfter ?? 1));
+    return Response.json({ error: rateLimitMessage(wait), code: 'rate_limited' }, { status: 429, headers: { 'Retry-After': String(wait) } });
+  }
   // No database: a 503 the browser reads as "run the demo locally", not a crash with a stack trace on every request.
   if (e?.name === 'NoDatabaseError') return Response.json({ error: 'No database is connected, so this runs in your browser only.', code: 'unavailable' }, { status: 503 });
   const traceId = crypto.randomUUID();

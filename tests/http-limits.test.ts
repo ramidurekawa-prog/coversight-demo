@@ -77,6 +77,17 @@ describe('reading a request body', () => {
     expect(often.headers.get('retry-after')).toBe('17');
     expect(await often.json()).toMatchObject({ code: 'rate_limited' });
   });
+
+  it('a 429 says how long from the seconds left: a moment under a minute, else minutes rounded up', async () => {
+    const says = async (s: number) => ((await errorResponse(new RateLimitError(s)).json()) as { error: string }).error;
+    expect(await says(1)).toBe('Too many requests. Try again in a moment.');
+    expect(await says(59)).toBe('Too many requests. Try again in a moment.');
+    expect(await says(60)).toBe('Too many requests. Try again in 1 minute.');
+    expect(await says(61)).toBe('Too many requests. Try again in 2 minutes.');
+    expect(await says(3540.2)).toBe('Too many requests. Try again in 60 minutes.');
+    expect(new RateLimitError(1800).message).toBe('Too many requests. Try again in 30 minutes.');
+    expect(errorResponse(new RateLimitError(3540.2)).headers.get('retry-after')).toBe('3541');
+  });
 });
 
 describe('on the routes', () => {
@@ -155,6 +166,36 @@ describe('on the routes', () => {
     vi.setSystemTime(Date.now() + RATE.invite.window * 1000 + 1);
     expect((await peek('203.0.113.9')).status).toBe(404);
   }, 60_000);
+});
+
+describe('creating a group', () => {
+  it('counts only a request that could make one: not a sample guest’s, not a form with a mistake in it', async () => {
+    const db = await freshDb();
+    setDb(db);
+    resetAuth();
+    const { POST } = await import('../app/api/orgs/route');
+    const post = (who: Headers, body: unknown) => POST(new Request('http://localhost/api/orgs', { method: 'POST', headers: new Headers([...who, ['content-type', 'application/json']]), body: JSON.stringify(body) }));
+    const signUp = await getAuth().api.signUpEmail({ body: { email: 'maker@example.com', password: 'correct horse battery', name: 'Maker' }, asResponse: true });
+    const me = new Headers({ cookie: signUp.headers.get('set-cookie')!.split(';')[0]! });
+    const good = (n: number) => ({ name: `Harbor ${n}`, rooms: [{ name: 'Harbor Grill', seats: 60 }] });
+    // More mistakes than the hour allows groups: each is a 400, and none is counted.
+    for (let i = 0; i < RATE.group.max + 3; i++) {
+      const res = await post(me, i % 2 ? { name: 'x', rooms: [] } : null);
+      expect(res.status, `mistake ${i}`).toBe(400);
+    }
+    // The whole allowance is still there, and then it runs out, saying how many minutes.
+    for (let i = 0; i < RATE.group.max; i++) expect((await post(me, good(i))).status, `group ${i}`).toBe(200);
+    const over = await post(me, good(99));
+    expect(over.status).toBe(429);
+    expect((await over.json() as { error: string }).error).toMatch(/^Too many requests\. Try again in \d+ minutes\.$/);
+    // A mistake is still told what is wrong once the limit is used up, and a sample guest is refused before anything is counted or read.
+    expect((await post(me, { name: 'x', rooms: [] })).status).toBe(400);
+    const src = readFileSync('app/api/orgs/route.ts', 'utf8');
+    const at = (text: string) => { const i = src.indexOf(text); expect(i, text).toBeGreaterThan(-1); return i; };
+    expect(at('if (v.anonymous)')).toBeLessThan(at('parseNewGroup(await readJson(req))'));
+    expect(at('parseNewGroup(await readJson(req))')).toBeLessThan(at("await limit(db, 'orgs-create'"));
+    expect(at("await limit(db, 'orgs-create'")).toBeLessThan(at('createOwnOrg('));
+  }, 120_000);
 });
 
 describe('every route', () => {

@@ -29,9 +29,17 @@ export class TooLargeError extends Error {
   }
 }
 
+/** What a 429 says, from the seconds left: "in a moment" under a minute, else the minutes rounded up, so an hour-long limit does not promise a moment. */
+export function rateLimitMessage(retryAfter: number | null | undefined) {
+  const seconds = Number.isFinite(retryAfter) ? Math.max(1, Math.ceil(retryAfter as number)) : 1;
+  if (seconds < 60) return 'Too many requests. Try again in a moment.';
+  const minutes = Math.ceil(seconds / 60);
+  return `Too many requests. Try again in ${minutes} minute${minutes === 1 ? '' : 's'}.`;
+}
+
 export class RateLimitError extends Error {
   constructor(public retryAfter: number) {
-    super('Too many requests. Try again in a moment.');
+    super(rateLimitMessage(retryAfter));
     this.name = 'RateLimitError';
   }
 }
