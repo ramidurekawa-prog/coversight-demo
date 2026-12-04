@@ -12,6 +12,7 @@ import { useTodayTheme } from './today.themes';
 import './today.module.css';
 import { HowWeKnow } from '../touches';
 import s from './week.module.css';
+import { groupFetch } from '../../../lib/client/backend.js';
 
 /* This week: your week in review, mostly as pictures. Big numbers first,
    then where the money moved, the weeks around it, and a short plan with
@@ -85,7 +86,7 @@ function useWeekRecord(v, tasks) {
     setBusy(true); setError(null);
     try {
       if (server) {
-        const r = await fetch('/api/page/week/plan', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ roomId: room, ...body }) });
+        const r = await groupFetch('/api/page/week/plan', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ roomId: room, ...body }) });
         const b = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(b.error || `Request failed (${r.status})`);
         setRemote((cur) => ({ ...(cur || { room }), room, plan: b.plan }));

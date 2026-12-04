@@ -6,16 +6,17 @@
  *    storage, using the same pure functions, so the page behaves the same. */
 
 import { finalizeMeeting, MEETING_LIMITS, startState, weekOf } from '../../../lib/data/page/meeting';
+import { groupFetch } from '../../../lib/client/backend.js';
 
 async function call(init) {
-  const res = await fetch('/api/page/meeting', { credentials: 'same-origin', headers: { 'content-type': 'application/json' }, ...(init || {}) });
+  const res = await groupFetch('/api/page/meeting', { credentials: 'same-origin', headers: { 'content-type': 'application/json' }, ...(init || {}) });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw Object.assign(new Error(body.error || `Request failed (${res.status})`), { status: res.status, detail: body.detail });
   return body;
 }
 
 export const serverApi = {
-  load: (roomId) => fetch(`/api/page/meeting?room=${encodeURIComponent(roomId)}`, { credentials: 'same-origin' })
+  load: (roomId) => groupFetch(`/api/page/meeting?room=${encodeURIComponent(roomId)}`, { credentials: 'same-origin' })
     .then(async (r) => { const b = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(b.error || `Request failed (${r.status})`), { status: r.status }); return b; }),
   start: (roomId, agenda, attendees) => call({ method: 'POST', body: JSON.stringify({ op: 'start', roomId, agenda, attendees }) }),
   save: (id, version, state, takeover = false) => call({ method: 'POST', body: JSON.stringify({ op: 'save', id, version, state, takeover }) }),

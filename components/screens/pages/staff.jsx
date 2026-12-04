@@ -8,6 +8,7 @@ import { CV_D, CV_DS, CV_ROOM, Callout, Claim, PageHead, Pill, cvMoney, useCv } 
 import { METRICS, MIN_SHIFTS, SLOT_LABEL, SLOT_SHORT, fmtMetric, staffPage } from '../../../lib/data/page/staff';
 import s from './staff.module.css';
 import { can } from '../../../lib/auth/roles.js';
+import { groupFetch } from '../../../lib/client/backend.js';
 
 /* Staff: every person on the team, ranked against people in the same job on
  * the same kind of shifts, from the restaurant's own POS. One answer, one
@@ -214,7 +215,7 @@ function TeamCoach({ person }) {
     setBusy(true);
     try {
       if (eng.mode !== 'server') throw new Error('local');
-      const r = await fetch('/api/page/staff/coach', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ room: CV_D.id, person: person?.id ?? null }) });
+      const r = await groupFetch('/api/page/staff/coach', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ room: CV_D.id, person: person?.id ?? null }) });
       if (!r.ok) throw new Error(String(r.status));
       setAns(await r.json());
     } catch {

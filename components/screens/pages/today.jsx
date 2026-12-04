@@ -28,6 +28,7 @@ import { HandledAside, HandledBoard, IssueMoney, NeedsYou, Part, Track } from '.
 import { handledBoard, TRACK } from '../../../lib/ai/handled';
 import { useTodayFont, useTodayTheme } from './today.themes';
 import s from './today.module.css';
+import { groupFetch } from '../../../lib/client/backend.js';
 
 /* ================================================================ Today
  * The room's daily command center: how it's doing (briefing and quick
@@ -58,7 +59,7 @@ const STATE = {
 const remoteCache = new Map();
 
 async function call(path, init) {
-  const res = await fetch(path, { credentials: 'same-origin', headers: { 'content-type': 'application/json' }, ...init });
+  const res = await groupFetch(path, { credentials: 'same-origin', headers: { 'content-type': 'application/json' }, ...init });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error || `Request failed (${res.status})`);
   return body;

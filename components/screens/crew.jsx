@@ -11,6 +11,7 @@ import { runCycle } from '../../lib/agents/cycle';
 import { memoryStore } from '../../lib/agents/memory-store';
 import { LEVEL_LABEL, NEVER } from '../../lib/agents/policy';
 import { can } from '../../lib/auth/roles.js';
+import { groupFetch } from '../../lib/client/backend.js';
 
 /* The crew on System: nineteen roles, what the last cycle did and how they
  * handed work to each other, what waits on a person, the eleven things none of
@@ -48,7 +49,7 @@ function previewStatus(store) {
 }
 
 async function jfetch(url, init) {
-  const r = await fetch(url, { credentials: 'same-origin', headers: { 'content-type': 'application/json' }, ...init });
+  const r = await groupFetch(url, { credentials: 'same-origin', headers: { 'content-type': 'application/json' }, ...init });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || j.result?.error || `Request failed (${r.status})`);
   return j;

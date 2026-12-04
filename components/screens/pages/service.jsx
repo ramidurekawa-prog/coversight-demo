@@ -17,6 +17,7 @@ import {
 } from '../../../lib/data/page/service.js';
 import { GuestsChart, HourChart, TonightChart } from './service.charts';
 import s from './service.module.css';
+import { groupFetch } from '../../../lib/client/backend.js';
 
 /*
  * The Service page: during the day, which service needs you and what to do.
@@ -101,7 +102,7 @@ function useView() {
 }
 
 async function call(path, init) {
-  const res = await fetch(path, { credentials: 'same-origin', headers: { 'content-type': 'application/json' }, ...init });
+  const res = await groupFetch(path, { credentials: 'same-origin', headers: { 'content-type': 'application/json' }, ...init });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error || `Request failed (${res.status})`);
   return body;

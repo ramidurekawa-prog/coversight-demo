@@ -1,6 +1,6 @@
 'use client';
 
-import { GROUP_HEADER, heldWhenStale, lateResponse, noBackend, staleRefusal } from '../lib/client/backend.js';
+import { GROUP_HEADER, groupSwitched, heldWhenStale, lateResponse, noBackend, showsGroup, staleRefusal } from '../lib/client/backend.js';
 import { claimStorage, clearTenantStorage, OWNER_KEY, ownerOf } from '../lib/client/tenant-storage.js';
 import { taskMove } from '../lib/data/task-state.js';
 import * as React from 'react';
@@ -32,6 +32,8 @@ let state = INITIAL;
 const subs = new Set();
 const pending = new Map();
 let notesTimer = null;
+/* Pages that send their own requests (lib/client/backend.js groupFetch) name the same group the engine's do. */
+showsGroup(() => (state.mode === 'server' ? state.org?.id ?? null : null));
 
 function emit() { subs.forEach((f) => f()); }
 function persist() {
@@ -123,8 +125,9 @@ async function api(path, init, { bind = true } = {}) {
   // Answered after this tab moved to another group: dropped, so the old group's rows are neither applied nor rolled back onto this one.
   if (lateResponse(sentFor, state.org?.id)) return never();
   if (!res.ok) {
-    // The browser is in another group now (switched in another tab, or removed from this one). Nothing was saved: start again from what it shows.
-    if (body.reason === 'group_switched' && typeof window !== 'undefined') { window.location.assign('/'); return never(); }
+    // The browser is in another group now (switched in another tab, or removed from this one). Nothing was saved: start again from what it shows,
+    // unless this tab is already leaving (it just made or deleted a group): that navigation is not replaced.
+    if (body.reason === 'group_switched' && typeof window !== 'undefined') { groupSwitched(); return never(); }
     // The server says a sign-in step is owed (the second step, setting it up, or the company sign-in): go and do it, then come back here.
     if (STEP_OWED.has(body.reason) && typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
       window.location.assign(`/login/?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
@@ -181,7 +184,7 @@ export const engine = {
       return;
     }
     /* This tab was showing one group and the browser is now in another: what the screens hold belongs to the old one, so start again. */
-    if (state.mode === 'server' && state.org && body.org?.id !== state.org.id) { window.location.assign('/'); return; }
+    if (state.mode === 'server' && state.org && body.org?.id !== state.org.id) { groupSwitched(); return; }
     /* Another person or another group used this browser last: what they left (unsaved rows, notes, the room in view) goes before anything reads it. */
     try { claimStorage(window.localStorage, ownerOf(body.viewer, body.org)); } catch { /* storage blocked: nothing is kept anyway */ }
     const saved = sanitizeSaved(savedRoom() || {}, body.base) || {};

@@ -1,6 +1,8 @@
 // The engine against a stubbed server: which requests name the group a tab is
 // showing, and what happens to a reply once the browser is in another group
 // (release item B1.8b). The server half is in tests/team.test.ts.
+import { readdirSync, readFileSync } from 'node:fs';
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GROUP_HEADER } from '../lib/client/backend.js';
@@ -144,5 +146,135 @@ describe('a saved decision says whether it was recorded (review finding F)', () 
     const set = await setterFor('fences', null);
     expect(set({ f: { maxPrice: 6 } })).toBe(true);
     expect(engine.saved('fences')).toEqual({ f: { maxPrice: 6 } });
+  });
+});
+
+describe('a page that sends its own request (review finding G)', () => {
+  const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  const SWITCHED = { error: 'This tab was showing another group. Nothing was saved. Reloading now.', code: 'conflict', reason: 'group_switched' };
+  /* The same module instance the engine registered itself with. */
+  const backend = () => import('../lib/client/backend.js');
+
+  it('names the group the tab is showing, keeps the caller’s headers, and is plain fetch before a load and in the browser-only demo', async () => {
+    const { groupFetch } = await backend();
+    routes['/api/page/x'] = () => json({ ok: true });
+    expect((await groupFetch('/api/page/x', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status).toBe(200);
+    expect(calls.at(-1)).toEqual({ path: '/api/page/x', group: null });
+    await engine.hydrate();
+    let sent;
+    routes['/api/page/x'] = (init) => { sent = init; return json({ ok: true }); };
+    const res = await groupFetch('/api/page/x', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: '{"a":1}' });
+    expect(await res.json()).toEqual({ ok: true });
+    expect(sent).toMatchObject({ method: 'POST', credentials: 'same-origin', body: '{"a":1}', headers: { 'content-type': 'application/json', 'x-cv-group': 'group-a' } });
+    expect(assigned).toEqual([]);
+  });
+
+  it('a refusal for another reason comes back to the caller untouched', async () => {
+    const { groupFetch } = await backend();
+    await engine.hydrate();
+    routes['/api/page/x'] = () => json({ error: 'This meeting changed somewhere else.', code: 'conflict' }, 409);
+    const res = await groupFetch('/api/page/x', { method: 'POST' });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: 'This meeting changed somewhere else.' });
+    expect(assigned).toEqual([]);
+  });
+
+  it('"you are in another group" reloads once and the caller hears nothing: no saved, no roll-back', async () => {
+    const { groupFetch } = await backend();
+    await engine.hydrate();
+    routes['/api/page/x'] = () => json(SWITCHED, 409);
+    expect(await settled(groupFetch('/api/page/x', { method: 'POST' }))).toBe('pending');
+    expect(await settled(groupFetch('/api/page/x', { method: 'POST' }))).toBe('pending');
+    expect(assigned).toEqual(['/']);
+  });
+
+  it('a reply that arrives after the tab moved to another group never settles', async () => {
+    const { groupFetch } = await backend();
+    await engine.hydrate();
+    let release;
+    routes['/api/page/x'] = () => new Promise((r) => { release = () => r(json({ rows: ['old group'] })); });
+    const p = groupFetch('/api/page/x');
+    await new Promise((r) => setTimeout(r, 0));
+    routes['/api/state'] = () => reply(stateOf('group-b'));
+    engine.hardReset();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(engine.get().org.id).toBe('group-b');
+    release();
+    expect(await settled(p)).toBe('pending');
+  });
+
+  it('does not replace a navigation already under way: after making or deleting a group the tab goes where that sent it', async () => {
+    const { changingGroup, groupFetch, groupSwitched, leaveFor } = await backend();
+    await engine.hydrate();
+    routes['/api/page/x'] = () => json(SWITCHED, 409);
+    routes['/api/actions'] = () => reply(SWITCHED, 409);
+    // The request that makes the group is on its way: the browser is already in the new group for every other request.
+    const failed = changingGroup();
+    expect(await settled(groupFetch('/api/page/x', { method: 'POST' }))).toBe('pending');
+    engine.act('fences', { x: 1 });
+    await new Promise((r) => setTimeout(r, 450));
+    expect(assigned).toEqual([]);
+    // It answers, and the page goes to the Data page. Nothing after that sends the tab anywhere else.
+    leaveFor('/inputs/');
+    expect(await settled(groupFetch('/api/page/x', { method: 'POST' }))).toBe('pending');
+    routes['/api/state'] = () => reply(stateOf('group-b'));
+    await engine.hydrate();
+    expect(groupSwitched()).toBe(false);
+    expect(assigned).toEqual(['/inputs/']);
+    expect(engine.get().org.id).toBe('group-a');
+    void failed;
+  });
+
+  it('a request to change group that failed gives the reload back', async () => {
+    const { changingGroup, groupFetch } = await backend();
+    await engine.hydrate();
+    routes['/api/page/x'] = () => json(SWITCHED, 409);
+    const failed = changingGroup();
+    expect(await settled(groupFetch('/api/page/x', { method: 'POST' }))).toBe('pending');
+    expect(assigned).toEqual([]);
+    failed(); failed();
+    expect(await settled(groupFetch('/api/page/x', { method: 'POST' }))).toBe('pending');
+    expect(assigned).toEqual(['/']);
+  });
+
+  /* Held by other open PRs: not edited here, and not scanned until they are free (release record B1.8b3). */
+  const HELD = ['accountant.jsx', 'billing.jsx', 'consultants.jsx', 'how.jsx', 'proof.jsx', 'start.jsx', 'menu.jsx'];
+  const DIR = 'components/screens/pages';
+  const args = (src, from) => { let depth = 0; for (let i = from; i < src.length; i++) { if (src[i] === '(') depth++; else if (src[i] === ')' && --depth === 0) return src.slice(from, i + 1); } return src.slice(from); };
+  /** Calls to bare fetch that can send a write: a method, a body, or an init handed in by a caller. A plain read (a URL and credentials) is not one. */
+  function bareWrites(src) {
+    const out = [];
+    for (const m of src.matchAll(/(?<![\w.$])fetch\(/g)) {
+      const call = args(src, m.index + 'fetch'.length);
+      if (/\bmethod\b|\bbody\b|\.\.\.\s*\(?\s*\w*init\b/i.test(call)) out.push(call.slice(0, 80));
+    }
+    // fetch handed on under another name is a way round the scan: allowed only where the line is about the switch route.
+    for (const line of src.split('\n')) if (/(?<![\w.$'"`/])fetch\b(?!\s*\()/.test(line.replace(/\/\/.*$|\/\*.*?\*\//g, '')) && !line.includes("'/api/orgs/switch'")) out.push(line.trim().slice(0, 80));
+    return out;
+  }
+
+  it('no page file sends a write to /api with bare fetch', () => {
+    const files = readdirSync(DIR).filter((f) => /\.jsx?$/.test(f) && !HELD.includes(f));
+    expect(files.length).toBeGreaterThan(30);
+    const found = Object.fromEntries(files.map((f) => [f, bareWrites(readFileSync(`${DIR}/${f}`, 'utf8'))]).filter(([, hits]) => hits.length));
+    expect(found).toEqual({});
+    // The scan sees what it is for.
+    expect(bareWrites("await fetch('/api/x', { method: 'POST', body: '{}' });")).toHaveLength(1);
+    expect(bareWrites('const res = await fetch(path, { credentials: \'same-origin\', ...init });')).toHaveLength(1);
+    expect(bareWrites('const send = ok ? fetch : groupFetch;')).toHaveLength(1);
+    expect(bareWrites("fetch('/api/toast', { credentials: 'same-origin' }).then((r) => r.json())")).toEqual([]);
+    expect(bareWrites("await groupFetch('/api/x', { method: 'POST' }); // not fetch")).toEqual([]);
+  });
+
+  it('the page helpers named in the review send through it; only the switch route is sent without', () => {
+    const through = ['pages/daily-store.js', 'pages/meeting.api.js', 'pages/inputs-data.js', 'pages/staff.jsx', 'pages/team.jsx', 'pages/security.jsx', 'pages/data.jsx', 'pages/connect.jsx', 'pages/today.jsx', 'pages/service.jsx', 'pages/week.jsx', 'crew.jsx', 'staffing.jsx', 'live.jsx'];
+    for (const f of through) expect(readFileSync(`components/screens/${f}`, 'utf8'), f).toMatch(/await groupFetch\(|= await send\(|=> groupFetch\(/);
+    // bring-in.jsx and the Data inputs pages send through inputs-data.js jfetch.
+    expect(readFileSync('components/screens/bring-in.jsx', 'utf8')).toMatch(/import \{ jfetch \} from '\.\/pages\/inputs-data';/);
+    const team = readFileSync(`${DIR}/team.jsx`, 'utf8');
+    expect(team).toMatch(/const send = path === '\/api\/orgs\/switch' \? fetch : groupFetch;/);
+    // Making, deleting and leaving a group say so before they navigate.
+    expect(team).toMatch(/const failed = changingGroup\(\);\n    try \{\n      await call\('\/api\/orgs', [^\n]+\n      leaveFor\('\/inputs\/'\);/);
+    expect(readFileSync(`${DIR}/data.jsx`, 'utf8')).toMatch(/const failed = changingGroup\(\);\n    const r = await groupFetch\('\/api\/org\/delete'/);
   });
 });

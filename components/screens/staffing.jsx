@@ -17,6 +17,7 @@ import { useCovercast } from './covercast';
 import { Editor } from './pages/inputs-editor';
 import s from './staffing.module.css';
 import { can } from '../../lib/auth/roles.js';
+import { groupFetch } from '../../lib/client/backend.js';
 
 /* Pages remount when the data changes (shell.jsx keys them by version), so an editor opened in
    place would close the moment its rows are saved. This keeps that one bit of view state. */
@@ -112,7 +113,7 @@ export function useStaffingDecision(date, meal, choose = null) {
 }
 
 async function call(path, init) {
-  const r = await fetch(path, { credentials: 'same-origin', headers: { 'content-type': 'application/json' }, ...init });
+  const r = await groupFetch(path, { credentials: 'same-origin', headers: { 'content-type': 'application/json' }, ...init });
   const b = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(b.error || `HTTP ${r.status}`);
   return b;

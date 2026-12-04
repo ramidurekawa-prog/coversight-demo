@@ -162,12 +162,15 @@ describe('a reply that arrives after the tab moved to another group (B1.8b)', ()
     const late = api.indexOf('if (lateResponse(sentFor, state.org?.id)) return never();');
     expect(late).toBeGreaterThan(api.indexOf('await res.json()'));
     expect(api.indexOf('if (!res.ok)')).toBeGreaterThan(late);
-    expect(api).toMatch(/body\.reason === 'group_switched'[^\n]+window\.location\.assign\('\/'\); return never\(\);/);
+    // Changed on purpose (review finding G): the reload goes through groupSwitched() in lib/client/backend.js, which does not replace a navigation already under way.
+    expect(api).toMatch(/body\.reason === 'group_switched'[^\n]+groupSwitched\(\); return never\(\);/);
+    const backend = readFileSync(new URL('../lib/client/backend.js', import.meta.url), 'utf8');
+    expect(backend.slice(backend.indexOf('export function groupSwitched()'))).toMatch(/if \(leaving \|\| changing > 0 \|\| typeof window === 'undefined'\) return false;\n  leaving = '\/';\n  window\.location\.assign\('\/'\);/);
     expect(src).toMatch(/const never = \(\) => new Promise\(\(\) => \{\}\);/);
   });
 
   it('a refresh that comes back as another group reloads before anything of it is read or stored', () => {
-    const moved = hydrate.indexOf("if (state.mode === 'server' && state.org && body.org?.id !== state.org.id) { window.location.assign('/'); return; }");
+    const moved = hydrate.indexOf("if (state.mode === 'server' && state.org && body.org?.id !== state.org.id) { groupSwitched(); return; }");
     expect(moved).toBeGreaterThan(-1);
     expect(hydrate.indexOf('claimStorage(')).toBeGreaterThan(moved);
     expect(hydrate.indexOf("mode: 'server'")).toBeGreaterThan(moved);

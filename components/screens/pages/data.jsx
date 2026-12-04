@@ -6,6 +6,7 @@ import { useCv, CV_DS, CV_PROOF, Pill, Callout, PageHead } from '../core';
 import { useEngine } from '../../engine';
 import { ROOM_IDS, GROUP_NAME, SAMPLE_CLIENT } from '../live';
 import { can, ROLE_WITH_ARTICLE } from '../../../lib/auth/roles.js';
+import { changingGroup, groupFetch, leaveFor } from '../../../lib/client/backend.js';
 
 /* ================================================================ Your data */
 function exportBundle() {
@@ -53,10 +54,12 @@ function CvDataReal() {
   };
   const del = async () => {
     setBusy('delete'); setErr(null);
-    const r = await fetch('/api/org/delete', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ confirm: typed }) });
-    const b = await r.json().catch(() => ({}));
-    if (!r.ok) { setErr(b.error || 'Couldn’t delete.'); setBusy(null); return; }
-    window.location.assign('/');
+    /* Deleting the group moves this browser to another one. Until this answers, "you are in another group" on some other request is expected and must not send the tab anywhere. */
+    const failed = changingGroup();
+    const r = await groupFetch('/api/org/delete', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ confirm: typed }) }).catch(() => null);
+    const b = r ? await r.json().catch(() => ({})) : {};
+    if (!r?.ok) { failed(); setErr(b.error || 'Couldn’t delete.'); setBusy(null); return; }
+    leaveFor('/');
   };
   return (
     <div className="cv-page">
