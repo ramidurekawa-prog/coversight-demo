@@ -234,6 +234,105 @@ describe('an approved one-person staffing change, by role', () => {
     expect(shape({ ...row!, note: 'DIANA asked to keep her 4:30 pm start.' }, { pay: false, schedule: true, people })).toMatchObject({ note: 'DIANA asked to keep her 4:30 pm start.' });
   }, 120_000);
 
+  // Review finding 1 (2026-12-04): verifyTasks raises "Clock-ins match: Start Diana at 5 pm…" / "Diana clocked in at…"
+  // from the stored task, once for the room, and the bell and the mail handed it to the accountant as stored.
+  it('the clock-in note is said by role in the bell, the unread count, the read marks and the mail', async () => {
+    const { memberships, notificationReads, notifications, outbox } = await import('../server/db/schema');
+    const { listNotifications, markRead, notify } = await import('../server/notify');
+    const { saveAction } = await import('../server/actions');
+    await db.insert(users).values({ id: 'u4', name: 'Books', email: 'books@example.com' });
+    await db.insert(memberships).values([{ orgId, userId: 'u2', role: 'gm', rooms: ['oakland'] }, { orgId, userId: 'u3', role: 'floor', rooms: ['oakland'] }, { orgId, userId: 'u4', role: 'accountant', rooms: null }]);
+    const reader = (userId: string, role: 'owner' | 'gm' | 'floor' | 'accountant') => ({ orgId, userId, role, rooms: role === 'owner' || role === 'accountant' ? null : ['oakland'] });
+    const books = reader('u4', 'accountant'), fay = reader('u3', 'floor');
+    const taskNotes = async (v: ReturnType<typeof reader>) => (await listNotifications(db, v)).items.filter((n) => n.kind.startsWith('task.'));
+    const mailTo = async (userId: string) => (await db.select().from(outbox).where(eq(outbox.toUserId, userId))).filter((m) => m.kind.startsWith('task.'));
+
+    // A 15-minute-late start, then the full 30: one note that it does not match yet, one that it does.
+    const t = await approve();
+    // Email on for the room, one per note, at any hour (saved after the approval: the call is sized by the room's limits).
+    await saveAction(db, owner(), { roomId: 'oakland', key: 'fences', value: { version: 1, f: { minDinner: 3, minAny: 2, cutBy: '9:00 pm', lockHours: 24, maxPrice: 8, priceGap: 6, maxPar: 20 }, al: { push: true, sms: false, email: true, onePerService: false, quiet: false } } });
+    await updateTask(db, owner(), t.id, 'done');
+    await commit('shifts', SHIFTS.map((x) => ({ ...x, clock_in: x.name === 'Diana' ? '16:45' : x.start, clock_out: x.end })));
+    await verifyTasks(db, orgId);
+    await commit('shifts', SHIFTS.map((x) => ({ ...x, clock_in: x.name === 'Diana' ? '17:00' : x.start, clock_out: x.end })));
+    await verifyTasks(db, orgId);
+    const stored = await db.select().from(notifications).where(and(eq(notifications.orgId, orgId), eq(notifications.roomId, 'oakland')));
+    const about = stored.filter((n) => n.kind.startsWith('task.'));
+    expect(about.map((n) => [n.kind, n.title, n.body]).sort()).toEqual([
+      ['task.mismatch', 'Clock-ins don’t match yet: Start Diana at 5 pm, not 4:30 pm', 'Diana clocked in at 4:45 pm: 15 minutes later than the original 4:30 pm, against 30 planned.'],
+      ['task.verified', 'Clock-ins match: Start Diana at 5 pm, not 4:30 pm', 'Diana clocked in at 5 pm: 30 minutes later than the original 4:30 pm, as planned.'],
+    ]);
+
+    // Owner and GM: as stored. The floor manager keeps the schedule name; there is no pay in it for anyone.
+    const words = (list: { kind: string; title: string; body: string }[]) => list.map((n) => [n.kind, n.title, n.body]).sort();
+    for (const v of [reader('u1', 'owner'), reader('u2', 'gm'), fay]) expect(words(await taskNotes(v)), v.role).toEqual(words(about));
+    expect(text(await listNotifications(db, fay))).not.toMatch(PAY);
+
+    // The accountant: the same two notes, said by the job, with their ids, kinds, links and times as stored.
+    const mine = await taskNotes(books);
+    expect(words(mine)).toEqual([
+      ['task.mismatch', 'Clock-ins don’t match yet: Start the server at 5 pm, not 4:30 pm', 'The server clocked in at 4:45 pm: 15 minutes later than the original 4:30 pm, against 30 planned.'],
+      ['task.verified', 'Clock-ins match: Start the server at 5 pm, not 4:30 pm', 'The server clocked in at 5 pm: 30 minutes later than the original 4:30 pm, as planned.'],
+    ]);
+    expect(mine.map((n) => n.id).sort()).toEqual(about.map((n) => n.id).sort());
+    const bell = await listNotifications(db, books);
+    expect(text(bell)).not.toMatch(NAMES);
+    expect(text(bell)).not.toMatch(PAY);
+    expect(bell.unread).toBe(bell.items.length);
+    // The stored rows are untouched: this is a read.
+    expect(await db.select().from(notifications).where(and(eq(notifications.orgId, orgId), eq(notifications.roomId, 'oakland')))).toEqual(stored);
+
+    // The mail: one per note per person, in the words that person's role is given.
+    for (const id of ['u1', 'u2', 'u3']) expect((await mailTo(id)).map((m) => m.subject).sort(), id).toEqual(['Coversight: Clock-ins don’t match yet: Start Diana at 5 pm, not 4:30 pm', 'Coversight: Clock-ins match: Start Diana at 5 pm, not 4:30 pm']);
+    const sent = await mailTo('u4');
+    expect(sent.map((m) => m.subject).sort()).toEqual(['Coversight: Clock-ins don’t match yet: Start the server at 5 pm, not 4:30 pm', 'Coversight: Clock-ins match: Start the server at 5 pm, not 4:30 pm']);
+    expect(sent.every((m) => m.toAddress === 'books@example.com' && /^The server clocked in at /.test(m.body))).toBe(true);
+    expect(text(sent)).not.toMatch(NAMES);
+    expect(text(await db.select().from(outbox).where(eq(outbox.orgId, orgId)))).not.toMatch(PAY);
+
+    // A note that cannot be said without the name (no evidence kept to say whose shift it was) is not in the
+    // accountant's bell, not in its unread count and not markable by it; nobody else loses it.
+    await db.update(tasks).set({ evidence: null }).where(eq(tasks.id, t.id));
+    const without = await listNotifications(db, books);
+    expect(without.items.some((n) => n.kind.startsWith('task.'))).toBe(false);
+    expect(without.items).toHaveLength(bell.items.length - 2);
+    expect(without.unread).toBe(bell.unread - 2);
+    expect(text(without)).not.toMatch(NAMES);
+    expect(await markRead(db, books, about.map((n) => n.id))).toBe(0);
+    expect(await markRead(db, books, 'all')).toBe(without.unread);
+    expect((await listNotifications(db, books)).unread).toBe(0);
+    const marks = (await db.select().from(notificationReads).where(eq(notificationReads.userId, 'u4'))).map((r) => r.notificationId);
+    expect(marks.some((id) => about.some((n) => n.id === id))).toBe(false);
+    expect(words(await taskNotes(fay))).toEqual(words(about));
+    expect(await markRead(db, fay, about.map((n) => n.id))).toBe(2);
+    // Said again once it can be: the marks and the count follow what is shown.
+    await db.update(tasks).set({ evidence: t.evidence }).where(eq(tasks.id, t.id));
+    const back = await listNotifications(db, books);
+    expect(back.unread).toBe(2);
+    expect(back.items.filter((n) => !n.read).map((n) => n.id).sort()).toEqual(about.map((n) => n.id).sort());
+    expect(await markRead(db, books, [about[0]!.id])).toBe(1);
+    expect((await listNotifications(db, books)).unread).toBe(1);
+
+    // Mailed while it cannot be said: nothing goes to the accountant, and the others get it as stored.
+    await db.update(tasks).set({ evidence: null }).where(eq(tasks.id, t.id));
+    await db.delete(notifications).where(eq(notifications.id, about[0]!.id));
+    const again = await notify(db, { orgId, roomId: 'oakland', kind: about[0]!.kind, severity: 'warn', link: '/today/', dedupe: about[0]!.dedupe!, title: about[0]!.title, body: about[0]!.body });
+    expect(again).toBeTruthy();
+    expect((await db.select().from(outbox).where(eq(outbox.notificationId, again!.id))).map((m) => m.toUserId).sort()).toEqual(['u1', 'u2', 'u3']);
+
+    // A staffing note that shows a money figure is pay: not for a role below GM, in the bell or by mail.
+    await db.update(tasks).set({ evidence: t.evidence }).where(eq(tasks.id, t.id));
+    await db.delete(notifications).where(eq(notifications.id, again!.id));
+    const paid = await notify(db, { orgId, roomId: 'oakland', kind: about[0]!.kind, severity: 'warn', link: '/today/', dedupe: about[0]!.dedupe!, title: about[0]!.title, body: 'Diana clocked in at 4:45 pm: $6.00 of her $24.00/hr not worked.' });
+    expect((await db.select().from(outbox).where(eq(outbox.notificationId, paid!.id))).map((m) => m.toUserId).sort()).toEqual(['u1', 'u2']);
+    for (const v of [fay, books]) {
+      const got = await listNotifications(db, v);
+      expect(got.items.some((n) => n.id === paid!.id), v.role).toBe(false);
+      expect(text(got), v.role).not.toMatch(PAY);
+    }
+    expect((await listNotifications(db, reader('u2', 'gm'))).items.find((n) => n.id === paid!.id)!.body).toBe('Diana clocked in at 4:45 pm: $6.00 of her $24.00/hr not worked.');
+  }, 120_000);
+
   it('a send-home task names nobody and carries no pay, for any role', async () => {
     const { stepsFor } = await import('../lib/data/writebacks.js');
     await db.insert(tasks).values({ orgId, roomId: 'oakland', approvalId: 'cut:2026-11-24:20:00', title: 'Tue 2026-11-24: one fewer server from 8 pm to close', system: '7shifts', steps: stepsFor('7shifts', [['Tue 8 pm to close', '4 servers', '3 servers']]), expect: { type: 'manual' }, createdBy: 'u1' });

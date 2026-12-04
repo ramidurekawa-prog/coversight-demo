@@ -215,25 +215,33 @@ type Told = { roomId: string; approvalId: string; title: string; steps: unknown 
  *    role is shown anyway. So a server called Don hides nothing that says "Done".
  * No column says "about a person", so this is worked out from the data each time.
  */
-async function personRule(db: Db, orgId: string, role: string | null | undefined, now = new Date()) {
-  const [full, seen] = await Promise.all([loadDataset(db, orgId), loadDataset(db, orgId, null, role ?? '')]);
-  const rooms = new Map<string, { full: Map<string, string>; seen: Map<string, string>; people: string[] }>();
-  const of = (roomId: string) => {
-    let r = rooms.get(roomId);
-    if (!r) rooms.set(roomId, (r = { full: builtIds(full?.ds, roomId, now), seen: builtIds(seen?.ds, roomId, now), people: peopleOf(full?.ds.rooms[roomId]) as string[] }));
+async function personRule(db: Db, orgId: string, role: string | null | undefined, { now = new Date(), findings = true }: { now?: Date; findings?: boolean } = {}) {
+  // The reduced room is only ever read to see which findings it builds: a caller with no finding to ask about skips it.
+  const [full, seen] = await Promise.all([loadDataset(db, orgId), findings ? loadDataset(db, orgId, null, role ?? '') : null]);
+  // Who a room names is read off the stored room. The ids are the model's work (two derives a room), done on first ask only.
+  const ids = new Map<string, { full: Map<string, string>; seen: Map<string, string> }>();
+  const built = (roomId: string) => {
+    let r = ids.get(roomId);
+    if (!r) ids.set(roomId, (r = { full: builtIds(full?.ds, roomId, now), seen: builtIds(seen?.ds, roomId, now) }));
     return r;
   };
+  const names = new Map<string, string[]>();
+  const people = (roomId: string) => {
+    let p = names.get(roomId);
+    if (!p) names.set(roomId, (p = peopleOf(full?.ds.rooms[roomId]) as string[]));
+    return p;
+  };
   return {
-    offered: (roomId: string, approvalId: string) => of(roomId).seen.has(approvalId),
+    offered: (roomId: string, approvalId: string) => built(roomId).seen.has(approvalId),
     hidden: (t: Told) => {
       if (!FINDING_FAMILY.test(t.approvalId)) return false;
-      const r = of(t.roomId);
+      const r = built(t.roomId);
       const own = r.seen.get(t.approvalId);
       if (own === undefined && r.full.has(t.approvalId)) return true;
       const said = [t.title, ...(stepChanges(t.steps) as string[])].map((line) => (own ? String(line).split(own).join('') : line));
-      return namesAnyone(said, r.people);
+      return namesAnyone(said, people(t.roomId));
     },
-    people: (roomId: string) => of(roomId).people,
+    people,
   };
 }
 
@@ -260,8 +268,9 @@ export async function tasksFor<T extends Handed>(db: Db, orgId: string, role: st
   const schedule = can(role, 'schedule.names');
   const mine = rows.filter((t) => !isStaffTask(t.approvalId));
   // The data is read only when there is a task it could hide.
-  const needs = mine.some((t) => FINDING_FAMILY.test(t.approvalId) || (!schedule && t.approvalId.startsWith('shift:')));
-  const people = needs ? rule ?? (await personRule(db, orgId, role)) : null;
+  const findings = mine.some((t) => FINDING_FAMILY.test(t.approvalId));
+  const needs = findings || mine.some((t) => !schedule && t.approvalId.startsWith('shift:'));
+  const people = needs ? rule ?? (await personRule(db, orgId, role, { findings })) : null;
   return mine.flatMap((t) => {
     if (people?.hidden(t)) return [];
     const shaped = (shapeTask as (task: T, opts: { pay: boolean; schedule: boolean; people: string[] }) => T | null)(t, { pay: false, schedule, people: people?.people(t.roomId) ?? [] });
@@ -442,6 +451,43 @@ export async function updateTask(db: Db, v: V, id: string, action: unknown, { wa
   const [mine] = await tasksFor(db, v.orgId, v.role, [row!]);
   if (!mine) throw new InputError('no such task');
   return mine;
+}
+
+/** The notes verifyTasks raises (`task.verified:<task id>`, `task.mismatch:<task id>`): their title and body are written from the stored task. */
+const TASK_NOTE = /^task\.(?:verified|mismatch):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+/** A money figure. Nothing on a staffing change is in dollars except pay. */
+const MONEY = /\p{Sc}\s?\d/u;
+type TaskNote = { id: string; kind: string; dedupe: string | null; title: string; body: string };
+
+/**
+ * Notes about a task as one role reads them (review finding 1, 2026-12-04). A note is stored once for the room,
+ * with the stored task's words ("Clock-ins match: Start Diana at 5 pm…", "Diana clocked in at 5 pm…"), so it is
+ * shaped where it is read and where it is mailed (server/notify.ts), never where it is written.
+ *
+ * There is no second rule: the note's title and body ride through tasksFor in the task's own title and note, so
+ * what a role is told about a task in a note is what it is told on the task (shapeTask in lib/data/people.js).
+ *  - `staff.names`: every note as stored (the map is empty).
+ *  - without it: a note of a task this role is not handed is not handed either (null); so is one whose task is
+ *    gone, and a staffing note that shows a money figure (pay). Without `schedule.names` the person is said by
+ *    their job, or the note is left out when it cannot be said without the name.
+ * Returns only the notes that change: id → the words to show, or null for "not for this role".
+ */
+export async function taskNotesFor(db: Db, orgId: string, role: string | null | undefined, notes: TaskNote[]): Promise<Map<string, { title: string; body: string } | null>> {
+  const out = new Map<string, { title: string; body: string } | null>();
+  if (role === undefined || seesStaffTasks(role)) return out;
+  const mine = notes.flatMap((n) => { const m = n.kind.startsWith('task.') ? TASK_NOTE.exec(n.dedupe ?? '') : null; return m ? [{ n, taskId: m[1]!.toLowerCase() }] : []; });
+  if (!mine.length) return out;
+  const rows = await db.select().from(tasks).where(and(eq(tasks.orgId, orgId), inArray(tasks.id, [...new Set(mine.map((x) => x.taskId))])));
+  const byId = new Map(rows.map((t) => [t.id, t]));
+  const asTasks = mine.flatMap(({ n, taskId }) => { const t = byId.get(taskId); return t ? [{ ...t, id: n.id, title: n.title, note: n.body }] : []; });
+  const handed = new Map((await tasksFor(db, orgId, role, asTasks)).map((t) => [t.id, t]));
+  for (const { n, taskId } of mine) {
+    const t = byId.get(taskId), said = handed.get(n.id);
+    const body = said?.note ?? '';
+    if (!t || !said || (t.approvalId.startsWith('shift:') && MONEY.test(`${said.title} ${body}`))) out.set(n.id, null);
+    else if (said.title !== n.title || body !== n.body) out.set(n.id, { title: said.title, body });
+  }
+  return out;
 }
 
 const GRACE_DAYS = 7;

@@ -12,6 +12,7 @@ import { actions, auditLog, dailyDays, inputs, memberships, notificationReads, n
 import { InputError } from './org';
 import { rolesWith } from '../lib/auth/roles.js';
 import { AuthError, can, roomLevel, groupWide, type Viewer } from './session';
+import { taskNotesFor } from './tasks';
 
 export type Note = { orgId: string; roomId?: string | null; kind: string; severity?: 'info' | 'good' | 'warn'; title: string; body?: string; link?: string; dedupe?: string; userId?: string | null };
 
@@ -95,8 +96,16 @@ export async function notify(db: Db, n: Note) {
   if (!row) return null; // already told
   const al = await alertsFor(db, n.orgId, n.roomId ?? null);
   if (al.email) {
+    // The words each role is mailed: a note about a task is said as that role is given the task, or not sent (taskNotesFor).
+    const byRole = new Map<string, { title: string; body: string } | null>();
+    const saidTo = async (role: string) => {
+      if (!byRole.has(role)) { const changed = await taskNotesFor(db, n.orgId, role, [row]); byRole.set(role, changed.has(row.id) ? changed.get(row.id)! : { title: row.title, body: row.body }); }
+      return byRole.get(role)!;
+    };
     // A note for one person (a card handed to them) emails only that person.
     for (const r of (await recipients(db, n.orgId, n.roomId ?? null, n.kind)).filter((r) => !n.userId || r.userId === n.userId)) {
+      const said = await saidTo(r.role);
+      if (!said) continue; // not for this role: it is not in their bell either
       if (al.onePerService && n.roomId && !n.userId) {
         const [recent] = await db.select({ id: outbox.id }).from(outbox).innerJoin(notifications, eq(notifications.id, outbox.notificationId))
           .where(and(eq(outbox.toUserId, r.userId), eq(notifications.roomId, n.roomId), gt(outbox.createdAt, new Date(Date.now() - 4 * 36e5)))).limit(1);
@@ -104,7 +113,7 @@ export async function notify(db: Db, n: Note) {
       }
       await db.insert(outbox).values({
         orgId: n.orgId, notificationId: row.id, channel: 'email', kind: n.kind, toAddress: r.email, toUserId: r.userId,
-        subject: `Coversight: ${row.title}`, body: `${row.body}${row.link ? `\n\nOpen in Coversight: ${appUrl(row.link)}` : ''}`, status: al.quiet && isQuiet() ? 'held' : 'queued',
+        subject: `Coversight: ${said.title}`, body: `${said.body}${row.link ? `\n\nOpen in Coversight: ${appUrl(row.link)}` : ''}`, status: al.quiet && isQuiet() ? 'held' : 'queued',
       });
     }
   }
@@ -152,14 +161,34 @@ function scopeFor(v: Reader) {
 }
 const unreadBy = (db: Db, userId: string) => notExists(db.select().from(notificationReads).where(and(eq(notificationReads.notificationId, notifications.id), eq(notificationReads.userId, userId))));
 
+/** The kinds whose words are written from a stored task (server/tasks.ts verifyTasks). */
+const TASK_KINDS = ['task.verified', 'task.mismatch'];
+
+/**
+ * A viewer's scope with the task notes this role is not handed taken out, and the words of the ones it is
+ * handed differently (server/tasks.ts taskNotesFor: no name for a role without `schedule.names`, no pay for one
+ * without `staff.names`). A note is stored once for the room, so this is worked out per reader. The bell's
+ * list, its unread count and the read marks all take this one scope, so a note a role is not shown is not
+ * counted for it and cannot be marked by it. A role with `staff.names` reads nothing extra.
+ */
+async function readerScope(db: Db, v: Reader) {
+  const scope = scopeFor(v);
+  if (can(v.role, 'staff.names')) return { scope, said: new Map<string, { title: string; body: string } | null>() };
+  const notes = await db.select({ id: notifications.id, kind: notifications.kind, dedupe: notifications.dedupe, title: notifications.title, body: notifications.body })
+    .from(notifications).where(and(scope, inArray(notifications.kind, TASK_KINDS)));
+  const said = notes.length ? await taskNotesFor(db, v.orgId, v.role, notes) : new Map<string, { title: string; body: string } | null>();
+  const hidden = [...said].filter(([, x]) => x === null).map(([id]) => id);
+  return { scope: hidden.length ? and(scope, notInArray(notifications.id, hidden)) : scope, said };
+}
+
 /** A viewer's notifications for the bell: newest first, with read state. */
 export async function listNotifications(db: Db, v: Reader, limit = 30) {
-  const scope = scopeFor(v);
+  const { scope, said } = await readerScope(db, v);
   const rows = await db.select().from(notifications).where(scope).orderBy(desc(notifications.createdAt)).limit(limit);
   const reads = rows.length ? await db.select({ id: notificationReads.notificationId }).from(notificationReads).where(and(eq(notificationReads.userId, v.userId), inArray(notificationReads.notificationId, rows.map((r) => r.id)))) : [];
   const read = new Set(reads.map((r) => r.id));
   const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(notifications).where(and(scope, unreadBy(db, v.userId)));
-  return { items: rows.map((r) => ({ ...r, read: read.has(r.id) })), unread: n };
+  return { items: rows.map((r) => ({ ...r, ...(said.get(r.id) ?? {}), read: read.has(r.id) })), unread: n };
 }
 
 /** Ids marked read in one statement, and the most ids one request may name. */
@@ -168,11 +197,12 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Mark notifications read. Only ids the viewer may see are accepted, checked
- * in SQL by id (no list of notifications is loaded). 'all' clears every unread
+ * in SQL by id (no list of notifications is loaded, beyond the task notes a
+ * role without people is read: readerScope). 'all' clears every unread
  * one in scope, in batches, so the count reaches zero however many there are.
  */
 export async function markRead(db: Db, v: Reader, ids: unknown) {
-  const scope = scopeFor(v);
+  const { scope } = await readerScope(db, v);
   const mark = async (allowed: string[]) => { if (allowed.length) await db.insert(notificationReads).values(allowed.map((id) => ({ notificationId: id, userId: v.userId }))).onConflictDoNothing(); };
   if (ids === 'all') {
     let done = 0;
