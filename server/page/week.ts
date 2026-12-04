@@ -84,7 +84,8 @@ async function roomContext(db: Db, v: V, roomId: unknown, now: Date) {
  *  - an owner the group names reads "A team member" (the weekly meeting's rule for an action's owner);
  *  - a history line is the save's summary, which carries titles and owners: one that names someone, or that is
  *    about a held item, is said in plain words ("commit r2", "status changed").
- * A save by such a role keeps the held items (commitWeekPlan) and cannot move one along (updateWeekPlanItem).
+ * A save by such a role keeps the held items (commitWeekPlan) and cannot move one along (updateWeekPlanItem); an
+ * owner sent back as "A team member" keeps the name it stands for (a status change never touches an owner).
  */
 type Item = Plan['items'][number];
 type Stored = Awaited<ReturnType<typeof loadWeekPlan>>;
@@ -129,6 +130,9 @@ export async function commitWeekPlan(db: Db, v: V & { userId: string }, body: { 
   // A commit replaces the plan. The items held back from the person committing are not theirs to replace: they stay, first.
   const r = await reader(db, v, body.roomId as string, same, d);
   const kept = r && same ? same.items.filter((i) => heldItem(i, r)) : [];
+  // An owner the group names was handed to this person as "A team member", and the page sends every item back with
+  // the owner it was given. That stand-in is not a new owner: the stored one stands. Any other owner is their own choice.
+  if (r && same) items = items.map((i) => { const was = same.items.find((x) => x.id === i.id); return i.owner === OWNER_SAYS && was && was.owner !== OWNER_SAYS && r.says([was.owner]) ? { ...i, owner: was.owner } : i; });
   if (kept.length + items.length > PLAN_MAX) throw new InputError(`This week’s plan already holds ${kept.length === 1 ? 'an action' : `${kept.length} actions`} your role is not shown, so there is room for ${PLAN_MAX - kept.length} more.`);
   const plan: Plan = { week: view.period!.start, committedAt: now.toISOString(), revision: same ? same.revision + 1 : 1, items: [...kept, ...items.filter((i) => !kept.some((k) => k.id === i.id))] };
   await save(db, v, body.roomId as string, plan, `commit r${plan.revision}: ${items.map((i) => `${i.title} (${i.owner}, due ${i.due})`).join('; ')}`.slice(0, 400));
