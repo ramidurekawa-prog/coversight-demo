@@ -442,6 +442,38 @@ describe.skipIf(!url)('real PostgreSQL, many connections at once', () => {
       }
     }, 240_000);
 
+    it('two people choose two different plans with Sous at the same moment: both taps and both “what works here” lines are kept', async () => {
+      const ids = async (group: string, key: string) => ((((await storedAction(db, group, 'oakland', key))?.value ?? []) as { id: string }[]).map((x) => x.id)).filter((id) => id.startsWith('talk:')).sort();
+      for (let round = 0; round < 3; round++) {
+        const group = round ? (await createSampleOrg(db, { ownerId: people[0]! })).id : orgId;
+        const say = talkIn(group);
+        await toChoices(say, people[0]!);
+        await toChoices(say, people[1]!);
+        const res = await Promise.allSettled([say(people[0]!, { pick: 'ask-back' }), say(people[1]!, { pick: 'hold' })]);
+        expect(res.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
+        // Each choice adds one line to the room's tap log and one to what was acted on: a line added to the list as it
+        // stood when the turn began wrote over the other person's line.
+        expect(await ids(group, 'sous.learn'), `sous.learn, round ${round}`).toEqual(['talk:purchasing:ask-back', 'talk:purchasing:hold']);
+        expect(await ids(group, 'brain.signals'), `brain.signals, round ${round}`).toEqual(['talk:purchasing:ask-back', 'talk:purchasing:hold']);
+      }
+    }, 240_000);
+
+    it('two people tell Sous two lasting things at the same moment: both notes are in the room’s notebook', async () => {
+      for (let round = 0; round < 3; round++) {
+        const group = round ? (await createSampleOrg(db, { ownerId: people[0]! })).id : orgId;
+        // A minute apart on the clock each turn is given, so the two notes are two notes by id as well as by words.
+        const say = (userId: string, text: string, at: Date) => talkSous(db, { orgId: group, userId, role: 'owner' as const, rooms: null }, { roomId: 'oakland', page: 'purchasing', text }, { now: at });
+        const later = new Date(NIGHT.getTime() + 60_000);
+        await say(people[0]!, 'Can you scan for better supplier options?', NIGHT);
+        await say(people[1]!, 'Can you scan for better supplier options?', later);
+        const res = await Promise.allSettled([say(people[0]!, 'yes, until June', NIGHT), say(people[1]!, 'yes, until March', later)]);
+        expect(res.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
+        expect(res.map((r) => (r as PromiseFulfilledResult<{ saved: { note: string } | null }>).value.saved?.note)).toEqual(['We have a price deal with Bay Fish Co.: until June', 'We have a price deal with Bay Fish Co.: until March']);
+        const notes = (((await storedAction(db, group, 'oakland', 'sous.notes'))?.value ?? []) as { text: string }[]).map((n) => n.text).filter((t) => t.startsWith('We have a price deal'));
+        expect(notes.sort(), `round ${round}`).toEqual(['We have a price deal with Bay Fish Co.: until June', 'We have a price deal with Bay Fish Co.: until March']);
+      }
+    }, 240_000);
+
     it('one person talks to Sous about two rooms at the same moment (two tabs): both conversations are kept, in one row', async () => {
       const me = { ...all(), userId: people[2]! };
       const say = (roomId: string, body: Record<string, unknown>) => talkSous(db, me, { roomId, page: 'purchasing', ...body }, { now: NIGHT });

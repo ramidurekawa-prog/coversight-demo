@@ -8,7 +8,7 @@ import { and, desc, eq, inArray, notLike, or } from 'drizzle-orm';
 import { z } from 'zod';
 
 import type { Db } from './db/client';
-import { changeAction, writeAction } from './action-lock';
+import { changeAction, storedAction, writeAction } from './action-lock';
 import { kitchenSchemas } from './page/kitchen';
 import { throughputSchemas } from './page/throughput';
 import { meetingSchemas } from './page/meeting';
@@ -833,9 +833,39 @@ async function aboutCall(db: Db, orgId: string, roomId: string, key: string, nex
 export async function saveAction(
   outer: Db,
   v: Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>,
+  body: { roomId?: unknown; key?: unknown; value?: unknown; summary?: unknown },
+  about?: About,
+  server?: { person?: Record<string, boolean> },
+) {
+  return (await save(outer, v, body, about, server))!;
+}
+
+/**
+ * Add to a room's saved list from the list as it is stored, under the key's lock: `add` is handed the stored value
+ * as the saver's role reads it (what a load would give them, read after the lock is taken) and returns the value
+ * they would have sent; from there it is one save, with every rule of saveAction (who may write the key, the schema,
+ * what is held back from the role and kept). For a writer that adds one line to a list other people add to in the
+ * same moment (a conversation's tap, its "what works here" line, a note): a line added to a list read before the
+ * lock writes over whatever was added since. Handing back the value it was given writes nothing and returns null.
+ * A whole value sent by a browser still goes through saveAction and is last save wins, as before.
+ */
+export function addToAction(
+  outer: Db,
+  v: Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>,
+  { roomId, key, summary }: { roomId?: unknown; key?: unknown; summary?: unknown },
+  add: (seen: unknown) => unknown,
+  about?: About,
+) {
+  return save(outer, v, { roomId, key, summary }, about, undefined, add);
+}
+
+async function save(
+  outer: Db,
+  v: Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>,
   { roomId, key, value, summary }: { roomId?: unknown; key?: unknown; value?: unknown; summary?: unknown },
   about?: About,
   server?: { person?: Record<string, boolean> },
+  add?: (seen: unknown) => unknown,
 ) {
   if (typeof key !== 'string' || !(key in ACTION_KEYS)) throw new InputError(`unknown action '${String(key)}'`);
   const spec = ACTION_KEYS[key as ActionKey];
@@ -853,9 +883,16 @@ export async function saveAction(
     const [r] = await outer.select({ id: rooms.id }).from(rooms).where(and(eq(rooms.orgId, v.orgId), eq(rooms.id, room)));
     if (!r) throw new InputError(`no room '${room}' in this org`);
   }
-  const parsed = spec.schema.safeParse(value);
-  if (!parsed.success) throw new InputError(`invalid ${key}: ${parsed.error.issues[0]?.message ?? 'bad value'}`);
-  if (JSON.stringify(parsed.data ?? null).length > ((spec as { maxBytes?: number }).maxBytes ?? MAX_BYTES)) throw new InputError(`${key} is too large`);
+  const checked = (sent: unknown): { data: unknown } => {
+    const p = spec.schema.safeParse(sent);
+    if (!p.success) throw new InputError(`invalid ${key}: ${p.error.issues[0]?.message ?? 'bad value'}`);
+    if (JSON.stringify(p.data ?? null).length > ((spec as { maxBytes?: number }).maxBytes ?? MAX_BYTES)) throw new InputError(`${key} is too large`);
+    return { data: p.data };
+  };
+  // A value worked out from the stored one (addToAction) is checked once it is known, inside the lock. Only for a room's
+  // key whose held-back part this function reads itself (the call log, the notebook) or that holds nothing back.
+  if (add && (spec.scope !== 'room' || key in HELD_KEYS)) throw new InputError(`'${key}' cannot be added to this way`);
+  let parsed = add ? { data: undefined as unknown } : checked(value);
   /*
    * A room's key: read, settle and write as one step. A save settles what it was sent against the stored value
    * (the entries held back from the saver's role, the server's marks), so a save that read the value before
@@ -867,6 +904,13 @@ export async function saveAction(
    * is stored, and is written as before.
    */
   const write = async (db: Db) => {
+    if (add) {
+      const cur = (await storedAction(db, v.orgId, room, key))?.value ?? null;
+      const seen = (key === 'sous.calls' || key === 'sous.notes') && !can(v.role, 'staff.names') ? seenValue(key, cur, needsNames(key, cur) ? (await roomPeople(db, v.orgId))(room) : null) : cur;
+      const next = add(seen);
+      if (next === seen) return null;
+      parsed = checked(next);
+    }
     if (key === 'autonomy') await guardAutonomy(db, v, room, parsed.data as Record<string, number>);
     // The call log: the server's own mark on each call, and the calls a role was not given kept (settleCalls).
     if (key === 'sous.calls') (parsed as { data: unknown }).data = await settleCalls(db, v, room, parsed.data as Call[]);
