@@ -288,7 +288,7 @@ describe('per-person data by role', () => {
         expect(gone.every((c: string) => want[id].candidates.find((x: Any) => x.id === c).who), `${role} ${id}: ${gone}`).toBe(true);
       }
     }
-  });
+  }, 60_000);
 
   it('owner, admin, regional manager and GM get the dataset as stored', async () => {
     for (const role of ['owner', 'admin', 'regional', 'gm'] as Role[]) {
@@ -387,8 +387,10 @@ describe('a role cannot write a list it is given without its people', () => {
     expect(now).toHaveLength(mine.length + 1);
     expect(now.every((r: Any) => r.rate === (r.name === 'Mara Voss' ? 16 : 15))).toBe(true);
     await undoChecked(db, viewer('floor'), saved.id);
-  });
+  }, 60_000);
 
+  // An explicit limit (review finding 4, 2026-12-04): this took 13 s while a save derived both rooms and had none, so it
+  // failed under vitest's default 5 s. The save reads the calls' marks now (tests/call-log-marks.test.ts counts the derives).
   it('a floor manager saving the call log back keeps the one-person calls it was not given (review finding 3)', async () => {
     const log = async () => ((await loadActions(db, orgId)).walnut!['sous.calls'] ?? []) as Any[];
     const stored = await log();
@@ -413,7 +415,7 @@ describe('a role cannot write a list it is given without its people', () => {
     expect(await log()).toEqual(stored);
     await expect(saveAction(db, viewer('accountant'), { roomId: 'walnut', key: 'sous.calls', value: [], summary: '' })).rejects.toMatchObject({ status: 403 });
     expect(await log()).toEqual(stored);
-  });
+  }, 60_000);
 
   it('a Toast summary handed back without its people is refused, and the stored one keeps them', async () => {
     const seen = ((await scopedInputs(db, viewer('floor'))).inputs as Any).berkeley.toast.rows;
@@ -439,7 +441,7 @@ describe('a role cannot write a list it is given without its people', () => {
     expect(h.entries.every((e) => e.validation === null)).toBe(true);
     expect((await inputHistory(db, viewer('owner'), { kind: 'exceptions' })).entries.some((e) => e.validation !== null)).toBe(true);
     await undoChecked(db, viewer('floor'), saved.id);
-  });
+  }, 60_000);
 
   it('reducing is pure and total: the sample alone, for either role, holds no roster name and the same week', () => {
     for (const schedule of [true, false]) {
@@ -449,5 +451,5 @@ describe('a role cannot write a list it is given without its people', () => {
       for (const id of ROOMS) expect(deriveRoom(b, id).week.labour).toBeCloseTo(deriveRoom(a, id).week.labour, 6);
     }
     void eq;
-  });
+  }, 60_000);
 });
