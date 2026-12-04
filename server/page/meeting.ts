@@ -10,11 +10,15 @@ import { z } from 'zod';
 import {
   DEFAULT_SCHEDULE, finalizeMeeting as finalizePure, isoDay, MEETING_LIMITS as ML, OUTCOMES, PRIORITIES, SEGMENTS, weekOf,
 } from '../../lib/data/page/meeting.js';
+import { findingBlocked } from '../../lib/data/findings.js';
+import { deriveRoom } from '../../lib/data/model.js';
+import { groupPeople, wordsAbout } from '../../lib/data/people.js';
+import { loadDataset } from '../dataset';
 import type { Db } from '../db/client';
 import { actions, auditLog, meetingActions, meetingSessions, rooms, users } from '../db/schema';
 import { notify } from '../notify';
 import { InputError } from '../org';
-import { AuthError, roomLevel, type Viewer } from '../session';
+import { AuthError, can, roomLevel, type Viewer } from '../session';
 
 /** How long an editor holds the meeting without saving before someone else may pick it up. */
 export const LEASE_MS = 3 * 60_000;
@@ -112,16 +116,190 @@ function mayEdit(s: typeof meetingSessions.$inferSelect, v: Who, now: Date, take
   return { ok: false, why: 'Someone else is running this meeting.' };
 }
 
-/* ------------------------------------------------------------------ reading */
-function shapeSession(s: typeof meetingSessions.$inferSelect, editor: string | null, v: Who, now: Date) {
+/* ------------------------------------------------------------------ what a role is given
+ * Founder, 2026-12-03: nobody below GM, and no accountant, gets any person's sales, voids, comps or pay; an
+ * accountant gets no names. A meeting is frozen from the room as the person who started it was given it, and
+ * its notes, reasons and actions are people's own words, so everything here is shaped for the reader, on a read
+ * and in every reply. For a role without 'staff.names' (floor manager, accountant):
+ *  - an agenda item, a decision, a note, a meeting action or a line of an older record is held back when it is
+ *    about one person: its finding is one the room as stored builds and the role's own reduced room does not,
+ *    it is a per-person control signal (`issue:signal:…`, `signal:…`), or its words say the name of anyone the
+ *    group names, in any capitals (lib/data/people.js wordsAbout; held back too when the names cannot be read);
+ *  - a live agenda keeps its length and order (the meeting's place is an index into it): a decision the reduced
+ *    room also builds is said in that room's own words ("with someone past their own limit"); any other held
+ *    item becomes a plain placeholder with nothing to decide;
+ *  - an action's owner is not schedule-level, so a floor manager does not keep it either: an owner who is
+ *    someone the group names reads "A team member" (the action itself stays when nothing else names anyone);
+ *  - a save by such a role never wipes what it was not given (mergeState): held outcomes, notes, attendees and
+ *    events stay as stored, whatever was sent.
+ * Deriving the room is needed only to tell a one-person finding that names nobody; it runs once per call, and
+ * only when something carries a finding id.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Any = any;
+/** How an owner the group names is said to a role that is not given people. */
+export const OWNER_SAYS = 'A team member';
+/** What stands in for a note held back from the reader, so they know one is there and that it is kept. */
+export const NOTE_SAYS = 'A manager wrote a note here that your role is not shown. It is kept.';
+const HELD_ITEM = { icon: 'Lock', title: 'An item for managers', body: 'This item is about one person, so your role is not shown it. A manager sees it in full, and what was decided on it is kept.' };
+
+export type MeetingReader = { says: (value: unknown) => boolean; one: (findingId: unknown) => boolean; cand: (findingId: unknown) => Any | null; room: Any | null };
+
+/**
+ * The reader's view of one room's people, or null for a role that is given them (nothing is shaped).
+ * `findingIds`: every finding id on what is about to be shaped. `given.seen`: the role's own derived room, when
+ * the caller has it (Sous).
+ */
+export async function meetingReader(db: Db, v: Pick<Viewer, 'orgId' | 'role'>, roomId: string, findingIds: Iterable<unknown> = [], given: { seen?: Any } = {}): Promise<MeetingReader | null> {
+  if (can(v.role, 'staff.names')) return null;
+  const full = await loadDataset(db, v.orgId);
+  const people = full?.ds.rooms[roomId] ? (groupPeople(full.ds) as string[] | null) : null;
+  const ids = [...new Set([...findingIds].filter((x): x is string => typeof x === 'string' && !!x))];
+  let seenD: Any = given.seen ?? null;
+  let stored: Set<string> | null = null;
+  if (people && ids.length) {
+    if (!seenD) {
+      const seen = await loadDataset(db, v.orgId, null, v.role);
+      seenD = seen?.ds.rooms[roomId] ? deriveRoom(seen.ds, roomId) : null;
+    }
+    const mine = new Set<string>(((seenD?.candidates ?? []) as { id: string }[]).map((c) => c.id));
+    if (!seenD || ids.some((id) => !mine.has(id))) stored = new Set<string>((deriveRoom(full!.ds, roomId).candidates as { id: string }[]).map((c) => c.id));
+  }
+  const cand = (id: unknown) => (typeof id === 'string' && seenD ? ((seenD.candidates as Any[]).find((c) => c.id === id) ?? null) : null);
   return {
-    id: s.id, roomId: s.roomId, week: s.week, status: s.status, version: s.version, agenda: s.agenda, state: s.state,
+    says: (value) => wordsAbout(value, people),
+    // With no names to read, nothing can be told: held. Otherwise: the room as stored builds it and the reduced room does not.
+    one: (id) => typeof id === 'string' && !!id && (!people || (!cand(id) && !!stored?.has(id))),
+    cand, room: seenD?.room ?? null,
+  };
+}
+
+/** The finding an agenda item or a decision is about, from its id (`dec:<finding>`, `blocked:<finding>`). */
+const findingOf = (itemId: unknown) => (typeof itemId === 'string' && /^(dec|blocked):/.test(itemId) ? itemId.slice(itemId.indexOf(':') + 1) : null);
+const signal = (key: unknown) => typeof key === 'string' && /^(issue:)?signal:/.test(key);
+type ActionRow = { id?: string; title?: string | null; owner?: string | null; doneWhen?: string | null; approval?: string | null; reason?: string | null; sourceKey?: string | null; findingId?: string | null };
+
+/** A meeting action as the reader is given it: null when it is about one person, its owner said plainly when they are someone the group names. */
+export function seenAction<T extends ActionRow>(a: T, r: MeetingReader | null): T | null {
+  if (!r) return a;
+  if (signal(a.sourceKey) || r.one(a.findingId) || r.one(findingOf(String(a.sourceKey ?? '').replace(/^finding:/, 'dec:'))) || r.says([a.title, a.doneWhen, a.approval, a.reason])) return null;
+  return a.owner && r.says([a.owner]) ? { ...a, owner: OWNER_SAYS } : a;
+}
+
+/** One agenda item for the reader: as stored, in the reduced room's words, or the placeholder. */
+function seenItem(item: Any, r: MeetingReader, heldActions: Set<string>, rows: Map<string, ActionRow>): { item: Any; held: boolean } {
+  const fid = item.findingId ?? item.action?.findingId ?? findingOf(item.id);
+  const about = signal(item.id) || signal(item.action?.sourceKey) || r.one(fid) || (item.follow && heldActions.has(item.follow));
+  // The words a person reads, never the ids (a uuid can spell a short name).
+  const words = (x: Any) => [x.title, x.body, x.figures, x.risks, x.action?.title, x.action?.doneWhen, x.action?.approval];
+  if (!about && !r.says(words(item))) return { item, held: false };
+  // A follow-up on an action the reader is given: only its owner is someone the group names, so the owner is said plainly.
+  const row = !about && item.follow ? rows.get(item.follow) : null;
+  if (row?.owner && r.says([row.owner]) && String(item.body ?? '').startsWith(`${row.owner} · `)) {
+    const said = { ...item, body: `${OWNER_SAYS}${String(item.body).slice(String(row.owner).length)}` };
+    if (!r.says(words(said))) return { item: said, held: false };
+  }
+  const c = about ? null : r.cand(fid);
+  if (c && (item.id === `dec:${c.id}` || item.id === `blocked:${c.id}`)) {
+    const blocked = item.id.startsWith('blocked:');
+    const said = { ...item, title: blocked ? `Blocked: ${c.title}` : c.title, body: blocked ? (findingBlocked(c, r.room ?? {}) ?? '') : (c.why || ''), ...(item.action ? { action: { ...item.action, title: blocked ? `Unblock: ${c.title}` : c.title } } : {}) };
+    if (!r.says(words(said))) return { item: said, held: false };
+  }
+  return { item: { id: item.id, seg: item.seg, mins: item.mins, ...HELD_ITEM, figures: [], risks: [], recommend: 'discussed', options: ['discussed'], held: true }, held: true };
+}
+
+type State = z.infer<typeof stateSchema>;
+type Hold = { items: Set<string>; outcomes: Set<string>; notes: Set<string>; attendees: string[]; events: Map<string, State['events'][number]> };
+const eventKey = (e: { at: string; item: string; status: string }) => `${e.at}|${e.item}|${e.status}`;
+
+/** A live meeting's agenda and state for the reader, and what was held back from them (for mergeState). */
+function seenLive(agendaIn: unknown, stateIn: unknown, r: MeetingReader, heldActions: Set<string>, rows: ActionRow[]) {
+  const agenda = (agendaIn ?? {}) as Any;
+  const st = (stateIn ?? {}) as State;
+  const hold: Hold = { items: new Set(), outcomes: new Set(), notes: new Set(), attendees: [], events: new Map() };
+  const byId = new Map(rows.filter((a) => a.id).map((a) => [a.id!, a]));
+  const items = ((agenda.items ?? []) as Any[]).map((x) => { const s = seenItem(x, r, heldActions, byId); if (s.held) hold.items.add(x.id); return s.item; });
+  const outcomes: Record<string, unknown> = {};
+  for (const [id, o] of Object.entries(st.outcomes ?? {})) {
+    if (hold.items.has(id)) continue;
+    // A decision whose own words name someone keeps its status; the words stay with the managers.
+    if (r.says([o.reason, o.action])) { hold.outcomes.add(id); outcomes[id] = { status: o.status, at: o.at }; } else outcomes[id] = o;
+  }
+  const notes: Record<string, string> = {};
+  for (const [id, n] of Object.entries(st.notes ?? {})) {
+    if (!String(n ?? '').trim()) { notes[id] = n; continue; }
+    if (hold.items.has(id) || r.says([n])) { hold.notes.add(id); notes[id] = NOTE_SAYS; } else notes[id] = n;
+  }
+  hold.attendees = (st.attendees ?? []).filter((a) => r.says([a]));
+  const events = (st.events ?? []).flatMap((e) => {
+    if (hold.items.has(e.item)) { hold.events.set(eventKey(e), e); return []; }
+    if (!e.reason || !r.says([e.reason])) return [e];
+    hold.events.set(eventKey(e), e);
+    const { reason: _reason, ...rest } = e;
+    void _reason;
+    return [rest];
+  });
+  return { agenda: { ...agenda, items }, state: { ...st, outcomes, notes, attendees: (st.attendees ?? []).filter((a) => !hold.attendees.includes(a)), events }, hold };
+}
+
+/**
+ * The state as it is stored when a role that was given the meeting without some of it saves: what was held back
+ * stays, whatever was sent. A decision on a held item, and a held note, stand as stored. A decision shown by its
+ * status alone keeps its stored words while the status is unchanged; a new status is the person's own decision.
+ * Attendees and events held back are put back; everything else is what was sent. Pure.
+ */
+export function mergeState(stored: State, sent: State, hold: Hold): State {
+  const outcomes: State['outcomes'] = {};
+  for (const [id, o] of Object.entries(sent.outcomes)) if (!hold.items.has(id)) outcomes[id] = o;
+  for (const id of hold.items) if (stored.outcomes?.[id]) outcomes[id] = stored.outcomes[id]!;
+  for (const id of hold.outcomes) if (outcomes[id] && stored.outcomes?.[id] && outcomes[id]!.status === stored.outcomes[id]!.status) outcomes[id] = stored.outcomes[id]!;
+  const notes: State['notes'] = {};
+  for (const [id, n] of Object.entries(sent.notes)) if (!hold.notes.has(id)) notes[id] = n;
+  for (const id of hold.notes) notes[id] = stored.notes[id]!;
+  const attendees = [...hold.attendees, ...sent.attendees.filter((a) => !hold.attendees.includes(a))].slice(0, ML.attendees);
+  const back = new Set<string>();
+  const mine = sent.events.filter((e) => !hold.items.has(e.item)).map((e) => { const k = eventKey(e); const was = hold.events.get(k); if (was) back.add(k); return was ?? e; });
+  const rest = [...hold.events].filter(([k]) => !back.has(k)).map(([, e]) => e);
+  const events = [...rest, ...mine].map((e, i) => ({ e, i })).sort((a, b) => a.e.at.localeCompare(b.e.at) || a.i - b.i).map((x) => x.e).slice(-ML.events);
+  return { ...sent, outcomes, notes, attendees, events };
+}
+
+/** A finished meeting's record for the reader: every list without its entries about one person. */
+function seenRecord<T extends Record<string, unknown>>(rec: T, r: MeetingReader | null, heldActions: Set<string> = new Set()): T {
+  if (!r) return rec;
+  const list = (k: string) => (Array.isArray(rec[k]) ? (rec[k] as Any[]) : null);
+  const about = (itemId: unknown) => signal(itemId) || r.one(findingOf(itemId)) || (typeof itemId === 'string' && itemId.startsWith('follow:') && heldActions.has(itemId.slice(7)));
+  const out: Record<string, unknown> = { ...rec };
+  const keep = (k: string, held: (x: Any) => boolean) => { const l = list(k); if (l) out[k] = l.filter((x) => !held(x)); };
+  keep('attendees', (x) => r.says([x]));
+  keep('observations', (x) => r.says([x]));
+  keep('decisions', (x) => about(x?.item) || r.says([x?.title, x?.reason]));
+  keep('deferred', (x) => r.says(x));
+  keep('evidence', (x) => r.says(x));
+  keep('notes', (x) => about(x?.item) || r.says([x?.title, x?.note]));
+  keep('log', (x) => r.says([x]));
+  const acts = list('actions');
+  if (acts) out.actions = acts.flatMap((a) => { const s = seenAction(a as ActionRow, r); return s ? [s] : []; });
+  return out as T;
+}
+
+/** The finding ids on a session, its record and the room's actions: what a reader may need the room derived for. */
+const findingIdsOf = (agenda: unknown, records: unknown[], acts: ActionRow[]) => [
+  ...(((agenda as Any)?.items ?? []) as Any[]).flatMap((x) => [x.findingId, x.action?.findingId, findingOf(x.id)]),
+  ...records.flatMap((rec) => [...(((rec as Any)?.actions ?? []) as Any[]).map((a) => a?.findingId), ...(((rec as Any)?.decisions ?? []) as Any[]).map((x) => findingOf(x?.item)), ...(((rec as Any)?.notes ?? []) as Any[]).map((x) => findingOf(x?.item))]),
+  ...acts.flatMap((a) => [a.findingId, typeof a.sourceKey === 'string' && a.sourceKey.startsWith('finding:') ? a.sourceKey.slice(8) : null]),
+];
+
+/* ------------------------------------------------------------------ reading */
+function shapeSession(s: typeof meetingSessions.$inferSelect, editor: string | null, v: Who, now: Date, seen: { agenda: unknown; state: unknown } | null = null) {
+  return {
+    id: s.id, roomId: s.roomId, week: s.week, status: s.status, version: s.version, agenda: seen ? seen.agenda : s.agenda, state: seen ? seen.state : s.state,
     startedAt: s.startedAt.toISOString(), editor, editorIsMe: !s.editorId || s.editorId === v.userId,
     lockedUntil: s.lockedUntil?.toISOString() ?? null, canEdit: mayEdit(s, v, now).ok, canTakeOver: !roomLevel(v.role),
   };
 }
 
-/** Everything the page needs for one room: the live meeting, the record, and the actions. */
+/** Everything the page needs for one room: the live meeting, the record, and the actions, as the reader's role is given them. */
 export async function loadMeeting(db: Db, v: Who, roomId: unknown, now = new Date()) {
   const room = await roomFor(db, v, roomId);
   const [live] = await db.select().from(meetingSessions).where(and(eq(meetingSessions.orgId, v.orgId), eq(meetingSessions.roomId, room.id), eq(meetingSessions.status, 'live')));
@@ -129,12 +307,30 @@ export async function loadMeeting(db: Db, v: Who, roomId: unknown, now = new Dat
     .from(meetingSessions).leftJoin(users, eq(users.id, meetingSessions.startedBy))
     .where(and(eq(meetingSessions.orgId, v.orgId), eq(meetingSessions.roomId, room.id), eq(meetingSessions.status, 'finalized')))
     .orderBy(desc(meetingSessions.endedAt)).limit(ML.history);
-  const history = [
+  const stored = [
     ...past.filter((p) => p.record).map((p) => ({ id: p.id, by: p.anon ? null : (p.by ?? null), ...(p.record as object) })),
     ...(await legacyHistory(db, v.orgId, room.id)),
   ].slice(0, ML.history) as unknown as { id: string; at: string }[];
-  const acts = await listActions(db, v.orgId, room.id, now);
-  return { live: live ? shapeSession(live, await nameOf(db, live.editorId), v, now) : null, history, actions: acts };
+  const rows = await listActions(db, v.orgId, room.id, now);
+  const r = await meetingReader(db, v, room.id, findingIdsOf(live?.agenda, stored, rows));
+  const { acts, held } = seenActions(rows, r);
+  const history = stored.map((rec) => seenRecord(rec, r, held));
+  return { live: live ? shapeSession(live, await nameOf(db, live.editorId), v, now, r ? seenLive(live.agenda, live.state, r, held, rows) : null) : null, history, actions: acts };
+}
+
+/** The room's actions as the reader is given them, and the ids of the ones held back. */
+function seenActions<T extends ActionRow>(rows: T[], r: MeetingReader | null) {
+  const held = new Set<string>();
+  const acts = rows.flatMap((a) => { const s = seenAction(a, r); if (!s && a.id) held.add(a.id); return s ? [s] : []; });
+  return { acts, held };
+}
+
+/** What a live session holds back from this reader, for a save: null for a role that is given people. */
+async function holdFor(db: Db, v: Who, s: typeof meetingSessions.$inferSelect, now: Date): Promise<Hold | null> {
+  if (can(v.role, 'staff.names')) return null;
+  const rows = await listActions(db, v.orgId, s.roomId, now);
+  const r = (await meetingReader(db, v, s.roomId, findingIdsOf(s.agenda, [], rows)))!;
+  return seenLive(s.agenda, s.state, r, seenActions(rows, r).held, rows).hold;
 }
 
 /** Meetings saved before sessions existed: the `meeting` action entries, back to the last clear. */
@@ -179,8 +375,11 @@ export async function saveMeeting(db: Db, v: Who, body: { id?: unknown; version?
   const takeover = body.takeover === true;
   const may = mayEdit(s, v, now, takeover);
   if (!may.ok) throw new ConflictError(may.why!, { editor: await nameOf(db, s.editorId) });
-  const state = body.state === undefined ? s.state : parse(stateSchema, body.state, 'meeting');
+  const sent = body.state === undefined ? null : parse(stateSchema, body.state, 'meeting');
   if (body.version !== s.version && !(takeover && body.state === undefined)) throw new ConflictError('This meeting changed somewhere else. Reload to see the latest.');
+  // A role that was given the meeting without some of it saves around what was held back (mergeState). A save with no state only keeps the lease.
+  const hold = sent ? await holdFor(db, v, s, now) : null;
+  const state = !sent ? s.state : hold ? mergeState(s.state as State, sent, hold) : sent;
   const [row] = await db.update(meetingSessions)
     .set({ state, version: s.version + 1, editorId: v.userId, lockedUntil: new Date(now.getTime() + LEASE_MS), updatedAt: now })
     .where(and(eq(meetingSessions.id, s.id), eq(meetingSessions.version, s.version), eq(meetingSessions.status, 'live'))).returning();
@@ -209,7 +408,10 @@ export async function finalizeMeeting(db: Db, v: Who, body: { id?: unknown; vers
   const may = mayEdit(s, v, now);
   if (!may.ok) throw new ConflictError(may.why!);
   if (body.version !== s.version) throw new ConflictError('This meeting changed somewhere else. Reload to see the latest.');
-  const state = parse(stateSchema, body.state ?? s.state, 'meeting');
+  const hold = body.state === undefined || body.state === null ? null : await holdFor(db, v, s, now);
+  const sentState = parse(stateSchema, body.state ?? s.state, 'meeting');
+  // The record is written from the meeting as stored: what a role was not given is still decided, noted and assigned as the managers left it.
+  const state = hold ? mergeState(parse(stateSchema, s.state, 'meeting'), sentState, hold) : sentState;
   const agenda = parse(agendaSchema, s.agenda, 'agenda');
   const room = await roomFor(db, v, s.roomId);
   const by = (await nameOf(db, v.userId)) ?? 'Someone';
@@ -242,7 +444,10 @@ export async function finalizeMeeting(db: Db, v: Who, body: { id?: unknown; vers
     }
     await tx.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'meeting.finalized', detail: { meetingId: s.id, roomId: room.id, actions: upserts.length, updated: updates.length, dismissed: Object.keys(dismiss) } });
   });
-  return { record: { id: s.id, by, ...record }, ...(await loadMeeting(db, v, room.id, now)) };
+  const after = await loadMeeting(db, v, room.id, now);
+  // For a role that is not given people the reply's record is the one their history now holds (shaped), never the stored one.
+  const mine = can(v.role, 'staff.names') ? null : (after.history.find((h) => h.id === s.id) as Record<string, unknown> | undefined);
+  return { record: { ...(mine ?? record), id: s.id, by }, ...after };
 }
 
 /* ------------------------------------------------------------------ actions between meetings */
@@ -255,6 +460,9 @@ export async function updateAction(db: Db, v: Who, body: { id?: unknown; patch?:
   const [cur] = await db.select().from(meetingActions).where(and(eq(meetingActions.id, body.id), eq(meetingActions.orgId, v.orgId)));
   if (!cur) throw new InputError('no such action');
   await roomFor(db, v, cur.roomId);
+  // An action held back from the reader's role is not theirs to change: it reads as it does on the list, not there.
+  const r = await meetingReader(db, v, cur.roomId, [cur.findingId, cur.sourceKey.startsWith('finding:') ? cur.sourceKey.slice(8) : null]);
+  if (!seenAction(cur, r)) throw new InputError('no such action');
   if (patch.status === 'open' && cur.status !== 'open') {
     const [clash] = await db.select({ id: meetingActions.id }).from(meetingActions).where(and(eq(meetingActions.orgId, v.orgId), eq(meetingActions.roomId, cur.roomId), eq(meetingActions.sourceKey, cur.sourceKey), inArray(meetingActions.status, ['open', 'deferred'])));
     if (clash) throw new ConflictError('There is already a live action for this.');
@@ -267,7 +475,8 @@ export async function updateAction(db: Db, v: Who, body: { id?: unknown; patch?:
     updatedAt: now, history: event(cur.history, { at: now.toISOString(), by, event: what || 'updated', ...(patch.reason ? { detail: patch.reason } : {}) }),
   }).where(eq(meetingActions.id, cur.id));
   await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'meeting.action', detail: { actionId: cur.id, roomId: cur.roomId, change: what } });
-  return { actions: await listActions(db, v.orgId, cur.roomId, now) };
+  const rows = await listActions(db, v.orgId, cur.roomId, now);
+  return { actions: seenActions(rows, r && (await meetingReader(db, v, cur.roomId, findingIdsOf(null, [], rows)))).acts };
 }
 
 /* ------------------------------------------------------------------ reminders (the `meeting` job) */

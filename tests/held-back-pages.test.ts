@@ -12,10 +12,13 @@ import { loadActions, saveAction } from '../server/actions';
 import { runSous, talkSous } from '../server/ai/sous';
 import { loadDataset } from '../server/dataset';
 import type { Db } from '../server/db/client';
-import { actions, auditLog, memberships, users } from '../server/db/schema';
+import { actions, auditLog, meetingActions, memberships, users } from '../server/db/schema';
 import { peopleOf } from '../lib/data/people.js';
 import { createSampleOrg } from '../server/org';
 import { loadDaily, NOTE_HELD, saveNote } from '../server/page/daily';
+import { finalizeMeeting, loadMeeting, NOTE_SAYS, OWNER_SAYS, saveMeeting, startMeeting, updateAction } from '../server/page/meeting';
+import { deriveRoom } from '../lib/data/model.js';
+import { buildAgenda, draftAction, setOutcome } from '../lib/data/page/meeting.js';
 import { freshDb } from './helpers/db';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -143,5 +146,128 @@ describe('a day’s note that names someone is held back on Day by day', () => {
     const other = (peopleOf((await loadDataset(db, orgId))!.ds.rooms.oakland) as string[]).map((n) => n.split(' ')[0]!).find((n) => !(peopleOf((SEED.rooms as Any).walnut) as string[]).some((w) => w.split(' ')[0] === n))!;
     await saveNote(db, viewer('gm'), { roomId: 'walnut', day: QUIET, text: `${other.toLowerCase()} covered from oakland` });
     for (const role of REDUCED) expect(Object.keys((await loadDaily(db, viewer(role), 'walnut')).notes), role).toEqual([]);
+  });
+});
+
+describe('the weekly meeting is shaped for the person reading it', () => {
+  const NOW = new Date('2026-11-10T17:00:00Z');
+  const LATER = new Date(NOW.getTime() + 5 * 60_000);
+  const far = '2099-01-01T00:00:00.000Z';
+  let agenda: Any;
+  let ids: Record<'named' | 'owned' | 'finding' | 'plain', string>;
+  let liveId: string;
+  let gmState: Any;
+  const json = (x: unknown) => JSON.stringify(x);
+  const NAMES = () => [first, 'Dani', 'Iris'];
+  const clean = (x: unknown, label: string) => { for (const n of NAMES()) expect(json(x), `${label}: ${n}`).not.toContain(n); };
+
+  it('a GM’s live meeting is not handed to a floor manager or an accountant as stored', async () => {
+    const act = (title: string, owner: string, extra: Record<string, unknown> = {}) => ({ orgId, roomId: 'walnut', sourceKey: `manual:${title}`, title, owner, due: '2026-11-12', priority: 'normal', doneWhen: '', approval: '', status: 'open', history: [], ...extra });
+    const rows = await db.insert(meetingActions).values([
+      act(`Talk to ${first} about comps`, 'GM'),
+      act('Count the walk-in twice a week', who),
+      act('Fix the overtime before Sunday', 'GM', { sourceKey: 'finding:wc-ot', findingId: 'wc-ot' }),
+      act('Call the linen supplier', 'GM'),
+    ] as Any).returning({ id: meetingActions.id });
+    ids = { named: rows[0]!.id, owned: rows[1]!.id, finding: rows[2]!.id, plain: rows[3]!.id };
+    const d = deriveRoom((await loadDataset(db, orgId))!.ds, 'walnut');
+    const before = await loadMeeting(db, viewer('gm'), 'walnut', NOW);
+    expect(before.actions).toHaveLength(4);
+    // The overtime move (one person's week) and the comps decision (which names who is past their limit) are both on it.
+    agenda = buildAgenda(d, { sample: true, now: NOW, actions: before.actions.filter((a) => a.id !== ids.finding), hours: 5, dismissed: { 'wc-vendor': far, 'wc-benedict': far } });
+    const item = (id: string) => agenda.items.find((x: Any) => x.id === id);
+    expect(item('dec:wc-ot').title).toMatch(/Iris/);
+    expect(item('dec:wc-comps').body).toMatch(/Dani K\./);
+    const started = await startMeeting(db, viewer('gm'), { roomId: 'walnut', agenda, attendees: ['GM', who] }, NOW);
+    liveId = started.live!.id;
+    const accept = (st: Any, id: string) => setOutcome(st, item(id), { status: 'accepted', action: draftAction(item(id), { status: 'accepted' }, { now: NOW, owner: 'GM' }) }, NOW);
+    let st = accept(accept(started.live!.state, 'dec:wc-ot'), 'dec:wc-comps');
+    const other = agenda.items.find((x: Any) => x.id.startsWith('dec:') && !['dec:wc-ot', 'dec:wc-comps'].includes(x.id)) ?? item('fin');
+    st = setOutcome(st, other, { status: 'deferred', reason: `${first} knows the rep` }, NOW);
+    gmState = { ...st, notes: { fin: `${first} was out sick`, confirm: 'Next check Friday' } };
+    await saveMeeting(db, viewer('gm'), { id: liveId, version: started.live!.version, state: gmState }, NOW);
+    // From here the agenda and the state are the ones the server stored (the schema drops what it does not name).
+    const asStored = (await loadMeeting(db, viewer('gm'), 'walnut', NOW)).live!;
+    agenda = asStored.agenda;
+    gmState = asStored.state;
+    expect(gmState.notes.fin).toBe(`${first} was out sick`);
+
+    for (const role of MANAGERS) {
+      const m = await loadMeeting(db, viewer(role), 'walnut', NOW);
+      expect(m.live!.agenda, role).toEqual(agenda);
+      expect(m.live!.state, role).toEqual(gmState);
+      expect(m.actions.map((a) => a.owner), role).toContain(who);
+    }
+    for (const role of REDUCED) {
+      const m = await loadMeeting(db, viewer(role), 'walnut', NOW);
+      clean(m, role);
+      const seen = m.live!.agenda as Any;
+      // The agenda keeps its length and order: the meeting's place is an index into it.
+      expect(seen.items.map((x: Any) => x.id), role).toEqual(agenda.items.map((x: Any) => x.id));
+      const mine = (id: string) => seen.items.find((x: Any) => x.id === id);
+      expect(mine('dec:wc-ot'), role).toMatchObject({ held: true, options: ['discussed'], figures: [], mins: item('dec:wc-ot').mins });
+      expect(mine('dec:wc-ot').action, role).toBeUndefined();
+      // A decision the reduced room also builds is said in its words; its figures and its action stay.
+      expect(mine('dec:wc-comps'), role).toMatchObject({ title: item('dec:wc-comps').title, figures: item('dec:wc-comps').figures, options: item('dec:wc-comps').options });
+      expect(mine('dec:wc-comps').body, role).toMatch(/with someone past their own limit/);
+      expect(mine(`follow:${ids.named}`), role).toMatchObject({ held: true });
+      expect(mine(`follow:${ids.owned}`).body, role).toMatch(new RegExp(`^${OWNER_SAYS} · due 2026-11-12`));
+      expect(mine(`follow:${ids.plain}`), role).toEqual(item(`follow:${ids.plain}`));
+      expect(mine('fin'), role).toEqual(item('fin'));
+      const state = m.live!.state as Any;
+      expect(Object.keys(state.outcomes).sort(), role).toEqual(['dec:wc-comps', other.id].sort());
+      expect(state.outcomes[other.id], role).toEqual({ status: 'deferred', at: gmState.outcomes[other.id].at });
+      expect(state.notes, role).toEqual({ fin: NOTE_SAYS, confirm: 'Next check Friday' });
+      expect(state.attendees, role).toEqual(['GM']);
+      expect(state.events.map((e: Any) => e.item), role).toEqual(['dec:wc-comps', other.id]);
+      // The follow-through list: the one-person actions are not on it, and a team member who owns one is not named.
+      expect(m.actions.map((a) => [a.id, a.owner]).sort(), role).toEqual([[ids.owned, OWNER_SAYS], [ids.plain, 'GM']].sort());
+      await expect(updateAction(db, viewer(role), { id: ids.named, patch: { status: 'done' } }, NOW), role).rejects.toThrow(/no such action/);
+      await expect(updateAction(db, viewer(role), { id: ids.finding, patch: { status: 'done' } }, NOW), role).rejects.toThrow(/no such action/);
+      const patched = await updateAction(db, viewer(role), { id: ids.plain, patch: { due: '2026-11-13' } }, NOW);
+      clean(patched, role);
+      expect(patched.actions.map((a) => a.id).sort(), role).toEqual([ids.owned, ids.plain].sort());
+    }
+  });
+
+  it('a floor manager who picks the meeting up saves around what was held back, and finalizing keeps it', async () => {
+    const seen = (await loadMeeting(db, viewer('floor'), 'walnut', LATER)).live!;
+    expect(seen.canEdit).toBe(true);
+    const other = Object.keys((seen.state as Any).outcomes).find((id) => id !== 'dec:wc-comps')!;
+    // What a browser would send back: the state as given, a note of their own, a note typed over the placeholder,
+    // themselves as an attendee, and a "decision" on the item they were not shown.
+    const mine = { ...(seen.state as Any), i: 2, notes: { ...(seen.state as Any).notes, fin: 'Typed over', 'dec:wc-comps': 'Bar meeting Thursday' }, attendees: ['GM', 'Floor'], outcomes: { ...(seen.state as Any).outcomes, 'dec:wc-ot': { status: 'discussed', at: LATER.toISOString() } } };
+    const saved = await saveMeeting(db, viewer('floor'), { id: liveId, version: seen.version, state: mine }, LATER);
+    const kept = (await loadMeeting(db, viewer('gm'), 'walnut', LATER)).live!.state as Any;
+    expect(kept.i).toBe(2);
+    expect(kept.outcomes).toEqual(gmState.outcomes);
+    expect(kept.notes).toEqual({ ...gmState.notes, 'dec:wc-comps': 'Bar meeting Thursday' });
+    expect(kept.attendees.sort()).toEqual(['Floor', 'GM', who].sort());
+    expect(kept.events).toEqual(gmState.events);
+    // The floor manager finalizes with the state they hold: the reply is shaped, the record and the actions are whole.
+    const done = await finalizeMeeting(db, viewer('floor'), { id: liveId, version: saved.version, state: mine }, new Date(LATER.getTime() + 60_000));
+    clean(done, 'floor finalize');
+    expect((done.record as Any).notes.map((n: Any) => n.item)).toEqual(['confirm', 'dec:wc-comps']);
+    const full = (await loadMeeting(db, viewer('gm'), 'walnut', LATER)).history[0] as Any;
+    expect(full.notes.map((n: Any) => n.note)).toContain(`${first} was out sick`);
+    expect(full.attendees).toContain(who);
+    expect(full.decisions.map((x: Any) => x.item)).toEqual(expect.arrayContaining(['dec:wc-ot', 'dec:wc-comps', other]));
+    expect(full.decisions.find((x: Any) => x.item === other).reason).toBe(`${first} knows the rep`);
+    const acts = await db.select().from(meetingActions).where(and(eq(meetingActions.orgId, orgId), eq(meetingActions.roomId, 'walnut'), eq(meetingActions.sourceKey, 'finding:wc-ot')));
+    expect(acts).toHaveLength(1);
+    expect(acts[0]).toMatchObject({ status: 'open', title: expect.stringMatching(/Iris/) });
+    for (const role of REDUCED) {
+      const m = await loadMeeting(db, viewer(role), 'walnut', LATER);
+      clean(m, role);
+      const rec = m.history[0] as Any;
+      expect(rec.decisions.map((x: Any) => x.item), role).toEqual(['dec:wc-comps']);
+      expect(rec.attendees.sort(), role).toEqual(['Floor', 'GM']);
+      expect(rec.actions.some((a: Any) => a.findingId === 'wc-ot'), role).toBe(false);
+      expect(m.actions.some((a) => a.findingId === 'wc-ot'), role).toBe(false);
+    }
+    // An older meeting kept as a plain log reads the same way.
+    await db.insert(actions).values({ orgId, roomId: 'walnut', key: 'meeting', value: { log: [`${first}: voids 3x the room, written warning`, 'Patio heaters ordered'], at: '2026-10-01T17:00:00.000Z' }, summary: '', userId: null });
+    for (const role of REDUCED) expect(((await loadMeeting(db, viewer(role), 'walnut', LATER)).history.find((h: Any) => h.legacy) as Any).log, role).toEqual(['Patio heaters ordered']);
+    expect(((await loadMeeting(db, viewer('owner'), 'walnut', LATER)).history.find((h: Any) => h.legacy) as Any).log).toHaveLength(2);
   });
 });
