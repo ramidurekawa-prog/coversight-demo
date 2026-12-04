@@ -4,15 +4,18 @@
 // them may state something the room's own rows do not support: an "all
 // clear", a "usual night", a "steady week" or the sample's own wording.
 // (docs/release/RELEASE_RECORD.md, B3.1e6.)
+import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { dataChecks, LOOP, openingChecks } from '../lib/ai/loop.js';
 import { deriveRoom } from '../lib/data/model.js';
+import { weeklySummary } from '../lib/data/page/portfolio.js';
 import { askSous, loadSous } from '../server/ai/sous';
 import { loadDataset } from '../server/dataset';
 import type { Db } from '../server/db/client';
-import { users } from '../server/db/schema';
+import { notifications, users } from '../server/db/schema';
 import { commitChecked } from '../server/page/inputs';
+import { portfolioFor, runPortfolio } from '../server/page/portfolio';
 import { weekSummary } from '../server/page/week';
 import { createOwnOrg } from '../server/team';
 import { freshDb } from './helpers/db';
@@ -144,5 +147,32 @@ describe('This week on a room on its own data', () => {
     const w = await week();
     expect(w.digest.title).toBe('Harbor Grill: the week of Nov 23 – 29');
     expect(`${matched(w).label} ${matched(w).desc}`).not.toMatch(/\b6\b|Six|last year|September/);
+  });
+});
+
+describe('All rooms and the owner’s weekly note on a group on its own data', () => {
+  type All = { view: { rooms: { summary: string; money: Record<'revenue' | 'labour', { source: string; status: string }> }[] } };
+  const all = async () => (await portfolioFor(db, owner, { now: now.getTime() })) as unknown as All;
+
+  it('with nothing entered: no figure names a source it does not have, and the room is not called steady', async () => {
+    const a = await all();
+    expect(a.view.rooms[0]!.money.revenue).toMatchObject({ status: 'unavailable', source: 'No data yet' });
+    expect(a.view.rooms[0]!.money.labour).toMatchObject({ status: 'unavailable', source: 'No data yet' });
+    const s = weeklySummary(a.view, 'Harbor Hospitality');
+    expect(`${s.title} ${s.body}`).not.toMatch(/steady|Nothing needs you/);
+    expect(s.body).toMatch(/^Nothing is flagged this week\. Harbor Grill does not have enough history of its own to compare yet\./);
+  });
+
+  it('with two weeks typed in: one earlier week is no baseline, so the note does not say “every room is steady”', async () => {
+    await typeIn();
+    const a = await all();
+    expect(a.view.rooms[0]!.summary).toBe('No baseline yet.');
+    expect(a.view.rooms[0]!.money.revenue.source).toBe('Entered by hand: net sales');
+    await runPortfolio(db, owner.orgId, now);
+    const [note] = (await db.select().from(notifications).where(eq(notifications.orgId, owner.orgId))).filter((n) => n.kind === 'portfolio.weekly');
+    expect(note).toBeTruthy();
+    expect(`${note!.title} ${note!.body}`).not.toMatch(/steady|Nothing needs you/);
+    expect(note!.title).toBe('Harbor Hospitality: nothing flagged this week');
+    expect(note!.body).toMatch(/Contribution after food and labor: \$3,877 from 1 of 1 rooms/);
   });
 });
