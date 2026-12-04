@@ -12,14 +12,19 @@ import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { setDb, type Db } from '../server/db/client';
+import { readToastExports } from '../lib/data/toast.js';
 import { saveAction } from '../server/actions';
+import { countInWindow } from '../server/auth-store';
 import { draftInvoice, finalizeInvoice } from '../server/billing';
-import { auditLog, events, inputHeads, inputRequests, inputs, invoices, memberships, schema, tasks, testWindows, users } from '../server/db/schema';
+import { auditLog, checkpoints, events, inputHeads, inputRequests, inputs, invoices, memberships, notifications, schema, tasks, testWindows, users, verifications } from '../server/db/schema';
 import { drainEvents, type Handler } from '../server/events';
-import { createSampleOrg } from '../server/org';
+import { limitSaves, RATE, RateLimitError } from '../server/http';
+import { commitInput, createSampleOrg } from '../server/org';
 import { commitChecked } from '../server/page/inputs';
+import { runProofLoop, runReverify, startWindow, stopWindow } from '../server/proof';
 import { createTask, updateTask } from '../server/tasks';
 import { createOwnOrg, removeMember, updateMember } from '../server/team';
+import { toastFixture } from './helpers/toast-fixture.js';
 
 const url = process.env.PG_TEST_URL;
 const ITEMS = ['Salmon fillet', 'Romaine hearts', 'Ribeye, choice', 'Chicken, whole'];
@@ -162,6 +167,138 @@ describe.skipIf(!url)('real PostgreSQL, many connections at once', () => {
       const finals = await db.select().from(invoices).where(and(eq(invoices.orgId, real), eq(invoices.status, 'final')));
       const credits = finals.flatMap((f) => (f.lines as { kind: string; cents: number }[]).filter((l) => l.kind === 'credit'));
       expect(credits.map((c) => c.cents)).toEqual([-600]);
+    }, 120_000);
+  });
+
+  // F07: a test window closes, reverses and stops by compare-and-set on the status the run read.
+  describe('proof', () => {
+    const cut = Date.UTC(2026, 9, 25);
+    const summary = (opts: Parameters<typeof toastFixture>[0]) => {
+      const files = toastFixture(opts);
+      const { unknown: _unknown, ...s } = readToastExports(Object.entries(files).map(([name, text]) => ({ name, text })));
+      return JSON.parse(JSON.stringify(s));
+    };
+    const now = new Date('2026-11-23T12:00:00Z');
+    /** A real group whose overtime test has all four weeks in and is ready to close as verified on the next run. */
+    async function readyToClose() {
+      const real = (await createOwnOrg(db, people[0]!, { name: `Race Group ${randomUUID().slice(0, 8)}`, rooms: [{ name: 'Main Street', seats: 80 }] })).id;
+      const v = { orgId: real, userId: people[0]!, role: 'owner' as const, rooms: null };
+      await commitInput(db, { ...v, roomId: 'main-street', kind: 'toast', rows: [summary({})] });
+      const w = await startWindow(db, v, { roomId: 'main-street', lever: 'overtime' });
+      await commitInput(db, { ...v, roomId: 'main-street', kind: 'toast', rows: [summary({ weeks: 17, end: Date.UTC(2026, 10, 22), otCut: cut })] });
+      return { real, v, w };
+    }
+    const audits = async (orgId: string, action: string) => (await db.select().from(auditLog).where(and(eq(auditLog.orgId, orgId), eq(auditLog.action, action)))).length;
+    const told = async (orgId: string, kind: string) => (await db.select().from(notifications).where(and(eq(notifications.orgId, orgId), eq(notifications.kind, kind)))).length;
+    const statusOf = async (id: string) => (await db.select().from(testWindows).where(eq(testWindows.id, id)))[0]!.status;
+
+    it('six runs of the proof loop at once: the test closes once, is recorded once and tells people once', async () => {
+      const { real, w } = await readyToClose();
+      const runs = await Promise.all(Array.from({ length: 6 }, () => runProofLoop(db, real, now)));
+      expect(runs.flatMap((r) => r.closed ?? [])).toEqual([w.id]);
+      expect(await statusOf(w.id)).toBe('verified');
+      expect(await audits(real, 'window.verified')).toBe(1);
+      expect(await told(real, 'window.verified')).toBe(1);
+      // Each week's reading is stored once, whichever run got there first.
+      expect(await count(checkpoints, eq(checkpoints.windowId, w.id))).toBe(4);
+    }, 120_000);
+
+    it('six reverifications at once after a guardrail breaks: reversed once, recorded once, told once', async () => {
+      const { real, w } = await readyToClose();
+      await runProofLoop(db, real, now);
+      expect(await statusOf(w.id)).toBe('verified');
+      // The guest-spend baseline the test froze, doubled: the latest week now reads as a drop far past the limit.
+      const g = (await db.select().from(testWindows).where(eq(testWindows.id, w.id)))[0]!.guard as { avgCheckBase: number };
+      await db.update(testWindows).set({ guard: { ...g, avgCheckBase: g.avgCheckBase * 2 } }).where(eq(testWindows.id, w.id));
+      const runs = await Promise.all(Array.from({ length: 6 }, () => runReverify(db, real)));
+      expect(runs.flatMap((r) => r.reversed)).toEqual([w.id]);
+      const [row] = await db.select().from(testWindows).where(eq(testWindows.id, w.id));
+      expect(row).toMatchObject({ status: 'reversed', bookedCents: 0 });
+      expect(await audits(real, 'window.reversed')).toBe(1);
+      expect(await told(real, 'window.reversed')).toBe(1);
+    }, 120_000);
+
+    it('a Stop pressed while the proof loop closes the test: exactly one of them happens, and the record says which', async () => {
+      const ends = new Set<string>();
+      for (let i = 0; i < 6; i++) {
+        const { real, v, w } = await readyToClose();
+        const [stop, run] = await Promise.allSettled([stopWindow(db, v, w.id), runProofLoop(db, real, now)]);
+        expect(run.status).toBe('fulfilled');
+        const closed = (run as PromiseFulfilledResult<{ closed?: string[] }>).value.closed ?? [];
+        const status = await statusOf(w.id);
+        ends.add(status);
+        if (stop.status === 'fulfilled') {
+          // The Stop won: nothing is verified, booked or announced.
+          expect(status).toBe('stopped');
+          expect(closed).toEqual([]);
+          expect([await audits(real, 'window.stopped'), await audits(real, 'window.verified'), await told(real, 'window.verified')]).toEqual([1, 0, 0]);
+          expect((await db.select().from(testWindows).where(eq(testWindows.id, w.id)))[0]!.bookedCents).toBe(0);
+        } else {
+          // The close won: the Stop is refused and leaves no line.
+          expect((stop.reason as Error).message).toMatch(/already closed|Only a running test/);
+          expect(status).toBe('verified');
+          expect(closed).toEqual([w.id]);
+          expect([await audits(real, 'window.stopped'), await audits(real, 'window.verified'), await told(real, 'window.verified')]).toEqual([0, 1, 1]);
+        }
+      }
+      expect([...ends].every((s) => s === 'stopped' || s === 'verified')).toBe(true);
+    }, 240_000);
+
+    it('two people press Stop on one test at once: stopped once, one line on the record', async () => {
+      const { real, v, w } = await readyToClose();
+      const res = await Promise.allSettled([stopWindow(db, v, w.id), stopWindow(db, { ...v, userId: people[1]! }, w.id)]);
+      expect(res.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+      expect(await statusOf(w.id)).toBe('stopped');
+      expect(await audits(real, 'window.stopped')).toBe(1);
+    }, 120_000);
+  });
+
+  // B9.6d: the everyday-save limit is one insert-or-add-one statement, so it must hold with no lock around it.
+  describe('the save limit', () => {
+    it('more saves than the limit sent at once from four server instances: exactly the limit is accepted', async () => {
+      // Each instance has its own connections and its own memory of used-up keys.
+      const pools = Array.from({ length: 4 }, () => postgres(url!, { max: 3, onnotice: () => {} }));
+      try {
+        const instances = pools.map((p) => drizzle(p, { schema }) as unknown as Db);
+        const whoSaves = { orgId, userId: people[0]! };
+        const extra = 60;
+        const results = await Promise.allSettled(Array.from({ length: RATE.save.max + extra }, (_, i) => limitSaves(instances[i % instances.length]!, whoSaves)));
+        const refused = results.filter((r) => r.status === 'rejected') as PromiseRejectedResult[];
+        expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(RATE.save.max);
+        expect(refused).toHaveLength(extra);
+        for (const r of refused) {
+          expect(r.reason).toBeInstanceOf(RateLimitError);
+          expect(r.reason.retryAfter).toBeGreaterThan(0);
+          expect(r.reason.retryAfter).toBeLessThanOrEqual(RATE.save.window);
+        }
+        const [row] = await db.select().from(verifications).where(eq(verifications.id, `rate:save:${orgId}:${people[0]}`));
+        expect(row).toMatchObject({ value: String(RATE.save.max) });
+        // Another person, and the same person in another group, are not held up by it.
+        await expect(limitSaves(instances[0]!, { orgId, userId: people[1]! })).resolves.toBeUndefined();
+        await expect(limitSaves(instances[1]!, { orgId: randomUUID(), userId: people[0]! })).resolves.toBeUndefined();
+      } finally {
+        await Promise.all(pools.map((p) => p.end()));
+      }
+    }, 120_000);
+
+    it('a window that has ended, counted again by many at once: it starts once and still lets through only the limit', async () => {
+      const rule = { window: 60, max: 20 };
+      const key = `save:race:${randomUUID()}`;
+      const then = Date.now() - 10 * 60_000;
+      // Use the old window up, ten minutes ago.
+      for (let i = 0; i < rule.max; i++) expect((await countInWindow(db, key, rule, then)).allowed).toBe(true);
+      const pools = Array.from({ length: 3 }, () => postgres(url!, { max: 3, onnotice: () => {} }));
+      try {
+        const instances = pools.map((p) => drizzle(p, { schema }) as unknown as Db);
+        const at = Date.now();
+        const results = await Promise.all(Array.from({ length: 50 }, (_, i) => countInWindow(instances[i % instances.length]!, key, rule, at)));
+        expect(results.filter((r) => r.allowed)).toHaveLength(rule.max);
+        const [row] = await db.select().from(verifications).where(eq(verifications.id, `rate:${key}`));
+        expect(row).toMatchObject({ value: String(rule.max) });
+        expect(row!.expiresAt.getTime()).toBe(at + rule.window * 1000);
+      } finally {
+        await Promise.all(pools.map((p) => p.end()));
+      }
     }, 120_000);
   });
 });
