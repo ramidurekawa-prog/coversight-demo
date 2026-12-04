@@ -63,14 +63,42 @@ describe('notifications', () => {
       note('portfolio.escalation', null, 'escalation'), note('team.joined', null, 'joined'), note('week', 'oakland', 'room'),
     ]).returning();
     const titles = async (v: Parameters<typeof listNotifications>[1]) => { const r = await listNotifications(db, v); expect(r.unread, v.role).toBe(r.items.length); return r.items.map((i) => i.title).sort(); };
-    expect(await titles(floor())).toEqual(['joined', 'room']);
-    expect(await titles(gm())).toEqual(['joined', 'room']);
-    expect(await titles(regional())).toEqual(['escalation', 'joined', 'room', 'weekly']);
-    expect(await titles(accountant())).toEqual(['escalation', 'invoice', 'joined', 'room', 'stripe', 'weekly']);
+    // Changed on purpose (review finding D): "someone joined" is a group line, for owners and admins only, as in the activity feed.
+    expect(await titles(floor())).toEqual(['room']);
+    expect(await titles(gm())).toEqual(['room']);
+    expect(await titles(regional())).toEqual(['escalation', 'room', 'weekly']);
+    expect(await titles(accountant())).toEqual(['escalation', 'invoice', 'room', 'stripe', 'weekly']);
     expect(await titles(owner())).toHaveLength(6);
+    expect(await titles(admin())).toHaveLength(6);
     // Read marks follow the same rule: naming a hidden note's id marks nothing, and "all" stops at what is shown.
-    expect(await markRead(db, floor(), made.map((n) => n.id))).toBe(2);
-    expect(await markRead(db, gm(), 'all')).toBe(2);
+    expect(await markRead(db, floor(), made.map((n) => n.id))).toBe(1);
+    expect(await markRead(db, gm(), 'all')).toBe(1);
+  });
+
+  it('an escalation is for the people who see its room; only the weekly roll-up is for people who see every room (review finding D)', async () => {
+    await db.insert(memberships).values({ orgId, userId: 'u6', role: 'regional', rooms: ['berkeley'] });
+    await db.insert(notifications).values([
+      note('portfolio.escalation', 'oakland', 'oakland open'), note('portfolio.escalation', 'berkeley', 'berkeley open'),
+      note('portfolio.escalation', null, 'old, no room'), note('portfolio.weekly', null, 'weekly'), note('portfolio.weekly', 'oakland', 'weekly with a room'),
+    ]);
+    const titles = async (v: Parameters<typeof listNotifications>[1]) => (await listNotifications(db, v)).items.map((i) => i.title).sort();
+    expect(await titles(gm())).toEqual(['oakland open']);
+    expect(await titles(floor())).toEqual(['oakland open']);
+    expect(await titles({ ...regional(), rooms: ['berkeley'] })).toEqual(['berkeley open']);
+    for (const v of [accountant(), admin(), owner()]) expect(await titles(v), v.role).toHaveLength(5);
+    expect(await markRead(db, gm(), 'all')).toBe(1);
+    // The job sends it with the room.
+    const { readFileSync } = await import('node:fs');
+    expect(readFileSync('server/page/portfolio.ts', 'utf8')).toMatch(/roomId: x\.roomId, kind: 'portfolio\.escalation'/);
+    // Email: the same people. Oakland asks for email; its GM and floor manager get the escalation, Berkeley's regional manager does not.
+    await db.insert(actions).values({ orgId, roomId: 'oakland', key: 'fences', value: { version: 4, f: {}, al: { push: true, sms: false, email: true, onePerService: false, quiet: false } } });
+    await notify(db, { orgId, roomId: 'oakland', kind: 'portfolio.escalation', title: 'Still open' });
+    await notify(db, { orgId, roomId: 'oakland', kind: 'team.joined', title: 'Sam joined' });
+    await notify(db, { orgId, roomId: 'oakland', kind: 'portfolio.weekly', title: 'Roll-up' });
+    const to = async (subject: string) => (await db.select().from(outbox).where(eq(outbox.orgId, orgId))).filter((m) => m.subject === subject).map((m) => m.toAddress).sort();
+    expect(await to('Coversight: Still open')).toEqual(['admin@example.com', 'books@example.com', 'floor@example.com', 'gm@example.com', 'owner@example.com']);
+    expect(await to('Coversight: Sam joined')).toEqual(['admin@example.com', 'owner@example.com']);
+    expect(await to('Coversight: Roll-up')).toEqual(['admin@example.com', 'books@example.com', 'owner@example.com']);
   });
 
   it('email follows the same rule', async () => {

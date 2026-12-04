@@ -33,19 +33,28 @@ async function alertsFor(db: Db, orgId: string, roomId: string | null): Promise<
 
 /**
  * Kinds that are not for everyone who sees the room. An invoice note carries the invoice's total, so it
- * goes to the roles that may see the books. The group roll-up and its escalations carry every room's
- * figures, so they go to people who see every room. The bell, read marks and email all use this one rule.
+ * goes to the roles that may see the books. The weekly group roll-up carries every room's figures, so it
+ * goes to people who see every room. An escalation is about one room and is sent with that room, so the
+ * room filter decides; one stored before that (no room) is still read as a roll-up. A note about the
+ * team (someone joined) is a group line, for the roles that manage the group, as in the activity feed.
+ * The bell, read marks and email all use this one rule.
  */
 const BOOKS_KIND = 'invoice.';
-const ALL_ROOMS_KINDS = ['portfolio.weekly', 'portfolio.escalation'];
-export const seesKind = (kind: string, who: { role: string; rooms: string[] | null }) =>
-  (!kind.startsWith(BOOKS_KIND) || can(who.role, 'books.view')) && (!ALL_ROOMS_KINDS.includes(kind) || who.rooms == null);
+const TEAM_KIND = 'team.';
+const ALL_ROOMS_KINDS = ['portfolio.weekly'];
+/** Sent with no room before escalations carried one. */
+const ROOMLESS_ROLLUP = 'portfolio.escalation';
+const rollUp = (kind: string, roomId: string | null | undefined) => ALL_ROOMS_KINDS.includes(kind) || (kind === ROOMLESS_ROLLUP && !roomId);
+export const seesKind = (kind: string, who: { role: string; rooms: string[] | null }, roomId: string | null = null) =>
+  (!kind.startsWith(BOOKS_KIND) || can(who.role, 'books.view'))
+  && (!rollUp(kind, roomId) || who.rooms == null)
+  && (!kind.startsWith(TEAM_KIND) || can(who.role, 'group.manage'));
 
 /** Members who can see this room and this kind of note, with a real (non-guest) email. */
 async function recipients(db: Db, orgId: string, roomId: string | null, kind: string) {
   const rows = await db.select({ userId: memberships.userId, role: memberships.role, rooms: memberships.rooms, email: users.email, anonymous: users.isAnonymous })
     .from(memberships).innerJoin(users, eq(users.id, memberships.userId)).where(eq(memberships.orgId, orgId));
-  return rows.filter((r) => !r.anonymous && (groupWide(r.role) || !roomId || !r.rooms || r.rooms.includes(roomId)) && seesKind(kind, { role: r.role, rooms: r.rooms ?? null }));
+  return rows.filter((r) => !r.anonymous && (groupWide(r.role) || !roomId || !r.rooms || r.rooms.includes(roomId)) && seesKind(kind, { role: r.role, rooms: r.rooms ?? null }, roomId));
 }
 
 /** Hours 10 pm – 7 am Pacific are quiet when the room asks for it. */
@@ -137,8 +146,9 @@ function scopeFor(v: Reader) {
   const mine = or(isNull(notifications.userId), eq(notifications.userId, v.userId));
   const rooms = !v.rooms ? undefined : v.rooms.length ? or(isNull(notifications.roomId), inArray(notifications.roomId, v.rooms)) : isNull(notifications.roomId);
   const books = can(v.role, 'books.view') ? undefined : sql`${notifications.kind} not like ${`${BOOKS_KIND}%`}`;
-  const rollup = v.rooms == null ? undefined : notInArray(notifications.kind, ALL_ROOMS_KINDS);
-  return and(eq(notifications.orgId, v.orgId), mine, rooms, books, rollup);
+  const rollup = v.rooms == null ? undefined : and(notInArray(notifications.kind, ALL_ROOMS_KINDS), or(ne(notifications.kind, ROOMLESS_ROLLUP), isNotNull(notifications.roomId)));
+  const team = can(v.role, 'group.manage') ? undefined : sql`${notifications.kind} not like ${`${TEAM_KIND}%`}`;
+  return and(eq(notifications.orgId, v.orgId), mine, rooms, books, rollup, team);
 }
 const unreadBy = (db: Db, userId: string) => notExists(db.select().from(notificationReads).where(and(eq(notificationReads.notificationId, notifications.id), eq(notificationReads.userId, userId))));
 
