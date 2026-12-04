@@ -8,7 +8,7 @@ import { commitInput, createSampleOrg } from '../server/org';
 import { clearServiceCache } from '../server/page/service';
 import { loadStaffing, refuseShift } from '../server/page/staffing';
 import { loadToday } from '../server/page/today';
-import { createTask, updateTask, verifyTasks } from '../server/tasks';
+import { createTask, listTasks, updateTask, verifyTasks } from '../server/tasks';
 import { freshDb } from './helpers/db';
 
 /* The pre-shift staffing call on the server, for a room run by hand: three
@@ -115,5 +115,92 @@ describe('Staffing on the server', () => {
     [row] = await db.select().from(tasks).where(eq(tasks.id, t.id));
     expect(row!.status).toBe('verified');
     expect((row!.outcome as Record<string, any>).observed).toMatchObject({ minutes: 30, cents: 1200 });
+  });
+});
+
+/* Review finding 1 (founder, 2026-12-03): floor managers keep names on the schedule only; nobody below GM, and
+ * no accountant, gets a person's pay; an accountant gets no names. A one-person staffing change is stored with
+ * the person's name and rate, so every path that hands the task over shapes it (server/tasks.ts tasksFor). */
+describe('an approved one-person staffing change, by role', () => {
+  const accountant = () => ({ orgId, userId: 'u1', role: 'accountant' as const, rooms: null });
+  const PAY = /"rate":\s*24|"rateCents":\s*2400|"cents":\s*(1200|600)|\$24|\$12\.00|\$6\.00|rate on the schedule/;
+  const NAMES = /\b(Diana|Ana|Ben|Carlos)\b/i;
+  const text = (v: unknown) => JSON.stringify(v);
+  /** Every reply that carries the task for one viewer. */
+  const handed = async (v: { orgId: string; userId: string; role: 'owner' | 'admin' | 'gm' | 'floor' | 'accountant'; rooms: string[] | null }, id: string) => ({
+    list: (await listTasks(db, orgId, v.rooms, v.role)).filter((t) => t.id === id),
+    staffing: await loadStaffing(db, v, { roomId: 'oakland', date: TUE }, { now: NOW }),
+    today: await loadToday(db, v, 'oakland', NOW),
+  });
+
+  it('a floor manager gets it with the name and without pay; an accountant without the name too; a GM as stored', async () => {
+    const t = await approve();
+    expect(text(t)).toMatch(PAY);
+    expect((t.evidence as Record<string, any>).change.shift).toMatchObject({ name: 'Diana', rate: 24 });
+    expect((t.evidence as Record<string, any>).estimate).toMatchObject({ rateCents: 2400, rateFrom: 'shift', rateLabel: 'Diana’s rate on the schedule' });
+
+    // As stored for the roles that see people.
+    const full = await handed(owner(), t.id);
+    expect(full.list[0]).toEqual(t);
+    expect((full.staffing as Record<string, any>).dinner.task).toEqual(t);
+
+    // The floor manager: the schedule name stays, every pay field goes, on every path.
+    const f = await handed(floor(), t.id);
+    expect(f.list).toHaveLength(1);
+    expect(f.list[0]!.title).toBe('Start Diana at 5 pm, not 4:30 pm');
+    expect((f.list[0]!.evidence as Record<string, any>).change.shift).toEqual({ key: 'server-diana-1630', role: 'Server', name: 'Diana', start: 990, end: 1320 });
+    expect((f.list[0]!.evidence as Record<string, any>).estimate).toBeNull();
+    expect((f.staffing as Record<string, any>).dinner).toMatchObject({ state: 'decided', title: 'Start Diana at 5 pm, not 4:30 pm' });
+    expect(text(f)).not.toMatch(PAY);
+    // Asking for the change that is already approved does not hand it back: the role is refused first.
+    await expect(approve(floor())).rejects.toMatchObject({ status: 403, message: expect.stringMatching(/floor manager/) });
+    // Ticking it off answers with the same reduced row.
+    const ticked = await updateTask(db, floor(), t.id, 'done');
+    expect(ticked.status).toBe('done');
+    expect(text(ticked)).not.toMatch(PAY);
+
+    // The accountant: said by the job, with no name in the title, steps, evidence or id, and no pay.
+    const a = await handed(accountant(), t.id);
+    expect(a.list).toHaveLength(1);
+    expect(a.list[0]).toMatchObject({ id: t.id, title: 'Start the server at 5 pm, not 4:30 pm', approvalId: 'shift:2026-11-24:dinner:start:server-1630:1700' });
+    expect(a.list[0]!.steps).toContain('The server start, Tue, Nov 24: change “4:30 pm” to “5 pm”');
+    expect((a.list[0]!.evidence as Record<string, any>).change.shift).toEqual({ key: 'server-1630', role: 'Server', name: null, start: 990, end: 1320 });
+    expect((a.staffing as Record<string, any>).dinner).toMatchObject({ state: 'decided', title: 'Start the server at 5 pm, not 4:30 pm' });
+    expect(text(a)).not.toMatch(NAMES);
+    expect(text(a)).not.toMatch(PAY);
+    const reopened = await updateTask(db, accountant(), t.id, 'reopen');
+    expect(text(reopened)).not.toMatch(NAMES);
+    expect(text(reopened)).not.toMatch(PAY);
+
+    // Clock-ins come in: the stored outcome holds the person's rate, the dollars at it and who else was on.
+    await updateTask(db, owner(), t.id, 'done');
+    await commit('shifts', SHIFTS.map((x) => ({ ...x, clock_in: x.name === 'Diana' ? '17:00' : x.name === 'Ben' ? '15:45' : x.start, clock_out: x.end })));
+    await verifyTasks(db, orgId);
+    const [row] = await db.select().from(tasks).where(eq(tasks.id, t.id));
+    expect((row!.outcome as Record<string, any>).observed).toMatchObject({ rateCents: 2400, cents: 1200, shift: { name: 'Diana', rate: 24 }, offsetsBy: [{ who: 'Ben', early: 15 }] });
+    const f2 = await handed(floor(), t.id);
+    expect((f2.list[0]!.outcome as Record<string, any>).observed).toMatchObject({ minutes: 30, rateCents: null, cents: null, netCents: null, shift: { name: 'Diana' } });
+    expect((f2.staffing as Record<string, any>).dinner.outcome.observed).toMatchObject({ minutes: 30, rateCents: null, cents: null });
+    expect(text(f2)).not.toMatch(PAY);
+    const a2 = await handed(accountant(), t.id);
+    expect(a2.list).toHaveLength(1);
+    expect((a2.list[0]!.outcome as Record<string, any>).observed.offsetsBy).toEqual([{ who: 'Another server', early: 15, late: 0 }]);
+    expect(text(a2)).not.toMatch(NAMES);
+    expect(text(a2)).not.toMatch(PAY);
+    expect(text(await handed(owner(), t.id))).toMatch(PAY);
+
+    // A change with no evidence kept cannot be said without the name: the accountant is not handed it, and cannot act on it.
+    await db.update(tasks).set({ evidence: null }).where(eq(tasks.id, t.id));
+    expect((await listTasks(db, orgId, null, 'accountant')).some((x) => x.id === t.id)).toBe(false);
+    await expect(updateTask(db, accountant(), t.id, 'reopen')).rejects.toThrow(/no such task/);
+    expect(text(await loadToday(db, accountant(), 'oakland', NOW))).not.toMatch(NAMES);
+    expect((await listTasks(db, orgId, ['oakland'], 'floor')).some((x) => x.id === t.id)).toBe(true);
+  }, 120_000);
+
+  it('a send-home task names nobody and carries no pay, for any role', async () => {
+    const { stepsFor } = await import('../lib/data/writebacks.js');
+    await db.insert(tasks).values({ orgId, roomId: 'oakland', approvalId: 'cut:2026-11-24:20:00', title: 'Tue 2026-11-24: one fewer server from 8 pm to close', system: '7shifts', steps: stepsFor('7shifts', [['Tue 8 pm to close', '4 servers', '3 servers']]), expect: { type: 'manual' }, createdBy: 'u1' });
+    const stored = await listTasks(db, orgId);
+    for (const role of ['floor', 'accountant'] as const) expect(await listTasks(db, orgId, null, role), role).toEqual(stored);
   });
 });

@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { findingBlocked } from '../lib/data/findings.js';
 import { approvalFor } from '../lib/agents/crew.js';
 import { deriveRoom } from '../lib/data/model.js';
-import { namesAnyone, peopleOf } from '../lib/data/people.js';
+import { namesAnyone, peopleOf, shapeTask } from '../lib/data/people.js';
 import { checkExpect, expectFor, markupTask, stepChanges, stepsFor, VOID_TASK } from '../lib/data/writebacks.js';
 import { MARKUP, markupOffered } from '../lib/data/page/channels.js';
 import { kitchenPage } from '../lib/data/page/kitchen.js';
@@ -237,6 +237,38 @@ async function personRule(db: Db, orgId: string, role: string | null | undefined
   };
 }
 
+type PersonRule = Awaited<ReturnType<typeof personRule>>;
+type Handed = { roomId: string; approvalId: string; title: string; steps: unknown; evidence?: unknown; outcome?: unknown; note?: string | null };
+
+/** Only these roles approve a change to who works when (lib/auth/roles.js `staffing.approve`). */
+export const STAFFING_APPROVAL_REFUSAL = 'A floor manager can review this and record what happened. The GM or the owner approves a schedule change.';
+
+/**
+ * Task rows as one role is given them. Every path that hands a task to a person comes here: the list,
+ * the answer to making one (a new one, or the one already there) and to ticking one off, Staffing's
+ * read of the room's tasks and Today's. Founder, 2026-12-03: nobody below GM, and no accountant, gets
+ * a person's pay; an accountant gets no names.
+ *  - `staff.names`: the rows as stored.
+ *  - without it: no `staff:…` task, no finding or Today-card task about one person (personRule), and
+ *    every other row through shapeTask (lib/data/people.js): no pay rate and no dollar figure priced at
+ *    one person's rate; without `schedule.names` no name either, or the row is left out.
+ * `role` undefined is the system's own read (jobs, the crew) and gets the rows as stored; null or an
+ * unknown role is read as the most reduced one.
+ */
+export async function tasksFor<T extends Handed>(db: Db, orgId: string, role: string | null | undefined, rows: T[], rule: PersonRule | null = null): Promise<T[]> {
+  if (role === undefined || seesStaffTasks(role)) return rows;
+  const schedule = can(role, 'schedule.names');
+  const mine = rows.filter((t) => !isStaffTask(t.approvalId));
+  // The data is read only when there is a task it could hide.
+  const needs = mine.some((t) => FINDING_FAMILY.test(t.approvalId) || (!schedule && t.approvalId.startsWith('shift:')));
+  const people = needs ? rule ?? (await personRule(db, orgId, role)) : null;
+  return mine.flatMap((t) => {
+    if (people?.hidden(t)) return [];
+    const shaped = (shapeTask as (task: T, opts: { pay: boolean; schedule: boolean; people: string[] }) => T | null)(t, { pay: false, schedule, people: people?.people(t.roomId) ?? [] });
+    return shaped ? [shaped] : [];
+  });
+}
+
 /**
  * `staff:…`: refused for a role that may not see people's names, then rebuilt from the Staff page's
  * own read of the room (lib/data/page/staff.js) as the server has it: the page's one action, or the
@@ -310,9 +342,16 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
   const people = !seesStaffTasks(v.role) && FINDING_FAMILY.test(approvalId) ? await personRule(db, v.orgId, v.role) : null;
   const gone = () => new InputError(approvalId.startsWith('today:') ? GONE : FINDING_GONE);
   if (people && !people.offered(roomId, approvalId)) throw gone();
+  // A staffing change is approved by a GM or above: asked before the task already there is read back, so a floor manager is not handed it.
+  if (/^shift:/.test(approvalId) && !can(v.role, 'staffing.approve')) throw new AuthError(403, STAFFING_APPROVAL_REFUSAL);
+  // Whatever comes back, new or already there, is the row as this role is given it (tasksFor).
+  const hand = async (row: typeof tasks.$inferSelect) => (await tasksFor(db, v.orgId, v.role, [row], people))[0] ?? null;
   const [early] = await live();
-  if (early && people?.hidden(early)) throw gone();
-  if (early) return early;
+  if (early) {
+    const mine = await hand(early);
+    if (!mine) throw gone();
+    return mine;
+  }
   let evidence: unknown = null;
   if (/^shift:/.test(approvalId)) {
     const { refuseShift } = await import('./page/staffing');
@@ -327,11 +366,11 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
   }
   // One open task per approval per room: approving twice, or from two screens at once
   // (the approval sheet and Today both ask), doesn't duplicate the work.
-  return db.transaction(async (tx) => {
+  const made = await db.transaction(async (tx) => {
     const t = tx as unknown as Db;
     await t.execute(sql`select pg_advisory_xact_lock(hashtext(${`task:${v.orgId}:${roomId}:${approvalId}`}))`);
     const [dup] = await t.select().from(tasks).where(and(eq(tasks.orgId, v.orgId), eq(tasks.roomId, roomId), eq(tasks.approvalId, approvalId), inArray(tasks.status, ['open', 'done'])));
-    if (dup) return dup;
+    if (dup) return { row: dup, fresh: false };
     // One staffing change per service: a second manager approving a different change at the same moment waits here and is refused.
     const sh = /^shift:(\d{4}-\d{2}-\d{2}):(lunch|dinner):/.exec(approvalId);
     if (sh) {
@@ -352,23 +391,25 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
     if (person) ({ title, system, diff } = person);
     const [row] = await t.insert(tasks).values({ orgId: v.orgId, roomId, approvalId, title, system, steps: stepsFor(system, diff), expect: expectFor(approvalId), createdBy: v.userId, evidence }).returning();
     await t.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'task.created', detail: { id: row!.id, roomId, approvalId, ...(evidence ? { evidence: true, version: (evidence as { version?: string }).version } : {}) } });
-    return row!;
+    return { row: row!, fresh: true };
   });
+  const mine = await hand(made.row);
+  // One that someone else made in the same moment is handed back like any task already there; the person's own new task is theirs.
+  if (!mine && !made.fresh) throw gone();
+  return mine ?? made.row;
 }
 
 /**
  * The group's tasks, newest first. `role` is the reader's: a role that may not see people's names
- * gets no task about a person: none of `staff:…`, and no finding or Today-card task about one
- * person either (personRule). Leave it out only for the system's own reads (jobs, the crew).
+ * gets no task about a person: none of `staff:…`, no finding or Today-card task about one person,
+ * and a staffing change without the person's pay (and, for an accountant, without their name): tasksFor.
+ * Leave it out only for the system's own reads (jobs, the crew).
  */
 export async function listTasks(db: Db, orgId: string, roomScope: string[] | null = null, role?: string | null) {
   const reduced = role !== undefined && !seesStaffTasks(role);
   const hide = reduced ? sql`${tasks.approvalId} not like 'staff:%'` : undefined;
   const rows = await db.select().from(tasks).where(and(eq(tasks.orgId, orgId), roomScope ? inArray(tasks.roomId, roomScope) : undefined, hide)).orderBy(desc(tasks.createdAt)).limit(200);
-  // The data is read only when there is a task it could hide.
-  if (!reduced || !rows.some((t) => FINDING_FAMILY.test(t.approvalId))) return rows;
-  const people = await personRule(db, orgId, role);
-  return rows.filter((t) => !people.hidden(t));
+  return tasksFor(db, orgId, role, rows);
 }
 
 /**
@@ -382,9 +423,8 @@ export async function updateTask(db: Db, v: V, id: string, action: unknown, { wa
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw new InputError('no such task');
   await db.transaction(async (tx) => {
     const [t] = await tx.select().from(tasks).where(and(eq(tasks.orgId, v.orgId), eq(tasks.id, id))).for('update');
-    if (!t || (isStaffTask(t.approvalId) && !seesStaffTasks(v.role))) throw new InputError('no such task');
-    // A finding or Today-card task about one person is not there for a role that may not see people, as in the list.
-    if (!seesStaffTasks(v.role) && FINDING_FAMILY.test(t.approvalId) && (await personRule(tx as unknown as Db, v.orgId, v.role)).hidden(t)) throw new InputError('no such task');
+    // A task this role is not handed (about a person, or one that cannot be said without a name) is not there to act on, as in the list.
+    if (!t || !(await tasksFor(tx as unknown as Db, v.orgId, v.role, [t])).length) throw new InputError('no such task');
     if (v.rooms && !v.rooms.includes(t.roomId)) throw new AuthError(403, 'That room is not one of yours.');
     if (typeof was === 'string' && was !== t.status) throw new ConflictError('This task changed since you opened it. Check it, then try again.', { reason: 'stale_status', status: t.status, was });
     const move = taskMove(t.status, action);
@@ -399,7 +439,9 @@ export async function updateTask(db: Db, v: V, id: string, action: unknown, { wa
   // A price confirmed by the data already, the moment it's ticked off.
   if (action === 'done') await verifyTasks(db, v.orgId);
   const [row] = await db.select().from(tasks).where(eq(tasks.id, id));
-  return row!;
+  const [mine] = await tasksFor(db, v.orgId, v.role, [row!]);
+  if (!mine) throw new InputError('no such task');
+  return mine;
 }
 
 const GRACE_DAYS = 7;
