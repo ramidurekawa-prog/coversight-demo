@@ -10,6 +10,11 @@ import { weekView, blockedReason, costVsNormal } from '../lib/data/page/week.js'
 import { findingBlocked } from '../lib/data/findings.js';
 import { sousMoves } from '../lib/ai/moves.js';
 import { lineCheck } from '../lib/ai/playbook.js';
+import { money } from '../lib/data/model.js';
+import { leverSummary } from '../lib/data/page/summary.js';
+import { general } from '../lib/ai/consult/general.js';
+import { purchasing, riseTotal } from '../lib/ai/consult/purchasing.js';
+import { sousFacts, sousNoticed } from '../lib/ai/sous.js';
 
 const ROOMS = Object.keys(SEED.rooms);
 const D = Object.fromEntries(ROOMS.map((id) => [id, deriveRoom(SEED, id)]));
@@ -119,4 +124,52 @@ describe('labor against a normal week', () => {
     if (food.effect < 0 && food.rate.now <= food.rate.then) expect(food.even).toBe(true);
     for (const f of weekView(D.oakland).score) if (f.even) expect(f.good).toBe(false);
   });
+});
+
+describe('what supplier prices cost reads the same in a conversation and on Supplier prices', () => {
+  for (const id of ROOMS) {
+    it(`${id}: the triage, the supplier-prices opener and the page agree`, () => {
+      const d = D[id];
+      const facts = sousFacts(d, { noticed: sousNoticed(d) });
+      const ctx = { facts: [...facts, ...general.facts(d, { facts })] };
+      const page = leverSummary(d).levers.find((l) => l.id === 'purchasing');
+      const total = riseTotal(d);
+      const move = d.candidates.find((c) => c.lever === 'Purchasing' && !c.blocked && c.value > 0.5);
+      if (!total || !move) return;
+      // The whole: the page leads with it over 28 days; the opener says it by the week.
+      expect(page.big.value).toBe(money(Math.round(d.inv.priceLeg)));
+      const lead = purchasing.diagnose(d, { ...ctx, facts: [...ctx.facts, ...purchasing.facts(d, ctx)] }).lead;
+      expect(lead.id).toBe('creep');
+      expect(lead.stake.value).toBeCloseTo(total.weekly, 6);
+      expect(lead.say).toContain(`about ${money(Math.round(total.weekly))} a week`);
+      expect(lead.stake.value * 4).toBeCloseTo(d.inv.priceLeg, 6);
+      expect(lead.stake.claim).toBe(page.big.claim);
+      // The part: the page's fix, the triage's stake and its hand-off sentence are the model's own move.
+      expect(page.fix.value).toBe(move.value);
+      const opt = general.options(d, ctx, {}).find((o) => o.id === 'area:purchasing');
+      expect(opt.stake).toEqual({ value: move.value, unit: 'a week', claim: move.claim });
+      // The hand-off names the whole with the opener's figure and the part with the triage's, so neither moves without a reason.
+      expect(opt.say).toContain(`Altogether, supplier prices added about ${money(Math.round(total.weekly))} a week. About ${money(Math.round(move.value))} of that is what I think you can win back.`);
+    });
+  }
+});
+
+describe('the 10% price check says which rises its figure counts', () => {
+  for (const id of ROOMS) {
+    it(`${id}: the check and its move name the part; the whole is the page's`, () => {
+      const d = D[id];
+      const jumps = d.inv.invoices.filter((i) => i.pct >= 10 && i.priceLeg > 0);
+      const leg = jumps.reduce((a, i) => a + i.priceLeg, 0);
+      const c = lineCheck('purchasing', d).checks.find((x) => x.id === 'purchasing:jumps');
+      expect(c.status).toBe('found');
+      expect(c.value).toBe(money(Math.round(leg)));
+      expect(c.text).toContain(`supplier prices added ${money(Math.round(d.inv.priceLeg))} over the same 28 days`);
+      const move = sousMoves(d).find((m) => m.checkId === 'purchasing:jumps');
+      if (!move) return;
+      expect(move.title).not.toMatch(/every increase/);
+      expect(move.title).toContain('10% or more');
+      expect(move.unit).toMatch(/^added by th(at rise|ose rises)/);
+      expect(move.why).toContain(money(Math.round(d.inv.priceLeg)));
+    });
+  }
 });

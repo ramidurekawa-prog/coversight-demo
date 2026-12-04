@@ -62,8 +62,8 @@ describe('the route list', () => {
     for (const f of FILES) {
       if (NOT_SESSION[routeOf(f)]) continue;
       const src = readFileSync(f, 'utf8');
-      // One sign-in check per handler, at least.
-      expect(src.split('viewerFor(').length - 1, routeOf(f)).toBeGreaterThanOrEqual(methodsOf(src).length);
+      // One sign-in check per handler, at least: viewerFor, or viewerWithSession (server/session.ts), which runs the same gate and also hands back the session facts.
+      expect(src.split(/\bviewer(?:For|WithSession)\(/).length - 1, routeOf(f)).toBeGreaterThanOrEqual(methodsOf(src).length);
     }
   });
 

@@ -15,11 +15,20 @@ import { actions, auditLog, rooms } from './db/schema';
 import { InputError } from './org';
 import { stampApproval, type PackageApproval } from './billing';
 import { dataChanged } from './invalidate';
+import { withdraw } from './network';
 import { rolesWith } from '../lib/auth/roles.js';
 import { AuthError, can, roomLevel, type Viewer } from './session';
 import { CAUSES as TRENDS_CAUSES, NOTE_KEY_RE as TRENDS_NOTE_KEY } from '../lib/data/page/trends.js';
 import { casebook, LEVELS } from '../lib/ai/casebook.js';
+import { FORMATS } from '../lib/ai/record.js';
+import { SIGNAL_ACTS, SIGNALS_MAX, URGENT_SOURCES } from '../lib/ai/signals.js';
+import { GM_BONUS } from '../lib/data/gm-bonus.js';
+import { THREAD_MAX, TALK_ROOMS } from '../lib/ai/converse.js';
+import { QUOTE_KEEP, QUOTE_LIMITS } from '../lib/data/purchasing-scan.js';
+import { LEVER_METRIC, dataEnd } from '../lib/data/readers.js';
+import { MAX_WEEKS, MIN_WEEKS } from '../lib/data/switchback.js';
 import { deriveRoom } from '../lib/data/model.js';
+import { MANUAL_MAX, validateEntry } from '../lib/data/industry/manual.js';
 import { loadDataset } from './dataset';
 import { testWindows } from './db/schema';
 
@@ -28,6 +37,8 @@ const isoDate = z.string().max(40);
 const flags = z.record(id, isoDate);
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+/** A moment as an ISO time, checked to be one. */
+const when = isoDate.refine((s) => Number.isFinite(Date.parse(s)), 'not a date');
 const forecastSignals = z.object({
   events: z.array(z.object({ date: day, name: z.string().trim().min(1).max(80), lift: z.number().min(-100).max(500).nullable().optional(), by: z.string().max(80).optional() })).max(100).optional(),
   closures: z.array(day).max(120).optional(),
@@ -118,15 +129,82 @@ export const ACTION_KEYS = {
   'sous.learn': { scope: 'room', schema: z.array(z.object({ topic: z.string().min(1).max(40).regex(/^[\w-]+$/), id: z.string().max(120), at: isoDate })).max(100) },
   /** What this person asks Sous about, by area, so their usual questions are offered first. */
   'sous.me': { scope: 'person', schema: z.object({ asked: z.record(z.string().min(1).max(40).regex(/^[\w-]+$/), z.number().int().min(0).max(999)).refine((r) => Object.keys(r).length <= 40, 'too many') }) },
+  /**
+   * This person's conversation with Sous in each room (lib/ai/converse.js, docs/CONVERSATIONS.md): the thread
+   * (bounded like readThread, THREAD_MAX), the supplier quotes they added in it (kept here only, never in the
+   * invoices) and the AI's cached re-wording of the last turn (`reword`, kept here rather than in the group's
+   * snapshots, which other members can read). Private to the person. Only the server's conversation path writes
+   * it (POST /api/sous/converse), so a thread's words, which feed the figure check, are never taken from a
+   * browser: `writers: []` refuses it on /api/actions. One row per person, updated in place (server/ai/sous.ts
+   * saveTalk); maxBytes is the real worst case (a full thread, two full quotes and a re-wording per room).
+   */
+  'sous.thread': {
+    scope: 'person', writers: [] as readonly string[], maxBytes: TALK_ROOMS * (THREAD_MAX + 2 * QUOTE_KEEP * (QUOTE_LIMITS.item + QUOTE_LIMITS.unit + QUOTE_LIMITS.vendor + 60) + 4_000),
+    schema: z.record(z.string().min(1).max(60).regex(/^[\w-]+$/), z.object({
+      thread: z.object({ v: z.literal(1), area: z.string().min(1).max(40) }).passthrough().refine((t) => JSON.stringify(t).length <= THREAD_MAX, 'thread too long').nullable(),
+      quotes: z.array(z.object({
+        vendor: z.string().max(QUOTE_LIMITS.vendor), at: isoDate,
+        rows: z.array(z.object({ item: z.string().min(1).max(QUOTE_LIMITS.item), unit: z.string().max(QUOTE_LIMITS.unit), price: z.number().positive().max(QUOTE_LIMITS.price), vendor: z.string().max(QUOTE_LIMITS.vendor) })).min(1).max(QUOTE_KEEP),
+      })).max(2).optional(),
+      reword: z.object({ hash: z.string().max(80), reply: z.object({ say: z.string().max(600), detail: z.string().max(2400), ask: z.string().max(400) }) }).optional(),
+      at: isoDate,
+    })).refine((r) => Object.keys(r).length <= TALK_ROOMS, 'too many rooms'),
+  },
   /** What each page's agent last told this person, by "room:page", so it only speaks up when something is new. */
   'sous.seen': { scope: 'person', schema: z.record(z.string().min(1).max(110), z.string().max(40)).refine((r) => Object.keys(r).length <= 300, 'too many') },
   /** Every call a lever consultant made in this room (the moves it put forward), once each, with what it estimated then. lib/ai/casebook.js recordCalls. */
-  'sous.calls': { scope: 'room', schema: z.array(z.object({ id: z.string().min(1).max(120), topic: z.string().min(1).max(40).regex(/^[\w-]+$/), title: z.string().max(200), value: z.string().max(40).optional(), claim: z.string().max(10).optional(), at: isoDate })).max(100) },
+  'sous.calls': { scope: 'room', schema: z.array(z.object({ id: z.string().min(1).max(120), topic: z.string().min(1).max(40).regex(/^[\w-]+$/), title: z.string().max(200), value: z.string().max(40).optional(), claim: z.string().max(10).optional(), /** The approval the call opens, when it opens one, so "done or not" can find its task (lib/ai/evidence.js). */ approvalId: z.string().max(120).optional(), at: isoDate })).max(100) },
+  /**
+   * Every tap on a call Sous made in this room: shown, opened, approved, edited, set aside (lib/ai/signals.js addSignal).
+   * Newest first. Counts only: no dollars, no names. Read by the ranking and the "Learning from you" record; never pooled.
+   * `day` is the room's own day of the tap and `src` marks a call that came from something urgent. addSignal() keeps the
+   * log under SIGNALS_BYTES, so it fits the usual size limit; a tap with no summary (shown, opened) leaves no audit row.
+   */
+  'brain.signals': {
+    scope: 'room',
+    schema: z.array(z.object({ id: z.string().min(1).max(120), topic: z.string().min(1).max(40).regex(/^[\w-]+$/), kind: z.string().min(1).max(20).regex(/^[a-z_]+$/), act: z.enum(SIGNAL_ACTS as [string, ...string[]]), at: when, day: day.optional(), src: z.enum(URGENT_SOURCES as [string, ...string[]]).optional() })).max(SIGNALS_MAX),
+  },
+  /** The kind of place this room is (lib/ai/record.js FORMATS), set by a person. Changes which levers lead and what the room is compared with; never a figure. */
+  'brain.format': { scope: 'room', writers: POLICY_WRITERS, schema: z.object({ format: z.enum(Object.keys(FORMATS) as [string, ...string[]]), at: when }) },
+  /**
+   * The share of a month's verified savings the owner suggests as the GM's bonus (lib/data/gm-bonus.js). A suggestion:
+   * Coversight never pays it. Only who may set it writes it ('bonus.set'), and only who reads the books reads it back.
+   */
+  'brain.bonus': { scope: 'group', writers: rolesWith('bonus.set') as readonly string[], readers: rolesWith('books.view') as readonly string[], schema: z.object({ pct: z.number().min(0).max(GM_BONUS.maxPct), at: when }) },
+  /**
+   * Alternating-day tests a person planned for this room (lib/data/switchback.js): the lever, the first day, how many
+   * weeks, which weekdays the room is open (0 = Sunday) and the seed the on and off days are picked from, so the plan
+   * is fixed ahead of time. Shown on Proof; it books and bills nothing. guardSwitchback() holds the rule that makes the
+   * result mean something: a new plan starts after the last day in the data and no earlier than today, the server stamps
+   * when it was saved, and a saved plan is never changed or removed afterwards. It can only be stopped.
+   */
+  'brain.switchback': {
+    scope: 'room', writers: POLICY_WRITERS,
+    schema: z.array(z.object({
+      id: z.string().min(1).max(40).regex(/^[\w-]+$/), lever: z.enum(Object.keys(LEVER_METRIC) as [string, ...string[]]), title: z.string().trim().max(200).optional(),
+      start: day, weeks: z.number().int().min(MIN_WEEKS).max(MAX_WEEKS), openDays: z.array(z.number().int().min(0).max(6)).min(1).max(7),
+      seed: z.string().min(1).max(80), at: when, stoppedAt: when.optional(), stoppedDay: day.optional(),
+    })).max(6),
+  },
   /** Ideas to test later that can't be valued yet (no data source for them). */
   ideas: { scope: 'room', schema: z.array(z.object({ id: id, title: z.string().trim().min(1).max(200), why: z.string().max(400).optional(), at: isoDate })).max(50) },
   /** Autonomy level per lever (0 observes … 4 holds the line), set on System and Consultants. Never above what the lever's consultant has earned (earnedAutonomy). */
   autonomy: { scope: 'room', writers: POLICY_WRITERS, schema: z.record(z.string().min(1).max(40), z.number().int().min(0).max(4)) },
   /** Pricing on the invoice: per room per month, and the fee on reconciled savings. */
+  /** The owner's yes to sharing this group's decision records, with nothing that names it, so restaurants like it learn what works (server/network.ts). Off until set. */
+  'network.share': { scope: 'group', writers: ['owner'], schema: z.object({ on: z.boolean(), at: isoDate }) },
+  /**
+   * Public industry figures typed in by hand (lib/data/industry/manual.js): a price index month, the minimum wage,
+   * a local event. The manual path for every industry feed. Kept per group, never pooled. Each entry must pass
+   * validateEntry() (known series, the right period form, a value of the right kind, a label on local events only).
+   */
+  'industry.entries': {
+    scope: 'group', writers: POLICY_WRITERS,
+    schema: z.array(z.object({
+      id: z.string().regex(/^[\w-]{1,40}$/), series: z.string().max(80), period: z.string().max(10), value: z.number().nullable(),
+      label: z.string().max(60).optional(), asOf: day, at: isoDate,
+    }).strict().refine((e) => validateEntry(e).ok, 'Not a valid industry entry.')).max(MANUAL_MAX),
+  },
   pricing: { scope: 'group', writers: ['owner'], schema: z.object({ perRoomMonthlyCents: z.number().int().min(0).max(1_000_000), feePct: z.number().min(0).max(50) }) },
   /** Service: tonight's answer to the one staffing call, per night (the room's local date). */
   'service.night': { scope: 'room', schema: z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), answer: z.enum(['ask', 'yes', 'no', 'later']), at: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable(), approvalId: z.string().max(120).optional(), meal: z.enum(['lunch', 'dinner']).optional(), until: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(), to: z.enum(['gm', 'floor']).optional(),
@@ -212,7 +290,13 @@ const writersFor = (key: string): readonly string[] | null => {
   const spec = ACTION_KEYS[key as ActionKey] as { writers?: readonly string[] } | undefined;
   return spec?.writers ?? null;
 };
-const WRITER_SAYS: Record<string, string> = { fences: 'Only an owner, admin, regional manager or GM can change limits and alerts.', autonomy: 'Only an owner, admin, regional manager or GM can change what an agent may do.', pricing: 'Only an owner can change pricing.' };
+const WRITER_SAYS: Record<string, string> = { 'sous.thread': 'A conversation is saved by Sous as you talk.', 'network.share': 'Only an owner can choose whether to share.', 'industry.entries': 'Only an owner, admin, regional manager or GM can enter industry figures.', fences: 'Only an owner, admin, regional manager or GM can change limits and alerts.', autonomy: 'Only an owner, admin, regional manager or GM can change what an agent may do.', pricing: 'Only an owner can change pricing.', 'brain.format': 'Only an owner, admin, regional manager or GM can say what kind of place this is.', 'brain.bonus': 'Only an owner can set the suggested bonus.', 'brain.switchback': 'Only an owner, admin, regional manager or GM can plan a test.' };
+
+/** Keys anyone allowed may write but only some roles are sent back (the suggested bonus: a pay setting, for those who read the books). */
+const readersFor = (key: string): readonly string[] | null => {
+  const spec = ACTION_KEYS[key as ActionKey] as { readers?: readonly string[] } | undefined;
+  return spec?.readers ?? null;
+};
 
 /** Keys only some roles may read or write (people notes). */
 const rolesFor = (key: string): readonly string[] | null => {
@@ -241,7 +325,7 @@ export async function loadActions(db: Db, orgId: string, roomScope: string[] | n
   const out: Record<string, Record<string, unknown>> = {};
   for (const r of rows) {
     if (!(r.key in ACTION_KEYS)) continue;
-    const only = role ? rolesFor(r.key) : null;
+    const only = role ? rolesFor(r.key) ?? readersFor(r.key) : null;
     if (only && !only.includes(role!)) continue;
     (out[r.roomId.startsWith('user:') ? ME : r.roomId] ??= {})[r.key] = r.value;
   }
@@ -269,8 +353,9 @@ export async function saveAction(
   }
   const parsed = spec.schema.safeParse(value);
   if (!parsed.success) throw new InputError(`invalid ${key}: ${parsed.error.issues[0]?.message ?? 'bad value'}`);
-  if (JSON.stringify(parsed.data ?? null).length > MAX_BYTES) throw new InputError(`${key} is too large`);
+  if (JSON.stringify(parsed.data ?? null).length > ((spec as { maxBytes?: number }).maxBytes ?? MAX_BYTES)) throw new InputError(`${key} is too large`);
   if (key === 'autonomy') await guardAutonomy(db, v, room, parsed.data as Record<string, number>);
+  if (key === 'brain.switchback') (parsed as { data: unknown }).data = await guardSwitchback(db, v, room, parsed.data as SwitchPlan[]);
   // An approval of the month's package is bound to that month and to the totals the server has for it now.
   if (key === 'billing') (parsed as { data: unknown }).data = await stampApproval(db, v.orgId, parsed.data as PackageApproval);
   const note = String(summary ?? '').slice(0, 400);
@@ -278,9 +363,12 @@ export async function saveAction(
     .insert(actions)
     .values({ orgId: v.orgId, roomId: room, key, value: parsed.data ?? null, summary: note, userId: v.userId })
     .returning({ id: actions.id, at: actions.at });
-  await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: `action.${key}`, detail: { roomId: room, summary: note } });
-  // Signals, the host's counts and staffing changes feed the forecast: what was kept for the room is dropped.
-  if (key.startsWith('forecast.') || key.startsWith('staffing.') || key === 'fences') dataChanged(v.orgId, spec.scope === 'room' ? room : undefined);
+  // A tap that only says a call was shown or opened is no decision: it is kept in the log and leaves no audit row.
+  if (!(key === 'brain.signals' && !note)) await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: `action.${key}`, detail: { roomId: room, summary: note } });
+  // A no to sharing takes the group's rooms out of the pool at once; a yes joins on Mise's next pass.
+  if (key === 'network.share' && !(parsed.data as { on: boolean }).on) await withdraw(db, v.orgId);
+  // Signals, the host's counts, staffing changes and the kind of place feed what is kept per room: what was kept for the room is dropped.
+  if (key.startsWith('forecast.') || key.startsWith('staffing.') || key === 'fences' || key === 'brain.format') dataChanged(v.orgId, spec.scope === 'room' ? room : undefined);
   return { id: row!.id, at: row!.at.toISOString(), value: parsed.data ?? null };
 }
 
@@ -296,6 +384,54 @@ export async function earnedAutonomy(db: Db, v: Pick<Viewer, 'orgId' | 'rooms'>,
   const wins = loaded.org?.sample ? [] : await db.select().from(testWindows).where(eq(testWindows.orgId, v.orgId));
   const book = casebook(d, loaded.org?.sample ? { today: loaded.ds.now?.iso } : { windows: wins });
   return Object.fromEntries(book.consultants.map((k: { lever: string; earned: { level: number } }) => [k.lever, k.earned.level]));
+}
+
+type SwitchPlan = { id: string; lever: string; title?: string; start: string; weeks: number; openDays: number[]; seed: string; at: string; stoppedAt?: string; stoppedDay?: string };
+
+/**
+ * An alternating-day plan means something only because its On and Off days
+ * were fixed before any of them happened. So, whatever the client sends:
+ *  - a new plan must start after the last day the room's data holds and no
+ *    earlier than today, and the server stamps when it was saved (`at`);
+ *  - a plan already saved keeps its lever, first day, length, open days, seed
+ *    and `at` exactly; the only change allowed is stopping it, once (the server
+ *    stamps `stoppedAt`; `stoppedDay` is the room's own day, never after today);
+ *  - a saved plan is never removed, so a result cannot be hidden and re-drawn.
+ */
+async function guardSwitchback(db: Db, v: Pick<Viewer, 'orgId' | 'rooms'>, roomId: string, next: SwitchPlan[], now = new Date()): Promise<SwitchPlan[]> {
+  const [prev] = await db.select({ value: actions.value }).from(actions)
+    .where(and(eq(actions.orgId, v.orgId), eq(actions.roomId, roomId), eq(actions.key, 'brain.switchback'))).orderBy(desc(actions.at), desc(actions.id)).limit(1);
+  const before = new Map((Array.isArray(prev?.value) ? (prev!.value as SwitchPlan[]) : []).map((p) => [p.id, p]));
+  if (new Set(next.map((p) => p.id)).size !== next.length) throw new InputError('Two plans cannot share an id.');
+  for (const id of before.keys()) if (!next.some((p) => p.id === id)) throw new InputError('A saved test plan cannot be removed. Stop it instead.');
+  const today = now.toISOString().slice(0, 10);
+  const tomorrow = new Date(now.getTime() + 864e5).toISOString().slice(0, 10);
+  let end: string | null | undefined;
+  const out: SwitchPlan[] = [];
+  for (const p of next) {
+    const old = before.get(p.id);
+    if (old) {
+      const same = old.lever === p.lever && old.start === p.start && old.weeks === p.weeks && old.seed === p.seed && JSON.stringify(old.openDays) === JSON.stringify(p.openDays);
+      if (!same) throw new InputError('A saved test plan cannot be changed: its days were fixed when it was saved. Stop it and plan a new one.');
+      if (old.stoppedAt) { out.push(old); continue; }
+      if (!p.stoppedAt) { out.push(old); continue; }
+      // The room's own day when it was stopped: a day or so either side of the server's date, never in the future beyond that.
+      const stoppedDay = p.stoppedDay && p.stoppedDay <= tomorrow ? p.stoppedDay : today;
+      out.push({ ...old, stoppedAt: now.toISOString(), stoppedDay });
+      continue;
+    }
+    if (end === undefined) {
+      const loaded = await loadDataset(db, v.orgId, v.rooms);
+      const room = loaded?.ds.rooms[roomId] as object | undefined;
+      if (!loaded || !room) throw new InputError(`no room '${roomId}' in this org`);
+      end = dataEnd(room, loaded.ds.now?.iso) as string | null;
+    }
+    if (p.stoppedAt || p.stoppedDay) throw new InputError('A new test plan cannot already be stopped.');
+    if (end && p.start <= end) throw new InputError(`A test is planned ahead: pick a first day after ${end}, the last day already in your data.`);
+    if (p.start < today) throw new InputError('A test is planned ahead: its first day cannot be in the past.');
+    out.push({ ...p, at: now.toISOString() });
+  }
+  return out;
 }
 
 /**

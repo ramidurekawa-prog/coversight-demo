@@ -128,7 +128,8 @@ describe('a group created on its own data', () => {
   });
 
   it('every nightly job runs on it, empty and with data, and tells nobody a sample figure', async () => {
-    const jobs = (Object.keys(JOBS) as JobName[]).filter((j) => j !== 'cleanup');
+    // Training is about the whole pool and is refused for one group by design (manual: false), so it is not in a group's run.
+    const jobs = (Object.keys(JOBS) as JobName[]).filter((j) => j !== 'cleanup' && (JOBS[j] as { manual?: boolean }).manual !== false);
     const failed: string[] = [];
     const runAll = async (stage: string) => {
       for (const job of jobs) {

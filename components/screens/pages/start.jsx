@@ -5,6 +5,7 @@ import { Icon, Button, RowMark } from '../../kit';
 import { useCv, CV_DS, Claim, Callout, PageHead, cvMoney } from '../core';
 import * as M from '../../../lib/data/model';
 import { useEngine } from '../../engine';
+import { ShadowSaved } from '../brain-ui';
 
 /* ================================================================ First six weeks */
 /* A real group's first weeks: a checklist read from what has actually happened. */
@@ -42,6 +43,7 @@ function StartReal() {
         sub="Read from what has actually happened in your group. Each step links to where it's done." />
       <div className="progress"><span style={{ width: `${(done / steps.length) * 100}%` }} /></div>
       <span className="cv-small cv-muted">{done} of {steps.length} done</span>
+      {own > 0 && <ShadowSaved />}
       <section className="cv-card">
         {steps.map((x) => (
           <div key={x.k} className="cv-row nowrap" style={{ gap: 10, padding: '8px 0', borderTop: '1px solid var(--border)' }}>
@@ -113,6 +115,7 @@ function CvStartSample() {
         <div className="cv-card" style={{ gap: 6 }}><span className="cv-xs cv-faint">Findings</span><span className="cv-fig md cv-exp">{S.foundN}</span><div className="cv-row" style={{ gap: 6 }}><Claim k="est" /><span className="cv-xs cv-faint">{cvMoney(Math.round(S.exposure))}/wk</span></div></div>
         <div className="cv-card" style={{ gap: 6 }}><span className="cv-xs cv-faint">Data problems fixed</span><span className="cv-fig md">2</span><span className="cv-xs cv-faint">KDS export, recipe costs</span></div>
       </div>
+      <ShadowSaved />
       <div className="cv-grid g-hero">
         <section className="cv-card">
           <span className="cv-h4">Where you are</span>

@@ -4,6 +4,7 @@ import * as React from 'react';
 import { Button, Icon, Tabs } from '../../kit';
 import { useEngine } from '../../engine';
 import { useCv, cvMoney, CV_LOCS, CV_PROOF, Claim, Outcome, Callout, PageHead, SampleNote } from '../core';
+import { ShadowSaved, Switchback } from '../brain-ui';
 
 /* Coversight — proof surfaces: Proof, Verification packet, Accountant, Savings ledger,
    Comparison, Sources, System. */
@@ -32,6 +33,9 @@ function CvProof() {
   const count = (ks) => rows.filter((r) => ks.includes(r.outcome)).length;
   // A paused claim (guardrail amber) accrues nothing this week, so it is not bookable now.
   const bookable = rows.reduce((s, r) => s + (r.paused ? 0 : r.bookable), 0);
+  // One restaurant can prove a change on its own days: the alternating-day test, for the room in view (or the only room).
+  const roomIds = CV_LOCS.filter((l) => l.id !== "all").map((l) => l.id);
+  const oneRoom = scope !== "all" ? scope : roomIds.length === 1 ? roomIds[0] : null;
   return (
     <div className="cv-page wide">
       <PageHead over="Proof" q={rows.length ? `${cvMoney(bookable)} a week proven.${count(["testing"]) ? ` ${count(["testing"])} more in test.` : ""}` : "Nothing proven yet. Your first test starts the count."}
@@ -41,6 +45,8 @@ function CvProof() {
       {!own && <SampleNote what="The verification history" why="Banked dollars come from tests that ran for weeks on the sample group. A real restaurant starts at $0 banked, and its first result lands after its first test window closes." />}
         </>} />
       {own && rows.length === 0 && <Callout icon="Timer">No tests yet. Start one from Today or Test windows; its result lands here when it closes at day 28.</Callout>}
+      {/* Before anything is verified, a new group sees what its own past days say. Simulated, never counted above. */}
+      {own && !rows.some((r) => r.outcome === "verified") && <ShadowSaved />}
       <div className="cv-life">
         {[["Verified", ["verified", "limited"]], ["In testing", ["testing"]], ["Data failure", ["data"]], ["Reversed", ["reversed"]], ["Inconclusive", ["inconclusive"]], ["Directional only", ["directional"]]].map(([k, ks]) => (
           <div key={k}><span className="n">{count(ks)}</span><span className="k">{k}</span></div>
@@ -79,6 +85,7 @@ function CvProof() {
         </div>
       </section>
       <button type="button" className="cv-link cv-small" style={{ alignSelf: 'flex-start' }} onClick={() => cv.go('ledger')}>See the savings by day, week, month or year <Icon name="ArrowRight" size={13} /></button>
+      {oneRoom && <Switchback key={oneRoom} roomId={oneRoom} />}
       <Callout icon="Scale">"We couldn't tell" and "it didn't work" are different facts. Inconclusive is a failure of the test design, and says nothing about the change. No measurable effect is the most useful record there is for learning what to try next.</Callout>
     </div>
   );

@@ -5,6 +5,7 @@ import { claimStorage, clearTenantStorage, ownerOf } from '../lib/client/tenant-
 import { taskMove } from '../lib/data/task-state.js';
 import * as React from 'react';
 
+import { applyFormats, savedFormats } from '../lib/ai/brain.js';
 import { applyInputs, KIND_LABEL } from '../lib/data/apply';
 import { SEED } from '../lib/data/seed';
 import { INPUT_KINDS as KINDS } from '../lib/data/apply';
@@ -83,7 +84,8 @@ export function sanitizeSaved(saved, base = SEED) {
 /** Re-derive; if the data can't be derived, fall back to the org's base data and say so. */
 function reload() {
   try {
-    cvLoad(applyInputs(state.base, state.inputs), state.room);
+    // The kind of place a person chose ('brain.format') rides on each room's profile, as it does on the server.
+    cvLoad(applyFormats(applyInputs(state.base, state.inputs), savedFormats(state.actions)), state.room);
   } catch (err) {
     console.error('Coversight: could not apply inputs, showing the data without them', err);
     state = { ...state, inputs: {}, notice: 'Some entered data couldn’t be applied, so it’s hidden for now.' };
@@ -271,7 +273,8 @@ export const engine = {
     if (!pending.has(slot)) pending.set(slot, { confirmed: state.actions[room]?.[key], timer: null });
     const p = pending.get(slot);
     state = { ...state, actions: { ...state.actions, [room]: { ...(state.actions[room] || {}), [key]: value } } };
-    emit();
+    // The kind of place changes what the room is read as (which levers lead, which calls it gets): re-derive.
+    if (key === 'brain.format') reload(); else emit();
     if (state.mode !== 'server') { persist(); pending.delete(slot); return; }
     clearTimeout(p.timer);
     p.timer = setTimeout(() => {
@@ -283,7 +286,7 @@ export const engine = {
           const roomActs = { ...(state.actions[room] || {}) };
           if (p.confirmed === undefined) delete roomActs[key]; else roomActs[key] = p.confirmed;
           state = { ...state, saving: false, actions: { ...state.actions, [room]: roomActs }, notice: `Not saved: ${err.message}` };
-          emit();
+          if (key === 'brain.format') reload(); else emit();
         });
     }, 350);
   },

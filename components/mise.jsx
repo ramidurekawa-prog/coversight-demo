@@ -13,11 +13,33 @@ import s from './mise.module.css';
    page's agent strip and on the Pass. These are the two ways it is drawn. */
 
 /** The casebook for the room in view, from this browser's copy of the data (no logging; that stays with Consultants and the nightly pass). */
-export function roomBook(d, { own, windows, group, today, levels }) {
+export function roomBook(d, { own, windows, group, today, levels, network }) {
   const rooms = Object.fromEntries((group?.rows || []).map((r) => [r.id, r.name]));
   const seeded = Object.fromEntries(Object.entries(d.room?.autonomy || {}).map(([k, [now]]) => [k, now]));
-  return casebook(d, { windows: own ? windows || [] : undefined, rooms, today: own ? undefined : today, levels: { ...seeded, ...(levels || {}) } });
+  return casebook(d, { windows: own ? windows || [] : undefined, rooms, today: own ? undefined : today, levels: { ...seeded, ...(levels || {}) }, playbook: network?.playbook });
 }
+
+const NET = new Map();
+/**
+ * What restaurants like this one in other groups learned (GET /api/network),
+ * for a signed-in group only; the browser preview has no network. Kept per
+ * room for the visit.
+ */
+export function useNetwork(eng, roomId) {
+  const on = eng?.mode === 'server' && eng.org && !eng.org.sample;
+  const [net, setNet] = React.useState(() => (on ? NET.get(roomId) || null : null));
+  React.useEffect(() => {
+    if (!on || !roomId) return undefined;
+    if (NET.has(roomId)) { setNet(NET.get(roomId)); return undefined; }
+    let live = true;
+    fetch(`/api/network?room=${encodeURIComponent(roomId)}`, { credentials: 'same-origin' })
+      .then((x) => (x.ok ? x.json() : null)).then((b) => { if (b) NET.set(roomId, b); if (live && b) setNet(b); }).catch(() => {});
+    return () => { live = false; };
+  }, [on, roomId]);
+  return net;
+}
+/** Forget the kept network reads, after the owner changes the sharing choice. */
+export const forgetNetwork = () => NET.clear();
 
 /** One quiet line under a move: what went wrong last time, else the consultant's record. */
 export function MiseLine({ b }) {
@@ -34,6 +56,7 @@ export function MiseBrief({ b }) {
       <dt>How</dt>
       <dd><ol className={s.steps}>{b.how.map((h) => <li key={h}>{h}</li>)}</ol></dd>
       {b.aim && <><dt>Its record</dt><dd>{b.aim.text}{b.aim.claim && <> <Claim k={b.aim.claim} /></>}</dd></>}
+      {b.elsewhere && <><dt>Restaurants like yours</dt><dd>{b.elsewhere.text}</dd></>}
       {b.risks.length > 0 && <><dt>Last time</dt><dd>{b.risks.map((r) => <p key={r} className={s.warn}>{r}</p>)}</dd></>}
       <dt>Who does it</dt><dd><b>{b.who}</b>, A{b.level.n} {b.level.name}. {b.level.does}</dd>
       {b.measure && <><dt>How we’ll know</dt><dd>{b.measure}</dd></>}
