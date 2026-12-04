@@ -160,6 +160,34 @@ describe('the crew on the server', () => {
     expect(c.text).toMatch(/Nothing verified/);
   }, 90_000);
 
+  it('a copilot’s re-phrasing keeps a figure only when it is in the fact it cited (B8.2)', async () => {
+    await runAgents(db, orgId, { trigger: 'manual', now: NOW });
+    const q = 'What should we do first?';
+    const built = await ask(db, owner(), { who: 'operator', question: q });
+    // One fact per line: each room's ranked moves with their own dollars.
+    const lines = built.text.split('\n');
+    const dollars = (line: string): string[] => line.match(/\$[\d,]+/g) ?? [];
+    const oak = lines.findIndex((l) => l.startsWith('Oakland:')), other = lines.findIndex((l, i) => i !== oak && dollars(l).some((x) => !dollars(lines[oak]!).includes(x)));
+    expect(oak).toBeGreaterThanOrEqual(0);
+    expect(other).toBeGreaterThanOrEqual(0);
+    const theirs = dollars(lines[other]!).find((x) => !dollars(lines[oak]!).includes(x))!;
+    process.env.ANTHROPIC_API_KEY = 'sk-test';
+    // Another room's figure said of Oakland, cited to Oakland's fact: every number is in the facts, on the wrong room.
+    const wrong = fakeClaude({ text: `Oakland’s best move is worth about ${theirs} a week.`, used: [`f${oak + 1}`] });
+    const w = await ask(db, owner(), { who: 'operator', question: q }, wrong.f);
+    expect(w).toMatchObject({ phrased: false, text: built.text });
+    // No fact cited, or an id that is not a fact: a figure has no source.
+    for (const used of [[], undefined, ['f99'], 'f1']) expect((await ask(db, owner(), { who: 'operator', question: q }, fakeClaude({ text: `One move is worth about ${theirs} a week.`, used }).f)).phrased, JSON.stringify(used)).toBe(false);
+    // Cited to the fact that holds it, the phrasing is kept.
+    const right = fakeClaude({ text: `One move there is worth about ${theirs} a week. These are estimates until tested.`, used: [`f${other + 1}`] });
+    const r = await ask(db, owner(), { who: 'operator', question: q }, right.f);
+    expect(r).toMatchObject({ phrased: true, text: `One move there is worth about ${theirs} a week. These are estimates until tested.`, facts: built.text });
+    const body = right.calls[0]!.body;
+    expect(body.output_config.format.schema.required).toContain('used');
+    expect(body.messages[0].content).toContain(`[f${other + 1}] ${lines[other]}`);
+    expect(body.system[0].text).toMatch(/fact you list/);
+  }, 90_000);
+
   it('the nightly job runs the crew for real groups only', async () => {
     await db.update(orgs).set({ sample: false }).where(eq(orgs.id, orgId));
     const other = (await createSampleOrg(db, { ownerId: 'u1' })).id;
