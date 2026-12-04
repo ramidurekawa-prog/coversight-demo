@@ -10,20 +10,6 @@
       "file": "components/shell.jsx",
       "reads": [
         {
-          "route": "/api/health",
-          "method": "GET",
-          "via": [
-            "components/screens/live.jsx"
-          ]
-        },
-        {
-          "route": "/api/jobs",
-          "method": "GET",
-          "via": [
-            "components/screens/live.jsx"
-          ]
-        },
-        {
           "route": "/api/network",
           "method": "GET",
           "via": [
@@ -34,15 +20,7 @@
           "route": "/api/notifications",
           "method": "GET",
           "via": [
-            "components/screens/live.jsx",
             "components/shell.jsx"
-          ]
-        },
-        {
-          "route": "/api/outbox",
-          "method": "GET",
-          "via": [
-            "components/screens/live.jsx"
           ]
         },
         {
@@ -77,7 +55,6 @@
           "route": "/api/windows",
           "method": "GET",
           "via": [
-            "components/screens/live.jsx",
             "components/shell.jsx"
           ]
         }
@@ -97,13 +74,6 @@
           "method": "*",
           "via": [
             "lib/client/auth.ts authClient"
-          ]
-        },
-        {
-          "route": "/api/jobs",
-          "method": "POST",
-          "via": [
-            "components/screens/live.jsx"
           ]
         },
         {
@@ -2762,51 +2732,8 @@
         "page": null,
         "checks": []
       },
-      "reads": [
-        {
-          "route": "/api/health",
-          "method": "GET",
-          "via": [
-            "components/screens/live.jsx"
-          ]
-        },
-        {
-          "route": "/api/jobs",
-          "method": "GET",
-          "via": [
-            "components/screens/live.jsx"
-          ]
-        },
-        {
-          "route": "/api/notifications",
-          "method": "GET",
-          "via": [
-            "components/screens/live.jsx"
-          ]
-        },
-        {
-          "route": "/api/outbox",
-          "method": "GET",
-          "via": [
-            "components/screens/live.jsx"
-          ]
-        },
-        {
-          "route": "/api/windows",
-          "method": "GET",
-          "via": [
-            "components/screens/live.jsx"
-          ]
-        }
-      ],
+      "reads": [],
       "writes": [
-        {
-          "route": "/api/jobs",
-          "method": "POST",
-          "via": [
-            "components/screens/live.jsx"
-          ]
-        },
         {
           "route": "/api/windows",
           "method": "POST",
@@ -2836,8 +2763,6 @@
         "server": [
           "server/db/client.ts",
           "server/http.ts",
-          "server/jobs.ts",
-          "server/notify.ts",
           "server/proof.ts",
           "server/session.ts"
         ]
@@ -2850,12 +2775,7 @@
           "kind": "text",
           "own": true
         },
-        "error": {
-          "file": "components/screens/live.jsx",
-          "mark": "setErr(",
-          "kind": "setter",
-          "own": false
-        },
+        "error": null,
         "held": null
       },
       "tests": [],
@@ -3014,51 +2934,8 @@
         "page": null,
         "checks": []
       },
-      "reads": [
-        {
-          "route": "/api/health",
-          "method": "GET",
-          "via": [
-            "components/screens/live.jsx"
-          ]
-        },
-        {
-          "route": "/api/jobs",
-          "method": "GET",
-          "via": [
-            "components/screens/live.jsx"
-          ]
-        },
-        {
-          "route": "/api/notifications",
-          "method": "GET",
-          "via": [
-            "components/screens/live.jsx"
-          ]
-        },
-        {
-          "route": "/api/outbox",
-          "method": "GET",
-          "via": [
-            "components/screens/live.jsx"
-          ]
-        },
-        {
-          "route": "/api/windows",
-          "method": "GET",
-          "via": [
-            "components/screens/live.jsx"
-          ]
-        }
-      ],
+      "reads": [],
       "writes": [
-        {
-          "route": "/api/jobs",
-          "method": "POST",
-          "via": [
-            "components/screens/live.jsx"
-          ]
-        },
         {
           "route": "/api/windows",
           "method": "POST",
@@ -3080,8 +2957,6 @@
         "server": [
           "server/db/client.ts",
           "server/http.ts",
-          "server/jobs.ts",
-          "server/notify.ts",
           "server/proof.ts",
           "server/session.ts"
         ]
@@ -3089,12 +2964,7 @@
       "states": {
         "loading": null,
         "empty": null,
-        "error": {
-          "file": "components/screens/live.jsx",
-          "mark": "setErr(",
-          "kind": "setter",
-          "own": false
-        },
+        "error": null,
         "held": null
       },
       "tests": [],
@@ -3276,41 +3146,6 @@
           "via": [
             "components/screens/brain-ui.jsx"
           ]
-        },
-        {
-          "route": "/api/health",
-          "method": "GET",
-          "via": [
-            "components/screens/live.jsx"
-          ]
-        },
-        {
-          "route": "/api/jobs",
-          "method": "GET",
-          "via": [
-            "components/screens/live.jsx"
-          ]
-        },
-        {
-          "route": "/api/notifications",
-          "method": "GET",
-          "via": [
-            "components/screens/live.jsx"
-          ]
-        },
-        {
-          "route": "/api/outbox",
-          "method": "GET",
-          "via": [
-            "components/screens/live.jsx"
-          ]
-        },
-        {
-          "route": "/api/windows",
-          "method": "GET",
-          "via": [
-            "components/screens/live.jsx"
-          ]
         }
       ],
       "writes": [
@@ -3319,13 +3154,6 @@
           "method": "POST",
           "via": [
             "components/screens/pages/accountant.jsx"
-          ]
-        },
-        {
-          "route": "/api/jobs",
-          "method": "POST",
-          "via": [
-            "components/screens/live.jsx"
           ]
         },
         {
@@ -3375,9 +3203,6 @@
           "server/brain.ts",
           "server/db/client.ts",
           "server/http.ts",
-          "server/jobs.ts",
-          "server/notify.ts",
-          "server/proof.ts",
           "server/session.ts",
           "server/team.ts"
         ]
@@ -3820,52 +3645,8 @@
         "page": null,
         "checks": []
       },
-      "reads": [
-        {
-          "route": "/api/health",
-          "method": "GET",
-          "via": [
-            "components/screens/live.jsx"
-          ]
-        },
-        {
-          "route": "/api/jobs",
-          "method": "GET",
-          "via": [
-            "components/screens/live.jsx"
-          ]
-        },
-        {
-          "route": "/api/notifications",
-          "method": "GET",
-          "via": [
-            "components/screens/live.jsx"
-          ]
-        },
-        {
-          "route": "/api/outbox",
-          "method": "GET",
-          "via": [
-            "components/screens/live.jsx"
-          ]
-        },
-        {
-          "route": "/api/windows",
-          "method": "GET",
-          "via": [
-            "components/screens/live.jsx"
-          ]
-        }
-      ],
-      "writes": [
-        {
-          "route": "/api/jobs",
-          "method": "POST",
-          "via": [
-            "components/screens/live.jsx"
-          ]
-        }
-      ],
+      "reads": [],
+      "writes": [],
       "saved": [],
       "source": {
         "room": [
@@ -3875,24 +3656,12 @@
         "client": [
           "lib/data/model.js"
         ],
-        "server": [
-          "server/db/client.ts",
-          "server/http.ts",
-          "server/jobs.ts",
-          "server/notify.ts",
-          "server/proof.ts",
-          "server/session.ts"
-        ]
+        "server": []
       },
       "states": {
         "loading": null,
         "empty": null,
-        "error": {
-          "file": "components/screens/live.jsx",
-          "mark": "setErr(",
-          "kind": "setter",
-          "own": false
-        },
+        "error": null,
         "held": null
       },
       "tests": [],
@@ -3934,32 +3703,10 @@
       },
       "reads": [
         {
-          "route": "/api/health",
-          "method": "GET",
-          "via": [
-            "components/screens/live.jsx"
-          ]
-        },
-        {
-          "route": "/api/jobs",
-          "method": "GET",
-          "via": [
-            "components/screens/live.jsx"
-          ]
-        },
-        {
           "route": "/api/notifications",
           "method": "GET",
           "via": [
-            "components/screens/live.jsx",
             "components/screens/pages/connect.jsx"
-          ]
-        },
-        {
-          "route": "/api/outbox",
-          "method": "GET",
-          "via": [
-            "components/screens/live.jsx"
           ]
         },
         {
@@ -3994,7 +3741,6 @@
           "route": "/api/windows",
           "method": "GET",
           "via": [
-            "components/screens/live.jsx",
             "components/screens/pages/connect.jsx"
           ]
         }
@@ -4011,7 +3757,6 @@
           "route": "/api/jobs",
           "method": "POST",
           "via": [
-            "components/screens/live.jsx",
             "components/screens/pages/connect.jsx"
           ]
         },
@@ -4141,51 +3886,9 @@
           "via": [
             "components/screens/pages/data.jsx"
           ]
-        },
-        {
-          "route": "/api/health",
-          "method": "GET",
-          "via": [
-            "components/screens/live.jsx"
-          ]
-        },
-        {
-          "route": "/api/jobs",
-          "method": "GET",
-          "via": [
-            "components/screens/live.jsx"
-          ]
-        },
-        {
-          "route": "/api/notifications",
-          "method": "GET",
-          "via": [
-            "components/screens/live.jsx"
-          ]
-        },
-        {
-          "route": "/api/outbox",
-          "method": "GET",
-          "via": [
-            "components/screens/live.jsx"
-          ]
-        },
-        {
-          "route": "/api/windows",
-          "method": "GET",
-          "via": [
-            "components/screens/live.jsx"
-          ]
         }
       ],
       "writes": [
-        {
-          "route": "/api/jobs",
-          "method": "POST",
-          "via": [
-            "components/screens/live.jsx"
-          ]
-        },
         {
           "route": "/api/org/delete",
           "method": "POST",
@@ -4204,9 +3907,6 @@
         "server": [
           "server/db/client.ts",
           "server/http.ts",
-          "server/jobs.ts",
-          "server/notify.ts",
-          "server/proof.ts",
           "server/session.ts",
           "server/team.ts"
         ]
@@ -5598,6 +5298,11 @@
     },
     {
       "page": "windows",
+      "field": "states.error",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "windows",
       "field": "states.held",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
@@ -5629,6 +5334,11 @@
     {
       "page": "levers",
       "field": "states.empty",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "levers",
+      "field": "states.error",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
     {
@@ -5764,6 +5474,11 @@
     {
       "page": "sources",
       "field": "states.empty",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "sources",
+      "field": "states.error",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
     {

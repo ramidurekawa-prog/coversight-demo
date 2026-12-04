@@ -44,6 +44,8 @@ function moduleOf(file) {
   const text = rd(file);
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, /\.(jsx|tsx)$/.test(file) ? ts.ScriptKind.TSX : file.endsWith('.ts') ? ts.ScriptKind.TS : ts.ScriptKind.JS);
   const imports = new Map(); // local name -> { from, name }
+  const exported = new Map(); // a name in an `export { … }` list -> the local name it stands for, or { from, name } when handed on from another module
+  const stars = []; // `export * from` modules
   const decls = [];
   const bindingNames = (n, out) => {
     if (ts.isIdentifier(n)) out.push(n.text);
@@ -57,6 +59,16 @@ function moduleOf(file) {
       if (c.name) imports.set(c.name.text, { from, name: 'default' });
       if (c.namedBindings && ts.isNamespaceImport(c.namedBindings)) imports.set(c.namedBindings.name.text, { from, name: '*' });
       if (c.namedBindings && ts.isNamedImports(c.namedBindings)) for (const el of c.namedBindings.elements) imports.set(el.name.text, { from, name: (el.propertyName || el.name).text });
+      continue;
+    }
+    // An export list declares and runs nothing: each name is its declaration's, here (`export { a, b as c }`) or in the
+    // module it is handed on from (`export { a } from './x'`). Read as a statement of its own it would be one that
+    // always runs and uses every name in it, and any import from the file would reach all of them.
+    if (ts.isExportDeclaration(st)) {
+      const from = st.moduleSpecifier ? resolveFrom(file, st.moduleSpecifier.text) : null;
+      if (!st.exportClause) stars.push(from);
+      else if (ts.isNamedExports(st.exportClause)) for (const el of st.exportClause.elements) { const local = (el.propertyName || el.name).text; exported.set(el.name.text, st.moduleSpecifier ? { from, name: local } : local); }
+      else exported.set(st.exportClause.name.text, { from, name: '*' }); // export * as ns from
       continue;
     }
     const names = [];
@@ -76,7 +88,7 @@ function moduleOf(file) {
     // A statement that declares nothing (a call at module level) runs whenever the module is loaded.
     decls.push({ names, uses, node: st, always: names.length === 0 });
   }
-  const m = { file, text, sf, imports, decls };
+  const m = { file, text, sf, imports, exported, stars, decls };
   parsed.set(file, m);
   return m;
 }
@@ -93,8 +105,15 @@ export function reach(root) {
   const add = (file, name, why = '') => {
     if (!file || file === ENGINE || !/^(components|app)\//.test(file) || !/\.(jsx?|tsx?)$/.test(file)) return;
     const m = moduleOf(file);
+    // The name as the module declares it: an export list may give it another name, or hand it on from another module.
+    const as = name === '*' ? null : m.exported.get(name);
+    const local = typeof as === 'string' ? as : name;
+    const here = m.decls.some((d) => d.names.includes(local));
+    if (as && typeof as !== 'string') add(as.from, as.name, why); // export { a } from './x'
+    else if (as && !here && m.imports.has(local)) add(m.imports.get(local).from, m.imports.get(local).name, why); // imported, then exported in a list
+    else if (name === '*' || (!as && !here)) for (const from of m.stars) add(from, name, why); // export * from './x'
     m.decls.forEach((d, i) => {
-      if (!(name === '*' || d.always || d.names.includes(name))) return;
+      if (!(name === '*' || d.always || d.names.includes(local))) return;
       const key = `${file}#${i}`;
       if (seen.has(key)) return;
       seen.add(key);

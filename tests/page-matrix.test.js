@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, test } from 'vitest';
 import { doorFor } from '../lib/auth/gate.js';
 import { PERMISSIONS } from '../lib/auth/roles.js';
 import { CV_FOLDED, CV_NAV, CV_PAGES, CV_SETTINGS, CV_TABS, SCREEN_PAGES } from '../lib/pages.js';
-import { MATRIX_PATH, matrixProblems, readAndBuild, VERSION } from '../scripts/page-matrix.mjs';
+import { MATRIX_PATH, matrixProblems, reach, readAndBuild, VERSION } from '../scripts/page-matrix.mjs';
 
 /* The page acceptance matrix (release record B7.1). docs/release/pages.json holds one record per page; this file
  * fails when a page in lib/pages.js or a page route under app/ has no record, when a record names a page, route,
@@ -43,6 +43,34 @@ describe('page acceptance matrix', () => {
 
   test('the file says what the code says (after a change, run node scripts/page-matrix.mjs and read the diff)', () => {
     expect(fresh.onFile === fresh.text, `${MATRIX_PATH} differs from the code: run node scripts/page-matrix.mjs`).toBe(true);
+  });
+
+  test('a page that imports one name from a helper is given that name’s calls, not the whole helper’s (export { a, b } lists)', () => {
+    // components/screens/live.jsx ends in `export { …, JobsPanel, … }`. Only System draws JobsPanel, so only System
+    // calls the jobs, outbox, health and notification routes; Levers imports other names from the same file.
+    // Paths are put together here so this file is not read as a test of those pages (the matrix lists tests by the files they name).
+    const page = (id) => `components/screens/pages/${id}.jsx`;
+    const names = (root) => reach(root).filter((r) => r.file === 'components/screens/live.jsx').flatMap((r) => r.decl.names);
+    expect(names(page('system'))).toContain('JobsPanel');
+    expect(names(page('levers')).length).toBeGreaterThan(0);
+    expect(names(page('levers'))).not.toContain('JobsPanel');
+    // an export under another name (`export { plural, s as leverStyles }`, where `s` is an imported stylesheet) is
+    // followed to what it stands for: Labor imports only leverStyles, so it reaches nothing that file declares by name
+    const labour = readFileSync(page('labour'), 'utf8');
+    expect(labour).toMatch(/import \{ leverStyles as \w+ \} from '\.\.\/lever'/);
+    expect(labour).not.toMatch(/\bplural\b/);
+    expect(reach(page('labour')).filter((r) => r.file === 'components/screens/lever.jsx').flatMap((r) => r.decl.names)).toEqual([]);
+    for (const m of [matrix, fresh.built]) {
+      const calls = (id) => { const r = id === 'shared.shell' ? m.shared.shell : m.pages.find((p) => p.id === id); return [...r.reads, ...r.writes].map((c) => `${c.method} ${c.route}`); };
+      expect(calls('system')).toEqual(expect.arrayContaining(['GET /api/jobs', 'POST /api/jobs', 'GET /api/outbox', 'GET /api/health']));
+      const panel = ['GET /api/jobs', 'POST /api/jobs', 'GET /api/outbox', 'GET /api/health'];
+      for (const id of ['levers', 'windows', 'sources', 'data', 'accountant', 'shared.shell']) expect(calls(id).filter((c) => panel.includes(c)), id).toEqual([]);
+      // Connect starts a sync itself (its own POST /api/jobs) and reads none of the three
+      expect(calls('connect').filter((c) => panel.includes(c))).toEqual(['POST /api/jobs']);
+      // and nothing but System is given a call written in the helper
+      const viaHelper = [...m.pages, { id: 'shared.shell', ...m.shared.shell }].filter((r) => [...r.reads, ...r.writes].some((c) => c.via.includes('components/screens/live.jsx'))).map((r) => r.id);
+      expect(viaHelper).toEqual(['system']);
+    }
   });
 
   test('each page’s place is the one lib/pages.js gives it', () => {
