@@ -24,6 +24,7 @@ import { brainRank } from '../../lib/ai/brain.js';
 import { roomMoves } from '../../lib/ai/room-moves.js';
 import { deriveGroup, deriveRoom } from '../../lib/data/model.js';
 import { CV_PAGES } from '../../lib/pages.js';
+import { changeAction, storedAction, writeAction } from '../action-lock';
 import { ACTION_KEYS, ME, NOTES_FULL, loadActions, permissionFor, saveAction } from '../actions';
 import { loadDataset } from '../dataset';
 import { meetingReader, seenAction } from '../page/meeting';
@@ -301,12 +302,28 @@ export async function runSous(db: Db, orgId: string, { fetchImpl, now = new Date
     // The consultants' casebook: every move put forward tonight is a call, logged once with what it estimated then.
     const saved = (acts[roomId] ?? {}) as Record<string, unknown>;
     const log = (saved['sous.calls'] ?? []) as unknown[];
-    const next = recordCalls(log, roomMoves(d, saved, { windows: wins, tasks, now: now.getTime(), network: ranker ? { ranker } : null }), now.getTime());
+    const moves = roomMoves(d, saved, { windows: wins, tasks, now: now.getTime(), network: ranker ? { ranker } : null });
     // Each call is marked here, where it is logged, with whether it is about one person (the room as stored offers it and the
     // room without its people does not, or its title names someone), so a role that is not given people reads the log by the
     // mark and the model is never run for a read. Calls logged before they were marked, or by a browser today, are marked too.
-    const marked = await (views ??= await peopleView(db, orgId, '', { full: loaded })).mark(roomId, next as Call[], saved, { derived: d, ctx: { windows: wins, tasks, now: now.getTime() } });
-    if (marked !== log) await db.insert(actions).values({ orgId, roomId, key: 'sous.calls', value: marked, summary: next !== log ? `Logged ${next.length - log.length} consultant call${next.length - log.length === 1 ? '' : 's'}` : 'Marked which consultant calls are about one person', userId: null });
+    const view = (views ??= await peopleView(db, orgId, '', { full: loaded }));
+    const logged = async (from: unknown[]) => {
+      const next = recordCalls(from, moves, now.getTime()) as unknown[];
+      return { next, marked: (await view.mark(roomId, next as Call[], saved, { derived: d, ctx: { windows: wins, tasks, now: now.getTime() } })) as unknown[] };
+    };
+    // Worked out on the log this run read at its start, then written under the key's lock (server/action-lock.ts) on the
+    // log as it stands then: a call someone logged since (a plan chosen with Sous, a save from the Pass) is kept, and
+    // tonight's calls and marks are worked out again on that log. With the tasks and tests given, a mark reads nothing.
+    const first = await logged(log);
+    let added = first.next.length - log.length;
+    if (first.marked !== log) await changeAction(db, orgId, roomId, 'sous.calls', async (tx) => {
+      const cur = (await storedAction(tx, orgId, roomId, 'sous.calls'))?.value;
+      const stored = (Array.isArray(cur) ? cur : []) as unknown[];
+      const { next, marked } = JSON.stringify(stored) === JSON.stringify(log) ? first : await logged(stored);
+      const base = next === first.next ? log : stored;
+      added = next.length - base.length;
+      if (marked !== base) await writeAction(tx, { orgId, roomId, key: 'sous.calls', value: marked, summary: next !== base ? `Logged ${next.length - base.length} consultant call${next.length - base.length === 1 ? '' : 's'}` : 'Marked which consultant calls are about one person', userId: null });
+    });
     const week = d.hist?.rows?.at(-1)?.iso ?? 'now';
     const noticed = sousNoticed(d).filter((n: { tone: string }) => n.tone === 'warn');
     let told = 0;
@@ -324,7 +341,7 @@ export async function runSous(db: Db, orgId: string, { fetchImpl, now = new Date
         if (r.engine === 'ai') briefs += 1;
       }
     }
-    byRoom[roomId] = { noticed: noticed.length, told, briefs, calls: next.length - log.length, talked };
+    byRoom[roomId] = { noticed: noticed.length, told, briefs, calls: added, talked };
   }
   return { rooms: Object.keys(byRoom).length, byRoom };
 }
@@ -613,11 +630,21 @@ export async function talkSous(db: Db, v: V, raw: unknown, { fetchImpl, now = ne
         // On a full log a new call pushes the oldest out. For a role that is not given people the oldest it loses is
         // one it was given: the calls held back from it stay, all of them (lib/data/people.js keepHeld, as
         // server/actions.ts settleCalls does; a call with no mark is kept too, since nothing here reads the names).
-        const held = can(v.role, 'staff.names') ? [] : calls.filter((x) => callAbout(x, null));
-        const next = !was ? (held.length ? (keepHeld([{ ...mine, person }, ...calls.filter((x) => !held.includes(x))], held, CALLS_MAX) as Call[]) : [{ ...mine, person }, ...calls].slice(0, CALLS_MAX))
-          : same || (!can(v.role, 'staff.names') && callAbout(was, null)) ? calls
-          : calls.map((x) => (x.id === mine.id ? { ...mine, person } : x));
-        if (next !== calls) await db.insert(actions).values({ orgId: v.orgId, roomId: c.roomId, key: 'sous.calls', value: next, summary: 'Logged a conversation call', userId: null });
+        // Read, changed and written as one step under the key's lock (server/action-lock.ts), on the log as it stands
+        // then: the log read above answered who the call is about, and may be a moment old by now (the nightly job,
+        // someone else's choice). The stored call under this id is looked at again, by the same rules.
+        const moveId = log.move.id;
+        await changeAction(db, v.orgId, c.roomId, 'sous.calls', async (tx) => {
+          const cur = (await storedAction(tx, v.orgId, c.roomId, 'sous.calls'))?.value;
+          const calls = (Array.isArray(cur) ? cur : []) as Call[];
+          const was = calls.find((x) => x.id === moveId) ?? null;
+          const same = !!was && was.title === mine.title && (was.value ?? null) === (mine.value ?? null) && typeof was.person === 'boolean';
+          const held = can(v.role, 'staff.names') ? [] : calls.filter((x) => callAbout(x, null));
+          const next = !was ? (held.length ? (keepHeld([{ ...mine, person }, ...calls.filter((x) => !held.includes(x))], held, CALLS_MAX) as Call[]) : [{ ...mine, person }, ...calls].slice(0, CALLS_MAX))
+            : same || (!can(v.role, 'staff.names') && callAbout(was, null)) ? calls
+            : calls.map((x) => (x.id === mine.id ? { ...mine, person } : x));
+          if (next !== calls) await writeAction(tx, { orgId: v.orgId, roomId: c.roomId, key: 'sous.calls', value: next, summary: 'Logged a conversation call', userId: null });
+        });
       }
     }
   }

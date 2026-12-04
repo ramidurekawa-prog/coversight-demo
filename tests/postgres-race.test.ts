@@ -15,6 +15,7 @@ import { setDb, type Db } from '../server/db/client';
 import { readToastExports } from '../lib/data/toast.js';
 import { saveAction } from '../server/actions';
 import { countInWindow } from '../server/auth-store';
+import { runSous, talkSous } from '../server/ai/sous';
 import { draftInvoice, finalizeInvoice } from '../server/billing';
 import { actions, auditLog, checkpoints, events, inputHeads, inputRequests, inputs, invoices, memberships, notifications, schema, tasks, testWindows, users, verifications } from '../server/db/schema';
 import { drainEvents, type Handler } from '../server/events';
@@ -376,6 +377,45 @@ describe.skipIf(!url)('real PostgreSQL, many connections at once', () => {
       // One row and one line on the record per commit and per move.
       expect(await count(actions, and(eq(actions.orgId, orgId), eq(actions.key, 'week.plan')))).toBe(19);
       expect(await count(auditLog, and(eq(auditLog.orgId, orgId), eq(auditLog.action, 'action.week.plan')))).toBe(19);
+    }, 240_000);
+
+    // The scripted purchasing conversation (tests/converse.test.ts), up to the choices; the last line picks one.
+    const NIGHT = new Date('2026-10-28T03:15:00Z');
+    const offline = (async () => { throw new Error('offline'); }) as unknown as typeof fetch;
+    const talkIn = (group: string) => (userId: string, body: Record<string, unknown>) => talkSous(db, { orgId: group, userId, role: 'owner' as const, rooms: null }, { roomId: 'oakland', page: 'purchasing', ...body }, { now: NIGHT });
+    async function toChoices(say: (userId: string, body: Record<string, unknown>) => Promise<unknown>, userId: string) {
+      await say(userId, { text: 'How can I save money on purchasing?' });
+      await say(userId, { answer: 'free' });
+      await say(userId, { text: 'they are good, I want to keep them' });
+      await say(userId, { text: 'yes, Pacific Seafood' });
+    }
+    const callIds = async (group: string) => (((await db.select().from(actions).where(and(eq(actions.orgId, group), eq(actions.roomId, 'oakland'), eq(actions.key, 'sous.calls'))).orderBy(desc(actions.at), desc(actions.id)).limit(1))[0]?.value ?? []) as { id: string }[]).map((c) => c.id);
+
+    it('two people choose two different plans with Sous at the same moment: both calls are in the casebook', async () => {
+      for (let round = 0; round < 3; round++) {
+        const group = round ? (await createSampleOrg(db, { ownerId: people[0]! })).id : orgId;
+        const say = talkIn(group);
+        await toChoices(say, people[0]!);
+        await toChoices(say, people[1]!);
+        const res = await Promise.allSettled([say(people[0]!, { pick: 'ask-back' }), say(people[1]!, { pick: 'hold' })]);
+        expect(res.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
+        expect((await callIds(group)).sort()).toEqual(['talk:purchasing:ask-back', 'talk:purchasing:hold']);
+      }
+    }, 240_000);
+
+    it('the nightly job logs its calls while someone chooses a plan with Sous: the casebook keeps both', async () => {
+      // What the nightly job logs for Oakland when nobody else is writing.
+      await runSous(db, orgId, { fetchImpl: offline, now: NIGHT });
+      const nightly = await callIds(orgId);
+      expect(nightly.length).toBeGreaterThan(0);
+      for (let round = 0; round < 3; round++) {
+        const group = (await createSampleOrg(db, { ownerId: people[0]! })).id;
+        const say = talkIn(group);
+        await toChoices(say, people[1]!);
+        const res = await Promise.allSettled([runSous(db, group, { fetchImpl: offline, now: NIGHT }), say(people[1]!, { pick: 'ask-back' })]);
+        expect(res.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
+        expect((await callIds(group)).sort()).toEqual([...nightly, 'talk:purchasing:ask-back'].sort());
+      }
     }, 240_000);
   });
 
