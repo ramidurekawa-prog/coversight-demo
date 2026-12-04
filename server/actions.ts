@@ -29,7 +29,7 @@ import { LEVER_METRIC, dataEnd } from '../lib/data/readers.js';
 import { MAX_WEEKS, MIN_WEEKS } from '../lib/data/switchback.js';
 import { deriveRoom } from '../lib/data/model.js';
 import { MANUAL_MAX, validateEntry } from '../lib/data/industry/manual.js';
-import { callAbout, EVENT_SAYS, groupPeople, keepHeld, keepNotes, noteAbout, talkCall, talkSeen, wordsAbout } from '../lib/data/people.js';
+import { callAbout, EVENT_SAYS, groupPeople, keepHeld, keepNotes, noteAbout, queueKeep, queueMarks, queueSeen, talkCall, talkSeen, wordsAbout } from '../lib/data/people.js';
 import { parseShiftId } from '../lib/data/page/staffing.js';
 import { MEETING_LIMITS } from '../lib/data/page/meeting.js';
 import { loadDataset } from './dataset';
@@ -94,8 +94,11 @@ const layoutRole = z.object({ metrics: z.array(z.string().max(20)).max(6), widge
 export const ACTION_KEYS = {
   /** Today's layout for one person, per role they view it as: which numbers and extras show. Never changes a figure. */
   'today.layout': { scope: 'person', class: 'preference', schema: z.object({ owner: layoutRole.optional(), gm: layoutRole.optional(), floor: layoutRole.optional() }) },
-  /** Today's work queue: cards done or declined (with when, and why declined), snoozed (until which day) and assigned (to which role). Written by /api/page/today. */
-  queue: { scope: 'room', class: 'work', schema: z.object({ done: flags, refused: flags, snoozed: flags.optional(), assigned: z.record(id, z.object({ to: z.union([z.enum(['gm', 'kitchen', 'bar', 'owner']), z.string().regex(/^user:[\w-]{1,80}$/)]), at: isoDate, name: z.string().max(80).optional(), from: z.string().max(80).optional(), ack: z.object({ at: isoDate, by: z.string().max(80).optional() }).optional() })).optional(), meta: z.record(id, z.object({ reason: z.enum(['not_relevant', 'handled', 'disagree', 'not_now']).optional(), worth: z.number().min(0).max(1e7).optional() })).optional() }).refine((q) => Object.keys(q.done).length + Object.keys(q.refused).length + Object.keys(q.snoozed ?? {}).length + Object.keys(q.assigned ?? {}).length <= 300, 'too many cards') },
+  /**
+   * Today's work queue: cards done or declined (with when, and why declined), snoozed (until which day) and assigned (to which role). Written by /api/page/today.
+   * `person`: the server's mark per decided card, true when the card is about one person (lib/data/people.js queueMarks); one sent by a browser is never taken (settleQueue).
+   */
+  queue: { scope: 'room', class: 'work', schema: z.object({ done: flags, refused: flags, snoozed: flags.optional(), person: z.record(id, z.boolean()).optional(), assigned: z.record(id, z.object({ to: z.union([z.enum(['gm', 'kitchen', 'bar', 'owner']), z.string().regex(/^user:[\w-]{1,80}$/)]), at: isoDate, name: z.string().max(80).optional(), from: z.string().max(80).optional(), ack: z.object({ at: isoDate, by: z.string().max(80).optional() }).optional() })).optional(), meta: z.record(id, z.object({ reason: z.enum(['not_relevant', 'handled', 'disagree', 'not_now']).optional(), worth: z.number().min(0).max(1e7).optional() })).optional() }).refine((q) => Object.keys(q.done).length + Object.keys(q.refused).length + Object.keys(q.snoozed ?? {}).length + Object.keys(q.assigned ?? {}).length <= 300, 'too many cards') },
   /** Tonight's one labour suggestion on the Service screen. */
   service: { scope: 'room', class: 'work', schema: z.enum(['ask', 'yes', 'no']) },
   /** Approvals written back, by approval id. */
@@ -520,6 +523,11 @@ const HELD_KEYS: Record<string, (value: Any, r: Reader) => Shaped> = {
     return { seen: v && typeof v === 'object' ? { ...v, list: l.seen } : v, settle: (sent) => ({ ...sent, list: l.settle(sent?.list) }) };
   },
   'brain.switchback': (v, r) => heldList(v, (e) => (e?.title && r.says([e.title]) ? without(e, 'title') : e), 6),
+  /**
+   * Today's decisions: an entry under a card about one person (by the server's mark, or with no mark yet) is not shown, nor any mark.
+   * A save keeps every such entry as stored (queueKeep). No words are read, so no names are loaded and no model is run.
+   */
+  queue: (v) => ({ seen: queueSeen(v), settle: (sent) => queueKeep(v, sent) }),
   'kitchen.trials': (v, r) => heldList(v, (e) => (r.says([e?.title, e?.station]) ? { ...e, title: r.says([e.title]) ? TRIAL_SAYS : e.title, station: e.station && r.says([e.station]) ? null : e.station } : e), 30),
   ideas: (v, r) => heldList(v, (e) => (r.says([e?.title, e?.why]) ? undefined : e), 50),
   /**
@@ -576,7 +584,7 @@ const HELD_KEYS: Record<string, (value: Any, r: Reader) => Shaped> = {
  */
 export const KEY_PEOPLE: Record<ActionKey, readonly ['held' | 'own' | 'open', string]> = {
   'today.layout': ['open', 'The person’s own choice of which numbers and extras Today shows: ids of figures, no words.'],
-  queue: ['open', 'Card ids with dates, a reason from a fixed list, a declined card’s dollar worth and who it was handed to (a signed-in teammate or a job). No name of anyone on the team. Not yet shaped: a manager’s decision on a card about one person stays in the row under that card’s id, with its worth (release record, seventh review, not done).'],
+  queue: ['held', 'A decision on a card about one person (done, declined with its dollar worth, handed to someone) is not shown: the card is not built for a role without staff.names, and the server marks each decided card where it is saved. An entry with no mark yet is not shown either. All of them are kept on a save, and a stand-in under a held id is never stored.'],
   service: ['open', 'One of three fixed answers.'],
   approvals: ['held', 'An approval for a person (staff:<person>:…) is not shown; a staffing change whose id carries a name is not shown to a role without schedule names.'],
   meeting: ['held', 'Lines of an old meeting log typed by hand: a line that names someone is not shown, and is kept when the log is saved or cleared.'],
@@ -697,6 +705,22 @@ async function settleCalls(db: Db, v: Pick<Viewer, 'orgId' | 'role'>, roomId: st
   return keepHeld(mine, hidden, CALLS_MAX) as Call[];
 }
 
+/**
+ * Today's decisions as they will be stored, and the stored value they are settled against.
+ *  - The `person` marks are the server's: one sent with the value is dropped. A decided card keeps the mark the
+ *    stored value has for it, or takes the one the Today page just worked out with the room in hand (`marks`,
+ *    from server/page/today.ts only; never read from a request's body). A card with neither stays unmarked, which
+ *    a read holds back from a role that is not given people until the Today page marks it.
+ *  - The stored value is read with those marks too (`cur`), so what saveAction then keeps for such a role
+ *    (HELD_KEYS.queue, queueKeep) is exactly what that role was not shown. No model run here.
+ */
+async function settleQueue(db: Db, v: Pick<Viewer, 'orgId'>, roomId: string, sent: unknown, marks?: Record<string, boolean>) {
+  const [row] = await db.select({ value: actions.value }).from(actions)
+    .where(and(eq(actions.orgId, v.orgId), eq(actions.roomId, roomId), eq(actions.key, 'queue'))).orderBy(desc(actions.at), desc(actions.id)).limit(1);
+  const cur = row?.value != null ? queueMarks(row.value, row.value, marks ?? null) : null;
+  return { cur, data: queueMarks(sent, cur, marks ?? null) };
+}
+
 /** An entry a role that is not given people sent, never dated after now: a date ahead would keep it first in the list for good. */
 const notAhead = <T extends { at: string }>(x: T, now = Date.now()): T => (Date.parse(x.at) > now ? { ...x, at: new Date(now).toISOString() } : x);
 /** What a role that is not given people is told when the notes held back from it leave no room for a new one. */
@@ -798,12 +822,14 @@ async function aboutCall(db: Db, orgId: string, roomId: string, key: string, nex
 /**
  * `about`: for the server's own callers only (a conversation, which knows the call it is logging before the log
  * holds it); never read from a request's body.
+ * `server.person`: for the Today page only: which decided cards of a `queue` are about one person (settleQueue).
  */
 export async function saveAction(
   db: Db,
   v: Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>,
   { roomId, key, value, summary }: { roomId?: unknown; key?: unknown; value?: unknown; summary?: unknown },
   about?: About,
+  server?: { person?: Record<string, boolean> },
 ) {
   if (typeof key !== 'string' || !(key in ACTION_KEYS)) throw new InputError(`unknown action '${String(key)}'`);
   const spec = ACTION_KEYS[key as ActionKey];
@@ -829,10 +855,13 @@ export async function saveAction(
   if (key === 'sous.calls') (parsed as { data: unknown }).data = await settleCalls(db, v, room, parsed.data as Call[]);
   // The notebook: the notes a role was not given are kept (settleNotes).
   if (key === 'sous.notes') (parsed as { data: unknown }).data = await settleNotes(db, v, room, parsed.data as Note[]);
+  // Today's decisions: the server's own mark on each decided card, whoever saves (settleQueue).
+  const queue = key === 'queue' ? await settleQueue(db, v, room, parsed.data, server?.person) : null;
+  if (queue) (parsed as { data: unknown }).data = queue.data;
   // Any other key that carries people: what was held back from the saver's role stands as stored (HELD_KEYS).
   let reader: Reader | null = null;
   if (key in HELD_KEYS && spec.scope === 'room' && !can(v.role, 'staff.names')) {
-    const [cur] = await db.select({ value: actions.value }).from(actions).where(and(eq(actions.orgId, v.orgId), eq(actions.roomId, room), eq(actions.key, key))).orderBy(desc(actions.at), desc(actions.id)).limit(1);
+    const [cur] = queue ? [{ value: queue.cur }] : await db.select({ value: actions.value }).from(actions).where(and(eq(actions.orgId, v.orgId), eq(actions.roomId, room), eq(actions.key, key))).orderBy(desc(actions.at), desc(actions.id)).limit(1);
     // The names are read whenever the stored value or the one sent has anything to read: the reply is shaped with them too.
     reader = readerFor(v.role, wantsNames(key, cur?.value, v.role) || wantsNames(key, parsed.data, v.role) ? (await roomPeople(db, v.orgId))(room) : null);
     if (cur?.value != null) (parsed as { data: unknown }).data = HELD_KEYS[key]!(cur.value, reader).settle(parsed.data);

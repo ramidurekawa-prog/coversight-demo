@@ -73,6 +73,16 @@ export async function peopleView(db: Db, orgId: string, role: string | null | un
     people,
     /** A finding id only the room as stored builds: it is about one person. */
     finding: (roomId: string | null | undefined, id: unknown) => { const r = roomId ? of(roomId) : null; if (!r || typeof id !== 'string') return false; const ids = r.ids(); return ids.full.has(id) && !ids.seen.has(id); },
+    /**
+     * A room's cards as stored and without its people, built the same way from each (`build`: the caller's own
+     * rules, so only the people make the difference). A card id the first holds and the second does not is about
+     * one person. Null for a room the dataset does not hold. Derives each room once, like `finding`.
+     */
+    cards(roomId: string, build: (d: Any) => { id: string }[]): { full: Set<string>; seen: Set<string> } | null {
+      const r = of(roomId);
+      const set = (d: Any) => new Set<string>(build(d).map((c) => c.id));
+      return r ? { full: set(r.full()), seen: set(r.seen()) } : null;
+    },
     /** Does this say the name of someone the room (or, with no room, the group) names? */
     says: (roomId: string | null | undefined, value: unknown) => namesAnyone(value, people(roomId)),
     /**

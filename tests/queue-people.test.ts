@@ -15,8 +15,11 @@ import { beforeAll, describe, expect, it } from 'vitest';
 
 import { can } from '../lib/auth/roles.js';
 import { deriveRoom } from '../lib/data/model.js';
+import { queueHeld, queueKeep, queueMarks, queueSeen, queueUnmarked } from '../lib/data/people.js';
+import { isStaffingCardId, staffingCardId } from '../lib/data/page/staffing.js';
 import { DEFAULT_TZ, queueSummary, queueView, todayCards } from '../lib/data/page/today.js';
 import { SEED } from '../lib/data/seed.js';
+import { activity } from '../server/activity';
 import { KEY_PEOPLE, loadActions, saveAction } from '../server/actions';
 import { loadDataset } from '../server/dataset';
 import type { Db } from '../server/db/client';
@@ -205,6 +208,53 @@ describe('a row saved before decisions were marked', () => {
     expect(ids(await stored())).toEqual([ONE, OPEN].sort());
     for (const role of REDUCED) expect(ids(await given(role)), role).toEqual([OPEN]);
     expect(ids(await given('gm'))).toEqual([ONE, OPEN].sort());
+  });
+});
+
+describe('the activity feed', () => {
+  // Already so before this change (server/activity.ts holds a line whose words name someone); pinned here beside the rest.
+  it('says a decision on the one-person card with its title to a manager only', async () => {
+    const title = (await cardsFor('gm')).cards.find((c) => c.id === ONE).title as string;
+    const feed = async (role: Role) => (await activity(db, viewer(role), 200)).map((a) => a.what);
+    expect((await feed('gm')).some((line) => line.includes(title))).toBe(true);
+    for (const role of REDUCED) expect((await feed(role)).some((line) => line.includes(title)), role).toBe(false);
+  });
+});
+
+describe('the rule on its own (pure)', () => {
+  const at = '2026-12-04T10:00:00.000Z';
+  const q = { done: { a: at, b: at }, refused: { c: at }, snoozed: {}, assigned: { d: { to: 'owner', at } }, meta: { c: { reason: 'not_now', worth: 7 } }, person: { a: false, b: true, c: true } };
+
+  it('held: marked as about one person, or not marked at all; seen: the rest, with no marks', () => {
+    expect(queueUnmarked(q)).toEqual(['d']);
+    expect(queueHeld(q).sort()).toEqual(['b', 'c', 'd']);
+    expect(queueSeen(q)).toEqual({ done: { a: at }, refused: {}, snoozed: {}, assigned: {}, meta: {} });
+    // An older row with no marks of its own is read by the marks the room has now.
+    expect(queueSeen({ done: { a: at, b: at }, refused: {} }, { a: false, b: true })).toEqual({ done: { a: at }, refused: {} });
+    expect(queueSeen(null)).toBe(null);
+  });
+
+  it('keep: every held entry stands as stored with its mark; what was sent fills the rest', () => {
+    const sent = { done: { b: 'x', e: at }, refused: {}, person: { e: false } };
+    const kept = queueKeep(q, sent) as Any;
+    expect(kept.done).toEqual({ e: at, b: at });
+    expect(kept.refused).toEqual({ c: at });
+    expect(kept.assigned).toEqual({ d: { to: 'owner', at } });
+    expect(kept.meta).toEqual({ c: { reason: 'not_now', worth: 7 } });
+    expect(kept.person).toEqual({ e: false, b: true, c: true });
+    expect(queueSeen(kept)).toEqual({ done: { e: at }, refused: {}, assigned: {}, meta: {} });
+  });
+
+  it('marks: the server’s only, for decided cards only', () => {
+    const sent = { done: { a: at, z: at }, refused: {}, person: { a: true, z: false, gone: true } };
+    expect((queueMarks(sent, q, null) as Any).person).toEqual({ a: false });
+    expect((queueMarks(sent, q, { z: true }) as Any).person).toEqual({ a: false, z: true });
+    expect('person' in (queueMarks({ done: {}, refused: {}, person: { a: true } }, q, null) as Any)).toBe(false);
+  });
+
+  it('a staffing call’s id is a service on a day, never a person', () => {
+    expect(isStaffingCardId(staffingCardId('2026-12-04', 'dinner'))).toBe(true);
+    for (const id of ['ot', 'find:x', 'staff:Ana B.', 'staff:2026-12-04']) expect(isStaffingCardId(id), id).toBe(false);
   });
 });
 
