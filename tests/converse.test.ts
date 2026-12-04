@@ -102,6 +102,22 @@ describe('a conversation with the AI engine off', () => {
     expect(taps[0]!.day).toBe('2026-10-27');
   }, 60_000);
 
+  it('an accountant’s conversation writes no tap into the room’s log, and the room’s taps stand (review 2026-12-04)', async () => {
+    await db.insert(users).values({ id: 'u9', name: 'Books', email: 'books@example.com' });
+    await db.insert(memberships).values({ orgId, userId: 'u9', role: 'accountant', rooms: null });
+    await purchasingToPlan();
+    const before = await saved('oakland', 'brain.signals');
+    expect(before.length).toBeGreaterThan(0);
+    // The accountant talks the same choice through to the plan and says it is sent: nothing is refused, and no tap is written.
+    const { t5, say } = await purchasingToPlan({ orgId, userId: 'u9', role: 'accountant' as never, rooms: null });
+    expect(t5.turn.stage).toBe('plan');
+    expect((await say({ answer: 'sent' })).turn.stage).toBe('follow');
+    expect(await saved('oakland', 'brain.signals')).toEqual(before);
+    expect((await db.select().from(actions).where(and(eq(actions.orgId, orgId), eq(actions.key, 'brain.signals')))).every((r) => r.userId !== 'u9')).toBe(true);
+    // And they cannot write the log on /api/actions either: the tap log is the room's work.
+    await expect(saveAction(db, { orgId, userId: 'u9', role: 'accountant' as never, rooms: null }, { roomId: 'oakland', key: 'brain.signals', value: [] })).rejects.toMatchObject({ status: 403 });
+  }, 60_000);
+
   it('saves the plan’s email to the drafts once, keeps one row per person, and picks up with the quotes it saved', async () => {
     const { say } = await purchasingToPlan();
     const drafts = async () => (await db.select().from(outbox).where(eq(outbox.orgId, orgId))).filter((r) => r.status === 'draft');

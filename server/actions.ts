@@ -164,9 +164,11 @@ export const ACTION_KEYS = {
    * Newest first. Counts only: no dollars, no names. Read by the ranking and the "Learning from you" record; never pooled.
    * `day` is the room's own day of the tap and `src` marks a call that came from something urgent. addSignal() keeps the
    * log under SIGNALS_BYTES, so it fits the usual size limit; a tap with no summary (shown, opened) leaves no audit row.
+   * The room's work ('room.write'): the log is saved whole and orders the room's moves for everyone, so a role that
+   * writes nothing else in a room (the accountant) does not write it, from a screen or by talking (server/ai/sous.ts).
    */
   'brain.signals': {
-    scope: 'room', class: 'work', anyMember: true,
+    scope: 'room', class: 'work',
     schema: z.array(z.object({ id: z.string().min(1).max(120), topic: z.string().min(1).max(40).regex(/^[\w-]+$/), kind: z.string().min(1).max(20).regex(/^[a-z_]+$/), act: z.enum(SIGNAL_ACTS as [string, ...string[]]), at: when, day: day.optional(), src: z.enum(URGENT_SOURCES as [string, ...string[]]).optional() })).max(SIGNALS_MAX),
   },
   /** The kind of place this room is (lib/ai/record.js FORMATS), set by a person. Changes which levers lead and what the room is compared with; never a figure. */

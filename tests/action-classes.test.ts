@@ -42,7 +42,9 @@ describe('every action key is classified', () => {
   });
 
   it('only what a person tells Sous skips the class rule', () => {
-    expect(specs.filter(([, s]) => s.anyMember).map(([k]) => k).sort()).toEqual(['brain.signals', 'sous', 'sous.learn', 'sous.notes']); // brain.signals: taps on a call (shown, opened), counts only, from whoever is looking
+    // Changed on purpose (review 2026-12-04): 'brain.signals' is no longer here. The tap log orders the room's moves for
+    // everyone and is saved as a whole list, so an accountant could replace it; it now needs 'room.write' like other work.
+    expect(specs.filter(([, s]) => s.anyMember).map(([k]) => k).sort()).toEqual(['sous', 'sous.learn', 'sous.notes']);
     for (const [key, spec] of specs) expect(permissionFor(key), key).toBe(spec.anyMember ? null : CLASS_RULES[spec.class as keyof typeof CLASS_RULES].permission);
   });
 
@@ -89,6 +91,19 @@ describe('who may write each class', () => {
     await expect(save('accountant', 'service.night', { date: '2026-12-03', answer: 'yes', at: '17:00' })).rejects.toMatchObject({ status: 403 });
     await save('accountant', ...sample.finance!);
     await save('accountant', ...sample.preference!);
+  });
+
+  it('the tap log is the room’s work: an accountant cannot replace it, a floor manager still taps (review 2026-12-04)', async () => {
+    const forged = Array.from({ length: 30 }, (_, i) => ({ id: `do:plan:forged-${i}`, topic: 'labor', kind: 'other', act: 'aside', at: new Date(Date.parse(at) + i * 6e4).toISOString() }));
+    const real = [{ id: 'do:plan:ot', topic: 'labor', kind: 'other', act: 'approved', at }];
+    await save('floor', 'brain.signals', real, ['oakland']);
+    await expect(save('accountant', 'brain.signals', forged)).rejects.toMatchObject({ status: 403, message: CLASS_RULES.work.says });
+    expect(permissionFor('brain.signals')).toBe('room.write');
+    for (const role of ROLES) {
+      const rooms = can(role, 'rooms.all') ? null : ['oakland'];
+      if (can(role, 'room.write')) await expect(save(role, 'brain.signals', real, rooms), role).resolves.toMatchObject({ value: real });
+      else await expect(save(role, 'brain.signals', real, rooms), role).rejects.toMatchObject({ status: 403 });
+    }
   });
 
   it('an accountant can still tell Sous something and set a ticket aside', async () => {

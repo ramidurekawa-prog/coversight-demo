@@ -535,7 +535,9 @@ export async function talkSous(db: Db, v: V, raw: unknown, { fetchImpl, now = ne
     const sig = tapFor(log.move, log.tap, day);
     const signals = (c.saved['brain.signals'] ?? []) as unknown[];
     const nextSignals = sig ? addSignal(signals, sig, now.getTime()) : signals;
-    if (nextSignals !== signals) await saveAction(db, v as Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>, { roomId: c.roomId, key: 'brain.signals', value: nextSignals, summary: log.tap === 'approved' ? `Sous: approved: ${log.move.title}` : '' });
+    // The tap log is the room's work: a role that may not write it on /api/actions (the accountant) taps nothing by talking.
+    const taps = permissionFor('brain.signals');
+    if (nextSignals !== signals && (!taps || can(v.role, taps))) await saveAction(db, v as Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>, { roomId: c.roomId, key: 'brain.signals', value: nextSignals, summary: log.tap === 'approved' ? `Sous: approved: ${log.move.title}` : '' });
     if (log.learn) {
       const acts = ((c.saved['sous.learn'] ?? []) as { topic: string; id: string; at: string }[]);
       await saveAction(db, v as Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>, { roomId: c.roomId, key: 'sous.learn', value: [{ ...log.learn, at: now.toISOString() }, ...acts].slice(0, 100), summary: `Sous: chose ${log.move.title}` });
