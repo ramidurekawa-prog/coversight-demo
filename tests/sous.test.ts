@@ -166,6 +166,53 @@ describe('Sous with the AI engine on', () => {
     expect((await askSous(db, owner(), { roomId: 'oakland', question: 'How did last week go?' }, { fetchImpl: fakeClaude('not json').f, now: NOW })).engine).toBe('builtin');
   });
 
+  it('a re-worded headline or line that adds a claim word the built-in one does not have is not shown (B8.2)', async () => {
+    const built = await (async () => { delete process.env.ANTHROPIC_API_KEY; const s = await loadSous(db, owner(), 'oakland', { now: NOW }); process.env.ANTHROPIC_API_KEY = 'sk-test-key'; return s.brief; })();
+    expect(built.headline).toMatch(/^Oakland kept \$18,940 after food and labor/);
+    expect(built.headline).not.toMatch(/verified|saving/i);
+    expect(built.lines[0]!.text).toMatch(/\$271/);
+    expect(built.lines[0]!.text).not.toMatch(/saved/i);
+    // The opportunity line says how sure it is; a re-wording may say that again.
+    const sure = (built.lines[2]!.text.match(/\b(estimated|modeled)\b/) ?? [])[1]!;
+    expect(sure).toBeTruthy();
+    const worth = (built.lines[2]!.text.match(/\$[\d,]+/) ?? [])[0]!;
+    const c = fakeClaude((body: Record<string, any>) => {
+      const ids = [...String(body.messages[0].content.at(-1).text).matchAll(/^Line (\S+) \(/gm)].map((m) => m[1]!);
+      return {
+        // The built-in headline's own figure, claimed as something else: every figure check passes.
+        headline: 'Oakland has $18,940 a week in verified savings.', headline_used: [],
+        lines: [
+          { id: ids[0], text: 'You saved $271 less than the week before.', used: [] },
+          { id: ids[1], text: 'That sits beside the $97 a week already verified.', used: ['saved'] },
+          { id: ids[2], text: `The next move is worth about ${worth} a week, ${sure}.`, used: [] },
+        ],
+      };
+    });
+    const s = await loadSous(db, owner(), 'oakland', { fetchImpl: c.f, now: NOW });
+    expect(s.brief.headline).toBe(built.headline);
+    expect(s.brief.lines[0]!.text).toBe(built.lines[0]!.text);
+    // The other direction: a claim word that comes with its own cited record's figure, and the line's own claim word, are kept.
+    expect(s.brief.lines[1]!.text).toBe('That sits beside the $97 a week already verified.');
+    expect(s.brief.lines[2]!.text).toBe(`The next move is worth about ${worth} a week, ${sure}.`);
+    expect(s.engine).toBe('ai');
+    expect(String(c.calls[0]!.body.messages[0].content.at(-1).text)).toMatch(/does not already say/);
+  });
+
+  it('a re-worded opportunity line may not turn its estimate into savings (B8.2)', async () => {
+    const built = await (async () => { delete process.env.ANTHROPIC_API_KEY; const s = await loadSous(db, owner(), 'oakland', { now: NOW }); process.env.ANTHROPIC_API_KEY = 'sk-test-key'; return s.brief; })();
+    const worth = (built.lines[2]!.text.match(/\$[\d,]+/) ?? [])[0]!;
+    for (const text of [`You have ${worth} a week in proven savings.`, `That is ${worth} a week, guaranteed.`, `${worth} a week is booked.`]) {
+      await db.delete(snapshots).where(eq(snapshots.orgId, orgId));
+      const c = fakeClaude((body: Record<string, any>) => {
+        const ids = [...String(body.messages[0].content.at(-1).text).matchAll(/^Line (\S+) \(/gm)].map((m) => m[1]!);
+        return { headline: '', headline_used: [], lines: [{ id: ids[2], text, used: ['saved'] }] };
+      });
+      const s = await loadSous(db, owner(), 'oakland', { fetchImpl: c.f, now: NOW });
+      expect(c.calls, text).toHaveLength(1);
+      expect(s.brief.lines[2]!.text, text).toBe(built.lines[2]!.text);
+    }
+  });
+
   it('writes the brief once per change in the data, line by line through the figure check', async () => {
     const c = fakeClaude((body: Record<string, any>) => {
       const ask = String(body.messages[0].content.at(-1).text);

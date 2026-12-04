@@ -7,7 +7,7 @@
 import { and, desc, eq, inArray, like } from 'drizzle-orm';
 import { z } from 'zod';
 
-import { numbersOk, sourcedOk, sousBrief, sousCites, sousFacts, sousHash, sousNoticed, sousRole, sousSheet, sousSuggest, sousToday } from '../../lib/ai/sous.js';
+import { claimsOk, numbersOk, sourcedOk, sousBrief, sousCites, sousFacts, sousHash, sousNoticed, sousRole, sousSheet, sousSuggest, sousToday } from '../../lib/ai/sous.js';
 import { agentAnswer, agentBrief, agentFor, agentRead } from '../../lib/ai/agents.js';
 import { agentRecord, sousMoves, sousRemember } from '../../lib/ai/moves.js';
 import { addNote, rankMoves, respectNotes, sousLearned } from '../../lib/ai/learn.js';
@@ -165,7 +165,7 @@ async function writeBrief(c: Awaited<ReturnType<typeof context>>, fetchImpl?: ty
       role: 'user',
       content: [
         { type: 'text', text: records(c.facts), cache_control: { type: 'ephemeral' } },
-        { type: 'text', text: `Write this morning's brief for ${ROLE_WORD[c.role]} of ${c.brief.room}. Rewrite the headline and each line below so it reads as one colleague telling another what matters, connecting it to the reason when another record explains it. Keep each line about the same record it is about now, and return the same line ids.\n\nHeadline now: ${c.brief.headline}\n${c.brief.lines.map((l) => `Line ${l.id} (${l.label}): ${l.text}`).join('\n')}` },
+        { type: 'text', text: `Write this morning's brief for ${ROLE_WORD[c.role]} of ${c.brief.room}. Rewrite the headline and each line below so it reads as one colleague telling another what matters, connecting it to the reason when another record explains it. Keep each line about the same record it is about now, and return the same line ids. Keep what each one claims: do not call a figure verified, saved, proven, booked or certain when the line does not already say so, unless that figure comes from a record you list that says it.\n\nHeadline now: ${c.brief.headline}\n${c.brief.lines.map((l) => `Line ${l.id} (${l.label}): ${l.text}`).join('\n')}` },
       ],
     }],
   }, fetchImpl);
@@ -173,12 +173,18 @@ async function writeBrief(c: Awaited<ReturnType<typeof context>>, fetchImpl?: ty
   const sheet = sousSheet(c.facts);
   // Two checks, both needed. The floor: no figure the records don't hold at all. Then the source: each figure is in
   // the built-in words being rewritten (already made from the records) or in a record the reply cited for it.
-  const sourced = (text: string, cited: unknown, builtIn: string) => numbersOk(text, sheet) && sourcedOk(text, cited, c.facts, { also: builtIn }).ok;
+  // Then the claim: the figure checks can't see a line keep its figure and change what it says about it ("kept" into
+  // "verified savings"), so a re-wording may not add a claim word the built-in words don't have (claimsOk).
+  const sourced = (text: string, cited: unknown, builtIn: string, claim: string | null = null) => {
+    if (!numbersOk(text, sheet)) return false;
+    const src = sourcedOk(text, cited, c.facts, { also: builtIn });
+    return src.ok && claimsOk(text, builtIn, { claim, cited: src.used }).ok;
+  };
   const lines = c.brief.lines.map((l) => {
     const mine = r.data.lines?.find((x) => x.id === l.id);
     const text = mine?.text?.trim();
     // A line that fails a check keeps its built-in wording; the rest still read as written.
-    return text && text.length <= 400 && sourced(text, mine?.used, l.text) ? { ...l, text } : l;
+    return text && text.length <= 400 && sourced(text, mine?.used, l.text, l.claim) ? { ...l, text } : l;
   });
   const headline = String(r.data.headline ?? '').trim();
   return { headline: headline && headline.length <= 300 && sourced(headline, r.data.headline_used, c.brief.headline) ? headline : c.brief.headline, lines };
@@ -192,8 +198,8 @@ async function writeBrief(c: Awaited<ReturnType<typeof context>>, fetchImpl?: ty
 export async function loadSous(db: Db, v: V, roomRaw: unknown, { fetchImpl, now = new Date(), page }: { fetchImpl?: typeof fetch; now?: Date; page?: string | null } = {}) {
   const c = await context(db, v, roomRaw, now);
   const kind = `sous:${c.role}`;
-  // 'sourced': a brief kept from before the source-linked check was written under the figure match alone, so it is not reused.
-  const hash = sousHash([...c.facts, { id: 'brief', topic: '', label: '', text: JSON.stringify([c.brief.headline, c.brief.lines.map((l) => l.id), 'sourced']) }]);
+  // 'sourced', 'claims': a brief kept from before the source-linked check or the claim-word check was written without them, so it is not reused.
+  const hash = sousHash([...c.facts, { id: 'brief', topic: '', label: '', text: JSON.stringify([c.brief.headline, c.brief.lines.map((l) => l.id), 'sourced', 'claims']) }]);
   let brief: Brief = c.brief, engine: 'ai' | 'builtin' = 'builtin';
   if (aiConfigured()) {
     const [snap] = await db.select().from(snapshots).where(and(eq(snapshots.orgId, v.orgId), eq(snapshots.roomId, c.roomId), eq(snapshots.kind, kind)));

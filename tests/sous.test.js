@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { numbersOk, sourcedOk, sousAnswer, sousBrief, sousFacts, sousHash, sousNoticed, sousRelevant, sousSheet, sousSuggest, sousToday } from '../lib/ai/sous.js';
+import { claimWords, claimsOk, numbersOk, sourcedOk, sousAnswer, sousBrief, sousFacts, sousHash, sousNoticed, sousRelevant, sousSheet, sousSuggest, sousToday } from '../lib/ai/sous.js';
+import { CLAIM_SAY } from '../lib/ai/consult/contract.js';
 import { applyInputs } from '../lib/data/apply.js';
 import { deriveRoom, money } from '../lib/data/model.js';
 import { SEED } from '../lib/data/seed.js';
@@ -164,6 +165,58 @@ import { CV_PAGES } from '../lib/pages.js';
 
 // B8.2 (F18): matching numbers against the whole sheet lets a true figure be attached to the wrong
 // record. The source-linked check ties each figure to a record the reply cited.
+// B8.2 (from the review): a re-wording may keep the built-in line's figure and change what it claims
+// ("kept $18,940" into "$18,940 a week in verified savings"). The figure checks cannot see that; the claim words can.
+describe('a re-wording keeps what the built-in line claims', () => {
+  const facts = sousFacts(room('oakland'));
+  const saved = facts.find((f) => f.id === 'saved');
+  const kept = facts.find((f) => f.text.includes('$18,940'));
+  const builtIn = firstLine(kept.text);
+  function firstLine(t) { return t.split(/(?<=\.)\s/)[0]; }
+  it('the claim words are the claim strengths’ own words, not a new vocabulary', () => {
+    const words = claimWords();
+    // What the record sheet writes beside each strength, and what a stake says (lib/ai/consult/contract.js CLAIM_SAY).
+    for (const k of ['est', 'mod', 'cau', 'book', 'sim']) expect(words[k], k).toContain(CLAIM_SAY[k].split(' ')[0]);
+    for (const f of facts.filter((x) => x.claim)) expect(Object.keys(words), f.id).toContain(f.claim);
+    expect(sousSheet([saved])).toMatch(new RegExp(`; (${words.book.join('|')})\\)`));
+    expect(words.book).toEqual(expect.arrayContaining(['verified', 'bookable', 'booked', 'saved', 'savings', 'proven']));
+  });
+  it('rejects a re-wording that adds a claim word the built-in line does not have', () => {
+    expect(builtIn).toMatch(/^Oakland kept \$18,940 after food and labor/);
+    // Every figure check passes: the figure is the built-in line's own.
+    const text = 'Oakland has $18,940 a week in verified savings.';
+    expect(numbersOk(text, sousSheet(facts))).toBe(true);
+    expect(sourcedOk(text, [], facts, { also: builtIn }).ok).toBe(true);
+    expect(claimsOk(text, builtIn)).toMatchObject({ ok: false, added: ['verified', 'savings'] });
+    for (const w of ['verified', 'Verified', 'saved', 'in savings', 'proven', 'proved', 'booked', 'bookable', 'guaranteed', 'causal', 'measured', 'estimated', 'modeled', 'modelled', 'simulated']) {
+      expect(claimsOk(`Oakland’s $18,940 is ${w}.`, builtIn).ok, w).toBe(false);
+    }
+    // Citing a verified record does not lend its word to the built-in line's figure.
+    expect(claimsOk(text, builtIn, { cited: [saved] }).ok).toBe(false);
+    expect(claimsOk('Oakland kept $18,940, and $97 a week is verified.', builtIn, { cited: [saved] }).ok).toBe(false);
+    // A claim word with no figure of its own hangs on whatever came before it.
+    expect(claimsOk('Oakland kept $18,940. All of it is verified.', builtIn, { cited: [saved] }).ok).toBe(false);
+    // A record of another strength does not lend the word either.
+    expect(claimsOk('That sits beside the $97 a week already verified.', builtIn, { cited: [kept] }).ok).toBe(false);
+  });
+  it('keeps a re-wording that claims what the built-in line claims', () => {
+    expect(claimsOk('Oakland kept $18,940 last week, a little under the week before.', builtIn)).toEqual({ ok: true, added: [] });
+    // The built-in line's own claim words may be said again, in any order.
+    const plan = 'Cut one server on Tuesday dinner. It is worth about $300 a week (estimated; likely between $180 and $420).';
+    expect(claimsOk('About $300 a week, estimated, from one fewer server on Tuesday dinner.', plan).ok).toBe(true);
+    expect(claimsOk('About $300 a week in verified savings from one fewer server.', plan).ok).toBe(false);
+    expect(claimsOk(saved.text.replace('has', 'now has'), saved.text).ok).toBe(true);
+    // The line's own claim strength (its chip) allows that strength's words.
+    expect(claimsOk('You have $97 a week verified.', 'Oakland has $97 a week.', { claim: 'book' }).ok).toBe(true);
+    expect(claimsOk('You have $97 a week verified.', 'Oakland has $97 a week.', { claim: 'est' }).ok).toBe(false);
+    // Another record's claim word comes only with that record's figure, in its own sentence.
+    expect(claimsOk('That sits beside the $97 a week already verified.', builtIn, { cited: [saved] }).ok).toBe(true);
+    expect(claimsOk('Oakland kept $18,940. Another $97 a week is verified.', builtIn, { cited: [kept, saved] }).ok).toBe(true);
+    // Words that only look like one are left alone.
+    expect(claimsOk('Oakland kept $18,940, so save the date and book the team dinner.', builtIn).ok).toBe(true);
+  });
+});
+
 describe('the source-linked check on AI-written text', () => {
   const facts = sousFacts(room('oakland'));
   const sheet = sousSheet(facts);
