@@ -1,0 +1,47 @@
+// Every lane ends in the same reader. A lever figure typed in by the day
+// ("Daily sales and labor") may be a week's reading only where the room has no
+// register reading for that lever and week: it fills a week, it never replaces
+// a series or a register figure. The sample group's series do not move with
+// typed lever figures, and a real group's pay rate is never the sample's.
+import { describe, expect, it } from 'vitest';
+
+import { weeklySeries } from '../lib/data/readers.js';
+import { ownDataset, toastSummary } from './helpers/own-rooms.js';
+
+const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+const at = (d: string) => Date.parse(`${d}T00:00:00Z`);
+type Day = Record<string, unknown>;
+/** One overtime minute, $2 of voids and comps and 5-minute turns a day: nothing a register would read. */
+const day = (date: string, over: Day = {}): Day => ({ date, sales: 1000, covers: 50, labor_cost: 300, labor_hours: 15, overtime_minutes: 1, voids_comps: 2, turn_minutes: 5, ...over });
+const week = (from: string, over: Day = {}) => Array.from({ length: 7 }, (_, i) => day(iso(at(from) + i * 864e5), over));
+const METRICS = ['otMinutes', 'exceptionDollars', 'turnMinutes'] as const;
+const all = (room: unknown, own: boolean) => Object.fromEntries(METRICS.map((m) => [m, weeklySeries(room, m, { own })]));
+
+describe('a room on the register that also types days in', () => {
+  /* The register fixture: 13 weeks ending Sat Oct 24 2026; voids and comps for the last 12 of them. */
+  const onRegister = () => ownDataset({ toast: [toastSummary()] }).rooms.oakland;
+  const plus = (days: Day[]) => ownDataset({ toast: [toastSummary()], days }).rooms.oakland;
+
+  it('keeps every register reading: a typed week the register already read changes no series', () => {
+    const before = all(onRegister(), true);
+    expect(before.otMinutes).toHaveLength(13);
+    expect(before.exceptionDollars).toHaveLength(12);
+    expect(before.turnMinutes).toHaveLength(13);
+    // Sun Oct 11 to Sat Oct 17: a week the register read (240 overtime minutes, 68.9-minute turns, $455).
+    const after = all(plus(week('2026-10-11')), true);
+    expect(after).toEqual(before);
+    expect(after.otMinutes.find((p) => p.weekEnd === '2026-10-17')).toMatchObject({ value: 240 });
+    expect(after.turnMinutes.find((p) => p.weekEnd === '2026-10-17')).toMatchObject({ value: 68.9 });
+    expect(after.exceptionDollars.find((p) => p.weekEnd === '2026-10-17')).toMatchObject({ value: 455 });
+  });
+
+  it('a typed week fills only a week the register has no reading for', () => {
+    const before = all(onRegister(), true);
+    // Sun Jul 26 to Sat Aug 1: the register has overtime and turns for it, and no voids and comps.
+    expect(before.exceptionDollars.some((p) => p.weekEnd === '2026-08-01')).toBe(false);
+    const after = all(plus(week('2026-07-26')), true);
+    expect(after.otMinutes).toEqual(before.otMinutes);
+    expect(after.turnMinutes).toEqual(before.turnMinutes);
+    expect(after.exceptionDollars).toEqual([{ weekEnd: '2026-08-01', value: 14, services: 7 }, ...before.exceptionDollars]);
+  });
+});
