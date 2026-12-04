@@ -247,6 +247,34 @@ describe('a conversation with the AI engine on', () => {
     expect(b.turn.detail).not.toMatch(/Ocean Prime/);
   }, 60_000);
 
+  it('throws the model’s words away when a figure is not in a record they cited (B8.2)', async () => {
+    const ask = async (reply: Record<string, unknown>) => {
+      // A fresh conversation each time: a kept re-wording of the same turn would otherwise be read back instead of asked for.
+      await db.delete(actions).where(and(eq(actions.orgId, orgId), eq(actions.key, 'sous.thread')));
+      const c = fakeClaude(reply);
+      return { r: await talkSous(db, owner(), { roomId: 'oakland', page: 'purchasing', text: 'How can I save money on purchasing?' }, { fetchImpl: c.f, now: NOW }), c };
+    };
+    // $9,508 is what Hollis Meats got (record scan:share): every figure is in the records, on the wrong supplier.
+    const loose = await ask({ say: 'Bay Fish Co. got $9,508 of what you spent.', detail: '', ask: '' });
+    expect(JSON.stringify(loose.c.calls[0]!.body.messages)).toContain('Hollis Meats got 30% of what you spent ($9,508 on 6 items)');
+    expect(loose.r.engine).toBe('builtin');
+    expect(loose.r.turn.say).toMatch(/^Salmon fillet from Bay Fish Co\. went up 20%\./);
+    const miscited = await ask({ say: 'Bay Fish Co. got $9,508 of what you spent.', detail: '', ask: '', used: ['scan:creep'] });
+    expect(miscited.r.engine).toBe('builtin');
+    // Cited to the record that holds it, a figure from outside the turn is kept.
+    const right = 'Salmon from Bay Fish Co. went up 20%. They got $7,151 of what you spent in the last 28 days.';
+    const cited = await ask({ say: right, detail: '', ask: '', used: ['scan:share'] });
+    expect(cited.r).toMatchObject({ engine: 'ai', turn: { say: right } });
+    expect(cited.c.calls[0]!.body.output_config.format.schema.required).toContain('used');
+    // The kept reply carries its ids, so the cached re-wording is checked the same way when it is read back.
+    const entry = ((await saved('user:u1', 'sous.thread')).at(-1) as Record<string, { reword?: { reply: { used?: string[] } } }>).oakland;
+    expect(entry?.reword?.reply.used).toEqual(['scan:share']);
+    await talkSous(db, owner(), { roomId: 'oakland', reset: true }, { now: NOW });
+    const again = await talkSous(db, owner(), { roomId: 'oakland', page: 'purchasing', text: 'How can I save money on purchasing?' }, { fetchImpl: cited.c.f, now: NOW });
+    expect(cited.c.calls).toHaveLength(1);
+    expect(again.turn.say).toBe(right);
+  }, 90_000);
+
   it('lets the model read a typed reply as one of the offered answers, and only those', async () => {
     await talkSous(db, owner(), { roomId: 'oakland', text: 'How can I save money on purchasing?' }, { now: NOW, fetchImpl: fakeClaude(rewordReply({})).f });
     const reader = fakeClaude((body: Record<string, any>) => (JSON.stringify(body.output_config.format.schema).includes('"enum"') ? { answer: 'free' } : { say: '', detail: '', ask: '' }));

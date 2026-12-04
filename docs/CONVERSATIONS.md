@@ -162,7 +162,10 @@ everything saved (the quotes too), and saves and logs nothing:
      records for its area, what the person told Sous, the notebook). The rules
      (`REWORD_RULES`) hold no digits. `aiReword()` keeps a field only when
      every figure is in the room's own records, the turn's stakes or the
-     built-in turn's own words (`numbersOk`), every name is too (`namesOk`;
+     built-in turn's own words (`numbersOk`), a figure that is not in the
+     built-in turn is in a record the reply cited by id (`used` in
+     `REWORD_SCHEMA`, checked by `figuresSourced()` in `contract.js`: a true
+     figure from a record it did not cite is thrown away), every name is too (`namesOk`;
      what the person typed or pasted is never a source), it promises nothing,
      a recommendation is still named, and the options, acts and quick answers
      are unchanged. Cached by hash in the person's own `sous.thread` entry

@@ -145,14 +145,14 @@ export const ACTION_KEYS = {
    * saveTalk); maxBytes is the real worst case (a full thread, two full quotes and a re-wording per room).
    */
   'sous.thread': {
-    scope: 'person', class: 'preference', writers: [] as readonly string[], maxBytes: TALK_ROOMS * (THREAD_MAX + 2 * QUOTE_KEEP * (QUOTE_LIMITS.item + QUOTE_LIMITS.unit + QUOTE_LIMITS.vendor + 60) + 4_000),
+    scope: 'person', class: 'preference', writers: [] as readonly string[], maxBytes: TALK_ROOMS * (THREAD_MAX + 2 * QUOTE_KEEP * (QUOTE_LIMITS.item + QUOTE_LIMITS.unit + QUOTE_LIMITS.vendor + 60) + 4_000 + 12 * 124),
     schema: z.record(z.string().min(1).max(60).regex(/^[\w-]+$/), z.object({
       thread: z.object({ v: z.literal(1), area: z.string().min(1).max(40) }).passthrough().refine((t) => JSON.stringify(t).length <= THREAD_MAX, 'thread too long').nullable(),
       quotes: z.array(z.object({
         vendor: z.string().max(QUOTE_LIMITS.vendor), at: isoDate,
         rows: z.array(z.object({ item: z.string().min(1).max(QUOTE_LIMITS.item), unit: z.string().max(QUOTE_LIMITS.unit), price: z.number().positive().max(QUOTE_LIMITS.price), vendor: z.string().max(QUOTE_LIMITS.vendor) })).min(1).max(QUOTE_KEEP),
       })).max(2).optional(),
-      reword: z.object({ hash: z.string().max(80), reply: z.object({ say: z.string().max(600), detail: z.string().max(2400), ask: z.string().max(400) }) }).optional(),
+      reword: z.object({ hash: z.string().max(80), reply: z.object({ say: z.string().max(600), detail: z.string().max(2400), ask: z.string().max(400), /** The ids of the records the re-wording cited (server/ai/sous.ts rewordTurn). */ used: z.array(z.string().max(120)).max(12).optional() }) }).optional(),
       /** What the person's role was given of the room's people when this thread was written (lib/data/people.js givenOf): a role given less since does not read it back (talkHeld). */
       given: z.enum(['people', 'schedule', 'none']).optional(),
       at: isoDate,

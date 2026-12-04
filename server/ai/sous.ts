@@ -40,7 +40,7 @@ import { aiAllowance, aiConfigured, askClaude } from './claude';
 
 type V = Pick<Viewer, 'orgId' | 'role' | 'rooms'> & { userId: string | null };
 /** One room's entry in the person's 'sous.thread' (server/actions.ts). */
-type TalkEntry = { /** What the person's role was given of the room's people when the thread was written (lib/data/people.js givenOf). */ given?: 'people' | 'schedule' | 'none'; thread: Record<string, unknown> | null; quotes?: { vendor: string; at: string; rows: { item: string; unit: string; price: number; vendor: string }[] }[]; at: string; reword?: { hash: string; reply: { say: string; detail: string; ask: string } } };
+type TalkEntry = { /** What the person's role was given of the room's people when the thread was written (lib/data/people.js givenOf). */ given?: 'people' | 'schedule' | 'none'; thread: Record<string, unknown> | null; quotes?: { vendor: string; at: string; rows: { item: string; unit: string; price: number; vendor: string }[] }[]; at: string; reword?: { hash: string; reply: { say: string; detail: string; ask: string; /** The ids of the records the re-wording cited (B8.2). */ used?: string[] } } };
 type Fact = { id: string; topic: string; text: string; claim?: string; go?: string; label: string };
 type Line = { id: string; icon: string; label: string; text: string; claim: string | null; go?: string };
 type Brief = { room: string; role: string; headline: string; lines: Line[]; action: { title: string; why: string; value: string | null; claim: string | null; go: string; cta: string } | null; noticed: { id: string; topic: string; tone: string; icon: string; title: string; text: string; claim: string; go: string }[] };
@@ -422,20 +422,24 @@ type Turn = Record<string, any> & { say: string; area: string; stage: string };
  * The model re-words a turn like a warm, sharp consultant, from aiBrief() only:
  * the structured turn, the records it may use, what the person told Sous here
  * and the notebook. Its text is kept field by field only where it passes the
- * figure check against those records and the turn's stakes, names nothing the
+ * figure check against those records and the turn's stakes (a figure from outside
+ * the turn only from a record the reply cited by id), names nothing the
  * records do not, and leaves the options and acts exactly as they were.
  * Cached by hash in the person's own saved conversation ('sous.thread', person
  * scope), never in the group's snapshots: what they said is theirs alone.
  */
 type Reword = NonNullable<TalkEntry['reword']>;
+/** The most record ids kept with a cached re-wording (server/actions.ts bounds the same list). */
+const REWORD_USED = 12;
 async function rewordTurn(db: Db, v: V & { userId: string }, roomId: string, thread: unknown, turn: Turn, facts: Fact[], cache: Reword | null, fetchImpl?: typeof fetch): Promise<{ turn: Turn; cache: Reword | null }> {
-  const brief = aiBrief(thread, turn, facts) as { records: string; told: string[]; turn: unknown; corpus: string; schema: Record<string, unknown>; rules: string[] };
-  const hash = sousHash([{ id: 'talk', topic: '', label: '', text: JSON.stringify([brief.records, brief.told, brief.turn]) }]) as string;
+  const brief = aiBrief(thread, turn, facts) as { records: string; told: string[]; turn: unknown; corpus: string; sources: Fact[]; built: string; schema: Record<string, unknown>; rules: string[] };
+  // 'sourced': a re-wording kept from before the source-linked check carries no ids, so it is asked for again.
+  const hash = sousHash([{ id: 'talk', topic: '', label: '', text: JSON.stringify([brief.records, brief.told, brief.turn, 'sourced']) }]) as string;
   let reply = cache?.hash === hash ? cache.reply : null;
   let kept: Reword | null = cache;
   if (!reply) {
     if (!(await aiAllowance(db, v.orgId, 'ask'))) return { turn, cache };
-    const r = await askClaude<{ say: string; detail: string; ask: string }>({
+    const r = await askClaude<{ say: string; detail: string; ask: string; used?: string[] }>({
       system: WHO,
       schema: brief.schema,
       maxTokens: 1500,
@@ -449,7 +453,10 @@ async function rewordTurn(db: Db, v: V & { userId: string }, roomId: string, thr
     }, fetchImpl);
     await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'sous.talk', detail: { roomId, step: 'reword', area: turn.area, stage: turn.stage, engine: r.ok ? 'ai' : 'builtin' } });
     if (!r.ok) return { turn, cache };
-    reply = { say: String(r.data.say ?? '').slice(0, 600), detail: String(r.data.detail ?? '').slice(0, 2400), ask: String(r.data.ask ?? '').slice(0, 400) };
+    // Only ids of records the model was handed are kept, so what is saved with the person is bounded by the records themselves.
+    const known = new Set(brief.sources.map((f) => f.id));
+    const used = (Array.isArray(r.data.used) ? r.data.used : []).filter((x): x is string => typeof x === 'string' && known.has(x)).slice(0, REWORD_USED);
+    reply = { say: String(r.data.say ?? '').slice(0, 600), detail: String(r.data.detail ?? '').slice(0, 2400), ask: String(r.data.ask ?? '').slice(0, 400), used };
     kept = { hash, reply };
   }
   const out = aiReword(turn, reply, brief) as Turn;
