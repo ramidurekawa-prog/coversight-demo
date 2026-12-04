@@ -13,6 +13,7 @@ import {
   actions, auditLog, checkpoints, inputs, invites, invoices, memberships, notifications, orgs, outbox, roomData, rooms, sessions, snapshots, tasks, testWindows, users,
 } from './db/schema';
 import { securityEvent } from './auth-store';
+import { handOver } from './handover';
 import { MODELS_KIND } from './network';
 import { notify } from './notify';
 import { InputError } from './org';
@@ -230,6 +231,11 @@ export async function updateMember(db: Db, v: V, userId: string, input: unknown)
     const roomList = await checkRooms(tx, v.orgId, p.data.role, p.data.rooms);
     await tx.update(memberships).set({ role: p.data.role, rooms: roomList }).where(and(eq(memberships.orgId, v.orgId), eq(memberships.userId, userId)));
     await tx.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'member.updated', detail: { userId, role: p.data.role, rooms: roomList } });
+    // The rooms they had and no longer have: open work there that names them reads "no owner" (server/handover.ts).
+    if (roomList) {
+      const had = m.rooms ?? (await tx.select({ id: rooms.id }).from(rooms).where(eq(rooms.orgId, v.orgId))).map((r) => r.id);
+      await handOver(tx, { orgId: v.orgId, userId: v.userId }, userId, had.filter((r) => !roomList.includes(r)));
+    }
   });
 }
 
@@ -248,6 +254,8 @@ export async function removeMember(db: Db, v: V, userId: string) {
        identity provider does, server/scim.ts), so no open tab carries on in another group or a new sample.
        Leaving on your own keeps you signed in. */
     if (userId !== v.userId) await tx.delete(sessions).where(eq(sessions.userId, userId));
+    // Open work that names them is not left with someone who cannot act on it (server/handover.ts).
+    await handOver(tx, { orgId: v.orgId, userId: v.userId }, userId, null);
   });
   if (userId !== v.userId) await securityEvent(db, { userId, orgId: v.orgId, action: 'sessions.revoked', detail: { by: v.userId, reason: 'removed' } });
 }

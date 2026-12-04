@@ -16,6 +16,7 @@ import { groupPeople, wordsAbout } from '../../lib/data/people.js';
 import { lockAction, storedAction, writeAction } from '../action-lock';
 import { loadDataset } from '../dataset';
 import type { Db } from '../db/client';
+import { UNOWNED_WHY } from '../handover';
 import { actions, auditLog, meetingActions, meetingSessions, rooms, users } from '../db/schema';
 import { notify } from '../notify';
 import { InputError } from '../org';
@@ -482,7 +483,7 @@ export async function finalizeMeeting(db: Db, v: Who, body: { id?: unknown; vers
       if (!cur || cur.status !== 'open') continue;
       const closing = u.status === 'done' || u.status === 'cancelled';
       await tx.update(meetingActions).set({
-        ...(u.status ? { status: u.status } : {}), ...(u.owner && !standIn(u.owner, cur.owner, plain) ? { owner: u.owner } : {}), ...(u.due ? { due: u.due } : {}),
+        ...(u.status ? { status: u.status } : {}), ...(u.owner && !standIn(u.owner, cur.owner, plain) ? { owner: u.owner, ...(cur.reason === UNOWNED_WHY ? { reason: null } : {}) } : {}), ...(u.due ? { due: u.due } : {}),
         ...(closing ? { closedAt: now } : {}), updatedAt: now,
         history: event(cur.history, { at, by, event: closing ? `${u.status} (confirmed in a meeting)` : 'owner or date changed in a meeting' }),
       }).where(eq(meetingActions.id, cur.id));
@@ -537,6 +538,8 @@ export async function updateAction(db: Db, v: Who, body: { id?: unknown; patch?:
   if (patch.status || owner || patch.due || patch.reason || !patch.owner) {
     await db.update(meetingActions).set({
       ...(patch.status ? { status: patch.status, closedAt: closing ? now : null } : {}), ...(owner ? { owner } : {}), ...(patch.due ? { due: patch.due } : {}),
+      // "Its owner no longer has access" (server/handover.ts) stands until a new owner is named.
+      ...(owner && cur.reason === UNOWNED_WHY ? { reason: null } : {}),
       updatedAt: now, history: event(cur.history, { at: now.toISOString(), by, event: what || 'updated', ...(patch.reason ? { detail: patch.reason } : {}) }),
     }).where(eq(meetingActions.id, cur.id));
     await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'meeting.action', detail: { actionId: cur.id, roomId: cur.roomId, change: what } });

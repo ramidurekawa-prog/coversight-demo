@@ -1,0 +1,96 @@
+// Open work that names a person as its owner, when that person can no longer act on it (release record B4.4).
+//
+// A meeting action and an item of This Week's plan each carry an owner as a typed name (there is no owner
+// column that points at an account yet: B4.1b). When someone is taken out of the group, or loses a room, the
+// open ones in the rooms they lost that carry their account's name are not left with them and are not handed
+// to anyone by guesswork: they stay where they are, read "no owner", say why, and the people who manage the
+// group are told once per room so someone names a new owner. Nothing else about them changes: the date, the
+// status and the plan's week and revision stand, and who the owner was is kept in the action's history.
+//
+// What this does not touch: a closed action (the record of who did it), a deferred one (it has no owner),
+// tasks (a task belongs to the room, not to a person), and work whose owner is typed some other way (a first
+// name, "Kitchen lead"). When another member of the group has the same name it cannot tell whose the work is,
+// and leaves it.
+import { and, eq, inArray, ne, sql } from 'drizzle-orm';
+
+import { PLAN_KEY } from '../lib/data/page/week.js';
+import { lockAction, storedAction, writeAction } from './action-lock';
+import type { Db } from './db/client';
+import { auditLog, meetingActions, memberships, rooms, users } from './db/schema';
+import { notify } from './notify';
+
+/** Shown where an action's reason is, and on the plan item (`unowned`), until a new owner is named. */
+export const UNOWNED_WHY = 'Its owner no longer has access to this room. Name a new owner.';
+const PLAN_OPEN = ['planned', 'doing'];
+const same = (a: unknown, name: string) => typeof a === 'string' && a.trim().toLowerCase() === name;
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+type PlanValue = { week: string; items: { id: string; owner: string; status: string; unowned?: string }[] } & Record<string, unknown>;
+
+/**
+ * Run inside the transaction that takes the access away (`tx`), after it is taken. `lost`: the rooms the person
+ * can no longer act in, or null for every room of the group. `by`: who made the change (null: the group's
+ * identity provider).
+ */
+export async function releaseOwned(tx: Db, by: { orgId: string; userId: string | null }, userId: string, lost: string[] | null, now = new Date()) {
+  const [who] = await tx.select({ name: users.name, anonymous: users.isAnonymous }).from(users).where(eq(users.id, userId));
+  const name = who && !who.anonymous ? who.name.trim() : '';
+  if (!name || (lost && !lost.length)) return { rooms: {} };
+  const key = name.toLowerCase();
+  const others = await tx.select({ name: users.name }).from(memberships).innerJoin(users, eq(users.id, memberships.userId)).where(and(eq(memberships.orgId, by.orgId), ne(memberships.userId, userId)));
+  if (others.some((o) => same(o.name, key))) return { rooms: {} };
+  const roomRows = await tx.select({ id: rooms.id, loc: rooms.loc }).from(rooms).where(eq(rooms.orgId, by.orgId));
+  const roomIds = roomRows.map((r) => r.id).filter((id) => !lost || lost.includes(id)).sort();
+  if (!roomIds.length) return { rooms: {} };
+  const [actor] = by.userId ? await tx.select({ name: users.name }).from(users).where(eq(users.id, by.userId)) : [];
+  const counts: Record<string, { actions: number; plan: number }> = {};
+  const count = (roomId: string) => (counts[roomId] ??= { actions: 0, plan: 0 });
+
+  const mine = await tx.select().from(meetingActions).where(and(eq(meetingActions.orgId, by.orgId), eq(meetingActions.status, 'open'), inArray(meetingActions.roomId, roomIds), sql`lower(trim(${meetingActions.owner})) = ${key}`));
+  for (const a of mine) {
+    const history = [...((a.history as object[] | null) ?? []), { at: now.toISOString(), by: actor?.name ?? 'Coversight', event: 'owner cleared: no longer has access', detail: a.owner.trim() }].slice(-50);
+    await tx.update(meetingActions).set({ owner: '', reason: UNOWNED_WHY, history, updatedAt: now }).where(eq(meetingActions.id, a.id));
+    count(a.roomId).actions++;
+  }
+
+  // The plan is one saved value per room: read, changed and written under its key's lock (server/action-lock.ts),
+  // held to the end of this transaction. Rooms in one order, so two of these never wait on each other.
+  for (const roomId of roomIds) {
+    await lockAction(tx, by.orgId, roomId, PLAN_KEY);
+    const plan = (await storedAction(tx, by.orgId, roomId, PLAN_KEY))?.value as PlanValue | null | undefined;
+    const hit = (plan?.items ?? []).filter((i) => PLAN_OPEN.includes(i.status) && same(i.owner, key));
+    if (!plan || !hit.length) continue;
+    const value = { ...plan, items: plan.items.map((i) => (hit.includes(i) ? { ...i, owner: '', unowned: UNOWNED_WHY } : i)) };
+    const summary = `owner cleared on ${plural(hit.length, 'action', 'actions')}: their owner no longer has access`;
+    await writeAction(tx, { orgId: by.orgId, roomId, key: PLAN_KEY, value, summary, userId: by.userId });
+    await tx.insert(auditLog).values({ orgId: by.orgId, userId: by.userId, action: `action.${PLAN_KEY}`, detail: { roomId, summary } });
+    count(roomId).plan += hit.length;
+  }
+
+  for (const [roomId, n] of Object.entries(counts)) {
+    const loc = (roomRows.find((r) => r.id === roomId)?.loc ?? {}) as { name?: string; short?: string };
+    const total = n.actions + n.plan;
+    // `team.`: read by the roles that manage the group (server/notify.ts seesKind), who are given names.
+    await notify(tx, {
+      orgId: by.orgId, roomId, kind: 'team.unowned', severity: 'warn', link: n.actions ? '/meeting' : '/',
+      title: `${name} no longer has access to ${loc.name || loc.short || roomId}: ${total} ${total === 1 ? 'action needs' : 'actions need'} a new owner`,
+      body: `${[n.actions ? `${n.actions} from the weekly meeting` : '', n.plan ? `${n.plan} in this week’s plan` : ''].filter(Boolean).join(' and ')} now show${total === 1 ? 's' : ''} no owner. Nothing else about them changed.`,
+      dedupe: `team.unowned:${userId}:${roomId}:${now.getTime()}`,
+    });
+  }
+  if (Object.keys(counts).length) await tx.insert(auditLog).values({ orgId: by.orgId, userId: by.userId, action: 'member.items_unowned', detail: { userId, rooms: counts } });
+  return { rooms: counts };
+}
+
+/**
+ * releaseOwned in a transaction of its own inside the caller's (a savepoint), or alone. Taking someone's access
+ * away must never fail because of this: if it cannot be done, that is logged and the removal stands.
+ */
+export async function handOver(db: Db, by: { orgId: string; userId: string | null }, userId: string, lost: string[] | null, now = new Date()) {
+  try {
+    return await db.transaction((tx) => releaseOwned(tx as unknown as Db, by, userId, lost, now));
+  } catch (err) {
+    console.error('open work not released from a person who lost access', (err as Error)?.message);
+    return { rooms: {} };
+  }
+}
