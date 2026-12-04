@@ -4,10 +4,11 @@
 // the one signed-in person (stored under room 'user:<id>', returned only to them
 // as the ME bucket). Entries are append-only:
 // the newest per room and key is the current value.
-import { and, desc, eq, inArray, notLike, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, notLike, or } from 'drizzle-orm';
 import { z } from 'zod';
 
 import type { Db } from './db/client';
+import { changeAction, writeAction } from './action-lock';
 import { kitchenSchemas } from './page/kitchen';
 import { throughputSchemas } from './page/throughput';
 import { meetingSchemas } from './page/meeting';
@@ -861,7 +862,8 @@ export async function saveAction(
    * another save landed would write over that save's part: a manager's idea that names someone, lost to a floor
    * manager saving the same list in the same moment. One lock per room and key, held to the end of the
    * transaction; Today's queue takes the lock /api/page/today already holds (server/page/today.ts), so every
-   * writer of the queue takes turns on the same one. A group's or a person's key is never settled against what
+   * writer of the queue takes turns on the same one (server/action-lock.ts, which every other writer of the
+   * table goes through too). A group's or a person's key is never settled against what
    * is stored, and is written as before.
    */
   const write = async (db: Db) => {
@@ -889,12 +891,9 @@ export async function saveAction(
     const note = String(summary ?? '').slice(0, 400);
     // A line whose summary carries a call's title is tied to that call by id, here, before the row is written.
     const tied: Partial<About> = note && spec.scope === 'room' && TITLED_KEYS.includes(key) ? about ?? (await aboutCall(db, v.orgId, room, key, parsed.data)) : {};
-    const [row] = await db
-      .insert(actions)
-      // The row's time is the moment it is written, not the moment its transaction began (the column's default): a save
-      // that waited for a lock would otherwise look older than the save it waited for, and "newest row" would name the other.
-      .values({ orgId: v.orgId, roomId: room, key, value: parsed.data ?? null, summary: note, userId: v.userId, at: sql`clock_timestamp()` })
-      .returning({ id: actions.id, at: actions.at });
+    // The row's time is the moment it is written, not the moment its transaction began (the column's default): a save
+    // that waited for a lock would otherwise look older than the save it waited for, and "newest row" would name the other.
+    const row = await writeAction(db, { orgId: v.orgId, roomId: room, key, value: parsed.data ?? null, summary: note, userId: v.userId });
     // A tap that only says a call was shown or opened is no decision: it is kept in the log and leaves no audit row.
     if (!(key === 'brain.signals' && !note)) await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: `action.${key}`, detail: { roomId: room, summary: note, ...(tied.call ? { call: tied.call } : {}), ...(typeof tied.person === 'boolean' ? { person: tied.person } : {}) } });
     // A no to sharing takes the group's rooms out of the pool at once; a yes joins on Mise's next pass.
@@ -904,13 +903,9 @@ export async function saveAction(
     let back: unknown = parsed.data ?? null;
     if ((key === 'sous.calls' || key === 'sous.notes') && !can(v.role, 'staff.names')) back = seenValue(key, back, needsNames(key, back) ? (await roomPeople(db, v.orgId))(room) : null);
     if (reader) back = HELD_KEYS[key]!(back, reader).seen;
-    return { id: row!.id, at: row!.at.toISOString(), value: back };
+    return { id: row.id, at: row.at.toISOString(), value: back };
   };
-  const saved = spec.scope !== 'room' ? await write(outer) : await outer.transaction(async (t) => {
-    const db = t as unknown as Db;
-    await db.execute(sql`select pg_advisory_xact_lock(hashtext(${key === 'queue' ? `today:${v.orgId}:${room}` : `action:${v.orgId}:${room}:${key}`}))`);
-    return write(db);
-  });
+  const saved = spec.scope !== 'room' ? await write(outer) : await changeAction(outer, v.orgId, room, key, write);
   // Once the row is committed, so nothing kept for the room is rebuilt from the value before it.
   // Signals, the host's counts, staffing changes and the kind of place feed what is kept per room: what was kept for the room is dropped.
   if (key.startsWith('forecast.') || key.startsWith('staffing.') || key === 'fences' || key === 'brain.format') dataChanged(v.orgId, spec.scope === 'room' ? room : undefined);

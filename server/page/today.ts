@@ -11,7 +11,7 @@
 // each decided card is marked here, where the room is in hand: about one person when the room as stored builds
 // the card and the room without its people does not (`about`, below; lib/data/people.js queueMarks). Such a
 // role's page is worked out on the decisions it is given (queueSeen), and saveAction keeps the rest as stored.
-import { and, asc, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lt } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { deriveRoom } from '../../lib/data/model.js';
@@ -20,6 +20,7 @@ import { localNow } from '../../lib/data/page/service.js';
 import { queueMarks, queueSeen, queueUnmarked } from '../../lib/data/people.js';
 import { isStaffingCardId, staffingCards } from '../../lib/data/page/staffing.js';
 import { applyOp, ASSIGNEES, assigneeLabel, cardState, DECLINE, DEFAULT_TZ, localDay, OPS, queueChanges, queueHistory, queueSummary, queueView, PERSON, todayCards } from '../../lib/data/page/today.js';
+import { lockAction, storedAction, writeAction } from '../action-lock';
 import { saveAction } from '../actions';
 import { covercastFor } from './service';
 import type { Db } from '../db/client';
@@ -107,12 +108,11 @@ async function context(db: Db, v: V, room: string, now: Date) {
 async function keepMarks(db: Db, orgId: string, room: string, heal: Record<string, boolean>) {
   await db.transaction(async (tx) => {
     const t = tx as unknown as Db;
-    await t.execute(sql`select pg_advisory_xact_lock(hashtext(${`today:${orgId}:${room}`}))`);
-    const [cur] = await t.select({ value: actions.value }).from(actions)
-      .where(and(eq(actions.orgId, orgId), eq(actions.roomId, room), eq(actions.key, 'queue'))).orderBy(desc(actions.at), desc(actions.id)).limit(1);
+    await lockAction(t, orgId, room, 'queue');
+    const cur = await storedAction(t, orgId, room, 'queue');
     const q = cur?.value as QueueValue | null | undefined;
     if (!q || !(queueUnmarked(q) as string[]).some((id) => id in heal)) return;
-    await t.insert(actions).values({ orgId, roomId: room, key: 'queue', value: queueMarks(q, q, { ...heal, ...(q.person ?? {}) }), summary: '', userId: null, at: sql`clock_timestamp()` });
+    await writeAction(t, { orgId, roomId: room, key: 'queue', value: queueMarks(q, q, { ...heal, ...(q.person ?? {}) }), userId: null });
   });
 }
 
@@ -204,7 +204,7 @@ export async function actOnToday(db: Db, v: V, input: unknown, now = new Date())
   let tell: Parameters<typeof notify>[1] | null = null;
   await db.transaction(async (tx) => {
     const t = tx as unknown as Db;
-    await t.execute(sql`select pg_advisory_xact_lock(hashtext(${`today:${v.orgId}:${room}`}))`);
+    await lockAction(t, v.orgId, room, 'queue');
     const ctx = await context(t, v, room, now);
     // A card id that holds a decision marked as about one person is not this role's to decide on, even when its
     // own queue builds a card under that id: the held entry stands until someone who is given people clears it.
