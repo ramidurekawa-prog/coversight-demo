@@ -143,3 +143,20 @@ describe('a manual-only room runs a test on the figures it typed in', () => {
     expect(await db.select().from(testWindows).where(eq(testWindows.orgId, v.orgId))).toEqual([]);
   });
 });
+
+describe('the dollars on a manual room\u2019s overtime test', () => {
+  it('use the room\u2019s own hourly pay, labor cost over labor hours on the days typed in', async () => {
+    await enter(BEFORE);
+    const w = await startWindow(db, v, { roomId: R, lever: 'overtime' });
+    // $300 over 15 hours is $20 an hour; an overtime minute costs half of that over 60: 17 cents, never a typed wage.
+    expect(w.centsPerUnitWeek).toBe(Math.round(((300 / 15) * 0.5 / 60) * 100));
+  });
+
+  it('with no hours typed in there is no pay rate, so the test does not start on an assumed one', async () => {
+    await enter(BEFORE.map(({ labor_hours: _h, ...r }) => r));
+    await expect(startWindow(db, v, { roomId: R, lever: 'overtime' })).rejects.toThrow(/hourly pay/);
+    expect(await db.select().from(testWindows).where(eq(testWindows.orgId, v.orgId))).toEqual([]);
+    // A lever measured in dollars needs no pay rate.
+    expect(await startWindow(db, v, { roomId: R, lever: 'void_comp' })).toMatchObject({ centsPerUnitWeek: 100 });
+  });
+});

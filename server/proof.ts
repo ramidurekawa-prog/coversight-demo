@@ -6,7 +6,7 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
 import { leverReport } from '../lib/data/levers.js';
 import { deriveRoom } from '../lib/data/model.js';
 import { guardrailCheck, guardsFor, minServicesFor, windowState } from '../lib/data/pilot.js';
-import { LEVER_METRIC, baselineOf, controlDeltaAt, controlSeries, dataDay, dataEnd, dueCheckpoints, weeklySeries } from '../lib/data/readers.js';
+import { LEVER_METRIC, baselineOf, controlDeltaAt, controlSeries, dataDay, dataEnd, dueCheckpoints, ownWage, weeklySeries } from '../lib/data/readers.js';
 import type { Db } from './db/client';
 import { auditLog, checkpoints, orgs, testWindows } from './db/schema';
 import { loadDataset } from './dataset';
@@ -24,12 +24,16 @@ type Cp = typeof checkpoints.$inferSelect;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Room = any;
 
-function centsPerUnit(metric: string, room: Room, lever: { weekly?: number; expectedUnits?: number | null } | undefined) {
-  const wage = room.levers?.wage ?? 18;
+/**
+ * Cents a week for one unit of the metric. Overtime and server-hours are priced at the room's hourly pay: a real
+ * group's own (ownWage), and null when it has none, so its test does not start on an assumed rate. The sample keeps its seed wage.
+ */
+function centsPerUnit(metric: string, room: Room, lever: { weekly?: number; expectedUnits?: number | null } | undefined, sample: boolean) {
+  const wage: number | null = sample ? room.levers?.wage ?? 18 : ownWage(room);
   switch (metric) {
     case 'exceptionDollars': case 'dishMargin': case 'menuMargin': return 100;
-    case 'otMinutes': return Math.round(((wage * 0.5) / 60) * 100);
-    case 'idleServerHours': return Math.round((room.levers?.serverWage ?? wage) * 100);
+    case 'otMinutes': return wage == null ? null : Math.round(((wage * 0.5) / 60) * 100);
+    case 'idleServerHours': { const w = room.levers?.serverWage ?? wage; return w == null ? null : Math.round(w * 100); }
     default: {
       const w = lever?.weekly, u = lever?.expectedUnits;
       return w && u ? Math.max(1, Math.round(Math.abs(w / u) * 100)) : 100;
@@ -110,10 +114,12 @@ export async function startWindow(db: Db, v: Actor & { userId: string | null }, 
   // The comparison's baseline, frozen with the test's own (same weeks, same rule: 2 or more). None, and the result will be before/after.
   const control = controlSeries(room, spec.metric, { dish: dishKey ?? undefined, ...readOpts(sample) });
   const controlBase = control.filter((p: { weekEnd: string }) => p.weekEnd <= startedAt).length >= 2 ? baselineOf(control, startedAt) || null : null;
+  const cents = centsPerUnit(spec.metric, room, l, sample);
+  if (cents == null) throw new InputError('This test is put in dollars with this room\u2019s hourly pay, and the room has none yet. Enter labor cost and labor hours for its days on the Data page, then start the test.');
   const title = `${l?.name ?? lever}: ${spec.metric === 'dishMargin' ? room.menu.find((m: { key: string }) => m.key === dishKey).name : l?.scope ?? room.profile.short}`;
   const [row] = await db.insert(testWindows).values({
     orgId: v.orgId, roomId, lever, metric: spec.metric, dish: dishKey, title, direction: spec.direction, baseline,
-    centsPerUnitWeek: centsPerUnit(spec.metric, room, l), startedAt, guard: { avgCheckBase: check, turnBase: turn, controlBase, ...guardsFor(lever), minServices: minServicesFor(room.profile?.openDays) }, userId: v.userId,
+    centsPerUnitWeek: cents, startedAt, guard: { avgCheckBase: check, turnBase: turn, controlBase, ...guardsFor(lever), minServices: minServicesFor(room.profile?.openDays) }, userId: v.userId,
   }).returning();
   await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'window.started', detail: { id: row!.id, roomId, lever, baseline, startedAt } });
   return row!;
