@@ -29,7 +29,7 @@ import { LEVER_METRIC, dataEnd } from '../lib/data/readers.js';
 import { MAX_WEEKS, MIN_WEEKS } from '../lib/data/switchback.js';
 import { deriveRoom } from '../lib/data/model.js';
 import { MANUAL_MAX, validateEntry } from '../lib/data/industry/manual.js';
-import { callAbout, peopleOf, talkCall, talkSeen } from '../lib/data/people.js';
+import { callAbout, keepNotes, noteAbout, peopleOf, talkCall, talkSeen } from '../lib/data/people.js';
 import { loadDataset } from './dataset';
 import { peopleView, type Call } from './people-view';
 import { testWindows } from './db/schema';
@@ -124,7 +124,7 @@ export const ACTION_KEYS = {
   glmap: { scope: 'group', class: 'finance', schema: z.record(z.string().min(1).max(40), z.object({ account: z.string().trim().min(1).max(80), by: z.string().max(80), at: isoDate })) },
   /** What the room has told Sous about things it noticed: handled (checked again after two weeks) or set aside (until the numbers change). */
   sous: { scope: 'room', class: 'work', anyMember: true, schema: z.record(z.string().min(1).max(80).regex(/^[\w:.-]+$/), z.object({ at: isoDate, how: z.enum(['handled', 'dismissed']), sig: z.string().max(40), title: z.string().max(200).optional() })).refine((r) => Object.keys(r).length <= 100, 'too many') },
-  /** The room's notebook: what people told Sous to remember. Read as records in every answer. */
+  /** The room's notebook: what people told Sous to remember. Read as records in every answer. A note that names someone the room names is held back from a role without 'staff.names', and kept when such a role saves the list (settleNotes). */
   'sous.notes': { scope: 'room', class: 'room-data', anyMember: true, schema: z.array(z.object({ id: z.string().min(1).max(40).regex(/^[\w-]+$/), text: z.string().trim().min(3).max(240), at: isoDate, by: z.string().max(80).optional() })).max(50) },
   /** Suggestions this room acted on, by area, so Sous learns what gets used here. */
   'sous.learn': { scope: 'room', class: 'work', anyMember: true, schema: z.array(z.object({ topic: z.string().min(1).max(40).regex(/^[\w-]+$/), id: z.string().max(120), at: isoDate })).max(100) },
@@ -354,6 +354,8 @@ const rolesFor = (key: string): readonly string[] | null => {
 
 export type ActionKey = keyof typeof ACTION_KEYS;
 const MAX_BYTES = 20_000;
+/** The notebook's limit, as its schema has it. */
+const NOTES_MAX = 50;
 export const GROUP = '';
 /** The client's bucket for the viewer's own person-scoped keys. */
 export const ME = '@me';
@@ -385,8 +387,12 @@ export async function loadActions(db: Db, orgId: string, roomScope: string[] | n
   // sample when it was). Only a call with no mark needs the room's names, which is a dataset load and no more.
   if (role && !can(role, 'staff.names')) {
     const logged = Object.entries(out).filter(([roomId, kv]) => roomId !== ME && roomId !== GROUP && Array.isArray(kv['sous.calls']) && (kv['sous.calls'] as unknown[]).length);
-    const names = logged.some(([, kv]) => unmarked(kv['sous.calls'] as Call[])) ? await roomPeople(db, orgId) : () => null;
+    // The room's notebook is people's own words ("Iris never works Sundays"): a note that names someone the room
+    // names is held back too. Notes carry no mark, so a room with notes needs its names (the dataset, never a derive).
+    const noted = Object.entries(out).filter(([roomId, kv]) => roomId !== ME && roomId !== GROUP && Array.isArray(kv['sous.notes']) && (kv['sous.notes'] as unknown[]).length);
+    const names = noted.length || logged.some(([, kv]) => unmarked(kv['sous.calls'] as Call[])) ? await roomPeople(db, orgId) : () => null;
     for (const [roomId, kv] of logged) kv['sous.calls'] = (kv['sous.calls'] as Call[]).filter((c) => !callAbout(c, names(roomId)));
+    for (const [roomId, kv] of noted) kv['sous.notes'] = (kv['sous.notes'] as Note[]).filter((n) => !noteAbout(n, names(roomId)));
     // The person's own conversations: one written when their role was given more of the room's people than it is
     // now is not read back (lib/data/people.js talkHeld). Only one saved before conversations carried `given` needs names.
     const talks = out[ME]?.['sous.thread'] as Record<string, TalkEntry> | undefined;
@@ -399,6 +405,7 @@ export async function loadActions(db: Db, orgId: string, roomScope: string[] | n
 }
 
 type TalkEntry = { thread?: unknown; reword?: unknown; given?: string; [k: string]: unknown };
+type Note = { id: string; text: string; at: string; by?: string };
 /** Does reading this log need the room's names? Only for a call with no mark that its words decide; a conversation's is held back without them. */
 const unmarked = (log: Call[]) => log.some((c) => typeof c?.person !== 'boolean' && !talkCall(c));
 /** Who each room names, from the dataset as stored. No figure is worked out: this never derives a room. A room the dataset does not hold answers null. */
@@ -446,6 +453,19 @@ async function settleCalls(db: Db, v: Pick<Viewer, 'orgId' | 'role'>, roomId: st
   return [...mine.filter((c) => !held.has(c.id)), ...hidden].map((c, i) => ({ c, i })).sort((a, b) => Date.parse(b.c.at) - Date.parse(a.c.at) || a.i - b.i).map((x) => x.c).slice(0, CALLS_MAX);
 }
 
+/**
+ * The notebook as it will be stored when a role that is not given people saves it: the notes held back from
+ * that role (loadActions) stay in it, whatever list was sent (lib/data/people.js keepNotes). No model run.
+ */
+async function settleNotes(db: Db, v: Pick<Viewer, 'orgId' | 'role'>, roomId: string, sent: Note[]): Promise<Note[]> {
+  if (can(v.role, 'staff.names')) return sent;
+  const [row] = await db.select({ value: actions.value }).from(actions)
+    .where(and(eq(actions.orgId, v.orgId), eq(actions.roomId, roomId), eq(actions.key, 'sous.notes'))).orderBy(desc(actions.at), desc(actions.id)).limit(1);
+  const stored = (Array.isArray(row?.value) ? row!.value : []) as Note[];
+  if (!stored.length) return sent;
+  return keepNotes(sent, stored, (await roomPeople(db, v.orgId))(roomId), NOTES_MAX) as Note[];
+}
+
 export async function saveAction(
   db: Db,
   v: Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>,
@@ -473,6 +493,8 @@ export async function saveAction(
   if (key === 'autonomy') await guardAutonomy(db, v, room, parsed.data as Record<string, number>);
   // The call log: the server's own mark on each call, and the calls a role was not given kept (settleCalls).
   if (key === 'sous.calls') (parsed as { data: unknown }).data = await settleCalls(db, v, room, parsed.data as Call[]);
+  // The notebook: the notes a role was not given are kept (settleNotes).
+  if (key === 'sous.notes') (parsed as { data: unknown }).data = await settleNotes(db, v, room, parsed.data as Note[]);
   if (key === 'brain.switchback') (parsed as { data: unknown }).data = await guardSwitchback(db, v, room, parsed.data as SwitchPlan[]);
   // An approval of the month's package is bound to that month and to the totals the server has for it now.
   if (key === 'billing') (parsed as { data: unknown }).data = await stampApproval(db, v.orgId, parsed.data as PackageApproval);

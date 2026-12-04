@@ -19,7 +19,7 @@ import { QUOTE_KEEP, cleanQuoteRows, compareQuote, quoteRowsFrom } from '../../l
 import { localDay } from '../../lib/data/page/today.js';
 import { recordCalls } from '../../lib/ai/casebook.js';
 import { peopleView, type Call, type PeopleView } from '../people-view';
-import { givenOf, namesAnyone, peopleOf, talkSeen } from '../../lib/data/people.js';
+import { givenOf, namesAnyone, noteAbout, peopleOf, talkSeen } from '../../lib/data/people.js';
 import { brainRank } from '../../lib/ai/brain.js';
 import { roomMoves } from '../../lib/ai/room-moves.js';
 import { deriveGroup, deriveRoom } from '../../lib/data/model.js';
@@ -284,7 +284,7 @@ export async function runSous(db: Db, orgId: string, { fetchImpl, now = new Date
     }
     // Conversations whose plan is done: the data read again, and the person told when there is news. Never a sample group.
     const notes = (saved['sous.notes'] ?? []) as unknown[];
-    const talked = (loaded.org as { sample?: boolean }).sample ? 0 : await followTalks(db, orgId, roomId, roomView(roomId, d, notes, (role) => loadDataset(db, orgId, null, role)));
+    const talked = (loaded.org as { sample?: boolean }).sample ? 0 : await followTalks(db, orgId, roomId, roomView(roomId, d, notes, (role) => loadDataset(db, orgId, null, role), peopleOf(loaded.ds.rooms[roomId]) as string[]));
     let briefs = 0;
     if (aiConfigured()) {
       for (const role of ['owner', 'gm'] as const) {
@@ -306,8 +306,11 @@ type Loaded = NonNullable<Awaited<ReturnType<typeof loadDataset>>>;
  * (`reduced(role)`: loadDataset with the role), derived once per kind of role and only when such a person
  * has a conversation to follow up.
  */
-export function roomView(roomId: string, d: unknown, notes: unknown[], reduced: (role: string) => Promise<Loaded | null>) {
-  const facts = (room: unknown) => sousFacts(room, { noticed: sousNoticed(room), notes }) as Fact[];
+export function roomView(roomId: string, d: unknown, notes: unknown[], reduced: (role: string) => Promise<Loaded | null>, people: string[] | null = null) {
+  const facts = (room: unknown, told: unknown[] = notes) => sousFacts(room, { noticed: sousNoticed(room), notes: told }) as Fact[];
+  // The notebook as a role without people is given it (server/actions.ts loadActions): no note that names someone
+  // in `people` (peopleOf the room as stored), and none at all when the caller cannot say who the room names.
+  const seenNotes = (notes as { text?: string }[]).filter((n) => !noteAbout(n, people));
   const by = new Map<string, Promise<{ d: unknown; facts: Fact[]; notes: unknown[] } | null>>();
   return (role: string) => {
     const kind = givenOf(role) as string;
@@ -315,7 +318,7 @@ export function roomView(roomId: string, d: unknown, notes: unknown[], reduced: 
       by.set(kind, kind === 'people' ? Promise.resolve({ d, facts: facts(d), notes }) : reduced(role).then((seen) => {
         if (!seen?.ds.rooms[roomId]) return null;
         const mine = deriveRoom(seen.ds, roomId);
-        return { d: mine, facts: facts(mine), notes };
+        return { d: mine, facts: facts(mine, seenNotes), notes: seenNotes };
       }));
     }
     return by.get(kind)!;
@@ -587,7 +590,7 @@ async function talkAbout(db: Db, v: V, c: Awaited<ReturnType<typeof context>>, t
   if (!room) return true;
   if (namesAnyone([move.title], peopleOf(room) as string[])) return true;
   if (givenOf(v.role) === 'none') return false;
-  const seen = await roomView(c.roomId, c.d, notes, (role) => loadDataset(db, v.orgId, null, role))('');
+  const seen = await roomView(c.roomId, c.d, notes, (role) => loadDataset(db, v.orgId, null, role), peopleOf(room) as string[])('');
   if (!seen) return true;
   return !talkOffered(seen.d, thread, move, { ...ctx, facts: seen.facts, notes: seen.notes });
 }

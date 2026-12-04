@@ -14,7 +14,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { applyInputs } from '../lib/data/apply.js';
 import { leverReport } from '../lib/data/levers.js';
 import { deriveRoom } from '../lib/data/model.js';
-import { MIN_GROUP, givenOf, reducePeople, talkHeld, teamGroups } from '../lib/data/people.js';
+import { addNote } from '../lib/ai/learn.js';
+import { MIN_GROUP, givenOf, keepNotes, noteAbout, peopleOf, reducePeople, talkHeld, teamGroups } from '../lib/data/people.js';
 import { SEED } from '../lib/data/seed.js';
 import { readToastExports } from '../lib/data/toast.js';
 import { can } from '../lib/auth/roles.js';
@@ -22,7 +23,7 @@ import { activity } from '../server/activity';
 import { loadActions, saveAction } from '../server/actions';
 import { agentStatus, ask, runAgents } from '../server/agents/service';
 import { loadMise } from '../server/ai/mise';
-import { followTalks, loadSous, loadTalkFor, roomView, runSous, talkSous } from '../server/ai/sous';
+import { askSous, followTalks, loadSous, loadTalkFor, roomView, runSous, talkSous } from '../server/ai/sous';
 import { brainRoom, clientsFor, trainingStatus, verifiedFor } from '../server/brain';
 import type { Db } from '../server/db/client';
 import { actions, memberships, notifications, users } from '../server/db/schema';
@@ -274,6 +275,9 @@ describe('per-person data by role', () => {
   let state: Record<Role, Any>;
   let all: Record<Role, Record<string, unknown>>;
   let said: Record<Role, Record<string, unknown>>;
+  /** What the GM told Sous about one person, and about nobody. */
+  let noted = '';
+  const PATIO = 'The patio closes when it rains';
 
   beforeAll(async () => {
     state = {} as Record<Role, Any>;
@@ -282,6 +286,10 @@ describe('per-person data by role', () => {
       all[role] = await replies(viewer(role));
       state[role] = all[role].state;
     }
+    // The notebook (fourth review, finding 3): a GM tells Sous two things in Walnut Creek, as the Pass saves them
+    // (/api/actions): one about a person on the team, one about nobody. Every conversation below adds its own after them.
+    noted = `${(peopleOf((await loadDataset(db, orgId))!.ds.rooms.walnut) as string[])[0]} never works Sundays`;
+    await saveAction(db, viewer('gm'), { roomId: 'walnut', key: 'sous.notes', value: addNote(addNote([], PATIO, { by: 'GM', now: NOW.getTime() - 2000 }), noted, { by: 'GM', now: NOW.getTime() - 1000 }), summary: `Sous: remembered: ${noted}` });
     // Conversations write (a thread, a call, a tap), so they run after every reply above was read on the same data.
     said = {} as Record<Role, Record<string, unknown>>;
     for (const role of ['owner', 'admin', 'regional', 'gm', 'floor', 'accountant'] as Role[]) said[role] = await talks(viewer(role));
@@ -517,6 +525,64 @@ describe('per-person data by role', () => {
       expect(theirs.filter((c) => c.person !== false).map((c) => c.id), role).toEqual([]);
     }
   });
+
+  it('a note that names a person is held back from a floor manager and an accountant, and their saves keep it (fourth review, finding 3)', async () => {
+    const notes = (r: Any) => ((r['state actions'] as Any).walnut['sous.notes'] ?? []) as Any[];
+    const stored = async () => ((await loadActions(db, orgId)).walnut!['sous.notes'] ?? []) as Any[];
+    const first = noted.split(' ')[0]!;
+    expect(roster.some((n) => noted.startsWith(n))).toBe(true);
+    for (const role of ['owner', 'admin', 'regional', 'gm'] as Role[]) expect(notes(said[role]).map((n) => n.text), role).toEqual(expect.arrayContaining([noted, PATIO]));
+    for (const role of ['floor', 'accountant'] as Role[]) {
+      const mine = notes(said[role]).map((n) => n.text);
+      expect(mine, role).toContain(PATIO);
+      expect(mine.some((t) => t.includes(first)), role).toBe(false);
+    }
+    // Every conversation after the GM's note saved the notebook again (each answer is a note), the floor manager's and
+    // the accountant's from the list they were given: the held-back note is still stored, with theirs around it.
+    const now = await stored();
+    expect(now.map((n) => n.text)).toContain(noted);
+    const savers = (await db.select({ userId: actions.userId, roomId: actions.roomId }).from(actions).where(eq(actions.key, 'sous.notes'))).filter((r) => r.roomId === 'walnut').map((r) => r.userId);
+    expect(savers.filter((u) => u === viewer('floor').userId || u === viewer('accountant').userId).length).toBeGreaterThan(0);
+    // The list they are given is the stored one less that note, in order.
+    for (const role of ['floor', 'accountant'] as Role[]) expect(((await loadActions(db, orgId, viewer(role).rooms, viewer(role).userId, role)).walnut!['sous.notes'] as Any[]), role).toEqual(now.filter((n) => n.text !== noted));
+    // Sous answers from the notebook: a manager's answer quotes the note, theirs does not.
+    const ask = async (role: Role) => JSON.stringify(await askSous(db, viewer(role), { roomId: 'walnut', question: 'What did I tell you to remember about Sundays?' }, { fetchImpl: offline, now: NOW }));
+    expect(await ask('gm')).toContain(noted);
+    for (const role of ['floor', 'accountant'] as Role[]) {
+      const said = await ask(role);
+      expect(said, role).not.toContain(first);
+      expect(leaks(JSON.parse(said), { schedule: role === 'floor' }), role).toEqual([]);
+    }
+    // A save of the list they see, emptied or under the held note's id, cannot remove or replace it.
+    const held = now.find((n) => n.text === noted);
+    for (const role of ['floor', 'accountant'] as Role[]) {
+      await saveAction(db, viewer(role), { roomId: 'walnut', key: 'sous.notes', value: [{ ...held, text: 'Overwritten' }], summary: '' });
+      expect(await stored(), role).toEqual([held]);
+      await saveAction(db, viewer(role), { roomId: 'walnut', key: 'sous.notes', value: [], summary: 'Sous: forgot a note' });
+      expect(await stored(), role).toEqual([held]);
+    }
+    // A manager's save stands as sent: a GM can forget the note, and put the notebook back.
+    await saveAction(db, viewer('gm'), { roomId: 'walnut', key: 'sous.notes', value: [], summary: 'Sous: forgot a note' });
+    expect(await stored()).toEqual([]);
+    await saveAction(db, viewer('gm'), { roomId: 'walnut', key: 'sous.notes', value: now, summary: '' });
+    // The rule on its own: a name typed in lower case is still a name; a note about nobody is given; with no list of
+    // the room's people nothing can be told, so nothing is given.
+    const people = peopleOf((await loadDataset(db, orgId))!.ds.rooms.walnut) as string[];
+    expect(noteAbout({ text: `${first.toLowerCase()} never works sundays` }, people)).toBe(true);
+    expect(noteAbout({ text: PATIO }, people)).toBe(false);
+    expect(noteAbout({ text: PATIO }, null)).toBe(true);
+    expect(keepNotes([], now, people)).toEqual([held]);
+    expect(keepNotes(now.filter((n) => n.text !== noted), now, people)).toEqual(now);
+    // The nightly follow-up reads the notebook for one person as their role is given it.
+    const d = deriveRoom((await loadDataset(db, orgId))!.ds, 'walnut');
+    const view = roomView('walnut', d, now, (role) => loadDataset(db, orgId, null, role), people);
+    expect(JSON.stringify((await view('gm'))!.facts)).toContain(noted);
+    for (const role of ['floor', 'accountant'] as Role[]) {
+      const seen = (await view(role))!;
+      expect(JSON.stringify([seen.facts, seen.notes]), role).not.toContain(first);
+      expect(JSON.stringify(seen.notes), role).toContain(PATIO);
+    }
+  }, 120_000);
 
   it('the suggested GM bonus is one person’s pay: the owner and an admin read it, the accountant does not', () => {
     for (const role of ['owner', 'admin'] as Role[]) {
