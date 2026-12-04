@@ -17,7 +17,7 @@ import { loadActions, saveAction } from '../server/actions';
 import { askSous, runSous, talkSous } from '../server/ai/sous';
 import { loadDataset } from '../server/dataset';
 import type { Db } from '../server/db/client';
-import { actions, memberships, users } from '../server/db/schema';
+import { actions, auditLog, memberships, users } from '../server/db/schema';
 import { callAbout, groupPeople, keepHeld, namesAnyone, noteAbout, peopleOf } from '../lib/data/people.js';
 import { createSampleOrg } from '../server/org';
 import { freshDb } from './helpers/db';
@@ -258,4 +258,146 @@ describe('D: a reduced role’s save cannot push a held-back entry out of the li
     expect(keepHeld(sent, hidden, 2)).toEqual([hidden[1], hidden[0]]);
     expect(keepHeld(sent, hidden, 1)).toEqual([hidden[1], hidden[0]]);
   });
+});
+
+describe('B: the activity feed ties a choice to its call by id, never by its title', () => {
+  const talk = async (role: Role, room: string, page: string, want: string) => {
+    const say = (body: Record<string, unknown>) => talkSous(db, viewer(role), { roomId: room, page, ...body }, { fetchImpl: offline }) as Promise<Any>;
+    await say({ reset: true });
+    let t = await say({ text: page === 'controls' ? 'Who is giving away too many comps?' : 'How can I save money on purchasing?' });
+    for (let i = 0; i < 10 && t.turn.stage !== 'plan'; i++) t = await say(t.turn.stage === 'options' ? { pick: (t.turn.options.find((o: Any) => o.id === want) ?? t.turn.options[0]).id } : { answer: t.turn.ask.answers[0].id });
+    expect(t.turn.stage, `${role} ${room} ${page}`).toBe('plan');
+    return t;
+  };
+  const feed = async (role: Role) => (await activity(db, viewer(role), 400)).map((a) => a.what);
+  const WORD = /private word/;
+  const ID = 'talk:controls:talk';
+
+  it('the same choice picked again under another title is still said in plain words to a floor manager and an accountant', async () => {
+    // A GM talks comps through in Walnut Creek and picks the private word: one person's pattern, named by their job.
+    expect((await talk('gm', 'walnut', 'controls', 'talk')).turn.chosen).toBe('talk');
+    const first = (await stored('walnut', 'sous.calls')).find((c) => c.id === ID);
+    expect(first).toMatchObject({ title: expect.stringMatching(/^Have a private word with the /), person: true });
+    // What the log held when the pattern was someone else's: the same id, other words, another stake.
+    const then = { ...first, title: first.title.endsWith('bartender') ? 'Have a private word with the host' : 'Have a private word with the bartender', value: '$1', at: '2026-11-01T12:00:00.000Z' };
+    await put('walnut', 'sous.calls', (await stored('walnut', 'sous.calls')).map((c) => (c.id === ID ? then : c)));
+    // The GM picks it again: the feed line carries today's title, which the log does not hold.
+    await talk('gm', 'walnut', 'controls', 'talk');
+    for (const role of MANAGERS) expect((await feed(role)).filter((w) => w === `decided: Sous: chose ${first.title}`).length, role).toBe(2);
+    for (const role of REDUCED) {
+      const mine = await feed(role);
+      expect(mine.filter((w) => WORD.test(w)), role).toEqual([]);
+      expect(mine.filter((w) => w === 'acted on a suggestion from Sous').length, role).toBeGreaterThanOrEqual(2);
+    }
+    // The logged call is brought up to this pick: its words, its stake and its mark go together.
+    const now = (await stored('walnut', 'sous.calls')).find((c) => c.id === ID);
+    expect(now).toMatchObject({ title: first.title, value: first.value, person: true });
+    expect(Date.parse(now.at)).toBeGreaterThan(Date.parse(then.at));
+    expect((await stored('walnut', 'sous.calls')).filter((c) => c.id === ID)).toHaveLength(1);
+    for (const role of REDUCED) expect((await given(role, 'walnut', 'sous.calls')).filter((c) => c.id === ID), role).toEqual([]);
+    // The line itself says which call it is about and what the server decided, for the next read.
+    const lines = (await db.select().from(auditLog).where(eq(auditLog.action, 'action.sous.learn'))).map((r) => r.detail as Any).filter((d) => d.call === ID);
+    expect(lines.length).toBeGreaterThanOrEqual(2);
+    expect(lines.every((d) => d.person === true)).toBe(true);
+  }, 120_000);
+
+  it('a move acted on from a screen is tied by the id it saves, whatever title the screen sends', async () => {
+    const acts = await stored('walnut', 'sous.learn');
+    const taps = await stored('walnut', 'brain.signals');
+    const at = new Date().toISOString();
+    // The Pass saves the list with the move in front and its own summary. The id is a held-back call's.
+    await saveAction(db, viewer('gm'), { roomId: 'walnut', key: 'sous.learn', value: [{ topic: 'comps', id: ID, at }, ...acts], summary: 'Sous: acted on: Have a private word with the sommelier' });
+    await saveAction(db, viewer('gm'), { roomId: 'walnut', key: 'brain.signals', value: [{ id: ID, topic: 'comps', kind: 'other', act: 'approved', at }, ...taps], summary: 'Sous: approved: Have a private word with the sommelier' });
+    // A call about nobody, by its id: its words are given to everyone.
+    const open = (await stored('walnut', 'sous.calls')).find((c) => c.person === false && !/private word/.test(c.title))!;
+    await saveAction(db, viewer('gm'), { roomId: 'walnut', key: 'sous.learn', value: [{ topic: open.topic, id: open.id, at }, { topic: 'comps', id: ID, at }, ...acts], summary: `Sous: acted on: ${open.title}` });
+    // A move the log does not hold yet cannot be told: held.
+    await saveAction(db, viewer('gm'), { roomId: 'walnut', key: 'sous.learn', value: [{ topic: 'comps', id: 'do:not-logged-yet', at }, { topic: open.topic, id: open.id, at }, { topic: 'comps', id: ID, at }, ...acts], summary: 'Sous: acted on: Have a private word with the busser' });
+    // A browser cannot say which call a line is about: the body's own `about`, `call` or `person` is not read.
+    await saveAction(db, viewer('gm'), { roomId: 'walnut', key: 'sous.learn', value: [{ topic: 'comps', id: ID, at: new Date(Date.now() + 5).toISOString() }, ...acts], summary: 'Sous: acted on: Have a private word with the barback', about: { call: open.id, person: false }, call: open.id, person: false } as Any);
+    for (const role of MANAGERS) {
+      const all = await feed(role);
+      for (const who of ['sommelier', 'busser', 'barback']) expect(all, role).toContain(`decided: Sous: acted on: Have a private word with the ${who}`);
+      expect(all, role).toContain('decided: Sous: approved: Have a private word with the sommelier');
+      expect(all, role).toContain(`decided: Sous: acted on: ${open.title}`);
+    }
+    for (const role of REDUCED) {
+      const mine = await feed(role);
+      expect(mine.filter((w) => WORD.test(w)), role).toEqual([]);
+      expect(mine, role).toContain('answered a suggestion from Sous');
+      expect(mine, role).toContain(`decided: Sous: acted on: ${open.title}`);
+    }
+    // Each line is tied to the entry that save added, not to one already in the list.
+    const tied = (await db.select().from(auditLog).where(eq(auditLog.action, 'action.sous.learn'))).map((r) => r.detail as Any).filter((d) => /acted on/.test(d.summary)).map((d) => [d.summary.replace(/^.* /, ''), d.call ?? null, d.person ?? null]);
+    expect(tied).toEqual([['sommelier', ID, true], [open.title.replace(/^.* /, ''), open.id, false], ['busser', null, null], ['barback', ID, true]]);
+  }, 60_000);
+
+  it('a line written before lines were tied to a call is said in plain words; a manager reads it as written', async () => {
+    const old = [['action.sous.learn', 'Sous: chose Have a private word with the dishwasher'], ['action.brain.signals', 'Sous: set aside: Have a private word with the expo'], ['action.sous', 'Sous: set aside: One line cook’s private word is due']] as const;
+    for (const [action, summary] of old) await db.insert(auditLog).values({ orgId, userId: 'u2', action, detail: { roomId: 'walnut', summary } });
+    for (const role of MANAGERS) for (const [, summary] of old) expect(await feed(role), role).toContain(`decided: ${summary}`);
+    for (const role of REDUCED) {
+      const mine = await feed(role);
+      expect(mine.filter((w) => WORD.test(w)), role).toEqual([]);
+      expect(mine, role).toContain('answered something Sous noticed');
+    }
+  });
+
+  it('a choice about nobody keeps its words for everyone, and a floor manager’s pick does not replace a call held back from them', async () => {
+    // The GM's purchasing choice in Oakland is about a supplier.
+    await talk('gm', 'oakland', 'purchasing', 'ask-back');
+    const supplier = (await stored('oakland', 'sous.calls')).find((c) => c.id.startsWith('talk:purchasing:'))!;
+    expect(supplier).toMatchObject({ person: false });
+    for (const role of [...MANAGERS, ...REDUCED]) expect(await feed(role), role).toContain(`decided: Sous: chose ${supplier.title}`);
+    // Suppose the log held that id as a one-person call. A floor manager picking the same choice leaves it as stored.
+    const held = { ...supplier, title: 'Something about one person', value: '$9', person: true };
+    await put('oakland', 'sous.calls', (await stored('oakland', 'sous.calls')).map((c) => (c.id === supplier.id ? held : c)));
+    await talk('floor', 'oakland', 'purchasing', supplier.id.split(':')[2]);
+    expect((await stored('oakland', 'sous.calls')).find((c) => c.id === supplier.id)).toEqual(held);
+    // A GM's pick brings it up to date, mark and all.
+    await talk('gm', 'oakland', 'purchasing', supplier.id.split(':')[2]);
+    expect((await stored('oakland', 'sous.calls')).find((c) => c.id === supplier.id)).toMatchObject({ title: supplier.title, person: false });
+  }, 120_000);
+});
+
+describe('after all of it', () => {
+  const PLAIN = ['acted on a suggestion from Sous', 'answered a suggestion from Sous', 'told Sous something to remember', 'answered something Sous noticed', 'logged consultant calls'];
+
+  it('a manager’s notes, calls and feed are what is stored, in full', async () => {
+    const lines = async (role: Role) => (await activity(db, viewer(role), 400)).filter((a) => a.room && !String(a.room).startsWith('user:')).map((a) => `${a.room} ${a.who} ${a.what}`);
+    const owner = await lines('owner');
+    expect(owner.some((w) => /private word/.test(w))).toBe(true);
+    expect(owner.some((w) => w.includes(who.split(' ')[0]!))).toBe(true);
+    for (const role of MANAGERS) {
+      for (const room of ROOMS) {
+        expect(await given(role, room, 'sous.notes'), `${role} ${room}`).toEqual(await stored(room, 'sous.notes'));
+        expect(await given(role, room, 'sous.calls'), `${role} ${room}`).toEqual(await stored(room, 'sous.calls'));
+      }
+      // Every room line as written, none in the key's plain words, and the same lines for all four.
+      const mine = await lines(role);
+      expect(mine.filter((w) => PLAIN.some((p) => w.endsWith(` ${p}`))), role).toEqual([]);
+      expect(mine, role).toEqual(owner);
+    }
+    // And the roles that are not given people have as many room lines: held to plain words, never dropped.
+    expect((await lines('accountant')).length).toBe(owner.length);
+    expect((await lines('accountant')).some((w) => PLAIN.some((p) => w.endsWith(` ${p}`)))).toBe(true);
+  });
+
+  it('the nightly job after these saves leaves every call and its mark as it is', async () => {
+    const before = Object.fromEntries(await Promise.all(ROOMS.map(async (r) => [r, await stored(r, 'sous.calls')]))) as Record<string, Any[]>;
+    const notes = Object.fromEntries(await Promise.all(ROOMS.map(async (r) => [r, await stored(r, 'sous.notes')]))) as Record<string, Any[]>;
+    expect(before.walnut!.find((c) => c.id === 'talk:controls:talk')).toMatchObject({ person: true });
+    const seen = Object.fromEntries(await Promise.all(ROOMS.map(async (r) => [r, await given('floor', r, 'sous.calls')]))) as Record<string, Any[]>;
+    await runSous(db, orgId, { fetchImpl: offline });
+    for (const r of ROOMS) {
+      const after = await stored(r, 'sous.calls');
+      for (const c of before[r]!) expect(after, r).toContainEqual(c);
+      expect(after.filter((c) => typeof c.person !== 'boolean' && !c.id.startsWith('talk:')), r).toEqual([]);
+      expect(await stored(r, 'sous.notes'), r).toEqual(notes[r]);
+      // What a floor manager is given is what it was given before, with whatever the job logged tonight that is about nobody.
+      const now = await given('floor', r, 'sous.calls');
+      for (const c of seen[r]!) expect(now, r).toContainEqual(c);
+      expect(now.filter((c) => c.person === true), r).toEqual([]);
+    }
+  }, 120_000);
 });

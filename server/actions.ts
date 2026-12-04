@@ -497,10 +497,53 @@ async function settleNotes(db: Db, v: Pick<Viewer, 'orgId' | 'role'>, roomId: st
   return kept;
 }
 
+/** The saved keys whose summary carries a call's title ("Sous: chose …", "Sous: approved: …", "Sous: set aside: …"). */
+export const TITLED_KEYS: readonly string[] = ['sous.learn', 'brain.signals', 'sous'];
+/** Which call a saved decision's line is about, and whether that call is about one person: the server's answer, kept with the line. */
+export type About = { call: string; person: boolean };
+
+/**
+ * Which call is a decision's summary about? Decided where the line is written, by the call's id, never by its
+ * title (a conversation's call keeps one id, `talk:<area>:<choice>`, while its title changes with whose pattern
+ * it is). The ids are the entries this save adds to what was stored (a move acted on, a tap, a notice answered);
+ * the room's call log says whether such a call is about one person (callAbout). When no added entry is a call in
+ * the log, nothing is said (`person` is left out), and the feed holds the line's words back from a role that is
+ * not given people (server/activity.ts). Two small reads, no model run.
+ */
+async function aboutCall(db: Db, orgId: string, roomId: string, key: string, next: unknown): Promise<Partial<About>> {
+  const latest = async (k: string) => (await db.select({ value: actions.value }).from(actions)
+    .where(and(eq(actions.orgId, orgId), eq(actions.roomId, roomId), eq(actions.key, k))).orderBy(desc(actions.at), desc(actions.id)).limit(1))[0]?.value;
+  const prev = await latest(key);
+  // An entry as one string whatever order its fields come back in (a stored row's do not keep the order sent). Entries are flat.
+  const flat = (x: unknown) => (x && typeof x === 'object' ? JSON.stringify(x, Object.keys(x).sort()) : JSON.stringify(x));
+  let ids: string[];
+  if (key === 'sous') {
+    const was = (prev && typeof prev === 'object' ? prev : {}) as Record<string, unknown>;
+    // A notice's id is its call's id without the "do:" (lib/ai/casebook.js callStates).
+    ids = Object.entries((next ?? {}) as Record<string, unknown>).filter(([k, x]) => flat(was[k]) !== flat(x)).flatMap(([k]) => [k, `do:${k}`]);
+  } else {
+    const was = new Set((Array.isArray(prev) ? prev : []).map(flat));
+    ids = (Array.isArray(next) ? (next as { id?: unknown }[]) : []).filter((x) => !was.has(flat(x))).map((x) => String(x?.id ?? ''));
+  }
+  ids = [...new Set(ids.filter(Boolean))];
+  if (!ids.length) return {};
+  const calls = await latest('sous.calls');
+  const log = (Array.isArray(calls) ? calls : []) as Call[];
+  const found = log.filter((c) => ids.includes(c.id));
+  if (!found.length) return {};
+  const names = unmarked(found) ? (await roomPeople(db, orgId))(roomId) : null;
+  return { call: found[0]!.id, person: found.some((c) => callAbout(c, names)) };
+}
+
+/**
+ * `about`: for the server's own callers only (a conversation, which knows the call it is logging before the log
+ * holds it); never read from a request's body.
+ */
 export async function saveAction(
   db: Db,
   v: Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>,
   { roomId, key, value, summary }: { roomId?: unknown; key?: unknown; value?: unknown; summary?: unknown },
+  about?: About,
 ) {
   if (typeof key !== 'string' || !(key in ACTION_KEYS)) throw new InputError(`unknown action '${String(key)}'`);
   const spec = ACTION_KEYS[key as ActionKey];
@@ -530,12 +573,14 @@ export async function saveAction(
   // An approval of the month's package is bound to that month and to the totals the server has for it now.
   if (key === 'billing') (parsed as { data: unknown }).data = await stampApproval(db, v.orgId, parsed.data as PackageApproval);
   const note = String(summary ?? '').slice(0, 400);
+  // A line whose summary carries a call's title is tied to that call by id, here, before the row is written.
+  const tied: Partial<About> = note && spec.scope === 'room' && TITLED_KEYS.includes(key) ? about ?? (await aboutCall(db, v.orgId, room, key, parsed.data)) : {};
   const [row] = await db
     .insert(actions)
     .values({ orgId: v.orgId, roomId: room, key, value: parsed.data ?? null, summary: note, userId: v.userId })
     .returning({ id: actions.id, at: actions.at });
   // A tap that only says a call was shown or opened is no decision: it is kept in the log and leaves no audit row.
-  if (!(key === 'brain.signals' && !note)) await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: `action.${key}`, detail: { roomId: room, summary: note } });
+  if (!(key === 'brain.signals' && !note)) await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: `action.${key}`, detail: { roomId: room, summary: note, ...(tied.call ? { call: tied.call } : {}), ...(typeof tied.person === 'boolean' ? { person: tied.person } : {}) } });
   // A no to sharing takes the group's rooms out of the pool at once; a yes joins on Mise's next pass.
   if (key === 'network.share' && !(parsed.data as { on: boolean }).on) await withdraw(db, v.orgId);
   // Signals, the host's counts, staffing changes and the kind of place feed what is kept per room: what was kept for the room is dropped.

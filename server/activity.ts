@@ -3,6 +3,7 @@ import { and, desc, eq, inArray, like, ne, not, notLike, or, sql } from 'drizzle
 
 import type { Db } from './db/client';
 import { callAbout, groupPeople, namesAnyone, noteAbout } from '../lib/data/people.js';
+import { TITLED_KEYS } from './actions';
 import { actions, auditLog, users } from './db/schema';
 import { loadDataset } from './dataset';
 import { can, type Viewer } from './session';
@@ -40,9 +41,14 @@ const BOOKS_ACTIONS = ['action.billing', 'action.pricing', 'action.glmap', 'acti
  *  - a saved decision's summary is somebody's words or a move's title ("Sous: chose Move 4 hours off Iris’s week
  *    before Sunday", "Sous: remembered: Iris never works Sundays", "Sous: chose Have a private word with the
  *    server"). Without `staff.names` the line stays, so the feed still says that something was decided and by whom,
- *    but in the key's plain words, when its summary says the name of someone the room names or the title of a call
- *    the room's log holds back from that role (lib/data/people.js callAbout). This reads the dataset for who the
- *    rooms name and the stored call logs; it never derives a room.
+ *    but in the key's plain words, when:
+ *      - its summary says the name of someone the group names (in any room), or the names cannot be read;
+ *      - it is a line that carries a call's title (TITLED_KEYS) and was not tied, where it was written, to a call
+ *        that is about nobody (`person: false` in its detail, decided by the call's id: server/actions.ts
+ *        aboutCall, server/ai/sous.ts talkSous). The title is never matched: one choice keeps its id while its
+ *        title changes with whose pattern it is. A line written before lines were tied is said plainly;
+ *      - any other line's summary carries the title of a call the room's log holds back from that role.
+ *    This reads the dataset for who the group names and the stored call logs; it never derives a room.
  */
 export async function activity(db: Db, v: Pick<Viewer, 'orgId' | 'rooms' | 'role' | 'userId'>, limit = 40) {
   // Every filter runs in SQL, before the limit: a busy room next door, or lines hidden from this role, can't empty a reader's feed.
@@ -63,19 +69,18 @@ export async function activity(db: Db, v: Pick<Viewer, 'orgId' | 'rooms' | 'role
   const held = can(v.role, 'staff.names') ? null : await heldSummaries(db, v.orgId, rows.filter((r) => r.action.startsWith('action.') && (r.detail as { summary?: string })?.summary).map((r) => r.room));
   return rows
     .map((r) => {
-      const d = r.detail as { summary?: string };
+      const d = r.detail as { summary?: string; person?: unknown };
       const key = r.action.slice(7);
-      const plain = r.action.startsWith('action.') && d.summary && held?.(r.room, key, d.summary);
+      const plain = r.action.startsWith('action.') && d.summary && held?.(r.room, key, d.summary, d.person);
       const what = plain ? KEY_WORDS[key] ?? `decided: ${key}` : r.action.startsWith('action.') ? `decided: ${d.summary || key}` : WORDS[r.action] ?? r.action;
       return { at: r.at, who: r.who ? (r.guest ? 'You (guest)' : r.who) : 'Coversight', what, room: r.room || null };
     });
 }
 
 /**
- * For a role that is not given people: is this decision's summary about one person? Asked per line as
- * (room, key, summary). True when the summary says the name of someone the group names, in any room, as a whole word; a note's text is typed by hand, so its name is read in any capitals. True also
- * when it carries the title of a call the room's log holds back (a one-person call can name nobody), and when the
- * room's names cannot be read. Null when no line has a summary, so nothing is loaded.
+ * For a role that is not given people: is this decision's line held to plain words? Asked per line as
+ * (room, key, summary, the `person` answer kept in its detail). The rules are the three in activity()'s note.
+ * Null when no line has a summary, so nothing is loaded.
  */
 async function heldSummaries(db: Db, orgId: string, rooms: string[]) {
   if (!rooms.length) return null;
@@ -91,11 +96,15 @@ async function heldSummaries(db: Db, orgId: string, rooms: string[]) {
   const of = (room: string): string[] | null => (!room || full?.ds.rooms[room] ? everyone : null);
   const titles = new Map<string, string[]>();
   for (const l of logs) titles.set(l.roomId, (Array.isArray(l.value) ? (l.value as { title?: unknown }[]) : []).filter((c) => callAbout(c, of(l.roomId))).map((c) => String(c.title ?? '')).filter((t) => t.length >= 8));
-  return (room: string, key: string, summary: string) => {
+  return (room: string, key: string, summary: string, person?: unknown) => {
     if (room.startsWith('user:')) return false;
     const who = of(room);
     if (!who) return true;
     if (key === 'sous.notes' ? noteAbout({ text: summary }, who) : namesAnyone([summary], who)) return true;
+    // A line that carries a call's title is given its words only when it was tied, where it was written, to a call
+    // that is not about one person. One with no answer (written before lines were tied, or about a call the log
+    // did not hold then) cannot be told apart from a one-person choice by its words, so it is said plainly.
+    if (TITLED_KEYS.includes(key)) return person !== false;
     return (titles.get(room) ?? []).some((t) => summary.includes(t));
   };
 }

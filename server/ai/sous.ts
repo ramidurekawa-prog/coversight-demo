@@ -17,9 +17,9 @@ import { turnCorpus, validateTurn } from '../../lib/ai/consult/contract.js';
 import { addSignal, tapFor } from '../../lib/ai/signals.js';
 import { QUOTE_KEEP, cleanQuoteRows, compareQuote, quoteRowsFrom } from '../../lib/data/purchasing-scan.js';
 import { localDay } from '../../lib/data/page/today.js';
-import { recordCalls } from '../../lib/ai/casebook.js';
+import { CALLS_MAX, recordCalls } from '../../lib/ai/casebook.js';
 import { peopleView, type Call, type PeopleView } from '../people-view';
-import { givenOf, groupPeople, namesAnyone, noteAbout, talkSeen } from '../../lib/data/people.js';
+import { callAbout, givenOf, groupPeople, namesAnyone, noteAbout, talkSeen } from '../../lib/data/people.js';
 import { brainRank } from '../../lib/ai/brain.js';
 import { roomMoves } from '../../lib/ai/room-moves.js';
 import { deriveGroup, deriveRoom } from '../../lib/data/model.js';
@@ -541,25 +541,39 @@ export async function talkSous(db: Db, v: V, raw: unknown, { fetchImpl, now = ne
     const sig = tapFor(log.move, log.tap, day);
     const signals = (c.saved['brain.signals'] ?? []) as unknown[];
     const nextSignals = sig ? addSignal(signals, sig, now.getTime()) : signals;
+    // Which call these lines are about, and whether it is about one person: decided now, by the call's id, and kept
+    // with each line (server/actions.ts About), so the activity feed never reads a title to tell (the same choice
+    // picked again has the same id and other words). The stored call under this id answers when it says the same
+    // words and stake; otherwise it is worked out for this move (talkAbout).
+    const [row] = await db.select({ value: actions.value }).from(actions).where(and(eq(actions.orgId, v.orgId), eq(actions.roomId, c.roomId), eq(actions.key, 'sous.calls'))).orderBy(desc(actions.at), desc(actions.id)).limit(1);
+    const calls = (Array.isArray(row?.value) ? row!.value : []) as Call[];
+    // The call as the log would hold it now (lib/ai/casebook.js recordCalls), or null when the move is no consultant's.
+    const mine = (recordCalls([], [log.move], now.getTime()) as Call[])[0] ?? null;
+    const was = calls.find((x) => x.id === log.move!.id) ?? null;
+    const same = !!was && !!mine && was.title === mine.title && (was.value ?? null) === (mine.value ?? null) && typeof was.person === 'boolean';
+    const person = same ? was!.person === true : await talkAbout(db, v, c, thread, log.move, ctx, notes);
+    const about = { call: log.move.id, person };
     // The tap log is the room's work: a role that may not write it on /api/actions (the accountant) taps nothing by talking.
     const taps = permissionFor('brain.signals');
-    if (nextSignals !== signals && (!taps || can(v.role, taps))) await saveAction(db, v as Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>, { roomId: c.roomId, key: 'brain.signals', value: nextSignals, summary: log.tap === 'approved' ? `Sous: approved: ${log.move.title}` : '' });
+    if (nextSignals !== signals && (!taps || can(v.role, taps))) await saveAction(db, v as Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>, { roomId: c.roomId, key: 'brain.signals', value: nextSignals, summary: log.tap === 'approved' ? `Sous: approved: ${log.move.title}` : '' }, about);
     if (log.learn) {
       const acts = ((c.saved['sous.learn'] ?? []) as { topic: string; id: string; at: string }[]);
-      await saveAction(db, v as Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>, { roomId: c.roomId, key: 'sous.learn', value: [{ ...log.learn, at: now.toISOString() }, ...acts].slice(0, 100), summary: `Sous: chose ${log.move.title}` });
+      await saveAction(db, v as Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>, { roomId: c.roomId, key: 'sous.learn', value: [{ ...log.learn, at: now.toISOString() }, ...acts].slice(0, 100), summary: `Sous: chose ${log.move.title}` }, about);
       // The casebook's call log is written here directly, so the rule for the key is asked here: a role that may not
       // write it on /api/actions (the accountant, who writes the books and nothing else in a room) logs no call by
-      // talking. The log added to is the stored one, read now, never a copy a role was given without its one-person
+      // talking. The log added to is the stored one, read above, never a copy a role was given without its one-person
       // calls (the conversation reads that copy), so a choice made by a floor manager never drops a call held back from them.
       const needs = permissionFor('sous.calls');
-      if (!needs || can(v.role, needs)) {
-        const [row] = await db.select({ value: actions.value }).from(actions).where(and(eq(actions.orgId, v.orgId), eq(actions.roomId, c.roomId), eq(actions.key, 'sous.calls'))).orderBy(desc(actions.at), desc(actions.id)).limit(1);
-        const calls = (Array.isArray(row?.value) ? row!.value : []) as unknown[];
-        const logged = recordCalls(calls, [log.move], now.getTime());
-        // The call is marked here, where it is logged, with whether it is about one person (talkAbout): the nightly
-        // job builds no conversation's call, so it can only keep this mark (lib/data/people.js markCalls).
-        const person = logged !== calls ? await talkAbout(db, v, c, thread, log.move, ctx, notes) : false;
-        const next = logged === calls ? calls : (logged as Call[]).map((x) => (x.id === log.move!.id && !(calls as Call[]).some((y) => y.id === x.id) ? { ...x, person } : x));
+      if (mine && (!needs || can(v.role, needs))) {
+        // The call is marked here, where it is logged, with whether it is about one person: the nightly job builds
+        // no conversation's call, so it can only keep this mark (lib/data/people.js markCalls).
+        // A choice picked again under other words or another stake (the private word, now with the bartender) is
+        // the same call id: its title, stake, date and mark are brought up to this pick, so the mark never
+        // outlives the words it was decided on. A role that is not given people does not replace a call held
+        // back from it: the stored call stands.
+        const next = !was ? [{ ...mine, person }, ...calls].slice(0, CALLS_MAX)
+          : same || (!can(v.role, 'staff.names') && callAbout(was, null)) ? calls
+          : calls.map((x) => (x.id === mine.id ? { ...mine, person } : x));
         if (next !== calls) await db.insert(actions).values({ orgId: v.orgId, roomId: c.roomId, key: 'sous.calls', value: next, summary: 'Logged a conversation call', userId: null });
       }
     }
