@@ -261,6 +261,29 @@ describe.skipIf(!url)('real PostgreSQL, many connections at once', () => {
     const latest = async (key: string, roomId = 'oakland') => (await db.select().from(actions).where(and(eq(actions.orgId, orgId), eq(actions.roomId, roomId), eq(actions.key, key))).orderBy(desc(actions.at), desc(actions.id)).limit(1))[0]?.value;
     const iso = () => new Date().toISOString();
 
+    it('a manager and a floor manager save the ideas list at the same moment: no idea held back from the floor manager is lost', async () => {
+      const heldIds: string[] = [];
+      for (let i = 0; i < 8; i++) {
+        const stored = ((await latest('ideas')) ?? []) as { id: string; title: string; at: string }[];
+        // What a floor manager's page holds: the list without the ideas that name someone on the team.
+        const shown = stored.filter((x) => !heldIds.includes(x.id));
+        const held = { id: `held-${i}`, title: `Ask Ana B. about covering the patio, round ${i}`, at: iso() };
+        const mine = { id: `floor-${i}`, title: `Try a second printer at the pass, round ${i}`, at: iso() };
+        heldIds.push(held.id);
+        const res = await Promise.allSettled([
+          saveAction(db, manager(), { roomId: 'oakland', key: 'ideas', value: [...stored, held] }),
+          saveAction(db, floor(), { roomId: 'oakland', key: 'ideas', value: [...shown, mine] }),
+        ]);
+        expect(res.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
+        // The floor manager's reply never carries the held idea, whoever went first.
+        expect(((res[1] as PromiseFulfilledResult<{ value: { id: string }[] }>).value.value).some((x) => heldIds.includes(x.id))).toBe(false);
+        const after = ((await latest('ideas')) ?? []) as { id: string }[];
+        expect(heldIds.filter((id) => !after.some((x) => x.id === id))).toEqual([]);
+      }
+      expect(await count(actions, and(eq(actions.orgId, orgId), eq(actions.key, 'ideas')))).toBe(16);
+      expect(await count(auditLog, and(eq(auditLog.orgId, orgId), eq(auditLog.action, 'action.ideas')))).toBe(16);
+    }, 120_000);
+
     it('six people decide six different Today cards at the same moment, then take them back at once: every decision lands', async () => {
       const when = new Date();
       const all = { orgId, userId: people[0]!, role: 'owner' as const, rooms: null };
@@ -304,6 +327,30 @@ describe.skipIf(!url)('real PostgreSQL, many connections at once', () => {
       }
     }, 240_000);
 
+    it('a manager decides a card about one person while a floor manager saves the queue: the manager’s decision is kept', async () => {
+      const when = new Date();
+      // The overtime card names one person: a floor manager's Today does not build it or show a decision on it.
+      expect((await loadToday(db, floor(), 'oakland', when)).cards.some((c: { id: string }) => c.id === 'ot')).toBe(false);
+      const later = (ms: number) => new Promise((r) => setTimeout(r, ms));
+      for (let i = 0; i < 4; i++) {
+        const shown = (await loadToday(db, floor(), 'oakland', when)).state as { done: Record<string, string>; refused: Record<string, string>; snoozed: Record<string, string>; assigned: Record<string, { to: string; at: string }> };
+        expect(shown.assigned.ot).toBeUndefined();
+        // The floor manager's page saves the queue whole, as it was shown it (no overtime card), again and again
+        // while the manager's decision is being worked out and written: before it, during it and after it.
+        const theirs = (n: number) => later(n * 15).then(() => saveAction(db, floor(2 + (n % 4)), { roomId: 'oakland', key: 'queue', value: { done: shown.done, refused: shown.refused, snoozed: shown.snoozed, assigned: { ...shown.assigned, count: { to: 'kitchen', at: iso() } } } }));
+        const res = await Promise.allSettled([
+          actOnToday(db, manager(), { roomId: 'oakland', op: 'assign', cardId: 'ot', to: 'owner' }, when),
+          ...Array.from({ length: 40 }, (_, n) => theirs(n)),
+        ]);
+        expect(res.filter((r) => r.status === 'rejected')).toEqual([]);
+        const q = (await latest('queue')) as { assigned: Record<string, { to: string }>; person: Record<string, boolean> };
+        expect(q.assigned.ot).toMatchObject({ to: 'owner' });
+        expect(q.person.ot).toBe(true);
+        // What the floor manager is sent back never carries it.
+        for (const r of res.slice(1)) expect((r as PromiseFulfilledResult<{ value: { assigned?: Record<string, unknown> } }>).value.value.assigned?.ot).toBeUndefined();
+        await actOnToday(db, manager(), { roomId: 'oakland', op: 'undo', cardId: 'ot' }, when);
+      }
+    }, 240_000);
   });
 
   // B9.6d: the everyday-save limit is one insert-or-add-one statement, so it must hold with no lock around it.

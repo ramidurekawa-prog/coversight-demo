@@ -830,7 +830,7 @@ async function aboutCall(db: Db, orgId: string, roomId: string, key: string, nex
  * `server.person`: for the Today page only: which decided cards of a `queue` are about one person (settleQueue).
  */
 export async function saveAction(
-  db: Db,
+  outer: Db,
   v: Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>,
   { roomId, key, value, summary }: { roomId?: unknown; key?: unknown; value?: unknown; summary?: unknown },
   about?: About,
@@ -849,54 +849,72 @@ export async function saveAction(
   if (needs && !can(v.role, needs)) throw new AuthError(403, CLASS_RULES[(spec as Spec).class!].says);
   if (spec.scope === 'room') {
     if (v.rooms && !v.rooms.includes(room)) throw new AuthError(403, 'That room is not one of yours.');
-    const [r] = await db.select({ id: rooms.id }).from(rooms).where(and(eq(rooms.orgId, v.orgId), eq(rooms.id, room)));
+    const [r] = await outer.select({ id: rooms.id }).from(rooms).where(and(eq(rooms.orgId, v.orgId), eq(rooms.id, room)));
     if (!r) throw new InputError(`no room '${room}' in this org`);
   }
   const parsed = spec.schema.safeParse(value);
   if (!parsed.success) throw new InputError(`invalid ${key}: ${parsed.error.issues[0]?.message ?? 'bad value'}`);
   if (JSON.stringify(parsed.data ?? null).length > ((spec as { maxBytes?: number }).maxBytes ?? MAX_BYTES)) throw new InputError(`${key} is too large`);
-  if (key === 'autonomy') await guardAutonomy(db, v, room, parsed.data as Record<string, number>);
-  // The call log: the server's own mark on each call, and the calls a role was not given kept (settleCalls).
-  if (key === 'sous.calls') (parsed as { data: unknown }).data = await settleCalls(db, v, room, parsed.data as Call[]);
-  // The notebook: the notes a role was not given are kept (settleNotes).
-  if (key === 'sous.notes') (parsed as { data: unknown }).data = await settleNotes(db, v, room, parsed.data as Note[]);
-  // Today's decisions: the server's own mark on each decided card, whoever saves (settleQueue).
-  const queue = key === 'queue' ? await settleQueue(db, v, room, parsed.data, server?.person) : null;
-  if (queue) (parsed as { data: unknown }).data = queue.data;
-  // Any other key that carries people: what was held back from the saver's role stands as stored (HELD_KEYS).
-  let reader: Reader | null = null;
-  if (key in HELD_KEYS && spec.scope === 'room' && !can(v.role, 'staff.names')) {
-    const [cur] = queue ? [{ value: queue.cur }] : await db.select({ value: actions.value }).from(actions).where(and(eq(actions.orgId, v.orgId), eq(actions.roomId, room), eq(actions.key, key))).orderBy(desc(actions.at), desc(actions.id)).limit(1);
-    // The names are read whenever the stored value or the one sent has anything to read: the reply is shaped with them too.
-    reader = readerFor(v.role, wantsNames(key, cur?.value, v.role) || wantsNames(key, parsed.data, v.role) ? (await roomPeople(db, v.orgId))(room) : null);
-    if (cur?.value != null) (parsed as { data: unknown }).data = HELD_KEYS[key]!(cur.value, reader).settle(parsed.data);
-    // Clearing the old meeting log: the lines held back from this role are not theirs to clear (keepLegacy).
-    if (key === 'meeting' && parsed.data == null) await keepLegacy(db, v, room);
-  }
-  if (key === 'brain.switchback') (parsed as { data: unknown }).data = await guardSwitchback(db, v, room, parsed.data as SwitchPlan[]);
-  // An approval of the month's package is bound to that month and to the totals the server has for it now.
-  if (key === 'billing') (parsed as { data: unknown }).data = await stampApproval(db, v.orgId, parsed.data as PackageApproval);
-  const note = String(summary ?? '').slice(0, 400);
-  // A line whose summary carries a call's title is tied to that call by id, here, before the row is written.
-  const tied: Partial<About> = note && spec.scope === 'room' && TITLED_KEYS.includes(key) ? about ?? (await aboutCall(db, v.orgId, room, key, parsed.data)) : {};
-  const [row] = await db
-    .insert(actions)
-    // The row's time is the moment it is written, not the moment its transaction began (the column's default): a save
-    // that waited for a lock would otherwise look older than the save it waited for, and "newest row" would name the other.
-    .values({ orgId: v.orgId, roomId: room, key, value: parsed.data ?? null, summary: note, userId: v.userId, at: sql`clock_timestamp()` })
-    .returning({ id: actions.id, at: actions.at });
-  // A tap that only says a call was shown or opened is no decision: it is kept in the log and leaves no audit row.
-  if (!(key === 'brain.signals' && !note)) await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: `action.${key}`, detail: { roomId: room, summary: note, ...(tied.call ? { call: tied.call } : {}), ...(typeof tied.person === 'boolean' ? { person: tied.person } : {}) } });
-  // A no to sharing takes the group's rooms out of the pool at once; a yes joins on Mise's next pass.
-  if (key === 'network.share' && !(parsed.data as { on: boolean }).on) await withdraw(db, v.orgId);
+  /*
+   * A room's key: read, settle and write as one step. A save settles what it was sent against the stored value
+   * (the entries held back from the saver's role, the server's marks), so a save that read the value before
+   * another save landed would write over that save's part: a manager's idea that names someone, lost to a floor
+   * manager saving the same list in the same moment. One lock per room and key, held to the end of the
+   * transaction; Today's queue takes the lock /api/page/today already holds (server/page/today.ts), so every
+   * writer of the queue takes turns on the same one. A group's or a person's key is never settled against what
+   * is stored, and is written as before.
+   */
+  const write = async (db: Db) => {
+    if (key === 'autonomy') await guardAutonomy(db, v, room, parsed.data as Record<string, number>);
+    // The call log: the server's own mark on each call, and the calls a role was not given kept (settleCalls).
+    if (key === 'sous.calls') (parsed as { data: unknown }).data = await settleCalls(db, v, room, parsed.data as Call[]);
+    // The notebook: the notes a role was not given are kept (settleNotes).
+    if (key === 'sous.notes') (parsed as { data: unknown }).data = await settleNotes(db, v, room, parsed.data as Note[]);
+    // Today's decisions: the server's own mark on each decided card, whoever saves (settleQueue).
+    const queue = key === 'queue' ? await settleQueue(db, v, room, parsed.data, server?.person) : null;
+    if (queue) (parsed as { data: unknown }).data = queue.data;
+    // Any other key that carries people: what was held back from the saver's role stands as stored (HELD_KEYS).
+    let reader: Reader | null = null;
+    if (key in HELD_KEYS && spec.scope === 'room' && !can(v.role, 'staff.names')) {
+      const [cur] = queue ? [{ value: queue.cur }] : await db.select({ value: actions.value }).from(actions).where(and(eq(actions.orgId, v.orgId), eq(actions.roomId, room), eq(actions.key, key))).orderBy(desc(actions.at), desc(actions.id)).limit(1);
+      // The names are read whenever the stored value or the one sent has anything to read: the reply is shaped with them too.
+      reader = readerFor(v.role, wantsNames(key, cur?.value, v.role) || wantsNames(key, parsed.data, v.role) ? (await roomPeople(db, v.orgId))(room) : null);
+      if (cur?.value != null) (parsed as { data: unknown }).data = HELD_KEYS[key]!(cur.value, reader).settle(parsed.data);
+      // Clearing the old meeting log: the lines held back from this role are not theirs to clear (keepLegacy).
+      if (key === 'meeting' && parsed.data == null) await keepLegacy(db, v, room);
+    }
+    if (key === 'brain.switchback') (parsed as { data: unknown }).data = await guardSwitchback(db, v, room, parsed.data as SwitchPlan[]);
+    // An approval of the month's package is bound to that month and to the totals the server has for it now.
+    if (key === 'billing') (parsed as { data: unknown }).data = await stampApproval(db, v.orgId, parsed.data as PackageApproval);
+    const note = String(summary ?? '').slice(0, 400);
+    // A line whose summary carries a call's title is tied to that call by id, here, before the row is written.
+    const tied: Partial<About> = note && spec.scope === 'room' && TITLED_KEYS.includes(key) ? about ?? (await aboutCall(db, v.orgId, room, key, parsed.data)) : {};
+    const [row] = await db
+      .insert(actions)
+      // The row's time is the moment it is written, not the moment its transaction began (the column's default): a save
+      // that waited for a lock would otherwise look older than the save it waited for, and "newest row" would name the other.
+      .values({ orgId: v.orgId, roomId: room, key, value: parsed.data ?? null, summary: note, userId: v.userId, at: sql`clock_timestamp()` })
+      .returning({ id: actions.id, at: actions.at });
+    // A tap that only says a call was shown or opened is no decision: it is kept in the log and leaves no audit row.
+    if (!(key === 'brain.signals' && !note)) await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: `action.${key}`, detail: { roomId: room, summary: note, ...(tied.call ? { call: tied.call } : {}), ...(typeof tied.person === 'boolean' ? { person: tied.person } : {}) } });
+    // A no to sharing takes the group's rooms out of the pool at once; a yes joins on Mise's next pass.
+    if (key === 'network.share' && !(parsed.data as { on: boolean }).on) await withdraw(db, v.orgId);
+    // The reply is the value as the saver's role reads it (seenValue), never the stored one: what settleCalls and
+    // settleNotes kept for a role that is not given people stays in the row and out of the reply, as on a reload.
+    let back: unknown = parsed.data ?? null;
+    if ((key === 'sous.calls' || key === 'sous.notes') && !can(v.role, 'staff.names')) back = seenValue(key, back, needsNames(key, back) ? (await roomPeople(db, v.orgId))(room) : null);
+    if (reader) back = HELD_KEYS[key]!(back, reader).seen;
+    return { id: row!.id, at: row!.at.toISOString(), value: back };
+  };
+  const saved = spec.scope !== 'room' ? await write(outer) : await outer.transaction(async (t) => {
+    const db = t as unknown as Db;
+    await db.execute(sql`select pg_advisory_xact_lock(hashtext(${key === 'queue' ? `today:${v.orgId}:${room}` : `action:${v.orgId}:${room}:${key}`}))`);
+    return write(db);
+  });
+  // Once the row is committed, so nothing kept for the room is rebuilt from the value before it.
   // Signals, the host's counts, staffing changes and the kind of place feed what is kept per room: what was kept for the room is dropped.
   if (key.startsWith('forecast.') || key.startsWith('staffing.') || key === 'fences' || key === 'brain.format') dataChanged(v.orgId, spec.scope === 'room' ? room : undefined);
-  // The reply is the value as the saver's role reads it (seenValue), never the stored one: what settleCalls and
-  // settleNotes kept for a role that is not given people stays in the row and out of the reply, as on a reload.
-  let back: unknown = parsed.data ?? null;
-  if ((key === 'sous.calls' || key === 'sous.notes') && !can(v.role, 'staff.names')) back = seenValue(key, back, needsNames(key, back) ? (await roomPeople(db, v.orgId))(room) : null);
-  if (reader) back = HELD_KEYS[key]!(back, reader).seen;
-  return { id: row!.id, at: row!.at.toISOString(), value: back };
+  return saved;
 }
 
 /**
