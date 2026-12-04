@@ -197,6 +197,43 @@ describe('an approved one-person staffing change, by role', () => {
     expect((await listTasks(db, orgId, ['oakland'], 'floor')).some((x) => x.id === t.id)).toBe(true);
   }, 120_000);
 
+  // Review finding 3 (2026-12-04): the call writes the name with a capital where it opens a line ("Diana start, …")
+  // whatever the schedule typed, and the name was matched only as stored, so "diana" reached the accountant.
+  it.each([['lower case', (n: string) => n.toLowerCase()], ['mixed case', (n: string) => n.charAt(0).toLowerCase() + n.charAt(1).toUpperCase() + n.slice(2)]] as const)('a schedule name typed in %s is said by the job for the accountant, in every spelling', async (_label, spell) => {
+    const typed = SHIFTS.map((x) => ({ ...x, name: spell(x.name) }));
+    const who = spell('Diana');
+    await commit('shifts', typed);
+    const t = await approve();
+    expect(t.title).toBe(`Start ${who} at 5 pm, not 4:30 pm`);
+    // The stored steps say the name with its first letter raised: a second spelling of the same person.
+    expect(text(t.steps)).toContain(`${who.charAt(0).toUpperCase()}${who.slice(1)} start, Tue, Nov 24`);
+    await updateTask(db, owner(), t.id, 'done');
+    await commit('shifts', typed.map((x) => ({ ...x, clock_in: x.name === who ? '17:00' : x.start, clock_out: x.end })));
+    await verifyTasks(db, orgId);
+    const [row] = await db.select().from(tasks).where(eq(tasks.id, t.id));
+    expect(row!.note).toBe(`${who} clocked in at 5 pm: 30 minutes later than the original 4:30 pm, as planned.`);
+
+    const a = await handed(accountant(), t.id);
+    expect(a.list).toHaveLength(1);
+    expect(a.list[0]).toMatchObject({ title: 'Start the server at 5 pm, not 4:30 pm', approvalId: 'shift:2026-11-24:dinner:start:server-1630:1700', note: 'The server clocked in at 5 pm: 30 minutes later than the original 4:30 pm, as planned.' });
+    expect(a.list[0]!.steps).toContain('The server start, Tue, Nov 24: change “4:30 pm” to “5 pm”');
+    expect(text(a)).not.toMatch(NAMES);
+    expect(text(a)).not.toMatch(PAY);
+    // The floor manager keeps the schedule name as it was typed.
+    expect((await listTasks(db, orgId, ['oakland'], 'floor')).find((x) => x.id === t.id)!.title).toBe(t.title);
+
+    // A spelling nothing rewords (someone wrote it in capitals in the note) is not handed over at all.
+    const { shapeTask, peopleOf } = await import('../lib/data/people.js');
+    const { loadDataset } = await import('../server/dataset');
+    const people = peopleOf((await loadDataset(db, orgId))!.ds.rooms.oakland) as string[];
+    expect(people).toContain(who);
+    const shape = shapeTask as (task: unknown, o: { pay: boolean; schedule: boolean; people: string[] }) => { note?: string } | null;
+    expect(shape(row, { pay: false, schedule: false, people })).toMatchObject({ note: a.list[0]!.note });
+    expect(shape({ ...row!, note: 'DIANA asked to keep her 4:30 pm start.' }, { pay: false, schedule: false, people })).toBeNull();
+    expect(shape({ ...row!, note: 'Covered by BEN.' }, { pay: false, schedule: false, people })).toBeNull();
+    expect(shape({ ...row!, note: 'DIANA asked to keep her 4:30 pm start.' }, { pay: false, schedule: true, people })).toMatchObject({ note: 'DIANA asked to keep her 4:30 pm start.' });
+  }, 120_000);
+
   it('a send-home task names nobody and carries no pay, for any role', async () => {
     const { stepsFor } = await import('../lib/data/writebacks.js');
     await db.insert(tasks).values({ orgId, roomId: 'oakland', approvalId: 'cut:2026-11-24:20:00', title: 'Tue 2026-11-24: one fewer server from 8 pm to close', system: '7shifts', steps: stepsFor('7shifts', [['Tue 8 pm to close', '4 servers', '3 servers']]), expect: { type: 'manual' }, createdBy: 'u1' });
