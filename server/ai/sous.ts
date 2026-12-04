@@ -24,7 +24,7 @@ import { brainRank } from '../../lib/ai/brain.js';
 import { roomMoves } from '../../lib/ai/room-moves.js';
 import { deriveGroup, deriveRoom } from '../../lib/data/model.js';
 import { CV_PAGES } from '../../lib/pages.js';
-import { ACTION_KEYS, ME, loadActions, permissionFor, saveAction } from '../actions';
+import { ACTION_KEYS, ME, NOTES_FULL, loadActions, permissionFor, saveAction } from '../actions';
 import { loadDataset } from '../dataset';
 import type { Db } from '../db/client';
 import { actions, auditLog, meetingActions, memberships, orgs, snapshots, testWindows } from '../db/schema';
@@ -526,8 +526,11 @@ export async function talkSous(db: Db, v: V, raw: unknown, { fetchImpl, now = ne
     let list = notes as unknown[];
     for (const n of keep) list = addNote(list, n, { by: v.role, now: now.getTime() });
     if (list !== notes) {
-      await saveAction(db, v as Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>, { roomId: c.roomId, key: 'sous.notes', value: list, summary: `Sous will remember: ${keep[keep.length - 1]!.slice(0, 120)}` });
-      saved = { note: keep[keep.length - 1]! };
+      // A notebook with no room left for this role's note (server/actions.ts settleNotes) refuses it: the conversation
+      // goes on, and the reply does not say the note was saved.
+      const kept = await saveAction(db, v as Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>, { roomId: c.roomId, key: 'sous.notes', value: list, summary: `Sous will remember: ${keep[keep.length - 1]!.slice(0, 120)}` })
+        .then(() => true, (err) => { if (err instanceof InputError && err.message === NOTES_FULL) return false; throw err; });
+      if (kept) saved = { note: keep[keep.length - 1]! };
     }
   }
   // A choice is logged the way an acted move is: 'sous.learn', a tap and a call in the casebook.

@@ -14,11 +14,11 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { SEED } from '../lib/data/seed.js';
 import { activity } from '../server/activity';
 import { loadActions, saveAction } from '../server/actions';
-import { askSous, runSous } from '../server/ai/sous';
+import { askSous, runSous, talkSous } from '../server/ai/sous';
 import { loadDataset } from '../server/dataset';
 import type { Db } from '../server/db/client';
 import { actions, memberships, users } from '../server/db/schema';
-import { callAbout, groupPeople, namesAnyone, noteAbout, peopleOf } from '../lib/data/people.js';
+import { callAbout, groupPeople, keepHeld, namesAnyone, noteAbout, peopleOf } from '../lib/data/people.js';
 import { createSampleOrg } from '../server/org';
 import { freshDb } from './helpers/db';
 
@@ -168,5 +168,94 @@ describe('C: a name from another room of the same group is still a name', () => 
     expect(noteAbout({ text: 'We don’t open the patio in rain' }, roster)).toBe(false);
     expect(namesAnyone(['Clock-ins don’t match yet'], roster)).toBe(false);
     expect(noteAbout({ text: 'Don’s section closes first' }, roster)).toBe(true);
+  });
+});
+
+describe('D: a reduced role’s save cannot push a held-back entry out of the list', () => {
+  const texts = (list: Any[]) => list.map((n) => n.text);
+  const fresh = (n: number, at: (i: number) => string, tag: string) => Array.from({ length: n }, (_, i) => note(`n-${tag}-${i}`, `Delivery note ${tag} number ${i}`, at(i)));
+
+  it('fifty new notes, dated now or years ahead, leave the held note stored; the newest sent take the room left', async () => {
+    const before = await stored('walnut', 'sous.notes');
+    const held = before.find((n) => n.text === NOTED)!;
+    for (const role of REDUCED) {
+      const now = new Date().toISOString();
+      for (const [tag, at] of [['now', () => now], ['ahead', (i: number) => `20${60 + i}-01-01T00:00:00.000Z`]] as [string, (i: number) => string][]) {
+        const sent = fresh(50, at, `${role}-${tag}`);
+        const reply = await saveAction(db, viewer(role), { roomId: 'walnut', key: 'sous.notes', value: sent, summary: 'Sous: remembered: deliveries' });
+        const after = await stored('walnut', 'sous.notes');
+        expect(after, `${role} ${tag}`).toContainEqual(held);
+        expect(after, `${role} ${tag}`).toHaveLength(50);
+        // The limit holds, the held note has its place, and 49 of the 50 sent are stored and replied.
+        expect((reply.value as Any[]).length, `${role} ${tag}`).toBe(49);
+        expect(texts(reply.value as Any[]), `${role} ${tag}`).not.toContain(NOTED);
+        // No stored note is dated ahead of now, so none stays first in the list for good.
+        expect(after.filter((n) => Date.parse(n.at) > Date.now() + 1000), `${role} ${tag}`).toEqual([]);
+      }
+    }
+    await put('walnut', 'sous.notes', before);
+  });
+
+  it('a notebook the held-back notes fill refuses a new note in plain words, and stores nothing', async () => {
+    const before = await stored('walnut', 'sous.notes');
+    const all = Array.from({ length: 50 }, (_, i) => note(`n-about-${i}`, `${who} asked for shift ${i} off`));
+    await put('walnut', 'sous.notes', all);
+    for (const role of REDUCED) {
+      expect(await given(role, 'walnut', 'sous.notes'), role).toEqual([]);
+      await expect(saveAction(db, viewer(role), { roomId: 'walnut', key: 'sous.notes', value: [note('n-new', 'Linen comes on Tuesdays')], summary: '' })).rejects.toMatchObject({ message: expect.stringMatching(/notebook is full/) });
+      // Saving the empty list they see is not a new note: nothing to refuse, nothing lost.
+      expect((await saveAction(db, viewer(role), { roomId: 'walnut', key: 'sous.notes', value: [], summary: '' })).value, role).toEqual([]);
+      expect(await stored('walnut', 'sous.notes'), role).toEqual(all);
+    }
+    // A conversation's answers are notes too: it goes on without one, and never says a note was saved.
+    const say = (body: Record<string, unknown>) => talkSous(db, viewer('floor'), { roomId: 'walnut', page: 'purchasing', ...body }, { fetchImpl: offline }) as Promise<Any>;
+    await say({ reset: true });
+    let t = await say({ text: 'How can I save money on purchasing?' });
+    const replies = [t];
+    for (let i = 0; i < 8 && t.turn.stage !== 'plan'; i++) replies.push(t = await say(t.turn.stage === 'options' ? { pick: t.turn.options[0].id } : { answer: t.turn.ask.answers[0].id }));
+    expect(t.turn.stage).toBe('plan');
+    expect(replies.filter((r) => r.saved)).toEqual([]);
+    expect(await stored('walnut', 'sous.notes')).toEqual(all);
+    // With room in the notebook the same conversation does keep its answers (so the check above is not empty).
+    await put('walnut', 'sous.notes', before);
+    await say({ reset: true });
+    t = await say({ text: 'How can I save money on purchasing?' });
+    const again = [t];
+    for (let i = 0; i < 8 && t.turn.stage !== 'plan'; i++) again.push(t = await say(t.turn.stage === 'options' ? { pick: t.turn.options[0].id } : { answer: t.turn.ask.answers[0].id }));
+    expect(again.filter((r) => r.saved).length).toBeGreaterThan(0);
+    await put('walnut', 'sous.notes', before);
+  });
+
+  it('a hundred new calls, dated ahead, leave every held-back call in the log', async () => {
+    const log = await stored('walnut', 'sous.calls');
+    const held = log.filter((c) => c.person);
+    expect(held.length).toBeGreaterThan(0);
+    const sent = Array.from({ length: 100 }, (_, i) => ({ id: `do:made-up:${i}`, topic: 'stock', title: `Count shelf ${i}`, at: `20${60 + (i % 30)}-01-01T00:00:00.000Z` }));
+    const reply = await saveAction(db, viewer('floor'), { roomId: 'walnut', key: 'sous.calls', value: sent, summary: '' });
+    const after = await stored('walnut', 'sous.calls');
+    for (const c of held) expect(after).toContainEqual(c);
+    expect(after).toHaveLength(100);
+    expect((reply.value as Any[]).length).toBe(100 - held.length);
+    expect(after.filter((c) => Date.parse(c.at) > Date.now() + 1000)).toEqual([]);
+    // A call it was given cannot be re-dated either: the stored call stands.
+    await put('walnut', 'sous.calls', log);
+    const mine = await given('floor', 'walnut', 'sous.calls');
+    await saveAction(db, viewer('floor'), { roomId: 'walnut', key: 'sous.calls', value: mine.map((c, i) => (i === 0 ? { ...c, at: '2099-01-01T00:00:00.000Z' } : c)), summary: '' });
+    const byId = (list: Any[]) => [...list].sort((a, b) => a.id.localeCompare(b.id));
+    expect(byId(await stored('walnut', 'sous.calls'))).toEqual(byId(log));
+    await put('walnut', 'sous.calls', log);
+  });
+
+  it('the rule on its own (pure)', () => {
+    const hidden = [note('h1', `${who} is off`, '2026-01-01T00:00:00.000Z'), note('h2', `${who} is on`, '2026-01-02T00:00:00.000Z')];
+    const sent = fresh(5, (i) => `2099-01-0${i + 1}T00:00:00.000Z`, 'p');
+    const out = keepHeld(sent, hidden, 4) as Any[];
+    expect(out).toHaveLength(4);
+    for (const h of hidden) expect(out).toContainEqual(h);
+    // The two newest of what was sent take the room left; an entry under a held id is dropped.
+    expect(out.filter((n) => !hidden.includes(n)).map((n) => n.id)).toEqual(['n-p-4', 'n-p-3']);
+    expect(keepHeld([{ ...hidden[0], text: 'Overwritten' }], hidden, 4)).toEqual([hidden[1], hidden[0]]);
+    expect(keepHeld(sent, hidden, 2)).toEqual([hidden[1], hidden[0]]);
+    expect(keepHeld(sent, hidden, 1)).toEqual([hidden[1], hidden[0]]);
   });
 });

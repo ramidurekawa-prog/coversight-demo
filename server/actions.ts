@@ -29,7 +29,7 @@ import { LEVER_METRIC, dataEnd } from '../lib/data/readers.js';
 import { MAX_WEEKS, MIN_WEEKS } from '../lib/data/switchback.js';
 import { deriveRoom } from '../lib/data/model.js';
 import { MANUAL_MAX, validateEntry } from '../lib/data/industry/manual.js';
-import { callAbout, groupPeople, keepNotes, noteAbout, talkCall, talkSeen } from '../lib/data/people.js';
+import { callAbout, groupPeople, keepHeld, keepNotes, noteAbout, talkCall, talkSeen } from '../lib/data/people.js';
 import { loadDataset } from './dataset';
 import { peopleView, type Call } from './people-view';
 import { testWindows } from './db/schema';
@@ -442,9 +442,10 @@ async function roomPeople(db: Db, orgId: string) {
  *    logged, so it is marked now, with any call still unmarked (server/people-view.ts mark, which runs the model).
  *    A save that adds and rewords nothing reads no data.
  *  - A role that is given the log without its one-person calls cannot overwrite the full log with that copy:
- *    the calls held back from it stay, whatever was sent. What the person sent is added around them (an entry
- *    under a held-back id is dropped), newest first, to the log's limit. Its new calls are stored as sent, with
- *    no mark, and the nightly job marks them. No model run here either.
+ *    the calls held back from it stay, all of them and first, whatever was sent. What the person sent goes in
+ *    the room left under the log's limit (an entry under a held-back id is dropped; its newest stay), and the
+ *    whole is put newest first. Its new calls are stored as sent, with no mark and never dated ahead of now, and
+ *    the nightly job marks them. No model run here either.
  */
 async function settleCalls(db: Db, v: Pick<Viewer, 'orgId' | 'role'>, roomId: string, sent: Call[]): Promise<Call[]> {
   const [row] = await db.select({ value: actions.value }).from(actions)
@@ -459,27 +460,41 @@ async function settleCalls(db: Db, v: Pick<Viewer, 'orgId' | 'role'>, roomId: st
     const only = new Set([...fresh, ...mine.filter((c) => typeof c.person !== 'boolean')].map((c) => c.id));
     return (await peopleView(db, v.orgId, '')).mark(roomId, mine, saved, { only });
   }
-  // A role that may not see people cannot reword a call it was given: the stored words and mark stand, so a mark never outlives its text.
-  for (let i = 0; i < mine.length; i++) { const was = had.get(mine[i].id); if (was && (was.title !== mine[i].title || was.value !== mine[i].value)) mine[i] = was; }
+  // A role that may not see people cannot change a call it was given: the stored call stands, words, date and mark,
+  // so a mark never outlives its text. A call it adds cannot be dated ahead of now.
+  for (let i = 0; i < mine.length; i++) { const was = had.get(mine[i].id); mine[i] = was ?? notAhead(mine[i]); }
   const names = unmarked(log) ? (await roomPeople(db, v.orgId))(roomId) : null;
   const hidden = log.filter((c) => callAbout(c, names));
   if (!hidden.length) return mine;
-  const held = new Set(hidden.map((c) => c.id));
-  // Stable: calls logged in the same moment keep the order they were sent in, ahead of the ones kept for them.
-  return [...mine.filter((c) => !held.has(c.id)), ...hidden].map((c, i) => ({ c, i })).sort((a, b) => Date.parse(b.c.at) - Date.parse(a.c.at) || a.i - b.i).map((x) => x.c).slice(0, CALLS_MAX);
+  // The held-back calls first, all of them; what was sent is trimmed to the room left (lib/data/people.js keepHeld).
+  return keepHeld(mine, hidden, CALLS_MAX) as Call[];
 }
+
+/** An entry a role that is not given people sent, never dated after now: a date ahead would keep it first in the list for good. */
+const notAhead = <T extends { at: string }>(x: T, now = Date.now()): T => (Date.parse(x.at) > now ? { ...x, at: new Date(now).toISOString() } : x);
+/** What a role that is not given people is told when the notes held back from it leave no room for a new one. */
+export const NOTES_FULL = 'The notebook is full, so this was not saved. Ask a manager to clear some notes first.';
 
 /**
  * The notebook as it will be stored when a role that is not given people saves it: the notes held back from
- * that role (loadActions) stay in it, whatever list was sent (lib/data/people.js keepNotes). No model run.
+ * that role (loadActions) stay in it, all of them, whatever list was sent; what was sent is trimmed to the room
+ * left (lib/data/people.js keepNotes). When the held-back notes alone fill the notebook, a new note is refused in
+ * plain words. No model run.
  */
 async function settleNotes(db: Db, v: Pick<Viewer, 'orgId' | 'role'>, roomId: string, sent: Note[]): Promise<Note[]> {
   if (can(v.role, 'staff.names')) return sent;
   const [row] = await db.select({ value: actions.value }).from(actions)
     .where(and(eq(actions.orgId, v.orgId), eq(actions.roomId, roomId), eq(actions.key, 'sous.notes'))).orderBy(desc(actions.at), desc(actions.id)).limit(1);
   const stored = (Array.isArray(row?.value) ? row!.value : []) as Note[];
-  if (!stored.length) return sent;
-  return keepNotes(sent, stored, (await roomPeople(db, v.orgId))(roomId), NOTES_MAX) as Note[];
+  if (!stored.length) return sent.map((n) => notAhead(n));
+  const people = (await roomPeople(db, v.orgId))(roomId);
+  // A note already stored keeps its date; a new one cannot be dated ahead of now.
+  const had = new Map(stored.map((n) => [n.id, n]));
+  const mine = sent.map((n) => (had.has(n.id) ? { ...n, at: had.get(n.id)!.at } : notAhead(n)));
+  const kept = keepNotes(mine, stored, people, NOTES_MAX) as Note[];
+  // The held-back notes fill the notebook: a note this person just wrote has nowhere to go, and saying it was saved would be untrue.
+  if (mine.some((n) => !had.has(n.id) && !kept.some((k) => k.id === n.id)) && stored.filter((n) => noteAbout(n, people)).length >= NOTES_MAX) throw new InputError(NOTES_FULL);
+  return kept;
 }
 
 export async function saveAction(
