@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { readToastExports } from '../lib/data/toast.js';
 import { TASK_MOVES, taskMove } from '../lib/data/task-state.js';
 import { fixTask } from '../lib/data/page/summary.js';
-import { stepsFor } from '../lib/data/writebacks.js';
+import { stepChanges, stepsFor } from '../lib/data/writebacks.js';
 import type { Db } from '../server/db/client';
 import { actions, auditLog, rooms, tasks, testWindows, users } from '../server/db/schema';
 import { commitInput, createSampleOrg } from '../server/org';
@@ -37,6 +37,8 @@ describe('guided write-back tasks', () => {
       'Save, then Publish so the change reaches the POS',
       'Come back here and tap Done',
     ]);
+    // The lines every checklist of a system carries are told apart from the task's own change lines (the name rule reads only those).
+    for (const system of ['Toast menu', '7shifts', 'Your schedule', 'Nowhere']) expect(stepChanges(stepsFor(system, [['Ribeye', '$42', '$44'], ['Note', '—', 'Done']])), system).toEqual(['Ribeye: change “$42” to “$44”', 'Note: set to “Done”']);
   });
 
   it('the kitchen trial, the tables hold and Today’s overtime task are rebuilt on the server (B4.3b3)', async () => {
@@ -181,6 +183,47 @@ describe('guided write-back tasks', () => {
     await db.update(tasks).set({ approvalId: `lever:${free}`, status: 'open' }).where(eq(tasks.id, made[4]!.id));
     await expect(createTask(db, as('floor'), { ...sent, roomId: 'berkeley', approvalId: `lever:${free}` })).rejects.toThrow(/no longer in this room/);
     expect((await createTask(db, as('gm'), { ...sent, roomId: 'berkeley', approvalId: `lever:${free}` })).id).toBe(made[4]!.id);
+  }, 120_000);
+
+  it('a server called Don hides no task that says “Done”: a name is matched as a whole word, never in the checklist’s own wording (review finding 2)', async () => {
+    const { validate } = await import('../lib/data/ingest.js');
+    const { deriveRoom } = await import('../lib/data/model.js');
+    const { loadDataset } = await import('../server/dataset');
+    const sent = { system: 'Anywhere', title: 'x', diff: [] as [string, string, string][] };
+    const as = (role: 'owner' | 'floor' | 'accountant') => ({ orgId, userId: 'u1', role, rooms: role === 'floor' ? ['oakland'] : null });
+    // A schedule typed with first names only, one of them "Don".
+    const shift = (name: string) => ({ date: '2026-11-24', role: 'Server', name, start: '16:00', end: '22:00' });
+    await commitInput(db, { orgId, userId: 'u1', roomId: 'oakland', kind: 'shifts', rows: validate('shifts', [shift('Don'), shift('Ana')]).rows });
+    const ds = (await loadDataset(db, orgId))!.ds;
+    expect(ds.rooms.oakland.shifts.map((r: { name: string }) => r.name)).toContain('Don');
+    // The floor manager makes a finding task; the owner makes another. Every finding task's steps say "Done".
+    const made: Awaited<ReturnType<typeof createTask>>[] = [];
+    for (const c of deriveRoom(ds, 'oakland').candidates as { id: string }[]) {
+      if (/ot$/.test(c.id) || made.length === 2) continue;
+      const t = await createTask(db, as(made.length ? 'owner' : 'floor'), { ...sent, roomId: 'oakland', approvalId: `agent:${c.id}` }).catch(() => null);
+      if (t) made.push(t);
+    }
+    expect(made).toHaveLength(2);
+    expect(made.every((t) => JSON.stringify(t.steps).includes('Done'))).toBe(true);
+    for (const role of ['floor', 'accountant'] as const) {
+      const seen = await listTasks(db, orgId, as(role).rooms, role);
+      expect(made.filter((t) => seen.some((x) => x.id === t.id)).length, role).toBe(2);
+    }
+    // Asking again hands the task back, and the person who made it can tick it off.
+    expect((await createTask(db, as('floor'), { ...sent, roomId: 'oakland', approvalId: made[0]!.approvalId })).id).toBe(made[0]!.id);
+    expect((await updateTask(db, as('floor'), made[0]!.id, 'done')).status).toBe('done');
+    // The overtime call, which is about one person, is still hidden (the ids decide it).
+    const ot = await createTask(db, as('owner'), { ...sent, roomId: 'oakland', approvalId: 'today:ot' });
+    for (const role of ['floor', 'accountant'] as const) expect((await listTasks(db, orgId, as(role).rooms, role)).some((t) => t.id === ot.id), role).toBe(false);
+    // A stored task the data no longer builds: hidden when it says Don as a word, shown when it only says "Done".
+    await db.update(tasks).set({ approvalId: 'agent:since-gone', title: 'Done early: recount the walk-in' }).where(eq(tasks.id, made[1]!.id));
+    expect((await listTasks(db, orgId, null, 'accountant')).some((t) => t.id === made[1]!.id)).toBe(true);
+    for (const title of ['Ask Don to cover Friday', 'Move two hours off Don’s week']) {
+      await db.update(tasks).set({ title }).where(eq(tasks.id, made[1]!.id));
+      expect((await listTasks(db, orgId, null, 'accountant')).some((t) => t.id === made[1]!.id), title).toBe(false);
+      await expect(updateTask(db, as('floor'), made[1]!.id, 'cancel'), title).rejects.toThrow(/no such task/);
+    }
+    expect((await listTasks(db, orgId, null, 'gm')).some((t) => t.id === made[1]!.id)).toBe(true);
   }, 120_000);
 
   it('an accountant makes no task and starts or stops no test; ticking one off is left as it was (review finding B)', async () => {

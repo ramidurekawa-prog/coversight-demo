@@ -7,7 +7,7 @@ import { findingBlocked } from '../lib/data/findings.js';
 import { approvalFor } from '../lib/agents/crew.js';
 import { deriveRoom } from '../lib/data/model.js';
 import { namesAnyone, peopleOf } from '../lib/data/people.js';
-import { checkExpect, expectFor, markupTask, stepsFor, VOID_TASK } from '../lib/data/writebacks.js';
+import { checkExpect, expectFor, markupTask, stepChanges, stepsFor, VOID_TASK } from '../lib/data/writebacks.js';
 import { MARKUP, markupOffered } from '../lib/data/page/channels.js';
 import { kitchenPage } from '../lib/data/page/kitchen.js';
 import { staffPage } from '../lib/data/page/staff.js';
@@ -189,14 +189,14 @@ const seesStaffTasks = (role: string | null | undefined) => can(role, 'staff.nam
 const FINDING_FAMILY = /^(agent|lever|menu|today):/;
 const FINDING_GONE = 'That finding is no longer in this room’s data. Reload for the latest.';
 
-/** The finding and Today-card approvals a room's data builds now, as ids. */
+/** The finding and Today-card approvals a room's data builds now: each id with the title the room gives it. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function builtIds(ds: any, roomId: string, now: Date) {
-  const ids = new Set<string>();
+  const ids = new Map<string, string>();
   if (!ds?.rooms?.[roomId]) return ids;
   const d = deriveRoom(ds, roomId);
-  for (const c of (d.candidates ?? []) as { id: string }[]) for (const family of ['agent', 'lever', 'menu']) ids.add(`${family}:${c.id}`);
-  for (const c of todayCards(d, { today: localDay(now, d.room.tz || DEFAULT_TZ) }) as { id: string; task?: unknown }[]) if (c.task) ids.add(`today:${c.id}`);
+  for (const c of (d.candidates ?? []) as { id: string; title?: string }[]) for (const family of ['agent', 'lever', 'menu']) ids.set(`${family}:${c.id}`, String(c.title ?? ''));
+  for (const c of todayCards(d, { today: localDay(now, d.room.tz || DEFAULT_TZ) }) as { id: string; title?: string; task?: unknown }[]) if (c.task) ids.set(`today:${c.id}`, String(c.title ?? ''));
   return ids;
 }
 
@@ -206,14 +206,18 @@ type Told = { roomId: string; approvalId: string; title: string; steps: unknown 
  * The room is read twice, as stored and as that role is given it (loadDataset with the role, the one
  * place that removes people), each room once per call:
  *  - `offered`: the id is one the reduced room builds. Anything else may not be made by this role.
- *  - `hidden`: a stored task is about one person. Its id is built by the full room and not by the
- *    reduced one, or (for a task made before the data moved on) its title or steps say the name of
- *    someone on the room's team or schedule.
+ *  - `hidden`: a stored task is about one person. The ids decide it first: the full room builds the
+ *    id and the reduced one does not. Otherwise (a task made before the data moved on, or a stored
+ *    task under an id the reduced room builds) it is hidden when what was written for it says the
+ *    name of someone on the room's team or schedule, as a whole word with its capitals. What is read
+ *    for that is the title and the task's own change lines: never the wording every checklist
+ *    carries ("…tap Done"), and never the title the reduced room itself gives that id, which this
+ *    role is shown anyway. So a server called Don hides nothing that says "Done".
  * No column says "about a person", so this is worked out from the data each time.
  */
 async function personRule(db: Db, orgId: string, role: string | null | undefined, now = new Date()) {
   const [full, seen] = await Promise.all([loadDataset(db, orgId), loadDataset(db, orgId, null, role ?? '')]);
-  const rooms = new Map<string, { full: Set<string>; seen: Set<string>; people: string[] }>();
+  const rooms = new Map<string, { full: Map<string, string>; seen: Map<string, string>; people: string[] }>();
   const of = (roomId: string) => {
     let r = rooms.get(roomId);
     if (!r) rooms.set(roomId, (r = { full: builtIds(full?.ds, roomId, now), seen: builtIds(seen?.ds, roomId, now), people: peopleOf(full?.ds.rooms[roomId]) as string[] }));
@@ -224,8 +228,12 @@ async function personRule(db: Db, orgId: string, role: string | null | undefined
     hidden: (t: Told) => {
       if (!FINDING_FAMILY.test(t.approvalId)) return false;
       const r = of(t.roomId);
-      return (r.full.has(t.approvalId) && !r.seen.has(t.approvalId)) || namesAnyone([t.title, t.steps], r.people);
+      const own = r.seen.get(t.approvalId);
+      if (own === undefined && r.full.has(t.approvalId)) return true;
+      const said = [t.title, ...(stepChanges(t.steps) as string[])].map((line) => (own ? String(line).split(own).join('') : line));
+      return namesAnyone(said, r.people);
     },
+    people: (roomId: string) => of(roomId).people,
   };
 }
 
