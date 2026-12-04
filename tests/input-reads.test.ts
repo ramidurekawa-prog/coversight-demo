@@ -34,7 +34,7 @@ async function sameAsBefore(label: string) {
     }
     const all = await loadInputsReference(db, o);
     for (const roomId of ['oakland', 'berkeley', 'walnut']) {
-      for (const kind of ['waste', 'days', 'counts', 'profile']) {
+      for (const kind of ['waste', 'days', 'counts', 'profile', 'deliveries', 'shifts', 'services']) {
         expect(await currentInput(db, o, roomId, kind), `${label}, ${roomId}/${kind}`).toEqual(all.inputs[roomId]?.[kind] ?? null);
       }
     }
@@ -119,6 +119,38 @@ describe('the SQL read of inputs equals the old whole-history read', () => {
     const apply = (i: unknown) => applyInputs(base as any, i as any);
     expect(apply(now.inputs)).toEqual(apply((await loadInputsReference(db, orgId)).inputs));
     expect((await loadDataset(db, orgId))!.ds).toEqual(apply((await loadInputsReference(db, orgId)).inputs));
+  });
+});
+
+describe('kinds that add to what is there', () => {
+  it('deliveries appended through the checked save, then undone, read the same as the old read (review finding H)', async () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const line = (o: Record<string, unknown> = {}) => ({ date: today, invoice: 'A-1', vendor: 'Hollis Meats', item: 'Pork chop', unit: 'lb', billed: 20, received: 18.5, unit_price: 6.1, ...o });
+    const rows = async (roomId = 'oakland') => ((await currentInput(db, orgId, roomId, 'deliveries')) as { id: string; rows: { invoice: string }[] } | null);
+    const a = await commitChecked(db, owner(), { roomId: 'oakland', kind: 'deliveries', rows: [line()] });
+    await sameAsBefore('one delivery');
+    const b = await commitChecked(db, owner(), { roomId: 'oakland', kind: 'deliveries', rows: [line({ invoice: 'B-2', vendor: 'Valley Greens', item: 'Avocados', unit: 'case', billed: 2, received: 1, unit_price: 66 })] });
+    await sameAsBefore('a second delivery added');
+    // The entry in use is the newest one, and it holds both deliveries.
+    expect(await rows()).toMatchObject({ id: b.id });
+    expect((await rows())!.rows.map((r) => r.invoice).sort()).toEqual(['A-1', 'B-2']);
+    await commitChecked(db, owner(), { roomId: 'berkeley', kind: 'deliveries', rows: [line({ invoice: 'C-3' })] });
+    await sameAsBefore('another room');
+    await undoInput(db, { orgId, userId: 'u1', id: b.id });
+    await sameAsBefore('the second delivery undone');
+    expect(await rows()).toMatchObject({ id: a.id });
+    expect((await rows())!.rows.map((r) => r.invoice)).toEqual(['A-1']);
+    expect((await rows('berkeley'))!.rows.map((r) => r.invoice)).toEqual(['C-3']);
+    const c = await commitChecked(db, owner(), { roomId: 'oakland', kind: 'deliveries', rows: [line({ invoice: 'D-4', item: 'Lamb rack' })] });
+    await sameAsBefore('a save after the undo');
+    expect(await rows()).toMatchObject({ id: c.id });
+    expect((await rows())!.rows.map((r) => r.invoice).sort()).toEqual(['A-1', 'D-4']);
+    await undoInput(db, { orgId, userId: 'u1', id: c.id });
+    await undoInput(db, { orgId, userId: 'u1', id: a.id });
+    await sameAsBefore('everything undone');
+    expect(await rows()).toBeNull();
+    // The other group never held any.
+    expect(await currentInput(db, otherOrg, 'oakland', 'deliveries')).toBeNull();
   });
 });
 

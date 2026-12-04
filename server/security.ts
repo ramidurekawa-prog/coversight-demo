@@ -59,7 +59,8 @@ export function gateFor(a: { user: { twoFactorEnabled?: boolean | null; anonymou
   const now = a.now ?? Date.now();
   if (now - new Date(a.session.createdAt).getTime() > a.policy.sessionHours * 3600e3) return 'expired';
   const viaCompany = a.session.authMethod === 'sso' && !!a.session.authProvider && a.providers.includes(a.session.authProvider);
-  if (a.policy.ssoOnly && a.providers.length > 0 && a.role !== 'owner' && !viaCompany) return 'sso';
+  // An owner can always get in past company sign-in, so a broken provider cannot lock the group out. Asked of the one list, like every other owner-only rule.
+  if (a.policy.ssoOnly && a.providers.length > 0 && !can(a.role, 'group.own') && !viaCompany) return 'sso';
   const must = a.policy.twoStep === 'everyone' || (a.policy.twoStep === 'admins' && groupWide(a.role));
   if (must && !(viaCompany || a.session.authMethod === 'passkey' || (a.user.twoFactorEnabled && a.session.twoStepAt))) return a.user.twoFactorEnabled ? 'two_step' : 'enroll';
   return null;

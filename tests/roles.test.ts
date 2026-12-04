@@ -67,8 +67,15 @@ describe('the list of roles', () => {
       // What may stay asks about the member being acted on, never about the person asking.
       .filter((line) => !/\b(m|p\.data|u)\??\.role\b/.test(line.replace(/!can\([^)]*\)/g, '')) || /\b(v|actor|viewer)\.role\s*[!=]==/.test(line))
       .map((line) => `${f}: ${line.trim()}`));
-    // The one exception: an owner can always get in past company sign-in, so a broken provider cannot lock the group out.
-    expect(typed).toEqual(["server/security.ts: if (a.policy.ssoOnly && a.providers.length > 0 && a.role !== 'owner' && !viaCompany) return 'sso';"]);
+    // Changed on purpose (review finding H): there is no exception left. The owner's way in past company sign-in asks the list too (`group.own`).
+    expect(typed).toEqual([]);
+    const { gateFor, DEFAULT_POLICY } = await import('../server/security');
+    const companyOnly = (role: string, session: object = {}) => gateFor({ user: { twoFactorEnabled: false }, session: { createdAt: new Date(), authMethod: 'password', ...session } as never, role: role as never, policy: { ...DEFAULT_POLICY, ssoOnly: true, twoStep: 'off' }, providers: ['acme'] });
+    for (const role of ROLES) expect(companyOnly(role), role).toBe(can(role, 'group.own') ? null : 'sso');
+    expect(ROLES.filter((r: string) => companyOnly(r) === null)).toEqual(['owner']);
+    // An unknown role is held like everyone else, and coming in through the company's provider passes for any role.
+    expect(companyOnly('viewer')).toBe('sso');
+    for (const role of ROLES) expect(companyOnly(role, { authMethod: 'sso', authProvider: 'acme' }), role).toBeNull();
     // The same for the setup screens that show or hide owner and admin controls: they ask the list, with no exception.
     const screens = ['security', 'data', 'connect'].map((p) => `components/screens/pages/${p}.jsx`);
     const byHand = screens.flatMap((f) => readFileSync(f, 'utf8').split('\n')
