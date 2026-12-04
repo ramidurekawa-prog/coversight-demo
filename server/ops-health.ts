@@ -152,7 +152,7 @@ export async function opsHealth(db: Db, v: Pick<Viewer, 'orgId' | 'rooms'> & { r
   let feeds: { stale: number; rooms: { roomId: string; total: number; healthy: number; stale: number; partial: number; off: number }[] } | null = null;
   if (org.sample) held.feeds = 'A sample group’s feeds are part of the sample, not live connections.';
   else {
-    const loaded = await loadDataset(db, v.orgId, v.rooms);
+    const loaded = await loadDataset(db, v.orgId, v.rooms, v.role);
     const rooms = Object.keys(loaded?.ds.rooms ?? {}).map((roomId) => {
       const { total, healthy, stale, partial, off } = deriveRoom(loaded!.ds, roomId).feedHealth as { total: number; healthy: number; stale: number; partial: number; off: number };
       return { roomId, total, healthy, stale, partial, off };
