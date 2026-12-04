@@ -12,6 +12,7 @@ import { agentAnswer, agentBrief, agentFor, agentRead } from '../../lib/ai/agent
 import { agentRecord, sousMoves, sousRemember } from '../../lib/ai/moves.js';
 import { rankMoves, respectNotes, sousLearned } from '../../lib/ai/learn.js';
 import { recordCalls } from '../../lib/ai/casebook.js';
+import { peopleView, type Call, type PeopleView } from '../people-view';
 import { roomMoves } from '../../lib/ai/room-moves.js';
 import { deriveGroup, deriveRoom } from '../../lib/data/model.js';
 import { CV_PAGES } from '../../lib/pages.js';
@@ -232,13 +233,18 @@ export async function runSous(db: Db, orgId: string, { fetchImpl, now = new Date
     db.select().from(testWindows).where(eq(testWindows.orgId, orgId)),
     listTasks(db, orgId, null),
   ]);
+  let views: PeopleView | null = null;
   for (const roomId of Object.keys(loaded.ds.rooms)) {
     const d = deriveRoom(loaded.ds, roomId);
     // The consultants' casebook: every move put forward tonight is a call, logged once with what it estimated then.
     const saved = (acts[roomId] ?? {}) as Record<string, unknown>;
     const log = (saved['sous.calls'] ?? []) as unknown[];
     const next = recordCalls(log, roomMoves(d, saved, { windows: wins, tasks, now: now.getTime() }), now.getTime());
-    if (next !== log) await db.insert(actions).values({ orgId, roomId, key: 'sous.calls', value: next, summary: `Logged ${next.length - log.length} consultant call${next.length - log.length === 1 ? '' : 's'}`, userId: null });
+    // Each call is marked here, where it is logged, with whether it is about one person (the room as stored offers it and the
+    // room without its people does not, or its title names someone), so a role that is not given people reads the log by the
+    // mark and the model is never run for a read. Calls logged before they were marked, or by a browser today, are marked too.
+    const marked = await (views ??= await peopleView(db, orgId, '', { full: loaded })).mark(roomId, next as Call[], saved, { derived: d, ctx: { windows: wins, tasks, now: now.getTime() } });
+    if (marked !== log) await db.insert(actions).values({ orgId, roomId, key: 'sous.calls', value: marked, summary: next !== log ? `Logged ${next.length - log.length} consultant call${next.length - log.length === 1 ? '' : 's'}` : 'Marked which consultant calls are about one person', userId: null });
     const week = d.hist?.rows?.at(-1)?.iso ?? 'now';
     const noticed = sousNoticed(d).filter((n: { tone: string }) => n.tone === 'warn');
     let told = 0;

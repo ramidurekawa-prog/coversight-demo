@@ -20,6 +20,7 @@ import { AuthError, can, roomLevel, ROOM_WRITE_REFUSAL, type Viewer } from './se
 import { CAUSES as TRENDS_CAUSES, NOTE_KEY_RE as TRENDS_NOTE_KEY } from '../lib/data/page/trends.js';
 import { CALLS_MAX, casebook, LEVELS } from '../lib/ai/casebook.js';
 import { deriveRoom } from '../lib/data/model.js';
+import { callAbout, peopleOf } from '../lib/data/people.js';
 import { loadDataset } from './dataset';
 import { peopleView, type Call } from './people-view';
 import { testWindows } from './db/schema';
@@ -120,8 +121,10 @@ export const ACTION_KEYS = {
   'sous.me': { scope: 'person', class: 'preference', schema: z.object({ asked: z.record(z.string().min(1).max(40).regex(/^[\w-]+$/), z.number().int().min(0).max(999)).refine((r) => Object.keys(r).length <= 40, 'too many') }) },
   /** What each page's agent last told this person, by "room:page", so it only speaks up when something is new. */
   'sous.seen': { scope: 'person', class: 'preference', schema: z.record(z.string().min(1).max(110), z.string().max(40)).refine((r) => Object.keys(r).length <= 300, 'too many') },
-  /** Every call a lever consultant made in this room (the moves it put forward), once each, with what it estimated then. lib/ai/casebook.js recordCalls. */
-  'sous.calls': { scope: 'room', class: 'proof', schema: z.array(z.object({ id: z.string().min(1).max(120), topic: z.string().min(1).max(40).regex(/^[\w-]+$/), title: z.string().max(200), value: z.string().max(40).optional(), claim: z.string().max(10).optional(), at: isoDate })).max(100) },
+  /** Every call a lever consultant made in this room (the moves it put forward), once each, with what it estimated then, and whether it is about one person. lib/ai/casebook.js recordCalls. */
+  'sous.calls': { scope: 'room', class: 'proof', schema: z.array(z.object({ id: z.string().min(1).max(120), topic: z.string().min(1).max(40).regex(/^[\w-]+$/), title: z.string().max(200), value: z.string().max(40).optional(), claim: z.string().max(10).optional(), at: isoDate,
+    /** Is the call about one person? The server's mark, set where a call is logged (lib/data/people.js markCalls); one sent by a browser is never taken (settleCalls). */
+    person: z.boolean().optional() })).max(100) },
   /** Ideas to test later that can't be valued yet (no data source for them). */
   ideas: { scope: 'room', class: 'room-data', schema: z.array(z.object({ id: id, title: z.string().trim().min(1).max(200), why: z.string().max(400).optional(), at: isoDate })).max(50) },
   /** Autonomy level per lever (0 observes … 4 holds the line), set on System and Consultants. Never above what the lever's consultant has earned (earnedAutonomy). */
@@ -285,31 +288,59 @@ export async function loadActions(db: Db, orgId: string, roomScope: string[] | n
     (out[r.roomId.startsWith('user:') ? ME : r.roomId] ??= {})[r.key] = r.value;
   }
   // The consultants' call log holds calls about one person ("Move 4 hours off Ana's week…", with its dollars):
-  // a role that may not see people gets the log without them (server/people-view.ts). Read only when a room has a log.
+  // a role that may not see people gets the log without them. Each call carries the answer from when it was
+  // logged (`person`), so this is a filter: the model is never run to read the log (6.5 s a request on the
+  // sample when it was). Only a call with no mark needs the room's names, which is a dataset load and no more.
   if (role && !can(role, 'staff.names')) {
     const logged = Object.entries(out).filter(([roomId, kv]) => roomId !== ME && roomId !== GROUP && Array.isArray(kv['sous.calls']) && (kv['sous.calls'] as unknown[]).length);
-    if (logged.length) {
-      const view = await peopleView(db, orgId, role);
-      for (const [roomId, kv] of logged) kv['sous.calls'] = (await view.calls(roomId, kv['sous.calls'], kv)).shown;
-    }
+    const names = logged.some(([, kv]) => unmarked(kv['sous.calls'] as Call[])) ? await roomPeople(db, orgId) : () => null;
+    for (const [roomId, kv] of logged) kv['sous.calls'] = (kv['sous.calls'] as Call[]).filter((c) => !callAbout(c, names(roomId)));
   }
   return out;
 }
 
+const unmarked = (log: Call[]) => log.some((c) => typeof c?.person !== 'boolean');
+/** Who each room names, from the dataset as stored. No figure is worked out: this never derives a room. A room the dataset does not hold answers null. */
+async function roomPeople(db: Db, orgId: string) {
+  const full = await loadDataset(db, orgId);
+  const by = new Map<string, string[] | null>();
+  return (roomId: string): string[] | null => {
+    if (!by.has(roomId)) by.set(roomId, full?.ds.rooms[roomId] ? (peopleOf(full.ds.rooms[roomId]) as string[]) : null);
+    return by.get(roomId) ?? null;
+  };
+}
+
 /**
- * The call log as it will be stored when a role that is given it without its one-person calls saves it back:
- * the calls held back from that role stay, whatever was sent. What the person sent is added around them
- * (an entry under a held-back id is dropped), newest first, to the log's limit.
+ * The call log as it will be stored when someone saves it.
+ *  - The `person` mark is the server's. A call already in the log keeps the mark it has; a mark sent by a
+ *    browser is dropped.
+ *  - Someone who is given people (staff.names) logging a new call, or rewording one: this is where that call is
+ *    logged, so it is marked now, with any call still unmarked (server/people-view.ts mark, which runs the model).
+ *    A save that adds and rewords nothing reads no data.
+ *  - A role that is given the log without its one-person calls cannot overwrite the full log with that copy:
+ *    the calls held back from it stay, whatever was sent. What the person sent is added around them (an entry
+ *    under a held-back id is dropped), newest first, to the log's limit. Its new calls are stored as sent, with
+ *    no mark, and the nightly job marks them. No model run here either.
  */
-async function keepHiddenCalls(db: Db, v: Pick<Viewer, 'orgId' | 'role'>, roomId: string, sent: Call[]): Promise<Call[]> {
-  const stored = (await loadActions(db, v.orgId))[roomId] ?? {};
-  const log = stored['sous.calls'];
-  if (!Array.isArray(log) || !log.length) return sent;
-  const { hidden } = await (await peopleView(db, v.orgId, v.role)).calls(roomId, log, stored);
-  if (!hidden.length) return sent;
+async function settleCalls(db: Db, v: Pick<Viewer, 'orgId' | 'role'>, roomId: string, sent: Call[]): Promise<Call[]> {
+  const [row] = await db.select({ value: actions.value }).from(actions)
+    .where(and(eq(actions.orgId, v.orgId), eq(actions.roomId, roomId), eq(actions.key, 'sous.calls'))).orderBy(desc(actions.at), desc(actions.id)).limit(1);
+  const log = (Array.isArray(row?.value) ? row!.value : []) as Call[];
+  const had = new Map(log.map((c) => [c.id, c]));
+  const mine = sent.map(({ person: _sent, ...c }) => { void _sent; const was = had.get(c.id); return typeof was?.person === 'boolean' ? { ...c, person: was.person } : (c as Call); });
+  if (can(v.role, 'staff.names')) {
+    const fresh = mine.filter((c) => had.get(c.id)?.title !== c.title);
+    if (!fresh.length) return mine;
+    const saved = (await loadActions(db, v.orgId, [roomId]))[roomId] ?? {};
+    const only = new Set([...fresh, ...mine.filter((c) => typeof c.person !== 'boolean')].map((c) => c.id));
+    return (await peopleView(db, v.orgId, '')).mark(roomId, mine, saved, { only });
+  }
+  const names = unmarked(log) ? (await roomPeople(db, v.orgId))(roomId) : null;
+  const hidden = log.filter((c) => callAbout(c, names));
+  if (!hidden.length) return mine;
   const held = new Set(hidden.map((c) => c.id));
   // Stable: calls logged in the same moment keep the order they were sent in, ahead of the ones kept for them.
-  return [...sent.filter((c) => !held.has(c.id)), ...hidden].map((c, i) => ({ c, i })).sort((a, b) => Date.parse(b.c.at) - Date.parse(a.c.at) || a.i - b.i).map((x) => x.c).slice(0, CALLS_MAX);
+  return [...mine.filter((c) => !held.has(c.id)), ...hidden].map((c, i) => ({ c, i })).sort((a, b) => Date.parse(b.c.at) - Date.parse(a.c.at) || a.i - b.i).map((x) => x.c).slice(0, CALLS_MAX);
 }
 
 export async function saveAction(
@@ -337,8 +368,8 @@ export async function saveAction(
   if (!parsed.success) throw new InputError(`invalid ${key}: ${parsed.error.issues[0]?.message ?? 'bad value'}`);
   if (JSON.stringify(parsed.data ?? null).length > MAX_BYTES) throw new InputError(`${key} is too large`);
   if (key === 'autonomy') await guardAutonomy(db, v, room, parsed.data as Record<string, number>);
-  // A role that reads the call log without its one-person calls cannot overwrite the full log with that copy.
-  if (key === 'sous.calls' && !can(v.role, 'staff.names')) (parsed as { data: unknown }).data = await keepHiddenCalls(db, v, room, parsed.data as Call[]);
+  // The call log: the server's own mark on each call, and the calls a role was not given kept (settleCalls).
+  if (key === 'sous.calls') (parsed as { data: unknown }).data = await settleCalls(db, v, room, parsed.data as Call[]);
   // An approval of the month's package is bound to that month and to the totals the server has for it now.
   if (key === 'billing') (parsed as { data: unknown }).data = await stampApproval(db, v.orgId, parsed.data as PackageApproval);
   const note = String(summary ?? '').slice(0, 400);
