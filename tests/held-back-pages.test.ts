@@ -9,7 +9,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { SEED } from '../lib/data/seed.js';
 import { activity } from '../server/activity';
 import { loadActions, saveAction } from '../server/actions';
-import { runSous, talkSous } from '../server/ai/sous';
+import { askSous, loadSous, runSous, talkSous } from '../server/ai/sous';
 import { loadDataset } from '../server/dataset';
 import type { Db } from '../server/db/client';
 import { actions, auditLog, meetingActions, memberships, users } from '../server/db/schema';
@@ -270,4 +270,36 @@ describe('the weekly meeting is shaped for the person reading it', () => {
     for (const role of REDUCED) expect(((await loadMeeting(db, viewer(role), 'walnut', LATER)).history.find((h: Any) => h.legacy) as Any).log, role).toEqual(['Patio heaters ordered']);
     expect(((await loadMeeting(db, viewer('owner'), 'walnut', LATER)).history.find((h: Any) => h.legacy) as Any).log).toHaveLength(2);
   });
+});
+
+describe('Sous reads open meeting actions the way the meeting page hands them over', () => {
+  it('a floor manager and an accountant are not told a one-person action, on any page or in an answer', async () => {
+    // Walnut Creek's open actions from the meeting above: one names someone, one is the overtime finding, one is owned by a team member.
+    const open = await db.select().from(meetingActions).where(and(eq(meetingActions.orgId, orgId), eq(meetingActions.roomId, 'walnut'), eq(meetingActions.status, 'open')));
+    const named = open.find((a) => a.title === `Talk to ${first} about comps`)!;
+    const ot = open.find((a) => a.findingId === 'wc-ot')!;
+    expect(named && ot).toBeTruthy();
+    const owned = open.find((a) => a.owner === who)!;
+    const ask = (role: Role) => askSous(db, viewer(role), { roomId: 'walnut', question: 'What needs me before we open?' }, { fetchImpl: offline });
+    const heard = async (role: Role) => JSON.stringify([await loadSous(db, viewer(role), 'walnut', { fetchImpl: offline, page: 'today' }), await loadSous(db, viewer(role), 'walnut', { fetchImpl: offline, page: 'meeting' }), await ask(role)]);
+    /** One action past due at a time (the sample's today is in late October), so it is the one the day loop leads with. */
+    const only = async (id: string) => {
+      await db.update(meetingActions).set({ due: '2099-01-01' }).where(and(eq(meetingActions.orgId, orgId), eq(meetingActions.roomId, 'walnut')));
+      await db.update(meetingActions).set({ due: '2026-10-20' }).where(eq(meetingActions.id, id));
+    };
+    for (const [a, words] of [[named, `Talk to ${first}`], [ot, ot.title]] as const) {
+      await only(a.id);
+      expect(await heard('gm'), words).toContain(a.title);
+      for (const role of REDUCED) expect(await heard(role), `${role}: ${words}`).not.toContain(words);
+    }
+    // An action about nobody is still theirs to hear about; the team member who owns it is not named.
+    await only(owned.id);
+    expect(await heard('gm')).toContain(`${owned.title} (${who})`);
+    for (const role of REDUCED) {
+      const said = await heard(role);
+      expect(said, role).toContain(`${owned.title} (${OWNER_SAYS})`);
+      expect(said, role).not.toContain(`(${who})`);
+      expect(said, role).not.toContain(`${who}’s`);
+    }
+  }, 120_000);
 });

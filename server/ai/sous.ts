@@ -26,6 +26,7 @@ import { deriveGroup, deriveRoom } from '../../lib/data/model.js';
 import { CV_PAGES } from '../../lib/pages.js';
 import { ACTION_KEYS, ME, NOTES_FULL, loadActions, permissionFor, saveAction } from '../actions';
 import { loadDataset } from '../dataset';
+import { meetingReader, seenAction } from '../page/meeting';
 import type { Db } from '../db/client';
 import { actions, auditLog, meetingActions, memberships, orgs, snapshots, testWindows } from '../db/schema';
 import { draftEmail, notify } from '../notify';
@@ -98,15 +99,20 @@ async function context(db: Db, v: V, roomRaw: unknown, now: Date) {
   if (!roomId || !ids.includes(roomId)) throw new InputError('That room is not one of yours.');
   const d = deriveRoom(loaded.ds, roomId);
   const raw = loaded.ds.rooms[roomId] as { fromToast?: unknown; tz?: string };
-  const [acts, wins, tasks, meeting, series] = await Promise.all([
+  const [acts, wins, tasks, meetingRows, series] = await Promise.all([
     // Saved decisions as this role reads them: the call log without its one-person calls, no people notes, no books.
     loadActions(db, v.orgId, v.rooms, v.userId, v.role),
     db.select({ roomId: testWindows.roomId, lever: testWindows.lever, title: testWindows.title, status: testWindows.status }).from(testWindows).where(and(eq(testWindows.orgId, v.orgId), eq(testWindows.roomId, roomId))),
     listTasks(db, v.orgId, v.rooms, v.role),
-    db.select({ id: meetingActions.id, title: meetingActions.title, owner: meetingActions.owner, due: meetingActions.due, status: meetingActions.status }).from(meetingActions)
+    db.select({ id: meetingActions.id, title: meetingActions.title, owner: meetingActions.owner, due: meetingActions.due, status: meetingActions.status, doneWhen: meetingActions.doneWhen, approval: meetingActions.approval, reason: meetingActions.reason, sourceKey: meetingActions.sourceKey, findingId: meetingActions.findingId }).from(meetingActions)
       .where(and(eq(meetingActions.orgId, v.orgId), eq(meetingActions.roomId, roomId), inArray(meetingActions.status, ['open', 'deferred']))).limit(50),
     raw?.fromToast ? loadSeries(db, v.orgId, roomId, raw, now).catch(() => null) : Promise.resolve(null),
   ]);
+  // Open meeting actions go into the day loop's facts, moves and answers as their own words ("Talk to … about comps"),
+  // so they are read here the way the meeting page hands them over (server/page/meeting.ts seenAction): for a role
+  // that is not given people, without the ones about one person, and with a team member who owns one not named.
+  const reader = meetingRows.length ? await meetingReader(db, v, roomId, meetingRows.flatMap((a) => [a.findingId, a.sourceKey.startsWith('finding:') ? a.sourceKey.slice(8) : null]), { seen: d }) : null;
+  const meeting = meetingRows.flatMap((a) => { const seen = seenAction(a, reader); return seen ? [{ id: seen.id, title: seen.title, owner: seen.owner, due: seen.due, status: seen.status }] : []; });
   const saved = (acts[roomId] ?? {}) as { queue?: unknown; findings?: unknown; fences?: unknown; 'receiving.credits'?: Record<string, { state: string; at?: string; cents?: number }>; sous?: Record<string, { at: string; how: 'handled' | 'dismissed'; sig: string; title?: string }>; 'sous.notes'?: { id: string; text: string; at: string }[]; 'sous.learn'?: { topic: string; id: string; at: string }[] };
   const role = sousRole(v.role);
   const today = sousToday(d, { stored: saved.queue ?? null, dismissed: saved.findings ?? {}, windows: wins, tasks, now: now.getTime() });
