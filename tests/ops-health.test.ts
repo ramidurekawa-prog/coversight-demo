@@ -355,4 +355,23 @@ describe('the runbook', () => {
     expect(text).toContain(`${(CRON_LATE_MS + RUN_MAX_MS) / MIN} minutes`);
     expect(text).toContain('/api/system/health');
   });
+
+  it('says, wherever Run now is the safe action, when it also sends invoices to Stripe and so needs the go-ahead', async () => {
+    // What the runbook must warn about is what the code does: a Run now ends with the group's due Stripe deliveries.
+    const run = readFileSync('server/jobs.ts', 'utf8');
+    expect(run).toMatch(/await deliverInvoices\(db, \{[^\n]*orgId[^\n]*\n\s*return results;/);
+    expect(readFileSync('app/api/jobs/route.ts', 'utf8')).toContain('runJob(db, job as JobName, { orgId: v.orgId');
+    const text = readFileSync('docs/release/RUNBOOK.md', 'utf8');
+    const sections = [...text.matchAll(/^### `([a-z.]+)`\n([\s\S]*?)(?=^##+ |(?![\s\S]))/gm)].map((m) => ({ id: m[1]!, body: m[2]! }));
+    const safeOf = (body: string) => body.slice(body.indexOf('**Safe.**'), body.indexOf('**Needs Ramidu’s go-ahead.**'));
+    const offering = sections.filter((s) => safeOf(s.body).includes('Run now'));
+    expect(offering.map((s) => s.id).sort()).toEqual(['events.dead', 'events.waiting', 'feeds.stale', 'jobs.failed', 'jobs.overdue', 'jobs.unfinished']);
+    for (const s of offering) {
+      const safe = safeOf(s.body).replace(/\s+/g, ' ');
+      // The two fields of the summary that decide it, and who is asked.
+      expect(safe, s.id).toContain('`invoices.pending.count`');
+      expect(safe, s.id).toContain('`invoices.provider`');
+      expect(safe, s.id).toMatch(/Ramidu’s go-ahead/);
+    }
+  });
 });

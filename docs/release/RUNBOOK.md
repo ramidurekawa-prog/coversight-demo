@@ -62,6 +62,19 @@ run `cleanup` or `train`. When it finishes, a Run now also works that group's
 waiting events and due invoice deliveries, and sends email that is due (queued
 email is sent for every group, not only this one).
 
+**Run now can send invoices.** Every Run now, whatever the job, ends by
+sending that group's due deliveries to Stripe (`runJob` in `server/jobs.ts`
+ends with `deliverInvoices`). It sends when Stripe is connected
+(`invoices.provider` true) and the group has a final invoice whose delivery is
+pending and whose time has come: one never tried yet, or one whose retry wait
+is over. `invoices.pending.count` counts every pending delivery, including
+those still inside a retry wait, and the summary does not say which are due,
+so any count above zero is treated as "this Run now may send". A stopped
+delivery (`invoices.stopped`) is not sent by a Run now. For a sample group
+`invoices` is null and nothing is ever sent. So before a Run now on a real
+group, read those two fields; if both say it would send, the Run now is a
+money action and needs Ramidu's go-ahead first.
+
 ## Alerts
 
 ### `events.dead`
@@ -78,6 +91,11 @@ the group has already been re-read by the nightly run and nothing is behind.
 
 **Safe.** Run now `mise` for the group. It does the same re-read the event
 would have done. Any Run now also picks up events that are still waiting.
+First read `invoices.provider` and
+`invoices.pending.count` in the summary: with the provider on and the count
+above zero, the Run now also sends that group's due deliveries to Stripe when
+it finishes. That is money and needs Ramidu’s go-ahead before it is pressed.
+With the count at zero it sends nothing to Stripe.
 
 **Needs Ramidu’s go-ahead.** Clearing or replaying the dead event itself.
 There is no button for it: replay is setting the row's `status` back to
@@ -95,7 +113,11 @@ been draining them: no job has run for the group since.
 the same answer: `scheduler` false or anything in `overdue` is the cause.
 
 **Safe.** Run now any job for the group (for example `detection`). Every Run
-now works the group's waiting events when it finishes.
+now works the group's waiting events when it finishes. First read `invoices.provider` and
+`invoices.pending.count` in the summary: with the provider on and the count
+above zero, the Run now also sends that group's due deliveries to Stripe when
+it finishes. That is money and needs Ramidu’s go-ahead before it is pressed.
+With the count at zero it sends nothing to Stripe.
 
 **Needs Ramidu’s go-ahead.** Anything that fixes the scheduler itself (see
 `jobs.overdue`), and any change to rows in the `events` table.
@@ -114,7 +136,11 @@ A failed `sync`: open the Toast connection page.
 **Safe.** Run now the same job once the cause is fixed; a good run replaces
 the failed one as the latest and the alert clears. Re-running is built to be
 safe: detection replaces its snapshots, a notification is sent once per event
-and a test window closes once.
+and a test window closes once. First read `invoices.provider` and
+`invoices.pending.count` in the summary: with the provider on and the count
+above zero, the Run now also sends that group's due deliveries to Stripe when
+it finishes. That is money and needs Ramidu’s go-ahead before it is pressed.
+With the count at zero it sends nothing to Stripe.
 
 **Needs Ramidu’s go-ahead.** A failed `billing` run (it drafts invoices: money),
 a failed `cleanup` or `train` (they cover every group and cannot be run from
@@ -132,6 +158,11 @@ started. On System the run shows with no finish time.
 **Safe.** Run now the same job. A later run that finishes becomes the latest
 and the alert clears. If it is cut off again the job is too slow for the
 limit, which is an engineering fix, not something to retry in a loop.
+First read `invoices.provider` and
+`invoices.pending.count` in the summary: with the provider on and the count
+above zero, the Run now also sends that group's due deliveries to Stripe when
+it finishes. That is money and needs Ramidu’s go-ahead before it is pressed.
+With the count at zero it sends nothing to Stripe.
 
 **Needs Ramidu’s go-ahead.** The same as `jobs.failed`: billing, the two
 all-group jobs, and anything touching the unfinished row itself.
@@ -157,12 +188,17 @@ skipped or cut off.
 
 **Safe.** Run now the late job for the group. It records a run after the
 missed time, which clears the alert, and also works that group's waiting
-events and due invoice deliveries and sends email that is due.
+events and due invoice deliveries and sends email that is due. First read `invoices.provider` and
+`invoices.pending.count` in the summary: with the provider on and the count
+above zero, the Run now also sends that group's due deliveries to Stripe when
+it finishes. That is money and needs Ramidu’s go-ahead before it is pressed.
+With the count at zero it sends nothing to Stripe.
 
 **Needs Ramidu’s go-ahead.** Setting or changing `CRON_SECRET`, changing the
-schedule, a redeploy. Note that Run now on a real group with Stripe connected
-also retries that group's due invoice deliveries: if `invoices.retrying` is on
-as well, treat the Run now as a money action and ask first.
+schedule, a redeploy. A Run now on a real group with Stripe connected and
+`invoices.pending.count` above zero, as said under Safe: it sends that group's
+due deliveries, a first try as much as a retry, so `invoices.retrying` being
+off does not make it safe.
 
 ### `mail.skipped`
 
@@ -253,7 +289,12 @@ and off feeds. Sources, for that room, names the feed and what fixes it.
 
 **Safe.** Bring the feed up to date the way Sources says: an upload, a
 hand entry, re-reading a linked sheet (Run now `links`) or a Toast sync (Run
-now `sync`). An entry can be undone from Add & Manage Data.
+now `sync`). An entry can be undone from Add & Manage Data. Before either
+Run now: first read `invoices.provider` and
+`invoices.pending.count` in the summary: with the provider on and the count
+above zero, the Run now also sends that group's due deliveries to Stripe when
+it finishes. That is money and needs Ramidu’s go-ahead before it is pressed.
+With the count at zero it sends nothing to Stripe.
 
 **Needs Ramidu’s go-ahead.** Entering or changing a customer's data on their
 behalf, connecting or disconnecting their Toast or 7shifts, and any change to
