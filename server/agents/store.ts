@@ -6,7 +6,8 @@ import { and, desc, eq, gt, ne } from 'drizzle-orm';
 import { mergePayload, proposalAction, roomFacts, updatedPayload } from '../../lib/agents/cycle.js';
 import { previousPeriod } from '../../lib/data/billing.js';
 import type { Db } from '../db/client';
-import { agentCycles, agentEvents, agentProposals, agentRuns, actions, auditLog, invoices, linkedSources, orgs, snapshots, toastConnections } from '../db/schema';
+import { agentCycles, agentEvents, agentProposals, agentRuns, auditLog, invoices, linkedSources, orgs, snapshots, toastConnections } from '../db/schema';
+import { changeAction, storedAction, writeAction } from '../action-lock';
 import { GROUP, loadActions } from '../actions';
 import { runBilling } from '../billing';
 import { loadDataset } from '../dataset';
@@ -136,10 +137,14 @@ export function dbStore(db: Db, orgId: string, { now = new Date(), fetchImpl }: 
           return { refresh: true, result: 'skipped' in (r as object) ? `Billing: ${(r as { skipped: string }).skipped}` : `Invoice drafted for ${eff.period}` };
         }
         case 'autonomy.lower': {
-          const acts = await loadActions(db, orgId, [eff.roomId]);
-          const cur = { ...((acts[eff.roomId]?.autonomy as Record<string, number>) ?? {}), [eff.lever]: eff.to };
-          await db.insert(actions).values({ orgId, roomId: eff.roomId, key: 'autonomy', value: cur, summary: `Guardrail agent lowered ${eff.lever} from A${eff.from} to A${eff.to} after a breach`, userId: null });
-          await db.insert(auditLog).values({ orgId, userId: null, action: 'agents.autonomy.lower', detail: { roomId: eff.roomId, lever: eff.lever, from: eff.from, to: eff.to } });
+          // One lever is lowered in the room's levels as they stand when this is written, under the key's lock
+          // (server/action-lock.ts): a level a person set, or another lever lowered, in the same moment is kept.
+          await changeAction(db, orgId, eff.roomId, 'autonomy', async (tx) => {
+            const stored = (await storedAction(tx, orgId, eff.roomId, 'autonomy'))?.value;
+            const cur = { ...((stored as Record<string, number> | null | undefined) ?? {}), [eff.lever]: eff.to };
+            await writeAction(tx, { orgId, roomId: eff.roomId, key: 'autonomy', value: cur, summary: `Guardrail agent lowered ${eff.lever} from A${eff.from} to A${eff.to} after a breach`, userId: null });
+            await tx.insert(auditLog).values({ orgId, userId: null, action: 'agents.autonomy.lower', detail: { roomId: eff.roomId, lever: eff.lever, from: eff.from, to: eff.to } });
+          });
           return { refresh: true, result: `${eff.lever} autonomy A${eff.from} → A${eff.to}` };
         }
         default:

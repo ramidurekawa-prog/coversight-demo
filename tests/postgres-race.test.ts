@@ -15,6 +15,7 @@ import { deriveRoom } from '../lib/data/model.js';
 import { buildAgenda, setOutcome } from '../lib/data/page/meeting.js';
 import { SEED } from '../lib/data/seed.js';
 import { changeAction, storedAction, writeAction } from '../server/action-lock';
+import { dbStore } from '../server/agents/store';
 import { setDb, type Db } from '../server/db/client';
 import { readToastExports } from '../lib/data/toast.js';
 import { saveAction } from '../server/actions';
@@ -450,6 +451,21 @@ describe.skipIf(!url)('real PostgreSQL, many connections at once', () => {
       await Promise.all([save, fin]);
       const findings = ((await storedAction(db, orgId, 'oakland', 'findings'))?.value ?? {}) as Record<string, string>;
       expect(Object.keys(findings).sort()).toEqual(['ribeye', 'vendor']);
+    }, 120_000);
+
+    it('the guardrail agent lowers two levers of one room at the same moment: both are lowered', async () => {
+      const guardrail = { id: 'guardrail', permission: 'act' };
+      const levers = ['Labour', 'Menu', 'Purchasing', 'Kitchen'];
+      for (let round = 0; round < 6; round++) {
+        const room = ['oakland', 'berkeley'][round % 2]!;
+        const was = ((await storedAction(db, orgId, room, 'autonomy'))?.value ?? {}) as Record<string, number>;
+        const [a, b] = [levers[round % 4]!, levers[(round + 1) % 4]!];
+        const to = 3 - Math.floor(round / 2);
+        await Promise.all([a, b].map((lever) => dbStore(db, orgId).apply(guardrail, { type: 'autonomy.lower', roomId: room, lever, from: to + 1, to })));
+        expect((await storedAction(db, orgId, room, 'autonomy'))?.value).toEqual({ ...was, [a]: to, [b]: to });
+      }
+      expect(await count(actions, and(eq(actions.orgId, orgId), eq(actions.key, 'autonomy')))).toBe(12);
+      expect(await count(auditLog, and(eq(auditLog.orgId, orgId), eq(auditLog.action, 'agents.autonomy.lower')))).toBe(12);
     }, 120_000);
 
     it('the nightly job logs its calls while someone chooses a plan with Sous: the casebook keeps both', async () => {
