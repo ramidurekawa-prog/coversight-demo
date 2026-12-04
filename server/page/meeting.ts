@@ -185,7 +185,7 @@ export async function saveMeeting(db: Db, v: Who, body: { id?: unknown; version?
     .set({ state, version: s.version + 1, editorId: v.userId, lockedUntil: new Date(now.getTime() + LEASE_MS), updatedAt: now })
     .where(and(eq(meetingSessions.id, s.id), eq(meetingSessions.version, s.version), eq(meetingSessions.status, 'live'))).returning();
   if (!row) throw new ConflictError('This meeting changed somewhere else. Reload to see the latest.');
-  if (s.editorId && s.editorId !== v.userId) await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'meeting.taken_over', detail: { meetingId: s.id, from: s.editorId } });
+  if (s.editorId && s.editorId !== v.userId) await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'meeting.taken_over', detail: { meetingId: s.id, roomId: s.roomId, from: s.editorId } });
   return { version: row.version, lockedUntil: row.lockedUntil?.toISOString() ?? null };
 }
 

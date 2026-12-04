@@ -386,7 +386,7 @@ export async function updateTask(db: Db, v: V, id: string, action: unknown, { wa
       action === 'reopen' ? { status: 'open' as const, doneAt: null, doneBy: null, note: null } :
       { status: 'cancelled' as const };
     await tx.update(tasks).set(set).where(eq(tasks.id, id));
-    await tx.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: `task.${action}`, detail: { id, from: t.status, to: move.to } });
+    await tx.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: `task.${action}`, detail: { id, roomId: t.roomId, from: t.status, to: move.to } });
   });
   // A price confirmed by the data already, the moment it's ticked off.
   if (action === 'done') await verifyTasks(db, v.orgId);
@@ -420,7 +420,7 @@ export async function verifyTasks(db: Db, orgId: string) {
       if (status === t.status) { await db.update(tasks).set({ outcome: brief, note: chk.note }).where(eq(tasks.id, t.id)); continue; }
       (chk.ok ? verified : mismatched).push(t.id);
       await db.update(tasks).set({ status, checkedAt: new Date(), note: chk.note, outcome: brief }).where(eq(tasks.id, t.id));
-      await db.insert(auditLog).values({ orgId, userId: null, action: `task.${chk.ok ? 'verified' : 'mismatch'}`, detail: { id: t.id, from: 'clock-ins' } });
+      await db.insert(auditLog).values({ orgId, userId: null, action: `task.${chk.ok ? 'verified' : 'mismatch'}`, detail: { id: t.id, roomId: t.roomId, from: 'clock-ins' } });
       await notify(db, { orgId, roomId: t.roomId, kind: chk.ok ? 'task.verified' : 'task.mismatch', severity: chk.ok ? 'good' : 'warn', link: '/today/', dedupe: `task.${status}:${t.id}`,
         title: chk.ok ? `Clock-ins match: ${t.title}` : `Clock-ins don’t match yet: ${t.title}`, body: chk.note });
       continue;
@@ -431,7 +431,7 @@ export async function verifyTasks(db: Db, orgId: string) {
     if (ok) {
       verified.push(t.id);
       await db.update(tasks).set({ status: 'verified', checkedAt: new Date(), note: `Toast data to ${room.fromToast.end} shows the new price.` }).where(eq(tasks.id, t.id));
-      await db.insert(auditLog).values({ orgId, userId: null, action: 'task.verified', detail: { id: t.id } });
+      await db.insert(auditLog).values({ orgId, userId: null, action: 'task.verified', detail: { id: t.id, roomId: t.roomId } });
       await notify(db, { orgId, roomId: t.roomId, kind: 'task.verified', severity: 'good', link: '/windows/', dedupe: `task.verified:${t.id}`, title: `Confirmed in Toast: ${t.title}`, body: 'Guests are paying the new price. Its 28-day test has started.' });
       const e = t.expect as { type: string; dish?: string };
       if (e.type === 'price' && e.dish) {
@@ -440,7 +440,7 @@ export async function verifyTasks(db: Db, orgId: string) {
     } else if (t.doneAt && dataEnd >= t.doneAt.getTime() + GRACE_DAYS * 864e5 && t.status !== 'mismatch') {
       mismatched.push(t.id);
       await db.update(tasks).set({ status: 'mismatch', checkedAt: new Date(), note: `Toast data to ${room.fromToast.end} still shows the old price. Check it was published.` }).where(eq(tasks.id, t.id));
-      await db.insert(auditLog).values({ orgId, userId: null, action: 'task.mismatch', detail: { id: t.id } });
+      await db.insert(auditLog).values({ orgId, userId: null, action: 'task.mismatch', detail: { id: t.id, roomId: t.roomId } });
       await notify(db, { orgId, roomId: t.roomId, kind: 'task.mismatch', severity: 'warn', link: '/today/', dedupe: `task.mismatch:${t.id}`, title: `Not showing in Toast yet: ${t.title}`, body: `It was marked done, but a week of Toast data later guests still pay the old price. Check the change was published in ${t.system}.` });
     }
   }

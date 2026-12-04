@@ -129,7 +129,7 @@ export async function stopWindow(db: Db, v: Actor & { userId: string }, id: stri
   const [stopped] = await db.update(testWindows).set({ status: 'stopped', bookedCents: 0, closedAt: new Date(), updatedAt: new Date() })
     .where(and(eq(testWindows.orgId, v.orgId), eq(testWindows.id, id), inArray(testWindows.status, ['running', 'waiting']))).returning({ id: testWindows.id });
   if (!stopped) throw new InputError('This test already closed.');
-  await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'window.stopped', detail: { id } });
+  await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'window.stopped', detail: { id, roomId: w.roomId } });
 }
 
 /** Every window in the org with its live state; `now` decides whether data is stale. */
@@ -183,7 +183,7 @@ export async function runProofLoop(db: Db, orgId: string, now = new Date()) {
     if (!moved) continue;
     if (isClosed) {
       closed.push(w.id);
-      await db.insert(auditLog).values({ orgId, userId: null, action: `window.${st.status}`, detail: { id: w.id, verdict: st.verdict, bookedCents: st.bookedCents, lowCents: st.effect.lowCents, pointCents: st.effect.pointCents, method: st.effect.method, n: st.effect.n, baseline: w.baseline, checkpoints: cps.map((c) => ({ day: c.day, weekEnd: c.weekEnd, observed: c.observed, services: c.services })), gates: st.gates.map((g: { key: string; ok: boolean }) => ({ key: g.key, ok: g.ok })) } });
+      await db.insert(auditLog).values({ orgId, userId: null, action: `window.${st.status}`, detail: { id: w.id, roomId: w.roomId, verdict: st.verdict, bookedCents: st.bookedCents, lowCents: st.effect.lowCents, pointCents: st.effect.pointCents, method: st.effect.method, n: st.effect.n, baseline: w.baseline, checkpoints: cps.map((c) => ({ day: c.day, weekEnd: c.weekEnd, observed: c.observed, services: c.services })), gates: st.gates.map((g: { key: string; ok: boolean }) => ({ key: g.key, ok: g.ok })) } });
       const dollars = `$${Math.round(st.bookedCents / 100).toLocaleString('en-US')}`;
       const notProven = st.verdict === 'inconclusive'
         ? 'The 28-day test closed, but the measured range includes zero, so the result is inconclusive. Nothing is booked. You can keep the change or undo it.'
@@ -239,7 +239,7 @@ export async function runReverify(db: Db, orgId: string) {
         title: `Reversed: ${w.title}`,
         body: `A guardrail broke after this result was verified (${bad.map((r: { label: string; pct: number }) => `${r.label} ${r.pct.toFixed(1)}%`).join(', ')}). It no longer books savings. Consider undoing the change.`,
       });
-      await db.insert(auditLog).values({ orgId, userId: null, action: 'window.reversed', detail: { id: w.id, rows: bad } });
+      await db.insert(auditLog).values({ orgId, userId: null, action: 'window.reversed', detail: { id: w.id, roomId: w.roomId, rows: bad } });
     } else if (res.missing) {
       unchecked.push(w.id);
       const what = res.rows.filter((r) => r.required && r.missing).map((r) => String(r.label).toLowerCase()).join(' and ');

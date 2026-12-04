@@ -86,6 +86,61 @@ describe('notifications', () => {
 });
 
 describe('the activity feed', () => {
+  it('places a test or task line in its room, also one stored before the room was written down (review finding C)', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { startWindow, stopWindow } = await import('../server/proof');
+    const { updateTask } = await import('../server/tasks');
+    const { tasks, testWindows } = await import('../server/db/schema');
+    const made: Record<string, { w: string; t: string }> = {};
+    for (const roomId of ['oakland', 'berkeley']) {
+      const w = await startWindow(db, owner(), { roomId, lever: 'labour' });
+      await stopWindow(db, owner(), w.id);
+      const [t] = await db.insert(tasks).values({ orgId, roomId, approvalId: 'note:x', title: 'A change', system: 'Toast menu', steps: [], expect: { type: 'manual' }, createdBy: 'u1' }).returning();
+      await updateTask(db, owner(), t!.id, 'done');
+      await updateTask(db, owner(), t!.id, 'reopen');
+      made[roomId] = { w: w.id, t: t!.id };
+    }
+    // Going forward every such line says its room.
+    const fresh = (await db.select().from(auditLog).where(eq(auditLog.orgId, orgId))).filter((r) => /^(window|task)\./.test(r.action));
+    expect(fresh.length).toBeGreaterThanOrEqual(8);
+    for (const r of fresh) expect((r.detail as { roomId?: string }).roomId, r.action).toMatch(/^(oakland|berkeley)$/);
+    for (const f of ['server/proof.ts', 'server/tasks.ts']) {
+      const writes = readFileSync(f, 'utf8').split('\n').filter((l) => l.includes('insert(auditLog)'));
+      expect(writes.length, f).toBeGreaterThanOrEqual(3);
+      for (const l of writes) expect(l, f).toMatch(/detail: \{[^}]*\broomId\b/);
+    }
+    // Lines as they were stored before: the id only. Their room is found from the test or the task.
+    await db.delete(auditLog).where(eq(auditLog.orgId, orgId));
+    const t = (i: number) => new Date(Date.UTC(2026, 10, 2, 0, 0, i));
+    await db.insert(auditLog).values([
+      { orgId, userId: null, action: 'window.verified', detail: { id: made.oakland!.w, verdict: 'verified' }, at: t(1) },
+      { orgId, userId: null, action: 'window.verified', detail: { id: made.berkeley!.w, verdict: 'verified' }, at: t(2) },
+      { orgId, userId: null, action: 'window.reversed', detail: { id: made.berkeley!.w }, at: t(3) },
+      { orgId, userId: 'u1', action: 'window.stopped', detail: { id: made.oakland!.w }, at: t(4) },
+      { orgId, userId: 'u1', action: 'task.done', detail: { id: made.oakland!.t, from: 'open', to: 'done' }, at: t(5) },
+      { orgId, userId: null, action: 'task.verified', detail: { id: made.berkeley!.t }, at: t(6) },
+      { orgId, userId: null, action: 'task.mismatch', detail: { id: made.oakland!.t }, at: t(7) },
+      // A test or task that is gone, and an id from nowhere, stay group lines.
+      { orgId, userId: null, action: 'window.verified', detail: { id: '00000000-0000-4000-8000-000000000000' }, at: t(8) },
+      { orgId, userId: null, action: 'task.verified', detail: { id: 'not-an-id' }, at: t(9) },
+    ]);
+    const lines = async (v: Parameters<typeof activity>[1]) => (await activity(db, v)).map((a) => `${a.what} @${a.room ?? '-'}`).reverse();
+    const OAK = ['test verified @oakland', 'stopped a test @oakland', 'made an approved change @oakland', 'change not showing in Toast @oakland'];
+    const BERK = ['test verified @berkeley', 'verified result reversed @berkeley', 'change confirmed in Toast @berkeley'];
+    const BOTH = ['test verified @oakland', 'test verified @berkeley', 'verified result reversed @berkeley', 'stopped a test @oakland', 'made an approved change @oakland', 'change confirmed in Toast @berkeley', 'change not showing in Toast @oakland'];
+    expect(await lines(gm())).toEqual(OAK);
+    expect(await lines(floor())).toEqual(OAK);
+    expect(await lines({ ...regional(), rooms: ['berkeley'] })).toEqual(BERK);
+    expect(await lines({ ...gm(), rooms: [] })).toEqual([]);
+    // The accountant sees every room, and so every verified test.
+    expect(await lines(accountant())).toEqual(BOTH);
+    expect((await lines(accountant())).filter((l) => l.startsWith('test verified'))).toHaveLength(2);
+    expect(await lines(owner())).toEqual([...BOTH, 'test verified @-', 'change confirmed in Toast @-']);
+    // The room is the test's own: once it sits in a room this GM does not have, its lines go with it.
+    await db.update(testWindows).set({ roomId: 'walnut' }).where(eq(testWindows.id, made.oakland!.w));
+    expect(await lines(gm())).toEqual(['made an approved change @oakland', 'change not showing in Toast @oakland']);
+  }, 120_000);
+
   it('holds group lines for owners and admins, the books for the books, people notes for managers, and your own settings for you', async () => {
     const t = (i: number) => new Date(Date.UTC(2026, 10, 1, 0, 0, i));
     await db.insert(auditLog).values([
