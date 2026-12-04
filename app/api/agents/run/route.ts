@@ -14,7 +14,7 @@ export async function POST(req: Request) {
     await limit(db, 'agents-run', RATE.run, v);
     if (roomLevel(v.role)) throw new AuthError(403, 'An owner or admin runs the crew; it covers every room.');
     const result = await runAgents(db, v.orgId, { trigger: 'manual' });
-    return Response.json({ result, status: await agentStatus(db, v.orgId, v.rooms) }, { status: result.ok ? 200 : 409 });
+    return Response.json({ result, status: await agentStatus(db, v.orgId, v.rooms, v.role) }, { status: result.ok ? 200 : 409 });
   } catch (err) {
     return errorResponse(err);
   }

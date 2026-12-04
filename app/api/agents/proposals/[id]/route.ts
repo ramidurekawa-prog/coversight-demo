@@ -12,7 +12,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const v = await viewerFor(req.headers, db);
     const { id } = await ctx.params;
     const r = await decide(db, v, id, await readJson(req));
-    return Response.json({ ...r, status: await agentStatus(db, v.orgId, v.rooms) });
+    return Response.json({ ...r, status: await agentStatus(db, v.orgId, v.rooms, v.role) });
   } catch (err) {
     return errorResponse(err);
   }

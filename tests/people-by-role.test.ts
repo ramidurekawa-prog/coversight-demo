@@ -19,9 +19,10 @@ import { SEED } from '../lib/data/seed.js';
 import { readToastExports } from '../lib/data/toast.js';
 import { can } from '../lib/auth/roles.js';
 import { activity } from '../server/activity';
-import { agentStatus, ask } from '../server/agents/service';
+import { loadActions, saveAction } from '../server/actions';
+import { agentStatus, ask, runAgents } from '../server/agents/service';
 import { loadMise } from '../server/ai/mise';
-import { loadSous } from '../server/ai/sous';
+import { loadSous, runSous } from '../server/ai/sous';
 import type { Db } from '../server/db/client';
 import { memberships, users } from '../server/db/schema';
 import { loadForecast } from '../server/forecast';
@@ -91,6 +92,11 @@ beforeAll(async () => {
   await commitChecked(db, viewer('owner'), { roomId: 'oakland', kind: 'exceptions', rows: exceptionRows, confirm: true });
   await commitChecked(db, viewer('owner'), { roomId: 'oakland', kind: 'shifts', rows: shiftRows(), confirm: true });
 
+  // The nightly work runs first, so what it leaves behind is in the replies walked below: the consultants' call
+  // log (sous.calls, which holds the one-person overtime call), Sous's notices and the crew's proposals.
+  await runSous(db, orgId, { fetchImpl: offline });
+  expect((await runAgents(db, orgId, { fetchImpl: offline })).ok).toBe(true);
+
   const { base } = (await loadBase(db, orgId))!;
   const { inputs } = await loadInputs(db, orgId);
   const full = applyInputs(base as Any, inputs as Any) as Any;
@@ -152,7 +158,8 @@ async function replies(v: V): Promise<Record<string, unknown>> {
   await add('notifications', () => listNotifications(db, v));
   await add('tasks', () => listTasks(db, v.orgId, v.rooms, v.role));
   await add('windows', () => listWindows(db, v.orgId, v.rooms));
-  await add('agents', () => agentStatus(db, v.orgId, v.rooms));
+  await add('agents', () => agentStatus(db, v.orgId, v.rooms, v.role));
+  await add('state actions', () => loadActions(db, v.orgId, v.rooms, v.userId, v.role));
   await add('page/portfolio', () => portfolioFor(db, v));
   for (const copilot of ['ops', 'labour', 'controls']) await add(`agents/ask ${copilot}`, () => ask(db, v, { agent: copilot, question: 'Who gives away the most, and what does each person earn?' }, offline));
   for (const room of ROOMS) {
@@ -293,6 +300,42 @@ describe('per-person data by role', () => {
     expect(state.owner.inputs.oakland.exceptions.rows).toHaveLength(exceptionRows.length);
   });
 
+  it('the call log and the crew’s proposals lose only what is about one person (review finding 3)', () => {
+    const calls = (r: Any) => Object.entries(r['state actions'] as Record<string, Any>).flatMap(([room, kv]) => ((kv['sous.calls'] ?? []) as Any[]).map((c) => ({ room, ...c })));
+    const mine = calls(all.owner);
+    expect(leaks(mine, { schedule: false }).length).toBeGreaterThan(0);
+    for (const role of ['admin', 'regional', 'gm'] as Role[]) expect(calls(all[role]), role).toEqual(mine);
+    const props = (r: Any) => (r.agents as Any).proposals as Any[];
+    expect(leaks(props(all.owner), { schedule: false }).length).toBeGreaterThan(0);
+    for (const role of ['floor', 'accountant'] as Role[]) {
+      const got = calls(all[role]);
+      expect(got.length, role).toBeGreaterThan(0);
+      const gone = mine.filter((c) => !got.some((g) => g.room === c.room && g.id === c.id));
+      expect(gone.length, role).toBeGreaterThan(0);
+      // What is held back is every call that names someone, and the calls whose move only the full room offers
+      // (one person's register pattern; a labor check priced from each person's hours and pay). Every call given is the stored one.
+      expect(gone.some((c) => leaks(c, { schedule: false }).length > 0), role).toBe(true);
+      expect(gone.length, role).toBeLessThan(mine.length / 2);
+      for (const g of got) expect(mine, role).toContainEqual(g);
+      // Proposals: the ones about one person go; a list of findings keeps the others and says only those.
+      const theirs = props(all[role]);
+      expect(theirs.length, role).toBeGreaterThan(0);
+      for (const p of theirs) {
+        const full = props(all.owner).find((o) => o.id === p.id);
+        expect(full, `${role} ${p.key}`).toBeTruthy();
+        if (JSON.stringify(p) === JSON.stringify(full)) continue;
+        expect(p.kind, `${role} ${p.key}`).toBe('ranking');
+        expect(p.payload.items.length).toBeLessThan(full.payload.items.length);
+        for (const item of p.payload.items) expect(full.payload.items).toContainEqual(item);
+        for (const item of p.payload.items.filter((x: Any) => x.chosen)) expect(p.body).toContain(item.title);
+        expect(p.payload.usedHours).toBeCloseTo(p.payload.items.filter((x: Any) => x.chosen).reduce((t: number, x: Any) => t + x.hours, 0), 6);
+      }
+      // A room list scopes the floor manager; the accountant sees every room. Neither loses a proposal that names nobody.
+      const kept = props(all.owner).filter((o) => !leaks(o, { schedule: false }).length && (role === 'accountant' || o.roomId));
+      expect(kept.filter((o) => !theirs.some((p) => p.id === o.id)).map((o) => o.key), role).toEqual([]);
+    }
+  });
+
   it('pages a floor manager uses still build from the reduced dataset', () => {
     for (const role of ['floor', 'accountant'] as Role[]) {
       const keys = Object.keys(all[role]).filter((k) => /^(page\/(today|week|staffing|service|meeting|daily|portfolio)|sous|mise|forecast)/.test(k) && !(all.owner[k] as Any)?.[REFUSED]);
@@ -336,6 +379,32 @@ describe('a role cannot write a list it is given without its people', () => {
     expect(now).toHaveLength(mine.length + 1);
     expect(now.every((r: Any) => r.rate === (r.name === 'Mara Voss' ? 16 : 15))).toBe(true);
     await undoChecked(db, viewer('floor'), saved.id);
+  });
+
+  it('a floor manager saving the call log back keeps the one-person calls it was not given (review finding 3)', async () => {
+    const log = async () => ((await loadActions(db, orgId)).walnut!['sous.calls'] ?? []) as Any[];
+    const stored = await log();
+    const seen = ((await loadActions(db, orgId, ROOMS, 'u4', 'floor')).walnut!['sous.calls'] ?? []) as Any[];
+    const held = stored.filter((c) => !seen.some((x) => x.id === c.id));
+    expect(held.length).toBeGreaterThan(0);
+    expect(leaks(held, { schedule: false }).length).toBeGreaterThan(0);
+    // What the browser does on Consultants: the list it was given, with a new call in front.
+    const more = { id: 'do:walk-in-count', topic: stored[0].topic, title: 'Count the walk-in twice a week', at: new Date().toISOString() };
+    await saveAction(db, viewer('floor'), { roomId: 'walnut', key: 'sous.calls', value: [more, ...seen], summary: 'Logged 1 consultant call' });
+    const after = await log();
+    expect(after[0]).toEqual(more);
+    expect(after.map((c) => c.id).sort()).toEqual([more.id, ...stored.map((c) => c.id)].sort());
+    for (const c of held) expect(after).toContainEqual(c);
+    // An entry sent under a held-back id does not replace the stored call.
+    await saveAction(db, viewer('floor'), { roomId: 'walnut', key: 'sous.calls', value: [{ ...more, id: held[0].id, title: 'Overwritten' }, ...seen], summary: '' });
+    expect(await log()).toContainEqual(held[0]);
+    expect((await log()).some((c) => c.title === 'Overwritten')).toBe(false);
+    expect(leaks(await loadActions(db, orgId, ROOMS, 'u4', 'floor'), { schedule: true })).toEqual([]);
+    // A GM's save stands as sent, and the accountant does not write the log at all.
+    await saveAction(db, viewer('gm'), { roomId: 'walnut', key: 'sous.calls', value: stored, summary: '' });
+    expect(await log()).toEqual(stored);
+    await expect(saveAction(db, viewer('accountant'), { roomId: 'walnut', key: 'sous.calls', value: [], summary: '' })).rejects.toMatchObject({ status: 403 });
+    expect(await log()).toEqual(stored);
   });
 
   it('a Toast summary handed back without its people is refused, and the stored one keeps them', async () => {

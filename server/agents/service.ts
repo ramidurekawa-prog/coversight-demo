@@ -6,7 +6,7 @@ import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm';
 
 import { numbersOk } from '../../lib/ai/sous.js';
 import { answer } from '../../lib/agents/copilot.js';
-import { approvalFor, CREW, LEVER_ACCOUNT } from '../../lib/agents/crew.js';
+import { approvalFor, CREW, LEVER_ACCOUNT, rankingBody } from '../../lib/agents/crew.js';
 import { runCycle } from '../../lib/agents/cycle.js';
 import { LEVEL_LABEL, NEVER } from '../../lib/agents/policy.js';
 import { findingTest } from '../../lib/data/findings.js';
@@ -18,7 +18,8 @@ import { loadDataset } from '../dataset';
 import { InputError } from '../org';
 import { startWindow } from '../proof';
 import { AuthError, can, type Viewer } from '../session';
-import { createTask, isStaffTask } from '../tasks';
+import { peopleView, type PeopleView } from '../people-view';
+import { createTask, isStaffTask, listTasks } from '../tasks';
 import { aiAllowance, aiConfigured, askClaude } from '../ai/claude';
 import { dbStore } from './store';
 
@@ -35,19 +36,57 @@ export async function runAgents(db: Db, orgId: string, { trigger = 'schedule', n
 
 const crewMeta = () => CREW.map((a) => ({ id: a.id, name: a.name, does: a.does, permission: a.permission, level: LEVEL_LABEL[a.permission as keyof typeof LEVEL_LABEL], on: a.on, emits: a.emits }));
 
-/** System screen: the crew, its last cycle's handoffs, and what waits on a person. */
-export async function agentStatus(db: Db, orgId: string, roomScope: string[] | null = null) {
+type Line = { roomId: string | null; payload?: unknown; title?: string | null; body?: string | null; note?: string | null; kind?: string };
+const FINDING_LISTS = ['top', 'new', 'gone', 'changed', 'blocked', 'items'] as const;
+
+/**
+ * One line of the crew's work (a proposal or a hand-off) as a role without `staff.names` is given it, or
+ * null when it is about one person (server/people-view.ts). A line that points at one finding or one task
+ * goes when that finding is one only the full room builds, or that task is one this role is not handed.
+ * A line that lists findings (the week's order of work, what was ranked, what changed) keeps the others,
+ * and the order of work's sentence and hours are worked out again from what is left. Whatever remains is
+ * dropped if it still says a person's name.
+ */
+function scrubLine<T extends Line>(line: T, view: PeopleView, tasksSeen: Set<string>): T | null {
+  const p = line.payload && typeof line.payload === 'object' && !Array.isArray(line.payload) ? { ...(line.payload as Record<string, unknown>) } : null;
+  let out = line;
+  if (p) {
+    if (view.finding(line.roomId, p.candidateId) || view.finding(line.roomId, p.id)) return null;
+    if (typeof p.taskId === 'string' && !tasksSeen.has(p.taskId)) return null;
+    for (const k of FINDING_LISTS) if (Array.isArray(p[k])) p[k] = (p[k] as unknown[]).filter((x) => !view.finding(line.roomId, typeof x === 'string' ? x : (x as { id?: unknown } | null)?.id));
+    out = { ...line, payload: p };
+    if (line.kind === 'ranking' && Array.isArray(p.items) && p.items.length !== ((line.payload as { items: unknown[] }).items).length) {
+      const items = p.items as { chosen?: boolean; hours?: number }[];
+      p.usedHours = +items.filter((x) => x.chosen).reduce((t, x) => t + (x.hours ?? 0.5), 0).toFixed(2);
+      out = { ...out, body: rankingBody(items, p.budgetHours) };
+    }
+  }
+  return view.says(line.roomId, [out.title, out.body, out.note, out.payload]) ? null : out;
+}
+
+/**
+ * System screen: the crew, its last cycle's handoffs, and what waits on a person. `role` is the reader's:
+ * a role without `staff.names` gets no line about one person (scrubLine). Leave it out only for the
+ * system's own reads and tests of the crew itself.
+ */
+export async function agentStatus(db: Db, orgId: string, roomScope: string[] | null = null, role?: string | null) {
   // A person with a room list sees what the crew did in those rooms. Lines with no room are about the
   // whole group (billing, account mappings, every room's sync), so they stay with people who see every room.
   const inScope = (roomId: string | null) => !roomScope || (!!roomId && roomScope.includes(roomId));
+  const reduced = role !== undefined && !can(role, 'staff.names');
+  const view = reduced ? await peopleView(db, orgId, role) : null;
+  const tasksSeen = reduced ? new Set((await listTasks(db, orgId, roomScope, role)).map((t) => t.id)) : new Set<string>();
+  const told = <T extends Line>(lines: T[]): T[] => (view ? lines.flatMap((l) => { const x = scrubLine(l, view, tasksSeen); return x ? [x] : []; }) : lines);
   const cycles = await db.select().from(agentCycles).where(eq(agentCycles.orgId, orgId)).orderBy(desc(agentCycles.startedAt)).limit(10);
   const last = cycles.find((c) => c.finishedAt) ?? null;
-  const events = last ? (await db.select().from(agentEvents).where(eq(agentEvents.cycleId, last.id)).orderBy(agentEvents.seq)).filter((e) => inScope(e.roomId)) : [];
-  const runs = last ? (await db.select().from(agentRuns).where(eq(agentRuns.cycleId, last.id))).filter((r) => inScope(r.roomId)) : [];
+  const events = told(last ? (await db.select().from(agentEvents).where(eq(agentEvents.cycleId, last.id)).orderBy(agentEvents.seq)).filter((e) => inScope(e.roomId)) : []);
+  const runs = (last ? (await db.select().from(agentRuns).where(eq(agentRuns.cycleId, last.id))).filter((r) => inScope(r.roomId)) : [])
+    // A run's notes and errors are sentences an agent wrote: one that names a person is not for this role.
+    .map((r) => (view ? { ...r, notes: (r.notes as string[]).filter((n) => !view.says(r.roomId, n)), error: r.error && view.says(r.roomId, r.error) ? 'An error that names a person. Ask a GM or the owner.' : r.error } : r));
   const recent = await db.select({ agent: agentRuns.agent, n: sql<number>`count(*)::int`, errors: sql<number>`sum(case when ${agentRuns.ok} then 0 else 1 end)::int`, at: sql<Date>`max(${agentRuns.at})` }).from(agentRuns)
     .where(and(eq(agentRuns.orgId, orgId), gt(agentRuns.at, new Date(Date.now() - 30 * 864e5)))).groupBy(agentRuns.agent);
-  const proposals = (await db.select().from(agentProposals).where(eq(agentProposals.orgId, orgId)).orderBy(desc(agentProposals.updatedAt)).limit(200)).filter((p) => inScope(p.roomId));
-  const refused = (await db.select().from(agentEvents).where(and(eq(agentEvents.orgId, orgId), eq(agentEvents.type, 'policy.refused'))).orderBy(desc(agentEvents.at)).limit(20)).filter((e) => inScope(e.roomId));
+  const proposals = told((await db.select().from(agentProposals).where(eq(agentProposals.orgId, orgId)).orderBy(desc(agentProposals.updatedAt)).limit(200)).filter((p) => inScope(p.roomId)));
+  const refused = told((await db.select().from(agentEvents).where(and(eq(agentEvents.orgId, orgId), eq(agentEvents.type, 'policy.refused'))).orderBy(desc(agentEvents.at)).limit(20)).filter((e) => inScope(e.roomId)));
   return {
     crew: crewMeta().map((a) => {
       const mine = runs.filter((r) => r.agent === a.id);

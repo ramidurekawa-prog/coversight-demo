@@ -18,9 +18,10 @@ import { dataChanged } from './invalidate';
 import { rolesWith } from '../lib/auth/roles.js';
 import { AuthError, can, roomLevel, ROOM_WRITE_REFUSAL, type Viewer } from './session';
 import { CAUSES as TRENDS_CAUSES, NOTE_KEY_RE as TRENDS_NOTE_KEY } from '../lib/data/page/trends.js';
-import { casebook, LEVELS } from '../lib/ai/casebook.js';
+import { CALLS_MAX, casebook, LEVELS } from '../lib/ai/casebook.js';
 import { deriveRoom } from '../lib/data/model.js';
 import { loadDataset } from './dataset';
+import { peopleView, type Call } from './people-view';
 import { testWindows } from './db/schema';
 
 const id = z.string().min(1).max(120);
@@ -283,7 +284,32 @@ export async function loadActions(db: Db, orgId: string, roomScope: string[] | n
     if (role && BOOKS_READ_KEYS.includes(r.key) && !BOOKS_READERS.includes(role)) continue;
     (out[r.roomId.startsWith('user:') ? ME : r.roomId] ??= {})[r.key] = r.value;
   }
+  // The consultants' call log holds calls about one person ("Move 4 hours off Ana's week…", with its dollars):
+  // a role that may not see people gets the log without them (server/people-view.ts). Read only when a room has a log.
+  if (role && !can(role, 'staff.names')) {
+    const logged = Object.entries(out).filter(([roomId, kv]) => roomId !== ME && roomId !== GROUP && Array.isArray(kv['sous.calls']) && (kv['sous.calls'] as unknown[]).length);
+    if (logged.length) {
+      const view = await peopleView(db, orgId, role);
+      for (const [roomId, kv] of logged) kv['sous.calls'] = (await view.calls(roomId, kv['sous.calls'], kv)).shown;
+    }
+  }
   return out;
+}
+
+/**
+ * The call log as it will be stored when a role that is given it without its one-person calls saves it back:
+ * the calls held back from that role stay, whatever was sent. What the person sent is added around them
+ * (an entry under a held-back id is dropped), newest first, to the log's limit.
+ */
+async function keepHiddenCalls(db: Db, v: Pick<Viewer, 'orgId' | 'role'>, roomId: string, sent: Call[]): Promise<Call[]> {
+  const stored = (await loadActions(db, v.orgId))[roomId] ?? {};
+  const log = stored['sous.calls'];
+  if (!Array.isArray(log) || !log.length) return sent;
+  const { hidden } = await (await peopleView(db, v.orgId, v.role)).calls(roomId, log, stored);
+  if (!hidden.length) return sent;
+  const held = new Set(hidden.map((c) => c.id));
+  // Stable: calls logged in the same moment keep the order they were sent in, ahead of the ones kept for them.
+  return [...sent.filter((c) => !held.has(c.id)), ...hidden].map((c, i) => ({ c, i })).sort((a, b) => Date.parse(b.c.at) - Date.parse(a.c.at) || a.i - b.i).map((x) => x.c).slice(0, CALLS_MAX);
 }
 
 export async function saveAction(
@@ -311,6 +337,8 @@ export async function saveAction(
   if (!parsed.success) throw new InputError(`invalid ${key}: ${parsed.error.issues[0]?.message ?? 'bad value'}`);
   if (JSON.stringify(parsed.data ?? null).length > MAX_BYTES) throw new InputError(`${key} is too large`);
   if (key === 'autonomy') await guardAutonomy(db, v, room, parsed.data as Record<string, number>);
+  // A role that reads the call log without its one-person calls cannot overwrite the full log with that copy.
+  if (key === 'sous.calls' && !can(v.role, 'staff.names')) (parsed as { data: unknown }).data = await keepHiddenCalls(db, v, room, parsed.data as Call[]);
   // An approval of the month's package is bound to that month and to the totals the server has for it now.
   if (key === 'billing') (parsed as { data: unknown }).data = await stampApproval(db, v.orgId, parsed.data as PackageApproval);
   const note = String(summary ?? '').slice(0, 400);
