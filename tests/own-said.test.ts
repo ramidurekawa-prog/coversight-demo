@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { dataChecks, LOOP, openingChecks } from '../lib/ai/loop.js';
 import { deriveRoom } from '../lib/data/model.js';
-import { askSous } from '../server/ai/sous';
+import { askSous, loadSous } from '../server/ai/sous';
 import { loadDataset } from '../server/dataset';
 import type { Db } from '../server/db/client';
 import { users } from '../server/db/schema';
@@ -102,5 +102,27 @@ describe('a usual night and a normal range need earlier days of the same weekday
     const d = await room();
     expect(lastNight(openingChecks(d, { now: now.getTime() })).text).toMatch(/a usual Sunday/);
     expect(typos(dataChecks(d, { now: now.getTime() }))).toMatchObject({ status: 'clear', text: 'Every day in the last four weeks that has earlier weeks to compare is in a normal range for its weekday.' });
+  });
+});
+
+describe('the morning brief on a room on its own data', () => {
+  type Read = { brief: { headline: string }; agent: { lead?: { text: string } | null; more?: { text: string }[] } };
+  const read = async (role: 'owner' | 'floor') => (await loadSous(db, { ...owner, role } as never, R, { now, fetchImpl: offline })) as unknown as Read;
+
+  it('with nothing entered: says the room has no data yet, never that nothing is waiting', async () => {
+    for (const role of ['owner', 'floor'] as const) {
+      const s = await read(role);
+      const said = [s.brief.headline, s.agent.lead?.text, ...(s.agent.more ?? []).map((m) => m.text)].join(' ');
+      expect(said, role).not.toMatch(/Nothing is waiting on you/);
+      expect(s.brief.headline, role).toBe('Harbor Grill has no data yet, so there is nothing to report.');
+    }
+    const a = await ask('What needs me today?');
+    expect(a.text).not.toMatch(/Nothing is waiting on you/);
+    expect(a.text).toMatch(/has no data yet/);
+  });
+
+  it('with two weeks typed in: the headline is the room’s own week', async () => {
+    await typeIn();
+    expect((await read('owner')).brief.headline).toBe('Harbor Grill kept $3,877 after food and labor in the week of Nov 23.');
   });
 });
