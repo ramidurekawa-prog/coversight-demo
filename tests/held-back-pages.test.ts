@@ -15,6 +15,7 @@ import type { Db } from '../server/db/client';
 import { actions, auditLog, memberships, users } from '../server/db/schema';
 import { peopleOf } from '../lib/data/people.js';
 import { createSampleOrg } from '../server/org';
+import { loadDaily, NOTE_HELD, saveNote } from '../server/page/daily';
 import { freshDb } from './helpers/db';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -112,5 +113,35 @@ describe('a feed line is tied only to the call that was answered', () => {
     await put('walnut', 'brain.signals', []);
     await saveAction(db, viewer('gm'), { roomId: 'walnut', key: 'brain.signals', value: [tap(one.id, 'approved', 2), tap(nobody.id, 'shown', 1)], summary: about });
     expect((await detail(about)).at(-1)).toMatchObject({ call: one.id, person: true });
+  });
+});
+
+describe('a day’s note that names someone is held back on Day by day', () => {
+  const DAY = '2026-10-24';
+  const QUIET = '2026-10-25';
+  it('a floor manager and an accountant are not handed it, on a read or in a save’s reply, and cannot write over it', async () => {
+    const about = `${first} called out, comps ran high`;
+    await saveNote(db, viewer('gm'), { roomId: 'walnut', day: DAY, text: about });
+    await saveNote(db, viewer('gm'), { roomId: 'walnut', day: QUIET, text: 'Rain, patio closed at 6' });
+    for (const role of MANAGERS) expect((await loadDaily(db, viewer(role), 'walnut')).notes[DAY]?.text, role).toBe(about);
+    for (const role of REDUCED) {
+      const seen = (await loadDaily(db, viewer(role), 'walnut')).notes;
+      expect(Object.keys(seen), role).toEqual([QUIET]);
+      // A note of their own on another day: the reply is the notes as they read them.
+      const reply = await saveNote(db, viewer(role), { roomId: 'walnut', day: '2026-10-26', text: `Linen came late (${role})` });
+      expect(JSON.stringify(reply), role).not.toContain(first);
+      expect(reply.notes, role).toEqual((await loadDaily(db, viewer(role), 'walnut')).notes);
+      await saveNote(db, viewer(role), { roomId: 'walnut', day: '2026-10-26', text: '' });
+      // The day that holds the manager's note: refused in plain words, written over or removed.
+      await expect(saveNote(db, viewer(role), { roomId: 'walnut', day: DAY, text: 'Busy night' }), role).rejects.toThrow(NOTE_HELD);
+      await expect(saveNote(db, viewer(role), { roomId: 'walnut', day: DAY, text: '' }), role).rejects.toThrow(NOTE_HELD);
+      // A note about nobody is theirs to change, as before.
+      expect((await saveNote(db, viewer(role), { roomId: 'walnut', day: QUIET, text: 'Rain, patio closed at 7' })).notes[QUIET].text, role).toBe('Rain, patio closed at 7');
+    }
+    expect((await loadDaily(db, viewer('gm'), 'walnut')).notes[DAY].text).toBe(about);
+    // In any capitals, and a name from another room of the group.
+    const other = (peopleOf((await loadDataset(db, orgId))!.ds.rooms.oakland) as string[]).map((n) => n.split(' ')[0]!).find((n) => !(peopleOf((SEED.rooms as Any).walnut) as string[]).some((w) => w.split(' ')[0] === n))!;
+    await saveNote(db, viewer('gm'), { roomId: 'walnut', day: QUIET, text: `${other.toLowerCase()} covered from oakland` });
+    for (const role of REDUCED) expect(Object.keys((await loadDaily(db, viewer(role), 'walnut')).notes), role).toEqual([]);
   });
 });

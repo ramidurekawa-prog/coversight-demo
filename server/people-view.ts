@@ -18,7 +18,7 @@ import { eq } from 'drizzle-orm';
 
 import { roomMoves } from '../lib/ai/room-moves.js';
 import { deriveRoom } from '../lib/data/model.js';
-import { markCalls, namesAnyone, peopleOf } from '../lib/data/people.js';
+import { groupPeople, markCalls, namesAnyone, peopleOf } from '../lib/data/people.js';
 import type { Db } from './db/client';
 import { tasks, testWindows } from './db/schema';
 import { loadDataset } from './dataset';
@@ -29,6 +29,15 @@ type Any = any;
 type Loaded = NonNullable<Awaited<ReturnType<typeof loadDataset>>>;
 /** What decides which moves a room offers besides its data: the group's tasks and tests, and the moment. */
 type Ctx = { tasks: Any[]; windows: Any[]; now?: number; network?: Any };
+
+/**
+ * Everyone the group names, from the dataset as stored (lib/data/people.js groupPeople): what hand-typed words are
+ * read against for a role that is not given people. Null when there is no dataset, which holds the words back.
+ * A dataset load and no more: this never derives a room.
+ */
+export async function groupNames(db: Db, orgId: string): Promise<string[] | null> {
+  return groupPeople((await loadDataset(db, orgId))?.ds) as string[] | null;
+}
 
 /**
  * `role`: the reader's. An empty role is read as the most reduced one (no people, no schedule names), which is

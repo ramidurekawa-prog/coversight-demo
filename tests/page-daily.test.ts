@@ -371,7 +371,7 @@ describe('daily backend', () => {
     const other = (await createSampleOrg(db, { ownerId: 'u2' })).id;
     const rows = await db.select().from(dailyDays).where(and(eq(dailyDays.orgId, other)));
     expect(rows).toHaveLength(0);
-    expect((await loadDaily(db, { orgId: other, rooms: null }, 'berkeley')).view).toBeNull();
+    expect((await loadDaily(db, { orgId: other, role: 'owner' as const, rooms: null }, 'berkeley')).view).toBeNull();
   });
 
   it('saves, edits and removes a note on a day, with who wrote it', async () => {

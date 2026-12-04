@@ -15,6 +15,8 @@ import { daysToFiles } from '../../lib/data/toast-api.js';
 import type { Db } from '../db/client';
 import { auditLog, dailyDays, dailyNotes, orgs, posDays, rooms, toastConnections, users } from '../db/schema';
 import { InputError, currentInput } from '../org';
+import { wordsAbout } from '../../lib/data/people.js';
+import { groupNames } from '../people-view';
 import { AuthError, can, type Viewer } from '../session';
 
 export const DAILY = {
@@ -133,7 +135,7 @@ async function typedRowsOf(db: Db, orgId: string, roomId: string): Promise<unkno
  * has no days of its own), notes, and provenance: when the sync last ran is
  * not the same as the day the data is complete through.
  */
-export async function loadDaily(db: Db, v: Pick<Viewer, 'orgId' | 'rooms'>, roomIdIn: unknown) {
+export async function loadDaily(db: Db, v: Pick<Viewer, 'orgId' | 'rooms' | 'role'>, roomIdIn: unknown) {
   const roomId = await assertRoom(db, v, roomIdIn);
   const { pending } = await buildFromSync(db, v.orgId, roomId);
   const stored = await db.select({ day: dailyDays.day, source: dailyDays.source, summary: dailyDays.summary, complete: dailyDays.complete, builtAt: dailyDays.builtAt }).from(dailyDays)
@@ -148,7 +150,7 @@ export async function loadDaily(db: Db, v: Pick<Viewer, 'orgId' | 'rooms'>, room
   const uploaded = stored.filter((r) => r.source === 'toast-export');
   const conn = await connection(db, v.orgId, roomId);
   return {
-    roomId, view, pending, notes: await listNotes(db, v.orgId, roomId),
+    roomId, view, pending, notes: await listNotes(db, v.orgId, roomId, v.role),
     provenance: {
       synced: stored.length - uploaded.length, uploaded: uploaded.length, typed,
       uploadedAt: uploaded.reduce<Date | null>((a, r) => (!a || r.builtAt > a ? r.builtAt : a), null)?.toISOString() ?? null,
@@ -227,22 +229,41 @@ export async function removeUploadedDays(db: Db, v: Pick<Viewer, 'orgId' | 'user
 
 /* ------------------------------------------------------------------ notes */
 
-export async function listNotes(db: Db, orgId: string, roomId: string) {
+/** What a role that is not given people is told when the day's note is one held back from it. */
+export const NOTE_HELD = 'This day already has a note from a manager that your role is not shown, so yours was not saved. Ask a manager to add it.';
+
+/**
+ * A room's day notes as a role reads them. A note is a manager's own words about a day ("Iris called out, comps
+ * ran high"): for a role that is not given people (no 'staff.names': floor manager, accountant) a note that says
+ * the name of anyone the group names is held back (lib/data/people.js wordsAbout, the notebook's rule), and so is
+ * every note when the names cannot be read. With no role (a job) the notes come as stored.
+ */
+export async function listNotes(db: Db, orgId: string, roomId: string, role: string | null = null) {
   const rows = await db.select({ day: dailyNotes.day, text: dailyNotes.text, author: dailyNotes.author, at: dailyNotes.updatedAt }).from(dailyNotes)
     .where(and(eq(dailyNotes.orgId, orgId), eq(dailyNotes.roomId, roomId))).orderBy(asc(dailyNotes.day));
-  return Object.fromEntries(rows.map((r) => [r.day, { text: r.text, by: r.author, at: r.at.toISOString() }]));
+  const people = rows.length && role && !can(role, 'staff.names') ? { names: await groupNames(db, orgId) } : null;
+  return Object.fromEntries(rows.filter((r) => !people || !wordsAbout([r.text], people.names)).map((r) => [r.day, { text: r.text, by: r.author, at: r.at.toISOString() }]));
 }
 
 const noteBody = z.object({ roomId: z.string(), day: iso, text: z.string().max(NOTE_MAX * 2) });
 
-/** Write, change or (with empty text) remove the note on one day. */
-export async function saveNote(db: Db, v: Pick<Viewer, 'orgId' | 'userId' | 'rooms'>, body: unknown) {
+/**
+ * Write, change or (with empty text) remove the note on one day. A day holds one note. When that note is one held
+ * back from the person's role (listNotes), their save is refused in plain words and nothing is stored: writing over
+ * it, or removing it, would lose a manager's note the person never saw. Who may write a day's note is unchanged
+ * here: anyone who can open the room.
+ */
+export async function saveNote(db: Db, v: Pick<Viewer, 'orgId' | 'userId' | 'rooms' | 'role'>, body: unknown) {
   const p = noteBody.safeParse(body);
   if (!p.success) throw new InputError(`invalid note: ${p.error.issues[0]?.path.join('.')} ${p.error.issues[0]?.message}`);
   const roomId = await assertRoom(db, v, p.data.roomId);
   const text = p.data.text.replace(/\s+/g, ' ').trim();
   if (text.length > NOTE_MAX) throw new InputError(`a note is at most ${NOTE_MAX} characters`);
   const where = and(eq(dailyNotes.orgId, v.orgId), eq(dailyNotes.roomId, roomId), eq(dailyNotes.day, p.data.day));
+  if (!can(v.role, 'staff.names')) {
+    const [cur] = await db.select({ text: dailyNotes.text }).from(dailyNotes).where(where);
+    if (cur && wordsAbout([cur.text], await groupNames(db, v.orgId))) throw new InputError(NOTE_HELD);
+  }
   if (!text) {
     await db.delete(dailyNotes).where(where);
   } else {
@@ -252,5 +273,5 @@ export async function saveNote(db: Db, v: Pick<Viewer, 'orgId' | 'userId' | 'roo
     await db.insert(dailyNotes).values(row).onConflictDoUpdate({ target: [dailyNotes.orgId, dailyNotes.roomId, dailyNotes.day], set: row });
   }
   await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: text ? 'daily.note' : 'daily.note.removed', detail: { roomId, day: p.data.day } });
-  return { notes: await listNotes(db, v.orgId, roomId) };
+  return { notes: await listNotes(db, v.orgId, roomId, v.role) };
 }
