@@ -259,6 +259,8 @@ async function talks(v: V): Promise<Record<string, unknown>> {
   }
   out['state actions'] = await loadActions(db, v.orgId, v.rooms, v.userId, v.role);
   out.notifications = await listNotifications(db, v);
+  // The activity feed again (fourth review, finding 1): every choice and note above left a line with its title or words.
+  out.activity = await activity(db, v, 2000);
   return out;
 }
 
@@ -524,6 +526,36 @@ describe('per-person data by role', () => {
       expect(theirs.length, role).toBeGreaterThan(0);
       expect(theirs.filter((c) => c.person !== false).map((c) => c.id), role).toEqual([]);
     }
+  });
+
+  it('the activity feed says a decision about one person in plain words to a floor manager and an accountant (fourth review, finding 1)', () => {
+    const feed = (role: Role) => (said[role].activity as Any[]).map((a) => a.what as string);
+    // What the walk guards: an owner's feed carries the overtime choice by name, the private word and the GM's note.
+    const OT = /^decided: Sous: chose Move \d+ hours off \p{Lu}\p{L}+’s week/u;
+    const WORD = /^decided: Sous: chose Have a private word with the /;
+    for (const role of ['owner', 'admin'] as Role[]) {
+      expect(feed(role).some((w) => OT.test(w)), role).toBe(true);
+      expect(feed(role).some((w) => WORD.test(w)), role).toBe(true);
+      expect(feed(role), role).toContain(`decided: Sous: remembered: ${noted}`);
+      expect(leaks(said[role].activity, { schedule: false }).length, role).toBeGreaterThan(0);
+    }
+    for (const role of ['floor', 'accountant'] as Role[]) {
+      const mine = feed(role);
+      expect(leaks(said[role].activity, { schedule: false }), role).toEqual([]);
+      expect(mine.filter((w) => /private word|hours off/.test(w)), role).toEqual([]);
+      expect(mine.some((w) => w.includes(noted.split(' ')[0]!)), role).toBe(false);
+      // The lines are still there, in the key's plain words: the feed says something was decided, and by whom.
+      expect(mine, role).toContain('acted on a suggestion from Sous');
+      expect(mine, role).toContain('told Sous something to remember');
+      // A line about nobody keeps its words: their own choice, and a manager's answer that names no one.
+      expect(mine.some((w) => /^decided: Sous: chose /.test(w)), role).toBe(true);
+      expect(mine.some((w) => /^decided: Sous will remember: /.test(w)), role).toBe(true);
+    }
+    // No line is dropped: the accountant reads every room, as the owner does, and gets as many room lines.
+    const roomLines = (role: Role) => (said[role].activity as Any[]).filter((a) => a.room && !String(a.room).startsWith('user:'));
+    const upTo = (rows: Any[], at: string) => rows.filter((a) => new Date(a.at).getTime() <= new Date(at).getTime()).length;
+    const last = (said.owner.activity as Any[])[0].at as string;
+    expect(upTo(roomLines('accountant'), last)).toBe(upTo(roomLines('owner'), last));
   });
 
   it('a note that names a person is held back from a floor manager and an accountant, and their saves keep it (fourth review, finding 3)', async () => {
