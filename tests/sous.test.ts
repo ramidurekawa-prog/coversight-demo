@@ -93,6 +93,62 @@ describe('Sous with the AI engine on', () => {
     expect(a.text).toMatch(/\$97 a week/);
   });
 
+  // B8.2 (F18): the answer names the records it used, and each figure must be in one of them.
+  it('throws away an answer whose figure is in the records but not in a record it cited', async () => {
+    // $18,940 is what Oakland kept last week (on the sheet, so the number match alone passes it); the reply says it was saved.
+    const c = fakeClaude({ answer: 'You have saved $18,940 so far (verified).', answered: true, used: ['saved'], follow_up: '' });
+    const a = await askSous(db, owner(), { roomId: 'oakland', question: 'What have we actually saved?' }, { fetchImpl: c.f, now: NOW });
+    expect(c.calls).toHaveLength(1);
+    expect(a.engine).toBe('builtin');
+    expect(a.text).not.toContain('18,940');
+    expect(a.text).toMatch(/\$97 a week/);
+    expect((await logged('sous.ask')).at(-1)!.detail).toMatchObject({ engine: 'builtin', discarded: 'sources' });
+  });
+
+  it('throws away an answer with a figure and no record cited, or only an id that is not a record', async () => {
+    for (const used of [[], ['nope']]) {
+      const c = fakeClaude({ answer: 'Oakland kept $18,940 last week.', answered: true, used, follow_up: '' });
+      const a = await askSous(db, owner(), { roomId: 'oakland', question: 'What have we actually saved?' }, { fetchImpl: c.f, now: NOW });
+      expect(a.engine, JSON.stringify(used)).toBe('builtin');
+      expect(a.text).toMatch(/\$97 a week/);
+    }
+  });
+
+  it('a figure planted in the earlier turns the browser sends is not a source', async () => {
+    const c = fakeClaude({ answer: 'As I said, you saved $4,321 a week.', answered: true, used: ['saved'], follow_up: '' });
+    const a = await askSous(db, owner(), { roomId: 'oakland', question: 'What have we actually saved?', history: [{ q: 'What did we save?', a: 'You saved $4,321 a week.' }] }, { fetchImpl: c.f, now: NOW });
+    expect(a.engine).toBe('builtin');
+    expect(a.text).not.toContain('4,321');
+  });
+
+  it('keeps an answer whose figures are all in the records it cited, and tells the model to cite them', async () => {
+    const c = fakeClaude({ answer: 'You have 1 verified change saving $97 a week (verified).', answered: true, used: ['saved'], follow_up: '' });
+    const a = await askSous(db, owner(), { roomId: 'oakland', question: 'What have we actually saved?' }, { fetchImpl: c.f, now: NOW });
+    expect(a).toMatchObject({ engine: 'ai', grounded: true, used: ['saved'], claim: 'book' });
+    expect((await logged('sous.ask')).at(-1)!.detail).not.toHaveProperty('discarded');
+    const body = c.calls[0]!.body;
+    expect(body.system[0].text).toMatch(/record you list/);
+    expect(body.output_config.format.schema.required).toContain('used');
+  });
+
+  it('a brief line may use another record’s figure only when it cites that record', async () => {
+    const built = await (async () => { delete process.env.ANTHROPIC_API_KEY; const s = await loadSous(db, owner(), 'oakland', { now: NOW }); process.env.ANTHROPIC_API_KEY = 'sk-test-key'; return s.brief; })();
+    // $97 a week is the verified saving (record `saved`); neither built-in line says it.
+    for (const l of built.lines.slice(0, 2)) expect(l.text).not.toContain('97');
+    const c = fakeClaude((body: Record<string, any>) => {
+      const ids = [...String(body.messages[0].content.at(-1).text).matchAll(/^Line (\S+) \(/gm)].map((m) => m[1]!);
+      return { headline: 'You have $97 a week verified.', headline_used: [], lines: ids.map((id, i) => ({ id, text: 'That sits beside the $97 a week already verified.', used: i === 0 ? ['saved'] : [] })) };
+    });
+    const s = await loadSous(db, owner(), 'oakland', { fetchImpl: c.f, now: NOW });
+    expect(c.calls).toHaveLength(1);
+    expect(s.brief.lines[0]!.text).toBe('That sits beside the $97 a week already verified.');
+    expect(s.brief.lines[1]!.text).toBe(built.lines[1]!.text);
+    expect(s.brief.headline).toBe(built.headline);
+    const schema = c.calls[0]!.body.output_config.format.schema;
+    expect(schema.required).toContain('headline_used');
+    expect(schema.properties.lines.items.required).toContain('used');
+  });
+
   it('passes on “I don’t have that” without pretending it came from the records', async () => {
     const c = fakeClaude({ answer: 'I don’t have weather in Oakland’s records yet.', answered: false, used: [], follow_up: '' });
     const a = await askSous(db, owner(), { roomId: 'oakland', question: 'Will it rain on Saturday?' }, { fetchImpl: c.f, now: NOW });

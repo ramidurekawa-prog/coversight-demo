@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { numbersOk, sousAnswer, sousBrief, sousFacts, sousHash, sousNoticed, sousRelevant, sousSheet, sousSuggest, sousToday } from '../lib/ai/sous.js';
+import { numbersOk, sourcedOk, sousAnswer, sousBrief, sousFacts, sousHash, sousNoticed, sousRelevant, sousSheet, sousSuggest, sousToday } from '../lib/ai/sous.js';
 import { applyInputs } from '../lib/data/apply.js';
 import { deriveRoom, money } from '../lib/data/model.js';
 import { SEED } from '../lib/data/seed.js';
@@ -161,6 +161,50 @@ import { AGENT_PAGES, agentAnswer, agentBrief, agentFor, agentRead, agentTeam } 
 import { deriveGroup } from '../lib/data/model.js';
 import { CV_PAGES } from '../lib/pages.js';
 
+
+// B8.2 (F18): matching numbers against the whole sheet lets a true figure be attached to the wrong
+// record. The source-linked check ties each figure to a record the reply cited.
+describe('the source-linked check on AI-written text', () => {
+  const facts = sousFacts(room('oakland'));
+  const sheet = sousSheet(facts);
+  const saved = facts.find((f) => f.id === 'saved');
+  const kept = facts.find((f) => f.text.includes('$18,940'));
+  it('passes figures that are in the records the reply cited, and says which records those are', () => {
+    const r = sourcedOk('You have 1 verified change saving $97 a week.', ['saved', 'nope'], facts);
+    expect(r.ok).toBe(true);
+    expect(r.used.map((f) => f.id)).toEqual(['saved']);
+    expect(sourcedOk(`Oakland kept $18,940, and $97 a week is verified.`, [kept.id, 'saved'], facts).ok).toBe(true);
+  });
+  it('rejects a figure that is in the room’s records but not in a record the reply cited', () => {
+    const text = 'You have saved $18,940 so far.';
+    expect(saved.text).not.toContain('18,940');
+    // The floor alone lets it through: the number is somewhere on the sheet.
+    expect(numbersOk(text, sheet)).toBe(true);
+    expect(sourcedOk(text, ['saved'], facts)).toMatchObject({ ok: false, missing: ['18940'] });
+    expect(sourcedOk(text, [kept.id], facts).ok).toBe(true);
+  });
+  it('a figure needs a source: no ids, ids that are not records, or something that is not a list', () => {
+    const text = 'Oakland kept $18,940.';
+    for (const cited of [[], ['nope'], undefined, 'saved', [7, null]]) expect(sourcedOk(text, cited, facts).ok, JSON.stringify(cited)).toBe(false);
+    // An id is not a source of figures: a record's id may hold digits its text does not.
+    const odd = [{ id: 'trial:9999', label: 'Line Trial', text: 'The trial is still running.' }];
+    expect(numbersOk('It ran 9999 nights.', sousSheet(odd))).toBe(true);
+    expect(sourcedOk('It ran 9999 nights.', ['trial:9999'], odd).ok).toBe(false);
+  });
+  it('text with no figures needs no source, and the person’s own figures may be said back', () => {
+    expect(sourcedOk('I don’t have that yet.', [], facts)).toMatchObject({ ok: true, used: [] });
+    expect(sourcedOk('Your 3 rooms? I only have Oakland.', [], facts, { question: 'How are my 3 rooms doing?' }).ok).toBe(true);
+    expect(sourcedOk('Your 4 rooms? I only have Oakland.', [], facts, { question: 'How are my 3 rooms doing?' }).ok).toBe(false);
+    // A brief line may keep the figures of the built-in line it re-words.
+    expect(sourcedOk('You kept $271 less.', [], facts, { also: 'Kept $271 less than the week before.' }).ok).toBe(true);
+  });
+  it('every built-in answer passes it against the records it names', () => {
+    for (const q of ['What have we actually saved?', 'How did last week go?', 'What should I do first?']) {
+      const a = sousAnswer(q, facts);
+      expect(sourcedOk(a.text, a.used, facts).ok, q).toBe(true);
+    }
+  });
+});
 describe('page agents', () => {
   const rooms = Object.keys(SEED.rooms);
   const factsFor = (roomId, role = 'owner') => {
