@@ -1,0 +1,145 @@
+// A manual-only group (no register connection; a blank real group, as
+// OWN_DATA_GROUPS creates) runs a test on figures it typed in by the day.
+// The lever figures ride on "Daily sales and labor": each whole week of days
+// becomes one of the room's own weeks, read by the same weekly reader and
+// closed by the same windowState as every other lane. A reading that is
+// missing makes the test wait and book nothing (decision D1); a result with
+// no comparison group is before/after: shown, never billed (decision D3).
+import { eq } from 'drizzle-orm';
+import { beforeEach, describe, expect, it } from 'vitest';
+
+import { billable } from '../lib/data/billing.js';
+import { weeklySeries } from '../lib/data/readers.js';
+import type { Db } from '../server/db/client';
+import { checkpoints, testWindows, users } from '../server/db/schema';
+import { loadDataset } from '../server/dataset';
+import { commitChecked } from '../server/page/inputs';
+import { listWindows, runProofLoop, startWindow } from '../server/proof';
+import { createOwnOrg } from '../server/team';
+import { freshDb } from './helpers/db';
+
+let db: Db;
+let v: { orgId: string; userId: string; role: 'owner'; rooms: null };
+const R = 'harbor-grill';
+const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+const at = (d: string) => Date.parse(`${d}T00:00:00Z`);
+type Day = Record<string, unknown>;
+/** $1,000, 50 guests, $300 of labor over 15 hours ($20 an hour) a day; 60 overtime minutes, $50 of voids and comps, 60-minute turns. */
+const day = (date: string, over: Day = {}): Day => ({ date, sales: 1000, covers: 50, labor_cost: 300, labor_hours: 15, overtime_minutes: 60, voids_comps: 50, turn_minutes: 60, ...over });
+/** `weeks` whole weeks of days from `from` (a Monday); `each(w, d)` changes one day. */
+const span = (from: string, weeks: number, each: (w: number, d: number) => Day = () => ({})) =>
+  Array.from({ length: weeks * 7 }, (_, i) => day(iso(at(from) + i * 864e5), each(Math.floor(i / 7), i % 7)));
+const enter = (rows: Day[]) => commitChecked(db, v, { roomId: R, kind: 'days', rows });
+const room = async () => (await loadDataset(db, v.orgId))!.ds.rooms[R];
+/** Four weeks before the test, Mon Sep 28 to Sun Oct 25 2026. */
+const BEFORE = span('2026-09-28', 4);
+/** The four weeks of the window, Mon Oct 26 to Sun Nov 22: overtime down to 40, 42, 39 and 41 minutes a day. */
+const CUT = [40, 42, 39, 41];
+const during = (each: (w: number, d: number) => Day = () => ({})) => span('2026-10-26', 4, (w, d) => ({ overtime_minutes: CUT[w], ...each(w, d) }));
+const afterClose = new Date('2026-11-23T12:00:00Z');
+
+beforeEach(async () => {
+  db = await freshDb();
+  await db.insert(users).values({ id: 'u1', name: 'Maria', email: 'maria@example.com' });
+  const org = await createOwnOrg(db, 'u1', { name: 'Harbor Hospitality', rooms: [{ name: 'Harbor Grill', seats: 90 }] }, { blank: true });
+  v = { orgId: org.id, userId: 'u1', role: 'owner', rooms: null };
+});
+
+describe('a manual-only room runs a test on the figures it typed in', () => {
+  it('the weeks typed in are the room’s own readings, and a test starts on them', async () => {
+    await enter(BEFORE);
+    const r = await room();
+    const ends = ['2026-10-04', '2026-10-11', '2026-10-18', '2026-10-25'];
+    expect(weeklySeries(r, 'otMinutes', { own: true })).toEqual(ends.map((weekEnd) => ({ weekEnd, value: 420, services: 7 })));
+    expect(weeklySeries(r, 'exceptionDollars', { own: true })).toEqual(ends.map((weekEnd) => ({ weekEnd, value: 350, services: 7 })));
+    expect(weeklySeries(r, 'turnMinutes', { own: true })).toEqual(ends.map((weekEnd) => ({ weekEnd, value: 60, services: 7 })));
+    const ot = await startWindow(db, v, { roomId: R, lever: 'overtime' });
+    expect(ot).toMatchObject({ metric: 'otMinutes', baseline: 420, startedAt: '2026-10-25', status: 'running' });
+    // The guardrail's baseline is the room's own average check: $1,000 over 50 guests.
+    expect(ot.guard).toMatchObject({ avgCheckBase: 20, turnBase: 60, controlBase: null, required: ['avgCheck'] });
+    expect(await startWindow(db, v, { roomId: R, lever: 'void_comp' })).toMatchObject({ metric: 'exceptionDollars', baseline: 350, centsPerUnitWeek: 100 });
+    expect(await startWindow(db, v, { roomId: R, lever: 'turns' })).toMatchObject({ metric: 'turnMinutes', baseline: 60 });
+  });
+
+  it('the test closes through the same checks: four counted weeks, before/after, shown and never billed', async () => {
+    await enter(BEFORE);
+    const w = await startWindow(db, v, { roomId: R, lever: 'overtime' });
+    await enter(during());
+    const run = await runProofLoop(db, v.orgId, afterClose);
+    expect(run.closed).toEqual([w.id]);
+    const cps = await db.select().from(checkpoints).where(eq(checkpoints.windowId, w.id));
+    expect(cps.sort((a, b) => a.day - b.day).map((c) => [c.day, c.weekEnd, c.observed, c.services, c.controlDelta])).toEqual([
+      [7, '2026-11-01', 280, 7, null], [14, '2026-11-08', 294, 7, null], [21, '2026-11-15', 273, 7, null], [28, '2026-11-22', 287, 7, null],
+    ]);
+    const [state] = await listWindows(db, v.orgId);
+    expect(state).toMatchObject({ status: 'verified', verdict: 'verified', method: 'before_after' });
+    expect(state!.lowCents).toBeGreaterThan(0);
+    expect(state!.bookedCents).toBe(state!.lowCents);
+    // D3: no comparison group, so the result is shown and never reaches an invoice.
+    expect(billable(state)).toBe(false);
+  });
+
+  it('a day in the window with no overtime typed in: that week is no reading, the test waits and books nothing; then it closes once the day is in', async () => {
+    await enter(BEFORE);
+    const w = await startWindow(db, v, { roomId: R, lever: 'overtime' });
+    await enter(during((wk, d) => (wk === 1 && d === 3 ? { overtime_minutes: '' } : {})));
+    expect((await runProofLoop(db, v.orgId, afterClose)).closed).toEqual([]);
+    let [state] = await listWindows(db, v.orgId);
+    expect(state).toMatchObject({ status: 'waiting', bookedCents: 0, verdict: null });
+    expect(state!.checkpoints.map((c) => c.day)).toEqual([7, 21, 28]);
+    expect(state!.verdictReason).toMatch(/3 of 4 checkpoints/);
+    // A typed 0 is a real zero; the blank was unknown.
+    await enter([day('2026-11-05', { overtime_minutes: CUT[1] })]);
+    expect((await runProofLoop(db, v.orgId, afterClose)).closed).toEqual([w.id]);
+    [state] = await listWindows(db, v.orgId);
+    expect(state!.status).toBe('verified');
+  });
+
+  it('a week with no guest counts has no average check: the guardrail is missing, the test waits and books nothing', async () => {
+    await enter(BEFORE);
+    await startWindow(db, v, { roomId: R, lever: 'overtime' });
+    await enter(during((wk, d) => (wk === 3 && d === 0 ? { covers: '', turn_minutes: '' } : {})));
+    expect((await runProofLoop(db, v.orgId, afterClose)).closed).toEqual([]);
+    const [state] = await listWindows(db, v.orgId);
+    expect(state).toMatchObject({ status: 'waiting', bookedCents: 0, verdict: null });
+    expect(state!.verdictReason).toMatch(/no reading yet for average check/);
+  });
+
+  it('a week short of a day is not a lever reading (a sum of six days is not a week), though its sales still count', async () => {
+    const short = BEFORE.filter((r) => r.date !== '2026-10-14');
+    await enter(short);
+    const r = await room();
+    expect(weeklySeries(r, 'net', { own: true }).map((p) => p.value)).toEqual([7000, 7000, 6000, 7000]);
+    expect(weeklySeries(r, 'otMinutes', { own: true }).map((p) => p.weekEnd)).toEqual(['2026-10-04', '2026-10-11', '2026-10-25']);
+    expect(weeklySeries(r, 'exceptionDollars', { own: true })).toHaveLength(3);
+    expect(weeklySeries(r, 'turnMinutes', { own: true })).toHaveLength(3);
+    // A room that says it opens six days a week is whole at six.
+    await commitChecked(db, v, { roomId: R, kind: 'profile', rows: [{ name: 'Harbor Grill', seats: 90, covers: 300, openDays: 6 }] });
+    expect(weeklySeries(await room(), 'otMinutes', { own: true }).map((p) => [p.value, p.services])).toEqual([[420, 7], [420, 7], [360, 6], [420, 7]]);
+  });
+
+  it('days typed in late, two at once: nothing is read from a week that does not line up, and the test closes when the weeks line up again', async () => {
+    await enter(BEFORE);
+    const w = await startWindow(db, v, { roomId: R, lever: 'overtime' });
+    // Through Mon Nov 23: the room's weeks now end on Mondays, a day past each checkpoint.
+    await enter([...during(), day('2026-11-23', { overtime_minutes: 40 })]);
+    expect((await runProofLoop(db, v.orgId, new Date('2026-11-24T12:00:00Z'))).closed).toEqual([]);
+    let [state] = await listWindows(db, v.orgId);
+    expect(state).toMatchObject({ status: 'waiting', bookedCents: 0 });
+    expect(state!.checkpoints).toEqual([]);
+    // Through Sun Nov 29 the weeks end on Sundays again: every checkpoint is read from its own week.
+    await enter(span('2026-11-24', 1, () => ({ overtime_minutes: 40 })).slice(0, 6));
+    expect((await runProofLoop(db, v.orgId, new Date('2026-11-30T12:00:00Z'))).closed).toEqual([w.id]);
+    [state] = await listWindows(db, v.orgId);
+    expect(state!.checkpoints.map((c) => c.observed)).toEqual([280, 294, 273, 287]);
+    expect(state!.status).toBe('verified');
+  });
+
+  it('with no lever figure typed in, a test still cannot start: sales and labor alone are not a reading', async () => {
+    await enter(BEFORE.map(({ overtime_minutes: _o, voids_comps: _v, turn_minutes: _t, ...r }) => r));
+    for (const lever of ['overtime', 'void_comp', 'turns', 'labour', 'mix']) {
+      await expect(startWindow(db, v, { roomId: R, lever })).rejects.toThrow(/own data/);
+    }
+    expect(await db.select().from(testWindows).where(eq(testWindows.orgId, v.orgId))).toEqual([]);
+  });
+});
