@@ -112,7 +112,7 @@ async function keepMarks(db: Db, orgId: string, room: string, heal: Record<strin
       .where(and(eq(actions.orgId, orgId), eq(actions.roomId, room), eq(actions.key, 'queue'))).orderBy(desc(actions.at), desc(actions.id)).limit(1);
     const q = cur?.value as QueueValue | null | undefined;
     if (!q || !(queueUnmarked(q) as string[]).some((id) => id in heal)) return;
-    await t.insert(actions).values({ orgId, roomId: room, key: 'queue', value: queueMarks(q, q, { ...heal, ...(q.person ?? {}) }), summary: '', userId: null });
+    await t.insert(actions).values({ orgId, roomId: room, key: 'queue', value: queueMarks(q, q, { ...heal, ...(q.person ?? {}) }), summary: '', userId: null, at: sql`clock_timestamp()` });
   });
 }
 

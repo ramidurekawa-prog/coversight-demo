@@ -16,11 +16,12 @@ import { readToastExports } from '../lib/data/toast.js';
 import { saveAction } from '../server/actions';
 import { countInWindow } from '../server/auth-store';
 import { draftInvoice, finalizeInvoice } from '../server/billing';
-import { auditLog, checkpoints, events, inputHeads, inputRequests, inputs, invoices, memberships, notifications, schema, tasks, testWindows, users, verifications } from '../server/db/schema';
+import { actions, auditLog, checkpoints, events, inputHeads, inputRequests, inputs, invoices, memberships, notifications, schema, tasks, testWindows, users, verifications } from '../server/db/schema';
 import { drainEvents, type Handler } from '../server/events';
 import { limitSaves, RATE, RateLimitError } from '../server/http';
 import { commitInput, createSampleOrg } from '../server/org';
 import { commitChecked } from '../server/page/inputs';
+import { actOnToday, loadToday } from '../server/page/today';
 import { runProofLoop, runReverify, startWindow, stopWindow } from '../server/proof';
 import { createTask, updateTask } from '../server/tasks';
 import { createOwnOrg, removeMember, updateMember } from '../server/team';
@@ -251,6 +252,58 @@ describe.skipIf(!url)('real PostgreSQL, many connections at once', () => {
       expect(await statusOf(w.id)).toBe('stopped');
       expect(await audits(real, 'window.stopped')).toBe(1);
     }, 120_000);
+  });
+
+  // Saved decisions (server/actions.ts): a key is a list of rows and the newest row is the value.
+  describe('saved decisions', () => {
+    const manager = () => ({ orgId, userId: people[1]!, role: 'gm' as const, rooms: ['oakland'] });
+    const floor = (i = 2) => ({ orgId, userId: people[i]!, role: 'floor' as const, rooms: ['oakland'] });
+    const latest = async (key: string, roomId = 'oakland') => (await db.select().from(actions).where(and(eq(actions.orgId, orgId), eq(actions.roomId, roomId), eq(actions.key, key))).orderBy(desc(actions.at), desc(actions.id)).limit(1))[0]?.value;
+    const iso = () => new Date().toISOString();
+
+    it('six people decide six different Today cards at the same moment, then take them back at once: every decision lands', async () => {
+      const when = new Date();
+      const all = { orgId, userId: people[0]!, role: 'owner' as const, rooms: null };
+      const ids = (await loadToday(db, all, 'oakland', when)).cards.map((c: { id: string }) => c.id) as string[];
+      expect(ids.length).toBeGreaterThanOrEqual(4);
+      for (let round = 0; round < 3; round++) {
+        await Promise.all(ids.map((cardId, i) => actOnToday(db, { ...all, userId: people[i % people.length]! }, { roomId: 'oakland', op: 'assign', cardId, to: 'gm' }, when)));
+        const q = (await latest('queue')) as { assigned: Record<string, unknown>; person: Record<string, boolean> };
+        expect(Object.keys(q.assigned).sort()).toEqual([...ids].sort());
+        // Each decided card carries the server's mark, so a reduced role is told them apart without a model run.
+        expect(Object.keys(q.person).sort()).toEqual([...ids].sort());
+        await Promise.all(ids.map((cardId, i) => actOnToday(db, { ...all, userId: people[i % people.length]! }, { roomId: 'oakland', op: 'undo', cardId }, when)));
+        expect(Object.keys(((await latest('queue')) as { assigned: Record<string, unknown> }).assigned)).toEqual([]);
+      }
+      // One row and one line on the record per decision: none doubled, none dropped.
+      expect(await count(actions, and(eq(actions.orgId, orgId), eq(actions.key, 'queue')))).toBe(ids.length * 6);
+      expect(await count(auditLog, and(eq(auditLog.orgId, orgId), eq(auditLog.action, 'action.queue')))).toBe(ids.length * 6);
+    }, 240_000);
+
+    it('Today is opened (and writes its marks) while a decision is saved: the decision and the marks are both kept', async () => {
+      const when = new Date();
+      const all = { orgId, userId: people[0]!, role: 'owner' as const, rooms: null };
+      const ids = (await loadToday(db, all, 'oakland', when)).cards.map((c: { id: string }) => c.id) as string[];
+      const pairs = Math.floor(ids.length / 2);
+      expect(pairs).toBeGreaterThanOrEqual(2);
+      for (let i = 0; i < pairs; i++) {
+        const [a, b] = [ids[2 * i]!, ids[2 * i + 1]!];
+        // A decision saved whole by a browser carries no mark: the next read of Today works it out and stores it.
+        const was = ((await latest('queue')) ?? { done: {}, refused: {} }) as { done: Record<string, string>; refused: Record<string, string>; assigned?: Record<string, unknown> };
+        await saveAction(db, all, { roomId: 'oakland', key: 'queue', value: { ...was, assigned: { ...(was.assigned ?? {}), [a]: { to: 'kitchen', at: iso() } } } });
+        expect((((await latest('queue')) as { person?: Record<string, boolean> }).person ?? {})[a]).toBeUndefined();
+        await Promise.all([
+          loadToday(db, all, 'oakland', when),
+          loadToday(db, { ...all, userId: people[3]! }, 'oakland', when),
+          actOnToday(db, { ...all, userId: people[1]! }, { roomId: 'oakland', op: 'assign', cardId: b, to: 'gm' }, when),
+        ]);
+        const q = (await latest('queue')) as { assigned: Record<string, unknown>; person: Record<string, boolean> };
+        expect(Object.keys(q.assigned)).toEqual(expect.arrayContaining([a, b]));
+        expect(typeof q.person[a]).toBe('boolean');
+        expect(typeof q.person[b]).toBe('boolean');
+      }
+    }, 240_000);
+
   });
 
   // B9.6d: the everyday-save limit is one insert-or-add-one statement, so it must hold with no lock around it.

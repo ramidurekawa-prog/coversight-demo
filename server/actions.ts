@@ -4,7 +4,7 @@
 // the one signed-in person (stored under room 'user:<id>', returned only to them
 // as the ME bucket). Entries are append-only:
 // the newest per room and key is the current value.
-import { and, desc, eq, inArray, notLike, or } from 'drizzle-orm';
+import { and, desc, eq, inArray, notLike, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import type { Db } from './db/client';
@@ -881,7 +881,9 @@ export async function saveAction(
   const tied: Partial<About> = note && spec.scope === 'room' && TITLED_KEYS.includes(key) ? about ?? (await aboutCall(db, v.orgId, room, key, parsed.data)) : {};
   const [row] = await db
     .insert(actions)
-    .values({ orgId: v.orgId, roomId: room, key, value: parsed.data ?? null, summary: note, userId: v.userId })
+    // The row's time is the moment it is written, not the moment its transaction began (the column's default): a save
+    // that waited for a lock would otherwise look older than the save it waited for, and "newest row" would name the other.
+    .values({ orgId: v.orgId, roomId: room, key, value: parsed.data ?? null, summary: note, userId: v.userId, at: sql`clock_timestamp()` })
     .returning({ id: actions.id, at: actions.at });
   // A tap that only says a call was shown or opened is no decision: it is kept in the log and leaves no audit row.
   if (!(key === 'brain.signals' && !note)) await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: `action.${key}`, detail: { roomId: room, summary: note, ...(tied.call ? { call: tied.call } : {}), ...(typeof tied.person === 'boolean' ? { person: tied.person } : {}) } });
