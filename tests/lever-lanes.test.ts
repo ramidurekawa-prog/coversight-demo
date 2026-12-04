@@ -24,7 +24,8 @@ type Day = Record<string, unknown>;
 const day = (date: string, over: Day = {}): Day => ({ date, sales: 1000, covers: 50, labor_cost: 300, labor_hours: 15, overtime_minutes: 1, voids_comps: 2, turn_minutes: 5, ...over });
 const week = (from: string, over: Day = {}) => Array.from({ length: 7 }, (_, i) => day(iso(at(from) + i * 864e5), over));
 const METRICS = ['otMinutes', 'exceptionDollars', 'turnMinutes'] as const;
-const all = (room: unknown, own: boolean) => Object.fromEntries(METRICS.map((m) => [m, weeklySeries(room, m, { own })]));
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const all = (room: any, own: boolean) => Object.fromEntries(METRICS.map((m) => [m, weeklySeries(room, m, { own })]));
 
 describe('a room on the register that also types days in', () => {
   /* The register fixture: 13 weeks ending Sat Oct 24 2026; voids and comps for the last 12 of them. */
@@ -55,8 +56,9 @@ describe('a room on the register that also types days in', () => {
   });
 
   it('is priced at the register’s own wage', () => {
-    const t = toastSummary();
-    expect(ownWage(onRegister())).toBe(t.toast.wage);
+    const wage = (toastSummary() as { toast?: { wage?: number } }).toast?.wage;
+    expect(wage).toBeGreaterThan(0);
+    expect(ownWage(onRegister())).toBe(wage);
   });
 });
 
