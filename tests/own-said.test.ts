@@ -13,6 +13,7 @@ import { loadDataset } from '../server/dataset';
 import type { Db } from '../server/db/client';
 import { users } from '../server/db/schema';
 import { commitChecked } from '../server/page/inputs';
+import { weekSummary } from '../server/page/week';
 import { createOwnOrg } from '../server/team';
 import { freshDb } from './helpers/db';
 import { day, DAYS, MENU } from './helpers/own-rooms.js';
@@ -124,5 +125,24 @@ describe('the morning brief on a room on its own data', () => {
   it('with two weeks typed in: the headline is the room’s own week', async () => {
     await typeIn();
     expect((await read('owner')).brief.headline).toBe('Harbor Grill kept $3,877 after food and labor in the week of Nov 23.');
+  });
+});
+
+describe('This week on a room on its own data', () => {
+  type Week = { view: { comparators: { id: string; label: string; desc: string; available: boolean; reason: string | null }[] }; digest: { title: string; body: string } };
+  const week = async () => (await weekSummary(db, owner, R, now)) as unknown as Week;
+  const matched = (w: Week) => w.view.comparators.find((c) => c.id === 'matched')!;
+
+  it('with nothing entered: the week’s note has a title that reads, and matched weeks are not described as the sample’s six', async () => {
+    const w = await week();
+    expect(w.digest.title).toBe('Harbor Grill: no week of data yet');
+    expect(matched(w)).toMatchObject({ label: 'Matched weeks', desc: 'Weeks picked from your own history to match this one', available: false, reason: 'Needs a year of your own data to pick matched weeks.' });
+  });
+
+  it('with two weeks typed in: the title names the room’s week; matched weeks still say nothing of last year or late September', async () => {
+    await typeIn();
+    const w = await week();
+    expect(w.digest.title).toBe('Harbor Grill: the week of Nov 23 – 29');
+    expect(`${matched(w).label} ${matched(w).desc}`).not.toMatch(/\b6\b|Six|last year|September/);
   });
 });
