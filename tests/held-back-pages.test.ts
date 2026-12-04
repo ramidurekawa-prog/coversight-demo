@@ -344,3 +344,47 @@ describe('This Week’s committed plan is shaped for the person reading it', () 
     expect(((await weekSummary(db, viewer('gm'), 'walnut')).plan as Any).committed.items.map((i: Any) => i.id)).toEqual(['wc-ot', b.id]);
   }, 120_000);
 });
+
+describe('the other saved keys that carry people are shaped for the person reading them', () => {
+  const at = '2026-12-01T12:00:00.000Z';
+  const state = (role: Role) => loadActions(db, orgId, viewer(role).rooms, viewer(role).userId, role).then((a) => (a.walnut ?? {}) as Record<string, Any>);
+  const latest = (key: string) => stored('walnut', key) as Promise<Any>;
+
+  it('Labor’s marks, approvals for a person and a staffing change’s id with a name', async () => {
+    const title = 'Move 4 hours off Iris’s week before Sunday';
+    await saveAction(db, viewer('gm'), { roomId: 'walnut', key: 'labour.moves', value: { 'cand:wc-ot': { s: 'planned', at, t: title }, 'svc:tue': { s: 'skipped', at, t: 'Tuesday lunch: one fewer server' } }, summary: '' });
+    const slug = who.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    const shift = `shift:2026-12-05:dinner:end:server-${slug}-1700:2000`;
+    const open = 'shift:2026-12-05:lunch:add:server-1100:1100';
+    await saveAction(db, viewer('gm'), { roomId: 'walnut', key: 'approvals', value: { [`staff:${slug}:talk`]: { at }, [`staff:${slug}:comps`]: { at }, [shift]: { at }, [open]: { at }, 'wc-vendor': { at } }, summary: '' });
+    await saveAction(db, viewer('gm'), { roomId: 'walnut', key: 'staffing.seen', value: { 'staff:2026-12-05:dinner': { title: `End ${who}’s shift at 8:00 pm, not 10:00 pm`, kind: 'end', version: '1', at, approvalId: shift } }, summary: '' });
+    await saveAction(db, viewer('gm'), { roomId: 'walnut', key: 'service.night', value: { date: '2026-12-05', answer: 'yes', at: '17:00', approvalId: shift, past: [{ date: '2026-12-04', answer: 'yes', at: '17:00', approvalId: shift, when: at }] }, summary: '' });
+    for (const role of MANAGERS) {
+      const s = await state(role);
+      expect(s['labour.moves']['cand:wc-ot'].t, role).toBe(title);
+      expect(Object.keys(s.approvals), role).toHaveLength(5);
+      expect(s['service.night'].approvalId, role).toBe(shift);
+    }
+    // A floor manager runs the schedule: the names on it stay; nothing about one person does.
+    const floor = await state('floor');
+    expect(Object.keys(floor['labour.moves'])).toEqual(['svc:tue']);
+    expect(Object.keys(floor.approvals).sort()).toEqual([shift, open, 'wc-vendor'].sort());
+    expect(floor['staffing.seen']['staff:2026-12-05:dinner'].approvalId).toBe(shift);
+    expect(floor['service.night'].approvalId).toBe(shift);
+    // An accountant gets no names at all.
+    const books = await state('accountant');
+    expect(Object.keys(books['labour.moves'])).toEqual(['svc:tue']);
+    expect(Object.keys(books.approvals).sort()).toEqual([open, 'wc-vendor'].sort());
+    expect(books['staffing.seen']).toEqual({});
+    expect(books['service.night']).toEqual({ date: '2026-12-05', answer: 'yes', at: '17:00', past: [{ date: '2026-12-04', answer: 'yes', at: '17:00', when: at }] });
+    for (const key of ['labour.moves', 'approvals', 'staffing.seen', 'service.night']) expect(JSON.stringify(books[key]), key).not.toMatch(new RegExp(`${slug}|${first}|Iris`));
+    // A floor manager's whole-record saves keep what they were not given, and the reply is what a reload gives.
+    const moves = await saveAction(db, viewer('floor'), { roomId: 'walnut', key: 'labour.moves', value: { 'svc:wed': { s: 'planned', at, t: 'Wednesday dinner' } }, summary: '' });
+    expect(Object.keys(await latest('labour.moves')).sort()).toEqual(['cand:wc-ot', 'svc:wed']);
+    expect((await latest('labour.moves'))['cand:wc-ot'].t).toBe(title);
+    expect(moves.value).toEqual((await state('floor'))['labour.moves']);
+    const ok = await saveAction(db, viewer('floor'), { roomId: 'walnut', key: 'approvals', value: { ...floor.approvals, 'wc-benedict': { at } }, summary: '' });
+    expect(Object.keys(await latest('approvals'))).toHaveLength(6);
+    expect(Object.keys(ok.value as object).some((k) => k.startsWith('staff:'))).toBe(false);
+  });
+});

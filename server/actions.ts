@@ -29,7 +29,8 @@ import { LEVER_METRIC, dataEnd } from '../lib/data/readers.js';
 import { MAX_WEEKS, MIN_WEEKS } from '../lib/data/switchback.js';
 import { deriveRoom } from '../lib/data/model.js';
 import { MANUAL_MAX, validateEntry } from '../lib/data/industry/manual.js';
-import { callAbout, groupPeople, keepHeld, keepNotes, noteAbout, talkCall, talkSeen } from '../lib/data/people.js';
+import { callAbout, EVENT_SAYS, groupPeople, keepHeld, keepNotes, noteAbout, talkCall, talkSeen, wordsAbout } from '../lib/data/people.js';
+import { parseShiftId } from '../lib/data/page/staffing.js';
 import { loadDataset } from './dataset';
 import { peopleView, type Call } from './people-view';
 import { testWindows } from './db/schema';
@@ -395,6 +396,12 @@ export async function loadActions(db: Db, orgId: string, roomScope: string[] | n
     for (const [roomId, kv] of noted) kv['sous.notes'] = seenValue('sous.notes', kv['sous.notes'], names(roomId));
     // The person's own conversations: one written when their role was given more of the room's people than it is
     // now is not read back (lib/data/people.js talkHeld). Only one saved before conversations carried `given` needs names.
+    // Every other key that carries people (HELD_KEYS): shaped the same way, with the names read once.
+    const rest = Object.entries(out).filter(([roomId]) => roomId !== ME && roomId !== GROUP).flatMap(([roomId, kv]) => Object.keys(kv).filter((k) => k in HELD_KEYS).map((k) => ({ roomId, kv, k })));
+    if (rest.length) {
+      const who = rest.some(({ kv, k }) => wantsNames(k, kv[k], role)) ? await roomPeople(db, orgId) : () => null;
+      for (const { roomId, kv, k } of rest) kv[k] = HELD_KEYS[k]!(kv[k], readerFor(role, who(roomId))).seen;
+    }
     const talks = out[ME]?.['sous.thread'] as Record<string, TalkEntry> | undefined;
     if (talks && typeof talks === 'object') {
       const who = Object.values(talks).some((e) => e && (e.thread || e.reword) && !e.given) ? await roomPeople(db, orgId) : names;
@@ -432,6 +439,109 @@ async function roomPeople(db: Db, orgId: string) {
   const everyone = groupPeople(full?.ds) as string[] | null;
   // A room the dataset does not hold answers null: nothing can be told about what was written there, so it is held back.
   return (roomId: string): string[] | null => (full?.ds.rooms[roomId] ? everyone : null);
+}
+
+/* ------------------------------------------------------------------ every other saved key, per reader
+ * Founder, 2026-12-03: nobody below GM, and no accountant, gets any person's sales, voids, comps or pay; an
+ * accountant gets no names. The notebook and the call log are shaped above. These are the other saved keys that
+ * carry people: words typed by hand (a week's review note, why a week was unusual, an event's name), titles a
+ * screen writes from a one-person move (Labor's "planned" marks), and ids that carry a person (an approval for a
+ * private word, a staffing change's id with the name from the schedule). One table (HELD_KEYS) says, per key,
+ * what a role without 'staff.names' is given; it is used for a read (loadActions), for the reply to a save, and
+ * by the pages that read a key themselves (seenSaved). Words are read against everyone the group names, in any
+ * capitals, and held back when the names cannot be read (lib/data/people.js wordsAbout).
+ * Each key is saved whole, so the same table says what stays when such a role saves it (`settle`): an entry that
+ * was held back from the role, or shown to it without its words, stands as stored, whatever was sent.
+ * Names on the schedule stay for a role that runs it ('schedule.names': the floor manager); the accountant gets
+ * no staffing change's id that carries one, and none of the staffing calls a browser logged (`staffing.seen`).
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Any = any;
+type Reader = { says: (value: unknown) => boolean; schedule: boolean; shiftNamed: (approvalId: unknown) => boolean };
+type Shaped = { seen: unknown; settle: (sent: Any) => Any };
+export { EVENT_SAYS };
+/** How a line trial whose title names someone is said. */
+export const TRIAL_SAYS = 'A line trial';
+
+/** A record keyed by id. `strip` answers the entry itself (kept), another entry (shown instead) or undefined (not shown). */
+function heldRecord(value: unknown, strip: (entry: Any, id: string) => unknown): Shaped {
+  const held: Record<string, unknown> = {};
+  const seen: Record<string, unknown> = {};
+  for (const [id, e] of Object.entries((value && typeof value === 'object' ? value : {}) as Record<string, unknown>)) {
+    const x = strip(e, id);
+    if (x !== e) held[id] = e;
+    if (x !== undefined) seen[id] = x;
+  }
+  return { seen, settle: (sent) => ({ ...(sent ?? {}), ...held }) };
+}
+/** A list of entries with ids, the same way: a held entry goes back where the person sent it, or at the end, under the list's limit. */
+function heldList(value: unknown, strip: (entry: Any) => unknown, max: number): { seen: Any[]; settle: (sent: Any[]) => Any[] } {
+  const held = new Map<string, Any>();
+  const seen: Any[] = [];
+  for (const e of (Array.isArray(value) ? value : []) as Any[]) {
+    const x = strip(e);
+    if (x !== e) held.set(e.id, e);
+    if (x !== undefined) seen.push(x);
+  }
+  return {
+    seen,
+    settle: (sent) => {
+      const mine = (Array.isArray(sent) ? sent : []) as Any[];
+      const rest = [...held.values()].filter((h) => !mine.some((x) => x?.id === h.id));
+      // The held entries are counted first, so what was sent can never push one out.
+      let room = Math.max(0, max - held.size);
+      return [...mine.flatMap((x) => (held.has(x?.id) ? [held.get(x.id)] : room-- > 0 ? [x] : [])), ...rest];
+    },
+  };
+}
+const without = (e: Any, field: string) => { const { [field]: _gone, ...rest } = e; void _gone; return rest; };
+const STAFF_APPROVAL = /^staff:(?!\d{4}-\d{2}-\d{2}:(lunch|dinner)$)/;
+
+const HELD_KEYS: Record<string, (value: Any, r: Reader) => Shaped> = {
+  /** Labor's marks carry the move's title ("Move 4 hours off …’s week"): a mark whose title names someone is not shown. */
+  'labour.moves': (v, r) => heldRecord(v, (e) => (e?.t && r.says([e.t]) ? undefined : e)),
+  /** An approval for a person (`staff:<person>:…`) is not shown; nor, to a role without schedule names, a staffing change whose id carries one. */
+  approvals: (v, r) => heldRecord(v, (e, id) => (STAFF_APPROVAL.test(id) || (!r.schedule && r.shiftNamed(id)) ? undefined : e)),
+  /** The staffing calls a browser logged are sentences with the name from the schedule: nothing for a role without schedule names. */
+  'staffing.seen': (v, r) => (r.schedule ? { seen: v, settle: (sent) => sent } : heldRecord(v, () => undefined)),
+  'service.night': (v, r) => {
+    if (r.schedule || !v || typeof v !== 'object') return { seen: v, settle: (sent) => sent };
+    const strip = (e: Any) => (e?.approvalId && r.shiftNamed(e.approvalId) ? without(e, 'approvalId') : e);
+    const seen = strip(Array.isArray(v.past) ? { ...v, past: v.past.map(strip) } : v);
+    // Only a role that runs the schedule answers the night's call, so nothing is merged: what is stored stands.
+    return { seen, settle: () => v };
+  },
+};
+
+const nameSlug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+/** The reader for a role that is not given people. `people`: everyone the group names, or null when that cannot be read (everything typed is then held back). */
+function readerFor(role: string, people: string[] | null): Reader {
+  const slugs = people ? [...new Set(people.flatMap((n) => [nameSlug(n), nameSlug(n.trim().split(/\s+/)[0] ?? '')]).filter(Boolean))] : null;
+  return {
+    says: (value) => wordsAbout(value, people),
+    schedule: can(role, 'schedule.names'),
+    // A staffing change's id is `shift:<date>:<meal>:<kind>:<job>[-<who>]-<hhmm>:<to>` (lib/data/page/staffing.js shiftKeyOf).
+    shiftNamed: (approvalId) => { const id = parseShiftId(approvalId) as { shift: string } | null; return !!id && (!slugs || slugs.some((n) => `-${id.shift}-`.includes(`-${n}-`) && !id.shift.startsWith(`${n}-`))); },
+  };
+}
+/** Does shaping this value need the group's names? Only when it holds words to read, or (without schedule names) a staffing change's id. Asked by a dry run of the key's own rule. */
+function wantsNames(key: string, value: unknown, role: string): boolean {
+  if (!(key in HELD_KEYS) || value == null) return false;
+  let asked = false;
+  const text = (x: unknown): boolean => (typeof x === 'string' ? !!x.trim() : Array.isArray(x) ? x.some(text) : !!x && typeof x === 'object' && Object.values(x).some(text));
+  HELD_KEYS[key]!(value, { says: (x) => { asked ||= text(x); return false; }, schedule: can(role, 'schedule.names'), shiftNamed: (id) => { asked ||= !!parseShiftId(id); return false; } });
+  return asked;
+}
+
+/**
+ * One saved room key as a role is given it, for the pages that read a key themselves instead of through loadActions
+ * (This Week's reviews, pre-shift staffing's changes). A role that is given people, and a key that is not in the
+ * table, get the value as stored.
+ */
+export async function seenSaved(db: Db, orgId: string, role: string | null | undefined, roomId: string, key: string, value: unknown): Promise<unknown> {
+  if (!role || can(role, 'staff.names') || !(key in HELD_KEYS)) return value;
+  const people = wantsNames(key, value, role) ? (await roomPeople(db, orgId))(roomId) : null;
+  return HELD_KEYS[key]!(value, readerFor(role, people)).seen;
 }
 
 /**
@@ -583,6 +693,14 @@ export async function saveAction(
   if (key === 'sous.calls') (parsed as { data: unknown }).data = await settleCalls(db, v, room, parsed.data as Call[]);
   // The notebook: the notes a role was not given are kept (settleNotes).
   if (key === 'sous.notes') (parsed as { data: unknown }).data = await settleNotes(db, v, room, parsed.data as Note[]);
+  // Any other key that carries people: what was held back from the saver's role stands as stored (HELD_KEYS).
+  let reader: Reader | null = null;
+  if (key in HELD_KEYS && spec.scope === 'room' && !can(v.role, 'staff.names')) {
+    const [cur] = await db.select({ value: actions.value }).from(actions).where(and(eq(actions.orgId, v.orgId), eq(actions.roomId, room), eq(actions.key, key))).orderBy(desc(actions.at), desc(actions.id)).limit(1);
+    // The names are read whenever the stored value or the one sent has anything to read: the reply is shaped with them too.
+    reader = readerFor(v.role, wantsNames(key, cur?.value, v.role) || wantsNames(key, parsed.data, v.role) ? (await roomPeople(db, v.orgId))(room) : null);
+    if (cur?.value != null) (parsed as { data: unknown }).data = HELD_KEYS[key]!(cur.value, reader).settle(parsed.data);
+  }
   if (key === 'brain.switchback') (parsed as { data: unknown }).data = await guardSwitchback(db, v, room, parsed.data as SwitchPlan[]);
   // An approval of the month's package is bound to that month and to the totals the server has for it now.
   if (key === 'billing') (parsed as { data: unknown }).data = await stampApproval(db, v.orgId, parsed.data as PackageApproval);
@@ -603,6 +721,7 @@ export async function saveAction(
   // settleNotes kept for a role that is not given people stays in the row and out of the reply, as on a reload.
   let back: unknown = parsed.data ?? null;
   if ((key === 'sous.calls' || key === 'sous.notes') && !can(v.role, 'staff.names')) back = seenValue(key, back, needsNames(key, back) ? (await roomPeople(db, v.orgId))(room) : null);
+  if (reader) back = HELD_KEYS[key]!(back, reader).seen;
   return { id: row!.id, at: row!.at.toISOString(), value: back };
 }
 
