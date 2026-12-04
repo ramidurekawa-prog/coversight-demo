@@ -9,7 +9,7 @@
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 
 import { deriveRoom } from '../../lib/data/model.js';
-import { awaitingData, buildCommit, PLAN_KEY, planState, REVIEW_KEY, setItemStatus, weekDigest, weekView } from '../../lib/data/page/week.js';
+import { awaitingData, buildCommit, PLAN_KEY, PLAN_MAX, planState, REVIEW_KEY, setItemStatus, weekDigest, weekView } from '../../lib/data/page/week.js';
 import type { Db } from '../db/client';
 import { actions, auditLog, orgs, users } from '../db/schema';
 import { loadActions } from '../actions';
@@ -18,6 +18,7 @@ import { notify } from '../notify';
 import { InputError } from '../org';
 import { listWindows } from '../proof';
 import { listTasks } from '../tasks';
+import { meetingReader, OWNER_SAYS, type MeetingReader } from './meeting';
 import { AuthError, type Viewer } from '../session';
 
 type Review = { week: string; at: string; note: string | null; by: string | null };
@@ -71,7 +72,30 @@ async function roomContext(db: Db, v: V, roomId: unknown, now: Date) {
     tasks,
     now,
   });
-  return { view, tasks, sample };
+  return { view, tasks, sample, d };
+}
+
+/* ------------------------------------------------------------------ the committed plan, per reader
+ * The plan is stored once, as whoever committed it was given the room. A role without 'staff.names' (floor manager,
+ * accountant) reads it shaped, on This Week and in the reply to a commit or a status change (founder, 2026-12-03):
+ *  - an item is held back when its finding is one the room as stored builds and the role's reduced room does not
+ *    (the overtime move for one person's week, with its dollars), or when its title names anyone the group names;
+ *  - an owner the group names reads "A team member" (the weekly meeting's rule for an action's owner);
+ *  - a history line is the save's summary, which carries titles and owners: one that names someone, or that is
+ *    about a held item, is said in plain words ("commit r2", "status changed").
+ * A save by such a role keeps the held items (commitWeekPlan) and cannot move one along (updateWeekPlanItem).
+ */
+type Item = Plan['items'][number];
+type Stored = Awaited<ReturnType<typeof loadWeekPlan>>;
+const heldItem = (i: Item, r: MeetingReader) => r.one(i.id) || r.says([i.title]);
+const reader = (db: Db, v: V, roomId: string, plan: Plan | null, d: unknown) => (v.role ? meetingReader(db, { orgId: v.orgId, role: v.role }, roomId, (plan?.items ?? []).map((i) => i.id), { seen: d }) : Promise.resolve(null));
+
+function seenPlan(stored: Stored, r: MeetingReader | null): Stored {
+  if (!r) return stored;
+  const held = (stored.plan?.items ?? []).filter((i) => heldItem(i, r));
+  const plan = stored.plan && { ...stored.plan, items: stored.plan.items.filter((i) => !held.includes(i)).map((i) => (r.says([i.owner]) ? { ...i, owner: OWNER_SAYS } : i)) };
+  const history = stored.history.map((h) => (r.says([h.summary]) || held.some((i) => h.summary.includes(i.title)) ? { ...h, summary: /^commit r\d+/.exec(h.summary)?.[0] ?? 'status changed' } : h));
+  return { ...stored, plan, history };
 }
 
 /** Who started each window, for "responsible manager" on tests in flight. */
@@ -83,8 +107,9 @@ async function withOwners<T extends { userId: string | null }>(db: Db, ws: T[]) 
 
 /** The week for one room, scoped to the viewer. */
 export async function weekSummary(db: Db, v: V, roomId: unknown, now = new Date()) {
-  const { view, tasks } = await roomContext(db, v, roomId, now);
-  const stored = await loadWeekPlan(db, v.orgId, roomId as string);
+  const { view, tasks, d } = await roomContext(db, v, roomId, now);
+  const full = await loadWeekPlan(db, v.orgId, roomId as string);
+  const stored = seenPlan(full, await reader(db, v, roomId as string, full.plan, d));
   return {
     view: toJson(view),
     digest: weekDigest(view),
@@ -95,25 +120,33 @@ export async function weekSummary(db: Db, v: V, roomId: unknown, now = new Date(
 
 /** Commit (or re-commit, after reviewing revisions) this week's plan. */
 export async function commitWeekPlan(db: Db, v: V & { userId: string }, body: { roomId?: unknown; week?: unknown; items?: unknown }, now = new Date()) {
-  const { view, tasks } = await roomContext(db, v, body.roomId, now);
+  const { view, tasks, d } = await roomContext(db, v, body.roomId, now);
   let items;
   try { items = buildCommit(view, body); } catch (err) { throw new InputError((err as Error).message); }
   const prev = (await loadWeekPlan(db, v.orgId, body.roomId as string)).plan;
-  const plan: Plan = { week: view.period!.start, committedAt: now.toISOString(), revision: prev && prev.week === view.period!.start ? prev.revision + 1 : 1, items };
+  const same = prev && prev.week === view.period!.start ? prev : null;
+  // A commit replaces the plan. The items held back from the person committing are not theirs to replace: they stay, first.
+  const r = await reader(db, v, body.roomId as string, same, d);
+  const kept = r && same ? same.items.filter((i) => heldItem(i, r)) : [];
+  if (kept.length + items.length > PLAN_MAX) throw new InputError(`This week’s plan already holds ${kept.length === 1 ? 'an action' : `${kept.length} actions`} your role is not shown, so there is room for ${PLAN_MAX - kept.length} more.`);
+  const plan: Plan = { week: view.period!.start, committedAt: now.toISOString(), revision: same ? same.revision + 1 : 1, items: [...kept, ...items.filter((i) => !kept.some((k) => k.id === i.id))] };
   await save(db, v, body.roomId as string, plan, `commit r${plan.revision}: ${items.map((i) => `${i.title} (${i.owner}, due ${i.due})`).join('; ')}`.slice(0, 400));
-  return weekSummaryFrom(db, v, body.roomId as string, view, tasks);
+  return weekSummaryFrom(db, v, body.roomId as string, view, tasks, d);
 }
 
 /** Move one committed action along: planned, doing, done, dropped. */
 export async function updateWeekPlanItem(db: Db, v: V & { userId: string }, body: { roomId?: unknown; week?: unknown; id?: unknown; status?: unknown }, now = new Date()) {
-  const { view, tasks } = await roomContext(db, v, body.roomId, now);
+  const { view, tasks, d } = await roomContext(db, v, body.roomId, now);
   const prev = (await loadWeekPlan(db, v.orgId, body.roomId as string)).plan;
   if (!prev || prev.week !== body.week) throw new InputError('There is no committed plan for that week.');
+  // An item held back from the person is not in the plan they read, so it is not theirs to move along.
+  const r = await reader(db, v, body.roomId as string, prev, d);
+  if (r && prev.items.some((i) => i.id === body.id && heldItem(i, r))) throw new InputError('That action isn’t in the plan.');
   let next;
   try { next = setItemStatus(prev, String(body.id ?? ''), String(body.status ?? '')); } catch (err) { throw new InputError((err as Error).message); }
   const item = next.items.find((i: { id: string; title: string; status: string }) => i.id === body.id)!;
   await save(db, v, body.roomId as string, next, `status: ${item.title} → ${item.status}`);
-  return weekSummaryFrom(db, v, body.roomId as string, view, tasks);
+  return weekSummaryFrom(db, v, body.roomId as string, view, tasks, d);
 }
 
 async function save(db: Db, v: V & { userId: string }, roomId: string, plan: Plan, summary: string) {
@@ -121,8 +154,9 @@ async function save(db: Db, v: V & { userId: string }, roomId: string, plan: Pla
   await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: `action.${PLAN_KEY}`, detail: { roomId, summary } });
 }
 
-async function weekSummaryFrom(db: Db, v: V, roomId: string, view: ReturnType<typeof weekView>, tasks: unknown[]) {
-  const stored = await loadWeekPlan(db, v.orgId, roomId);
+async function weekSummaryFrom(db: Db, v: V, roomId: string, view: ReturnType<typeof weekView>, tasks: unknown[], d: unknown) {
+  const full = await loadWeekPlan(db, v.orgId, roomId);
+  const stored = seenPlan(full, await reader(db, v, roomId, full.plan, d));
   return { plan: { ...planState(view, stored.plan, tasks as never[]), committedBy: stored.committedBy, history: stored.history } };
 }
 

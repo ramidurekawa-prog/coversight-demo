@@ -16,6 +16,7 @@ import { actions, auditLog, meetingActions, memberships, users } from '../server
 import { peopleOf } from '../lib/data/people.js';
 import { createSampleOrg } from '../server/org';
 import { loadDaily, NOTE_HELD, saveNote } from '../server/page/daily';
+import { commitWeekPlan, updateWeekPlanItem, weekSummary } from '../server/page/week';
 import { finalizeMeeting, loadMeeting, NOTE_SAYS, OWNER_SAYS, saveMeeting, startMeeting, updateAction } from '../server/page/meeting';
 import { deriveRoom } from '../lib/data/model.js';
 import { buildAgenda, draftAction, setOutcome } from '../lib/data/page/meeting.js';
@@ -301,5 +302,45 @@ describe('Sous reads open meeting actions the way the meeting page hands them ov
       expect(said, role).not.toContain(`(${who})`);
       expect(said, role).not.toContain(`${who}’s`);
     }
+  }, 120_000);
+});
+
+describe('This Week’s committed plan is shaped for the person reading it', () => {
+  it('a one-person item, its dollars and its history line are not handed to a floor manager or an accountant, and their saves keep it', async () => {
+    const mine = await weekSummary(db, viewer('owner'), 'walnut');
+    const week = (mine.view as Any).period.start as string;
+    const ranked = ((mine.view as Any).plan.ranked as Any[]).filter((c) => !c.blocked);
+    const ot = ranked.find((c) => c.id === 'wc-ot');
+    expect(ot.title).toMatch(/Iris/);
+    const [a, b] = ranked.filter((c) => c.id !== 'wc-ot' && !/Iris|Dani/.test(JSON.stringify(c)));
+    await commitWeekPlan(db, viewer('owner'), { roomId: 'walnut', week, items: [{ id: 'wc-ot', owner: 'GM', due: week }, { id: a.id, owner: who, due: week }] });
+    const stored = async () => (await stored_('walnut')) as Any;
+    const stored_ = (roomId: string) => db.select({ value: actions.value }).from(actions).where(and(eq(actions.orgId, orgId), eq(actions.roomId, roomId), eq(actions.key, 'week.plan'))).orderBy(desc(actions.at), desc(actions.id)).limit(1).then((r) => r[0]?.value);
+    for (const role of MANAGERS) {
+      const p = (await weekSummary(db, viewer(role), 'walnut')).plan as Any;
+      expect(p.committed.items.map((i: Any) => [i.id, i.owner]), role).toEqual([['wc-ot', 'GM'], [a.id, who]]);
+      expect(p.history[0].summary, role).toContain(ot.title);
+    }
+    for (const role of REDUCED) {
+      const p = (await weekSummary(db, viewer(role), 'walnut')).plan as Any;
+      expect(JSON.stringify(p), role).not.toContain('Iris');
+      expect(JSON.stringify(p), role).not.toContain(first);
+      expect(p.committed.items.map((i: Any) => [i.id, i.owner]), role).toEqual([[a.id, OWNER_SAYS]]);
+      expect(p.items.map((i: Any) => i.id), role).toEqual([a.id]);
+      expect(p.history.at(-1).summary, role).toBe('commit r1');
+      // Moving their own item along keeps the held one; the held one is not theirs to move.
+      await expect(updateWeekPlanItem(db, viewer(role), { roomId: 'walnut', week, id: 'wc-ot', status: 'dropped' }), role).rejects.toThrow(/isn’t in the plan/);
+      const moved = await updateWeekPlanItem(db, viewer(role), { roomId: 'walnut', week, id: a.id, status: 'doing' });
+      expect(JSON.stringify(moved), role).not.toContain('Iris');
+      expect((await stored()).items.map((i: Any) => [i.id, i.status]), role).toEqual([['wc-ot', 'planned'], [a.id, 'doing']]);
+      await updateWeekPlanItem(db, viewer(role), { roomId: 'walnut', week, id: a.id, status: 'planned' });
+    }
+    // A floor manager commits the plan again with another action: the held item stays in it, first.
+    const again = await commitWeekPlan(db, viewer('floor'), { roomId: 'walnut', week, items: [{ id: b.id, owner: 'Floor', due: week }] });
+    expect(JSON.stringify(again)).not.toContain('Iris');
+    expect((again.plan as Any).committed.items.map((i: Any) => i.id)).toEqual([b.id]);
+    expect((await stored()).items.map((i: Any) => i.id)).toEqual(['wc-ot', b.id]);
+    expect((await stored()).items[0]).toMatchObject({ title: ot.title, owner: 'GM' });
+    expect(((await weekSummary(db, viewer('gm'), 'walnut')).plan as Any).committed.items.map((i: Any) => i.id)).toEqual(['wc-ot', b.id]);
   }, 120_000);
 });
