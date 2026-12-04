@@ -3,9 +3,16 @@
 // register reading for that lever and week: it fills a week, it never replaces
 // a series or a register figure. The sample group's series do not move with
 // typed lever figures, and a real group's pay rate is never the sample's.
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { weeklySeries } from '../lib/data/readers.js';
+import type { Db } from '../server/db/client';
+import { users } from '../server/db/schema';
+import { loadDataset } from '../server/dataset';
+import { createSampleOrg } from '../server/org';
+import { commitChecked } from '../server/page/inputs';
+import { startWindow } from '../server/proof';
+import { freshDb } from './helpers/db';
 import { ownDataset, toastSummary } from './helpers/own-rooms.js';
 
 const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
@@ -43,5 +50,34 @@ describe('a room on the register that also types days in', () => {
     expect(after.otMinutes).toEqual(before.otMinutes);
     expect(after.turnMinutes).toEqual(before.turnMinutes);
     expect(after.exceptionDollars).toEqual([{ weekEnd: '2026-08-01', value: 14, services: 7 }, ...before.exceptionDollars]);
+  });
+});
+
+describe('the sample group', () => {
+  let db: Db;
+  let v: { orgId: string; userId: string; role: 'owner'; rooms: null };
+  const room = async () => (await loadDataset(db, v.orgId))!.ds.rooms.oakland;
+  beforeEach(async () => {
+    db = await freshDb();
+    await db.insert(users).values({ id: 'u1', name: 'Maria', email: 'maria@example.com' });
+    v = { orgId: (await createSampleOrg(db, { ownerId: 'u1' })).id, userId: 'u1', role: 'owner', rooms: null };
+  });
+
+  it('reads the same series after a whole week of lever figures is typed in, and its three tests start on the same baselines', async () => {
+    const before = all(await room(), false);
+    // The sample's last week, Mon Oct 19 to Sun Oct 25 2026.
+    await commitChecked(db, v, { roomId: 'oakland', kind: 'days', rows: week('2026-10-19') });
+    expect(all(await room(), false)).toEqual(before);
+    // Pinned: the sample's baselines, as they were before lever figures could be typed in (e8dcd61).
+    expect(await startWindow(db, v, { roomId: 'oakland', lever: 'overtime' })).toMatchObject({ metric: 'otMinutes', baseline: 358.75 });
+    expect(await startWindow(db, v, { roomId: 'oakland', lever: 'void_comp' })).toMatchObject({ metric: 'exceptionDollars', baseline: 719.91 });
+    expect(await startWindow(db, v, { roomId: 'oakland', lever: 'turns' })).toMatchObject({ metric: 'turnMinutes', baseline: 81.93 });
+  });
+
+  it('a typed week that does not line up with the sample’s weeks adds no reading either', async () => {
+    const before = all(await room(), false);
+    // Wed Oct 14 to Tue Oct 20: a week ending where no sample week ends.
+    await commitChecked(db, v, { roomId: 'oakland', kind: 'days', rows: week('2026-10-14') });
+    expect(all(await room(), false)).toEqual(before);
   });
 });
