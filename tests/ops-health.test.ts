@@ -297,3 +297,22 @@ describe('what it never carries', () => {
     expect(h.held).toEqual({});
   });
 });
+describe('the route', () => {
+  it('answers a signed-in owner with the summary for the group in view, and is listed', async () => {
+    const { getAuth } = await import('../server/auth');
+    const { viewerFor } = await import('../server/session');
+    const res = await getAuth().api.signUpEmail({ body: { email: 'boss@example.com', password: 'correct horse battery', name: 'Boss' }, asResponse: true });
+    const headers = new Headers({ cookie: res.headers.get('set-cookie')!.split(';')[0]! });
+    const v = await viewerFor(headers, db);
+    await db.insert(events).values([{ orgId: v.orgId, kind: 'input.saved', key: 'mine', status: 'dead' }, { orgId: real, kind: 'input.saved', key: 'theirs', status: 'dead' }, { orgId: real, kind: 'input.saved', key: 'theirs2', status: 'dead' }]);
+    const { GET } = await import('../app/api/system/health/route');
+    const out = await GET(new Request('http://localhost/api/system/health', { headers }));
+    expect(out.status).toBe(200);
+    const body = (await out.json()) as { events: { dead: number }; alerts: string[] };
+    expect(body.events.dead).toBe(1);
+    expect(body.alerts).toContain('events.dead');
+    const listed = (JSON.parse(readFileSync('docs/release/routes.json', 'utf8')) as { routes: { route: string; method: string; roles: unknown; scope: string }[] }).routes.find((e) => e.route === '/api/system/health');
+    expect(listed).toMatchObject({ method: 'GET', scope: 'group' });
+    expect(listed!.roles).toEqual(ROLES.filter((r) => can(r, 'group.manage')));
+  });
+});

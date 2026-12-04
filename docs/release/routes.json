@@ -790,6 +790,17 @@
       "note": "For a role without staff.names (floor manager, accountant) the dataset and inputs hold no row about one person: the team as job totals (jobs of three or more), giveaways as room totals, voids by week, no staffShifts, no register-exception rows, no pay rate on a shift, no card or call written about one person. Room totals are the same for every role. A floor manager keeps names on schedule rows (schedule.names); an accountant does not. The books' saved decisions (package, prices, GL accounts, fiscal calendar) only for owner, admin and accountant."
     },
     {
+      "route": "/api/system/health",
+      "method": "GET",
+      "auth": "session",
+      "roles": [
+        "owner",
+        "admin"
+      ],
+      "scope": "group",
+      "note": "Read-only health summary for the group in view (server/ops-health.ts): outbox events waiting and dead, jobs failed, unfinished or overdue, mail skipped or failed, invoice deliveries retrying or stopped, stale feeds. Counts, ages, job names and room ids only; never an error text, address, amount or key. A sample group's feeds and invoice delivery are not reported. What each alert means and what to do: docs/release/RUNBOOK.md (tests/ops-health.test.ts)."
+    },
+    {
       "route": "/api/tasks",
       "method": "GET",
       "auth": "session",

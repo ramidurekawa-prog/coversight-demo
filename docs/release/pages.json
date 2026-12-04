@@ -243,6 +243,7 @@
       "tests/gate.test.js",
       "tests/icons.test.js",
       "tests/mise.test.js",
+      "tests/ops-health.test.ts",
       "tests/page-matrix.test.js",
       "tests/page-scoreboard.test.js",
       "tests/roles.test.ts",
@@ -5306,6 +5307,10 @@
     {
       "route": "/api/scim/v2/[...path]",
       "method": "PUT"
+    },
+    {
+      "route": "/api/system/health",
+      "method": "GET"
     }
   ],
   "gaps": [
