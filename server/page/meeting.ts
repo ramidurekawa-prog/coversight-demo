@@ -145,6 +145,12 @@ type Any = any;
 export const OWNER_SAYS = 'A team member';
 /** What stands in for a note held back from the reader, so they know one is there and that it is kept. */
 export const NOTE_SAYS = 'A manager wrote a note here that your role is not shown. It is kept.';
+/**
+ * What stands in for a decision's reason held back from the reader. A deferral needs a reason before the meeting
+ * can be finished (lib/data/page/meeting.js finalizeProblems), so the reader is given this line where the stored
+ * reason is; mergeState swaps the stored one back and never stores the line.
+ */
+export const REASON_SAYS = 'A manager gave a reason here that your role is not shown. It is kept.';
 const HELD_ITEM = { icon: 'Lock', title: 'An item for managers', body: 'This item is about one person, so your role is not shown it. A manager sees it in full, and what was decided on it is kept.' };
 
 export type MeetingReader = { says: (value: unknown) => boolean; one: (findingId: unknown) => boolean; cand: (findingId: unknown) => Any | null; room: Any | null };
@@ -255,7 +261,7 @@ function seenLive(agendaIn: unknown, stateIn: unknown, r: MeetingReader, heldAct
   for (const [id, o] of Object.entries(st.outcomes ?? {})) {
     if (hold.items.has(id)) continue;
     // A decision whose own words name someone keeps its status; the words stay with the managers.
-    if (r.says([o.reason, o.action])) { hold.outcomes.add(id); outcomes[id] = { status: o.status, at: o.at }; } else outcomes[id] = o;
+    if (r.says([o.reason, o.action])) { hold.outcomes.add(id); outcomes[id] = { status: o.status, ...(String(o.reason ?? '').trim() ? { reason: REASON_SAYS } : {}), at: o.at }; } else outcomes[id] = o;
   }
   const notes: Record<string, string> = {};
   for (const [id, n] of Object.entries(st.notes ?? {})) {
@@ -277,12 +283,14 @@ function seenLive(agendaIn: unknown, stateIn: unknown, r: MeetingReader, heldAct
 /**
  * The state as it is stored when a role that was given the meeting without some of it saves: what was held back
  * stays, whatever was sent. A decision on a held item, and a held note, stand as stored. A decision shown by its
- * status alone keeps its stored words while the status is unchanged; a new status is the person's own decision.
- * Attendees and events held back are put back; everything else is what was sent. Pure.
+ * status alone (with REASON_SAYS where it has a reason) keeps its stored words while the status is unchanged; a new
+ * status is the person's own decision, and the line that stood in for the reason does not ride along with it, there
+ * or in the event log. Attendees and events held back are put back; everything else is what was sent. Pure.
  */
 export function mergeState(stored: State, sent: State, hold: Hold): State {
   const outcomes: State['outcomes'] = {};
-  for (const [id, o] of Object.entries(sent.outcomes)) if (!hold.items.has(id)) outcomes[id] = o;
+  const own = <T extends { reason?: string }>(x: T): T => { if (x.reason !== REASON_SAYS) return x; const { reason: _standIn, ...rest } = x; void _standIn; return rest as T; };
+  for (const [id, o] of Object.entries(sent.outcomes)) if (!hold.items.has(id)) outcomes[id] = own(o);
   for (const id of hold.items) if (stored.outcomes?.[id]) outcomes[id] = stored.outcomes[id]!;
   for (const id of hold.outcomes) if (outcomes[id] && stored.outcomes?.[id] && outcomes[id]!.status === stored.outcomes[id]!.status) outcomes[id] = stored.outcomes[id]!;
   const notes: State['notes'] = {};
@@ -291,7 +299,7 @@ export function mergeState(stored: State, sent: State, hold: Hold): State {
   for (const id of hold.notes) notes[id] = stored.notes[id]!;
   const attendees = [...hold.attendees, ...sent.attendees.filter((a) => !hold.attendees.includes(a))].slice(0, ML.attendees);
   const back = new Set<string>();
-  const mine = sent.events.filter((e) => !hold.items.has(e.item)).map((e) => { const k = eventKey(e); const was = hold.events.get(k); if (was) back.add(k); return was ?? e; });
+  const mine = sent.events.filter((e) => !hold.items.has(e.item)).map((e) => { const k = eventKey(e); const was = hold.events.get(k); if (was) back.add(k); return was ?? own(e); });
   const rest = [...hold.events].filter(([k]) => !back.has(k)).map(([, e]) => e);
   const events = [...rest, ...mine].map((e, i) => ({ e, i })).sort((a, b) => a.e.at.localeCompare(b.e.at) || a.i - b.i).map((x) => x.e).slice(-ML.events);
   return { ...sent, outcomes, notes, attendees, events };

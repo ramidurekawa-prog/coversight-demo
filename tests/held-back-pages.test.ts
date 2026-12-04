@@ -21,7 +21,7 @@ import { peopleOf } from '../lib/data/people.js';
 import { createSampleOrg } from '../server/org';
 import { loadDaily, NOTE_HELD, saveNote } from '../server/page/daily';
 import { commitWeekPlan, updateWeekPlanItem, weekSummary } from '../server/page/week';
-import { finalizeMeeting, loadMeeting, NOTE_SAYS, OWNER_SAYS, saveMeeting, startMeeting, updateAction } from '../server/page/meeting';
+import { finalizeMeeting, loadMeeting, NOTE_SAYS, OWNER_SAYS, REASON_SAYS, saveMeeting, startMeeting, updateAction } from '../server/page/meeting';
 import { deriveRoom } from '../lib/data/model.js';
 import { buildAgenda, draftAction, setOutcome } from '../lib/data/page/meeting.js';
 import { freshDb } from './helpers/db';
@@ -221,7 +221,8 @@ describe('the weekly meeting is shaped for the person reading it', () => {
       expect(mine('fin'), role).toEqual(item('fin'));
       const state = m.live!.state as Any;
       expect(Object.keys(state.outcomes).sort(), role).toEqual(['dec:wc-comps', other.id].sort());
-      expect(state.outcomes[other.id], role).toEqual({ status: 'deferred', at: gmState.outcomes[other.id].at });
+      // Changed on purpose (seventh review): a held reason reads as a plain line, so the deferral can still be finished.
+      expect(state.outcomes[other.id], role).toEqual({ status: 'deferred', reason: REASON_SAYS, at: gmState.outcomes[other.id].at });
       expect(state.notes, role).toEqual({ fin: NOTE_SAYS, confirm: 'Next check Friday' });
       expect(state.attendees, role).toEqual(['GM']);
       expect(state.events.map((e: Any) => e.item), role).toEqual(['dec:wc-comps', other.id]);
