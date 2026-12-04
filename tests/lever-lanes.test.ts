@@ -3,15 +3,17 @@
 // register reading for that lever and week: it fills a week, it never replaces
 // a series or a register figure. The sample group's series do not move with
 // typed lever figures, and a real group's pay rate is never the sample's.
+import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { weeklySeries } from '../lib/data/readers.js';
+import { ownWage, weeklySeries } from '../lib/data/readers.js';
 import type { Db } from '../server/db/client';
-import { users } from '../server/db/schema';
+import { testWindows, users } from '../server/db/schema';
 import { loadDataset } from '../server/dataset';
 import { createSampleOrg } from '../server/org';
 import { commitChecked } from '../server/page/inputs';
 import { startWindow } from '../server/proof';
+import { createOwnOrg } from '../server/team';
 import { freshDb } from './helpers/db';
 import { ownDataset, toastSummary } from './helpers/own-rooms.js';
 
@@ -51,6 +53,11 @@ describe('a room on the register that also types days in', () => {
     expect(after.turnMinutes).toEqual(before.turnMinutes);
     expect(after.exceptionDollars).toEqual([{ weekEnd: '2026-08-01', value: 14, services: 7 }, ...before.exceptionDollars]);
   });
+
+  it('is priced at the register’s own wage', () => {
+    const t = toastSummary();
+    expect(ownWage(onRegister())).toBe(t.toast.wage);
+  });
 });
 
 describe('the sample group', () => {
@@ -79,5 +86,43 @@ describe('the sample group', () => {
     // Wed Oct 14 to Tue Oct 20: a week ending where no sample week ends.
     await commitChecked(db, v, { roomId: 'oakland', kind: 'days', rows: week('2026-10-14') });
     expect(all(await room(), false)).toEqual(before);
+  });
+
+  it('keeps its seed wage', async () => {
+    const r = await room();
+    const w = await startWindow(db, v, { roomId: 'oakland', lever: 'overtime' });
+    expect(w.centsPerUnitWeek).toBe(Math.round(((r.levers.wage * 0.5) / 60) * 100));
+  });
+});
+
+describe('a real group that started as a renamed sample room (not blank)', () => {
+  let db: Db;
+  let v: { orgId: string; userId: string; role: 'owner'; rooms: null };
+  const R = 'harbor-grill';
+  const room = async () => (await loadDataset(db, v.orgId))!.ds.rooms[R];
+  const BEFORE = ['2026-09-28', '2026-10-05', '2026-10-12', '2026-10-19'].flatMap((d) => week(d, { overtime_minutes: 60 }));
+  beforeEach(async () => {
+    db = await freshDb();
+    await db.insert(users).values({ id: 'u1', name: 'Maria', email: 'maria@example.com' });
+    const org = await createOwnOrg(db, 'u1', { name: 'Harbor Hospitality', rooms: [{ name: 'Harbor Grill', seats: 90 }] });
+    v = { orgId: org.id, userId: 'u1', role: 'owner', rooms: null };
+  });
+
+  it('has no pay rate of its own until it types hours in: the sample’s wage is not its wage, and the overtime test does not start', async () => {
+    await commitChecked(db, v, { roomId: R, kind: 'days', rows: BEFORE.map(({ labor_hours: _h, ...r }) => r) });
+    const r = await room();
+    // The copy still carries the sample's wage; the room did not supply it.
+    expect(r.levers.wage).toBeGreaterThan(0);
+    expect(ownWage(r)).toBeNull();
+    await expect(startWindow(db, v, { roomId: R, lever: 'overtime' })).rejects.toThrow(/hourly pay/);
+    expect(await db.select().from(testWindows).where(eq(testWindows.orgId, v.orgId))).toEqual([]);
+  });
+
+  it('is priced at labor cost over labor hours on the days it typed in', async () => {
+    await commitChecked(db, v, { roomId: R, kind: 'days', rows: BEFORE });
+    expect(ownWage(await room())).toBe(300 / 15);
+    const w = await startWindow(db, v, { roomId: R, lever: 'overtime' });
+    expect(w).toMatchObject({ metric: 'otMinutes', baseline: 420 });
+    expect(w.centsPerUnitWeek).toBe(Math.round((((300 / 15) * 0.5) / 60) * 100));
   });
 });
