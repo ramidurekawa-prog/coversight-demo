@@ -40,7 +40,7 @@ const stored = async (roomId: string, key: string) => {
   const [row] = await db.select({ value: actions.value }).from(actions).where(and(eq(actions.orgId, orgId), eq(actions.roomId, roomId), eq(actions.key, key))).orderBy(desc(actions.at), desc(actions.id)).limit(1);
   return row?.value as Any;
 };
-const put = (roomId: string, key: string, value: Any, at?: Date) => db.insert(actions).values({ orgId, roomId, key, value, summary: '', userId: null, ...(at ? { at } : {}) });
+const put = (roomId: string, key: string, value: Any) => db.insert(actions).values({ orgId, roomId, key, value, summary: '', userId: null });
 const given = async (role: Role, roomId: string, key: string) => ((await loadActions(db, orgId, viewer(role).rooms, viewer(role).userId, role))[roomId]?.[key]) as Any;
 const json = (x: unknown) => JSON.stringify(x);
 
@@ -231,5 +231,33 @@ describe('3: a deferral whose reason is held back does not block finishing', () 
     expect(json(moved)).not.toContain(REASON_SAYS);
     expect(moved.outcomes.a).toEqual({ status: 'evidence', at: later });
     expect(moved.events[0]).toEqual(storedState.events[0]);
+  });
+});
+
+describe('4: clearing the old meeting log keeps the lines held back from the person clearing it', () => {
+  const named = () => `${first}: voids 3x the room, written warning`;
+
+  it('a floor manager’s clear leaves the held lines stored; a manager’s clear clears', async () => {
+    const at = '2026-10-01T17:00:00.000Z';
+    await put('walnut', 'meeting', { log: [named(), 'Patio heaters ordered'], at });
+    expect((await given('floor', 'walnut', 'meeting')).log).toEqual(['Patio heaters ordered']);
+    const reply = await saveAction(db, viewer('floor'), { roomId: 'walnut', key: 'meeting', value: null, summary: '' });
+    expect(json(reply)).not.toContain(first);
+    expect(await stored('walnut', 'meeting')).toEqual({ log: [named()], at });
+    expect((await given('floor', 'walnut', 'meeting')).log).toEqual([]);
+    // An older record in the same run of meetings holds the line; the newest holds nothing about anyone.
+    await put('walnut', 'meeting', { log: ['Fryer fixed'], at: '2026-10-08T17:00:00.000Z' });
+    await saveAction(db, viewer('floor'), { roomId: 'walnut', key: 'meeting', value: null, summary: '' });
+    expect(await stored('walnut', 'meeting')).toEqual({ log: [], at: '2026-10-08T17:00:00.000Z' });
+    const legacy = (await loadMeeting(db, viewer('gm'), 'walnut')).history.filter((h: Any) => h.legacy) as Any[];
+    expect(legacy.flatMap((h) => h.log)).toContain(named());
+    for (const role of REDUCED) expect(json((await loadMeeting(db, viewer(role), 'walnut')).history), role).not.toContain(first);
+    // A manager is given every line, so their clear is a clear.
+    await saveAction(db, viewer('gm'), { roomId: 'walnut', key: 'meeting', value: null, summary: '' });
+    expect(await stored('walnut', 'meeting')).toBeNull();
+    // With nothing held anywhere in the run, a floor manager's clear is a clear too.
+    await put('walnut', 'meeting', { log: ['Patio heaters ordered'], at });
+    await saveAction(db, viewer('floor'), { roomId: 'walnut', key: 'meeting', value: null, summary: '' });
+    expect(await stored('walnut', 'meeting')).toBeNull();
   });
 });

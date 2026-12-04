@@ -535,7 +535,7 @@ const HELD_KEYS: Record<string, (value: Any, r: Reader) => Shaped> = {
       settle: (sent) => (sent && typeof sent === 'object' ? { ...sent, attendees: [...held, ...((Array.isArray(sent.attendees) ? sent.attendees : []) as string[]).filter((a) => !held.includes(a))].slice(0, MEETING_LIMITS.attendees) } : sent),
     };
   },
-  /** The meeting record kept as a plain log, before meetings were sessions. */
+  /** The meeting record kept as a plain log, before meetings were sessions. A clear (null) by such a role keeps the held lines too: saveAction, keepLegacy. */
   meeting: (v, r) => {
     if (!v || !Array.isArray(v.log)) return { seen: v, settle: (sent) => sent };
     const held = (v.log as string[]).filter((line) => r.says([line]));
@@ -720,6 +720,24 @@ async function settleNotes(db: Db, v: Pick<Viewer, 'orgId' | 'role'>, roomId: st
   return kept;
 }
 
+/**
+ * The old meeting log (`meeting`) when a role that is not given people clears it. The page's history is every row
+ * back to the last clear (server/page/meeting.ts legacyHistory), so a clear wipes them all. When any of them holds a
+ * line that was held back from this role, the clear is stored as the newest record with only its held lines
+ * (none, when they are all in older records): the lines this role was shown in it are gone, and every held line,
+ * there and in the older records, is still stored. With nothing held anywhere, the clear is a clear (null).
+ */
+async function keepLegacy(db: Db, v: Pick<Viewer, 'orgId' | 'role'>, roomId: string): Promise<{ log: string[]; at: string } | null> {
+  const rows = await db.select({ value: actions.value }).from(actions)
+    .where(and(eq(actions.orgId, v.orgId), eq(actions.roomId, roomId), eq(actions.key, 'meeting'))).orderBy(desc(actions.at), desc(actions.id)).limit(60);
+  const run: { log: string[]; at: string }[] = [];
+  for (const r of rows) { if (r.value === null) break; const x = r.value as { log?: unknown; at?: unknown }; if (Array.isArray(x?.log)) run.push({ log: x.log as string[], at: String(x.at ?? '') }); }
+  if (!run.some((x) => x.log.length)) return null;
+  const says = readerFor(v.role, (await roomPeople(db, v.orgId))(roomId)).says;
+  if (!run.some((x) => x.log.some((line) => says([line])))) return null;
+  return { log: run[0]!.log.filter((line) => says([line])), at: run[0]!.at };
+}
+
 /** The saved keys whose summary carries a call's title ("Sous: chose …", "Sous: approved: …", "Sous: set aside: …"). */
 export const TITLED_KEYS: readonly string[] = ['sous.learn', 'brain.signals', 'sous'];
 /** Which call a saved decision's line is about, and whether that call is about one person: the server's answer, kept with the line. */
@@ -813,6 +831,8 @@ export async function saveAction(
     // The names are read whenever the stored value or the one sent has anything to read: the reply is shaped with them too.
     reader = readerFor(v.role, wantsNames(key, cur?.value, v.role) || wantsNames(key, parsed.data, v.role) ? (await roomPeople(db, v.orgId))(room) : null);
     if (cur?.value != null) (parsed as { data: unknown }).data = HELD_KEYS[key]!(cur.value, reader).settle(parsed.data);
+    // Clearing the old meeting log: the lines held back from this role are not theirs to clear (keepLegacy).
+    if (key === 'meeting' && parsed.data == null) (parsed as { data: unknown }).data = await keepLegacy(db, v, room);
   }
   if (key === 'brain.switchback') (parsed as { data: unknown }).data = await guardSwitchback(db, v, room, parsed.data as SwitchPlan[]);
   // An approval of the month's package is bound to that month and to the totals the server has for it now.
