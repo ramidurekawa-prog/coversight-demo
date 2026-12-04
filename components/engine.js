@@ -28,6 +28,8 @@ import { expectFor, stepsFor } from '../lib/data/writebacks';
 
 const KEY = 'coversight-demo:v2';
 const OLD_KEYS = ['coversight-demo:v1'];
+/** Saved lists the server settles before storing (server/actions.ts settleNotes): the reply's value is shown when it differs from what was sent. */
+const SETTLED_KEYS = ['sous.notes'];
 const INITIAL = { mode: 'pending', base: SEED, org: null, viewer: null, room: 'oakland', inputs: {}, log: [], actions: {}, tasks: [], windows: [], notes: { items: [], unread: 0 }, version: 0, notice: null, saving: false };
 let state = INITIAL;
 const subs = new Set();
@@ -307,7 +309,15 @@ export const engine = {
       pending.delete(slot);
       state = { ...state, saving: true }; emit();
       api('/api/actions', { method: 'POST', body: JSON.stringify({ roomId: room, key, value, summary }) })
-        .then(() => { state = { ...state, saving: false }; emit(); })
+        .then((r) => {
+          /* The room's notebook is settled by the server: it keeps the notes held back from this role and trims what was
+             sent to the room left, and replies with the list as this role reads it. When that differs from what was sent,
+             and nothing newer was typed since, the screen shows what a reload would. (The call log is not taken back:
+             Consultants adds the calls on offer to it whenever it changes, so the sent list stands until a reload.) */
+          const settled = SETTLED_KEYS.includes(key) && r && Array.isArray(r.value) && state.actions[room]?.[key] === value && JSON.stringify(r.value) !== JSON.stringify(value);
+          state = { ...state, saving: false, ...(settled ? { actions: { ...state.actions, [room]: { ...(state.actions[room] || {}), [key]: r.value } } } : {}) };
+          emit();
+        })
         .catch((err) => {
           const roomActs = { ...(state.actions[room] || {}) };
           if (p.confirmed === undefined) delete roomActs[key]; else roomActs[key] = p.confirmed;

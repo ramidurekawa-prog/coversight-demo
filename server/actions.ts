@@ -391,8 +391,8 @@ export async function loadActions(db: Db, orgId: string, roomScope: string[] | n
     // names is held back too. Notes carry no mark, so a room with notes needs its names (the dataset, never a derive).
     const noted = Object.entries(out).filter(([roomId, kv]) => roomId !== ME && roomId !== GROUP && Array.isArray(kv['sous.notes']) && (kv['sous.notes'] as unknown[]).length);
     const names = noted.length || logged.some(([, kv]) => unmarked(kv['sous.calls'] as Call[])) ? await roomPeople(db, orgId) : () => null;
-    for (const [roomId, kv] of logged) kv['sous.calls'] = (kv['sous.calls'] as Call[]).filter((c) => !callAbout(c, names(roomId)));
-    for (const [roomId, kv] of noted) kv['sous.notes'] = (kv['sous.notes'] as Note[]).filter((n) => !noteAbout(n, names(roomId)));
+    for (const [roomId, kv] of logged) kv['sous.calls'] = seenValue('sous.calls', kv['sous.calls'], names(roomId));
+    for (const [roomId, kv] of noted) kv['sous.notes'] = seenValue('sous.notes', kv['sous.notes'], names(roomId));
     // The person's own conversations: one written when their role was given more of the room's people than it is
     // now is not read back (lib/data/people.js talkHeld). Only one saved before conversations carried `given` needs names.
     const talks = out[ME]?.['sous.thread'] as Record<string, TalkEntry> | undefined;
@@ -406,6 +406,19 @@ export async function loadActions(db: Db, orgId: string, roomScope: string[] | n
 
 type TalkEntry = { thread?: unknown; reword?: unknown; given?: string; [k: string]: unknown };
 type Note = { id: string; text: string; at: string; by?: string };
+/**
+ * A room's call log or notebook as a role that is not given people reads it: without the calls and notes about one
+ * person (lib/data/people.js callAbout, noteAbout). The one filter, for a read (loadActions) and for the reply to a
+ * save (saveAction), so a save never hands back what a read holds back. Any other key's value is given as it is.
+ */
+function seenValue(key: string, value: unknown, people: string[] | null): unknown {
+  if (!Array.isArray(value)) return value;
+  if (key === 'sous.calls') return (value as Call[]).filter((c) => !callAbout(c, people));
+  if (key === 'sous.notes') return (value as Note[]).filter((n) => !noteAbout(n, people));
+  return value;
+}
+/** The names a read of this value needs: a notebook always (notes carry no mark), a call log only for a call with no mark. */
+const needsNames = (key: string, value: unknown) => Array.isArray(value) && value.length > 0 && (key === 'sous.notes' || (key === 'sous.calls' && unmarked(value as Call[])));
 /** Does reading this log need the room's names? Only for a call with no mark that its words decide; a conversation's is held back without them. */
 const unmarked = (log: Call[]) => log.some((c) => typeof c?.person !== 'boolean' && !talkCall(c));
 /** Who each room names, from the dataset as stored. No figure is worked out: this never derives a room. A room the dataset does not hold answers null. */
@@ -509,7 +522,11 @@ export async function saveAction(
   if (key === 'network.share' && !(parsed.data as { on: boolean }).on) await withdraw(db, v.orgId);
   // Signals, the host's counts, staffing changes and the kind of place feed what is kept per room: what was kept for the room is dropped.
   if (key.startsWith('forecast.') || key.startsWith('staffing.') || key === 'fences' || key === 'brain.format') dataChanged(v.orgId, spec.scope === 'room' ? room : undefined);
-  return { id: row!.id, at: row!.at.toISOString(), value: parsed.data ?? null };
+  // The reply is the value as the saver's role reads it (seenValue), never the stored one: what settleCalls and
+  // settleNotes kept for a role that is not given people stays in the row and out of the reply, as on a reload.
+  let back: unknown = parsed.data ?? null;
+  if ((key === 'sous.calls' || key === 'sous.notes') && !can(v.role, 'staff.names')) back = seenValue(key, back, needsNames(key, back) ? (await roomPeople(db, v.orgId))(room) : null);
+  return { id: row!.id, at: row!.at.toISOString(), value: back };
 }
 
 /**
