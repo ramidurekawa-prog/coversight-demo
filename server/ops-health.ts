@@ -100,8 +100,11 @@ export async function opsHealth(db: Db, v: Pick<Viewer, 'orgId' | 'rooms'> & { r
     if (last?.finishedAt && last.ok === false) failed.push({ job, ageMs: age(last.finishedAt) });
     if (last && !last.finishedAt && !running) unfinished.push({ job, ageMs: age(last.startedAt) });
     // Late: its slot passed, with the scheduler's allowed lateness and one full run, and no run began since.
-    const slot = j.cron ? lastDue(j.cron, now) : null;
-    if (!slot || age(slot) <= CRON_LATE_MS + RUN_MAX_MS) continue;
+    // While the newest slot is still inside that allowance it cannot be judged yet, so the slot before it is:
+    // a job that has not run for days stays late through the first hour after each new slot.
+    const due = j.cron ? lastDue(j.cron, now) : null;
+    const slot = due && age(due) <= CRON_LATE_MS + RUN_MAX_MS ? lastDue(j.cron!, new Date(due.getTime() - 1)) : due;
+    if (!slot) continue;
     if (org.sample && REAL_ONLY.has(job)) continue; // the schedule never runs it for a sample group
     // The group, its Toast connection or its first linked sheet must have been there at the slot.
     const since = job === 'sync' ? toast?.at : job === 'links' ? link?.at : org.createdAt;

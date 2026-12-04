@@ -140,7 +140,9 @@ all-group jobs, and anything touching the unfinished row itself.
 
 **Means.** A scheduled time passed 65 minutes ago or more (the hour the
 scheduler may be late plus one full run) and no run of that job has started
-for the group since. A job is only judged if the group, its Toast connection
+for the group since. For the 65 minutes after a newer scheduled time, while
+that one cannot be judged yet, the time before it is: a job that has not run
+for days is reported late the whole day through. A job is only judged if the group, its Toast connection
 (for `sync`) or its first linked sheet (for `links`) existed at that time.
 Jobs with no schedule of their own (`live`, `industry`, `train`) are never
 judged.

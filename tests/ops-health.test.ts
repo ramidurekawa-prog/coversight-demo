@@ -134,12 +134,38 @@ describe('jobs', () => {
   it('waits out the scheduler’s allowed lateness and a run still going before calling anything late or unfinished', async () => {
     await ranOnTime(real, ['mise']);
     const slot = lastDue(JOBS.mise.cron, now)!;
+    // Changed on purpose (2026-12-04): inside the newest slot's allowance the slot before it is judged, so this
+    // job, which used to have no run at all here, now has the run that slot was owed. Both expectations below stand.
+    const before = new Date(lastDue(JOBS.mise.cron, new Date(slot.getTime() - 1))!.getTime() + MIN);
+    await db.insert(jobRuns).values({ job: 'mise', orgId: real, startedAt: before, finishedAt: before, ok: true });
     const early = new Date(slot.getTime() + CRON_LATE_MS + RUN_MAX_MS - MIN);
     expect((await opsHealth(db, owner(real), { now: early })).jobs.overdue.map((o) => o.job)).not.toContain('mise');
     const late = new Date(slot.getTime() + CRON_LATE_MS + RUN_MAX_MS + MIN);
     expect((await opsHealth(db, owner(real), { now: late })).jobs.overdue.map((o) => o.job)).toContain('mise');
     await db.insert(jobRuns).values({ job: 'mise', orgId: real, startedAt: new Date(late.getTime() - RUN_MAX_MS + MIN), finishedAt: null });
     expect((await opsHealth(db, owner(real), { now: late })).jobs).toMatchObject({ overdue: [], unfinished: [] });
+  });
+
+  it('keeps calling a job late through the first hour after each new slot, when it has not run for days', async () => {
+    // Every daily job the schedule runs for this group last ran ten days ago.
+    const daily = (Object.entries(JOBS) as [JobName, { cron: string | null }][])
+      .filter(([job, j]) => j.cron && /^\d+ \d+ \* \* \*$/.test(j.cron) && job !== 'sync' && job !== 'links').map(([job]) => job);
+    expect(daily).toContain('mise');
+    await ranOnTime(real, daily); // the weekly and monthly jobs ran at their time; none of their slots falls in the day read below
+    const ran = ago(10 * DAY);
+    await db.insert(jobRuns).values(daily.map((job) => ({ job, orgId: job === 'cleanup' ? null : real, startedAt: ran, finishedAt: ran, ok: true })));
+    // Read every twenty minutes for a day: before, just after and long after each job's slot.
+    for (let q = 0; q < 72; q++) {
+      const at = new Date(now.getTime() + 5 * MIN + q * 20 * MIN);
+      const late = (await opsHealth(db, owner(real), { now: at })).jobs.overdue;
+      expect(late.map((o) => o.job).sort(), at.toISOString()).toEqual([...daily].sort());
+      for (const o of late) {
+        // The slot it is judged by is the newest one whose allowed lateness is over: never more than a day and that lateness old.
+        expect(o.ageMs, `${o.job} ${at.toISOString()}`).toBeGreaterThan(CRON_LATE_MS + RUN_MAX_MS);
+        expect(o.ageMs, `${o.job} ${at.toISOString()}`).toBeLessThanOrEqual(DAY + CRON_LATE_MS + RUN_MAX_MS);
+        expect(o.lastRunAgeMs).toBe(at.getTime() - ran.getTime());
+      }
+    }
   });
 
   it('judges the Toast sync and linked sheets only for a group that has them, from the slot after they were added', async () => {
