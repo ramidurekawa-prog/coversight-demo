@@ -1,0 +1,5953 @@
+{
+  "version": 1,
+  "about": "The page acceptance matrix: every page of the app, where it sits, what the code checks before showing or doing something on it, the server routes it calls, where its numbers come from, the states the code draws, and the tests that name it. Written by `node scripts/page-matrix.mjs` from the source; tests/page-matrix.test.js fails when a page in lib/pages.js or a page route under app/ has no record, when a record names a page, route, method, permission, file or test that does not exist, and when this file differs from what the code says. Only `acceptance` is kept by hand. How each field is read. nav: lib/pages.js (CV_NAV, CV_TABS, CV_SETTINGS, CV_FOLDED). door: lib/auth/gate.js. permissions.page: the permission the page as a whole needs; null because no code checks one (see gaps). permissions.checks: every can(role, permission) the page reaches, with the file it is in. reads and writes: every /api path the page file writes down, and those in the declarations it reaches by name through its imports, with the method read from the call (reads are GET, writes are every other method, including a POST that only checks something); `via` is the file the call is written in (a call made through components/engine.js or useSaved is listed at the file that makes it). Who may call a route is in docs/release/routes.json. saved: the keys named in useSaved, engine.act and engine.saved (written through POST /api/actions, read with the first load; a key read straight out of the engine's `actions` is not listed); serverKey: the key is one the server accepts (docs/release/actions.json); heldWhenStale: the key is refused while the last refresh failed (lib/client/backend.js). source.room: the parts of the derived room the page's own files read from components/screens/core.jsx (CV_D and the rest, all computed by lib/data/model.js over the seed-shaped data and the stored inputs); source.client: lib modules the page's own files use (lib/auth, lib/client and lib/pages.js left out: they carry requests and rules, not figures); source.server: server modules the routes it calls import. states: the first construct of each kind found in the page's own files (own: true), else in a helper it reaches (own: false: that helper may draw only a part of the page; wording alone is never taken from a helper); the constructs are STATE_MARKS in the script, and `kind` says which was found (empty: blank-room is a branch on a room with no data, lever-gate the shell's screen for a lever with no rows, component and text an empty list or panel; held: saved-key is a decision the engine refuses while the last refresh failed). null means none of those constructs was found, not that the page was walked. tests: test files that import or name the page's own files, its lib/data/page readers, its /api/page routes or their server/page modules. What every page gets from the shell (the first load, tasks, notifications, Sous, the page agent strip) is under `shared`, once, and is not repeated per page.",
+  "shared": {
+    "door": {
+      "file": "lib/auth/gate.js",
+      "rule": "no session cookie: sent to /login, except the open pages. Each route still checks the session itself."
+    },
+    "shell": {
+      "file": "components/shell.jsx",
+      "reads": [
+        {
+          "route": "/api/health",
+          "method": "GET",
+          "via": [
+            "components/screens/live.jsx"
+          ]
+        },
+        {
+          "route": "/api/jobs",
+          "method": "GET",
+          "via": [
+            "components/screens/live.jsx"
+          ]
+        },
+        {
+          "route": "/api/network",
+          "method": "GET",
+          "via": [
+            "components/mise.jsx"
+          ]
+        },
+        {
+          "route": "/api/notifications",
+          "method": "GET",
+          "via": [
+            "components/screens/live.jsx",
+            "components/shell.jsx"
+          ]
+        },
+        {
+          "route": "/api/outbox",
+          "method": "GET",
+          "via": [
+            "components/screens/live.jsx"
+          ]
+        },
+        {
+          "route": "/api/sous",
+          "method": "GET",
+          "via": [
+            "components/sous.jsx"
+          ]
+        },
+        {
+          "route": "/api/sous/converse",
+          "method": "GET",
+          "via": [
+            "components/talk.jsx"
+          ]
+        },
+        {
+          "route": "/api/state",
+          "method": "GET",
+          "via": [
+            "components/shell.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "GET",
+          "via": [
+            "components/shell.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "GET",
+          "via": [
+            "components/screens/live.jsx",
+            "components/shell.jsx"
+          ]
+        }
+      ],
+      "writes": [
+        {
+          "route": "/api/actions",
+          "method": "POST",
+          "via": [
+            "components/shell.jsx",
+            "components/sous.jsx",
+            "components/talk.jsx"
+          ]
+        },
+        {
+          "route": "/api/auth/[...all]",
+          "method": "*",
+          "via": [
+            "lib/client/auth.ts authClient"
+          ]
+        },
+        {
+          "route": "/api/jobs",
+          "method": "POST",
+          "via": [
+            "components/screens/live.jsx"
+          ]
+        },
+        {
+          "route": "/api/notifications",
+          "method": "POST",
+          "via": [
+            "components/shell.jsx"
+          ]
+        },
+        {
+          "route": "/api/outbox",
+          "method": "POST",
+          "via": [
+            "components/sous.jsx"
+          ]
+        },
+        {
+          "route": "/api/sous",
+          "method": "POST",
+          "via": [
+            "components/sous.jsx"
+          ]
+        },
+        {
+          "route": "/api/sous/converse",
+          "method": "POST",
+          "via": [
+            "components/talk.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "POST",
+          "via": [
+            "components/shell.jsx"
+          ]
+        }
+      ],
+      "saved": [
+        {
+          "key": "approvals",
+          "file": "components/shell.jsx",
+          "mark": "engine.act('approvals'",
+          "serverKey": true,
+          "heldWhenStale": true
+        },
+        {
+          "key": "brain.signals",
+          "file": "components/sous.jsx",
+          "mark": "useSaved('brain.signals'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "sous",
+          "file": "components/sous.jsx",
+          "mark": "useSaved('sous'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "sous.learn",
+          "file": "components/sous.jsx",
+          "mark": "useSaved('sous.learn'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "sous.me",
+          "file": "components/sous.jsx",
+          "mark": "useSaved('sous.me'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "sous.notes",
+          "file": "components/sous.jsx",
+          "mark": "useSaved('sous.notes'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "sous.seen",
+          "file": "components/sous.jsx",
+          "mark": "useSaved('sous.seen'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "sous.thread",
+          "file": "components/talk.jsx",
+          "mark": "useSaved('sous.thread'",
+          "serverKey": true,
+          "heldWhenStale": false
+        }
+      ],
+      "checks": [
+        {
+          "permission": "room.write",
+          "file": "components/sous.jsx"
+        }
+      ]
+    },
+    "leverGate": {
+      "file": "components/screens/lever-empty.jsx",
+      "pages": [
+        "menu",
+        "purchasing",
+        "inventory",
+        "controls",
+        "channels"
+      ],
+      "rule": "a room on its own data that has none of the lever's rows is shown what to add instead of the page"
+    },
+    "states": {
+      "loading": {
+        "file": "components/shell.jsx",
+        "mark": "if (eng.mode === 'pending') return null;"
+      },
+      "error": {
+        "file": "app/error.tsx",
+        "mark": "This page didn&apos;t load"
+      },
+      "held": {
+        "file": "components/engine.js",
+        "mark": "const held = heldWhenStale(key);"
+      },
+      "notSaved": {
+        "file": "components/engine.js",
+        "mark": "notice: `Not saved: ${err.message}`"
+      }
+    },
+    "tests": [
+      "tests/converse.test.ts",
+      "tests/data.test.js",
+      "tests/formats.test.js",
+      "tests/gate.test.js",
+      "tests/icons.test.js",
+      "tests/mise.test.js",
+      "tests/page-matrix.test.js",
+      "tests/page-scoreboard.test.js",
+      "tests/roles.test.ts",
+      "tests/route-matrix.test.ts",
+      "tests/route-writes.test.ts",
+      "tests/routes.test.js",
+      "tests/save-limit.test.ts",
+      "tests/sous.test.js"
+    ]
+  },
+  "pages": [
+    {
+      "id": "today",
+      "title": "Today",
+      "path": "/today",
+      "appRoute": "app/[screen]/page.tsx",
+      "file": "components/screens/pages/today.jsx",
+      "files": [
+        "components/screens/pages/today.badge.js",
+        "components/screens/pages/today.jsx",
+        "components/screens/pages/today.last.jsx",
+        "components/screens/pages/today.layout.js",
+        "components/screens/pages/today.parts.jsx",
+        "components/screens/pages/today.review.jsx",
+        "components/screens/pages/today.themes.js",
+        "components/screens/pages/today.viz.jsx"
+      ],
+      "nav": {
+        "place": "group",
+        "group": "Every day",
+        "parent": "today",
+        "tab": null,
+        "tabLabel": null,
+        "foldedInto": null,
+        "hidden": false
+      },
+      "door": "session",
+      "readsEveryRoom": false,
+      "leverGate": false,
+      "permissions": {
+        "page": null,
+        "checks": [
+          {
+            "permission": "room.write",
+            "file": "components/screens/staffing.jsx"
+          },
+          {
+            "permission": "staffing.approve",
+            "file": "components/screens/staffing.jsx"
+          }
+        ]
+      },
+      "reads": [
+        {
+          "route": "/api/forecast",
+          "method": "GET",
+          "via": [
+            "components/screens/covercast.js"
+          ]
+        },
+        {
+          "route": "/api/notifications",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/inputs-editor.jsx",
+            "components/screens/pages/today.jsx"
+          ]
+        },
+        {
+          "route": "/api/page/today",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/today.jsx"
+          ]
+        },
+        {
+          "route": "/api/page/today/live",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/today.jsx"
+          ]
+        },
+        {
+          "route": "/api/state",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/inputs-editor.jsx",
+            "components/screens/pages/today.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/inputs-editor.jsx",
+            "components/screens/pages/today.jsx",
+            "components/screens/tasks.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/inputs-editor.jsx",
+            "components/screens/pages/today.jsx"
+          ]
+        }
+      ],
+      "writes": [
+        {
+          "route": "/api/actions",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/today.jsx",
+            "components/screens/pages/today.layout.js",
+            "components/screens/staffing.jsx"
+          ]
+        },
+        {
+          "route": "/api/inputs",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/inputs-editor.jsx"
+          ]
+        },
+        {
+          "route": "/api/page/today",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/today.jsx"
+          ]
+        },
+        {
+          "route": "/api/page/today/live",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/today.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/today.jsx",
+            "components/screens/staffing.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks/[id]",
+          "method": "POST",
+          "via": [
+            "components/screens/tasks.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/today.jsx"
+          ]
+        }
+      ],
+      "saved": [
+        {
+          "key": "fences",
+          "file": "components/screens/staffing.jsx",
+          "mark": "useSaved('fences'",
+          "serverKey": true,
+          "heldWhenStale": true
+        },
+        {
+          "key": "findings",
+          "file": "components/screens/pages/today.jsx",
+          "mark": "useSaved('findings'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "queue",
+          "file": "components/screens/pages/today.jsx",
+          "mark": "useSaved('queue'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "staffing.adjust",
+          "file": "components/screens/staffing.jsx",
+          "mark": "useSaved('staffing.adjust'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "staffing.seen",
+          "file": "components/screens/staffing.jsx",
+          "mark": "useSaved('staffing.seen'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "today.layout",
+          "file": "components/screens/pages/today.layout.js",
+          "mark": "useSaved('today.layout'",
+          "serverKey": true,
+          "heldWhenStale": false
+        }
+      ],
+      "source": {
+        "room": [
+          "CV_CLAIM",
+          "CV_D",
+          "CV_GROUP",
+          "CV_NOW"
+        ],
+        "client": [
+          "lib/ai/handled.js",
+          "lib/data/model.js",
+          "lib/data/own.js",
+          "lib/data/page/today-brief.js",
+          "lib/data/page/today.js"
+        ],
+        "server": [
+          "server/actions.ts",
+          "server/auth.ts",
+          "server/db/client.ts",
+          "server/events.ts",
+          "server/forecast.ts",
+          "server/http.ts",
+          "server/live.ts",
+          "server/notify.ts",
+          "server/org.ts",
+          "server/page/inputs.ts",
+          "server/page/today.ts",
+          "server/proof.ts",
+          "server/session.ts",
+          "server/tasks.ts"
+        ]
+      },
+      "states": {
+        "loading": null,
+        "empty": {
+          "file": "components/screens/pages/today.jsx",
+          "mark": "room?.blank",
+          "kind": "blank-room",
+          "own": true
+        },
+        "error": {
+          "file": "components/screens/pages/today.jsx",
+          "mark": "setOffline(",
+          "kind": "setter",
+          "own": true
+        },
+        "held": {
+          "file": "components/screens/staffing.jsx",
+          "mark": "useSaved('fences'",
+          "kind": "saved-key",
+          "own": false
+        }
+      },
+      "tests": [
+        "tests/handled.test.js",
+        "tests/input-reads.test.ts",
+        "tests/input-save.test.ts",
+        "tests/live.test.ts",
+        "tests/own-data-plan.test.ts",
+        "tests/own-org.test.ts",
+        "tests/own-readers.test.js",
+        "tests/own-said.test.ts",
+        "tests/own-shell.test.js",
+        "tests/own-staffing.test.js",
+        "tests/page-inputs.test.ts",
+        "tests/page-staffing.test.js",
+        "tests/page-staffing.test.ts",
+        "tests/page-today.test.ts",
+        "tests/people-by-role.test.ts",
+        "tests/postgres-race.test.ts",
+        "tests/queue-people.test.ts",
+        "tests/receiving.test.ts",
+        "tests/role-table.test.ts",
+        "tests/roles.test.ts",
+        "tests/route-writes.test.ts",
+        "tests/staffing-feedback.test.js",
+        "tests/staffing-feedback.test.ts",
+        "tests/today-covercast.test.js"
+      ],
+      "acceptance": null
+    },
+    {
+      "id": "service",
+      "title": "Service",
+      "path": "/service",
+      "appRoute": "app/[screen]/page.tsx",
+      "file": "components/screens/pages/service.jsx",
+      "files": [
+        "components/screens/pages/service.charts.jsx",
+        "components/screens/pages/service.jsx"
+      ],
+      "nav": {
+        "place": "group",
+        "group": "Every day",
+        "parent": "service",
+        "tab": null,
+        "tabLabel": null,
+        "foldedInto": null,
+        "hidden": false
+      },
+      "door": "session",
+      "readsEveryRoom": false,
+      "leverGate": false,
+      "permissions": {
+        "page": null,
+        "checks": [
+          {
+            "permission": "room.write",
+            "file": "components/screens/staffing.jsx"
+          },
+          {
+            "permission": "staffing.approve",
+            "file": "components/screens/staffing.jsx"
+          }
+        ]
+      },
+      "reads": [
+        {
+          "route": "/api/forecast",
+          "method": "GET",
+          "via": [
+            "components/screens/covercast.js"
+          ]
+        },
+        {
+          "route": "/api/notifications",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/inputs-editor.jsx",
+            "components/screens/staffing.jsx"
+          ]
+        },
+        {
+          "route": "/api/page/service",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/service.jsx"
+          ]
+        },
+        {
+          "route": "/api/page/today",
+          "method": "GET",
+          "via": [
+            "components/screens/staffing.jsx"
+          ]
+        },
+        {
+          "route": "/api/state",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/inputs-editor.jsx",
+            "components/screens/staffing.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/inputs-editor.jsx",
+            "components/screens/pages/service.jsx",
+            "components/screens/staffing.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/inputs-editor.jsx",
+            "components/screens/staffing.jsx"
+          ]
+        }
+      ],
+      "writes": [
+        {
+          "route": "/api/actions",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/service.jsx",
+            "components/screens/staffing.jsx"
+          ]
+        },
+        {
+          "route": "/api/inputs",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/inputs-editor.jsx"
+          ]
+        },
+        {
+          "route": "/api/page/service/cut",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/service.jsx"
+          ]
+        },
+        {
+          "route": "/api/page/today",
+          "method": "POST",
+          "via": [
+            "components/screens/staffing.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/service.jsx",
+            "components/screens/staffing.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks/[id]",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/service.jsx"
+          ]
+        }
+      ],
+      "saved": [
+        {
+          "key": "fences",
+          "file": "components/screens/pages/service.jsx",
+          "mark": "useSaved('fences'",
+          "serverKey": true,
+          "heldWhenStale": true
+        },
+        {
+          "key": "queue",
+          "file": "components/screens/staffing.jsx",
+          "mark": "useSaved('queue'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "service.manual",
+          "file": "components/screens/pages/service.jsx",
+          "mark": "useSaved('service.manual'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "service.night",
+          "file": "components/screens/pages/service.jsx",
+          "mark": "useSaved('service.night'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "staffing.adjust",
+          "file": "components/screens/staffing.jsx",
+          "mark": "useSaved('staffing.adjust'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "staffing.seen",
+          "file": "components/screens/staffing.jsx",
+          "mark": "useSaved('staffing.seen'",
+          "serverKey": true,
+          "heldWhenStale": false
+        }
+      ],
+      "source": {
+        "room": [
+          "CV_D",
+          "CV_NOW",
+          "CV_ROOM"
+        ],
+        "client": [
+          "lib/data/forecast/index.js",
+          "lib/data/model.js",
+          "lib/data/page/service.js"
+        ],
+        "server": [
+          "server/actions.ts",
+          "server/auth.ts",
+          "server/db/client.ts",
+          "server/events.ts",
+          "server/forecast.ts",
+          "server/http.ts",
+          "server/notify.ts",
+          "server/org.ts",
+          "server/page/inputs.ts",
+          "server/page/service.ts",
+          "server/page/today.ts",
+          "server/proof.ts",
+          "server/session.ts",
+          "server/tasks.ts"
+        ]
+      },
+      "states": {
+        "loading": null,
+        "empty": {
+          "file": "components/screens/pages/service.jsx",
+          "mark": "No labor at risk yet",
+          "kind": "text",
+          "own": true
+        },
+        "error": null,
+        "held": {
+          "file": "components/screens/pages/service.jsx",
+          "mark": "useSaved('fences'",
+          "kind": "saved-key",
+          "own": true
+        }
+      },
+      "tests": [
+        "tests/covercast-for.test.ts",
+        "tests/day-loop.test.js",
+        "tests/held-back-pages.test.ts",
+        "tests/input-reads.test.ts",
+        "tests/input-save.test.ts",
+        "tests/own-data-plan.test.ts",
+        "tests/own-org.test.ts",
+        "tests/own-readers.test.js",
+        "tests/own-said.test.ts",
+        "tests/own-staffing.test.js",
+        "tests/page-inputs.test.ts",
+        "tests/page-service.test.js",
+        "tests/page-service.test.ts",
+        "tests/page-staffing.test.ts",
+        "tests/page-today.test.ts",
+        "tests/people-by-role.test.ts",
+        "tests/postgres-race.test.ts",
+        "tests/queue-people.test.ts",
+        "tests/receiving.test.ts",
+        "tests/role-table.test.ts",
+        "tests/roles.test.ts",
+        "tests/route-writes.test.ts",
+        "tests/sample-coherence.test.js",
+        "tests/staffing-feedback.test.ts"
+      ],
+      "acceptance": null
+    },
+    {
+      "id": "week",
+      "title": "This week",
+      "path": "/",
+      "appRoute": "app/page.tsx",
+      "file": "components/screens/pages/week.jsx",
+      "files": [
+        "components/screens/pages/week-charts.jsx",
+        "components/screens/pages/week.jsx"
+      ],
+      "nav": {
+        "place": "group",
+        "group": "Every week",
+        "parent": "week",
+        "tab": null,
+        "tabLabel": null,
+        "foldedInto": null,
+        "hidden": false
+      },
+      "door": "session",
+      "readsEveryRoom": false,
+      "leverGate": false,
+      "permissions": {
+        "page": null,
+        "checks": []
+      },
+      "reads": [
+        {
+          "route": "/api/page/week",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/week.jsx"
+          ]
+        }
+      ],
+      "writes": [
+        {
+          "route": "/api/actions",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/week.jsx"
+          ]
+        },
+        {
+          "route": "/api/page/week/plan",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/week.jsx"
+          ]
+        }
+      ],
+      "saved": [
+        {
+          "key": "findings",
+          "file": "components/screens/pages/week.jsx",
+          "mark": "useSaved('findings'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "plan",
+          "file": "components/screens/pages/week.jsx",
+          "mark": "useSaved('plan'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "week.plan",
+          "file": "components/screens/pages/week.jsx",
+          "mark": "engine.saved(PLAN_KEY",
+          "serverKey": false,
+          "heldWhenStale": false
+        },
+        {
+          "key": "week.review",
+          "file": "components/screens/pages/week.jsx",
+          "mark": "useSaved(REVIEW_KEY",
+          "serverKey": true,
+          "heldWhenStale": false
+        }
+      ],
+      "source": {
+        "room": [
+          "CV_D",
+          "CV_DS",
+          "CV_ROOM"
+        ],
+        "client": [
+          "lib/data/page/week.js"
+        ],
+        "server": [
+          "server/actions.ts",
+          "server/db/client.ts",
+          "server/http.ts",
+          "server/page/week.ts",
+          "server/session.ts"
+        ]
+      },
+      "states": {
+        "loading": {
+          "file": "components/screens/pages/week.jsx",
+          "mark": "aria-label=\"Loading\"",
+          "kind": "placeholder",
+          "own": true
+        },
+        "empty": {
+          "file": "components/screens/pages/week.jsx",
+          "mark": "className=\"cv-empty\"",
+          "kind": "component",
+          "own": true
+        },
+        "error": {
+          "file": "components/screens/pages/week.jsx",
+          "mark": "Couldn’t load the plan",
+          "kind": "text",
+          "own": true
+        },
+        "held": null
+      },
+      "tests": [
+        "tests/consistency.test.js",
+        "tests/held-back-pages.test.ts",
+        "tests/held-back-sent-back.test.ts",
+        "tests/own-org.test.ts",
+        "tests/own-partial.test.js",
+        "tests/own-readers.test.js",
+        "tests/own-said.test.ts",
+        "tests/page-menu.test.js",
+        "tests/page-summary.test.js",
+        "tests/page-week.test.js",
+        "tests/page-week.test.ts",
+        "tests/people-by-role.test.ts",
+        "tests/tasks.test.ts"
+      ],
+      "acceptance": null
+    },
+    {
+      "id": "trends",
+      "title": "Trends",
+      "path": "/trends",
+      "appRoute": "app/[screen]/page.tsx",
+      "file": "components/screens/pages/trends.jsx",
+      "files": [
+        "components/screens/pages/trends-chart.jsx",
+        "components/screens/pages/trends.jsx"
+      ],
+      "nav": {
+        "place": "tab",
+        "group": "Every week",
+        "parent": "portfolio",
+        "tab": "trends",
+        "tabLabel": "Over time",
+        "foldedInto": null,
+        "hidden": false
+      },
+      "door": "session",
+      "readsEveryRoom": false,
+      "leverGate": false,
+      "permissions": {
+        "page": null,
+        "checks": []
+      },
+      "reads": [
+        {
+          "route": "/api/forecast",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/trends.jsx"
+          ]
+        }
+      ],
+      "writes": [
+        {
+          "route": "/api/actions",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/trends.jsx"
+          ]
+        }
+      ],
+      "saved": [
+        {
+          "key": "trends.notes",
+          "file": "components/screens/pages/trends.jsx",
+          "mark": "useSaved('trends.notes'",
+          "serverKey": true,
+          "heldWhenStale": false
+        }
+      ],
+      "source": {
+        "room": [
+          "CV_D",
+          "CV_GROUP",
+          "CV_ROOM"
+        ],
+        "client": [
+          "lib/data/forecast/index.js",
+          "lib/data/page/trends-outlook.js",
+          "lib/data/page/trends.js",
+          "lib/data/readers.js"
+        ],
+        "server": [
+          "server/actions.ts",
+          "server/db/client.ts",
+          "server/forecast.ts",
+          "server/http.ts",
+          "server/session.ts"
+        ]
+      },
+      "states": {
+        "loading": null,
+        "empty": {
+          "file": "components/screens/pages/trends.jsx",
+          "mark": "No comparison yet",
+          "kind": "text",
+          "own": true
+        },
+        "error": null,
+        "held": null
+      },
+      "tests": [
+        "tests/page-inputs.test.ts",
+        "tests/page-trends-outlook.test.js",
+        "tests/page-trends.test.js",
+        "tests/page-trends.test.ts"
+      ],
+      "acceptance": null
+    },
+    {
+      "id": "daily",
+      "title": "Scoreboard",
+      "path": "/daily",
+      "appRoute": "app/[screen]/page.tsx",
+      "file": "components/screens/pages/daily.jsx",
+      "files": [
+        "components/screens/pages/daily-chart.jsx",
+        "components/screens/pages/daily-day.jsx",
+        "components/screens/pages/daily-store.js",
+        "components/screens/pages/daily.jsx"
+      ],
+      "nav": {
+        "place": "tab",
+        "group": "Every week",
+        "parent": "portfolio",
+        "tab": "daily",
+        "tabLabel": "Day by day",
+        "foldedInto": null,
+        "hidden": false
+      },
+      "door": "session",
+      "readsEveryRoom": false,
+      "leverGate": false,
+      "permissions": {
+        "page": null,
+        "checks": []
+      },
+      "reads": [
+        {
+          "route": "/api/page/daily",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/daily-store.js"
+          ]
+        },
+        {
+          "route": "/api/page/daily/day",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/daily-store.js"
+          ]
+        }
+      ],
+      "writes": [
+        {
+          "route": "/api/actions",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/daily.jsx"
+          ]
+        },
+        {
+          "route": "/api/page/daily",
+          "method": "DELETE",
+          "via": [
+            "components/screens/pages/daily-store.js"
+          ]
+        },
+        {
+          "route": "/api/page/daily",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/daily-store.js"
+          ]
+        },
+        {
+          "route": "/api/page/daily/notes",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/daily-store.js"
+          ]
+        }
+      ],
+      "saved": [
+        {
+          "key": "daily.dayparts",
+          "file": "components/screens/pages/daily.jsx",
+          "mark": "useSaved('daily.dayparts'",
+          "serverKey": true,
+          "heldWhenStale": false
+        }
+      ],
+      "source": {
+        "room": [
+          "CV_D",
+          "CV_GROUP",
+          "CV_ROOM"
+        ],
+        "client": [
+          "lib/data/dense.js",
+          "lib/data/page/daily.js",
+          "lib/data/page/scoreboard.js"
+        ],
+        "server": [
+          "server/actions.ts",
+          "server/db/client.ts",
+          "server/http.ts",
+          "server/page/daily.ts",
+          "server/session.ts"
+        ]
+      },
+      "states": {
+        "loading": null,
+        "empty": {
+          "file": "components/screens/pages/daily.jsx",
+          "mark": "className=\"cv-empty\"",
+          "kind": "component",
+          "own": true
+        },
+        "error": {
+          "file": "components/screens/pages/daily.jsx",
+          "mark": "Couldn’t load this room",
+          "kind": "text",
+          "own": true
+        },
+        "held": null
+      },
+      "tests": [
+        "tests/held-back-pages.test.ts",
+        "tests/own-org.test.ts",
+        "tests/own-partial.test.js",
+        "tests/own-readers.test.js",
+        "tests/page-daily.test.ts",
+        "tests/page-scoreboard.test.js",
+        "tests/people-by-role.test.ts"
+      ],
+      "acceptance": null
+    },
+    {
+      "id": "portfolio",
+      "title": "Scoreboard",
+      "path": "/portfolio",
+      "appRoute": "app/[screen]/page.tsx",
+      "file": "components/screens/pages/portfolio.jsx",
+      "files": [
+        "components/screens/pages/portfolio-charts.jsx",
+        "components/screens/pages/portfolio.jsx",
+        "components/screens/pages/portfolio.tabs.jsx"
+      ],
+      "nav": {
+        "place": "group",
+        "group": "Every week",
+        "parent": "portfolio",
+        "tab": "portfolio",
+        "tabLabel": "Locations",
+        "foldedInto": null,
+        "hidden": false
+      },
+      "door": "session",
+      "readsEveryRoom": true,
+      "leverGate": false,
+      "permissions": {
+        "page": null,
+        "checks": []
+      },
+      "reads": [],
+      "writes": [],
+      "saved": [],
+      "source": {
+        "room": [
+          "CV_GROUP",
+          "CV_NOW"
+        ],
+        "client": [
+          "lib/data/page/portfolio.js",
+          "lib/data/page/scoreboard.js"
+        ],
+        "server": []
+      },
+      "states": {
+        "loading": null,
+        "empty": {
+          "file": "components/screens/pages/portfolio.jsx",
+          "mark": "No data yet",
+          "kind": "text",
+          "own": true
+        },
+        "error": null,
+        "held": null
+      },
+      "tests": [
+        "tests/own-partial.test.js",
+        "tests/own-readers.test.js",
+        "tests/own-said.test.ts",
+        "tests/page-portfolio.test.js",
+        "tests/page-portfolio.test.ts",
+        "tests/page-scoreboard.test.js"
+      ],
+      "acceptance": null
+    },
+    {
+      "id": "meeting",
+      "title": "Weekly meeting",
+      "path": "/meeting",
+      "appRoute": "app/[screen]/page.tsx",
+      "file": "components/screens/pages/meeting.jsx",
+      "files": [
+        "components/screens/pages/meeting.api.js",
+        "components/screens/pages/meeting.charts.jsx",
+        "components/screens/pages/meeting.jsx"
+      ],
+      "nav": {
+        "place": "group",
+        "group": "Every week",
+        "parent": "meeting",
+        "tab": null,
+        "tabLabel": null,
+        "foldedInto": null,
+        "hidden": false
+      },
+      "door": "session",
+      "readsEveryRoom": false,
+      "leverGate": false,
+      "permissions": {
+        "page": null,
+        "checks": []
+      },
+      "reads": [
+        {
+          "route": "/api/page/meeting",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/meeting.api.js"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/meeting.jsx"
+          ]
+        }
+      ],
+      "writes": [
+        {
+          "route": "/api/actions",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/meeting.jsx"
+          ]
+        },
+        {
+          "route": "/api/outbox",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/meeting.jsx"
+          ]
+        },
+        {
+          "route": "/api/page/meeting",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/meeting.api.js"
+          ]
+        }
+      ],
+      "saved": [
+        {
+          "key": "findings",
+          "file": "components/screens/pages/meeting.jsx",
+          "mark": "useSaved('findings'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "meeting.schedule",
+          "file": "components/screens/pages/meeting.jsx",
+          "mark": "useSaved('meeting.schedule'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "plan",
+          "file": "components/screens/pages/meeting.jsx",
+          "mark": "useSaved('plan'",
+          "serverKey": true,
+          "heldWhenStale": false
+        }
+      ],
+      "source": {
+        "room": [
+          "CV_D",
+          "CV_ROOM"
+        ],
+        "client": [
+          "lib/data/page/meeting.js"
+        ],
+        "server": [
+          "server/actions.ts",
+          "server/db/client.ts",
+          "server/http.ts",
+          "server/notify.ts",
+          "server/page/meeting.ts",
+          "server/proof.ts",
+          "server/session.ts"
+        ]
+      },
+      "states": {
+        "loading": null,
+        "empty": {
+          "file": "components/screens/pages/meeting.jsx",
+          "mark": "No sales data yet",
+          "kind": "text",
+          "own": true
+        },
+        "error": {
+          "file": "components/screens/pages/meeting.jsx",
+          "mark": "couldn&apos;t load",
+          "kind": "text",
+          "own": true
+        },
+        "held": null
+      },
+      "tests": [
+        "tests/held-back-pages.test.ts",
+        "tests/held-back-sent-back.test.ts",
+        "tests/own-org.test.ts",
+        "tests/own-partial.test.js",
+        "tests/own-readers.test.js",
+        "tests/page-meeting.test.ts",
+        "tests/people-by-role.test.ts",
+        "tests/role-table.test.ts",
+        "tests/roles.test.ts"
+      ],
+      "acceptance": null
+    },
+    {
+      "id": "plan",
+      "title": "The plan",
+      "path": "/plan",
+      "appRoute": "app/[screen]/page.tsx",
+      "file": "components/screens/pages/plan.jsx",
+      "files": [
+        "components/screens/pages/plan.jsx"
+      ],
+      "nav": {
+        "place": "folded",
+        "group": "Every week",
+        "parent": "week",
+        "tab": null,
+        "tabLabel": null,
+        "foldedInto": "week",
+        "hidden": false
+      },
+      "door": "session",
+      "readsEveryRoom": false,
+      "leverGate": false,
+      "permissions": {
+        "page": null,
+        "checks": []
+      },
+      "reads": [],
+      "writes": [
+        {
+          "route": "/api/actions",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/plan.jsx"
+          ]
+        }
+      ],
+      "saved": [
+        {
+          "key": "findings",
+          "file": "components/screens/pages/plan.jsx",
+          "mark": "useSaved('findings'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "plan",
+          "file": "components/screens/pages/plan.jsx",
+          "mark": "useSaved('plan'",
+          "serverKey": true,
+          "heldWhenStale": false
+        }
+      ],
+      "source": {
+        "room": [
+          "CV_D",
+          "CV_PERSIST",
+          "CV_ROOM"
+        ],
+        "client": [
+          "lib/data/readers.js"
+        ],
+        "server": [
+          "server/actions.ts",
+          "server/db/client.ts",
+          "server/http.ts",
+          "server/session.ts"
+        ]
+      },
+      "states": {
+        "loading": null,
+        "empty": null,
+        "error": null,
+        "held": null
+      },
+      "tests": [],
+      "acceptance": null
+    },
+    {
+      "id": "finding",
+      "title": "Finding",
+      "path": "/finding/[id]",
+      "appRoute": "app/finding/[id]/page.tsx",
+      "file": "components/screens/pages/finding.jsx",
+      "files": [
+        "components/screens/pages/finding.jsx"
+      ],
+      "nav": {
+        "place": "folded",
+        "group": "Every week",
+        "parent": "week",
+        "tab": null,
+        "tabLabel": null,
+        "foldedInto": "week",
+        "hidden": true
+      },
+      "door": "session",
+      "readsEveryRoom": false,
+      "leverGate": false,
+      "permissions": {
+        "page": null,
+        "checks": []
+      },
+      "reads": [],
+      "writes": [
+        {
+          "route": "/api/actions",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/finding.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/finding.jsx"
+          ]
+        }
+      ],
+      "saved": [
+        {
+          "key": "findings",
+          "file": "components/screens/pages/finding.jsx",
+          "mark": "useSaved(\"findings\"",
+          "serverKey": true,
+          "heldWhenStale": false
+        }
+      ],
+      "source": {
+        "room": [
+          "CV_D",
+          "CV_GROUP",
+          "CV_PERSIST"
+        ],
+        "client": [
+          "lib/data/findings.js",
+          "lib/data/model.js"
+        ],
+        "server": [
+          "server/actions.ts",
+          "server/db/client.ts",
+          "server/http.ts",
+          "server/proof.ts",
+          "server/session.ts"
+        ]
+      },
+      "states": {
+        "loading": {
+          "file": "components/screens/pages/finding.jsx",
+          "mark": "Loading the finding…",
+          "kind": "text",
+          "own": true
+        },
+        "empty": {
+          "file": "components/screens/pages/finding.jsx",
+          "mark": "No findings yet",
+          "kind": "text",
+          "own": true
+        },
+        "error": {
+          "file": "components/screens/pages/finding.jsx",
+          "mark": "couldn’t find that finding",
+          "kind": "text",
+          "own": true
+        },
+        "held": null
+      },
+      "tests": [
+        "tests/id-routes.test.js"
+      ],
+      "acceptance": null
+    },
+    {
+      "id": "menu",
+      "title": "Menu prices",
+      "path": "/menu",
+      "appRoute": "app/[screen]/page.tsx",
+      "file": "components/screens/pages/menu.jsx",
+      "files": [
+        "components/screens/pages/menu.jsx"
+      ],
+      "nav": {
+        "place": "group",
+        "group": "Levers",
+        "parent": "menu",
+        "tab": null,
+        "tabLabel": null,
+        "foldedInto": null,
+        "hidden": false
+      },
+      "door": "session",
+      "readsEveryRoom": false,
+      "leverGate": true,
+      "permissions": {
+        "page": null,
+        "checks": []
+      },
+      "reads": [
+        {
+          "route": "/api/notifications",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/menu.jsx"
+          ]
+        },
+        {
+          "route": "/api/state",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/menu.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/menu.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/menu.jsx"
+          ]
+        }
+      ],
+      "writes": [
+        {
+          "route": "/api/actions",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/menu.jsx"
+          ]
+        },
+        {
+          "route": "/api/inputs",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/menu.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/menu.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks/[id]",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/menu.jsx"
+          ]
+        }
+      ],
+      "saved": [
+        {
+          "key": "menu.deals",
+          "file": "components/screens/pages/menu.jsx",
+          "mark": "useSaved('menu.deals'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "menu.lab",
+          "file": "components/screens/pages/menu.jsx",
+          "mark": "useSaved('menu.lab'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "menu.rollout",
+          "file": "components/screens/pages/menu.jsx",
+          "mark": "useSaved('menu.rollout'",
+          "serverKey": true,
+          "heldWhenStale": false
+        }
+      ],
+      "source": {
+        "room": [
+          "CV_D",
+          "CV_DS",
+          "CV_MENU",
+          "CV_ROOM"
+        ],
+        "client": [
+          "lib/data/page/inputs.js",
+          "lib/data/page/menu-deals.js",
+          "lib/data/page/menu-lab.js",
+          "lib/data/page/menu.js"
+        ],
+        "server": [
+          "server/actions.ts",
+          "server/auth.ts",
+          "server/db/client.ts",
+          "server/events.ts",
+          "server/http.ts",
+          "server/notify.ts",
+          "server/org.ts",
+          "server/page/inputs.ts",
+          "server/proof.ts",
+          "server/session.ts",
+          "server/tasks.ts"
+        ]
+      },
+      "states": {
+        "loading": null,
+        "empty": {
+          "file": "components/screens/pages/menu.jsx",
+          "mark": "No price changes yet",
+          "kind": "text",
+          "own": true
+        },
+        "error": {
+          "file": "components/screens/pages/menu.jsx",
+          "mark": "setErr(",
+          "kind": "setter",
+          "own": true
+        },
+        "held": null
+      },
+      "tests": [
+        "tests/consistency.test.js",
+        "tests/consult-menu.test.js",
+        "tests/input-reads.test.ts",
+        "tests/input-save.test.ts",
+        "tests/own-data-plan.test.ts",
+        "tests/own-org.test.ts",
+        "tests/own-readers.test.js",
+        "tests/own-said.test.ts",
+        "tests/own-staffing.test.js",
+        "tests/page-inputs.test.ts",
+        "tests/page-menu.test.js",
+        "tests/page-staffing.test.js",
+        "tests/people-by-role.test.ts",
+        "tests/postgres-race.test.ts",
+        "tests/receiving.test.js",
+        "tests/receiving.test.ts",
+        "tests/role-table.test.ts",
+        "tests/roles.test.ts",
+        "tests/route-writes.test.ts",
+        "tests/staffing-feedback.test.js",
+        "tests/staffing-feedback.test.ts"
+      ],
+      "acceptance": null
+    },
+    {
+      "id": "labour",
+      "title": "Labor",
+      "path": "/labour",
+      "appRoute": "app/[screen]/page.tsx",
+      "file": "components/screens/pages/labour.jsx",
+      "files": [
+        "components/screens/pages/labour.jsx"
+      ],
+      "nav": {
+        "place": "group",
+        "group": "Levers",
+        "parent": "labour",
+        "tab": null,
+        "tabLabel": null,
+        "foldedInto": null,
+        "hidden": false
+      },
+      "door": "session",
+      "readsEveryRoom": false,
+      "leverGate": false,
+      "permissions": {
+        "page": null,
+        "checks": []
+      },
+      "reads": [
+        {
+          "route": "/api/forecast",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/labour.jsx"
+          ]
+        }
+      ],
+      "writes": [
+        {
+          "route": "/api/actions",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/labour.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/labour.jsx"
+          ]
+        }
+      ],
+      "saved": [
+        {
+          "key": "labour.crew",
+          "file": "components/screens/pages/labour.jsx",
+          "mark": "useSaved('labour.crew'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "labour.entries",
+          "file": "components/screens/pages/labour.jsx",
+          "mark": "useSaved('labour.entries'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "labour.moves",
+          "file": "components/screens/pages/labour.jsx",
+          "mark": "useSaved('labour.moves'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "labour.view",
+          "file": "components/screens/pages/labour.jsx",
+          "mark": "useSaved('labour.view'",
+          "serverKey": true,
+          "heldWhenStale": false
+        }
+      ],
+      "source": {
+        "room": [
+          "CV_D",
+          "CV_DS",
+          "CV_GROUP",
+          "CV_NOW",
+          "CV_ROOM"
+        ],
+        "client": [
+          "lib/data/dense.js",
+          "lib/data/forecast/index.js",
+          "lib/data/page/labour.js",
+          "lib/data/page/week.js",
+          "lib/data/readers.js"
+        ],
+        "server": [
+          "server/actions.ts",
+          "server/db/client.ts",
+          "server/forecast.ts",
+          "server/http.ts",
+          "server/session.ts",
+          "server/tasks.ts"
+        ]
+      },
+      "states": {
+        "loading": null,
+        "empty": {
+          "file": "components/screens/pages/labour.jsx",
+          "mark": "<Empty",
+          "kind": "component",
+          "own": true
+        },
+        "error": {
+          "file": "components/screens/pages/labour.jsx",
+          "mark": "setErr(",
+          "kind": "setter",
+          "own": true
+        },
+        "held": {
+          "file": "components/screens/pages/labour.jsx",
+          "mark": "On hold",
+          "kind": "text",
+          "own": true
+        }
+      },
+      "tests": [
+        "tests/consistency.test.js",
+        "tests/own-partial.test.js",
+        "tests/own-readers.test.js",
+        "tests/page-labour.test.ts",
+        "tests/page-menu.test.js",
+        "tests/page-summary.test.js",
+        "tests/page-week.test.js"
+      ],
+      "acceptance": null
+    },
+    {
+      "id": "staff",
+      "title": "Staff",
+      "path": "/staff",
+      "appRoute": "app/[screen]/page.tsx",
+      "file": "components/screens/pages/staff.jsx",
+      "files": [
+        "components/screens/pages/staff.jsx"
+      ],
+      "nav": {
+        "place": "group",
+        "group": "Levers",
+        "parent": "staff",
+        "tab": null,
+        "tabLabel": null,
+        "foldedInto": null,
+        "hidden": false
+      },
+      "door": "session",
+      "readsEveryRoom": false,
+      "leverGate": false,
+      "permissions": {
+        "page": null,
+        "checks": [
+          {
+            "permission": "staff.names",
+            "file": "components/screens/pages/staff.jsx"
+          }
+        ]
+      },
+      "reads": [],
+      "writes": [
+        {
+          "route": "/api/actions",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/staff.jsx"
+          ]
+        },
+        {
+          "route": "/api/page/staff/coach",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/staff.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/staff.jsx"
+          ]
+        }
+      ],
+      "saved": [
+        {
+          "key": "staff.notes",
+          "file": "components/screens/pages/staff.jsx",
+          "mark": "useSaved('staff.notes'",
+          "serverKey": true,
+          "heldWhenStale": false
+        }
+      ],
+      "source": {
+        "room": [
+          "CV_D",
+          "CV_DS",
+          "CV_ROOM"
+        ],
+        "client": [
+          "lib/data/page/staff.js"
+        ],
+        "server": [
+          "server/actions.ts",
+          "server/db/client.ts",
+          "server/http.ts",
+          "server/page/staff.ts",
+          "server/session.ts",
+          "server/tasks.ts"
+        ]
+      },
+      "states": {
+        "loading": null,
+        "empty": null,
+        "error": null,
+        "held": null
+      },
+      "tests": [
+        "tests/own-org.test.ts",
+        "tests/own-readers.test.js",
+        "tests/page-staff.test.js",
+        "tests/page-staff.test.ts",
+        "tests/people-by-role.test.ts",
+        "tests/roles.test.ts"
+      ],
+      "acceptance": null
+    },
+    {
+      "id": "throughput",
+      "title": "Tables",
+      "path": "/throughput",
+      "appRoute": "app/[screen]/page.tsx",
+      "file": "components/screens/pages/throughput.jsx",
+      "files": [
+        "components/screens/pages/throughput.jsx"
+      ],
+      "nav": {
+        "place": "group",
+        "group": "Levers",
+        "parent": "throughput",
+        "tab": null,
+        "tabLabel": null,
+        "foldedInto": null,
+        "hidden": false
+      },
+      "door": "session",
+      "readsEveryRoom": false,
+      "leverGate": false,
+      "permissions": {
+        "page": null,
+        "checks": []
+      },
+      "reads": [
+        {
+          "route": "/api/forecast",
+          "method": "GET",
+          "via": [
+            "components/screens/covercast.js"
+          ]
+        }
+      ],
+      "writes": [
+        {
+          "route": "/api/actions",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/throughput.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/throughput.jsx"
+          ]
+        }
+      ],
+      "saved": [
+        {
+          "key": "throughput.floor",
+          "file": "components/screens/pages/throughput.jsx",
+          "mark": "useSaved('throughput.floor'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "throughput.waits",
+          "file": "components/screens/pages/throughput.jsx",
+          "mark": "useSaved('throughput.waits'",
+          "serverKey": true,
+          "heldWhenStale": false
+        }
+      ],
+      "source": {
+        "room": [
+          "CV_D",
+          "CV_ROOM"
+        ],
+        "client": [
+          "lib/data/page/throughput.js"
+        ],
+        "server": [
+          "server/actions.ts",
+          "server/db/client.ts",
+          "server/forecast.ts",
+          "server/http.ts",
+          "server/session.ts",
+          "server/tasks.ts"
+        ]
+      },
+      "states": {
+        "loading": null,
+        "empty": null,
+        "error": null,
+        "held": null
+      },
+      "tests": [
+        "tests/consult-throughput.test.js",
+        "tests/page-throughput.test.js"
+      ],
+      "acceptance": null
+    },
+    {
+      "id": "summary",
+      "title": "Lever Check",
+      "path": "/summary",
+      "appRoute": "app/[screen]/page.tsx",
+      "file": "components/screens/pages/summary.jsx",
+      "files": [
+        "components/screens/pages/summary.jsx"
+      ],
+      "nav": {
+        "place": "group",
+        "group": "Levers",
+        "parent": "summary",
+        "tab": null,
+        "tabLabel": null,
+        "foldedInto": null,
+        "hidden": false
+      },
+      "door": "session",
+      "readsEveryRoom": false,
+      "leverGate": false,
+      "permissions": {
+        "page": null,
+        "checks": []
+      },
+      "reads": [
+        {
+          "route": "/api/tasks",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/summary.jsx"
+          ]
+        }
+      ],
+      "writes": [
+        {
+          "route": "/api/tasks",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/summary.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks/[id]",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/summary.jsx"
+          ]
+        }
+      ],
+      "saved": [],
+      "source": {
+        "room": [
+          "CV_CLAIM",
+          "CV_D",
+          "CV_DS",
+          "CV_ROOM"
+        ],
+        "client": [
+          "lib/data/model.js",
+          "lib/data/page/summary.js",
+          "lib/data/writebacks.js"
+        ],
+        "server": [
+          "server/db/client.ts",
+          "server/http.ts",
+          "server/session.ts",
+          "server/tasks.ts"
+        ]
+      },
+      "states": {
+        "loading": null,
+        "empty": {
+          "file": "components/screens/pages/summary.jsx",
+          "mark": "Nothing to celebrate yet",
+          "kind": "text",
+          "own": true
+        },
+        "error": null,
+        "held": {
+          "file": "components/screens/pages/summary.jsx",
+          "mark": "On hold",
+          "kind": "text",
+          "own": true
+        }
+      },
+      "tests": [
+        "tests/consistency.test.js",
+        "tests/own-levers.test.js",
+        "tests/own-partial.test.js",
+        "tests/own-readers.test.js",
+        "tests/page-channels.test.js",
+        "tests/page-summary.test.js",
+        "tests/page-throughput.test.js",
+        "tests/tasks.test.ts"
+      ],
+      "acceptance": null
+    },
+    {
+      "id": "purchasing",
+      "title": "Supplier prices",
+      "path": "/purchasing",
+      "appRoute": "app/[screen]/page.tsx",
+      "file": "components/screens/pages/purchasing.jsx",
+      "files": [
+        "components/screens/pages/purchasing.jsx"
+      ],
+      "nav": {
+        "place": "group",
+        "group": "Levers",
+        "parent": "purchasing",
+        "tab": null,
+        "tabLabel": null,
+        "foldedInto": null,
+        "hidden": false
+      },
+      "door": "session",
+      "readsEveryRoom": false,
+      "leverGate": true,
+      "permissions": {
+        "page": null,
+        "checks": []
+      },
+      "reads": [
+        {
+          "route": "/api/tasks",
+          "method": "GET",
+          "via": [
+            "components/screens/lever.jsx"
+          ]
+        }
+      ],
+      "writes": [
+        {
+          "route": "/api/actions",
+          "method": "POST",
+          "via": [
+            "components/screens/receiving.jsx"
+          ]
+        },
+        {
+          "route": "/api/outbox",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/purchasing.jsx",
+            "components/screens/receiving.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "POST",
+          "via": [
+            "components/screens/lever.jsx",
+            "components/screens/pages/purchasing.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks/[id]",
+          "method": "POST",
+          "via": [
+            "components/screens/lever.jsx"
+          ]
+        }
+      ],
+      "saved": [
+        {
+          "key": "receiving.credits",
+          "file": "components/screens/receiving.jsx",
+          "mark": "useSaved('receiving.credits'",
+          "serverKey": true,
+          "heldWhenStale": false
+        }
+      ],
+      "source": {
+        "room": [
+          "CV_D",
+          "CV_INVOICES",
+          "CV_MIX_LEG",
+          "CV_PRICE_LEG",
+          "CV_ROOM"
+        ],
+        "client": [
+          "lib/data/model.js",
+          "lib/data/page/summary.js"
+        ],
+        "server": [
+          "server/actions.ts",
+          "server/db/client.ts",
+          "server/http.ts",
+          "server/notify.ts",
+          "server/session.ts",
+          "server/tasks.ts"
+        ]
+      },
+      "states": {
+        "loading": null,
+        "empty": {
+          "file": "components/screens/lever-empty.jsx",
+          "mark": "purchasing: { levers:",
+          "kind": "lever-gate",
+          "own": false
+        },
+        "error": null,
+        "held": null
+      },
+      "tests": [
+        "tests/consistency.test.js",
+        "tests/own-levers.test.js",
+        "tests/own-partial.test.js",
+        "tests/own-readers.test.js",
+        "tests/page-channels.test.js",
+        "tests/page-summary.test.js",
+        "tests/page-throughput.test.js",
+        "tests/tasks.test.ts"
+      ],
+      "acceptance": null
+    },
+    {
+      "id": "inventory",
+      "title": "Food & drink used",
+      "path": "/inventory",
+      "appRoute": "app/[screen]/page.tsx",
+      "file": "components/screens/pages/inventory.jsx",
+      "files": [
+        "components/screens/pages/inventory.jsx"
+      ],
+      "nav": {
+        "place": "group",
+        "group": "Levers",
+        "parent": "inventory",
+        "tab": null,
+        "tabLabel": null,
+        "foldedInto": null,
+        "hidden": false
+      },
+      "door": "session",
+      "readsEveryRoom": false,
+      "leverGate": true,
+      "permissions": {
+        "page": null,
+        "checks": []
+      },
+      "reads": [
+        {
+          "route": "/api/tasks",
+          "method": "GET",
+          "via": [
+            "components/screens/lever.jsx"
+          ]
+        }
+      ],
+      "writes": [
+        {
+          "route": "/api/tasks",
+          "method": "POST",
+          "via": [
+            "components/screens/lever.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks/[id]",
+          "method": "POST",
+          "via": [
+            "components/screens/lever.jsx"
+          ]
+        }
+      ],
+      "saved": [],
+      "source": {
+        "room": [
+          "CV_D",
+          "CV_ROOM"
+        ],
+        "client": [],
+        "server": [
+          "server/db/client.ts",
+          "server/http.ts",
+          "server/session.ts",
+          "server/tasks.ts"
+        ]
+      },
+      "states": {
+        "loading": null,
+        "empty": {
+          "file": "components/screens/lever-empty.jsx",
+          "mark": "inventory: { levers:",
+          "kind": "lever-gate",
+          "own": false
+        },
+        "error": null,
+        "held": null
+      },
+      "tests": [],
+      "acceptance": null
+    },
+    {
+      "id": "kitchen",
+      "title": "Kitchen speed",
+      "path": "/kitchen",
+      "appRoute": "app/[screen]/page.tsx",
+      "file": "components/screens/pages/kitchen.jsx",
+      "files": [
+        "components/screens/pages/kitchen.jsx"
+      ],
+      "nav": {
+        "place": "group",
+        "group": "Levers",
+        "parent": "kitchen",
+        "tab": null,
+        "tabLabel": null,
+        "foldedInto": null,
+        "hidden": false
+      },
+      "door": "session",
+      "readsEveryRoom": false,
+      "leverGate": false,
+      "permissions": {
+        "page": null,
+        "checks": []
+      },
+      "reads": [],
+      "writes": [
+        {
+          "route": "/api/actions",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/kitchen.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/kitchen.jsx"
+          ]
+        }
+      ],
+      "saved": [
+        {
+          "key": "kitchen.trials",
+          "file": "components/screens/pages/kitchen.jsx",
+          "mark": "useSaved('kitchen.trials'",
+          "serverKey": true,
+          "heldWhenStale": false
+        }
+      ],
+      "source": {
+        "room": [
+          "CV_D",
+          "CV_ROOM"
+        ],
+        "client": [
+          "lib/data/model.js",
+          "lib/data/page/kitchen.js",
+          "lib/data/seed.js"
+        ],
+        "server": [
+          "server/actions.ts",
+          "server/db/client.ts",
+          "server/http.ts",
+          "server/session.ts",
+          "server/tasks.ts"
+        ]
+      },
+      "states": {
+        "loading": null,
+        "empty": {
+          "file": "components/screens/pages/kitchen.jsx",
+          "mark": "No kitchen times yet",
+          "kind": "text",
+          "own": true
+        },
+        "error": null,
+        "held": null
+      },
+      "tests": [
+        "tests/consult-kitchen.test.js",
+        "tests/own-readers.test.js",
+        "tests/page-kitchen.test.js"
+      ],
+      "acceptance": null
+    },
+    {
+      "id": "controls",
+      "title": "Giveaways",
+      "path": "/controls",
+      "appRoute": "app/[screen]/page.tsx",
+      "file": "components/screens/pages/controls.jsx",
+      "files": [
+        "components/screens/pages/controls.jsx"
+      ],
+      "nav": {
+        "place": "group",
+        "group": "Levers",
+        "parent": "controls",
+        "tab": null,
+        "tabLabel": null,
+        "foldedInto": null,
+        "hidden": false
+      },
+      "door": "session",
+      "readsEveryRoom": false,
+      "leverGate": true,
+      "permissions": {
+        "page": null,
+        "checks": []
+      },
+      "reads": [
+        {
+          "route": "/api/tasks",
+          "method": "GET",
+          "via": [
+            "components/screens/lever.jsx"
+          ]
+        }
+      ],
+      "writes": [
+        {
+          "route": "/api/outbox",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/controls.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "POST",
+          "via": [
+            "components/screens/lever.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks/[id]",
+          "method": "POST",
+          "via": [
+            "components/screens/lever.jsx"
+          ]
+        }
+      ],
+      "saved": [],
+      "source": {
+        "room": [
+          "CV_D",
+          "CV_ROOM"
+        ],
+        "client": [
+          "lib/data/model.js",
+          "lib/data/readers.js"
+        ],
+        "server": [
+          "server/db/client.ts",
+          "server/http.ts",
+          "server/notify.ts",
+          "server/session.ts",
+          "server/tasks.ts"
+        ]
+      },
+      "states": {
+        "loading": null,
+        "empty": {
+          "file": "components/screens/lever-empty.jsx",
+          "mark": "controls: { levers:",
+          "kind": "lever-gate",
+          "own": false
+        },
+        "error": null,
+        "held": null
+      },
+      "tests": [
+        "tests/own-levers.test.js"
+      ],
+      "acceptance": null
+    },
+    {
+      "id": "channels",
+      "title": "Sales channels",
+      "path": "/channels",
+      "appRoute": "app/[screen]/page.tsx",
+      "file": "components/screens/pages/channels.jsx",
+      "files": [
+        "components/screens/pages/channels.jsx"
+      ],
+      "nav": {
+        "place": "group",
+        "group": "Levers",
+        "parent": "channels",
+        "tab": null,
+        "tabLabel": null,
+        "foldedInto": null,
+        "hidden": false
+      },
+      "door": "session",
+      "readsEveryRoom": false,
+      "leverGate": true,
+      "permissions": {
+        "page": null,
+        "checks": []
+      },
+      "reads": [
+        {
+          "route": "/api/notifications",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/channels.jsx"
+          ]
+        },
+        {
+          "route": "/api/state",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/channels.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "GET",
+          "via": [
+            "components/screens/lever.jsx",
+            "components/screens/pages/channels.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/channels.jsx"
+          ]
+        }
+      ],
+      "writes": [
+        {
+          "route": "/api/inputs",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/channels.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "POST",
+          "via": [
+            "components/screens/lever.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks/[id]",
+          "method": "POST",
+          "via": [
+            "components/screens/lever.jsx"
+          ]
+        }
+      ],
+      "saved": [],
+      "source": {
+        "room": [
+          "CV_D",
+          "CV_DS",
+          "CV_ROOM"
+        ],
+        "client": [
+          "lib/data/packaging.js",
+          "lib/data/page/channels.js",
+          "lib/data/page/inputs.js"
+        ],
+        "server": [
+          "server/actions.ts",
+          "server/auth.ts",
+          "server/db/client.ts",
+          "server/events.ts",
+          "server/http.ts",
+          "server/notify.ts",
+          "server/org.ts",
+          "server/page/inputs.ts",
+          "server/proof.ts",
+          "server/session.ts",
+          "server/tasks.ts"
+        ]
+      },
+      "states": {
+        "loading": null,
+        "empty": {
+          "file": "components/screens/pages/channels.jsx",
+          "mark": "Nothing to do here yet",
+          "kind": "text",
+          "own": true
+        },
+        "error": null,
+        "held": null
+      },
+      "tests": [
+        "tests/consult-channels.test.js",
+        "tests/input-reads.test.ts",
+        "tests/input-save.test.ts",
+        "tests/own-data-plan.test.ts",
+        "tests/own-org.test.ts",
+        "tests/own-readers.test.js",
+        "tests/own-said.test.ts",
+        "tests/own-staffing.test.js",
+        "tests/page-channels.test.js",
+        "tests/page-inputs.test.ts",
+        "tests/page-menu.test.js",
+        "tests/page-staffing.test.js",
+        "tests/people-by-role.test.ts",
+        "tests/postgres-race.test.ts",
+        "tests/receiving.test.js",
+        "tests/receiving.test.ts",
+        "tests/role-table.test.ts",
+        "tests/roles.test.ts",
+        "tests/route-writes.test.ts",
+        "tests/staffing-feedback.test.js",
+        "tests/staffing-feedback.test.ts"
+      ],
+      "acceptance": null
+    },
+    {
+      "id": "proof",
+      "title": "Proof",
+      "path": "/proof",
+      "appRoute": "app/[screen]/page.tsx",
+      "file": "components/screens/pages/proof.jsx",
+      "files": [
+        "components/screens/pages/proof.jsx"
+      ],
+      "nav": {
+        "place": "group",
+        "group": "Proof",
+        "parent": "proof",
+        "tab": "proof",
+        "tabLabel": "Proven savings",
+        "foldedInto": null,
+        "hidden": false
+      },
+      "door": "session",
+      "readsEveryRoom": true,
+      "leverGate": false,
+      "permissions": {
+        "page": null,
+        "checks": [
+          {
+            "permission": "policy.write",
+            "file": "components/screens/brain-ui.jsx"
+          }
+        ]
+      },
+      "reads": [
+        {
+          "route": "/api/brain",
+          "method": "GET",
+          "via": [
+            "components/screens/brain-ui.jsx"
+          ]
+        },
+        {
+          "route": "/api/forecast",
+          "method": "GET",
+          "via": [
+            "components/screens/covercast.js"
+          ]
+        },
+        {
+          "route": "/api/network",
+          "method": "GET",
+          "via": [
+            "components/mise.jsx"
+          ]
+        }
+      ],
+      "writes": [
+        {
+          "route": "/api/actions",
+          "method": "POST",
+          "via": [
+            "components/screens/brain-ui.jsx"
+          ]
+        }
+      ],
+      "saved": [
+        {
+          "key": "brain.switchback",
+          "file": "components/screens/brain-ui.jsx",
+          "mark": "engine.act('brain.switchback'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "forecast.decisions",
+          "file": "components/screens/brain-ui.jsx",
+          "mark": "useSaved('forecast.decisions'",
+          "serverKey": true,
+          "heldWhenStale": false
+        }
+      ],
+      "source": {
+        "room": [
+          "CV_LOCS",
+          "CV_PROOF"
+        ],
+        "client": [],
+        "server": [
+          "server/actions.ts",
+          "server/brain.ts",
+          "server/db/client.ts",
+          "server/forecast.ts",
+          "server/http.ts",
+          "server/network-view.ts",
+          "server/session.ts"
+        ]
+      },
+      "states": {
+        "loading": null,
+        "empty": {
+          "file": "components/screens/pages/proof.jsx",
+          "mark": "No tests yet",
+          "kind": "text",
+          "own": true
+        },
+        "error": null,
+        "held": null
+      },
+      "tests": [],
+      "acceptance": null
+    },
+    {
+      "id": "windows",
+      "title": "Test windows",
+      "path": "/windows",
+      "appRoute": "app/[screen]/page.tsx",
+      "file": "components/screens/pages/windows.jsx",
+      "files": [
+        "components/screens/pages/windows.jsx"
+      ],
+      "nav": {
+        "place": "tab",
+        "group": "Proof",
+        "parent": "proof",
+        "tab": "windows",
+        "tabLabel": "Tests running",
+        "foldedInto": null,
+        "hidden": false
+      },
+      "door": "session",
+      "readsEveryRoom": false,
+      "leverGate": false,
+      "permissions": {
+        "page": null,
+        "checks": []
+      },
+      "reads": [
+        {
+          "route": "/api/health",
+          "method": "GET",
+          "via": [
+            "components/screens/live.jsx"
+          ]
+        },
+        {
+          "route": "/api/jobs",
+          "method": "GET",
+          "via": [
+            "components/screens/live.jsx"
+          ]
+        },
+        {
+          "route": "/api/notifications",
+          "method": "GET",
+          "via": [
+            "components/screens/live.jsx"
+          ]
+        },
+        {
+          "route": "/api/outbox",
+          "method": "GET",
+          "via": [
+            "components/screens/live.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "GET",
+          "via": [
+            "components/screens/live.jsx"
+          ]
+        }
+      ],
+      "writes": [
+        {
+          "route": "/api/jobs",
+          "method": "POST",
+          "via": [
+            "components/screens/live.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/windows.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows/[id]/stop",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/windows.jsx"
+          ]
+        }
+      ],
+      "saved": [],
+      "source": {
+        "room": [
+          "CV_D",
+          "CV_ROOM"
+        ],
+        "client": [
+          "lib/data/levers.js",
+          "lib/data/pilot.js",
+          "lib/data/readers.js"
+        ],
+        "server": [
+          "server/db/client.ts",
+          "server/http.ts",
+          "server/jobs.ts",
+          "server/notify.ts",
+          "server/proof.ts",
+          "server/session.ts"
+        ]
+      },
+      "states": {
+        "loading": null,
+        "empty": {
+          "file": "components/screens/pages/windows.jsx",
+          "mark": "No tests here yet",
+          "kind": "text",
+          "own": true
+        },
+        "error": {
+          "file": "components/screens/live.jsx",
+          "mark": "setErr(",
+          "kind": "setter",
+          "own": false
+        },
+        "held": null
+      },
+      "tests": [],
+      "acceptance": null
+    },
+    {
+      "id": "consultants",
+      "title": "Consultants",
+      "path": "/consultants",
+      "appRoute": "app/[screen]/page.tsx",
+      "file": "components/screens/pages/consultants.jsx",
+      "files": [
+        "components/screens/pages/consultants.jsx"
+      ],
+      "nav": {
+        "place": "settings",
+        "group": null,
+        "parent": "team",
+        "tab": "consultants",
+        "tabLabel": "Consultants",
+        "foldedInto": null,
+        "hidden": false
+      },
+      "door": "session",
+      "readsEveryRoom": false,
+      "leverGate": false,
+      "permissions": {
+        "page": null,
+        "checks": [
+          {
+            "permission": "group.manage",
+            "file": "components/screens/brain-ui.jsx"
+          },
+          {
+            "permission": "policy.write",
+            "file": "components/screens/brain-ui.jsx"
+          },
+          {
+            "permission": "policy.write",
+            "file": "components/screens/pages/consultants.jsx"
+          },
+          {
+            "permission": "room.write",
+            "file": "components/screens/brain.jsx"
+          }
+        ]
+      },
+      "reads": [
+        {
+          "route": "/api/mise",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/consultants.jsx"
+          ]
+        },
+        {
+          "route": "/api/network/status",
+          "method": "GET",
+          "via": [
+            "components/screens/brain-ui.jsx"
+          ]
+        }
+      ],
+      "writes": [
+        {
+          "route": "/api/actions",
+          "method": "POST",
+          "via": [
+            "components/screens/brain-ui.jsx",
+            "components/screens/brain.jsx"
+          ]
+        }
+      ],
+      "saved": [
+        {
+          "key": "autonomy",
+          "file": "components/screens/brain.jsx",
+          "mark": "useSaved('autonomy'",
+          "serverKey": true,
+          "heldWhenStale": true
+        },
+        {
+          "key": "brain.format",
+          "file": "components/screens/brain-ui.jsx",
+          "mark": "useSaved('brain.format'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "sous.calls",
+          "file": "components/screens/brain.jsx",
+          "mark": "useSaved('sous.calls'",
+          "serverKey": true,
+          "heldWhenStale": false
+        }
+      ],
+      "source": {
+        "room": [
+          "CV_D",
+          "CV_ROOM"
+        ],
+        "client": [
+          "lib/ai/casebook.js",
+          "lib/ai/formats.js"
+        ],
+        "server": [
+          "server/actions.ts",
+          "server/ai/mise.ts",
+          "server/db/client.ts",
+          "server/http.ts",
+          "server/network-view.ts",
+          "server/session.ts"
+        ]
+      },
+      "states": {
+        "loading": null,
+        "empty": {
+          "file": "components/screens/pages/consultants.jsx",
+          "mark": "No tests yet",
+          "kind": "text",
+          "own": true
+        },
+        "error": null,
+        "held": {
+          "file": "components/screens/brain.jsx",
+          "mark": "useSaved('autonomy'",
+          "kind": "saved-key",
+          "own": false
+        }
+      },
+      "tests": [],
+      "acceptance": null
+    },
+    {
+      "id": "levers",
+      "title": "Levers",
+      "path": "/levers",
+      "appRoute": "app/[screen]/page.tsx",
+      "file": "components/screens/pages/levers.jsx",
+      "files": [
+        "components/screens/pages/levers.jsx"
+      ],
+      "nav": {
+        "place": "folded",
+        "group": null,
+        "parent": "team",
+        "tab": "system",
+        "tabLabel": "Autonomy",
+        "foldedInto": "system",
+        "hidden": false
+      },
+      "door": "session",
+      "readsEveryRoom": false,
+      "leverGate": false,
+      "permissions": {
+        "page": null,
+        "checks": []
+      },
+      "reads": [
+        {
+          "route": "/api/health",
+          "method": "GET",
+          "via": [
+            "components/screens/live.jsx"
+          ]
+        },
+        {
+          "route": "/api/jobs",
+          "method": "GET",
+          "via": [
+            "components/screens/live.jsx"
+          ]
+        },
+        {
+          "route": "/api/notifications",
+          "method": "GET",
+          "via": [
+            "components/screens/live.jsx"
+          ]
+        },
+        {
+          "route": "/api/outbox",
+          "method": "GET",
+          "via": [
+            "components/screens/live.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "GET",
+          "via": [
+            "components/screens/live.jsx"
+          ]
+        }
+      ],
+      "writes": [
+        {
+          "route": "/api/jobs",
+          "method": "POST",
+          "via": [
+            "components/screens/live.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/levers.jsx"
+          ]
+        }
+      ],
+      "saved": [],
+      "source": {
+        "room": [
+          "CV_D",
+          "CV_DS",
+          "CV_ROOM"
+        ],
+        "client": [
+          "lib/data/levers.js"
+        ],
+        "server": [
+          "server/db/client.ts",
+          "server/http.ts",
+          "server/jobs.ts",
+          "server/notify.ts",
+          "server/proof.ts",
+          "server/session.ts"
+        ]
+      },
+      "states": {
+        "loading": null,
+        "empty": null,
+        "error": {
+          "file": "components/screens/live.jsx",
+          "mark": "setErr(",
+          "kind": "setter",
+          "own": false
+        },
+        "held": null
+      },
+      "tests": [],
+      "acceptance": null
+    },
+    {
+      "id": "packet",
+      "title": "Verification packet",
+      "path": "/packet/[id]",
+      "appRoute": "app/packet/[id]/page.tsx",
+      "file": "components/screens/pages/packet.jsx",
+      "files": [
+        "components/screens/pages/packet.jsx"
+      ],
+      "nav": {
+        "place": "folded",
+        "group": "Proof",
+        "parent": "proof",
+        "tab": "proof",
+        "tabLabel": "Proven savings",
+        "foldedInto": "proof",
+        "hidden": true
+      },
+      "door": "session",
+      "readsEveryRoom": false,
+      "leverGate": false,
+      "permissions": {
+        "page": null,
+        "checks": []
+      },
+      "reads": [],
+      "writes": [],
+      "saved": [],
+      "source": {
+        "room": [
+          "CV_D",
+          "CV_DS",
+          "CV_LOCS",
+          "CV_OUTCOME",
+          "CV_PROOF"
+        ],
+        "client": [],
+        "server": []
+      },
+      "states": {
+        "loading": {
+          "file": "components/screens/pages/packet.jsx",
+          "mark": "Loading the packet…",
+          "kind": "text",
+          "own": true
+        },
+        "empty": {
+          "file": "components/screens/pages/packet.jsx",
+          "mark": "No verified results yet",
+          "kind": "text",
+          "own": true
+        },
+        "error": {
+          "file": "components/screens/pages/packet.jsx",
+          "mark": "couldn’t find that verification packe",
+          "kind": "text",
+          "own": true
+        },
+        "held": null
+      },
+      "tests": [
+        "tests/id-routes.test.js"
+      ],
+      "acceptance": null
+    },
+    {
+      "id": "ledger",
+      "title": "Savings ledger",
+      "path": "/ledger",
+      "appRoute": "app/[screen]/page.tsx",
+      "file": "components/screens/pages/ledger.jsx",
+      "files": [
+        "components/screens/pages/ledger.jsx"
+      ],
+      "nav": {
+        "place": "folded",
+        "group": "Proof",
+        "parent": "proof",
+        "tab": "proof",
+        "tabLabel": "Proven savings",
+        "foldedInto": "proof",
+        "hidden": false
+      },
+      "door": "session",
+      "readsEveryRoom": true,
+      "leverGate": false,
+      "permissions": {
+        "page": null,
+        "checks": []
+      },
+      "reads": [],
+      "writes": [],
+      "saved": [],
+      "source": {
+        "room": [
+          "CV_D",
+          "CV_DS",
+          "CV_GROUP",
+          "CV_LOCS",
+          "CV_PROOF",
+          "CV_ROOM"
+        ],
+        "client": [
+          "lib/data/billing.js"
+        ],
+        "server": []
+      },
+      "states": {
+        "loading": null,
+        "empty": {
+          "file": "components/screens/pages/ledger.jsx",
+          "mark": "Nothing is verified and holding yet",
+          "kind": "text",
+          "own": true
+        },
+        "error": null,
+        "held": null
+      },
+      "tests": [],
+      "acceptance": null
+    },
+    {
+      "id": "accountant",
+      "title": "Accountant",
+      "path": "/accountant",
+      "appRoute": "app/[screen]/page.tsx",
+      "file": "components/screens/pages/accountant.jsx",
+      "files": [
+        "components/screens/pages/accountant.jsx"
+      ],
+      "nav": {
+        "place": "group",
+        "group": "Proof",
+        "parent": "accountant",
+        "tab": "accountant",
+        "tabLabel": "Monthly close",
+        "foldedInto": null,
+        "hidden": false
+      },
+      "door": "session",
+      "readsEveryRoom": true,
+      "leverGate": false,
+      "permissions": {
+        "page": null,
+        "checks": [
+          {
+            "permission": "books.view",
+            "file": "components/screens/brain-ui.jsx"
+          },
+          {
+            "permission": "books.view",
+            "file": "components/screens/pages/accountant.jsx"
+          }
+        ]
+      },
+      "reads": [
+        {
+          "route": "/api/billing",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/accountant.jsx"
+          ]
+        },
+        {
+          "route": "/api/brain/clients",
+          "method": "GET",
+          "via": [
+            "components/screens/brain-ui.jsx"
+          ]
+        },
+        {
+          "route": "/api/brain/verified",
+          "method": "GET",
+          "via": [
+            "components/screens/brain-ui.jsx"
+          ]
+        },
+        {
+          "route": "/api/health",
+          "method": "GET",
+          "via": [
+            "components/screens/live.jsx"
+          ]
+        },
+        {
+          "route": "/api/jobs",
+          "method": "GET",
+          "via": [
+            "components/screens/live.jsx"
+          ]
+        },
+        {
+          "route": "/api/notifications",
+          "method": "GET",
+          "via": [
+            "components/screens/live.jsx"
+          ]
+        },
+        {
+          "route": "/api/outbox",
+          "method": "GET",
+          "via": [
+            "components/screens/live.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "GET",
+          "via": [
+            "components/screens/live.jsx"
+          ]
+        }
+      ],
+      "writes": [
+        {
+          "route": "/api/actions",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/accountant.jsx"
+          ]
+        },
+        {
+          "route": "/api/jobs",
+          "method": "POST",
+          "via": [
+            "components/screens/live.jsx"
+          ]
+        },
+        {
+          "route": "/api/orgs/switch",
+          "method": "POST",
+          "via": [
+            "components/screens/brain-ui.jsx"
+          ]
+        }
+      ],
+      "saved": [
+        {
+          "key": "accountant.calendar",
+          "file": "components/screens/pages/accountant.jsx",
+          "mark": "useSaved('accountant.calendar'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "billing",
+          "file": "components/screens/pages/accountant.jsx",
+          "mark": "useSaved('billing'",
+          "serverKey": true,
+          "heldWhenStale": true
+        },
+        {
+          "key": "glmap",
+          "file": "components/screens/pages/accountant.jsx",
+          "mark": "useSaved('glmap'",
+          "serverKey": true,
+          "heldWhenStale": false
+        }
+      ],
+      "source": {
+        "room": [
+          "CV_D",
+          "CV_DS",
+          "CV_LOCS"
+        ],
+        "client": [
+          "lib/data/periods.js",
+          "lib/data/sample-close.js"
+        ],
+        "server": [
+          "server/actions.ts",
+          "server/billing.ts",
+          "server/brain.ts",
+          "server/db/client.ts",
+          "server/http.ts",
+          "server/jobs.ts",
+          "server/notify.ts",
+          "server/proof.ts",
+          "server/session.ts",
+          "server/team.ts"
+        ]
+      },
+      "states": {
+        "loading": {
+          "file": "components/screens/pages/accountant.jsx",
+          "mark": "Loading the package…",
+          "kind": "text",
+          "own": true
+        },
+        "empty": null,
+        "error": {
+          "file": "components/screens/pages/accountant.jsx",
+          "mark": "setErr(",
+          "kind": "setter",
+          "own": true
+        },
+        "held": {
+          "file": "components/screens/pages/accountant.jsx",
+          "mark": "useSaved('billing'",
+          "kind": "saved-key",
+          "own": true
+        }
+      },
+      "tests": [],
+      "acceptance": null
+    },
+    {
+      "id": "how",
+      "title": "How We Work",
+      "path": "/how",
+      "appRoute": "app/[screen]/page.tsx",
+      "file": "components/screens/pages/how.jsx",
+      "files": [
+        "components/screens/pages/how.jsx"
+      ],
+      "nav": {
+        "place": "group",
+        "group": "Proof",
+        "parent": "how",
+        "tab": null,
+        "tabLabel": null,
+        "foldedInto": null,
+        "hidden": false
+      },
+      "door": "session",
+      "readsEveryRoom": false,
+      "leverGate": false,
+      "permissions": {
+        "page": null,
+        "checks": [
+          {
+            "permission": "group.manage",
+            "file": "components/screens/pages/how.jsx"
+          }
+        ]
+      },
+      "reads": [
+        {
+          "route": "/api/brain/training",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/how.jsx"
+          ]
+        },
+        {
+          "route": "/api/network",
+          "method": "GET",
+          "via": [
+            "components/mise.jsx"
+          ]
+        }
+      ],
+      "writes": [
+        {
+          "route": "/api/actions",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/how.jsx"
+          ]
+        }
+      ],
+      "saved": [
+        {
+          "key": "network.share",
+          "file": "components/screens/pages/how.jsx",
+          "mark": "useSaved('network.share'",
+          "serverKey": true,
+          "heldWhenStale": false
+        }
+      ],
+      "source": {
+        "room": [
+          "CV_CLAIM",
+          "CV_D",
+          "CV_GROUP",
+          "CV_NOW",
+          "CV_ROOM"
+        ],
+        "client": [
+          "lib/ai/casebook.js",
+          "lib/ai/network.js",
+          "lib/ai/training.js",
+          "lib/data/forecast/index.js",
+          "lib/data/switchback.js"
+        ],
+        "server": [
+          "server/actions.ts",
+          "server/brain.ts",
+          "server/db/client.ts",
+          "server/http.ts",
+          "server/network-view.ts",
+          "server/session.ts"
+        ]
+      },
+      "states": {
+        "loading": null,
+        "empty": {
+          "file": "components/screens/pages/how.jsx",
+          "mark": "No tests yet",
+          "kind": "text",
+          "own": true
+        },
+        "error": null,
+        "held": null
+      },
+      "tests": [],
+      "acceptance": null
+    },
+    {
+      "id": "billing",
+      "title": "Billing",
+      "path": "/billing",
+      "appRoute": "app/[screen]/page.tsx",
+      "file": "components/screens/pages/billing.jsx",
+      "files": [
+        "components/screens/pages/billing.jsx"
+      ],
+      "nav": {
+        "place": "tab",
+        "group": "Proof",
+        "parent": "accountant",
+        "tab": "billing",
+        "tabLabel": "Billing",
+        "foldedInto": null,
+        "hidden": false
+      },
+      "door": "session",
+      "readsEveryRoom": true,
+      "leverGate": false,
+      "permissions": {
+        "page": null,
+        "checks": [
+          {
+            "permission": "bonus.set",
+            "file": "components/screens/brain-ui.jsx"
+          },
+          {
+            "permission": "books.view",
+            "file": "components/screens/pages/billing.jsx"
+          },
+          {
+            "permission": "group.own",
+            "file": "components/screens/pages/billing.jsx"
+          }
+        ]
+      },
+      "reads": [
+        {
+          "route": "/api/billing",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/billing.jsx"
+          ]
+        },
+        {
+          "route": "/api/brain/verified",
+          "method": "GET",
+          "via": [
+            "components/screens/brain-ui.jsx"
+          ]
+        }
+      ],
+      "writes": [
+        {
+          "route": "/api/actions",
+          "method": "POST",
+          "via": [
+            "components/screens/brain-ui.jsx",
+            "components/screens/pages/billing.jsx"
+          ]
+        },
+        {
+          "route": "/api/billing/draft",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/billing.jsx"
+          ]
+        },
+        {
+          "route": "/api/billing/finalize",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/billing.jsx"
+          ]
+        },
+        {
+          "route": "/api/billing/retry",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/billing.jsx"
+          ]
+        }
+      ],
+      "saved": [
+        {
+          "key": "brain.bonus",
+          "file": "components/screens/brain-ui.jsx",
+          "mark": "useSaved('brain.bonus'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "pricing",
+          "file": "components/screens/pages/billing.jsx",
+          "mark": "useSaved('pricing'",
+          "serverKey": true,
+          "heldWhenStale": true
+        }
+      ],
+      "source": {
+        "room": [
+          "CV_DS"
+        ],
+        "client": [
+          "lib/data/sample-close.js"
+        ],
+        "server": [
+          "server/actions.ts",
+          "server/billing.ts",
+          "server/brain.ts",
+          "server/db/client.ts",
+          "server/http.ts",
+          "server/session.ts"
+        ]
+      },
+      "states": {
+        "loading": null,
+        "empty": {
+          "file": "components/screens/pages/billing.jsx",
+          "mark": "No past months yet",
+          "kind": "text",
+          "own": true
+        },
+        "error": {
+          "file": "components/screens/pages/billing.jsx",
+          "mark": "setErr(",
+          "kind": "setter",
+          "own": true
+        },
+        "held": {
+          "file": "components/screens/pages/billing.jsx",
+          "mark": "useSaved('pricing'",
+          "kind": "saved-key",
+          "own": true
+        }
+      },
+      "tests": [],
+      "acceptance": null
+    },
+    {
+      "id": "start",
+      "title": "Getting started",
+      "path": "/start",
+      "appRoute": "app/[screen]/page.tsx",
+      "file": "components/screens/pages/start.jsx",
+      "files": [
+        "components/screens/pages/start.jsx"
+      ],
+      "nav": {
+        "place": "folded",
+        "group": "Every day",
+        "parent": "today",
+        "tab": null,
+        "tabLabel": null,
+        "foldedInto": "today",
+        "hidden": false
+      },
+      "door": "session",
+      "readsEveryRoom": false,
+      "leverGate": false,
+      "permissions": {
+        "page": null,
+        "checks": []
+      },
+      "reads": [
+        {
+          "route": "/api/forecast",
+          "method": "GET",
+          "via": [
+            "components/screens/covercast.js"
+          ]
+        },
+        {
+          "route": "/api/network",
+          "method": "GET",
+          "via": [
+            "components/mise.jsx"
+          ]
+        },
+        {
+          "route": "/api/outbox",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/start.jsx"
+          ]
+        },
+        {
+          "route": "/api/team",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/start.jsx"
+          ]
+        }
+      ],
+      "writes": [
+        {
+          "route": "/api/actions",
+          "method": "POST",
+          "via": [
+            "components/screens/brain-ui.jsx"
+          ]
+        }
+      ],
+      "saved": [
+        {
+          "key": "forecast.decisions",
+          "file": "components/screens/brain-ui.jsx",
+          "mark": "useSaved('forecast.decisions'",
+          "serverKey": true,
+          "heldWhenStale": false
+        }
+      ],
+      "source": {
+        "room": [
+          "CV_DS"
+        ],
+        "client": [
+          "lib/data/model.js"
+        ],
+        "server": [
+          "server/actions.ts",
+          "server/db/client.ts",
+          "server/forecast.ts",
+          "server/http.ts",
+          "server/network-view.ts",
+          "server/notify.ts",
+          "server/session.ts",
+          "server/team.ts"
+        ]
+      },
+      "states": {
+        "loading": null,
+        "empty": null,
+        "error": null,
+        "held": null
+      },
+      "tests": [],
+      "acceptance": null
+    },
+    {
+      "id": "comparison",
+      "title": "Comparison",
+      "path": "/comparison",
+      "appRoute": "app/[screen]/page.tsx",
+      "file": "components/screens/pages/comparison.jsx",
+      "files": [
+        "components/screens/pages/comparison.jsx"
+      ],
+      "nav": {
+        "place": "folded",
+        "group": "Every week",
+        "parent": "portfolio",
+        "tab": "portfolio",
+        "tabLabel": "Locations",
+        "foldedInto": "portfolio",
+        "hidden": false
+      },
+      "door": "session",
+      "readsEveryRoom": true,
+      "leverGate": false,
+      "permissions": {
+        "page": null,
+        "checks": []
+      },
+      "reads": [],
+      "writes": [],
+      "saved": [],
+      "source": {
+        "room": [
+          "CV_GROUP"
+        ],
+        "client": [
+          "lib/data/compare.js"
+        ],
+        "server": []
+      },
+      "states": {
+        "loading": null,
+        "empty": null,
+        "error": null,
+        "held": null
+      },
+      "tests": [],
+      "acceptance": null
+    },
+    {
+      "id": "sources",
+      "title": "Sources",
+      "path": "/sources",
+      "appRoute": "app/[screen]/page.tsx",
+      "file": "components/screens/pages/sources.jsx",
+      "files": [
+        "components/screens/pages/sources.jsx"
+      ],
+      "nav": {
+        "place": "tab",
+        "group": "Every day",
+        "parent": "inputs",
+        "tab": "sources",
+        "tabLabel": "Connections",
+        "foldedInto": null,
+        "hidden": false
+      },
+      "door": "session",
+      "readsEveryRoom": false,
+      "leverGate": false,
+      "permissions": {
+        "page": null,
+        "checks": []
+      },
+      "reads": [
+        {
+          "route": "/api/health",
+          "method": "GET",
+          "via": [
+            "components/screens/live.jsx"
+          ]
+        },
+        {
+          "route": "/api/jobs",
+          "method": "GET",
+          "via": [
+            "components/screens/live.jsx"
+          ]
+        },
+        {
+          "route": "/api/notifications",
+          "method": "GET",
+          "via": [
+            "components/screens/live.jsx"
+          ]
+        },
+        {
+          "route": "/api/outbox",
+          "method": "GET",
+          "via": [
+            "components/screens/live.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "GET",
+          "via": [
+            "components/screens/live.jsx"
+          ]
+        }
+      ],
+      "writes": [
+        {
+          "route": "/api/jobs",
+          "method": "POST",
+          "via": [
+            "components/screens/live.jsx"
+          ]
+        }
+      ],
+      "saved": [],
+      "source": {
+        "room": [
+          "CV_D",
+          "CV_ROOM"
+        ],
+        "client": [
+          "lib/data/model.js"
+        ],
+        "server": [
+          "server/db/client.ts",
+          "server/http.ts",
+          "server/jobs.ts",
+          "server/notify.ts",
+          "server/proof.ts",
+          "server/session.ts"
+        ]
+      },
+      "states": {
+        "loading": null,
+        "empty": null,
+        "error": {
+          "file": "components/screens/live.jsx",
+          "mark": "setErr(",
+          "kind": "setter",
+          "own": false
+        },
+        "held": null
+      },
+      "tests": [],
+      "acceptance": null
+    },
+    {
+      "id": "connect",
+      "title": "Connect your POS",
+      "path": "/connect",
+      "appRoute": "app/[screen]/page.tsx",
+      "file": "components/screens/pages/connect.jsx",
+      "files": [
+        "components/screens/pages/connect.jsx"
+      ],
+      "nav": {
+        "place": "folded",
+        "group": "Every day",
+        "parent": "inputs",
+        "tab": "sources",
+        "tabLabel": "Connections",
+        "foldedInto": "sources",
+        "hidden": false
+      },
+      "door": "session",
+      "readsEveryRoom": false,
+      "leverGate": false,
+      "permissions": {
+        "page": null,
+        "checks": [
+          {
+            "permission": "group.manage",
+            "file": "components/screens/pages/connect.jsx"
+          },
+          {
+            "permission": "group.own",
+            "file": "components/screens/pages/connect.jsx"
+          }
+        ]
+      },
+      "reads": [
+        {
+          "route": "/api/health",
+          "method": "GET",
+          "via": [
+            "components/screens/live.jsx"
+          ]
+        },
+        {
+          "route": "/api/jobs",
+          "method": "GET",
+          "via": [
+            "components/screens/live.jsx"
+          ]
+        },
+        {
+          "route": "/api/notifications",
+          "method": "GET",
+          "via": [
+            "components/screens/live.jsx",
+            "components/screens/pages/connect.jsx"
+          ]
+        },
+        {
+          "route": "/api/outbox",
+          "method": "GET",
+          "via": [
+            "components/screens/live.jsx"
+          ]
+        },
+        {
+          "route": "/api/staff",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/connect.jsx"
+          ]
+        },
+        {
+          "route": "/api/state",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/connect.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/connect.jsx"
+          ]
+        },
+        {
+          "route": "/api/toast",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/connect.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "GET",
+          "via": [
+            "components/screens/live.jsx",
+            "components/screens/pages/connect.jsx"
+          ]
+        }
+      ],
+      "writes": [
+        {
+          "route": "/api/inputs",
+          "method": "POST",
+          "via": [
+            "components/screens/toast-import.jsx"
+          ]
+        },
+        {
+          "route": "/api/jobs",
+          "method": "POST",
+          "via": [
+            "components/screens/live.jsx",
+            "components/screens/pages/connect.jsx"
+          ]
+        },
+        {
+          "route": "/api/staff",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/connect.jsx"
+          ]
+        },
+        {
+          "route": "/api/toast/check",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/connect.jsx"
+          ]
+        },
+        {
+          "route": "/api/toast/connect",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/connect.jsx"
+          ]
+        },
+        {
+          "route": "/api/toast/disconnect",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/connect.jsx"
+          ]
+        },
+        {
+          "route": "/api/toast/recheck",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/connect.jsx"
+          ]
+        }
+      ],
+      "saved": [],
+      "source": {
+        "room": [
+          "CV_LOCS"
+        ],
+        "client": [
+          "lib/data/pilot.js"
+        ],
+        "server": [
+          "server/actions.ts",
+          "server/auth.ts",
+          "server/db/client.ts",
+          "server/events.ts",
+          "server/http.ts",
+          "server/jobs.ts",
+          "server/notify.ts",
+          "server/org.ts",
+          "server/page/inputs.ts",
+          "server/proof.ts",
+          "server/session.ts",
+          "server/sevenshifts.ts",
+          "server/tasks.ts",
+          "server/toast-conn.ts"
+        ]
+      },
+      "states": {
+        "loading": null,
+        "empty": null,
+        "error": {
+          "file": "components/screens/pages/connect.jsx",
+          "mark": "setErr(",
+          "kind": "setter",
+          "own": true
+        },
+        "held": null
+      },
+      "tests": [
+        "tests/input-reads.test.ts",
+        "tests/input-save.test.ts",
+        "tests/own-data-plan.test.ts",
+        "tests/own-org.test.ts",
+        "tests/own-said.test.ts",
+        "tests/page-inputs.test.ts",
+        "tests/people-by-role.test.ts",
+        "tests/postgres-race.test.ts",
+        "tests/receiving.test.ts",
+        "tests/role-table.test.ts",
+        "tests/roles.test.ts",
+        "tests/route-writes.test.ts",
+        "tests/staffing-feedback.test.ts"
+      ],
+      "acceptance": null
+    },
+    {
+      "id": "data",
+      "title": "Your data",
+      "path": "/data",
+      "appRoute": "app/[screen]/page.tsx",
+      "file": "components/screens/pages/data.jsx",
+      "files": [
+        "components/screens/pages/data.jsx"
+      ],
+      "nav": {
+        "place": "settings",
+        "group": null,
+        "parent": "team",
+        "tab": "data",
+        "tabLabel": "Your data",
+        "foldedInto": null,
+        "hidden": false
+      },
+      "door": "session",
+      "readsEveryRoom": false,
+      "leverGate": false,
+      "permissions": {
+        "page": null,
+        "checks": [
+          {
+            "permission": "group.own",
+            "file": "components/screens/pages/data.jsx"
+          }
+        ]
+      },
+      "reads": [
+        {
+          "route": "/api/export",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/data.jsx"
+          ]
+        },
+        {
+          "route": "/api/health",
+          "method": "GET",
+          "via": [
+            "components/screens/live.jsx"
+          ]
+        },
+        {
+          "route": "/api/jobs",
+          "method": "GET",
+          "via": [
+            "components/screens/live.jsx"
+          ]
+        },
+        {
+          "route": "/api/notifications",
+          "method": "GET",
+          "via": [
+            "components/screens/live.jsx"
+          ]
+        },
+        {
+          "route": "/api/outbox",
+          "method": "GET",
+          "via": [
+            "components/screens/live.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "GET",
+          "via": [
+            "components/screens/live.jsx"
+          ]
+        }
+      ],
+      "writes": [
+        {
+          "route": "/api/jobs",
+          "method": "POST",
+          "via": [
+            "components/screens/live.jsx"
+          ]
+        },
+        {
+          "route": "/api/org/delete",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/data.jsx"
+          ]
+        }
+      ],
+      "saved": [],
+      "source": {
+        "room": [
+          "CV_DS",
+          "CV_PROOF"
+        ],
+        "client": [],
+        "server": [
+          "server/db/client.ts",
+          "server/http.ts",
+          "server/jobs.ts",
+          "server/notify.ts",
+          "server/proof.ts",
+          "server/session.ts",
+          "server/team.ts"
+        ]
+      },
+      "states": {
+        "loading": null,
+        "empty": null,
+        "error": {
+          "file": "components/screens/pages/data.jsx",
+          "mark": "setErr(",
+          "kind": "setter",
+          "own": true
+        },
+        "held": null
+      },
+      "tests": [],
+      "acceptance": null
+    },
+    {
+      "id": "inputs",
+      "title": "Add & Manage Data",
+      "path": "/inputs",
+      "appRoute": "app/[screen]/page.tsx",
+      "file": "components/screens/pages/inputs.jsx",
+      "files": [
+        "components/screens/pages/inputs-board.jsx",
+        "components/screens/pages/inputs-data.js",
+        "components/screens/pages/inputs-editor.jsx",
+        "components/screens/pages/inputs-history.jsx",
+        "components/screens/pages/inputs-links.jsx",
+        "components/screens/pages/inputs-panels.jsx",
+        "components/screens/pages/inputs-visual.jsx",
+        "components/screens/pages/inputs.jsx"
+      ],
+      "nav": {
+        "place": "group",
+        "group": "Every day",
+        "parent": "inputs",
+        "tab": "inputs",
+        "tabLabel": "Add today",
+        "foldedInto": null,
+        "hidden": false
+      },
+      "door": "session",
+      "readsEveryRoom": false,
+      "leverGate": false,
+      "permissions": {
+        "page": null,
+        "checks": []
+      },
+      "reads": [
+        {
+          "route": "/api/forecast",
+          "method": "GET",
+          "via": [
+            "components/screens/covercast.js"
+          ]
+        },
+        {
+          "route": "/api/inputs/extract",
+          "method": "GET",
+          "via": [
+            "components/screens/bring-in.jsx"
+          ]
+        },
+        {
+          "route": "/api/inputs/history",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/inputs-data.js"
+          ]
+        },
+        {
+          "route": "/api/inputs/links",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/inputs-data.js"
+          ]
+        },
+        {
+          "route": "/api/notifications",
+          "method": "GET",
+          "via": [
+            "components/screens/bring-in.jsx",
+            "components/screens/pages/inputs-data.js",
+            "components/screens/pages/inputs-editor.jsx",
+            "components/screens/pages/inputs-links.jsx"
+          ]
+        },
+        {
+          "route": "/api/state",
+          "method": "GET",
+          "via": [
+            "components/screens/bring-in.jsx",
+            "components/screens/pages/inputs-data.js",
+            "components/screens/pages/inputs-editor.jsx",
+            "components/screens/pages/inputs-links.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "GET",
+          "via": [
+            "components/screens/bring-in.jsx",
+            "components/screens/pages/inputs-data.js",
+            "components/screens/pages/inputs-editor.jsx",
+            "components/screens/pages/inputs-links.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "GET",
+          "via": [
+            "components/screens/bring-in.jsx",
+            "components/screens/pages/inputs-data.js",
+            "components/screens/pages/inputs-editor.jsx",
+            "components/screens/pages/inputs-links.jsx"
+          ]
+        }
+      ],
+      "writes": [
+        {
+          "route": "/api/actions",
+          "method": "POST",
+          "via": [
+            "components/screens/staffing.jsx"
+          ]
+        },
+        {
+          "route": "/api/inputs",
+          "method": "POST",
+          "via": [
+            "components/screens/bring-in.jsx",
+            "components/screens/pages/inputs-editor.jsx",
+            "components/screens/toast-import.jsx"
+          ]
+        },
+        {
+          "route": "/api/inputs/[id]/undo",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/inputs-data.js"
+          ]
+        },
+        {
+          "route": "/api/inputs/extract",
+          "method": "POST",
+          "via": [
+            "components/screens/bring-in.jsx"
+          ]
+        },
+        {
+          "route": "/api/inputs/link",
+          "method": "POST",
+          "via": [
+            "components/screens/bring-in.jsx"
+          ]
+        },
+        {
+          "route": "/api/inputs/links",
+          "method": "POST",
+          "via": [
+            "components/screens/bring-in.jsx"
+          ]
+        },
+        {
+          "route": "/api/inputs/links/[id]",
+          "method": "DELETE",
+          "via": [
+            "components/screens/pages/inputs-links.jsx"
+          ]
+        },
+        {
+          "route": "/api/inputs/links/[id]",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/inputs-links.jsx"
+          ]
+        },
+        {
+          "route": "/api/inputs/reset",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/inputs-history.jsx"
+          ]
+        }
+      ],
+      "saved": [
+        {
+          "key": "fences",
+          "file": "components/screens/staffing.jsx",
+          "mark": "useSaved('fences'",
+          "serverKey": true,
+          "heldWhenStale": true
+        },
+        {
+          "key": "staffing.adjust",
+          "file": "components/screens/staffing.jsx",
+          "mark": "useSaved('staffing.adjust'",
+          "serverKey": true,
+          "heldWhenStale": false
+        }
+      ],
+      "source": {
+        "room": [
+          "CV_D",
+          "CV_DS",
+          "CV_ROOM"
+        ],
+        "client": [
+          "lib/data/ingest.js",
+          "lib/data/page/inputs.js",
+          "lib/data/page/service.js",
+          "lib/data/page/staffing.js"
+        ],
+        "server": [
+          "server/actions.ts",
+          "server/auth.ts",
+          "server/db/client.ts",
+          "server/events.ts",
+          "server/extract.ts",
+          "server/forecast.ts",
+          "server/http.ts",
+          "server/links.ts",
+          "server/notify.ts",
+          "server/org.ts",
+          "server/page/inputs.ts",
+          "server/proof.ts",
+          "server/session.ts",
+          "server/tasks.ts"
+        ]
+      },
+      "states": {
+        "loading": {
+          "file": "components/screens/pages/inputs-history.jsx",
+          "mark": "Loading…",
+          "kind": "text",
+          "own": true
+        },
+        "empty": {
+          "file": "components/screens/pages/inputs-panels.jsx",
+          "mark": "No rows yet",
+          "kind": "text",
+          "own": true
+        },
+        "error": {
+          "file": "components/screens/pages/inputs-history.jsx",
+          "mark": "Couldn’t load the history",
+          "kind": "text",
+          "own": true
+        },
+        "held": {
+          "file": "components/screens/pages/inputs-panels.jsx",
+          "mark": "On hold",
+          "kind": "text",
+          "own": true
+        }
+      },
+      "tests": [
+        "tests/day-loop.test.js",
+        "tests/input-reads.test.ts",
+        "tests/input-save.test.ts",
+        "tests/own-data-plan.test.ts",
+        "tests/own-org.test.ts",
+        "tests/own-readers.test.js",
+        "tests/own-said.test.ts",
+        "tests/own-staffing.test.js",
+        "tests/page-inputs.test.ts",
+        "tests/page-menu.test.js",
+        "tests/page-service.test.js",
+        "tests/page-service.test.ts",
+        "tests/page-staffing.test.js",
+        "tests/people-by-role.test.ts",
+        "tests/postgres-race.test.ts",
+        "tests/queue-people.test.ts",
+        "tests/receiving.test.js",
+        "tests/receiving.test.ts",
+        "tests/role-table.test.ts",
+        "tests/roles.test.ts",
+        "tests/route-writes.test.ts",
+        "tests/sample-coherence.test.js",
+        "tests/staffing-feedback.test.js",
+        "tests/staffing-feedback.test.ts"
+      ],
+      "acceptance": null
+    },
+    {
+      "id": "fences",
+      "title": "Limits & alerts",
+      "path": "/fences",
+      "appRoute": "app/[screen]/page.tsx",
+      "file": "components/screens/pages/fences.jsx",
+      "files": [
+        "components/screens/pages/fences.jsx"
+      ],
+      "nav": {
+        "place": "settings",
+        "group": null,
+        "parent": "team",
+        "tab": "fences",
+        "tabLabel": "Limits & alerts",
+        "foldedInto": null,
+        "hidden": false
+      },
+      "door": "session",
+      "readsEveryRoom": true,
+      "leverGate": false,
+      "permissions": {
+        "page": null,
+        "checks": []
+      },
+      "reads": [],
+      "writes": [
+        {
+          "route": "/api/actions",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/fences.jsx"
+          ]
+        }
+      ],
+      "saved": [
+        {
+          "key": "fences",
+          "file": "components/screens/pages/fences.jsx",
+          "mark": "useSaved(\"fences\"",
+          "serverKey": true,
+          "heldWhenStale": true
+        }
+      ],
+      "source": {
+        "room": [
+          "CV_ROOM"
+        ],
+        "client": [],
+        "server": [
+          "server/actions.ts",
+          "server/db/client.ts",
+          "server/http.ts",
+          "server/session.ts"
+        ]
+      },
+      "states": {
+        "loading": null,
+        "empty": null,
+        "error": null,
+        "held": {
+          "file": "components/screens/pages/fences.jsx",
+          "mark": "useSaved(\"fences\"",
+          "kind": "saved-key",
+          "own": true
+        }
+      },
+      "tests": [],
+      "acceptance": null
+    },
+    {
+      "id": "team",
+      "title": "Team & groups",
+      "path": "/team",
+      "appRoute": "app/[screen]/page.tsx",
+      "file": "components/screens/pages/team.jsx",
+      "files": [
+        "components/screens/pages/team.jsx"
+      ],
+      "nav": {
+        "place": "settings",
+        "group": null,
+        "parent": "team",
+        "tab": "team",
+        "tabLabel": "Team",
+        "foldedInto": null,
+        "hidden": false
+      },
+      "door": "session",
+      "readsEveryRoom": true,
+      "leverGate": false,
+      "permissions": {
+        "page": null,
+        "checks": [
+          {
+            "permission": "group.manage",
+            "file": "components/screens/pages/team.jsx"
+          }
+        ]
+      },
+      "reads": [
+        {
+          "route": "/api/orgs",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/team.jsx"
+          ]
+        },
+        {
+          "route": "/api/team",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/team.jsx"
+          ]
+        }
+      ],
+      "writes": [
+        {
+          "route": "/api/orgs",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/team.jsx"
+          ]
+        },
+        {
+          "route": "/api/orgs/switch",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/team.jsx"
+          ]
+        },
+        {
+          "route": "/api/team/invites",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/team.jsx"
+          ]
+        },
+        {
+          "route": "/api/team/invites/[id]/revoke",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/team.jsx"
+          ]
+        },
+        {
+          "route": "/api/team/members/[userId]",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/team.jsx"
+          ]
+        },
+        {
+          "route": "/api/team/members/[userId]/remove",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/team.jsx"
+          ]
+        }
+      ],
+      "saved": [],
+      "source": {
+        "room": [
+          "CV_LOCS"
+        ],
+        "client": [],
+        "server": [
+          "server/db/client.ts",
+          "server/http.ts",
+          "server/notify.ts",
+          "server/session.ts",
+          "server/team.ts"
+        ]
+      },
+      "states": {
+        "loading": {
+          "file": "components/screens/pages/team.jsx",
+          "mark": "aria-label=\"Loading\"",
+          "kind": "placeholder",
+          "own": true
+        },
+        "empty": null,
+        "error": {
+          "file": "components/screens/pages/team.jsx",
+          "mark": "setErr(",
+          "kind": "setter",
+          "own": true
+        },
+        "held": null
+      },
+      "tests": [],
+      "acceptance": null
+    },
+    {
+      "id": "security",
+      "title": "Sign-in security",
+      "path": "/security",
+      "appRoute": "app/[screen]/page.tsx",
+      "file": "components/screens/pages/security.jsx",
+      "files": [
+        "components/screens/pages/security.jsx"
+      ],
+      "nav": {
+        "place": "settings",
+        "group": null,
+        "parent": "team",
+        "tab": "security",
+        "tabLabel": "Security",
+        "foldedInto": null,
+        "hidden": false
+      },
+      "door": "session",
+      "readsEveryRoom": true,
+      "leverGate": false,
+      "permissions": {
+        "page": null,
+        "checks": [
+          {
+            "permission": "group.manage",
+            "file": "components/screens/pages/security.jsx"
+          }
+        ]
+      },
+      "reads": [
+        {
+          "route": "/api/account/security",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/security.jsx"
+          ]
+        },
+        {
+          "route": "/api/org/scim",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/security.jsx"
+          ]
+        },
+        {
+          "route": "/api/org/security",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/security.jsx"
+          ]
+        }
+      ],
+      "writes": [
+        {
+          "route": "/api/account/security",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/security.jsx"
+          ]
+        },
+        {
+          "route": "/api/auth/[...all]",
+          "method": "*",
+          "via": [
+            "lib/client/auth.ts authClient"
+          ]
+        },
+        {
+          "route": "/api/org/scim",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/security.jsx"
+          ]
+        },
+        {
+          "route": "/api/org/security",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/security.jsx"
+          ]
+        },
+        {
+          "route": "/api/org/security",
+          "method": "PUT",
+          "via": [
+            "components/screens/pages/security.jsx"
+          ]
+        },
+        {
+          "route": "/api/org/sso",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/security.jsx"
+          ]
+        }
+      ],
+      "saved": [],
+      "source": {
+        "room": [],
+        "client": [],
+        "server": [
+          "server/auth-store.ts",
+          "server/auth.ts",
+          "server/company-sso.ts",
+          "server/db/client.ts",
+          "server/http.ts",
+          "server/org.ts",
+          "server/scim.ts",
+          "server/security.ts",
+          "server/session.ts"
+        ]
+      },
+      "states": {
+        "loading": {
+          "file": "components/screens/pages/security.jsx",
+          "mark": "aria-label=\"Loading\"",
+          "kind": "placeholder",
+          "own": true
+        },
+        "empty": null,
+        "error": {
+          "file": "components/screens/pages/security.jsx",
+          "mark": "setErr(",
+          "kind": "setter",
+          "own": true
+        },
+        "held": null
+      },
+      "tests": [],
+      "acceptance": null
+    },
+    {
+      "id": "system",
+      "title": "System",
+      "path": "/system",
+      "appRoute": "app/[screen]/page.tsx",
+      "file": "components/screens/pages/system.jsx",
+      "files": [
+        "components/screens/pages/system.jsx"
+      ],
+      "nav": {
+        "place": "settings",
+        "group": null,
+        "parent": "team",
+        "tab": "system",
+        "tabLabel": "Autonomy",
+        "foldedInto": null,
+        "hidden": false
+      },
+      "door": "session",
+      "readsEveryRoom": true,
+      "leverGate": false,
+      "permissions": {
+        "page": null,
+        "checks": [
+          {
+            "permission": "books.write",
+            "file": "components/screens/crew.jsx"
+          },
+          {
+            "permission": "group.manage",
+            "file": "components/screens/crew.jsx"
+          }
+        ]
+      },
+      "reads": [
+        {
+          "route": "/api/activity",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/system.jsx"
+          ]
+        },
+        {
+          "route": "/api/agents",
+          "method": "GET",
+          "via": [
+            "components/screens/crew.jsx"
+          ]
+        },
+        {
+          "route": "/api/health",
+          "method": "GET",
+          "via": [
+            "components/screens/live.jsx"
+          ]
+        },
+        {
+          "route": "/api/jobs",
+          "method": "GET",
+          "via": [
+            "components/screens/live.jsx"
+          ]
+        },
+        {
+          "route": "/api/notifications",
+          "method": "GET",
+          "via": [
+            "components/screens/crew.jsx",
+            "components/screens/live.jsx"
+          ]
+        },
+        {
+          "route": "/api/outbox",
+          "method": "GET",
+          "via": [
+            "components/screens/live.jsx"
+          ]
+        },
+        {
+          "route": "/api/state",
+          "method": "GET",
+          "via": [
+            "components/screens/crew.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "GET",
+          "via": [
+            "components/screens/crew.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "GET",
+          "via": [
+            "components/screens/crew.jsx",
+            "components/screens/live.jsx"
+          ]
+        }
+      ],
+      "writes": [
+        {
+          "route": "/api/actions",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/system.jsx"
+          ]
+        },
+        {
+          "route": "/api/agents/ask",
+          "method": "POST",
+          "via": [
+            "components/screens/crew.jsx"
+          ]
+        },
+        {
+          "route": "/api/agents/proposals/[id]",
+          "method": "POST",
+          "via": [
+            "components/screens/crew.jsx"
+          ]
+        },
+        {
+          "route": "/api/agents/run",
+          "method": "POST",
+          "via": [
+            "components/screens/crew.jsx"
+          ]
+        },
+        {
+          "route": "/api/jobs",
+          "method": "POST",
+          "via": [
+            "components/screens/live.jsx"
+          ]
+        }
+      ],
+      "saved": [
+        {
+          "key": "autonomy",
+          "file": "components/screens/pages/system.jsx",
+          "mark": "useSaved('autonomy'",
+          "serverKey": true,
+          "heldWhenStale": true
+        }
+      ],
+      "source": {
+        "room": [
+          "CV_D",
+          "CV_NOW",
+          "CV_ROOM"
+        ],
+        "client": [
+          "lib/ai/casebook.js"
+        ],
+        "server": [
+          "server/actions.ts",
+          "server/activity.ts",
+          "server/agents/service.ts",
+          "server/auth.ts",
+          "server/db/client.ts",
+          "server/http.ts",
+          "server/jobs.ts",
+          "server/notify.ts",
+          "server/org.ts",
+          "server/page/inputs.ts",
+          "server/proof.ts",
+          "server/session.ts",
+          "server/tasks.ts"
+        ]
+      },
+      "states": {
+        "loading": {
+          "file": "components/screens/crew.jsx",
+          "mark": "aria-label=\"Loading\"",
+          "kind": "placeholder",
+          "own": false
+        },
+        "empty": null,
+        "error": {
+          "file": "components/screens/crew.jsx",
+          "mark": "setErr(",
+          "kind": "setter",
+          "own": false
+        },
+        "held": {
+          "file": "components/screens/pages/system.jsx",
+          "mark": "useSaved('autonomy'",
+          "kind": "saved-key",
+          "own": true
+        }
+      },
+      "tests": [
+        "tests/input-reads.test.ts",
+        "tests/input-save.test.ts",
+        "tests/own-data-plan.test.ts",
+        "tests/own-org.test.ts",
+        "tests/own-said.test.ts",
+        "tests/page-inputs.test.ts",
+        "tests/people-by-role.test.ts",
+        "tests/postgres-race.test.ts",
+        "tests/receiving.test.ts",
+        "tests/role-table.test.ts",
+        "tests/roles.test.ts",
+        "tests/route-writes.test.ts",
+        "tests/staffing-feedback.test.ts"
+      ],
+      "acceptance": null
+    }
+  ],
+  "app": [
+    {
+      "id": "build",
+      "path": "/build",
+      "appRoute": "app/build/page.tsx",
+      "files": [
+        "app/build/page.tsx"
+      ],
+      "door": "session",
+      "permissions": {
+        "page": null,
+        "checks": []
+      },
+      "reads": [],
+      "writes": [],
+      "saved": [],
+      "source": null,
+      "states": {
+        "loading": null,
+        "empty": null,
+        "error": null,
+        "held": null
+      },
+      "tests": [],
+      "acceptance": null
+    },
+    {
+      "id": "join",
+      "path": "/join/[token]",
+      "appRoute": "app/join/[token]/page.tsx",
+      "files": [
+        "app/join/[token]/invite.ts",
+        "app/join/[token]/page.tsx",
+        "components/auth/AuthLayout.jsx",
+        "components/auth/CodeInput.jsx",
+        "components/auth/InviteProblem.jsx",
+        "components/auth/LoginFlow.jsx",
+        "components/auth/TwoStepSetup.jsx"
+      ],
+      "door": "open",
+      "permissions": {
+        "page": null,
+        "checks": []
+      },
+      "reads": [
+        {
+          "route": "/api/account/security",
+          "method": "GET",
+          "via": [
+            "components/auth/LoginFlow.jsx"
+          ]
+        }
+      ],
+      "writes": [
+        {
+          "route": "/api/account/setup",
+          "method": "POST",
+          "via": [
+            "components/auth/LoginFlow.jsx"
+          ]
+        },
+        {
+          "route": "/api/auth/[...all]",
+          "method": "*",
+          "via": [
+            "lib/client/auth.ts authClient"
+          ]
+        },
+        {
+          "route": "/api/invites/accept",
+          "method": "POST",
+          "via": [
+            "components/auth/LoginFlow.jsx"
+          ]
+        }
+      ],
+      "saved": [],
+      "source": {
+        "room": [],
+        "client": [],
+        "server": [
+          "server/account-mail.ts",
+          "server/account.ts",
+          "server/auth-store.ts",
+          "server/auth.ts",
+          "server/db/client.ts",
+          "server/http.ts",
+          "server/security.ts",
+          "server/session.ts",
+          "server/team.ts"
+        ]
+      },
+      "states": {
+        "loading": null,
+        "empty": null,
+        "error": {
+          "file": "components/auth/TwoStepSetup.jsx",
+          "mark": "setErr(",
+          "kind": "setter",
+          "own": true
+        },
+        "held": null
+      },
+      "tests": [],
+      "acceptance": null
+    },
+    {
+      "id": "login",
+      "path": "/login",
+      "appRoute": "app/login/page.tsx",
+      "files": [
+        "app/login/page.tsx",
+        "components/auth/AuthLayout.jsx",
+        "components/auth/CodeInput.jsx",
+        "components/auth/LoginFlow.jsx",
+        "components/auth/TwoStepSetup.jsx"
+      ],
+      "door": "open",
+      "permissions": {
+        "page": null,
+        "checks": []
+      },
+      "reads": [
+        {
+          "route": "/api/account/security",
+          "method": "GET",
+          "via": [
+            "components/auth/LoginFlow.jsx"
+          ]
+        }
+      ],
+      "writes": [
+        {
+          "route": "/api/account/setup",
+          "method": "POST",
+          "via": [
+            "components/auth/LoginFlow.jsx"
+          ]
+        },
+        {
+          "route": "/api/auth/[...all]",
+          "method": "*",
+          "via": [
+            "lib/client/auth.ts authClient"
+          ]
+        },
+        {
+          "route": "/api/invites/accept",
+          "method": "POST",
+          "via": [
+            "components/auth/LoginFlow.jsx"
+          ]
+        }
+      ],
+      "saved": [],
+      "source": {
+        "room": [],
+        "client": [],
+        "server": [
+          "server/account-mail.ts",
+          "server/account.ts",
+          "server/auth-store.ts",
+          "server/auth.ts",
+          "server/db/client.ts",
+          "server/db/schema.ts",
+          "server/http.ts",
+          "server/security.ts",
+          "server/session.ts",
+          "server/team.ts"
+        ]
+      },
+      "states": {
+        "loading": null,
+        "empty": null,
+        "error": {
+          "file": "components/auth/TwoStepSetup.jsx",
+          "mark": "setErr(",
+          "kind": "setter",
+          "own": true
+        },
+        "held": null
+      },
+      "tests": [],
+      "acceptance": null
+    },
+    {
+      "id": "reset-password",
+      "path": "/reset-password",
+      "appRoute": "app/reset-password/page.tsx",
+      "files": [
+        "app/reset-password/page.tsx",
+        "components/auth/AuthLayout.jsx",
+        "components/auth/ResetFlow.jsx"
+      ],
+      "door": "open",
+      "permissions": {
+        "page": null,
+        "checks": []
+      },
+      "reads": [],
+      "writes": [
+        {
+          "route": "/api/auth/[...all]",
+          "method": "*",
+          "via": [
+            "lib/client/auth.ts authClient"
+          ]
+        }
+      ],
+      "saved": [],
+      "source": {
+        "room": [],
+        "client": [],
+        "server": [
+          "server/auth.ts"
+        ]
+      },
+      "states": {
+        "loading": null,
+        "empty": null,
+        "error": {
+          "file": "components/auth/ResetFlow.jsx",
+          "mark": "setErr(",
+          "kind": "setter",
+          "own": true
+        },
+        "held": null
+      },
+      "tests": [],
+      "acceptance": null
+    }
+  ],
+  "routesNotCalled": [
+    {
+      "route": "/api/cron/[job]",
+      "method": "GET"
+    },
+    {
+      "route": "/api/invites/[token]",
+      "method": "GET"
+    },
+    {
+      "route": "/api/network/benchmarks",
+      "method": "GET"
+    },
+    {
+      "route": "/api/network/industry",
+      "method": "GET"
+    },
+    {
+      "route": "/api/page/portfolio",
+      "method": "GET"
+    },
+    {
+      "route": "/api/page/staff",
+      "method": "GET"
+    },
+    {
+      "route": "/api/page/staffing",
+      "method": "GET"
+    },
+    {
+      "route": "/api/scim/v2/[...path]",
+      "method": "DELETE"
+    },
+    {
+      "route": "/api/scim/v2/[...path]",
+      "method": "GET"
+    },
+    {
+      "route": "/api/scim/v2/[...path]",
+      "method": "PATCH"
+    },
+    {
+      "route": "/api/scim/v2/[...path]",
+      "method": "POST"
+    },
+    {
+      "route": "/api/scim/v2/[...path]",
+      "method": "PUT"
+    }
+  ],
+  "gaps": [
+    {
+      "page": "*",
+      "field": "permissions.page",
+      "why": "No page is refused by role: the door asks only for a session (lib/auth/gate.js) and the shell draws any page for any signed-in role. What a role may read or do is decided by each route (docs/release/routes.json) and by the can() checks listed per page."
+    },
+    {
+      "page": "today",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "service",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "service",
+      "field": "states.error",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "week",
+      "field": "states.held",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "week",
+      "field": "saved",
+      "why": "week.plan (components/screens/pages/week.jsx) is not a saved key in docs/release/actions.json: whether it is only ever written in the browser-only demo was not established here"
+    },
+    {
+      "page": "trends",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "trends",
+      "field": "states.error",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "trends",
+      "field": "states.held",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "daily",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "daily",
+      "field": "states.held",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "portfolio",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "portfolio",
+      "field": "states.error",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "portfolio",
+      "field": "states.held",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "meeting",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "meeting",
+      "field": "states.held",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "plan",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "plan",
+      "field": "states.empty",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "plan",
+      "field": "states.error",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "plan",
+      "field": "states.held",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "plan",
+      "field": "tests",
+      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
+    },
+    {
+      "page": "finding",
+      "field": "states.held",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "menu",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "menu",
+      "field": "states.held",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "labour",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "staff",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "staff",
+      "field": "states.empty",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "staff",
+      "field": "states.error",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "staff",
+      "field": "states.held",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "throughput",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "throughput",
+      "field": "states.empty",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "throughput",
+      "field": "states.error",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "throughput",
+      "field": "states.held",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "summary",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "summary",
+      "field": "states.error",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "purchasing",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "purchasing",
+      "field": "states.error",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "purchasing",
+      "field": "states.held",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "inventory",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "inventory",
+      "field": "states.error",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "inventory",
+      "field": "states.held",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "inventory",
+      "field": "tests",
+      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
+    },
+    {
+      "page": "kitchen",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "kitchen",
+      "field": "states.error",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "kitchen",
+      "field": "states.held",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "controls",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "controls",
+      "field": "states.error",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "controls",
+      "field": "states.held",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "channels",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "channels",
+      "field": "states.error",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "channels",
+      "field": "states.held",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "proof",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "proof",
+      "field": "states.error",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "proof",
+      "field": "states.held",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "proof",
+      "field": "tests",
+      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
+    },
+    {
+      "page": "windows",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "windows",
+      "field": "states.held",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "windows",
+      "field": "tests",
+      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
+    },
+    {
+      "page": "consultants",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "consultants",
+      "field": "states.error",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "consultants",
+      "field": "tests",
+      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
+    },
+    {
+      "page": "levers",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "levers",
+      "field": "states.empty",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "levers",
+      "field": "states.held",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "levers",
+      "field": "tests",
+      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
+    },
+    {
+      "page": "packet",
+      "field": "states.held",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "ledger",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "ledger",
+      "field": "states.error",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "ledger",
+      "field": "states.held",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "ledger",
+      "field": "tests",
+      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
+    },
+    {
+      "page": "accountant",
+      "field": "states.empty",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "accountant",
+      "field": "tests",
+      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
+    },
+    {
+      "page": "how",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "how",
+      "field": "states.error",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "how",
+      "field": "states.held",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "how",
+      "field": "tests",
+      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
+    },
+    {
+      "page": "billing",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "billing",
+      "field": "tests",
+      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
+    },
+    {
+      "page": "start",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "start",
+      "field": "states.empty",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "start",
+      "field": "states.error",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "start",
+      "field": "states.held",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "start",
+      "field": "tests",
+      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
+    },
+    {
+      "page": "comparison",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "comparison",
+      "field": "states.empty",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "comparison",
+      "field": "states.error",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "comparison",
+      "field": "states.held",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "comparison",
+      "field": "tests",
+      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
+    },
+    {
+      "page": "sources",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "sources",
+      "field": "states.empty",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "sources",
+      "field": "states.held",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "sources",
+      "field": "tests",
+      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
+    },
+    {
+      "page": "connect",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "connect",
+      "field": "states.empty",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "connect",
+      "field": "states.held",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "data",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "data",
+      "field": "states.empty",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "data",
+      "field": "states.held",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "data",
+      "field": "tests",
+      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
+    },
+    {
+      "page": "fences",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "fences",
+      "field": "states.empty",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "fences",
+      "field": "states.error",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "fences",
+      "field": "tests",
+      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
+    },
+    {
+      "page": "team",
+      "field": "states.empty",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "team",
+      "field": "states.held",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "team",
+      "field": "tests",
+      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
+    },
+    {
+      "page": "security",
+      "field": "states.empty",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "security",
+      "field": "states.held",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "security",
+      "field": "tests",
+      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
+    },
+    {
+      "page": "system",
+      "field": "states.empty",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "build",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "build",
+      "field": "states.empty",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "build",
+      "field": "states.error",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "build",
+      "field": "states.held",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "build",
+      "field": "tests",
+      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
+    },
+    {
+      "page": "build",
+      "field": "source",
+      "why": "the page reads no derived room, lib module or server route that could be established from its code"
+    },
+    {
+      "page": "join",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "join",
+      "field": "states.empty",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "join",
+      "field": "states.held",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "join",
+      "field": "tests",
+      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
+    },
+    {
+      "page": "login",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "login",
+      "field": "states.empty",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "login",
+      "field": "states.held",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "login",
+      "field": "tests",
+      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
+    },
+    {
+      "page": "reset-password",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "reset-password",
+      "field": "states.empty",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "reset-password",
+      "field": "states.held",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "reset-password",
+      "field": "tests",
+      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
+    }
+  ]
+}
