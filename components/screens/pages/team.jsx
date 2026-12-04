@@ -16,10 +16,11 @@ const roomRole = needsRooms;
 const ROLE = ROLE_LABEL;
 const inputStyle = { height: 32, padding: '0 8px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-strong)', background: 'var(--surface)', color: 'var(--fg-1)', font: 'inherit', fontSize: 'var(--text-sm)' };
 
-async function call(path, body) {
-  /* Every request names the group this tab shows, except the one whose job is to change group. */
+async function call(path, body, changing) {
+  /* Every request names the group this tab shows, except the one whose job is to change group.
+     `changing`: this request is the one changing group (changingGroup()); groupFetch releases it if this tab turns out to be showing another group. */
   const send = path === '/api/orgs/switch' ? fetch : groupFetch;
-  const res = await send(path, { method: body === undefined ? 'GET' : 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  const res = await send(path, { method: body === undefined ? 'GET' : 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }, changing);
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(json.error || `Request failed (${res.status})`);
   return json;
@@ -52,7 +53,7 @@ function Groups() {
     /* Making a group moves this browser into it. Until this answers, "you are in another group" on some other request is expected and must not replace the way to the Data page. */
     const failed = changingGroup();
     try {
-      await call('/api/orgs', { name: form.name, rooms: form.rooms.map((r) => ({ name: r.name, seats: Number(r.seats) || 1 })) });
+      await call('/api/orgs', { name: form.name, rooms: form.rooms.map((r) => ({ name: r.name, seats: Number(r.seats) || 1 })) }, failed);
       leaveFor('/inputs/');
     } catch (x) { failed(); setErr(x.message); setBusy(false); }
   };

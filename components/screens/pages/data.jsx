@@ -56,7 +56,7 @@ function CvDataReal() {
     setBusy('delete'); setErr(null);
     /* Deleting the group moves this browser to another one. Until this answers, "you are in another group" on some other request is expected and must not send the tab anywhere. */
     const failed = changingGroup();
-    const r = await groupFetch('/api/org/delete', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ confirm: typed }) }).catch(() => null);
+    const r = await groupFetch('/api/org/delete', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ confirm: typed }) }, failed).catch(() => null);
     const b = r ? await r.json().catch(() => ({})) : {};
     if (!r?.ok) { failed(); setErr(b.error || 'Couldn’t delete.'); setBusy(null); return; }
     leaveFor('/');

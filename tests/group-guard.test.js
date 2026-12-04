@@ -237,6 +237,39 @@ describe('a page that sends its own request (review finding G)', () => {
     expect(assigned).toEqual(['/']);
   });
 
+  it('a request to change group that is itself refused as "another group" lets go and reloads; nothing waits on it after (review finding 4)', async () => {
+    const { changingGroup, groupFetch } = await backend();
+    await engine.hydrate();
+    // This tab is stale: the browser moved to another group before it asked to make or delete one.
+    routes['/api/orgs'] = () => json(SWITCHED, 409);
+    const failed = changingGroup();
+    expect(await settled(groupFetch('/api/orgs', { method: 'POST' }, failed))).toBe('pending');
+    expect(assigned).toEqual(['/']);
+    // The hold is gone: a second change from this page is not stacked on a first that never ends.
+    const again = changingGroup();
+    routes['/api/page/x'] = () => json({ ok: true });
+    expect((await groupFetch('/api/page/x')).status).toBe(200);
+    again();
+    expect(assigned).toEqual(['/']);
+  });
+
+  it('after a change of group that failed for another reason, later requests settle and "another group" reloads again', async () => {
+    const { changingGroup, groupFetch } = await backend();
+    await engine.hydrate();
+    routes['/api/org/delete'] = () => json({ error: 'Type the group’s name to delete it.', code: 'invalid' }, 400);
+    const failed = changingGroup();
+    const res = await groupFetch('/api/org/delete', { method: 'POST' }, failed);
+    // An ordinary refusal comes back to the caller, which lets go itself (data.jsx del, team.jsx create).
+    expect(res.status).toBe(400);
+    failed();
+    routes['/api/page/x'] = () => json({ ok: true });
+    expect(await (await groupFetch('/api/page/x', { method: 'POST' })).json()).toEqual({ ok: true });
+    expect(assigned).toEqual([]);
+    routes['/api/page/x'] = () => json(SWITCHED, 409);
+    expect(await settled(groupFetch('/api/page/x', { method: 'POST' }))).toBe('pending');
+    expect(assigned).toEqual(['/']);
+  });
+
   /* Held by other open PRs: not edited here, and not scanned until they are free (release record B1.8b3). */
   const HELD = ['accountant.jsx', 'billing.jsx', 'consultants.jsx', 'how.jsx', 'proof.jsx', 'start.jsx', 'menu.jsx'];
   const DIR = 'components/screens/pages';
@@ -276,5 +309,9 @@ describe('a page that sends its own request (review finding G)', () => {
     // Making, deleting and leaving a group say so before they navigate.
     expect(team).toMatch(/const failed = changingGroup\(\);\n    try \{\n      await call\('\/api\/orgs', [^\n]+\n      leaveFor\('\/inputs\/'\);/);
     expect(readFileSync(`${DIR}/data.jsx`, 'utf8')).toMatch(/const failed = changingGroup\(\);\n    const r = await groupFetch\('\/api\/org\/delete'/);
+    // And each hands its hold to the request that makes the change, so a refusal of that request itself gives the reload back.
+    expect(team).toMatch(/await call\('\/api\/orgs', [^\n]+, failed\);/);
+    expect(team).toMatch(/await send\(path, \{[^\n]+\}, changing\);/);
+    expect(readFileSync(`${DIR}/data.jsx`, 'utf8')).toMatch(/await groupFetch\('\/api\/org\/delete', \{[^\n]+\}, failed\)/);
   });
 });
