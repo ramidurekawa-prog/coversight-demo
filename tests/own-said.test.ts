@@ -6,7 +6,7 @@
 // (docs/release/RELEASE_RECORD.md, B3.1e6.)
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { openingChecks } from '../lib/ai/loop.js';
+import { dataChecks, LOOP, openingChecks } from '../lib/ai/loop.js';
 import { deriveRoom } from '../lib/data/model.js';
 import { askSous } from '../server/ai/sous';
 import { loadDataset } from '../server/dataset';
@@ -15,7 +15,7 @@ import { users } from '../server/db/schema';
 import { commitChecked } from '../server/page/inputs';
 import { createOwnOrg } from '../server/team';
 import { freshDb } from './helpers/db';
-import { DAYS, MENU } from './helpers/own-rooms.js';
+import { day, DAYS, MENU } from './helpers/own-rooms.js';
 
 let db: Db;
 let owner: { orgId: string; userId: string; role: 'owner'; rooms: null };
@@ -71,5 +71,36 @@ describe('whether approved changes got made, on a room where nothing was ever ap
     const c = openingChecks(d, { now: now.getTime(), tasks: [done] }).find((x: { id: string }) => x.id === 'follow');
     expect(c).toMatchObject({ status: 'clear', say: 'Every change you approved has been made.' });
     expect(c.text).toBe('Nothing approved is stuck waiting to be made, and 1 change is confirmed by the data.');
+  });
+});
+
+describe('a usual night and a normal range need earlier days of the same weekday', () => {
+  type Check = { id: string; status: string; say?: string; text: string; needs?: string };
+  const lastNight = (cs: Check[]) => cs.find((c) => c.id === 'last-night')!;
+  const typos = (cs: Check[]) => cs.find((c) => c.id === 'odd-days')!;
+
+  it('two weeks typed in: one earlier Sunday is not “a usual Sunday”, no forecast is not “as planned”, and no day is called normal', async () => {
+    await typeIn();
+    const d = await room();
+    const n = lastNight(openingChecks(d, { now: now.getTime() }));
+    expect(n.text).toMatch(/^Yesterday \(Sun, Nov 29\) did 50 covers\./);
+    expect(`${n.say} ${n.text}`).not.toMatch(/as planned|usual/);
+    expect(n.say).toMatch(/no forecast/);
+    const t = typos(dataChecks(d, { now: now.getTime() }));
+    expect(t.status).toBe('needs');
+    expect(`${t.say} ${t.text}`).not.toMatch(/normal range|looks like a typo/);
+    expect(t.needs).toMatch(new RegExp(`^At least ${LOOP.usualDays + 1} weeks of daily sales`));
+    const a = await ask('What happened last night?');
+    expect(`${a.text} ${a.short}`).not.toMatch(/as planned|a usual Sunday/);
+  });
+
+  it('five weeks typed in: the same lines are said, now from the room’s own weekdays', async () => {
+    /* Mon Oct 26 to Sun Nov 29 2026: four earlier days of every weekday behind the last week. */
+    const start = Date.parse('2026-10-26T00:00:00Z');
+    const five = Array.from({ length: 35 }, (_, i) => day(new Date(start + i * 86_400_000).toISOString().slice(0, 10), 1000));
+    await typeIn(five);
+    const d = await room();
+    expect(lastNight(openingChecks(d, { now: now.getTime() })).text).toMatch(/a usual Sunday/);
+    expect(typos(dataChecks(d, { now: now.getTime() }))).toMatchObject({ status: 'clear', text: 'Every day in the last four weeks that has earlier weeks to compare is in a normal range for its weekday.' });
   });
 });
