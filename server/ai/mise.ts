@@ -71,7 +71,8 @@ async function build(db: Db, v: V, roomId: string, loaded: Loaded, now: Date) {
   const group = deriveGroup(loaded.ds);
   const sample = !!(loaded.org as { sample?: boolean } | undefined)?.sample;
   const [acts, wins, tasks] = await Promise.all([
-    loadActions(db, v.orgId, v.rooms, v.userId),
+    // Saved decisions as this viewer's role reads them (no one-person calls, no people notes, no books); the nightly pass reads as the owner, so it reads them all.
+    loadActions(db, v.orgId, v.rooms, v.userId, v.role),
     sample ? Promise.resolve([]) : db.select().from(testWindows).where(eq(testWindows.orgId, v.orgId)),
     listTasks(db, v.orgId, v.rooms, v.role),
   ]);

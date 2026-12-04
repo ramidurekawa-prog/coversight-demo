@@ -27,6 +27,9 @@ export const SEES_NAMES = (role: string) => can(role, 'staff.names');
 async function pageFor(db: Db, v: V, roomId: unknown): Promise<Page> {
   if (typeof roomId !== 'string' || !roomId) throw new InputError('room is required');
   if (v.rooms && !v.rooms.includes(roomId)) throw new AuthError(403, 'That room is not one of yours.');
+  // Read as stored, for every role, on purpose: the team-level read (how many people of each kind, the team's habits)
+  // is counted from everyone's rows, and a role without names is handed only anonymize(page), which holds no
+  // person's row (staffSummary). The coach is refused for those roles before this is called.
   const loaded = await loadDataset(db, v.orgId, v.rooms);
   if (!loaded?.ds.rooms[roomId]) throw new InputError(`no room '${roomId}' in this group`);
   return staffPage(loaded.ds, roomId);

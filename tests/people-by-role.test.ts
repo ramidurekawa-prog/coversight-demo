@@ -14,7 +14,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { applyInputs } from '../lib/data/apply.js';
 import { leverReport } from '../lib/data/levers.js';
 import { deriveRoom } from '../lib/data/model.js';
-import { MIN_GROUP, reducePeople, teamGroups } from '../lib/data/people.js';
+import { MIN_GROUP, givenOf, reducePeople, talkHeld, teamGroups } from '../lib/data/people.js';
 import { SEED } from '../lib/data/seed.js';
 import { readToastExports } from '../lib/data/toast.js';
 import { can } from '../lib/auth/roles.js';
@@ -22,11 +22,15 @@ import { activity } from '../server/activity';
 import { loadActions, saveAction } from '../server/actions';
 import { agentStatus, ask, runAgents } from '../server/agents/service';
 import { loadMise } from '../server/ai/mise';
-import { loadSous, runSous } from '../server/ai/sous';
+import { followTalks, loadSous, loadTalkFor, roomView, runSous, talkSous } from '../server/ai/sous';
+import { brainRoom, clientsFor, trainingStatus, verifiedFor } from '../server/brain';
 import type { Db } from '../server/db/client';
-import { memberships, users } from '../server/db/schema';
-import { loadForecast } from '../server/forecast';
+import { actions, memberships, notifications, users } from '../server/db/schema';
+import { loadDataset } from '../server/dataset';
+import { loadForecast, loadSeries } from '../server/forecast';
 import { loadLive } from '../server/live';
+import { ownPattern } from '../server/network-layer';
+import { benchmarksRoom, industryRoom, networkRoom, networkStatus } from '../server/network-view';
 import { listNotifications } from '../server/notify';
 import { commitInput, createSampleOrg, loadBase, loadInputs } from '../server/org';
 import { loadDaily } from '../server/page/daily';
@@ -39,7 +43,7 @@ import { loadStaffing } from '../server/page/staffing';
 import { loadToday } from '../server/page/today';
 import { weekSummary } from '../server/page/week';
 import { listWindows } from '../server/proof';
-import { listTasks } from '../server/tasks';
+import { createTask, listTasks } from '../server/tasks';
 import { freshDb } from './helpers/db';
 import { toastFixture } from './helpers/toast-fixture.js';
 
@@ -61,6 +65,8 @@ let roster: string[] = [];
 /** First names the sample's own written cards use for a person (an overtime card, a draft change). */
 let written: string[] = [];
 
+/** By room: the task made from the room's one-person overtime call (it names whose hours to move). */
+const onePerson: Record<string, string> = {};
 const TYPED = ['Zed Quill', 'Mara Voss'];
 const exceptionRows = [
   { employee: 'Zed Quill', role: 'Server', sales: 9000, post_send_voids: 900, comps: 40, discounts: 30, hours: 30, rate: 15 },
@@ -102,6 +108,20 @@ beforeAll(async () => {
   // log (sous.calls, which holds the one-person overtime call), Sous's notices and the crew's proposals.
   await runSous(db, orgId, { fetchImpl: offline });
   expect((await runAgents(db, orgId, { fetchImpl: offline })).ok).toBe(true);
+
+  // What main brought in after the rule (PR 121): the brain reads a room's tasks ("done or not"), so the sample's
+  // overtime call, which names whose hours to move, is a task in each room; and the owner has set a GM bonus share.
+  // (A room with no such call, like Berkeley on its own Toast files here, shows nothing else is lost.)
+  const stored = (await loadDataset(db, orgId))!;
+  for (const roomId of ROOMS) {
+    const c = (deriveRoom(stored.ds, roomId).candidates as Any[]).find((x) => x.who);
+    if (!c) continue;
+    const t = await createTask(db, viewer('owner'), { roomId, approvalId: `agent:${c.id}`, system: 'Anywhere', title: 'x', diff: [] });
+    onePerson[roomId] = t.id;
+  }
+  // Walnut Creek is the sample as it comes, so its call is there; Oakland's team was typed over, so its call may not be.
+  expect(onePerson.walnut).toBeTruthy();
+  await saveAction(db, viewer('owner'), { key: 'brain.bonus', value: { pct: 10, at: NOW.toISOString() }, summary: 'Suggested GM bonus set to 10% of verified savings' });
 
   const { base } = (await loadBase(db, orgId))!;
   const { inputs } = await loadInputs(db, orgId);
@@ -168,6 +188,18 @@ async function replies(v: V): Promise<Record<string, unknown>> {
   await add('state actions', () => loadActions(db, v.orgId, v.rooms, v.userId, v.role));
   await add('page/portfolio', () => portfolioFor(db, v));
   for (const copilot of ['ops', 'labour', 'controls']) await add(`agents/ask ${copilot}`, () => ask(db, v, { agent: copilot, question: 'Who gives away the most, and what does each person earn?' }, offline));
+  // The brain and the network (PR 121), by the function behind each route.
+  await add('network/status', () => networkStatus(db, v));
+  await add('brain/training', () => trainingStatus(db, v));
+  for (const format of ['json', 'csv', 'text']) await add(`brain/verified ${format}`, () => verifiedFor(db, v, { format }));
+  await add('brain/clients', () => clientsFor(db, v.userId));
+  for (const room of ROOMS) {
+    await add(`network ${room}`, () => networkRoom(db, v, room));
+    await add(`network/industry ${room}`, () => industryRoom(db, v, room));
+    await add(`network/benchmarks ${room}`, () => benchmarksRoom(db, v, room));
+    await add(`brain ${room}`, () => brainRoom(db, v, room));
+    await add(`sous/converse ${room} (resume)`, () => loadTalkFor(db, v, room));
+  }
   for (const room of ROOMS) {
     await add(`page/today ${room}`, () => loadToday(db, v, room));
     await add(`page/week ${room}`, () => weekSummary(db, v, room));
@@ -185,6 +217,35 @@ async function replies(v: V): Promise<Record<string, unknown>> {
   return out;
 }
 
+/**
+ * A conversation with Sous in the labor area of every room (POST /api/sous/converse), taken to a plan and said
+ * done, and then everything it leaves behind for that person: the saved thread (GET, and `sous.thread` in the
+ * saved decisions), the call it logged, the tap, the brain's read of the room and Sous's own read with the open
+ * conversation in it. For someone who is given people it is the overtime call, which says whose hours to move.
+ */
+async function talks(v: V): Promise<Record<string, unknown>> {
+  const out: Record<string, unknown> = {};
+  for (const room of ROOMS) {
+    const say = async (body: Record<string, unknown>) => { try { return (await talkSous(db, v, { roomId: room, page: 'labour', ...body }, { fetchImpl: offline, now: NOW })) as Any; } catch (e) { return { [REFUSED]: (e as Error).message || 'refused', turn: {} } as Any; } };
+    let t = await say({ text: 'How can I save on labor?' });
+    const turns = [t];
+    for (let i = 0; i < 8 && !t[REFUSED]; i++) {
+      if (t.turn.stage === 'options') t = await say({ pick: (t.turn.options.find((o: Any) => o.id === 'ot') ?? t.turn.options[0]).id });
+      else if (t.turn.ask) t = await say({ answer: t.turn.ask.answers[0].id });
+      else break;
+      turns.push(t);
+    }
+    out[`sous/converse ${room} turns`] = turns;
+    out[`sous/converse ${room} picked up`] = await say({ resume: true });
+    out[`sous/converse ${room} saved`] = await loadTalkFor(db, v, room);
+    out[`brain ${room}`] = await brainRoom(db, v, room);
+    out[`sous ${room} labour`] = await loadSous(db, v, room, { fetchImpl: offline, page: 'labour' });
+  }
+  out['state actions'] = await loadActions(db, v.orgId, v.rooms, v.userId, v.role);
+  out.notifications = await listNotifications(db, v);
+  return out;
+}
+
 const derived = (state: Any) => { const ds = applyInputs(state.base, state.inputs); return Object.fromEntries(ROOMS.map((id) => [id, deriveRoom(ds, id) as Any])); };
 /** What a room adds up to: the figures that must be the same whoever is looking. */
 const totals = (d: Any) => ({
@@ -197,6 +258,7 @@ const totals = (d: Any) => ({
 describe('per-person data by role', () => {
   let state: Record<Role, Any>;
   let all: Record<Role, Record<string, unknown>>;
+  let said: Record<Role, Record<string, unknown>>;
 
   beforeAll(async () => {
     state = {} as Record<Role, Any>;
@@ -205,7 +267,10 @@ describe('per-person data by role', () => {
       all[role] = await replies(viewer(role));
       state[role] = all[role].state;
     }
-  }, 600_000);
+    // Conversations write (a thread, a call, a tap), so they run after every reply above was read on the same data.
+    said = {} as Record<Role, Record<string, unknown>>;
+    for (const role of ['owner', 'admin', 'regional', 'gm', 'floor', 'accountant'] as Role[]) said[role] = await talks(viewer(role));
+  }, 900_000);
 
   it('schedule names are a permission of their own: managers and the floor manager, never the accountant', () => {
     expect(['owner', 'admin', 'regional', 'gm', 'floor', 'accountant'].filter((r) => can(r, 'schedule.names'))).toEqual(['owner', 'admin', 'regional', 'gm', 'floor']);
@@ -220,12 +285,12 @@ describe('per-person data by role', () => {
   });
 
   it('an accountant gets no person’s name in any reply', () => {
-    const found = Object.entries(all.accountant).flatMap(([k, r]) => leaks(r, { schedule: false }).map((l) => `${k} ${l}`));
+    const found = Object.entries({ ...all.accountant, ...Object.fromEntries(Object.entries(said.accountant).map(([k, r]) => [`after talking: ${k}`, r])) }).flatMap(([k, r]) => leaks(r, { schedule: false }).map((l) => `${k} ${l}`));
     expect(found).toEqual([]);
   });
 
   it('a floor manager gets names on schedule rows only, never next to sales, voids, comps or a ranking', () => {
-    const found = Object.entries(all.floor).flatMap(([k, r]) => leaks(r, { schedule: true }).map((l) => `${k} ${l}`));
+    const found = Object.entries({ ...all.floor, ...Object.fromEntries(Object.entries(said.floor).map(([k, r]) => [`after talking: ${k}`, r])) }).flatMap(([k, r]) => leaks(r, { schedule: true }).map((l) => `${k} ${l}`));
     expect(found).toEqual([]);
     // The schedule they type and run still says who is on.
     expect(state.floor.inputs.oakland.shifts.rows.map((r: Any) => r.name).sort()).toEqual(shiftRows().map((r) => r.name).sort());
@@ -344,6 +409,136 @@ describe('per-person data by role', () => {
     }
   });
 
+  it('the brain, the network and a conversation (PR 121) are given by role: no person for a floor manager or an accountant', async () => {
+    const ALL = ['owner', 'admin', 'regional', 'gm', 'floor', 'accountant'] as Role[];
+    const refused = (role: Role, k: string) => ((all[role][k] as Any)?.[REFUSED] as string | undefined) ?? null;
+    // Who each route is for. Every member reads a room's brain, the network for a room and their own conversation.
+    for (const role of ALL) {
+      for (const room of ROOMS) for (const k of [`brain ${room}`, `network ${room}`, `network/industry ${room}`, `network/benchmarks ${room}`, `sous/converse ${room} (resume)`]) expect(refused(role, k), `${role} ${k}`).toBeNull();
+      expect(!refused(role, 'network/status'), `${role} network/status`).toBe(can(role, 'group.manage'));
+      expect(!refused(role, 'brain/training'), `${role} brain/training`).toBe(can(role, 'group.manage'));
+      for (const f of ['json', 'csv', 'text']) expect(!refused(role, `brain/verified ${f}`), `${role} verified ${f}`).toBe(can(role, 'books.view'));
+      expect(refused(role, 'brain/clients'), role).toBeNull();
+      // Nobody's conversation was refused, and each got to a plan and was said done in every room.
+      for (const room of ROOMS) {
+        const turns = said[role][`sous/converse ${room} turns`] as Any[];
+        expect(turns.filter((t) => t[REFUSED]).map((t) => t[REFUSED]), `${role} ${room}`).toEqual([]);
+        expect(turns.at(-1).turn.stage, `${role} ${room}`).toBe('follow');
+        expect((said[role][`sous/converse ${room} saved`] as Any).thread?.area, `${role} ${room}`).toBe('labor');
+      }
+    }
+    // The walk sees what it guards: for someone who is given people, the brain's "done or not" rows carry the overtime
+    // task that names whose hours to move, and the labor conversation is that call, by name, with hours next to it.
+    for (const role of ['owner', 'admin', 'regional', 'gm'] as Role[]) {
+      for (const room of ROOMS) {
+        expect(JSON.stringify(all[role][`brain ${room}`]), `${role} ${room}`).toBe(JSON.stringify(all.owner[`brain ${room}`]));
+        if (!onePerson[room]) continue;
+        expect(leaks((all[role][`brain ${room}`] as Any).evidence.rows, { schedule: false }).length, `${role} brain ${room}`).toBeGreaterThan(0);
+        expect(leaks(said[role][`sous/converse ${room} turns`], { schedule: false }).length, `${role} talk ${room}`).toBeGreaterThan(0);
+        expect(leaks(said[role][`sous/converse ${room} saved`], { schedule: false }).length, `${role} saved ${room}`).toBeGreaterThan(0);
+      }
+      expect(leaks((said[role]['state actions'] as Any)['@me']['sous.thread'], { schedule: false }).length, role).toBeGreaterThan(0);
+    }
+    for (const role of ['floor', 'accountant'] as Role[]) {
+      for (const room of ROOMS) {
+        const mine = all[role][`brain ${room}`] as Any, full = all.owner[`brain ${room}`] as Any;
+        // "Done or not" loses the one-person task and nothing else; what the room is and can do is the owner's.
+        expect(mine.evidence.rows.length, `${role} ${room}`).toBe(full.evidence.rows.length - (onePerson[room] ? 1 : 0));
+        expect(mine.evidence.rows.some((r: Any) => r.id === onePerson[room]), `${role} ${room}`).toBe(false);
+        for (const row of mine.evidence.rows) expect(full.evidence.rows).toContainEqual(row);
+        expect(mine.format).toEqual(full.format);
+        // The calls this kind of place can make: the owner's, less the one made from each person's comps and voids.
+        expect(mine.formatCalls).toEqual(full.formatCalls.filter((c: Any) => !/:comps-by-/.test(c.id)));
+        expect(mine.formatCalls.length).toBe(full.formatCalls.length - 1);
+        expect(mine.switchback).toEqual(full.switchback);
+        // The network's reply is about the room as a whole, so it does not change with the role.
+        for (const k of [`network ${room}`, `network/industry ${room}`, `network/benchmarks ${room}`]) expect(JSON.stringify(all[role][k]), `${role} ${k}`).toBe(JSON.stringify(all.owner[k]));
+        // Their conversation is a labor call about the room's hours, with a stake, never the overtime person's.
+        const turns = said[role][`sous/converse ${room} turns`] as Any[];
+        expect(turns.some((t) => t.turn.stage === 'options' && t.turn.options.length > 0), `${role} ${room}`).toBe(true);
+        expect(turns.flatMap((t) => t.turn.options ?? []).some((o: Any) => o.id === 'ot'), `${role} ${room}`).toBe(false);
+      }
+      // The call a manager's conversation logged (it names the person) is held back; their own taps and thread are there.
+      const acts = said[role]['state actions'] as Any;
+      const ownerActs = said.owner['state actions'] as Any;
+      // What the managers' conversations logged: the calls in the log now that were not there before anyone talked.
+      const ownerLogged = Object.fromEntries(ROOMS.map((room) => [room, ((ownerActs[room]?.['sous.calls'] ?? []) as Any[]).map((c) => c.id).filter((id) => !(((all.owner['state actions'] as Any)[room]?.['sous.calls'] ?? []) as Any[]).some((c) => c.id === id))]));
+      for (const room of ROOMS) {
+        expect(acts['@me']['sous.thread'][room].given, `${role} ${room}`).toBe(givenOf(role));
+        if (!onePerson[room]) continue;
+        const held = (ownerActs[room]['sous.calls'] as Any[]).filter((c) => !(acts[room]['sous.calls'] as Any[]).some((x) => x.id === c.id));
+        expect(held.some((c) => (ownerLogged[room] ?? []).includes(c.id)), `${role} ${room}`).toBe(true);
+      }
+    }
+    // The room's rhythm that is compared and pooled is the same worked out from the room with or without its people.
+    const [whole, reduced] = await Promise.all([loadDataset(db, orgId), loadDataset(db, orgId, null, 'accountant')]);
+    for (const room of ROOMS) {
+      const series = await loadSeries(db, orgId, room, whole!.ds.rooms[room], NOW);
+      expect(ownPattern(deriveRoom(reduced!.ds, room), series, day(0)), room).toEqual(ownPattern(deriveRoom(whole!.ds, room), series, day(0)));
+    }
+  }, 120_000);
+
+  it('the suggested GM bonus is one person’s pay: the owner and an admin read it, the accountant does not', () => {
+    for (const role of ['owner', 'admin'] as Role[]) {
+      expect((all[role]['brain/verified json'] as Any).body.bonus, role).toMatchObject({ pct: 10 });
+      expect((all[role]['state actions'] as Any)['']['brain.bonus'], role).toMatchObject({ pct: 10 });
+    }
+    // The accountant keeps the verified record itself, to the cent, and gets neither the share nor the dollars.
+    const books = all.accountant['brain/verified json'] as Any;
+    expect(books.body.record).toEqual((all.owner['brain/verified json'] as Any).body.record);
+    expect(books.body.bonus).toBeNull();
+    for (const f of ['csv', 'text']) expect(all.accountant[`brain/verified ${f}`]).toEqual(all.owner[`brain/verified ${f}`]);
+    for (const role of ['regional', 'gm', 'floor', 'accountant'] as Role[]) {
+      expect((all[role]['state actions'] as Any)['']?.['brain.bonus'], role).toBeUndefined();
+      expect(JSON.stringify(all[role])).not.toMatch(/"bonus(Cents)?":\s*[{\d]/);
+    }
+  });
+
+  it('a conversation written when a role was given more is not read back after the role is given less', async () => {
+    // The GM's Walnut Creek conversation is the overtime call, by name. The GM is made a floor manager.
+    const gm = viewer('gm');
+    const stored = async () => (await db.select().from(actions).where(eq(actions.key, 'sous.thread'))).filter((r) => r.roomId === `user:${gm.userId}`).at(-1)!.value as Any;
+    expect((await stored()).walnut.given).toBe('people');
+    expect(leaks((await stored()).walnut.thread, { schedule: false }).length).toBeGreaterThan(0);
+    const now = { ...gm, role: 'floor' as Role };
+    expect(talkHeld((await stored()).walnut, 'floor', null)).toBe(true);
+    const back = await loadTalkFor(db, now, 'walnut');
+    expect(back).toMatchObject({ thread: null, last: null, open: null });
+    const acts = await loadActions(db, orgId, now.rooms, now.userId, 'floor');
+    expect((acts['@me']!['sous.thread'] as Any).walnut.thread).toBeNull();
+    expect(leaks([back, acts, await loadSous(db, now, 'walnut', { fetchImpl: offline, page: 'labour' }), await talkSous(db, now, { roomId: 'walnut', page: 'labour', resume: true }, { fetchImpl: offline, now: NOW })], { schedule: true })).toEqual([]);
+    // Nothing was deleted by reading: the stored thread is still theirs if the role is given back, and a GM reads it.
+    expect((await stored()).walnut.thread).not.toBeNull();
+    expect((await loadTalkFor(db, gm, 'walnut')).thread).not.toBeNull();
+    // A thread saved before conversations carried `given` is read by its words: held when it names someone, or when that cannot be told.
+    const { given: _g, ...old } = (await stored()).walnut;
+    void _g;
+    expect(talkHeld(old, 'floor', roster)).toBe(true);
+    expect(talkHeld(old, 'floor', null)).toBe(true);
+    expect(talkHeld({ ...old, thread: { v: 1, area: 'labor', turns: [{ by: 'sous', text: 'Move spare hours to Friday dinner.' }] }, reword: undefined }, 'floor', roster)).toBe(false);
+    expect(talkHeld(old, 'gm', roster)).toBe(false);
+    // The nightly follow-up writes to one person, so it reads the room as that person's role is given it, and
+    // never follows up a thread held back from them.
+    const asked: string[] = [];
+    const whole = (await loadDataset(db, orgId))!;
+    const d = deriveRoom(whole.ds, 'walnut') as Any;
+    const view = roomView('walnut', d, [], (role) => loadDataset(db, orgId, null, role));
+    await db.update(memberships).set({ role: 'floor' }).where(eq(memberships.userId, gm.userId));
+    const before = (await db.select().from(notifications)).length;
+    await followTalks(db, orgId, 'walnut', (role) => { asked.push(role); return view(role); });
+    await db.update(memberships).set({ role: 'gm' }).where(eq(memberships.userId, gm.userId));
+    // Six people have a Walnut Creek thread. The former GM's is held back, so five are followed up, each as their role.
+    expect(asked.sort()).toEqual(['accountant', 'admin', 'floor', 'owner', 'regional']);
+    expect((await view('owner'))!.d).toBe(d);
+    for (const role of ['floor', 'accountant'] as Role[]) {
+      const seen = (await view(role))!;
+      expect((seen.d as Any).staff.hidden, role).toBe(true);
+      expect(leaks([(seen.d as Any).room.staff, seen.facts], { schedule: role === 'floor' }), role).toEqual([]);
+    }
+    expect(leaks((await view('owner'))!.facts, { schedule: false }).length).toBeGreaterThan(0);
+    expect(leaks((await db.select().from(notifications)).slice(before), { schedule: false })).toEqual([]);
+  }, 120_000);
+
   it('pages a floor manager uses still build from the reduced dataset', () => {
     for (const role of ['floor', 'accountant'] as Role[]) {
       const keys = Object.keys(all[role]).filter((k) => /^(page\/(today|week|staffing|service|meeting|daily|portfolio)|sous|mise|forecast)/.test(k) && !(all.owner[k] as Any)?.[REFUSED]);
@@ -416,6 +611,43 @@ describe('a role cannot write a list it is given without its people', () => {
     await expect(saveAction(db, viewer('accountant'), { roomId: 'walnut', key: 'sous.calls', value: [], summary: '' })).rejects.toMatchObject({ status: 403 });
     expect(await log()).toEqual(stored);
   }, 60_000);
+
+  it('a conversation logs a call only for a role that may write the call log, and onto the stored log', async () => {
+    const log = async () => ((await loadActions(db, orgId)).oakland!['sous.calls'] ?? []) as Any[];
+    // The Oakland purchasing conversation, to a picked plan: that choice is a call in the casebook.
+    const pick = async (v: V) => {
+      const say = (body: Record<string, unknown>) => talkSous(db, v, { roomId: 'oakland', page: 'purchasing', ...body }, { fetchImpl: offline, now: NOW }) as Promise<Any>;
+      await say({ reset: true });
+      let t = await say({ text: 'How can I save money on purchasing?' });
+      for (let i = 0; i < 8 && t.turn.stage !== 'plan'; i++) t = await say(t.turn.stage === 'options' ? { pick: t.turn.options[0].id } : { answer: t.turn.ask.answers[0].id });
+      expect(t.turn.stage, v.role).toBe('plan');
+      return t;
+    };
+    const before = await log();
+    // The accountant writes the books and nothing else in a room: talking logs no call (as /api/actions refuses it).
+    await pick(viewer('accountant'));
+    expect(await log()).toEqual(before);
+    // A floor manager's choice is logged onto the stored log: the one-person calls held back from them stay in it.
+    const seen = ((await loadActions(db, orgId, ROOMS, 'u4', 'floor')).oakland!['sous.calls'] ?? []) as Any[];
+    const held = before.filter((c) => !seen.some((x) => x.id === c.id));
+    await pick(viewer('floor'));
+    const after = await log();
+    expect(after.length).toBe(before.length + 1);
+    for (const c of before) expect(after).toContainEqual(c);
+    for (const c of held) expect(after).toContainEqual(c);
+    await db.insert(actions).values({ orgId, roomId: 'oakland', key: 'sous.calls', value: before, summary: '', userId: null });
+  }, 120_000);
+
+  it('no reply is built from a viewer’s rooms without their role, outside the places that say why', async () => {
+    const { readFileSync, readdirSync } = await import('node:fs');
+    const files = (dir: string): string[] => readdirSync(new URL(`../${dir}`, import.meta.url), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(`${dir}/${e.name}`) : /\.tsx?$/.test(e.name) ? [`${dir}/${e.name}`] : []));
+    // A read scoped to the viewer's rooms that does not pass their role holds every person's rows.
+    const bare = /loadDataset\(db, v\.orgId, v\.rooms\)/g;
+    const found = [...files('app/api'), ...files('server')].flatMap((f) => (readFileSync(new URL(`../${f}`, import.meta.url), 'utf8').match(bare) ?? []).map(() => f));
+    // server/actions.ts: three guards on a save (earned autonomy, a planned test's first day), which return no data.
+    // server/page/staff.ts: the team read, handed to a role without names only through anonymize().
+    expect(found.sort()).toEqual(['server/actions.ts', 'server/actions.ts', 'server/actions.ts', 'server/page/staff.ts']);
+  });
 
   it('a Toast summary handed back without its people is refused, and the stored one keeps them', async () => {
     const seen = ((await scopedInputs(db, viewer('floor'))).inputs as Any).berkeley.toast.rows;

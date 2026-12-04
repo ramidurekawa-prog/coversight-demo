@@ -19,17 +19,18 @@ import { QUOTE_KEEP, cleanQuoteRows, compareQuote, quoteRowsFrom } from '../../l
 import { localDay } from '../../lib/data/page/today.js';
 import { recordCalls } from '../../lib/ai/casebook.js';
 import { peopleView, type Call, type PeopleView } from '../people-view';
+import { givenOf, peopleOf, talkSeen } from '../../lib/data/people.js';
 import { brainRank } from '../../lib/ai/brain.js';
 import { roomMoves } from '../../lib/ai/room-moves.js';
 import { deriveGroup, deriveRoom } from '../../lib/data/model.js';
 import { CV_PAGES } from '../../lib/pages.js';
-import { ACTION_KEYS, ME, loadActions, saveAction } from '../actions';
+import { ACTION_KEYS, ME, loadActions, permissionFor, saveAction } from '../actions';
 import { loadDataset } from '../dataset';
 import type { Db } from '../db/client';
 import { actions, auditLog, meetingActions, memberships, orgs, snapshots, testWindows } from '../db/schema';
 import { draftEmail, notify } from '../notify';
 import { InputError } from '../org';
-import type { Viewer } from '../session';
+import { can, type Viewer } from '../session';
 import { listTasks } from '../tasks';
 import { loadSeries } from '../forecast';
 import { covercastFor } from '../page/service';
@@ -38,7 +39,7 @@ import { aiAllowance, aiConfigured, askClaude } from './claude';
 
 type V = Pick<Viewer, 'orgId' | 'role' | 'rooms'> & { userId: string | null };
 /** One room's entry in the person's 'sous.thread' (server/actions.ts). */
-type TalkEntry = { thread: Record<string, unknown> | null; quotes?: { vendor: string; at: string; rows: { item: string; unit: string; price: number; vendor: string }[] }[]; at: string; reword?: { hash: string; reply: { say: string; detail: string; ask: string } } };
+type TalkEntry = { /** What the person's role was given of the room's people when the thread was written (lib/data/people.js givenOf). */ given?: 'people' | 'schedule' | 'none'; thread: Record<string, unknown> | null; quotes?: { vendor: string; at: string; rows: { item: string; unit: string; price: number; vendor: string }[] }[]; at: string; reword?: { hash: string; reply: { say: string; detail: string; ask: string } } };
 type Fact = { id: string; topic: string; text: string; claim?: string; go?: string; label: string };
 type Line = { id: string; icon: string; label: string; text: string; claim: string | null; go?: string };
 type Brief = { room: string; role: string; headline: string; lines: Line[]; action: { title: string; why: string; value: string | null; claim: string | null; go: string; cta: string } | null; noticed: { id: string; topic: string; tone: string; icon: string; title: string; text: string; claim: string; go: string }[] };
@@ -98,7 +99,8 @@ async function context(db: Db, v: V, roomRaw: unknown, now: Date) {
   const d = deriveRoom(loaded.ds, roomId);
   const raw = loaded.ds.rooms[roomId] as { fromToast?: unknown; tz?: string };
   const [acts, wins, tasks, meeting, series] = await Promise.all([
-    loadActions(db, v.orgId, v.rooms, v.userId),
+    // Saved decisions as this role reads them: the call log without its one-person calls, no people notes, no books.
+    loadActions(db, v.orgId, v.rooms, v.userId, v.role),
     db.select({ roomId: testWindows.roomId, lever: testWindows.lever, title: testWindows.title, status: testWindows.status }).from(testWindows).where(and(eq(testWindows.orgId, v.orgId), eq(testWindows.roomId, roomId))),
     listTasks(db, v.orgId, v.rooms, v.role),
     db.select({ id: meetingActions.id, title: meetingActions.title, owner: meetingActions.owner, due: meetingActions.due, status: meetingActions.status }).from(meetingActions)
@@ -282,7 +284,7 @@ export async function runSous(db: Db, orgId: string, { fetchImpl, now = new Date
     }
     // Conversations whose plan is done: the data read again, and the person told when there is news. Never a sample group.
     const notes = (saved['sous.notes'] ?? []) as unknown[];
-    const talked = (loaded.org as { sample?: boolean }).sample ? 0 : await followTalks(db, orgId, roomId, d, { facts: sousFacts(d, { noticed: sousNoticed(d), notes }) as Fact[], notes });
+    const talked = (loaded.org as { sample?: boolean }).sample ? 0 : await followTalks(db, orgId, roomId, roomView(roomId, d, notes, (role) => loadDataset(db, orgId, null, role)));
     let briefs = 0;
     if (aiConfigured()) {
       for (const role of ['owner', 'gm'] as const) {
@@ -296,6 +298,29 @@ export async function runSous(db: Db, orgId: string, { fetchImpl, now = new Date
 }
 
 /* ------------------------------------------------------------------ conversations (docs/CONVERSATIONS.md) */
+
+type Loaded = NonNullable<Awaited<ReturnType<typeof loadDataset>>>;
+/**
+ * One room and its records as a role is given them, for a note that goes to one person (followTalks). A role
+ * that is given people reads the room the job already derived; any other reads the dataset without people
+ * (`reduced(role)`: loadDataset with the role), derived once per kind of role and only when such a person
+ * has a conversation to follow up.
+ */
+export function roomView(roomId: string, d: unknown, notes: unknown[], reduced: (role: string) => Promise<Loaded | null>) {
+  const facts = (room: unknown) => sousFacts(room, { noticed: sousNoticed(room), notes }) as Fact[];
+  const by = new Map<string, Promise<{ d: unknown; facts: Fact[]; notes: unknown[] } | null>>();
+  return (role: string) => {
+    const kind = givenOf(role) as string;
+    if (!by.has(kind)) {
+      by.set(kind, kind === 'people' ? Promise.resolve({ d, facts: facts(d), notes }) : reduced(role).then((seen) => {
+        if (!seen?.ds.rooms[roomId]) return null;
+        const mine = deriveRoom(seen.ds, roomId);
+        return { d: mine, facts: facts(mine), notes };
+      }));
+    }
+    return by.get(kind)!;
+  };
+}
 
 const talkBody = z.object({
   page: z.string().max(40).optional(),
@@ -323,6 +348,17 @@ async function loadTalk(db: Db, orgId: string, userId: string): Promise<Record<s
     .where(and(eq(actions.orgId, orgId), eq(actions.roomId, `user:${userId}`), eq(actions.key, 'sous.thread'))).orderBy(desc(actions.at), desc(actions.id)).limit(1);
   const v = row?.value;
   return v && typeof v === 'object' ? (v as Record<string, TalkEntry>) : {};
+}
+
+/**
+ * One room's saved conversation as this person may read it now (lib/data/people.js talkHeld): a thread written
+ * when their role was given more of the room's people than it is now is held back, with its re-wording. The
+ * room's names are read (the dataset as stored, no figure worked out) only for an entry saved before `given`.
+ */
+async function talkEntry(db: Db, v: Pick<V, 'orgId' | 'role'>, roomId: string, entry: TalkEntry | undefined): Promise<TalkEntry | undefined> {
+  if (!entry || can(v.role, 'staff.names')) return entry;
+  const room = entry.given || !(entry.thread || entry.reword) ? null : (await loadDataset(db, v.orgId))?.ds.rooms[roomId];
+  return talkSeen(entry, v.role, room ? peopleOf(room) : null) as TalkEntry;
 }
 
 /**
@@ -427,7 +463,7 @@ export async function talkSous(db: Db, v: V, raw: unknown, { fetchImpl, now = ne
   const c = await context(db, v, p.data.roomId, now);
   const page = pageId(p.data.page);
   const all = await loadTalk(db, v.orgId, me.userId);
-  const entry: TalkEntry = all[c.roomId] ?? { thread: null, at: now.toISOString() };
+  const entry: TalkEntry = (await talkEntry(db, v, c.roomId, all[c.roomId])) ?? { thread: null, at: now.toISOString() };
   let thread = p.data.reset ? null : (readThread(entry.thread) as Record<string, unknown> | null);
   let quotes = entry.quotes ?? [];
   const notes = (c.saved['sous.notes'] ?? []) as { id: string; text: string; at: string }[];
@@ -503,9 +539,17 @@ export async function talkSous(db: Db, v: V, raw: unknown, { fetchImpl, now = ne
     if (log.learn) {
       const acts = ((c.saved['sous.learn'] ?? []) as { topic: string; id: string; at: string }[]);
       await saveAction(db, v as Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>, { roomId: c.roomId, key: 'sous.learn', value: [{ ...log.learn, at: now.toISOString() }, ...acts].slice(0, 100), summary: `Sous: chose ${log.move.title}` });
-      const calls = (c.saved['sous.calls'] ?? []) as unknown[];
-      const next = recordCalls(calls, [log.move], now.getTime());
-      if (next !== calls) await db.insert(actions).values({ orgId: v.orgId, roomId: c.roomId, key: 'sous.calls', value: next, summary: 'Logged a conversation call', userId: null });
+      // The casebook's call log is written here directly, so the rule for the key is asked here: a role that may not
+      // write it on /api/actions (the accountant, who writes the books and nothing else in a room) logs no call by
+      // talking. The log added to is the stored one, read now, never a copy a role was given without its one-person
+      // calls (the conversation reads that copy), so a choice made by a floor manager never drops a call held back from them.
+      const needs = permissionFor('sous.calls');
+      if (!needs || can(v.role, needs)) {
+        const [row] = await db.select({ value: actions.value }).from(actions).where(and(eq(actions.orgId, v.orgId), eq(actions.roomId, c.roomId), eq(actions.key, 'sous.calls'))).orderBy(desc(actions.at), desc(actions.id)).limit(1);
+        const calls = (Array.isArray(row?.value) ? row!.value : []) as unknown[];
+        const next = recordCalls(calls, [log.move], now.getTime());
+        if (next !== calls) await db.insert(actions).values({ orgId: v.orgId, roomId: c.roomId, key: 'sous.calls', value: next, summary: 'Logged a conversation call', userId: null });
+      }
     }
   }
   // A picked plan's email is saved to the person's drafts once, here, when it is picked: never again on a re-show or a resume.
@@ -514,7 +558,8 @@ export async function talkSous(db: Db, v: V, raw: unknown, { fetchImpl, now = ne
     const row = await draftEmail(db, me, { kind: turn.area === 'purchasing' ? 'vendor' : 'gm-note', subject: String(act.subject).slice(0, 200), body: String(act.body).slice(0, 5000) }, now).catch(() => null);
     if (row) { thread = { ...thread, chosen: { ...(thread.chosen as Record<string, unknown>), draft: 'saved' } }; turn = { ...turn, draftSaved: true }; }
   } else if (turn.stage === 'plan' && (thread?.chosen as { draft?: string } | undefined)?.draft) turn = { ...turn, draftSaved: true };
-  await saveTalk(db, me, { ...all, [c.roomId]: { thread, ...(quotes.length ? { quotes } : {}), ...(reword ? { reword } : {}), at: now.toISOString() } }, now);
+  // Saved with what this role is given of the room's people now, so a role given less later does not read it back.
+  await saveTalk(db, me, { ...all, [c.roomId]: { thread, ...(quotes.length ? { quotes } : {}), ...(reword ? { reword } : {}), given: givenOf(v.role) as TalkEntry['given'], at: now.toISOString() } }, now);
   // Only that a turn happened, in which area and stage: never what was typed.
   await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'sous.turn', detail: { roomId: c.roomId, role: c.role, area: turn.area, stage: turn.stage, engine } });
   const { answer: _a, ...shown } = turn;
@@ -535,12 +580,14 @@ function quoteSummary(d: unknown, quotes: TalkEntry['quotes'] = []) {
  */
 export async function loadTalkFor(db: Db, v: V, roomRaw: unknown) {
   if (!v.userId) throw new InputError('A conversation needs a signed-in person.');
-  const loaded = await loadDataset(db, v.orgId, v.rooms);
+  // The room as this person's role is given it, as the conversation itself reads it (context): the quotes are
+  // matched against the room's invoices, never against a dataset that holds people a role is not given.
+  const loaded = await loadDataset(db, v.orgId, v.rooms, v.role);
   if (!loaded) throw new InputError('Organization not found.');
   const ids = Object.keys(loaded.ds.rooms);
   const roomId = typeof roomRaw === 'string' && roomRaw ? roomRaw : ids[0];
   if (!roomId || !ids.includes(roomId)) throw new InputError('That room is not one of yours.');
-  const entry = (await loadTalk(db, v.orgId, v.userId))[roomId];
+  const entry = await talkEntry(db, v, roomId, (await loadTalk(db, v.orgId, v.userId))[roomId]);
   const thread = readThread(entry?.thread ?? null);
   const d = deriveRoom(loaded.ds, roomId);
   const last = thread ? [...(thread.turns as { by: string }[])].reverse().find((t) => t.by === 'sous') ?? null : null;
@@ -552,18 +599,24 @@ export async function loadTalkFor(db: Db, v: V, roomRaw: unknown) {
  * (they said so), read the data again and tell them when there is news (it
  * worked, it got worse, a quote reopened the choices). Once per thread and
  * result. Never for a sample group, so a sample guest is never emailed.
+ * `view(role)`: the room and its records as that role is given them (runSous roomView).
  */
-async function followTalks(db: Db, orgId: string, roomId: string, d: unknown, ctx: { facts: Fact[]; notes: unknown[] }) {
+export async function followTalks(db: Db, orgId: string, roomId: string, view: (role: string) => Promise<{ d: unknown; facts: Fact[]; notes: unknown[] } | null>) {
   const rows = await db.selectDistinctOn([actions.roomId], { roomId: actions.roomId, value: actions.value }).from(actions)
     .where(and(eq(actions.orgId, orgId), eq(actions.key, 'sous.thread'), like(actions.roomId, 'user:%'))).orderBy(actions.roomId, desc(actions.at), desc(actions.id));
   let told = 0;
   for (const r of rows) {
     const userId = r.roomId.slice(5);
-    const entry = (r.value as Record<string, TalkEntry> | null)?.[roomId];
-    if (!entry?.thread) continue;
+    const stored = (r.value as Record<string, TalkEntry> | null)?.[roomId];
+    if (!stored?.thread) continue;
     const [m] = await db.select({ role: memberships.role, rooms: memberships.rooms }).from(memberships).where(and(eq(memberships.orgId, orgId), eq(memberships.userId, userId)));
     if (!m || (m.rooms && !m.rooms.includes(roomId))) continue;
-    const news = talkFollowUp(d, entry.thread, { facts: ctx.facts, notes: ctx.notes, quotes: (entry.quotes ?? []).map((q) => ({ vendor: q.vendor, rows: q.rows })), role: m.role }) as { area: string; name: string; status: string; say: string } | null;
+    // The note goes to one person, so it is written as that person's role reads the room: from the dataset
+    // without people for a role that is not given them, and never from a thread written when they were given more.
+    const entry = await talkEntry(db, { orgId, role: m.role }, roomId, stored);
+    const ctx = entry?.thread ? await view(m.role) : null;
+    if (!entry?.thread || !ctx) continue;
+    const news = talkFollowUp(ctx.d, entry.thread, { facts: ctx.facts, notes: ctx.notes, quotes: (entry.quotes ?? []).map((q) => ({ vendor: q.vendor, rows: q.rows })), role: m.role }) as { area: string; name: string; status: string; say: string } | null;
     if (!news) continue;
     const t = entry.thread as { id?: string };
     const row = await notify(db, { orgId, roomId, userId, kind: 'sous.talk', severity: news.status === 'worse' ? 'warn' : 'info', title: `Sous on ${news.name}: ${news.status === 'worked' ? 'it worked' : news.status === 'worse' ? 'it got worse' : 'something new'}`, body: news.say, link: `/${(consultantFor(news.area) as { page: string } | null)?.page ?? 'today'}`, dedupe: `talk:${userId}:${roomId}:${t.id ?? ''}:${news.status}` });

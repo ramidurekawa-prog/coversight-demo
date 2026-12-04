@@ -22,14 +22,14 @@ import { CAUSES as TRENDS_CAUSES, NOTE_KEY_RE as TRENDS_NOTE_KEY } from '../lib/
 import { CALLS_MAX, casebook, LEVELS } from '../lib/ai/casebook.js';
 import { FORMATS } from '../lib/ai/record.js';
 import { SIGNAL_ACTS, SIGNALS_MAX, URGENT_SOURCES } from '../lib/ai/signals.js';
-import { GM_BONUS } from '../lib/data/gm-bonus.js';
+import { BONUS_READERS, GM_BONUS } from '../lib/data/gm-bonus.js';
 import { THREAD_MAX, TALK_ROOMS } from '../lib/ai/converse.js';
 import { QUOTE_KEEP, QUOTE_LIMITS } from '../lib/data/purchasing-scan.js';
 import { LEVER_METRIC, dataEnd } from '../lib/data/readers.js';
 import { MAX_WEEKS, MIN_WEEKS } from '../lib/data/switchback.js';
 import { deriveRoom } from '../lib/data/model.js';
 import { MANUAL_MAX, validateEntry } from '../lib/data/industry/manual.js';
-import { callAbout, peopleOf } from '../lib/data/people.js';
+import { callAbout, peopleOf, talkSeen } from '../lib/data/people.js';
 import { loadDataset } from './dataset';
 import { peopleView, type Call } from './people-view';
 import { testWindows } from './db/schema';
@@ -148,6 +148,8 @@ export const ACTION_KEYS = {
         rows: z.array(z.object({ item: z.string().min(1).max(QUOTE_LIMITS.item), unit: z.string().max(QUOTE_LIMITS.unit), price: z.number().positive().max(QUOTE_LIMITS.price), vendor: z.string().max(QUOTE_LIMITS.vendor) })).min(1).max(QUOTE_KEEP),
       })).max(2).optional(),
       reword: z.object({ hash: z.string().max(80), reply: z.object({ say: z.string().max(600), detail: z.string().max(2400), ask: z.string().max(400) }) }).optional(),
+      /** What the person's role was given of the room's people when this thread was written (lib/data/people.js givenOf): a role given less since does not read it back (talkHeld). */
+      given: z.enum(['people', 'schedule', 'none']).optional(),
       at: isoDate,
     })).refine((r) => Object.keys(r).length <= TALK_ROOMS, 'too many rooms'),
   },
@@ -171,9 +173,11 @@ export const ACTION_KEYS = {
   'brain.format': { scope: 'room', class: 'policy', writers: POLICY_WRITERS, schema: z.object({ format: z.enum(Object.keys(FORMATS) as [string, ...string[]]), at: when }) },
   /**
    * The share of a month's verified savings the owner suggests as the GM's bonus (lib/data/gm-bonus.js). A suggestion:
-   * Coversight never pays it. Only who may set it writes it ('bonus.set'), and only who reads the books reads it back.
+   * Coversight never pays it. Only who may set it writes it ('bonus.set'). It is pay about one person, the GM, so it is
+   * read back only by a role that reads the books and is given people's pay (BONUS_READERS: owner and admin), never the
+   * accountant (founder, 2026-12-03); the share alone would give the dollars, next to the verified record.
    */
-  'brain.bonus': { scope: 'group', class: 'pricing', writers: rolesWith('bonus.set') as readonly string[], readers: rolesWith('books.view') as readonly string[], schema: z.object({ pct: z.number().min(0).max(GM_BONUS.maxPct), at: when }) },
+  'brain.bonus': { scope: 'group', class: 'pricing', writers: rolesWith('bonus.set') as readonly string[], readers: BONUS_READERS as readonly string[], schema: z.object({ pct: z.number().min(0).max(GM_BONUS.maxPct), at: when }) },
   /**
    * Alternating-day tests a person planned for this room (lib/data/switchback.js): the lever, the first day, how many
    * weeks, which weekdays the room is open (0 = Sunday) and the seed the on and off days are picked from, so the plan
@@ -379,10 +383,18 @@ export async function loadActions(db: Db, orgId: string, roomScope: string[] | n
     const logged = Object.entries(out).filter(([roomId, kv]) => roomId !== ME && roomId !== GROUP && Array.isArray(kv['sous.calls']) && (kv['sous.calls'] as unknown[]).length);
     const names = logged.some(([, kv]) => unmarked(kv['sous.calls'] as Call[])) ? await roomPeople(db, orgId) : () => null;
     for (const [roomId, kv] of logged) kv['sous.calls'] = (kv['sous.calls'] as Call[]).filter((c) => !callAbout(c, names(roomId)));
+    // The person's own conversations: one written when their role was given more of the room's people than it is
+    // now is not read back (lib/data/people.js talkHeld). Only one saved before conversations carried `given` needs names.
+    const talks = out[ME]?.['sous.thread'] as Record<string, TalkEntry> | undefined;
+    if (talks && typeof talks === 'object') {
+      const who = Object.values(talks).some((e) => e && (e.thread || e.reword) && !e.given) ? await roomPeople(db, orgId) : names;
+      out[ME]!['sous.thread'] = Object.fromEntries(Object.entries(talks).map(([roomId, e]) => [roomId, talkSeen(e, role, who(roomId))]));
+    }
   }
   return out;
 }
 
+type TalkEntry = { thread?: unknown; reword?: unknown; given?: string; [k: string]: unknown };
 const unmarked = (log: Call[]) => log.some((c) => typeof c?.person !== 'boolean');
 /** Who each room names, from the dataset as stored. No figure is worked out: this never derives a room. A room the dataset does not hold answers null. */
 async function roomPeople(db: Db, orgId: string) {

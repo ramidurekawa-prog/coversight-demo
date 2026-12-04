@@ -140,7 +140,11 @@ everything saved (the quotes too), and saves and logs nothing:
 1. The room and everything Sous reads come from the same `context()` as an
    answer (facts, moves, notes, signals, calls, tasks, the day loop), plus the
    room's saved `fences`, `approvals`, `kitchen.trials`, `throughput.floor`
-   and `throughput.waits`, and the viewer's real role.
+   and `throughput.waits`, and the viewer's real role. The room is the one
+   that role is given (`loadDataset` with the role): for a floor manager or an
+   accountant it holds no person's rows, so the labor consultant never makes
+   the overtime call about one person for them, and the saved decisions come
+   without one-person calls.
 2. The thread is read from the person's saved `sous.thread` (person scope, a
    map of room id to `{ thread, quotes?, at }`, at most `TALK_ROOMS` rooms,
    each thread under `THREAD_MAX`). It is never taken from the request, since
@@ -174,7 +178,14 @@ everything saved (the quotes too), and saves and logs nothing:
    email is saved to the person's drafts once, here (`draftSaved`).
 7. The audit row `sous.turn` keeps the area, stage and engine, never the text.
 8. `sous.thread` is one row per person, updated in place, checked against its
-   `maxBytes` (the real worst case) before it is written.
+   `maxBytes` (the real worst case) before it is written. Each room's entry
+   is saved with what the person's role was given of the room's people then
+   (`given`: people, schedule or none). A role given less since does not read
+   the thread or its re-wording back (`talkHeld` in `lib/data/people.js`), in
+   the GET, in `/api/state`, in the next turn or in the nightly follow-up;
+   the stored thread is left as it is until their next turn starts a new one.
+   A choice is logged to the casebook (`sous.calls`) only for a role that may
+   write that key, and onto the stored log, never a copy read by role.
 
 `GET /api/sous/converse?room=` returns `{ roomId, thread, last, open, quotes }`
 to resume the conversation when the Pass opens. `open` is `talkFact()`: "You
