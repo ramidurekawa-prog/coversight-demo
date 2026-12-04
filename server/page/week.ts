@@ -12,7 +12,7 @@ import { deriveRoom } from '../../lib/data/model.js';
 import { awaitingData, buildCommit, PLAN_KEY, PLAN_MAX, planState, REVIEW_KEY, setItemStatus, weekDigest, weekView } from '../../lib/data/page/week.js';
 import type { Db } from '../db/client';
 import { actions, auditLog, orgs, users } from '../db/schema';
-import { loadActions } from '../actions';
+import { loadActions, seenSaved } from '../actions';
 import { loadDataset } from '../dataset';
 import { notify } from '../notify';
 import { InputError } from '../org';
@@ -26,12 +26,13 @@ type Plan = { week: string; committedAt: string; revision: number; items: Return
 type V = Pick<Viewer, 'orgId' | 'rooms'> & Partial<Pick<Viewer, 'userId' | 'role'>>;
 
 /** Who marked each week reviewed: the person whose save first carried that week's current stamp. */
-export async function reviewsFor(db: Db, orgId: string, roomId: string): Promise<Review[]> {
+export async function reviewsFor(db: Db, orgId: string, roomId: string, role: string | null = null): Promise<Review[]> {
   const rows = await db.select({ value: actions.value, at: actions.at, name: users.name, anonymous: users.isAnonymous })
     .from(actions).leftJoin(users, eq(users.id, actions.userId))
     .where(and(eq(actions.orgId, orgId), eq(actions.roomId, roomId), eq(actions.key, REVIEW_KEY)))
     .orderBy(asc(actions.at), asc(actions.id));
-  const current = (rows.at(-1)?.value ?? {}) as Record<string, { at: string; note?: string }>;
+  // A review's note is typed by hand: as the reader's role is given it (server/actions.ts seenSaved), the same as on /api/state.
+  const current = ((await seenSaved(db, orgId, role, roomId, REVIEW_KEY, rows.at(-1)?.value ?? {})) ?? {}) as Record<string, { at: string; note?: string }>;
   return Object.entries(current).map(([week, r]) => {
     const first = rows.find((x) => (x.value as Record<string, { at?: string }> | null)?.[week]?.at === r.at);
     return { week, at: r.at, note: r.note ?? null, by: first ? (first.anonymous ? 'A guest' : first.name || null) : null };
@@ -113,7 +114,7 @@ export async function weekSummary(db: Db, v: V, roomId: unknown, now = new Date(
   return {
     view: toJson(view),
     digest: weekDigest(view),
-    reviews: await reviewsFor(db, v.orgId, roomId as string),
+    reviews: await reviewsFor(db, v.orgId, roomId as string, v.role ?? null),
     plan: { ...planState(view, stored.plan, tasks), committedBy: stored.committedBy, history: stored.history },
   };
 }

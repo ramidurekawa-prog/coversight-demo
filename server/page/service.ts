@@ -22,7 +22,7 @@ import { actions, posDays, rooms, tasks, toastConnections } from '../db/schema';
 import { notify } from '../notify';
 import { InputError } from '../org';
 import { SyncError, toastClient, toastLogin } from '../pos-sync';
-import { AuthError, type Viewer } from '../session';
+import { AuthError, can, type Viewer } from '../session';
 import { createTask } from '../tasks';
 import { unseal } from '../toast-conn';
 
@@ -51,20 +51,26 @@ const casts = new Map<string, { at: number; date: string; f: any }>();
 export async function covercastFor(db: Db, v: V, roomId: string, date: string, now: Date, fetchImpl: Fetch) {
   // The room check comes before the cache, so a kept forecast is never handed to someone the room isn't open to.
   if (v.rooms && !v.rooms.includes(roomId)) return null;
-  const k = `${v.orgId}:${roomId}`;
+  // A forecast is kept per room and per what the reader is given: for a role without people's names an event named
+  // after someone reads "An event" (server/forecast.ts), so that copy is never the one handed to a manager, or the reverse.
+  const base = `${v.orgId}:${roomId}`;
+  const k = can(v.role, 'staff.names') ? base : `${base}${REDUCED_CAST}`;
   const c = casts.get(k);
   if (c && now.getTime() - c.at < CAST_TTL_MS && c.date === date) return c.f;
   // A save that lands while this is being worked out must win: only publish if nothing was dropped meanwhile.
-  const gen = castGen.get(k) ?? 0;
+  const gen = castGen.get(base) ?? 0;
   let f = null;
   try { const r = await loadForecast(db, v, roomId, { now, fetchImpl, days: 2 }); f = r.forecast?.ready ? r.forecast : null; } catch { f = null; }
-  if ((castGen.get(k) ?? 0) === gen) {
+  if ((castGen.get(base) ?? 0) === gen) {
     casts.set(k, { at: now.getTime(), date, f });
     if (casts.size > 200) casts.delete(casts.keys().next().value!);
   }
   return f;
 }
+/** The save counter is per room (`org:room`); the kept forecasts are per room and reader. */
 const castGen = new Map<string, number>();
+const REDUCED_CAST = ':reduced';
+const castRoom = (k: string) => (k.endsWith(REDUCED_CAST) ? k.slice(0, -REDUCED_CAST.length) : k);
 onDataChange((orgId, roomId) => { dropCasts(orgId, roomId); dropForecastCache(roomId ? `org:${orgId}:room:${roomId}` : undefined); });
 /**
  * Forget the kept forecast for a room (or every room of a group) after its
@@ -72,7 +78,7 @@ onDataChange((orgId, roomId) => { dropCasts(orgId, roomId); dropForecastCache(ro
  * read works it out again from what is stored now.
  */
 export function dropCasts(orgId: string, roomId?: string) {
-  for (const k of [...casts.keys()]) if (roomId ? k === `${orgId}:${roomId}` : k.startsWith(`${orgId}:`)) { casts.delete(k); castGen.set(k, (castGen.get(k) ?? 0) + 1); }
+  for (const k of [...casts.keys()]) if (roomId ? castRoom(k) === `${orgId}:${roomId}` : k.startsWith(`${orgId}:`)) { casts.delete(k); if (!roomId) castGen.set(castRoom(k), (castGen.get(castRoom(k)) ?? 0) + 1); }
   if (roomId) castGen.set(`${orgId}:${roomId}`, (castGen.get(`${orgId}:${roomId}`) ?? 0) + 1);
   if (castGen.size > 2000) castGen.clear();
 }

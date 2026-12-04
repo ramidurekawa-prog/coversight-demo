@@ -8,7 +8,11 @@ import { beforeAll, describe, expect, it } from 'vitest';
 
 import { SEED } from '../lib/data/seed.js';
 import { activity } from '../server/activity';
-import { loadActions, saveAction } from '../server/actions';
+import { EVENT_SAYS, loadActions, saveAction, TRIAL_SAYS } from '../server/actions';
+import { brainRoom } from '../server/brain';
+import { loadForecast } from '../server/forecast';
+import { covercastFor } from '../server/page/service';
+import { loadStaffing } from '../server/page/staffing';
 import { askSous, loadSous, runSous, talkSous } from '../server/ai/sous';
 import { loadDataset } from '../server/dataset';
 import type { Db } from '../server/db/client';
@@ -387,4 +391,78 @@ describe('the other saved keys that carry people are shaped for the person readi
     expect(Object.keys(await latest('approvals'))).toHaveLength(6);
     expect(Object.keys(ok.value as object).some((k) => k.startsWith('staff:'))).toBe(false);
   });
+
+  it('words typed into a review, a trend note, a staffing change, an event, an idea, a trial, a test plan and the old meeting log', async () => {
+    const week = ((await weekSummary(db, viewer('owner'), 'walnut')).view as Any).period.start as string;
+    const say = (rest: string) => `${first} ${rest}`;
+    // The sample's own today and tomorrow, so the event and the staffing change fall inside what the pages work out.
+    const cast = (await loadForecast(db, viewer('owner'), 'walnut', { fetchImpl: offline })) as Any;
+    const today = cast.today as string;
+    const next = cast.forecast.covers.days[1].iso as string;
+    const gm = (key: string, value: Any) => saveAction(db, viewer('gm'), { roomId: 'walnut', key, value, summary: '' });
+    await gm('week.review', { [week]: { at, note: say('comps were high, spoke to her') }, '2026-10-12': { at, note: 'Rain all week' } });
+    await gm('trends.notes', { '2026-10-12:labour': { cause: 'one-off', text: say('covered doubles, her overtime pushed labor up'), at }, '2026-10-05:net': { cause: 'one-off', text: 'Street fair', at } });
+    await gm('staffing.adjust', { list: [{ id: 'a1', date: today, meal: 'dinner', hour: 19, guests: 12, reason: 'party', note: say('birthday table'), at }, { id: 'a2', date: today, meal: 'dinner', hour: 18, guests: 8, reason: 'event', note: 'Wine dinner', at }] });
+    await gm('forecast.signals', { events: [{ date: next, name: say('leaving party'), lift: 10 }, { date: '2026-12-06', name: 'Street fair', lift: 5 }] });
+    await gm('ideas', [{ id: 'i1', title: 'Tighter comp rules', why: say('comps ran 6.2%'), at }, { id: 'i2', title: 'Brunch on Mondays', at }]);
+    await gm('kitchen.trials', [{ id: 't1', title: say('on expo'), station: null, days: ['Fri'], from: 17, to: 21, start: '2026-11-01', status: 'running', at }, { id: 't2', title: 'Second fryer on Fridays', station: 'Fry', days: ['Fri'], from: 17, to: 21, start: '2026-11-01', status: 'running', at }]);
+    await put('walnut', 'brain.switchback', [{ id: 's1', lever: 'labour', title: say('off the Tuesday close'), start: '2027-01-05', weeks: 4, openDays: [2], seed: 'x', at }]);
+    await put('walnut', 'meeting', { log: [say('voids 3x the room, written warning'), 'Patio heaters ordered'], at });
+    await put('walnut', 'sous', { 'register:comps:0': { at, how: 'dismissed', sig: 'x', title: say('comps above range') }, 'feed:7shifts': { at, how: 'handled', sig: 'y', title: '7shifts is stale' } });
+    const KEYS = ['week.review', 'trends.notes', 'staffing.adjust', 'forecast.signals', 'ideas', 'kitchen.trials', 'brain.switchback', 'meeting', 'sous'];
+    for (const role of MANAGERS) for (const key of KEYS) expect(JSON.stringify((await state(role))[key]), `${role} ${key}`).toContain(first);
+    const full = (await loadForecast(db, viewer('gm'), 'walnut', { fetchImpl: offline })) as Any;
+    expect(JSON.stringify(full.forecast.covers.days[1])).toContain(`${say('leaving party')}: +10%`);
+    expect(JSON.stringify(await loadStaffing(db, viewer('gm'), { roomId: 'walnut', date: today }))).toContain(say('birthday table'));
+    const NOW_CAST = new Date();
+    for (const role of REDUCED) {
+      const s = await state(role);
+      for (const key of KEYS) expect(JSON.stringify(s[key]), `${role} ${key}`).not.toContain(first);
+      // What stays: the entry without its words, so nothing a figure rests on moves.
+      expect(s['week.review'], role).toEqual({ [week]: { at }, '2026-10-12': { at, note: 'Rain all week' } });
+      expect(s['trends.notes']['2026-10-12:labour'], role).toEqual({ cause: 'one-off', text: '', at });
+      expect(s['staffing.adjust'].list.map((a: Any) => [a.id, a.guests, a.note]), role).toEqual([['a1', 12, undefined], ['a2', 8, 'Wine dinner']]);
+      expect(s['forecast.signals'].events, role).toEqual([{ date: next, name: EVENT_SAYS, lift: 10 }, { date: '2026-12-06', name: 'Street fair', lift: 5 }]);
+      expect(s.ideas.map((i: Any) => i.id), role).toEqual(['i2']);
+      expect(s['kitchen.trials'].map((t: Any) => t.title), role).toEqual([TRIAL_SAYS, 'Second fryer on Fridays']);
+      expect(s['brain.switchback'][0], role).not.toHaveProperty('title');
+      expect(s.meeting.log, role).toEqual(['Patio heaters ordered']);
+      expect(s.sous['register:comps:0'], role).toEqual({ at, how: 'dismissed', sig: 'x' });
+      // The pages that read a key themselves say the same.
+      const w = await weekSummary(db, viewer(role), 'walnut');
+      expect(w.reviews.map((r) => r.note), role).toEqual([null, 'Rain all week']);
+      expect(JSON.stringify((await brainRoom(db, viewer(role), 'walnut')).switchback), role).not.toContain(first);
+      expect(JSON.stringify(await loadStaffing(db, viewer(role), { roomId: 'walnut', date: today })), role).not.toContain(first);
+      // The forecast is worked out on the stored event (its name keys what the room learned from it), then said plainly.
+      const mine = (await loadForecast(db, viewer(role), 'walnut', { fetchImpl: offline })) as Any;
+      expect(JSON.stringify(mine), role).not.toContain(say('leaving'));
+      expect(JSON.stringify(mine.forecast.covers.days[1]), role).toContain(`${EVENT_SAYS}: +10%`);
+      expect(mine.forecast.covers.days.map((x: Any) => x.value), role).toEqual(full.forecast.covers.days.map((x: Any) => x.value));
+      // The forecast kept for Service and Staffing is per reader: a manager's copy is never the one handed over.
+      await covercastFor(db, viewer('gm'), 'walnut', today, NOW_CAST, offline);
+      expect(JSON.stringify(await covercastFor(db, viewer(role), 'walnut', today, NOW_CAST, offline)), role).not.toContain(say('leaving'));
+      expect(JSON.stringify(await covercastFor(db, viewer('gm'), 'walnut', today, NOW_CAST, offline)), role).toContain(say('leaving'));
+    }
+    expect((await weekSummary(db, viewer('gm'), 'walnut')).reviews[0]!.note).toBe(say('comps were high, spoke to her'));
+    // A floor manager saves each list whole, as given, with something of their own: what was held back stands.
+    const floor = await state('floor');
+    const mine = (key: string, value: Any) => saveAction(db, viewer('floor'), { roomId: 'walnut', key, value, summary: '' });
+    const r1 = await mine('week.review', { ...floor['week.review'], '2026-10-05': { at, note: 'Short on bussers' } });
+    expect(JSON.stringify(r1)).not.toContain(first);
+    expect((await latest('week.review'))[week].note).toBe(say('comps were high, spoke to her'));
+    expect((await latest('week.review'))['2026-10-05'].note).toBe('Short on bussers');
+    await mine('trends.notes', { ...floor['trends.notes'], '2026-10-12:labour': { cause: 'one-off', text: 'Typed over', at } });
+    expect((await latest('trends.notes'))['2026-10-12:labour'].text).toBe(say('covered doubles, her overtime pushed labor up'));
+    await mine('staffing.adjust', { list: [...floor['staffing.adjust'].list, { id: 'a3', date: today, meal: 'lunch', hour: 12, guests: 6, reason: 'party', at }] });
+    expect((await latest('staffing.adjust')).list.map((a: Any) => [a.id, a.note])).toEqual([['a1', say('birthday table')], ['a2', 'Wine dinner'], ['a3', undefined]]);
+    const ev = await mine('forecast.signals', { events: [...floor['forecast.signals'].events, { date: '2026-12-07', name: 'Holiday market', lift: 8 }] });
+    expect(JSON.stringify(ev)).not.toContain(first);
+    expect((await latest('forecast.signals')).events.map((e: Any) => e.name)).toEqual([say('leaving party'), 'Street fair', 'Holiday market']);
+    await mine('ideas', [...floor.ideas, { id: 'i3', title: 'Happy hour oysters', at }]);
+    expect((await latest('ideas')).map((i: Any) => i.id).sort()).toEqual(['i1', 'i2', 'i3']);
+    await mine('kitchen.trials', floor['kitchen.trials']);
+    expect((await latest('kitchen.trials'))[0].title).toBe(say('on expo'));
+    await mine('sous', { 'feed:7shifts': floor.sous['feed:7shifts'] });
+    expect((await latest('sous'))['register:comps:0'].title).toBe(say('comps above range'));
+  }, 120_000);
 });

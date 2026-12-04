@@ -511,6 +511,38 @@ const HELD_KEYS: Record<string, (value: Any, r: Reader) => Shaped> = {
     // Only a role that runs the schedule answers the night's call, so nothing is merged: what is stored stands.
     return { seen, settle: () => v };
   },
+  'week.review': (v, r) => heldRecord(v, (e) => (e?.note && r.says([e.note]) ? without(e, 'note') : e)),
+  'trends.notes': (v, r) => heldRecord(v, (e) => (e?.text && r.says([e.text]) ? { ...e, text: '' } : e)),
+  sous: (v, r) => heldRecord(v, (e) => (e?.title && r.says([e.title]) ? without(e, 'title') : e)),
+  'staffing.adjust': (v, r) => {
+    const l = heldList(v?.list, (e) => (e?.note && r.says([e.note]) ? without(e, 'note') : e), 60);
+    return { seen: v && typeof v === 'object' ? { ...v, list: l.seen } : v, settle: (sent) => ({ ...sent, list: l.settle(sent?.list) }) };
+  },
+  'brain.switchback': (v, r) => heldList(v, (e) => (e?.title && r.says([e.title]) ? without(e, 'title') : e), 6),
+  'kitchen.trials': (v, r) => heldList(v, (e) => (r.says([e?.title, e?.station]) ? { ...e, title: r.says([e.title]) ? TRIAL_SAYS : e.title, station: e.station && r.says([e.station]) ? null : e.station } : e), 30),
+  ideas: (v, r) => heldList(v, (e) => (r.says([e?.title, e?.why]) ? undefined : e), 50),
+  /** The meeting record kept as a plain log, before meetings were sessions. */
+  meeting: (v, r) => {
+    if (!v || !Array.isArray(v.log)) return { seen: v, settle: (sent) => sent };
+    const held = (v.log as string[]).filter((line) => r.says([line]));
+    return { seen: { ...v, log: (v.log as string[]).filter((line) => !held.includes(line)) }, settle: (sent) => (sent && Array.isArray(sent.log) ? { ...sent, log: [...held, ...(sent.log as string[]).filter((line) => !held.includes(line)).slice(0, Math.max(0, 20 - held.length))] } : sent) };
+  },
+  /** An event keeps its day and its lift (the forecast is worked out on the stored signals, the same for everyone); a name that names someone reads "An event". */
+  'forecast.signals': (v, r) => {
+    const events = (Array.isArray(v?.events) ? v.events : []) as Any[];
+    const held = events.filter((e) => r.says([e?.name]));
+    if (!held.length) return { seen: v, settle: (sent) => sent };
+    return {
+      seen: { ...v, events: events.map((e) => (held.includes(e) ? { ...e, name: EVENT_SAYS } : e)) },
+      settle: (sent) => {
+        const mine = [...((Array.isArray(sent?.events) ? sent.events : []) as Any[])];
+        const lost: Any[] = [];
+        // A held event sent back under its plain name gets its own name again; one that was not sent back stays.
+        for (const h of held) { const i = mine.findIndex((e) => e?.date === h.date && e?.name === EVENT_SAYS); if (i >= 0) mine[i] = { ...mine[i], name: h.name }; else lost.push(h); }
+        return { ...sent, events: [...lost, ...mine.slice(0, Math.max(0, 100 - lost.length))] };
+      },
+    };
+  },
 };
 
 const nameSlug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
