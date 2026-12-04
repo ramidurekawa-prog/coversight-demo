@@ -19,7 +19,7 @@ import { QUOTE_KEEP, cleanQuoteRows, compareQuote, quoteRowsFrom } from '../../l
 import { localDay } from '../../lib/data/page/today.js';
 import { CALLS_MAX, recordCalls } from '../../lib/ai/casebook.js';
 import { peopleView, type Call, type PeopleView } from '../people-view';
-import { callAbout, givenOf, groupPeople, namesAnyone, noteAbout, talkSeen } from '../../lib/data/people.js';
+import { callAbout, givenOf, groupPeople, keepHeld, namesAnyone, noteAbout, talkSeen } from '../../lib/data/people.js';
 import { brainRank } from '../../lib/ai/brain.js';
 import { roomMoves } from '../../lib/ai/room-moves.js';
 import { deriveGroup, deriveRoom } from '../../lib/data/model.js';
@@ -571,7 +571,11 @@ export async function talkSous(db: Db, v: V, raw: unknown, { fetchImpl, now = ne
         // the same call id: its title, stake, date and mark are brought up to this pick, so the mark never
         // outlives the words it was decided on. A role that is not given people does not replace a call held
         // back from it: the stored call stands.
-        const next = !was ? [{ ...mine, person }, ...calls].slice(0, CALLS_MAX)
+        // On a full log a new call pushes the oldest out. For a role that is not given people the oldest it loses is
+        // one it was given: the calls held back from it stay, all of them (lib/data/people.js keepHeld, as
+        // server/actions.ts settleCalls does; a call with no mark is kept too, since nothing here reads the names).
+        const held = can(v.role, 'staff.names') ? [] : calls.filter((x) => callAbout(x, null));
+        const next = !was ? (held.length ? (keepHeld([{ ...mine, person }, ...calls.filter((x) => !held.includes(x))], held, CALLS_MAX) as Call[]) : [{ ...mine, person }, ...calls].slice(0, CALLS_MAX))
           : same || (!can(v.role, 'staff.names') && callAbout(was, null)) ? calls
           : calls.map((x) => (x.id === mine.id ? { ...mine, person } : x));
         if (next !== calls) await db.insert(actions).values({ orgId: v.orgId, roomId: c.roomId, key: 'sous.calls', value: next, summary: 'Logged a conversation call', userId: null });
