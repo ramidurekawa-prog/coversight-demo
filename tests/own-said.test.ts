@@ -4,10 +4,12 @@
 // them may state something the room's own rows do not support: an "all
 // clear", a "usual night", a "steady week" or the sample's own wording.
 // (docs/release/RELEASE_RECORD.md, B3.1e6.)
-import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { askSous, loadSous } from '../server/ai/sous';
+import { openingChecks } from '../lib/ai/loop.js';
+import { deriveRoom } from '../lib/data/model.js';
+import { askSous } from '../server/ai/sous';
+import { loadDataset } from '../server/dataset';
 import type { Db } from '../server/db/client';
 import { users } from '../server/db/schema';
 import { commitChecked } from '../server/page/inputs';
@@ -35,6 +37,8 @@ const typeIn = async (days: unknown[] = DAYS) => {
   await commitChecked(db, owner, { roomId: R, kind: 'recipes', rows: MENU });
 };
 const ask = async (question: string, page = 'today') => (await askSous(db, owner, { roomId: R, question, page }, { now, fetchImpl: offline })) as { text: string; short?: string; todo?: string | null };
+/** The room as the model derives it from what the group has stored. */
+const room = async () => deriveRoom((await loadDataset(db, owner.orgId))!.ds, R);
 
 describe('“What needs me before we open?” on a room on its own data', () => {
   it('with nothing entered: says what it could not check, never that the day is staffed and the data current', async () => {
@@ -50,5 +54,22 @@ describe('“What needs me before we open?” on a room on its own data', () => 
     const a = await ask('What needs me before we open?');
     expect(`${a.text} ${a.short}`).not.toMatch(/staffed to the forecast|data is current/);
     expect(a.text).toMatch(/Covercast needs more days of sales/);
+  });
+});
+
+describe('whether approved changes got made, on a room where nothing was ever approved', () => {
+  it('is not said: “every change you approved has been made” needs a change that was approved', async () => {
+    const d = await room();
+    expect(openingChecks(d, { now: now.getTime(), tasks: [] }).map((c: { id: string }) => c.id)).not.toContain('follow');
+    const a = await ask('What did we approve that never got done?');
+    expect(`${a.text} ${a.short}`).not.toMatch(/Every change you approved has been made|Nothing approved is stuck/);
+  });
+
+  it('is said once a change was approved and the data confirms it', async () => {
+    const d = await room();
+    const done = { id: 't1', roomId: R, status: 'verified', title: 'Raise the burger', createdAt: '2026-11-20T18:00:00Z' };
+    const c = openingChecks(d, { now: now.getTime(), tasks: [done] }).find((x: { id: string }) => x.id === 'follow');
+    expect(c).toMatchObject({ status: 'clear', say: 'Every change you approved has been made.' });
+    expect(c.text).toBe('Nothing approved is stuck waiting to be made, and 1 change is confirmed by the data.');
   });
 });
