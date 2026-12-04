@@ -419,17 +419,21 @@ async function talkEntry(db: Db, v: Pick<V, 'orgId' | 'role'>, roomId: string, e
  * working copy, not a decision log, so it is kept as one row per person,
  * updated in place: talking more never adds rows.
  */
-async function saveTalk(db: Db, v: V & { userId: string }, all: Record<string, TalkEntry>, now = new Date()) {
-  const keep = Object.fromEntries(Object.entries(all).sort((a, b) => String(b[1].at).localeCompare(String(a[1].at))).slice(0, TALK_ROOMS));
+async function saveTalk(outer: Db, v: V & { userId: string }, talkRoom: string, entry: TalkEntry, now = new Date()) {
   const spec = ACTION_KEYS['sous.thread'];
-  const parsed = spec.schema.safeParse(keep);
-  if (!parsed.success || JSON.stringify(parsed.data).length > spec.maxBytes) return false;
   const roomId = `user:${v.userId}`;
-  const [row] = await db.select({ id: actions.id }).from(actions)
-    .where(and(eq(actions.orgId, v.orgId), eq(actions.roomId, roomId), eq(actions.key, 'sous.thread'))).orderBy(desc(actions.at), desc(actions.id)).limit(1);
-  if (row) await db.update(actions).set({ value: parsed.data, at: now }).where(eq(actions.id, row.id));
-  else await db.insert(actions).values({ orgId: v.orgId, roomId, key: 'sous.thread', value: parsed.data, summary: '', userId: v.userId });
-  return true;
+  // One room's conversation is set into the person's saved ones as they stand now, under the key's lock
+  // (server/action-lock.ts): a turn taken in another room in the same moment (a second tab) is kept.
+  return changeAction(outer, v.orgId, roomId, 'sous.thread', async (db) => {
+    const row = await storedAction(db, v.orgId, roomId, 'sous.thread');
+    const all = { ...(row?.value && typeof row.value === 'object' ? (row.value as Record<string, TalkEntry>) : {}), [talkRoom]: entry };
+    const keep = Object.fromEntries(Object.entries(all).sort((a, b) => String(b[1].at).localeCompare(String(a[1].at))).slice(0, TALK_ROOMS));
+    const parsed = spec.schema.safeParse(keep);
+    if (!parsed.success || JSON.stringify(parsed.data).length > spec.maxBytes) return false;
+    if (row) await db.update(actions).set({ value: parsed.data, at: now }).where(eq(actions.id, row.id));
+    else await writeAction(db, { orgId: v.orgId, roomId, key: 'sous.thread', value: parsed.data, userId: v.userId });
+    return true;
+  });
 }
 
 /** The quote the person added, as quote rows, or why it could not be read. Never written into the invoices. */
@@ -655,7 +659,7 @@ export async function talkSous(db: Db, v: V, raw: unknown, { fetchImpl, now = ne
     if (row) { thread = { ...thread, chosen: { ...(thread.chosen as Record<string, unknown>), draft: 'saved' } }; turn = { ...turn, draftSaved: true }; }
   } else if (turn.stage === 'plan' && (thread?.chosen as { draft?: string } | undefined)?.draft) turn = { ...turn, draftSaved: true };
   // Saved with what this role is given of the room's people now, so a role given less later does not read it back.
-  await saveTalk(db, me, { ...all, [c.roomId]: { thread, ...(quotes.length ? { quotes } : {}), ...(reword ? { reword } : {}), given: givenOf(v.role) as TalkEntry['given'], at: now.toISOString() } }, now);
+  await saveTalk(db, me, c.roomId, { thread, ...(quotes.length ? { quotes } : {}), ...(reword ? { reword } : {}), given: givenOf(v.role) as TalkEntry['given'], at: now.toISOString() }, now);
   // Only that a turn happened, in which area and stage: never what was typed.
   await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'sous.turn', detail: { roomId: c.roomId, role: c.role, area: turn.area, stage: turn.stage, engine } });
   const { answer: _a, ...shown } = turn;

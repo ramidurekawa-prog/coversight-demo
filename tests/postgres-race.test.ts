@@ -15,7 +15,7 @@ import { setDb, type Db } from '../server/db/client';
 import { readToastExports } from '../lib/data/toast.js';
 import { saveAction } from '../server/actions';
 import { countInWindow } from '../server/auth-store';
-import { runSous, talkSous } from '../server/ai/sous';
+import { loadTalkFor, runSous, talkSous } from '../server/ai/sous';
 import { draftInvoice, finalizeInvoice } from '../server/billing';
 import { actions, auditLog, checkpoints, events, inputHeads, inputRequests, inputs, invoices, memberships, notifications, schema, tasks, testWindows, users, verifications } from '../server/db/schema';
 import { drainEvents, type Handler } from '../server/events';
@@ -400,6 +400,20 @@ describe.skipIf(!url)('real PostgreSQL, many connections at once', () => {
         const res = await Promise.allSettled([say(people[0]!, { pick: 'ask-back' }), say(people[1]!, { pick: 'hold' })]);
         expect(res.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
         expect((await callIds(group)).sort()).toEqual(['talk:purchasing:ask-back', 'talk:purchasing:hold']);
+      }
+    }, 240_000);
+
+    it('one person talks to Sous about two rooms at the same moment (two tabs): both conversations are kept, in one row', async () => {
+      const me = { ...all(), userId: people[2]! };
+      const say = (roomId: string, body: Record<string, unknown>) => talkSous(db, me, { roomId, page: 'purchasing', ...body }, { now: NIGHT });
+      const rooms = ['oakland', 'berkeley'];
+      for (let round = 0; round < 5; round++) {
+        // Start both over, one after the other, then open both at once.
+        if (round) for (const r of rooms) await say(r, { reset: true });
+        const res = await Promise.allSettled(rooms.map((r) => say(r, { text: 'How can I save money on purchasing?' })));
+        expect(res.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
+        for (const r of rooms) expect((await loadTalkFor(db, me, r)).thread, `${r}, round ${round}`).not.toBeNull();
+        expect(await count(actions, and(eq(actions.orgId, orgId), eq(actions.roomId, `user:${me.userId}`), eq(actions.key, 'sous.thread')))).toBe(1);
       }
     }, 240_000);
 
