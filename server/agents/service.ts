@@ -13,6 +13,7 @@ import { findingTest } from '../../lib/data/findings.js';
 import { deriveRoom } from '../../lib/data/model.js';
 import type { Db } from '../db/client';
 import { agentCycles, agentEvents, agentProposals, agentRuns, auditLog, orgs, users } from '../db/schema';
+import { changeAction, storedAction } from '../action-lock';
 import { GROUP, loadActions, saveAction } from '../actions';
 import { loadDataset } from '../dataset';
 import { InputError } from '../org';
@@ -134,10 +135,13 @@ export async function decide(db: Db, v: V, id: string, raw: unknown) {
       }
       outcome = `Task “${task.title ?? c.title}” created for the change.${started}`;
     } else if (p.kind === 'mapping') {
-      const acts = await loadActions(db, v.orgId);
-      const cur = (acts[GROUP]?.glmap ?? {}) as Record<string, { account: string; by: string; at: string }>;
       const lever = String(payload.lever);
-      await saveAction(db, v, { key: 'glmap', value: { ...cur, [lever]: { account: String(payload.account ?? LEVER_ACCOUNT[lever as keyof typeof LEVER_ACCOUNT]?.account), by: name, at: new Date().toISOString() } }, summary: `${lever} savings → ${payload.account}` });
+      // The map is one saved value for the group: read it and write it back under the key's lock, so two mappings
+      // confirmed at the same moment both stay in it.
+      await changeAction(db, v.orgId, GROUP, 'glmap', async (tx) => {
+        const cur = ((await storedAction(tx, v.orgId, GROUP, 'glmap'))?.value ?? {}) as Record<string, { account: string; by: string; at: string }>;
+        await saveAction(tx, v, { key: 'glmap', value: { ...cur, [lever]: { account: String(payload.account ?? LEVER_ACCOUNT[lever as keyof typeof LEVER_ACCOUNT]?.account), by: name, at: new Date().toISOString() } }, summary: `${lever} savings → ${payload.account}` });
+      });
       outcome = `${lever} savings now map to ${payload.account}, confirmed by ${name}.`;
     } else {
       outcome = 'Marked done.';

@@ -18,11 +18,12 @@ import { changeAction, storedAction, writeAction } from '../server/action-lock';
 import { dbStore } from '../server/agents/store';
 import { setDb, type Db } from '../server/db/client';
 import { readToastExports } from '../lib/data/toast.js';
-import { saveAction } from '../server/actions';
+import { GROUP, saveAction } from '../server/actions';
+import { decide } from '../server/agents/service';
 import { countInWindow } from '../server/auth-store';
 import { loadTalkFor, runSous, talkSous } from '../server/ai/sous';
 import { draftInvoice, finalizeInvoice } from '../server/billing';
-import { actions, auditLog, checkpoints, events, inputHeads, inputRequests, inputs, invoices, memberships, notifications, schema, tasks, testWindows, users, verifications } from '../server/db/schema';
+import { actions, agentProposals, auditLog, checkpoints, events, inputHeads, inputRequests, inputs, invoices, memberships, notifications, schema, tasks, testWindows, users, verifications } from '../server/db/schema';
 import { drainEvents, type Handler } from '../server/events';
 import { limitSaves, RATE, RateLimitError } from '../server/http';
 import { commitInput, createSampleOrg } from '../server/org';
@@ -483,6 +484,20 @@ describe.skipIf(!url)('real PostgreSQL, many connections at once', () => {
       await Promise.all([save, fin]);
       const findings = ((await storedAction(db, orgId, 'oakland', 'findings'))?.value ?? {}) as Record<string, string>;
       expect(Object.keys(findings).sort()).toEqual(['ribeye', 'vendor']);
+    }, 120_000);
+
+    it('two account mappings confirmed at the same moment: both stay in the group’s map', async () => {
+      const boss = { orgId, userId: people[0]!, role: 'owner' as const, rooms: null };
+      const want: string[] = [];
+      for (let round = 0; round < 6; round++) {
+        const levers = [`Lever${round}a`, `Lever${round}b`];
+        const ids = await Promise.all(levers.map(async (lever) => (await db.insert(agentProposals).values({ orgId, key: `mapping:race:${lever}`, agent: 'ledger', kind: 'mapping', title: lever, payload: { lever, account: `40${round}0` } }).returning({ id: agentProposals.id }))[0]!.id));
+        const done = await Promise.allSettled(ids.map((id) => decide(db, boss, id, { decision: 'accept' })));
+        expect(done.map((d) => d.status)).toEqual(['fulfilled', 'fulfilled']);
+        want.push(...levers);
+        const map = ((await storedAction(db, orgId, GROUP, 'glmap'))?.value ?? {}) as Record<string, unknown>;
+        for (const lever of want) expect(Object.keys(map), `round ${round}`).toContain(lever);
+      }
     }, 120_000);
 
     it('the guardrail agent lowers two levers of one room at the same moment: both are lowered', async () => {
