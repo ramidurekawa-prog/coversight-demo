@@ -228,29 +228,61 @@ describe.skipIf(!url)('real PostgreSQL, many connections at once', () => {
     }, 120_000);
 
     it('a Stop pressed while the proof loop closes the test: exactly one of them happens, and the record says which', async () => {
-      const ends = new Set<string>();
+      // A Stop sent with the run never raced it: the Stop is two short statements and the run reads the whole group
+      // first, so the Stop always finished before the run had read the test. Here the two are made to overlap: the
+      // test's row is held (as a slow writer would hold it) until the Stop and the run have both read the test as
+      // running and each is waiting to write its ending. Then the row is let go, and the one that asked first
+      // writes; the other finds the test no longer as it read it. Which asked first alternates round by round.
+      const waiting = async (n: number) => {
+        for (let i = 0; i < 4000; i++) {
+          const [r] = await sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`;
+          if (r!.n >= n) return;
+          await new Promise((res) => setTimeout(res, 5));
+        }
+        throw new Error(`fewer than ${n} writers reached the held row`);
+      };
+      const ends: string[] = [];
       for (let i = 0; i < 6; i++) {
         const { real, v, w } = await readyToClose();
-        const [stop, run] = await Promise.allSettled([stopWindow(db, v, w.id), runProofLoop(db, real, now)]);
+        let letGo!: () => void;
+        let holding!: () => void;
+        const gate = new Promise<void>((r) => { letGo = r; });
+        const held = new Promise<void>((r) => { holding = r; });
+        // The lock a plain update takes: it holds back both endings and nothing the run does before its own.
+        const holder = sql.begin(async (tx) => { await tx`select id from test_windows where id = ${w.id} for no key update`; holding(); await gate; });
+        await held;
+        const start = { stop: () => stopWindow(db, v, w.id), run: () => runProofLoop(db, real, now) };
+        const order = i % 2 ? (['run', 'stop'] as const) : (['stop', 'run'] as const);
+        const going: Partial<Record<'stop' | 'run', Promise<PromiseSettledResult<unknown>>>> = {};
+        for (const [n, k] of order.entries()) {
+          going[k] = start[k]().then((value) => ({ status: 'fulfilled' as const, value }), (reason) => ({ status: 'rejected' as const, reason }));
+          await waiting(n + 1);
+        }
+        letGo();
+        await holder;
+        const [stop, run] = [await going.stop!, await going.run!];
         expect(run.status).toBe('fulfilled');
         const closed = (run as PromiseFulfilledResult<{ closed?: string[] }>).value.closed ?? [];
         const status = await statusOf(w.id);
-        ends.add(status);
-        if (stop.status === 'fulfilled') {
-          // The Stop won: nothing is verified, booked or announced.
+        ends.push(status);
+        if (order[0] === 'stop') {
+          // The Stop asked first: nothing is verified, booked or announced, though the run had read the test as running.
+          expect(stop.status).toBe('fulfilled');
           expect(status).toBe('stopped');
           expect(closed).toEqual([]);
           expect([await audits(real, 'window.stopped'), await audits(real, 'window.verified'), await told(real, 'window.verified')]).toEqual([1, 0, 0]);
           expect((await db.select().from(testWindows).where(eq(testWindows.id, w.id)))[0]!.bookedCents).toBe(0);
         } else {
-          // The close won: the Stop is refused and leaves no line.
-          expect((stop.reason as Error).message).toMatch(/already closed|Only a running test/);
+          // The close asked first: the Stop, which had read the test as running, is refused and leaves no line.
+          expect(stop.status).toBe('rejected');
+          expect(((stop as PromiseRejectedResult).reason as Error).message).toMatch(/already closed/);
           expect(status).toBe('verified');
           expect(closed).toEqual([w.id]);
           expect([await audits(real, 'window.stopped'), await audits(real, 'window.verified'), await told(real, 'window.verified')]).toEqual([0, 1, 1]);
         }
       }
-      expect([...ends].every((s) => s === 'stopped' || s === 'verified')).toBe(true);
+      // Both endings were seen, three rounds each.
+      expect(ends).toEqual(['stopped', 'verified', 'stopped', 'verified', 'stopped', 'verified']);
     }, 240_000);
 
     it('two people press Stop on one test at once: stopped once, one line on the record', async () => {
