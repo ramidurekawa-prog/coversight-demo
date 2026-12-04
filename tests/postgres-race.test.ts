@@ -520,13 +520,60 @@ describe.skipIf(!url)('real PostgreSQL, many connections at once', () => {
       await runSous(db, orgId, { fetchImpl: offline, now: NIGHT });
       const nightly = await callIds(orgId);
       expect(nightly.length).toBeGreaterThan(0);
-      for (let round = 0; round < 3; round++) {
-        const group = (await createSampleOrg(db, { ownerId: people[0]! })).id;
-        const say = talkIn(group);
-        await toChoices(say, people[1]!);
-        const res = await Promise.allSettled([runSous(db, group, { fetchImpl: offline, now: NIGHT }), say(people[1]!, { pick: 'ask-back' })]);
-        expect(res.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
-        expect((await callIds(group)).sort()).toEqual([...nightly, 'talk:purchasing:ask-back'].sort());
+      // Sent together, the two never overlapped on the log: the job reads the whole group before it writes, the choice
+      // is a few short statements, and the job reads the log again before writing, so this passed with the key's lock
+      // taken out. Here they are made to overlap. A row of Oakland's call log is held back at the moment it is written
+      // (a trigger on this scratch database that waits for a gate the test holds; gone again when the test ends), so
+      // the first writer has read the log and is waiting to write when the second arrives. With the key's lock the
+      // second waits its turn and builds on the first; without it both have read the same log, and one call is lost.
+      const GATE = 'race:gate:sous.calls';
+      const waiting = async (n: number) => {
+        for (let i = 0; i < 6000; i++) {
+          const [r] = await sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`;
+          if (r!.n >= n) return;
+          await new Promise((res) => setTimeout(res, 5));
+        }
+        throw new Error(`fewer than ${n} writers reached the call log`);
+      };
+      await sql.unsafe(`
+        create or replace function race_gate_calls() returns trigger language plpgsql as $$
+        begin
+          if new.key = 'sous.calls' and new.room_id = 'oakland' then perform pg_advisory_xact_lock_shared(hashtext('${GATE}')); end if;
+          return new;
+        end $$;
+        drop trigger if exists race_gate_calls on actions;
+        create trigger race_gate_calls before insert on actions for each row execute function race_gate_calls();
+      `);
+      try {
+        for (let round = 0; round < 4; round++) {
+          const group = (await createSampleOrg(db, { ownerId: people[0]! })).id;
+          const say = talkIn(group);
+          await toChoices(say, people[1]!);
+          let letGo!: () => void;
+          let holding!: () => void;
+          const gate = new Promise<void>((r) => { letGo = r; });
+          const held = new Promise<void>((r) => { holding = r; });
+          const holder = sql.begin(async (tx) => { await tx`select pg_advisory_xact_lock(hashtext(${GATE}))`; holding(); await gate; });
+          await held;
+          const start = { job: () => runSous(db, group, { fetchImpl: offline, now: NIGHT }), pick: () => say(people[1]!, { pick: 'ask-back' }) };
+          // Which one reaches the log first alternates: the job builds on the choice, and the choice on the job.
+          const order = round % 2 ? (['pick', 'job'] as const) : (['job', 'pick'] as const);
+          const going: Promise<PromiseSettledResult<unknown>>[] = [];
+          try {
+            for (const [n, k] of order.entries()) {
+              going.push(start[k]().then((value) => ({ status: 'fulfilled' as const, value }), (reason) => ({ status: 'rejected' as const, reason })));
+              // The first is waiting to write its row; the second is waiting for the key's lock (or, with no lock, to write its own).
+              await waiting(n + 1);
+            }
+          } finally {
+            letGo();
+            await holder;
+          }
+          expect((await Promise.all(going)).map((r) => r.status), `round ${round}`).toEqual(['fulfilled', 'fulfilled']);
+          expect((await callIds(group)).sort(), `round ${round}, ${order[0]} first`).toEqual([...nightly, 'talk:purchasing:ask-back'].sort());
+        }
+      } finally {
+        await sql.unsafe('drop trigger if exists race_gate_calls on actions; drop function if exists race_gate_calls();');
       }
     }, 240_000);
   });
