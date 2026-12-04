@@ -148,9 +148,10 @@ export const NOTE_SAYS = 'A manager wrote a note here that your role is not show
 /**
  * What stands in for a decision's reason held back from the reader. A deferral needs a reason before the meeting
  * can be finished (lib/data/page/meeting.js finalizeProblems), so the reader is given this line where the stored
- * reason is; mergeState swaps the stored one back and never stores the line.
+ * reason is; mergeState swaps the stored one back and never stores the line. Short enough to read whole in the
+ * page's one-line reason box at phone width.
  */
-export const REASON_SAYS = 'A manager gave a reason here that your role is not shown. It is kept.';
+export const REASON_SAYS = 'A manager’s reason, kept but not shown';
 const HELD_ITEM = { icon: 'Lock', title: 'An item for managers', body: 'This item is about one person, so your role is not shown it. A manager sees it in full, and what was decided on it is kept.' };
 
 export type MeetingReader = { says: (value: unknown) => boolean; one: (findingId: unknown) => boolean; cand: (findingId: unknown) => Any | null; room: Any | null };
