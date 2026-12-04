@@ -335,6 +335,8 @@ async function settleCalls(db: Db, v: Pick<Viewer, 'orgId' | 'role'>, roomId: st
     const only = new Set([...fresh, ...mine.filter((c) => typeof c.person !== 'boolean')].map((c) => c.id));
     return (await peopleView(db, v.orgId, '')).mark(roomId, mine, saved, { only });
   }
+  // A role that may not see people cannot reword a call it was given: the stored words and mark stand, so a mark never outlives its text.
+  for (let i = 0; i < mine.length; i++) { const was = had.get(mine[i].id); if (was && (was.title !== mine[i].title || was.value !== mine[i].value)) mine[i] = was; }
   const names = unmarked(log) ? (await roomPeople(db, v.orgId))(roomId) : null;
   const hidden = log.filter((c) => callAbout(c, names));
   if (!hidden.length) return mine;

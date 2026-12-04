@@ -107,6 +107,15 @@ describe('the call log is marked where it is logged and read by the mark', () =>
     expect(again).toEqual([more, ...seen]);
   });
 
+  it('a floor manager cannot reword a call it was given: the stored words and mark stand', async () => {
+    const seen = await given('floor', 'walnut');
+    const target = seen.find((c) => c.person === false)!;
+    const person = (peopleOf((await loadDataset(db, orgId))!.ds.rooms.walnut) as string[])[0]!;
+    await saveAction(db, viewer('floor'), { roomId: 'walnut', key: 'sous.calls', value: seen.map((c) => (c.id === target.id ? { ...c, title: `Move 4 hours off ${person}’s week`, value: '$120/wk' } : c)), summary: '' });
+    expect((await stored('walnut')).find((c) => c.id === target.id)).toEqual(target);
+    expect(JSON.stringify(await given('accountant', 'walnut'))).not.toContain(person);
+  });
+
   it('someone who is given people logging a new call has it marked then; a save that adds nothing derives nothing', async () => {
     // The same log back, with every mark flipped by the browser: stored marks stand, and nothing is derived.
     await saveAction(db, viewer('gm'), { roomId: 'walnut', key: 'sous.calls', value: nightly.walnut!.map((c) => ({ ...c, person: !c.person })), summary: '' });
@@ -175,6 +184,9 @@ describe('the call log is marked where it is logged and read by the mark', () =>
     expect(callAbout(call('a', 'Trim Tuesday close'), people)).toBe(false);
     expect(callAbout(call('a', 'Trim Tuesday close'), null)).toBe(true);
     expect(callAbout({ id: 'a' }, people)).toBe(true);
+    // A server called Don does not make “don’t” a name; “Don’s” still is one.
+    expect(callAbout(call('a', 'Clock-ins don’t match yet'), ['Don'])).toBe(false);
+    expect(callAbout(call('a', 'Trim Don’s Tuesday'), ['Don'])).toBe(true);
     // Mark: named, or offered only with people; a call the data no longer builds keeps its mark; `only` leaves the rest alone.
     const log = [call('named', `Ask ${first} about Tuesday`), call('full-only', 'Look at one person’s register pattern'), call('both', 'Trim Tuesday close'), call('gone-marked', 'An old one', { person: true }), call('gone', 'Another old one')];
     const ids = { fullIds: new Set(['named', 'full-only', 'both']), seenIds: new Set(['named', 'both']), people };
