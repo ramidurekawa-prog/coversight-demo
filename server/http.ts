@@ -7,7 +7,7 @@
 // under an advisory lock, pruned by `pruneAuthStore`), so the count holds
 // across every server instance. `errorResponse` (server/session.ts) turns the
 // two errors into 413 and 429 with Retry-After.
-import { rateLimitStorage, requestIp } from './auth-store';
+import { countInWindow, rateLimitStorage, requestIp } from './auth-store';
 import type { Db } from './db/client';
 
 /** Byte limits for a request body. A route takes `standard` unless it names another. */
@@ -114,6 +114,13 @@ export const RATE = {
   group: { window: 3600, max: 5 },
   /** The owner's full export. */
   export: { window: 60, max: 5 },
+  /**
+   * Every everyday save by one person in one group, all together: decisions, imports, tasks, test windows,
+   * the bell, the page saves, team changes. Wide on purpose: five saves a second, kept up for a whole
+   * minute. Nobody working a restaurant does that; a script stuck in a loop does. A first setting, not a
+   * measured one, and the founder's to change (release record B9.6d).
+   */
+  save: { window: 60, max: 300 },
 } as const;
 
 type Who = { orgId: string; userId: string } | { userId: string } | { group: string } | Headers;
@@ -126,4 +133,14 @@ export async function limit(db: Db, name: string, rule: { window: number; max: n
   const id = who instanceof Headers ? `ip:${requestIp(who) ?? 'unknown'}` : 'group' in who ? `group:${who.group}` : `${'orgId' in who ? who.orgId : '-'}:${who.userId}`;
   const r = await rateLimitStorage(() => db).consume(`api:${name}:${id}`, rule);
   if (!r.allowed) throw new RateLimitError(r.retryAfter ?? rule.window);
+}
+
+/**
+ * Count one everyday save for this person in this group (`RATE.save`), all save routes together.
+ * Routes reach it through `saverFor` (server/session.ts). Unlike `limit`, it takes no lock and
+ * writes one row per person, not one per call (`countInWindow`).
+ */
+export async function limitSaves(db: Db, who: { orgId?: string; userId: string }) {
+  const r = await countInWindow(db, `save:${who.orgId ?? '-'}:${who.userId}`, RATE.save);
+  if (!r.allowed) throw new RateLimitError(r.retryAfter);
 }

@@ -2,7 +2,7 @@
 import { getDb } from '../../../server/db/client';
 import { listWindows, startWindow } from '../../../server/proof';
 import { readJson } from '../../../server/http';
-import { errorResponse, viewerFor } from '../../../server/session';
+import { errorResponse, saverFor, viewerFor } from '../../../server/session';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,7 +19,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   try {
     const db = getDb();
-    const v = await viewerFor(req.headers, db);
+    const v = await saverFor(req.headers, db);
     const body = (await readJson(req)) as { roomId?: unknown; lever?: unknown; dish?: unknown } | null;
     if (!body) return Response.json({ error: 'A JSON body is required.' }, { status: 400 });
     const w = await startWindow(db, v, { roomId: body.roomId, lever: body.lever, dish: body.dish });

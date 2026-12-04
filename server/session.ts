@@ -9,7 +9,7 @@ import { getDb, type Db } from './db/client';
 import { memberships, sessions } from './db/schema';
 import { can as roleCan, ROLE_LABEL } from '../lib/auth/roles.js';
 import { GROUP_HEADER } from '../lib/client/backend.js';
-import { rateLimitMessage } from './http';
+import { limitSaves, rateLimitMessage } from './http';
 import { ConflictError, createSampleOrg } from './org';
 import { GATE_MESSAGE, groupGate, twoStepPending, type Gate, type SessionFacts } from './security';
 
@@ -44,6 +44,19 @@ export class AuthError extends Error {
  */
 export async function viewerFor(headers: Headers, db: Db = getDb()): Promise<Viewer> {
   return (await viewerWithSession(headers, db)).viewer;
+}
+
+/**
+ * `viewerFor` for a route that saves: the same person, then one count against
+ * the everyday-save limit (`RATE.save`, server/http.ts), before the body is
+ * read or anything is stored. Every handler that is not a GET takes its viewer
+ * from here unless it has a limit of its own; tests/save-limit.test.ts fails
+ * on one that has neither. Never for a GET.
+ */
+export async function saverFor(headers: Headers, db: Db = getDb()): Promise<Viewer> {
+  const viewer = await viewerFor(headers, db);
+  await limitSaves(db, viewer);
+  return viewer;
 }
 
 /**

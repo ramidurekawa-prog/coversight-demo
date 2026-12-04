@@ -2,14 +2,14 @@
 import { getDb } from '../../../../../server/db/client';
 import { saveNote } from '../../../../../server/page/daily';
 import { readJson } from '../../../../../server/http';
-import { errorResponse, viewerFor } from '../../../../../server/session';
+import { errorResponse, saverFor } from '../../../../../server/session';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: Request) {
   try {
     const db = getDb();
-    const v = await viewerFor(req.headers, db);
+    const v = await saverFor(req.headers, db);
     return Response.json(await saveNote(db, v, await readJson(req)));
   } catch (err) {
     return errorResponse(err);
