@@ -293,6 +293,29 @@ describe('the source-linked check on AI-written text', () => {
     expect(citesOk('Bay Fish Co. is your biggest supplier. Call them first.', [saved]).ok).toBe(true);
     expect(citesOk('Bay Fish Co. is your biggest supplier. Call them first.', [saved, kept]).ok).toBe(false);
   });
+  it('a record is earned by a new figure, not by a digit: a figure said again or a digit in a name earns none (review of B9.3c)', () => {
+    // One figure said three times is one figure: three sentences with a digit bought three records.
+    const again = 'Delivery saved you $97. That is $97 a week. Yes, $97.';
+    expect(sourcedOk(again, [saved.id, kept.id, facts[0].id], facts).ok).toBe(true);
+    expect(citesOk(again, [saved, kept, facts[0]])).toMatchObject({ ok: false, sentences: 3, max: 1 });
+    expect(citesOk(again, [saved, kept]).ok).toBe(false);
+    expect(citesOk(again, [saved]).ok).toBe(true);
+    // Said again another way is still said again: in words, as dollars, with a comma.
+    expect(citesOk('You have 2 tests running. Two tests, yes.', [saved, kept]).ok).toBe(false);
+    expect(citesOk('Oakland kept $18,940. That is 18940 dollars.', [saved, kept]).ok).toBe(false);
+    // A digit inside a name is no figure: a product's name, a numbered step.
+    for (const name of ['7shifts is connected.', 'Step 1 is done.', 'Ask 7shifts for the roster.', 'Then do step 2.', 'It is in the Q3 report.']) {
+      expect(citesOk(name, [saved, kept]), name).toMatchObject({ ok: false, max: 1 });
+      expect(citesOk(`Delivery saved you $97 a week. ${name}`, [saved, kept]), name).toMatchObject({ ok: false, sentences: 2, max: 1 });
+      expect(citesOk(`Delivery saved you $97 a week. ${name}`, [saved]).ok, name).toBe(true);
+    }
+    // A sentence that brings a new figure beside an old one, or beside a name, still earns its record.
+    expect(citesOk('You saved $97 a week. Oakland kept $18,940, on top of the $97.', [saved, kept])).toMatchObject({ ok: true, max: 2 });
+    expect(citesOk('You saved $97 a week. 7shifts shows 12 open shifts.', [saved, kept])).toMatchObject({ ok: true, max: 2 });
+    expect(citesOk('You saved $97 a week. Step 1 took 3 days.', [saved, kept])).toMatchObject({ ok: true, max: 2 });
+    // A size is part of the figure: $97K is not $97 said again.
+    expect(citesOk('You saved $97 a week. The year comes to $97K.', [saved, kept])).toMatchObject({ ok: true, max: 2 });
+  });
   it('text with no figures needs no source, and the person’s own figures may be said back', () => {
     expect(sourcedOk('I don’t have that yet.', [], facts)).toMatchObject({ ok: true, used: [] });
     expect(sourcedOk('Your 3 rooms? I only have Oakland.', [], facts, { question: 'How are my 3 rooms doing?' }).ok).toBe(true);
