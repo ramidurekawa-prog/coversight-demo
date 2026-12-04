@@ -502,13 +502,21 @@ export const TITLED_KEYS: readonly string[] = ['sous.learn', 'brain.signals', 's
 /** Which call a saved decision's line is about, and whether that call is about one person: the server's answer, kept with the line. */
 export type About = { call: string; person: boolean };
 
+/** The taps that answer a call (lib/ai/signals.js); 'shown' and 'opened' say only that it was on screen. */
+const ANSWER_ACTS: readonly string[] = ['approved', 'edited', 'aside', 'acted'];
+
 /**
  * Which call is a decision's summary about? Decided where the line is written, by the call's id, never by its
  * title (a conversation's call keeps one id, `talk:<area>:<choice>`, while its title changes with whose pattern
- * it is). The ids are the entries this save adds to what was stored (a move acted on, a tap, a notice answered);
- * the room's call log says whether such a call is about one person (callAbout). When no added entry is a call in
- * the log, nothing is said (`person` is left out), and the feed holds the line's words back from a role that is
- * not given people (server/activity.ts). Two small reads, no model run.
+ * it is). The ids are the answers this save adds to what was stored: a move acted on, a notice answered, and in
+ * the tap log only a tap that is an answer (approved, edited, set aside). A browser saves the tap log whole, so
+ * one save can carry an answer together with 'shown' taps of other calls: those are never what the line is about.
+ * The room's call log says whether an answered call is about one person (callAbout):
+ *  - any answered call in the log that is about one person: the line is tied to it, `person: true`;
+ *  - every answered call is in the log and none is about one person: `person: false`;
+ *  - otherwise (an answer to a call the log does not hold yet, or no answer at all) nothing is said, and the feed
+ *    holds the line's words back from a role that is not given people (server/activity.ts).
+ * Two small reads, no model run.
  */
 async function aboutCall(db: Db, orgId: string, roomId: string, key: string, next: unknown): Promise<Partial<About>> {
   const latest = async (k: string) => (await db.select({ value: actions.value }).from(actions)
@@ -516,23 +524,29 @@ async function aboutCall(db: Db, orgId: string, roomId: string, key: string, nex
   const prev = await latest(key);
   // An entry as one string whatever order its fields come back in (a stored row's do not keep the order sent). Entries are flat.
   const flat = (x: unknown) => (x && typeof x === 'object' ? JSON.stringify(x, Object.keys(x).sort()) : JSON.stringify(x));
-  let ids: string[];
+  // One answer each: the ids its call may be logged under.
+  let answers: string[][];
   if (key === 'sous') {
     const was = (prev && typeof prev === 'object' ? prev : {}) as Record<string, unknown>;
     // A notice's id is its call's id without the "do:" (lib/ai/casebook.js callStates).
-    ids = Object.entries((next ?? {}) as Record<string, unknown>).filter(([k, x]) => flat(was[k]) !== flat(x)).flatMap(([k]) => [k, `do:${k}`]);
+    answers = Object.entries((next ?? {}) as Record<string, unknown>).filter(([k, x]) => flat(was[k]) !== flat(x)).map(([k]) => [k, `do:${k}`]);
   } else {
     const was = new Set((Array.isArray(prev) ? prev : []).map(flat));
-    ids = (Array.isArray(next) ? (next as { id?: unknown }[]) : []).filter((x) => !was.has(flat(x))).map((x) => String(x?.id ?? ''));
+    const added = (Array.isArray(next) ? (next as { id?: unknown; act?: unknown }[]) : []).filter((x) => !was.has(flat(x)));
+    const ids = (key === 'brain.signals' ? added.filter((x) => ANSWER_ACTS.includes(String(x?.act))) : added).map((x) => String(x?.id ?? '')).filter(Boolean);
+    answers = [...new Set(ids)].map((id) => [id]);
   }
-  ids = [...new Set(ids.filter(Boolean))];
-  if (!ids.length) return {};
+  if (!answers.length) return {};
   const calls = await latest('sous.calls');
   const log = (Array.isArray(calls) ? calls : []) as Call[];
-  const found = log.filter((c) => ids.includes(c.id));
-  if (!found.length) return {};
-  const names = unmarked(found) ? (await roomPeople(db, orgId))(roomId) : null;
-  return { call: found[0]!.id, person: found.some((c) => callAbout(c, names)) };
+  const found = answers.map((ids) => log.find((c) => ids.includes(c.id)) ?? null);
+  const known = found.filter((c): c is Call => !!c);
+  if (!known.length) return {};
+  const names = unmarked(known) ? (await roomPeople(db, orgId))(roomId) : null;
+  const one = known.find((c) => callAbout(c, names));
+  if (one) return { call: one.id, person: true };
+  // An answer to a call the log does not hold cannot be told from a one-person one: the line stays untied.
+  return known.length === answers.length ? { call: known[0]!.id, person: false } : {};
 }
 
 /**

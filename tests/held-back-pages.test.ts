@@ -7,11 +7,12 @@ import { and, desc, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import { SEED } from '../lib/data/seed.js';
+import { activity } from '../server/activity';
 import { loadActions, saveAction } from '../server/actions';
 import { runSous, talkSous } from '../server/ai/sous';
 import { loadDataset } from '../server/dataset';
 import type { Db } from '../server/db/client';
-import { actions, memberships, users } from '../server/db/schema';
+import { actions, auditLog, memberships, users } from '../server/db/schema';
 import { peopleOf } from '../lib/data/people.js';
 import { createSampleOrg } from '../server/org';
 import { freshDb } from './helpers/db';
@@ -35,8 +36,8 @@ const stored = async (roomId: string, key: string) => {
   return (row?.value ?? []) as Any;
 };
 const put = (roomId: string, key: string, value: Any) => db.insert(actions).values({ orgId, roomId, key, value, summary: '', userId: null });
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
 const given = async (role: Role, roomId: string, key: string) => ((await loadActions(db, orgId, viewer(role).rooms, viewer(role).userId, role))[roomId]?.[key]) as Any;
+const feed = async (role: Role) => (await activity(db, viewer(role), 400)).map((a) => a.what);
 
 beforeAll(async () => {
   db = await freshDb();
@@ -74,4 +75,42 @@ describe('a conversation’s choice on a full call log keeps the calls held back
     expect(after.some((c: Any) => c.id === 'do:made-up:98')).toBe(false);
     await put('oakland', 'sous.calls', before);
   }, 120_000);
+});
+
+describe('a feed line is tied only to the call that was answered', () => {
+  const tap = (id: string, act: string, n = 0) => ({ id, topic: 'labor', kind: 'other', act, at: new Date(Date.UTC(2026, 11, 4, 12, 0, n)).toISOString(), day: '2026-12-04' });
+  const detail = async (summary: string) => (await db.select({ detail: auditLog.detail }).from(auditLog).where(and(eq(auditLog.orgId, orgId), eq(auditLog.action, 'action.brain.signals')))).map((r) => r.detail as Any).filter((d) => d.summary === summary);
+
+  it('an answer to a one-person call the log does not hold yet, saved with taps of logged calls about nobody, is said in plain words', async () => {
+    const log = (await stored('walnut', 'sous.calls')) as Any[];
+    const one = log.find((c) => c.person && c.title.includes('’s week'));
+    const nobody = log.filter((c) => c.person === false).slice(0, 2);
+    expect(one && nobody.length).toBe(2);
+    // The browser has not logged the one-person call yet; its answer rides with two 'shown' taps of logged calls.
+    await put('walnut', 'sous.calls', log.filter((c) => c.id !== one.id));
+    const summary = `Sous: approved: ${one.title}`;
+    await saveAction(db, viewer('gm'), { roomId: 'walnut', key: 'brain.signals', value: [tap(one.id, 'approved', 2), tap(nobody[0].id, 'shown', 1), tap(nobody[1].id, 'shown')], summary });
+    const [d] = await detail(summary);
+    expect(d.person).not.toBe(false);
+    for (const role of MANAGERS) expect(await feed(role), role).toContain(`decided: ${summary}`);
+    for (const role of REDUCED) expect((await feed(role)).filter((w) => w.includes(one.title)), role).toEqual([]);
+    await put('walnut', 'sous.calls', log);
+  });
+
+  it('an answer to a logged call about nobody keeps its words, whatever was only shown beside it', async () => {
+    const log = (await stored('walnut', 'sous.calls')) as Any[];
+    const one = log.find((c) => c.person && c.title.includes('’s week'));
+    const nobody = log.find((c) => c.person === false);
+    const summary = `Sous: set aside: ${nobody.title}`;
+    await put('walnut', 'brain.signals', []);
+    // The one-person call is only shown here: the line is about the call that was answered.
+    await saveAction(db, viewer('gm'), { roomId: 'walnut', key: 'brain.signals', value: [tap(nobody.id, 'aside', 2), tap(one.id, 'shown', 1)], summary });
+    expect((await detail(summary))[0]).toMatchObject({ call: nobody.id, person: false });
+    for (const role of [...MANAGERS, ...REDUCED]) expect(await feed(role), role).toContain(`decided: ${summary}`);
+    // An answer to a logged one-person call is tied as one.
+    const about = `Sous: approved: ${one.title}`;
+    await put('walnut', 'brain.signals', []);
+    await saveAction(db, viewer('gm'), { roomId: 'walnut', key: 'brain.signals', value: [tap(one.id, 'approved', 2), tap(nobody.id, 'shown', 1)], summary: about });
+    expect((await detail(about)).at(-1)).toMatchObject({ call: one.id, person: true });
+  });
 });
