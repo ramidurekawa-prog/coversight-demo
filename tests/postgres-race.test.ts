@@ -22,6 +22,7 @@ import { limitSaves, RATE, RateLimitError } from '../server/http';
 import { commitInput, createSampleOrg } from '../server/org';
 import { commitChecked } from '../server/page/inputs';
 import { actOnToday, loadToday } from '../server/page/today';
+import { commitWeekPlan, loadWeekPlan, updateWeekPlanItem } from '../server/page/week';
 import { runProofLoop, runReverify, startWindow, stopWindow } from '../server/proof';
 import { createTask, updateTask } from '../server/tasks';
 import { createOwnOrg, removeMember, updateMember } from '../server/team';
@@ -350,6 +351,31 @@ describe.skipIf(!url)('real PostgreSQL, many connections at once', () => {
         for (const r of res.slice(1)) expect((r as PromiseFulfilledResult<{ value: { assigned?: Record<string, unknown> } }>).value.value.assigned?.ot).toBeUndefined();
         await actOnToday(db, manager(), { roomId: 'oakland', op: 'undo', cardId: 'ot' }, when);
       }
+    }, 240_000);
+  });
+
+  // Every other writer of the `actions` table (server/action-lock.ts): read, change and write under the key's lock.
+  describe('writers of a saved key outside /api/actions', () => {
+    const all = () => ({ orgId, userId: people[0]!, role: 'owner' as const, rooms: null });
+
+    it('two people move two different actions of this week’s plan at the same moment: both moves are kept', async () => {
+      const now = new Date('2026-10-27T12:00:00Z');
+      const week = '2026-10-19';
+      const steps = ['doing', 'done', 'planned'];
+      await commitWeekPlan(db, all(), { roomId: 'oakland', week, items: [{ id: 'ribeye', owner: 'Gina', due: '2026-10-30' }, { id: 'vendor', owner: 'Maria', due: '2026-11-02' }] }, now);
+      for (let i = 0; i < 9; i++) {
+        const to = steps[i % steps.length]!;
+        const res = await Promise.allSettled([
+          updateWeekPlanItem(db, all(), { roomId: 'oakland', week, id: 'ribeye', status: to }, now),
+          updateWeekPlanItem(db, { ...all(), userId: people[1]! }, { roomId: 'oakland', week, id: 'vendor', status: to }, now),
+        ]);
+        expect(res.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
+        const { plan } = await loadWeekPlan(db, orgId, 'oakland');
+        expect(plan!.items.map((x) => [x.id, x.status])).toEqual([['ribeye', to], ['vendor', to]]);
+      }
+      // One row and one line on the record per commit and per move.
+      expect(await count(actions, and(eq(actions.orgId, orgId), eq(actions.key, 'week.plan')))).toBe(19);
+      expect(await count(auditLog, and(eq(auditLog.orgId, orgId), eq(auditLog.action, 'action.week.plan')))).toBe(19);
     }, 240_000);
   });
 

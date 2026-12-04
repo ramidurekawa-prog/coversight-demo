@@ -12,6 +12,7 @@ import { deriveRoom } from '../../lib/data/model.js';
 import { awaitingData, buildCommit, PLAN_KEY, PLAN_MAX, planState, REVIEW_KEY, setItemStatus, weekDigest, weekView } from '../../lib/data/page/week.js';
 import type { Db } from '../db/client';
 import { actions, auditLog, orgs, users } from '../db/schema';
+import { changeAction, writeAction } from '../action-lock';
 import { loadActions, seenSaved } from '../actions';
 import { loadDataset } from '../dataset';
 import { notify } from '../notify';
@@ -120,42 +121,53 @@ export async function weekSummary(db: Db, v: V, roomId: unknown, now = new Date(
   };
 }
 
-/** Commit (or re-commit, after reviewing revisions) this week's plan. */
-export async function commitWeekPlan(db: Db, v: V & { userId: string }, body: { roomId?: unknown; week?: unknown; items?: unknown }, now = new Date()) {
-  const { view, tasks, d } = await roomContext(db, v, body.roomId, now);
-  let items;
-  try { items = buildCommit(view, body); } catch (err) { throw new InputError((err as Error).message); }
-  const prev = (await loadWeekPlan(db, v.orgId, body.roomId as string)).plan;
-  const same = prev && prev.week === view.period!.start ? prev : null;
-  // A commit replaces the plan. The items held back from the person committing are not theirs to replace: they stay, first.
-  const r = await reader(db, v, body.roomId as string, same, d);
-  const kept = r && same ? same.items.filter((i) => heldItem(i, r)) : [];
-  // An owner the group names was handed to this person as "A team member", and the page sends every item back with
-  // the owner it was given. That stand-in is not a new owner: the stored one stands. Any other owner is their own choice.
-  if (r && same) items = items.map((i) => { const was = same.items.find((x) => x.id === i.id); return i.owner === OWNER_SAYS && was && was.owner !== OWNER_SAYS && r.says([was.owner]) ? { ...i, owner: was.owner } : i; });
-  if (kept.length + items.length > PLAN_MAX) throw new InputError(`This week’s plan already holds ${kept.length === 1 ? 'an action' : `${kept.length} actions`} your role is not shown, so there is room for ${PLAN_MAX - kept.length} more.`);
-  const plan: Plan = { week: view.period!.start, committedAt: now.toISOString(), revision: same ? same.revision + 1 : 1, items: [...kept, ...items.filter((i) => !kept.some((k) => k.id === i.id))] };
-  await save(db, v, body.roomId as string, plan, `commit r${plan.revision}: ${items.map((i) => `${i.title} (${i.owner}, due ${i.due})`).join('; ')}`.slice(0, 400));
-  return weekSummaryFrom(db, v, body.roomId as string, view, tasks, d);
+/**
+ * Commit (or re-commit, after reviewing revisions) this week's plan.
+ * The stored plan is read, changed and written as one step under the key's lock (server/action-lock.ts), so a
+ * commit or a move made in the same moment by someone else is in the plan this one builds on. The week itself
+ * (roomContext) is worked out before the lock is taken: it reads no part of the plan.
+ */
+export async function commitWeekPlan(outer: Db, v: V & { userId: string }, body: { roomId?: unknown; week?: unknown; items?: unknown }, now = new Date()) {
+  const { view, tasks, d } = await roomContext(outer, v, body.roomId, now);
+  let sent: ReturnType<typeof buildCommit>;
+  try { sent = buildCommit(view, body); } catch (err) { throw new InputError((err as Error).message); }
+  await changeAction(outer, v.orgId, body.roomId as string, PLAN_KEY, async (db) => {
+    let items = sent;
+    const prev = (await loadWeekPlan(db, v.orgId, body.roomId as string)).plan;
+    const same = prev && prev.week === view.period!.start ? prev : null;
+    // A commit replaces the plan. The items held back from the person committing are not theirs to replace: they stay, first.
+    const r = await reader(db, v, body.roomId as string, same, d);
+    const kept = r && same ? same.items.filter((i) => heldItem(i, r)) : [];
+    // An owner the group names was handed to this person as "A team member", and the page sends every item back with
+    // the owner it was given. That stand-in is not a new owner: the stored one stands. Any other owner is their own choice.
+    if (r && same) items = items.map((i) => { const was = same.items.find((x) => x.id === i.id); return i.owner === OWNER_SAYS && was && was.owner !== OWNER_SAYS && r.says([was.owner]) ? { ...i, owner: was.owner } : i; });
+    if (kept.length + items.length > PLAN_MAX) throw new InputError(`This week’s plan already holds ${kept.length === 1 ? 'an action' : `${kept.length} actions`} your role is not shown, so there is room for ${PLAN_MAX - kept.length} more.`);
+    const plan: Plan = { week: view.period!.start, committedAt: now.toISOString(), revision: same ? same.revision + 1 : 1, items: [...kept, ...items.filter((i) => !kept.some((k) => k.id === i.id))] };
+    await save(db, v, body.roomId as string, plan, `commit r${plan.revision}: ${items.map((i) => `${i.title} (${i.owner}, due ${i.due})`).join('; ')}`.slice(0, 400));
+  });
+  return weekSummaryFrom(outer, v, body.roomId as string, view, tasks, d);
 }
 
-/** Move one committed action along: planned, doing, done, dropped. */
-export async function updateWeekPlanItem(db: Db, v: V & { userId: string }, body: { roomId?: unknown; week?: unknown; id?: unknown; status?: unknown }, now = new Date()) {
-  const { view, tasks, d } = await roomContext(db, v, body.roomId, now);
-  const prev = (await loadWeekPlan(db, v.orgId, body.roomId as string)).plan;
-  if (!prev || prev.week !== body.week) throw new InputError('There is no committed plan for that week.');
-  // An item held back from the person is not in the plan they read, so it is not theirs to move along.
-  const r = await reader(db, v, body.roomId as string, prev, d);
-  if (r && prev.items.some((i) => i.id === body.id && heldItem(i, r))) throw new InputError('That action isn’t in the plan.');
-  let next;
-  try { next = setItemStatus(prev, String(body.id ?? ''), String(body.status ?? '')); } catch (err) { throw new InputError((err as Error).message); }
-  const item = next.items.find((i: { id: string; title: string; status: string }) => i.id === body.id)!;
-  await save(db, v, body.roomId as string, next, `status: ${item.title} → ${item.status}`);
-  return weekSummaryFrom(db, v, body.roomId as string, view, tasks, d);
+/** Move one committed action along: planned, doing, done, dropped. One step under the key's lock, as a commit is. */
+export async function updateWeekPlanItem(outer: Db, v: V & { userId: string }, body: { roomId?: unknown; week?: unknown; id?: unknown; status?: unknown }, now = new Date()) {
+  const { view, tasks, d } = await roomContext(outer, v, body.roomId, now);
+  await changeAction(outer, v.orgId, body.roomId as string, PLAN_KEY, async (db) => {
+    const prev = (await loadWeekPlan(db, v.orgId, body.roomId as string)).plan;
+    if (!prev || prev.week !== body.week) throw new InputError('There is no committed plan for that week.');
+    // An item held back from the person is not in the plan they read, so it is not theirs to move along.
+    const r = await reader(db, v, body.roomId as string, prev, d);
+    if (r && prev.items.some((i) => i.id === body.id && heldItem(i, r))) throw new InputError('That action isn’t in the plan.');
+    let next;
+    try { next = setItemStatus(prev, String(body.id ?? ''), String(body.status ?? '')); } catch (err) { throw new InputError((err as Error).message); }
+    const item = next.items.find((i: { id: string; title: string; status: string }) => i.id === body.id)!;
+    await save(db, v, body.roomId as string, next, `status: ${item.title} → ${item.status}`);
+  });
+  return weekSummaryFrom(outer, v, body.roomId as string, view, tasks, d);
 }
 
+/** Only called under the key's lock (changeAction). */
 async function save(db: Db, v: V & { userId: string }, roomId: string, plan: Plan, summary: string) {
-  await db.insert(actions).values({ orgId: v.orgId, roomId, key: PLAN_KEY, value: plan, summary, userId: v.userId });
+  await writeAction(db, { orgId: v.orgId, roomId, key: PLAN_KEY, value: plan, summary, userId: v.userId });
   await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: `action.${PLAN_KEY}`, detail: { roomId, summary } });
 }
 
