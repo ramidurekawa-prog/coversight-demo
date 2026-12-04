@@ -109,6 +109,39 @@ describe('Mise, the restaurant’s brain', () => {
     expect(m.reads.consultants.labour).toBe('I have $479 a week verified across your rooms.');
   });
 
+  it('money written without a dollar sign must be the read’s own too: a bare number, “bucks”, “USD” (review of B8.2e)', async () => {
+    process.env.ANTHROPIC_API_KEY = 'test-key';
+    // $479 a week is the group's and the labor consultant's figure. Each line says it of something else, written so
+    // that nothing marks it as dollars, and cites the record that does hold it beside its own.
+    const said = [
+      ['Oakland has 479 a week in verified savings.', 'I have 479 a week verified.'],
+      ['Oakland saves 479 bucks a week.', 'I have 479 bucks a week verified.'],
+      ['Oakland has USD 479 a week in verified savings.', 'I have USD 479 a week verified.'],
+      ['Oakland has verified savings of 479 a week.', 'I have verified savings of 479 a week.'],
+    ];
+    const kept: string[] = [];
+    for (const [level, consultant] of said) {
+      // a read that is kept is cached for the room: clear it, so each line is judged on its own
+      await db.delete(snapshots).where(and(eq(snapshots.orgId, orgId), eq(snapshots.kind, 'mise')));
+      const { f } = fakeClaude({
+        levels: [{ id: 'location', read: level, used: ['know:location', 'know:group'] }],
+        consultants: [{ page: 'menu', read: consultant, used: ['track:menu', 'track:labour'] }],
+      });
+      const m = await loadMise(db, owner(), 'oakland', { fetchImpl: f, now: NOW });
+      if (m.reads.levels.location) kept.push(m.reads.levels.location);
+      if (m.reads.consultants.menu) kept.push(m.reads.consultants.menu);
+    }
+    expect(kept).toEqual([]);
+    // Said of the one whose record holds it, the same words are kept.
+    const { f } = fakeClaude({
+      levels: [{ id: 'group', read: 'Your group has verified savings of 479 a week.', used: ['know:group', 'know:location'] }],
+      consultants: [{ page: 'labour', read: 'I have 479 bucks a week verified across your rooms.', used: ['track', 'track:labour'] }],
+    });
+    const m = await loadMise(db, owner(), 'oakland', { fetchImpl: f, now: NOW });
+    expect(m.reads.levels.group).toBe('Your group has verified savings of 479 a week.');
+    expect(m.reads.consultants.labour).toBe('I have 479 bucks a week verified across your rooms.');
+  });
+
   it('does not reuse a read kept from before the source-linked check (B8.2)', async () => {
     process.env.ANTHROPIC_API_KEY = 'test-key';
     const first = fakeClaude({ levels: [{ id: 'management', read: 'Marcus runs Oakland day to day.', used: [] }], consultants: [] });
