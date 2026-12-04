@@ -11,7 +11,7 @@ import { numbersOk, sousBrief, sousCites, sousFacts, sousHash, sousNoticed, sous
 import { agentAnswer, agentBrief, agentFor, agentRead } from '../../lib/ai/agents.js';
 import { agentRecord, sousMoves, sousRemember } from '../../lib/ai/moves.js';
 import { addNote, rankMoves, respectNotes, sousLearned } from '../../lib/ai/learn.js';
-import { CLASSIFY_RULES, REWORD_RULES, TALK_ROOMS, aiBrief, aiReword, classifySchema, converse, needsReading, openQuestion, readThread, talkFact, talkFollowUp, talkLog, validClass } from '../../lib/ai/converse.js';
+import { CLASSIFY_RULES, REWORD_RULES, TALK_ROOMS, aiBrief, aiReword, classifySchema, converse, needsReading, openQuestion, readThread, talkFact, talkFollowUp, talkLog, talkOffered, validClass } from '../../lib/ai/converse.js';
 import { consultantFor } from '../../lib/ai/consult/index.js';
 import { turnCorpus, validateTurn } from '../../lib/ai/consult/contract.js';
 import { addSignal, tapFor } from '../../lib/ai/signals.js';
@@ -19,7 +19,7 @@ import { QUOTE_KEEP, cleanQuoteRows, compareQuote, quoteRowsFrom } from '../../l
 import { localDay } from '../../lib/data/page/today.js';
 import { recordCalls } from '../../lib/ai/casebook.js';
 import { peopleView, type Call, type PeopleView } from '../people-view';
-import { givenOf, peopleOf, talkSeen } from '../../lib/data/people.js';
+import { givenOf, namesAnyone, peopleOf, talkSeen } from '../../lib/data/people.js';
 import { brainRank } from '../../lib/ai/brain.js';
 import { roomMoves } from '../../lib/ai/room-moves.js';
 import { deriveGroup, deriveRoom } from '../../lib/data/model.js';
@@ -549,7 +549,11 @@ export async function talkSous(db: Db, v: V, raw: unknown, { fetchImpl, now = ne
       if (!needs || can(v.role, needs)) {
         const [row] = await db.select({ value: actions.value }).from(actions).where(and(eq(actions.orgId, v.orgId), eq(actions.roomId, c.roomId), eq(actions.key, 'sous.calls'))).orderBy(desc(actions.at), desc(actions.id)).limit(1);
         const calls = (Array.isArray(row?.value) ? row!.value : []) as unknown[];
-        const next = recordCalls(calls, [log.move], now.getTime());
+        const logged = recordCalls(calls, [log.move], now.getTime());
+        // The call is marked here, where it is logged, with whether it is about one person (talkAbout): the nightly
+        // job builds no conversation's call, so it can only keep this mark (lib/data/people.js markCalls).
+        const person = logged !== calls ? await talkAbout(db, v, c, thread, log.move, ctx, notes) : false;
+        const next = logged === calls ? calls : (logged as Call[]).map((x) => (x.id === log.move!.id && !(calls as Call[]).some((y) => y.id === x.id) ? { ...x, person } : x));
         if (next !== calls) await db.insert(actions).values({ orgId: v.orgId, roomId: c.roomId, key: 'sous.calls', value: next, summary: 'Logged a conversation call', userId: null });
       }
     }
@@ -566,6 +570,26 @@ export async function talkSous(db: Db, v: V, raw: unknown, { fetchImpl, now = ne
   await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'sous.turn', detail: { roomId: c.roomId, role: c.role, area: turn.area, stage: turn.stage, engine } });
   const { answer: _a, ...shown } = turn;
   return { roomId: c.roomId, turn: <Turn>{ ...shown, ...(turn.answer ? { answer: { text: turn.answer.text, short: turn.answer.short, used: turn.answer.used, cites: turn.answer.cites, claim: turn.answer.claim, grounded: turn.answer.grounded } } : {}) }, thread, quotes: quoteSummary(c.d, quotes), engine, saved };
+}
+
+/**
+ * Is the call a conversation is logging about one person? Decided here, where it is logged:
+ *  - its title says the name of someone the room names (the overtime choice: "Move 4 hours off Iris’s week"), or
+ *  - the same consultant, on the room without its people, does not offer that choice with the same words and
+ *    stake (lib/ai/converse.js talkOffered): "Have a private word with the server", worth one server's excess
+ *    comps, names nobody and is still one person's.
+ * A role that is given nobody talks from that room already, so only the title is read. When it cannot be told
+ * (the room cannot be read without its people), the call is held back.
+ */
+async function talkAbout(db: Db, v: V, c: Awaited<ReturnType<typeof context>>, thread: unknown, move: { title: string; value: string | null }, ctx: Record<string, unknown>, notes: unknown[]): Promise<boolean> {
+  const full = await loadDataset(db, v.orgId);
+  const room = full?.ds.rooms[c.roomId];
+  if (!room) return true;
+  if (namesAnyone([move.title], peopleOf(room) as string[])) return true;
+  if (givenOf(v.role) === 'none') return false;
+  const seen = await roomView(c.roomId, c.d, notes, (role) => loadDataset(db, v.orgId, null, role))('');
+  if (!seen) return true;
+  return !talkOffered(seen.d, thread, move, { ...ctx, facts: seen.facts, notes: seen.notes });
 }
 
 /** What each saved quote matched, for the screen: counts and the vendor, never the rows. */

@@ -29,7 +29,7 @@ import { LEVER_METRIC, dataEnd } from '../lib/data/readers.js';
 import { MAX_WEEKS, MIN_WEEKS } from '../lib/data/switchback.js';
 import { deriveRoom } from '../lib/data/model.js';
 import { MANUAL_MAX, validateEntry } from '../lib/data/industry/manual.js';
-import { callAbout, peopleOf, talkSeen } from '../lib/data/people.js';
+import { callAbout, peopleOf, talkCall, talkSeen } from '../lib/data/people.js';
 import { loadDataset } from './dataset';
 import { peopleView, type Call } from './people-view';
 import { testWindows } from './db/schema';
@@ -399,7 +399,8 @@ export async function loadActions(db: Db, orgId: string, roomScope: string[] | n
 }
 
 type TalkEntry = { thread?: unknown; reword?: unknown; given?: string; [k: string]: unknown };
-const unmarked = (log: Call[]) => log.some((c) => typeof c?.person !== 'boolean');
+/** Does reading this log need the room's names? Only for a call with no mark that its words decide; a conversation's is held back without them. */
+const unmarked = (log: Call[]) => log.some((c) => typeof c?.person !== 'boolean' && !talkCall(c));
 /** Who each room names, from the dataset as stored. No figure is worked out: this never derives a room. A room the dataset does not hold answers null. */
 async function roomPeople(db: Db, orgId: string) {
   const full = await loadDataset(db, orgId);

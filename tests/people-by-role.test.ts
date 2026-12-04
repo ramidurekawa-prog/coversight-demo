@@ -226,7 +226,22 @@ async function replies(v: V): Promise<Record<string, unknown>> {
 async function talks(v: V): Promise<Record<string, unknown>> {
   const out: Record<string, unknown> = {};
   for (const room of ROOMS) {
-    const say = async (body: Record<string, unknown>) => { try { return (await talkSous(db, v, { roomId: room, page: 'labour', ...body }, { fetchImpl: offline, now: NOW })) as Any; } catch (e) { return { [REFUSED]: (e as Error).message || 'refused', turn: {} } as Any; } };
+    const on = (page: string) => async (body: Record<string, unknown>) => { try { return (await talkSous(db, v, { roomId: room, page, ...body }, { fetchImpl: offline, now: NOW })) as Any; } catch (e) { return { [REFUSED]: (e as Error).message || 'refused', turn: {} } as Any; } };
+    // First the comps conversation (fourth review, finding 2): for someone who is given people it offers a private
+    // word with one server or bartender, a choice that names nobody and is worth that one person's excess comps.
+    // It is taken to its plan, so the call is logged, and then started over so the labor conversation is the one saved.
+    const about = on('controls');
+    let k = await about({ text: 'Who is giving away too many comps?' });
+    const comps = [k];
+    for (let i = 0; i < 10 && !k[REFUSED]; i++) {
+      if (k.turn.stage === 'options') k = await about({ pick: (k.turn.options.find((o: Any) => o.id === 'talk') ?? k.turn.options[0]).id });
+      else if (k.turn.ask && k.turn.stage === 'ask') k = await about({ answer: k.turn.ask.answers[0].id });
+      else break;
+      comps.push(k);
+    }
+    out[`sous/converse ${room} comps turns`] = comps;
+    await about({ reset: true });
+    const say = on('labour');
     let t = await say({ text: 'How can I save on labor?' });
     const turns = [t];
     for (let i = 0; i < 8 && !t[REFUSED]; i++) {
@@ -477,6 +492,31 @@ describe('per-person data by role', () => {
       expect(ownPattern(deriveRoom(reduced!.ds, room), series, day(0)), room).toEqual(ownPattern(deriveRoom(whole!.ds, room), series, day(0)));
     }
   }, 120_000);
+
+  it('a conversation’s call about one person that names nobody is held back too (fourth review, finding 2)', () => {
+    const word = (r: Any) => Object.entries(r['state actions'] as Record<string, Any>).flatMap(([room, kv]) => ((kv['sous.calls'] ?? []) as Any[]).filter((c) => c.id === 'talk:controls:talk').map((c) => ({ room, ...c })));
+    const turns = (role: Role) => ROOMS.flatMap((room) => said[role][`sous/converse ${room} comps turns`] as Any[]);
+    // The owner's comps conversation picked the private word in at least one room: logged with the person's dollars and the mark.
+    const mine = word(said.owner);
+    expect(mine.length).toBeGreaterThan(0);
+    for (const c of mine) expect(c).toMatchObject({ title: expect.stringMatching(/^Have a private word with the /), value: expect.stringMatching(/^\$\d/), person: true });
+    for (const role of ['owner', 'admin', 'regional', 'gm'] as Role[]) {
+      expect(turns(role).filter((t) => t[REFUSED]).map((t) => t[REFUSED]), role).toEqual([]);
+      expect(turns(role).some((t) => t.turn.chosen === 'talk'), role).toBe(true);
+      expect(word(said[role]), role).toEqual(mine);
+    }
+    for (const role of ['floor', 'accountant'] as Role[]) {
+      // Their own comps conversation is from the room without its people: no private word is offered, and nothing is refused.
+      expect(turns(role).filter((t) => t[REFUSED]).map((t) => t[REFUSED]), role).toEqual([]);
+      expect(turns(role).flatMap((t) => t.turn.options ?? []).some((o: Any) => o.id === 'talk'), role).toBe(false);
+      expect(turns(role).some((t) => t.turn.stage === 'plan'), role).toBe(true);
+      // And the managers' call is not in the log they are given, in any room.
+      expect(word(said[role]), role).toEqual([]);
+      const theirs = Object.values(said[role]['state actions'] as Record<string, Any>).flatMap((kv) => ((kv['sous.calls'] ?? []) as Any[]));
+      expect(theirs.length, role).toBeGreaterThan(0);
+      expect(theirs.filter((c) => c.person !== false).map((c) => c.id), role).toEqual([]);
+    }
+  });
 
   it('the suggested GM bonus is one person’s pay: the owner and an admin read it, the accountant does not', () => {
     for (const role of ['owner', 'admin'] as Role[]) {
