@@ -108,3 +108,41 @@ describe('the group a tab says it is showing', () => {
     expect(assigned).toEqual(['/']);
   });
 });
+
+describe('a saved decision says whether it was recorded (review finding F)', () => {
+  /* The setter a screen gets from useSaved, taken from one render. */
+  async function setterFor(key, initial, opts) {
+    const React = await import('react');
+    const { renderToString } = await import('react-dom/server');
+    const { useSaved } = await import('../components/engine.js');
+    let set;
+    renderToString(React.createElement(function Probe() { [, set] = useSaved(key, initial, opts); return null; }));
+    return set;
+  }
+
+  it('answers true when it was shown and queued, and false when it was held on an old screen', async () => {
+    await engine.hydrate();
+    const setPkg = await setterFor('billing', { status: 'open' }, { group: true });
+    const setNote = await setterFor('today.layout', null, { person: true });
+    expect(setPkg({ status: 'approved' }, 'October approved')).toBe(true);
+    expect(engine.saved('billing', '')).toEqual({ status: 'approved' });
+    // The next refresh fails: an approval from this screen is not recorded, and the setter says so.
+    routes['/api/state'] = () => reply({ error: 'down' }, 500);
+    await engine.hydrate();
+    expect(setPkg({ status: 'finalized' }, 'x')).toBe(false);
+    expect(engine.saved('billing', '')).toEqual({ status: 'approved' });
+    expect(engine.get().notice).toMatch(/Nothing was approved/);
+    // An updater is held the same way, and a key that is not held (a layout) is still recorded.
+    expect(setPkg((cur) => ({ ...cur, status: 'finalized' }))).toBe(false);
+    expect(setNote({ order: ['a'] })).toBe(true);
+    expect(engine.saved('today.layout', '@me')).toEqual({ order: ['a'] });
+  });
+
+  it('answers true in the browser-only demo, where nothing is held', async () => {
+    routes['/api/state'] = () => reply({}, 404);
+    await engine.hydrate();
+    const set = await setterFor('fences', null);
+    expect(set({ f: { maxPrice: 6 } })).toBe(true);
+    expect(engine.saved('fences')).toEqual({ f: { maxPrice: 6 } });
+  });
+});

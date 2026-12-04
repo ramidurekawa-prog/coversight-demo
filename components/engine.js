@@ -427,15 +427,17 @@ export function useEngine() {
 /** Like useState, but saved: per room (or for the whole group with { group: true },
  * or just for this person with { person: true }),
  * on the server when signed in, else in this browser. set(next, summary) takes a
- * value or an updater. */
+ * value or an updater, and answers whether the decision was recorded on screen. */
 export function useSaved(key, initial, { group = false, person = false } = {}) {
   const eng = useEngine();
   const room = person ? ME : group ? GROUP : eng.room;
   const v = eng.actions[room]?.[key];
   const value = v === undefined ? initial : v;
+  /* Returns false when the decision was held and not recorded (engine.act refuses a held key while the last refresh
+     failed), true otherwise. A caller that says "approved" or "saved" checks it first; one that ignores it is as before. */
   const set = (next, summary) => {
     const cur = engine.saved(key, room);
-    engine.act(key, typeof next === 'function' ? next(cur === undefined ? initial : cur) : next, { room, summary });
+    return engine.act(key, typeof next === 'function' ? next(cur === undefined ? initial : cur) : next, { room, summary }) !== false;
   };
   return [value, set];
 }
