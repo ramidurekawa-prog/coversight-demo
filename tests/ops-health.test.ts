@@ -316,3 +316,17 @@ describe('the route', () => {
     expect(listed!.roles).toEqual(ROLES.filter((r) => can(r, 'group.manage')));
   });
 });
+
+describe('the runbook', () => {
+  it('has a section for every alert the summary can raise, each saying what it means, what to check, the safe action and what needs the go-ahead', () => {
+    const text = readFileSync('docs/release/RUNBOOK.md', 'utf8');
+    const sections = [...text.matchAll(/^### `([a-z.]+)`\n([\s\S]*?)(?=^##+ |(?![\s\S]))/gm)].map((m) => ({ id: m[1]!, body: m[2]! }));
+    expect(sections.map((s) => s.id).sort()).toEqual(Object.keys(ALERTS).sort());
+    for (const s of sections) for (const part of ['**Means.**', '**Check.**', '**Safe.**', '**Needs Ramidu’s go-ahead.**']) expect(s.body, `${s.id}: ${part}`).toContain(part);
+    // The figures it quotes are the code's.
+    expect(text).toContain(`${Math.round(EVENT_WAIT_MS / MIN)} minutes`);
+    expect(text).toContain(`${MAX_ATTEMPTS} tries`);
+    expect(text).toContain(`${(CRON_LATE_MS + RUN_MAX_MS) / MIN} minutes`);
+    expect(text).toContain('/api/system/health');
+  });
+});
