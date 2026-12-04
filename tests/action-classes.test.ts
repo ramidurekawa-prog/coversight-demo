@@ -33,15 +33,16 @@ describe('every action key is classified', () => {
   });
 
   it('the classes hold the keys we expect', () => {
-    expect(ofClass('policy')).toEqual(['autonomy', 'fences']);
+    // PR 121's keys, classified when main was merged in: what kind of place, a planned test, industry figures and the owner's yes to sharing are policy.
+    expect(ofClass('policy')).toEqual(['autonomy', 'brain.format', 'brain.switchback', 'fences', 'industry.entries', 'network.share']);
     expect(ofClass('staffing-approval')).toEqual(['approvals', 'service.night']);
     expect(ofClass('finance')).toEqual(['accountant.calendar', 'billing', 'glmap']);
-    expect(ofClass('pricing')).toEqual(['menu.deals', 'menu.lab', 'pricing']);
+    expect(ofClass('pricing')).toEqual(['brain.bonus', 'menu.deals', 'menu.lab', 'pricing']);
     expect(ofClass('proof')).toEqual(['forecast.decisions', 'kitchen.trials', 'sous.calls']);
   });
 
   it('only what a person tells Sous skips the class rule', () => {
-    expect(specs.filter(([, s]) => s.anyMember).map(([k]) => k).sort()).toEqual(['sous', 'sous.learn', 'sous.notes']);
+    expect(specs.filter(([, s]) => s.anyMember).map(([k]) => k).sort()).toEqual(['brain.signals', 'sous', 'sous.learn', 'sous.notes']); // brain.signals: taps on a call (shown, opened), counts only, from whoever is looking
     for (const [key, spec] of specs) expect(permissionFor(key), key).toBe(spec.anyMember ? null : CLASS_RULES[spec.class as keyof typeof CLASS_RULES].permission);
   });
 
