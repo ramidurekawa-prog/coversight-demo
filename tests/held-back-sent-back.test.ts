@@ -11,7 +11,7 @@ import { and, desc, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import { SEED } from '../lib/data/seed.js';
-import { EVENT_SAYS, loadActions, saveAction } from '../server/actions';
+import { EVENT_SAYS, loadActions, LOG_HELD, saveAction } from '../server/actions';
 import { loadDataset } from '../server/dataset';
 import type { Db } from '../server/db/client';
 import { actions, meetingActions, memberships, users } from '../server/db/schema';
@@ -140,6 +140,16 @@ describe('1: a stand-in handed to a reduced role is never stored when their save
     // Left out of a save, it stays.
     await saveAction(db, viewer('floor'), { roomId: 'walnut', key: 'forecast.signals', value: { events: [seen.events[1]] }, summary: '' });
     expect((await stored('walnut', 'forecast.signals')).events.map((e: Any) => e.name)).toEqual([named, 'Street fair']);
+    // Two held events and one plain name on a new day: it cannot be said which one moved, so both stay as stored.
+    const two = [{ date: '2026-12-10', name: named, lift: 10 }, { date: '2026-12-12', name: `${first} birthday`, lift: 40 }];
+    await saveAction(db, viewer('gm'), { roomId: 'walnut', key: 'forecast.signals', value: { events: two }, summary: '' });
+    await saveAction(db, viewer('floor'), { roomId: 'walnut', key: 'forecast.signals', value: { events: [{ date: '2026-12-14', name: EVENT_SAYS, lift: 40 }] }, summary: '' });
+    expect((await stored('walnut', 'forecast.signals')).events).toEqual(two);
+    // A manager's own event called "An event" is not a held one's stand-in: sent back alone, neither is touched.
+    const mix = [{ date: '2026-12-10', name: named, lift: 10 }, { date: '2026-12-12', name: EVENT_SAYS, lift: 30 }];
+    await saveAction(db, viewer('gm'), { roomId: 'walnut', key: 'forecast.signals', value: { events: mix }, summary: '' });
+    await saveAction(db, viewer('floor'), { roomId: 'walnut', key: 'forecast.signals', value: { events: [mix[1]] }, summary: '' });
+    expect((await stored('walnut', 'forecast.signals')).events).toEqual(mix);
   });
 });
 
@@ -234,23 +244,27 @@ describe('3: a deferral whose reason is held back does not block finishing', () 
   });
 });
 
-describe('4: clearing the old meeting log keeps the lines held back from the person clearing it', () => {
+describe('4: the old meeting log is not cleared by a person some of its lines are held back from', () => {
   const named = () => `${first}: voids 3x the room, written warning`;
 
-  it('a floor manager’s clear leaves the held lines stored; a manager’s clear clears', async () => {
+  it('a floor manager’s clear is refused while a line is held, and changes nobody’s history; a manager’s clear clears', async () => {
     const at = '2026-10-01T17:00:00.000Z';
     await put('walnut', 'meeting', { log: [named(), 'Patio heaters ordered'], at });
     expect((await given('floor', 'walnut', 'meeting')).log).toEqual(['Patio heaters ordered']);
-    const reply = await saveAction(db, viewer('floor'), { roomId: 'walnut', key: 'meeting', value: null, summary: '' });
-    expect(json(reply)).not.toContain(first);
-    expect(await stored('walnut', 'meeting')).toEqual({ log: [named()], at });
-    expect((await given('floor', 'walnut', 'meeting')).log).toEqual([]);
+    // Refused in plain words, nothing stored: the history reads the same afterwards, for them and for a manager.
+    const history = async (role: 'floor' | 'gm') => ((await loadMeeting(db, viewer(role), 'walnut')).history.filter((h: Any) => h.legacy) as Any[]).map((h) => h.log);
+    const was = { floor: await history('floor'), gm: await history('gm') };
+    await expect(saveAction(db, viewer('floor'), { roomId: 'walnut', key: 'meeting', value: null, summary: '' })).rejects.toMatchObject({ message: LOG_HELD });
+    expect(LOG_HELD).not.toContain(first);
+    expect(await stored('walnut', 'meeting')).toEqual({ log: [named(), 'Patio heaters ordered'], at });
     // An older record in the same run of meetings holds the line; the newest holds nothing about anyone.
     await put('walnut', 'meeting', { log: ['Fryer fixed'], at: '2026-10-08T17:00:00.000Z' });
-    await saveAction(db, viewer('floor'), { roomId: 'walnut', key: 'meeting', value: null, summary: '' });
-    expect(await stored('walnut', 'meeting')).toEqual({ log: [], at: '2026-10-08T17:00:00.000Z' });
-    const legacy = (await loadMeeting(db, viewer('gm'), 'walnut')).history.filter((h: Any) => h.legacy) as Any[];
-    expect(legacy.flatMap((h) => h.log)).toContain(named());
+    const then = { floor: await history('floor'), gm: await history('gm') };
+    for (let i = 0; i < 2; i++) await expect(saveAction(db, viewer('floor'), { roomId: 'walnut', key: 'meeting', value: null, summary: '' })).rejects.toMatchObject({ message: LOG_HELD });
+    expect(await stored('walnut', 'meeting')).toEqual({ log: ['Fryer fixed'], at: '2026-10-08T17:00:00.000Z' });
+    expect({ floor: await history('floor'), gm: await history('gm') }).toEqual(then);
+    expect(then.gm.length).toBe(was.gm.length + 1);
+    expect(then.gm.flat().filter((l: string) => l === named()).length).toBe(1);
     for (const role of REDUCED) expect(json((await loadMeeting(db, viewer(role), 'walnut')).history), role).not.toContain(first);
     // A manager is given every line, so their clear is a clear.
     await saveAction(db, viewer('gm'), { roomId: 'walnut', key: 'meeting', value: null, summary: '' });

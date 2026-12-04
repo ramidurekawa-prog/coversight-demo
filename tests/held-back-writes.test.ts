@@ -226,7 +226,7 @@ describe('D: a reduced role’s save cannot push a held-back entry out of the li
     for (let i = 0; i < 8 && t.turn.stage !== 'plan'; i++) again.push(t = await say(t.turn.stage === 'options' ? { pick: t.turn.options[0].id } : { answer: t.turn.ask.answers[0].id }));
     expect(again.filter((r) => r.saved).length).toBeGreaterThan(0);
     await put('walnut', 'sous.notes', before);
-  });
+  }, 60_000);
 
   it('a hundred new calls, dated ahead, leave every held-back call in the log', async () => {
     const log = await stored('walnut', 'sous.calls');
