@@ -709,9 +709,11 @@ describe('the network on every server surface (PGlite)', () => {
 
 describe('the manual industry entry action key', () => {
   const schema = (ACTION_KEYS as any)['industry.entries'];
-  it('is a group key written by policy writers', () => {
+  it('is a group key written by who runs the group', () => {
     expect(schema.scope).toBe('group');
-    expect([...schema.writers].sort()).toEqual(['admin', 'gm', 'owner', 'regional']);
+    // Changed on purpose (review 2026-12-04): the list said GM and regional manager, and saveAction has always refused
+    // them on a group key. The list now says what happens (tests/action-classes.test.ts saves as each role).
+    expect([...schema.writers].sort()).toEqual(['admin', 'owner']);
   });
   it('takes a valid entry and refuses a smuggled field, a label off an event, and a dollar string', () => {
     const ok = { id: 'w1', series: 'wage.floor.CA', period: '2026', value: 16.5, asOf: '2026-12-01', at: '2026-12-01T10:00:00Z' };

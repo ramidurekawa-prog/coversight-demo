@@ -113,6 +113,18 @@ describe('who may write each class', () => {
     }
   });
 
+  it('industry figures are a group key: who the list says may write it is who can, and the refusal says so (review 2026-12-04)', async () => {
+    const entry = [{ id: 'w1', series: 'wage.floor.CA', period: '2026', value: 16.5, asOf: '2026-12-01', at }];
+    const writers = (ACTION_KEYS as Record<string, Spec>)['industry.entries']!.writers!;
+    for (const role of ROLES) {
+      const rooms = can(role, 'rooms.all') ? null : ['oakland'];
+      if (writers.includes(role)) await expect(save(role, 'industry.entries', entry, rooms), role).resolves.toMatchObject({ value: entry });
+      // One refusal for everyone else, and it names the roles that can: never "a GM can" said to a GM.
+      else await expect(save(role, 'industry.entries', entry, rooms), role).rejects.toMatchObject({ status: 403, message: 'Only an owner or admin can enter industry figures.' });
+    }
+    expect([...writers].sort()).toEqual([...PERMISSIONS['group.manage']].sort());
+  });
+
   it('every role saves its own preference, and a role the list does not know saves nothing else', async () => {
     for (const role of ROLES) await save(role, ...sample.preference!, can(role, 'rooms.all') ? null : ['oakland']);
     await expect(save('viewer', ...sample.work!, ['oakland'])).rejects.toMatchObject({ status: 403 });

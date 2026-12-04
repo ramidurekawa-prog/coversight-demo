@@ -204,9 +204,11 @@ export const ACTION_KEYS = {
    * Public industry figures typed in by hand (lib/data/industry/manual.js): a price index month, the minimum wage,
    * a local event. The manual path for every industry feed. Kept per group, never pooled. Each entry must pass
    * validateEntry() (known series, the right period form, a value of the right kind, a label on local events only).
+   * Written by who runs the group (owner, admin): it is one list for every room, and no screen offers a form yet.
    */
   'industry.entries': {
-    scope: 'group', class: 'policy', writers: POLICY_WRITERS,
+    // A group key: saveAction lets only who runs the group ('group.manage') write any group setting, so the list says that.
+    scope: 'group', class: 'policy', writers: rolesWith('group.manage') as readonly string[],
     schema: z.array(z.object({
       id: z.string().regex(/^[\w-]{1,40}$/), series: z.string().max(80), period: z.string().max(10), value: z.number().nullable(),
       label: z.string().max(60).optional(), asOf: day, at: isoDate,
@@ -334,7 +336,7 @@ const writersFor = (key: string): readonly string[] | null => {
   const spec = ACTION_KEYS[key as ActionKey] as { writers?: readonly string[] } | undefined;
   return spec?.writers ?? null;
 };
-const WRITER_SAYS: Record<string, string> = { 'sous.thread': 'A conversation is saved by Sous as you talk.', 'network.share': 'Only an owner can choose whether to share.', 'industry.entries': 'Only an owner, admin, regional manager or GM can enter industry figures.', fences: 'Only an owner, admin, regional manager or GM can change limits and alerts.', autonomy: 'Only an owner, admin, regional manager or GM can change what an agent may do.', pricing: 'Only an owner can change pricing.', 'brain.format': 'Only an owner, admin, regional manager or GM can say what kind of place this is.', 'brain.bonus': 'Only an owner can set the suggested bonus.', 'brain.switchback': 'Only an owner, admin, regional manager or GM can plan a test.' };
+const WRITER_SAYS: Record<string, string> = { 'sous.thread': 'A conversation is saved by Sous as you talk.', 'network.share': 'Only an owner can choose whether to share.', 'industry.entries': 'Only an owner or admin can enter industry figures.', fences: 'Only an owner, admin, regional manager or GM can change limits and alerts.', autonomy: 'Only an owner, admin, regional manager or GM can change what an agent may do.', pricing: 'Only an owner can change pricing.', 'brain.format': 'Only an owner, admin, regional manager or GM can say what kind of place this is.', 'brain.bonus': 'Only an owner can set the suggested bonus.', 'brain.switchback': 'Only an owner, admin, regional manager or GM can plan a test.' };
 
 /** Keys anyone allowed may write but only some roles are sent back (the suggested bonus: a pay setting, for those who read the books). */
 const readersFor = (key: string): readonly string[] | null => {
@@ -450,7 +452,7 @@ export async function saveAction(
   const spec = ACTION_KEYS[key as ActionKey];
   const room = spec.scope === 'group' ? GROUP : spec.scope === 'person' ? `user:${v.userId}` : roomId;
   if (typeof room !== 'string') throw new InputError('roomId is required');
-  if (spec.scope === 'group' && roomLevel(v.role) && !(BOOKS_KEYS.includes(key) && can(v.role, 'books.write'))) throw new AuthError(403, BOOKS_KEYS.includes(key) ? 'Only an owner, admin or accountant can change this.' : 'Only an owner or admin can change this.');
+  if (spec.scope === 'group' && roomLevel(v.role) && !(BOOKS_KEYS.includes(key) && can(v.role, 'books.write'))) throw new AuthError(403, BOOKS_KEYS.includes(key) ? 'Only an owner, admin or accountant can change this.' : WRITER_SAYS[key] ?? 'Only an owner or admin can change this.');
   const only = rolesFor(key);
   if (only && !only.includes(v.role)) throw new AuthError(403, 'Only an owner, admin, regional manager or GM can change this.');
   const writers = writersFor(key);
