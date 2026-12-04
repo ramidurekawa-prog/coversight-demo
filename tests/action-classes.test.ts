@@ -3,7 +3,7 @@
 // here, and so does a role that writes a class it does not hold.
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { ACTION_CLASSES, ACTION_KEYS, CLASS_RULES, permissionFor, saveAction } from '../server/actions';
+import { ACTION_CLASSES, ACTION_KEYS, CLASS_RULES, HELD_KEY_NAMES, KEY_PEOPLE, permissionFor, saveAction } from '../server/actions';
 import type { Db } from '../server/db/client';
 import { users } from '../server/db/schema';
 import { createSampleOrg } from '../server/org';
@@ -46,6 +46,21 @@ describe('every action key is classified', () => {
     // everyone and is saved as a whole list, so an accountant could replace it; it now needs 'room.write' like other work.
     expect(specs.filter(([, s]) => s.anyMember).map(([k]) => k).sort()).toEqual(['sous', 'sous.learn', 'sous.notes']);
     for (const [key, spec] of specs) expect(permissionFor(key), key).toBe(spec.anyMember ? null : CLASS_RULES[spec.class as keyof typeof CLASS_RULES].permission);
+  });
+
+  it('every key says how a role that is not given people reads it: held back, by its own rule, or as stored with why', () => {
+    // A key added to ACTION_KEYS without a line here fails (and so does a line for a key that is gone).
+    expect(Object.keys(KEY_PEOPLE).sort()).toEqual(Object.keys(ACTION_KEYS).sort());
+    for (const [key, [how, why]] of Object.entries(KEY_PEOPLE)) {
+      expect(['held', 'own', 'open'], key).toContain(how);
+      expect(why.length, key).toBeGreaterThan(20);
+      // 'held' means the one table: a key cannot say it is held without a rule there, or have a rule and say otherwise.
+      expect(how === 'held', key).toBe(HELD_KEY_NAMES.includes(key));
+    }
+    // The keys with a rule of their own, so one cannot be moved to 'open' without this failing.
+    expect(Object.entries(KEY_PEOPLE).filter(([, [how]]) => how === 'own').map(([k]) => k).sort()).toEqual(['brain.bonus', 'sous.calls', 'sous.notes', 'sous.thread', 'staff.notes']);
+    // A person or group key is never in the table: it shapes room keys only.
+    for (const key of HELD_KEY_NAMES) expect((ACTION_KEYS as Record<string, Spec>)[key]!.scope, key).toBe('room');
   });
 
   it('no key keeps a hand-written list of roles: pricing reads the owner permission', () => {

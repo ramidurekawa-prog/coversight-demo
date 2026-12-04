@@ -31,6 +31,7 @@ import { deriveRoom } from '../lib/data/model.js';
 import { MANUAL_MAX, validateEntry } from '../lib/data/industry/manual.js';
 import { callAbout, EVENT_SAYS, groupPeople, keepHeld, keepNotes, noteAbout, talkCall, talkSeen, wordsAbout } from '../lib/data/people.js';
 import { parseShiftId } from '../lib/data/page/staffing.js';
+import { MEETING_LIMITS } from '../lib/data/page/meeting.js';
 import { loadDataset } from './dataset';
 import { peopleView, type Call } from './people-view';
 import { testWindows } from './db/schema';
@@ -521,6 +522,19 @@ const HELD_KEYS: Record<string, (value: Any, r: Reader) => Shaped> = {
   'brain.switchback': (v, r) => heldList(v, (e) => (e?.title && r.says([e.title]) ? without(e, 'title') : e), 6),
   'kitchen.trials': (v, r) => heldList(v, (e) => (r.says([e?.title, e?.station]) ? { ...e, title: r.says([e.title]) ? TRIAL_SAYS : e.title, station: e.station && r.says([e.station]) ? null : e.station } : e), 30),
   ideas: (v, r) => heldList(v, (e) => (r.says([e?.title, e?.why]) ? undefined : e), 50),
+  /**
+   * The weekly meeting's usual attendees are typed names ("GM", "Cruz C."): one the group names is not shown. A save by
+   * such a role keeps them, first, under the list's limit, whatever list was sent (and when none was).
+   */
+  'meeting.schedule': (v, r) => {
+    const all = (Array.isArray(v?.attendees) ? v.attendees : []) as string[];
+    const held = all.filter((a) => r.says([a]));
+    if (!held.length) return { seen: v, settle: (sent) => sent };
+    return {
+      seen: { ...v, attendees: all.filter((a) => !held.includes(a)) },
+      settle: (sent) => (sent && typeof sent === 'object' ? { ...sent, attendees: [...held, ...((Array.isArray(sent.attendees) ? sent.attendees : []) as string[]).filter((a) => !held.includes(a))].slice(0, MEETING_LIMITS.attendees) } : sent),
+    };
+  },
   /** The meeting record kept as a plain log, before meetings were sessions. */
   meeting: (v, r) => {
     if (!v || !Array.isArray(v.log)) return { seen: v, settle: (sent) => sent };
@@ -548,6 +562,69 @@ const HELD_KEYS: Record<string, (value: Any, r: Reader) => Shaped> = {
     };
   },
 };
+
+/**
+ * Every saved key, and how a role that is not given people ('staff.names') reads it. One line per key, so a new
+ * key cannot be added without saying which it is (the type and tests/action-classes.test.ts both fail):
+ *  - 'held': in HELD_KEYS above; shaped on a read, in a save's reply, and kept on a save;
+ *  - 'own':  held back by a rule of its own, named in the line;
+ *  - 'open': handed over as stored, with why nothing in it is about one person.
+ */
+export const KEY_PEOPLE: Record<ActionKey, readonly ['held' | 'own' | 'open', string]> = {
+  'today.layout': ['open', 'The person’s own choice of which numbers and extras Today shows: ids of figures, no words.'],
+  queue: ['open', 'Card ids with dates, a reason from a fixed list, a declined card’s dollar worth and who it was handed to (a signed-in teammate or a job). No name of anyone on the team. Not yet shaped: a manager’s decision on a card about one person stays in the row under that card’s id, with its worth (release record, seventh review, not done).'],
+  service: ['open', 'One of three fixed answers.'],
+  approvals: ['held', 'An approval for a person (staff:<person>:…) is not shown; a staffing change whose id carries a name is not shown to a role without schedule names.'],
+  meeting: ['held', 'Lines of an old meeting log typed by hand: a line that names someone is not shown, and is kept when the log is saved or cleared.'],
+  findings: ['open', 'Finding ids with the date each may come back: no name, no dollars.'],
+  fences: ['open', 'Limits and alert switches: numbers and yes/no.'],
+  plan: ['open', 'Manager hours this week: one number.'],
+  billing: ['open', 'The period package: a status, totals and the dispute note typed on the Accountant page by those who keep the books. A group key, read only by roles with books.view; its note is not read against names (founder question, release record).'],
+  'accountant.calendar': ['open', 'One of four fixed calendars.'],
+  glmap: ['open', 'Account names from the chart of accounts and the signed-in person who confirmed each. A group key, read only by roles with books.view; not read against names (founder question, release record).'],
+  sous: ['held', 'A notice’s title is written from the room: one that names someone is shown without its title, and kept on a save.'],
+  'sous.notes': ['own', 'The notebook: a note that names someone is held back on a read and in a reply, and kept on a save (seenValue, settleNotes).'],
+  'sous.learn': ['open', 'Call ids with their area and a time: ids only, never a title. The feed line a save writes is shaped where it is read (server/activity.ts).'],
+  'sous.me': ['open', 'The person’s own counts of what they ask about, by area.'],
+  'sous.thread': ['own', 'The person’s own conversation: held back when their role has since been given less of the room’s people (talkSeen).'],
+  'sous.seen': ['open', 'The person’s own marks of what each page’s agent last told them: hashes by room and page.'],
+  'sous.calls': ['own', 'The call log: a call about one person is held back by its mark on a read and in a reply, and kept on a save (seenValue, settleCalls).'],
+  'brain.signals': ['open', 'Taps on calls: ids, areas, acts and times; counts only, no title and no dollars.'],
+  'brain.format': ['open', 'One of the fixed kinds of place.'],
+  'brain.bonus': ['own', 'The GM’s suggested bonus share is pay about one person: read back only by BONUS_READERS (owner, admin), never a floor manager or the accountant.'],
+  'brain.switchback': ['held', 'A planned test’s title is typed by hand: one that names someone is shown without it; only policy writers save the list.'],
+  ideas: ['held', 'An idea’s title and reason are typed by hand: one that names someone is not shown, and is kept on a save.'],
+  autonomy: ['open', 'A level from 0 to 4 per lever.'],
+  'network.share': ['open', 'The owner’s yes or no to sharing, and when.'],
+  'industry.entries': ['open', 'Public industry figures by series and month; a label is allowed on a local event only and is typed by an owner or admin. A group key; the label is not read against names (founder question, release record).'],
+  pricing: ['open', 'Two prices for the invoice; read only by roles with books.view.'],
+  'service.night': ['held', 'Tonight’s staffing answer carries the staffing change’s id: shown without an id that carries a name to a role without schedule names, who never saves it.'],
+  'forecast.signals': ['held', 'An event’s name is typed by hand: one that names someone reads "An event" with its day and lift, and gets its name back on a save.'],
+  'receiving.credits': ['open', 'Invoice ids with a state and cents: suppliers, not people.'],
+  'forecast.live': ['open', 'The host’s counts by service and time: numbers.'],
+  'forecast.decisions': ['open', 'Costs per hour for the whole room and the pilot ledger: numbers by day and service.'],
+  'staffing.adjust': ['held', 'A change to the guests expected carries a note typed by hand: one that names someone is shown without its note, and kept on a save.'],
+  'staffing.seen': ['held', 'The staffing calls a browser logged are sentences with the name from the schedule: all of them for a role with schedule names, none for the accountant.'],
+  'meeting.schedule': ['held', 'The usual attendees are typed names: one the group names is not shown, and is kept, first, on a save.'],
+  'labour.entries': ['open', 'A day’s labor cost and hours for the whole room: numbers.'],
+  'labour.view': ['open', 'The person’s own choice of view.'],
+  'labour.moves': ['held', 'A mark carries the move’s title ("Move 4 hours off …’s week"): one that names someone is not shown, and is kept on a save.'],
+  'labour.crew': ['open', 'Cooks on the line by weekday and hour: counts, nobody named.'],
+  'trends.notes': ['held', 'Why a week was unusual, typed by hand: a note that names someone is shown with its cause and no text, and kept on a save.'],
+  'service.manual': ['open', 'Tonight’s covers and servers on, counted by hand: numbers.'],
+  'week.review': ['held', 'A week’s review note is typed by hand: one that names someone is shown without the note, and kept on a save.'],
+  'kitchen.trials': ['held', 'A line trial’s title and station are typed by hand: one that names someone reads "A line trial", and the stored trial stands on a save.'],
+  'throughput.floor': ['open', 'Tables and seats: table labels and counts.'],
+  'throughput.waits': ['open', 'Parties who waited or left, by night and hour: counts.'],
+  'staff.notes': ['own', 'A manager’s notes on a person: neither read nor written by a role without staff.names (the key’s `roles`).'],
+  'portfolio.handled': ['open', 'Attention items acknowledged or snoozed: ids made of a room, a kind and a key, with dates.'],
+  'daily.dayparts': ['open', 'The room’s day parts: a short label ("Brunch") and whole hours.'],
+  'menu.lab': ['open', 'One number: the least share of orders a price move may keep.'],
+  'menu.deals': ['open', 'Specials: dish names from the menu, thresholds and weekly counts.'],
+  'menu.rollout': ['open', 'Price change ids (dish and price) with the time each step was ticked.'],
+};
+/** The keys in HELD_KEYS, for the test that holds KEY_PEOPLE to it. */
+export const HELD_KEY_NAMES: readonly string[] = Object.keys(HELD_KEYS);
 
 const nameSlug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 /** The reader for a role that is not given people. `people`: everyone the group names, or null when that cannot be read (everything typed is then held back). */

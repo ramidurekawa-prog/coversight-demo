@@ -198,14 +198,24 @@ const standIn = (sent: unknown, was: string | null | undefined, r: MeetingReader
  * them ("A team member · due …"). The agenda is frozen for everyone, so the owner's name goes back in before it
  * is stored; the same role reads it shaped again (seenItem).
  */
-async function ownersBack<T extends { items: { follow?: string; body: string }[] }>(db: Db, v: Who, roomId: string, agenda: T, now: Date): Promise<T> {
-  if (can(v.role, 'staff.names') || !agenda.items.some((x) => x.follow && x.body.startsWith(`${OWNER_SAYS} · `))) return agenda;
+async function ownersBack<T extends { items: { follow?: string; body: string }[] }>(db: Db, v: Who, roomId: string, agenda: T, r: MeetingReader | null, now: Date): Promise<T> {
+  if (!r || !agenda.items.some((x) => x.follow && x.body.startsWith(`${OWNER_SAYS} · `))) return agenda;
   const rows = new Map((await listActions(db, v.orgId, roomId, now)).map((a) => [a.id, a]));
-  const r = await meetingReader(db, v, roomId);
   return { ...agenda, items: agenda.items.map((x) => {
     const owner = x.follow ? rows.get(x.follow)?.owner : null;
     return x.follow && x.body.startsWith(`${OWNER_SAYS} · `) && standIn(OWNER_SAYS, owner, r) ? { ...x, body: `${owner}${x.body.slice(OWNER_SAYS.length)}`.slice(0, ML.body) } : x;
   }) };
+}
+
+/**
+ * The room's usual attendees (`meeting.schedule`) that this reader is not shown (server/actions.ts HELD_KEYS). The
+ * page starts a meeting with the list it was given, so they are put back first: the meeting counts them as usual.
+ */
+async function usualHeld(db: Db, orgId: string, roomId: string, r: MeetingReader | null): Promise<string[]> {
+  if (!r) return [];
+  const [slot] = await db.select({ value: actions.value }).from(actions).where(and(eq(actions.orgId, orgId), eq(actions.roomId, roomId), eq(actions.key, 'meeting.schedule'))).orderBy(desc(actions.at), desc(actions.id)).limit(1);
+  const usual = (slot?.value as { attendees?: unknown } | null)?.attendees;
+  return (Array.isArray(usual) ? usual : []).filter((a): a is string => typeof a === 'string' && r.says([a]));
 }
 
 /** One agenda item for the reader: as stored, in the reduced room's words, or the placeholder. */
@@ -382,8 +392,11 @@ export async function startMeeting(db: Db, v: Who, body: { roomId?: unknown; age
   const room = await roomFor(db, v, body.roomId);
   const sentAgenda = parse(agendaSchema, body.agenda, 'agenda');
   if (sentAgenda.roomId !== room.id) throw new InputError('the agenda is for another room');
-  const agenda = await ownersBack(db, v, room.id, sentAgenda, now);
-  const attendees = parse(z.array(text(ML.owner).min(1)).max(ML.attendees), body.attendees ?? [], 'attendees');
+  const r = await meetingReader(db, v, room.id);
+  const agenda = await ownersBack(db, v, room.id, sentAgenda, r, now);
+  const sentAttendees = parse(z.array(text(ML.owner).min(1)).max(ML.attendees), body.attendees ?? [], 'attendees');
+  const usual = await usualHeld(db, v.orgId, room.id, r);
+  const attendees = [...usual, ...sentAttendees.filter((a) => !usual.includes(a))].slice(0, ML.attendees);
   const state = { i: 0, itemAt: now.toISOString(), outcomes: {}, notes: {}, attendees, events: [] };
   const [row] = await db.insert(meetingSessions).values({
     orgId: v.orgId, roomId: room.id, week: weekOf(now), agendaVersion: agenda.version, dataThrough: agenda.dataThrough, agenda, state,

@@ -143,3 +143,39 @@ describe('1: a stand-in handed to a reduced role is never stored when their save
     expect((await stored('walnut', 'forecast.signals')).events.map((e: Any) => e.name)).toEqual([named, 'Street fair']);
   });
 });
+
+describe('2: the meeting slot’s usual attendees are shaped for the reader', () => {
+  const slot = () => ({ day: 2, time: '15:00', mins: 30, attendees: ['GM', who] });
+
+  it('a floor manager and an accountant are not handed an attendee the group names; a floor manager’s save keeps them, first', async () => {
+    await saveAction(db, viewer('gm'), { roomId: 'oakland', key: 'meeting.schedule', value: slot(), summary: '' });
+    for (const role of MANAGERS) expect(await given(role, 'oakland', 'meeting.schedule'), role).toEqual(slot());
+    for (const role of REDUCED) expect(await given(role, 'oakland', 'meeting.schedule'), role).toEqual({ ...slot(), attendees: ['GM'] });
+    // The floor manager moves the time and adds themselves: the reply is what a reload gives, the row holds everyone.
+    const reply = await saveAction(db, viewer('floor'), { roomId: 'oakland', key: 'meeting.schedule', value: { ...slot(), time: '16:00', attendees: ['GM', 'Floor'] }, summary: 'Weekly meeting attendees: GM, Floor' });
+    expect(reply.value).toEqual({ ...slot(), time: '16:00', attendees: ['GM', 'Floor'] });
+    expect(reply.value).toEqual(await given('floor', 'oakland', 'meeting.schedule'));
+    expect(await stored('oakland', 'meeting.schedule')).toEqual({ ...slot(), time: '16:00', attendees: [who, 'GM', 'Floor'] });
+    // A full list of their own cannot push the held attendee out; the limit holds.
+    const twelve = Array.from({ length: 12 }, (_, i) => `Guest ${i + 1}`);
+    await saveAction(db, viewer('floor'), { roomId: 'oakland', key: 'meeting.schedule', value: { ...slot(), attendees: twelve }, summary: '' });
+    expect((await stored('oakland', 'meeting.schedule')).attendees).toEqual([who, ...twelve.slice(0, 11)]);
+    // A save with no list at all keeps them too.
+    await saveAction(db, viewer('floor'), { roomId: 'oakland', key: 'meeting.schedule', value: { day: 3, time: '10:00' }, summary: '' });
+    expect(await stored('oakland', 'meeting.schedule')).toEqual({ day: 3, time: '10:00', attendees: [who] });
+    // A manager's save is stored as sent.
+    await saveAction(db, viewer('gm'), { roomId: 'oakland', key: 'meeting.schedule', value: { day: 3, time: '10:00', attendees: ['GM'] }, summary: '' });
+    expect((await stored('oakland', 'meeting.schedule')).attendees).toEqual(['GM']);
+  });
+
+  it('a meeting a floor manager starts from that slot still counts the attendee they were not shown', async () => {
+    const NOW = new Date('2026-11-11T17:00:00Z');
+    await saveAction(db, viewer('gm'), { roomId: 'berkeley', key: 'meeting.schedule', value: slot(), summary: '' });
+    const seen = (await loadDataset(db, orgId, ROOMS, 'floor'))!.ds;
+    const agenda = buildAgenda(deriveRoom(seen, 'berkeley'), { sample: true, now: NOW, actions: [], hours: 5 });
+    const mine = await given('floor', 'berkeley', 'meeting.schedule');
+    const started = await startMeeting(db, viewer('floor'), { roomId: 'berkeley', agenda, attendees: mine.attendees }, NOW);
+    expect((started.live!.state as Any).attendees).toEqual(['GM']);
+    expect(((await loadMeeting(db, viewer('gm'), 'berkeley', NOW)).live!.state as Any).attendees).toEqual([who, 'GM']);
+  }, 120_000);
+});
