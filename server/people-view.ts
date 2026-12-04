@@ -78,7 +78,7 @@ export async function peopleView(db: Db, orgId: string, role: string | null | un
     async mark<T extends Call>(roomId: string, log: T[], saved: Record<string, unknown> = {}, opts: { derived?: Any; ctx?: Ctx; only?: Set<string> } = {}): Promise<T[]> {
       const r = of(roomId);
       if (!r || !Array.isArray(log) || !log.length) return log;
-      const ctx = opts.ctx ?? (await context());
+      const ctx: Ctx = opts.ctx ?? (await context());
       const ids = (d: Any) => new Set<string>((roomMoves(d, saved, { ...ctx, network: ctx.network ?? null }) as { id: string }[]).map((m) => m.id));
       return markCalls(log, { fullIds: ids(opts.derived ?? r.full()), seenIds: ids(r.seen()), people: r.people, only: opts.only ?? null }) as T[];
     },
