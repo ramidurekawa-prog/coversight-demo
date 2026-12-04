@@ -4,6 +4,7 @@
 // the server saved, never from the request.
 import { loadTalkFor, talkSous } from '../../../../server/ai/sous';
 import { getDb } from '../../../../server/db/client';
+import { readJson } from '../../../../server/http';
 import { errorResponse, viewerFor } from '../../../../server/session';
 
 export const dynamic = 'force-dynamic';
@@ -23,7 +24,7 @@ export async function POST(req: Request) {
   try {
     const db = getDb();
     const v = await viewerFor(req.headers, db);
-    return Response.json(await talkSous(db, v, await req.json().catch(() => null)));
+    return Response.json(await talkSous(db, v, await readJson(req)));
   } catch (err) {
     return errorResponse(err);
   }

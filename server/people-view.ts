@@ -28,7 +28,7 @@ export type Call = { id: string; title: string; at: string; person?: boolean; [k
 type Any = any;
 type Loaded = NonNullable<Awaited<ReturnType<typeof loadDataset>>>;
 /** What decides which moves a room offers besides its data: the group's tasks and tests, and the moment. */
-type Ctx = { tasks: Any[]; windows: Any[]; now?: number };
+type Ctx = { tasks: Any[]; windows: Any[]; now?: number; network?: Any };
 
 /**
  * `role`: the reader's. An empty role is read as the most reduced one (no people, no schedule names), which is
@@ -79,7 +79,7 @@ export async function peopleView(db: Db, orgId: string, role: string | null | un
       const r = of(roomId);
       if (!r || !Array.isArray(log) || !log.length) return log;
       const ctx = opts.ctx ?? (await context());
-      const ids = (d: Any) => new Set<string>((roomMoves(d, saved, ctx) as { id: string }[]).map((m) => m.id));
+      const ids = (d: Any) => new Set<string>((roomMoves(d, saved, { ...ctx, network: ctx.network ?? null }) as { id: string }[]).map((m) => m.id));
       return markCalls(log, { fullIds: ids(opts.derived ?? r.full()), seenIds: ids(r.seen()), people: r.people, only: opts.only ?? null }) as T[];
     },
   };
