@@ -198,10 +198,13 @@ const CV_CLAIM = {
   cau: { label: "Causal", icon: "GitCompareArrows", tip: "Measured against matched controls after the change." },
   book: { label: "Bookable", icon: "BadgeCheck", tip: "The lower bound of a measured interval. The only figure a fee can touch." },
   obs: { label: "Observed", icon: "Eye", tip: "Read directly from your systems. No model involved." },
+  sim: { label: "Simulated", icon: "History", tip: "Worked out on your past days. Nothing was changed, saved or billed." },
   none: { label: "No claim", icon: "Ban", tip: "Nothing is claimed for this." },
 };
 /** A claim chip. `label` can say more precisely what was observed or estimated ("Refunds observed"); the icon and meaning stay the claim's. */
 function Claim({ k, label, bare = false }) {
+  // The forecast code spells its backtest claim 'Simulated' (lib/data/forecast/decisions.js); the chip's key is `sim`.
+  if (k === 'Simulated') k = 'sim';
   const c = CV_CLAIM[k] || CV_CLAIM.none;
   // bare: the icon alone (the word stays for screen readers), for tight rows that carry a key nearby.
   if (bare) return <span className={`cv-claim ${k}`} title={`${label || c.label}: ${c.tip}`}><Icon name={c.icon} size={12} keep /><span className="sr-only">{label || c.label}</span></span>;

@@ -78,7 +78,7 @@ export async function askClaude<T>(req: AskRequest, fetchImpl?: typeof fetch): P
 
 /** AI calls a group may make in 24 hours, by feature. A sample visitor gets a taste, a real group a working allowance. */
 export const AI_DAILY = {
-  ask: { sample: 20, real: 500, actions: ['sous.ask', 'agents.ask'] },
+  ask: { sample: 20, real: 500, actions: ['sous.ask', 'agents.ask', 'sous.talk'] },
   brief: { sample: 12, real: 200, actions: ['sous.brief'] },
   mise: { sample: 6, real: 60, actions: ['mise.read'] },
 } as const;

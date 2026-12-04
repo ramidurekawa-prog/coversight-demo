@@ -11,7 +11,7 @@ import { can as roleCan, ROLE_LABEL } from '../lib/auth/roles.js';
 import { GROUP_HEADER } from '../lib/client/backend.js';
 import { rateLimitMessage } from './http';
 import { ConflictError, createSampleOrg } from './org';
-import { gateFor, GATE_MESSAGE, policyFor, twoStepPending, verifiedProviders, type Gate } from './security';
+import { GATE_MESSAGE, groupGate, twoStepPending, type Gate, type SessionFacts } from './security';
 
 export type Role = 'owner' | 'gm' | 'admin' | 'floor' | 'accountant' | 'regional';
 export type Viewer = { userId: string; anonymous: boolean; orgId: string; role: Role; rooms: string[] | null };
@@ -42,12 +42,21 @@ export class AuthError extends Error {
  * instead of refusing. Anything that returns group data uses `viewerFor`.
  */
 export async function viewerFor(headers: Headers, db: Db = getDb()): Promise<Viewer> {
-  const { viewer, gate } = await viewerAndGate(headers, db);
-  if (gate) throw new AuthError(gate === 'two_step' || gate === 'expired' ? 401 : 403, GATE_MESSAGE[gate], gate);
-  return viewer;
+  return (await viewerWithSession(headers, db)).viewer;
 }
 
-export async function viewerAndGate(headers: Headers, db: Db = getDb()): Promise<{ viewer: Viewer; gate: Gate; user: { email: string; name: string; emailVerified: boolean; twoFactorEnabled: boolean }; token: string }> {
+/**
+ * The viewer, held to the gate like `viewerFor`, together with the session
+ * facts the gate read: for a route that also reads another of this person's
+ * groups and so must run that group's gate too (server/brain.ts clientsFor).
+ */
+export async function viewerWithSession(headers: Headers, db: Db = getDb()) {
+  const { viewer, gate, user, session } = await viewerAndGate(headers, db);
+  if (gate) throw new AuthError(gate === 'two_step' || gate === 'expired' ? 401 : 403, GATE_MESSAGE[gate], gate);
+  return { viewer, user: { twoFactorEnabled: user.twoFactorEnabled, anonymous: viewer.anonymous }, session };
+}
+
+export async function viewerAndGate(headers: Headers, db: Db = getDb()): Promise<{ viewer: Viewer; gate: Gate; user: { email: string; name: string; emailVerified: boolean; twoFactorEnabled: boolean }; token: string; session: SessionFacts }> {
   const session = await getAuth().api.getSession({ headers });
   if (!session) throw new AuthError(401, 'Sign in to see Coversight.');
   // A shared-device session ends after 12 hours or 30 idle minutes, checked on every protected request.
@@ -77,16 +86,14 @@ export async function viewerAndGate(headers: Headers, db: Db = getDb()): Promise
   const anonymous = !!(session.user as { isAnonymous?: boolean }).isAnonymous;
   const twoFactorEnabled = !!(session.user as { twoFactorEnabled?: boolean | null }).twoFactorEnabled;
   const facts = session.session as typeof session.session & { authMethod?: string | null; authProvider?: string | null; twoStepAt?: Date | null };
-  const policy = await policyFor(db, m.orgId);
-  // The group's providers matter only when a rule could turn on them.
-  const providers = policy.ssoOnly || (policy.twoStep !== 'off' && facts.authMethod === 'sso') ? await verifiedProviders(db, m.orgId) : [];
-  const gate = gateFor({ user: { twoFactorEnabled, anonymous }, session: facts, role: m.role, policy, providers });
+  const gate = await groupGate(db, { orgId: m.orgId, role: m.role, user: { twoFactorEnabled, anonymous }, session: facts });
   if (gate === 'expired') await db.delete(sessions).where(eq(sessions.token, session.session.token));
   return {
     viewer: { userId, anonymous, orgId: m.orgId, role: m.role, rooms: m.rooms ?? null },
     gate,
     user: { email: session.user.email, name: session.user.name, emailVerified: session.user.emailVerified, twoFactorEnabled },
     token: session.session.token,
+    session: { authMethod: facts.authMethod ?? null, authProvider: facts.authProvider ?? null, twoStepAt: facts.twoStepAt ?? null, createdAt: facts.createdAt },
   };
 }
 

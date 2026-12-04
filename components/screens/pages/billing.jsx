@@ -4,6 +4,7 @@ import * as React from 'react';
 import { Icon, Button } from '../../kit';
 import { useCv, cvMoney, Pill, Callout, PageHead } from '../core';
 import { useEngine, useSaved } from '../../engine';
+import { GmBonus } from '../brain-ui';
 import { CV_DS } from '../core';
 import { samplePackage, sampleInvoices } from '../../../lib/data/sample-close.js';
 
@@ -98,6 +99,7 @@ function BillingReal() {
           </table>
         </div>
       </section>
+      <GmBonus />
       <Callout icon="Info">A month finalizes only after your accountant approves its package on the Accountant screen; an open dispute holds it. If a verified saving is later reversed, the fee on any days billed after the reversal comes back as a credit on the next invoice.</Callout>
     </>
   );
@@ -164,6 +166,7 @@ function CvBillingSample() {
           </table>
         </div>
       </section>
+      <GmBonus />
       {behind.length > 0 && <Callout icon="Info">{behind.join(' and ')} cost more than {behind.length === 1 ? 'it' : 'they'} saved: tests take time to close. {cur.kept >= 0 ? `The coverage turned positive in ${monthName(cur.period).split(' ')[0]}, when ${pk.rows.filter((r) => r.rec > 0).length} changes were reconciled.` : ''}</Callout>}
     </div>
   );

@@ -9,10 +9,12 @@ import { z } from 'zod';
 import { addDays } from '../lib/data/forecast/calendar.js';
 import { arrivalsForecast, covercastRoom, reforecast, seriesFromOrders, seriesFromDays, seriesFromSample } from '../lib/data/forecast/index.js';
 import { localDay } from '../lib/data/page/today.js';
+import { deriveRoom } from '../lib/data/model.js';
 import type { Db } from './db/client';
 import { actions, posDays, serviceLive } from './db/schema';
 import { loadDataset } from './dataset';
 import { arrivalsFeed, eventsFeed, reservationsFeed, weatherFeed } from './forecast-feeds';
+import { priorFor, snapshotStore } from './network-layer';
 import { InputError } from './org';
 import { AuthError, type Viewer } from './session';
 
@@ -90,7 +92,10 @@ export async function loadForecast(db: Db, v: V, room: unknown, { now = new Date
     events: [...(own.events ?? []), ...(ev?.events ?? []).filter((e) => !manualEv.has(`${e.date}|${e.name.toLowerCase()}`))],
     reservations: (own.reservations ?? []).map((x) => ({ ...x, source: 'manual' })),
   };
-  const f = covercastRoom(r, { scope: `org:${v.orgId}:room:${p.data}`, series: series ?? undefined, today, days, signals, models: true, live: liveLog, decisions });
+  // Restaurants like yours (docs/NETWORK_LAYER.md 4.1): a prior only for a real group, only once one has been
+  // promoted, fitted on other groups only. With none (always, today) the forecast is exactly what it was.
+  const net = await priorFor(snapshotStore(db), v.orgId, sample ? null : () => deriveRoom(loaded.ds, p.data), { sample }).catch(() => ({ prior: null, status: { on: false, say: 'Off: restaurants like yours could not be read just now.' } }));
+  const f = covercastRoom(r, { scope: `org:${v.orgId}:room:${p.data}`, series: series ?? undefined, today, days, signals, models: true, live: liveLog, decisions, ...(net.prior ? { prior: net.prior } : {}) });
   const arrivalsStatus = arrivalsFeed().status;
   // Tonight from the host's counts, when the latest check is logged for today.
   let arrivals = null;
@@ -119,6 +124,7 @@ export async function loadForecast(db: Db, v: V, room: unknown, { now = new Date
   return {
     roomId: p.data, today, tz, source, sample,
     feeds: [wx?.status ?? { key: 'weather', label: 'Weather', status: 'off', note: 'Not used for the sample group.' }, ev?.status ?? { key: 'events', label: 'Events nearby', status: 'off', note: 'Not used for the sample group.' }, rs.status, arrivalsStatus],
+    prior: net.status,
     location: loc,
     forecast: f,
     intraday,

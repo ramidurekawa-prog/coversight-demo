@@ -66,6 +66,19 @@ export function gateFor(a: { user: { twoFactorEnabled?: boolean | null; anonymou
   return null;
 }
 
+/**
+ * The gate for one of a person's groups: that group's own rules and proved
+ * providers, read and run through gateFor(). viewerAndGate uses it for the
+ * group in view; anything that reads another of the person's groups in the
+ * same request (an accountant's client list) must run it for that group too.
+ */
+export async function groupGate(db: Db, a: { orgId: string; role: Role; user: { twoFactorEnabled?: boolean | null; anonymous?: boolean }; session: SessionFacts; now?: number }): Promise<Gate> {
+  const policy = await policyFor(db, a.orgId);
+  // The group's providers matter only when a rule could turn on them.
+  const providers = policy.ssoOnly || (policy.twoStep !== 'off' && a.session.authMethod === 'sso') ? await verifiedProviders(db, a.orgId) : [];
+  return gateFor({ user: a.user, session: a.session, role: a.role, policy, providers, ...(a.now != null ? { now: a.now } : {}) });
+}
+
 export const GATE_MESSAGE: Record<Exclude<Gate, null>, string> = {
   two_step: 'Enter the code from your authenticator app to finish signing in.',
   enroll: 'This group requires two-step sign-in. Set it up to continue.',

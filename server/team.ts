@@ -3,7 +3,7 @@
 // everything, delete the group.
 import { createHash, randomBytes } from 'node:crypto';
 
-import { and, asc, eq, inArray, isNull, notLike, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, ne, notLike, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { emptyRoom } from '../lib/data/empty.js';
@@ -13,6 +13,7 @@ import {
   actions, auditLog, checkpoints, inputs, invites, invoices, memberships, notifications, orgs, outbox, roomData, rooms, sessions, snapshots, tasks, testWindows, users,
 } from './db/schema';
 import { securityEvent } from './auth-store';
+import { MODELS_KIND } from './network';
 import { notify } from './notify';
 import { InputError } from './org';
 import { AuthError, can, allRooms, roomLevel, roleName, type Viewer } from './session';
@@ -285,7 +286,8 @@ export async function exportOrg(db: Db, v: V) {
       invoices: await tx.select({ period: invoices.period, status: invoices.status, lines: invoices.lines, accruals: invoices.accruals, pricing: invoices.pricing, reconciledCents: invoices.reconciledCents, totalCents: invoices.totalCents, delivery: invoices.delivery, createdAt: invoices.createdAt, updatedAt: invoices.updatedAt })
         .from(invoices).where(eq(invoices.orgId, v.orgId)).orderBy(asc(invoices.period)),
       tasks: await tx.select().from(tasks).where(eq(tasks.orgId, v.orgId)),
-      snapshots: await tx.select().from(snapshots).where(eq(snapshots.orgId, v.orgId)),
+      // The network's model copy is kept per pooling group only because a snapshot needs one; it is not the group's data.
+      snapshots: await tx.select().from(snapshots).where(and(eq(snapshots.orgId, v.orgId), ne(snapshots.kind, MODELS_KIND))),
       notifications: await tx.select().from(notifications).where(eq(notifications.orgId, v.orgId)),
       emails: await tx.select({ kind: outbox.kind, toAddress: outbox.toAddress, subject: outbox.subject, status: outbox.status, createdAt: outbox.createdAt, sentAt: outbox.sentAt }).from(outbox).where(eq(outbox.orgId, v.orgId)),
       auditLog: await tx.select({ action: auditLog.action, detail: auditLog.detail, at: auditLog.at }).from(auditLog).where(eq(auditLog.orgId, v.orgId)).orderBy(asc(auditLog.at)),

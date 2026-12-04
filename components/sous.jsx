@@ -3,6 +3,8 @@
 import * as React from 'react';
 
 import { agentAnswer, agentFor, agentRead, agentTeam } from '../lib/ai/agents';
+import { brainRank } from '../lib/ai/brain';
+import { addSignal, answerToken } from '../lib/ai/signals';
 import { agentRecord, noticedSig, sousBoard, sousMoves, sousRemember } from '../lib/ai/moves';
 import { addNote, asNote, favoriteTopic, learnAsk, notesFor, rankMoves, rankQuestions, respectNotes, sousLearned } from '../lib/ai/learn';
 import { testReads, withMise } from '../lib/ai/mise';
@@ -13,7 +15,11 @@ import { CV_PAGES } from '../lib/pages';
 import { ME, engine, useEngine, useSaved } from './engine';
 import { Button, Icon } from './kit';
 import { Claim, CV_D, CV_GROUP, CV_NOW, useCv } from './screens/core';
-import { MiseBrief, MiseLine, MiseTest, roomBook } from './mise';
+import { MiseBrief, MiseLine, MiseTest, roomBook, useNetwork } from './mise';
+import { TalkLaneTicket, TalkTicket, talkTapMove, useTalk } from './talk';
+import { useDialogFocus } from './dialog';
+import { route } from '../lib/ai/converse';
+import { cvApproval } from './screens/core';
 import './sous.css';
 
 /* Sous, the AI teammate. Every page has its own Sous agent (lib/ai/agents.js):
@@ -41,16 +47,68 @@ function cachedSous(deps, make) {
   SOUS_CACHE.length = Math.min(SOUS_CACHE.length, 6);
   return value;
 }
-function sousDeps(eng, role) {
+/* The room's saved decisions as one thing to compare: the same object comes back until something Sous
+ * reads has changed. A tap that is only "shown" or "opened" ('brain.signals') changes no order and no
+ * fact, so it never makes Sous think again; an answer (approved, set aside, edited) does, every time:
+ * the token is the newest answer itself (answerToken), so it still changes when the log is full and
+ * an old answer falls off the end as a new one goes on. */
+let SAVED_KEY = { room: '', view: /** @type {Record<string, any>} */ ({}), token: {} };
+function savedToken(roomId, saved) {
+  const view = { ...(saved || {}), 'brain.signals': answerToken(saved?.['brain.signals']) };
+  const a = Object.keys(view), b = Object.keys(SAVED_KEY.view);
+  if (SAVED_KEY.room !== roomId || a.length !== b.length || a.some((k) => view[k] !== SAVED_KEY.view[k])) SAVED_KEY = { room: roomId, view, token: {} };
+  return SAVED_KEY.token;
+}
+function sousDeps(eng, role, network = null) {
   const mem = eng.actions?.[CV_D.id]?.sous;
-  return [role, CV_D, mem, eng.version, eng.room, eng.actions, eng.windows, eng.tasks, eng.mode, eng.org];
+  return [role, CV_D, mem, eng.version, eng.room, savedToken(CV_D.id, eng.actions?.[CV_D.id]), eng.windows, eng.tasks, eng.mode, eng.org, network];
+}
+
+/** The restaurant's own day for a tap: this device's local date, so a dinner service that crosses midnight UTC is one day. */
+const localDay = (now = new Date()) => `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+/* Calls that were only shown, by room, waiting to be written with the next thing the person does.
+ * Looking at a screen decides nothing, so it never causes a save on its own. */
+const SHOWN = new Map();
+
+/**
+ * Record a tap on a move ('brain.signals', lib/ai/signals.js): shown, opened, approved or set aside.
+ *  - 'shown' is held in this browser and written together with the person's next tap (opened,
+ *    approved, set aside), so a page that is merely displayed saves nothing.
+ *  - 'opened' is pressing the button that opens the sheet, the draft or the screen.
+ *  - 'approved' is recorded only where the person commits: the approval sheet's confirm, or
+ *    taking the draft to send. Opening something is never an approval.
+ * Nothing is saved when the log would not change (the same call opened twice in a day).
+ */
+function useTap() {
+  const [, setLog] = useSaved('brain.signals', []);
+  const save = React.useRef(setLog);
+  save.current = setLog;
+  return React.useCallback((m, act) => {
+    if (!m?.id || !m.topic) return;
+    const room = CV_D.id;
+    const tap = { id: String(m.id).slice(0, 120), topic: m.topic, title: m.title, ...(m.moveKind ? { kind: m.moveKind } : {}), act, day: localDay(), src: m.loop ? 'loop' : m.source };
+    if (act === 'shown') {
+      const held = SHOWN.get(room) || [];
+      if (!held.some((h) => h.tap.id === tap.id && h.tap.day === tap.day)) SHOWN.set(room, [...held, { tap, now: Date.now() }].slice(-40));
+      return;
+    }
+    const held = SHOWN.get(room) || [];
+    const apply = (xs) => addSignal(held.reduce((log, h) => addSignal(log, h.tap, h.now), Array.isArray(xs) ? xs : []), tap);
+    const cur = engine.saved('brain.signals');
+    const log = Array.isArray(cur) ? cur : [];
+    if (apply(log) === log) return;
+    SHOWN.delete(room);
+    save.current(apply, act === 'opened' ? '' : `Sous: ${act === 'aside' ? 'set aside' : 'approved'}: ${m.title}`);
+  }, []);
 }
 
 /** Everything Sous reads for the room in view, from this browser's copy of the data. */
 function useLocalSous(role, page) {
   const eng = useEngine();
   const mem = eng.actions?.[CV_D.id]?.sous;
-  const deps = sousDeps(eng, role);
+  // What restaurants like this one in other groups learned (signed-in groups only).
+  const network = useNetwork(eng, CV_D.id);
+  const deps = sousDeps(eng, role, network);
   const base = React.useMemo(() => cachedSous(deps, () => {
     const saved = eng.actions?.[CV_D.id] || {};
     const today = sousToday(CV_D, { stored: saved.queue || null, dismissed: saved.findings || {}, windows: eng.windows || [], tasks: eng.tasks || [] });
@@ -61,11 +119,15 @@ function useLocalSous(role, page) {
     const learned = sousLearned(CV_D, { mem: mem || {}, acts: saved['sous.learn'] || [] });
     // The day loop: last night, today's plan and every decision still open, read by Day Captain, Floor Captain and Data Steward.
     const day = { tasks: (eng.tasks || []).filter((t) => t.roomId === CV_D.id), assigned: today.view?.assigned || {}, open: today.open, fences: saved.fences ?? null, credits: saved['receiving.credits'] ?? null };
-    const facts = sousFacts(CV_D, { role, windows: eng.windows || [], card: today.card, open: today.open, noticed, group: CV_GROUP, notes, learned, day });
+    // What the person's own taps and the room's call log have taught it (lib/ai/brain.js); never pooled.
+    const signals = saved['brain.signals'] || [];
+    const calls = saved['sous.calls'] || [];
+    const facts = sousFacts(CV_D, { role, windows: eng.windows || [], card: today.card, open: today.open, noticed, group: CV_GROUP, notes, learned, day, network, signals, calls });
     const brief = sousBrief(CV_D, { role, facts, noticed, card: today.card, open: today.open });
     // Mise, the restaurant's brain: the casebook behind every move, so each one carries its how, its record and what went wrong last time.
-    const book = roomBook(CV_D, { own: eng.mode === 'server' && eng.org && !eng.org.sample, windows: eng.windows, group: CV_GROUP, today: CV_NOW.iso, levels: saved.autonomy });
-    const moves = withMise(CV_D, respectNotes(rankMoves(sousMoves(CV_D, { noticed, card: today.card, role, quietIds: memory.quietIds, day }), learned), notes), book);
+    const book = roomBook(CV_D, { own: eng.mode === 'server' && eng.org && !eng.org.sample, windows: eng.windows, group: CV_GROUP, today: CV_NOW.iso, levels: saved.autonomy, network });
+    // One order everywhere (lib/ai/room-moves.js does the same on the server): the room's record, then the brain, then the room's notes.
+    const moves = withMise(CV_D, respectNotes(brainRank(rankMoves(sousMoves(CV_D, { noticed, card: today.card, role, quietIds: memory.quietIds, day }), learned), CV_D, { signals, calls }), notes), book);
     return { tests: testReads(CV_D, book), facts, brief, noticed, memory, moves, day, notes, learned, record: agentRecord(CV_D), suggest: sousSuggest(facts, role) };
     // eng.version changes whenever the room or its data does.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -123,7 +185,7 @@ function Stake({ move, size = '' }) {
 export function PageAgent(props) {
   const eng = useEngine();
   const role = sousRole(eng.mode === 'server' ? eng.viewer?.role : props.role || 'owner');
-  const deps = sousDeps(eng, role);
+  const deps = sousDeps(eng, role, useNetwork(eng, CV_D.id));
   const known = SOUS_CACHE.some((c) => c.deps.every((d, i) => d === deps[i]));
   const [ready, setReady] = React.useState(known);
   React.useEffect(() => {
@@ -168,11 +230,38 @@ function PageAgentLine({ page, role: shellRole = 'owner', onOpen }) {
     setHere(el ? el.getAttribute('data-agent-label') || 'Show me here' : null);
   }, [target, page]);
 
+  // A move on screen is noted as shown, once per call per day; it is written with the person's next tap.
+  const tap = useTap();
+  // Lever Check and Today lead with their own first move; the lever pages open on Coversight's own call, so the strip would say it twice.
+  const quiet = page === 'summary' || page === 'today' || LEADS_WITH_CALL.has(page);
+  const onScreen = !quiet && read.move ? read.move : null;
+  const shownId = onScreen?.id || '';
+  React.useEffect(() => {
+    if (onScreen) tap(onScreen, 'shown');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shownId]);
+  const why = () => { if (onScreen) tap(onScreen, 'opened'); onOpen(); };
+  // Pressing the button opens the draft, the approval sheet or the place to do it: 'opened'. The yes itself is
+  // recorded where it is given (the sheet's confirm, the draft taken to send), never here.
+  const take = () => { const m = read.move; tap(m, 'opened'); onOpen('', m, () => tap(m, 'approved')); };
+
   // Lever Check already leads with its own "Fix this first": one voice, one first move.
   // Today leads with its own numbered to-do list, whose first item is this same move.
-  if (page === 'summary' || page === 'today') return null;
-  // The lever pages open on Coversight's own call, so the strip would say it twice.
-  if (LEADS_WITH_CALL.has(page)) return null;
+  // The lever pages already lead with Coversight's own call, so their strip is one quiet way into a conversation instead.
+  // Today and Lever Check keep their own layout: nothing is added there.
+  if (quiet) {
+    if (page === 'summary' || page === 'today' || !read.talk) return null;
+    return (
+      <div className="cv-agent-wrap">
+        <button type="button" className="cv-agent slim" onClick={() => onOpen(read.talk)} aria-label={`Talk it through with ${SOUS.name}: ${read.talk}`}>
+          <span className="cv-agent-mark" aria-hidden="true"><Icon name="MessageSquare" size={14} /></span>
+          <span className="cv-agent-name">Talk it through with {SOUS.name}</span>
+          <span className="cv-agent-lead">{read.talk}</span>
+          <Icon name="ChevronRight" size={15} />
+        </button>
+      </div>
+    );
+  }
   if (!read.lead && !read.move) return null;
   const { move } = read;
   const warn = move?.source === 'noticed' || read.noticed.some((n) => n.tone === 'warn');
@@ -184,7 +273,7 @@ function PageAgentLine({ page, role: shellRole = 'owner', onOpen }) {
   if (!move || !fresh || (move.source === 'today' && page === 'today')) {
     return (
       <div className="cv-agent-wrap">
-        <button type="button" className={`cv-agent slim${warn ? ' warn' : ''}`} onClick={() => onOpen()} aria-label={`${voiceOf(read.agent)}: ${title}`}>
+        <button type="button" className={`cv-agent slim${warn ? ' warn' : ''}`} onClick={why} aria-label={`${voiceOf(read.agent)}: ${title}`}>
           <span className="cv-agent-mark" aria-hidden="true"><Icon name={icon} size={14} /></span>
           <span className="cv-agent-name">{voiceOf(read.agent)}</span>
           <span className="cv-agent-lead">{title}</span>
@@ -198,7 +287,7 @@ function PageAgentLine({ page, role: shellRole = 'owner', onOpen }) {
     <div className="cv-agent-wrap">
       <section className={`cv-agent${warn ? ' warn' : ''}`} aria-label={voiceOf(read.agent)}>
         <span className="cv-agent-mark" aria-hidden="true"><Icon name={icon} size={18} /></span>
-        <button type="button" className="cv-agent-main" onClick={() => onOpen()} title={read.agent.job}>
+        <button type="button" className="cv-agent-main" onClick={why} title={read.agent.job}>
           <span className="cv-agent-name">{voiceOf(read.agent)}<i className="new">{warn ? 'Noticed' : 'Suggests'}</i></span>
           <span className="cv-agent-lead">{title}</span>
           <MiseLine b={move.mise} />
@@ -206,8 +295,9 @@ function PageAgentLine({ page, role: shellRole = 'owner', onOpen }) {
         <Stake move={move} />
         <span className="cv-agent-acts">
           {/* A button that would only reopen the page in view is no help: the page itself carries the fix. */}
-          {(here || target !== page) && <Button variant="secondary" icon={here ? 'ArrowDown' : ACT[move.act.kind]?.icon} iconRight={here || ACT[move.act.kind] ? undefined : 'ArrowRight'} onClick={() => onOpen('', move)}>{here || ctaFor(move)}</Button>}
-          <button type="button" className="cv-agent-why" onClick={() => onOpen()}>Why<Icon name="ChevronRight" size={14} /></button>
+          {(here || target !== page) && <Button variant="secondary" icon={here ? 'ArrowDown' : ACT[move.act.kind]?.icon} iconRight={here || ACT[move.act.kind] ? undefined : 'ArrowRight'} onClick={take}>{here || ctaFor(move)}</Button>}
+          <button type="button" className="cv-agent-why" onClick={why}>Why<Icon name="ChevronRight" size={14} /></button>
+          {read.talk && <button type="button" className="cv-agent-why" onClick={() => onOpen(read.talk)}>Talk it through<Icon name="MessageSquare" size={14} /></button>}
         </span>
       </section>
     </div>
@@ -394,8 +484,8 @@ function Answer({ t, last, onGo, onAsk, onDo }) {
         <p className="short">Your email to {t.draft.to} is drafted. Nothing goes out until you send it.</p>
         <div className="cv-sous-draft"><b>{t.draft.subject}</b><pre>{t.draft.body}</pre></div>
         <div className="cv-sous-acts">
-          <a className="btn btn-primary" href={`mailto:?subject=${encodeURIComponent(t.draft.subject)}&body=${encodeURIComponent(t.draft.body)}`}><Icon name="Mail" size={17} />Open in email</a>
-          <Button variant="secondary" icon="Copy" onClick={() => navigator.clipboard?.writeText(`${t.draft.subject}\n\n${t.draft.body}`)}>Copy</Button>
+          <a className="btn btn-primary" onClick={() => t.onSend?.()} href={`mailto:?subject=${encodeURIComponent(t.draft.subject)}&body=${encodeURIComponent(t.draft.body)}`}><Icon name="Mail" size={17} />Open in email</a>
+          <Button variant="secondary" icon="Copy" onClick={() => { t.onSend?.(); navigator.clipboard?.writeText(`${t.draft.subject}\n\n${t.draft.body}`); }}>Copy</Button>
         </div>
         {t.saved && <span className="cv-sous-fine">Saved to your drafts in Coversight.</span>}
       </div>
@@ -429,6 +519,7 @@ export function SousPanel({ onClose, go, role: shellRole = 'owner', tools = fals
   const [, setMem] = useSaved('sous', {});
   const [notes, setNotes] = useSaved('sous.notes', []);
   const [, setActs] = useSaved('sous.learn', []);
+  const tap = useTap();
   const [, setMe] = useSaved('sous.me', { asked: {} }, { person: true });
   const [book2, setBook2] = React.useState(false);
   const [noteText, setNoteText] = React.useState('');
@@ -448,11 +539,9 @@ export function SousPanel({ onClose, go, role: shellRole = 'owner', tools = fals
   const askRef = React.useRef(null);
   const listen = useListen((said) => askRef.current?.(said));
 
-  React.useEffect(() => {
-    const k = (e) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
-  }, [onClose]);
+  // Focus moves in, Tab stays inside, Escape closes and focus goes back to what opened the Pass.
+  const passRef = React.useRef(null);
+  useDialogFocus(passRef, onClose);
 
   // Signed in: the server's copy (the AI-written brief when the engine is on).
   React.useEffect(() => {
@@ -475,41 +564,90 @@ export function SousPanel({ onClose, go, role: shellRole = 'owner', tools = fals
   const suggest = rankQuestions(special && me.ask.length ? me.ask : local.suggest, local.me, (q) => sousRelevant(q, local.facts, 1, me.topics)[0]?.topic || '');
   const fav = favoriteTopic(local.me);
   const keep = (text) => { const next = addNote(notes, text, { by: eng.viewer?.name || '' }); if (next !== notes) setNotes(next, `Sous: remembered: ${String(text).slice(0, 80)}`); return next !== notes; };
-  const leave = (p, params) => { onClose(); go(p, params); };
-  const push = (t) => setTurns((xs) => [...xs, { by: voiceOf(me.agent), ...t }]);
+  const leave = (p, params, opts) => { onClose(); go(p, params, opts); };
+  const push = (t) => { setFront('answer'); setTurns((xs) => [...xs, { by: voiceOf(me.agent), ...t }]); };
   const board = sousBoard(CV_D, { moves: local.moves, memory: local.memory, mem: eng.actions?.[CV_D.id]?.sous || {}, page: me.agent.id });
   const opened = open || (move && board.now[0]?.id === move.id && special ? move.id : '');
   const turn = turns.length ? turns[shown < 0 ? turns.length - 1 : shown] : null;
-  const lanes = [['now', 'Do now', board.now.length], ['watching', 'Watching', board.watching.length], ['proven', 'Proven', board.proven.length]];
   const book = lineCheck(bookPage || me.agent.id, CV_D, local.day);
   const forget = (id) => setMem((m) => Object.fromEntries(Object.entries(m || {}).filter(([k]) => k !== id)), 'Sous: brought back');
+
+  /* The working session (components/talk.jsx): one area's consultant talking a decision through. */
+  const keepAll = (texts) => {
+    let next = notes;
+    for (const x of texts) next = addNote(next, x, { by: eng.viewer?.name || '' });
+    if (next === notes) return false;
+    setNotes(next, `Sous: remembered: ${String(texts[texts.length - 1]).slice(0, 80)}`);
+    return true;
+  };
+  const talk = useTalk({ server, page, local, role: server ? eng.viewer?.role : shellRole, voice: role, remember: keepAll, tap, setActs, toast: cv.toast });
+  // What is on show at the top of the Pass: the conversation, a one-off answer, or neither (the questions to tap).
+  const [front, setFront] = React.useState(() => (talk.turn ? 'talk' : turns.length ? 'answer' : ''));
+  const inputRef = React.useRef(null);
+  const showTalk = front === 'talk' && !!talk.turn;
+  const showAnswer = front === 'answer' && !!turn;
+  const resumable = talk.live && !showTalk;
+  const laneLead = !showTalk && !showAnswer;
+  const talkStage = talk.thread?.stage || '';
+  const lanes = [['now', 'Do now', board.now.length + (resumable && talkStage !== 'follow' ? 1 : 0)], ['watching', 'Watching', board.watching.length + (resumable && talkStage === 'follow' ? 1 : 0)], ['proven', 'Proven', board.proven.length]];
+  const resumeNow = () => { setFront('talk'); if (talkStage === 'follow') talk.send({ answer: 'check' }); else talk.resume(); };
+  const restart = () => { setFront('talk'); talk.send({ reset: true }); };
+  /** A conversation's plan, carried out up to the person: the approval sheet, the fix in the checkup, or the screen. */
+  const talkAct = (a, th, tn) => {
+    const m = talkTapMove(th, tn);
+    if (a.kind === 'approve' && cvApproval(a.id)) { onClose(); cv.approve(a.id, () => { if (m) tap(m, 'approved'); }); return; }
+    if (a.kind === 'check') {
+      setBookPage(a.page); setCheck(a.id);
+      requestAnimationFrame(() => bookRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+      return;
+    }
+    const to = a.kind === 'approve' ? tn?.cites?.[0] || 'today' : a.page;
+    leave(to, a.goId ? { id: a.goId } : undefined, { why: true });
+  };
 
 
   /** Carry out a move, up to the point where the person decides: a draft to send, an approval to give, or the screen to do it on. */
   const act = async (m) => {
     // Acting on a suggestion teaches Sous what gets used here.
     setActs((xs) => [{ topic: m.topic, id: m.id, at: new Date().toISOString() }, ...(Array.isArray(xs) ? xs : [])].slice(0, 100), `Sous: acted on: ${m.title}`);
+    // Opening it is not a yes: 'approved' is recorded when the sheet is confirmed or the draft is taken to send.
+    tap(m, 'opened');
     if (m.act.kind === 'email') {
       let saved = false;
       if (server) saved = !!(await engine.draftEmail({ kind: 'vendor', subject: m.act.subject, body: m.act.body }).catch(() => null));
-      push({ q: m.title, a: '', draft: m.act, saved });
+      push({ q: m.title, a: '', draft: m.act, saved, onSend: () => tap(m, 'approved') });
     } else if (m.act.kind === 'check') {
       setBookPage(m.act.page); setCheck(m.act.id);
       requestAnimationFrame(() => bookRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
-    } else if (m.act.kind === 'approve') { onClose(); cv.approve(m.act.id); }
-    else leave(m.act.page, m.act.goId ? { id: m.act.goId } : undefined);
+    } else if (m.act.kind === 'approve') { onClose(); cv.approve(m.act.id, () => tap(m, 'approved')); }
+    else leave(m.act.page, m.act.goId ? { id: m.act.goId } : undefined, { why: true });
   };
 
   /** Tell Sous it is dealt with, or not for this room. It stays quiet until it is due again or the numbers change. */
-  const remember = (n, how) => {
+  const remember = (n, how, m) => {
+    // "Not for us" is an answer the brain learns from; "already handled" is not a no.
+    if (how === 'dismissed' && m) tap(m, 'aside');
     setMem((m) => ({ ...(m || {}), [n.id]: { at: new Date().toISOString(), how, sig: noticedSig(n), title: n.title } }), `Sous: ${how === 'handled' ? 'handled' : 'set aside'}: ${n.title}`);
     cv.toast(how === 'handled' ? 'Got it. I will check back in two weeks.' : 'Set aside. I will only raise it again if the numbers change.');
   };
 
+  /** "Not for us" on a plain suggestion: an answer the brain learns from. It only changes the order things are offered in. */
+  const pass = (m) => {
+    tap(m, 'aside');
+    setOpen('-');
+    cv.toast('Noted. I will offer this kind of thing less.');
+  };
+
   const ask = async (question) => {
     const q = String(question || '').trim().slice(0, 500);
-    if (!q || busy) return;
+    if (!q || busy || talk.busy) return;
     setText('');
+    // The working session takes a message an area's consultant owns, or one that answers the question or choices it has open.
+    // Anything else (a question about last Friday while a plan waits on the data) gets the single answer, and the conversation stays as it is.
+    const st = talk.live ? talk.thread?.stage : '';
+    const r = route(q, undefined, talk.live ? talk.thread : null, st === 'ask' ? talk.turn?.ask || null : null);
+    if (r.consultant || st === 'ask' || st === 'options') { setFront('talk'); talk.send(q); return; }
+    setFront('answer');
     // "Remember that…" goes in the notebook, not to the records.
     const note = asNote(q);
     if (note) {
@@ -539,6 +677,13 @@ export function SousPanel({ onClose, go, role: shellRole = 'owner', tools = fals
 
   askRef.current = ask;
 
+  // Every ticket in "Do now" is on screen while the Pass is open: shown, once per call per day.
+  const nowIds = board.now.map((m) => m.id).join('|');
+  React.useEffect(() => {
+    board.now.forEach((m) => tap(m, 'shown'));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nowIds]);
+
   // A question or a move handed over from the page's strip, once.
   const started = React.useRef(false);
   React.useEffect(() => {
@@ -551,31 +696,45 @@ export function SousPanel({ onClose, go, role: shellRole = 'owner', tools = fals
   return (
     <>
       <div className="cv-pass-scrim" onClick={onClose} />
-      <div className="cv-pass" role="dialog" aria-modal="true" aria-label={`The Pass: ${SOUS.name}, your AI teammate`}>
+      <div className="cv-pass" ref={passRef} role="dialog" aria-modal="true" aria-label={`The Pass: ${SOUS.name}, your AI teammate`}>
         <header className="cv-pass-top">
           <span className="cv-sous-mark" aria-hidden="true"><Icon name="MessageSquare" size={20} /></span>
           <form className="cv-pass-ask" onSubmit={(e) => { e.preventDefault(); ask(text); }}>
-            <input id="cv-sous-q" autoFocus value={text} onChange={(e) => setText(e.target.value)} placeholder={listen?.on ? 'Listening…' : 'Ask me anything'} maxLength={500} autoComplete="off" aria-label={`Ask ${SOUS.name} about ${brief.room}`} />
+            <input id="cv-sous-q" ref={inputRef} data-autofocus value={text} onChange={(e) => setText(e.target.value)} placeholder={listen?.on ? 'Listening…' : showTalk && talk.turn?.ask ? 'Type your answer' : 'Ask me anything'} maxLength={500} autoComplete="off" aria-label={`Ask ${SOUS.name} about ${brief.room}`} />
             {listen && <button type="button" className={`cv-sous-mic${listen.on ? ' on' : ''}`} onClick={listen.start} aria-pressed={listen.on} aria-label={listen.on ? 'Stop listening' : 'Ask out loud'} title="Ask out loud"><Icon name="Mic" size={18} keep /></button>}
-            <button type="submit" className="cv-sous-send" disabled={!text.trim() || busy} aria-label="Ask"><Icon name="ArrowUp" size={18} keep /></button>
+            <button type="submit" className="cv-sous-send" disabled={!text.trim() || busy || talk.busy} aria-label="Ask"><Icon name="ArrowUp" size={18} keep /></button>
           </form>
           <button className="iconbtn" onClick={onClose} aria-label="Close the Pass"><Icon name="X" size={18} keep /></button>
         </header>
 
         <div className="cv-pass-bd">
-          {!turn && suggest.length > 0 && (
+          {laneLead && (suggest.length > 0 || resumable) && (
             <div className="cv-sous-chips big" aria-label="Things to ask">
               <span className="l">Tap a question</span>
+              {resumable && <button type="button" onClick={resumeNow}>Pick up where we left off</button>}
               {suggest.map((q) => <button key={q} type="button" onClick={() => ask(q)}>{q}</button>)}
             </div>
           )}
 
-          {turn && (
+          {showTalk && (
+            <TalkTicket
+              talk={talk} inputRef={inputRef}
+              onSend={(x) => { setFront('talk'); talk.send(x); }}
+              onClear={() => { talk.hide(); setFront(''); }}
+              onAct={talkAct} onGo={leave} onMove={act}
+              onApproved={(th, tn) => { const m = talkTapMove(th, tn); if (m) tap(m, 'approved'); }}
+              onRemember={(note) => { const fresh = keepAll([note]); cv.toast(fresh ? `I will remember: ${note}` : 'I already have that written down.'); return true; }}
+              moveFor={(id) => local.moves.find((x) => x.id === id) || null}
+              hear={(t) => <Hear text={t} />}
+            />
+          )}
+
+          {showAnswer && (
             <section className="cv-ticket answer" aria-live="polite" aria-label="Sous's answer">
               <div className="cv-ticket-h">
                 <span className="who"><Icon name="MessageSquare" size={13} />{turn.by || SOUS.name}</span>
                 <span className="q">{turn.q}</span>
-                <button type="button" className="cv-sous-more" onClick={() => setTurns([])}>Clear</button>
+                <button type="button" className="cv-sous-more" onClick={() => { setTurns([]); setFront(''); }}>Clear</button>
               </div>
               {turn.pending ? <p className="cv-pass-wait"><span className="cv-sous-dots" aria-hidden="true"><i /><i /><i /></span>Reading your records…</p>
                 : <Answer key={`${turns.length}:${shown}`} t={turn} last onGo={leave} onAsk={ask} onDo={act} />}
@@ -596,8 +755,9 @@ export function SousPanel({ onClose, go, role: shellRole = 'owner', tools = fals
 
           <div className="cv-pass-lanes" data-lane={lane}>
             <section className="cv-lane now" aria-label="Do now">
-              <h2>Do now<i>{board.now.length}</i></h2>
-              {board.now.length === 0 && <p className="cv-lane-empty">Nothing needs you right now. I&apos;ll put it here when something does.</p>}
+              <h2>Do now<i>{lanes[0][2]}</i></h2>
+              {resumable && talkStage !== 'follow' && <TalkLaneTicket talk={talk} primary={laneLead} onResume={resumeNow} onReset={restart} />}
+              {board.now.length === 0 && !resumable && <p className="cv-lane-empty">Nothing needs you right now. I&apos;ll put it here when something does.</p>}
               {board.now.map((m, i) => {
                 const a = agentFor(m.go === 'finding' ? 'plan' : m.go);
                 const isOpen = opened === m.id;
@@ -605,13 +765,14 @@ export function SousPanel({ onClose, go, role: shellRole = 'owner', tools = fals
                 const link = local.facts.find((f) => f.topic === 'link' && f.also?.includes(m.topic));
                 return (
                   <article key={m.id} className={`cv-ticket${isOpen ? ' open' : ''}${m.source === 'noticed' ? ' warn' : ''}`}>
-                    <button type="button" className="cv-ticket-h" onClick={() => setOpen(isOpen ? '-' : m.id)} aria-expanded={isOpen}>
+                    <button type="button" className="cv-ticket-h" onClick={() => { if (!isOpen) tap(m, 'opened'); setOpen(isOpen ? '-' : m.id); }} aria-expanded={isOpen}>
                       <span className="who"><Icon name={CV_PAGES[a.id]?.icon || 'MessageSquare'} size={13} />{voiceOf({ page: a.page || a.id })}</span>
                       {m.go === me.agent.id && special && <span className="here">This page</span>}
                       <Icon name={isOpen ? 'ChevronDown' : 'ChevronRight'} size={15} />
                     </button>
                     <p className="t">{m.title}</p>
                     <Stake move={m} />
+                    {m.learnedTap && <p className={`cv-ticket-learned ${m.learnedTap.kind === 'trusted' ? 'worked' : 'skipped'}`}><Icon name={m.learnedTap.kind === 'trusted' ? 'MousePointerClick' : 'History'} size={14} />{m.learnedTap.text}</p>}
                     {m.learned && <p className={`cv-ticket-learned ${m.learned.kind}`}><Icon name={m.learned.kind === 'worked' ? 'BadgeCheck' : 'History'} size={14} />{m.learned.text}</p>}
                     {notesFor(`${m.title} ${m.why}`, local.notes).map((n) => <p key={n.id} className="cv-ticket-learned note"><Icon name="NotebookPen" size={14} />You told me: {n.text}</p>)}
                     {isOpen && (
@@ -623,9 +784,11 @@ export function SousPanel({ onClose, go, role: shellRole = 'owner', tools = fals
                       </div>
                     )}
                     <div className="cv-ticket-acts">
-                      <Button variant={i === 0 ? 'primary' : 'secondary'} icon={ACT[m.act.kind]?.icon} iconRight={ACT[m.act.kind] ? undefined : 'ArrowRight'} onClick={() => act(m)}>{ctaFor(m)}</Button>
-                      {isOpen && n && <button type="button" className="cv-sous-more" onClick={() => remember(n, 'handled')}>Already handled</button>}
-                      {isOpen && n && <button type="button" className="cv-sous-more" onClick={() => remember(n, 'dismissed')}>Not for us</button>}
+                      <Button variant={i === 0 && laneLead && !(resumable && talkStage !== 'follow') ? 'primary' : 'secondary'} icon={ACT[m.act.kind]?.icon} iconRight={ACT[m.act.kind] ? undefined : 'ArrowRight'} onClick={() => act(m)}>{ctaFor(m)}</Button>
+                      {isOpen && n && <button type="button" className="cv-sous-more" onClick={() => remember(n, 'handled', m)}>Already handled</button>}
+                      {isOpen && n && <button type="button" className="cv-sous-more" onClick={() => remember(n, 'dismissed', m)}>Not for us</button>}
+                      {/* A plain suggestion can be answered with a no as well, so Sous hears both answers about the calls it orders. */}
+                      {isOpen && !n && !m.loop && m.source !== 'today' && <button type="button" className="cv-sous-more" onClick={() => pass(m)}>Not for us</button>}
                     </div>
                   </article>
                 );
@@ -634,8 +797,9 @@ export function SousPanel({ onClose, go, role: shellRole = 'owner', tools = fals
             </section>
 
             <section className="cv-lane watching" aria-label="Keeping an eye on">
-              <h2>Keeping an eye on<i>{board.watching.length}</i></h2>
-              {board.watching.length === 0 && <p className="cv-lane-empty">No tests running and nothing set aside.</p>}
+              <h2>Keeping an eye on<i>{lanes[1][2]}</i></h2>
+              {resumable && talkStage === 'follow' && <TalkLaneTicket talk={talk} primary={false} onResume={resumeNow} onReset={restart} />}
+              {board.watching.length === 0 && !(resumable && talkStage === 'follow') && <p className="cv-lane-empty">No tests running and nothing set aside.</p>}
               {board.watching.map((w) => (
                 <article key={w.id} className="cv-ticket quiet">
                   <div className="cv-ticket-h"><span className="who"><Icon name={w.kind === 'test' ? CV_PAGES[w.page]?.icon || 'Eye' : 'Check'} size={13} />{w.kind === 'test' ? 'Being tested' : w.kind === 'handled' ? 'Handled' : 'Set aside'}</span></div>

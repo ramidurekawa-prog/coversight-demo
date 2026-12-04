@@ -30,14 +30,17 @@ function localFor(room) {
  */
 export function useCovercastState(room, roomId, useServer, enabled = true) {
   const [srv, setSrv] = React.useState(/** @type {any} */ (undefined));
+  // A load that failed is not "not enough history": callers that say why there is no forecast read `failed`.
+  const [failed, setFailed] = React.useState(false);
   React.useEffect(() => {
     if (!useServer || !enabled) return undefined;
     let stop = false;
     setSrv(undefined);
+    setFailed(false);
     fetch(`/api/forecast?room=${encodeURIComponent(roomId)}&days=14`, { credentials: 'same-origin' })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((b) => { if (!stop) setSrv(b.forecast?.ready ? b.forecast : false); })
-      .catch(() => { if (!stop) setSrv(false); });
+      .catch(() => { if (!stop) { setSrv(false); setFailed(true); } });
     return () => { stop = true; };
   }, [roomId, useServer, enabled]);
   const cached = !useServer && enabled && room && LOCAL.has(room) ? LOCAL.get(room) : undefined;
@@ -52,9 +55,9 @@ export function useCovercastState(room, roomId, useServer, enabled = true) {
     return () => { stop = true; cancelAnimationFrame(raf); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roomId, useServer, enabled, room]);
-  if (!enabled) return { cc: null, pending: false };
+  if (!enabled) return { cc: null, pending: false, failed: false };
   const v = useServer ? srv : local;
-  return { cc: v || null, pending: v === undefined };
+  return { cc: v || null, pending: v === undefined, failed: useServer && failed };
 }
 
 /**

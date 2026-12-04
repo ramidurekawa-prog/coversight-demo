@@ -80,3 +80,25 @@ for (const { name, s } of sets) {
   const n = p.tasks.nights.v1;
   console.log(`\nNights (V1, day ahead): busy ${pct(n.busy.wape)} (old ${pct(n.busy.oldWape)}, above range ${n.busy.aboveRange}%, n ${n.busy.n}) · special ${pct(n.special.wape)} (old ${pct(n.special.oldWape)}, n ${n.special.n}) · ordinary ${pct(n.ordinary.wape)} (old ${pct(n.ordinary.oldWape)}, n ${n.ordinary.n})\n`);
 }
+
+// Restaurants like yours (docs/NETWORK_LAYER.md): the network prior and ranking trained on the
+// made-up network in tests/helpers/synthetic-network.js. There are no real restaurants in the
+// network yet, so every figure below is Simulated and says nothing about any real restaurant.
+{
+  const { syntheticNetwork } = await import('../tests/helpers/synthetic-network.js');
+  const { shareablePattern, regionOf } = await import('../lib/ai/patterns.js');
+  const { PRIOR_TRAINER } = await import('../lib/data/forecast/network-prior.js');
+  const { rankerTrainer } = await import('../lib/ai/network-ranker.js');
+  const { trainStep } = await import('../lib/ai/train/promote.js');
+  console.log('\n## Restaurants like yours (Simulated)\n');
+  console.log('Made-up restaurants only. Not a real result, never shown as one.\n');
+  console.log('| Network | Model | Metric | Candidate | Baseline | Held out | Decision | Reason |\n|---|---|---|---|---|---|---|---|');
+  for (const [label, opts] of [['Shaped by kind of place', { seed: 7, restaurants: 60, groups: 15, signal: 'cohort' }], ['Noise only', { seed: 7, restaurants: 60, groups: 15, signal: 'none' }]]) {
+    const net = syntheticNetwork(opts);
+    for (const trainer of [PRIOR_TRAINER, rankerTrainer({ regionOf })]) {
+      const { record: r } = trainStep(trainer, net, null, { now: new Date('2026-12-01T12:00:00Z'), validate: shareablePattern });
+      const v = (x) => (x == null ? 'n/a' : x.toFixed(3));
+      console.log(`| ${label} | ${trainer.id} | ${r.metric} | ${v(r.value)} | ${r.baseline.name} ${v(r.baseline.value)} | ${r.heldOut.restaurants} restaurants, ${r.heldOut.groups} groups | ${r.decision} | ${r.reason} |`);
+    }
+  }
+}

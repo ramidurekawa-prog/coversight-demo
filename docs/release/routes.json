@@ -123,6 +123,44 @@
       "scope": "group"
     },
     {
+      "route": "/api/brain",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms",
+      "roomParam": "room"
+    },
+    {
+      "route": "/api/brain/clients",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "own",
+      "note": "Only the signed-in person's own groups, and only those whose books their role there may read."
+    },
+    {
+      "route": "/api/brain/training",
+      "method": "GET",
+      "auth": "session",
+      "roles": [
+        "owner",
+        "admin"
+      ],
+      "scope": "group",
+      "note": "Counts from the shared pool only; never an example."
+    },
+    {
+      "route": "/api/brain/verified",
+      "method": "GET",
+      "auth": "session",
+      "roles": [
+        "owner",
+        "admin",
+        "accountant"
+      ],
+      "scope": "group"
+    },
+    {
       "route": "/api/cron/[job]",
       "method": "GET",
       "auth": "cron-secret",
@@ -287,6 +325,43 @@
       "scope": "rooms",
       "roomParam": "room",
       "note": "Built from the dataset as the viewer's role may hold it: for a role without staff.names, no person's rows (room totals unchanged)."
+    },
+    {
+      "route": "/api/network",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms",
+      "roomParam": "room"
+    },
+    {
+      "route": "/api/network/benchmarks",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms",
+      "roomParam": "room",
+      "note": "Where this room sits among restaurants like it in other groups, as a fifth (bands only: never another restaurant's value, an id or a dollar). Off below the floors, for a sample group, and for anything Simulated."
+    },
+    {
+      "route": "/api/network/industry",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms",
+      "roomParam": "room",
+      "note": "Public industry data on file for this room's group (fed with a key or entered by hand), each feed's state and what is missing. Never pooled; never a key. A sample group gets the empty form."
+    },
+    {
+      "route": "/api/network/status",
+      "method": "GET",
+      "auth": "session",
+      "roles": [
+        "owner",
+        "admin"
+      ],
+      "scope": "group",
+      "note": "can(role, 'group.manage'): whether this group shares, the pool's size against the floor (other groups only) and each model's registry summary. Never params, ids or examples; Simulated summaries are not shown."
     },
     {
       "route": "/api/notifications",
@@ -626,6 +701,23 @@
       "auth": "session",
       "roles": "any",
       "scope": "rooms"
+    },
+    {
+      "route": "/api/sous/converse",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms",
+      "roomParam": "room",
+      "note": "The signed-in person's own conversation in one of their rooms; never another person's."
+    },
+    {
+      "route": "/api/sous/converse",
+      "method": "POST",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms",
+      "note": "One turn of the person's own conversation. The thread is read from what the server saved, never from the request."
     },
     {
       "route": "/api/staff",

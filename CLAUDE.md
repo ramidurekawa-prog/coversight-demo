@@ -152,6 +152,16 @@ here ships to customers.
   what it noticed and pre-writes briefs. `tests/sous.test.js` and
   `tests/sous.test.ts` cover it; `tests/helpers/fake-claude.ts` stands in for
   the API.
+- **Conversations** (`docs/CONVERSATIONS.md`): Sous talks a decision through
+  per area (`lib/ai/converse.js`, one consultant per area in
+  `lib/ai/consult/`, written to `contract.js`): diagnose from the records, at
+  most three questions with quick answers, choices with honest tradeoffs and
+  claims, a draft, sheet or screen, then a follow-up from the data. It is
+  complete with no AI; the AI only re-words a turn or reads a typed reply as
+  an offered answer, and is discarded when a figure, name or choice is not in
+  the records. The thread is per person in `sous.thread`, written only by
+  `POST /api/sous/converse`; supplier quotes stay in it, never in invoices. A
+  new area is a consultant plus its messages in `tests/consult-route.test.js`.
 - **Consultant agents that learn:** each lever's consultant keeps a casebook
   (`lib/ai/casebook.js`, contract in `docs/CONSULTANTS.md`): every call it made
   (`sous.calls`), every call that went to a test as an outcome record, its
@@ -161,6 +171,34 @@ here ships to customers.
   a guardrail breach drops it to Recommends for 90 days, and no agent raises
   its own. Shown on Consultants (a Settings tab, next to Autonomy); System reads the same levels.
   Never say a consultant beats rules or a person before `LIFT_RESULTS`.
+- **Restaurants like yours** (`docs/NETWORK.md`): every call is one standard
+  decision record (`lib/ai/record.js`; money as a share of weekly sales).
+  Only when a real group's owner says yes (`network.share`) does Mise's pass
+  pool its `shareable()` records (`server/network.ts`, `snapshots` kind
+  `network.records`); never a sample group, never a name, dish, dollar or a
+  price-setting lever's record. `lib/ai/network.js` `playbook()` shows nothing
+  below `NETWORK` and needs 3 similar restaurants per lever; results elsewhere
+  are never this room's dollars.
+- **The brain** (`docs/BRAIN.md`): every call is a decision record, every tap
+  teaches it, and nothing counts until the data shows it. Taps go in
+  `brain.signals` (`lib/ai/signals.js`; counts only, never pooled). Done or
+  not (`lib/ai/evidence.js`) only reads what `verifyTasks` left; a change the
+  data does not show is never a held result (`record.js` `exec`, `notMade()`).
+  Moves are ordered in one place, `brainRank()` in `lib/ai/brain.js`, after
+  `rankMoves`: kind of place (`lib/ai/formats.js`, saved as `brain.format` and
+  put on the profile by `server/dataset.ts`), then taps, then the learned
+  ranking (`lib/ai/ranker.js`) only while it beats the rules on calls it has
+  not seen; nothing urgent ever moves. The alternating-day test
+  (`lib/data/switchback.js`, `switchback-room.js`, plans in `brain.switchback`)
+  is shown as Causal and books and bills nothing while `SWITCHBACK_BILLABLE`
+  is false. The standard POS day is `lib/data/pos/` (names only in `people`;
+  call `withoutPeople()` before anything is shared). The training export
+  (`lib/ai/training.js`) returns counts, never examples, from a route. The
+  verified record and the GM bonus (`lib/data/verified-record.js`,
+  `gm-bonus.js`) read verified test windows only; the bonus is a suggestion
+  the owner sets (`brain.bonus`) and pays themselves. Routes: `/api/brain`,
+  `/api/brain/training`, `/api/brain/verified`, `/api/brain/clients`
+  (`server/brain.ts`, read-only). `tests/brain.test.ts`.
 - **Mise, the restaurant's brain** (`docs/MISE.md`): an always-on system
   built into the platform, never a page. `lib/ai/understanding.js` (pure) knows
   the room at five levels (industry, group, location, management, team), each
@@ -180,6 +218,24 @@ here ships to customers.
   explains Mise, Covercast, Sous and the consultants in plain, careful words
   (no models, thresholds or formulas; no promises), with each consultant's
   record and Covercast's accuracy computed from the room in view.
+- **Network layer** (`docs/NETWORK_LAYER.md`): every POS lands in the
+  canonical day (`lib/data/pos/index.js`), rooms pool a *pattern* (shares and
+  indexes of their own average, `lib/ai/patterns.js`) beside their records,
+  and models learn across restaurants (`network-prior.js`, `network-ranker.js`,
+  trained by the `train` job through `lib/ai/train/`). All pooled state goes
+  through `server/network-layer.ts` (`NetworkStore` over snapshot kinds
+  `network.records`, `network.patterns`, `network.models`; `pooling()` is the
+  one consent and sample check; a no removes all three). Nothing is pooled but
+  patterns and records, each through its reject-never-trim validator; never a
+  name, dollar, price, date finer than a month or a price-setting lever.
+  Floors: `NETWORK` 20/5 pool-wide, `K_ANON` 5/3 per cell, `BENCH_MIN` 10/3,
+  `PROMOTE_MIN` 10/3 held out, never below 3, and the viewer's own group never
+  counts. A model is used only once promoted and only when its gate passes;
+  with none the forecast and the move order are byte-for-byte unchanged.
+  Anything from `tests/helpers/synthetic-network.js` is Simulated, never shown
+  as real (routes refuse it) and never imported by app code. Industry data
+  (`lib/data/industry/`) is per group, never pooled, from a feed with a key or
+  the `industry.entries` action key; never typed from memory.
 - **Forecasting (Covercast):** `lib/data/forecast/` (pure) forecasts covers and
   sales by day, week, service, hour and 15 minutes, with a measured 80% range;
   `server/forecast.ts` + `GET /api/forecast?room=`. Pages that show a forecast
@@ -239,7 +295,7 @@ here ships to customers.
   never an owner, never an unproved account). `tests/enterprise-sign-in.test.ts`,
   `tests/provisioning.test.ts` (set `PG_FRESH_URL` to run either on a real Postgres).
 - **Secrets:** `DATABASE_URL`, `BETTER_AUTH_SECRET`, `CREDENTIALS_KEY`,
-  `CRON_SECRET`, `RESEND_API_KEY`, `STRIPE_SECRET_KEY`, `ANTHROPIC_API_KEY`, `GOOGLE_CLIENT_SECRET` live in Vercel env only. Never log, return or export them, or
+  `CRON_SECRET`, `RESEND_API_KEY`, `STRIPE_SECRET_KEY`, `ANTHROPIC_API_KEY`, `GOOGLE_CLIENT_SECRET`, `BLS_API_KEY`, `FRED_API_KEY` live in Vercel env only. Never log, return or export them, or
   a Toast client secret.
 
 `pnpm check` = typecheck + tests + build. Run it before pushing.
