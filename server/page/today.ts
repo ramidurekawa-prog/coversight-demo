@@ -206,6 +206,10 @@ export async function actOnToday(db: Db, v: V, input: unknown, now = new Date())
     const t = tx as unknown as Db;
     await t.execute(sql`select pg_advisory_xact_lock(hashtext(${`today:${v.orgId}:${room}`}))`);
     const ctx = await context(t, v, room, now);
+    // A card id that holds a decision marked as about one person is not this role's to decide on, even when its
+    // own queue builds a card under that id: the held entry stands until someone who is given people clears it.
+    // Said only of a card this role is given; any other id is answered as before, as a card with no decision.
+    if (cardId && !ctx.full && ctx.marks[cardId] === true && ctx.cards.some((c) => c.id === cardId)) throw new InputError('A manager has to clear this card first. Ask an owner, admin, regional manager or GM to open it on Today.');
     let next;
     try {
       const me = (await t.select({ name: users.name }).from(users).where(eq(users.id, v.userId)))[0]?.name ?? undefined;
@@ -237,6 +241,7 @@ export async function actOnToday(db: Db, v: V, input: unknown, now = new Date())
     // The server's marks: what this read told apart, and the card just decided. A role that is not given people
     // decides only on cards built for it (applyOp checked the card against its own queue), which are about nobody.
     const person: Record<string, boolean> = { ...(ctx.heal ?? {}) };
+    // (A held id was refused above; settleQueue also keeps a stored "about one person" against this role's "about nobody".)
     if (cardId && ['done', 'refuse', 'snooze', 'assign'].includes(op)) person[cardId] = ctx.full ? (await ctx.about([cardId]))[cardId]! : false;
     await saveAction(t, v, { roomId: room, key: 'queue', value: next, summary: op === 'reset' ? `Today: ${OP_SUMMARY.reset}` : `${title}: ${OP_SUMMARY[op]}${why}` }, undefined, { person });
     // Tell the person it was handed to, and the person who handed it once it's seen.

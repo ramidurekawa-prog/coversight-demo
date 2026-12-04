@@ -711,12 +711,17 @@ async function settleCalls(db: Db, v: Pick<Viewer, 'orgId' | 'role'>, roomId: st
  *    stored value has for it, or takes the one the Today page just worked out with the room in hand (`marks`,
  *    from server/page/today.ts only; never read from a request's body). A card with neither stays unmarked, which
  *    a read holds back from a role that is not given people until the Today page marks it.
+ *    From a role that is not given people, an "about nobody" never replaces a stored "about one person".
  *  - The stored value is read with those marks too (`cur`), so what saveAction then keeps for such a role
  *    (HELD_KEYS.queue, queueKeep) is exactly what that role was not shown. No model run here.
  */
-async function settleQueue(db: Db, v: Pick<Viewer, 'orgId'>, roomId: string, sent: unknown, marks?: Record<string, boolean>) {
+async function settleQueue(db: Db, v: Pick<Viewer, 'orgId' | 'role'>, roomId: string, sent: unknown, given?: Record<string, boolean>) {
   const [row] = await db.select({ value: actions.value }).from(actions)
     .where(and(eq(actions.orgId, v.orgId), eq(actions.roomId, roomId), eq(actions.key, 'queue'))).orderBy(desc(actions.at), desc(actions.id)).limit(1);
+  // A stored "about one person" stands against an "about nobody" worked out for a role that is not given people:
+  // that role's read of the room cannot tell, and taking it would hand the held entry over to be replaced.
+  const was = (row?.value as { person?: Record<string, boolean> } | null | undefined)?.person ?? {};
+  const marks = given && !can(v.role, 'staff.names') ? Object.fromEntries(Object.entries(given).filter(([id, m]) => m || was[id] !== true)) : given;
   const cur = row?.value != null ? queueMarks(row.value, row.value, marks ?? null) : null;
   return { cur, data: queueMarks(sent, cur, marks ?? null) };
 }

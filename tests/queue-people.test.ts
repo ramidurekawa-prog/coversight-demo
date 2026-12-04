@@ -221,6 +221,46 @@ describe('the activity feed', () => {
   });
 });
 
+// From the review (release record B8.2d, "still open"): a card id can hold a held entry and also be a card the
+// floor manager's own queue builds (the mark was put when the room as stored did not build the card, or the data
+// moved since). The floor manager's decision on it then replaced the mark (true -> false) and, with it, the entry.
+describe('a held mark on a card the floor manager’s own queue builds', () => {
+  const held = async () => {
+    const at = new Date().toISOString();
+    const value = { done: {}, refused: {}, snoozed: {}, assigned: { [MINE]: { to: 'owner', at } }, meta: {}, person: { [MINE]: true } };
+    await db.insert(actions).values({ orgId, roomId: ROOM, key: 'queue', value, summary: '', userId: null });
+    return value;
+  };
+
+  it('the floor manager’s decision on Today is refused, and the entry and its mark stand', async () => {
+    const value = await held();
+    expect((await loadToday(db, viewer('floor'), ROOM)).cards.map((c) => c.id)).toContain(MINE);
+    for (const op of ['done', 'snooze', 'assign'] as const) {
+      await expect(actOnToday(db, viewer('floor'), { roomId: ROOM, op, cardId: MINE, ...(op === 'assign' ? { to: 'kitchen' } : {}) }), op).rejects.toThrow(/manager/);
+      expect(await stored(), op).toEqual(value);
+    }
+  });
+
+  it('a save with the server’s own "about nobody" mark from that role does not replace a stored "about one person"', async () => {
+    const value = await held();
+    const at = new Date().toISOString();
+    const reply = await saveAction(db, viewer('floor'), { roomId: ROOM, key: 'queue', value: { done: { [MINE]: at }, refused: {}, snoozed: {}, assigned: {}, meta: {} }, summary: 'x' }, undefined, { person: { [MINE]: false } });
+    expect(await stored()).toEqual(value);
+    expect(JSON.stringify(reply.value)).not.toContain(`"${MINE}"`);
+  });
+
+  it('a manager still decides on it, and their mark (worked out with the room in hand) replaces the old one', async () => {
+    await held();
+    const back: Any = await actOnToday(db, viewer('gm'), { roomId: ROOM, op: 'done', cardId: MINE });
+    expect(Object.keys(back.state.done)).toContain(MINE);
+    expect((await stored()).person[MINE]).toBe(false);
+    // Now about nobody, so the floor manager is given it and can take it back.
+    expect(ids(await given('floor'))).toEqual([MINE]);
+    await actOnToday(db, viewer('floor'), { roomId: ROOM, op: 'undo', cardId: MINE });
+    expect(ids(await stored())).toEqual([]);
+  });
+});
+
 describe('the rule on its own (pure)', () => {
   const at = '2026-12-04T10:00:00.000Z';
   const q = { done: { a: at, b: at }, refused: { c: at }, snoozed: {}, assigned: { d: { to: 'owner', at } }, meta: { c: { reason: 'not_now', worth: 7 } }, person: { a: false, b: true, c: true } };
