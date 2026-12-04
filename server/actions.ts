@@ -17,7 +17,7 @@ import { stampApproval, type PackageApproval } from './billing';
 import { dataChanged } from './invalidate';
 import { withdraw } from './network';
 import { rolesWith } from '../lib/auth/roles.js';
-import { AuthError, can, roomLevel, ROOM_WRITE_REFUSAL, type Viewer } from './session';
+import { AuthError, can, ROOM_WRITE_REFUSAL, type Viewer } from './session';
 import { CAUSES as TRENDS_CAUSES, NOTE_KEY_RE as TRENDS_NOTE_KEY } from '../lib/data/page/trends.js';
 import { CALLS_MAX, casebook, LEVELS } from '../lib/ai/casebook.js';
 import { FORMATS } from '../lib/ai/record.js';
@@ -809,7 +809,7 @@ export async function saveAction(
   const spec = ACTION_KEYS[key as ActionKey];
   const room = spec.scope === 'group' ? GROUP : spec.scope === 'person' ? `user:${v.userId}` : roomId;
   if (typeof room !== 'string') throw new InputError('roomId is required');
-  if (spec.scope === 'group' && roomLevel(v.role) && !(BOOKS_KEYS.includes(key) && can(v.role, 'books.write'))) throw new AuthError(403, BOOKS_KEYS.includes(key) ? 'Only an owner, admin or accountant can change this.' : WRITER_SAYS[key] ?? 'Only an owner or admin can change this.');
+  if (spec.scope === 'group' && !can(v.role, 'group.manage') && !(BOOKS_KEYS.includes(key) && can(v.role, 'books.write'))) throw new AuthError(403, BOOKS_KEYS.includes(key) ? 'Only an owner, admin or accountant can change this.' : WRITER_SAYS[key] ?? 'Only an owner or admin can change this.');
   const only = rolesFor(key);
   if (only && !only.includes(v.role)) throw new AuthError(403, 'Only an owner, admin, regional manager or GM can change this.');
   const writers = writersFor(key);

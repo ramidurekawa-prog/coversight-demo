@@ -24,7 +24,7 @@ import type { Db } from '../db/client';
 import { auditLog, inputRequests, inputs, testWindows, users } from '../db/schema';
 import { notify } from '../notify';
 import { ConflictError, InputError, commitInput, headOf, loadBase, loadInputs, lockInput, rowCount, undoInput } from '../org';
-import { AuthError, roomLevel, type Viewer } from '../session';
+import { AuthError, can, type Viewer } from '../session';
 import { hiddenKinds, keepRates, peoplePatch, reduceFor, seesPeople } from '../people';
 import { verifyTasks } from '../tasks';
 
@@ -348,7 +348,7 @@ export async function inputHistory(db: Db, v: V, raw: Record<string, string | un
       };
     }),
     more: rows.length > limit,
-    canReset: !roomLevel(v.role),
+    canReset: can(v.role, 'group.manage'),
   };
 }
 

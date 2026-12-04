@@ -2,7 +2,7 @@
 import { getDb } from '../../../server/db/client';
 import { JOBS, jobStatus, runJob, TRAIN_REFUSED, type JobName } from '../../../server/jobs';
 import { limit, RATE, readJson } from '../../../server/http';
-import { AuthError, roomLevel, errorResponse, viewerFor } from '../../../server/session';
+import { AuthError, can, errorResponse, viewerFor } from '../../../server/session';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300; // the Toast sync can take a few minutes on its first runs
@@ -22,7 +22,7 @@ export async function POST(req: Request) {
     const db = getDb();
     const v = await viewerFor(req.headers, db);
     await limit(db, 'jobs-run', RATE.run, v);
-    if (roomLevel(v.role)) throw new AuthError(403, 'Only an owner or admin can run jobs.');
+    if (!can(v.role, 'group.manage')) throw new AuthError(403, 'Only an owner or admin can run jobs.');
     const { job } = ((await readJson(req)) ?? {}) as { job?: string };
     if (job === 'train') return Response.json({ error: TRAIN_REFUSED }, { status: 400 });
     if (!job || !(job in JOBS) || job === 'cleanup') return Response.json({ error: 'Pick one of the jobs listed on System (sync, links, agents, detection, proof, reverify, billing, mise, industry and the rest).' }, { status: 400 });

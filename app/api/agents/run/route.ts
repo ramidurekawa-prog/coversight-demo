@@ -2,7 +2,7 @@
 import { agentStatus, runAgents } from '../../../../server/agents/service';
 import { getDb } from '../../../../server/db/client';
 import { limit, RATE } from '../../../../server/http';
-import { AuthError, roomLevel, errorResponse, viewerFor } from '../../../../server/session';
+import { AuthError, can, errorResponse, viewerFor } from '../../../../server/session';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -12,7 +12,7 @@ export async function POST(req: Request) {
     const db = getDb();
     const v = await viewerFor(req.headers, db);
     await limit(db, 'agents-run', RATE.run, v);
-    if (roomLevel(v.role)) throw new AuthError(403, 'An owner or admin runs the crew; it covers every room.');
+    if (!can(v.role, 'group.manage')) throw new AuthError(403, 'An owner or admin runs the crew; it covers every room.');
     const result = await runAgents(db, v.orgId, { trigger: 'manual' });
     return Response.json({ result, status: await agentStatus(db, v.orgId, v.rooms, v.role) }, { status: result.ok ? 200 : 409 });
   } catch (err) {

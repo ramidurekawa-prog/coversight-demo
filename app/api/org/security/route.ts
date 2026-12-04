@@ -6,7 +6,7 @@ import { getAuth } from '../../../../server/auth';
 import { getDb } from '../../../../server/db/client';
 import { orgSecurityLog, orgSecurityView, resetMemberTwoStep, securityCsv, setPolicy } from '../../../../server/security';
 import { limit, RATE, readJson } from '../../../../server/http';
-import { AuthError, can, errorResponse, groupWide, viewerFor } from '../../../../server/session';
+import { AuthError, can, errorResponse, viewerFor } from '../../../../server/session';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,7 +14,7 @@ export async function GET(req: Request) {
   try {
     const db = getDb();
     const v = await viewerFor(req.headers, db);
-    if (!groupWide(v.role)) throw new AuthError(403, 'Only an owner or admin can see the group’s security settings.');
+    if (!can(v.role, 'group.manage')) throw new AuthError(403, 'Only an owner or admin can see the group’s security settings.');
     const log = new URL(req.url).searchParams.get('log');
     if (log === 'csv') {
       return new Response(securityCsv(await orgSecurityLog(db, v, 5000)), { headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="coversight-security-log.csv"', 'cache-control': 'no-store' } });
