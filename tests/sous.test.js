@@ -205,6 +205,11 @@ describe('a re-wording keeps what the built-in line claims', () => {
     const plan = 'Cut one server on Tuesday dinner. It is worth about $300 a week (estimated; likely between $180 and $420).';
     expect(claimsOk('About $300 a week, estimated, from one fewer server on Tuesday dinner.', plan).ok).toBe(true);
     expect(claimsOk('About $300 a week in verified savings from one fewer server.', plan).ok).toBe(false);
+    // From the review: the same claim in other words, and a claim leaning on the figure in the sentence before.
+    for (const t of ['Oakland saves $18,940 after food and labor.', 'Oakland banked $18,940 after food and labor, confirmed.', 'Oakland locked in $18,940 after food and labor, and that is certain.', 'Oakland kept a verifiable $18,940 after food and labor.', 'Oakland kept $18,940 after food and labor. Verification is done.', 'That $18,940 is money in the bank.']) expect(claimsOk(t, builtIn).ok, t).toBe(false);
+    expect(claimsOk('Oakland kept $18,940 after food and labor. All of it is verified, like the $97 a week.', builtIn, { cited: [saved] }).ok).toBe(false);
+    expect(claimsOk('Oakland kept $18,940 after food and labor. It is as verified as the $97 a week.', builtIn, { cited: [saved] }).ok).toBe(false);
+    expect(claimsOk('You save $42 a week here.', 'The ribeye goes from $42 to $45, about $150 a week.').ok).toBe(false);
     expect(claimsOk(saved.text.replace('has', 'now has'), saved.text).ok).toBe(true);
     // The line's own claim strength (its chip) allows that strength's words.
     expect(claimsOk('You have $97 a week verified.', 'Oakland has $97 a week.', { claim: 'book' }).ok).toBe(true);

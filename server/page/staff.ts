@@ -75,8 +75,9 @@ export async function staffCoach(db: Db, v: V & { userId?: string }, raw: unknow
   }, fetchImpl);
   const text = res.ok ? String(res.data.text || '').trim().slice(0, 1500) : '';
   // Discard anything that adds a figure the facts don't hold (the floor), puts a figure on a fact it did not cite
-  // (the source: sourcedOk), or talks about firing.
-  const ok = !!text && numbersOk(text, plain, question) && sourcedOk(text, res.ok ? res.data.used : null, records, { question }).ok && !/\b(fire|fired|firing|terminate|let (him|her|them) go|dismiss)\b/i.test(text);
+  // (the source: sourcedOk), or talks about firing. A figure the manager typed in the question is not a fact: an
+  // answer that says it back is discarded, since there is no "unchecked" answer here to show it as.
+  const ok = !!text && numbersOk(text, plain) && sourcedOk(text, res.ok ? res.data.used : null, records).ok && !/\b(fire|fired|firing|terminate|let (him|her|them) go|dismiss)\b/i.test(text);
   if (v.userId) await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'agents.ask', detail: { roomId: b.data.room, agent: 'staff', engine: ok ? 'ai' : 'builtin' } });
   return ok ? { text, by: 'claude' as const, model: AI_MODEL } : fallback;
 }

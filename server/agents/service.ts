@@ -190,7 +190,8 @@ export async function ask(db: Db, v: V, raw: unknown, fetchImpl?: typeof fetch) 
     const t = r.ok ? String(r.data.text ?? '').trim() : '';
     // Keep the phrasing only if it introduced no number the facts don't contain (the floor) and each number is in a
     // fact the reply cited, as the same kind of figure (the source), so one room's dollars are never said of another.
-    if (t && numbersOk(t, base.text, q) && sourcedOk(t, r.ok ? r.data.used : null, records, { question: q }).ok) { text = t; phrased = true; }
+    // A figure typed in the question is not a fact, so it does not count.
+    if (t && numbersOk(t, base.text) && sourcedOk(t, r.ok ? r.data.used : null, records).ok) { text = t; phrased = true; }
   }
   await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'agents.ask', detail: { copilot, topic: base.topic, phrased, engine: phrased ? 'ai' : 'builtin' } });
   return { copilot, topic: base.topic, text, facts: base.text, phrased, cites: base.cites };

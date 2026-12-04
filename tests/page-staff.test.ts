@@ -61,6 +61,8 @@ describe('the staff API', () => {
     expect((await staffCoach(db, owner, { room: 'oakland', person: 'kayla-p' }, fakeClaude({ text: 'You should fire Kayla.' }).f)).by).toBe('coversight');
     expect((await staffCoach(db, owner, { room: 'oakland', person: 'kayla-p' }, fakeClaude({ text: 'She cost you $9,999 last month.' }).f)).by).toBe('coversight');
     expect((await staffCoach(db, owner, { room: 'oakland' }, fakeClaude({}, 529).f)).by).toBe('coversight');
+    // A figure the manager typed is not a fact: saying it back, citing nothing, is not Claude's answer.
+    expect((await staffCoach(db, owner, { room: 'oakland', person: 'kayla-p', question: 'Did she cost me $9,999 in comps?' }, fakeClaude({ text: 'She cost you $9,999 in comps last week.', used: [] }).f)).by).toBe('coversight');
   });
 
   it('coach: a figure is shown only when it is in a fact the reply cited (B8.2)', async () => {
