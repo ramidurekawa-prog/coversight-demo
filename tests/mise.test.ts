@@ -39,7 +39,8 @@ describe('Mise, the restaurant’s brain', () => {
     process.env.ANTHROPIC_API_KEY = 'test-key';
     const { f, calls } = fakeClaude({
       levels: [
-        { id: 'location', read: 'Oakland does about $41,620 a week, and Tuesdays drag.' },
+        // B8.2: a read's figures now need the record they come from (`used`); this reply cited none before the source-linked check.
+        { id: 'location', read: 'Oakland does about $41,620 a week, and Tuesdays drag.', used: ['know:location'] },
         { id: 'team', read: 'Your team brings in $999,999 a night.' }, // not in the records
       ],
       consultants: [{ page: 'labour', read: 'Roster Coach has the most results here.' }],
@@ -57,6 +58,52 @@ describe('Mise, the restaurant’s brain', () => {
     const again = await loadMise(db, owner(), 'oakland', { fetchImpl: f, now: NOW });
     expect(calls).toHaveLength(1);
     expect(again.reads.levels.location).toBe(m.reads.levels.location);
+  });
+
+  it('keeps a read only when each figure is in a record the read cited (B8.2)', async () => {
+    process.env.ANTHROPIC_API_KEY = 'test-key';
+    // $479 a week verified is the group's and the labor consultant's record; $41,620 is this location's weekly sales.
+    const { f, calls } = fakeClaude({
+      levels: [
+        { id: 'location', read: 'Oakland has $479 a week in verified savings.', used: ['know:location'] }, // a true figure, from a record it did not cite
+        { id: 'group', read: 'Your group has $479 a week verified saved.', used: ['know:group'] },
+        { id: 'team', read: 'Your team sells $41,620 a week.' }, // cites nothing
+        { id: 'management', read: 'Marcus runs Oakland day to day.', used: [] }, // no figure, nothing to cite
+      ],
+      consultants: [
+        { page: 'menu', read: 'I have $479 a week verified.', used: ['track:menu'] }, // the labor consultant's figure
+        { page: 'labour', read: 'I have $479 a week verified across your rooms.', used: ['track:labour', 'not-a-record'] },
+      ],
+    });
+    const m = await loadMise(db, owner(), 'oakland', { fetchImpl: f, now: NOW });
+    expect(m.reads.levels.location).toBeUndefined();
+    expect(m.reads.levels.team).toBeUndefined();
+    expect(m.reads.consultants.menu).toBeUndefined();
+    expect(m.reads.levels.group).toBe('Your group has $479 a week verified saved.');
+    expect(m.reads.levels.management).toBe('Marcus runs Oakland day to day.');
+    expect(m.reads.consultants.labour).toBe('I have $479 a week verified across your rooms.');
+    // The model is told to cite, and the reply's shape carries the ids.
+    const body = calls[0]!.body;
+    expect(body.system[0].text).toMatch(/record you list/);
+    expect(body.output_config.format.schema.properties.levels.items.required).toContain('used');
+    expect(body.output_config.format.schema.properties.consultants.items.required).toContain('used');
+  });
+
+  it('does not reuse a read kept from before the source-linked check (B8.2)', async () => {
+    process.env.ANTHROPIC_API_KEY = 'test-key';
+    const first = fakeClaude({ levels: [{ id: 'management', read: 'Marcus runs Oakland day to day.', used: [] }], consultants: [] });
+    await loadMise(db, owner(), 'oakland', { fetchImpl: first.f, now: NOW });
+    // What these records hashed to before the check (sousHash: FNV-1a over the record sheet, which the request carries word for word).
+    const sheet = String(first.calls[0]!.body.messages[0].content[0].text).split('\n').slice(1).join('\n');
+    let h = 2166136261;
+    for (const ch of sheet) { h ^= ch.codePointAt(0)!; h = Math.imul(h, 16777619); }
+    const before = (h >>> 0).toString(36);
+    // A read stored under that hash was written under the figure match alone: it is not shown again.
+    await db.update(snapshots).set({ data: { hash: before, reads: { levels: { team: 'Your team sells $41,620 a week.' }, consultants: {} } } }).where(and(eq(snapshots.orgId, orgId), eq(snapshots.roomId, 'oakland'), eq(snapshots.kind, 'mise')));
+    const again = await loadMise(db, owner(), 'oakland', { fetchImpl: first.f, now: NOW });
+    expect(again.reads.levels.team).toBeUndefined();
+    expect(again.reads.levels.management).toBe('Marcus runs Oakland day to day.');
+    expect(first.calls).toHaveLength(2);
   });
 
   it('falls back to the built-in reads when the provider is down', async () => {

@@ -3,7 +3,7 @@
 // This adds Mise's own read: the brain model (BRAIN_MODEL) reads every record
 // and says, per level, what it means for the restaurant and, per consultant,
 // what it has learned and will do differently. Every figure it writes must be
-// in the records (numbersOk) or that line is dropped and the built-in words
+// in a record the line cited (numbersOk, then sourcedOk) or that line is dropped and the built-in words
 // stay. With no key, or the provider down, the built-in words are the read.
 import { and, eq } from 'drizzle-orm';
 
@@ -14,7 +14,7 @@ import { evaluateRanker, rankerFact } from '../../lib/ai/ranker.js';
 import { signalFact, signalStats } from '../../lib/ai/signals.js';
 import { mise } from '../../lib/ai/mise.js';
 import { networkPick, roomMoves } from '../../lib/ai/room-moves.js';
-import { networkFacts, numbersOk, sousHash, sousSheet } from '../../lib/ai/sous.js';
+import { networkFacts, numbersOk, sourcedOk, sousHash, sousSheet } from '../../lib/ai/sous.js';
 import { understandingFacts } from '../../lib/ai/understanding.js';
 import { deriveGroup, deriveRoom, money } from '../../lib/data/model.js';
 import { loadActions } from '../actions';
@@ -39,13 +39,16 @@ const WHO = `You are Mise, the brain of a restaurant inside Coversight. Mise en 
 
 Your job here is to say what it all means, the way the best consultant the owner ever hired would say it across the pass: plain words a twelve-year-old knows, sentences under fifteen words, "you" and "your", no jargon, no lists, no markdown, US spelling.
 
-Work only from the records. Every figure you write is checked against them and your line is thrown away if one is not there, so copy figures exactly and never add, round or annualize them. Keep the word that says how sure a figure is: an estimate is never money saved. Never say a consultant beats a person or plain rules; the records do not show that yet. If the records do not say something, do not guess.`;
+Work only from the records. Each line is one record with its id in square brackets. Every figure you write is checked against the records you say you used, and your line is thrown away if one is not there: a figure that is not in a record you list counts as made up, even if it is somewhere else in the records. So copy figures exactly, list the id of the record each one comes from, and never add, round or annualize them. Keep the word that says how sure a figure is: an estimate is never money saved. Never say a consultant beats a person or plain rules; the records do not show that yet. If the records do not say something, do not guess.`;
+
+/** The ids a read stands on: its figures are checked against these records only (sourcedOk in lib/ai/sous.js). */
+const USED = { type: 'array', items: { type: 'string' }, description: 'The ids of the records the read draws on, exactly as written in the square brackets. Every figure in the read must be in one of these records. Empty when the read holds no figure.' };
 
 const READ_SCHEMA = {
   type: 'object', additionalProperties: false, required: ['levels', 'consultants'],
   properties: {
-    levels: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['id', 'read'], properties: { id: { type: 'string', description: 'The level id: industry, group, location, management or team.' }, read: { type: 'string', description: 'At most two sentences, 30 words: what this level means for the restaurant right now, and the one thing that would teach you more about it.' } } } },
-    consultants: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['page', 'read'], properties: { page: { type: 'string', description: 'The consultant’s page id from its record id (track:<page>).' }, read: { type: 'string', description: 'At most two sentences, 30 words, in the consultant’s own voice: what its results taught it and what it now does differently.' } } } },
+    levels: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['id', 'read', 'used'], properties: { id: { type: 'string', description: 'The level id: industry, group, location, management or team.' }, read: { type: 'string', description: 'At most two sentences, 30 words: what this level means for the restaurant right now, and the one thing that would teach you more about it.' }, used: USED } } },
+    consultants: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['page', 'read', 'used'], properties: { page: { type: 'string', description: 'The consultant’s page id from its record id (track:<page>).' }, read: { type: 'string', description: 'At most two sentences, 30 words, in the consultant’s own voice: what its results taught it and what it now does differently.' }, used: USED } } },
   },
 };
 
@@ -118,14 +121,15 @@ export async function loadMise(db: Db, v: V, roomRaw: unknown, { fetchImpl, now 
   const base = { roomId, thought, model: BRAIN_MODEL, ai: aiConfigured(), engine: 'builtin' as 'ai' | 'builtin', reads: { levels: {} as Record<string, string>, consultants: {} as Record<string, string> } };
   if (!aiConfigured()) return base;
 
-  const hash = sousHash(facts);
+  // 'sourced': a read kept from before the source-linked check was written under the figure match alone, so it is not reused.
+  const hash = sousHash([...facts, { id: 'read', topic: '', label: '', text: 'sourced' }]);
   const [snap] = await db.select().from(snapshots).where(and(eq(snapshots.orgId, v.orgId), eq(snapshots.roomId, roomId), eq(snapshots.kind, 'mise')));
   const kept = snap?.data as { hash: string; reads: typeof base.reads } | undefined;
   if (kept?.hash === hash) return { ...base, engine: 'ai' as const, reads: kept.reads };
   if (!(await aiAllowance(db, v.orgId, 'mise'))) return base;
 
   const sheet = sousSheet(facts);
-  const r = await askClaude<{ levels: { id: string; read: string }[]; consultants: { page: string; read: string }[] }>({
+  const r = await askClaude<{ levels: { id: string; read: string; used?: string[] }[]; consultants: { page: string; read: string; used?: string[] }[] }>({
     model: BRAIN_MODEL, system: WHO, schema: READ_SCHEMA, maxTokens: 3000, effort: 'medium',
     messages: [{ role: 'user', content: [
       { type: 'text', text: `Records for ${d.profile?.name ?? roomId}:\n${sheet}`, cache_control: { type: 'ephemeral' } },
@@ -134,9 +138,10 @@ export async function loadMise(db: Db, v: V, roomRaw: unknown, { fetchImpl, now 
   }, fetchImpl);
   const reads = { levels: {} as Record<string, string>, consultants: {} as Record<string, string> };
   if (r.ok) {
-    const ok = (t: unknown) => { const s = String(t ?? '').trim(); return s && s.length <= 400 && numbersOk(s, sheet) ? s : null; };
-    for (const l of r.data.levels ?? []) { const s = ok(l.read); if (s && m.understanding.levels.some((x: { id: string }) => x.id === l.id)) reads.levels[l.id] = s; }
-    for (const c of r.data.consultants ?? []) { const s = ok(c.read); if (s && m.learning.some((x: { page: string }) => x.page === c.page)) reads.consultants[c.page] = s; }
+    // Two checks, both needed. The floor: no figure the records don't hold at all. Then the source: each figure is in a record this read cited.
+    const ok = (t: unknown, cited: unknown) => { const s = String(t ?? '').trim(); return s && s.length <= 400 && numbersOk(s, sheet) && sourcedOk(s, cited, facts).ok ? s : null; };
+    for (const l of r.data.levels ?? []) { const s = ok(l.read, l.used); if (s && m.understanding.levels.some((x: { id: string }) => x.id === l.id)) reads.levels[l.id] = s; }
+    for (const c of r.data.consultants ?? []) { const s = ok(c.read, c.used); if (s && m.learning.some((x: { page: string }) => x.page === c.page)) reads.consultants[c.page] = s; }
   }
   const engine = Object.keys(reads.levels).length + Object.keys(reads.consultants).length > 0 ? 'ai' as const : 'builtin' as const;
   await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'mise.read', detail: { roomId, engine, model: BRAIN_MODEL, kept: Object.keys(reads.levels).length + Object.keys(reads.consultants).length } });
