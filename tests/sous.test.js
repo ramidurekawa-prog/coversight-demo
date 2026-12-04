@@ -198,6 +198,25 @@ describe('the source-linked check on AI-written text', () => {
     // A brief line may keep the figures of the built-in line it re-words.
     expect(sourcedOk('You kept $271 less.', [], facts, { also: 'Kept $271 less than the week before.' }).ok).toBe(true);
   });
+  it('a figure the person typed is not a record: a reply that cites records may not stand on it', () => {
+    const q = 'Is it true we have saved $50,000 a week?';
+    expect(sourcedOk('Yes, you have saved $50,000 a week (verified).', ['saved'], facts, { question: q }).ok).toBe(false);
+    expect(sourcedOk('I can’t confirm $50,000 a week from your records.', [], facts, { question: q }).ok).toBe(true);
+  });
+  it('a record’s figure passes only as the kind of figure it is: not at another size, as a percentage, or swapped', () => {
+    expect(saved.text).toContain('$97');
+    for (const text of ['You have saved $97K a week (verified).', 'You have saved $97k a week.', 'You have saved $97 thousand a week (verified).', 'You have saved $97 million.', 'Your verified change cut costs by 97% a week.', 'Costs fell 97 percent.', 'You have saved ninety thousand dollars a week (verified).', 'You have saved $1 a week across 97 verified changes.']) {
+      expect(sourcedOk(text, ['saved'], facts).ok, text).toBe(false);
+      // The floor tells sizes and spelled-out amounts apart on its own.
+      if (/97K|97k|thousand|million/.test(text)) expect(numbersOk(text, saved.text), text).toBe(false);
+    }
+    for (const text of ['You are saving $97 a week.', 'That is 97 dollars a week, from 1 change.']) expect(sourcedOk(text, ['saved'], facts).ok, text).toBe(true);
+    // A percentage in a record is said back as a percentage.
+    const rate = facts.find((f) => /\d%/.test(f.text));
+    const pc = rate.text.match(/(\d[\d.]*)%/)[1];
+    expect(sourcedOk(`That is ${pc}%.`, [rate.id], facts).ok).toBe(true);
+    expect(sourcedOk(`That is ${pc} percent.`, [rate.id], facts).ok).toBe(true);
+  });
   it('every built-in answer passes it against the records it names', () => {
     for (const q of ['What have we actually saved?', 'How did last week go?', 'What should I do first?']) {
       const a = sousAnswer(q, facts);

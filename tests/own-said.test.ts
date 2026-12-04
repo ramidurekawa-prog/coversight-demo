@@ -217,3 +217,22 @@ describe('the operator copilot asked whether the data is fresh, on a room on its
     expect(t).not.toMatch(/your Toast data|sample data/);
   });
 });
+
+// From the review of B3.1e6: a group of two rooms, and the line a person reads first.
+describe('a real group with two rooms, and the short line on Today', () => {
+  it('rooms with no week of sales are not ranked: no "NaN%", and one room with data is not "the most" of two', async () => {
+    await db.insert(users).values({ id: 'u2', name: 'Lena', email: 'lena@example.com' });
+    const org = await createOwnOrg(db, 'u2', { name: 'Pier Group', rooms: [{ name: 'Pier Grill', seats: 90 }, { name: 'Pier House', seats: 60 }] }, { blank: true });
+    const v = { orgId: org.id, userId: 'u2', role: 'owner' as const, rooms: null };
+    const said = async () => JSON.stringify(await loadSous(db, v as never, 'pier-grill', { now, fetchImpl: offline, page: 'sources' }));
+    expect(await said()).not.toMatch(/NaN|keeps the most of each sales dollar/);
+    await commitChecked(db, v, { roomId: 'pier-grill', kind: 'days', rows: DAYS });
+    await commitChecked(db, v, { roomId: 'pier-grill', kind: 'recipes', rows: MENU });
+    expect(await said()).not.toMatch(/NaN|keeps the most of each sales dollar/);
+  }, 60_000);
+
+  it('with nothing entered, the short line does not say nothing needs you', async () => {
+    const a = await ask('What did we approve that never got done?');
+    expect(`${a.short} ${a.text}`).not.toMatch(/Nothing needs you today/);
+  });
+});

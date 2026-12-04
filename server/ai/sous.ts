@@ -254,7 +254,8 @@ export async function askSous(db: Db, v: V, raw: unknown, { fetchImpl, now = new
     const text = r.ok ? String(r.data.answer ?? '').trim() : '';
     // The floor: no figure that is nowhere in the records, the earlier turns or the question.
     const floor = r.ok && !!text && text.length <= 2000 && numbersOk(text, `${sheet}\n${turns.map((t) => t.content).join('\n')}`, p.data.question);
-    // The source: each figure is in a record the reply cited by id, or in the question's own words. The earlier turns
+    // The source: each figure is in a record the reply cited by id. The question's own figures may be said back only
+    // by a reply that cites no record (sourcedOk), so a figure the person typed is never shown as checked. The earlier turns
     // come from the browser, so a figure repeated from one still needs its record cited.
     const src = r.ok && floor ? sourcedOk(text, r.data.used, c.personal, { question: p.data.question }) : null;
     if (r.ok && text && text.length <= 2000) discarded = !floor ? 'figures' : src?.ok ? null : 'sources';
