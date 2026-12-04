@@ -205,9 +205,10 @@ span.wk { cursor: default; }
 .stepper [role='status'] { display: inline-flex; align-items: center; gap: 4px; }
 
 .mini { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.mini button { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 8px; align-items: start; width: 100%; padding: 6px 8px; border: 0; border-radius: var(--radius-md); background: none; text-align: left; cursor: pointer; color: var(--fg-2); font: inherit; min-height: 40px; }
+/* A row is its title and, once decided, the outcome in words; the state mark draws only where the kit keeps it, so the title never sits in a mark-wide column. */
+.mini button { display: flex; gap: 8px; align-items: flex-start; width: 100%; padding: 6px 8px; border: 0; border-radius: var(--radius-md); background: none; text-align: left; cursor: pointer; color: var(--fg-2); font: inherit; min-height: 40px; }
 .mini button:hover { background: var(--surface-hover); }
 .mini button:focus-visible { outline: none; box-shadow: var(--ring); }
-.mini button svg { margin-top: 2px; }
+.mini button svg { margin-top: 2px; flex: none; }
 .mini button.miniNow { background: var(--accent-subtle); color: var(--fg-1); }
 .miniTitle { font-size: var(--text-sm); line-height: 1.35; }
