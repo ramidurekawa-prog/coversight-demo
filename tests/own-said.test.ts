@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { dataChecks, LOOP, openingChecks } from '../lib/ai/loop.js';
 import { deriveRoom } from '../lib/data/model.js';
 import { weeklySummary } from '../lib/data/page/portfolio.js';
+import { agentStatus, runAgents } from '../server/agents/service';
 import { askSous, loadSous } from '../server/ai/sous';
 import { loadDataset } from '../server/dataset';
 import type { Db } from '../server/db/client';
@@ -174,5 +175,28 @@ describe('All rooms and the owner’s weekly note on a group on its own data', (
     expect(`${note!.title} ${note!.body}`).not.toMatch(/steady|Nothing needs you/);
     expect(note!.title).toBe('Harbor Hospitality: nothing flagged this week');
     expect(note!.body).toMatch(/Contribution after food and labor: \$3,877 from 1 of 1 rooms/);
+  });
+});
+
+describe('the agent crew on a room on its own data', () => {
+  type Status = { proposals: { kind: string; title: string; body: string }[]; crew: { id: string; lastCycle?: { notes?: string[] } | null }[] };
+  const cycle = async () => {
+    await runAgents(db, owner.orgId, { now, fetchImpl: offline });
+    return (await agentStatus(db, owner.orgId, null, 'owner')) as unknown as Status;
+  };
+
+  it('with nothing entered: ranks nothing and briefs nobody, because there is nothing to read', async () => {
+    const s = await cycle();
+    expect(s.proposals.filter((p) => p.kind === 'ranking')).toEqual([]);
+    expect(JSON.stringify(s.proposals)).not.toMatch(/Nothing fits this week/);
+    expect(JSON.stringify(s.crew.map((a) => a.lastCycle?.notes ?? []))).not.toMatch(/morning brief/);
+  });
+
+  it('with two weeks typed in: ranks the room’s own findings and briefs from its own last day', async () => {
+    await typeIn();
+    const s = await cycle();
+    expect(s.proposals.filter((p) => p.kind === 'ranking').map((p) => p.body)).toEqual(['1 fit in 0.5 manager-hours: Raise the burger from $20 to $21.']);
+    const brief = (await db.select().from(notifications).where(eq(notifications.orgId, owner.orgId))).find((n) => n.kind === 'agent.briefing');
+    expect(brief?.body).toMatch(/^Data: fresh to 2026-11-29\./);
   });
 });

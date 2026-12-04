@@ -8,6 +8,7 @@ import { runCycle } from '../lib/agents/cycle.js';
 import { memoryStore } from '../lib/agents/memory-store.js';
 import { authorize, NEVER } from '../lib/agents/policy.js';
 import { applyInputs } from '../lib/data/apply.js';
+import { emptyRoom } from '../lib/data/empty.js';
 import { LEVER_METRIC, weeklySeries } from '../lib/data/readers.js';
 import { SEED } from '../lib/data/seed.js';
 
@@ -171,6 +172,22 @@ describe('scenarios', () => {
     const f = await s.facts();
     expect(answer('operator', 'What should Oakland do first?', f).text).not.toMatch(/ribeye/i);
     expect(answer('operator', 'why is the ribeye test stuck?', f).text).toMatch(/waiting for the next week of data.*day 14/s);
+  });
+});
+
+describe('a room on its own data', () => {
+  it('S16 nothing entered yet: no data check passed, nothing ranked, no brief, no to-do; the other rooms carry on', async () => {
+    const ds = fresh();
+    ds.rooms.oakland = emptyRoom({ id: 'oakland', name: 'Harbor Grill', short: 'Harbor', seats: 90 });
+    const s = memoryStore({ ds, today: TODAY });
+    const r = await run(s);
+    expect(r).toMatchObject({ refused: 0, errors: 0 });
+    expect(events(r, 'data.ok').map((e) => e.roomId).sort()).toEqual(['berkeley', 'walnut']);
+    expect(events(r, 'data.issue', 'oakland').map((e) => e.payload)).toEqual([{ code: 'nodata', severity: 'info', text: 'No data yet. Findings start with the first week of sales.' }]);
+    expect(events(r, 'findings.updated', 'oakland')).toHaveLength(0);
+    expect(s.state.proposals.filter((p) => p.roomId === 'oakland')).toEqual([]);
+    expect(s.state.notifications.filter((n) => /morning brief/.test(n.title)).map((n) => n.roomId).sort()).toEqual(['berkeley', 'walnut']);
+    expect(JSON.stringify(s.state.notifications)).not.toMatch(/fresh to null|Nothing fits/);
   });
 });
 
