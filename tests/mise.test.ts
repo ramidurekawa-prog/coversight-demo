@@ -89,6 +89,26 @@ describe('Mise, the restaurant’s brain', () => {
     expect(body.output_config.format.schema.properties.consultants.items.required).toContain('used');
   });
 
+  it('a dollar figure must be in the read’s own record: its level’s, or the consultant’s own track record (B8.2e)', async () => {
+    process.env.ANTHROPIC_API_KEY = 'test-key';
+    // From the review: "Oakland has $479 a week in verified savings" passed by also citing the group's record.
+    const { f } = fakeClaude({
+      levels: [
+        { id: 'location', read: 'Oakland has $479 a week in verified savings.', used: ['know:location', 'know:group'] }, // the group's figure, said of the location
+        { id: 'group', read: 'Your group has $479 a week verified saved.', used: ['know:group', 'know:location'] }, // its own figure; citing more is fine
+      ],
+      consultants: [
+        { page: 'menu', read: 'I have $479 a week verified.', used: ['track:menu', 'track:labour'] }, // the labor consultant's figure, said by another
+        { page: 'labour', read: 'I have $479 a week verified across your rooms.', used: ['track', 'track:labour'] },
+      ],
+    });
+    const m = await loadMise(db, owner(), 'oakland', { fetchImpl: f, now: NOW });
+    expect(m.reads.levels.location).toBeUndefined();
+    expect(m.reads.consultants.menu).toBeUndefined();
+    expect(m.reads.levels.group).toBe('Your group has $479 a week verified saved.');
+    expect(m.reads.consultants.labour).toBe('I have $479 a week verified across your rooms.');
+  });
+
   it('does not reuse a read kept from before the source-linked check (B8.2)', async () => {
     process.env.ANTHROPIC_API_KEY = 'test-key';
     const first = fakeClaude({ levels: [{ id: 'management', read: 'Marcus runs Oakland day to day.', used: [] }], consultants: [] });
