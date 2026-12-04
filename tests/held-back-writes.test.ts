@@ -198,7 +198,9 @@ describe('D: a reduced role’s save cannot push a held-back entry out of the li
 
   it('a notebook the held-back notes fill refuses a new note in plain words, and stores nothing', async () => {
     const before = await stored('walnut', 'sous.notes');
-    const all = Array.from({ length: 50 }, (_, i) => note(`n-about-${i}`, `${who} asked for shift ${i} off`));
+    // Fixed, distinct times, newest first: the stored list is put newest first (keepHeld), so with times taken from the
+    // clock the order below held only when all fifty were made within one millisecond.
+    const all = Array.from({ length: 50 }, (_, i) => note(`n-about-${i}`, `${who} asked for shift ${i} off`, new Date(Date.UTC(2026, 10, 1, 12, 0, 0) - i * 60_000).toISOString()));
     await put('walnut', 'sous.notes', all);
     for (const role of REDUCED) {
       expect(await given(role, 'walnut', 'sous.notes'), role).toEqual([]);
