@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { dataChecks, LOOP, openingChecks } from '../lib/ai/loop.js';
 import { deriveRoom } from '../lib/data/model.js';
 import { weeklySummary } from '../lib/data/page/portfolio.js';
-import { agentStatus, runAgents } from '../server/agents/service';
+import { agentStatus, ask as askCrew, runAgents } from '../server/agents/service';
 import { askSous, loadSous } from '../server/ai/sous';
 import { loadDataset } from '../server/dataset';
 import type { Db } from '../server/db/client';
@@ -198,5 +198,22 @@ describe('the agent crew on a room on its own data', () => {
     expect(s.proposals.filter((p) => p.kind === 'ranking').map((p) => p.body)).toEqual(['1 fit in 0.5 manager-hours: Raise the burger from $20 to $21.']);
     const brief = (await db.select().from(notifications).where(eq(notifications.orgId, owner.orgId))).find((n) => n.kind === 'agent.briefing');
     expect(brief?.body).toMatch(/^Data: fresh to 2026-11-29\./);
+  });
+});
+
+describe('the operator copilot asked whether the data is fresh, on a room on its own data', () => {
+  const fresh = async () => (await askCrew(db, owner, { who: 'operator', question: 'Is my data fresh?', roomId: R }, offline)).text;
+
+  it('with nothing entered: says there is no data yet, never “data to null” or “your Toast data”', async () => {
+    const t = await fresh();
+    expect(t).not.toMatch(/null|Toast data|sample data/);
+    expect(t).toMatch(/^Harbor Grill: no data yet\./);
+  });
+
+  it('with two weeks typed in: says where the data came from, and it is not Toast', async () => {
+    await typeIn();
+    const t = await fresh();
+    expect(t).toMatch(/^Harbor Grill: data to 2026-11-29 \(entered by hand\)\./);
+    expect(t).not.toMatch(/your Toast data|sample data/);
   });
 });
