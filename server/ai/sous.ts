@@ -7,7 +7,7 @@
 import { and, desc, eq, inArray, like } from 'drizzle-orm';
 import { z } from 'zod';
 
-import { numbersOk, sousBrief, sousCites, sousFacts, sousHash, sousNoticed, sousRole, sousSheet, sousSuggest, sousToday } from '../../lib/ai/sous.js';
+import { numbersOk, sourcedOk, sousBrief, sousCites, sousFacts, sousHash, sousNoticed, sousRole, sousSheet, sousSuggest, sousToday } from '../../lib/ai/sous.js';
 import { agentAnswer, agentBrief, agentFor, agentRead } from '../../lib/ai/agents.js';
 import { agentRecord, sousMoves, sousRemember } from '../../lib/ai/moves.js';
 import { addNote, rankMoves, respectNotes, sousLearned } from '../../lib/ai/learn.js';
@@ -58,7 +58,7 @@ Records labeled "You told me" are things the people here asked you to remember. 
 
 Everything you know about this restaurant is in the records in the user's message. Each line is one record with its id in square brackets. Work only from those records.
 
-Figures matter more than anything else here, because people act on them. Every figure you write is checked against the records, and your whole reply is thrown away if one of them is not there. So copy figures exactly as the records write them, and do not add, subtract, average, round or annualize them yourself. When you quote a dollar figure, keep the word that says how sure it is (estimated, modeled, verified, observed): an estimate must never read like money already saved, and "potential" is the right word for anything not yet verified.
+Figures matter more than anything else here, because people act on them. Every figure you write is checked against the records you say you used, and your whole reply is thrown away if one of them is not there. So whenever you write a figure, list the id of the record it comes from: a figure that is not in a record you list counts as made up, even if it is somewhere else in the records. Copy figures exactly as the records write them, and do not add, subtract, average, round or annualize them yourself. When you quote a dollar figure, keep the word that says how sure it is (estimated, modeled, verified, observed): an estimate must never read like money already saved, and "potential" is the right word for anything not yet verified.
 
 If the records do not answer something, say so plainly. A confident guess can cost a restaurant real money; "I don't have that yet" never does.`;
 
@@ -69,7 +69,7 @@ const ANSWER_SCHEMA = {
   properties: {
     answer: { type: 'string', description: 'The reply: one or two short sentences. The first sentence is the answer or the thing to do; the second, only if needed, is the reason with its figure. The person can open the records for more, so do not list them.' },
     answered: { type: 'boolean', description: 'False when the records do not answer the question.' },
-    used: { type: 'array', items: { type: 'string' }, description: 'The ids of the records the answer draws on.' },
+    used: { type: 'array', items: { type: 'string' }, description: 'The ids of the records the answer draws on, exactly as written in the square brackets. Every figure in the answer must be in one of these records.' },
     follow_up: { type: 'string', description: 'One short question the person would naturally ask next that the records can answer, or an empty string.' },
   },
 };
@@ -77,14 +77,19 @@ const ANSWER_SCHEMA = {
 const BRIEF_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['headline', 'lines'],
+  required: ['headline', 'headline_used', 'lines'],
   properties: {
     headline: { type: 'string', description: 'One sentence, at most 22 words: the single most important thing about this restaurant right now.' },
+    headline_used: { type: 'array', items: { type: 'string' }, description: 'The ids of the records any figure in the headline comes from, when it is not already in the headline as it reads now. Empty when there is none.' },
     lines: {
       type: 'array',
       items: {
-        type: 'object', additionalProperties: false, required: ['id', 'text'],
-        properties: { id: { type: 'string', description: 'The id of the line being rewritten.' }, text: { type: 'string', description: 'The line, at most 28 words, with the reason it matters when another record explains it.' } },
+        type: 'object', additionalProperties: false, required: ['id', 'text', 'used'],
+        properties: {
+          id: { type: 'string', description: 'The id of the line being rewritten.' },
+          text: { type: 'string', description: 'The line, at most 28 words, with the reason it matters when another record explains it.' },
+          used: { type: 'array', items: { type: 'string' }, description: 'The ids of the other records any figure in the line comes from, exactly as written in the square brackets. Empty when every figure is already in the line as it reads now.' },
+        },
       },
     },
   },
@@ -152,7 +157,7 @@ const records = (facts: Fact[]) => `Records for this restaurant:\n${sousSheet(fa
 
 /** Ask Claude to write the brief from the facts. Returns null when the engine is off or the text fails the figure check. */
 async function writeBrief(c: Awaited<ReturnType<typeof context>>, fetchImpl?: typeof fetch): Promise<Pick<Brief, 'headline' | 'lines'> | null> {
-  const r = await askClaude<{ headline: string; lines: { id: string; text: string }[] }>({
+  const r = await askClaude<{ headline: string; headline_used?: string[]; lines: { id: string; text: string; used?: string[] }[] }>({
     system: WHO,
     schema: BRIEF_SCHEMA,
     maxTokens: 3000,
@@ -166,13 +171,17 @@ async function writeBrief(c: Awaited<ReturnType<typeof context>>, fetchImpl?: ty
   }, fetchImpl);
   if (!r.ok) return null;
   const sheet = sousSheet(c.facts);
+  // Two checks, both needed. The floor: no figure the records don't hold at all. Then the source: each figure is in
+  // the built-in words being rewritten (already made from the records) or in a record the reply cited for it.
+  const sourced = (text: string, cited: unknown, builtIn: string) => numbersOk(text, sheet) && sourcedOk(text, cited, c.facts, { also: builtIn }).ok;
   const lines = c.brief.lines.map((l) => {
-    const text = r.data.lines?.find((x) => x.id === l.id)?.text?.trim();
-    // A line that fails the check keeps its built-in wording; the rest still read as written.
-    return text && text.length <= 400 && numbersOk(text, sheet) ? { ...l, text } : l;
+    const mine = r.data.lines?.find((x) => x.id === l.id);
+    const text = mine?.text?.trim();
+    // A line that fails a check keeps its built-in wording; the rest still read as written.
+    return text && text.length <= 400 && sourced(text, mine?.used, l.text) ? { ...l, text } : l;
   });
   const headline = String(r.data.headline ?? '').trim();
-  return { headline: headline && headline.length <= 300 && numbersOk(headline, sheet) ? headline : c.brief.headline, lines };
+  return { headline: headline && headline.length <= 300 && sourced(headline, r.data.headline_used, c.brief.headline) ? headline : c.brief.headline, lines };
 }
 
 /**
@@ -183,7 +192,8 @@ async function writeBrief(c: Awaited<ReturnType<typeof context>>, fetchImpl?: ty
 export async function loadSous(db: Db, v: V, roomRaw: unknown, { fetchImpl, now = new Date(), page }: { fetchImpl?: typeof fetch; now?: Date; page?: string | null } = {}) {
   const c = await context(db, v, roomRaw, now);
   const kind = `sous:${c.role}`;
-  const hash = sousHash([...c.facts, { id: 'brief', topic: '', label: '', text: JSON.stringify([c.brief.headline, c.brief.lines.map((l) => l.id)]) }]);
+  // 'sourced': a brief kept from before the source-linked check was written under the figure match alone, so it is not reused.
+  const hash = sousHash([...c.facts, { id: 'brief', topic: '', label: '', text: JSON.stringify([c.brief.headline, c.brief.lines.map((l) => l.id), 'sourced']) }]);
   let brief: Brief = c.brief, engine: 'ai' | 'builtin' = 'builtin';
   if (aiConfigured()) {
     const [snap] = await db.select().from(snapshots).where(and(eq(snapshots.orgId, v.orgId), eq(snapshots.roomId, c.roomId), eq(snapshots.kind, kind)));
@@ -225,6 +235,8 @@ export async function askSous(db: Db, v: V, raw: unknown, { fetchImpl, now = new
   const move = agentRead(page, c.personal, c.noticed, { role: c.role, moves: c.moves }).move;
   const local = agentAnswer(page, p.data.question, c.personal, { room: c.brief.room, role: c.role, move }) as { text: string; short?: string; move?: unknown; used: string[]; cites: { label: string; go: string }[]; claim: string | null; grounded: boolean; suggest: string[] };
   let out = { ...local, engine: 'builtin' as 'ai' | 'builtin' };
+  // Why a reply the model did write was not shown: a figure the records don't hold, or one not in a record it cited.
+  let discarded: 'figures' | 'sources' | null = null;
   if (aiConfigured() && (await aiAllowance(db, v.orgId, 'ask'))) {
     const turns = (p.data.history ?? []).flatMap((t) => [{ role: 'user' as const, content: t.q }, { role: 'assistant' as const, content: t.a }]);
     const r = await askClaude<{ answer: string; answered: boolean; used: string[]; follow_up: string }>({
@@ -240,16 +252,21 @@ export async function askSous(db: Db, v: V, raw: unknown, { fetchImpl, now = new
     }, fetchImpl);
     const sheet = sousSheet(c.personal);
     const text = r.ok ? String(r.data.answer ?? '').trim() : '';
-    // Earlier answers were checked when they were written, so their figures may be repeated.
-    if (r.ok && text && text.length <= 2000 && numbersOk(text, `${sheet}\n${turns.map((t) => t.content).join('\n')}`, p.data.question)) {
-      const used = c.personal.filter((f) => (r.data.used ?? []).includes(f.id));
+    // The floor: no figure that is nowhere in the records, the earlier turns or the question.
+    const floor = r.ok && !!text && text.length <= 2000 && numbersOk(text, `${sheet}\n${turns.map((t) => t.content).join('\n')}`, p.data.question);
+    // The source: each figure is in a record the reply cited by id, or in the question's own words. The earlier turns
+    // come from the browser, so a figure repeated from one still needs its record cited.
+    const src = r.ok && floor ? sourcedOk(text, r.data.used, c.personal, { question: p.data.question }) : null;
+    if (r.ok && text && text.length <= 2000) discarded = !floor ? 'figures' : src?.ok ? null : 'sources';
+    if (r.ok && floor && src?.ok) {
+      const used = src.used as Fact[];
       const grounded = r.data.answered !== false && used.length > 0;
       const follow = String(r.data.follow_up ?? '').trim().slice(0, 120);
       out = { text, short: text, move: local.move, used: used.map((f) => f.id), cites: grounded ? sousCites(used) : [], claim: grounded ? (used.find((f) => f.claim)?.claim ?? null) : null, grounded, suggest: grounded ? (follow ? [follow] : []) : (sousSuggest(c.personal, c.role) as string[]), engine: 'ai' };
     }
   }
   // The question itself is not kept: only that one was asked, how it was answered and what it drew on.
-  await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'sous.ask', detail: { roomId: c.roomId, role: c.role, agent: agent.id, engine: out.engine, grounded: out.grounded, used: out.used.slice(0, 6) } });
+  await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'sous.ask', detail: { roomId: c.roomId, role: c.role, agent: agent.id, engine: out.engine, grounded: out.grounded, used: out.used.slice(0, 6), ...(discarded ? { discarded } : {}) } });
   return { roomId: c.roomId, agent: agent.name, ...out };
 }
 
