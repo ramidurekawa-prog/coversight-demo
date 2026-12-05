@@ -261,7 +261,8 @@ describe('what is waiting', () => {
     await drainJobs(db, { now: later(MIN), run: async (_db, job: JobName, orgId) => { if (job === 'proof') throw new Error('x'); return { orgId, ok: true, detail: {} }; }, limit: 2 });
     // detection for both groups is done or queued by order; make the picture exact.
     await db.update(jobQueue).set({ status: 'queued', attempts: 0 }).where(eq(jobQueue.job, 'detection'));
-    await db.update(jobQueue).set({ status: 'running', leaseUntil: later(JOB_LEASE_MS) }).where(eq(jobQueue.job, 'cleanup'));
+    await db.update(jobQueue).set({ status: 'running', startedAt: later(MIN), leaseUntil: later(JOB_LEASE_MS) }).where(eq(jobQueue.job, 'cleanup'));
+    // (startedAt is set here because the drain above takes two of three jobs in no fixed order: cleanup may not have run.)
     await db.update(jobQueue).set({ status: 'failed', attempts: 1, nextAt: later(5 * MIN) }).where(eq(jobQueue.job, 'proof'));
     const at = later(10 * MIN);
     // Changed on purpose (B9.7, the queue on System): `open` names each job still on the queue and since when.

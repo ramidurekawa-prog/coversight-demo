@@ -141,7 +141,8 @@ describe('an approved one-person staffing change, by role', () => {
 
     // As stored for the roles that see people.
     const full = await handed(owner(), t.id);
-    expect(full.list[0]).toEqual(t);
+    // Changed on purpose (B4.1f): a list read for a role also hands each task its owner by name and its date; none here.
+    expect(full.list[0]).toEqual({ ...t, owner: null, due: null });
     expect((full.staffing as Record<string, any>).dinner.task).toEqual(t);
 
     // The floor manager: the schedule name stays, every pay field goes, on every path.
@@ -337,6 +338,6 @@ describe('an approved one-person staffing change, by role', () => {
     const { stepsFor } = await import('../lib/data/writebacks.js');
     await db.insert(tasks).values({ orgId, roomId: 'oakland', approvalId: 'cut:2026-11-24:20:00', title: 'Tue 2026-11-24: one fewer server from 8 pm to close', system: '7shifts', steps: stepsFor('7shifts', [['Tue 8 pm to close', '4 servers', '3 servers']]), expect: { type: 'manual' }, createdBy: 'u1' });
     const stored = await listTasks(db, orgId);
-    for (const role of ['floor', 'accountant'] as const) expect(await listTasks(db, orgId, null, role), role).toEqual(stored);
+    for (const role of ['floor', 'accountant'] as const) expect(await listTasks(db, orgId, null, role), role).toEqual(stored.map((x) => ({ ...x, owner: null, due: null }))); // owner and due: B4.1f, as above
   });
 });
