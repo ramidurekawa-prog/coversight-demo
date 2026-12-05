@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { covercastRoom } from '../lib/data/forecast/index.js';
 import { LIVE } from '../lib/data/live.js';
 import { deriveRoom } from '../lib/data/model.js';
-import { callOver, callTitle, callView, sampleCall, sampleDecision, samplePace } from '../lib/data/page/service-call.js';
+import { callOver, callTitle, callView, sampleCall, sampleDecision, samplePace, staleCall } from '../lib/data/page/service-call.js';
 import { tonight } from '../lib/data/page/today-brief.js';
 import { NOW, SEED } from '../lib/data/seed.js';
 
@@ -61,6 +61,22 @@ describe('how a page shows the kept call', () => {
     for (const x of [v, off]) expect(JSON.stringify(x)).not.toMatch(/\b0\b/);
     expect(callView(null)).toBeNull();
     expect(callView(undefined)).toBeNull();
+  });
+});
+
+describe('Service says a kept call is stale from decision.state', () => {
+  it('stale: the sentence, what the call said, and why nobody is sent home on it', () => {
+    const x = staleCall(fresh({ mode: 'cut', at: 1215 }, { state: 'stale', why: 'error' }));
+    expect(x.said).toBe('This staffing call is from 7:12 pm. Toast has not answered since. It said: Send 1 server home at 8:15 pm.');
+    expect(x.hold).toBe('This staffing call is from 7:12 pm. Toast has not answered since. Wait for a new call, or type your count, before sending anyone home.');
+    expect(staleCall(fresh({}, { state: 'stale', why: 'changed' })).said).toContain('changed since. It said: Keep everyone on.');
+  });
+
+  it('fresh or missing: nothing to say (Service shows its own call, or its own "not connected")', () => {
+    expect(staleCall(fresh({}))).toBeNull();
+    expect(staleCall(none('not-taken'))).toBeNull();
+    expect(staleCall(none('not-connected'))).toBeNull();
+    expect(staleCall(null)).toBeNull();
   });
 });
 

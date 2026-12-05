@@ -90,4 +90,15 @@ describe('Today’s tonight tile shows Service’s call', () => {
     // The covers beside it are the ones the call was read from.
     expect(x.faceWords).toContain(`${dec.covers} covers vs`);
   }, 60_000);
+
+  it('the sample: the Today page itself draws the sample night’s call', async () => {
+    // Service's headline for the same night is the same callTitle (tests/service-call.test.js); its hero waits on
+    // the forecast, which a server-side render never loads, so the two pages side by side are checked in a browser.
+    const app = await loadApp({ role: null });
+    const title = callView(sampleDecision(SEED.rooms[app.engine.get().room], null, NOW)).title;
+    expect(title).toBeTruthy();
+    const w = words(app.render('today'));
+    expect(w).toContain(title);
+    expect(w).toContain(`As of ${NOW.time}`);
+  }, 60_000);
 });

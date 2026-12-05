@@ -440,6 +440,7 @@
           "lib/ai/handled.js",
           "lib/data/model.js",
           "lib/data/own.js",
+          "lib/data/page/service-call.js",
           "lib/data/page/today-brief.js",
           "lib/data/page/today.js"
         ],
@@ -511,6 +512,8 @@
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
+        "tests/service-call.test.js",
+        "tests/service-decision.test.ts",
         "tests/staffing-feedback.test.js",
         "tests/staffing-feedback.test.ts",
         "tests/today-covercast.test.js"
@@ -721,6 +724,7 @@
         "client": [
           "lib/data/forecast/index.js",
           "lib/data/model.js",
+          "lib/data/page/service-call.js",
           "lib/data/page/service.js"
         ],
         "server": [
@@ -788,6 +792,7 @@
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
         "tests/sample-coherence.test.js",
+        "tests/service-call.test.js",
         "tests/service-decision.test.ts",
         "tests/staffing-feedback.test.ts"
       ],

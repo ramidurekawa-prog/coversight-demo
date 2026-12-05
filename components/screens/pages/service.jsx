@@ -7,13 +7,14 @@ import { engine, useEngine, useSaved } from '../../engine';
 import { useCv, cvMoney, CV_D, CV_ROOM, CV_NOW, Claim, Money, Pill, PageHead } from '../core';
 import { ServiceCheck } from '../touches';
 import { DenseService } from '../dense-sections';
-import { covercastPace, shiftPulseDay } from '../../../lib/data/forecast/index.js';
+import { shiftPulseDay } from '../../../lib/data/forecast/index.js';
 import { serviceCut } from '../../../lib/data/model.js';
+import { callOver, callTitle, sampleCall, samplePace, staleCall } from '../../../lib/data/page/service-call.js';
 import { useCovercastState } from '../covercast';
 import { Failed, Held, Waiting, useHold } from '../states';
 import { ShiftCall } from '../staffing';
 import {
-  addDays, bandSpread, clockLabel, clockMinutes, cutApprovalId, dayOfDate, dayOutlook, fencesOf, hhmm, hourRows, isCutFor, localNow,
+  addDays, clockLabel, clockMinutes, cutApprovalId, dayOfDate, dayOutlook, fencesOf, hhmm, hourRows, isCutFor, localNow,
   manualNight, MEALS, mealOf, MIN_CALIBRATED, needsFrom, pacing, planTotals, serviceRecap, servicePlan, slotRows, SLOT_MIN, toCsv, tonightRows, typedServiceDays,
 } from '../../../lib/data/page/service.js';
 import { GuestsChart, HourChart, TonightChart } from './service.charts';
@@ -160,14 +161,11 @@ function fromSample(sv, cc, date, plan, fences) {
   // The scene's own call (cut, wait, quiet) stands; the pace and the likely finish are Covercast's when it has the day.
   const start = 17 * 60;
   const win = { start, end: start + sv.comp.length * SLOT_MIN };
-  const cp = covercastPace(cc, date, { actual: sv.actual, now: sv.now, start, slots: sv.comp.length, service: 'dinner' });
-  const useCc = !!cp;
-  const comp = useCc ? cp.comp : sv.comp;
-  const p = useCc
-    ? (({ comp: _c, engine: _e, ...rest }) => rest)(cp)
-    : pacing({ comp: sv.comp, actual: sv.actual, now: sv.now, spread: sv.mode === 'wait' ? 0.2 : bandSpread(sv.now, sv.comp.length) * 0.65 });
-  const tile = sv.tiles.find((t) => t[0] === 'Servers on');
-  const on = tile ? +tile[1] : null;
+  // One read of the pace and one of the call, shared with Today's tonight tile (lib/data/page/service-call.js).
+  const { comp, engine, ...p } = samplePace(sv, cc, date);
+  const useCc = !!engine;
+  const call = sampleCall(CV_D.room, p);
+  const on = call.serversNow;
   // Servers needed come from the same forecast as the pace (the top of its range, from the send-home on), never the scene's typed tile.
   const cutM = serviceCut(CV_D.room);
   const at = sv.mode === 'cut' ? cutM.at : start + (sv.now + 1) * SLOT_MIN;
@@ -175,8 +173,8 @@ function fromSample(sv, cc, date, plan, fences) {
   const floor = fences ? fences.minDinner : null;
   return {
     source: 'sample', comp, actual: sv.actual, start, end: win.end, ...p, engine: useCc ? 'Covercast' : null,
-    calibrated: true, nights: 4, serversNow: on, needTop: needs.needTop, needMid: needs.needMid, floor, mode: sv.mode === 'cut' ? 'cut' : sv.mode === 'wait' ? 'wait' : 'quiet',
-    at: sv.mode === 'cut' ? at : null, value: sv.mode === 'cut' ? cutM.value : null, why: null, checkAt: sv.mode === 'wait' ? 19 * 60 + 45 : null,
+    calibrated: true, nights: 4, serversNow: on, needTop: needs.needTop, needMid: needs.needMid, floor, mode: call.mode,
+    at: call.at, value: sv.mode === 'cut' ? cutM.value : null, why: null, checkAt: call.checkAt,
     stale: false, dataThrough: null, execution: null, fetchedAt: null, approval: sv.approval,
     who: (CV_D.room.queue || []).find((q) => q.approval && q.approval === sv.approval)?.when?.replace(/^staff:/, '') ?? null,
     vitals: Object.fromEntries((sv.tiles || []).map((x) => [x[0], { value: x[1], vs: x[2] }])),
@@ -235,15 +233,18 @@ function answerFor({ meal, plan, L, manual, isToday, nowMin, day, fences, own, m
 
   if (L) {
     const vs = `Guests are ${pct(L.pace)} ${refOf(L, Day)}`;
-    const lo = Math.round(L.cmp * (1 - L.spread)), hi = Math.round(L.cmp * (1 + L.spread));
-    if (L.mode === 'cut') return { tone: 'act', kicker: `${NAMES.call} · decide by ${clockLabel(L.at)}`, title: `Send 1 server home at ${clockLabel(L.at)}`, why: `${vs}. ${L.serversNow - 1} servers can handle up to ${L.so + L.range[1]} guests, the top of the likely range.`, next: `Approving puts the 7shifts step on Today. Nothing changes in 7shifts until someone does it${L.source === 'toast' ? ', and Toast clock-ins confirm it' : ''}.`, cut: { at: L.at, servers: L.serversNow, source: 'live' } };
-    if (L.mode === 'stale') return { tone: 'warn', kicker: 'Toast is late', title: 'No call until Toast catches up', why: `No new orders since ${L.dataThrough != null ? clockLabel(L.dataThrough) : 'service started'}. Check the room yourself.` };
-    if (L.so > hi) return { tone: 'warn', kicker: L.engine ? 'Busier than forecast' : 'Busier than usual', title: L.serversNow != null ? `Keep all ${L.serversNow} servers on` : 'Keep everyone on', why: `${vs}, above its likely range. Keep everyone on until the pace settles.` };
-    if (L.mode === 'wait') return { tone: 'wait', kicker: 'Watching', title: L.why === 'history' ? 'Looks quiet, but too few past days to act' : `Looks quiet. Next check ${clockLabel(L.checkAt)}`, why: L.why === 'history' ? `Needs ${MIN_CALIBRATED} recent ${Day}s to be sure; has ${L.nights}. Keep everyone on.` : `${vs}, but the likely range is still too wide to send anyone home.` };
-    if (L.mode === 'late') return { tone: 'good', kicker: 'Nothing to do', title: 'Keep everyone on to close', why: `It’s past your latest time to send someone home (${clockLabel(fences.cutBy)}).` };
-    if (L.mode === 'unknown') return { tone: 'neutral', kicker: 'No servers clocked in', title: 'No staffing call yet', why: 'Nobody with a server job is clocked in on Toast.' };
-    if (L.mode === 'early') return { tone: 'neutral', kicker: `${M.label} just started`, title: `First check at ${clockLabel(L.checkAt)}`, why: 'Too early to tell how it’s going.' };
-    return { tone: 'good', kicker: 'On track', title: 'Keep everyone on', why: L.so < lo ? `${vs}, but everyone on is still needed.` : `${vs}. Likely ${L.so + L.range[0]}–${L.so + L.range[1]} guests by close.` };
+    const lo = Math.round(L.cmp * (1 - L.spread));
+    // The call's words are the ones Today's tonight tile shows (callTitle), so the two pages name it alike.
+    const over = callOver(L);
+    const title = callTitle({ mode: L.mode, at: L.at, serversNow: L.serversNow, checkAt: L.checkAt, why: L.why, over });
+    if (L.mode === 'cut') return { tone: 'act', kicker: `${NAMES.call} · decide by ${clockLabel(L.at)}`, title, why: `${vs}. ${L.serversNow - 1} servers can handle up to ${L.so + L.range[1]} guests, the top of the likely range.`, next: `Approving puts the 7shifts step on Today. Nothing changes in 7shifts until someone does it${L.source === 'toast' ? ', and Toast clock-ins confirm it' : ''}.`, cut: { at: L.at, servers: L.serversNow, source: 'live' } };
+    if (L.mode === 'stale') return { tone: 'warn', kicker: 'Toast is late', title, why: `No new orders since ${L.dataThrough != null ? clockLabel(L.dataThrough) : 'service started'}. Check the room yourself.` };
+    if (over) return { tone: 'warn', kicker: L.engine ? 'Busier than forecast' : 'Busier than usual', title, why: `${vs}, above its likely range. Keep everyone on until the pace settles.` };
+    if (L.mode === 'wait') return { tone: 'wait', kicker: 'Watching', title, why: L.why === 'history' ? `Needs ${MIN_CALIBRATED} recent ${Day}s to be sure; has ${L.nights}. Keep everyone on.` : `${vs}, but the likely range is still too wide to send anyone home.` };
+    if (L.mode === 'late') return { tone: 'good', kicker: 'Nothing to do', title, why: `It’s past your latest time to send someone home (${clockLabel(fences.cutBy)}).` };
+    if (L.mode === 'unknown') return { tone: 'neutral', kicker: 'No servers clocked in', title, why: 'Nobody with a server job is clocked in on Toast.' };
+    if (L.mode === 'early') return { tone: 'neutral', kicker: `${M.label} just started`, title, why: 'Too early to tell how it’s going.' };
+    return { tone: 'good', kicker: 'On track', title, why: L.so < lo ? `${vs}, but everyone on is still needed.` : `${vs}. Likely ${L.so + L.range[0]}–${L.so + L.range[1]} guests by close.` };
   }
   if (manual) {
     if (manual.tone === 'warn') return { tone: 'warn', kicker: `${manual.label} · your count`, title: 'Keep everyone on', why: `Your ${manual.covers} guests is above the busiest recent ${Day} by then (${manual.busiest}).` };
@@ -483,6 +484,8 @@ function CvService() {
           : plan ? { dot: '', text: `Plan from your recent ${dayOf(day)}s · no live count yet` } : { dot: '', text: `No ${M.label.toLowerCase()} data yet` };
 
   const lv = live?.[meal];
+  // The kept call as the server tells it (decision.state): when it is stale, say so with its time; never read it as now.
+  const callStale = own && server && isToday ? staleCall(lv?.decision) : null;
   const at = (ms) => new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).toLowerCase();
   const banner = !own || !server || !isToday ? null
     : live == null ? <Waiting what="live covers from Toast" inline />
@@ -539,7 +542,7 @@ function CvService() {
 
   const showManual = isToday && (own || handOwn) && !L;
   // A send-home rests on tonight's live count: while the latest poll failed it waits, so nobody is sent home on a stale count.
-  const liveHold = useHold(answer?.cut && L?.source === 'toast' && liveFail ? `The live count from Toast failed at ${new Date(liveFail.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).toLowerCase()}. Try again, or type your count, before sending anyone home.` : null);
+  const liveHold = useHold(answer?.cut && L?.source === 'toast' && callStale && !liveFail ? callStale.hold : answer?.cut && L?.source === 'toast' && liveFail ? `The live count from Toast failed at ${new Date(liveFail.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).toLowerCase()}. Try again, or type your count, before sending anyone home.` : null);
   const before = cut ? { on: cut.servers, need: cut.servers - 1 } : null;
   const impact = cut ? (cut.source === 'live' ? L.value : plan?.value ?? null) : null;
   const hoursLeft = cut ? Math.max(0, ((L?.end ?? M.to * 60) - cut.at) / 60) : 0;
@@ -727,6 +730,7 @@ function CvService() {
         {!own && <ServiceCheck d={CV_D} period="Last week" />}
       </div>
       {banner}
+      {callStale && <Held reason={callStale.said} />}
       {/* The forecast failed to load: the plan below is from usual nights only. Say which input failed, and retry. */}
       {ccFailed && !handOwn && <Failed what="tonight’s forecast" kept="Until it loads, the plan uses your usual nights, and nothing is sent home on a forecast." onRetry={retryCc} />}
 
