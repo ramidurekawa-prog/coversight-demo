@@ -28,14 +28,19 @@ type Room = any;
 
 /**
  * Cents a week for one unit of the metric. Overtime and server-hours are priced at the room's hourly pay: a real
- * group's own (ownWage), and null when it has none, so its test does not start on an assumed rate. The sample keeps its seed wage.
+ * group's own (its register's server pay for server-hours when the register gave pay rates, else ownWage), and null when it has none, so its test does not start on an assumed rate. The sample keeps its seed wage.
  */
 function centsPerUnit(metric: string, room: Room, lever: { weekly?: number; expectedUnits?: number | null } | undefined, sample: boolean) {
   const wage: number | null = sample ? room.levers?.wage ?? 18 : ownWage(room);
   switch (metric) {
     case 'exceptionDollars': case 'dishMargin': case 'menuMargin': return 100;
     case 'otMinutes': return wage == null ? null : Math.round(((wage * 0.5) / 60) * 100);
-    case 'idleServerHours': { const w = room.levers?.serverWage ?? wage; return w == null ? null : Math.round(w * 100); }
+    case 'idleServerHours': {
+      // levers.serverWage is the room's own only when its register gave pay rates ('wage' in leversOwn); otherwise it is still the sample's.
+      const servers = sample || (room.leversOwn || []).includes('wage') ? room.levers?.serverWage : null;
+      const w = Number.isFinite(servers) && servers > 0 ? servers : wage;
+      return w == null ? null : Math.round(w * 100);
+    }
     default: {
       const w = lever?.weekly, u = lever?.expectedUnits;
       return w && u ? Math.max(1, Math.round(Math.abs(w / u) * 100)) : 100;

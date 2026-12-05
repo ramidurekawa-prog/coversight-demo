@@ -10,7 +10,7 @@ import { ownWage, weeklySeries } from '../lib/data/readers.js';
 import type { Db } from '../server/db/client';
 import { testWindows, users } from '../server/db/schema';
 import { loadDataset } from '../server/dataset';
-import { createSampleOrg } from '../server/org';
+import { commitInput, createSampleOrg } from '../server/org';
 import { commitChecked } from '../server/page/inputs';
 import { startWindow } from '../server/proof';
 import { createOwnOrg } from '../server/team';
@@ -126,5 +126,45 @@ describe('a real group that started as a renamed sample room (not blank)', () =>
     const w = await startWindow(db, v, { roomId: R, lever: 'overtime' });
     expect(w).toMatchObject({ metric: 'otMinutes', baseline: 420 });
     expect(w.centsPerUnitWeek).toBe(Math.round((((300 / 15) * 0.5) / 60) * 100));
+  });
+
+  /* The register feed: clock-ins (servers on the floor by hour) with or without pay rates on them. */
+  const register = (rates: boolean) => {
+    const s = JSON.parse(JSON.stringify(toastSummary()));
+    if (!rates) { delete s.toast.wage; delete s.toast.serverWage; }
+    return s;
+  };
+  const load = (s: unknown) => commitInput(db, { orgId: v.orgId, userId: 'u1', roomId: R, kind: 'toast', rows: [s] });
+
+  it('a register with clock-ins and no pay rates: the server-hours test is not priced at the sample’s server wage, it is refused like the overtime test', async () => {
+    await load(register(false));
+    const r = await room();
+    expect(r.leversOwn).toContain('serviceHours');
+    expect(r.leversOwn).not.toContain('wage');
+    // The copy still carries the sample's server wage; the room did not supply it.
+    expect(r.levers.serverWage).toBeGreaterThan(0);
+    expect(weeklySeries(r, 'idleServerHours', { own: true }).length).toBeGreaterThanOrEqual(2);
+    await expect(startWindow(db, v, { roomId: R, lever: 'overtime' })).rejects.toThrow(/hourly pay/);
+    await expect(startWindow(db, v, { roomId: R, lever: 'labour' })).rejects.toThrow(/hourly pay/);
+    expect(await db.select().from(testWindows).where(eq(testWindows.orgId, v.orgId))).toEqual([]);
+  });
+
+  it('a register with pay rates: the server-hours test is priced at the register’s own server wage', async () => {
+    const s = register(true);
+    await load(s);
+    expect(s.toast.serverWage).toBeGreaterThan(0);
+    const w = await startWindow(db, v, { roomId: R, lever: 'labour' });
+    expect(w.metric).toBe('idleServerHours');
+    expect(w.centsPerUnitWeek).toBe(Math.round(s.toast.serverWage * 100));
+  });
+
+  it('a register with no pay rates and days typed in with labor cost and hours: priced at the room’s own hourly pay', async () => {
+    await load(register(false));
+    await commitChecked(db, v, { roomId: R, kind: 'days', rows: BEFORE });
+    const r = await room();
+    expect(ownWage(r)).toBe(300 / 15);
+    expect(weeklySeries(r, 'idleServerHours', { own: true }).length).toBeGreaterThanOrEqual(2);
+    const w = await startWindow(db, v, { roomId: R, lever: 'labour' });
+    expect(w.centsPerUnitWeek).toBe(Math.round((300 / 15) * 100));
   });
 });
