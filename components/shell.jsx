@@ -441,7 +441,7 @@ function AccountControls() {
   const eng = useEngine();
   if (eng.mode !== 'server') return null;
   return (
-    <span className="cv-row nowrap" style={{ gap: 4 }}>
+    <span className="cv-row nowrap cv-acct" style={{ gap: 4 }}>
       {eng.saving && <span className="cv-xs cv-faint cv-hide-sm">Saving…</span>}
       <Bell />
       <AccountMenu />
