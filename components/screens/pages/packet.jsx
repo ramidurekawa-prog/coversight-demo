@@ -2,6 +2,7 @@
 
 import { Icon, Button, RowMark } from '../../kit';
 import { useEngine } from '../../engine';
+import { AsOf, Failed, ListState, Waiting, useList } from '../states';
 import { useCv, cvMoney, CV_D, CV_DS, CV_LOCS, CV_PROOF, CV_OUTCOME, Claim, Money, Outcome, Callout, Interval, PageHead } from '../core';
 
 /* ================================================================ Verification packet */
@@ -53,8 +54,11 @@ function downloadJson(name, obj) {
 }
 
 /* A real test window's packet: the gates it actually passed, from its own record. */
+const STATUS_WORDS = { running: "Testing", waiting: "Waiting for a new week of data", verified: "Verified", rejected: "Inconclusive: the change wasn’t proven", reversed: "Reversed after it verified", stopped: "Stopped before it finished" };
+
 function RealPacket({ w }) {
   const cv = useCv();
+  const tests = useList("windows");
   const n = w.checkpoints?.length ?? 0;
   const gates = [
     ["Baseline frozen before the change", `${w.baseline} at start, data to ${w.startedAt}`, "ok"],
@@ -71,20 +75,33 @@ function RealPacket({ w }) {
       <button className="cv-link" onClick={() => cv.go("proof")}><Icon name="ArrowLeft" size={14} />All proof</button>
       <PageHead over={`Verification packet · ${CV_LOCS.find((l) => l.id === w.roomId)?.name ?? w.roomId}`} q={w.title}
         right={<><Outcome k={outcome} /><Button variant="secondary" size="sm" icon="Download" onClick={() => { downloadJson(`coversight-packet-${w.id.slice(0, 8)}.json`, { format: "coversight-packet/v1", exportedAt: new Date().toISOString(), window: w, gates: gates.map(([gate, detail, state]) => ({ gate, detail, state })), estimator: "lib/data/pilot.js measureEffect: two-sided 90% Student-t lower bound, never below $0" }); cv.toast("Packet downloaded: the window, every checkpoint, and the gates."); }}>Export</Button></>} />
+      <ListState name="windows" what="the latest state of this test" />
       <section className="cv-card">
         <dl className="cv-kv">
+          <dt>Status</dt><dd style={{ fontFamily: "var(--font-sans)" }}>{STATUS_WORDS[w.status] ?? w.status}{w.updatedAt ? ` · last changed ${new Date(w.updatedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : ""}{w.calcVersion ? ` · worked out with method ${w.calcVersion}` : ""}</dd>
           <dt>Metric</dt><dd style={{ fontFamily: "var(--font-sans)" }}>{w.metric} · {w.direction === "down" ? "down is better" : "up is better"}</dd>
           <dt>Checkpoints</dt><dd>{n ? w.checkpoints.map((c) => `day ${c.day}: ${c.observed}`).join(" · ") : "none yet"}</dd>
           {w.pointCents != null && n >= 2 && <><dt>Measured, a week</dt><dd>{cvMoney(w.pointCents / 100, { cents: true })} point · {cvMoney(Math.max(0, w.lowCents) / 100, { cents: true })} lower bound</dd></>}
         </dl>
       </section>
+      <AsOf at={tests.at ?? undefined} label="Packet as of" />
       <section className="cv-card flush">
         <div className="cv-tablewrap"><table className="cv-table"><tbody>
-          {gates.map(([g, d, st]) => <tr key={g}><td style={{ fontWeight: 600 }}>{g}</td><td className="cv-small cv-muted">{d}</td><td><Icon name={st === "ok" ? "CircleCheck" : st === "no" ? "CircleX" : "CircleDot"} size={16} className={st === "ok" ? "ok" : st === "no" ? "no" : ""} /></td></tr>)}
+          {gates.map(([g, d, st]) => <tr key={g}><td style={{ fontWeight: 600 }}>{g}</td><td className="cv-small cv-muted">{d}</td><td className="cv-nowrap"><span className="cv-row nowrap" style={{ gap: 6 }}><RowMark name={st === "ok" ? "CircleCheck" : st === "no" ? "CircleX" : "CircleDot"} size={16} className={st === "ok" ? "ok" : st === "no" ? "no" : ""} /><span className="cv-small">{st === "ok" ? "Passed" : st === "no" ? "Failed" : "Not yet"}</span></span></td></tr>)}
         </tbody></table></div>
       </section>
     </div>
   );
+}
+
+/** A real packet that isn't in the list: still loading, failed to load, or not this group's. Never another packet. */
+function PacketMissing() {
+  const eng = useEngine();
+  const tests = useList("windows");
+  if (eng.mode === "local") return <Callout icon="CircleX">This packet belongs to a real test and needs the server.</Callout>;
+  if (eng.mode === "pending" || tests.loading) return <Waiting what="the packet" lines={4} />;
+  if (tests.failed) return <Failed what="the packet" error={tests.error} onRetry={tests.retry} />;
+  return <Callout icon="CircleX">We couldn’t find that verification packet. The link may be for another group or location.</Callout>;
 }
 
 function CvPacket({ params }) {
@@ -93,7 +110,8 @@ function CvPacket({ params }) {
   const id = params && params.id;
   if (id && !CV_PROOF.some((r) => r.id === id) && /^[0-9a-f-]{36}$/.test(id)) {
     const w = (eng.windows || []).find((x) => x.id === id);
-    return w ? <RealPacket w={w} /> : <div className="cv-page"><span className="cv-small cv-muted">{eng.mode === "pending" || eng.mode === "server" ? "Loading the packet…" : "This packet belongs to a real test and needs the server."}</span></div>;
+    if (w) return <RealPacket w={w} />;
+    return <div className="cv-page"><PacketMissing /></div>;
   }
   /* A packet id this group does not have is never answered with a different packet. */
   const p = id ? CV_PROOF.find((r) => r.id === id) : CV_PROOF[0];
