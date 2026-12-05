@@ -8,6 +8,7 @@ import { CV_D, CV_DS, CV_ROOM, Callout, Claim, PageHead, Pill, cvMoney, useCv } 
 import { METRICS, MIN_SHIFTS, SLOT_LABEL, SLOT_SHORT, fmtMetric, staffPage } from '../../../lib/data/page/staff';
 import s from './staff.module.css';
 import { can } from '../../../lib/auth/roles.js';
+import { Empty, Failed, Held, TaskFailed, feedHold, useHold, useTaskAdd } from '../states';
 import { groupFetch } from '../../../lib/client/backend.js';
 
 /* Staff: every person on the team, ranked against people in the same job on
@@ -48,6 +49,7 @@ function CvStaff() {
   const page = React.useMemo(() => staffPage(CV_DS, CV_D.id), [eng.version, eng.room]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!page?.source) return <NoPos />;
   if (!canSee) return <TeamOnly page={page} />;
+  if (!page.people?.length) return <NoPeople />;
   return <StaffBoard page={page} />;
 }
 
@@ -69,8 +71,12 @@ function StaffBoard({ page }) {
   const task = a && (eng.tasks || []).find((t) => t.roomId === CV_D.id && t.approvalId === a.approvalId && t.status !== 'cancelled');
   const headline = [c.star ? `${c.star} star${c.star === 1 ? '' : 's'}` : null, c.coach ? `${c.coach} to coach` : null, c.closer ? `${c.closer} for a closer look` : null].filter(Boolean).join(', ') || 'Everyone in line';
 
+  // Coaching rests on the POS read: it waits while Toast has stopped coming in or the screen's numbers are old (#29).
+  const hold = useHold(feedHold(['Toast']));
+  const adding = useTaskAdd();
   const addTask = async () => {
-    const t = await engine.createTask(a.approvalId, a.task);
+    if (hold) return;
+    const t = await adding.add(a.approvalId, a.task);
     if (t) cv.toast('Added to Today, with the numbers to bring.');
   };
 
@@ -89,9 +95,11 @@ function StaffBoard({ page }) {
               <div className={s.money}><span className={`cv-fig lg ${s.good}`}>{cvMoney(Math.round(a.money))}</span><span className="cv-small">{a.moneyNote}</span><Claim k="est" /></div>
             )}
             <div className={s.btns}>
-              {task ? <Pill tone="good" icon="ListChecks">On Today</Pill> : <Button icon="ListChecks" onClick={addTask}>{a.cta}</Button>}
+              {task ? <Pill tone="good" icon="ListChecks">On Today</Pill> : <Button icon="ListChecks" disabled={!!hold || adding.busy} onClick={addTask}>{adding.busy ? 'Adding…' : a.cta}</Button>}
               {a.person && <Button variant="secondary" onClick={() => setOpen(a.person)}>See {first(page.people.find((p) => p.id === a.person)?.name || '')}’s numbers</Button>}
             </div>
+            {!task && <Held reason={hold} />}
+            <TaskFailed t={adding} what="the coaching to Today" />
           </section>
         ) : (
           <section className={`cv-card ${s.action}`}>
@@ -211,14 +219,18 @@ function TeamCoach({ person }) {
   const eng = useEngine();
   const [ans, setAns] = React.useState(null);
   const [busy, setBusy] = React.useState(false);
+  const [failed, setFailed] = React.useState(/** @type {string | null} */ (null));
   const ask = async () => {
     setBusy(true);
+    setFailed(null);
     try {
       if (eng.mode !== 'server') throw new Error('local');
       const r = await groupFetch('/api/page/staff/coach', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ room: CV_D.id, person: person?.id ?? null }) });
-      if (!r.ok) throw new Error(String(r.status));
+      if (!r.ok) { const b = await r.json().catch(() => ({})); throw new Error(b.error || (r.status >= 500 ? 'The server had a problem.' : `Request failed (${r.status}).`)); }
       setAns(await r.json());
-    } catch {
+    } catch (err) {
+      // Coversight's own read still answers; a request that failed on the server says so, so it can be asked again (#28).
+      if (eng.mode === 'server') setFailed(err?.message || 'No connection.');
       setAns({ text: localCoach(person), by: 'coversight' });
     } finally { setBusy(false); }
   };
@@ -228,6 +240,7 @@ function TeamCoach({ person }) {
         <span className="cv-h4" style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><Icon name="MessageSquare" size={18} className={s.good} />Team Coach{person ? ` on ${first(person.name)}` : ''}</span>
         <Button variant="secondary" size="sm" icon="MessageSquare" onClick={ask} disabled={busy}>{busy ? 'Thinking…' : ans ? 'Ask again' : person ? `What should I do about ${first(person.name)}?` : 'What should I focus on this week?'}</Button>
       </div>
+      {failed && <Failed what="Team Coach’s answer" error={failed} kept="Below is Coversight’s own read from the same numbers." onRetry={ask} busy={busy} />}
       {ans ? (
         <div className={s.coachBox}>
           <span>{ans.text}</span>
@@ -322,6 +335,8 @@ function Profile({ p, page, onClose }) {
   const [text, setText] = React.useState('');
   const mine = notes?.[p.id] || [];
   const r = p.read;
+  const hold = useHold(feedHold(['Toast']));
+  const adding = useTaskAdd();
   React.useEffect(() => { const k = (e) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [onClose]);
   const save = () => {
     const t = text.trim();
@@ -355,7 +370,9 @@ function Profile({ p, page, onClose }) {
               {r.alt.length > 0 && <><span className="cv-h4">What else could explain it</span><ul className={s.list}>{r.alt.map((w, i) => <li key={i}>{w}</li>)}</ul></>}
             </div>
           )}
-          {coachTask && <div>{task ? <Pill tone="good" icon="ListChecks">On Today</Pill> : <Button variant="secondary" icon="ListChecks" onClick={async () => { const t = await engine.createTask(coachTask.approvalId, { title: coachTask.title, system: 'Coaching', diff: coachTask.diff }); if (t) cv.toast('Added to Today.'); }}>Add {r.kind === 'closer' ? 'the talk' : 'the coaching'} to Today</Button>}</div>}
+          {coachTask && <div className="cv-col" style={{ gap: 8 }}>{task ? <Pill tone="good" icon="ListChecks">On Today</Pill> : <Button variant="secondary" icon="ListChecks" disabled={!!hold || adding.busy} onClick={async () => { const t = await adding.add(coachTask.approvalId, { title: coachTask.title, system: 'Coaching', diff: coachTask.diff }); if (t) cv.toast('Added to Today.'); }}>Add {r.kind === 'closer' ? 'the talk' : 'the coaching'} to Today</Button>}
+            {!task && <Held reason={hold} />}
+            <TaskFailed t={adding} what="the coaching to Today" /></div>}
 
           {p.kind === 'sell' && p.enough && (
             <div className="cv-col" style={{ gap: 12 }}>
@@ -471,6 +488,19 @@ function TeamOnly({ page }) {
       </div>
       {page.team.habits?.map((h, i) => <Callout key={i} icon="Users">{h.line}</Callout>)}
       <Callout icon="Lock">Ask an owner or GM to go through your own numbers with you.</Callout>
+    </div>
+  );
+}
+
+/** Toast is in, but no one has enough shifts in it to compare yet (#27): what that means, and what fills it. */
+function NoPeople() {
+  const cv = useCv();
+  return (
+    <div className="cv-page wide">
+      <PageHead over={`Staff · ${CV_ROOM.name}`} q="No one has enough shifts to compare yet" />
+      <Empty title="Your staff history is too short" action={{ label: 'Add Toast exports', onClick: () => cv.go('inputs', { kind: 'toast' }) }}>
+        People show here once they have a few weeks of orders and clock-ins in Toast. Add older exports (13 weeks is best), or check back after a few more shifts. Nothing here is ever typed in or guessed.
+      </Empty>
     </div>
   );
 }

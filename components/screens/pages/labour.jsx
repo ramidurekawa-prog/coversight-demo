@@ -8,6 +8,7 @@ import { tonightPlan } from '../week';
 import { weeklySeries } from '../../../lib/data/readers';
 import { HOURLY_WEEKS } from '../../../lib/data/dense';
 import { covercastRoom, shiftPulseDay } from '../../../lib/data/forecast/index.js';
+import { Failed, Waiting, fetchJson, useLoad } from '../states';
 import {
   checkCrew, lunchPace, checkEntry, costByRole, DAYS, dayName, dayOfTitle, deptSplit, entryTotals, followUps, forecastWeek, gapGrid, groupShare, kitchenLoad, lineCheck, listOf, loadGridFromPlans, loadGridFromServices,
   mathChecks, moves as movesOf, planServices, sampleServices, serverWage, shortPhrase, splitMoves, STAGES, stageOf, STATUS, trustOf, weekDays, weekSummary, weekTotals, withEntry,
@@ -432,21 +433,14 @@ function Empty({ title, text, cta, on }) {
  * the call fails: the next-week card then stays hidden.
  */
 function useForecast(room, roomId, useServer, own) {
-  const [srv, setSrv] = React.useState(/** @type {any} */ (null));
-  React.useEffect(() => {
-    if (!useServer) return undefined;
-    let stop = false;
-    setSrv(null);
-    fetch(`/api/forecast?room=${encodeURIComponent(roomId)}&days=14`, { credentials: 'same-origin' })
-      .then((r) => (r.ok ? r.json() : null)).then((b) => { if (!stop) setSrv(b?.forecast?.ready ? b.forecast : null); }).catch(() => { if (!stop) setSrv(null); });
-    return () => { stop = true; };
-  }, [roomId, useServer]);
+  // Signed in: the server's forecast, with its loading and failure kept apart from "not enough history".
+  const srv = useLoad(useServer ? () => fetchJson(`/api/forecast?room=${encodeURIComponent(roomId)}&days=14`).then((b) => (b?.forecast?.ready ? b.forecast : null)) : null, [roomId, useServer]);
   const local = React.useMemo(() => {
     if (useServer || own) return null;
     try { const f = covercastRoom(room); return f.ready ? f : null; } catch { return null; }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roomId, useServer, own]);
-  return useServer ? srv : local;
+  return useServer ? { cast: srv.data ?? null, loading: srv.loading, failed: srv.failed, error: srv.error, retry: srv.retry } : { cast: local, loading: false, failed: false, error: null, retry: srv.retry };
 }
 
 /* A room on its own data (Toast, or typed on the Data page) reads its own hours; only the sample reads the sample's. */
@@ -528,7 +522,8 @@ function CvLabour() {
   };
 
   /* Next week from the shared forecast: the server's copy when signed in (a room's own Toast days, its hand-entered signals and feeds), else computed here from the sample. */
-  const cast = useForecast(room, d.id, eng.mode === 'server', own);
+  const castLoad = useForecast(room, d.id, eng.mode === 'server', own);
+  const cast = castLoad.cast;
   const ahead = cast && services.length ? forecastWeek(cast.covers.days.slice(0, 7).map((x) => { const sp = shiftPulseDay(cast, x.iso); return { iso: x.iso, weekday: x.weekday, hours: [...(sp?.lunch?.hours || []), ...(sp?.dinner?.hours || [])] }; }), services) : null;
   const miss = cast?.accuracy?.covers?.days?.horizons?.[1]?.covercast || null;
 
@@ -782,7 +777,9 @@ function CvLabour() {
         <button type="button" className={s.textLink} onClick={() => cv.go('service')}>Tonight on Service<Icon name="ChevronRight" size={15} /></button>
       </div>
     </section>
-  ) : null;
+  ) : castLoad.loading ? <Waiting key="ahead" what="next week’s forecast" lines={3} />
+    : castLoad.failed ? <Failed key="ahead" what="next week’s forecast" error={castLoad.error} kept="This week’s schedule and hours above are unaffected." onRetry={castLoad.retry} />
+      : null;
 
   const deptBlock = depts.length ? (
     <section key="depts" className={s.card} aria-label="Front of house and kitchen">

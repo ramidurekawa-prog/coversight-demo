@@ -26,7 +26,7 @@ import { groupFetch } from '../../lib/client/backend.js';
 import { CV_PAGES, canOpen, pageAccess } from '../../lib/pages.js';
 import { engine, useEngine, useSaveState } from '../engine';
 import { Button } from '../kit';
-import { CvCtx } from './core';
+import { CV_D, CvCtx } from './core';
 
 /* ------------------------------------------------------------------ who is looking */
 
@@ -158,6 +158,18 @@ export function useHold(extra) {
   return extra || null;
 }
 
+/**
+ * Why an action that rests on some feeds must wait because one of them stopped coming in (lib/data/model.js
+ * feedsFor: state 'stale'), or null. Same wording as a held finding (lib/data/findings.js heldReason). Feeds
+ * that are partial or not connected are gaps the page already names, not evidence gone out of date.
+ * @param {string[]} names feed names, e.g. ['Toast', 'Invoices']
+ * @param {{ feeds?: { name: string, state: string, last?: string }[] }} [d] the derived room (CV_D by default)
+ */
+export function feedHold(names, d = CV_D) {
+  const f = (d?.feeds || []).find((x) => names.includes(x.name) && x.state === 'stale');
+  return f ? `Needs current ${f.name === 'Toast' || f.name === '7shifts' ? f.name : f.name.toLowerCase()} (last ${f.last}). Bring it up to date on Data first, so this rests on today’s numbers.` : null;
+}
+
 function useOnline() {
   const [on, setOn] = React.useState(true);
   React.useEffect(() => {
@@ -270,6 +282,37 @@ export function SaveState({ k, what, group = false, person = false }) {
     );
   }
   return <Failed what={what} save error={st.error} kept="What’s on screen is the last saved version." onRetry={st.retry} />;
+}
+
+/**
+ * Put an approved change or a piece of work on Today (engine.createTask), with the failure kept on the page:
+ * `{ add(approvalId, a, roomId?), busy, error, retry(), clear() }`. `add` resolves to the task, or null when it was
+ * refused (the screen's refresh failed, the server said no, no connection); the words are in `error` and the
+ * person can send it again with `retry()`. Nothing the person chose is lost on a failure.
+ */
+export function useTaskAdd() {
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState(/** @type {string | null} */ (null));
+  const last = React.useRef(/** @type {null | [string, any, string | undefined]} */ (null));
+  const add = React.useCallback(async (approvalId, a, roomId) => {
+    last.current = [approvalId, a, roomId];
+    setBusy(true);
+    setError(null);
+    let why = null;
+    const t = await engine.createTask(approvalId, { ...a, onError: (m) => { why = m; } }, roomId);
+    setBusy(false);
+    if (!t) setError(why || 'It wasn’t saved.');
+    return t;
+  }, []);
+  const retry = React.useCallback(() => (last.current ? add(...last.current) : Promise.resolve(null)), [add]);
+  const clear = React.useCallback(() => setError(null), []);
+  return { add, busy, error, retry, clear };
+}
+
+/** A task that failed to reach Today: which one, why, and Try again. */
+export function TaskFailed({ t, what = 'it to Today' }) {
+  if (!t?.error) return null;
+  return <Failed what={what} save error={t.error} kept="Nothing was added, so nothing is lost: try again when you’re ready." onRetry={t.retry} busy={t.busy} />;
 }
 
 /* ------------------------------------------------------------------ the shell's guard */
