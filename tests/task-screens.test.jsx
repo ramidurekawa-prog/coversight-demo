@@ -197,6 +197,8 @@ describe('a meeting in progress', () => {
     expect(w).toMatch(/Couldn’t save the meeting\. “Ask the vendor for last month’s price” was changed by someone else while this meeting was open, so the meeting was not finished and nothing was saved over their change\. Reload to see it, decide that item again, then finish\. Their version is showing now\./);
     expect(w).toMatch(/Devon Due Wed, Nov 25/);
     expect(w).not.toMatch(/Someone else changed or took over this meeting/);
+    // Above the choices, so a phone shows it first (seen in the browser at 390 wide: it sat below the fold under them).
+    expect(w).toMatch(/Couldn’t save the meeting\..*What to do/);
   });
 });
 

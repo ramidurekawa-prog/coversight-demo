@@ -21,8 +21,9 @@ export function HistoryLines({ lines }) {
   );
 }
 
-function HistoryBody({ load }) {
-  const st = useLoad(() => load().then((b) => b?.history?.history ?? []), []);
+function HistoryBody({ load, rev }) {
+  // Read again when the item moves on (`rev`: its version), so an open history never stops short of the row above it.
+  const st = useLoad(() => load().then((b) => b?.history?.history ?? []), [rev]);
   if (st.failed) return <Failed what="its history" error={st.error} onRetry={st.retry} />;
   if (st.data === undefined) return <Waiting what="its history" lines={0} inline />;
   return <HistoryLines lines={st.data} />;
@@ -30,15 +31,15 @@ function HistoryBody({ load }) {
 
 /**
  * The link and, once tapped, the history under it.
- * @param {{ load: () => Promise<any>, title: string }} p `load`: the history read (GET `/api/tasks?history=<id>` or the meeting's); `title`: the item's name, for a screen reader.
+ * @param {{ load: () => Promise<any>, title: string, rev?: unknown }} p `rev`: the item's version; `load`: the history read (GET `/api/tasks?history=<id>` or the meeting's); `title`: the item's name, for a screen reader.
  */
-export function ItemHistory({ load, title }) {
+export function ItemHistory({ load, title, rev = null }) {
   const [open, setOpen] = React.useState(false);
   const id = React.useId();
   return (
     <div className="cv-col">
       <button type="button" className="cv-link cv-xs" style={{ alignSelf: 'flex-start' }} aria-expanded={open} aria-controls={id} aria-label={`History: ${title}`} onClick={() => setOpen(!open)}>{open ? 'Hide history' : 'History'}</button>
-      {open && <div id={id}><HistoryBody load={load} /></div>}
+      {open && <div id={id}><HistoryBody load={load} rev={rev} /></div>}
     </div>
   );
 }

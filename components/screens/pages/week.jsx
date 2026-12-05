@@ -97,6 +97,8 @@ function useWeekRecord(v, tasks) {
         if (r.status === 409) setConflict(true);
         if (!r.ok) throw new Error(b.error || `Request failed (${r.status})`);
         setRemote((cur) => ({ ...(cur || { room }), room, plan: b.plan }));
+        // A commit can make the finding's task on Today (server/outcome-task.ts): the list is read again, so the item names it and its owner at once.
+        if (body.op === 'commit') void engine.refreshTasks();
       } else if (body.op === 'commit') {
         const items = buildCommit(v, body);
         const prev = engine.saved(PLAN_KEY, room);
@@ -269,7 +271,7 @@ function PlanTask({ item }) {
   return (
     <>
       {said && <span className="cv-xs cv-muted"><Icon name="ListChecks" size={12} /> {said}</span>}
-      {eng.mode === 'server' && item.task && <ItemHistory load={() => fetchJson(`/api/tasks?history=${encodeURIComponent(item.task.id)}`)} title={item.title} />}
+      {eng.mode === 'server' && item.task && <ItemHistory load={() => fetchJson(`/api/tasks?history=${encodeURIComponent(item.task.id)}`)} title={item.title} rev={t?.version} />}
     </>
   );
 }

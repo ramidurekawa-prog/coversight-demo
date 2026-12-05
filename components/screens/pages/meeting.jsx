@@ -198,7 +198,7 @@ function ActionRow({ a, onPatch, busy, history = null, onReload }) {
         {a.status === 'deferred' && a.reason && <span className={s.actMeta}>{a.reason}</span>}
         {/* Someone else changed it first: the server's sentence, with their version in the row above. */}
         <SaveState k={`meeting-action:${a.id}`} room={a.roomId} what="this action" onReload={onReload} />
-        {history && <ItemHistory load={() => history(a.id)} title={a.title} />}
+        {history && <ItemHistory load={() => history(a.id)} title={a.title} rev={a.version} />}
         {edit && (
           <form className={s.inlineForm} onSubmit={(e) => { e.preventDefault(); onPatch(a.id, { ...(edit.owner.trim() && edit.owner !== a.owner ? { owner: edit.owner.trim() } : {}), ...(edit.due && edit.due !== a.due ? { due: edit.due } : {}) }).then(() => setEdit(null)); }}>
             <input className="input" value={edit.owner} onChange={(e) => setEdit({ ...edit, owner: e.target.value })} maxLength={ML.owner} aria-label="Owner" list="cv-meeting-owners" />
@@ -649,6 +649,8 @@ function Runner({ session, onFinalized, onDiscarded, owners, api, actions = [], 
           </div>
           <h3 className={s.itemTitle} id="cv-meeting-item">{item.title}</h3>
           {nowOf && <span className={s.chipsRow}><span className={`${s.chip} ${nowOf.owner ? '' : s.missing}`}>{nowOf.owner || 'No owner'}</span><span className={s.chip}>Due {dayLabel(nowOf.due)}</span></span>}
+          {/* An action someone else changed while the meeting was open: the server's sentence, at the item it is about, above the choices so a phone shows it first. */}
+          {(item.follow || stale?.key) && <SaveState k={item.follow ? `meeting-action:${item.follow}` : stale.key} room={session.roomId} what="the meeting" onReload={() => window.location.reload()} />}
 
           {item.seg === 'E' ? (
             <ConfirmPlan preview={preview} problems={problems} items={items} onGo={go} />
@@ -695,8 +697,6 @@ function Runner({ session, onFinalized, onDiscarded, owners, api, actions = [], 
             </div>
           </div>
           {item.seg === 'E' && <Held reason={hold} />}
-          {/* An action someone else changed while the meeting was open: the server's sentence, at the item it is about. */}
-          {(item.follow || stale?.key) && <SaveState k={item.follow ? `meeting-action:${item.follow}` : stale.key} room={session.roomId} what="the meeting" onReload={() => window.location.reload()} />}
           {save.conflict ? <Callout tone="warn" icon="TriangleAlert">Someone else changed or took over this meeting. <button className="cv-link" onClick={() => window.location.reload()}>Reload</button>.</Callout>
             : save.state === 'error' && <Failed save what="your last change" error={save.message} kept="It’s still on screen." onRetry={retrySave} />}
         </section>

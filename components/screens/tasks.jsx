@@ -81,7 +81,7 @@ export function TaskRow({ t }) {
             {t.status === 'done' && <Button size="sm" variant="secondary" icon="Undo2" onClick={() => act('reopen', 'Reopened.')}>Not done after all</Button>}
             {live && <Button size="sm" variant="ghost" onClick={() => act('cancel', 'Cancelled. Nothing was changed.')}>Cancel</Button>}
           </div>
-          {eng.mode === 'server' && <ItemHistory load={() => fetchJson(`/api/tasks?history=${encodeURIComponent(t.id)}`)} title={t.title} />}
+          {eng.mode === 'server' && <ItemHistory load={() => fetchJson(`/api/tasks?history=${encodeURIComponent(t.id)}`)} title={t.title} rev={t.version} />}
         </div>
       )}
     </li>
