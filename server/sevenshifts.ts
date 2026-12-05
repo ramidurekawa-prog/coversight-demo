@@ -160,3 +160,59 @@ export async function pullStaff(db: Db, orgId: string, roomId: string, day: stri
     return { ok: false as const, error: msg };
   }
 }
+
+/** Days of schedule kept each night: yesterday (as it ended up) and the week ahead (as published now). */
+export const SCHEDULE_DAYS = { back: 1, ahead: 6 } as const;
+
+const addDay = (iso: string, n: number) => new Date(Date.parse(`${iso}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+
+/**
+ * The schedule history (docs/STORAGE.md): every night, each mapped location's
+ * published shifts for yesterday and the week ahead, kept as sent and as
+ * scheduled-shift rows by revision, so scheduled-against-worked can be read
+ * over weeks. A change to a published shift is a new revision; nothing is
+ * overwritten. With no 7shifts, the schedule typed on the Data page is the path.
+ */
+export async function pullSchedules(db: Db, orgId: string, { fetchImpl = fetch, now = new Date() }: { fetchImpl?: Fetch; now?: Date } = {}) {
+  const [c] = await db.select().from(staffConnections).where(eq(staffConnections.orgId, orgId));
+  if (!c) return { skipped: '7shifts isn’t connected.' };
+  const { finishRun, keepRaw, startRun, storeSchedule } = await import('./storage');
+  const { scheduledShifts } = await import('../lib/data/standard.js');
+  const roomRows = await db.select({ id: rooms.id, loc: rooms.loc }).from(rooms).where(eq(rooms.orgId, orgId));
+  const out: Record<string, { days: number; revised: number; shifts: number }> = {};
+  let token: string;
+  try {
+    token = unseal(c.tokenSealed);
+  } catch {
+    return { ok: false as const, error: 'The stored 7shifts token can’t be read. Connect 7shifts again.' };
+  }
+  for (const loc of c.locations) {
+    const tz = String((roomRows.find((r) => r.id === loc.roomId)?.loc as { tz?: unknown } | undefined)?.tz || 'America/Los_Angeles');
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+    const runId = await startRun(db, { orgId, roomId: loc.roomId, lane: '7shifts' });
+    const days: string[] = [];
+    let revised = 0, shifts = 0;
+    try {
+      for (let i = -SCHEDULE_DAYS.back; i <= SCHEDULE_DAYS.ahead; i++) {
+        const day = addDay(today, i);
+        const from = zonedToUtc(day, 0, tz).toISOString();
+        const to = zonedToUtc(day, 24 * 60, tz).toISOString();
+        const q = `location_id=${loc.locationId}&start[gte]=${encodeURIComponent(from)}&start[lt]=${encodeURIComponent(to)}&deleted=false&draft=false&limit=500`;
+        const body = await get(token, `/company/${c.companyId}/shifts?${q}`, fetchImpl);
+        const raw = await keepRaw(db, { orgId, roomId: loc.roomId, source: '7shifts', kind: 'shifts', day, body, runId });
+        const rows = scheduledShifts(arr(body));
+        const r = await storeSchedule(db, { orgId, roomId: loc.roomId, source: '7shifts', day, shifts: rows, rawIds: [raw.id], runId });
+        days.push(day);
+        shifts += rows.length;
+        if (r.changed && r.revision > 1) revised++;
+      }
+      await finishRun(db, runId, { ok: true, days, counts: { shifts, daysRevised: revised } });
+    } catch (e) {
+      const msg = e instanceof SevenError ? e.message : 'The schedule pull hit an unexpected error. The next run will try again.';
+      await finishRun(db, runId, { ok: false, days, rejected: [{ reason: msg }] });
+      return { ok: false as const, error: msg, rooms: out };
+    }
+    out[loc.roomId] = { days: days.length, revised, shifts };
+  }
+  return { ok: true as const, rooms: out };
+}

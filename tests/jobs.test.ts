@@ -160,7 +160,7 @@ describe('job runs and cleanup', () => {
     const old = await createSampleOrg(db, { ownerId: 'g-old' });
     await createSampleOrg(db, { ownerId: 'g-new' });
     const res = await runCleanup(db, new Date('2026-11-10'));
-    expect(res).toEqual({ guests: 1, orgs: 1, attempts: 0, events: 0, resetLinksRemoved: 0, resetLinksEnded: 0, authRows: 0 });
+    expect(res).toEqual({ guests: 1, orgs: 1, attempts: 0, events: 0, resetLinksRemoved: 0, resetLinksEnded: 0, authRows: 0, originals: { std_checks: 0, std_lines: 0, std_payments: 0, std_shifts: 0, std_days: 0, raw_payloads: 0, std_invoice_lines: 0, std_count_lines: 0, ingest_runs: 0 } });
     expect(await db.select().from(orgs).where(eq(orgs.id, old.id))).toEqual([]);
     expect((await db.select().from(orgs)).length).toBe(2); // the owner's and the new guest's
   });

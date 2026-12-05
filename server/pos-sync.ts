@@ -11,6 +11,7 @@
 import { dataChanged } from './invalidate';
 import { and, desc, eq, gte, lt } from 'drizzle-orm';
 
+import { fromToast } from '../lib/data/pos/toast.js';
 import { daysToFiles, localStamp, mapToastDay, toBusinessDate } from '../lib/data/toast-api.js';
 import { summarizeToast } from '../lib/data/toast.js';
 import type { Db } from './db/client';
@@ -18,6 +19,7 @@ import { auditLog, inputHeads, inputs, posDays, toastConnections } from './db/sc
 import { emitEvent } from './events';
 import { commitInput, headOf, lockInput } from './org';
 import { stable } from './links';
+import { finishRun, keepRaw, startRun, storeDay } from './storage';
 import { notify } from './notify';
 import { TOAST_MSG, unseal } from './toast-conn';
 import { toastSummary } from './toast-schema';
@@ -181,6 +183,7 @@ export async function syncToast(db: Db, orgId: string, { fetchImpl = fetch, now 
   const api = toastClient(c.host, token, fetchImpl, sleep);
   const restaurants = [...c.restaurants];
 
+  let openRun: string | null = null;
   try {
     for (const r of restaurants) {
       if (!r.tz) {
@@ -196,10 +199,19 @@ export async function syncToast(db: Db, orgId: string, { fetchImpl = fetch, now 
         api.list('/config/v2/salesCategories', r.guid), api.list('/config/v2/tables', r.guid), api.list('/config/v2/menuGroups', r.guid),
       ]);
       const refs = { employees, jobs, diningOptions, salesCategories, tables, menuGroups };
+      // What Toast sent is kept as sent (docs/STORAGE.md), and each day also as standard rows by revision.
+      const runId = await startRun(db, { orgId, roomId: r.roomId, lane: 'toast-api' });
+      openRun = runId;
+      const refsRaw = await keepRaw(db, { orgId, roomId: r.roomId, source: 'toast', kind: 'refs', body: { ...refs, tz }, runId });
+      const stored = { new: 0, revised: 0, same: 0 };
       let pulledOrders = 0, pulledShifts = 0, skipped = 0;
       for (const day of plan.days) {
         if (Date.now() - started > SYNC.budgetMs) { skipped++; continue; }
         const [orders, timeEntries] = await Promise.all([api.orders(r.guid, day), api.list(`/labor/v1/timeEntries?businessDate=${toBusinessDate(day)}`, r.guid)]);
+        const rawOrders = await keepRaw(db, { orgId, roomId: r.roomId, source: 'toast', kind: 'orders', day, body: orders, runId });
+        const rawTime = await keepRaw(db, { orgId, roomId: r.roomId, source: 'toast', kind: 'time-entries', day, body: timeEntries, runId });
+        const std = await storeDay(db, { orgId, roomId: r.roomId, day: fromToast({ orders: orders as never[], timeEntries: timeEntries as never[], refs: refs as never, tz, date: day }) as never, rawIds: [rawOrders.id, rawTime.id, refsRaw.id], runId });
+        if (!std.changed) stored.same++; else if (std.revision > 1) stored.revised++; else stored.new++;
         const m = mapToastDay({ orders: orders as never[], timeEntries: timeEntries as never[], refs: refs as never, tz });
         pulledOrders += m.orders.length; pulledShifts += m.time.length;
         const row = { orgId, roomId: r.roomId, day, source: 'toast-api', items: m.items, orders: m.orders, time: m.time, payments: m.payments, fetchedAt: new Date() };
@@ -207,13 +219,17 @@ export async function syncToast(db: Db, orgId: string, { fetchImpl = fetch, now 
         have.add(day);
       }
       await rebuildRoom(db, orgId, r.roomId, today);
+      openRun = null;
+      await finishRun(db, runId, { ok: true, days: plan.days.slice(0, plan.days.length - skipped), counts: { orders: pulledOrders, shifts: pulledShifts, daysNew: stored.new, daysRevised: stored.revised, daysSame: stored.same } });
       const held = [...have].filter((d) => d > addDays(today, -SYNC.backfillDays)).sort();
       detail[r.roomId] = { days: held.length, missing: plan.missingAfter + skipped, newest: held.at(-1) ?? null, orders: pulledOrders, shifts: pulledShifts };
       await db.delete(posDays).where(and(eq(posDays.orgId, orgId), eq(posDays.roomId, r.roomId), lt(posDays.day, addDays(today, -SYNC.keepDays))));
       dataChanged(orgId, r.roomId);
     }
   } catch (e) {
-    return fail(e instanceof SyncError ? e.message : 'The sync hit an unexpected error. The next run will try again.');
+    const message = e instanceof SyncError ? e.message : 'The sync hit an unexpected error. The next run will try again.';
+    if (openRun) await finishRun(db, openRun, { ok: false, rejected: [{ reason: message }] }).catch(() => null);
+    return fail(message);
   }
 
   const state = Object.values(detail).some((d) => d.missing > 0) ? 'backfilling' : 'live';

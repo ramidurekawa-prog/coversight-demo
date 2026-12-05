@@ -223,7 +223,7 @@ describe('export and delete', () => {
     await commitInput(db, { orgId, userId: 'u1', roomId: 'oakland', kind: 'waste', rows: [{ item: 'Salmon', qty: 2, reason: 'spoiled' }] });
     await createInvite(db, owner(), { role: 'admin', email: 'new-admin@example.com' });
     const out = await exportOrg(db, owner());
-    expect(out.format).toBe('coversight-export/v2');
+    expect(out.format).toBe('coversight-export/v3');
     expect(out.rooms.length).toBe(4);
     expect(out.roomData.length).toBeGreaterThan(50);
     expect(out.inputs).toHaveLength(1);

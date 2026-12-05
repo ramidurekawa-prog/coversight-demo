@@ -4,7 +4,7 @@
 //     itself, stored per room and per kind in the same shape the model reads
 //     (lib/data/seed.js), so every figure is still computed by lib/data/model.js.
 import { relations, sql } from 'drizzle-orm';
-import { boolean, doublePrecision, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { boolean, customType, doublePrecision, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
 import { sealedText } from './sealed';
 
@@ -339,6 +339,9 @@ export const testWindows = pgTable(
     verdict: text('verdict'),
     verdictReason: text('verdict_reason'),
     day: integer('day').notNull().default(0),
+    /** What a result was built on, so it can be rebuilt exactly: the formula versions and each source day's revision. Null on windows from before. */
+    calcVersion: text('calc_version'),
+    dataRevisions: jsonb('data_revisions').$type<Record<string, number>>(),
     userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
     createdAt: at('created_at').notNull().defaultNow(),
     closedAt: at('closed_at'),
@@ -863,4 +866,246 @@ export const securityEvents = pgTable(
   (t) => [index('security_events_user_idx').on(t.userId, t.createdAt), index('security_events_org_idx').on(t.orgId, t.createdAt)],
 );
 
-export const schema = { twoFactors, passkeys, ssoProviders, orgSecurity, securityEvents, users, sessions, accounts, verifications, orgs, memberships, rooms, roomData, inputs, actions, auditLog, memberRole, windowStatus, testWindows, checkpoints, jobRuns, snapshots, taskStatus, tasks, notifications, notificationReads, outbox, invites, invoices, toastConnections, posDays, linkedSources, agentCycles, agentEvents, agentRuns, agentProposals, meetingSessions, meetingActions, serviceLive, staffConnections };
+
+// ── Storage for real restaurants (docs/STORAGE.md) ──────────────────────────
+// Three layers, truth flowing one way: what a source sent (raw_payloads),
+// the standard rows read from it (std_*), and the model's inputs built from
+// those through the same readers as before. All additive: nothing above
+// reads these tables, so the schema can land before the code that writes them.
+// Kept 7 years (lib/data/storage-policy.js KEEP.originalYears).
+
+const bytea = customType<{ data: Buffer; driverData: Buffer | Uint8Array }>({
+  dataType: () => 'bytea',
+  toDriver: (v) => v,
+  fromDriver: (v) => Buffer.from(v),
+});
+
+/** One pull, upload or link read: which lane, what came in, what was refused. The ingest log. */
+export const ingestRuns = pgTable(
+  'ingest_runs',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id').notNull().references(() => orgs.id, { onDelete: 'cascade' }),
+    roomId: text('room_id'),
+    /** toast-api, toast-export, pos-file, 7shifts, link, upload, manual, recompute. */
+    lane: text('lane').notNull(),
+    status: text('status').notNull().default('running'),
+    /** Business days this run touched. */
+    days: jsonb('days').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    /** Rows written per table, and how many days were new, revised or unchanged. */
+    counts: jsonb('counts').$type<Record<string, number>>().notNull().default(sql`'{}'::jsonb`),
+    /** What was refused and why, in plain words (never the rows themselves). */
+    rejected: jsonb('rejected').$type<{ day?: string; reason: string }[]>().notNull().default(sql`'[]'::jsonb`),
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    startedAt: at('started_at').notNull().defaultNow(),
+    finishedAt: at('finished_at'),
+  },
+  (t) => [index('ingest_runs_org_idx').on(t.orgId, t.startedAt)],
+);
+
+/**
+ * Exactly what a source sent, gzip-compressed, never edited. The same bytes
+ * twice are stored once (sha256). A day's standard rows can always be rebuilt
+ * from here, which is what makes a booked result reproducible.
+ */
+export const rawPayloads = pgTable(
+  'raw_payloads',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id').notNull().references(() => orgs.id, { onDelete: 'cascade' }),
+    roomId: text('room_id').notNull(),
+    /** toast, square, clover, 7shifts, upload, link… */
+    source: text('source').notNull(),
+    /** What it is from that source: orders, time-entries, shifts, file… */
+    kind: text('kind').notNull(),
+    /** The business day it covers, when it covers one. */
+    day: text('day'),
+    sha256: text('sha256').notNull(),
+    contentType: text('content_type').notNull().default('application/json'),
+    /** Uncompressed size in bytes. */
+    bytes: integer('bytes').notNull(),
+    body: bytea('body').notNull(),
+    runId: uuid('run_id').references(() => ingestRuns.id, { onDelete: 'set null' }),
+    receivedAt: at('received_at').notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('raw_payloads_org_sha').on(t.orgId, t.roomId, t.source, t.kind, t.sha256), index('raw_payloads_org_day_idx').on(t.orgId, t.roomId, t.day)],
+);
+
+/**
+ * One business day of one source, as standard rows, by revision. A re-pull
+ * that reads the same is no new revision; one that differs (a late void, a
+ * tip adjusted) is revision n+1, and the earlier one stays readable, so a
+ * result can say exactly which revision of each day it was built on.
+ */
+export const stdDays = pgTable(
+  'std_days',
+  {
+    orgId: uuid('org_id').notNull().references(() => orgs.id, { onDelete: 'cascade' }),
+    roomId: text('room_id').notNull(),
+    source: text('source').notNull(),
+    day: text('day').notNull(),
+    revision: integer('revision').notNull(),
+    /** The standard reader's version (lib/data/standard.js STD_VERSION) and the POS record's (pos-1). */
+    version: text('version').notNull(),
+    /** Fingerprint of the standard rows: a re-pull with the same one is not a new revision. */
+    sha256: text('sha256').notNull(),
+    rawIds: jsonb('raw_ids').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    /** The day's totals in cents, for checks against the POS's own reports. */
+    totals: jsonb('totals').notNull(),
+    /** What this source could not say (guests, overtime…). */
+    gaps: jsonb('gaps').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    /** The day's name directory (reference → display name). Kept apart from the rows, which hold references only; never pooled or shared. */
+    people: jsonb('people').$type<Record<string, string>>(),
+    runId: uuid('run_id').references(() => ingestRuns.id, { onDelete: 'set null' }),
+    builtAt: at('built_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.orgId, t.roomId, t.source, t.day, t.revision] })],
+);
+
+const stdKey = {
+  orgId: uuid('org_id').notNull().references(() => orgs.id, { onDelete: 'cascade' }),
+  roomId: text('room_id').notNull(),
+  source: text('source').notNull(),
+  day: text('day').notNull(),
+  revision: integer('revision').notNull(),
+};
+
+/** A check (order): money in whole cents. People are references only; names live in the room's directory. */
+export const stdChecks = pgTable(
+  'std_checks',
+  {
+    ...stdKey,
+    checkId: text('check_id').notNull(),
+    openedAt: at('opened_at'),
+    closedAt: at('closed_at'),
+    paidAt: at('paid_at'),
+    channel: text('channel').notNull(),
+    diningOption: text('dining_option'),
+    /** Null when the POS gave no guest count. */
+    guests: integer('guests'),
+    netCents: integer('net_cents').notNull(),
+    taxCents: integer('tax_cents').notNull(),
+    tipsCents: integer('tips_cents').notNull(),
+    discountCents: integer('discount_cents').notNull(),
+    voidCents: integer('void_cents').notNull(),
+    compCents: integer('comp_cents').notNull(),
+    voided: boolean('voided').notNull().default(false),
+    serverRef: text('server_ref'),
+    tableRef: text('table_ref'),
+  },
+  (t) => [primaryKey({ columns: [t.orgId, t.roomId, t.source, t.day, t.revision, t.checkId] })],
+);
+
+/** A line on a check: the dish, its quantity and money; modifiers as given. */
+export const stdLines = pgTable(
+  'std_lines',
+  {
+    ...stdKey,
+    checkId: text('check_id').notNull(),
+    lineNo: integer('line_no').notNull(),
+    name: text('name').notNull(),
+    category: text('category'),
+    menuGroup: text('menu_group'),
+    qty: doublePrecision('qty').notNull(),
+    netCents: integer('net_cents').notNull(),
+    grossCents: integer('gross_cents'),
+    voided: boolean('voided').notNull().default(false),
+    orderedAt: at('ordered_at'),
+    sentAt: at('sent_at'),
+    modifiers: jsonb('modifiers'),
+  },
+  (t) => [primaryKey({ columns: [t.orgId, t.roomId, t.source, t.day, t.revision, t.checkId, t.lineNo] }), index('std_lines_name_idx').on(t.orgId, t.roomId, t.name)],
+);
+
+/** A payment on a check, with any refund. */
+export const stdPayments = pgTable(
+  'std_payments',
+  {
+    ...stdKey,
+    checkId: text('check_id').notNull(),
+    paymentId: text('payment_id').notNull(),
+    paidAt: at('paid_at'),
+    refundCents: integer('refund_cents').notNull().default(0),
+    refundedAt: at('refunded_at'),
+  },
+  (t) => [primaryKey({ columns: [t.orgId, t.roomId, t.source, t.day, t.revision, t.checkId, t.paymentId] })],
+);
+
+/** A shift: worked (a clock-in from the POS or 7shifts) or scheduled (7shifts or the schedule entered by hand). */
+export const stdShifts = pgTable(
+  'std_shifts',
+  {
+    ...stdKey,
+    /** worked | scheduled */
+    kind: text('kind').notNull(),
+    shiftNo: integer('shift_no').notNull(),
+    employeeRef: text('employee_ref'),
+    role: text('role'),
+    startAt: at('start_at'),
+    endAt: at('end_at'),
+    hours: doublePrecision('hours').notNull().default(0),
+    /** Null when the source does not split overtime from regular hours. */
+    regularHours: doublePrecision('regular_hours'),
+    overtimeHours: doublePrecision('overtime_hours'),
+    rateCents: integer('rate_cents'),
+    wageCents: integer('wage_cents'),
+  },
+  (t) => [primaryKey({ columns: [t.orgId, t.roomId, t.source, t.day, t.revision, t.kind, t.shiftNo] })],
+);
+
+/**
+ * A supplier invoice line, from the deliveries or invoices entered on the Data
+ * page (or a supplier feed later). Kept per entry, so "what did we pay for
+ * salmon each week" is one query. The same line entered twice is caught by its fingerprint.
+ */
+export const stdInvoiceLines = pgTable(
+  'std_invoice_lines',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id').notNull().references(() => orgs.id, { onDelete: 'cascade' }),
+    roomId: text('room_id').notNull(),
+    /** deliveries | invoices (period prices) | a feed name. */
+    source: text('source').notNull(),
+    /** The entry it came from; null for a feed. */
+    inputId: uuid('input_id').references(() => inputs.id, { onDelete: 'set null' }),
+    rawId: uuid('raw_id').references(() => rawPayloads.id, { onDelete: 'set null' }),
+    day: text('day'),
+    invoiceRef: text('invoice_ref'),
+    vendor: text('vendor'),
+    item: text('item').notNull(),
+    unit: text('unit'),
+    billedQty: doublePrecision('billed_qty').notNull(),
+    receivedQty: doublePrecision('received_qty'),
+    unitCents: integer('unit_cents').notNull(),
+    totalCents: integer('total_cents').notNull(),
+    fingerprint: text('fingerprint').notNull(),
+    /** False once a later entry replaced this one (an undo or a newer save). */
+    current: boolean('current').notNull().default(true),
+    createdAt: at('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('std_invoice_lines_org_item_idx').on(t.orgId, t.roomId, t.item), index('std_invoice_lines_fp_idx').on(t.orgId, t.roomId, t.fingerprint)],
+);
+
+/** An inventory count line, per entry. */
+export const stdCountLines = pgTable(
+  'std_count_lines',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id').notNull().references(() => orgs.id, { onDelete: 'cascade' }),
+    roomId: text('room_id').notNull(),
+    inputId: uuid('input_id').references(() => inputs.id, { onDelete: 'set null' }),
+    day: text('day'),
+    item: text('item').notNull(),
+    unit: text('unit'),
+    onHand: doublePrecision('on_hand').notNull(),
+    opening: doublePrecision('opening'),
+    received: doublePrecision('received'),
+    expected: doublePrecision('expected'),
+    unitCents: integer('unit_cents'),
+    current: boolean('current').notNull().default(true),
+    createdAt: at('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('std_count_lines_org_item_idx').on(t.orgId, t.roomId, t.item)],
+);
+
+export const schema = { twoFactors, passkeys, ssoProviders, orgSecurity, securityEvents, users, sessions, accounts, verifications, orgs, memberships, rooms, roomData, inputs, actions, auditLog, memberRole, windowStatus, testWindows, checkpoints, jobRuns, snapshots, taskStatus, tasks, notifications, notificationReads, outbox, invites, invoices, toastConnections, posDays, linkedSources, agentCycles, agentEvents, agentRuns, agentProposals, meetingSessions, meetingActions, serviceLive, staffConnections, ingestRuns, rawPayloads, stdDays, stdChecks, stdLines, stdPayments, stdShifts, stdInvoiceLines, stdCountLines };
