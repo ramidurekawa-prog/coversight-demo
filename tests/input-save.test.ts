@@ -122,6 +122,28 @@ describe('two managers', () => {
     const [row] = await db.select().from(inputs).where(eq(inputs.id, ok.id));
     expect(row!.replacesId).toBe(first.id);
   });
+
+  // B3.3e: a list nobody had saved has no version on the screen to send. The screen says "I saw nothing saved" instead
+  // (Menu's plate cost is always this case: the fix is offered while the room has no recipe costs of its own).
+  it('replacing a list the screen saw as empty is refused once a colleague has saved it, and goes in when it is still empty', async () => {
+    const day = (date: string, sales: number) => ({ date, sales, covers: 100, labor_hours: 40 });
+    const send = (who: ReturnType<typeof owner> | ReturnType<typeof gm>, date: string, extra: Record<string, unknown>) => commitChecked(db, who, { roomId: 'oakland', kind: 'days', rows: [day(date, 4000)], opts: { replace: true }, confirm: true, ...extra });
+    const first = await send(owner(), '2026-10-20', { expectedEmpty: true });
+    expect(first.version).toBe(1);
+    // The GM's tab still shows the list as never saved.
+    const stale = send(gm(['oakland']), '2026-10-21', { expectedEmpty: true });
+    await expect(stale).rejects.toBeInstanceOf(ConflictError);
+    await expect(stale).rejects.toMatchObject({ detail: { reason: 'stale_version', currentVersion: 1 } });
+    expect((await loadInputs(db, orgId)).inputs.oakland!.days).toMatchObject({ id: first.id, version: 1 });
+    // Undone, the list is empty again: what the GM saw is true once more, so the save goes in.
+    await undoChecked(db, owner(), first.id);
+    const ok = await send(gm(['oakland']), '2026-10-21', { expectedEmpty: true });
+    expect(ok.unchanged).toBe(false);
+    // A version, when the screen has one, is the check; rows that are added are never refused as stale.
+    await expect(send(owner(), '2026-10-22', { expectedEmpty: true, expectedVersion: ok.version })).resolves.toMatchObject({ unchanged: false });
+    await expect(commitChecked(db, owner(), body([waste('Salmon', 2)], { expectedEmpty: true }))).resolves.toMatchObject({ version: 1 });
+    await expect(commitChecked(db, gm(['oakland']), body([waste('Lettuce', 1)], { expectedEmpty: true }))).resolves.toMatchObject({ version: 2 });
+  });
 });
 
 describe('undo and reset are new revisions', () => {
