@@ -67,14 +67,16 @@ export function AccountMenu() {
       <Button size="sm" variant="ghost" icon="UserRound" onClick={() => { setOpen(!open); setMsg(null); }} aria-expanded={open} aria-haspopup="menu" aria-label="Your account" title="Your account" />
       {shared
         ? <Button size="sm" variant="secondary" icon="LogOut" onClick={() => engine.signOut()}>Sign out</Button>
-        : <Button size="sm" variant="ghost" icon="LogOut" onClick={() => engine.signOut()} aria-label="Sign out" title="Sign out" />}
+        : <span className="cv-hide-sm"><Button size="sm" variant="ghost" icon="LogOut" onClick={() => engine.signOut()} aria-label="Sign out" title="Sign out" /></span>}
       {open && (
-        <div className="cv-card" role="menu" aria-label="Your account" style={{ position: 'absolute', right: 0, top: '110%', width: 300, zIndex: 'var(--z-modal)', padding: 12, gap: 8, boxShadow: 'var(--shadow-pop)' }}>
+        <div className="cv-card" role="menu" aria-label="Your account" style={{ position: 'absolute', right: 0, top: '110%', width: 'min(300px, calc(100vw - 24px))', zIndex: 'var(--z-modal)', padding: 12, gap: 8, boxShadow: 'var(--shadow-pop)' }}>
           {shared && <span className="cv-xs cv-muted" role="note"><Icon name="Lock" size={12} /> Shared device: signs out after 30 idle minutes, and within 12 hours.</span>}
           {!anonymous && eng.viewer?.google && linked === false && (
             <Button size="sm" variant="secondary" role="menuitem" disabled={!!busy} onClick={linkGoogle}>{busy === 'google' ? 'Opening Google…' : 'Link your Google account'}</Button>
           )}
           {!anonymous && eng.viewer?.google && linked && <span className="cv-xs cv-muted"><Icon name="ShieldCheck" size={12} /> Google is linked: you can use Continue with Google.</span>}
+          {/* On a phone the top bar has no room for its own Sign out button: it is here instead. */}
+          {!shared && <span className="cv-show-sm"><Button size="sm" variant="secondary" role="menuitem" onClick={() => engine.signOut()}>Sign out</Button></span>}
           {!anonymous && <a className="btn btn-secondary btn-sm" role="menuitem" href="/security/"><Icon name="ShieldCheck" size={15} />Sign-in security</a>}
           {!anonymous && <Button size="sm" variant="secondary" role="menuitem" icon="LogOut" disabled={!!busy} onClick={everywhere}>{busy === 'all' ? 'Signing out…' : 'Sign out everywhere'}</Button>}
           {!anonymous && <span className="cv-xs cv-faint">Ends every session on every phone, tablet and computer, including this one.</span>}
