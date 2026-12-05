@@ -53,7 +53,16 @@ export async function loadSeries(db: Db, orgId: string, roomId: string, room: { 
   return fromPos?.days.length ? fromPos : room.ownBase ? seriesFromDays(room) : room.fromToast ? null : seriesFromSample(room);
 }
 
-export async function loadForecast(db: Db, v: V, room: unknown, { now = new Date(), fetchImpl = fetch, days = 14 }: { now?: Date; fetchImpl?: Fetch; days?: number } = {}) {
+export async function loadForecast(db: Db, v: V, room: unknown, opts: { now?: Date; fetchImpl?: Fetch; days?: number } = {}) {
+  return (await forecastParts(db, v, room, opts)).reply;
+}
+
+/**
+ * The forecast for one room with what it was made from: `reply` is what loadForecast answers (shaped for the
+ * viewer's role); `made`, `series`, `signals` and `prior` are the forecast as worked out and everything it read,
+ * for the nightly pass that keeps what was issued (server/forecast-issued.ts). Never sent to a browser.
+ */
+export async function forecastParts(db: Db, v: V, room: unknown, { now = new Date(), fetchImpl = fetch, days = 14 }: { now?: Date; fetchImpl?: Fetch; days?: number } = {}) {
   const p = roomId.safeParse(room);
   if (!p.success) throw new InputError('room is required');
   if (v.rooms && !v.rooms.includes(p.data)) throw new AuthError(403, 'That room is not one of yours.');
@@ -136,7 +145,7 @@ export async function loadForecast(db: Db, v: V, room: unknown, { now = new Date
       seen = JSON.parse(text);
     }
   }
-  return {
+  const reply = {
     roomId: p.data, today, tz, source, sample,
     feeds: [wx?.status ?? { key: 'weather', label: 'Weather', status: 'off', note: 'Not used for the sample group.' }, ev?.status ?? { key: 'events', label: 'Events nearby', status: 'off', note: 'Not used for the sample group.' }, rs.status, arrivalsStatus],
     prior: net.status,
@@ -145,4 +154,5 @@ export async function loadForecast(db: Db, v: V, room: unknown, { now = new Date
     intraday,
     arrivals,
   };
+  return { reply, made: f, series, signals, prior: net.prior ?? null, local };
 }

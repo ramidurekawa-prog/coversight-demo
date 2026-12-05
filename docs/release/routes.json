@@ -195,7 +195,7 @@
       "roles": "any",
       "scope": "rooms",
       "roomParam": "room",
-      "note": "Built from the dataset as the viewer's role may hold it: for a role without staff.names, no person's rows (room totals unchanged)."
+      "note": "Built from the dataset as the viewer's role may hold it: for a role without staff.names, no person's rows (room totals unchanged). `issued` is the room's live record (forecasts kept each night, scored against the days as they turned out): counts always, accuracy only from the floor of scored days up, never for a sample group. Read-only: the route never writes an issue."
     },
     {
       "route": "/api/health",

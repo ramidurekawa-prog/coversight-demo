@@ -27,6 +27,7 @@ import { runTrendsWatch } from './page/trends';
 import { runWeekDigest } from './page/week';
 import { runPortfolio } from './page/portfolio';
 import { thinkMise } from './ai/mise';
+import { keepForecasts } from './forecast-issued';
 import { isPooledKind, MODELS_KIND, runIndustry, runTraining, snapshotStore, TRAIN_BUDGET_MS } from './network-layer';
 import { runSous } from './ai/sous';
 
@@ -44,7 +45,7 @@ export const JOBS = {
   trends: { schedule: 'Daily, 2:10 am Pacific', what: 'Judges every room’s latest weeks against its control limits and tells the room about a new, unexplained signal', cron: '10 10 * * *' },
   week: { schedule: 'Mondays, 7:00 am Pacific', what: 'Sends each room of every real group its week in review (This week), once per week of data', cron: '0 15 * * 1' },
   portfolio: { schedule: 'Daily, 5:30 am Pacific', what: 'Ranks every real group’s rooms, tells each room’s people about an urgent issue once, raises it to the group if it stays open 2 days, and sends the owner a weekly summary on Mondays', cron: '30 13 * * *' },
-  mise: { schedule: 'Daily, 4:30 am Pacific, and right after new data lands (a Toast sync, a linked sheet, an entry or import, a test checkpoint)', what: 'Mise, the restaurant’s brain, re-reads every room: keeps what it now knows, tells the room what it learned from any test that closed, and with the AI engine on re-writes its read', cron: '30 12 * * *' },
+  mise: { schedule: 'Daily, 4:30 am Pacific, and right after new data lands (a Toast sync, a linked sheet, an entry or import, a test checkpoint)', what: 'Mise, the restaurant’s brain, re-reads every room: keeps what it now knows, tells the room what it learned from any test that closed, and with the AI engine on re-writes its read. The 4:30 am run also keeps each room’s forecast as issued and scores the days that are now in', cron: '30 12 * * *' },
   sous: { schedule: 'Daily, 2:50 am Pacific', what: 'Sous, the AI teammate, re-reads every room of every real group: tells its people what it noticed (once per finding per week of data) and writes the morning briefs', cron: '50 10 * * *' },
   // No cron of their own: both ride in Mise's nightly slot (docs/NETWORK_LAYER.md 7.2).
   industry: { schedule: 'Daily, with Mise at 4:30 am Pacific, before it re-reads each group', what: 'Reads public industry data for every real group (price indexes, minimum wage) from each feed that has a key, and keeps what was entered by hand. Never for a sample group', cron: null },
@@ -154,10 +155,22 @@ export async function runUnit(db: Db, job: JobName, orgId: string | null, { trig
   if (job === 'meeting') return record(db, job, id, trigger, () => runMeetingReminders(db, id, now));
   // Mise's scheduled slot also runs, per group, the industry pass first.
   if (nightly && job === 'mise') await record(db, 'industry', id, trigger, () => runIndustry(db, id, { now, ...f }));
-  const res = await record(db, job, id, trigger, () => (job === 'sync' ? syncToast(db, id, { now, ...f }) : job === 'links' ? pullLinks(db, id, f) : job === 'agents' ? runAgents(db, id, { trigger, now, ...f }) : job === 'detection' ? runDetection(db, id) : job === 'proof' ? runProofLoop(db, id, now) : job === 'billing' ? runBilling(db, id, previousPeriod(now)) : job === 'week' ? runWeekDigest(db, id, now) : job === 'trends' ? runTrendsWatch(db, id) : job === 'portfolio' ? runPortfolio(db, id, now) : job === 'sous' ? runSous(db, id, { now, ...f }) : job === 'mise' ? thinkMise(db, id, { now, ...f }) : job === 'industry' ? runIndustry(db, id, { now, ...f }) : runReverify(db, id)));
+  const res = await record(db, job, id, trigger, () => (job === 'sync' ? syncToast(db, id, { now, ...f }) : job === 'links' ? pullLinks(db, id, f) : job === 'agents' ? runAgents(db, id, { trigger, now, ...f }) : job === 'detection' ? runDetection(db, id) : job === 'proof' ? runProofLoop(db, id, now) : job === 'billing' ? runBilling(db, id, previousPeriod(now)) : job === 'week' ? runWeekDigest(db, id, now) : job === 'trends' ? runTrendsWatch(db, id) : job === 'portfolio' ? runPortfolio(db, id, now) : job === 'sous' ? runSous(db, id, { now, ...f }) : job === 'mise' ? (nightly ? miseNight(db, id, { now, ...f }) : thinkMise(db, id, { now, ...f })) : job === 'industry' ? runIndustry(db, id, { now, ...f }) : runReverify(db, id)));
   // New data has landed: Mise re-reads the group straight away instead of waiting for the night.
   if (AFTER_DATA.has(job)) await thinkMise(db, id, { now, ...f }).catch(() => null);
   return res;
+}
+
+/**
+ * Mise's scheduled slot for one group: its re-read, then Covercast's issues (server/forecast-issued.ts): last
+ * night's days scored, tonight's forecast kept. Only here: never on "Run now", never when data lands during the
+ * day, never from a page. What was kept goes in the run's detail as `forecasts`; a room that could not be kept
+ * marks the run failed (so the queue tries again and the health summary shows it), with Mise's own result intact.
+ */
+async function miseNight(db: Db, orgId: string, opts: { now: Date; fetchImpl?: typeof fetch }) {
+  const out = await thinkMise(db, orgId, opts);
+  const forecasts = await keepForecasts(db, orgId, opts).catch(() => ({ kept: false, ok: false as const, why: 'The forecasts could not be kept on this run.' }));
+  return { ...out, forecasts, ...('ok' in forecasts && forecasts.ok === false ? { ok: false } : {}) };
 }
 
 /** Jobs that are followed by nothing: they touch no outbox event, email or invoice. */

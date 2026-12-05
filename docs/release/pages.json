@@ -439,6 +439,7 @@
           "server/auth.ts",
           "server/db/client.ts",
           "server/events.ts",
+          "server/forecast-issued.ts",
           "server/forecast.ts",
           "server/http.ts",
           "server/live.ts",
@@ -699,6 +700,7 @@
           "server/auth.ts",
           "server/db/client.ts",
           "server/events.ts",
+          "server/forecast-issued.ts",
           "server/forecast.ts",
           "server/http.ts",
           "server/notify.ts",
@@ -965,6 +967,7 @@
         "server": [
           "server/actions.ts",
           "server/db/client.ts",
+          "server/forecast-issued.ts",
           "server/forecast.ts",
           "server/http.ts",
           "server/session.ts"
@@ -1317,7 +1320,8 @@
         "tests/postgres-race.test.ts",
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
-        "tests/saved-versions.test.ts"
+        "tests/saved-versions.test.ts",
+        "tests/task-history.test.ts"
       ],
       "acceptance": null
     },
@@ -1769,6 +1773,7 @@
         "server": [
           "server/actions.ts",
           "server/db/client.ts",
+          "server/forecast-issued.ts",
           "server/forecast.ts",
           "server/http.ts",
           "server/session.ts",
@@ -1981,6 +1986,7 @@
         "server": [
           "server/actions.ts",
           "server/db/client.ts",
+          "server/forecast-issued.ts",
           "server/forecast.ts",
           "server/http.ts",
           "server/session.ts",
@@ -2703,6 +2709,7 @@
           "server/actions.ts",
           "server/brain.ts",
           "server/db/client.ts",
+          "server/forecast-issued.ts",
           "server/forecast.ts",
           "server/http.ts",
           "server/network-view.ts",
@@ -3573,6 +3580,7 @@
         "server": [
           "server/actions.ts",
           "server/db/client.ts",
+          "server/forecast-issued.ts",
           "server/forecast.ts",
           "server/http.ts",
           "server/network-view.ts",
@@ -4147,6 +4155,7 @@
           "server/db/client.ts",
           "server/events.ts",
           "server/extract.ts",
+          "server/forecast-issued.ts",
           "server/forecast.ts",
           "server/http.ts",
           "server/links.ts",

@@ -2,12 +2,27 @@
 // day, written only by the nightly pass), and scored once the day is in the room's data. The live record comes from
 // those scored rows alone and is Observed; the backtest beside it is unchanged.
 import { sql } from 'drizzle-orm';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { score } from '../lib/data/forecast/engine.js';
 import { ISSUED, inputsPrint, issuedRecord, issuesOf, scoreIssue } from '../lib/data/forecast/issued.js';
 import { addDays } from '../lib/data/forecast/calendar.js';
+import { seriesFromOrders } from '../lib/data/forecast/series.js';
+import { mapToastDay } from '../lib/data/toast-api.js';
 import type { Db } from '../server/db/client';
+import { forecastIssues, jobRuns, posDays, users } from '../server/db/schema';
+import { loadForecast } from '../server/forecast';
+import { issuedFor, keepForecasts, SAID } from '../server/forecast-issued';
+import { runJob, runUnit } from '../server/jobs';
+import { createSampleOrg } from '../server/org';
+import { createOwnOrg } from '../server/team';
+import { and, asc, eq } from 'drizzle-orm';
+import { ordersFor } from './helpers/fake-toast';
+
+// The route is called as a signed-in person: the viewer is handed in here, everything behind it is the real code.
+const who: { v: unknown } = { v: null };
+vi.mock('../server/session', async (actual) => ({ ...(await actual<typeof import('../server/session')>()), viewerFor: async () => who.v }));
+import { GET } from '../app/api/forecast/route';
 import { freshDb } from './helpers/db';
 
 /** Rows of a raw query, on PGlite ({ rows }) and on postgres-js (the list itself). */
@@ -115,4 +130,188 @@ describe('an issue, its score and the live record (pure)', () => {
     expect(r.horizons[1].covers.rangeN).toBe(ISSUED.floor);
     expect(Number.isFinite(r.horizons[1].covers.mape)).toBe(true);
   });
+});
+
+const offline = (async () => { throw new Error('offline'); }) as unknown as typeof fetch;
+const TZ = 'America/Los_Angeles';
+const ordersOf = (day: string, like = day) => mapToastDay({ orders: ordersFor(like) as never[], tz: TZ }).orders;
+const putDay = (db: Db, orgId: string, roomId: string, day: string, like = day) =>
+  db.insert(posDays).values({ orgId, roomId, day, items: [], orders: ordersOf(day, like), time: [], payments: [] })
+    .onConflictDoUpdate({ target: [posDays.orgId, posDays.roomId, posDays.day], set: { orders: ordersOf(day, like) } });
+/** 4:30 am Pacific on a day: Mise's nightly slot. */
+const night = (day: string) => new Date(`${day}T12:30:00Z`);
+const R = 'harbor-grill';
+const FIRST = '2026-10-06';
+
+describe('the nightly pass keeps what Covercast issued, and scores it when the day is in', () => {
+  let db: Db;
+  let orgId: string;
+  const owner = () => ({ orgId, userId: 'u1', role: 'owner' as const, rooms: null });
+  const all = () => db.select().from(forecastIssues).where(and(eq(forecastIssues.orgId, orgId), eq(forecastIssues.roomId, R))).orderBy(asc(forecastIssues.issueDay), asc(forecastIssues.targetDay));
+  const nightly = (day: string) => runUnit(db, 'mise', orgId, { now: night(day), nightly: true, fetchImpl: offline });
+
+  beforeAll(async () => {
+    db = await freshDb();
+    await db.insert(users).values({ id: 'u1', name: 'Maria', email: 'maria@example.com' });
+    orgId = (await createOwnOrg(db, 'u1', { name: 'Harbor Hospitality', rooms: [{ name: 'Harbor Grill', seats: 90 }] }, { blank: true })).id;
+    for (let i = 0; i < 42; i++) await putDay(db, orgId, R, addDays(FIRST, i)); // through 2026-11-16
+  }, 120_000);
+
+  it('a page read keeps nothing: only the nightly pass does', async () => {
+    const r = await loadForecast(db, owner(), R, { now: night('2026-11-17'), fetchImpl: offline });
+    expect(r).toMatchObject({ source: 'toast', sample: false, today: '2026-11-17' });
+    expect(r.forecast.covers!.ready).toBe(true);
+    who.v = owner();
+    expect((await GET(new Request(`http://x/api/forecast?room=${R}`))).status).toBe(200);
+    // Run now is a person's press, not the night: it keeps nothing either.
+    await runJob(db, 'mise', { orgId, trigger: 'manual', now: night('2026-11-17'), fetchImpl: offline });
+    expect(await all()).toHaveLength(0);
+  }, 120_000);
+
+  it('the night writes one issue a forecast day, as the forecast was made, and the run says so', async () => {
+    const res = await nightly('2026-11-17');
+    expect(res.ok).toBe(true);
+    expect((res.detail as { forecasts: unknown }).forecasts).toMatchObject({ kept: true, rooms: 1, issued: 14, scored: 0, failed: 0 });
+    const rows = await all();
+    expect(rows.map((x) => x.targetDay)).toEqual(Array.from({ length: 14 }, (_, i) => addDays('2026-11-17', i)));
+    expect(rows.map((x) => x.horizon)).toEqual(Array.from({ length: 14 }, (_, i) => i + 1));
+    const f = (await loadForecast(db, owner(), R, { now: night('2026-11-17'), fetchImpl: offline })).forecast;
+    const c = f.covers!.days[0]!, n = f.sales!.days[0]!;
+    expect(rows[0]).toMatchObject({
+      issueDay: '2026-11-17', dataThrough: '2026-11-16', source: 'toast', engine: f.version, model: f.covers!.model,
+      covers: c.value, coversLow: c.low, coversHigh: c.high, net: n.value, netLow: n.low, netHigh: n.high,
+      actualCovers: null, actualNet: null, coversError: null, coversInside: null, scoredAt: null,
+    });
+    expect(rows[0]!.issuedAt.toISOString()).toBe(night('2026-11-17').toISOString());
+    expect(rows[0]!.inputsHash).toMatch(/^[0-9a-z.]+$/);
+    expect(new Set(rows.map((x) => x.inputsHash)).size).toBe(1);
+    // Recorded with Mise's run, where System and the health summary already look.
+    const [run] = await db.select().from(jobRuns).where(and(eq(jobRuns.orgId, orgId), eq(jobRuns.job, 'mise'), eq(jobRuns.trigger, 'schedule')));
+    expect((run!.detail as { forecasts: { issued: number } }).forecasts.issued).toBe(14);
+  }, 120_000);
+
+  it('a second pass the same day, even after the data changed, writes nothing and changes no issue', async () => {
+    const before = await all();
+    await putDay(db, orgId, R, '2026-11-10', '2026-11-14'); // a past day re-pulled with other orders
+    const res = await nightly('2026-11-17');
+    expect((res.detail as { forecasts: unknown }).forecasts).toMatchObject({ issued: 0, scored: 0 });
+    expect(await all()).toEqual(before);
+    await putDay(db, orgId, R, '2026-11-10');
+  }, 120_000);
+
+  it('the next night scores the day that is now in the data, and keeps that night’s own issues beside the first', async () => {
+    const first = (await all())[0]!;
+    await putDay(db, orgId, R, '2026-11-17');
+    const res = await nightly('2026-11-18');
+    expect((res.detail as { forecasts: unknown }).forecasts).toMatchObject({ issued: 14, scored: 1 });
+    const rows = await all();
+    expect(rows).toHaveLength(28);
+    const actual = seriesFromOrders([{ day: '2026-11-17', orders: ordersOf('2026-11-17') }]).days[0]!;
+    const scored = rows.find((x) => x.id === first.id)!;
+    expect(scored).toMatchObject({
+      actualCovers: actual.covers, actualNet: actual.net,
+      coversError: Math.round((first.covers! - actual.covers) * 100) / 100,
+      coversInside: actual.covers >= first.coversLow! && actual.covers <= first.coversHigh!,
+      netInside: actual.net >= first.netLow! && actual.net <= first.netHigh!,
+    });
+    expect(scored.scoredAt!.toISOString()).toBe(night('2026-11-18').toISOString());
+    // What was issued is as it was: only the score columns moved.
+    const forecastOf = ({ actualCovers, actualNet, coversError, netError, coversInside, netInside, scoredAt, ...rest }: typeof first) => rest;
+    expect(forecastOf(scored)).toEqual(forecastOf(first));
+    // The day issued twice (on the 17th two days out, on the 18th one day out) is two rows, each with its own horizon.
+    expect(rows.filter((x) => x.targetDay === '2026-11-18').map((x) => [x.issueDay, x.horizon])).toEqual([['2026-11-17', 2], ['2026-11-18', 1]]);
+    // Nothing else is scored: those days have not happened.
+    expect(rows.filter((x) => x.scoredAt).length).toBe(1);
+  }, 120_000);
+
+  it('a day corrected after it was scored is scored again on what the data now says', async () => {
+    await putDay(db, orgId, R, '2026-11-17', '2026-11-14'); // re-pulled: a Saturday’s orders
+    await putDay(db, orgId, R, '2026-11-18');
+    const res = await nightly('2026-11-19');
+    const now = seriesFromOrders([{ day: '2026-11-17', orders: ordersOf('2026-11-17', '2026-11-14') }]).days[0]!;
+    const row = (await all()).find((x) => x.targetDay === '2026-11-17')!;
+    expect(row.actualCovers).toBe(now.covers);
+    expect(row.coversError).toBe(Math.round((row.covers! - now.covers) * 100) / 100);
+    // The 17th again, and both issues for the 18th.
+    expect((res.detail as { forecasts: unknown }).forecasts).toMatchObject({ scored: 3, issued: 14 });
+  }, 120_000);
+
+  it('the route gives the live record beside the backtest: counts and no figure below the floor', async () => {
+    who.v = owner();
+    vi.useFakeTimers({ now: night('2026-11-19'), toFake: ['Date'] });
+    const body = await (await GET(new Request(`http://x/api/forecast?room=${R}`))).json();
+    vi.useRealTimers();
+    expect(body.issued).toMatchObject({ status: 'collecting', claim: null, floor: ISSUED.floor });
+    expect(body.issued.horizons[1].covers).toEqual({ n: 2, need: ISSUED.floor, enough: false });
+    expect(body.issued.say).toBe(`2 of ${ISSUED.floor} scored days so far, a day ahead. No accuracy figure until then.`);
+    expect(JSON.stringify(body.issued)).not.toMatch(/wape|mape|coverage|Observed/);
+    // The backtest is where it was, and is not the live record.
+    expect(body.forecast.accuracy.covers.days.horizons[1].covercast.wape).toBeGreaterThan(0);
+    expect(body.forecast.accuracy.covers.days).not.toHaveProperty('issued');
+  }, 120_000);
+
+  it('at the floor, the figure is the score of the kept issues and nothing else, labelled Observed', async () => {
+    // Twenty-eight issues a day ahead with their days in, written as the night writes them (a fixture: no forecast is run 28 times).
+    const made = Array.from({ length: ISSUED.floor }, (_, i) => {
+      const issue = { targetDay: addDays('2026-08-01', i), dataThrough: addDays('2026-07-31', i), horizon: 1, engine: 'covercast-1', model: 'v1', special: false, covers: 100, coversLow: 85, coversHigh: 115, coversCalibrated: true, net: 5000, netLow: 4400, netHigh: 5600, netCalibrated: true };
+      return { ...issue, orgId, roomId: 'second-room', issueDay: issue.targetDay, source: 'toast', inputsHash: 'x', scoredAt: night(addDays(issue.targetDay, 1)), ...scoreIssue(issue, { covers: 90 + (i % 7) * 5, net: 4300 + (i % 5) * 400 })! };
+    });
+    await db.insert(forecastIssues).values(made);
+    const r = await issuedFor(db, owner(), { roomId: 'second-room', today: '2026-11-19', sample: false, source: 'toast' });
+    const want = score(made.map((x) => ({ actual: x.actualCovers, f: x.covers })), (x: { f: number }) => x.f)!;
+    expect(r).toMatchObject({ status: 'ready', claim: 'Observed', say: SAID.ready, counts: { issued: ISSUED.floor, scored: ISSUED.floor, waiting: 0, ahead: 0 } });
+    expect(r.horizons![1].covers).toMatchObject({ enough: true, n: ISSUED.floor, wape: want.wape, mape: want.mape, bias: want.bias });
+    expect(r.horizons![1].covers.coverage).toBe(Math.round((made.filter((x) => x.coversInside).length / made.length) * 1000) / 10);
+    // Another room's record is not this room's, and a person without the room is given nothing of it.
+    expect((await issuedFor(db, owner(), { roomId: R, today: '2026-11-19', sample: false, source: 'toast' })).status).toBe('collecting');
+    expect(await issuedFor(db, { orgId, rooms: [R] }, { roomId: 'second-room', today: '2026-11-19', sample: false, source: 'toast' })).toMatchObject({ status: 'none', horizons: null });
+  }, 120_000);
+});
+
+describe('a sample group, the sample’s days, and a database without the table', () => {
+  let db: Db;
+  beforeAll(async () => {
+    db = await freshDb();
+    await db.insert(users).values({ id: 'u1', name: 'Maria', email: 'maria@example.com' });
+  }, 120_000);
+
+  it('a sample group never has an issue, even with Toast days stored, and is told so instead of a record', async () => {
+    const orgId = (await createSampleOrg(db, { ownerId: 'u1' })).id;
+    for (let i = 0; i < 42; i++) await putDay(db, orgId, 'walnut', addDays(FIRST, i));
+    expect(await keepForecasts(db, orgId, { now: night('2026-11-17'), fetchImpl: offline })).toEqual({ kept: false, why: SAID.sample });
+    const res = await runUnit(db, 'mise', orgId, { now: night('2026-11-17'), nightly: true, fetchImpl: offline });
+    expect(res.ok).toBe(true);
+    expect(await db.select().from(forecastIssues)).toHaveLength(0);
+    const reply = await loadForecast(db, { orgId, userId: 'u1', role: 'owner', rooms: null }, 'walnut', { now: night('2026-11-17'), fetchImpl: offline });
+    expect(reply).toMatchObject({ sample: true, source: 'toast' });
+    // Even if rows were somehow there, a sample group is never shown them.
+    const issue = { targetDay: '2026-11-01', dataThrough: '2026-10-31', horizon: 1, engine: 'covercast-1', model: 'v1', covers: 100, coversLow: 80, coversHigh: 120, net: null, netLow: null, netHigh: null };
+    await db.insert(forecastIssues).values({ ...issue, orgId, roomId: 'walnut', issueDay: '2026-11-01', source: 'toast', inputsHash: 'x', scoredAt: new Date(), ...scoreIssue(issue, { covers: 90 })! });
+    expect(await issuedFor(db, { orgId, rooms: null }, reply)).toEqual({ status: 'sample', claim: null, floor: ISSUED.floor, horizons: null, say: SAID.sample });
+    await db.delete(forecastIssues);
+  }, 120_000);
+
+  it('a real group’s room still on the sample’s days has nothing issued', async () => {
+    const org = await createOwnOrg(db, 'u1', { name: 'Pier Group', rooms: [{ name: 'Pier One', seats: 80 }] });
+    const reply = await loadForecast(db, { orgId: org.id, userId: 'u1', role: 'owner', rooms: null }, 'pier-one', { now: night('2026-11-17'), fetchImpl: offline });
+    expect(reply).toMatchObject({ sample: false, source: 'sample' });
+    expect(await keepForecasts(db, org.id, { now: night('2026-11-17'), fetchImpl: offline })).toMatchObject({ kept: true, rooms: 0, issued: 0, skipped: 1, failed: 0 });
+    expect(await db.select().from(forecastIssues)).toHaveLength(0);
+    expect(await issuedFor(db, { orgId: org.id, rooms: null }, reply)).toMatchObject({ status: 'none', claim: null, say: SAID.none });
+  }, 120_000);
+
+  it('on a database from before the migration nothing is kept, the night still runs and the route still answers', async () => {
+    const old = await freshDb();
+    await old.insert(users).values({ id: 'u1', name: 'Maria', email: 'maria@example.com' });
+    const orgId = (await createOwnOrg(old, 'u1', { name: 'Harbor Hospitality', rooms: [{ name: 'Harbor Grill', seats: 90 }] }, { blank: true })).id;
+    for (let i = 0; i < 42; i++) await putDay(old, orgId, R, addDays(FIRST, i));
+    await old.execute(sql`drop table forecast_issues`);
+    const res = await runUnit(old, 'mise', orgId, { now: night('2026-11-17'), nightly: true, fetchImpl: offline });
+    expect(res.ok).toBe(true);
+    expect((res.detail as { forecasts: unknown }).forecasts).toEqual({ kept: false, why: SAID.off });
+    who.v = { orgId, userId: 'u1', role: 'owner', rooms: null };
+    const body = await (await GET(new Request(`http://x/api/forecast?room=${R}`))).json();
+    expect(body.forecast.ready).toBe(true);
+    expect(body.issued).toEqual({ status: 'off', claim: null, floor: ISSUED.floor, horizons: null, say: SAID.off });
+  }, 120_000);
 });
