@@ -4,12 +4,15 @@
 import { and, desc, eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { deriveRoom } from '../lib/data/model.js';
+import { buildAgenda, setOutcome, startState } from '../lib/data/page/meeting.js';
+import { SEED } from '../lib/data/seed.js';
 import type { Db } from '../server/db/client';
 import { actions, auditLog, meetingActions, memberships, notifications, users } from '../server/db/schema';
 import { UNOWNED_WHY } from '../server/handover';
 import { listNotifications } from '../server/notify';
 import { createSampleOrg } from '../server/org';
-import { loadMeeting, updateAction } from '../server/page/meeting';
+import { finalizeMeeting, loadMeeting, saveMeeting, startMeeting, updateAction } from '../server/page/meeting';
 import { commitWeekPlan, weekSummary } from '../server/page/week';
 import { removeMember, updateMember } from '../server/team';
 import { freshDb } from './helpers/db';
@@ -123,5 +126,59 @@ describe('open work owned by someone who can no longer act', () => {
     const notes = (await listNotifications(db, owner())).items.filter((n) => n.kind === 'team.unowned');
     expect(notes).toHaveLength(1);
     expect(notes[0]!.title).toBe('Gina Park no longer has access, and their open actions still carry their name');
+  });
+
+  // Review of B4.4d: the hand-over clears the actions that are stored. A meeting that was live when the person was
+  // removed still held their name in its state, and finalizing it wrote the name onto an open action.
+  describe('a meeting that is live when the person loses access', () => {
+    type Item = { id: string; title: string; action?: { sourceKey: string } };
+    type St = ReturnType<typeof startState>;
+    const START = new Date('2026-10-27T17:00:00Z');
+    /** Start a meeting on Oakland, give the vendor finding to `name` and one other finding to Maria, run `during`, then finalize. */
+    async function meetWith(name: string, during: () => Promise<unknown>) {
+      const before = await loadMeeting(db, owner(), 'oakland', START);
+      const agenda = buildAgenda(deriveRoom(SEED, 'oakland'), { sample: true, now: START, actions: before.actions }) as unknown as { items: Item[] };
+      const live = (await startMeeting(db, owner(), { roomId: 'oakland', agenda, attendees: ['Maria'] }, START)).live!;
+      const give = (st: St, itemId: string, who: string) => setOutcome(st, agenda.items.find((x) => x.id === itemId)!, { status: 'accepted', action: { title: agenda.items.find((x) => x.id === itemId)!.title, owner: who, due: '2026-11-13', priority: 'normal', doneWhen: 'Confirmed in writing', approval: 'None' } }, START) as St;
+      const other = agenda.items.find((x) => x.id.startsWith('dec:') && x.id !== 'dec:vendor' && x.action)!;
+      const state = give(give(live.state as St, 'dec:vendor', name), other.id, 'Maria');
+      const saved = await saveMeeting(db, owner(), { id: live.id, version: live.version, state }, START);
+      await during();
+      await finalizeMeeting(db, owner(), { id: live.id, version: saved.version, state }, new Date(START.getTime() + 10 * 60_000));
+      const rows = await db.select().from(meetingActions).where(and(eq(meetingActions.orgId, orgId), eq(meetingActions.meetingId, live.id)));
+      return { vendor: rows.find((a) => a.sourceKey === 'finding:vendor')!, other: rows.find((a) => a.sourceKey === other.action!.sourceKey)! };
+    }
+    const notes = () => db.select().from(notifications).where(and(eq(notifications.orgId, orgId), eq(notifications.kind, 'team.unowned'), eq(notifications.roomId, 'oakland')));
+
+    it('removed while the meeting was live: the action is written with no owner and the reason, and the managers are told', async () => {
+      const { vendor, other } = await meetWith(' gina park', () => removeMember(db, owner(), 'u2'));
+      expect([vendor.status, vendor.owner, vendor.reason]).toEqual(['open', '', UNOWNED_WHY]);
+      expect((vendor.history as { event: string; detail?: string }[]).at(-1)).toMatchObject({ event: 'owner cleared: no longer has access', detail: 'gina park' });
+      expect([other.owner, other.reason]).toEqual(['Maria', null]);
+      // One notice from the removal (the stored actions and the plan), one from the meeting, in the hand-over's words.
+      const said = (await notes()).map((n) => [n.title, n.body]);
+      expect(said).toHaveLength(2);
+      expect(said).toContainEqual([expect.stringMatching(/^Gina Park no longer has access to .+: 1 action needs a new owner$/), '1 from the weekly meeting now shows no owner. Nothing else about them changed.']);
+      const logs = await db.select().from(auditLog).where(and(eq(auditLog.orgId, orgId), eq(auditLog.action, 'member.items_unowned')));
+      expect(logs.map((l) => l.detail)).toContainEqual({ userId: 'u2', rooms: { oakland: { actions: 1, plan: 0 } } });
+    });
+
+    it('losing only this room while the meeting was live does the same', async () => {
+      const { vendor } = await meetWith('Gina Park', () => updateMember(db, owner(), 'u2', { role: 'gm', rooms: ['berkeley'] }));
+      expect([vendor.owner, vendor.reason]).toEqual(['', UNOWNED_WHY]);
+    });
+
+    it('someone who still has the room keeps the action, whatever else changed for them', async () => {
+      const kept = await meetWith('Gina Park', () => updateMember(db, owner(), 'u2', { role: 'regional', rooms: ['oakland'] }));
+      expect([kept.vendor.owner, kept.vendor.reason]).toEqual(['Gina Park', null]);
+      expect(await notes()).toHaveLength(0);
+    });
+
+    it('a name someone else in the group also has is left alone, as the hand-over leaves it', async () => {
+      await db.update(users).set({ name: 'gina park' }).where(eq(users.id, 'u3'));
+      await db.insert(memberships).values({ orgId, userId: 'u3', role: 'floor', rooms: ['oakland'] });
+      const { vendor } = await meetWith('Gina Park', () => removeMember(db, owner(), 'u2'));
+      expect([vendor.owner, vendor.reason]).toEqual(['Gina Park', null]);
+    });
   });
 });

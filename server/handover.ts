@@ -11,13 +11,14 @@
 // tasks (a task belongs to the room, not to a person), and work whose owner is typed some other way (a first
 // name, "Kitchen lead"). When another member of the group has the same name it cannot tell whose the work is,
 // and leaves it.
-import { and, eq, inArray, ne, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, ne, sql } from 'drizzle-orm';
 
 import { PLAN_KEY } from '../lib/data/page/week.js';
 import { lockAction, lockMeetingActions, storedAction, writeAction } from './action-lock';
 import type { Db } from './db/client';
-import { auditLog, meetingActions, memberships, rooms, users } from './db/schema';
+import { auditLog, meetingActions, memberships, rooms, securityEvents, users } from './db/schema';
 import { notify } from './notify';
+import { allRooms } from './session';
 
 /** Shown where an action's reason is, and on the plan item (`unowned`), until a new owner is named. */
 export const UNOWNED_WHY = 'Its owner no longer has access to this room. Name a new owner.';
@@ -72,19 +73,56 @@ export async function releaseOwned(tx: Db, by: { orgId: string; userId: string |
     count(roomId).plan += hit.length;
   }
 
+  await tellUnowned(tx, by, { userId, name }, counts, now);
+  return { rooms: counts };
+}
+
+/**
+ * The one notice and log line for open work that now reads "no owner": one note per room to the people who manage
+ * the group, and one `member.items_unowned` line. Used by the hand-over above and by a meeting that is finalized
+ * with the person still named in it (server/page/meeting.ts), so both say the same thing.
+ */
+export async function tellUnowned(tx: Db, by: { orgId: string; userId: string | null }, who: { userId: string; name: string }, counts: Record<string, { actions: number; plan: number }>, now = new Date()) {
+  if (!Object.keys(counts).length) return;
+  const roomRows = await tx.select({ id: rooms.id, loc: rooms.loc }).from(rooms).where(eq(rooms.orgId, by.orgId));
   for (const [roomId, n] of Object.entries(counts)) {
     const loc = (roomRows.find((r) => r.id === roomId)?.loc ?? {}) as { name?: string; short?: string };
     const total = n.actions + n.plan;
     // `team.`: read by the roles that manage the group (server/notify.ts seesKind), who are given names.
     await notify(tx, {
       orgId: by.orgId, roomId, kind: 'team.unowned', severity: 'warn', link: n.actions ? '/meeting' : '/',
-      title: `${name} no longer has access to ${loc.name || loc.short || roomId}: ${total} ${total === 1 ? 'action needs' : 'actions need'} a new owner`,
+      title: `${who.name} no longer has access to ${loc.name || loc.short || roomId}: ${total} ${total === 1 ? 'action needs' : 'actions need'} a new owner`,
       body: `${[n.actions ? `${n.actions} from the weekly meeting` : '', n.plan ? `${n.plan} in this week’s plan` : ''].filter(Boolean).join(' and ')} now show${total === 1 ? 's' : ''} no owner. Nothing else about them changed.`,
-      dedupe: `team.unowned:${userId}:${roomId}:${now.getTime()}`,
+      dedupe: `team.unowned:${who.userId}:${roomId}:${now.getTime()}`,
     });
   }
-  if (Object.keys(counts).length) await tx.insert(auditLog).values({ orgId: by.orgId, userId: by.userId, action: 'member.items_unowned', detail: { userId, rooms: counts } });
-  return { rooms: counts };
+  await tx.insert(auditLog).values({ orgId: by.orgId, userId: by.userId, action: 'member.items_unowned', detail: { userId: who.userId, rooms: counts } });
+}
+
+/**
+ * The people who lost their access to a room since `since` and still have none, by name as an owner is typed
+ * (trimmed, lower case). For a meeting that was live when it happened: the hand-over above clears the actions that
+ * are stored, and the meeting's own state still carries the name until it is finalized. Read from what the three
+ * ways of taking access away write (`member.removed` and `member.updated` in the audit log, `scim.removed` in the
+ * security log). As in the hand-over, a name another member of the group also has is left out: it cannot be told
+ * whose the work is.
+ */
+export async function lostAccess(tx: Db, orgId: string, roomId: string, since: Date): Promise<Map<string, { userId: string; name: string }>> {
+  const out = new Map<string, { userId: string; name: string }>();
+  const logged = await tx.select({ detail: auditLog.detail }).from(auditLog).where(and(eq(auditLog.orgId, orgId), inArray(auditLog.action, ['member.removed', 'member.updated']), gte(auditLog.at, since)));
+  const provider = await tx.select({ userId: securityEvents.userId }).from(securityEvents).where(and(eq(securityEvents.orgId, orgId), eq(securityEvents.action, 'scim.removed'), gte(securityEvents.createdAt, since)));
+  const ids = [...new Set([...logged.map((l) => (l.detail as { userId?: unknown } | null)?.userId), ...provider.map((e) => e.userId)].filter((id): id is string => typeof id === 'string' && !!id))];
+  if (!ids.length) return out;
+  const members = await tx.select({ userId: memberships.userId, role: memberships.role, rooms: memberships.rooms, name: users.name }).from(memberships).innerJoin(users, eq(users.id, memberships.userId)).where(eq(memberships.orgId, orgId));
+  const people = await tx.select({ id: users.id, name: users.name, anonymous: users.isAnonymous }).from(users).where(inArray(users.id, ids));
+  for (const p of people) {
+    const m = members.find((x) => x.userId === p.id);
+    if (m && (allRooms(m.role) || !m.rooms || m.rooms.includes(roomId))) continue;
+    const name = p.anonymous ? '' : p.name.trim();
+    if (!name || members.some((x) => x.userId !== p.id && same(x.name, name.toLowerCase()))) continue;
+    out.set(name.toLowerCase(), { userId: p.id, name });
+  }
+  return out;
 }
 
 /**

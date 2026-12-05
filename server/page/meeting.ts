@@ -16,7 +16,7 @@ import { groupPeople, wordsAbout } from '../../lib/data/people.js';
 import { lockAction, lockMeetingActions, storedAction, writeAction } from '../action-lock';
 import { loadDataset } from '../dataset';
 import type { Db } from '../db/client';
-import { UNOWNED_WHY } from '../handover';
+import { lostAccess, tellUnowned, UNOWNED_WHY } from '../handover';
 import { actions, auditLog, meetingActions, meetingSessions, rooms, users } from '../db/schema';
 import { notify } from '../notify';
 import { InputError } from '../org';
@@ -476,22 +476,39 @@ export async function finalizeMeeting(db: Db, v: Who, body: { id?: unknown; vers
     // the meeting is claimed, before any action's row and before the findings key. What is read below is what a
     // hand-over (server/handover.ts) or a change from the list left, so its history line is added to, not replaced.
     await lockMeetingActions(tx as unknown as Db, v.orgId, room.id);
+    // Someone who lost this room while the meeting was live is still named in its state (the hand-over cleared what
+    // was stored then, server/handover.ts): an open action is not written with them as its owner. It is written with
+    // no owner and the hand-over's reason, who it was stays in its history, and the managers are told the same way.
+    const lost = await lostAccess(tx as unknown as Db, v.orgId, room.id, s.startedAt);
+    const cleared = new Map<string, { userId: string; name: string; n: number }>();
+    const gone = (owner: unknown, status: unknown) => {
+      const p = status === 'open' && typeof owner === 'string' ? lost.get(owner.trim().toLowerCase()) : undefined;
+      if (p) cleared.set(p.userId, { ...p, n: (cleared.get(p.userId)?.n ?? 0) + 1 });
+      return p ? { at, by: 'Coversight', event: 'owner cleared: no longer has access', detail: (owner as string).trim() } : null;
+    };
     for (const u of upserts) {
       const [cur] = await tx.select().from(meetingActions).where(and(eq(meetingActions.orgId, v.orgId), eq(meetingActions.roomId, room.id), eq(meetingActions.sourceKey, u.sourceKey), inArray(meetingActions.status, ['open', 'deferred'])));
-      const fields = { title: u.title, owner: u.owner, due: u.due, priority: u.priority, doneWhen: u.doneWhen, approval: u.approval, status: u.status, reason: u.reason ?? null, findingId: u.findingId ?? null, meetingId: s.id, updatedAt: now };
-      if (cur) await tx.update(meetingActions).set({ ...fields, history: event(cur.history, { at, by, event: cur.status === u.status ? 'updated in a meeting' : `${u.status === 'deferred' ? 'deferred' : 'reopened'} in a meeting`, detail: u.reason }) }).where(eq(meetingActions.id, cur.id));
-      else await tx.insert(meetingActions).values({ ...fields, orgId: v.orgId, roomId: room.id, sourceKey: u.sourceKey, createdBy: v.userId, history: [{ at, by, event: u.status === 'deferred' ? 'deferred in a meeting' : 'assigned in a meeting', ...(u.reason ? { detail: u.reason } : {}) }] });
+      const left = gone(u.owner, u.status);
+      const fields = { title: u.title, owner: left ? '' : u.owner, due: u.due, priority: u.priority, doneWhen: u.doneWhen, approval: u.approval, status: u.status, reason: left ? UNOWNED_WHY : u.reason ?? null, findingId: u.findingId ?? null, meetingId: s.id, updatedAt: now };
+      const said = (history: History) => (left ? event(history, left) : history);
+      if (cur) await tx.update(meetingActions).set({ ...fields, history: said(event(cur.history, { at, by, event: cur.status === u.status ? 'updated in a meeting' : `${u.status === 'deferred' ? 'deferred' : 'reopened'} in a meeting`, detail: u.reason })) }).where(eq(meetingActions.id, cur.id));
+      else await tx.insert(meetingActions).values({ ...fields, orgId: v.orgId, roomId: room.id, sourceKey: u.sourceKey, createdBy: v.userId, history: said([{ at, by, event: u.status === 'deferred' ? 'deferred in a meeting' : 'assigned in a meeting', ...(u.reason ? { detail: u.reason } : {}) }]) });
     }
     for (const u of updates) {
       const [cur] = await tx.select().from(meetingActions).where(and(eq(meetingActions.id, u.id), eq(meetingActions.orgId, v.orgId), eq(meetingActions.roomId, room.id)));
       if (!cur || cur.status !== 'open') continue;
       const closing = u.status === 'done' || u.status === 'cancelled';
+      const named = u.owner && !standIn(u.owner, cur.owner, plain);
+      // A follow-up handed on to them and left open is the same; one closed in this meeting keeps who did it.
+      const left = named && !closing ? gone(u.owner, 'open') : null;
+      const history = event(cur.history, { at, by, event: closing ? `${u.status} (confirmed in a meeting)` : 'owner or date changed in a meeting' });
       await tx.update(meetingActions).set({
-        ...(u.status ? { status: u.status } : {}), ...(u.owner && !standIn(u.owner, cur.owner, plain) ? { owner: u.owner, ...(cur.reason === UNOWNED_WHY ? { reason: null } : {}) } : {}), ...(u.due ? { due: u.due } : {}),
+        ...(u.status ? { status: u.status } : {}), ...(left ? { owner: '', reason: UNOWNED_WHY } : named ? { owner: u.owner, ...(cur.reason === UNOWNED_WHY ? { reason: null } : {}) } : {}), ...(u.due ? { due: u.due } : {}),
         ...(closing ? { closedAt: now } : {}), updatedAt: now,
-        history: event(cur.history, { at, by, event: closing ? `${u.status} (confirmed in a meeting)` : 'owner or date changed in a meeting' }),
+        history: left ? event(history, left) : history,
       }).where(eq(meetingActions.id, cur.id));
     }
+    for (const p of cleared.values()) await tellUnowned(tx as unknown as Db, { orgId: v.orgId, userId: v.userId }, p, { [room.id]: { actions: p.n, plan: 0 } }, now);
     if (Object.keys(dismiss).length) {
       // The room's set-aside findings are added to as they stand when this is written: the key's lock first
       // (server/action-lock.ts, held to the end of this transaction), then the stored value, then a row timed now.
