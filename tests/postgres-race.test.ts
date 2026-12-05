@@ -23,7 +23,8 @@ import { decide } from '../server/agents/service';
 import { countInWindow } from '../server/auth-store';
 import { loadTalkFor, runSous, talkSous } from '../server/ai/sous';
 import { draftInvoice, finalizeInvoice } from '../server/billing';
-import { actions, agentProposals, auditLog, checkpoints, events, inputHeads, inputRequests, inputs, invoices, meetingActions, memberships, notifications, posDays, schema, snapshots, tasks, testWindows, users, verifications } from '../server/db/schema';
+import { actions, agentProposals, auditLog, checkpoints, events, inputHeads, inputRequests, inputs, invoices, jobQueue, meetingActions, memberships, notifications, posDays, schema, snapshots, tasks, testWindows, users, verifications } from '../server/db/schema';
+import { drainJobs, enqueueJob, JOB_LEASE_MS, JOB_MAX_ATTEMPTS, type UnitRun } from '../server/job-queue';
 import { drainEvents, type Handler } from '../server/events';
 import { limitSaves, RATE, RateLimitError } from '../server/http';
 import { commitInput, createSampleOrg } from '../server/org';
@@ -146,6 +147,74 @@ describe.skipIf(!url)('real PostgreSQL, many connections at once', () => {
     expect(new Set(seen).size).toBe(6);
     expect(await count(events, and(eq(events.orgId, orgId), eq(events.status, 'done')))).toBe(6);
   }, 120_000);
+  // The job queue (server/job-queue.ts, B9.2). `recompute` stands for any job here: the run itself is a stand-in,
+  // so only the queue's own statements race. Fixed clocks: a lease is judged against the time a drain is given.
+  describe('the job queue', () => {
+    const t0 = new Date('2026-12-03T12:05:00Z');
+    const at = (ms: number) => new Date(t0.getTime() + ms);
+    const mine = () => db.select().from(jobQueue).where(eq(jobQueue.orgId, orgId));
+    const workers = ['w1', 'w2', 'w3', 'w4'];
+
+    it('two workers, one job: it runs once, six times over; and twelve jobs under four workers each run once', async () => {
+      for (let i = 0; i < 6; i++) {
+        const now = at(i * 2 * 3_600_000);
+        // The slot delivered to several servers at once is one row.
+        const added = await Promise.all(workers.map(() => enqueueJob(db, 'recompute', { orgId, now })));
+        expect(added.reduce((a, r) => a + r.queued, 0)).toBe(1);
+        const ran: string[] = [];
+        const run: UnitRun = async (_db, job, org) => { ran.push(`${job}:${org}`); await new Promise((r) => setTimeout(r, 30)); return { orgId: org, ok: true, detail: {} }; };
+        const out = await Promise.all(['w1', 'w2'].map((worker) => drainJobs(db, { now, worker, run })));
+        expect(ran).toEqual([`recompute:${orgId}`]);
+        expect(out.reduce((a, r) => a + r.claimed, 0)).toBe(1);
+        expect(out.reduce((a, r) => a + r.done, 0)).toBe(1);
+      }
+      expect((await mine()).map((r) => [r.status, r.attempts])).toEqual(Array.from({ length: 6 }, () => ['done', 1]));
+      const now = at(24 * 3_600_000);
+      await db.insert(jobQueue).values(Array.from({ length: 12 }, (_, i) => ({ job: 'recompute', orgId, key: `many:${orgId}:${i}`, maxAttempts: JOB_MAX_ATTEMPTS, createdAt: new Date(now.getTime() + i) })));
+      const seen: string[] = [];
+      const run: UnitRun = async (_db, _job, org) => { seen.push(randomUUID()); await new Promise((r) => setTimeout(r, 15)); return { orgId: org, ok: true, detail: {} }; };
+      const out = await Promise.all(workers.map((worker) => drainJobs(db, { now, worker, run })));
+      expect(seen).toHaveLength(12);
+      expect(out.reduce((a, r) => a + r.done, 0)).toBe(12);
+      // More than one worker took part: the rows were shared out, not queued behind one lock.
+      expect(out.filter((r) => r.claimed > 0).length).toBeGreaterThan(1);
+      expect((await mine()).every((r) => r.status === 'done' && r.attempts === 1)).toBe(true);
+    }, 120_000);
+
+    it('a lease that expires: nobody takes the job while it holds, exactly one of four takes it after, and the first worker’s late answer changes nothing', async () => {
+      await enqueueJob(db, 'recompute', { orgId, now: t0 });
+      let letGo!: () => void;
+      const stuck: UnitRun = async () => { await new Promise<void>((r) => { letGo = r; }); throw new Error('answered too late'); };
+      const first = drainJobs(db, { now: t0, worker: 'gone', run: stuck });
+      await expect.poll(async () => (await mine())[0]?.status).toBe('running');
+      const ran: string[] = [];
+      const run = (worker: string): UnitRun => async (_db, _job, org) => { ran.push(worker); await new Promise((r) => setTimeout(r, 30)); return { orgId: org, ok: true, detail: {} }; };
+      // Inside the lease: four workers at once take nothing.
+      const early = await Promise.all(workers.map((worker) => drainJobs(db, { now: at(JOB_LEASE_MS - 1000), worker, run: run(worker) })));
+      expect(early.reduce((a, r) => a + r.claimed, 0)).toBe(0);
+      expect(ran).toEqual([]);
+      // Past it: exactly one takes it.
+      const late = await Promise.all(workers.map((worker) => drainJobs(db, { now: at(JOB_LEASE_MS + 1000), worker, run: run(worker) })));
+      expect(late.reduce((a, r) => a + r.claimed, 0)).toBe(1);
+      expect(ran).toHaveLength(1);
+      letGo();
+      expect(await first).toMatchObject({ claimed: 1, done: 0, failed: 0, dead: 0 });
+      const [row] = await mine();
+      expect(row).toMatchObject({ status: 'done', attempts: 2, error: null, leaseOwner: null });
+    }, 120_000);
+
+    it('a run cut off on its last try, found by four workers at once: dead once, never run again, the owner told once', async () => {
+      await db.insert(jobQueue).values({ job: 'recompute', orgId, key: `cut:${orgId}`, status: 'running', attempts: JOB_MAX_ATTEMPTS, maxAttempts: JOB_MAX_ATTEMPTS, leaseOwner: 'gone', leaseUntil: at(JOB_LEASE_MS), createdAt: t0 });
+      let ran = 0;
+      const run: UnitRun = async (_db, _job, org) => { ran++; return { orgId: org, ok: true, detail: {} }; };
+      const out = await Promise.all(workers.map((worker) => drainJobs(db, { now: at(JOB_LEASE_MS + 1000), worker, run })));
+      expect(out.reduce((a, r) => a + r.dead, 0)).toBe(1);
+      expect(ran).toBe(0);
+      expect((await mine())[0]).toMatchObject({ status: 'dead', leaseOwner: null });
+      expect(await count(notifications, and(eq(notifications.orgId, orgId), eq(notifications.kind, 'job.dead')))).toBe(1);
+    }, 120_000);
+  });
+
   describe('money', () => {
     let real: string;
     const owner = () => ({ orgId: real, userId: people[0]!, role: 'owner' as const, rooms: null });
