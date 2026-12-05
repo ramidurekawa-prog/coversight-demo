@@ -212,6 +212,39 @@ describe('Mise, the restaurant’s brain', () => {
     expect(m.reads.consultants.labour).toBe('The one thing I have verified is four seventy-nine a week.');
   });
 
+  it('number words joined by “and”, and slang written with hyphens, are held too: “fourhundredandseventynine”, “half-a-grand” (review of B9.3e)', async () => {
+    process.env.ANTHROPIC_API_KEY = 'test-key';
+    // The run-together rule read number words only, so an "and" inside the one word made it no number again; and the
+    // slang list wanted spaces between its words, so "half-a-grand" was not on it.
+    const said = [
+      ['Oakland has fourhundredandseventynine a week in verified savings.', 'I have Fourhundredandseventynine a week verified.'],
+      ['Oakland has half-a-grand a week in verified savings.', 'I have about half-a-grand a week verified.'],
+      ['Oakland has a couple-hundred a week in verified savings.', 'I have 5-grand a year verified.'],
+    ];
+    const kept: string[] = [];
+    for (const [level, consultant] of said) {
+      await db.delete(snapshots).where(and(eq(snapshots.orgId, orgId), eq(snapshots.kind, 'mise')));
+      const { f } = fakeClaude({
+        levels: [{ id: 'location', read: level, used: ['know:location', 'know:group'] }],
+        consultants: [{ page: 'menu', read: consultant, used: ['track:menu', 'track:labour'] }],
+      });
+      const m = await loadMise(db, owner(), 'oakland', { fetchImpl: f, now: NOW });
+      if (m.reads.levels.location) kept.push(m.reads.levels.location);
+      if (m.reads.consultants.menu) kept.push(m.reads.consultants.menu);
+    }
+    expect(kept).toEqual([]);
+    // Said of the one whose record holds it, the joined word is the same number and is kept; a word that only holds
+    // "and" between other letters ("thousands", "grandstand") is not read as a number or as slang.
+    await db.delete(snapshots).where(and(eq(snapshots.orgId, orgId), eq(snapshots.kind, 'mise')));
+    const { f } = fakeClaude({
+      levels: [{ id: 'group', read: 'Your group has fourhundredandseventynine a week in verified savings.', used: ['know:group', 'know:location'] }],
+      consultants: [{ page: 'labour', read: 'No grandstand here: I have 479 a week verified.', used: ['track', 'track:labour'] }],
+    });
+    const m = await loadMise(db, owner(), 'oakland', { fetchImpl: f, now: NOW });
+    expect(m.reads.levels.group).toBe('Your group has fourhundredandseventynine a week in verified savings.');
+    expect(m.reads.consultants.labour).toBe('No grandstand here: I have 479 a week verified.');
+  }, 60_000);
+
   it('does not reuse a read kept from before the source-linked check (B8.2)', async () => {
     process.env.ANTHROPIC_API_KEY = 'test-key';
     const first = fakeClaude({ levels: [{ id: 'management', read: 'Marcus runs Oakland day to day.', used: [] }], consultants: [] });
