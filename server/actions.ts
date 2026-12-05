@@ -8,7 +8,7 @@ import { and, desc, eq, inArray, notLike, or } from 'drizzle-orm';
 import { z } from 'zod';
 
 import type { Db } from './db/client';
-import { changeAction, storedAction, writeAction } from './action-lock';
+import { changeAction, recording, storedAction, writeAction } from './action-lock';
 import { kitchenSchemas } from './page/kitchen';
 import { throughputSchemas } from './page/throughput';
 import { meetingSchemas } from './page/meeting';
@@ -386,25 +386,31 @@ export async function loadActions(db: Db, orgId: string, roomScope: string[] | n
  * from a version that is no longer the newest is refused (saveAction, founder 2026-12-04). A key the role is not
  * sent has no version either.
  */
-export async function loadSaved(db: Db, orgId: string, roomScope: string[] | null = null, userId: string | null = null, role: string | null = null) {
+export async function loadSaved(db: Db, orgId: string, roomScope: string[] | null = null, userId: string | null = null, role: string | null = null, only: { roomId: string; key: string }[] | null = null) {
+  // `only`: just these rooms' keys (what one request wrote, `handing` below); everything else about the read is the same.
+  if (only && !only.length) return { actions: {}, versions: {}, at: {} };
+  const these = only ? or(...only.map((s) => and(eq(actions.roomId, s.roomId), eq(actions.key, s.key)))) : undefined;
   // Person rows are the viewer's own only; agents and jobs (no userId) never see them.
   const own = userId ? or(notLike(actions.roomId, 'user:%'), eq(actions.roomId, `user:${userId}`)) : notLike(actions.roomId, 'user:%');
   const where = roomScope
-    ? and(eq(actions.orgId, orgId), inArray(actions.roomId, [GROUP, ...roomScope, ...(userId ? [`user:${userId}`] : [])]))
-    : and(eq(actions.orgId, orgId), own);
+    ? and(eq(actions.orgId, orgId), inArray(actions.roomId, [GROUP, ...roomScope, ...(userId ? [`user:${userId}`] : [])]), these)
+    : and(eq(actions.orgId, orgId), own, these);
   const rows = await db
-    .selectDistinctOn([actions.roomId, actions.key], { id: actions.id, roomId: actions.roomId, key: actions.key, value: actions.value })
+    .selectDistinctOn([actions.roomId, actions.key], { id: actions.id, roomId: actions.roomId, key: actions.key, value: actions.value, at: actions.at })
     .from(actions)
     .where(where)
     .orderBy(actions.roomId, actions.key, desc(actions.at), desc(actions.id));
   const out: Record<string, Record<string, unknown>> = {};
   const versions: Record<string, Record<string, string>> = {};
+  // When each version was written (the row's own time): a tab that is handed versions out of order keeps the newer one.
+  const at: Record<string, Record<string, string>> = {};
   for (const r of rows) {
     if (!(r.key in ACTION_KEYS)) continue;
     if (!sentTo(role, r.key)) continue;
     const bucket = r.roomId.startsWith('user:') ? ME : r.roomId;
     (out[bucket] ??= {})[r.key] = r.value;
     (versions[bucket] ??= {})[r.key] = r.id;
+    (at[bucket] ??= {})[r.key] = r.at.toISOString();
   }
   // The consultants' call log holds calls about one person ("Move 4 hours off Ana's week…", with its dollars):
   // a role that may not see people gets the log without them. Each call carries the answer from when it was
@@ -432,7 +438,34 @@ export async function loadSaved(db: Db, orgId: string, roomScope: string[] | nul
       out[ME]!['sous.thread'] = Object.fromEntries(Object.entries(talks).map(([roomId, e]) => [roomId, talkSeen(e, role, who(roomId))]));
     }
   }
-  return { actions: out, versions };
+  return { actions: out, versions, at };
+}
+
+export type Handed = { actions: Record<string, Record<string, unknown>>; versions: Record<string, Record<string, string>>; at: Record<string, Record<string, string>> };
+/**
+ * Run one request's work and hand back, beside its reply, the saved keys it wrote as this person reads them now
+ * (`handed`: value, version and the row's time, exactly as /api/state would give them: a key the role is not sent
+ * is not there, and a value that holds people is shaped for the role). For every route that writes saved keys as a
+ * side effect (a conversation's taps, notes and calls; a meeting's set-aside findings; Today's queue; This Week's
+ * plan; an accepted proposal; "Run now"): the tab that asked puts the versions in place (components/engine.js
+ * `take`), so its next whole save of one of those keys is not refused as stale because of its own request. What
+ * another person or a nightly job wrote reaches no tab this way, and a save from the older version is refused, as
+ * the rule says. A reply that is not a plain record is returned as it is.
+ */
+export async function handing<T>(db: Db, v: Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>, run: () => Promise<T>): Promise<T> {
+  const { out, wrote } = await recording(run);
+  const mine = wrote.filter((w) => w.orgId === v.orgId);
+  if (!mine.length || !out || typeof out !== 'object' || Array.isArray(out)) return out;
+  const handed: Handed = await loadSaved(db, v.orgId, v.rooms, v.userId, v.role, mine);
+  return Object.keys(handed.versions).length ? { ...out, handed } : out;
+}
+/** The header a reply carries when it hands versions back, so the browser reads the body for them only then (lib/client/backend.js). */
+export const HANDED_HEADER = 'x-cv-handed';
+/** `handing`, as the route's JSON reply. */
+export async function handingJson<T>(db: Db, v: Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>, run: () => Promise<T>, status: (out: T) => number = () => 200): Promise<Response> {
+  const out = await handing(db, v, run);
+  const has = !!out && typeof out === 'object' && 'handed' in out;
+  return Response.json(out, { status: status(out), ...(has ? { headers: { [HANDED_HEADER]: '1' } } : {}) });
 }
 
 type TalkEntry = { thread?: unknown; reword?: unknown; given?: string; [k: string]: unknown };

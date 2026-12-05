@@ -1,6 +1,7 @@
 // The weekly meeting for one room: the live meeting, the record and the actions
 // (GET ?room=), and every change to them (POST { op }). The room's slot goes
 // through /api/actions (`meeting.schedule`).
+import { handingJson } from '../../../../server/actions';
 import { getDb } from '../../../../server/db/client';
 import { ConflictError, discardMeeting, finalizeMeeting, loadMeeting, saveMeeting, startMeeting, updateAction } from '../../../../server/page/meeting';
 import { BODY, readJson } from '../../../../server/http';
@@ -31,7 +32,8 @@ export async function POST(req: Request) {
     const v = await saverFor(req.headers, db);
     const body = (await readJson(req, BODY.meeting)) as ({ op?: string } & Record<string, unknown>) | null;
     if (!body || typeof body.op !== 'string' || !(body.op in OPS)) return Response.json({ error: 'Unknown meeting operation.' }, { status: 400 });
-    return Response.json(await OPS[body.op as keyof typeof OPS](db, v, body as never));
+    // A finalized meeting sets findings aside: their new version goes back with the reply (server/actions.ts handing).
+    return handingJson(db, v, () => OPS[body.op as keyof typeof OPS](db, v, body as never) as Promise<object>);
   } catch (err) {
     return fail(err);
   }

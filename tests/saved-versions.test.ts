@@ -8,13 +8,18 @@
 //   - a sender with no version (a tab opened before this shipped) is taken as before, and the record says so;
 //   - a role that is not given people is never told, by a refusal, that a line held back from it was written;
 //   - the server's own line-by-line writers (addToAction, the Today page) are not whole-value saves and go on as before;
-//   - the route's 409 and what /api/state hands out.
+//   - the route's 409 and what /api/state hands out;
+//   - a key the person's own request wrote on the server (a conversation's taps, lines and calls; a meeting's
+//     set-aside findings; Today's queue) comes back with its new version in that request's reply, so the same
+//     tab's next whole save of it is stored. From the version before, the save is still refused: that is the rule.
 import { and, desc, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { SEED } from '../lib/data/seed.js';
 import { peopleOf } from '../lib/data/people.js';
-import { addToAction, loadActions, loadSaved, saveAction, STALE_SAYS } from '../server/actions';
+import { addToAction, HANDED_HEADER, handing, loadActions, loadSaved, saveAction, STALE_SAYS } from '../server/actions';
+import { deriveRoom } from '../lib/data/model.js';
+import { buildAgenda, setOutcome } from '../lib/data/page/meeting.js';
 import { getAuth, resetAuth } from '../server/auth';
 import { loadDataset } from '../server/dataset';
 import { setDb, type Db } from '../server/db/client';
@@ -237,5 +242,92 @@ describe('through the routes', () => {
     expect(res.status).toBe(200);
     const lines = await db.select().from(auditLog).where(and(eq(auditLog.orgId, me.orgId), eq(auditLog.action, 'action.plan')));
     expect(lines.filter((l) => (l.detail as Any).unversioned === true)).toHaveLength(1);
+  });
+  // Review of B9.3g: a write the person's own request made on the server left their tab on the old version, so
+  // their next whole save of the key was refused as "someone else changed this" and dropped.
+  describe('a key this person’s own request wrote on the server', () => {
+    const route = async (path: string, mod: string, body: unknown) => {
+      const { POST } = await import(mod);
+      return POST(new Request(`http://localhost${path}`, { method: 'POST', headers: new Headers([...owner, ['content-type', 'application/json']]), body: JSON.stringify(body) })) as Promise<Response>;
+    };
+    const stored = async (key: string) => (await db.select().from(actions).where(and(eq(actions.orgId, me.orgId), eq(actions.roomId, room), eq(actions.key, key))).orderBy(desc(actions.at), desc(actions.id)))[0];
+
+    it('a conversation that records a call hands back the versions of the taps, lines and calls it wrote, and a save from them is stored', async () => {
+      const before = await state();
+      const say = (body: Record<string, unknown>) => route('/api/sous/converse', '../app/api/sous/converse/route', { roomId: room, page: 'purchasing', ...body });
+      await say({ text: 'How can I save money on purchasing?' });
+      await say({ answer: 'free' });
+      await say({ text: 'they are good, I want to keep them' });
+      await say({ text: 'yes, Pacific Seafood' });
+      const res = await say({ text: 'yes, do that' });
+      expect(res.status).toBe(200);
+      const picked = await res.json() as Any;
+      expect(picked.turn.stage).toBe('plan');
+      // The reply names every room key the turn wrote, as this person reads it, with the newest row's id.
+      expect(res.headers.get(HANDED_HEADER)).toBe('1');
+      for (const key of ['brain.signals', 'sous.learn', 'sous.calls']) {
+        const row = (await stored(key))!;
+        expect(picked.handed.versions[room][key], key).toBe(row.id);
+        expect(picked.handed.actions[room][key], key).toEqual(row.value);
+        expect(picked.handed.at[room][key], key).toBe(row.at.toISOString());
+      }
+      // The tab as it was before the conversation holds an older version: refused, as for anyone's stale save.
+      const taps = picked.handed.actions[room]['brain.signals'] as Any[];
+      const tap = { id: 'pass:one', topic: 'purchasing', kind: 'other', act: 'aside', at: iso() };
+      const old = await post({ roomId: room, key: 'brain.signals', value: [tap, ...taps], expected: before.versions[room]?.['brain.signals'] ?? null });
+      expect(old.status).toBe(409);
+      // With the version the conversation's reply handed back, the tap on the Pass is stored.
+      const ok = await post({ roomId: room, key: 'brain.signals', value: [tap, ...taps], expected: picked.handed.versions[room]['brain.signals'] });
+      expect(ok.status).toBe(200);
+      expect(((await stored('brain.signals'))!.value as Any[]).map((t) => t.id)).toContain('pass:one');
+      const line = { topic: 'purchasing', id: 'pass:acted', at: iso() };
+      const learn = await post({ roomId: room, key: 'sous.learn', value: [line, ...(picked.handed.actions[room]['sous.learn'] as Any[])], expected: picked.handed.versions[room]['sous.learn'] });
+      expect(learn.status).toBe(200);
+      // A turn that writes nothing hands nothing back.
+      const idle = await say({ resume: true });
+      expect((await idle.json() as Any).handed).toBeUndefined();
+      expect(idle.headers.get(HANDED_HEADER)).toBeNull();
+    }, 120_000);
+
+    it('a finalized meeting that sets a finding aside hands back the findings’ version, and declining on Today after it is stored', async () => {
+      const meet = (body: Record<string, unknown>) => route('/api/page/meeting', '../app/api/page/meeting/route', body);
+      const first = await post({ roomId: room, key: 'findings', value: { old: '2027-06-01T00:00:00.000Z' }, expected: (await state()).versions[room]?.findings ?? null });
+      const tab = (await first.json() as Any).id as string;
+      const now = new Date();
+      const agenda = buildAgenda(deriveRoom(SEED, room), { sample: true, now }) as unknown as { items: { id: string; findingId?: string; action?: unknown }[] };
+      const item = agenda.items.find((x) => x.id.startsWith('dec:') && x.findingId)!;
+      const live = (await (await meet({ op: 'start', roomId: room, agenda, attendees: ['Person'] })).json() as Any).live;
+      const st = setOutcome(live.state, item as never, { status: 'rejected' }, now);
+      const saved = await (await meet({ op: 'save', id: live.id, version: live.version, state: st })).json() as Any;
+      const done = await meet({ op: 'finalize', id: live.id, version: saved.version, state: st });
+      expect(done.status).toBe(200);
+      const body = await done.json() as Any;
+      const row = (await stored('findings'))!;
+      expect(Object.keys(row.value as object).sort()).toEqual([item.findingId, 'old'].sort());
+      expect(row.id).not.toBe(tab);
+      expect(body.handed.versions[room].findings).toBe(row.id);
+      expect(body.handed.actions[room].findings).toEqual(row.value);
+      // Today's decline saves the whole list from what the tab holds: with the handed version it is stored.
+      const next = { ...(body.handed.actions[room].findings as object), declined: '2027-03-01T00:00:00.000Z' };
+      const save = await post({ roomId: room, key: 'findings', value: next, expected: body.handed.versions[room].findings });
+      expect(save.status).toBe(200);
+      expect((await stored('findings'))!.value).toEqual(next);
+    }, 120_000);
+
+    it('what the role is not sent is not handed back, and a write by someone else’s request reaches no reply of mine', async () => {
+      // The owner's bonus suggestion is not sent to a GM (BONUS_READERS): a GM's request that wrote it would be handed nothing for it.
+      const asGm = await handing(db, viewer('gm'), async () => { await saveAction(db, viewer('owner'), { key: 'brain.bonus', value: { pct: 1, at: iso() } }); await addToAction(db, viewer('gm'), { roomId: ROOM, key: 'sous.learn' }, (cur) => [{ topic: 'labour', id: 'x1', at: iso() }, ...((cur as Any[]) ?? [])]); return { ok: true }; }) as Any;
+      expect(asGm.handed.versions).toEqual({ [ROOM]: { 'sous.learn': (await newest(ROOM, 'sous.learn'))!.id } });
+      expect((await newest('', 'brain.bonus'))!.value).toMatchObject({ pct: 1 });
+      // Another person's write, outside this request, is in nobody's reply: the reply of a request that wrote nothing has no `handed`.
+      await addToAction(db, viewer('owner'), { roomId: ROOM, key: 'sous.learn' }, (cur) => [{ topic: 'labour', id: 'x2', at: iso() }, ...((cur as Any[]) ?? [])]);
+      expect(await handing(db, viewer('gm'), async () => ({ ok: true }))).toEqual({ ok: true });
+      // The floor manager is handed the notebook as they read it: without the note that names someone, with the newest row's id.
+      const asFloor = await handing(db, viewer('floor'), async () => { await addToAction(db, viewer('gm'), { roomId: ROOM, key: 'sous.notes' }, (cur) => [{ id: 'h1', text: `${who} is off on Mondays`, at: iso() }, ...((cur as Any[]) ?? [])]); await addToAction(db, viewer('floor'), { roomId: ROOM, key: 'sous.notes' }, (cur) => [{ id: 'h2', text: 'The walk-in door sticks', at: iso() }, ...((cur as Any[]) ?? [])]); return {}; }) as Any;
+      const seen = asFloor.handed.actions[ROOM]['sous.notes'] as Any[];
+      expect(seen.some((n) => n.id === 'h2')).toBe(true);
+      expect(seen.some((n) => n.id === 'h1')).toBe(false);
+      expect(asFloor.handed.versions[ROOM]['sous.notes']).toBe((await newest(ROOM, 'sous.notes'))!.id);
+    }, 60_000);
   });
 });

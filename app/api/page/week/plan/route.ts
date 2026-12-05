@@ -2,6 +2,7 @@
 // POST { op: 'commit', roomId, week, items: [{ id, owner, due }] } commits (or re-commits) it;
 // POST { op: 'status', roomId, week, id, status } moves one action along.
 // Both answer with { plan } as GET /api/page/week returns it.
+import { handingJson } from '../../../../../server/actions';
 import { getDb } from '../../../../../server/db/client';
 import { commitWeekPlan, updateWeekPlanItem } from '../../../../../server/page/week';
 import { readJson } from '../../../../../server/http';
@@ -15,8 +16,9 @@ export async function POST(req: Request) {
     const v = await saverFor(req.headers, db);
     const body = (await readJson(req)) as { op?: unknown; roomId?: unknown; week?: unknown; items?: unknown; id?: unknown; status?: unknown } | null;
     if (!body) return Response.json({ error: 'A JSON body is required.' }, { status: 400 });
-    if (body.op === 'commit') return Response.json(await commitWeekPlan(db, v, body));
-    if (body.op === 'status') return Response.json(await updateWeekPlanItem(db, v, body));
+    // The plan's new version goes back with the reply (server/actions.ts handing).
+    if (body.op === 'commit') return handingJson(db, v, () => commitWeekPlan(db, v, body));
+    if (body.op === 'status') return handingJson(db, v, () => updateWeekPlanItem(db, v, body));
     return Response.json({ error: "op must be 'commit' or 'status'" }, { status: 400 });
   } catch (err) {
     return errorResponse(err);

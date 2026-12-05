@@ -13,6 +13,8 @@
 // A whole value sent by a browser carries the version it read (the newest row's id) and is refused under the lock
 // when that row is no longer the newest (saveAction, founder 2026-12-04), for a room's, the group's and a person's
 // key alike; a writer that changes part of a value (the account map, a conversation's lines) takes the lock itself.
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import { and, desc, eq, sql } from 'drizzle-orm';
 
 import type { Db } from './db/client';
@@ -60,8 +62,22 @@ export async function storedAction(db: Db, orgId: string, room: string, key: str
   return row;
 }
 
+/**
+ * The keys a request wrote, while it runs inside `recording`. Every row of the table is written by writeAction
+ * below, so this is the one place that knows: a route that writes saved keys as a side effect (a conversation, a
+ * meeting, Today) hands their new versions back to the tab that asked (server/actions.ts `handing`), and that tab
+ * is never refused as stale by its own request. Outside `recording` (a nightly job, the crew) nothing is kept.
+ */
+const written = new AsyncLocalStorage<Map<string, { orgId: string; roomId: string; key: string }>>();
+export async function recording<T>(run: () => Promise<T>): Promise<{ out: T; wrote: { orgId: string; roomId: string; key: string }[] }> {
+  const slots = new Map<string, { orgId: string; roomId: string; key: string }>();
+  const out = await written.run(slots, run);
+  return { out, wrote: [...slots.values()] };
+}
+
 /** Write the key's next row, timed at the moment it is written. */
 export async function writeAction(db: Db, row: { orgId: string; roomId: string; key: string; value: unknown; summary?: string; userId: string | null }) {
+  written.getStore()?.set(JSON.stringify([row.orgId, row.roomId, row.key]), { orgId: row.orgId, roomId: row.roomId, key: row.key });
   const [out] = await db.insert(actions)
     .values({ orgId: row.orgId, roomId: row.roomId, key: row.key, value: row.value ?? null, summary: row.summary ?? '', userId: row.userId, at: sql`clock_timestamp()` })
     .returning({ id: actions.id, at: actions.at });
