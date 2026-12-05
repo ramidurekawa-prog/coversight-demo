@@ -3,6 +3,7 @@
 import * as React from 'react';
 import { Icon } from '../../kit';
 import { useEngine, useSaved } from '../../engine';
+import { ListState, SaveState, Waiting, useList } from '../states';
 import { Button } from '../../kit';
 import { CV_CLAIM, CV_D, CV_GROUP, CV_NOW, CV_ROOM, Claim, PageHead } from '../core';
 import { CONSULTANTS } from '../../../lib/ai/casebook';
@@ -92,6 +93,8 @@ function Network({ sample }) {
   const own = eng.mode === 'server' && !!eng.org && !eng.org.sample;
   const net = useNetwork(eng, CV_D.id);
   const [choice, setChoice] = useSaved('network.share', null, { group: true });
+  // Before the network read arrives, the group's choice is unknown: never shown as "does not share".
+  const known = !own || !!choice || !!net;
   const on = own ? (choice ? !!choice.on : !!net?.sharing) : false;
   const owner = eng.viewer?.role === 'owner';
   const choose = (yes) => { setChoice({ on: yes, at: new Date().toISOString() }, yes ? 'Shared what worked with restaurants like ours' : 'Stopped sharing with restaurants like ours'); forgetNetwork(); };
@@ -104,12 +107,14 @@ function Network({ sample }) {
         <div><p className={s.p}><b>Never shared</b></p><ul className={s.promises}>{NEVER_SHARED.map((x) => <li key={x}><Icon name="ShieldCheck" size={16} /><span>{x}</span></li>)}</ul></div>
       </div>
       <p className={s.small}>{own ? networkSay(net?.playbook) : sample ? 'This is sample data, so it never joins.' : 'Sharing starts once you are signed in to your own group.'} Results from other restaurants say what happened there, not what will happen here, and never count as saved. Menu and delivery prices are never pooled.</p>
-      {own && (owner ? (
+      {own && !known && <Waiting what="whether your group shares" inline />}
+      {own && known && (owner ? (
         <p className={s.small}>
           <Button variant="secondary" size="sm" icon={on ? 'CircleX' : 'Network'} onClick={() => choose(!on)}>{on ? 'Stop sharing' : 'Share what worked'}</Button>
           {' '}{on ? 'You are sharing. Stopping takes your restaurants out right away.' : 'You can stop at any time.'}
         </p>
       ) : <p className={s.small}>{on ? 'Your group shares.' : 'Your group does not share.'} Only an owner can change this.</p>)}
+      {own && <SaveState k="network.share" what="the sharing choice" group />}
     </section>
   );
 }
@@ -159,6 +164,7 @@ function CvHow() {
   const sample = eng.mode !== 'server' || !!eng.org?.sample;
   const own = eng.mode === 'server' && !!eng.org && !eng.org.sample;
   const room = CV_ROOM.short || CV_ROOM.name;
+  const tests = useList('windows');
   const book = React.useMemo(() => roomBook(CV_D, { own, windows: eng.windows, group: CV_GROUP, today: CV_NOW.iso, levels: eng.actions?.[CV_D.id]?.autonomy }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [own, eng.windows, eng.version, eng.room]);
@@ -202,7 +208,8 @@ function CvHow() {
       <section className="cv-card" aria-labelledby="how-team">
         <h3 id="how-team" className={s.h3}>The consultants Mise and Sous work with</h3>
         <p className={s.lead}>One consultant for each money lever. Each one checks what a specialist in that area would check, and learns from how its suggestions turned out at your restaurants.</p>
-        <ul className={s.team}>
+        {own && <ListState name="windows" what="each consultant’s test record" />}
+        {(!own || tests.ready) && <ul className={s.team}>
           {CONSULTANTS.map((c) => {
             const k = book.consultants.find((x) => x.page === c.page);
             const r = k?.record;
@@ -217,7 +224,7 @@ function CvHow() {
               </li>
             );
           })}
-        </ul>
+        </ul>}
         <p className={s.small}>Records are across your rooms, counted from tests, not opinions. A consultant earns more room to help only as its record grows, and you grant it in Settings.</p>
       </section>
 
@@ -231,7 +238,7 @@ function CvHow() {
           <div><h3 id="how-cc" className={s.h3}>Why we forecast with Covercast</h3>
             <p className={s.lead}>Staffing and prep are only as good as the number they start from. Covercast forecasts each day from your own history, the day of the week, the season, holidays and what you tell it, and gives a range, not just one number.</p></div>
         </div>
-        {cc === undefined ? <p className={s.small}>Checking Covercast against {room}’s past days…</p> : cc ? (
+        {cc === undefined ? <Waiting what={`Covercast’s record at ${room}`} inline /> : cc ? (
           <div className={s.acc}>
             <p className={s.accLead}>How accurate it has been at {room}: the day-before covers forecast for each of the last {cc.n} ordinary days, made without seeing the answer.</p>
             <div className={s.bars} role="img" aria-label={`Average miss: Covercast ${pct(cc.cc)}, the usual-night method ${pct(cc.usual)}`}>

@@ -16,7 +16,7 @@ import { changeAction, writeAction } from '../action-lock';
 import { loadActions, seenSaved } from '../actions';
 import { loadDataset } from '../dataset';
 import { notify } from '../notify';
-import { InputError } from '../org';
+import { ConflictError, InputError } from '../org';
 import { tasksForOutcomes } from '../outcome-task';
 import { listWindows } from '../proof';
 import { listTasks } from '../tasks';
@@ -128,14 +128,27 @@ export async function weekSummary(db: Db, v: V, roomId: unknown, now = new Date(
  * commit or a move made in the same moment by someone else is in the plan this one builds on. The week itself
  * (roomContext) is worked out before the lock is taken: it reads no part of the plan.
  */
-export async function commitWeekPlan(outer: Db, v: V & { userId: string }, body: { roomId?: unknown; week?: unknown; items?: unknown }, now = new Date()) {
+export async function commitWeekPlan(outer: Db, v: V & { userId: string }, body: { roomId?: unknown; week?: unknown; items?: unknown; basedOn?: unknown }, now = new Date()) {
   const { view, tasks, d } = await roomContext(outer, v, body.roomId, now);
   let sent: ReturnType<typeof buildCommit>;
   try { sent = buildCommit(view, body); } catch (err) { throw new InputError((err as Error).message); }
   await changeAction(outer, v.orgId, body.roomId as string, PLAN_KEY, async (db) => {
     let items = sent;
-    const prev = (await loadWeekPlan(db, v.orgId, body.roomId as string)).plan;
+    const full = await loadWeekPlan(db, v.orgId, body.roomId as string);
+    const prev = full.plan;
     const same = prev && prev.week === view.period!.start ? prev : null;
+    // The revision the person was looking at (0: none yet). Someone committed a newer one since: this commit was
+    // built on a plan that no longer stands, so it is refused rather than written over theirs (page audit #5).
+    // The plan's one stale check: here, under the key's lock, where the plan it is compared with is the one this
+    // commit would replace. The refusal is the one /api/actions gives a stale save (server/actions.ts refuseStale:
+    // 409, `stale_version`, the key, and `current`: the newest row's id and the plan as this person's role reads it);
+    // nothing is written, so the reply hands no version back. A sender that names no revision (a tab from before
+    // this, the hand-over) is not checked, as a save with no version is not.
+    if (body.basedOn !== undefined && (same?.revision ?? 0) !== body.basedOn) {
+      const [row] = await db.select({ id: actions.id }).from(actions).where(and(eq(actions.orgId, v.orgId), eq(actions.roomId, body.roomId as string), eq(actions.key, PLAN_KEY))).orderBy(desc(actions.at), desc(actions.id)).limit(1);
+      const seen = seenPlan(full, await reader(db, v, body.roomId as string, full.plan, d)).plan;
+      throw new ConflictError('Someone committed a newer plan for this week after you opened it. Nothing was saved. Reload to see their plan, then commit again.', { reason: 'stale_version', key: PLAN_KEY, current: { id: row?.id ?? null, value: seen } });
+    }
     // A commit replaces the plan. The items held back from the person committing are not theirs to replace: they stay, first.
     const r = await reader(db, v, body.roomId as string, same, d);
     const kept = r && same ? same.items.filter((i) => heldItem(i, r)) : [];

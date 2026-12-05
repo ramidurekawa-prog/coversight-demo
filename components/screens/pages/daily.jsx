@@ -10,6 +10,7 @@ import { COMPARISONS, DEFAULT_DAYPARTS, addDays, calendar, change, closeFields, 
 import { DayChart } from './daily-chart';
 import { Checks, DayItems, DayNote, DayParts, Delta, Fold, Hours, MoneyBreakdown } from './daily-day';
 import { useDailyData } from './daily-store';
+import { Failed, Waiting } from '../states';
 import { Mark, ScoreTabs, SortTh } from './portfolio.tabs';
 import { MARKS, dayBoard, dayHeadline, sortRows, tally } from '../../../lib/data/page/scoreboard';
 import pf from './portfolio.module.css';
@@ -291,6 +292,7 @@ function CvDaily() {
   const loadDay = data.loadDay;
   const own = !!view?.own;
   const lastHeld = data.provenance?.last;
+  const [dayTry, setDayTry] = React.useState(0);
   React.useEffect(() => {
     setHour(null); setChecksOpen(false);
     if (!iso || !own) { setDetail(null); return undefined; }
@@ -298,7 +300,7 @@ function CvDaily() {
     setDetail(null);
     loadDay(iso).then((d) => { if (live) setDetail(d); }).catch((e) => { if (live) setDetail({ error: e.message }); });
     return () => { live = false; };
-  }, [iso, own, loadDay, lastHeld]);
+  }, [iso, own, loadDay, lastHeld, dayTry]);
 
   const head = (q = 'What happened on this day?') => <><ScoreTabs tab="daily" /><PageHead over={`Day by day · ${CV_ROOM.name}`} q={q} /></>;
 
@@ -307,7 +309,7 @@ function CvDaily() {
       return (
         <div className="cv-page wide">
           {head()}
-          {data.status === 'error' ? <Callout tone="warn" icon="TriangleAlert"><span>Couldn’t load this room’s days: {data.error} <button className="cv-link" onClick={data.reload}>Try again</button></span></Callout> : <span className="cv-small cv-muted" role="status">Loading this room’s days…</span>}
+          {data.status === 'error' ? <Failed what="this room’s days" error={data.error} onRetry={data.reload} /> : <Waiting what="this room’s days" lines={4} />}
         </div>
       );
     }
@@ -525,14 +527,14 @@ function CvDaily() {
 
       {typedDay && <Callout icon="Info"><span>You typed this day’s totals on the Data page. The hour-by-hour view, checks and dishes for a day come from Toast, so they are not shown for it.</span></Callout>}
       <div id="daily-hours"><Hours day={day} base={base} has={has} hour={hour} onHour={own && detail?.checksKept ? (h) => { setHour(h); if (h != null) { setChecksOpen(true); setTimeout(() => document.getElementById('daily-checks')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); } } : null} /></div>
-      {own && <Checks detail={detail} hour={hour} setHour={setHour} open={checksOpen} setOpen={setChecksOpen} />}
+      {own && <Checks key={`${eng.room}:${iso}`} detail={detail} hour={hour} setHour={setHour} open={checksOpen} setOpen={setChecksOpen} onRetry={() => setDayTry((n) => n + 1)} iso={iso} />}
 
       <div className="cv-grid g2">
         <div id="daily-money"><MoneyBreakdown day={day} base={base} has={has} own={own} /></div>
         <DayParts day={day} base={base} parts={parts} setParts={(p) => setParts(p, `Day parts: ${p.map((x) => x.name).join(', ')}`)} canEdit={false} />
       </div>
       {own && <div id="daily-sold"><DayItems detail={detail} /></div>}
-      <DayNote iso={iso} note={notes[iso]} canNote={false} onNote={(d, text) => data.saveNote(d, text, eng.viewer?.name ?? '')} />
+      <DayNote key={`${eng.room}:${iso}`} iso={iso} note={notes[iso]} canNote={false} onNote={(d, text) => data.saveNote(d, text, eng.viewer?.name ?? '')} />
 
       <div className={s.sectionHead} id="daily-history"><span className="cv-h3">Over time</span><span className="cv-small cv-muted">Tap any day to open it above.</span></div>
 

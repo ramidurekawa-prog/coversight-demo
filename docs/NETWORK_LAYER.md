@@ -695,6 +695,33 @@ loses to baseline; registry keeps `REGISTRY_MAX` and params for two versions;
 version mismatch ignored; every record from synthetic data has
 `simulated: true`; determinism (same seed, same registry).
 
+### 6.5 Shadow, golden set and the honesty gate
+
+`runTraining()` in `server/network-layer.ts` works out the plain step first
+(`trainStep`, pure). When its evidence is `real` (no Simulated rows), it runs
+the gated step instead (`{ shadow: true, golden: true }`):
+
+- **Shadow** (`lib/ai/train/shadow.js`): a candidate that would be promoted
+  first runs quietly beside the model in use. It is promoted only after
+  `SHADOW_RUNS` (7) real runs with a `PROMOTE_MARGIN` win that is beyond
+  chance, and dropped after losing more than it won (or no win in 21 runs).
+  The runs mostly re-read the same held-out restaurants, so they are not
+  independent nights.
+- **Golden set** (`lib/ai/train/golden.js`): a fixed set of held-out
+  restaurants (frozen while at least `GOLDEN_MIN` = 30 remain), re-scored for
+  the candidate and the model in use on every change; worse by more than
+  `GOLDEN_TOL` (2%) keeps the model in use. Below 30 held-out restaurants it
+  does not gate.
+- **Honesty** (`lib/ai/train/honesty.js`): every record says its `evidence`
+  (`real`, `simulated`, `mixed`); `servable()` also needs `promotable()`, so a
+  model is never served on Simulated or mixed evidence, or from a shadow that
+  did not run on real restaurants. `misspecification()` flags a gain on
+  Simulated restaurants that does not hold on real ones.
+
+A Simulated pool keeps exactly today's decisions (the benchmark is unchanged).
+Covercast keeps its own per-room fixed nights and ledger in `mise.state`
+(`docs/MISE.md`); that ledger is advisory and never changes `select.js`.
+
 ---
 
 ## 7. The wiring step (`wire`)

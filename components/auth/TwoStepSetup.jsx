@@ -5,6 +5,8 @@ import * as React from 'react';
 import { authClient } from '../../lib/client/auth';
 import { Icon } from '../kit';
 import { CodeInput } from './CodeInput';
+
+const NO_LINE = 'Couldn’t reach Coversight. Check your connection and try again.';
 import s from './auth.module.css';
 
 /*
@@ -55,12 +57,12 @@ export function TwoStepSetup({ onDone, onCancel = null, onConfirm = null, idPref
     setErr(null);
     if (needPw && !password) { setErr('Enter your password.'); return; }
     setBusy(true);
-    const r = await authClient.twoFactor.enable(needPw ? { password } : {});
+    const r = await authClient.twoFactor.enable(needPw ? { password } : {}).catch(() => ({ error: { status: 0 } }));
     setBusy(false);
     if (r.error) {
       if (r.error.code === 'INVALID_PASSWORD' && !needPw) { setNeedPw(true); return; }
       if (r.error.code === 'CONFIRM_IDENTITY') { setStale(true); return; }
-      setErr(WHY[r.error.code] || r.error.message || 'That didn’t work. Try again.');
+      setErr(r.error.status === 0 ? NO_LINE : WHY[r.error.code] || r.error.message || 'That didn’t work. Try again.');
       return;
     }
     setUri(r.data.totpURI);
@@ -74,9 +76,9 @@ export function TwoStepSetup({ onDone, onCancel = null, onConfirm = null, idPref
     setErr(null);
     if (value.length !== 6) { setErr('Enter all 6 digits.'); return; }
     setBusy(true);
-    const r = await authClient.twoFactor.verifyTotp({ code: value });
+    const r = await authClient.twoFactor.verifyTotp({ code: value }).catch(() => ({ error: { status: 0 } }));
     setBusy(false);
-    if (r.error) { setCode(''); setErr(WHY[r.error.code] || 'That code didn’t match. Check the app and type the newest code.'); return; }
+    if (r.error) { setCode(''); setErr(r.error.status === 0 ? NO_LINE : WHY[r.error.code] || 'That code didn’t match. Check the app and type the newest code.'); return; }
     setStage('codes');
   };
 

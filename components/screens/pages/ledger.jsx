@@ -3,6 +3,7 @@
 import * as React from 'react';
 import { Icon, Tabs } from '../../kit';
 import { useEngine } from '../../engine';
+import { AsOf, Failed, Waiting, useList } from '../states';
 import { bookedBetween, utcDay, DEFAULT_PRICING } from '../../../lib/data/billing';
 import { useCv, cvMoney, CV_D, CV_DS, CV_GROUP, CV_ROOM, CV_LOCS, CV_PROOF, Claim, Pill, Callout, PageHead, cvScale } from '../core';
 
@@ -58,6 +59,7 @@ function LedgerReal() {
   const cv = useCv();
   const eng = useEngine();
   const [cad, setCad] = React.useState('week');
+  const tests = useList('windows');
   const scope = cv.loc;
   const ws = (eng.windows || []).filter((w) => (w.status === 'verified' || w.status === 'reversed') && (scope === 'all' || w.roomId === scope))
     .map((w) => ({ ...w, bookedCentsBeforeReversal: Math.max(0, w.lowCents ?? 0) }));
@@ -79,8 +81,14 @@ function LedgerReal() {
     year: { fig: cvMoney(span(dayN(y, 0, 1)), { cents: true }), say: `${y} to date: ${cvMoney(span(dayN(y, 0, 1)), { cents: true })}.`, math: 'Σ of every day this year a verified change held', note: 'Checked monthly against your books by your accountant.' },
   };
   const c = CAD[cad];
+  const head = <PageHead over={`Savings ledger · ${name}`} q="What has this been worth, at every zoom level?"
+    sub="Measured once, over 28 days. Everything after that is bookkeeping on that one measurement: the day is the week spread out, the month is its days added up." />;
+  // A ledger that hasn't loaded is not a $0 ledger: say which it is before drawing any total.
+  if (tests.loading && !tests.ready) return <div className="cv-page wide">{head}<Waiting what="the verified tests behind the ledger" lines={4} /></div>;
+  if (tests.failed && !tests.at) return <div className="cv-page wide">{head}<Failed what="the verified tests behind the ledger" error={tests.error} kept="No total is shown until they load, so a missing answer never reads as $0." onRetry={tests.retry} /></div>;
   return (
     <div className="cv-page wide">
+      {tests.failed && <Failed what="the latest tests" error={tests.error} kept="The totals below are from the last good load." onRetry={tests.retry} />}
       <PageHead over={`Savings ledger · ${name}`} q="What has this been worth, at every zoom level?"
         sub="Measured once, over 28 days. Everything after that is bookkeeping on that one measurement: the day is the week spread out, the month is its days added up." />
       <div className="cv-grid g-hero">
@@ -93,6 +101,7 @@ function LedgerReal() {
           <p className="cv-h4" style={{ fontWeight: 600 }}>{c.say}</p>
           <div className="cv-formula" style={{ fontSize: 'var(--text-xs)' }}>{c.math}</div>
           <span className="cv-small cv-muted">{c.note}</span>
+          <AsOf at={tests.at ?? undefined} label="Verified tests as of" />
         </section>
         <section className="cv-card">
           <span className="cv-h4">What&apos;s accruing</span>

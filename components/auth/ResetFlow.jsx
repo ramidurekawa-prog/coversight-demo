@@ -27,7 +27,7 @@ export function ResetFlow() {
     setErr(null); setStatus(null);
     if (pw.length < 15) { setErr('Use at least 15 characters. A short phrase you’ll remember works well.'); return; }
     setBusy(true);
-    const r = await authClient.resetPassword({ newPassword: pw, token });
+    const r = await authClient.resetPassword({ newPassword: pw, token }).catch(() => ({ error: { status: 0 } }));
     if (r.error) {
       setBusy(false);
       if (r.error.code === 'INVALID_TOKEN' || r.error.status === 400 && /token/i.test(r.error.message || '')) { setExpired(true); return; }

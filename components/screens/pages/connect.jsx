@@ -9,6 +9,7 @@ import { can } from '../../../lib/auth/roles.js';
 import { ToastImport } from '../toast-import';
 import { ROOM_IDS, GROUP_NAME, pilotOf, locOf, SAMPLE_CLIENT } from '../live';
 import { groupFetch } from '../../../lib/client/backend.js';
+import { Failed, Waiting, fetchJson, useLoad } from '../states';
 
 /* ================================================================ Connect Toast */
 const HOW_TO = [
@@ -89,7 +90,10 @@ function CvConnectReal() {
   const [check, setCheck] = React.useState(null);
   const [busy, setBusy] = React.useState(null);
   const [err, setErr] = React.useState(null);
-  React.useEffect(() => { fetch('/api/toast', { credentials: 'same-origin' }).then((r) => r.json()).then((j) => { setSt(j.connection); setCanStore(j.canStore); }).catch(() => setSt(null)); }, []);
+  // A connection that hasn't loaded, or failed to, is never shown as "Not connected" with a form to connect again.
+  const read = useLoad(() => fetchJson('/api/toast'), [eng.org?.id]);
+  React.useEffect(() => { if (read.data) { setSt(read.data.connection ?? null); setCanStore(read.data.canStore); } }, [read.data]);
+  const unknown = st === undefined;
   const set = (k, v) => { setForm((f) => ({ ...f, [k]: v })); setCheck(null); };
   const setR = (i, k, v) => set('restaurants', form.restaurants.map((x, j) => (j === i ? { ...x, [k]: v.trim ? v.trim() : v } : x)));
   const act = async (name, fn) => { setBusy(name); setErr(null); try { await fn(); } catch (e) { setErr(e.message); } finally { setBusy(null); } };
@@ -101,8 +105,10 @@ function CvConnectReal() {
       <section className="cv-card" aria-labelledby="toast-api">
         <div className="cv-card-head">
           <div className="cv-col" style={{ gap: 2 }}><span className="cv-h4" id="toast-api">Toast API credentials</span><span className="cv-xs cv-faint">Checked against Toast for real and stored sealed. The secret never leaves the server and is never exported.</span></div>
-          {st ? <Pill tone={st.status === 'connected' ? 'good' : 'bad'} icon={st.status === 'connected' ? 'CircleCheck' : 'CircleX'}>{st.status === 'connected' ? 'Credentials work' : 'Failing'}</Pill> : <Pill icon="CircleMinus">Not connected</Pill>}
+          {unknown ? null : st ? <Pill tone={st.status === 'connected' ? 'good' : 'bad'} icon={st.status === 'connected' ? 'CircleCheck' : 'CircleX'}>{st.status === 'connected' ? 'Credentials work' : 'Failing'}</Pill> : <Pill icon="CircleMinus">Not connected</Pill>}
         </div>
+        {unknown && (read.failed ? <Failed what="the Toast connection" error={read.error} kept="Nothing was changed. Check it again before connecting, so a working connection isn’t replaced." onRetry={read.retry} /> : <Waiting what="the Toast connection" lines={2} />)}
+        {!unknown && <>
         {!canStore && <Callout tone="warn" icon="Lock">The server has no CREDENTIALS_KEY yet, so it won&apos;t store credentials. Add a random 32+ character CREDENTIALS_KEY in Vercel first.</Callout>}
         {err && <Callout tone="bad" icon="CircleX">{err}</Callout>}
         {st ? (
@@ -153,6 +159,7 @@ function CvConnectReal() {
             </div>
           </>
         )}
+        </>}
       </section>
       <StaffConnect rooms={rooms} isOwner={isOwner} canStore={canStore} />
     </div>
@@ -176,15 +183,18 @@ function StaffConnect({ rooms, isOwner, canStore }) {
   const [roles, setRoles] = React.useState([]);
   const [busy, setBusy] = React.useState(null);
   const [err, setErr] = React.useState(null);
-  React.useEffect(() => { fetch('/api/staff', { credentials: 'same-origin' }).then((r) => r.json()).then((j) => setSt(j.connection ?? null)).catch(() => setSt(null)); }, []);
+  const read = useLoad(() => fetchJson('/api/staff'), []);
+  React.useEffect(() => { if (read.data) setSt(read.data.connection ?? null); }, [read.data]);
+  const unknown = st === undefined;
   const act = async (name, fn) => { setBusy(name); setErr(null); try { await fn(); } catch (e) { setErr(e.message); } finally { setBusy(null); } };
   const locations = Object.entries(map).filter(([, l]) => l).map(([roomId, locationId]) => ({ roomId, locationId }));
   return (
     <section className="cv-card" aria-labelledby="staff-api">
       <div className="cv-card-head">
         <div className="cv-col" style={{ gap: 2 }}><span className="cv-h4" id="staff-api">7shifts schedule</span><span className="cv-xs cv-faint">Who&apos;s on tonight, so Today can check staffing against covers. Read-only, checked against 7shifts and stored sealed. Without it, managers enter servers on by hand on Today.</span></div>
-        {st ? <Pill tone={st.status === 'connected' ? 'good' : 'bad'} icon={st.status === 'connected' ? 'CircleCheck' : 'CircleX'}>{st.status === 'connected' ? 'Connected' : 'Failing'}</Pill> : <Pill icon="CircleMinus">Not connected</Pill>}
+        {unknown ? null : st ? <Pill tone={st.status === 'connected' ? 'good' : 'bad'} icon={st.status === 'connected' ? 'CircleCheck' : 'CircleX'}>{st.status === 'connected' ? 'Connected' : 'Failing'}</Pill> : <Pill icon="CircleMinus">Not connected</Pill>}
       </div>
+      {unknown && (read.failed ? <Failed what="the 7shifts connection" error={read.error} kept="Nothing was changed. Check it again before connecting." onRetry={read.retry} /> : <Waiting what="the 7shifts connection" lines={2} />)}
       {err && <Callout tone="bad" icon="CircleX">{err}</Callout>}
       {st ? (
         <>

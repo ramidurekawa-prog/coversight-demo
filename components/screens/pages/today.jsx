@@ -15,6 +15,7 @@ import { reportTodayView } from './today.badge';
 import { useClock } from '../../clock';
 import { onOwnData } from '../../../lib/data/own';
 import { useCovercast } from '../covercast';
+import { Failed, Waiting, useList } from '../states';
 import { RefreshNote, approveStaffing, useCanApprove, useCoveredCalls, useStaffingCards, useSticky } from '../staffing';
 import { Yesterday } from './today.last';
 import { applyScenario, useLayout } from './today.layout';
@@ -166,7 +167,10 @@ function useQueue({ cards, today, own, tz }) {
     }
   };
   const refresh = () => { setRetry((n) => n + 1); if (server) void engine.hydrate(); };
-  return { view, history, run, busy, remote, offline, syncedAt, refresh, people: (server && remote?.people) || [] };
+  // Signed in, the to-do comes from the server: until its first answer it is loading, never "caught up"; if that answer failed it says so.
+  const pending = server && !remote && !offline;
+  const unread = server && !remote && !!offline;
+  return { view, history, run, busy, remote, offline, syncedAt, refresh, pending, unread, people: (server && remote?.people) || [] };
 }
 
 const clock = (at, tz) => new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: tz });
@@ -279,7 +283,8 @@ function CvToday() {
   const sc = applyScenario(scenario, CV_D, liveCards);
   const d = sc.d;
   const cards = sc.cards;
-  const { view, history, run, busy, remote, offline, syncedAt, refresh, people } = useQueue({ cards, today, own, tz });
+  const { view, history, run, busy, remote, offline, syncedAt, refresh, pending, unread, people } = useQueue({ cards, today, own, tz });
+  const taskList = useList('tasks');
   const canApprove = useCanApprove();
   const covered = useCoveredCalls();
   const meId = eng.viewer?.userId ? `user:${eng.viewer.userId}` : null;
@@ -447,8 +452,12 @@ function CvToday() {
       {receipt && <Receipt key={receipt.at} r={receipt} onClose={() => setReceipt(null)} onUndo={receipt.undo ? () => undo(receipt.undo) : undefined} />}
 
       {/* Today reads as three numbered parts: 1 what you do, 2 how it's going, 3 what Coversight is handling. */}
-      <Part n={1} title="Your to-do" count={todoCount || null} sub={todoCount ? 'Start at the top. Each one is a tap or two.' : CV_D.room?.blank ? 'Your to-do list starts once your numbers are in.' : 'Nothing needs you right now.'}>
-        {lead ? (
+      <Part n={1} title="Your to-do" count={todoCount || null} sub={todoCount ? 'Start at the top. Each one is a tap or two.' : pending || unread ? undefined : CV_D.room?.blank ? 'Your to-do list starts once your numbers are in.' : 'Nothing needs you right now.'}>
+        {pending || (taskList.loading && !lead) ? (
+          <Waiting what="your to-do" lines={2} />
+        ) : unread && !lead ? (
+          <Failed what="your to-do" error="The list didn’t arrive, so this is not a clear day" onRetry={refresh} />
+        ) : lead ? (
           <ActionCard n={1} q={lead} cards={cards} frame={leadFrame} trust={leadTrust} busy={busy === lead.id}
             label={leadTrust?.delayed && lead.approval ? 'Check who’s on, then decide' : actLabel(lead, null)}
             due={dueFor(lead, leadTrust)} onPrimary={primaryOf(lead)} onDetails={() => setReview(lead.id)} />

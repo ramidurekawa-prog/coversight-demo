@@ -4,7 +4,8 @@ import * as React from 'react';
 
 import { Icon, RowMark } from '../../kit';
 import { useCv, cvMoney, CV_GROUP, CV_NOW, Claim, Pill, PageHead } from '../core';
-import { useEngine } from '../../engine';
+import { Failed } from '../states';
+import { engine, useEngine } from '../../engine';
 import { COMPARISONS, dayLabel, HANDLED_KEY, PERIODS, portfolioView } from '../../../lib/data/page/portfolio';
 import { MarginLines, RoomBars, roomColor, Spark } from './portfolio-charts';
 import { Mark, ScoreTabs, SortTh } from './portfolio.tabs';
@@ -134,6 +135,11 @@ function CvPortfolio() {
         </span>
       </div>
 
+      {/* A location whose data couldn't be read is named, so the totals below are never taken for the whole group's. */}
+      {(CV_GROUP.failed || []).length > 0 && (
+        <Failed what={`${CV_GROUP.failed.map((f) => f.name).join(' and ')}’s data`} kept={`The totals below cover ${n} of ${n + CV_GROUP.failed.length} locations, so they are not the group’s total.`} onRetry={() => engine.hydrate()} />
+      )}
+
       {/* ---- Every restaurant */}
       <section className="cv-col" style={{ gap: 10 }} aria-labelledby="pf-rooms">
         <div className={s.sectionHead}>
@@ -157,7 +163,7 @@ function CvPortfolio() {
                     <span className={s.locFig}>
                       <span className={s.big2}>{m.contribution.value == null ? '—' : cvMoney(Math.round(m.contribution.value))}</span>
                       <Delta c={m.change} />
-                      <span className={s.tileSub}>{m.contribution.value == null ? (r.state === 'sample' ? 'Sample numbers' : r.state === 'offline' ? `No data for ${r.dataAge} days` : 'Incomplete data') : <>kept after food & labor · {pct(m.revenue.value ? m.contribution.value / m.revenue.value : null)} margin</>}</span>
+                      <span className={s.tileSub}>{m.contribution.value == null ? (r.state === 'sample' ? 'Sample numbers' : r.state === 'offline' ? `No data for ${r.dataAge} days` : r.state === 'nodata' ? 'Waiting for its first data, not a zero' : 'Incomplete data') : <>kept after food & labor · {pct(m.revenue.value ? m.contribution.value / m.revenue.value : null)} margin</>}</span>
                     </span>
                     <span className={s.locSpark}><Spark values={m.series.map((p) => p?.contribution ?? null)} color={roomColor(order.indexOf(r.id))} label={`${r.short} contribution, last 12 weeks`} /></span>
                     <span className={s.locGo}>Its days<Icon name="ArrowRight" size={14} /></span>

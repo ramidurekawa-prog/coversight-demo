@@ -81,6 +81,43 @@ describe('a decision saved from the screen', () => {
     expect(engine.get().notice).toBe(null);
   });
 
+  // B9.3j: main's SaveState (components/screens/states.jsx, useSaveState) is the one way a page says a save was refused.
+  it('a refused save is kept for the page to say (saveErrors, 409, their value showing) and is never sent again over theirs', async () => {
+    routes['/api/actions'] = () => stale('plan', 'v9', { hours: 4 });
+    engine.act('plan', { hours: 2 }, { room: 'oakland', summary: 'Plan hours' });
+    expect(engine.get().inflight['oakland/plan']).toBe(true);
+    await wait(450);
+    expect(engine.get().inflight['oakland/plan']).toBeUndefined();
+    expect(engine.get().saveErrors['oakland/plan']).toMatchObject({ key: 'plan', room: 'oakland', status: 409, theirs: true, value: { hours: 2 } });
+    // Try again is not on offer for it, and a caller that asks anyway sends nothing: their value stands.
+    expect(engine.retrySave('oakland/plan')).toBe(false);
+    await wait(450);
+    expect(sent).toHaveLength(1);
+    expect(engine.saved('plan', 'oakland')).toEqual({ hours: 4 });
+    // The person's next change, made on their value, is stored and the page stops saying it.
+    routes['/api/actions'] = () => reply({ id: 'v10', at: 'x', value: { hours: 5 } });
+    engine.act('plan', { hours: 5 }, { room: 'oakland' });
+    await wait(450);
+    expect(sent[1]).toMatchObject({ value: { hours: 5 }, expected: 'v9' });
+    expect(engine.get().saveErrors['oakland/plan']).toBeUndefined();
+    // A save the screen made by itself, refused: nothing for a page to say either.
+    routes['/api/actions'] = () => stale('staffing.seen', 's2', {});
+    engine.act('staffing.seen', { a: 1 }, { room: 'oakland', quiet: true });
+    await wait(450);
+    expect(engine.get().saveErrors['oakland/staffing.seen']).toBeUndefined();
+    // Any other failure keeps the change for Try again, as before, and it goes with the version now held.
+    routes['/api/actions'] = () => reply({ error: 'No connection.' }, 503);
+    engine.act('plan', { hours: 6 }, { room: 'oakland', summary: 'Plan hours' });
+    await wait(450);
+    expect(engine.get().saveErrors['oakland/plan']).toMatchObject({ status: 503, theirs: false });
+    expect(engine.saved('plan', 'oakland')).toEqual({ hours: 5 });
+    routes['/api/actions'] = () => reply({ id: 'v11', at: 'x', value: { hours: 6 } });
+    expect(engine.retrySave('oakland/plan')).not.toBe(false);
+    await wait(450);
+    expect(sent.at(-1)).toMatchObject({ value: { hours: 6 }, expected: 'v10' });
+    expect(engine.get().saveErrors['oakland/plan']).toBeUndefined();
+  });
+
   it('a save the screen made by itself (quiet) takes the stored value without a message', async () => {
     routes['/api/actions'] = () => stale('staffing.seen', 's2', { 'staff:2026-12-05:dinner': { title: 'Add a server', version: '1', at: '2026-12-05T10:00:00.000Z' } });
     engine.act('staffing.seen', {}, { room: 'oakland', quiet: true });
@@ -341,5 +378,15 @@ describe('a key this tab’s own request wrote on the server', () => {
     engine.act('plan', { hours: 2 }, { room: 'oakland', add: [{ x: 1 }] });
     await wait(450);
     expect(sent[2]).toMatchObject({ key: 'plan', value: { hours: 2 }, expected: 'v1' });
+  });
+});
+
+describe('a tap from any screen', () => {
+  it('is never built with addSignal in a screen file: screens send taps as lines (review of the merge with PR 130)', async () => {
+    const { readdirSync, readFileSync, statSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const walk = (dir) => readdirSync(dir).flatMap((f) => { const p = join(dir, f); return statSync(p).isDirectory() ? walk(p) : /\.jsx?$/.test(f) ? [p] : []; });
+    const whole = walk(join(process.cwd(), 'components')).filter((p) => /\baddSignal\(/.test(readFileSync(p, 'utf8')));
+    expect(whole).toEqual([]);
   });
 });

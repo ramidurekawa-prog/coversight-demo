@@ -295,6 +295,7 @@ describe('a page’s own agent', () => {
 });
 
 describe('the nightly watch', () => {
+  // Three nightly runs over every room: about 35 s alone, over 60 s on a loaded check runner (it timed out at 64 s on GitHub), so the limit is time, not behaviour.
   it('tells each room what Sous noticed once per week of data, for real groups only', async () => {
     expect(await runJob(db, 'sous', { now: NOW })).toEqual([]);
     await db.update(orgs).set({ sample: false }).where(eq(orgs.id, orgId));
@@ -310,7 +311,7 @@ describe('the nightly watch', () => {
     for (const n of notes) { expect(n.title).toMatch(/^Sous noticed: /); expect(n.link).toMatch(/^\/[a-z]+$/); }
     await runJob(db, 'sous', { now: NOW });
     expect((await db.select().from(notifications).where(eq(notifications.orgId, orgId))).filter((n) => n.kind === 'sous.noticed')).toHaveLength(notes.length);
-  }, 60_000);
+  }, 150_000);
 
   it('writes the morning briefs ahead of time when the engine is on', async () => {
     process.env.ANTHROPIC_API_KEY = 'sk-test-key';

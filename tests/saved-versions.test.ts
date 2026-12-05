@@ -293,8 +293,30 @@ describe('through the routes', () => {
       expect(await (await post({ roomId: room, key: 'sous.notes', add: [{ text: 'The fish truck comes on Tuesdays' }] })).json()).toMatchObject({ id: note.id, unchanged: true });
     }, 60_000);
 
+    // B9.3j: main's second-choice log ('brain.explore') is written from the Pass on a tap and when a lead is first shown.
+    // Saved whole it had the false conflict B9.3h fixed for the taps, so it is a line list too.
+    it('a second choice offered or answered is a line: two screens that read the same log both land, the same offer lands once', async () => {
+      const line = (act: string, alt = 'do:b') => ({ id: 'do:a', alt, day: '2026-12-05', act, now: Date.now() });
+      const a = await post({ roomId: room, key: 'brain.explore', add: [line('offered')], summary: '' });
+      expect(a.status).toBe(200);
+      // A second tab that still shows the empty log: no version sent, not refused, added to what is stored.
+      const b = await (await post({ roomId: room, key: 'brain.explore', add: [line('taken'), line('offered')], summary: '' })).json() as Any;
+      expect((b.value as Any[]).map((e) => e.act)).toEqual(['taken', 'offered']);
+      const rows = (await storedRows('brain.explore')).length;
+      const again = await (await post({ roomId: room, key: 'brain.explore', add: [line('offered')] })).json() as Any;
+      expect(again).toMatchObject({ unchanged: true, id: b.id });
+      expect(await storedRows('brain.explore')).toHaveLength(rows);
+      // A line the log does not take (an act it does not know) adds nothing; ids and a day only are stored.
+      expect((await (await post({ roomId: room, key: 'brain.explore', add: [{ ...line('offered'), act: 'approved' }] })).json() as Any).unchanged).toBe(true);
+      expect(Object.keys(((await storedRows('brain.explore'))[0]!.value as Any[])[0]).sort()).toEqual(['act', 'alt', 'at', 'day', 'id']);
+      // Shown or answered with no summary: kept in the log, no line on the record.
+      expect(await db.select().from(auditLog).where(and(eq(auditLog.orgId, me.orgId), eq(auditLog.action, 'action.brain.explore')))).toHaveLength(0);
+      // Forgetting or replacing the log is still a whole save with its version: a stale one is refused.
+      expect((await post({ roomId: room, key: 'brain.explore', value: [], expected: a.status === 200 ? ((await a.json()) as Any).id : null })).status).toBe(409);
+    }, 60_000);
+
     it('every rule of a save still holds: the key, the lines, the schema and who may write', async () => {
-      // Only the three lists a screen adds a line to; anything else is sent whole, with its version.
+      // Only the lists a screen adds a line to (lib/ai/lines.js LINE_KEYS); anything else is sent whole, with its version.
       expect((await post({ roomId: room, key: 'findings', add: [{ x: 1 }] })).status).toBe(400);
       expect((await post({ roomId: room, key: 'sous.calls', add: [{ id: 'c', topic: 'menu', title: 'x', at: iso() }] })).status).toBe(400);
       expect((await post({ roomId: room, key: 'sous.learn', add: [] })).status).toBe(400);

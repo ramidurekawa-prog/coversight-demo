@@ -140,3 +140,17 @@ button.cv-money { min-height: 24px; }
 .cv-bullet.ok { color: var(--success-600); }
 .cv-bullet.warn { color: var(--warning-600); }
 .cv-bullet.no { color: var(--error-600); }
+
+/* ---- Page states: loading, failed, on hold (components/screens/states.jsx) ---- */
+/* One shape each, on every page. Failed and on hold are amber, never red: a read that failed is not a problem
+   in the restaurant. Loading says what is loading, so it never reads as an empty list or $0. */
+.cv-wait { display: grid; gap: 10px; padding: 20px 24px; border: 1px solid var(--border); border-radius: var(--r-box); background: var(--surface); }
+.cv-wait-say, .cv-wait-inline { font-size: var(--text-sm); color: var(--fg-2); }
+.cv-empty-state { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; }
+.cv-failed { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 12px 16px; border: 1px solid color-mix(in srgb, var(--warning-600) 40%, transparent); border-radius: var(--r-box); background: var(--warning-50); color: var(--fg-1); font-size: var(--text-sm); line-height: 1.5; }
+.cv-failed-say { flex: 1 1 280px; }
+.cv-held { margin: 0; padding: 10px 14px; border: 1px solid color-mix(in srgb, var(--warning-600) 40%, transparent); border-radius: var(--r-ctl); background: var(--warning-50); color: var(--fg-1); font-size: var(--text-sm); line-height: 1.5; }
+.cv-asof { font-size: var(--text-sm); color: var(--fg-3); }
+.cv-guardnotes { display: grid; gap: 8px; max-width: 1200px; margin: 12px auto 0; padding: 0 32px; width: 100%; }
+.cv-guardnotes:empty { display: none; }
+@media (max-width: 720px) { .cv-guardnotes { padding: 0 16px; } }

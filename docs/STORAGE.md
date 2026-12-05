@@ -80,6 +80,13 @@ that does reads them from here.
   lane, runs that refused something (reasons only), and sources more than two
   days behind.
 
+**The brain reads them too.** `server/brain-detail.ts` reads the same rows
+(latest revision, the group's own) for Mise's nightly pass and Sous's facts:
+lunch and dinner read apart, the forecast scored by service, staffing priced by
+the hour, approved staffing changes checked against the clock-ins and days the
+rows question. Evidence and checks only, never a page figure; never a sample
+group (docs/BRAIN.md, "The detailed rows").
+
 These are what make the next steps possible: supplier creep caught from the
 invoices themselves, labor plans checked against what happened, a figure that
 moved explained by the correction behind it, and a longer, clean history for

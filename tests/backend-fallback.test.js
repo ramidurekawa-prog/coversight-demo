@@ -109,7 +109,7 @@ describe('decisions held while the last refresh failed (B3.5c)', () => {
   const engineSrc = readFileSync(new URL('../components/engine.js', import.meta.url), 'utf8');
 
   it('holds approvals and rule changes, and words each refusal for what was tried', () => {
-    expect(Object.keys(HELD_WHEN_STALE).sort()).toEqual(['approvals', 'autonomy', 'billing', 'fences', 'pricing']);
+    expect(Object.keys(HELD_WHEN_STALE).sort()).toEqual(['approvals', 'autonomy', 'billing', 'brain.switchback', 'fences', 'kitchen.trials', 'labour.moves', 'meeting', 'menu.deals', 'menu.rollout', 'plan', 'pricing', 'receiving.credits', 'staffing.adjust']);
     const refresh = { failedAt: Date.now(), syncedAt: null };
     for (const key of ['approvals', 'billing']) expect(staleRefusal(refresh, heldWhenStale(key)), key).toMatch(/Nothing was approved/);
     for (const key of ['autonomy', 'pricing', 'fences']) expect(staleRefusal(refresh, heldWhenStale(key)), key).toMatch(/Nothing was saved/);

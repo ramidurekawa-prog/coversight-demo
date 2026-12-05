@@ -33,7 +33,7 @@ const OLD_KEYS = ['coversight-demo:v1'];
 const SETTLED_KEYS = ['sous.notes'];
 /** What a person is told when a saved list they changed was changed by someone else first (the server's 409, server/actions.ts STALE_SAYS). */
 export const STALE_NOTICE = 'Someone else changed this while you had it open, so your change was not saved. Their version is showing now: check it, then make your change again.';
-const INITIAL = { mode: 'pending', base: SEED, org: null, viewer: null, room: 'oakland', inputs: {}, log: [], actions: {}, versions: null, tasks: [], windows: [], notes: { items: [], unread: 0 }, version: 0, notice: null, saving: false };
+const INITIAL = { mode: 'pending', base: SEED, org: null, viewer: null, room: 'oakland', inputs: {}, log: [], actions: {}, versions: null, tasks: [], windows: [], notes: { items: [], unread: 0 }, version: 0, notice: null, saving: false, lists: { tasks: 'idle', windows: 'idle' }, listErrors: {}, saveErrors: {}, inflight: {} };
 let state = INITIAL;
 const subs = new Set();
 const pending = new Map();
@@ -42,6 +42,13 @@ let notesTimer = null;
 showsGroup(() => (state.mode === 'server' ? state.org?.id ?? null : null));
 
 function emit() { subs.forEach((f) => f()); }
+const without = (o, k) => { if (!o || !(k in o)) return o || {}; const { [k]: _gone, ...rest } = o; return rest; };
+function listState(name, st, error) {
+  // A list already on screen being fetched again is 'refreshing': it keeps showing, it does not flash back to loading.
+  if (st === 'loading' && (state.lists[name] === 'ready' || state.lists[name] === 'refreshing')) st = 'refreshing';
+  state = { ...state, lists: { ...state.lists, [name]: st }, listErrors: st === 'error' ? { ...state.listErrors, [name]: error || 'No connection' } : without(state.listErrors, name), ...(st === 'ready' ? { listAt: { ...(state.listAt || {}), [name]: Date.now() } } : {}) };
+  emit();
+}
 function persist() {
   try {
     const saved = state.mode === 'server' ? { room: state.room } : { room: state.room, inputs: state.inputs, log: state.log, actions: state.actions, tasks: state.tasks };
@@ -217,7 +224,7 @@ function hydrateLocal() {
   let saved = savedRoom();
   try { OLD_KEYS.forEach((k) => window.localStorage.removeItem(k)); } catch { /* ignore */ }
   saved = saved ? sanitizeSaved(saved, SEED) : null;
-  state = { ...state, mode: 'local', base: SEED, ...(saved || {}) };
+  state = { ...state, mode: 'local', base: SEED, ...(saved || {}), lists: { tasks: 'ready', windows: 'ready' }, listErrors: {} };
   reload();
 }
 
@@ -293,7 +300,7 @@ export const engine = {
     for (const n of newer) state = { ...state, ...withSaved(n.room, n.key, n.value, n.version) };
     for (const w of waiting) state = { ...state, ...withSaved(w.room, w.key, w.value, w.version) };
     reload();
-    api('/api/tasks').then((b) => { state = { ...state, tasks: b.tasks || [] }; emit(); }).catch(() => { /* tasks load best-effort */ });
+    void engine.refreshTasks();
     engine.refreshNotes();
     engine.refreshWindows();
     /* Another tab moved this browser to another group or person (it stamps storage when it loads): reload now, before any button here is pressed. */
@@ -404,6 +411,7 @@ export const engine = {
     // The kind of place changes what the room is read as (which levers lead, which calls it gets): re-derive.
     if (key === 'brain.format') reload(); else emit();
     if (state.mode !== 'server') { persist(); pending.delete(slot); return; }
+    state = { ...state, inflight: { ...state.inflight, [slot]: true } };
     /* Send this slot's newest value. One request per room and key at a time: the next one waits for this one's reply,
        because it must carry the version that reply hands out (a save sent from the version before would be refused
        as stale by this tab's own save). */
@@ -417,6 +425,8 @@ export const engine = {
          was stored. A colleague's newer value is not written over: the server refuses (409) and their value is shown. */
       const expected = state.versions ? state.versions[room]?.[key] ?? null : undefined;
       const shown = () => { if (key === 'brain.format') reload(); else emit(); };
+      /* A save that did not go in, as useSaveState reads it. `theirs`: refused as stale, and the stored value is already on screen. */
+      const refused = (error, status, theirs) => ({ key, room, value, summary, add: adds || null, error, status, theirs, at: Date.now() });
       /* Lines added and nothing else since the last send: the lines go, and the server adds them to the list as stored. */
       api('/api/actions', { method: 'POST', body: JSON.stringify(adds ? { roomId: room, key, add: adds, summary } : { roomId: room, key, value, summary, expected }) })
         .then((r) => {
@@ -434,13 +444,13 @@ export const engine = {
             if (at != null) writtenAt.set(slot, at); else writtenAt.delete(slot);
             landed.set(slot, ++clock);
             p.confirmed = r.value;
-            state = { ...state, saving: false, ...withSaved(room, key, r.value, r.id), notice: STALE_NOTICE };
+            state = { ...state, saving: false, inflight: without(state.inflight, slot), ...withSaved(room, key, r.value, r.id), saveErrors: { ...state.saveErrors, [slot]: refused(STALE_NOTICE, 409, true) }, notice: STALE_NOTICE };
             emit();
             return;
           }
           const settled = (adds || SETTLED_KEYS.includes(key)) && r && Array.isArray(r.value) && state.actions[room]?.[key] === value && JSON.stringify(r.value) !== JSON.stringify(value);
           p.confirmed = settled ? r.value : value;
-          state = { ...state, saving: false, ...withSaved(room, key, settled ? r.value : state.actions[room]?.[key], typeof r?.id === 'string' ? r.id : undefined) };
+          state = { ...state, saving: false, inflight: p.next ? state.inflight : without(state.inflight, slot), saveErrors: without(state.saveErrors, slot), ...withSaved(room, key, settled ? r.value : state.actions[room]?.[key], typeof r?.id === 'string' ? r.id : undefined) };
           const at = timeOf(r?.at);
           if (at != null) writtenAt.set(slot, at); else writtenAt.delete(slot);
           landed.set(slot, ++clock);
@@ -462,7 +472,8 @@ export const engine = {
             writtenAt.delete(slot);
             landed.set(slot, ++clock);
             p.confirmed = err.current.id ? err.current.value : undefined;
-            state = { ...state, saving: false, ...withSaved(room, key, p.confirmed, err.current.id ?? null), ...(silent ? {} : { notice: STALE_NOTICE }) };
+            /* Said twice, the one way each (main's page states): the toast, and SaveState beside the control on a page that draws one. */
+            state = { ...state, saving: false, inflight: without(state.inflight, slot), ...withSaved(room, key, p.confirmed, err.current.id ?? null), ...(silent ? { saveErrors: without(state.saveErrors, slot) } : { saveErrors: { ...state.saveErrors, [slot]: refused(STALE_NOTICE, 409, true) }, notice: STALE_NOTICE }) };
             shown();
             return;
           }
@@ -470,7 +481,8 @@ export const engine = {
           const h = p.next ? null : p.handed;
           p.handed = null;
           if (h?.has) p.confirmed = h.value;
-          state = { ...state, saving: false, ...(p.next ? {} : withSaved(room, key, p.confirmed)), notice: `Not saved: ${err.message}` };
+          /* What the person tried is kept (saveErrors) so the page can say which change failed and send it again: useSaveState. */
+          state = { ...state, saving: false, inflight: p.next ? state.inflight : without(state.inflight, slot), ...(p.next ? {} : withSaved(room, key, p.confirmed)), saveErrors: { ...state.saveErrors, [slot]: refused(err.message, err.status ?? null, false) }, notice: `Not saved: ${err.message}` };
           if (h) place(room, key, h);
           shown();
         })
@@ -541,10 +553,37 @@ export const engine = {
     return Promise.resolve(state.tasks.find((t) => t.id === id));
   },
 
+  /**
+   * The work list (tasks) and the tests (windows) arrive after the first load. Until they do, a page that reads
+   * them says they are loading (`lists.tasks === 'loading'`), and when one fails it says so with Try again
+   * (`'error'`, the words in `listErrors`): an empty list that only failed to arrive never reads as a clear day.
+   */
+  refreshTasks() {
+    if (state.mode !== 'server') return Promise.resolve(state.tasks);
+    listState('tasks', 'loading');
+    return api('/api/tasks').then((b) => { state = { ...state, tasks: b.tasks || [] }; listState('tasks', 'ready'); return state.tasks; })
+      .catch((err) => { listState('tasks', 'error', err.message); return null; });
+  },
   /** Test windows (server mode only). */
   refreshWindows() {
     if (state.mode !== 'server') return Promise.resolve([]);
-    return api('/api/windows').then((b) => { state = { ...state, windows: b.windows || [] }; emit(); return b.windows; }).catch(() => []);
+    listState('windows', 'loading');
+    return api('/api/windows').then((b) => { state = { ...state, windows: b.windows || [] }; listState('windows', 'ready'); return b.windows; })
+      .catch((err) => { listState('windows', 'error', err.message); return null; });
+  },
+  /** A decision that failed to save: send the same value again. */
+  retrySave(slot) {
+    const f = state.saveErrors[slot];
+    /* Refused because someone else saved first: their value stands, and this one is never sent over it. */
+    if (!f || f.status === 409) return false;
+    return engine.act(f.key, f.value, { room: f.room, summary: f.summary, add: f.add });
+  },
+  /** Forget a failed save (the person chose to keep what is saved). */
+  dropSave(slot) {
+    if (!state.saveErrors[slot]) return;
+    const { [slot]: _gone, ...rest } = state.saveErrors;
+    state = { ...state, saveErrors: rest };
+    emit();
   },
   /** Start a 28-day test on a lever in a room. Resolves to { ok, error? }. */
   startWindow(lever, { roomId = state.room, dish } = {}) {
@@ -612,6 +651,20 @@ export function useEngine() {
  * their value is shown and nothing is said; { add: [lines] } when the change
  * only added lines to a line list, lib/ai/lines.js: the lines are sent, not
  * the list, and are never refused as stale). */
+/**
+ * Whether a saved decision is on its way, or failed: { saving, error, status, retry, dismiss }. The value the person
+ * tried stays in the engine after a failure, so `retry()` sends it again and the page can say which change failed.
+ * A 409 (`status`) means a colleague saved a newer version: it is never sent again over theirs (retry refuses). With
+ * `theirs` the stored value is already on screen with its version (the stale-save rule, act); without it the person reloads.
+ */
+export function useSaveState(key, { group = false, person = false } = {}) {
+  const eng = useEngine();
+  const room = person ? ME : group ? GROUP : eng.room;
+  const slot = `${room}/${key}`;
+  const f = eng.saveErrors?.[slot] || null;
+  return { saving: !!eng.inflight?.[slot], error: f?.error || null, status: f?.status ?? null, theirs: !!f?.theirs, retry: () => engine.retrySave(slot), dismiss: () => engine.dropSave(slot) };
+}
+
 export function useSaved(key, initial, { group = false, person = false } = {}) {
   const eng = useEngine();
   const room = person ? ME : group ? GROUP : eng.room;

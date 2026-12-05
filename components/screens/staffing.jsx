@@ -17,6 +17,10 @@ import { useCovercast } from './covercast';
 import { Editor } from './pages/inputs-editor';
 import s from './staffing.module.css';
 import { can } from '../../lib/auth/roles.js';
+import { EDIT_REASONS, EDIT_REASON_LABEL, addEdit, editStats, startOption } from '../../lib/ai/edits.js';
+import { moveKind } from '../../lib/ai/record.js';
+import { tapFor } from '../../lib/ai/signals.js';
+import { addLines } from '../../lib/ai/lines.js';
 import { groupFetch } from '../../lib/client/backend.js';
 
 /* Pages remount when the data changes (shell.jsx keys them by version), so an editor opened in
@@ -452,6 +456,53 @@ export function AdjustGuests({ dec }) {
   );
 }
 
+/**
+ * When the person picks another time than the suggested one, one optional tap says why ('brain.edits', lib/ai/edits.js),
+ * so the next call starts nearer what they do. It is saved with the 'edited' tap on the call ('brain.signals'). Changes
+ * marked "just this once" teach nothing. A role that does not write the room's work sees nothing here.
+ */
+export function EditReason({ dec, choose }) {
+  const [log, setLog] = useSaved('brain.edits', []);
+  const [, setSignals] = useSaved('brain.signals', []);
+  const eng = useEngine();
+  const picked = choose ? (dec?.options || []).find((o) => o.approvalId === choose && !o.recommended) : null;
+  const rec = (dec?.options || []).find((o) => o.recommended);
+  if (!picked || !rec || !dec?.id) return null;
+  if (eng.mode === 'server' && !can(eng.viewer?.role, 'room.write')) return null;
+  const hours = (m) => Math.round((m / 60) * 100) / 100;
+  const edit = { id: String(dec.id).slice(0, 120), topic: 'labor', kind: moveKind(dec.title), field: 'hours', from: hours(rec.minutes), to: hours(picked.minutes), day: dec.date };
+  const mine = (Array.isArray(log) ? log : []).find((e) => e.id === edit.id && e.field === 'hours' && e.day === edit.day && e.to === edit.to);
+  const pick = (reason) => {
+    setLog((xs) => addEdit(xs, { ...edit, reason }, Date.now()), `Changed a staffing call's time: ${EDIT_REASON_LABEL[reason].toLowerCase()}`);
+    const tap = tapFor({ id: edit.id, topic: 'labor', title: dec.title }, 'edited', dec.date);
+    // A tap is sent as a line, never as the whole log: it cannot be refused as stale by someone else's tap (B9.3h).
+    if (tap) { const line = [{ tap, now: Date.now() }]; setSignals((xs) => addLines('brain.signals', xs, line), '', { add: line }); }
+  };
+  return (
+    <div className={s.reasons} role="group" aria-label="Why the other time? Optional">
+      <span className="cv-small">Why the other time? (optional)</span>
+      {EDIT_REASONS.map((r) => <button key={r} type="button" className={s.reason} aria-pressed={mine?.reason === r} onClick={() => pick(r)}>{EDIT_REASON_LABEL[r]}</button>)}
+    </div>
+  );
+}
+
+/**
+ * Where this call would start from, by the person's own edits of calls like it ('brain.edits', lib/ai/edits.js
+ * startOption): one line and one tap to pick that time. Nothing is picked for them; with fewer than three edits
+ * one way, nothing shows.
+ */
+export function EditedStart({ dec, choose, onChoose }) {
+  const [log] = useSaved('brain.edits', []);
+  const got = React.useMemo(() => (dec?.options?.length ? startOption(editStats(log), { kind: moveKind(dec.title), options: dec.options }) : null), [log, dec]);
+  if (!got || choose === got.option.approvalId) return null;
+  return (
+    <div className={s.choose} role="group" aria-label="Where you usually start">
+      <span className="cv-small">{got.lesson.text} on calls like this. You would start at {got.option.label}.</span>
+      <button type="button" className={s.reason} onClick={() => onChoose(got.option.approvalId)}>Use {got.option.label}</button>
+    </div>
+  );
+}
+
 /** The suggested time stays editable: any nearer one the call allows, each re-checked by the server before approval. */
 export function TimeChoice({ dec, choose, onChoose }) {
   if (!dec?.options?.length) return null;
@@ -618,6 +669,8 @@ export function ShiftCall({ date, meal, back = null }) {
       {showChart && <StaffingHours dec={dec} />}
       {dec.state === 'decided' && <StaffingOutcome task={dec.task} />}
       {dec.state === 'act' && !kept && <TimeChoice dec={dec} choose={choose} onChoose={setChoose} />}
+      {dec.state === 'act' && !kept && <EditedStart dec={dec} choose={choose} onChoose={setChoose} />}
+      {dec.state === 'act' && !kept && <EditReason dec={dec} choose={choose} />}
 
       {dec.state === 'act' && !kept && (
         <div className={s.callActs}>

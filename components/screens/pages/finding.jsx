@@ -4,6 +4,7 @@ import * as React from 'react';
 import { Icon, Button } from '../../kit';
 import { useCv, cvMoney, CV_D, CV_GROUP, CV_PERSIST, cvChoosePlan, Claim, Pill, Callout, Interval, PageHead } from '../core';
 import { engine, useEngine, useSaved } from '../../engine';
+import { Held, Waiting, useHold, useList } from '../states';
 import { LoopStrip } from '../areas';
 import { VENDOR_WIN_BACK } from '../../../lib/data/model';
 import { findingBlocked, findingStatus, findingTest } from '../../../lib/data/findings';
@@ -60,7 +61,7 @@ function CvFinding({ params }) {
     return (
       <div className="cv-page">
         {mode === "pending"
-          ? <span className="cv-small cv-muted">Loading the finding…</span>
+          ? <Waiting what="the finding" />
           : <Callout icon="CircleX">{want ? "We couldn’t find that finding. It may have been resolved, or the link is for another location." : "No findings yet. They appear here once your numbers are in."}</Callout>}
       </div>
     );
@@ -78,6 +79,10 @@ function FindingView({ c, d, cands }) {
   const st = findingStatus(c, eng.windows, d.id);
   const blocked = findingBlocked(c, d.room);
   const [starting, setStarting] = React.useState(false);
+  const tests = useList("windows");
+  /* Work starts only from a finding that is current: not one held on old data, not while the tests are still
+     loading (one may already be running) or failed to load, and not from a screen whose refresh failed. */
+  const hold = useHold(blocked || (tests.loading ? "Checking whether a test is already running on this." : tests.failed ? "Couldn’t check whether a test is already running on this. Try again from Proof." : null));
   const STATE = {
     testing: { pill: <Pill tone="info" icon="Timer">Being tested</Pill>, verify: st.window ? `Test running since ${String(st.window.startedAt ?? "").slice(0, 10)}` : "Test running" },
     verified: { pill: <Pill tone="good" icon="BadgeCheck">Verified</Pill>, verify: "Verified by its test" },
@@ -86,6 +91,7 @@ function FindingView({ c, d, cands }) {
   }[st.state];
   const verifyNote = c.prevent ? "Prevented cost: never counted" : st.state === "untestable" ? "No metric for this is read from your data yet" : STATE ? STATE.verify : `${Math.round(c.p * 100)}% chance it verifies`;
   const start = async () => {
+    if (hold) return;
     setStarting(true);
     const r = await engine.startWindow(test.lever, { roomId: d.id, dish: test.dish });
     setStarting(false);
@@ -128,13 +134,14 @@ function FindingView({ c, d, cands }) {
           </section>
         </div>
       ) : <Callout icon="Info">{c.claim === "obs" && c.value === 0 ? "Worth $0 on purpose: the data that would make it measurable isn't connected yet." : "Evidence for this finding comes from the schedule and the matched services behind it."}</Callout>}
+      {hold && hold !== blocked && <Held reason={hold} />}
       <div className="cv-row">
         {blocked ? <Button onClick={() => cv.go("inputs", { kind: "recipes" })}>Enter recipe costs</Button> : <>
-          {c.kind === "price" && <Button onClick={() => cv.approve(`price:${c.item}:${c.to}`)}>Review the price change</Button>}
-          {c.kind === "markup" && <Button onClick={() => cv.approve("delivery-markup")}>Review the markup</Button>}
+          {c.kind === "price" && <Button disabled={!!hold} onClick={() => cv.approve(`price:${c.item}:${c.to}`)}>Review the price change</Button>}
+          {c.kind === "markup" && <Button disabled={!!hold} onClick={() => cv.approve("delivery-markup")}>Review the markup</Button>}
         </>}
         {test && (st.state === "testing" ? <Button variant="secondary" iconRight="ArrowRight" onClick={() => cv.go("windows")}>See the test</Button>
-          : !blocked && st.state !== "verified" && <Button variant="secondary" icon="FlaskConical" disabled={starting} onClick={start}>{st.state === "none" ? "Start a 28-day test" : "Test it again"}</Button>)}
+          : !blocked && st.state !== "verified" && <Button variant="secondary" icon="FlaskConical" disabled={starting || !!hold} onClick={start}>{st.state === "none" ? "Start a 28-day test" : "Test it again"}</Button>)}
         {until ? (
           <>
             <Pill icon="EyeOff">Dismissed until {new Date(until).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</Pill>

@@ -121,6 +121,13 @@
           "heldWhenStale": true
         },
         {
+          "key": "brain.explore",
+          "file": "components/sous.jsx",
+          "mark": "useSaved('brain.explore'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
           "key": "brain.signals",
           "file": "components/sous.jsx",
           "mark": "useSaved('brain.signals'",
@@ -310,6 +317,7 @@
           "via": [
             "components/screens/pages/inputs-editor.jsx",
             "components/screens/pages/today.jsx",
+            "components/screens/states.jsx",
             "components/screens/tasks.jsx"
           ]
         },
@@ -318,7 +326,8 @@
           "method": "GET",
           "via": [
             "components/screens/pages/inputs-editor.jsx",
-            "components/screens/pages/today.jsx"
+            "components/screens/pages/today.jsx",
+            "components/screens/states.jsx"
           ]
         }
       ],
@@ -403,7 +412,7 @@
           "file": "components/screens/staffing.jsx",
           "mark": "useSaved('staffing.adjust'",
           "serverKey": true,
-          "heldWhenStale": false
+          "heldWhenStale": true
         },
         {
           "key": "staffing.seen",
@@ -453,7 +462,12 @@
         ]
       },
       "states": {
-        "loading": null,
+        "loading": {
+          "file": "components/screens/pages/today.jsx",
+          "mark": "<Waiting",
+          "kind": "component",
+          "own": true
+        },
         "empty": {
           "file": "components/screens/pages/today.jsx",
           "mark": "room?.blank",
@@ -642,6 +656,20 @@
       ],
       "saved": [
         {
+          "key": "brain.edits",
+          "file": "components/screens/staffing.jsx",
+          "mark": "useSaved('brain.edits'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "brain.signals",
+          "file": "components/screens/staffing.jsx",
+          "mark": "useSaved('brain.signals'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
           "key": "fences",
           "file": "components/screens/pages/service.jsx",
           "mark": "useSaved('fences'",
@@ -674,7 +702,7 @@
           "file": "components/screens/staffing.jsx",
           "mark": "useSaved('staffing.adjust'",
           "serverKey": true,
-          "heldWhenStale": false
+          "heldWhenStale": true
         },
         {
           "key": "staffing.seen",
@@ -714,7 +742,12 @@
         ]
       },
       "states": {
-        "loading": null,
+        "loading": {
+          "file": "components/screens/pages/service.jsx",
+          "mark": "<Waiting",
+          "kind": "component",
+          "own": true
+        },
         "empty": {
           "file": "components/screens/pages/service.jsx",
           "mark": "No labor at risk yet",
@@ -824,7 +857,7 @@
           "file": "components/screens/pages/week.jsx",
           "mark": "useSaved('plan'",
           "serverKey": true,
-          "heldWhenStale": false
+          "heldWhenStale": true
         },
         {
           "key": "week.plan",
@@ -861,8 +894,8 @@
       "states": {
         "loading": {
           "file": "components/screens/pages/week.jsx",
-          "mark": "aria-label=\"Loading\"",
-          "kind": "placeholder",
+          "mark": "<Waiting",
+          "kind": "component",
           "own": true
         },
         "empty": {
@@ -873,11 +906,16 @@
         },
         "error": {
           "file": "components/screens/pages/week.jsx",
-          "mark": "Couldn’t load the plan",
-          "kind": "text",
+          "mark": "setError(",
+          "kind": "setter",
           "own": true
         },
-        "held": null
+        "held": {
+          "file": "components/screens/pages/week.jsx",
+          "mark": "useSaved('plan'",
+          "kind": "saved-key",
+          "own": true
+        }
       },
       "tests": [
         "tests/consistency.test.js",
@@ -974,21 +1012,32 @@
         ]
       },
       "states": {
-        "loading": null,
+        "loading": {
+          "file": "components/screens/pages/trends.jsx",
+          "mark": "Loading…",
+          "kind": "text",
+          "own": true
+        },
         "empty": {
           "file": "components/screens/pages/trends.jsx",
           "mark": "No comparison yet",
           "kind": "text",
           "own": true
         },
-        "error": null,
+        "error": {
+          "file": "components/screens/pages/trends.jsx",
+          "mark": "Couldn’t load",
+          "kind": "text",
+          "own": true
+        },
         "held": null
       },
       "tests": [
         "tests/page-inputs.test.ts",
         "tests/page-trends-outlook.test.js",
         "tests/page-trends.test.js",
-        "tests/page-trends.test.ts"
+        "tests/page-trends.test.ts",
+        "tests/regime.test.js"
       ],
       "acceptance": null
     },
@@ -1095,7 +1144,12 @@
         ]
       },
       "states": {
-        "loading": null,
+        "loading": {
+          "file": "components/screens/pages/daily.jsx",
+          "mark": "<Waiting",
+          "kind": "component",
+          "own": true
+        },
         "empty": {
           "file": "components/screens/pages/daily.jsx",
           "mark": "className=\"cv-empty\"",
@@ -1103,9 +1157,9 @@
           "own": true
         },
         "error": {
-          "file": "components/screens/pages/daily.jsx",
-          "mark": "Couldn’t load this room",
-          "kind": "text",
+          "file": "components/screens/pages/daily-day.jsx",
+          "mark": "setErr(",
+          "kind": "setter",
           "own": true
         },
         "held": null
@@ -1149,7 +1203,36 @@
         "page": null,
         "checks": []
       },
-      "reads": [],
+      "reads": [
+        {
+          "route": "/api/notifications",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/portfolio.jsx"
+          ]
+        },
+        {
+          "route": "/api/state",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/portfolio.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/portfolio.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/portfolio.jsx"
+          ]
+        }
+      ],
       "writes": [],
       "saved": [],
       "source": {
@@ -1161,7 +1244,18 @@
           "lib/data/page/portfolio.js",
           "lib/data/page/scoreboard.js"
         ],
-        "server": []
+        "server": [
+          "server/actions.ts",
+          "server/auth.ts",
+          "server/db/client.ts",
+          "server/http.ts",
+          "server/notify.ts",
+          "server/org.ts",
+          "server/page/inputs.ts",
+          "server/proof.ts",
+          "server/session.ts",
+          "server/tasks.ts"
+        ]
       },
       "states": {
         "loading": null,
@@ -1175,12 +1269,26 @@
         "held": null
       },
       "tests": [
+        "tests/input-reads.test.ts",
+        "tests/input-save.test.ts",
+        "tests/lever-lanes.test.ts",
+        "tests/manual-tests.test.ts",
+        "tests/own-data-plan.test.ts",
+        "tests/own-org.test.ts",
         "tests/own-partial.test.js",
         "tests/own-readers.test.js",
         "tests/own-said.test.ts",
+        "tests/page-inputs.test.ts",
         "tests/page-portfolio.test.js",
         "tests/page-portfolio.test.ts",
-        "tests/page-scoreboard.test.js"
+        "tests/page-scoreboard.test.js",
+        "tests/people-by-role.test.ts",
+        "tests/postgres-race.test.ts",
+        "tests/receiving.test.ts",
+        "tests/role-table.test.ts",
+        "tests/roles.test.ts",
+        "tests/route-writes.test.ts",
+        "tests/staffing-feedback.test.ts"
       ],
       "acceptance": null
     },
@@ -1270,7 +1378,7 @@
           "file": "components/screens/pages/meeting.jsx",
           "mark": "useSaved('plan'",
           "serverKey": true,
-          "heldWhenStale": false
+          "heldWhenStale": true
         }
       ],
       "source": {
@@ -1292,7 +1400,12 @@
         ]
       },
       "states": {
-        "loading": null,
+        "loading": {
+          "file": "components/screens/pages/meeting.jsx",
+          "mark": "<Waiting",
+          "kind": "component",
+          "own": true
+        },
         "empty": {
           "file": "components/screens/pages/meeting.jsx",
           "mark": "No sales data yet",
@@ -1301,11 +1414,16 @@
         },
         "error": {
           "file": "components/screens/pages/meeting.jsx",
-          "mark": "couldn&apos;t load",
-          "kind": "text",
+          "mark": "setError(",
+          "kind": "setter",
           "own": true
         },
-        "held": null
+        "held": {
+          "file": "components/screens/pages/meeting.jsx",
+          "mark": "useSaved('plan'",
+          "kind": "saved-key",
+          "own": true
+        }
       },
       "tests": [
         "tests/handover.test.ts",
@@ -1350,7 +1468,36 @@
         "page": null,
         "checks": []
       },
-      "reads": [],
+      "reads": [
+        {
+          "route": "/api/notifications",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/state",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        }
+      ],
       "writes": [
         {
           "route": "/api/actions",
@@ -1373,7 +1520,7 @@
           "file": "components/screens/pages/plan.jsx",
           "mark": "useSaved('plan'",
           "serverKey": true,
-          "heldWhenStale": false
+          "heldWhenStale": true
         }
       ],
       "source": {
@@ -1387,18 +1534,55 @@
         ],
         "server": [
           "server/actions.ts",
+          "server/auth.ts",
           "server/db/client.ts",
           "server/http.ts",
-          "server/session.ts"
+          "server/notify.ts",
+          "server/org.ts",
+          "server/page/inputs.ts",
+          "server/proof.ts",
+          "server/session.ts",
+          "server/tasks.ts"
         ]
       },
       "states": {
-        "loading": null,
-        "empty": null,
+        "loading": {
+          "file": "components/screens/states.jsx",
+          "mark": "<Waiting",
+          "kind": "component",
+          "own": false
+        },
+        "empty": {
+          "file": "components/screens/pages/plan.jsx",
+          "mark": "room.blank",
+          "kind": "blank-room",
+          "own": true
+        },
         "error": null,
-        "held": null
+        "held": {
+          "file": "components/screens/pages/plan.jsx",
+          "mark": "useSaved('plan'",
+          "kind": "saved-key",
+          "own": true
+        }
       },
-      "tests": [],
+      "tests": [
+        "tests/input-reads.test.ts",
+        "tests/input-save.test.ts",
+        "tests/lever-lanes.test.ts",
+        "tests/manual-tests.test.ts",
+        "tests/own-data-plan.test.ts",
+        "tests/own-org.test.ts",
+        "tests/own-said.test.ts",
+        "tests/page-inputs.test.ts",
+        "tests/people-by-role.test.ts",
+        "tests/postgres-race.test.ts",
+        "tests/receiving.test.ts",
+        "tests/role-table.test.ts",
+        "tests/roles.test.ts",
+        "tests/route-writes.test.ts",
+        "tests/staffing-feedback.test.ts"
+      ],
       "acceptance": null
     },
     {
@@ -1426,7 +1610,22 @@
         "page": null,
         "checks": []
       },
-      "reads": [],
+      "reads": [
+        {
+          "route": "/api/tasks",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        }
+      ],
       "writes": [
         {
           "route": "/api/actions",
@@ -1467,14 +1666,15 @@
           "server/db/client.ts",
           "server/http.ts",
           "server/proof.ts",
-          "server/session.ts"
+          "server/session.ts",
+          "server/tasks.ts"
         ]
       },
       "states": {
         "loading": {
           "file": "components/screens/pages/finding.jsx",
-          "mark": "Loading the finding…",
-          "kind": "text",
+          "mark": "<Waiting",
+          "kind": "component",
           "own": true
         },
         "empty": {
@@ -1540,14 +1740,16 @@
           "route": "/api/tasks",
           "method": "GET",
           "via": [
-            "components/screens/pages/menu.jsx"
+            "components/screens/pages/menu.jsx",
+            "components/screens/states.jsx"
           ]
         },
         {
           "route": "/api/windows",
           "method": "GET",
           "via": [
-            "components/screens/pages/menu.jsx"
+            "components/screens/pages/menu.jsx",
+            "components/screens/states.jsx"
           ]
         }
       ],
@@ -1587,7 +1789,7 @@
           "file": "components/screens/pages/menu.jsx",
           "mark": "useSaved('menu.deals'",
           "serverKey": true,
-          "heldWhenStale": false
+          "heldWhenStale": true
         },
         {
           "key": "menu.lab",
@@ -1601,7 +1803,7 @@
           "file": "components/screens/pages/menu.jsx",
           "mark": "useSaved('menu.rollout'",
           "serverKey": true,
-          "heldWhenStale": false
+          "heldWhenStale": true
         }
       ],
       "source": {
@@ -1632,7 +1834,12 @@
         ]
       },
       "states": {
-        "loading": null,
+        "loading": {
+          "file": "components/screens/states.jsx",
+          "mark": "<Waiting",
+          "kind": "component",
+          "own": false
+        },
         "empty": {
           "file": "components/screens/pages/menu.jsx",
           "mark": "No price changes yet",
@@ -1645,7 +1852,12 @@
           "kind": "setter",
           "own": true
         },
-        "held": null
+        "held": {
+          "file": "components/screens/pages/menu.jsx",
+          "mark": "useSaved('menu.deals'",
+          "kind": "saved-key",
+          "own": true
+        }
       },
       "tests": [
         "tests/consistency.test.js",
@@ -1745,7 +1957,7 @@
           "file": "components/screens/pages/labour.jsx",
           "mark": "useSaved('labour.moves'",
           "serverKey": true,
-          "heldWhenStale": false
+          "heldWhenStale": true
         },
         {
           "key": "labour.view",
@@ -1781,7 +1993,12 @@
         ]
       },
       "states": {
-        "loading": null,
+        "loading": {
+          "file": "components/screens/pages/labour.jsx",
+          "mark": "<Waiting",
+          "kind": "component",
+          "own": true
+        },
         "empty": {
           "file": "components/screens/pages/labour.jsx",
           "mark": "<Empty",
@@ -1862,7 +2079,7 @@
           "route": "/api/tasks",
           "method": "POST",
           "via": [
-            "components/screens/pages/staff.jsx"
+            "components/screens/states.jsx"
           ]
         }
       ],
@@ -1895,8 +2112,18 @@
       },
       "states": {
         "loading": null,
-        "empty": null,
-        "error": null,
+        "empty": {
+          "file": "components/screens/pages/staff.jsx",
+          "mark": "<Empty",
+          "kind": "component",
+          "own": true
+        },
+        "error": {
+          "file": "components/screens/states.jsx",
+          "mark": "setError(",
+          "kind": "setter",
+          "own": false
+        },
         "held": null
       },
       "tests": [
@@ -1941,6 +2168,34 @@
           "via": [
             "components/screens/covercast.js"
           ]
+        },
+        {
+          "route": "/api/notifications",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/state",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
         }
       ],
       "writes": [
@@ -1955,7 +2210,7 @@
           "route": "/api/tasks",
           "method": "POST",
           "via": [
-            "components/screens/pages/throughput.jsx"
+            "components/screens/states.jsx"
           ]
         }
       ],
@@ -1985,10 +2240,15 @@
         ],
         "server": [
           "server/actions.ts",
+          "server/auth.ts",
           "server/db/client.ts",
           "server/forecast-issued.ts",
           "server/forecast.ts",
           "server/http.ts",
+          "server/notify.ts",
+          "server/org.ts",
+          "server/page/inputs.ts",
+          "server/proof.ts",
           "server/session.ts",
           "server/tasks.ts"
         ]
@@ -1996,12 +2256,32 @@
       "states": {
         "loading": null,
         "empty": null,
-        "error": null,
+        "error": {
+          "file": "components/screens/states.jsx",
+          "mark": "setError(",
+          "kind": "setter",
+          "own": false
+        },
         "held": null
       },
       "tests": [
         "tests/consult-throughput.test.js",
-        "tests/page-throughput.test.js"
+        "tests/input-reads.test.ts",
+        "tests/input-save.test.ts",
+        "tests/lever-lanes.test.ts",
+        "tests/manual-tests.test.ts",
+        "tests/own-data-plan.test.ts",
+        "tests/own-org.test.ts",
+        "tests/own-said.test.ts",
+        "tests/page-inputs.test.ts",
+        "tests/page-throughput.test.js",
+        "tests/people-by-role.test.ts",
+        "tests/postgres-race.test.ts",
+        "tests/receiving.test.ts",
+        "tests/role-table.test.ts",
+        "tests/roles.test.ts",
+        "tests/route-writes.test.ts",
+        "tests/staffing-feedback.test.ts"
       ],
       "acceptance": null
     },
@@ -2032,10 +2312,33 @@
       },
       "reads": [
         {
-          "route": "/api/tasks",
+          "route": "/api/notifications",
           "method": "GET",
           "via": [
             "components/screens/pages/summary.jsx"
+          ]
+        },
+        {
+          "route": "/api/state",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/summary.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/summary.jsx",
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/summary.jsx",
+            "components/screens/states.jsx"
           ]
         }
       ],
@@ -2044,7 +2347,7 @@
           "route": "/api/tasks",
           "method": "POST",
           "via": [
-            "components/screens/pages/summary.jsx"
+            "components/screens/states.jsx"
           ]
         },
         {
@@ -2069,21 +2372,37 @@
           "lib/data/writebacks.js"
         ],
         "server": [
+          "server/actions.ts",
+          "server/auth.ts",
           "server/db/client.ts",
           "server/http.ts",
+          "server/notify.ts",
+          "server/org.ts",
+          "server/page/inputs.ts",
+          "server/proof.ts",
           "server/session.ts",
           "server/tasks.ts"
         ]
       },
       "states": {
-        "loading": null,
+        "loading": {
+          "file": "components/screens/states.jsx",
+          "mark": "<Waiting",
+          "kind": "component",
+          "own": false
+        },
         "empty": {
           "file": "components/screens/pages/summary.jsx",
           "mark": "Nothing to celebrate yet",
           "kind": "text",
           "own": true
         },
-        "error": null,
+        "error": {
+          "file": "components/screens/states.jsx",
+          "mark": "setError(",
+          "kind": "setter",
+          "own": false
+        },
         "held": {
           "file": "components/screens/pages/summary.jsx",
           "mark": "On hold",
@@ -2093,12 +2412,27 @@
       },
       "tests": [
         "tests/consistency.test.js",
+        "tests/input-reads.test.ts",
+        "tests/input-save.test.ts",
+        "tests/lever-lanes.test.ts",
+        "tests/manual-tests.test.ts",
+        "tests/own-data-plan.test.ts",
         "tests/own-levers.test.js",
+        "tests/own-org.test.ts",
         "tests/own-partial.test.js",
         "tests/own-readers.test.js",
+        "tests/own-said.test.ts",
         "tests/page-channels.test.js",
+        "tests/page-inputs.test.ts",
         "tests/page-summary.test.js",
         "tests/page-throughput.test.js",
+        "tests/people-by-role.test.ts",
+        "tests/postgres-race.test.ts",
+        "tests/receiving.test.ts",
+        "tests/role-table.test.ts",
+        "tests/roles.test.ts",
+        "tests/route-writes.test.ts",
+        "tests/staffing-feedback.test.ts",
         "tests/tasks.test.ts"
       ],
       "acceptance": null
@@ -2130,10 +2464,32 @@
       },
       "reads": [
         {
+          "route": "/api/notifications",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/state",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
           "route": "/api/tasks",
           "method": "GET",
           "via": [
-            "components/screens/lever.jsx"
+            "components/screens/lever.jsx",
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
           ]
         }
       ],
@@ -2157,8 +2513,7 @@
           "route": "/api/tasks",
           "method": "POST",
           "via": [
-            "components/screens/lever.jsx",
-            "components/screens/pages/purchasing.jsx"
+            "components/screens/states.jsx"
           ]
         },
         {
@@ -2175,7 +2530,7 @@
           "file": "components/screens/receiving.jsx",
           "mark": "useSaved('receiving.credits'",
           "serverKey": true,
-          "heldWhenStale": false
+          "heldWhenStale": true
         }
       ],
       "source": {
@@ -2192,32 +2547,66 @@
         ],
         "server": [
           "server/actions.ts",
+          "server/auth.ts",
           "server/db/client.ts",
           "server/http.ts",
           "server/notify.ts",
+          "server/org.ts",
+          "server/page/inputs.ts",
+          "server/proof.ts",
           "server/session.ts",
           "server/tasks.ts"
         ]
       },
       "states": {
-        "loading": null,
+        "loading": {
+          "file": "components/screens/states.jsx",
+          "mark": "<Waiting",
+          "kind": "component",
+          "own": false
+        },
         "empty": {
           "file": "components/screens/lever-empty.jsx",
           "mark": "purchasing: { levers:",
           "kind": "lever-gate",
           "own": false
         },
-        "error": null,
-        "held": null
+        "error": {
+          "file": "components/screens/states.jsx",
+          "mark": "setError(",
+          "kind": "setter",
+          "own": false
+        },
+        "held": {
+          "file": "components/screens/receiving.jsx",
+          "mark": "useSaved('receiving.credits'",
+          "kind": "saved-key",
+          "own": false
+        }
       },
       "tests": [
         "tests/consistency.test.js",
+        "tests/input-reads.test.ts",
+        "tests/input-save.test.ts",
+        "tests/lever-lanes.test.ts",
+        "tests/manual-tests.test.ts",
+        "tests/own-data-plan.test.ts",
         "tests/own-levers.test.js",
+        "tests/own-org.test.ts",
         "tests/own-partial.test.js",
         "tests/own-readers.test.js",
+        "tests/own-said.test.ts",
         "tests/page-channels.test.js",
+        "tests/page-inputs.test.ts",
         "tests/page-summary.test.js",
         "tests/page-throughput.test.js",
+        "tests/people-by-role.test.ts",
+        "tests/postgres-race.test.ts",
+        "tests/receiving.test.ts",
+        "tests/role-table.test.ts",
+        "tests/roles.test.ts",
+        "tests/route-writes.test.ts",
+        "tests/staffing-feedback.test.ts",
         "tests/tasks.test.ts"
       ],
       "acceptance": null
@@ -2252,7 +2641,15 @@
           "route": "/api/tasks",
           "method": "GET",
           "via": [
-            "components/screens/lever.jsx"
+            "components/screens/lever.jsx",
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
           ]
         }
       ],
@@ -2261,7 +2658,7 @@
           "route": "/api/tasks",
           "method": "POST",
           "via": [
-            "components/screens/lever.jsx"
+            "components/screens/states.jsx"
           ]
         },
         {
@@ -2282,19 +2679,30 @@
         "server": [
           "server/db/client.ts",
           "server/http.ts",
+          "server/proof.ts",
           "server/session.ts",
           "server/tasks.ts"
         ]
       },
       "states": {
-        "loading": null,
+        "loading": {
+          "file": "components/screens/states.jsx",
+          "mark": "<Waiting",
+          "kind": "component",
+          "own": false
+        },
         "empty": {
           "file": "components/screens/lever-empty.jsx",
           "mark": "inventory: { levers:",
           "kind": "lever-gate",
           "own": false
         },
-        "error": null,
+        "error": {
+          "file": "components/screens/states.jsx",
+          "mark": "setError(",
+          "kind": "setter",
+          "own": false
+        },
         "held": null
       },
       "tests": [],
@@ -2325,7 +2733,36 @@
         "page": null,
         "checks": []
       },
-      "reads": [],
+      "reads": [
+        {
+          "route": "/api/notifications",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/state",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        }
+      ],
       "writes": [
         {
           "route": "/api/actions",
@@ -2338,7 +2775,7 @@
           "route": "/api/tasks",
           "method": "POST",
           "via": [
-            "components/screens/pages/kitchen.jsx"
+            "components/screens/states.jsx"
           ]
         }
       ],
@@ -2348,7 +2785,7 @@
           "file": "components/screens/pages/kitchen.jsx",
           "mark": "useSaved('kitchen.trials'",
           "serverKey": true,
-          "heldWhenStale": false
+          "heldWhenStale": true
         }
       ],
       "source": {
@@ -2363,8 +2800,13 @@
         ],
         "server": [
           "server/actions.ts",
+          "server/auth.ts",
           "server/db/client.ts",
           "server/http.ts",
+          "server/notify.ts",
+          "server/org.ts",
+          "server/page/inputs.ts",
+          "server/proof.ts",
           "server/session.ts",
           "server/tasks.ts"
         ]
@@ -2377,13 +2819,38 @@
           "kind": "text",
           "own": true
         },
-        "error": null,
-        "held": null
+        "error": {
+          "file": "components/screens/states.jsx",
+          "mark": "setError(",
+          "kind": "setter",
+          "own": false
+        },
+        "held": {
+          "file": "components/screens/pages/kitchen.jsx",
+          "mark": "useSaved('kitchen.trials'",
+          "kind": "saved-key",
+          "own": true
+        }
       },
       "tests": [
         "tests/consult-kitchen.test.js",
+        "tests/input-reads.test.ts",
+        "tests/input-save.test.ts",
+        "tests/lever-lanes.test.ts",
+        "tests/manual-tests.test.ts",
+        "tests/own-data-plan.test.ts",
+        "tests/own-org.test.ts",
         "tests/own-readers.test.js",
-        "tests/page-kitchen.test.js"
+        "tests/own-said.test.ts",
+        "tests/page-inputs.test.ts",
+        "tests/page-kitchen.test.js",
+        "tests/people-by-role.test.ts",
+        "tests/postgres-race.test.ts",
+        "tests/receiving.test.ts",
+        "tests/role-table.test.ts",
+        "tests/roles.test.ts",
+        "tests/route-writes.test.ts",
+        "tests/staffing-feedback.test.ts"
       ],
       "acceptance": null
     },
@@ -2417,7 +2884,15 @@
           "route": "/api/tasks",
           "method": "GET",
           "via": [
-            "components/screens/lever.jsx"
+            "components/screens/lever.jsx",
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
           ]
         }
       ],
@@ -2433,7 +2908,7 @@
           "route": "/api/tasks",
           "method": "POST",
           "via": [
-            "components/screens/lever.jsx"
+            "components/screens/states.jsx"
           ]
         },
         {
@@ -2458,19 +2933,30 @@
           "server/db/client.ts",
           "server/http.ts",
           "server/notify.ts",
+          "server/proof.ts",
           "server/session.ts",
           "server/tasks.ts"
         ]
       },
       "states": {
-        "loading": null,
+        "loading": {
+          "file": "components/screens/states.jsx",
+          "mark": "<Waiting",
+          "kind": "component",
+          "own": false
+        },
         "empty": {
           "file": "components/screens/lever-empty.jsx",
           "mark": "controls: { levers:",
           "kind": "lever-gate",
           "own": false
         },
-        "error": null,
+        "error": {
+          "file": "components/screens/states.jsx",
+          "mark": "setError(",
+          "kind": "setter",
+          "own": false
+        },
         "held": null
       },
       "tests": [
@@ -2523,14 +3009,16 @@
           "method": "GET",
           "via": [
             "components/screens/lever.jsx",
-            "components/screens/pages/channels.jsx"
+            "components/screens/pages/channels.jsx",
+            "components/screens/states.jsx"
           ]
         },
         {
           "route": "/api/windows",
           "method": "GET",
           "via": [
-            "components/screens/pages/channels.jsx"
+            "components/screens/pages/channels.jsx",
+            "components/screens/states.jsx"
           ]
         }
       ],
@@ -2546,7 +3034,7 @@
           "route": "/api/tasks",
           "method": "POST",
           "via": [
-            "components/screens/lever.jsx"
+            "components/screens/states.jsx"
           ]
         },
         {
@@ -2584,14 +3072,24 @@
         ]
       },
       "states": {
-        "loading": null,
+        "loading": {
+          "file": "components/screens/states.jsx",
+          "mark": "<Waiting",
+          "kind": "component",
+          "own": false
+        },
         "empty": {
           "file": "components/screens/pages/channels.jsx",
           "mark": "Nothing to do here yet",
           "kind": "text",
           "own": true
         },
-        "error": null,
+        "error": {
+          "file": "components/screens/states.jsx",
+          "mark": "setError(",
+          "kind": "setter",
+          "own": false
+        },
         "held": null
       },
       "tests": [
@@ -2672,6 +3170,20 @@
           "via": [
             "components/mise.jsx"
           ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
         }
       ],
       "writes": [
@@ -2689,7 +3201,7 @@
           "file": "components/screens/brain-ui.jsx",
           "mark": "engine.act('brain.switchback'",
           "serverKey": true,
-          "heldWhenStale": false
+          "heldWhenStale": true
         },
         {
           "key": "forecast.decisions",
@@ -2713,11 +3225,18 @@
           "server/forecast.ts",
           "server/http.ts",
           "server/network-view.ts",
-          "server/session.ts"
+          "server/proof.ts",
+          "server/session.ts",
+          "server/tasks.ts"
         ]
       },
       "states": {
-        "loading": null,
+        "loading": {
+          "file": "components/screens/states.jsx",
+          "mark": "<Waiting",
+          "kind": "component",
+          "own": false
+        },
         "empty": {
           "file": "components/screens/pages/proof.jsx",
           "mark": "No tests yet",
@@ -2725,7 +3244,12 @@
           "own": true
         },
         "error": null,
-        "held": null
+        "held": {
+          "file": "components/screens/brain-ui.jsx",
+          "mark": "engine.act('brain.switchback'",
+          "kind": "saved-key",
+          "own": false
+        }
       },
       "tests": [],
       "acceptance": null
@@ -2755,7 +3279,22 @@
         "page": null,
         "checks": []
       },
-      "reads": [],
+      "reads": [
+        {
+          "route": "/api/tasks",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        }
+      ],
       "writes": [
         {
           "route": "/api/windows",
@@ -2787,11 +3326,17 @@
           "server/db/client.ts",
           "server/http.ts",
           "server/proof.ts",
-          "server/session.ts"
+          "server/session.ts",
+          "server/tasks.ts"
         ]
       },
       "states": {
-        "loading": null,
+        "loading": {
+          "file": "components/screens/states.jsx",
+          "mark": "<Waiting",
+          "kind": "component",
+          "own": false
+        },
         "empty": {
           "file": "components/screens/pages/windows.jsx",
           "mark": "No tests here yet",
@@ -2860,6 +3405,34 @@
           "via": [
             "components/screens/brain-ui.jsx"
           ]
+        },
+        {
+          "route": "/api/notifications",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/state",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
         }
       ],
       "writes": [
@@ -2907,14 +3480,25 @@
         "server": [
           "server/actions.ts",
           "server/ai/mise.ts",
+          "server/auth.ts",
           "server/db/client.ts",
           "server/http.ts",
           "server/network-view.ts",
-          "server/session.ts"
+          "server/notify.ts",
+          "server/org.ts",
+          "server/page/inputs.ts",
+          "server/proof.ts",
+          "server/session.ts",
+          "server/tasks.ts"
         ]
       },
       "states": {
-        "loading": null,
+        "loading": {
+          "file": "components/screens/pages/consultants.jsx",
+          "mark": "<Waiting",
+          "kind": "component",
+          "own": true
+        },
         "empty": {
           "file": "components/screens/pages/consultants.jsx",
           "mark": "No tests yet",
@@ -2929,7 +3513,23 @@
           "own": false
         }
       },
-      "tests": [],
+      "tests": [
+        "tests/input-reads.test.ts",
+        "tests/input-save.test.ts",
+        "tests/lever-lanes.test.ts",
+        "tests/manual-tests.test.ts",
+        "tests/own-data-plan.test.ts",
+        "tests/own-org.test.ts",
+        "tests/own-said.test.ts",
+        "tests/page-inputs.test.ts",
+        "tests/people-by-role.test.ts",
+        "tests/postgres-race.test.ts",
+        "tests/receiving.test.ts",
+        "tests/role-table.test.ts",
+        "tests/roles.test.ts",
+        "tests/route-writes.test.ts",
+        "tests/staffing-feedback.test.ts"
+      ],
       "acceptance": null
     },
     {
@@ -2957,7 +3557,22 @@
         "page": null,
         "checks": []
       },
-      "reads": [],
+      "reads": [
+        {
+          "route": "/api/tasks",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        }
+      ],
       "writes": [
         {
           "route": "/api/windows",
@@ -2981,12 +3596,23 @@
           "server/db/client.ts",
           "server/http.ts",
           "server/proof.ts",
-          "server/session.ts"
+          "server/session.ts",
+          "server/tasks.ts"
         ]
       },
       "states": {
-        "loading": null,
-        "empty": null,
+        "loading": {
+          "file": "components/screens/states.jsx",
+          "mark": "<Waiting",
+          "kind": "component",
+          "own": false
+        },
+        "empty": {
+          "file": "components/screens/pages/levers.jsx",
+          "mark": "<Empty",
+          "kind": "component",
+          "own": true
+        },
         "error": null,
         "held": null
       },
@@ -3018,7 +3644,22 @@
         "page": null,
         "checks": []
       },
-      "reads": [],
+      "reads": [
+        {
+          "route": "/api/tasks",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        }
+      ],
       "writes": [],
       "saved": [],
       "source": {
@@ -3030,13 +3671,19 @@
           "CV_PROOF"
         ],
         "client": [],
-        "server": []
+        "server": [
+          "server/db/client.ts",
+          "server/http.ts",
+          "server/proof.ts",
+          "server/session.ts",
+          "server/tasks.ts"
+        ]
       },
       "states": {
         "loading": {
           "file": "components/screens/pages/packet.jsx",
-          "mark": "Loading the packet…",
-          "kind": "text",
+          "mark": "<Waiting",
+          "kind": "component",
           "own": true
         },
         "empty": {
@@ -3083,7 +3730,22 @@
         "page": null,
         "checks": []
       },
-      "reads": [],
+      "reads": [
+        {
+          "route": "/api/tasks",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        }
+      ],
       "writes": [],
       "saved": [],
       "source": {
@@ -3098,10 +3760,21 @@
         "client": [
           "lib/data/billing.js"
         ],
-        "server": []
+        "server": [
+          "server/db/client.ts",
+          "server/http.ts",
+          "server/proof.ts",
+          "server/session.ts",
+          "server/tasks.ts"
+        ]
       },
       "states": {
-        "loading": null,
+        "loading": {
+          "file": "components/screens/pages/ledger.jsx",
+          "mark": "<Waiting",
+          "kind": "component",
+          "own": true
+        },
         "empty": {
           "file": "components/screens/pages/ledger.jsx",
           "mark": "Nothing is verified and holding yet",
@@ -3169,6 +3842,34 @@
           "via": [
             "components/screens/brain-ui.jsx"
           ]
+        },
+        {
+          "route": "/api/notifications",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/state",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
         }
       ],
       "writes": [
@@ -3222,27 +3923,38 @@
         ],
         "server": [
           "server/actions.ts",
+          "server/auth.ts",
           "server/billing.ts",
           "server/brain.ts",
           "server/db/client.ts",
           "server/http.ts",
+          "server/notify.ts",
+          "server/org.ts",
+          "server/page/inputs.ts",
+          "server/proof.ts",
           "server/session.ts",
+          "server/tasks.ts",
           "server/team.ts"
         ]
       },
       "states": {
         "loading": {
           "file": "components/screens/pages/accountant.jsx",
-          "mark": "Loading the package…",
-          "kind": "text",
+          "mark": "<Waiting",
+          "kind": "component",
           "own": true
         },
-        "empty": null,
-        "error": {
+        "empty": {
           "file": "components/screens/pages/accountant.jsx",
+          "mark": "<Empty",
+          "kind": "component",
+          "own": true
+        },
+        "error": {
+          "file": "components/screens/brain-ui.jsx",
           "mark": "setErr(",
           "kind": "setter",
-          "own": true
+          "own": false
         },
         "held": {
           "file": "components/screens/pages/accountant.jsx",
@@ -3251,7 +3963,23 @@
           "own": true
         }
       },
-      "tests": [],
+      "tests": [
+        "tests/input-reads.test.ts",
+        "tests/input-save.test.ts",
+        "tests/lever-lanes.test.ts",
+        "tests/manual-tests.test.ts",
+        "tests/own-data-plan.test.ts",
+        "tests/own-org.test.ts",
+        "tests/own-said.test.ts",
+        "tests/page-inputs.test.ts",
+        "tests/people-by-role.test.ts",
+        "tests/postgres-race.test.ts",
+        "tests/receiving.test.ts",
+        "tests/role-table.test.ts",
+        "tests/roles.test.ts",
+        "tests/route-writes.test.ts",
+        "tests/staffing-feedback.test.ts"
+      ],
       "acceptance": null
     },
     {
@@ -3298,6 +4026,34 @@
           "via": [
             "components/mise.jsx"
           ]
+        },
+        {
+          "route": "/api/notifications",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/state",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
         }
       ],
       "writes": [
@@ -3335,15 +4091,26 @@
         ],
         "server": [
           "server/actions.ts",
+          "server/auth.ts",
           "server/brain.ts",
           "server/db/client.ts",
           "server/http.ts",
           "server/network-view.ts",
-          "server/session.ts"
+          "server/notify.ts",
+          "server/org.ts",
+          "server/page/inputs.ts",
+          "server/proof.ts",
+          "server/session.ts",
+          "server/tasks.ts"
         ]
       },
       "states": {
-        "loading": null,
+        "loading": {
+          "file": "components/screens/pages/how.jsx",
+          "mark": "<Waiting",
+          "kind": "component",
+          "own": true
+        },
         "empty": {
           "file": "components/screens/pages/how.jsx",
           "mark": "No tests yet",
@@ -3353,7 +4120,23 @@
         "error": null,
         "held": null
       },
-      "tests": [],
+      "tests": [
+        "tests/input-reads.test.ts",
+        "tests/input-save.test.ts",
+        "tests/lever-lanes.test.ts",
+        "tests/manual-tests.test.ts",
+        "tests/own-data-plan.test.ts",
+        "tests/own-org.test.ts",
+        "tests/own-said.test.ts",
+        "tests/page-inputs.test.ts",
+        "tests/people-by-role.test.ts",
+        "tests/postgres-race.test.ts",
+        "tests/receiving.test.ts",
+        "tests/role-table.test.ts",
+        "tests/roles.test.ts",
+        "tests/route-writes.test.ts",
+        "tests/staffing-feedback.test.ts"
+      ],
       "acceptance": null
     },
     {
@@ -3407,6 +4190,34 @@
           "method": "GET",
           "via": [
             "components/screens/brain-ui.jsx"
+          ]
+        },
+        {
+          "route": "/api/notifications",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/state",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
           ]
         }
       ],
@@ -3466,15 +4277,26 @@
         ],
         "server": [
           "server/actions.ts",
+          "server/auth.ts",
           "server/billing.ts",
           "server/brain.ts",
           "server/db/client.ts",
           "server/http.ts",
-          "server/session.ts"
+          "server/notify.ts",
+          "server/org.ts",
+          "server/page/inputs.ts",
+          "server/proof.ts",
+          "server/session.ts",
+          "server/tasks.ts"
         ]
       },
       "states": {
-        "loading": null,
+        "loading": {
+          "file": "components/screens/pages/billing.jsx",
+          "mark": "<Waiting",
+          "kind": "component",
+          "own": true
+        },
         "empty": {
           "file": "components/screens/pages/billing.jsx",
           "mark": "No past months yet",
@@ -3482,10 +4304,10 @@
           "own": true
         },
         "error": {
-          "file": "components/screens/pages/billing.jsx",
+          "file": "components/screens/brain-ui.jsx",
           "mark": "setErr(",
           "kind": "setter",
-          "own": true
+          "own": false
         },
         "held": {
           "file": "components/screens/pages/billing.jsx",
@@ -3494,7 +4316,23 @@
           "own": true
         }
       },
-      "tests": [],
+      "tests": [
+        "tests/input-reads.test.ts",
+        "tests/input-save.test.ts",
+        "tests/lever-lanes.test.ts",
+        "tests/manual-tests.test.ts",
+        "tests/own-data-plan.test.ts",
+        "tests/own-org.test.ts",
+        "tests/own-said.test.ts",
+        "tests/page-inputs.test.ts",
+        "tests/people-by-role.test.ts",
+        "tests/postgres-race.test.ts",
+        "tests/receiving.test.ts",
+        "tests/role-table.test.ts",
+        "tests/roles.test.ts",
+        "tests/route-writes.test.ts",
+        "tests/staffing-feedback.test.ts"
+      ],
       "acceptance": null
     },
     {
@@ -3545,10 +4383,24 @@
           ]
         },
         {
+          "route": "/api/tasks",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
           "route": "/api/team",
           "method": "GET",
           "via": [
             "components/screens/pages/start.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
           ]
         }
       ],
@@ -3585,7 +4437,9 @@
           "server/http.ts",
           "server/network-view.ts",
           "server/notify.ts",
+          "server/proof.ts",
           "server/session.ts",
+          "server/tasks.ts",
           "server/team.ts"
         ]
       },
@@ -3623,7 +4477,36 @@
         "page": null,
         "checks": []
       },
-      "reads": [],
+      "reads": [
+        {
+          "route": "/api/notifications",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/comparison.jsx"
+          ]
+        },
+        {
+          "route": "/api/state",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/comparison.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/comparison.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/comparison.jsx"
+          ]
+        }
+      ],
       "writes": [],
       "saved": [],
       "source": {
@@ -3633,15 +4516,47 @@
         "client": [
           "lib/data/compare.js"
         ],
-        "server": []
+        "server": [
+          "server/actions.ts",
+          "server/auth.ts",
+          "server/db/client.ts",
+          "server/http.ts",
+          "server/notify.ts",
+          "server/org.ts",
+          "server/page/inputs.ts",
+          "server/proof.ts",
+          "server/session.ts",
+          "server/tasks.ts"
+        ]
       },
       "states": {
         "loading": null,
-        "empty": null,
+        "empty": {
+          "file": "components/screens/pages/comparison.jsx",
+          "mark": "<Empty",
+          "kind": "component",
+          "own": true
+        },
         "error": null,
         "held": null
       },
-      "tests": [],
+      "tests": [
+        "tests/input-reads.test.ts",
+        "tests/input-save.test.ts",
+        "tests/lever-lanes.test.ts",
+        "tests/manual-tests.test.ts",
+        "tests/own-data-plan.test.ts",
+        "tests/own-org.test.ts",
+        "tests/own-said.test.ts",
+        "tests/page-inputs.test.ts",
+        "tests/people-by-role.test.ts",
+        "tests/postgres-race.test.ts",
+        "tests/receiving.test.ts",
+        "tests/role-table.test.ts",
+        "tests/roles.test.ts",
+        "tests/route-writes.test.ts",
+        "tests/staffing-feedback.test.ts"
+      ],
       "acceptance": null
     },
     {
@@ -3669,7 +4584,36 @@
         "page": null,
         "checks": []
       },
-      "reads": [],
+      "reads": [
+        {
+          "route": "/api/notifications",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/sources.jsx"
+          ]
+        },
+        {
+          "route": "/api/state",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/sources.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/sources.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/sources.jsx"
+          ]
+        }
+      ],
       "writes": [],
       "saved": [],
       "source": {
@@ -3680,7 +4624,18 @@
         "client": [
           "lib/data/model.js"
         ],
-        "server": []
+        "server": [
+          "server/actions.ts",
+          "server/auth.ts",
+          "server/db/client.ts",
+          "server/http.ts",
+          "server/notify.ts",
+          "server/org.ts",
+          "server/page/inputs.ts",
+          "server/proof.ts",
+          "server/session.ts",
+          "server/tasks.ts"
+        ]
       },
       "states": {
         "loading": null,
@@ -3688,7 +4643,23 @@
         "error": null,
         "held": null
       },
-      "tests": [],
+      "tests": [
+        "tests/input-reads.test.ts",
+        "tests/input-save.test.ts",
+        "tests/lever-lanes.test.ts",
+        "tests/manual-tests.test.ts",
+        "tests/own-data-plan.test.ts",
+        "tests/own-org.test.ts",
+        "tests/own-said.test.ts",
+        "tests/page-inputs.test.ts",
+        "tests/people-by-role.test.ts",
+        "tests/postgres-race.test.ts",
+        "tests/receiving.test.ts",
+        "tests/role-table.test.ts",
+        "tests/roles.test.ts",
+        "tests/route-writes.test.ts",
+        "tests/staffing-feedback.test.ts"
+      ],
       "acceptance": null
     },
     {
@@ -3847,7 +4818,12 @@
         ]
       },
       "states": {
-        "loading": null,
+        "loading": {
+          "file": "components/screens/pages/connect.jsx",
+          "mark": "<Waiting",
+          "kind": "component",
+          "own": true
+        },
         "empty": null,
         "error": {
           "file": "components/screens/pages/connect.jsx",
@@ -4134,7 +5110,7 @@
           "file": "components/screens/staffing.jsx",
           "mark": "useSaved('staffing.adjust'",
           "serverKey": true,
-          "heldWhenStale": false
+          "heldWhenStale": true
         }
       ],
       "source": {
@@ -4195,6 +5171,7 @@
       },
       "tests": [
         "tests/day-loop.test.js",
+        "tests/edited-start.test.js",
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
         "tests/lever-lanes.test.ts",
@@ -4248,7 +5225,36 @@
         "page": null,
         "checks": []
       },
-      "reads": [],
+      "reads": [
+        {
+          "route": "/api/notifications",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/state",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        }
+      ],
       "writes": [
         {
           "route": "/api/actions",
@@ -4274,9 +5280,15 @@
         "client": [],
         "server": [
           "server/actions.ts",
+          "server/auth.ts",
           "server/db/client.ts",
           "server/http.ts",
-          "server/session.ts"
+          "server/notify.ts",
+          "server/org.ts",
+          "server/page/inputs.ts",
+          "server/proof.ts",
+          "server/session.ts",
+          "server/tasks.ts"
         ]
       },
       "states": {
@@ -4290,7 +5302,23 @@
           "own": true
         }
       },
-      "tests": [],
+      "tests": [
+        "tests/input-reads.test.ts",
+        "tests/input-save.test.ts",
+        "tests/lever-lanes.test.ts",
+        "tests/manual-tests.test.ts",
+        "tests/own-data-plan.test.ts",
+        "tests/own-org.test.ts",
+        "tests/own-said.test.ts",
+        "tests/page-inputs.test.ts",
+        "tests/people-by-role.test.ts",
+        "tests/postgres-race.test.ts",
+        "tests/receiving.test.ts",
+        "tests/role-table.test.ts",
+        "tests/roles.test.ts",
+        "tests/route-writes.test.ts",
+        "tests/staffing-feedback.test.ts"
+      ],
       "acceptance": null
     },
     {
@@ -4401,8 +5429,8 @@
       "states": {
         "loading": {
           "file": "components/screens/pages/team.jsx",
-          "mark": "aria-label=\"Loading\"",
-          "kind": "placeholder",
+          "mark": "<Waiting",
+          "kind": "component",
           "own": true
         },
         "empty": null,
@@ -4533,8 +5561,8 @@
       "states": {
         "loading": {
           "file": "components/screens/pages/security.jsx",
-          "mark": "aria-label=\"Loading\"",
-          "kind": "placeholder",
+          "mark": "<Waiting",
+          "kind": "component",
           "own": true
         },
         "empty": null,
@@ -4617,7 +5645,8 @@
           "method": "GET",
           "via": [
             "components/screens/crew.jsx",
-            "components/screens/live.jsx"
+            "components/screens/live.jsx",
+            "components/screens/states.jsx"
           ]
         },
         {
@@ -4631,14 +5660,16 @@
           "route": "/api/state",
           "method": "GET",
           "via": [
-            "components/screens/crew.jsx"
+            "components/screens/crew.jsx",
+            "components/screens/states.jsx"
           ]
         },
         {
           "route": "/api/tasks",
           "method": "GET",
           "via": [
-            "components/screens/crew.jsx"
+            "components/screens/crew.jsx",
+            "components/screens/states.jsx"
           ]
         },
         {
@@ -4646,7 +5677,8 @@
           "method": "GET",
           "via": [
             "components/screens/crew.jsx",
-            "components/screens/live.jsx"
+            "components/screens/live.jsx",
+            "components/screens/states.jsx"
           ]
         }
       ],
@@ -4724,12 +5756,17 @@
       },
       "states": {
         "loading": {
-          "file": "components/screens/crew.jsx",
-          "mark": "aria-label=\"Loading\"",
-          "kind": "placeholder",
-          "own": false
+          "file": "components/screens/pages/system.jsx",
+          "mark": "<Waiting",
+          "kind": "component",
+          "own": true
         },
-        "empty": null,
+        "empty": {
+          "file": "components/screens/pages/system.jsx",
+          "mark": "No one has done anything here yet",
+          "kind": "text",
+          "own": true
+        },
         "error": {
           "file": "components/screens/crew.jsx",
           "mark": "setErr(",
@@ -4782,7 +5819,12 @@
       "source": null,
       "states": {
         "loading": null,
-        "empty": null,
+        "empty": {
+          "file": "components/screens/pages/build.jsx",
+          "mark": "<Empty",
+          "kind": "component",
+          "own": false
+        },
         "error": null,
         "held": null
       },
@@ -5064,23 +6106,8 @@
       "why": "No page is refused by role: the door asks only for a session (lib/auth/gate.js) and the shell draws any page for any signed-in role. What a role may read or do is decided by each route (docs/release/routes.json) and by the can() checks listed per page."
     },
     {
-      "page": "today",
-      "field": "states.loading",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "service",
-      "field": "states.loading",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
       "page": "service",
       "field": "states.error",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "week",
-      "field": "states.held",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
     {
@@ -5090,26 +6117,11 @@
     },
     {
       "page": "trends",
-      "field": "states.loading",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "trends",
-      "field": "states.error",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "trends",
       "field": "states.held",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
     {
       "page": "daily",
-      "field": "states.loading",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "daily",
       "field": "states.held",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
@@ -5129,39 +6141,9 @@
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
     {
-      "page": "meeting",
-      "field": "states.loading",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "meeting",
-      "field": "states.held",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "plan",
-      "field": "states.loading",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "plan",
-      "field": "states.empty",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
       "page": "plan",
       "field": "states.error",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "plan",
-      "field": "states.held",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "plan",
-      "field": "tests",
-      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
     },
     {
       "page": "finding",
@@ -5169,33 +6151,8 @@
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
     {
-      "page": "menu",
-      "field": "states.loading",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "menu",
-      "field": "states.held",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "labour",
-      "field": "states.loading",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
       "page": "staff",
       "field": "states.loading",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "staff",
-      "field": "states.empty",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "staff",
-      "field": "states.error",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
     {
@@ -5215,47 +6172,7 @@
     },
     {
       "page": "throughput",
-      "field": "states.error",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "throughput",
       "field": "states.held",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "summary",
-      "field": "states.loading",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "summary",
-      "field": "states.error",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "purchasing",
-      "field": "states.loading",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "purchasing",
-      "field": "states.error",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "purchasing",
-      "field": "states.held",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "inventory",
-      "field": "states.loading",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "inventory",
-      "field": "states.error",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
     {
@@ -5274,38 +6191,8 @@
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
     {
-      "page": "kitchen",
-      "field": "states.error",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "kitchen",
-      "field": "states.held",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "controls",
-      "field": "states.loading",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "controls",
-      "field": "states.error",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
       "page": "controls",
       "field": "states.held",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "channels",
-      "field": "states.loading",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "channels",
-      "field": "states.error",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
     {
@@ -5315,28 +6202,13 @@
     },
     {
       "page": "proof",
-      "field": "states.loading",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "proof",
       "field": "states.error",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "proof",
-      "field": "states.held",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
     {
       "page": "proof",
       "field": "tests",
       "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
-    },
-    {
-      "page": "windows",
-      "field": "states.loading",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
     {
       "page": "windows",
@@ -5355,27 +6227,7 @@
     },
     {
       "page": "consultants",
-      "field": "states.loading",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "consultants",
       "field": "states.error",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "consultants",
-      "field": "tests",
-      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
-    },
-    {
-      "page": "levers",
-      "field": "states.loading",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "levers",
-      "field": "states.empty",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
     {
@@ -5400,11 +6252,6 @@
     },
     {
       "page": "ledger",
-      "field": "states.loading",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "ledger",
       "field": "states.error",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
@@ -5419,21 +6266,6 @@
       "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
     },
     {
-      "page": "accountant",
-      "field": "states.empty",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "accountant",
-      "field": "tests",
-      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
-    },
-    {
-      "page": "how",
-      "field": "states.loading",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
       "page": "how",
       "field": "states.error",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
@@ -5442,21 +6274,6 @@
       "page": "how",
       "field": "states.held",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "how",
-      "field": "tests",
-      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
-    },
-    {
-      "page": "billing",
-      "field": "states.loading",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "billing",
-      "field": "tests",
-      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
     },
     {
       "page": "start",
@@ -5490,11 +6307,6 @@
     },
     {
       "page": "comparison",
-      "field": "states.empty",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "comparison",
       "field": "states.error",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
@@ -5502,11 +6314,6 @@
       "page": "comparison",
       "field": "states.held",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "comparison",
-      "field": "tests",
-      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
     },
     {
       "page": "sources",
@@ -5526,16 +6333,6 @@
     {
       "page": "sources",
       "field": "states.held",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "sources",
-      "field": "tests",
-      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
-    },
-    {
-      "page": "connect",
-      "field": "states.loading",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
     {
@@ -5584,11 +6381,6 @@
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
     {
-      "page": "fences",
-      "field": "tests",
-      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
-    },
-    {
       "page": "team",
       "field": "states.empty",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
@@ -5617,20 +6409,10 @@
       "page": "security",
       "field": "tests",
       "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
-    },
-    {
-      "page": "system",
-      "field": "states.empty",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
     {
       "page": "build",
       "field": "states.loading",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "build",
-      "field": "states.empty",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
     {

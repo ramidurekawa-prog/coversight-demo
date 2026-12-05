@@ -4,6 +4,8 @@ import * as React from 'react';
 import { Icon, Tabs } from '../../kit';
 import { compareRooms, PEER_COHORT_MIN } from '../../../lib/data/compare';
 import { useCv, CV_GROUP, Pill, Callout, PageHead, cvScale } from '../core';
+import { engine } from '../../engine';
+import { Empty, Failed } from '../states';
 
 /* ================================================================ Comparison */
 /* One shape per room, by position, so colour is never the only cue. */
@@ -26,7 +28,8 @@ function CvComparison() {
     <div className="cv-page">
       <PageHead over="Comparison" q="Which of my rooms runs best, and by how much?"
         sub="Your own rooms, compared on rates (share of sales, per cover) so size doesn't decide it. A room is called ahead only when the gap is bigger than its normal week-to-week swing." />
-      {!c.ok ? <Callout icon="Info">{c.reason} Once a second room has data, its rates line up here.</Callout> : <>
+      {(CV_GROUP.failed || []).length > 0 && <Failed what={`${CV_GROUP.failed.map((f) => f.name).join(', ')}’s figures`} error={CV_GROUP.failed[0].error} kept="It is left out of the comparison below, not counted as zero." onRetry={() => engine.hydrate()} />}
+      {!c.ok ? <Empty title="Nothing to compare yet">{c.reason} Once a second room has data, its rates line up here.</Empty> : <>
         <div className="cv-row" style={{ justifyContent: 'space-between' }}>
           <div className="cv-legend" style={{ fontSize: "var(--text-sm)" }}>
             {c.rooms.map((r, i) => <span key={r.id}><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">{cvShape(i, 8, 8)}</svg>{r.name}{r.weeks < weeks ? ` (${r.weeks} wk)` : ''}</span>)}
@@ -69,7 +72,7 @@ function CvComparison() {
             );
           })}
         </section>
-        <span className="cv-xs cv-faint">Each dot is the room's average over the weeks shown; the faint bar is its range. "Ahead" means the gap to the next room beats the larger of the two rooms' week-to-week standard deviation.</span>
+        <span className="cv-xs cv-faint">{(() => { const last = CV_GROUP.rooms.map((d) => d.room.history?.at(-1)).filter(Boolean).sort((a, b) => (a.iso < b.iso ? 1 : -1))[0]; return last ? `Weeks through the week of ${last.label}. ` : ''; })()}A dash means that room has no data for the row, not a zero. Each dot is the room's average over the weeks shown; the faint bar is its range. "Ahead" means the gap to the next room beats the larger of the two rooms' week-to-week standard deviation.</span>
       </>}
       <section className="cv-card">
         <div className="cv-card-head"><span className="cv-h4">Against restaurants like yours</span><Pill icon="Lock">Not available</Pill></div>

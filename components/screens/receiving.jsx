@@ -6,6 +6,7 @@ import { engine, useEngine, useSaved } from '../engine';
 import { BigFig, Chip, leverStyles as s } from './lever';
 import { creditBook, creditRequest, deliveryDay, dollars } from '../../lib/data/receiving';
 import r from './receiving.module.css';
+import { Failed, Held, SaveState, feedHold, useHold } from './states';
 
 /* ================================================================ Deliveries, checked
  * What each invoice billed against what came through the door (d.recv, from
@@ -18,16 +19,19 @@ const qty = (n) => String(Math.round(n * 1000) / 1000);
 const now = () => new Date().toISOString();
 const many = (n, one, more) => `${n} ${n === 1 ? one : more}`;
 
-function ShortInvoice({ inv, mark, clear }) {
+function ShortInvoice({ inv, mark, clear, hold }) {
   const cv = useCv();
   const eng = useEngine();
   const [draft, setDraft] = React.useState(null);
   const [crediting, setCrediting] = React.useState(false);
   const [amount, setAmount] = React.useState((inv.owedCents / 100).toFixed(2));
+  const [kept, setKept] = React.useState(/** @type {string | null} */ (null));
   const write = async () => {
     const d = creditRequest(inv, { room: CV_ROOM.name, from: CV_ROOM.gm || 'Purchasing' });
     setDraft(d);
-    if (eng.mode === 'server') await engine.draftEmail({ kind: 'vendor', subject: d.subject, body: d.body }).catch(() => null);
+    setKept(null);
+    // The request is always shown below; a copy that didn't reach the outbox says so, so the follow-up isn't lost (#37).
+    if (eng.mode === 'server') await engine.draftEmail({ kind: 'vendor', subject: d.subject, body: d.body }).catch((err) => { setKept(err?.message || 'No connection.'); return null; });
     cv.toast?.('Written from the invoice. Open it below to send from your own email.');
   };
   const saveCredit = (e) => {
@@ -54,14 +58,14 @@ function ShortInvoice({ inv, mark, clear }) {
         <Chip tone={tone}>{word}</Chip>
         {inv.state === 'open' && (
           <>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={write}>Write the request</button>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => mark('asked')}>Mark asked</button>
-            <button type="button" className="cv-link" onClick={() => mark('dropped')}>Not owed</button>
+            <button type="button" className="btn btn-secondary btn-sm" disabled={!!hold} onClick={write}>Write the request</button>
+            <button type="button" className="btn btn-secondary btn-sm" disabled={!!hold} onClick={() => mark('asked')}>Mark asked</button>
+            <button type="button" className="cv-link" disabled={!!hold} onClick={() => mark('dropped')}>Not owed</button>
           </>
         )}
         {inv.state === 'asked' && !crediting && (
           <>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setCrediting(true)}>Mark credited</button>
+            <button type="button" className="btn btn-secondary btn-sm" disabled={!!hold} onClick={() => setCrediting(true)}>Mark credited</button>
             <button type="button" className="cv-link" onClick={write}>See the request</button>
           </>
         )}
@@ -77,6 +81,7 @@ function ShortInvoice({ inv, mark, clear }) {
           <button type="button" className="cv-link" onClick={() => setCrediting(false)}>Cancel</button>
         </form>
       )}
+      {kept && <Failed what="the request to your outbox" save error={kept} kept="It’s written below: send it from your own email, then mark it asked." onRetry={write} />}
       {draft && (
         <details className={s.draft} open>
           <summary>To {draft.vendor}: {draft.subject}</summary>
@@ -92,6 +97,8 @@ export function DeliveryCheck() {
   const cv = useCv();
   const recv = CV_D.recv;
   const [credits, setCredits] = useSaved('receiving.credits', {});
+  // A disputed amount is acted on only from a current invoice and receiving record (#38).
+  const hold = useHold(feedHold(['Invoices']));
   if (!recv) return null;
   const add = () => cv.go('inputs', { kind: 'deliveries' });
   if (!recv.lines.length) {
@@ -121,10 +128,12 @@ export function DeliveryCheck() {
           {book.creditedCents > 0 && <span className={s.good}>{dollars(book.creditedCents)} credited back.</span>}
         </p>
       )}
+      <SaveState k="receiving.credits" what="the credit status" />
+      {book.items.some((x) => x.state === 'open' || x.state === 'asked') && <Held reason={hold} />}
       {book.items.length > 0 && (
         <ul className={r.list}>
           {book.items.map((inv) => (
-            <ShortInvoice key={inv.key} inv={inv}
+            <ShortInvoice key={inv.key} inv={inv} hold={hold}
               mark={(state, cents) => set(inv.key, { state, at: now(), ...(cents != null ? { cents } : {}) }, `${inv.vendor} invoice ${inv.invoice}: ${state === 'received' ? `credited ${dollars(cents)}` : state === 'asked' ? 'credit asked for' : 'not owed'}`)}
               clear={() => unset(inv.key, `${inv.vendor} invoice ${inv.invoice}: back to not asked`)} />
           ))}

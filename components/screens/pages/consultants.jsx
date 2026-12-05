@@ -9,6 +9,7 @@ import { CV_D, CV_ROOM, Claim, Outcome, PageHead, cvMoney, useCv } from '../core
 import { LEVELS, MIN_RATE_N, consultantSay, endingOf } from '../../../lib/ai/casebook';
 import s from './consultants.module.css';
 import { can } from '../../../lib/auth/roles.js';
+import { Failed, ListState, SaveState, Waiting, fetchJson, useList, useLoad } from '../states';
 
 /* ================================================================ Consultants
    Every lever has a consultant agent. This is where an owner sees how good
@@ -136,14 +137,10 @@ function CvConsultants() {
   const canSet = !role || can(role, 'policy.write');
 
   // Mise's own read of each consultant, written in the background when the AI engine is on.
-  const [mind, setMind] = React.useState(/** @type {{ thought: string | null, reads: { consultants: Record<string, string> } } | null} */ (null));
-  React.useEffect(() => {
-    setMind(null);
-    if (eng.mode !== 'server') return;
-    let live = true;
-    fetch(`/api/mise?room=${encodeURIComponent(CV_D.id)}`, { credentials: 'same-origin' }).then((x) => (x.ok ? x.json() : null)).then((b) => { if (live && b) setMind(b); }).catch(() => {});
-    return () => { live = false; };
-  }, [eng.mode, eng.room]);
+  // Loading and failure are said (#60, #61): the records below never wait on it, and stay useful without it.
+  const mindLoad = useLoad(eng.mode === 'server' ? () => fetchJson(`/api/mise?room=${encodeURIComponent(CV_D.id)}`) : null, [eng.mode, eng.room]);
+  const mind = /** @type {{ thought: string | null, reads: { consultants: Record<string, string> } } | null} */ (mindLoad.data ?? null);
+  const results = useList('windows');
 
   // The kind of place this room is puts its lead levers first; a lever the format has no use for goes last.
   const order = leversFor(CV_D.profile);
@@ -156,9 +153,13 @@ function CvConsultants() {
   const setLevel = (k, n) => saveLevels((cur) => ({ ...seeded, ...(cur || {}), [k.lever]: n }), `${k.name} at ${room}: ${LEVELS[n].name}`);
   const best = [...book.consultants].sort((a, b) => b.record.held - a.record.held || b.record.week - a.record.week)[0];
 
+  const own = eng.mode === 'server' && eng.org && !eng.org.sample;
+  /* Results still loading, or failed, are not "none has come in yet". */
   const q = r.results
     ? `${r.held} of ${plural(r.reads, 'clear result')} held up. Every one taught your consultants something.`
-    : 'Your consultants learn from every result. None has come in yet.';
+    : own && results.loading ? 'Loading your consultants’ results…'
+      : own && results.failed ? 'Your consultants’ results didn’t load'
+        : 'Your consultants learn from every result. None has come in yet.';
 
   return (
     <div className="cv-page wide">
@@ -213,6 +214,10 @@ function CvConsultants() {
           <p className={s.p}>Until then nobody can say these consultants beat plain rules or a person, and we don’t. Rates show as counts until a consultant has {MIN_RATE_N} results.</p>
         </section>
       </div>
+      {own && <ListState name="windows" what="the test results behind each record" />}
+      {mindLoad.loading && eng.mode === 'server' && <Waiting what="Mise’s read of each consultant" inline />}
+      {mindLoad.failed && <Failed what="Mise’s read of each consultant" error={mindLoad.error} kept="Each consultant’s record above is computed from your own data and is still current." onRetry={mindLoad.retry} />}
+      <SaveState k="autonomy" what="the level" />
       <p className={s.fine}>{mind?.thought ? `Mise last re-read your data ${new Date(mind.thought).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}. ` : 'Mise re-reads your data whenever new data lands and every night. '}Consultants never raise their own level, start a test, change a price or a schedule, or count a saving. A guardrail breach drops a consultant back to Recommends in that room for 90 days. <button type="button" className={s.link} onClick={() => cv.go('system')}>See every agent’s permissions</button></p>
     </div>
   );

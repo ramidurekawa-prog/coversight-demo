@@ -4,10 +4,24 @@ import { Button } from '../../kit';
 import { ToastConnectionLine } from '../live';
 import { useCv, cvMoney, CV_D, CV_ROOM, Pill, Callout, PageHead } from '../core';
 import { feedHealth } from '../../../lib/data/model';
+import { useEngine, engine } from '../../engine';
+import { AsOf, Failed } from '../states';
+
+/* What waits when a feed goes stale: the decisions the pages hold on it (states.jsx feedHold callers, lib/client/backend.js HELD_WHEN_STALE). */
+const HOLDS = {
+  Toast: 'Menu price approvals, staff coaching steps, giveaway, table, sales channel and food-used moves',
+  'Kitchen display': 'Kitchen speed trials',
+  Invoices: 'Supplier price and food-used moves',
+  'Inventory counts': 'Food-used moves',
+  'Delivery statements': 'Sales channel moves',
+  Waitlist: 'Table moves',
+};
 
 /* ================================================================ Sources */
 function CvSources() {
   const cv = useCv();
+  const eng = useEngine();
+  const refreshFailed = !!eng.refresh?.failedAt;
   /* A Toast export more than 8 days old is stale, whatever else is true. */
   const age = (end) => Math.round((Date.now() - Date.parse(`${end}T23:59:59Z`)) / 864e5);
   const CV_FEEDS = CV_D.feeds.map((f) => (f.dataEnd && age(f.dataEnd) > 8 ? { ...f, state: 'stale', note: `The newest week is ${age(f.dataEnd)} days old. Tests pause until the next export is uploaded.` } : f));
@@ -18,8 +32,10 @@ function CvSources() {
   const tone = { healthy: ["good", "CircleCheck", "Healthy"], stale: ["warn", "Clock", "Stale"], partial: ["warn", "CircleDot", "Partial"], off: ["neutral", "CircleMinus", "Not connected"] };
   return (
     <div className="cv-page">
-      <PageHead over={`Sources · ${CV_ROOM.name}`} q={late ? `${late} feed${late === 1 ? ' is' : 's are'} out of date.${total > 0 ? ` ${cvMoney(total)} a week is on hold.` : ''}` : 'Every feed is up to date. You can trust these numbers.'}
+      <PageHead over={`Sources · ${CV_ROOM.name}`} q={refreshFailed ? 'Couldn’t check your feeds just now.' : late ? `${late} feed${late === 1 ? ' is' : 's are'} out of date.${total > 0 ? ` ${cvMoney(total)} a week is on hold.` : ''}` : 'Every feed is up to date. You can trust these numbers.'}
         sub={late ? 'Fix the first one below and the advice it holds back comes back. A dollar two feeds touch is counted once.' : 'Each feed says when it last brought in data.'} />
+      {refreshFailed && <Failed what="the latest feed status" kept={`What’s below is from ${eng.refresh.syncedAt ? 'the last good check' : 'before the refresh'}, so a feed may have stopped since. Decisions that need current data wait until this loads.`} onRetry={() => engine.hydrate()} />}
+      <AsOf at={eng.refresh?.syncedAt ?? undefined} label="Feeds checked" />
       <ToastConnectionLine />
       <div className="cv-grid g3">
         <div className="cv-card" style={{ gap: 6 }}><span className="cv-xs cv-faint">Need updating</span><span className="cv-fig md">{health.stale} of {health.total}</span><span className="cv-xs cv-faint">{[`${health.healthy} healthy`, health.partial && `${health.partial} partial`, health.off && `${health.off} not connected`].filter(Boolean).join(" · ")}</span></div>
@@ -34,6 +50,7 @@ function CvSources() {
               <div className="cv-col" style={{ gap: 4 }}>
                 <div className="cv-row" style={{ gap: 8 }}><span style={{ fontWeight: 600 }}>{f.name}</span><Pill tone={t} icon={ic}>{lb}</Pill><span className="cv-xs cv-faint">Last success: {f.last}</span></div>
                 <span className="cv-small cv-muted">{f.what}{f.note ? `. ${f.note}` : ""}</span>
+                {f.state === "stale" && HOLDS[f.name] && <span className="cv-small"><b>Waiting on it:</b> {HOLDS[f.name]}.</span>}
               </div>
               <div className="cv-row" style={{ justifyContent: "flex-end" }}>
                 {f.risk > 0 && <span className="cv-num cv-exp" style={{ fontWeight: 600 }}>{cvMoney(f.risk)}/wk at risk</span>}

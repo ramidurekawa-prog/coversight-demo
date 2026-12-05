@@ -3,11 +3,13 @@
 import * as React from 'react';
 
 import { agentAnswer, agentFor, agentRead, agentTeam } from '../lib/ai/agents';
-import { brainRank } from '../lib/ai/brain';
+import { orderMoves } from '../lib/ai/room-moves';
+import { learningFacts, sizesFor } from '../lib/ai/learning';
+import { editStats } from '../lib/ai/edits';
 import { answerToken } from '../lib/ai/signals';
 import { addLines, SHOWN_HELD } from '../lib/ai/lines';
 import { agentRecord, noticedSig, sousBoard, sousMoves, sousRemember } from '../lib/ai/moves';
-import { asNote, favoriteTopic, learnAsk, notesFor, rankMoves, rankQuestions, respectNotes, sousLearned } from '../lib/ai/learn';
+import { asNote, favoriteTopic, learnAsk, notesFor, rankMoves, rankQuestions, sousLearned } from '../lib/ai/learn';
 import { testReads, withMise } from '../lib/ai/mise';
 import { lineCheck } from '../lib/ai/playbook';
 import { SOUS, firstSentence, sousBrief, sousCites, sousFacts, sousNoticed, sousRelevant, sousRole, sousSuggest, sousToday } from '../lib/ai/sous';
@@ -17,7 +19,7 @@ import { groupFetch } from '../lib/client/backend.js';
 import { CV_PAGES } from '../lib/pages';
 import { ME, engine, useEngine, useSaved } from './engine';
 import { Button, Icon } from './kit';
-import { Claim, CV_D, CV_GROUP, CV_NOW, useCv } from './screens/core';
+import { Claim, CV_D, CV_DS, CV_GROUP, CV_NOW, useCv } from './screens/core';
 import { MiseBrief, MiseLine, MiseTest, roomBook, useNetwork } from './mise';
 import { TalkLaneTicket, TalkTicket, talkTapMove, useTalk } from './talk';
 import { useDialogFocus } from './dialog';
@@ -86,15 +88,33 @@ const SHOWN = new Map();
  */
 function useTap() {
   const [, setLog] = useSaved('brain.signals', []);
+  const [, setExplore] = useSaved('brain.explore', []);
   const save = React.useRef(setLog);
   save.current = setLog;
+  const saveExplore = React.useRef(setExplore);
+  saveExplore.current = setExplore;
   return React.useCallback((m, act) => {
     if (!m?.id || !m.topic) return;
     const at = engine.get();
     if (at.mode === 'server' && !can(at.viewer?.role, 'room.write')) return;
     const room = CV_D.id;
+    // A second choice offered beside the lead (lib/ai/explore.js): ids and a day only. The offer itself is logged the
+    // first time the lead is shown (once a day, no audit row), so an offer nobody answered is still in the log; the
+    // answer is written with the person's own act: taking the lead (or setting it aside) passes on the second choice,
+    // opening or taking the second choice takes it.
+    const lead = m.explore?.alt ? { id: m.id, alt: m.explore.alt, day: m.explore.day } : m.exploreOf ? { id: m.exploreOf, alt: m.id, day: localDay() } : null;
+    const answer = !lead || act === 'shown' ? null : m.explore ? (act === 'approved' || act === 'aside' ? 'passed' : null) : (act === 'approved' || act === 'opened' ? 'taken' : null);
+    // Sent as lines (lib/ai/lines.js), like the taps: added to the log as it is stored, so an offer or an answer is never
+    // refused because a colleague's screen logged the same day's offer first, and never writes over theirs.
+    const explore = (lines) => {
+      const cur = engine.saved('brain.explore');
+      const log = Array.isArray(cur) ? cur : [];
+      if (addLines('brain.explore', log, lines) !== log) saveExplore.current((xs) => addLines('brain.explore', xs, lines), '', { quiet: true, add: lines });
+    };
+    if (lead && act !== 'shown') explore([answer, 'offered'].filter(Boolean).map((a) => ({ ...lead, act: a, now: Date.now() })));
     const tap = { id: String(m.id).slice(0, 120), topic: m.topic, title: m.title, ...(m.moveKind ? { kind: m.moveKind } : {}), act, day: localDay(), src: m.loop ? 'loop' : m.source };
     if (act === 'shown') {
+      if (m.explore?.alt) explore([{ id: String(m.id), alt: String(m.explore.alt), day: m.explore.day, act: 'offered', now: Date.now() }]);
       const held = SHOWN.get(room) || [];
       if (!held.some((h) => h.tap.id === tap.id && h.tap.day === tap.day)) SHOWN.set(room, [...held, { tap, now: Date.now() }].slice(-SHOWN_HELD));
       return;
@@ -133,12 +153,22 @@ function useLocalSous(role, page) {
     // What the person's own taps and the room's call log have taught it (lib/ai/brain.js); never pooled.
     const signals = saved['brain.signals'] || [];
     const calls = saved['sous.calls'] || [];
-    const facts = sousFacts(CV_D, { role, windows: eng.windows || [], card: today.card, open: today.open, noticed, group: CV_GROUP, notes, learned, day, network, signals, calls });
-    const brief = sousBrief(CV_D, { role, facts, noticed, card: today.card, open: today.open });
     // Mise, the restaurant's brain: the casebook behind every move, so each one carries its how, its record and what went wrong last time.
-    const book = roomBook(CV_D, { own: eng.mode === 'server' && eng.org && !eng.org.sample, windows: eng.windows, group: CV_GROUP, today: CV_NOW.iso, levels: saved.autonomy, network });
-    // One order everywhere (lib/ai/room-moves.js does the same on the server): the room's record, then the brain, then the room's notes.
-    const moves = withMise(CV_D, respectNotes(brainRank(rankMoves(sousMoves(CV_D, { noticed, card: today.card, role, quietIds: memory.quietIds, day }), learned), CV_D, { signals, calls }), notes), book);
+    const own = !!(eng.mode === 'server' && eng.org && !eng.org.sample);
+    const book = roomBook(CV_D, { own, windows: eng.windows, group: CV_GROUP, today: CV_NOW.iso, levels: saved.autonomy, network });
+    // A real group's tests teach the order (lib/ai/learning.js); the sample's typed history never does.
+    const wins = own ? eng.windows || [] : null;
+    const seedNow = CV_DS.now?.iso || CV_NOW.iso;
+    const asOf = own ? today.today : seedNow;
+    // One order everywhere (lib/ai/room-moves.js orderMoves does the same on the server): the room's record, then the brain, then the room's notes.
+    const ranked = orderMoves(rankMoves(sousMoves(CV_D, { noticed, card: today.card, role, quietIds: memory.quietIds, day }), learned), CV_D, saved, { windows: wins, today: today.today });
+    const rooms = Object.fromEntries((CV_GROUP?.rows || []).map((r) => [r.id, r.name]));
+    const learning = learningFacts(CV_D, saved, { windows: wins, asOf, rooms, tasks: day.tasks, moves: ranked, seedNow, own });
+    // How big each kind of change has been here (lib/ai/effects.js), shown on each brief: a real group's tests only.
+    const sizes = sizesFor(CV_D, wins, { rooms, asOf, tasks: day.tasks });
+    const moves = withMise(CV_D, ranked, book, { edits: editStats(saved['brain.edits']), sizes, today: asOf, seedNow, own, running: saved['brain.switchback'] || [] });
+    const facts = sousFacts(CV_D, { role, windows: eng.windows || [], card: today.card, open: today.open, noticed, group: CV_GROUP, notes, learned, day, network, signals, calls, learning });
+    const brief = sousBrief(CV_D, { role, facts, noticed, card: today.card, open: today.open });
     return { tests: testReads(CV_D, book), facts, brief, noticed, memory, moves, day, notes, learned, record: agentRecord(CV_D), suggest: sousSuggest(facts, role) };
     // eng.version changes whenever the room or its data does.
     // eslint-disable-next-line react-hooks/exhaustive-deps

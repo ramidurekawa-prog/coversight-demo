@@ -1,5 +1,6 @@
 'use client';
 
+import { Failed, Held, ListState, useHold, useList } from '../states';
 import * as React from 'react';
 import { Icon, Button, Tabs, RowMark } from '../../kit';
 import { useCv, cvMoney, CV_D, CV_ROOM, Claim, Pill, Callout, Interval, PageHead, cvScale } from '../core';
@@ -112,15 +113,35 @@ function YourTests() {
   const [lever, setLever] = React.useState('labour');
   const [dish, setDish] = React.useState('');
   const [busy, setBusy] = React.useState(false);
+  const [startErr, setStartErr] = React.useState(/** @type {string | null} */ (null));
+  const [stopping, setStopping] = React.useState(/** @type {string | null} */ (null));
+  const [stopErr, setStopErr] = React.useState(/** @type {{ id: string, error: string } | null} */ (null));
   const room = CV_D.room;
   const mine = (eng.windows || []).filter((w) => w.roomId === CV_D.id);
   const report = leverReport(room, CV_D);
   const dishes = room.menu.filter((m) => room.levers?.priceHistory?.[m.key]);
+  const tests = useList('windows');
+  /* A test starts only on a known state: the tests list is in (one may already run), no live test on the same
+     lever here would compete with it, and the screen's numbers are current (#58). */
+  const live = mine.find((w) => (w.status === 'running' || w.status === 'waiting') && w.lever === lever && (lever !== 'menu_margin' || w.dish === dish));
+  const hold = useHold(tests.loading ? 'Checking which tests are already running here.' : tests.failed ? 'Couldn’t check which tests are already running here. Try again first.' : live ? `“${live.title}” is already testing this lever here. Two tests on one lever would measure each other.` : null);
   const start = async () => {
+    if (hold) return;
     setBusy(true);
+    setStartErr(null);
     const r = await engine.startWindow(lever, { dish: lever === 'menu_margin' ? dish : undefined });
     setBusy(false);
-    cv.toast(r.ok ? 'Test started. Baseline frozen at the last 4 weeks; each new week of Toast data is a checkpoint.' : r.error);
+    // A start that failed stays on the page with its reason and Try again, never only a passing toast (#57).
+    if (r.ok) cv.toast('Test started. Baseline frozen at the last 4 weeks; each new week of Toast data is a checkpoint.');
+    else setStartErr(r.error || 'It wasn’t started.');
+  };
+  const stop = async (w) => {
+    setStopping(w.id);
+    setStopErr(null);
+    const r = await engine.stopWindow(w.id);
+    setStopping(null);
+    if (r.ok) cv.toast('Stopped. Nothing is booked from it.');
+    else setStopErr({ id: w.id, error: r.error || 'It wasn’t stopped.' });
   };
   if (eng.mode !== 'server') return <RunningNow />;
   return (
@@ -132,7 +153,8 @@ function YourTests() {
         </div>
         <Pill icon="Timer">{mine.filter((w) => w.status === 'running' || w.status === 'waiting').length} running</Pill>
       </div>
-      {mine.length === 0 && <span className="cv-small cv-muted">No tests here yet. Start one on the lever worth the most below, or from Today.</span>}
+      <ListState name="windows" what="the tests here" />
+      {tests.ready && mine.length === 0 && <span className="cv-small cv-muted">No tests here yet. Start one on the lever worth the most below, or from Today.</span>}
       {mine.map((w) => {
         const st = STATUS[w.status] || STATUS.running;
         return (
@@ -143,8 +165,9 @@ function YourTests() {
                 <span className="cv-xs cv-faint">{LEVER_METRIC[w.lever]?.label} · {w.direction === 'down' ? 'down is better' : 'up is better'} · started on data to {w.startedAt} · day {w.day} of 28{w.staleDays > 9 && (w.status === 'running' || w.status === 'waiting') ? ` · no new data for ${w.staleDays} days` : ''}</span>
               </span>
               <Pill tone={st.tone} icon={st.icon}>{st.label}</Pill>
-              {(w.status === 'running' || w.status === 'waiting') && <Button size="sm" variant="ghost" onClick={async () => { const r = await engine.stopWindow(w.id); cv.toast(r.ok ? 'Stopped. Nothing is booked from it.' : r.error); }}>Stop</Button>}
+              {(w.status === 'running' || w.status === 'waiting') && <Button size="sm" variant="ghost" disabled={stopping === w.id} onClick={() => stop(w)}>{stopping === w.id ? 'Stopping…' : 'Stop'}</Button>}
             </div>
+            {stopErr?.id === w.id && <Failed what="the stop" save error={stopErr.error} kept="The test is still running." onRetry={() => stop(w)} />}
             <SeriesChart w={w} />
             <dl className="cv-kv">
               <dt>Baseline (frozen)</dt><dd>{fmtM(w.unit, w.baseline)}</dd>
@@ -167,8 +190,10 @@ function YourTests() {
             {dishes.map((m) => <option key={m.key} value={m.key}>{m.name}</option>)}
           </select>
         )}
-        <Button size="sm" icon="Play" disabled={busy || (lever === 'menu_margin' && !dish)} onClick={start}>{busy ? 'Starting…' : 'Start'}</Button>
+        <Button size="sm" icon="Play" disabled={busy || !!hold || (lever === 'menu_margin' && !dish)} onClick={start}>{busy ? 'Starting…' : 'Start'}</Button>
       </div>
+      <Held reason={hold} />
+      {startErr && <Failed what="the test" save error={startErr} kept="No test was started." onRetry={start} busy={busy} />}
     </section>
   );
 }

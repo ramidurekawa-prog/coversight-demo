@@ -4,6 +4,7 @@ import * as React from 'react';
 
 import { Button, Icon, Tabs } from '../../kit';
 import { Claim, Pill, cvMoney } from '../core';
+import { Failed, Waiting } from '../states';
 import { change, dayparts, daypartError, hourLabel, partHours, ratio, serviceHour } from '../../../lib/data/page/daily';
 import s from './daily.module.css';
 
@@ -283,10 +284,12 @@ export function Hours({ day, base, has, onHour, hour }) {
 /* ------------------------------------------------------------ checks */
 
 /** The checks behind the day (or one hour of it), folded until asked for. */
-export function Checks({ detail, hour, setHour, open, setOpen }) {
+export function Checks({ detail, hour, setHour, open, setOpen, onRetry, iso }) {
   const [all, setAll] = React.useState(false);
-  if (!detail) return <section className="cv-card"><span className="cv-small cv-muted">Loading this day’s checks…</span></section>;
-  if (detail.error) return <section className="cv-card"><span className="cv-small cv-down">Couldn’t load the checks: {detail.error}</span></section>;
+  const when = iso ? new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : 'this day';
+  // After a date change the checks are for the new date: until they arrive it says so, never the last date's checks.
+  if (!detail) return <Waiting what={`the checks for ${when}`} lines={3} />;
+  if (detail.error) return <Failed what={`the checks for ${when}`} error={detail.error} kept="The day’s totals above are unaffected." onRetry={onRetry} />;
   if (!detail.checksKept) return null;
   const rows = hour == null ? detail.checks : detail.checks.filter((c) => +c[1].slice(0, 2) === hour);
   const shown = all || hour != null ? rows : rows.slice(0, 25);
