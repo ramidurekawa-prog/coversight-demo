@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { citesOk, claimWords, claimsOk, numbersOk, sourcedOk, sousAnswer, sousBrief, sousFacts, sousHash, sousNoticed, sousRelevant, sousSheet, sousSuggest, sousToday } from '../lib/ai/sous.js';
+import { citesOk, claimWords, claimsOk, numbersOk, sourcedOk, sousAnswer, sousBrief, sousFacts, sousHash, sousNoticed, sousRelevant, sousSheet, sousSuggest, sousToday, ownMoneyOk } from '../lib/ai/sous.js';
 import { CLAIM_SAY } from '../lib/ai/consult/contract.js';
 import { applyInputs } from '../lib/data/apply.js';
 import { deriveRoom, money } from '../lib/data/model.js';
@@ -834,5 +834,21 @@ describe('Sous learns the restaurant and the person', () => {
     const topic = { a: 'week', b: 'labor', c: 'menu' };
     expect(rankQuestions(['a', 'b', 'c'], me, (q) => topic[q])).toEqual(['b', 'a', 'c']);
     expect(rankQuestions(['a', 'b', 'c'], { asked: {} }, (q) => topic[q])).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('a number said in words, of a read’s own record (review of B9.3h)', () => {
+  const facts = [{ id: 'a', text: 'Oakland keeps 2 or 3 servers on, with $120 a week verified.' }, { id: 'b', text: 'Berkeley has $479 a week verified.' }];
+  const ok = (t) => ownMoneyOk(t, ['a', 'b'], facts, 'a').ok;
+  it('an en or em dash between two whole number words is a range, read as two numbers the record holds', () => {
+    expect(ok('Oakland keeps two\u2013three servers on, with $120 a week verified.')).toBe(true);
+    expect(ok('Oakland keeps two\u2014three servers on, with $120 a week verified.')).toBe(true);
+    // The range is still read: a number the own record does not hold is refused.
+    expect(ok('Oakland keeps two\u2013nine servers on, with $120 a week verified.')).toBe(false);
+    // And a hyphen-like dash still joins one number.
+    expect(ok('Oakland has four hundred seventy\u2011nine a week verified.')).toBe(false);
+  });
+  it('slang joined by any dash, by a character that shows nothing, or with "of a" is still slang', () => {
+    for (const t of ['half\u2043a\u2043grand', 'half\u2E3Aa\u2E3Agrand', 'half\uFE31a\uFE31grand', 'half\u200Ba\u200Bgrand', 'half\u2060a\u2060grand', 'halfofagrand', 'half\u2013a\u2013grand', 'halfagrand']) expect(ok(`Oakland has ${t} a week verified.`), t).toBe(false);
   });
 });

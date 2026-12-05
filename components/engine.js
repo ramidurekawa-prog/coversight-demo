@@ -425,6 +425,19 @@ export const engine = {
              and nothing newer was typed since, the screen shows what a reload would. (The call log is not taken back:
              Consultants adds the calls on offer to it whenever it changes, so the sent list stands until a reload.) */
           /* Lines added: the reply is the list as stored (other people's lines too), shown unless something newer was done here since. */
+          /* A whole change made here while lines were on their way was made on the list this tab showed, not on the list
+             the lines landed in (a colleague's line may be in it). Nothing is merged and nothing of theirs is written
+             over: the stored list is shown with its version, and the whole change goes, with the notice. */
+          if (adds && p.next && !p.next.adds && Array.isArray(r?.value) && typeof r?.id === 'string') {
+            clearTimeout(p.timer); p.timer = null; p.next = null; p.handed = null;
+            const at = timeOf(r.at);
+            if (at != null) writtenAt.set(slot, at); else writtenAt.delete(slot);
+            landed.set(slot, ++clock);
+            p.confirmed = r.value;
+            state = { ...state, saving: false, ...withSaved(room, key, r.value, r.id), notice: STALE_NOTICE };
+            emit();
+            return;
+          }
           const settled = (adds || SETTLED_KEYS.includes(key)) && r && Array.isArray(r.value) && state.actions[room]?.[key] === value && JSON.stringify(r.value) !== JSON.stringify(value);
           p.confirmed = settled ? r.value : value;
           state = { ...state, saving: false, ...withSaved(room, key, settled ? r.value : state.actions[room]?.[key], typeof r?.id === 'string' ? r.id : undefined) };
@@ -470,7 +483,8 @@ export const engine = {
     /* Lines stay lines only while every change waiting to go is one; a whole value typed among them is sent whole (it holds the lines). */
     const lines = Array.isArray(add) && add.length ? add : null;
     const adds = lines && (!p.next || p.next.adds) ? [...(p.next?.adds || []), ...lines] : null;
-    p.next = { value, summary, quiet, adds: adds && adds.length <= LINES_MAX && LINE_KEYS.includes(key) ? adds : null };
+    /* Quiet only while every change folded into the one waiting was quiet; a person's summary is kept under a quiet change. */
+    p.next = { value, summary: summary || p.next?.summary || '', quiet: quiet && (p.next?.quiet ?? true), adds: adds && adds.length <= LINES_MAX && LINE_KEYS.includes(key) ? adds : null };
     clearTimeout(p.timer);
     p.timer = setTimeout(() => { p.timer = null; send(); }, 350);
   },

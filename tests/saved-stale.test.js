@@ -105,6 +105,17 @@ describe('a decision saved from the screen', () => {
     expect(engine.get().notice).toBe(STALE_NOTICE);
   });
 
+  it('a person’s change with a quiet save folded on top of it before it is sent is still theirs: refused, they are told', async () => {
+    routes['/api/actions'] = () => stale('staffing.seen', 's2', { theirs: { title: 'Add a server', version: '1', at: '2026-12-05T10:00:00.000Z' } });
+    const mine = { title: 'Cut a busser', version: '1', at: '2026-12-05T10:01:00.000Z' };
+    engine.act('staffing.seen', { mine }, { room: 'oakland', summary: 'Seen: cut a busser' });
+    engine.act('staffing.seen', { mine, auto: mine }, { room: 'oakland', quiet: true });
+    await wait(450);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].summary).toBe('Seen: cut a busser');
+    expect(engine.get().notice).toBe(STALE_NOTICE);
+  });
+
   it('one request at a time per key: a change made while a save is on its way waits, and goes from that save’s version', async () => {
     let release;
     routes['/api/actions'] = () => new Promise((r) => { release = () => r(reply({ id: 'v2', at: 'x', value: { hours: 2 } })); });
@@ -282,6 +293,30 @@ describe('a key this tab’s own request wrote on the server', () => {
     expect(engine.saved('sous.learn', 'oakland').map((x) => x.id)).toEqual(['m1', 'colleague', 'a']);
     expect(engine.get().versions.oakland['sous.learn']).toBe('l9');
     expect(engine.get().notice).toBe(null);
+  });
+
+  it('a whole change made while a line is on its way is not sent from the line’s version: the stored list is shown and the person is told', async () => {
+    const mine = { topic: 'purchasing', id: 'm1', at: T2 };
+    const theirs = { topic: 'menu', id: 'colleague', at: T2 };
+    const old = { topic: 'labour', id: 'a', at: T1 };
+    let release;
+    routes['/api/actions'] = () => new Promise((r) => { release = () => r(reply({ id: 'l9', at: T3, value: [mine, theirs, old] })); });
+    engine.act('sous.learn', [mine, old], { room: 'oakland', add: [mine] });
+    await wait(400);
+    // Forget the old line while the added one is out: made on a list that never showed the colleague's line.
+    engine.act('sous.learn', [mine], { room: 'oakland', summary: 'Forgot a line' });
+    release();
+    await wait(450);
+    // The whole change is not sent (it would delete the colleague's line with no refusal); nothing is merged.
+    expect(sent).toHaveLength(1);
+    expect(engine.saved('sous.learn', 'oakland').map((x) => x.id)).toEqual(['m1', 'colleague', 'a']);
+    expect(engine.get().versions.oakland['sous.learn']).toBe('l9');
+    expect(engine.get().notice).toBe(STALE_NOTICE);
+    // More lines behind a line are still lines: nothing is dropped and nothing is said.
+    routes['/api/actions'] = () => reply({ id: 'l10', at: T3, value: [{ ...mine, id: 'm2' }, mine, theirs, old] });
+    engine.act('sous.learn', [{ ...mine, id: 'm2' }, mine, theirs, old], { room: 'oakland', add: [{ ...mine, id: 'm2' }] });
+    await wait(450);
+    expect(sent[1].add.map((l) => l.id)).toEqual(['m2']);
   });
 
   it('lines added close together go in one request, in order; a whole change among them is sent whole, from the version the lines left', async () => {

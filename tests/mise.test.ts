@@ -260,6 +260,10 @@ describe('Mise, the restaurant’s brain', () => {
       ['Oakland has halfagrand a week in verified savings.', 'I have about halfagrand a week verified.'],
       ['Oakland has a couplehundred a week in verified savings.', 'I have a fewthousand a year verified.'],
       ['Oakland has four hundred seventy\u2011nine a week in verified savings.', 'I have four hundred and seventy\u2013nine a week verified.'],
+      // From the review of B9.3h: dashes outside the first list, characters that show nothing, and "of a".
+      ['Oakland has half\u2043a\u2043grand a week in verified savings.', 'I have about half\u2E3Aa\u2E3Agrand a week verified.'],
+      ['Oakland has half\u200Ba\u200Bgrand a week in verified savings.', 'I have about half\u2060a\uFE31grand a week verified.'],
+      ['Oakland has halfofagrand a week in verified savings.', 'I have about half of a grand a week verified.'],
     ];
     const kept: string[] = [];
     for (const [level, consultant] of said) {
