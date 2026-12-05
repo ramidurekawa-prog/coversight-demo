@@ -81,6 +81,21 @@ describe('an issue, its score and the live record (pure)', () => {
     expect(inputsPrint({ ...base, signals: { events: [{ date: '2026-11-20', name: 'Street fair' }] } })).not.toMatch(/street|fair/i);
   });
 
+  it('the print also covers what Covercast\'s self-check reads: a Trends note or a test case is a different print, none is the old print', () => {
+    // After the merge with main (B9.3k) the forecast also reads the room's Trends notes and its test cases (server/forecast.ts).
+    const series = { days: [{ iso: '2026-11-17', covers: 90, net: 4000 }], hours: [] };
+    const base = { series, signals: { events: [] }, model: 'v1', days: 14 };
+    const p = inputsPrint(base);
+    const note = { '2026-W44:covers': { cause: 'changed', text: 'New patio opened' } };
+    expect(inputsPrint({ ...base, notes: note })).not.toBe(p);
+    expect(inputsPrint({ ...base, notes: note })).toBe(inputsPrint({ ...base, notes: { ...note } }));
+    expect(inputsPrint({ ...base, cases: [{ id: 'c1', room: 'grill', outcome: 'held' }] })).not.toBe(p);
+    // Nothing to read is the print as it was, so rows already kept still compare.
+    expect(inputsPrint({ ...base, notes: {}, cases: [] })).toBe(p);
+    expect(inputsPrint({ ...base, notes: null, cases: null })).toBe(p);
+    expect(inputsPrint({ ...base, notes: note })).not.toMatch(/patio/i);
+  });
+
   it('scores an issue against the day: forecast less actual, and whether the actual fell inside the range', () => {
     const [row] = issuesOf(cast);
     expect(scoreIssue(row, { covers: 110, net: 6100 })).toEqual({ actualCovers: 110, actualNet: 6100, coversError: -10, netError: -1100, coversInside: true, netInside: false });

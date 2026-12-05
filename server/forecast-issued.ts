@@ -82,7 +82,7 @@ export async function keepForecasts(db: Db, orgId: string, { now = new Date(), f
       // 2. Issue: tonight's forecast for each day from today on, once. The forecast columns are never updated.
       const f = parts.made;
       if (!f.ready) continue;
-      const inputsHash = inputsPrint({ series, signals: parts.signals, model: f.covers?.model ?? 'v1', days: ISSUED.ahead, prior: parts.prior });
+      const inputsHash = inputsPrint({ series, signals: parts.signals, model: f.covers?.model ?? 'v1', days: ISSUED.ahead, prior: parts.prior, notes: parts.notes, cases: parts.cases });
       const rows = issuesOf(f).filter((r: { targetDay: string }) => r.targetDay >= today)
         .map((r: ReturnType<typeof issuesOf>[number]) => ({ ...r, orgId, roomId, issueDay: today, issuedAt: now, source: parts.reply.source, inputsHash }));
       if (!rows.length) continue;

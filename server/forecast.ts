@@ -60,7 +60,7 @@ export async function loadForecast(db: Db, v: V, room: unknown, opts: { now?: Da
 
 /**
  * The forecast for one room with what it was made from: `reply` is what loadForecast answers (shaped for the
- * viewer's role); `made`, `series`, `signals` and `prior` are the forecast as worked out and everything it read,
+ * viewer's role); `made`, `series`, `signals`, `prior`, `notes` and `cases` are the forecast as worked out and everything it read,
  * for the nightly pass that keeps what was issued (server/forecast-issued.ts). Never sent to a browser.
  */
 export async function forecastParts(db: Db, v: V, room: unknown, { now = new Date(), fetchImpl = fetch, days = 14, golden = null }: { now?: Date; fetchImpl?: Fetch; days?: number; golden?: string[] | null } = {}) {
@@ -160,5 +160,5 @@ export async function forecastParts(db: Db, v: V, room: unknown, { now = new Dat
     intraday,
     arrivals,
   };
-  return { reply, made: f, series, signals, prior: net.prior ?? null, local };
+  return { reply, made: f, series, signals, prior: net.prior ?? null, notes: trendNotes, cases, local };
 }
