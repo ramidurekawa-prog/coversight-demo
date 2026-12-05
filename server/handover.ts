@@ -89,13 +89,25 @@ export async function releaseOwned(tx: Db, by: { orgId: string; userId: string |
 
 /**
  * releaseOwned in a transaction of its own inside the caller's (a savepoint), or alone. Taking someone's access
- * away must never fail because of this: if it cannot be done, that is logged and the removal stands.
+ * away must never fail because of this, and it must never be dropped without a word either: if it cannot be done,
+ * nothing of it is kept (the savepoint), the removal stands, the record says so (`member.items_unowned_failed`) and
+ * the people who manage the group are told to name new owners by hand. Those two lines are written in the caller's
+ * transaction: if even they cannot be written, the removal fails and its caller is told.
  */
 export async function handOver(db: Db, by: { orgId: string; userId: string | null }, userId: string, lost: string[] | null, now = new Date()) {
   try {
-    return await db.transaction((tx) => releaseOwned(tx as unknown as Db, by, userId, lost, now));
+    return { ...(await db.transaction((tx) => releaseOwned(tx as unknown as Db, by, userId, lost, now))), failed: false };
   } catch (err) {
     console.error('open work not released from a person who lost access', (err as Error)?.message);
-    return { rooms: {} };
+    const [who] = await db.select({ name: users.name }).from(users).where(eq(users.id, userId));
+    const name = who?.name.trim() || 'Someone';
+    await db.insert(auditLog).values({ orgId: by.orgId, userId: by.userId, action: 'member.items_unowned_failed', detail: { userId, rooms: lost } });
+    await notify(db, {
+      orgId: by.orgId, kind: 'team.unowned', severity: 'warn', link: '/meeting',
+      title: `${name} no longer has access, and their open actions still carry their name`,
+      body: 'Coversight could not take their name off the open actions from the weekly meeting and this week’s plan. Look through both and name a new owner where theirs is still shown.',
+      dedupe: `team.unowned:${userId}:failed:${now.getTime()}`,
+    });
+    return { rooms: {}, failed: true };
   }
 }

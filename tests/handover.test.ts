@@ -108,4 +108,20 @@ describe('open work owned by someone who can no longer act', () => {
     const [last] = await db.select().from(actions).where(and(eq(actions.orgId, orgId), eq(actions.roomId, 'oakland'), eq(actions.key, 'week.plan'))).orderBy(desc(actions.at)).limit(1);
     expect(JSON.stringify(last!.value)).not.toContain('unowned');
   });
+
+  // B4.4b review: the hand-over runs in a savepoint so a removal never fails because of it. When it cannot be done
+  // it must not vanish into a server log: the record says so and the people who manage the group are told to look.
+  it('a hand-over that cannot be done is not dropped: the removal stands, the record says so and the managers are told', async () => {
+    // A stored plan this code cannot read (its items are not a list) stands in for any failure part-way.
+    await db.insert(actions).values({ orgId, roomId: 'oakland', key: 'week.plan', value: { week: '2026-10-19', items: 'not a list' }, userId: 'u1', at: new Date(Date.now() + 60_000) });
+    await removeMember(db, owner(), 'u2');
+    expect(await db.select().from(memberships).where(and(eq(memberships.orgId, orgId), eq(memberships.userId, 'u2')))).toHaveLength(0);
+    // Nothing was half done: the actions it had cleared before it failed are as they were.
+    expect((await owners('oakland'))['feed:toast']).toEqual(['Gina Park', null]);
+    const [log] = await db.select().from(auditLog).where(and(eq(auditLog.orgId, orgId), eq(auditLog.action, 'member.items_unowned_failed')));
+    expect(log).toMatchObject({ userId: 'u1', detail: { userId: 'u2' } });
+    const notes = (await listNotifications(db, owner())).items.filter((n) => n.kind === 'team.unowned');
+    expect(notes).toHaveLength(1);
+    expect(notes[0]!.title).toBe('Gina Park no longer has access, and their open actions still carry their name');
+  });
 });
