@@ -10,8 +10,11 @@
 // open), read the stored value after it (`storedAction`), and write with `writeAction`. saveAction in
 // server/actions.ts does the same through these, so /api/actions and every direct writer take turns on
 // one lock per group, room and key. Today's queue keeps the lock /api/page/today holds for the whole room.
-// A group's or a person's key saved whole through /api/actions is last save wins (no lock in saveAction); a writer
-// that changes part of one (the account map) takes the lock itself.
+// A whole value sent by a browser carries the version it read (the newest row's id) and is refused under the lock
+// when that row is no longer the newest (saveAction, founder 2026-12-04), for a room's, the group's and a person's
+// key alike; a writer that changes part of a value (the account map, a conversation's lines) takes the lock itself.
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import { and, desc, eq, sql } from 'drizzle-orm';
 
 import type { Db } from './db/client';
@@ -23,6 +26,25 @@ export const actionLockName = (orgId: string, room: string, key: string) => (key
 /** Take the key's lock in the transaction `tx` is in; it is held until that transaction ends. */
 export async function lockAction(tx: Db, orgId: string, room: string, key: string) {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${actionLockName(orgId, room, key)}))`);
+}
+
+/**
+ * The lock every writer of a room's meeting actions takes before it reads the rows it will change: finalizing a
+ * meeting, a change from the follow-through list (server/page/meeting.ts) and the hand-over when a person loses the
+ * room (server/handover.ts). Held to the end of the transaction, so each builds on the rows the one before left
+ * (status, owner, history), and no two of them ever hold rows the other is waiting for.
+ *
+ * The order locks are taken in, by everyone who takes more than one. Never take an earlier one while holding a later one:
+ *   1. the group's members (`members:<org>`, server/team.ts): only a change to who is in the group
+ *   2. a meeting's own row (finalize claims it)
+ *   3. this lock; for several rooms, in ascending room id
+ *   4. the rows of meeting_actions, then the rows of `tasks` for the same finding (server/task-events.ts tasksFollow:
+ *      a new owner or date is copied to them). A writer holding a task's row (updateTask) takes none of 1 to 4.
+ *   5. a saved key's lock (lockAction): `findings` when a meeting finalizes, `week.plan` in the hand-over (several
+ *      rooms: ascending room id). A writer under a key's lock takes none of 1 to 4.
+ */
+export async function lockMeetingActions(tx: Db, orgId: string, roomId: string) {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`meeting-actions:${orgId}:${roomId}`}))`);
 }
 
 /** Run `change` in one transaction, under the key's lock. What it reads through the `db` it is handed is the value every earlier writer left. */
@@ -41,8 +63,22 @@ export async function storedAction(db: Db, orgId: string, room: string, key: str
   return row;
 }
 
+/**
+ * The keys a request wrote, while it runs inside `recording`. Every row of the table is written by writeAction
+ * below, so this is the one place that knows: a route that writes saved keys as a side effect (a conversation, a
+ * meeting, Today) hands their new versions back to the tab that asked (server/actions.ts `handing`), and that tab
+ * is never refused as stale by its own request. Outside `recording` (a nightly job, the crew) nothing is kept.
+ */
+const written = new AsyncLocalStorage<Map<string, { orgId: string; roomId: string; key: string }>>();
+export async function recording<T>(run: () => Promise<T>): Promise<{ out: T; wrote: { orgId: string; roomId: string; key: string }[] }> {
+  const slots = new Map<string, { orgId: string; roomId: string; key: string }>();
+  const out = await written.run(slots, run);
+  return { out, wrote: [...slots.values()] };
+}
+
 /** Write the key's next row, timed at the moment it is written. */
 export async function writeAction(db: Db, row: { orgId: string; roomId: string; key: string; value: unknown; summary?: string; userId: string | null }) {
+  written.getStore()?.set(JSON.stringify([row.orgId, row.roomId, row.key]), { orgId: row.orgId, roomId: row.roomId, key: row.key });
   const [out] = await db.insert(actions)
     .values({ orgId: row.orgId, roomId: row.roomId, key: row.key, value: row.value ?? null, summary: row.summary ?? '', userId: row.userId, at: sql`clock_timestamp()` })
     .returning({ id: actions.id, at: actions.at });

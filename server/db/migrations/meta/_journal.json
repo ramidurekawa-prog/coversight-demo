@@ -148,6 +148,34 @@
       "when": 1796430451812,
       "tag": "0020_ordinary_blizzard",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796494002397,
+      "tag": "0021_faithful_ghost_rider",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796495727143,
+      "tag": "0022_overjoyed_thanos",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796496957821,
+      "tag": "0023_open_penance",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796502879713,
+      "tag": "0024_concerned_impossible_man",
+      "breakpoints": true
     }
   ]
 }

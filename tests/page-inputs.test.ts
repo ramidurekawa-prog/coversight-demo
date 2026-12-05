@@ -236,7 +236,9 @@ describe('daily sales and labor', () => {
   it('saving on the server adds days to the ones already there', async () => {
     await commitChecked(db, owner(), { roomId: 'oakland', kind: 'days', rows: [{ date: '2026-10-20', sales: 5000 }] });
     await commitChecked(db, owner(), { roomId: 'oakland', kind: 'days', rows: [{ date: '2026-10-21', sales: 6000 }, { date: '2026-10-20', sales: 5100 }] });
-    expect((await loadInputs(db, orgId)).inputs.oakland!.days!.rows).toEqual([{ date: '2026-10-20', sales: 5100, covers: null, labor_cost: null, labor_hours: null, food_cost: null }, { date: '2026-10-21', sales: 6000, covers: null, labor_cost: null, labor_hours: null, food_cost: null }]);
+    // Changed on purpose (B3.2): a saved day now also carries the three optional lever figures, null when left blank.
+    const blank = { covers: null, labor_cost: null, labor_hours: null, food_cost: null, overtime_minutes: null, voids_comps: null, turn_minutes: null };
+    expect((await loadInputs(db, orgId)).inputs.oakland!.days!.rows).toEqual([{ date: '2026-10-20', sales: 5100, ...blank }, { date: '2026-10-21', sales: 6000, ...blank }]);
     await commitChecked(db, owner(), { roomId: 'oakland', kind: 'days', rows: [{ date: '2026-10-22', sales: 7000 }], opts: { replace: true }, confirm: true });
     expect((await loadInputs(db, orgId)).inputs.oakland!.days!.n).toBe(1);
   });

@@ -29,7 +29,8 @@ export function useBrain() {
     const n = next.length - (calls?.length || 0);
     /* The log is the room's record: a role that cannot write it (the accountant) reads the page without adding to it. */
     if (eng.mode === 'server' && !can(eng.viewer?.role, 'room.write')) return;
-    if (next !== calls) saveCalls(next, `Logged ${n} consultant call${n === 1 ? '' : 's'}`);
+    // Logged by the screen: if a colleague's page logged first, their log is shown and nothing is said (engine.js `quiet`); the calls still missing from it are added on the next pass.
+    if (next !== calls) saveCalls(next, `Logged ${n} consultant call${n === 1 ? '' : 's'}`, { quiet: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [moves]);
 

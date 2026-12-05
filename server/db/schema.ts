@@ -4,7 +4,7 @@
 //     itself, stored per room and per kind in the same shape the model reads
 //     (lib/data/seed.js), so every figure is still computed by lib/data/model.js.
 import { relations, sql } from 'drizzle-orm';
-import { boolean, customType, doublePrecision, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { boolean, check, customType, date, doublePrecision, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
 import { sealedText } from './sealed';
 
@@ -383,6 +383,89 @@ export const jobRuns = pgTable(
   (t) => [index('job_runs_org_idx').on(t.orgId, t.startedAt)],
 );
 
+/**
+ * The job queue (server/job-queue.ts). The schedule adds one row per job and
+ * group; a worker takes a row with a lease, and a run that crashed or timed
+ * out is taken again after the lease. `job_runs` stays the log of what each
+ * run found; this table is what is waiting, running, retrying or given up.
+ * `org_id` is null for a job that is one pass over every group (cleanup, training).
+ */
+export const jobQueue = pgTable(
+  'job_queue',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    job: text('job').notNull(),
+    orgId: uuid('org_id').references(() => orgs.id, { onDelete: 'cascade' }),
+    /** The same job for the same group and period is one row. */
+    key: text('key').notNull(),
+    trigger: text('trigger').notNull().default('schedule'),
+    /** queued, running, done, failed (waiting for its next try, or a Run now that failed), dead. */
+    status: text('status').notNull().default('queued'),
+    attempts: integer('attempts').notNull().default(0),
+    maxAttempts: integer('max_attempts').notNull().default(1),
+    leaseOwner: text('lease_owner'),
+    leaseUntil: at('lease_until'),
+    nextAt: at('next_at'),
+    /** Plain words, one of a fixed set of sentences: never a provider's message. */
+    error: text('error'),
+    createdAt: at('created_at').notNull().defaultNow(),
+    startedAt: at('started_at'),
+    finishedAt: at('finished_at'),
+  },
+  (t) => [unique('job_queue_key').on(t.key), index('job_queue_due_idx').on(t.status, t.nextAt), index('job_queue_org_idx').on(t.orgId, t.status)],
+);
+
+/**
+ * What Covercast issued (release record B8.1): one row for a room, the day forecast and the room's local day it
+ * was issued on. Written once by the nightly pass (server/forecast-issued.ts), never from a page read and never
+ * for a sample group or a room still on the sample's days; the forecast columns are never changed afterwards.
+ * Once the day is in the room's data the scorer fills the `actual_*`, `*_error` (forecast less actual) and
+ * `*_inside` (the actual fell inside the 80% range) columns. The live record reads scored rows only.
+ * `horizon` is the engine's: days past the last day of data the forecast was made from (`data_through`).
+ */
+export const forecastIssues = pgTable(
+  'forecast_issues',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id').notNull().references(() => orgs.id, { onDelete: 'cascade' }),
+    roomId: text('room_id').notNull(),
+    targetDay: date('target_day').notNull(),
+    issueDay: date('issue_day').notNull(),
+    issuedAt: at('issued_at').notNull().defaultNow(),
+    dataThrough: date('data_through').notNull(),
+    horizon: integer('horizon').notNull(),
+    /** Where the room's days came from: 'toast' or 'manual'. Never 'sample'. */
+    source: text('source').notNull(),
+    /** The engine version, and the model that made the covers forecast (sales always run on v1). */
+    engine: text('engine').notNull(),
+    model: text('model').notNull(),
+    /** A holiday or an event moved (or could have moved) the day: left out of the range's hit rate, as in the backtest. */
+    special: boolean('special').notNull().default(false),
+    covers: doublePrecision('covers'),
+    coversLow: doublePrecision('covers_low'),
+    coversHigh: doublePrecision('covers_high'),
+    /** The range came from this room's own misses at this horizon (false: too few yet, or widened for an unlearned day). */
+    coversCalibrated: boolean('covers_calibrated').notNull().default(false),
+    net: doublePrecision('net'),
+    netLow: doublePrecision('net_low'),
+    netHigh: doublePrecision('net_high'),
+    netCalibrated: boolean('net_calibrated').notNull().default(false),
+    /** A fingerprint of everything the forecast read (days, hours, signals, model, prior). Not reversible. */
+    inputsHash: text('inputs_hash').notNull(),
+    actualCovers: doublePrecision('actual_covers'),
+    actualNet: doublePrecision('actual_net'),
+    coversError: doublePrecision('covers_error'),
+    netError: doublePrecision('net_error'),
+    coversInside: boolean('covers_inside'),
+    netInside: boolean('net_inside'),
+    scoredAt: at('scored_at'),
+  },
+  (t) => [
+    unique('forecast_issues_once').on(t.orgId, t.roomId, t.targetDay, t.issueDay),
+    index('forecast_issues_room_idx').on(t.orgId, t.roomId, t.horizon, t.targetDay),
+  ],
+);
+
 /** The nightly detection's latest output per room (levers, findings, the week). */
 export const snapshots = pgTable(
   'snapshots',
@@ -421,6 +504,19 @@ export const tasks = pgTable(
     evidence: jsonb('evidence'),
     /** What the data later showed (clock-ins, observed difference, guardrail result). Null until there is something to show. */
     outcome: jsonb('outcome'),
+    /** Counts every change a person would see (status, owner, due, steps, evidence): a save sent from an older number is refused (server/task-events.ts). A row written before this, or by code that does not count, reads 1. */
+    version: integer('version').notNull().default(1),
+    /** The account that owns the task, when one does. Null: read from the meeting action it came from (server/task-events.ts `ownerDue`). */
+    ownerId: text('owner_id').references(() => users.id, { onDelete: 'set null' }),
+    /** The day it is due, when it has one. Null: read from the meeting action it came from. */
+    dueOn: date('due_on'),
+    /**
+     * The finding this task is the work of, when it is one (server/tasks.ts `workOf`), written when the task is made
+     * and never after: how a meeting action for the same finding finds its tasks under any approval id, also the ones
+     * outside the finding families (`void-reason`, `delivery-markup`, `today:ot`). Null: not a finding's task, or made
+     * before the column (migration 0024, no backfill), where the id's family says it (server/task-events.ts `findingOfTask`).
+     */
+    findingId: text('finding_id'),
   },
   (t) => [index('tasks_org_status_idx').on(t.orgId, t.status)],
 );
@@ -731,10 +827,48 @@ export const meetingActions = pgTable(
     createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
     closedAt: at('closed_at'),
     ...timestamps,
+    /** Counts every change to the action, as `tasks.version` does. */
+    version: integer('version').notNull().default(1),
+    /** The account behind `owner`, when the typed name is exactly one member of the group who has the room. Null: only the typed name is known. */
+    ownerId: text('owner_id').references(() => users.id, { onDelete: 'set null' }),
+    /** `due` as a date, written with it. Null (a row from before this): read `due`. */
+    dueOn: date('due_on'),
   },
   (t) => [
     index('meeting_actions_org_room_idx').on(t.orgId, t.roomId, t.status),
     uniqueIndex('meeting_actions_one_live').on(t.orgId, t.roomId, t.sourceKey).where(sql`status in ('open', 'deferred')`),
+  ],
+);
+
+/**
+ * The history of a task or a meeting action: one row per thing that changed (created, owner, due, status, steps,
+ * evidence), with who changed it, when, from what and to what, and the row's version after the change. Written in
+ * the transaction that makes the change (server/task-events.ts), never edited. Exactly one of `taskId` and
+ * `meetingActionId` is set. No words of the task are stored here (a title can name a person): only what moved.
+ */
+export const taskEvents = pgTable(
+  'task_events',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id').notNull().references(() => orgs.id, { onDelete: 'cascade' }),
+    roomId: text('room_id').notNull(),
+    taskId: uuid('task_id').references(() => tasks.id, { onDelete: 'cascade' }),
+    meetingActionId: uuid('meeting_action_id').references(() => meetingActions.id, { onDelete: 'cascade' }),
+    version: integer('version').notNull(),
+    event: text('event').notNull(),
+    from: jsonb('from'),
+    to: jsonb('to'),
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    /** 'person', or 'system' for the nightly check, a hand-over and anything else nobody pressed. */
+    actor: text('actor').notNull().default('person'),
+    /** The change came from a browser that sent no version (a tab from before versions): accepted, and marked. */
+    unversioned: boolean('unversioned').notNull().default(false),
+    at: at('at').notNull().defaultNow(),
+  },
+  (t) => [
+    index('task_events_task_idx').on(t.taskId, t.at),
+    index('task_events_action_idx').on(t.meetingActionId, t.at),
+    check('task_events_one_subject', sql`(${t.taskId} is null) <> (${t.meetingActionId} is null)`),
   ],
 );
 
@@ -1114,4 +1248,4 @@ export const stdCountLines = pgTable(
   (t) => [index('std_count_lines_org_item_idx').on(t.orgId, t.roomId, t.item)],
 );
 
-export const schema = { twoFactors, passkeys, ssoProviders, orgSecurity, securityEvents, users, sessions, accounts, verifications, orgs, memberships, rooms, roomData, inputs, actions, auditLog, memberRole, windowStatus, testWindows, checkpoints, jobRuns, snapshots, taskStatus, tasks, notifications, notificationReads, outbox, invites, invoices, toastConnections, posDays, linkedSources, agentCycles, agentEvents, agentRuns, agentProposals, meetingSessions, meetingActions, serviceLive, staffConnections, ingestRuns, rawPayloads, stdDays, stdChecks, stdLines, stdPayments, stdShifts, stdInvoiceLines, stdCountLines };
+export const schema = { twoFactors, passkeys, ssoProviders, orgSecurity, securityEvents, users, sessions, accounts, verifications, orgs, memberships, rooms, roomData, inputs, actions, auditLog, memberRole, windowStatus, testWindows, checkpoints, jobRuns, jobQueue, forecastIssues, snapshots, taskStatus, tasks, notifications, notificationReads, outbox, invites, invoices, toastConnections, posDays, linkedSources, agentCycles, agentEvents, agentRuns, agentProposals, meetingSessions, meetingActions, taskEvents, serviceLive, staffConnections, ingestRuns, rawPayloads, stdDays, stdChecks, stdLines, stdPayments, stdShifts, stdInvoiceLines, stdCountLines };

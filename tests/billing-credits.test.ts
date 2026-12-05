@@ -156,14 +156,18 @@ describe('credits and approvals in the database', () => {
     await draftInvoice(db, orgId, '2026-11');
     await draftInvoice(db, orgId, '2026-12'); // both drafts show the credit until one is final
     await approve('2026-11');
-    const [a, b] = await Promise.all([finalizeInvoice(db, owner(), '2026-11'), (async () => {
+    const [a, b] = await Promise.all([finalizeInvoice(db, owner(), '2026-11').catch((e) => e as Error), (async () => {
       // December's approval is taken against its own draft; it must not finalize with a credit November already returned.
       try { await approve('2026-12'); return await finalizeInvoice(db, owner(), '2026-12'); } catch (e) { return e as Error; }
     })()]);
     const finals = await db.select().from(invoices).where(and(eq(invoices.orgId, orgId), eq(invoices.status, 'final')));
     expect(finals.flatMap((f) => creditsOf(f)).map((c) => c.cents)).toEqual([-600]);
-    expect(a.status).toBe('final');
-    void b;
+    // Which of the two gets there first is the scheduler's choice (a group's approval is one saved value, and since
+    // B9.3g its save takes the key's lock, so December's approval can land before November's finalize reads its own).
+    // Pinned on purpose instead of "November is final": at least one month is final, and a month that is not was
+    // refused for its approval and for nothing else. The same race on real connections is in tests/postgres-race.test.ts.
+    expect(finals.length).toBeGreaterThanOrEqual(1);
+    for (const r of [a, b]) if (r instanceof Error) expect(r.message).toMatch(/hasn’t approved the 2026-1[12] package/);
   });
 
   it('an approval is for one month: none named, or another month’s, approves nothing', async () => {

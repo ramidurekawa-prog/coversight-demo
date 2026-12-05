@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { readToastExports } from '../lib/data/toast.js';
 import { weeklySeries } from '../lib/data/readers.js';
 import type { Db } from '../server/db/client';
-import { checkpoints, jobRuns, orgs, snapshots, testWindows, users } from '../server/db/schema';
+import { checkpoints, jobQueue, jobRuns, orgs, snapshots, testWindows, users } from '../server/db/schema';
 import { runJob, runCleanup, jobStatus } from '../server/jobs';
 import { commitInput, createSampleOrg } from '../server/org';
 import { listWindows, runProofLoop, runReverify, startWindow, stopWindow } from '../server/proof';
@@ -159,10 +159,17 @@ describe('job runs and cleanup', () => {
     await db.insert(users).values({ id: 'g-new', name: 'G', email: 'g2@sample.coversight.local', isAnonymous: true });
     const old = await createSampleOrg(db, { ownerId: 'g-old' });
     await createSampleOrg(db, { ownerId: 'g-new' });
+    await db.insert(jobQueue).values([
+      { job: 'proof', orgId, key: 'old-done', status: 'done', createdAt: new Date('2026-09-01') },
+      { job: 'proof', orgId, key: 'old-waiting', status: 'queued', createdAt: new Date('2026-09-01') },
+      { job: 'proof', orgId, key: 'new-done', status: 'done', createdAt: new Date('2026-11-01') },
+    ]);
     const res = await runCleanup(db, new Date('2026-11-10'));
-    expect(res).toEqual({ guests: 1, orgs: 1, attempts: 0, events: 0, resetLinksRemoved: 0, resetLinksEnded: 0, authRows: 0, originals: { std_checks: 0, std_lines: 0, std_payments: 0, std_shifts: 0, std_days: 0, raw_payloads: 0, std_invoice_lines: 0, std_count_lines: 0, ingest_runs: 0 } });
+    // `queue: 1` added on purpose with the job queue (B9.2): cleanup also removes queue rows that ended over 30 days ago.
+    expect(res).toEqual({ queue: 1, guests: 1, orgs: 1, attempts: 0, events: 0, resetLinksRemoved: 0, resetLinksEnded: 0, authRows: 0, originals: { std_checks: 0, std_lines: 0, std_payments: 0, std_shifts: 0, std_days: 0, raw_payloads: 0, std_invoice_lines: 0, std_count_lines: 0, ingest_runs: 0 } });
     expect(await db.select().from(orgs).where(eq(orgs.id, old.id))).toEqual([]);
     expect((await db.select().from(orgs)).length).toBe(2); // the owner's and the new guest's
+    expect((await db.select().from(jobQueue)).map((r) => r.key).sort()).toEqual(['new-done', 'old-waiting']);
   });
 });
 
@@ -180,6 +187,34 @@ describe('the cron route', () => {
     expect((await ok.json()).orgs).toBe(1);
     expect((await db.select().from(jobRuns)).length).toBe(1);
     expect((await db.select().from(checkpoints)).length).toBe(0);
+    delete process.env.CRON_SECRET;
+  });
+
+  it('only queues the job and then works the queue: the run is a queue row, taken and closed (B9.2)', async () => {
+    const { GET } = await import('../app/api/cron/[job]/route');
+    process.env.CRON_SECRET = 's3cret-s3cret-s3cret-s3cret-s3cret';
+    const call = () => GET(new Request('http://x/api/cron/detection', { headers: { authorization: `Bearer ${process.env.CRON_SECRET}` } }), { params: Promise.resolve({ job: 'detection' }) });
+    const ok = await call();
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toMatchObject({ job: 'detection', orgs: 1, failed: 0, waiting: 0 });
+    const queued = await db.select().from(jobQueue);
+    expect(queued).toHaveLength(1);
+    expect(queued[0]).toMatchObject({ job: 'detection', orgId, status: 'done', attempts: 1, trigger: 'schedule' });
+    // The scheduler delivering the same slot again runs nothing a second time.
+    expect(await (await call()).json()).toMatchObject({ orgs: 0 });
+    expect((await db.select().from(jobRuns)).length).toBe(1);
+    delete process.env.CRON_SECRET;
+  });
+
+  it('still runs the job the old way on a database that has no queue table yet', async () => {
+    const { sql } = await import('drizzle-orm');
+    await db.execute(sql`drop table job_queue`);
+    const { GET } = await import('../app/api/cron/[job]/route');
+    process.env.CRON_SECRET = 's3cret-s3cret-s3cret-s3cret-s3cret';
+    const ok = await GET(new Request('http://x/api/cron/detection', { headers: { authorization: `Bearer ${process.env.CRON_SECRET}` } }), { params: Promise.resolve({ job: 'detection' }) });
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toMatchObject({ job: 'detection', orgs: 1, failed: 0 });
+    expect((await db.select().from(jobRuns)).filter((r) => r.ok)).toHaveLength(1);
     delete process.env.CRON_SECRET;
   });
 });

@@ -6,12 +6,14 @@ import { z } from 'zod';
 import { findingBlocked } from '../lib/data/findings.js';
 import { approvalFor } from '../lib/agents/crew.js';
 import { deriveRoom } from '../lib/data/model.js';
-import { namesAnyone, peopleOf, shapeTask } from '../lib/data/people.js';
+import { groupPeople, namesAnyone, peopleOf, shapeTask } from '../lib/data/people.js';
 import { checkExpect, expectFor, markupTask, stepChanges, stepsFor, VOID_TASK } from '../lib/data/writebacks.js';
 import { MARKUP, markupOffered } from '../lib/data/page/channels.js';
 import { kitchenPage } from '../lib/data/page/kitchen.js';
 import { staffPage } from '../lib/data/page/staff.js';
 import { tablesModel, tablesMove } from '../lib/data/page/throughput.js';
+import { findingBehind, findingTaskIds } from '../lib/data/page/week.js';
+import { lockMeetingActions } from './action-lock';
 import { DEFAULT_TZ, localDay, todayCards } from '../lib/data/page/today.js';
 import { shiftCheck, staffingOutcome } from '../lib/data/page/staffing.js';
 import type { Db } from './db/client';
@@ -22,6 +24,7 @@ import { ConflictError, InputError } from './org';
 import { startWindow } from './proof';
 import { notify } from './notify';
 import { AuthError, can, ROOM_WRITE_REFUSAL, type Viewer } from './session';
+import { bump, historyOf, ownerDue, ownerDueAtStart, recordEvents, refuseStaleVersion, sameValue, sentVersion, TEAM_MEMBER_SAYS, type Change } from './task-events';
 
 type V = Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>;
 
@@ -200,6 +203,29 @@ function builtIds(ds: any, roomId: string, now: Date) {
   return ids;
 }
 
+/**
+ * The finding an approval is the task of, whichever screen's id it came under: one finding is one piece of work, so
+ * createTask looks for its task, and takes its lock, by the finding. `agent:`, `lever:` and `menu:` name the finding;
+ * `void-reason`, `delivery-markup` and `today:ot` are the same work as one of the room's findings where the room has
+ * it (findingBehind, lib/data/page/week.js), read from the room's data as the server has it now.
+ * `ids`: every approval id that work's task can carry. `menuOk`: false when the id is `menu:<id>` and the finding is
+ * not one the Menu page files (refuseFinding's own rule), so it is never handed another screen's task.
+ */
+type Finding = { id: string; kind: string; lever?: string };
+async function workOf(db: Db, orgId: string, roomId: string, approvalId: string): Promise<{ finding: string | null; ids: string[]; menuOk: boolean }> {
+  const m = /^(agent|lever|menu):([\w.-]+)$/.exec(approvalId);
+  if (!m && !OTHER_FINDING_IDS.includes(approvalId)) return { finding: null, ids: [approvalId], menuOk: true };
+  const loaded = await loadDataset(db, orgId);
+  const candidates = (loaded?.ds.rooms[roomId] ? deriveRoom(loaded.ds, roomId).candidates ?? [] : []) as Finding[];
+  if (m) {
+    const c = candidates.find((x) => x.id === m[2]);
+    return { finding: m[2]!, ids: findingTaskIds(m[2], candidates) as string[], menuOk: m[1] !== 'menu' || (!!c && c.lever === 'Menu' && c.kind !== 'price') };
+  }
+  const c = findingBehind(approvalId, candidates) as Finding | null;
+  return c ? { finding: c.id, ids: findingTaskIds(c.id, candidates) as string[], menuOk: true } : { finding: null, ids: [approvalId], menuOk: true };
+}
+const OTHER_FINDING_IDS = ['void-reason', 'delivery-markup', 'today:ot'];
+
 type Told = { roomId: string; approvalId: string; title: string; steps: unknown };
 /**
  * Which finding and Today-card tasks a role without `staff.names` may hold (release record B1.7b).
@@ -313,7 +339,7 @@ function priceText(p: { name: string; from: number; to: number }, diff: [string,
   return { title: `Change the ${p.name.toLowerCase()} from ${usd(p.from)} to ${usd(p.to)}`, system: 'Toast menu', diff: [[p.name, usd(p.from), usd(p.to)] as [string, string, string], ...notes] };
 }
 
-type CreateOpts = { now?: Date; fetchImpl?: typeof fetch; checked?: boolean };
+type CreateOpts = { now?: Date; fetchImpl?: typeof fetch; checked?: boolean; /** Where the approval came from when it was not a screen's own button (server/outcome-task.ts): kept on the log line. */ from?: 'meeting' | 'week' };
 
 /**
  * One approval becomes one task. Every path that creates one comes here, so
@@ -331,6 +357,11 @@ type CreateOpts = { now?: Date; fetchImpl?: typeof fetch; checked?: boolean };
  *  - kitchen:…, throughput:hold:…, today:<card>  refusePageMove (the page's own move, rebuilt on the
  *    server's data; the id must be the one the server would build now).
  *  - staff:…  refuseStaff (a role that may see names; the Staff page's own read of that person).
+ * A finding accepted in the weekly meeting or committed to This Week's plan comes here too, as `agent:<id>`
+ * (server/outcome-task.ts), so both are the one task. A finding has one task whichever of `agent:`, `lever:` and
+ * `menu:` it was asked under, and under `void-reason`, `delivery-markup` or `today:ot` where that is the same work: the lookup and the lock are by the finding (workOf), for every caller. For an
+ * outcome (`from`) a verified or mismatch task of the finding is that task too, so agreeing or committing the same
+ * finding again never opens a second one.
  * Whatever the id, the caller needs `room.write` (lib/auth/roles.js), as for any other decision on a room's work.
  * `checked` is for a caller that has just run the same check (approveCut).
  */
@@ -344,7 +375,21 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
   if (v.rooms && !v.rooms.includes(roomId)) throw new AuthError(403, 'That room is not one of yours.');
   const [room] = await db.select({ id: rooms.id }).from(rooms).where(and(eq(rooms.orgId, v.orgId), eq(rooms.id, roomId)));
   if (!room) throw new InputError(`no room '${roomId}' in this org`);
-  const live = () => db.select().from(tasks).where(and(eq(tasks.orgId, v.orgId), eq(tasks.roomId, roomId), eq(tasks.approvalId, approvalId), inArray(tasks.status, ['open', 'done'])));
+  // The task already there for this approval. A finding is one piece of work under every screen's id (`agent:`,
+  // `lever:`, `menu:`), so its task is looked for under all three: the one asked for first, then the newest.
+  // So is the id outside those families that is the same work (`void-reason`, `delivery-markup`, `today:ot`): workOf.
+  const { finding, ids: sameWork, menuOk } = await workOf(db, v.orgId, roomId, approvalId);
+  // An outcome (the meeting agreeing a finding, the plan committing it: `from`) is not a person approving the change
+  // again, so there a task the data has since confirmed, or has not shown, is still the finding's task: the one under
+  // way first, else the newest of those. A person's own approval is as before: only an open or done task is "already
+  // there", and approving a mismatch again starts it again.
+  const settled = finding && opts.from ? (['verified', 'mismatch'] as const) : [];
+  const live = async (t: Db = db) => {
+    const rows = await t.select().from(tasks).where(and(eq(tasks.orgId, v.orgId), eq(tasks.roomId, roomId), inArray(tasks.approvalId, sameWork), inArray(tasks.status, ['open', 'done', ...settled]))).orderBy(desc(tasks.createdAt));
+    const under = rows.filter((r) => r.status === 'open' || r.status === 'done');
+    const among = under.length ? under : rows;
+    return among.find((r) => r.approvalId === approvalId) ?? among[0] ?? null;
+  };
   // A retry, a double tap or a second manager on the same change resolves to the task already there.
   if (isStaffTask(approvalId) && !seesStaffTasks(v.role)) throw new AuthError(403, 'Only an owner, admin, regional manager or GM can plan coaching.');
   // A finding or a Today card about one person is not in the room this role is given: refused with the words a made-up id gets, before anything is read back.
@@ -355,9 +400,12 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
   if (/^shift:/.test(approvalId) && !can(v.role, 'staffing.approve')) throw new AuthError(403, STAFFING_APPROVAL_REFUSAL);
   // Whatever comes back, new or already there, is the row as this role is given it (tasksFor).
   const hand = async (row: typeof tasks.$inferSelect) => (await tasksFor(db, v.orgId, v.role, [row], people))[0] ?? null;
-  const [early] = await live();
+  // menu:<id> is handed another screen's task only for a finding the Menu page files: asked for any other finding it is
+  // refused as refuseFinding refuses it, whether or not that finding has a task (a retry of its own task is as before).
+  const handable = (row: typeof tasks.$inferSelect) => { if (!menuOk && row.approvalId !== approvalId) throw gone(); return row; };
+  const early = await live();
   if (early) {
-    const mine = await hand(early);
+    const mine = await hand(handable(early));
     if (!mine) throw gone();
     return mine;
   }
@@ -377,9 +425,15 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
   // (the approval sheet and Today both ask), doesn't duplicate the work.
   const made = await db.transaction(async (tx) => {
     const t = tx as unknown as Db;
-    await t.execute(sql`select pg_advisory_xact_lock(hashtext(${`task:${v.orgId}:${roomId}:${approvalId}`}))`);
-    const [dup] = await t.select().from(tasks).where(and(eq(tasks.orgId, v.orgId), eq(tasks.roomId, roomId), eq(tasks.approvalId, approvalId), inArray(tasks.status, ['open', 'done'])));
-    if (dup) return { row: dup, fresh: false };
+    // Keyed on the finding, not on the id it came under: the plan's `agent:<id>` and Lever Check's `lever:<id>` at
+    // the same moment take turns here, and the second is handed the first one's task.
+    // A finding's task starts from its meeting action (ownerDueAtStart below). Taking the room's meeting-actions lock
+    // first means a writer of that action either finished before this reads it, or runs tasksFollow after this task is
+    // committed and so finds it: the two never end out of step (lock order: server/action-lock.ts).
+    if (finding) await lockMeetingActions(t, v.orgId, roomId);
+    await t.execute(sql`select pg_advisory_xact_lock(hashtext(${`task:${v.orgId}:${roomId}:${finding ? `finding:${finding}` : approvalId}`}))`);
+    const dup = await live(t);
+    if (dup) return { row: handable(dup), fresh: false };
     // One staffing change per service: a second manager approving a different change at the same moment waits here and is refused.
     const sh = /^shift:(\d{4}-\d{2}-\d{2}):(lunch|dinner):/.exec(approvalId);
     if (sh) {
@@ -390,16 +444,24 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
     }
     const price = await refusePrice(t, v.orgId, roomId, approvalId);
     if (price) ({ title, system, diff } = priceText(price, diff));
-    const finding = await refuseFinding(t, v.orgId, roomId, approvalId, diff);
-    if (finding) ({ title, system, diff } = finding);
+    const found = await refuseFinding(t, v.orgId, roomId, approvalId, diff);
+    if (found) ({ title, system, diff } = found);
     const rule = (await refuseMarkup(t, v.orgId, roomId, approvalId, diff)) ?? (await refuseVoidRule(t, v.orgId, roomId, approvalId, diff));
     if (rule) ({ title, system, diff } = rule);
     const move = await refusePageMove(t, v.orgId, roomId, approvalId, diff);
     if (move) ({ title, system, diff } = move);
     const person = await refuseStaff(t, v, roomId, approvalId, diff);
     if (person) ({ title, system, diff } = person);
-    const [row] = await t.insert(tasks).values({ orgId: v.orgId, roomId, approvalId, title, system, steps: stepsFor(system, diff), expect: expectFor(approvalId), createdBy: v.userId, evidence }).returning();
-    await t.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'task.created', detail: { id: row!.id, roomId, approvalId, ...(evidence ? { evidence: true, version: (evidence as { version?: string }).version } : {}) } });
+    // Its owner and date are those of the meeting action agreed for the same finding, when there is one (server/task-events.ts).
+    // The finding is stored on the task (`finding_id`), so that action's later changes find it under whatever id it was filed.
+    const start = await ownerDueAtStart(t, v.orgId, roomId, finding);
+    const [row] = await t.insert(tasks).values({ orgId: v.orgId, roomId, approvalId, title, system, steps: stepsFor(system, diff), expect: expectFor(approvalId), createdBy: v.userId, evidence, ownerId: start.ownerId, dueOn: start.dueOn, findingId: finding }).returning();
+    await recordEvents(t, { orgId: v.orgId, roomId, taskId: row!.id }, row!.version, [
+      { event: 'created', to: { status: row!.status, ...(opts.from ? { from: opts.from } : {}) } },
+      ...(start.ownerId ? [{ event: 'owner' as const, from: { ownerId: null }, to: { ownerId: start.ownerId, ...(start.owner.trim() ? { owner: start.owner.trim() } : {}) } }] : []),
+      ...(start.dueOn ? [{ event: 'due' as const, from: null, to: start.dueOn }] : []),
+    ], { userId: v.userId });
+    await t.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'task.created', detail: { id: row!.id, roomId, approvalId, ...(opts.from ? { from: opts.from } : {}), ...(evidence ? { evidence: true, version: (evidence as { version?: string }).version } : {}) } });
     return { row: row!, fresh: true };
   });
   const mine = await hand(made.row);
@@ -427,23 +489,30 @@ export async function listTasks(db: Db, orgId: string, roomScope: string[] | nul
  * what the first left. `was` is the status the person was looking at: when the task has moved on since,
  * the change is refused with a conflict (409) instead of being applied to something they did not see.
  */
-export async function updateTask(db: Db, v: V, id: string, action: unknown, { was }: { was?: unknown } = {}) {
+export async function updateTask(db: Db, v: V, id: string, action: unknown, { was, version, browser }: { was?: unknown; /** The task's version as the person was shown it. */ version?: unknown; /** Sent by a browser (the route): one with no version is marked `unversioned`. */ browser?: boolean } = {}) {
   if (action !== 'done' && action !== 'reopen' && action !== 'cancel') throw new InputError('action must be done, reopen or cancel');
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw new InputError('no such task');
+  const expected = sentVersion(version);
+  const unversioned = !!browser && expected === null;
   await db.transaction(async (tx) => {
     const [t] = await tx.select().from(tasks).where(and(eq(tasks.orgId, v.orgId), eq(tasks.id, id))).for('update');
     // A task this role is not handed (about a person, or one that cannot be said without a name) is not there to act on, as in the list.
-    if (!t || !(await tasksFor(tx as unknown as Db, v.orgId, v.role, [t])).length) throw new InputError('no such task');
+    const [handed] = t ? await tasksFor(tx as unknown as Db, v.orgId, v.role, [t]) : [];
+    if (!t || !handed) throw new InputError('no such task');
     if (v.rooms && !v.rooms.includes(t.roomId)) throw new AuthError(403, 'That room is not one of yours.');
     if (typeof was === 'string' && was !== t.status) throw new ConflictError('This task changed since you opened it. Check it, then try again.', { reason: 'stale_status', status: t.status, was });
+    // Anything else about it moved on since they read it (its owner, its date, what the data showed): refused the way a
+    // saved decision is, with the task as their role is given it now (server/task-events.ts). No version sent: accepted, and marked.
+    refuseStaleVersion(`task:${t.id}`, expected, t.version, handed);
     const move = taskMove(t.status, action);
     if (!move.ok) throw new InputError(action === 'done' ? 'Only an open task can be marked done.' : move.why);
     const set =
       action === 'done' ? { status: 'done' as const, doneAt: new Date(), doneBy: v.userId } :
       action === 'reopen' ? { status: 'open' as const, doneAt: null, doneBy: null, note: null } :
       { status: 'cancelled' as const };
-    await tx.update(tasks).set(set).where(eq(tasks.id, id));
-    await tx.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: `task.${action}`, detail: { id, roomId: t.roomId, from: t.status, to: move.to } });
+    const [now] = await tx.update(tasks).set({ ...set, version: bump(tasks.version) }).where(eq(tasks.id, id)).returning({ version: tasks.version });
+    await recordEvents(tx as unknown as Db, { orgId: v.orgId, roomId: t.roomId, taskId: id }, now!.version, [{ event: 'status', from: t.status, to: move.to }], { userId: v.userId, unversioned });
+    await tx.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: `task.${action}`, detail: { id, roomId: t.roomId, from: t.status, to: move.to, version: now!.version, ...(unversioned ? { unversioned: true } : {}) } });
   });
   // A price confirmed by the data already, the moment it's ticked off.
   if (action === 'done') await verifyTasks(db, v.orgId);
@@ -492,6 +561,50 @@ export async function taskNotesFor(db: Db, orgId: string, role: string | null | 
 
 const GRACE_DAYS = 7;
 
+/** What the data showed, without the time it was read: the nightly check reads it again every night, and the same reading is not a change. */
+const shown = (t: { note?: string | null; outcome?: unknown }) => {
+  const { at: _at, ...outcome } = (t.outcome && typeof t.outcome === 'object' ? t.outcome : {}) as Record<string, unknown>;
+  void _at;
+  return { note: t.note ?? null, outcome: t.outcome == null ? null : outcome };
+};
+type Checked = { status?: 'verified' | 'mismatch'; checkedAt?: Date; note?: string | null; outcome?: unknown };
+/**
+ * Write what the nightly check found on a task. A new status, or a different reading of the data, is a change: the
+ * version moves and the history says what moved, as the system's own line (server/task-events.ts). The same reading
+ * again only refreshes the time it was read, and the version stays, so a person's tab is not made stale by it.
+ */
+async function checked(db: Db, t: typeof tasks.$inferSelect, set: Checked) {
+  const changes: Change[] = [];
+  if (set.status && set.status !== t.status) changes.push({ event: 'status', from: t.status, to: set.status });
+  const [before, after] = [shown(t), shown({ note: 'note' in set ? set.note : t.note, outcome: 'outcome' in set ? set.outcome : t.outcome })];
+  if (!sameValue(before, after)) changes.push({ event: 'evidence', from: before, to: after });
+  if (!changes.length) { await db.update(tasks).set(set).where(eq(tasks.id, t.id)); return; }
+  await db.transaction(async (tx) => {
+    const [now] = await tx.update(tasks).set({ ...set, version: bump(tasks.version) }).where(eq(tasks.id, t.id)).returning({ version: tasks.version });
+    if (now) await recordEvents(tx as unknown as Db, { orgId: t.orgId, roomId: t.roomId, taskId: t.id }, now.version, changes, { userId: null, system: true });
+  });
+}
+
+/**
+ * One task's history for a person who may see the task: who changed what, when, from what to what (created, owner,
+ * due, status, steps, evidence), oldest first, with its version, owner and due date as they are read now. A task
+ * this role is not handed (a `staff:…` coaching task, a finding about one person: tasksFor) is "no such task", as
+ * it is when they try to change it. Without `staff.names`, what the data showed is said to have changed but not
+ * shown (a note can name a person, an outcome can carry pay), and an owner the group's data names reads "A team member".
+ */
+export async function taskHistory(db: Db, v: Pick<Viewer, 'orgId' | 'role' | 'rooms'>, id: unknown) {
+  if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id)) throw new InputError('no such task');
+  const [t] = await db.select().from(tasks).where(and(eq(tasks.orgId, v.orgId), eq(tasks.id, id)));
+  if (!t || !(await tasksFor(db, v.orgId, v.role, [t])).length) throw new InputError('no such task');
+  if (v.rooms && !v.rooms.includes(t.roomId)) throw new AuthError(403, 'That room is not one of yours.');
+  const full = seesStaffTasks(v.role);
+  // Everyone the group's data names, in any room; when that cannot be read, any name is held back.
+  const people = full ? null : ((await loadDataset(db, v.orgId).then((l) => (l ? groupPeople(l.ds) : null))) as string[] | null);
+  const name = (n: string) => (full || (people && !namesAnyone([n], people)) ? n : TEAM_MEMBER_SAYS);
+  const now = await ownerDue(db, t);
+  return { id: t.id, version: t.version, status: t.status, owner: now.owner ? name(now.owner) : null, due: now.due, history: await historyOf(db, v.orgId, { taskId: t.id }, { name, evidence: full }) };
+}
+
 /**
  * Check done tasks against the data (run nightly, and when a task is ticked off).
  * Verified: the data shows the change. Mismatch: a full week of data after Done
@@ -511,11 +624,11 @@ export async function verifyTasks(db: Db, orgId: string) {
       const outcome = staffingOutcome(t, room);
       const chk = shiftCheck(t, room);
       const brief = outcome ? { result: outcome.result, clock: outcome.clock, observed: outcome.observed, guard: outcome.guard, qualified: outcome.qualified, at: new Date().toISOString() } : null;
-      if (!chk) { if (brief) await db.update(tasks).set({ outcome: brief }).where(eq(tasks.id, t.id)); continue; }
+      if (!chk) { if (brief) await checked(db, t, { outcome: brief }); continue; }
       const status = chk.ok ? 'verified' as const : 'mismatch' as const;
-      if (status === t.status) { await db.update(tasks).set({ outcome: brief, note: chk.note }).where(eq(tasks.id, t.id)); continue; }
+      if (status === t.status) { await checked(db, t, { outcome: brief, note: chk.note }); continue; }
       (chk.ok ? verified : mismatched).push(t.id);
-      await db.update(tasks).set({ status, checkedAt: new Date(), note: chk.note, outcome: brief }).where(eq(tasks.id, t.id));
+      await checked(db, t, { status, checkedAt: new Date(), note: chk.note, outcome: brief });
       await db.insert(auditLog).values({ orgId, userId: null, action: `task.${chk.ok ? 'verified' : 'mismatch'}`, detail: { id: t.id, roomId: t.roomId, from: 'clock-ins' } });
       await notify(db, { orgId, roomId: t.roomId, kind: chk.ok ? 'task.verified' : 'task.mismatch', severity: chk.ok ? 'good' : 'warn', link: '/today/', dedupe: `task.${status}:${t.id}`,
         title: chk.ok ? `Clock-ins match: ${t.title}` : `Clock-ins don’t match yet: ${t.title}`, body: chk.note });
@@ -526,7 +639,7 @@ export async function verifyTasks(db: Db, orgId: string) {
     const dataEnd = room?.fromToast?.end ? Date.parse(`${room.fromToast.end}T23:59:59Z`) : 0;
     if (ok) {
       verified.push(t.id);
-      await db.update(tasks).set({ status: 'verified', checkedAt: new Date(), note: `Toast data to ${room.fromToast.end} shows the new price.` }).where(eq(tasks.id, t.id));
+      await checked(db, t, { status: 'verified', checkedAt: new Date(), note: `Toast data to ${room.fromToast.end} shows the new price.` });
       await db.insert(auditLog).values({ orgId, userId: null, action: 'task.verified', detail: { id: t.id, roomId: t.roomId } });
       await notify(db, { orgId, roomId: t.roomId, kind: 'task.verified', severity: 'good', link: '/windows/', dedupe: `task.verified:${t.id}`, title: `Confirmed in Toast: ${t.title}`, body: 'Guests are paying the new price. Its 28-day test has started.' });
       const e = t.expect as { type: string; dish?: string };
@@ -535,7 +648,7 @@ export async function verifyTasks(db: Db, orgId: string) {
       }
     } else if (t.doneAt && dataEnd >= t.doneAt.getTime() + GRACE_DAYS * 864e5 && t.status !== 'mismatch') {
       mismatched.push(t.id);
-      await db.update(tasks).set({ status: 'mismatch', checkedAt: new Date(), note: `Toast data to ${room.fromToast.end} still shows the old price. Check it was published.` }).where(eq(tasks.id, t.id));
+      await checked(db, t, { status: 'mismatch', checkedAt: new Date(), note: `Toast data to ${room.fromToast.end} still shows the old price. Check it was published.` });
       await db.insert(auditLog).values({ orgId, userId: null, action: 'task.mismatch', detail: { id: t.id, roomId: t.roomId } });
       await notify(db, { orgId, roomId: t.roomId, kind: 'task.mismatch', severity: 'warn', link: '/today/', dedupe: `task.mismatch:${t.id}`, title: `Not showing in Toast yet: ${t.title}`, body: `It was marked done, but a week of Toast data later guests still pay the old price. Check the change was published in ${t.system}.` });
     }
