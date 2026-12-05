@@ -24,7 +24,9 @@ CREATE TABLE "raw_payloads" (
 	"bytes" integer NOT NULL,
 	"body" "bytea" NOT NULL,
 	"run_id" uuid,
-	"received_at" timestamp with time zone DEFAULT now() NOT NULL
+	"received_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"last_seen_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "raw_payloads_org_sha" UNIQUE NULLS NOT DISTINCT("org_id","room_id","source","kind","day","sha256")
 );
 --> statement-breakpoint
 CREATE TABLE "std_checks" (
@@ -83,6 +85,7 @@ CREATE TABLE "std_days" (
 	"people" jsonb,
 	"run_id" uuid,
 	"built_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"checked_at" timestamp with time zone,
 	CONSTRAINT "std_days_org_id_room_id_source_day_revision_pk" PRIMARY KEY("org_id","room_id","source","day","revision")
 );
 --> statement-breakpoint
@@ -180,7 +183,6 @@ ALTER TABLE "std_lines" ADD CONSTRAINT "std_lines_org_id_orgs_id_fk" FOREIGN KEY
 ALTER TABLE "std_payments" ADD CONSTRAINT "std_payments_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "std_shifts" ADD CONSTRAINT "std_shifts_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "ingest_runs_org_idx" ON "ingest_runs" USING btree ("org_id","started_at");--> statement-breakpoint
-CREATE UNIQUE INDEX "raw_payloads_org_sha" ON "raw_payloads" USING btree ("org_id","room_id","source","kind","sha256");--> statement-breakpoint
 CREATE INDEX "raw_payloads_org_day_idx" ON "raw_payloads" USING btree ("org_id","room_id","day");--> statement-breakpoint
 CREATE INDEX "std_count_lines_org_item_idx" ON "std_count_lines" USING btree ("org_id","room_id","item");--> statement-breakpoint
 CREATE INDEX "std_invoice_lines_org_item_idx" ON "std_invoice_lines" USING btree ("org_id","room_id","item");--> statement-breakpoint

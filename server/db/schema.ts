@@ -927,8 +927,12 @@ export const rawPayloads = pgTable(
     body: bytea('body').notNull(),
     runId: uuid('run_id').references(() => ingestRuns.id, { onDelete: 'set null' }),
     receivedAt: at('received_at').notNull().defaultNow(),
+    /** The last time a source sent these same bytes again. A payload with no business day (reference lists) is kept 7 years from here, not from its first arrival. */
+    lastSeenAt: at('last_seen_at').notNull().defaultNow(),
   },
-  (t) => [uniqueIndex('raw_payloads_org_sha').on(t.orgId, t.roomId, t.source, t.kind, t.sha256), index('raw_payloads_org_day_idx').on(t.orgId, t.roomId, t.day)],
+  // Per business day: two days that happen to send the same bytes (an empty day) each keep their own row, so
+  // pruning one day never removes what another day was built from.
+  (t) => [unique('raw_payloads_org_sha').on(t.orgId, t.roomId, t.source, t.kind, t.day, t.sha256).nullsNotDistinct(), index('raw_payloads_org_day_idx').on(t.orgId, t.roomId, t.day)],
 );
 
 /**
@@ -958,6 +962,8 @@ export const stdDays = pgTable(
     people: jsonb('people').$type<Record<string, string>>(),
     runId: uuid('run_id').references(() => ingestRuns.id, { onDelete: 'set null' }),
     builtAt: at('built_at').notNull().defaultNow(),
+    /** When the weekly recompute last rebuilt this day from its original and compared it. Null: never yet. */
+    checkedAt: at('checked_at'),
   },
   (t) => [primaryKey({ columns: [t.orgId, t.roomId, t.source, t.day, t.revision] })],
 );

@@ -202,16 +202,23 @@ export async function syncToast(db: Db, orgId: string, { fetchImpl = fetch, now 
       // What Toast sent is kept as sent (docs/STORAGE.md), and each day also as standard rows by revision.
       const runId = await startRun(db, { orgId, roomId: r.roomId, lane: 'toast-api' });
       openRun = runId;
-      const refsRaw = await keepRaw(db, { orgId, roomId: r.roomId, source: 'toast', kind: 'refs', body: { ...refs, tz }, runId });
-      const stored = { new: 0, revised: 0, same: 0 };
+      // Keeping the original never stops the figures: a storage error is logged on the run and the day still lands in pos_days.
+      const rejected: { day?: string; reason: string }[] = [];
+      const kept = async <T,>(day: string | undefined, fn: () => Promise<T>) => {
+        try { return await fn(); } catch (e) { rejected.push({ ...(day ? { day } : {}), reason: `Not stored: ${(e instanceof Error ? e.message : String(e)).slice(0, 200)}` }); return null; }
+      };
+      const refsRaw = await kept(undefined, () => keepRaw(db, { orgId, roomId: r.roomId, source: 'toast', kind: 'refs', body: { ...refs, tz }, runId }));
+      const stored = { new: 0, revised: 0, same: 0, failed: 0 };
       let pulledOrders = 0, pulledShifts = 0, skipped = 0;
       for (const day of plan.days) {
         if (Date.now() - started > SYNC.budgetMs) { skipped++; continue; }
         const [orders, timeEntries] = await Promise.all([api.orders(r.guid, day), api.list(`/labor/v1/timeEntries?businessDate=${toBusinessDate(day)}`, r.guid)]);
-        const rawOrders = await keepRaw(db, { orgId, roomId: r.roomId, source: 'toast', kind: 'orders', day, body: orders, runId });
-        const rawTime = await keepRaw(db, { orgId, roomId: r.roomId, source: 'toast', kind: 'time-entries', day, body: timeEntries, runId });
-        const std = await storeDay(db, { orgId, roomId: r.roomId, day: fromToast({ orders: orders as never[], timeEntries: timeEntries as never[], refs: refs as never, tz, date: day }) as never, rawIds: [rawOrders.id, rawTime.id, refsRaw.id], runId });
-        if (!std.changed) stored.same++; else if (std.revision > 1) stored.revised++; else stored.new++;
+        const std = await kept(day, async () => {
+          const rawOrders = await keepRaw(db, { orgId, roomId: r.roomId, source: 'toast', kind: 'orders', day, body: orders, runId });
+          const rawTime = await keepRaw(db, { orgId, roomId: r.roomId, source: 'toast', kind: 'time-entries', day, body: timeEntries, runId });
+          return storeDay(db, { orgId, roomId: r.roomId, day: fromToast({ orders: orders as never[], timeEntries: timeEntries as never[], refs: refs as never, tz, date: day }) as never, rawIds: [rawOrders.id, rawTime.id, ...(refsRaw ? [refsRaw.id] : [])], runId });
+        });
+        if (!std) stored.failed++; else if (!std.changed) stored.same++; else if (std.revision > 1) stored.revised++; else stored.new++;
         const m = mapToastDay({ orders: orders as never[], timeEntries: timeEntries as never[], refs: refs as never, tz });
         pulledOrders += m.orders.length; pulledShifts += m.time.length;
         const row = { orgId, roomId: r.roomId, day, source: 'toast-api', items: m.items, orders: m.orders, time: m.time, payments: m.payments, fetchedAt: new Date() };
@@ -220,7 +227,7 @@ export async function syncToast(db: Db, orgId: string, { fetchImpl = fetch, now 
       }
       await rebuildRoom(db, orgId, r.roomId, today);
       openRun = null;
-      await finishRun(db, runId, { ok: true, days: plan.days.slice(0, plan.days.length - skipped), counts: { orders: pulledOrders, shifts: pulledShifts, daysNew: stored.new, daysRevised: stored.revised, daysSame: stored.same } });
+      await finishRun(db, runId, { ok: stored.failed === 0, days: plan.days.slice(0, plan.days.length - skipped), counts: { orders: pulledOrders, shifts: pulledShifts, daysNew: stored.new, daysRevised: stored.revised, daysSame: stored.same, daysNotStored: stored.failed }, rejected });
       const held = [...have].filter((d) => d > addDays(today, -SYNC.backfillDays)).sort();
       detail[r.roomId] = { days: held.length, missing: plan.missingAfter + skipped, newest: held.at(-1) ?? null, orders: pulledOrders, shifts: pulledShifts };
       await db.delete(posDays).where(and(eq(posDays.orgId, orgId), eq(posDays.roomId, r.roomId), lt(posDays.day, addDays(today, -SYNC.keepDays))));

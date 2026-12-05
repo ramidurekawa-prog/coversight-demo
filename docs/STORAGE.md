@@ -60,6 +60,31 @@ nothing unless asked to apply (then a differing day becomes a new revision).
 It never changes a booked result. `tests/storage.test.ts` runs a sync and a
 replay end to end.
 
+## What the stored data is for
+
+`server/storage-reads.ts`, served one location at a time by `GET /api/storage?room=`
+(owner, admin, regional, GM: permission `data.history`). Read-only and Observed:
+each is what the sources sent, never an estimate. No page shows them yet; a page
+that does reads them from here.
+
+- **Supplier prices over time.** Every invoice line ever entered (an undone
+  entry's too: a price paid is a price paid; the same line twice counts once),
+  per item, vendor and unit. An item whose latest price is 3% or more above the
+  first one in the last 180 days is flagged (`PRICE_RISE`).
+- **Hours scheduled beside hours worked.** 7shifts' published hours next to the
+  clock-ins, per business day, room totals only (no person, no wage). Only days
+  with both sides are compared; a missing side is named, never read as zero.
+- **Late corrections.** Days a source changed after first sending them (a late
+  void, an adjusted tip), with the change in each total.
+- **Feed health.** Days held per source and the newest, the last run of each
+  lane, runs that refused something (reasons only), and sources more than two
+  days behind.
+
+These are what make the next steps possible: supplier creep caught from the
+invoices themselves, labor plans checked against what happened, a figure that
+moved explained by the correction behind it, and a longer, clean history for
+Covercast and Proof.
+
 ## How long things are kept
 
 The one list is `lib/data/storage-policy.js` (`STORAGE`, `KEEP`).
@@ -83,6 +108,12 @@ policy marks `all` or `some`, read in one repeatable-read transaction. Never in
 it: passwords, sessions, invite tokens, connection secrets and account ids,
 company sign-in set-up, IP addresses, other people's personal rows, the
 network's model copy. `STORAGE[table].why` says what each leaves out and why.
+
+The standard rows are too many for one file (a year of one location is close
+to a million lines), so the owner downloads them a table at a time:
+`GET /api/storage/download?table=std_lines&room=&from=&to=`, a streamed CSV,
+people as references only (never the name directory or a payload as sent),
+every cell through `safeCell`.
 
 ## Backups and restore
 
@@ -124,8 +155,6 @@ Preview branch Ramidu is making); not done yet.
 - **The migration.** `0020` adds the tables above and two nullable columns on
   `test_windows`; nothing existing changes. It applies only with Ramidu's
   go-ahead (Preview shares the production database).
-- **Per-table download** of the standard rows (CSV, streamed): the one-file
-  export leaves them out because a year of one location is close to a million rows.
 - **Uploads into the standard layer**: Toast export files and other POS files are
   read in the browser today; the server should keep the file and its standard
   rows too, through `lib/data/pos/index.js`.
@@ -135,6 +164,8 @@ Preview branch Ramidu is making); not done yet.
 - **Database-level group isolation** (Postgres row security on the new tables),
   after a dry run.
 - **Readers on the standard rows**, one at a time, each proved equal.
+- **Show the four reads on the pages they belong to** (Supplier prices, Labor,
+  Data), each with its claim.
 - **First restaurant**: connect Toast read-only, let two weeks land, compare
   `std_days.totals` per day with Toast's own Sales Summary (net sales, tax,
   tips, guests, labor hours) before any figure is shown to the owner.

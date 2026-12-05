@@ -44,8 +44,8 @@ type Raw = { orgId: string; roomId: string; source: string; kind: string; day?: 
 
 /**
  * Keep exactly what a source sent. A string is kept byte for byte; anything
- * else as its JSON. The same bytes for the same room, source and kind are
- * stored once and the existing id comes back.
+ * else as its JSON. The same bytes for the same room, source, kind and
+ * business day are stored once and the existing id comes back.
  */
 export async function keepRaw(db: Db, r: Raw) {
   const text = typeof r.body === 'string' ? r.body : JSON.stringify(r.body ?? null);
@@ -57,8 +57,10 @@ export async function keepRaw(db: Db, r: Raw) {
     orgId: r.orgId, roomId: r.roomId, source: r.source, kind: r.kind, day: r.day ?? null, sha256: digest, contentType, bytes: bytes.length, body: gzipSync(bytes), runId: r.runId ?? null,
   }).onConflictDoNothing().returning({ id: rawPayloads.id });
   if (made) return { id: made.id, sha256: digest, isNew: true };
-  const [had] = await db.select({ id: rawPayloads.id }).from(rawPayloads)
-    .where(and(eq(rawPayloads.orgId, r.orgId), eq(rawPayloads.roomId, r.roomId), eq(rawPayloads.source, r.source), eq(rawPayloads.kind, r.kind), eq(rawPayloads.sha256, digest)));
+  // Sent again: the same row, marked as seen now (a reference list in use for years is kept 7 years from its last use).
+  const [had] = await db.update(rawPayloads).set({ lastSeenAt: new Date() })
+    .where(and(eq(rawPayloads.orgId, r.orgId), eq(rawPayloads.roomId, r.roomId), eq(rawPayloads.source, r.source), eq(rawPayloads.kind, r.kind), r.day ? eq(rawPayloads.day, r.day) : isNull(rawPayloads.day), eq(rawPayloads.sha256, digest)))
+    .returning({ id: rawPayloads.id });
   return { id: had!.id, sha256: digest, isNew: false };
 }
 
@@ -231,7 +233,7 @@ export async function pruneOriginals(db: Db, now = new Date()) {
   for (const [name, t] of Object.entries({ std_checks: stdChecks, std_lines: stdLines, std_payments: stdPayments, std_shifts: stdShifts, std_days: stdDays })) {
     n[name] = (await db.delete(t).where(lt(t.day, day)).returning({ d: t.day })).length;
   }
-  n.raw_payloads = (await db.delete(rawPayloads).where(or(lt(rawPayloads.day, day), and(isNull(rawPayloads.day), lt(rawPayloads.receivedAt, cutoff)))).returning({ id: rawPayloads.id })).length;
+  n.raw_payloads = (await db.delete(rawPayloads).where(or(lt(rawPayloads.day, day), and(isNull(rawPayloads.day), lt(rawPayloads.lastSeenAt, cutoff)))).returning({ id: rawPayloads.id })).length;
   n.std_invoice_lines = (await db.delete(stdInvoiceLines).where(lt(stdInvoiceLines.createdAt, cutoff)).returning({ id: stdInvoiceLines.id })).length;
   n.std_count_lines = (await db.delete(stdCountLines).where(lt(stdCountLines.createdAt, cutoff)).returning({ id: stdCountLines.id })).length;
   n.ingest_runs = (await db.delete(ingestRuns).where(lt(ingestRuns.startedAt, cutoff)).returning({ id: ingestRuns.id })).length;

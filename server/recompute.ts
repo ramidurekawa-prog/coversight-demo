@@ -43,12 +43,15 @@ export async function runRecompute(db: Db, orgId: string, { apply = false, roomI
   for (const room of roomIds) {
     const runId = await startRun(db, { orgId, roomId: room, lane: 'recompute' });
     const r = { checked: 0, same: 0, differ: [] as string[], cannot: [] as { day: string; why: string }[], written: 0, lines: null as unknown };
-    // The latest revision of each Toast day, newest days first.
-    const latest = await db.selectDistinctOn([stdDays.day], { day: stdDays.day, revision: stdDays.revision, sha256: stdDays.sha256, rawIds: stdDays.rawIds, source: stdDays.source })
+    // The latest revision of each Toast day; the days checked longest ago (or never) first, so over a few
+    // weeks every stored day is re-checked, not only the newest.
+    const all = await db.selectDistinctOn([stdDays.day], { day: stdDays.day, revision: stdDays.revision, sha256: stdDays.sha256, rawIds: stdDays.rawIds, source: stdDays.source, checkedAt: stdDays.checkedAt })
       .from(stdDays).where(and(eq(stdDays.orgId, orgId), eq(stdDays.roomId, room), eq(stdDays.source, 'toast')))
-      .orderBy(desc(stdDays.day), desc(stdDays.revision)).limit(RECOMPUTE.maxDaysPerRoom);
+      .orderBy(stdDays.day, desc(stdDays.revision));
+    const latest = all.sort((a, b) => (a.checkedAt?.getTime() ?? 0) - (b.checkedAt?.getTime() ?? 0) || b.day.localeCompare(a.day)).slice(0, RECOMPUTE.maxDaysPerRoom);
     for (const d of latest) {
       r.checked++;
+      await db.update(stdDays).set({ checkedAt: new Date() }).where(and(eq(stdDays.orgId, orgId), eq(stdDays.roomId, room), eq(stdDays.source, d.source), eq(stdDays.day, d.day), eq(stdDays.revision, d.revision)));
       const raws = (await Promise.all(d.rawIds.map((id) => readRaw(db, orgId, id)))).filter((x): x is Raw => !!x);
       const rebuilt = rebuildToast(d.day, raws);
       if (!rebuilt.ok) { r.cannot.push({ day: d.day, why: rebuilt.why }); continue; }

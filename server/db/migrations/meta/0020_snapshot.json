@@ -1,5 +1,5 @@
 {
-  "id": "60a2cc54-69c9-42b3-a919-bb762e3f8f09",
+  "id": "aa204499-31bf-402d-863b-d7026d94a144",
   "prevId": "a989cec3-8a98-4fcd-ae67-cdf66122846b",
   "version": "7",
   "dialect": "postgresql",
@@ -3719,48 +3719,16 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "last_seen_at": {
+          "name": "last_seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
         }
       },
       "indexes": {
-        "raw_payloads_org_sha": {
-          "name": "raw_payloads_org_sha",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "room_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "source",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "kind",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "sha256",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "raw_payloads_org_day_idx": {
           "name": "raw_payloads_org_day_idx",
           "columns": [
@@ -3818,7 +3786,20 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "raw_payloads_org_sha": {
+          "name": "raw_payloads_org_sha",
+          "nullsNotDistinct": true,
+          "columns": [
+            "org_id",
+            "room_id",
+            "source",
+            "kind",
+            "day",
+            "sha256"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -5044,6 +5025,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "checked_at": {
+          "name": "checked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
