@@ -63,7 +63,7 @@ describe('a room on the register that also types days in', () => {
       s.toast.voidWeeks = s.toast.voidWeeks.filter((r: { week: number }) => r.week !== GAP);
       return ownDataset({ toast: [s], ...(days.length ? { days } : {}) }).rooms.oakland;
     };
-    const voids = (room: unknown) => weeklySeries(room, 'exceptionDollars', { own: true });
+    const voids = (room: object) => weeklySeries(room, 'exceptionDollars', { own: true });
 
     it('dates every week from its own number: the weeks before the gap keep their dates and values', () => {
       const whole = voids(onRegister());
@@ -87,7 +87,7 @@ describe('a room on the register that also types days in', () => {
   });
 
   it('server-hours weeks are dated from their own number too: a register week with no clock-ins in the middle moves no other week', () => {
-    const ends = (room: unknown) => weeklySeries(room, 'idleServerHours', { own: true }).map((p: { weekEnd: string }) => p.weekEnd);
+    const ends = (room: object) => weeklySeries(room, 'idleServerHours', { own: true }).map((p: { weekEnd: string }) => p.weekEnd);
     const whole = ends(onRegister());
     expect(whole).toEqual(['2026-10-03', '2026-10-10', '2026-10-17', '2026-10-24']);
     const s = JSON.parse(JSON.stringify(toastSummary()));
