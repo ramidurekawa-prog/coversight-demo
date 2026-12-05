@@ -199,4 +199,77 @@ describe('one action per outcome', () => {
     expect(await roomTasks()).toHaveLength(2);
     expect((res.plan.items.find((i: { id: string }) => i.id === 'vendor') as { task: { id: string } | null }).task?.id).toBe(again.id);
   });
+
+  // Review of B4.4e: a finding could still be two open tasks through an id outside agent:/lever:/menu:. Lever Check
+  // files the voids finding as `void-reason` and the delivery finding as `delivery-markup` (fixTask), and Today's
+  // written overtime card (`today:ot`) is filled from the overtime finding's own hours.
+  const cand = (roomId: string, pick: (c: { id: string; kind: string; ot?: unknown }) => boolean) => (deriveRoom(SEED, roomId).candidates as { id: string; title: string; kind: string; ot?: unknown }[]).find(pick)!;
+  const ask = (roomId: string, approvalId: string) => createTask(db, owner(), { roomId, approvalId, title: 'x', system: 'x', diff: [] });
+  const tasksOf = async (roomId: string) => (await db.select().from(tasks).where(and(eq(tasks.orgId, orgId), eq(tasks.roomId, roomId)))).map((t) => t.approvalId);
+
+  it('the voids finding committed to the plan, then the void rule from Lever Check: one task', async () => {
+    await plan(owner(), ['voids']);
+    const [first] = await roomTasks();
+    expect(first!.approvalId).toBe('agent:voids');
+    expect((await ask('oakland', 'void-reason')).id).toBe(first!.id);
+    expect(await tasksOf('oakland')).toEqual(['agent:voids']);
+  });
+
+  it('the void rule first, then the plan committing the voids finding: one task, and the plan shows it', async () => {
+    const rule = await ask('oakland', 'void-reason');
+    await plan(owner(), ['voids']);
+    expect(await tasksOf('oakland')).toEqual(['void-reason']);
+    const item = (await weekSummary(db, owner(), 'oakland', WEEK)).plan.items.find((i: { id: string }) => i.id === 'voids') as { task: { id: string } | null; progress: string | null };
+    expect(item.task?.id).toBe(rule.id);
+    expect(item.progress).toBe('In Today’s tasks');
+  });
+
+  it('the overtime finding from Lever Check and Today’s overtime card are one task, whichever comes first', async () => {
+    const ot = cand('oakland', (c) => !!c.ot);
+    const lever = await ask('oakland', `lever:${ot.id}`);
+    expect((await ask('oakland', 'today:ot')).id).toBe(lever.id);
+    expect(await tasksOf('oakland')).toEqual([`lever:${ot.id}`]);
+    // The other way round, in a room whose finding has another id than the card.
+    const bk = cand('berkeley', (c) => !!c.ot);
+    expect(bk.id).not.toBe('ot');
+    const card = await ask('berkeley', 'today:ot');
+    expect((await ask('berkeley', `agent:${bk.id}`)).id).toBe(card.id);
+    expect(await tasksOf('berkeley')).toEqual(['today:ot']);
+  });
+
+  it('the delivery price rise and the delivery finding are one task, whichever comes first', async () => {
+    const wc = cand('walnut', (c) => c.kind === 'markup');
+    const rise = await ask('walnut', 'delivery-markup');
+    expect((await ask('walnut', `agent:${wc.id}`)).id).toBe(rise.id);
+    expect(await tasksOf('walnut')).toEqual(['delivery-markup']);
+    const bk = cand('berkeley', (c) => c.kind === 'markup');
+    const first = await ask('berkeley', `agent:${bk.id}`).catch((e: Error) => e);
+    if (first instanceof Error) return; // held or refused in this room: nothing to hand back
+    expect((await ask('berkeley', 'delivery-markup').catch(() => first)).id).toBe(first.id);
+    expect((await tasksOf('berkeley')).filter((x) => x === 'delivery-markup')).toEqual([]);
+  });
+
+  it('an id outside the families stands in only for its own finding', async () => {
+    await plan(owner(), ['vendor']);
+    const rule = await ask('oakland', 'void-reason');
+    const card = await ask('oakland', 'today:ot');
+    expect(new Set([rule.id, card.id, (await roomTasks()).find((t) => t.approvalId === 'agent:vendor')!.id]).size).toBe(3);
+    // Walnut's Controls finding is about comps, not voids after send: the void rule is not its task.
+    const comps = await ask('walnut', 'agent:wc-comps').catch((e: Error) => e);
+    const there = await ask('walnut', 'void-reason').catch((e: Error) => e);
+    if (!(comps instanceof Error) && !(there instanceof Error)) expect(there.id).not.toBe(comps.id);
+  });
+
+  it('menu:<id> for a finding that is not a Menu finding is refused, not handed that finding’s task', async () => {
+    await plan(owner(), ['vendor']);
+    await expect(ask('oakland', 'menu:vendor')).rejects.toThrow(/no longer in this room/);
+    expect(await tasksOf('oakland')).toEqual(['agent:vendor']);
+    // A price is not a menu:<id> finding either, even with its finding's task there under lever:.
+    const price = cand('oakland', (c) => c.kind === 'price');
+    const made = await ask('oakland', `lever:${price.id}`).catch((e: Error) => e);
+    if (!(made instanceof Error)) await expect(ask('oakland', `menu:${price.id}`)).rejects.toThrow(/no longer in this room/);
+    // A Menu finding that is not a price is still one task under either id.
+    const mix = await ask('berkeley', 'agent:bk-mix');
+    expect((await ask('berkeley', 'menu:bk-mix')).id).toBe(mix.id);
+  });
 });

@@ -137,11 +137,15 @@ describe('guided write-back tasks', () => {
     const asked: Awaited<ReturnType<typeof createTask>>[] = [];
     for (const [i, [roomId, approvalId]] of ONE.entries()) asked.push(await createTask(db, as(makers[i]!), { ...sent, roomId, approvalId }));
     // Changed on purpose (review of B4.4a): this pinned six tasks, one per id. Oakland's `agent:ot` and `lever:ot` are
-    // one finding, so they are one task now: asking under `lever:ot` hands back the task made under `agent:ot`.
-    expect(asked.map((t) => t.approvalId)).toEqual(ONE.map((x) => (x[0] === 'oakland' && x[1] === 'lever:ot' ? 'agent:ot' : x[1])));
-    expect(asked[2]!.id).toBe(asked[1]!.id);
+    // one finding, so they are one task: asking under `lever:ot` hands back the task made under `agent:ot`.
+    // Changed on purpose again (review of B4.4e): Today's overtime card is written from the room's overtime finding,
+    // so `today:ot` is that finding's task too. Each room's ids now resolve to the first one made there: three tasks.
+    const first = (roomId: string) => ONE.find((x) => x[0] === roomId)![1];
+    expect(asked.map((t) => t.approvalId)).toEqual(ONE.map((x) => first(x[0])));
+    expect([asked[1]!.id, asked[2]!.id]).toEqual([asked[0]!.id, asked[0]!.id]);
+    expect(asked[4]!.id).toBe(asked[3]!.id);
     const made = asked.filter((t, i) => asked.findIndex((x) => x.id === t.id) === i);
-    expect(made).toHaveLength(ONE.length - 1);
+    expect(made).toHaveLength(3);
     expect(JSON.stringify(made.map((t) => [t.title, t.steps]))).toMatch(/Ana|Luis/);
     // Every other finding the sample can act on becomes a task too, so the rule is shown to hide only the six.
     const { deriveRoom } = await import('../lib/data/model.js');
@@ -177,7 +181,9 @@ describe('guided write-back tasks', () => {
     }
     // A task that is not about a person is still theirs to tick off.
     expect((await updateTask(db, as('floor'), kitchen.id, 'done')).status).toBe('done');
-    for (const [i, role] of (['owner', 'admin', 'regional', 'gm'] as const).entries()) expect((await updateTask(db, as(role), made[i]!.id, 'done')).status, role).not.toBe('open');
+    // Three tasks now, so three of the roles that see people tick one off each and the fourth reopens one.
+    for (const [i, role] of (['owner', 'admin', 'regional'] as const).entries()) expect((await updateTask(db, as(role), made[i]!.id, 'done')).status, role).not.toBe('open');
+    await expect(updateTask(db, as('gm'), made[0]!.id, 'reopen')).resolves.toMatchObject({ status: 'open' });
     // Once the data has moved on and no longer builds the id, the name in the task still keeps it hidden.
     await db.update(tasks).set({ approvalId: 'agent:since-gone' }).where(eq(tasks.id, made[made.length - 1]!.id));
     expect((await listTasks(db, orgId, null, 'accountant')).some((t) => t.id === made[made.length - 1]!.id)).toBe(false);
