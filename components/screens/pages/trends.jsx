@@ -5,6 +5,7 @@ import * as React from 'react';
 import { Button, Icon } from '../../kit';
 import { engine, useEngine, useSaved } from '../../engine';
 import { CV_D, CV_GROUP, CV_ROOM, Callout, Claim, PageHead, Pill, useCv } from '../core';
+import { AsOf, Failed, Waiting, fetchJson, useLoad } from '../states';
 import { dataEnd } from '../../../lib/data/readers';
 import {
   CAUSES, JUDGE_WEEKS, METHOD, METRIC, METRICS, METRIC_GROUPS, MIN_BASELINE, RUN,
@@ -260,12 +261,6 @@ function Drivers({ D, name }) {
 
 /* ------------------------------------------------------------- looking ahead */
 
-async function getJson(path) {
-  const res = await fetch(path, { credentials: 'same-origin' });
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.error || `Request failed (${res.status})`);
-  return body;
-}
 
 /**
  * Covercast for this room, four weeks ahead: from the server when there is one
@@ -273,20 +268,15 @@ async function getJson(path) {
  * Null until ready, or when there isn't enough history.
  */
 function useCovercast(room, roomId, useServer) {
-  const [srv, setSrv] = React.useState(/** @type {any} */ (null));
-  React.useEffect(() => {
-    if (!useServer) return undefined;
-    let stop = false;
-    setSrv(null);
-    getJson(`/api/forecast?room=${encodeURIComponent(roomId)}&days=28`).then((b) => { if (!stop) setSrv(b.forecast?.ready ? b.forecast : false); }).catch(() => { if (!stop) setSrv(false); });
-    return () => { stop = true; };
-  }, [roomId, useServer]);
+  // Signed in: the server's forecast, with its loading and failure said (a failed read is not "not enough history").
+  const srv = useLoad(useServer ? () => fetchJson(`/api/forecast?room=${encodeURIComponent(roomId)}&days=28`).then((b) => (b.forecast?.ready ? b.forecast : false)) : null, [roomId, useServer]);
   const local = React.useMemo(() => {
     if (useServer) return null;
     try { const f = covercastRoom(room, { days: 28, accuracy: false }); return f.ready ? f : null; } catch { return null; }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roomId, useServer]);
-  return useServer ? (srv || null) : local;
+  if (!useServer) return { cc: local, loading: false, failed: false, error: null, retry: srv.retry, at: null };
+  return { cc: srv.data || null, loading: srv.loading, failed: srv.failed, error: srv.error, retry: srv.retry, at: srv.at };
 }
 
 /** A named Coversight analysis: the name sits above the plain title. */
@@ -298,8 +288,10 @@ function Named({ name, icon }) {
  * Covercast Outlook: the next four weeks of contribution, each with Covercast's
  * 80% range, against the last four weeks. One move: plan the busiest week.
  */
-function Outlook({ O, name }) {
+function Outlook({ O, name, load }) {
   const cv = useCv();
+  if (load?.loading) return <Waiting what="Covercast’s next four weeks" lines={3} />;
+  if (load?.failed) return <Failed what="Covercast’s next four weeks" error={load.error} kept="The rest of this page is from your own weeks and is unaffected." onRetry={load.retry} />;
   if (!O) return <div className={`cv-card ${s.emptyRow}`}><Icon name="Hourglass" size={22} /><span>Covercast needs more of {name}&apos;s daily history before it can look ahead.</span></div>;
   const top = Math.max(...O.weeks.map((w) => w.earned.high), O.recent.earned) * 1.06;
   const pct = (v) => `${(Math.max(0, v) / top) * 100}%`;
@@ -436,7 +428,7 @@ function RoomCard({ d, server, onOpen }) {
   const st = STATE[dir.state];
   const L = React.useMemo(() => leaksOf(t, ctxOf(d)), [t, d]);
   const R = React.useMemo(() => resultsOf(d.proofs, t.rows), [t, d]);
-  const cc = useCovercast(d.room, d.id, server);
+  const { cc, loading: ccLoading, failed: ccFailed } = useCovercast(d.room, d.id, server);
   const O = React.useMemo(() => (cc ? outlookOf(t, cc) : null), [t, cc]);
   const x = t.metrics.earned;
   const name = d.profile?.short || d.id;
@@ -453,7 +445,7 @@ function RoomCard({ d, server, onOpen }) {
       <span className={s.roomFacts}>
         <span><Icon name="BadgeCheck" size={15} />Verified so far<b className={R.toDate > 0 ? s.gain : ''}>{usd(R.toDate)}</b></span>
         <span><Icon name="ScanSearch" size={15} />Slow leaks<b className={L.leakWeek > 0 ? s.loss : ''}>{L.leakWeek > 0 ? `−${usd(L.leakWeek)}/wk` : 'None'}</b></span>
-        <span><Icon name="TrendingUp" size={15} />Next 4 weeks<b>{O ? `about ${about(O.perWeek)}/wk` : '…'}</b></span>
+        <span><Icon name="TrendingUp" size={15} />Next 4 weeks<b>{O ? `about ${about(O.perWeek)}/wk` : ccLoading ? 'Loading…' : ccFailed ? 'Couldn’t load' : 'Not enough history'}</b></span>
       </span>
       <span className={s.roomOpen}>Open {name}<Icon name="ArrowRight" size={15} /></span>
     </button>
@@ -754,7 +746,8 @@ function RoomView({ t, notes, setNotes, server }) {
   const L = React.useMemo(() => leaksOf(t, ctxOf(CV_D)), [t]);
   const R = React.useMemo(() => resultsOf(CV_D.proofs, t.rows), [t]);
   const D = React.useMemo(() => driversOf(t), [t]);
-  const cc = useCovercast(CV_D.room, CV_D.id, server);
+  const ccLoad = useCovercast(CV_D.room, CV_D.id, server);
+  const cc = ccLoad.cc;
   const O = React.useMemo(() => (cc ? outlookOf(t, cc) : null), [t, cc]);
   const W = React.useMemo(() => { try { return weekShapeOf(seriesFromSample(CV_D.room)); } catch { return null; } }, [t]);
   const moved = React.useMemo(() => [...L.leaks, ...L.wins].map((e) => ({ ...e, clock: driftClockOf(e, O) })).sort((a, b) => Number(b.s.ongoing) - Number(a.s.ongoing) || Number(a.s.good) - Number(b.s.good) || Math.abs(b.$?.perWeek ?? 0) - Math.abs(a.$?.perWeek ?? 0)), [L, O]);
@@ -858,7 +851,7 @@ function RoomView({ t, notes, setNotes, server }) {
       )}
 
       <Step n={D ? 4 : 3} id="trends-outlook" named={<Named name="Covercast Outlook" icon="TrendingUp" />} title="What's coming next" sub="Covercast's next four weeks, with its likely range, before they happen." />
-      <Outlook O={O} name={roomName} />
+      <Outlook O={O} name={roomName} load={ccLoad} />
 
       {W && (
         <>
@@ -870,6 +863,8 @@ function RoomView({ t, notes, setNotes, server }) {
       {t.w.ready && (
         <>
           <Step n={(D ? 5 : 4) + (W ? 1 : 0)} id="trends-moved" named={<Named name="Drift Radar" icon="ScanSearch" />} title="What moved more than normal" sub="Changes bigger than ordinary week-to-week swings, in dollars a week, and what they cost if nothing changes." />
+          {/* How old the weeks behind these changes are, before anyone acts on one (page audit #9). */}
+          <AsOf at={shortDate(dataThrough || t.rows[n - 1]?.iso)} label="Based on weeks through" />
           <LeakList items={moved} t={t} notes={notes} setNotes={setNotes} name={roomName} />
         </>
       )}

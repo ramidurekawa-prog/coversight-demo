@@ -32,6 +32,7 @@ export function useCovercastState(room, roomId, useServer, enabled = true) {
   const [srv, setSrv] = React.useState(/** @type {any} */ (undefined));
   // A load that failed is not "not enough history": callers that say why there is no forecast read `failed`.
   const [failed, setFailed] = React.useState(false);
+  const [nonce, setNonce] = React.useState(0);
   React.useEffect(() => {
     if (!useServer || !enabled) return undefined;
     let stop = false;
@@ -42,7 +43,7 @@ export function useCovercastState(room, roomId, useServer, enabled = true) {
       .then((b) => { if (!stop) setSrv(b.forecast?.ready ? b.forecast : false); })
       .catch(() => { if (!stop) { setSrv(false); setFailed(true); } });
     return () => { stop = true; };
-  }, [roomId, useServer, enabled]);
+  }, [roomId, useServer, enabled, nonce]);
   const cached = !useServer && enabled && room && LOCAL.has(room) ? LOCAL.get(room) : undefined;
   const [local, setLocal] = React.useState(/** @type {any} */ (cached));
   React.useEffect(() => {
@@ -55,9 +56,10 @@ export function useCovercastState(room, roomId, useServer, enabled = true) {
     return () => { stop = true; cancelAnimationFrame(raf); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roomId, useServer, enabled, room]);
-  if (!enabled) return { cc: null, pending: false, failed: false };
+  const retry = React.useCallback(() => setNonce((n) => n + 1), []);
+  if (!enabled) return { cc: null, pending: false, failed: false, retry };
   const v = useServer ? srv : local;
-  return { cc: v || null, pending: v === undefined, failed: useServer && failed };
+  return { cc: v || null, pending: v === undefined, failed: useServer && failed, retry };
 }
 
 /**

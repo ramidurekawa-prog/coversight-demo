@@ -4,7 +4,8 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import * as React from 'react';
 
-import { CV_FOLDED, CV_NAV, CV_PAGES, CV_ROLES, CV_SETTINGS, familyOf, GROUP_PAGES, pageFromPath, pathFor } from '../lib/pages';
+import { CV_FOLDED, CV_NAV, CV_PAGES, CV_ROLES, CV_SETTINGS, canOpen, familyOf, GROUP_PAGES, pageFromPath, pathFor } from '../lib/pages';
+import { useRole } from './screens/states';
 import { Button, Icon } from './kit';
 import { ApprovalModal, Claim, cvApproval, CV_CLAIM, CV_D, CV_LOCS, CvCtx, DerivDrawer, Pill } from './screens/core';
 import { engine, useEngine } from './engine';
@@ -103,10 +104,12 @@ function Sidebar({ page, role, onNavigate, onSearch }) {
   const mine = eng.org && !eng.org.sample && eng.viewer ? { person: 'You', sub: `${ROLE_NAME[eng.viewer.role] || 'Member'} · ${eng.org.name}`, initials: String(eng.org.name || '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') } : null;
   const r = mine ? { ...sampleRole, ...mine } : sampleRole;
   const hide = r.hide || [];
+  // The role in view may open only some pages (lib/pages.js PAGE_ACCESS): the others are not offered.
+  const viewRole = useRole();
   const here = familyOf(page).parent;
   // The kind of place this room is ('brain.format') decides which lever pages show and which come first.
   const fmt = formatProfile(CV_D.profile);
-  const groups = CV_NAV.filter((g) => !r.nav || r.nav.includes(g.label)).map((g) => leverNav({ ...g, items: g.items.filter((id) => !hide.includes(id)) }, fmt, here));
+  const groups = CV_NAV.filter((g) => !r.nav || r.nav.includes(g.label)).map((g) => leverNav({ ...g, items: g.items.filter((id) => !hide.includes(id) && canOpen(viewRole, id)) }, fmt, here)).filter((g) => g.items.length);
   const current = groups.find((g) => g.items.includes(here))?.label ?? null;
   const [isOpen, toggle] = useOpenGroups(current);
   return (
@@ -181,7 +184,10 @@ function Sidebar({ page, role, onNavigate, onSearch }) {
  * above the page, so page files stay untouched and every tab keeps its URL.
  */
 function PageTabs({ page }) {
-  const f = familyOf(page);
+  const role = useRole();
+  const all = familyOf(page);
+  // Tabs this role may not open are not offered (the page itself would say so).
+  const f = all.tabs ? { ...all, tabs: all.tabs.filter(([id]) => id === all.tab || canOpen(role, id)) } : all;
   // A page folded into another one keeps a way back to it, where the tabs would be.
   const back = CV_FOLDED[page];
   if (!f.tabs && !back) return null;

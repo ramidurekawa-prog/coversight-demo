@@ -5,7 +5,7 @@ import * as React from 'react';
 import { Icon, Button } from '../../kit';
 import { engine, useEngine, useSaved } from '../../engine';
 import { PLAN_KEY, PLAN_TOP, REVIEW_KEY, buildCommit, planState, setItemStatus, trimReviews, weekView } from '../../../lib/data/page/week';
-import { useCv, cvMoney, CV_D, CV_DS, CV_ROOM, Claim, Money, Callout, Interval, PageHead } from '../core';
+import { useCv, cvMoney, CV_D, CV_DS, CV_ROOM, Claim, Money, Interval, PageHead } from '../core';
 import { DenseWeek } from '../dense-sections';
 import { TestTrack, WeekBars } from './week-charts';
 import { useTodayTheme } from './today.themes';
@@ -13,6 +13,7 @@ import './today.module.css';
 import { HowWeKnow } from '../touches';
 import s from './week.module.css';
 import { groupFetch } from '../../../lib/client/backend.js';
+import { Failed, Held, Waiting, useHold } from '../states';
 
 /* This week: your week in review, mostly as pictures. Big numbers first,
    then where the money moved, the weeks around it, and a short plan with
@@ -67,12 +68,13 @@ function useWeekRecord(v, tasks) {
   const [remote, setRemote] = React.useState(null);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState(null);
+  const [conflict, setConflict] = React.useState(false);
   const room = eng.room;
   const load = React.useCallback(() => {
     if (!server) return Promise.resolve();
-    return fetch(`/api/page/week?room=${encodeURIComponent(room)}`, { credentials: 'same-origin' })
+    return groupFetch(`/api/page/week?room=${encodeURIComponent(room)}`, { credentials: 'same-origin' })
       .then((r) => (r.ok ? r.json() : r.json().then((b) => Promise.reject(new Error(b.error || `Request failed (${r.status})`)))))
-      .then((b) => setRemote({ room, ...b }))
+      .then((b) => { setRemote({ room, ...b }); setConflict(false); })
       .catch((e) => setError(e.message));
   }, [server, room]);
   React.useEffect(() => { setRemote(null); setError(null); void load(); }, [load, eng.version]);
@@ -86,8 +88,11 @@ function useWeekRecord(v, tasks) {
     setBusy(true); setError(null);
     try {
       if (server) {
-        const r = await groupFetch('/api/page/week/plan', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ roomId: room, ...body }) });
+        // A commit names the revision on screen, so a newer one committed by a colleague since is not replaced (409).
+        const basedOn = body.op === 'commit' ? (plan?.committed?.revision ?? 0) : undefined;
+        const r = await groupFetch('/api/page/week/plan', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ roomId: room, ...body, ...(basedOn !== undefined ? { basedOn } : {}) }) });
         const b = await r.json().catch(() => ({}));
+        if (r.status === 409) setConflict(true);
         if (!r.ok) throw new Error(b.error || `Request failed (${r.status})`);
         setRemote((cur) => ({ ...(cur || { room }), room, plan: b.plan }));
       } else if (body.op === 'commit') {
@@ -104,7 +109,7 @@ function useWeekRecord(v, tasks) {
     } finally { setBusy(false); }
   };
   const names = Object.fromEntries((remote?.room === room ? remote.reviews || [] : []).map((r) => [r.week, r.by]));
-  return { plan, names, busy, error, post, reload: load, loading: server && !plan && !error };
+  return { plan, names, busy, error, conflict, post, reload: () => { setError(null); setConflict(false); return load(); }, loading: server && !plan && !error };
 }
 
 const TREND_FIELDS = {
@@ -209,7 +214,10 @@ function PlanDraft({ v, rec, defaults, onCancel }) {
   const visible = [...pool.slice(0, PLAN_TOP), ...(showMore ? [...pool.slice(PLAN_TOP), ...extra] : [])];
   const picked = Object.entries(rows).filter(([, r]) => r.on).map(([id, r]) => ({ id, owner: r.owner, due: r.due }));
   const total = picked.reduce((t, p) => { const c = [...pool, ...extra].find((x) => x.id === p.id); return t + (c ? c.value : 0); }, 0);
+  // The plan is committed on the figures in view: not while they are still loading or the last refresh failed.
+  const hold = useHold(rec.conflict ? 'A newer plan was committed after you opened this one. Reload the plan first.' : null);
   const commit = async () => {
+    if (hold) return;
     const ok = await rec.post({ op: 'commit', week: v.period.start, items: picked });
     if (ok) { cv.toast(`The plan for the week of ${v.period.label} is committed.`); onCancel?.(); }
   };
@@ -228,7 +236,10 @@ function PlanDraft({ v, rec, defaults, onCancel }) {
       </div>
       <datalist id="week-owners">{[CV_ROOM.gm, 'Owner', 'Kitchen lead', 'Bar lead'].filter(Boolean).map((n) => <option key={n} value={n} />)}</datalist>
       {(pool.length > PLAN_TOP || extra.length > 0) && <button type="button" className={s.linkBtn} style={{ alignSelf: 'flex-start' }} aria-expanded={showMore} onClick={() => setShowMore((x) => !x)}>{showMore ? 'Show the top three only' : `Show ${pool.length - PLAN_TOP + extra.length} more ideas`}<Icon name={showMore ? 'ChevronUp' : 'ChevronDown'} size={14} /></button>}
-      {rec.error && <Callout tone="warn" icon="TriangleAlert">{rec.error}</Callout>}
+      {rec.error && <Failed what="the plan" save error={rec.error} kept={rec.conflict ? 'Your picks are still ticked here.' : 'Your picks are kept here.'} onRetry={rec.conflict ? null : commit} busy={rec.busy}>
+        {rec.conflict && <Button size="sm" variant="secondary" onClick={() => rec.reload()}>Reload the plan</Button>}
+      </Failed>}
+      <Held reason={hold} />
       <div className={s.commitBar}>
         <div className={s.total}>
           <span className={s.totalLbl}>{picked.length} action{picked.length === 1 ? '' : 's'} picked</span>
@@ -237,7 +248,7 @@ function PlanDraft({ v, rec, defaults, onCancel }) {
         </div>
         <div className="cv-row" style={{ gap: 8 }}>
           {onCancel && <Button variant="ghost" size="sm" onClick={onCancel}>Cancel</Button>}
-          <Button size="lg" className={s.cta} iconRight="ArrowRight" disabled={rec.busy || picked.length === 0} onClick={commit}>{defaults ? 'Re-commit' : 'Commit the plan'}</Button>
+          <Button size="lg" className={s.cta} iconRight="ArrowRight" disabled={rec.busy || picked.length === 0 || !!hold} onClick={commit}>{defaults ? 'Re-commit' : 'Commit the plan'}</Button>
         </div>
       </div>
     </>
@@ -281,7 +292,7 @@ function PlanCommitted({ v, rec, plan, onRevise }) {
           </PlanRow>
         ))}
       </div>
-      {rec.error && <Callout tone="warn" icon="TriangleAlert">{rec.error}</Callout>}
+      {rec.error && <Failed what="that change" save error={rec.error} kept="The plan shows what was last saved." onRetry={() => rec.reload()} />}
     </>
   );
 }
@@ -535,7 +546,7 @@ function StepPlan({ v, rec }) {
       sub={committed && !revising ? `Committed ${stampDay(committed.committedAt)}${plan.committedBy ? ` by ${plan.committedBy}` : ''} · mark each one as it moves` : `${ready} ready · fits ${hrs(v.plan.hours)} of manager time · amounts are potential until tested`}
       right={<button type="button" className={s.linkBtn} onClick={() => cv.go('meeting')}>Take it to the meeting<Icon name="ArrowRight" size={14} /></button>}>
       <GreenTarget v={v} plan={plan} />
-      {!plan ? (rec.error ? <span className="cv-small cv-muted">{`Couldn’t load the plan: ${rec.error}`}</span> : <span className="cv-skel cv-skel-line" role="status" aria-label="Loading" style={{ display: 'block', width: 'min(320px, 100%)' }} />)
+      {!plan ? (rec.error ? <Failed what="this week’s plan" error={rec.error} onRetry={() => rec.reload()} /> : <Waiting what="this week’s plan" lines={2} />)
         : committed && !revising ? <PlanCommitted v={v} rec={rec} plan={plan} onRevise={() => setRevising(true)} />
           : v.plan.ranked.length === 0 ? null
             : <PlanDraft key={`${v.roomId}:${revising}:${v.plan.hours}`} v={v} rec={rec} defaults={defaults} onCancel={revising ? () => setRevising(false) : null} />}
