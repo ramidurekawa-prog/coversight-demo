@@ -316,6 +316,29 @@ describe('the source-linked check on AI-written text', () => {
     // A size is part of the figure: $97K is not $97 said again.
     expect(citesOk('You saved $97 a week. The year comes to $97K.', [saved, kept])).toMatchObject({ ok: true, max: 2 });
   });
+  it('a number word earns a record only when it counts something: a spelled step label and a bare number word earn none (review of B9.3d)', () => {
+    // A step numbered in words is the same name as one numbered in digits ("Step 1" already earned nothing).
+    expect(citesOk('Step one. Step two.', [saved, kept])).toMatchObject({ ok: false, sentences: 2, max: 1 });
+    expect(citesOk('Step two. Step three. Step four.', [saved, kept, facts[0]])).toMatchObject({ ok: false, sentences: 3, max: 1 });
+    for (const label of ['Step two is next.', 'Then do step three.', 'That is phase two.', 'Start with option two.', 'It is item twenty-one.', 'See no. four.']) {
+      expect(citesOk(label, [saved, kept]), label).toMatchObject({ ok: false, max: 1 });
+      expect(citesOk(`Delivery saved you $97 a week. ${label}`, [saved, kept]), label).toMatchObject({ ok: false, sentences: 2, max: 1 });
+      expect(citesOk(`Delivery saved you $97 a week. ${label}`, [saved]).ok, label).toBe(true);
+    }
+    // A number word that counts nothing is no figure: on its own, at the end of a sentence, or run together.
+    expect(citesOk('Twenty. Thirty.', [saved, kept])).toMatchObject({ ok: false, sentences: 2, max: 1 });
+    expect(citesOk('Twenty. Thirty. Forty.', [saved, kept, facts[0]])).toMatchObject({ ok: false, sentences: 3, max: 1 });
+    for (const bare of ['Twenty.', 'Yes, thirty.', 'Twenty-five!', 'Four hundred and two.', 'Twentyfive.', 'So, two?']) {
+      expect(citesOk(`Delivery saved you $97 a week. ${bare}`, [saved, kept]), bare).toMatchObject({ ok: false, sentences: 2, max: 1 });
+      expect(citesOk(`Delivery saved you $97 a week. ${bare}`, [saved]).ok, bare).toBe(true);
+    }
+    // A count of something still earns its record, as pinned above ("Two tests are still running."), and so does a step that brings a figure.
+    expect(citesOk('You saved $97 a week. Two tests are still running.', [saved, kept])).toMatchObject({ ok: true, max: 2 });
+    expect(citesOk('You saved $97 a week. Step two took three days.', [saved, kept])).toMatchObject({ ok: true, max: 2 });
+    expect(citesOk('You saved $97 a week. Twenty-one covers were turned away.', [saved, kept])).toMatchObject({ ok: true, max: 2 });
+    // Run together, a count said again is still said again.
+    expect(citesOk('You have 21 covers waiting. Twentyone covers, yes.', [saved, kept]).ok).toBe(false);
+  });
   it('text with no figures needs no source, and the person’s own figures may be said back', () => {
     expect(sourcedOk('I don’t have that yet.', [], facts)).toMatchObject({ ok: true, used: [] });
     expect(sourcedOk('Your 3 rooms? I only have Oakland.', [], facts, { question: 'How are my 3 rooms doing?' }).ok).toBe(true);
