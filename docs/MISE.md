@@ -25,6 +25,20 @@ learned from each test that closed since the last pass (`mise.learned`, once
 per test, never for a sample group), and with the AI engine on re-writes the
 brain model's read. The first pass for a room only takes stock.
 
+For a room on its own data, each pass also keeps Covercast's self-check in
+`mise.state.covercast`, whenever a new night was scored (even when the facts
+did not change): the last night scored (`through`), the kinds of night it
+corrects (`drift`), how far the range is widened (`widen`) and its state, a
+change of level (`regime`: shifted, since, size, relearning), how many days
+were left out (`blocked`), a shadow ledger (the call in use beside the plain
+one on real nights, with `ledgerVerdict()`; advisory, it never changes the
+forecast) and a fixed set of past nights (`golden`) that every change is
+re-scored on (a new set once fewer than 20 of them are still scored). It says
+each change once: `mise.relearning` when the restaurant's covers moved to a new
+level (dedupe per room and day it started), `mise.drift` when a kind of night
+starts being corrected (dedupe per room, kind and month). Never for a sample
+group.
+
 ## Where it shows up
 
 - **Every page's agent strip**: under the move, one line from Mise: what went
@@ -88,6 +102,13 @@ allowance spent, the page stands on the built-in records.
   the benchmark network floor (20 locations, 5 groups).
 - Mise never acts. It never claims to beat a person or plain rules before
   `LIFT_RESULTS`.
+- Bad days are left out before anything learns (`lib/data/day-quality.js`);
+  a left-out day reads as missing, never as zero.
+- Each brief carries what the brain learned, only when it has something: the
+  person's usual edit and where the call would start (never a price), how big
+  this kind of change has been (Modeled), the test that would measure it
+  (alternating days by default where it can; a person starts it) and a second
+  choice when one is offered (`lib/ai/learning.js` `briefLearning()`).
 
 ## Stress test
 

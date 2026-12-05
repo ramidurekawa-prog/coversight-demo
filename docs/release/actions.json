@@ -117,6 +117,18 @@
       "writers": ["owner", "admin", "regional", "gm", "floor"]
     },
     {
+      "key": "brain.edits",
+      "scope": "room",
+      "class": "work",
+      "writers": ["owner", "admin", "regional", "gm", "floor"]
+    },
+    {
+      "key": "brain.explore",
+      "scope": "room",
+      "class": "work",
+      "writers": ["owner", "admin", "regional", "gm", "floor"]
+    },
+    {
       "key": "brain.format",
       "scope": "room",
       "class": "policy",

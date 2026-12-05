@@ -10,8 +10,9 @@ import { addDays } from '../lib/data/forecast/calendar.js';
 import { arrivalsForecast, covercastRoom, reforecast, seriesFromOrders, seriesFromDays, seriesFromSample } from '../lib/data/forecast/index.js';
 import { localDay } from '../lib/data/page/today.js';
 import { deriveRoom } from '../lib/data/model.js';
+import { casesFrom } from '../lib/ai/casebook.js';
 import type { Db } from './db/client';
-import { actions, posDays, serviceLive } from './db/schema';
+import { actions, posDays, serviceLive, testWindows } from './db/schema';
 import { loadDataset } from './dataset';
 import { arrivalsFeed, eventsFeed, reservationsFeed, weatherFeed } from './forecast-feeds';
 import { priorFor, snapshotStore } from './network-layer';
@@ -53,7 +54,7 @@ export async function loadSeries(db: Db, orgId: string, roomId: string, room: { 
   return fromPos?.days.length ? fromPos : room.ownBase ? seriesFromDays(room) : room.fromToast ? null : seriesFromSample(room);
 }
 
-export async function loadForecast(db: Db, v: V, room: unknown, { now = new Date(), fetchImpl = fetch, days = 14 }: { now?: Date; fetchImpl?: Fetch; days?: number } = {}) {
+export async function loadForecast(db: Db, v: V, room: unknown, { now = new Date(), fetchImpl = fetch, days = 14, golden = null }: { now?: Date; fetchImpl?: Fetch; days?: number; golden?: string[] | null } = {}) {
   const p = roomId.safeParse(room);
   if (!p.success) throw new InputError('room is required');
   if (v.rooms && !v.rooms.includes(p.data)) throw new AuthError(403, 'That room is not one of yours.');
@@ -97,7 +98,12 @@ export async function loadForecast(db: Db, v: V, room: unknown, { now = new Date
   // Restaurants like yours (docs/NETWORK_LAYER.md 4.1): a prior only for a real group, only once one has been
   // promoted, fitted on other groups only. With none (always, today) the forecast is exactly what it was.
   const net = await priorFor(snapshotStore(db), v.orgId, sample ? null : () => deriveRoom(loaded.ds, p.data), { sample }).catch(() => ({ prior: null, status: { on: false, say: 'Off: restaurants like yours could not be read just now.' } }));
-  const f = covercastRoom(r, { scope: `org:${v.orgId}:room:${p.data}`, series: series ?? undefined, today, days, signals, models: true, live: liveLog, decisions, ...(net.prior ? { prior: net.prior } : {}) });
+  // Covercast's self-check (lib/data/forecast/tune.js): a Trends note that the place changed can date a change of level, and
+  // a real group's tests say how its consultants' estimates have come in. Neither for the sample group.
+  const trendNotes = sample ? {} : ((await latest('trends.notes')) ?? {});
+  const wins = sample ? [] : await db.select().from(testWindows).where(and(eq(testWindows.orgId, v.orgId), eq(testWindows.roomId, p.data)));
+  const cases = wins.length ? casesFrom(deriveRoom(loaded.ds, p.data), { windows: wins, today: local }).filter((c: { room: string }) => c.room === p.data) : [];
+  const f = covercastRoom(r, { scope: `org:${v.orgId}:room:${p.data}`, series: series ?? undefined, today, days, signals, models: true, live: liveLog, decisions, notes: trendNotes, cases, ...(golden?.length ? { golden } : {}), ...(net.prior ? { prior: net.prior } : {}) });
   const arrivalsStatus = arrivalsFeed().status;
   // Tonight from the host's counts, when the latest check is logged for today.
   let arrivals = null;

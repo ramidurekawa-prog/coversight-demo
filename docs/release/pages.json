@@ -121,6 +121,13 @@
           "heldWhenStale": true
         },
         {
+          "key": "brain.explore",
+          "file": "components/sous.jsx",
+          "mark": "useSaved('brain.explore'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
           "key": "brain.signals",
           "file": "components/sous.jsx",
           "mark": "useSaved('brain.signals'",
@@ -639,6 +646,20 @@
       ],
       "saved": [
         {
+          "key": "brain.edits",
+          "file": "components/screens/staffing.jsx",
+          "mark": "useSaved('brain.edits'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "brain.signals",
+          "file": "components/screens/staffing.jsx",
+          "mark": "useSaved('brain.signals'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
           "key": "fences",
           "file": "components/screens/pages/service.jsx",
           "mark": "useSaved('fences'",
@@ -978,7 +999,8 @@
         "tests/page-inputs.test.ts",
         "tests/page-trends-outlook.test.js",
         "tests/page-trends.test.js",
-        "tests/page-trends.test.ts"
+        "tests/page-trends.test.ts",
+        "tests/regime.test.js"
       ],
       "acceptance": null
     },
@@ -1644,6 +1666,7 @@
         "tests/own-said.test.ts",
         "tests/own-staffing.test.js",
         "tests/page-inputs.test.ts",
+        "tests/page-menu-deals.test.js",
         "tests/page-menu.test.js",
         "tests/page-staffing.test.js",
         "tests/people-by-role.test.ts",
@@ -4168,6 +4191,7 @@
       },
       "tests": [
         "tests/day-loop.test.js",
+        "tests/edited-start.test.js",
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
         "tests/own-data-plan.test.ts",

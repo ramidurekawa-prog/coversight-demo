@@ -14,7 +14,10 @@ import { evaluateRanker, rankerFact } from '../../lib/ai/ranker.js';
 import { signalFact, signalStats } from '../../lib/ai/signals.js';
 import { mise } from '../../lib/ai/mise.js';
 import { networkPick, roomMoves } from '../../lib/ai/room-moves.js';
-import { networkFacts, numbersOk, ownMoneyOk, sourcedOk, sousHash, sousSheet } from '../../lib/ai/sous.js';
+import { forecastFacts, networkFacts, numbersOk, ownMoneyOk, sourcedOk, sousHash, sousSheet } from '../../lib/ai/sous.js';
+import { editStats } from '../../lib/ai/edits.js';
+import { effectsFor, learningFacts, realCases } from '../../lib/ai/learning.js';
+import { ledgerVerdict, shadowLedger } from '../../lib/ai/train/shadow.js';
 import { understandingFacts } from '../../lib/ai/understanding.js';
 import { deriveGroup, deriveRoom, money } from '../../lib/data/model.js';
 import { loadActions } from '../actions';
@@ -25,11 +28,13 @@ import { auditLog, snapshots, testWindows } from '../db/schema';
 import { InputError } from '../org';
 import type { Viewer } from '../session';
 import { networkFor, ownsData, sharePattern, shareRoom, sharing } from '../network';
-import { ownPattern, rankerFor, snapshotStore } from '../network-layer';
-import { loadSeries } from '../forecast';
+import { effectPool, ownPattern, rankerFor, snapshotStore } from '../network-layer';
+import { loadForecast, loadSeries } from '../forecast';
+import { covercastFor } from '../page/service';
 import { localDay } from '../../lib/data/page/today.js';
 import { notify } from '../notify';
 import { listTasks } from '../tasks';
+import { detailFacts, keptScore } from '../brain-detail';
 import { BRAIN_MODEL, aiAllowance, aiConfigured, askClaude } from './claude';
 
 type Fact = { id: string; topic: string; label: string; text: string; claim?: string };
@@ -68,8 +73,15 @@ function records(m: ReturnType<typeof mise>, book: ReturnType<typeof casebook>, 
  */
 type Loaded = NonNullable<Awaited<ReturnType<typeof loadDataset>>>;
 
+/** A room's Covercast for Mise: an own room's (its Toast days), the same cached one Sous and Service read. Null otherwise. */
+async function castFor(db: Db, v: V, roomId: string, loaded: Loaded, now: Date) {
+  const raw = loaded.ds.rooms[roomId] as { fromToast?: unknown; tz?: string } | undefined;
+  if (!raw?.fromToast) return null;
+  return covercastFor(db, { ...v, userId: v.userId ?? '' }, roomId, localDay(now, raw.tz || 'America/Los_Angeles'), now, fetch).catch(() => null);
+}
+
 /** Everything Mise holds for one room, from the stored data and the room's saved decisions. */
-async function build(db: Db, v: V, roomId: string, loaded: Loaded, now: Date) {
+async function build(db: Db, v: V, roomId: string, loaded: Loaded, now: Date, { cast, score = false }: { cast?: any; score?: boolean } = {}) {
   const d = deriveRoom(loaded.ds, roomId);
   const group = deriveGroup(loaded.ds);
   const sample = !!(loaded.org as { sample?: boolean } | undefined)?.sample;
@@ -87,7 +99,18 @@ async function build(db: Db, v: V, roomId: string, loaded: Loaded, now: Date) {
   const mine = tasks.filter((t) => t.roomId === roomId);
   // The promoted network ranking, the same one Sous passes (real groups only, refitted on other groups; brainRank's gate decides).
   const ranker = sample ? null : await rankerFor(snapshotStore(db), v.orgId).catch(() => null);
-  const m = mise(d, { book, group, tasks: mine, notes: saved['sous.notes'] as unknown[], mem: saved.sous as Record<string, unknown>, moves: roomMoves(d, saved, { windows: wins, tasks: mine, now: now.getTime(), network: ranker ? { ranker } : null }) });
+  const moves = roomMoves(d, saved, { windows: wins, tasks: mine, now: now.getTime(), network: ranker ? { ranker } : null, learn: sample ? null : wins });
+  // What the brain learned (lib/ai/learning.js), for each brief and as facts: a real group's measured results, the room's
+  // own edits, effect sizes (other groups' already-shared records only, never Simulated, never this group, K_ANON per cell)
+  // and the test each move would get. A sample group reads none of it but the tests a move would get.
+  const tz = (loaded.ds.rooms[roomId] as { tz?: string } | undefined)?.tz || 'America/Los_Angeles';
+  const seedNow = (loaded.ds as { now?: { iso?: string } }).now?.iso;
+  const asOf = sample ? seedNow ?? localDay(now, tz) : localDay(now, tz);
+  const cases = realCases(d, wins, { rooms, asOf });
+  const pool = sample ? [] : await effectPool(snapshotStore(db), v.orgId).catch(() => []);
+  const sizes = cases.length || pool.length ? effectsFor(d, { cases, asOf, tasks: mine, pool, viewerGroup: v.orgId }) : null;
+  const learn = { edits: editStats(saved['brain.edits'] as unknown[]), sizes, today: asOf, seedNow, own: !sample, running: (saved['brain.switchback'] ?? []) as unknown[] };
+  const m = mise(d, { book, group, tasks: mine, notes: saved['sous.notes'] as unknown[], mem: saved.sous as Record<string, unknown>, moves, learn });
   // What the room's taps taught it, whether approved changes show in the data, and which ranking is in use
   // (docs/BRAIN.md). Counts from the saved logs only; the tap log itself never leaves the room.
   const signals = (Array.isArray(saved['brain.signals']) ? saved['brain.signals'] : []) as unknown[];
@@ -96,13 +119,33 @@ async function build(db: Db, v: V, roomId: string, loaded: Loaded, now: Date) {
     signalFact(signalStats(signals)),
     evidenceFact(evidenceFor(mine, roomId, { room: d.room }), name),
     signals.length ? rankerFact(evaluateRanker(rankerExamples(d, { signals, calls: saved['sous.calls'] as unknown[] }))) : null,
+    ...learningFacts(d, saved, { windows: wins, asOf, rooms, tasks: mine, moves, seedNow, own: !sample, pool, viewerGroup: v.orgId }),
   ].filter(Boolean) as Fact[];
+  // Covercast's self-check and the days it left out (an own room only; the sample's forecast adds nothing).
+  const cc = cast === undefined ? await castFor(db, v, roomId, loaded, now) : cast;
+  const forecast = forecastFacts(cc, name) as Fact[];
   // What the network says about this room (benchmarks, the forecast head start, the ranking's gate, industry data), each
   // silent below its floor, so a sample group or an empty network reads, and hashes, exactly as before.
   const report = ranker ? networkPick(d, saved, ranker) : null;
   const layer = sample ? [] : networkFacts({ ...net, ...(report ? { ranker: report } : {}) }) as Fact[];
-  return { d, m, book, sample, net, tasks: mine, facts: [...records(m, book, name), ...brain, ...layer] };
+  // The detailed rows (server/brain-detail.ts): service-level detail on file, Covercast scored by lunch and dinner with
+  // staffing priced hour by hour, approved staffing changes read against the clock-ins, and the days the stored rows
+  // question. Evidence and checks only; never a sample group, and nothing at all for a room with no stored rows.
+  const room = loaded.ds.rooms[roomId] as { tz?: string; fromToast?: unknown; ownBase?: unknown } | undefined;
+  // `score`: only the nightly pass re-runs Covercast's day-before calls by service; a page open (loadMise) reads the
+  // score that pass kept (mise.state.detail), so opening Consultants never re-runs the backtest.
+  const detail = await detailFacts(db, {
+    orgId: v.orgId, roomId, sample, room, now, name, tasks: mine, cc, signals: saved['forecast.signals'], score,
+    series: () => (room && ownsData(room) ? loadSeries(db, v.orgId, roomId, room, now) : Promise.resolve(null)),
+  }).then(async (r) => {
+    if (score || !r.detail) return r;
+    const kept = await keptScore(db, v.orgId, roomId);
+    return kept ? { ...r, facts: [...r.facts, kept], score: kept } : r;
+  }).catch(() => ({ detail: null, facts: [], score: null }));
+  return { d, m, book, sample, net, tasks: mine, cc, detail, facts: [...records(m, book, name), ...brain, ...forecast, ...layer, ...(detail.facts as Fact[])] };
 }
+
+type Built = Awaited<ReturnType<typeof build>>;
 
 async function load(db: Db, v: V) {
   const loaded = await loadDataset(db, v.orgId, v.rooms, v.role);
@@ -110,12 +153,12 @@ async function load(db: Db, v: V) {
   return loaded;
 }
 
-export async function loadMise(db: Db, v: V, roomRaw: unknown, { fetchImpl, now = new Date(), loaded: pre }: { fetchImpl?: typeof fetch; now?: Date; loaded?: Loaded } = {}) {
+export async function loadMise(db: Db, v: V, roomRaw: unknown, { fetchImpl, now = new Date(), loaded: pre, built }: { fetchImpl?: typeof fetch; now?: Date; loaded?: Loaded; /** The nightly pass's own build of this room, so it is not built (and its rows read) twice. */ built?: Built } = {}) {
   const loaded = pre ?? await load(db, v);
   const ids = Object.keys(loaded.ds.rooms);
   const roomId = typeof roomRaw === 'string' && roomRaw ? roomRaw : ids[0];
   if (!roomId || !ids.includes(roomId)) throw new InputError('That room is not one of yours.');
-  const { d, m, book, facts } = await build(db, v, roomId, loaded, now);
+  const { d, m, book, facts } = built ?? await build(db, v, roomId, loaded, now);
   const [st] = await db.select().from(snapshots).where(and(eq(snapshots.orgId, v.orgId), eq(snapshots.roomId, roomId), eq(snapshots.kind, 'mise.state')));
   const thought = (st?.data as { at?: string } | undefined)?.at ?? null;
   const base = { roomId, thought, model: BRAIN_MODEL, ai: aiConfigured(), engine: 'builtin' as 'ai' | 'builtin', reads: { levels: {} as Record<string, string>, consultants: {} as Record<string, string> } };
@@ -171,8 +214,45 @@ async function keepPattern(db: Db, orgId: string, roomId: string, d: unknown, lo
   if (!put) await sharePattern(db, orgId, roomId, null, { on: false });
 }
 
+/**
+ * What Mise keeps of Covercast's self-check for an own room (docs/MISE.md): the last night scored, the kinds of night
+ * it corrects (drift), how far the range is widened, a change of level, how many days were left out, the shadow ledger
+ * (the call in use beside the plain one, real nights only) and the fixed past nights every change is re-scored on.
+ */
+type CastState = {
+  through: string | null; nights: number; drift: string[]; widen: number; range: string | null;
+  regime: { shifted: boolean; since: string | null; size: number | null; relearning: boolean };
+  blocked: number; ledger: unknown[]; verdict: ReturnType<typeof ledgerVerdict>; golden: { ids: string[]; at: string; live?: unknown; candidate?: unknown } | null; version: string | null;
+};
 /** What Mise keeps between passes for a room: enough to tell what changed. */
-type State = { hash: string; at: string; known: number; gaps: number; smarter: string[]; closed: string[]; before: number; during: number };
+type State = { hash: string; at: string; known: number; gaps: number; smarter: string[]; closed: string[]; before: number; during: number; covercast?: CastState; detail?: DetailState };
+/** What Mise keeps of the detailed rows: how many days it read, and the by-service score (Sous reads it from here). */
+type DetailState = { through: string; days: number; scheduleDays: number; score: Fact | null };
+
+/** The fixed past nights stay until fewer than this many of them are still scored; then a new set is picked. */
+const GOLDEN_KEEP = 20;
+
+/**
+ * Covercast's self-check as Mise keeps it, from the room's forecast and the state before. Pure apart from the inputs.
+ * The ledger appends last night's call in use beside the plain call (lib/ai/train/shadow.js shadowLedger); it is
+ * reported, never used to change the forecast.
+ */
+function castState(cc: any, prev: CastState | undefined, now: Date): CastState | null {
+  const t = cc?.ready ? cc.tune : null;
+  if (!t) return null;
+  const night = t.night as { iso: string; live: number; candidate: number; actual: number; model: string } | null;
+  // In use: the tuned call; beside it: the plain one, so the ledger shows whether the correction earns its place.
+  const ledger = night ? shadowLedger(prev?.ledger ?? [], { iso: night.iso, live: night.candidate, candidate: night.live, actual: night.actual, model: night.model }) : (prev?.ledger ?? []);
+  const scored = t.golden?.scored as { live?: { n: number }; candidate?: { n: number } } | null;
+  const keep = prev?.golden?.ids?.length && (!scored || (scored.live?.n ?? 0) >= GOLDEN_KEEP);
+  const golden = keep ? { ...prev!.golden!, ...(scored ? { live: scored.live, candidate: scored.candidate } : {}) } : (t.golden?.pick?.length ? { ids: t.golden.pick as string[], at: now.toISOString() } : null);
+  return {
+    through: t.card?.through ?? null, nights: t.card?.n ?? 0, drift: Object.keys(t.drift ?? {}).sort(), widen: t.widen ?? 1, range: t.range?.state ?? null,
+    regime: { shifted: !!t.regime?.shifted, since: t.regime?.since ?? null, size: t.regime?.size ?? null, relearning: !!t.relearning },
+    blocked: Array.isArray(cc.quality?.blocked) ? cc.quality.blocked.length : 0,
+    ledger, verdict: ledgerVerdict(ledger), golden, version: cc.version ?? null,
+  };
+}
 
 /**
  * Mise, always on. Re-reads every room of a group whenever data arrives (a
@@ -194,7 +274,16 @@ export async function thinkMise(db: Db, orgId: string, { now = new Date(), fetch
   // Alternating-day tests: keep each planned day's reading while the data still holds it.
   await keepSwitchback(db, orgId, loaded, now).catch(() => null);
   for (const roomId of ids) {
-    const { d, m, book, sample, facts, tasks } = await build(db, v, roomId, loaded, now);
+    const [snap0] = await db.select().from(snapshots).where(and(eq(snapshots.orgId, orgId), eq(snapshots.roomId, roomId), eq(snapshots.kind, 'mise.state')));
+    const prev0 = snap0?.data as State | undefined;
+    // An own room's forecast, re-scoring the fixed past nights Mise keeps for it (the same cached one otherwise).
+    const raw = loaded.ds.rooms[roomId] as { fromToast?: unknown } | undefined;
+    const golden = prev0?.covercast?.golden?.ids ?? null;
+    const cast = raw?.fromToast
+      ? (golden?.length ? await loadForecast(db, { ...v, userId: v.userId ?? '' }, roomId, { now, days: 2, golden }).then((r) => (r.forecast?.ready ? r.forecast : null), () => null) : await castFor(db, v, roomId, loaded, now))
+      : null;
+    const built = await build(db, v, roomId, loaded, now, { cast, score: true });
+    const { d, m, book, sample, facts, tasks, cc, detail } = built;
     // Pooled only from a room's own data: never a sample group, and never a room made from the
     // template that still holds the sample's figures (ownsData), whatever the owner chose.
     const pools = share && !sample && ownsData(loaded.ds.rooms[roomId]);
@@ -203,9 +292,24 @@ export async function thinkMise(db: Db, orgId: string, { now = new Date(), fetch
     // The room's weekly rhythm (docs/NETWORK_LAYER.md): pooled under the same yes, never for a sample group.
     await keepPattern(db, orgId, roomId, d, loaded, { on: pools, now }).catch(() => null);
     const hash = sousHash(facts);
-    const [snap] = await db.select().from(snapshots).where(and(eq(snapshots.orgId, orgId), eq(snapshots.roomId, roomId), eq(snapshots.kind, 'mise.state')));
-    const prev = snap?.data as State | undefined;
-    if (prev?.hash === hash) continue;
+    const prev = prev0;
+    // Covercast's self-check, kept every pass a new night was scored (even when the facts did not change), and said once:
+    // a changed restaurant it is relearning from, and a kind of night it has started to correct.
+    const covercast = sample ? null : castState(cc, prev?.covercast, now);
+    const castMoved = !!covercast && (covercast.through !== (prev?.covercast?.through ?? null) || JSON.stringify(covercast.golden) !== JSON.stringify(prev?.covercast?.golden ?? null));
+    if (covercast && prev) {
+      if (covercast.regime.shifted && covercast.regime.since && !(prev.covercast?.regime?.shifted && prev.covercast.regime.since === covercast.regime.since)) {
+        await notify(db, { orgId, roomId, kind: 'mise.relearning', title: 'Covercast noticed your restaurant changed', body: covercast.regime.relearning ? 'Your covers moved to a new level and stayed there. Covercast now learns more from the weeks since.' : 'Your covers moved to a new level. Covercast checked and still learns from all your history, because that forecast better.', link: '/trends', dedupe: `regime:${roomId}:${covercast.regime.since}` });
+      }
+      const had = new Set(prev.covercast?.drift ?? []);
+      for (const seg of covercast.drift.filter((x) => !had.has(x))) {
+        await notify(db, { orgId, roomId, kind: 'mise.drift', title: 'Covercast corrected a kind of night', body: 'Its day-before calls for one kind of night kept missing the same way, so it now adjusts them. It checks the correction on later nights.', link: '/service', dedupe: `drift:${roomId}:${seg}:${localDay(now, 'UTC').slice(0, 7)}` });
+      }
+    }
+    if (prev?.hash === hash) {
+      if (castMoved) await db.update(snapshots).set({ data: { ...prev, covercast }, at: now }).where(and(eq(snapshots.orgId, orgId), eq(snapshots.roomId, roomId), eq(snapshots.kind, 'mise.state')));
+      continue;
+    }
     changed++;
     const closed = book.cases.filter((c: { room: string; outcome: string }) => c.room === roomId && endingOf(c.outcome).result) as { id: string; title: string; lesson: string }[];
     if (prev && !sample) {
@@ -216,9 +320,10 @@ export async function thinkMise(db: Db, orgId: string, { now = new Date(), fetch
       }
     }
     const u = m.understanding;
-    const data: State = { hash, at: now.toISOString(), known: u.known, gaps: u.gaps, smarter: u.smarter.slice(0, 3).map((g: { need: string }) => g.need), closed: closed.map((c) => c.id), before: m.loop.before.length, during: m.loop.during.length };
+    const kept: DetailState | null = detail.detail ? { through: detail.detail.to, days: detail.detail.days, scheduleDays: detail.detail.scheduleDays, score: detail.score } : null;
+    const data: State = { hash, at: now.toISOString(), known: u.known, gaps: u.gaps, smarter: u.smarter.slice(0, 3).map((g: { need: string }) => g.need), closed: closed.map((c) => c.id), before: m.loop.before.length, during: m.loop.during.length, ...(covercast ? { covercast } : prev?.covercast ? { covercast: prev.covercast } : {}), ...(kept ? { detail: kept } : {}) };
     await db.insert(snapshots).values({ orgId, roomId, kind: 'mise.state', data }).onConflictDoUpdate({ target: [snapshots.orgId, snapshots.roomId, snapshots.kind], set: { data, at: now } });
-    if (aiConfigured()) await loadMise(db, v, roomId, { loaded, now, ...(fetchImpl ? { fetchImpl } : {}) }).catch(() => null);
+    if (aiConfigured()) await loadMise(db, v, roomId, { loaded, now, built, ...(fetchImpl ? { fetchImpl } : {}) }).catch(() => null);
   }
   return { rooms: ids.length, changed, learned };
 }
