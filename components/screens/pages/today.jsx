@@ -7,6 +7,7 @@ import { engine, useEngine, useSaved } from '../../engine';
 import {
   applyOp, assigneeLabel, cardState, DECLINE, DEFAULT_TZ, isActive, localDay, queueSummary, queueView, TEST_DAYS, todayCards, upNextOrder, worthOf,
 } from '../../../lib/data/page/today';
+import { sampleDecision } from '../../../lib/data/page/service-call';
 import { areaOf, briefing, cardTrust, clockMinutes, results as resultsOf, servicePeriod, tonight } from '../../../lib/data/page/today-brief';
 import { TasksPanel } from '../tasks';
 import { cvApproval, useCv, CV_D, CV_GROUP, CV_NOW } from '../core';
@@ -310,7 +311,9 @@ function CvToday() {
   const sv = tonight(d, now, liveData);
   const brief = briefing(d, { cards, view, now, live: liveData });
   const res = resultsOf(d, { cards, view });
-  const tiles = tileData({ d, dense: sc.noHistory ? null : dense, sv, flags: sc, now, live: own ? live.data : null });
+  // The staffing call Service made: the server's kept one for a room on its own data (during service), the sample night's own otherwise.
+  const decision = own ? (live.data?.inService ? live.data.decision ?? null : null) : sv ? sampleDecision(CV_D.room, cc, now) : null;
+  const tiles = tileData({ d, dense: sc.noHistory ? null : dense, sv, flags: sc, now, live: own ? live.data : null, decision });
   const through = cards[0]?.source?.through || liveCards[0]?.source?.through;
 
   /** Say it on screen and to a screen reader. */
