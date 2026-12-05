@@ -380,3 +380,13 @@ describe('a key this tab’s own request wrote on the server', () => {
     expect(sent[2]).toMatchObject({ key: 'plan', value: { hours: 2 }, expected: 'v1' });
   });
 });
+
+describe('a tap from any screen', () => {
+  it('is never built with addSignal in a screen file: screens send taps as lines (review of the merge with PR 130)', async () => {
+    const { readdirSync, readFileSync, statSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const walk = (dir) => readdirSync(dir).flatMap((f) => { const p = join(dir, f); return statSync(p).isDirectory() ? walk(p) : /\.jsx?$/.test(f) ? [p] : []; });
+    const whole = walk(join(process.cwd(), 'components')).filter((p) => /\baddSignal\(/.test(readFileSync(p, 'utf8')));
+    expect(whole).toEqual([]);
+  });
+});
