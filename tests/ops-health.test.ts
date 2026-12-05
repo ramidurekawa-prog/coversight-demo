@@ -9,8 +9,9 @@ import { ROLES, can } from '../lib/auth/roles.js';
 import { deriveRoom } from '../lib/data/model.js';
 import { loadDataset } from '../server/dataset';
 import type { Db } from '../server/db/client';
-import { events, invoices, jobRuns, linkedSources, orgs, outbox, toastConnections, users } from '../server/db/schema';
+import { events, invoices, jobQueue, jobRuns, linkedSources, orgs, outbox, toastConnections, users } from '../server/db/schema';
 import { EVENT_BACKOFF_MIN, EVENT_LEASE_MS, MAX_ATTEMPTS } from '../server/events';
+import { DRAIN_BUDGET_MS, JOB_BACKOFF_MIN, JOB_LEASE_MS, JOB_MAX_ATTEMPTS } from '../server/job-queue';
 import { JOBS, REAL_ONLY, type JobName } from '../server/jobs';
 import { ALERTS, CRON_LATE_MS, EVENT_WAIT_MS, lastDue, opsHealth, RUN_MAX_MS } from '../server/ops-health';
 import { createSampleOrg } from '../server/org';
@@ -129,6 +130,40 @@ describe('jobs', () => {
     // Mise was due at 12:30 UTC and has never run for this group.
     expect(h.jobs.overdue).toEqual([{ job: 'mise', ageMs: now.getTime() - lastDue(JOBS.mise.cron, now)!.getTime(), lastRunAgeMs: null }]);
     expect(h.alerts).toEqual(expect.arrayContaining(['jobs.failed', 'jobs.unfinished', 'jobs.overdue']));
+  });
+
+  it('counts the job queue: queued, running, the age of the oldest queued, and dead jobs by name, for this group only (B9.2)', async () => {
+    await ranOnTime(real);
+    await db.insert(jobQueue).values([
+      { job: 'proof', orgId: real, key: 'a', status: 'queued', createdAt: ago(2 * HOUR) },
+      { job: 'detection', orgId: real, key: 'b', status: 'queued', createdAt: ago(HOUR) },
+      { job: 'sous', orgId: real, key: 'c', status: 'failed', attempts: 1, nextAt: ago(-5 * MIN), createdAt: ago(30 * MIN), error: SECRET },
+      { job: 'cleanup', orgId: null, key: 'd', status: 'running', attempts: 1, leaseOwner: SECRET, createdAt: ago(MIN) },
+      { job: 'trends', orgId: real, key: 'e', status: 'dead', attempts: 3, createdAt: ago(9 * HOUR), finishedAt: ago(8 * HOUR), error: SECRET },
+      { job: 'week', orgId: real, key: 'f', status: 'done', createdAt: ago(3 * HOUR) },
+      // another group's rows are not this group's
+      { job: 'proof', orgId: other, key: 'g', status: 'queued', createdAt: ago(20 * HOUR) },
+      { job: 'proof', orgId: other, key: 'h', status: 'dead', createdAt: ago(20 * HOUR) },
+    ]);
+    const h = await opsHealth(db, owner(real), { now });
+    expect(h.queue).toEqual({ queued: 2, retrying: 1, running: 1, oldestQueuedAgeMs: 2 * HOUR, dead: 1, oldestDeadAgeMs: 8 * HOUR, deadJobs: [{ job: 'trends', count: 1, ageMs: 8 * HOUR }] });
+    expect(h.alerts).toContain('jobs.dead');
+    expect(JSON.stringify(h)).not.toContain(SECRET);
+    // A later run of the same job that worked puts the dead one behind it, and the alert clears.
+    await db.insert(jobQueue).values({ job: 'trends', orgId: real, key: 'i', status: 'done', createdAt: ago(HOUR) });
+    const after = await opsHealth(db, owner(real), { now });
+    expect(after.queue).toMatchObject({ dead: 0, deadJobs: [] });
+    expect(after.alerts).not.toContain('jobs.dead');
+  });
+
+  it('on a database with no queue table yet, says so and reports the rest as before', async () => {
+    const { sql } = await import('drizzle-orm');
+    await ranOnTime(real);
+    await db.execute(sql`drop table job_queue`);
+    const h = await opsHealth(db, owner(real), { now });
+    expect(h.queue).toBeNull();
+    expect(h.held.queue).toMatch(/queue/);
+    expect(h.jobs).toMatchObject({ failed: [], unfinished: [], overdue: [] });
   });
 
   it('waits out the scheduler’s allowed lateness and a run still going before calling anything late or unfinished', async () => {
@@ -354,6 +389,17 @@ describe('the runbook', () => {
     expect(text).toContain(`${MAX_ATTEMPTS} tries`);
     expect(text).toContain(`${(CRON_LATE_MS + RUN_MAX_MS) / MIN} minutes`);
     expect(text).toContain('/api/system/health');
+    // The job queue's settings (server/job-queue.ts).
+    expect(text).toContain(`${JOB_MAX_ATTEMPTS} tries`);
+    expect(text).toContain(`${JOB_BACKOFF_MIN.join(' and then ')} minutes`);
+    expect(text).toContain(`${JOB_LEASE_MS / MIN}-minute lease`);
+    expect(text).toContain(`${DRAIN_BUDGET_MS / 1000} seconds`);
+  });
+
+  it('says, for every job, whether it is safe to run twice', () => {
+    const text = readFileSync('docs/release/RUNBOOK.md', 'utf8');
+    const table = text.slice(text.indexOf('### Safe to run twice'));
+    for (const job of Object.keys(JOBS)) expect(table, job).toMatch(new RegExp(`^\\| \`${job}\` \\|`, 'm'));
   });
 
   it('says, wherever Run now is the safe action, when it also sends invoices to Stripe and so needs the go-ahead', async () => {
@@ -370,7 +416,8 @@ describe('the runbook', () => {
     const sections = [...text.matchAll(/^### `([a-z.]+)`\n([\s\S]*?)(?=^##+ |(?![\s\S]))/gm)].map((m) => ({ id: m[1]!, body: m[2]! }));
     const safeOf = (body: string) => body.slice(body.indexOf('**Safe.**'), body.indexOf('**Needs Ramidu’s go-ahead.**'));
     const offering = sections.filter((s) => safeOf(s.body).includes('Run now'));
-    expect(offering.map((s) => s.id).sort()).toEqual(['events.dead', 'events.waiting', 'feeds.stale', 'jobs.failed', 'jobs.overdue', 'jobs.unfinished']);
+    // `jobs.dead` added on purpose with the job queue (B9.2).
+    expect(offering.map((s) => s.id).sort()).toEqual(['events.dead', 'events.waiting', 'feeds.stale', 'jobs.dead', 'jobs.failed', 'jobs.overdue', 'jobs.unfinished']);
     for (const s of offering) {
       const safe = safeOf(s.body).replace(/\s+/g, ' ');
       // The two fields of the summary that decide it, and who is asked.

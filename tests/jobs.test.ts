@@ -159,10 +159,17 @@ describe('job runs and cleanup', () => {
     await db.insert(users).values({ id: 'g-new', name: 'G', email: 'g2@sample.coversight.local', isAnonymous: true });
     const old = await createSampleOrg(db, { ownerId: 'g-old' });
     await createSampleOrg(db, { ownerId: 'g-new' });
+    await db.insert(jobQueue).values([
+      { job: 'proof', orgId, key: 'old-done', status: 'done', createdAt: new Date('2026-09-01') },
+      { job: 'proof', orgId, key: 'old-waiting', status: 'queued', createdAt: new Date('2026-09-01') },
+      { job: 'proof', orgId, key: 'new-done', status: 'done', createdAt: new Date('2026-11-01') },
+    ]);
     const res = await runCleanup(db, new Date('2026-11-10'));
-    expect(res).toEqual({ guests: 1, orgs: 1, attempts: 0, events: 0, resetLinksRemoved: 0, resetLinksEnded: 0, authRows: 0, originals: { std_checks: 0, std_lines: 0, std_payments: 0, std_shifts: 0, std_days: 0, raw_payloads: 0, std_invoice_lines: 0, std_count_lines: 0, ingest_runs: 0 } });
+    // `queue: 1` added on purpose with the job queue (B9.2): cleanup also removes queue rows that ended over 30 days ago.
+    expect(res).toEqual({ queue: 1, guests: 1, orgs: 1, attempts: 0, events: 0, resetLinksRemoved: 0, resetLinksEnded: 0, authRows: 0, originals: { std_checks: 0, std_lines: 0, std_payments: 0, std_shifts: 0, std_days: 0, raw_payloads: 0, std_invoice_lines: 0, std_count_lines: 0, ingest_runs: 0 } });
     expect(await db.select().from(orgs).where(eq(orgs.id, old.id))).toEqual([]);
     expect((await db.select().from(orgs)).length).toBe(2); // the owner's and the new guest's
+    expect((await db.select().from(jobQueue)).map((r) => r.key).sort()).toEqual(['new-done', 'old-waiting']);
   });
 });
 

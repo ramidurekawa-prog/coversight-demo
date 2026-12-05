@@ -1,6 +1,7 @@
 // Scheduled jobs. Vercel Cron calls /api/cron/<job> with CRON_SECRET; an owner
-// or admin can also run one for their own org from the System screen. Every
-// run is recorded per org in job_runs.
+// or admin can also run one for their own org from the System screen. Both go
+// through the job queue (server/job-queue.ts), which runs each job for each
+// group with runUnit below. Every run is recorded per org in job_runs.
 import { drainEvents } from './events';
 import { and, desc, eq, inArray, lt, notInArray, sql } from 'drizzle-orm';
 
@@ -94,7 +95,10 @@ export async function runCleanup(db: Db, now = new Date()) {
   // A restaurant's original data and the standard rows read from it: 7 years (docs/STORAGE.md).
   const { pruneOriginals } = await import('./storage');
   const originals = await pruneOriginals(db, now);
-  return { originals, guests: gone.length, orgs: orphans.length, attempts: attempts.length, events: worked.length, resetLinksRemoved: scrubbed.rows, resetLinksEnded: scrubbed.linksEnded, authRows };
+  // Queue rows that ended (done, dead, a failed Run now) over 30 days ago. Rows still waiting stay.
+  const { pruneQueue } = await import('./job-queue');
+  const queue = await pruneQueue(db, now);
+  return { queue, originals, guests: gone.length, orgs: orphans.length, attempts: attempts.length, events: worked.length, resetLinksRemoved: scrubbed.rows, resetLinksEnded: scrubbed.linksEnded, authRows };
 }
 
 async function record(db: Db, job: JobName, orgId: string | null, trigger: string, fn: () => Promise<unknown>) {
