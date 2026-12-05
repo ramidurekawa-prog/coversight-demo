@@ -1654,6 +1654,7 @@
         "tests/own-said.test.ts",
         "tests/own-staffing.test.js",
         "tests/page-inputs.test.ts",
+        "tests/page-menu-deals.test.js",
         "tests/page-menu.test.js",
         "tests/page-staffing.test.js",
         "tests/people-by-role.test.ts",
