@@ -55,6 +55,46 @@ describe('a room on the register that also types days in', () => {
     expect(after.exceptionDollars).toEqual([{ weekEnd: '2026-08-01', value: 14, services: 7 }, ...before.exceptionDollars]);
   });
 
+  describe('whose register has no voids and comps for one week in the middle', () => {
+    /* The register's weeks are numbered 0 (oldest) to 11 (the week ending on the last day of the data, Sat Oct 24). Week 6 ends Sat Sep 19. */
+    const GAP = 6, GAP_END = '2026-09-19';
+    const gapped = (days: Day[] = []) => {
+      const s = JSON.parse(JSON.stringify(toastSummary()));
+      s.toast.voidWeeks = s.toast.voidWeeks.filter((r: { week: number }) => r.week !== GAP);
+      return ownDataset({ toast: [s], ...(days.length ? { days } : {}) }).rooms.oakland;
+    };
+    const voids = (room: unknown) => weeklySeries(room, 'exceptionDollars', { own: true });
+
+    it('dates every week from its own number: the weeks before the gap keep their dates and values', () => {
+      const whole = voids(onRegister());
+      expect(whole.some((p) => p.weekEnd === GAP_END)).toBe(true);
+      expect(voids(gapped())).toEqual(whole.filter((p) => p.weekEnd !== GAP_END));
+    });
+
+    it('a typed week for the missing week is read', () => {
+      const whole = voids(onRegister());
+      const after = voids(gapped(week('2026-09-13')));
+      expect(after).toHaveLength(whole.length);
+      expect(after.find((p) => p.weekEnd === GAP_END)).toEqual({ weekEnd: GAP_END, value: 14, services: 7 });
+      expect(after.filter((p) => p.weekEnd !== GAP_END)).toEqual(whole.filter((p) => p.weekEnd !== GAP_END));
+    });
+
+    it('a typed week for a week the register did read is not added beside it', () => {
+      // Sun Aug 2 to Sat Aug 8: the register's oldest voids week.
+      expect(voids(onRegister())[0]!.weekEnd).toBe('2026-08-08');
+      expect(voids(gapped(week('2026-08-02')))).toEqual(voids(gapped()));
+    });
+  });
+
+  it('server-hours weeks are dated from their own number too: a register week with no clock-ins in the middle moves no other week', () => {
+    const ends = (room: unknown) => weeklySeries(room, 'idleServerHours', { own: true }).map((p: { weekEnd: string }) => p.weekEnd);
+    const whole = ends(onRegister());
+    expect(whole).toEqual(['2026-10-03', '2026-10-10', '2026-10-17', '2026-10-24']);
+    const s = JSON.parse(JSON.stringify(toastSummary()));
+    s.toast.serviceHours = s.toast.serviceHours.filter((h: { week: number }) => h.week !== 1);
+    expect(ends(ownDataset({ toast: [s] }).rooms.oakland)).toEqual(whole.filter((e: string) => e !== '2026-10-10'));
+  });
+
   it('is priced at the register’s own wage', () => {
     const wage = (toastSummary() as { toast?: { wage?: number } }).toast?.wage;
     expect(wage).toBeGreaterThan(0);
