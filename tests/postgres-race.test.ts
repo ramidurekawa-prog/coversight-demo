@@ -724,6 +724,29 @@ describe.skipIf(!url)('real PostgreSQL, many connections at once', () => {
       // Cleared while it was still open, then closed: the line that says who the owner was is still there.
       expect(lines(y)).toEqual(y.owner === '' ? [CLEARED, 'done'] : ['done']);
     }, 120_000);
+
+    // This week's plan is one saved value, already read and written under its key's lock by both sides.
+    it('their plan item is marked done, and another moved, while they are removed: every change is kept and a done item is not touched after', async () => {
+      const now = new Date('2026-10-27T12:00:00Z');
+      const week = '2026-10-19';
+      for (let i = 0; i < 4; i++) {
+        if (!(await isMember())) await db.insert(memberships).values({ orgId, userId: gina, role: 'gm', rooms: null });
+        await db.insert(meetingActions).values(act(`race:plan-${i}`, '2026-11-01'));
+        await commitWeekPlan(db, boss(), { roomId: 'oakland', week, items: [{ id: 'ribeye', owner: 'Maria', due: '2026-10-30' }, { id: 'vendor', owner: 'Gina Park', due: '2026-11-02' }] }, now);
+        const res = await Promise.allSettled([
+          removeMember(db, boss(), gina),
+          updateWeekPlanItem(db, boss(), { roomId: 'oakland', week, id: 'vendor', status: 'done' }, now),
+          updateWeekPlanItem(db, { ...boss(), userId: people[1]! }, { roomId: 'oakland', week, id: 'ribeye', status: 'doing' }, now),
+        ]);
+        expect(res.map(settled)).toEqual(['fulfilled', 'fulfilled', 'fulfilled']);
+        const items = (await loadWeekPlan(db, orgId, 'oakland')).plan!.items as { id: string; owner: string; status: string; unowned?: string }[];
+        expect(items.map((x) => [x.id, x.status])).toEqual([['ribeye', 'doing'], ['vendor', 'done']]);
+        expect(items[0]).toMatchObject({ owner: 'Maria' });
+        // Cleared before it was done (no owner, with the reason), or done first and then left as it was. Never half of each.
+        expect([['', UNOWNED_WHY], ['Gina Park', undefined]]).toContainEqual([items[1]!.owner, items[1]!.unowned]);
+        expect(await row(`race:plan-${i}`)).toMatchObject({ status: 'open', owner: '', reason: UNOWNED_WHY });
+      }
+    }, 240_000);
   });
 
   describe('the save limit', () => {
