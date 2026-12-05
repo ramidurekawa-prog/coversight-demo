@@ -1,6 +1,8 @@
 // Test windows: start one on a lever, record checkpoints as weeks of data land,
 // close at day 28 with the platform's estimator (lib/data/pilot.js), and
 // reverse a verified result if a guardrail breaks afterwards.
+import { dataRevisions } from './storage';
+import { STD_VERSION } from '../lib/data/standard.js';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 
 import { leverReport } from '../lib/data/levers.js';
@@ -80,6 +82,13 @@ function pilotOf(w: Win, cps: Cp[], room: Room, sample: boolean) {
  */
 type Actor = { orgId: string; rooms: string[] | null; role?: string | null };
 const mayRunTests = (v: Actor) => { if (v.role !== undefined && !can(v.role, 'room.write')) throw new AuthError(403, ROOM_WRITE_REFUSAL); };
+
+
+/** The version of the proof arithmetic a closed window records with its data revisions (lib/data/pilot.js over the standard rows). */
+export const PROOF_CALC_VERSION = `pilot-1/${STD_VERSION}`;
+/** How far before a test's start its baseline reads, for the revisions it records. */
+const BASELINE_LOOKBACK_DAYS = 56;
+const shiftDay = (iso: string, n: number) => new Date(Date.parse(`${iso}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 
 export async function startWindow(db: Db, v: Actor & { userId: string | null }, { roomId, lever, dish }: { roomId: unknown; lever: unknown; dish?: unknown }) {
   mayRunTests(v);
@@ -184,7 +193,8 @@ export async function runProofLoop(db: Db, orgId: string, now = new Date()) {
     const [moved] = await db.update(testWindows).set({
       status: st.status as Win['status'], day, bookedCents: st.bookedCents, lowCents: st.effect.lowCents, pointCents: st.effect.pointCents, method: st.effect.method,
       verdict: st.verdict, verdictReason: st.reason,
-      updatedAt: new Date(), ...(isClosed ? { closedAt: new Date() } : {}),
+      // A closed result says what it was built on, so it can be rebuilt exactly later (docs/STORAGE.md).
+      updatedAt: new Date(), ...(isClosed ? { closedAt: new Date(), calcVersion: PROOF_CALC_VERSION, dataRevisions: await dataRevisions(db, orgId, w.roomId, shiftDay(w.startedAt, -BASELINE_LOOKBACK_DAYS), dataEnd(room)) } : {}),
     }).where(and(eq(testWindows.orgId, orgId), eq(testWindows.id, w.id), eq(testWindows.status, w.status))).returning({ id: testWindows.id });
     if (!moved) continue;
     if (isClosed) {

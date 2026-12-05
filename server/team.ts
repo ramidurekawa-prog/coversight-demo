@@ -10,7 +10,8 @@ import { emptyRoom } from '../lib/data/empty.js';
 import { SEED } from '../lib/data/seed.js';
 import type { Db } from './db/client';
 import {
-  actions, auditLog, checkpoints, inputs, invites, invoices, memberships, notifications, orgs, outbox, roomData, rooms, sessions, snapshots, tasks, testWindows, users,
+  actions, agentProposals, auditLog, checkpoints, dailyDays, dailyNotes, inputs, invites, invoices, linkedSources, meetingActions, meetingSessions, memberships, notifications,
+  orgSecurity, orgs, outbox, posDays, roomData, rooms, securityEvents, serviceLive, sessions, snapshots, staffConnections, tasks, testWindows, toastConnections, users,
 } from './db/schema';
 import { securityEvent } from './auth-store';
 import { handOver } from './handover';
@@ -279,7 +280,10 @@ export async function exportOrg(db: Db, v: V) {
     const w = await tx.select().from(testWindows).where(eq(testWindows.orgId, v.orgId));
     const wIds = w.map((x) => x.id);
     return {
-      format: 'coversight-export/v2',
+      // v3 adds the POS days, daily summaries and notes, meetings, live service counts, agent proposals,
+      // connections (never their secrets or account ids), linked files and the security log (no IPs).
+      // What each table carries and why anything is left out: lib/data/storage-policy.js, docs/STORAGE.md.
+      format: 'coversight-export/v3',
       exportedAt: new Date().toISOString(),
       org: { id: org!.id, name: org!.name, sample: org!.sample, createdAt: org!.createdAt },
       members: (await listMembers(tx, { ...v, role: 'owner' })).people.map(({ name, email, role, rooms: r, since }) => ({ name, email, role, rooms: r, since })),
@@ -299,6 +303,27 @@ export async function exportOrg(db: Db, v: V) {
       notifications: await tx.select().from(notifications).where(eq(notifications.orgId, v.orgId)),
       emails: await tx.select({ kind: outbox.kind, toAddress: outbox.toAddress, subject: outbox.subject, status: outbox.status, createdAt: outbox.createdAt, sentAt: outbox.sentAt }).from(outbox).where(eq(outbox.orgId, v.orgId)),
       auditLog: await tx.select({ action: auditLog.action, detail: auditLog.detail, at: auditLog.at }).from(auditLog).where(eq(auditLog.orgId, v.orgId)).orderBy(asc(auditLog.at)),
+      posDays: await tx.select({ roomId: posDays.roomId, day: posDays.day, source: posDays.source, items: posDays.items, orders: posDays.orders, time: posDays.time, payments: posDays.payments, fetchedAt: posDays.fetchedAt })
+        .from(posDays).where(eq(posDays.orgId, v.orgId)).orderBy(asc(posDays.roomId), asc(posDays.day)),
+      dailyDays: await tx.select({ roomId: dailyDays.roomId, day: dailyDays.day, source: dailyDays.source, summary: dailyDays.summary, complete: dailyDays.complete, checks: dailyDays.checks, version: dailyDays.version, builtAt: dailyDays.builtAt })
+        .from(dailyDays).where(eq(dailyDays.orgId, v.orgId)).orderBy(asc(dailyDays.roomId), asc(dailyDays.day)),
+      dailyNotes: await tx.select({ roomId: dailyNotes.roomId, day: dailyNotes.day, text: dailyNotes.text, author: dailyNotes.author, updatedAt: dailyNotes.updatedAt })
+        .from(dailyNotes).where(eq(dailyNotes.orgId, v.orgId)).orderBy(asc(dailyNotes.roomId), asc(dailyNotes.day)),
+      meetings: await tx.select().from(meetingSessions).where(eq(meetingSessions.orgId, v.orgId)).orderBy(asc(meetingSessions.startedAt)),
+      meetingActions: await tx.select().from(meetingActions).where(eq(meetingActions.orgId, v.orgId)),
+      serviceLive: await tx.select().from(serviceLive).where(eq(serviceLive.orgId, v.orgId)).orderBy(asc(serviceLive.roomId), asc(serviceLive.day)),
+      agentProposals: await tx.select().from(agentProposals).where(eq(agentProposals.orgId, v.orgId)).orderBy(asc(agentProposals.createdAt)),
+      linkedSources: await tx.select({ id: linkedSources.id, roomId: linkedSources.roomId, url: linkedSources.url, picks: linkedSources.picks, pulledAt: linkedSources.pulledAt, lastError: linkedSources.lastError, lastResult: linkedSources.lastResult, createdAt: linkedSources.createdAt })
+        .from(linkedSources).where(eq(linkedSources.orgId, v.orgId)),
+      connections: {
+        toast: (await tx.select({ host: toastConnections.host, restaurants: toastConnections.restaurants, status: toastConnections.status, syncState: toastConnections.syncState, syncedAt: toastConnections.syncedAt, syncDetail: toastConnections.syncDetail, createdAt: toastConnections.createdAt })
+          .from(toastConnections).where(eq(toastConnections.orgId, v.orgId)))[0] ?? null,
+        sevenShifts: (await tx.select({ provider: staffConnections.provider, locations: staffConnections.locations, serverRoles: staffConnections.serverRoles, status: staffConnections.status, checkedAt: staffConnections.checkedAt, createdAt: staffConnections.createdAt })
+          .from(staffConnections).where(eq(staffConnections.orgId, v.orgId)))[0] ?? null,
+      },
+      security: (await tx.select().from(orgSecurity).where(eq(orgSecurity.orgId, v.orgId)))[0] ?? null,
+      securityLog: await tx.select({ action: securityEvents.action, method: securityEvents.method, device: securityEvents.device, detail: securityEvents.detail, createdAt: securityEvents.createdAt })
+        .from(securityEvents).where(eq(securityEvents.orgId, v.orgId)).orderBy(asc(securityEvents.createdAt)),
     };
   }, { isolationLevel: 'repeatable read', accessMode: 'read only' });
   await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'org.exported', detail: {} });

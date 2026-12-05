@@ -67,12 +67,12 @@ function CvDataReal() {
         sub="Yes, both, any time, by an owner. The export is every table that belongs to this group; delete removes all of it in one step." />
       <div className="cv-grid g2">
         <section className="cv-card">
-          <div className="cv-card-head"><span className="cv-h4">Download all your data</span><Pill icon="FileOutput">coversight-export/v2</Pill></div>
+          <div className="cv-card-head"><span className="cv-h4">Download all your data</span><Pill icon="FileOutput">coversight-export/v3</Pill></div>
           <ul className="cv-ul">
-            {['Rooms and their data (menus, team, history, your Toast summaries)', 'Everything entered by hand, including undone entries', 'Decisions, approvals, tasks and test windows with every checkpoint', 'Notifications, emails sent or drafted, and the full audit log', 'People in the group and their roles'].map((t) => <li key={t}><Icon name="Check" size={14} />{t}</li>)}
+            {['Rooms and their data (menus, team, history, your Toast summaries)', 'Every day pulled from Toast, each day’s summary and your notes on it', 'Meetings, live service counts and what the agents proposed', 'Everything entered by hand, including undone entries', 'Decisions, approvals, tasks and test windows with every checkpoint', 'Notifications, emails sent or drafted, and the full audit log', 'People in the group and their roles'].map((t) => <li key={t}><Icon name="Check" size={14} />{t}</li>)}
           </ul>
           <Button icon="Download" disabled={!isOwner || busy === 'export'} onClick={download}>Download all your data</Button>
-          <span className="cv-xs cv-faint">Never included: passwords, sessions, invite links, or anyone else&apos;s groups.</span>
+          <span className="cv-xs cv-faint">Never included: passwords, sessions, invite links, connection secrets, or anyone else&apos;s groups.</span>
         </section>
         <section className="cv-card">
           <div className="cv-card-head"><span className="cv-h4">Delete the group</span><Pill tone="bad" icon="Trash2">Irreversible</Pill></div>
