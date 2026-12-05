@@ -6,6 +6,7 @@
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { measuredServiceRate } from '../lib/data/levers.js';
 import { ownWage, weeklySeries } from '../lib/data/readers.js';
 import type { Db } from '../server/db/client';
 import { testWindows, users } from '../server/db/schema';
@@ -24,6 +25,9 @@ type Day = Record<string, unknown>;
 const day = (date: string, over: Day = {}): Day => ({ date, sales: 1000, covers: 50, labor_cost: 300, labor_hours: 15, overtime_minutes: 1, voids_comps: 2, turn_minutes: 5, ...over });
 const week = (from: string, over: Day = {}) => Array.from({ length: 7 }, (_, i) => day(iso(at(from) + i * 864e5), over));
 const METRICS = ['otMinutes', 'exceptionDollars', 'turnMinutes'] as const;
+/** Guests by hour for seven days from `from`: 5, 10, 20, 10 and 5 guests over five dinner hours, `servers` on each hour. */
+const hourWeek = (from: string, servers = 2) => Array.from({ length: 7 }, (_, i) => [5, 10, 20, 10, 5].map((covers, k) => ({ date: iso(at(from) + i * 864e5), hour: `${17 + k}:00`, covers, servers }))).flat();
+const idle = (room: object, own = true) => weeklySeries(room, 'idleServerHours', { own });
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const all = (room: any, own: boolean) => Object.fromEntries(METRICS.map((m) => [m, weeklySeries(room, m, { own })]));
 
@@ -95,6 +99,21 @@ describe('a room on the register that also types days in', () => {
     expect(ends(ownDataset({ toast: [s] }).rooms.oakland)).toEqual(whole.filter((e: string) => e !== '2026-10-10'));
   });
 
+  it('guests by hour typed in for a week the register read change nothing; for a week it has no reading for they fill it, at the register\u2019s own pace', () => {
+    const before = idle(onRegister());
+    expect(before.map((p: { weekEnd: string }) => p.weekEnd)).toEqual(['2026-10-03', '2026-10-10', '2026-10-17', '2026-10-24']);
+    // Sun Oct 11 to Sat Oct 17: a week the register read.
+    expect(idle(ownDataset({ toast: [toastSummary()], services: hourWeek('2026-10-11', 9) }).rooms.oakland)).toEqual(before);
+    // Sun Sep 20 to Sat Sep 26: before the four weeks of clock-ins the register keeps. Nine servers on every hour.
+    const room = ownDataset({ toast: [toastSummary()], services: hourWeek('2026-09-20', 9) }).rooms.oakland;
+    const rate = measuredServiceRate(room.levers.serviceHours)!.coversPerServerHour;
+    const typed = 7 * [5, 10, 20, 10, 5].reduce((t, c) => t + Math.max(0, 9 - Math.max(1, Math.ceil(c / rate))), 0);
+    expect(typed).toBeGreaterThan(0);
+    expect(idle(room)).toEqual([{ weekEnd: '2026-09-26', value: typed, services: 7 }, ...before]);
+    // Six days of hours are not that week.
+    expect(idle(ownDataset({ toast: [toastSummary()], services: hourWeek('2026-09-20', 9).slice(5) }).rooms.oakland)).toEqual(before);
+  });
+
   it('is priced at the register’s own wage', () => {
     const wage = (toastSummary() as { toast?: { wage?: number } }).toast?.wage;
     expect(wage).toBeGreaterThan(0);
@@ -128,6 +147,15 @@ describe('the sample group', () => {
     // Wed Oct 14 to Tue Oct 20: a week ending where no sample week ends.
     await commitChecked(db, v, { roomId: 'oakland', kind: 'days', rows: week('2026-10-14') });
     expect(all(await room(), false)).toEqual(before);
+  });
+
+  it('reads the same server-hours series after whole weeks of days and guests by hour are typed in', async () => {
+    const before = idle(await room(), false);
+    expect(before).toHaveLength(4);
+    // The sample's last two weeks, Mon Oct 12 to Sun Oct 25 2026.
+    await commitChecked(db, v, { roomId: 'oakland', kind: 'days', rows: [...week('2026-10-12'), ...week('2026-10-19')] });
+    await commitChecked(db, v, { roomId: 'oakland', kind: 'services', rows: [...hourWeek('2026-10-12'), ...hourWeek('2026-10-19')] });
+    expect(idle(await room(), false)).toEqual(before);
   });
 
   it('keeps its seed wage', async () => {
@@ -166,6 +194,18 @@ describe('a real group that started as a renamed sample room (not blank)', () =>
     const w = await startWindow(db, v, { roomId: R, lever: 'overtime' });
     expect(w).toMatchObject({ metric: 'otMinutes', baseline: 420 });
     expect(w.centsPerUnitWeek).toBe(Math.round((((300 / 15) * 0.5) / 60) * 100));
+  });
+
+  it('reads its server-hours from the hours it typed in, at its own pace: never the sample\u2019s hours or the sample\u2019s pace', async () => {
+    await commitChecked(db, v, { roomId: R, kind: 'days', rows: BEFORE });
+    // The copy still carries the sample's four weeks of hours; the room did not supply them.
+    expect((await room()).levers.serviceHours.length).toBeGreaterThan(0);
+    expect(idle(await room())).toEqual([]);
+    await commitChecked(db, v, { roomId: R, kind: 'services', rows: ['2026-09-28', '2026-10-05', '2026-10-12', '2026-10-19'].flatMap((d) => hourWeek(d)) });
+    // Two servers on, 10 guests a server-hour on its busy hours: 4 server-hours above need a day.
+    expect(idle(await room())).toEqual(['2026-10-04', '2026-10-11', '2026-10-18', '2026-10-25'].map((weekEnd) => ({ weekEnd, value: 28, services: 7 })));
+    const w = await startWindow(db, v, { roomId: R, lever: 'labour' });
+    expect(w).toMatchObject({ metric: 'idleServerHours', baseline: 28, centsPerUnitWeek: Math.round((300 / 15) * 100) });
   });
 
   /* The register feed: clock-ins (servers on the floor by hour) with or without pay rates on them. */

@@ -160,3 +160,99 @@ describe('the dollars on a manual room\u2019s overtime test', () => {
     expect(await startWindow(db, v, { roomId: R, lever: 'void_comp' })).toMatchObject({ centsPerUnitWeek: 100 });
   });
 });
+
+// B3.2c. Labor's lever (server-hours above what covers needed) from "Guests by hour": the guests seated and the
+// servers on, hour by hour, are the same two figures the register's lane reads, so a whole week of them is that
+// week's reading, against the room's own pace (measuredServiceRate over the hours it typed in).
+describe('a manual-only room runs a Labor test on the hours it typed in', () => {
+  type Hour = { date: string; hour: string; covers: number; servers: number };
+  /** Five dinner hours a day: 5, 10, 20, 10 and 5 guests (the day's 50). */
+  const GUESTS = [5, 10, 20, 10, 5];
+  const hoursOf = (date: string, servers: number[]): Hour[] => GUESTS.map((covers, i) => ({ date, hour: `${17 + i}:00`, covers, servers: servers[i]! }));
+  const hourSpan = (from: string, weeks: number, servers: (w: number, d: number) => number[]) =>
+    Array.from({ length: weeks * 7 }, (_, i) => hoursOf(iso(at(from) + i * 864e5), servers(Math.floor(i / 7), i % 7))).flat();
+  const enterHours = (rows: Hour[]) => commitChecked(db, v, { roomId: R, kind: 'services', rows });
+  /*
+   * Before: two servers every hour. The room's pace is 10 guests a server-hour (its busy hours' 90th percentile), so
+   * the hours need 1, 1, 2, 1 and 1 servers: 4 server-hours above need a day, 28 a week.
+   */
+  const HOURS_BEFORE = hourSpan('2026-09-28', 4, () => [2, 2, 2, 2, 2]);
+  /* The window: one server on the first and last hour (2 above need a day, 14 a week); one day of week 2 keeps a second closer (15), one day of week 4 drops another (13). */
+  const HOURS_DURING = hourSpan('2026-10-26', 4, (w, d) => (w === 1 && d === 2 ? [1, 2, 2, 2, 2] : w === 3 && d === 4 ? [1, 2, 2, 1, 1] : [1, 2, 2, 2, 1]));
+  const ENDS = ['2026-10-04', '2026-10-11', '2026-10-18', '2026-10-25'];
+  const plain = () => span('2026-10-26', 4);
+
+  it('whole weeks of guests and servers by hour are the room’s own readings, and a test starts on them at its own hourly pay', async () => {
+    await enter(BEFORE);
+    expect(weeklySeries(await room(), 'idleServerHours', { own: true })).toEqual([]);
+    await enterHours(HOURS_BEFORE);
+    expect(weeklySeries(await room(), 'idleServerHours', { own: true })).toEqual(ENDS.map((weekEnd) => ({ weekEnd, value: 28, services: 7 })));
+    const w = await startWindow(db, v, { roomId: R, lever: 'labour' });
+    expect(w).toMatchObject({ metric: 'idleServerHours', baseline: 28, startedAt: '2026-10-25', status: 'running' });
+    // $300 of labor over 15 hours a day is $20 an hour: the room's own pay, never a typed rate.
+    expect(w.centsPerUnitWeek).toBe(2000);
+    // Fewer server-hours can slow the floor and lower spend: both guardrails are required, and both have the room's own baseline.
+    expect(w.guard).toMatchObject({ avgCheckBase: 20, turnBase: 60, controlBase: null, required: ['avgCheck', 'turn'] });
+  });
+
+  it('the test closes through the same checks: four counted weeks, before/after, shown and never billed', async () => {
+    await enter(BEFORE);
+    await enterHours(HOURS_BEFORE);
+    const w = await startWindow(db, v, { roomId: R, lever: 'labour' });
+    await enter(plain());
+    await enterHours(HOURS_DURING);
+    expect((await runProofLoop(db, v.orgId, afterClose)).closed).toEqual([w.id]);
+    const cps = await db.select().from(checkpoints).where(eq(checkpoints.windowId, w.id));
+    expect(cps.sort((a, b) => a.day - b.day).map((c) => [c.day, c.weekEnd, c.observed, c.services, c.controlDelta])).toEqual([
+      [7, '2026-11-01', 14, 7, null], [14, '2026-11-08', 15, 7, null], [21, '2026-11-15', 14, 7, null], [28, '2026-11-22', 13, 7, null],
+    ]);
+    const [state] = await listWindows(db, v.orgId);
+    expect(state).toMatchObject({ status: 'verified', verdict: 'verified', method: 'before_after' });
+    expect(state!.bookedCents).toBe(state!.lowCents);
+    expect(state!.lowCents).toBeGreaterThan(0);
+    expect(billable(state)).toBe(false);
+  });
+
+  it('a day in the window with no hours typed in: that week is no reading, the test waits and books nothing; then it closes once the day is in', async () => {
+    await enter(BEFORE);
+    await enterHours(HOURS_BEFORE);
+    const w = await startWindow(db, v, { roomId: R, lever: 'labour' });
+    await enter(plain());
+    await enterHours(HOURS_DURING.filter((h) => h.date !== '2026-11-05'));
+    expect((await runProofLoop(db, v.orgId, afterClose)).closed).toEqual([]);
+    let [state] = await listWindows(db, v.orgId);
+    expect(state).toMatchObject({ status: 'waiting', bookedCents: 0, verdict: null });
+    expect(state!.checkpoints.map((c) => c.day)).toEqual([7, 21, 28]);
+    await enterHours(HOURS_DURING.filter((h) => h.date === '2026-11-05'));
+    expect((await runProofLoop(db, v.orgId, afterClose)).closed).toEqual([w.id]);
+    [state] = await listWindows(db, v.orgId);
+    expect(state!.status).toBe('verified');
+  });
+
+  it('a week of hours is a reading only where the room typed that week’s days in: with no sales and guests for it there is no week', async () => {
+    await enter(BEFORE.slice(0, 21));
+    await enterHours(HOURS_BEFORE);
+    expect(weeklySeries(await room(), 'idleServerHours', { own: true }).map((p) => p.weekEnd)).toEqual(ENDS.slice(0, 3));
+  });
+
+  it('a room that says it opens six days a week is whole at six days of hours; a seventh day it served with no hours is not', async () => {
+    await enter(BEFORE);
+    // No hours for Wed Oct 14, a day with 50 guests typed in.
+    await enterHours(HOURS_BEFORE.filter((h) => h.date !== '2026-10-14'));
+    await commitChecked(db, v, { roomId: R, kind: 'profile', rows: [{ name: 'Harbor Grill', seats: 90, covers: 300, openDays: 6 }] });
+    expect(weeklySeries(await room(), 'idleServerHours', { own: true }).map((p) => p.weekEnd)).toEqual(['2026-10-04', '2026-10-11', '2026-10-25']);
+    // Closed that Wednesday: no day typed in for it, so six days of hours are the whole week.
+    await commitChecked(db, v, { roomId: R, kind: 'days', rows: BEFORE.filter((r) => r.date !== '2026-10-14'), opts: { replace: true }, confirm: true });
+    expect(weeklySeries(await room(), 'idleServerHours', { own: true }).map((p) => [p.weekEnd, p.value, p.services])).toEqual([
+      ['2026-10-04', 28, 7], ['2026-10-11', 28, 7], ['2026-10-18', 24, 6], ['2026-10-25', 28, 7],
+    ]);
+  });
+
+  it('too few busy hours to measure the room’s pace: no reading, and the test does not start', async () => {
+    await enter(BEFORE);
+    // One hour a day for two weeks: 14 hours with guests, under the 20 busy hours the room's pace is measured on.
+    await enterHours(HOURS_BEFORE.filter((h) => h.hour === '19:00' && h.date <= '2026-10-11'));
+    expect(weeklySeries(await room(), 'idleServerHours', { own: true })).toEqual([]);
+    await expect(startWindow(db, v, { roomId: R, lever: 'labour' })).rejects.toThrow(/own data/);
+  });
+});
