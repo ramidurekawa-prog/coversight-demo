@@ -229,6 +229,74 @@ describe('a manual-only room runs a Labor test on the hours it typed in', () => 
     expect(state!.status).toBe('verified');
   });
 
+  /*
+   * B3.2f (a reviewed finding on B3.2c). The pace the hours are read at is frozen with the baseline. Before the fix every
+   * week was read at a pace measured again over all the hours typed in, so a slightly quieter peak lowered the pace, and
+   * with it what every ordinary hour "needed": the reading halved with no server-hour removed.
+   *
+   * A room whose peak hour seats 18 on Mon to Thu and 20 on Fri to Sun (each day's guests still add up to its 50). Its
+   * pace is 10 guests a server-hour; with two servers on every hour that is 4 server-hours above need a day, 28 a week.
+   */
+  const weekend = (date: string) => [5, 6, 0].includes(new Date(`${date}T12:00:00Z`).getUTCDay());
+  const shaped = (from: string, weeks: number, servers: (w: number, d: number) => number[], top = 20): Hour[] =>
+    hourSpan(from, weeks, servers).map((h, i) => ({ ...h, covers: (weekend(h.date) ? [5, 10, top, 10, 5] : [6, 10, 18, 10, 6])[i % 5]! }));
+  const SHAPED_BEFORE = shaped('2026-09-28', 4, () => [2, 2, 2, 2, 2]);
+
+  it('staffing unchanged and a slightly quieter peak: every week reads what it read at the start, and nothing is booked', async () => {
+    await enter(BEFORE);
+    await enterHours(SHAPED_BEFORE);
+    const w = await startWindow(db, v, { roomId: R, lever: 'labour' });
+    expect(w.baseline).toBe(28);
+    await enter(plain());
+    // Two servers on every hour, as before: 280 server-hours before and 280 in the window. Only Fri to Sun's peak hour seats 19, not 20.
+    await enterHours(shaped('2026-10-26', 4, () => [2, 2, 2, 2, 2], 19));
+    await runProofLoop(db, v.orgId, afterClose);
+    const cps = await db.select().from(checkpoints).where(eq(checkpoints.windowId, w.id));
+    expect(cps.sort((a, b) => a.day - b.day).map((c) => [c.day, c.observed])).toEqual([[7, 28], [14, 28], [21, 28], [28, 28]]);
+    const [state] = await listWindows(db, v.orgId);
+    expect(state!.status).not.toBe('verified');
+    expect(state!.verdict).not.toBe('verified');
+    expect(state!.bookedCents).toBe(0);
+    // The weeks shown beside the test are read at the same frozen pace: the four before it still read the baseline's 28.
+    expect(state!.series.map((p: { weekEnd: string; value: number }) => [p.weekEnd, p.value])).toEqual([
+      ...ENDS.map((e) => [e, 28]), ['2026-11-01', 28], ['2026-11-08', 28], ['2026-11-15', 28], ['2026-11-22', 28],
+    ]);
+    // The pace the baseline was read at is kept with it: 10 guests a server-hour, though the room's hours now measure 9.5.
+    expect((w.guard as { pace?: unknown }).pace).toBe(10);
+  });
+
+  it('a real cut is read at the frozen pace too: each week falls by the server-hours taken off, no more', async () => {
+    await enter(BEFORE);
+    await enterHours(SHAPED_BEFORE);
+    const w = await startWindow(db, v, { roomId: R, lever: 'labour' });
+    await enter(plain());
+    // One server on the first and last hour (14 a week at the frozen pace; 15 and 13 in weeks 2 and 4), and the quieter Fri to Sun peak.
+    // At the pace measured today (9.5) the same hours would read 0, 1, 0 and 0.
+    await enterHours(shaped('2026-10-26', 4, (wk, d) => (wk === 1 && d === 2 ? [1, 2, 2, 2, 2] : wk === 3 && d === 4 ? [1, 2, 2, 1, 1] : [1, 2, 2, 2, 1]), 19));
+    expect((await runProofLoop(db, v.orgId, afterClose)).closed).toEqual([w.id]);
+    const cps = await db.select().from(checkpoints).where(eq(checkpoints.windowId, w.id));
+    expect(cps.sort((a, b) => a.day - b.day).map((c) => c.observed)).toEqual([14, 15, 14, 13]);
+    const [state] = await listWindows(db, v.orgId);
+    expect(state).toMatchObject({ status: 'verified', method: 'before_after' });
+    expect(state!.series.slice(0, 4).map((p: { value: number }) => p.value)).toEqual([28, 28, 28, 28]);
+    expect(billable(state)).toBe(false);
+  });
+
+  it('a test with no frozen pace (started before the pace was kept) has no reading: it waits and books nothing', async () => {
+    await enter(BEFORE);
+    await enterHours(HOURS_BEFORE);
+    const w = await startWindow(db, v, { roomId: R, lever: 'labour' });
+    const { pace: _pace, ...guard } = w.guard as Record<string, unknown>;
+    await db.update(testWindows).set({ guard }).where(eq(testWindows.id, w.id));
+    await enter(plain());
+    await enterHours(HOURS_DURING);
+    expect((await runProofLoop(db, v.orgId, afterClose)).closed).toEqual([]);
+    expect(await db.select().from(checkpoints).where(eq(checkpoints.windowId, w.id))).toEqual([]);
+    const [state] = await listWindows(db, v.orgId);
+    expect(state).toMatchObject({ status: 'waiting', bookedCents: 0, verdict: null });
+    expect(state!.series).toEqual([]);
+  });
+
   it('a week of hours is a reading only where the room typed that week’s days in: with no sales and guests for it there is no week', async () => {
     await enter(BEFORE.slice(0, 21));
     await enterHours(HOURS_BEFORE);

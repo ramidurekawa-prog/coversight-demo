@@ -251,6 +251,27 @@ describe('a real group that started as a renamed sample room (not blank)', () =>
     expect(w.centsPerUnitWeek).toBe(Math.round(s.toast.serverWage * 100));
   });
 
+  // B3.2f. The register's lane measures its pace on its last four weeks, so it moves every week too: a test keeps the one its baseline was read at.
+  it('a server-hours test on the register’s hours freezes the register’s pace with its baseline, and its weeks are read at that pace', async () => {
+    await load(register(true));
+    const r = await room();
+    const measured = measuredServiceRate(r.levers.serviceHours)!.coversPerServerHour;
+    const w = await startWindow(db, v, { roomId: R, lever: 'labour' });
+    expect((w.guard as { pace?: number }).pace).toBe(measured);
+    // The same staffing with every hour a tenth quieter: the pace measured today falls, and with it what each hour "needed".
+    const quieter = { ...r, levers: { ...r.levers, serviceHours: r.levers.serviceHours.map((h: { covers: number }) => ({ ...h, covers: Math.round(h.covers * 0.9) })) } };
+    expect(measuredServiceRate(quieter.levers.serviceHours)!.coversPerServerHour).toBeLessThan(measured);
+    const at = (pace: number) => [0, 1, 2, 3].map((wk) => Math.round(quieter.levers.serviceHours.filter((h: { week: number; servers: number | null }) => h.week === wk && h.servers != null)
+      .reduce((t: number, h: { covers: number; servers: number }) => t + Math.max(0, h.servers - Math.max(1, Math.ceil(h.covers / pace))), 0) * 100) / 100);
+    const frozen = weeklySeries(quieter, 'idleServerHours', { own: true, pace: measured }).map((p: { value: number }) => p.value);
+    expect(frozen).toEqual(at(measured));
+    // Quieter hours need no more servers at the same pace: no week reads lower than it did.
+    const was = weeklySeries(r, 'idleServerHours', { own: true, pace: measured }).map((p: { value: number }) => p.value);
+    frozen.forEach((x: number, i: number) => expect(x).toBeGreaterThanOrEqual(was[i]!));
+    // A test with no frozen pace has no reading, on the register's lane as on the typed one.
+    expect(weeklySeries(quieter, 'idleServerHours', { own: true, pace: null })).toEqual([]);
+  });
+
   it('a register with no pay rates and days typed in with labor cost and hours: priced at the room’s own hourly pay', async () => {
     await load(register(false));
     await commitChecked(db, v, { roomId: R, kind: 'days', rows: BEFORE });
