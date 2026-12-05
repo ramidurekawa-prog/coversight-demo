@@ -7,7 +7,7 @@
 import { and, desc, eq, inArray, like } from 'drizzle-orm';
 import { z } from 'zod';
 
-import { citesOk, claimsOk, numbersOk, sourcedOk, sousBrief, sousCites, sousFacts, sousHash, sousNoticed, sousRole, sousSheet, sousSuggest, sousToday } from '../../lib/ai/sous.js';
+import { citesOk, claimsOk, numbersOk, sourcedOk, sousBrief, sousCites, sousFacts, sousHash, sousNoticed, scopeFacts, sousRole, sousSheet, sousSuggest, sousToday } from '../../lib/ai/sous.js';
 import { agentAnswer, agentBrief, agentFor, agentRead } from '../../lib/ai/agents.js';
 import { agentRecord, sousMoves, sousRemember } from '../../lib/ai/moves.js';
 import { addNote, rankMoves, sousLearned } from '../../lib/ai/learn.js';
@@ -22,6 +22,7 @@ import { peopleView, type Call, type PeopleView } from '../people-view';
 import { callAbout, givenOf, groupPeople, keepHeld, namesAnyone, noteAbout, talkSeen } from '../../lib/data/people.js';
 import { orderMoves, roomMoves } from '../../lib/ai/room-moves.js';
 import { learningFacts } from '../../lib/ai/learning.js';
+import { detailFacts, keptScore } from '../brain-detail';
 import { deriveGroup, deriveRoom } from '../../lib/data/model.js';
 import { CV_PAGES } from '../../lib/pages.js';
 import { changeAction, storedAction, writeAction } from '../action-lock';
@@ -152,7 +153,14 @@ async function context(db: Db, v: V, roomRaw: unknown, now: Date) {
   const group = deriveGroup(loaded.ds);
   const seedNow = (loaded.ds as { now?: { iso?: string } }).now?.iso;
   const learning = learningFacts(d, saved as Record<string, unknown>, { windows: groupWins, asOf: sampleOrg ? seedNow ?? today.today : today.today, rooms: Object.fromEntries(group.rows.map((r: { id: string; name: string }) => [r.id, r.name])), tasks: day.tasks, moves, seedNow, own: !sampleOrg });
-  const facts = sousFacts(d, { role, windows: wins, card: today.card, open: today.open, noticed, group, notes: saved['sous.notes'] ?? [], learned, day, ...taps, ...(cc ? { forecast: cc } : {}), ...(net.network ? { network: net.network } : {}), learning }) as Fact[];
+  // The detailed rows (server/brain-detail.ts): service-level detail, staffing changes read against the clock-ins and the
+  // days the stored rows question, plus the by-service score Mise kept on its nightly pass. A sample group reads none of
+  // it and a room with no stored rows gets nothing, so its facts (and the brief's hash) are exactly as before.
+  const detail = sampleOrg ? { facts: [] as Fact[] } : await detailFacts(db, { orgId: v.orgId, roomId, sample: sampleOrg, room: raw, now, name: d.profile?.short ?? roomId, tasks: day.tasks, series, cc })
+    .then(async (r) => ({ facts: r.detail ? [...(r.facts as Fact[]), ...[await keptScore(db, v.orgId, roomId)].filter(Boolean) as Fact[]] : [] }))
+    .catch(() => ({ facts: [] as Fact[] }));
+  // The detail facts are scoped to the role like every other fact (a floor lead never reads the staffing cost record).
+  const facts = scopeFacts([...sousFacts(d, { role, windows: wins, card: today.card, open: today.open, noticed, group, notes: saved['sous.notes'] ?? [], learned, day, ...taps, ...(cc ? { forecast: cc } : {}), ...(net.network ? { network: net.network } : {}), learning }) as Fact[], ...detail.facts], role) as Fact[];
   const brief = sousBrief(d, { role, facts, noticed, card: today.card, open: today.open }) as Brief;
   // This person's open conversation in the room, as one record ("You and I are working on ..."). It is private to them:
   // it goes only into `personal`, the records for their own answers, never into `facts`, which the cached brief and

@@ -34,9 +34,27 @@ the saved logs, dollars come from the room's data with their claim strength.
 | Second choice | `lib/ai/explore.js` | Now and then a close, safe alternative offered beside the lead; never reorders, never urgent, never a price |
 | The learning join | `lib/ai/learning.js` | `outcomesFor()`, `exploreFor()`, `designsFor()`, `effectsFor()`, `briefLearning()`, `learningFacts()`: one place the browser and the server join the above |
 | Day quality | `lib/data/day-quality.js` | Bad days (typo-looking, partial, after a stale feed, corrected and settling, marked closed with sales) left out before anything learns or scores |
-| Detail rows | `lib/data/detail.js` | The brain side of the stored POS rows (PR 127): hour and service actuals, scheduled vs worked, whether a staffing change happened, price moves, count gaps. Server wiring lands after PR 127 merges |
+| Detail rows | `lib/data/detail.js`, `server/brain-detail.ts` | The brain side of the stored rows (`std_*`, docs/STORAGE.md): hour and service actuals, scheduled vs worked, whether a staffing change happened, price moves, count gaps; read by Mise and Sous (below) |
 | Forecast self-check | `lib/data/forecast/scorecard.js`, `miss-cost.js`, `calibration.js`, `regime.js`, `tune.js` | Every day-before call scored by kind of night and service, misses priced short vs idle, the 80% range checked and widened, a changed restaurant noticed |
 | Model gates | `lib/ai/train/shadow.js`, `golden.js`, `honesty.js` | A candidate runs quietly beside the model in use, is re-scored on a fixed set, and is never served on Simulated evidence |
+
+### The detailed rows
+
+`server/brain-detail.ts` `loadDetail()` reads a real room's last 91 business days
+of checks and shifts at their latest revision (one POS source and one schedule
+source per day, the group's own rows only), its supplier invoice lines and
+current count lines, through `lib/data/detail.js`. `detailFacts()` turns them
+into Sous facts: `data:detail` (service-level detail on file), `labor:executed`
+(each approved staffing change read against the stored clock-ins, evidence only:
+a task's status still moves only in `verifyTasks`), `data:detail-checks` (days
+the stored rows question: covers the POS could not give, a late correction, a
+stored total that disagrees with the sales on file; reported, never left out of
+the forecast) and, on Mise's nightly pass, `forecast:services` (Covercast's
+day-before calls scored by lunch and dinner, Simulated, and staffing priced hour
+by hour from the clock-ins, Observed), kept in `mise.state.detail` for Sous to
+read. None of it changes a page figure, a forecast or a move order. A sample
+group never reads storage, and a room with nothing stored gets no facts, so its
+facts and hashes are byte-for-byte unchanged (`tests/brain-detail.test.ts`).
 
 ## Saved state (no migration)
 

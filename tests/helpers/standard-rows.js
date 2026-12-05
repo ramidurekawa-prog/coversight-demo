@@ -1,7 +1,7 @@
 /**
- * Hand-written rows in PR 127's standard shapes (lib/data/standard.js on
- * origin/claude/project-thread-5fsw9x), for tests of lib/data/detail.js and
- * lib/data/day-quality.js. No names: people are opaque references. Every
+ * Hand-written rows in the standard shapes (lib/data/standard.js toStandard,
+ * the std_* tables in server/db/schema.ts), for tests of lib/data/detail.js,
+ * lib/data/day-quality.js and server/brain-detail.ts. No names: people are opaque references. Every
  * figure here is made up for the test.
  *
  * One business day, Saturday 2026-10-24 in America/Los_Angeles (UTC-7):
@@ -109,8 +109,10 @@ export const COUNT_LINES = [
 
 /**
  * The canonical POS day these rows came from (127's fromStandard, by hand
- * here so the test needs nothing from that branch): fed to toExportRows()
- * and seriesFromOrders() it must give what seriesFromStandard() gives.
+ * here, the twin of lib/data/standard.js fromStandard): fed to toExportRows()
+ * and seriesFromOrders() it must give what seriesFromStandard() gives, and
+ * server/storage.ts storeDay() stores it as these same rows.
+ * @param {{ date: string, source: string, tz?: string, checks?: any[], lines?: any[], shifts?: any[] }} day
  */
 export function canonicalOf({ date, source, tz, checks = [], lines = [], shifts = [] }) {
   const d = (c) => (c == null ? null : c / 100);

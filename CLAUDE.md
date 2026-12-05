@@ -212,8 +212,9 @@ here ships to customers.
   windows, edits or logs every order and figure is byte-for-byte unchanged.
   New models run in shadow and on a golden set, and are never served on
   Simulated evidence (`lib/ai/train/shadow.js`, `golden.js`, `honesty.js`,
-  real pools only). `lib/data/detail.js` is the brain side of PR 127's stored
-  rows (pure, takes the row shapes); its server wiring lands after 127 merges.
+  real pools only). `lib/data/detail.js` (pure) reads the stored rows by hour and
+  service; `server/brain-detail.ts` loads a real room's latest revision for Mise
+  and Sous (never a sample; role-scoped with `scopeFacts`).
 - **Mise, the restaurant's brain** (`docs/MISE.md`): an always-on system
   built into the platform, never a page. `lib/ai/understanding.js` (pure) knows
   the room at five levels (industry, group, location, management, team), each

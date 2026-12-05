@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  countGaps, DETAIL_VERSION, detailFact, hourActuals, priceMoves, scheduledVsWorked, serviceActuals, seriesFromStandard, staffingExecuted,
+  checksFact, countGaps, DETAIL_VERSION, detailChecks, detailFact, hourActuals, priceMoves, scheduledVsWorked, scoreFact, serviceActuals, serviceScore,
+  seriesFromStandard, staffingChecks, staffingExecuted, staffingFact,
 } from '../lib/data/detail.js';
+import { addDays } from '../lib/data/forecast/calendar.js';
 import { seriesFromOrders } from '../lib/data/forecast/series.js';
 import { toExportRows } from '../lib/data/pos/canonical.js';
 import { numbersOk } from '../lib/ai/sous.js';
@@ -141,5 +143,72 @@ describe('the fact, and nothing when the rows are absent', () => {
     expect(priceMoves(INVOICE_LINES, {})).toBeNull();
     expect(countGaps([])).toBeNull();
     expect(detailFact([], [])).toBeNull();
+  });
+});
+
+describe('what the brain does with the detail', () => {
+  // 120 invented days: a weekly rhythm, lunch 40% of the day, and an hour of service per day with its clock-ins.
+  const START = '2026-06-01';
+  const isos = Array.from({ length: 120 }, (_, i) => addDays(START, i));
+  const covers = (i) => 80 + ((i % 7) >= 4 ? 40 : 0) + (i % 3);
+  const series = { days: isos.map((iso, i) => ({ iso, covers: covers(i), net: covers(i) * 30, source: 'pos' })), source: 'pos' };
+  const services = isos.flatMap((iso, i) => [{ iso, service: 'lunch', covers: Math.round(covers(i) * 0.4) }, { iso, service: 'dinner', covers: covers(i) - Math.round(covers(i) * 0.4) }]);
+  const hours = isos.slice(-30).map((iso) => ({ iso, hour: 19, covers: 30, sales: 900, workedHours: 2, scheduledHours: 2, serversOn: 2 }));
+
+  it('scores lunch and dinner apart (Simulated) and prices staffing by the hour (Observed)', () => {
+    const sc = serviceScore(series, { services, hours, rate: 10, costs: { shortHour: 40, idleHour: 20 } });
+    expect(sc.claim).toBe('Simulated');
+    expect(sc.services.lunch.n).toBeGreaterThanOrEqual(14);
+    expect(sc.services.dinner.n).toBeGreaterThanOrEqual(14);
+    // 30 covers at 10 an hour need 3 server-hours; 2 were worked: 1 short each night.
+    expect(sc.staffing).toMatchObject({ claim: 'Observed', n: 30, shortHours: 30, idleHours: 0, cost: 1200 });
+    const f = scoreFact(sc, 'Oakland');
+    expect(f).toMatchObject({ id: 'forecast:services', topic: 'forecast', claim: 'Simulated' });
+    expect(f.text).toMatch(/\(Simulated\)/);
+    expect(f.text).toMatch(/\$1,200 \(Observed\)/);
+    expect(numbersOk(f.say, f.text)).toBe(true);
+    expect(f.todo).toBeTruthy();
+    // No services and no costs: nothing.
+    expect(serviceScore(series, {})).toBeNull();
+    expect(scoreFact(null)).toBeNull();
+  });
+
+  it('reads staffing changes against the clock-ins, evidence only', () => {
+    const t = (approvalId, evidence, status = 'done') => ({ id: approvalId, title: 'Change', approvalId, status, evidence });
+    const rows = staffingChecks([
+      t(`shift:${DATE}:dinner:add:server-1700:1700`, { schedule: { servers: 1 } }),
+      t(`shift:${DATE}:dinner:end:server-1700:2000`, { change: { minutes: 30 } }), // under the hour the clock-ins can tell apart
+      t(`shift:${DATE}:dinner:end:server-1700:2000`, { change: { minutes: 120 } }), // one hour less, two planned
+      t(`shift:${DATE}:dinner:add:server-1700:1700`, { schedule: { servers: 1 } }, 'cancelled'),
+      t('price:dish:12', {}),
+    ], HOURS);
+    expect(rows.map((r) => r.state)).toEqual(['confirmed', 'unknown', 'not_seen']);
+    const f = staffingFact(rows);
+    expect(f).toMatchObject({ id: 'labor:executed', topic: 'labor' });
+    expect(numbersOk(f.say, f.text)).toBe(true);
+    expect(staffingFact(rows.filter((r) => r.state === 'unknown'))).toBeNull();
+    expect(staffingChecks(rows, [])).toEqual([]);
+  });
+
+  it('flags days the stored rows question, never ones already left out', () => {
+    const s = { days: [{ iso: '2026-10-20', covers: 200, net: 5600 }, { iso: '2026-10-21', covers: 180, net: 4040 }, { iso: '2026-10-22', covers: 190, net: 4500 }] };
+    const std = [
+      { date: '2026-10-20', source: 'toast', revision: 1, totals: { netCents: 560000, guests: 200 }, gaps: [], builtAt: '2026-10-21T10:00:00Z' },
+      { date: '2026-10-21', source: 'toast', revision: 1, totals: { netCents: 380000, guests: 180 }, gaps: [], builtAt: '2026-10-22T10:00:00Z' },
+      { day: '2026-10-22', source: 'square', revision: 1, totals: { netCents: 450000, guests: null }, gaps: ['guests'], builtAt: '2026-10-23T10:00:00Z' },
+    ];
+    const flags = detailChecks(s, { std, asOf: '2026-10-24' });
+    expect(flags).toEqual([{ iso: '2026-10-21', reasons: ['disagrees'] }, { iso: '2026-10-22', reasons: ['partial'] }]);
+    expect(detailChecks(s, { std, asOf: '2026-10-24', blocked: ['2026-10-22'] })).toEqual([{ iso: '2026-10-21', reasons: ['disagrees'] }]);
+    const f = checksFact(flags);
+    expect(f).toMatchObject({ id: 'data:detail-checks', topic: 'data' });
+    expect(numbersOk(f.say, f.text)).toBe(true);
+    expect(detailChecks(s, {})).toEqual([]);
+    expect(checksFact([])).toBeNull();
+  });
+
+  it('takes Date objects as the database gives them', () => {
+    const asDates = CHECKS.map((c) => ({ ...c, openedAt: new Date(c.openedAt) }));
+    expect(hourActuals({ checks: asDates, tz: TZ }).map((h) => h.covers)).toEqual(hourActuals({ checks: CHECKS, tz: TZ }).map((h) => h.covers));
   });
 });
