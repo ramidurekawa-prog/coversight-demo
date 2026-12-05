@@ -1107,7 +1107,8 @@
         "tests/own-readers.test.js",
         "tests/page-daily.test.ts",
         "tests/page-scoreboard.test.js",
-        "tests/people-by-role.test.ts"
+        "tests/people-by-role.test.ts",
+        "tests/storage-policy.test.ts"
       ],
       "acceptance": null
     },
@@ -5009,6 +5010,14 @@
     {
       "route": "/api/scim/v2/[...path]",
       "method": "PUT"
+    },
+    {
+      "route": "/api/storage",
+      "method": "GET"
+    },
+    {
+      "route": "/api/storage/download",
+      "method": "GET"
     },
     {
       "route": "/api/system/health",
