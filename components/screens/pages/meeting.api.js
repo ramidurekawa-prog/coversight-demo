@@ -11,7 +11,8 @@ import { groupFetch } from '../../../lib/client/backend.js';
 async function call(init) {
   const res = await groupFetch('/api/page/meeting', { credentials: 'same-origin', headers: { 'content-type': 'application/json' }, ...(init || {}) });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(body.error || `Request failed (${res.status})`), { status: res.status, detail: body.detail });
+  // A change made on an older version of an action (server/task-events.ts): the refusal names the action (`key`) and hands it as it is now (`current`).
+  if (!res.ok) throw Object.assign(new Error(body.error || `Request failed (${res.status})`), { status: res.status, detail: body.detail, reason: body.reason, key: body.key, current: body.current });
   return body;
 }
 
@@ -22,8 +23,36 @@ export const serverApi = {
   save: (id, version, state, takeover = false) => call({ method: 'POST', body: JSON.stringify({ op: 'save', id, version, state, takeover }) }),
   finalize: (id, version, state) => call({ method: 'POST', body: JSON.stringify({ op: 'finalize', id, version, state }) }),
   discard: (id) => call({ method: 'POST', body: JSON.stringify({ op: 'discard', id }) }),
-  action: (id, patch) => call({ method: 'POST', body: JSON.stringify({ op: 'action', id, patch }) }),
+  /** `version`: the action's version as the list showed it. Someone else's newer change is never written over (409). */
+  action: (id, patch, version) => call({ method: 'POST', body: JSON.stringify({ op: 'action', id, patch, ...(Number.isInteger(version) ? { version } : {}) }) }),
+  /** Who changed one action, what and when, for a role that is shown the action. */
+  history: (id) => groupFetch(`/api/page/meeting?history=${encodeURIComponent(id)}`, { credentials: 'same-origin' })
+    .then(async (r) => { const b = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(b.error || `Request failed (${r.status})`), { status: r.status }); return b; }),
 };
+
+/**
+ * A refusal because someone else changed a meeting action first: which one, and their version of it when the reply
+ * handed one (it does unless the action is held back from this role). Null for any other failure.
+ */
+export function staleAction(err) {
+  if (err?.status !== 409 || err.reason !== 'stale_version' || typeof err.key !== 'string' || !err.key.startsWith('meeting-action:')) return null;
+  return { key: err.key, id: err.key.slice('meeting-action:'.length), theirs: err.current?.value ?? null };
+}
+/** The list with their version of one action in its place. Nothing of this tab's change is kept: no merge. */
+export const withTheirs = (actions, theirs) => (actions || []).map((a) => (a.id === theirs.id ? theirs : a));
+
+/**
+ * What a refused "Finish" means for the meeting on screen. `stale`: an action the meeting would write to was changed
+ * by someone else; `item` is the agenda item to decide again (its follow-up, or the decision that updates that
+ * action; -1 when the agenda has none this role can see). Otherwise `conflict`: the meeting itself was changed or
+ * taken over, which is the general reload line.
+ */
+export function finishRefusal(err, items, actions) {
+  const st = staleAction(err);
+  if (!st) return { stale: false, conflict: err?.status === 409 };
+  const a = st.theirs || (actions || []).find((x) => x.id === st.id);
+  return { stale: true, key: st.key, item: items.findIndex((x) => x.follow === st.id || (!!a && !!x.action?.sourceKey && x.action.sourceKey === a.sourceKey)), theirs: st.theirs };
+}
 
 /* ------------------------------------------------------------------ browser-only */
 const KEY = (roomId) => `coversight-demo:meeting:v2:${roomId}`;

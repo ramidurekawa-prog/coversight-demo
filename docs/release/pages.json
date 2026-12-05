@@ -1330,6 +1330,13 @@
       },
       "reads": [
         {
+          "route": "/api/notifications",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
           "route": "/api/page/meeting",
           "method": "GET",
           "via": [
@@ -1337,10 +1344,25 @@
           ]
         },
         {
+          "route": "/api/state",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
           "route": "/api/windows",
           "method": "GET",
           "via": [
-            "components/screens/pages/meeting.jsx"
+            "components/screens/pages/meeting.jsx",
+            "components/screens/states.jsx"
           ]
         }
       ],
@@ -1400,12 +1422,16 @@
         ],
         "server": [
           "server/actions.ts",
+          "server/auth.ts",
           "server/db/client.ts",
           "server/http.ts",
           "server/notify.ts",
+          "server/org.ts",
+          "server/page/inputs.ts",
           "server/page/meeting.ts",
           "server/proof.ts",
-          "server/session.ts"
+          "server/session.ts",
+          "server/tasks.ts"
         ]
       },
       "states": {
@@ -1438,16 +1464,26 @@
         "tests/handover.test.ts",
         "tests/held-back-pages.test.ts",
         "tests/held-back-sent-back.test.ts",
+        "tests/input-reads.test.ts",
+        "tests/input-save.test.ts",
+        "tests/lever-lanes.test.ts",
+        "tests/manual-tests.test.ts",
         "tests/outcome-task.test.ts",
+        "tests/own-data-plan.test.ts",
         "tests/own-org.test.ts",
         "tests/own-partial.test.js",
         "tests/own-readers.test.js",
+        "tests/own-said.test.ts",
+        "tests/page-inputs.test.ts",
         "tests/page-meeting.test.ts",
         "tests/people-by-role.test.ts",
         "tests/postgres-race.test.ts",
+        "tests/receiving.test.ts",
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
+        "tests/route-writes.test.ts",
         "tests/saved-versions.test.ts",
+        "tests/staffing-feedback.test.ts",
         "tests/task-history.test.ts"
       ],
       "acceptance": null
