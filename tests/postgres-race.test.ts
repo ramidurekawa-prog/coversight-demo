@@ -829,6 +829,18 @@ describe.skipIf(!url)('real PostgreSQL, many connections at once', () => {
       expect(new Set(handed.map((t) => t.id))).toEqual(new Set([rows[0]!.id]));
       expect(await count(auditLog, and(eq(auditLog.orgId, orgId), eq(auditLog.action, 'task.created')))).toBe(1);
     }, 120_000);
+
+    it.each(['verified', 'mismatch'] as const)('the finding’s task is %s when the meeting is finalized and the plan committed twice at the same moment: no second task', async (status) => {
+      const first = await ask(people[2]!, 'lever');
+      await db.update(tasks).set({ status, doneAt: new Date(), checkedAt: new Date() }).where(eq(tasks.id, first.id));
+      const m = await agreed();
+      const results = await Promise.allSettled([finalize(m), commit(), commit()]);
+      // The plan is one saved list: two commits at once may be told to look again, never both lost.
+      expect(results[0]!.status).toBe('fulfilled');
+      expect(results.slice(1).some((r) => r.status === 'fulfilled')).toBe(true);
+      expect((await vendorTasks()).map((t) => [t.id, t.status])).toEqual([[first.id, status]]);
+      expect(await count(auditLog, and(eq(auditLog.orgId, orgId), eq(auditLog.action, 'task.created')))).toBe(1);
+    }, 120_000);
   });
 
   describe('the save limit', () => {

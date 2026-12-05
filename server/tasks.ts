@@ -340,7 +340,9 @@ type CreateOpts = { now?: Date; fetchImpl?: typeof fetch; checked?: boolean; /**
  *  - staff:…  refuseStaff (a role that may see names; the Staff page's own read of that person).
  * A finding accepted in the weekly meeting or committed to This Week's plan comes here too, as `agent:<id>`
  * (server/outcome-task.ts), so both are the one task. A finding has one task whichever of `agent:`, `lever:` and
- * `menu:` it was asked under: the lookup and the lock are by the finding (findingOf), for every caller.
+ * `menu:` it was asked under: the lookup and the lock are by the finding (findingOf), for every caller. For an
+ * outcome (`from`) a verified or mismatch task of the finding is that task too, so agreeing or committing the same
+ * finding again never opens a second one.
  * Whatever the id, the caller needs `room.write` (lib/auth/roles.js), as for any other decision on a room's work.
  * `checked` is for a caller that has just run the same check (approveCut).
  */
@@ -358,9 +360,16 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
   // `lever:`, `menu:`), so its task is looked for under all three: the one asked for first, then the newest.
   const finding = findingOf(approvalId);
   const sameWork = finding ? (findingTaskIds(finding) as string[]) : [approvalId];
+  // An outcome (the meeting agreeing a finding, the plan committing it: `from`) is not a person approving the change
+  // again, so there a task the data has since confirmed, or has not shown, is still the finding's task: the one under
+  // way first, else the newest of those. A person's own approval is as before: only an open or done task is "already
+  // there", and approving a mismatch again starts it again.
+  const settled = finding && opts.from ? (['verified', 'mismatch'] as const) : [];
   const live = async (t: Db = db) => {
-    const rows = await t.select().from(tasks).where(and(eq(tasks.orgId, v.orgId), eq(tasks.roomId, roomId), inArray(tasks.approvalId, sameWork), inArray(tasks.status, ['open', 'done']))).orderBy(desc(tasks.createdAt));
-    return rows.find((r) => r.approvalId === approvalId) ?? rows[0] ?? null;
+    const rows = await t.select().from(tasks).where(and(eq(tasks.orgId, v.orgId), eq(tasks.roomId, roomId), inArray(tasks.approvalId, sameWork), inArray(tasks.status, ['open', 'done', ...settled]))).orderBy(desc(tasks.createdAt));
+    const under = rows.filter((r) => r.status === 'open' || r.status === 'done');
+    const among = under.length ? under : rows;
+    return among.find((r) => r.approvalId === approvalId) ?? among[0] ?? null;
   };
   // A retry, a double tap or a second manager on the same change resolves to the task already there.
   if (isStaffTask(approvalId) && !seesStaffTasks(v.role)) throw new AuthError(403, 'Only an owner, admin, regional manager or GM can plan coaching.');

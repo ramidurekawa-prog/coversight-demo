@@ -3,6 +3,8 @@
 // `tasks` row for that finding, made through createTask like every other approval. Whichever of the two
 // comes first makes it; the other finds it there. A task another screen already made for the finding
 // (Lever Check's `lever:<id>`, the Menu page's `menu:<id>`) is that one task too.
+// So is one the data has since confirmed or has not shown (verified, mismatch): committing the plan again, or
+// agreeing the finding again, points at it and opens nothing. createTask decides all of it, under the finding's lock.
 //
 // What is made here is only what the server can write by itself: the finding as the room's data has it
 // now (createTask's refuseFinding writes the title, the system and the first step). Left alone:

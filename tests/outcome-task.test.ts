@@ -161,4 +161,42 @@ describe('one action per outcome', () => {
     expect((second as { id?: string }).id).not.toBe(vendor!.id);
     expect((await roomTasks()).filter((t) => t.approvalId.endsWith(':vendor'))).toHaveLength(1);
   });
+
+  // Review of B4.4a, finding 2: the lookup counted open and done only, so committing the plan again after the
+  // data had confirmed the finding's task (or had not shown it) opened a second task for the same work.
+  for (const status of ['verified', 'mismatch'] as const) {
+    it(`the plan committed again after the finding’s task is ${status}: that task is still the one, no second`, async () => {
+      await plan(owner(), ['vendor']);
+      const [first] = await roomTasks();
+      await db.update(tasks).set({ status, doneAt: new Date(), checkedAt: new Date() }).where(eq(tasks.id, first!.id));
+      const res = await plan(owner(), ['vendor']);
+      expect((await roomTasks()).map((t) => [t.id, t.status])).toEqual([[first!.id, status]]);
+      expect((res.plan.items.find((i: { id: string }) => i.id === 'vendor') as { task: { id: string; status: string } | null }).task).toEqual({ id: first!.id, status });
+      // The meeting agreeing it again finds it too.
+      await meet(owner(), accept('dec:vendor'));
+      expect(await roomTasks()).toHaveLength(1);
+      expect(await db.select().from(auditLog).where(and(eq(auditLog.orgId, orgId), eq(auditLog.action, 'task.created')))).toHaveLength(1);
+    });
+  }
+
+  it('the same holds when the settled task is another screen’s (Lever Check made it, the data did not show it)', async () => {
+    const c = deriveRoom(SEED, 'oakland').candidates.find((x: { id: string }) => x.id === 'vendor') as { title: string };
+    const lever = await createTask(db, owner(), { roomId: 'oakland', approvalId: 'lever:vendor', title: c.title, system: 'Vendor', diff: [] });
+    await db.update(tasks).set({ status: 'mismatch', doneAt: new Date(), checkedAt: new Date() }).where(eq(tasks.id, lever.id));
+    await plan(owner(), ['vendor']);
+    expect((await roomTasks()).map((t) => [t.id, t.status])).toEqual([[lever.id, 'mismatch']]);
+  });
+
+  it('what a person may do with a mismatch is as before: approving the change again on its own screen starts it again', async () => {
+    // Unchanged on purpose (createTask's rule for a person's own approval: only an open or done task is "already there").
+    const c = deriveRoom(SEED, 'oakland').candidates.find((x: { id: string }) => x.id === 'vendor') as { title: string };
+    const lever = await createTask(db, owner(), { roomId: 'oakland', approvalId: 'lever:vendor', title: c.title, system: 'Vendor', diff: [] });
+    await db.update(tasks).set({ status: 'mismatch', doneAt: new Date(), checkedAt: new Date() }).where(eq(tasks.id, lever.id));
+    const again = await createTask(db, owner(), { roomId: 'oakland', approvalId: 'lever:vendor', title: c.title, system: 'Vendor', diff: [] });
+    expect(again.id).not.toBe(lever.id);
+    // The plan then points at the one under way, and makes no third.
+    const res = await plan(owner(), ['vendor']);
+    expect(await roomTasks()).toHaveLength(2);
+    expect((res.plan.items.find((i: { id: string }) => i.id === 'vendor') as { task: { id: string } | null }).task?.id).toBe(again.id);
+  });
 });
