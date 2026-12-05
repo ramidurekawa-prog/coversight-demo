@@ -4140,7 +4140,6 @@
           "lib/ai/casebook.js",
           "lib/ai/network.js",
           "lib/ai/training.js",
-          "lib/data/forecast/index.js",
           "lib/data/switchback.js"
         ],
         "server": [

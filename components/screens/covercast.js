@@ -2,7 +2,25 @@
 
 import * as React from 'react';
 
-import { covercastRoom } from '../../lib/data/forecast/index.js';
+import { backtestDays, covercastRoom, reportStart, seriesFromSample } from '../../lib/data/forecast/index.js';
+
+/**
+ * Covercast's day-ahead backtest on a room's own past days, against the usual-night method, worked out in the
+ * browser (How We Work on a sample room), on the report period only. Null for a room on its own Toast days (the server holds those) or
+ * with too little history.
+ * @param {any} room
+ */
+export function backtestRecord(room) {
+  if (!room || room.fromToast) return null;
+  try {
+    const days = seriesFromSample(room).days;
+    // The report period only: the server's pick for this room is made and confirmed on the days before it (B8.1).
+    const r = backtestDays(days, 'covers', { from: reportStart(days) });
+    const h = r?.horizons?.[1];
+    if (!h?.normalDays?.covercast?.n) return null;
+    return { days: r.days, from: r.from, through: r.through, cc: h.normalDays.covercast.wape, usual: h.normalDays.current.wape, n: h.normalDays.covercast.n, inside: h.coverage };
+  } catch { return null; }
+}
 
 /**
  * Covercast for a room, shared by Service and Today so both pages pace from

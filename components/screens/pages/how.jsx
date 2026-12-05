@@ -7,7 +7,7 @@ import { ListState, SaveState, Waiting, useList } from '../states';
 import { Button } from '../../kit';
 import { CV_CLAIM, CV_D, CV_GROUP, CV_NOW, CV_ROOM, Claim, PageHead } from '../core';
 import { CONSULTANTS } from '../../../lib/ai/casebook';
-import { backtestDays, seriesFromSample } from '../../../lib/data/forecast';
+import { backtestRecord } from '../covercast';
 import { CV_PAGES } from '../../../lib/pages';
 import { forgetNetwork, roomBook, useNetwork } from '../../mise';
 import { networkSay } from '../../../lib/ai/network';
@@ -46,17 +46,6 @@ function Mark({ id }) {
     </svg>
   );
   return null;
-}
-
-/** Covercast's day-ahead record on this restaurant's own past days, against the usual-night method. Null when there isn't enough history in this browser. */
-function covercastRecord(d) {
-  if (d.room?.fromToast) return null;
-  try {
-    const r = backtestDays(seriesFromSample(d.room).days, 'covers', {});
-    const h = r?.horizons?.[1];
-    if (!h?.normalDays?.covercast?.n) return null;
-    return { days: r.days, from: r.from, through: r.through, cc: h.normalDays.covercast.wape, usual: h.normalDays.current.wape, n: h.normalDays.covercast.n, inside: h.coverage };
-  } catch { return null; }
 }
 
 const FLOW = [
@@ -169,10 +158,10 @@ function CvHow() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [own, eng.windows, eng.version, eng.room]);
   // The backtest is the slow part (a fraction of a second), so it waits for the page to paint.
-  const [cc, setCc] = React.useState(/** @type {ReturnType<typeof covercastRecord> | undefined} */ (undefined));
+  const [cc, setCc] = React.useState(/** @type {ReturnType<typeof backtestRecord> | undefined} */ (undefined));
   React.useEffect(() => {
     setCc(undefined);
-    const t = setTimeout(() => setCc(covercastRecord(CV_D)), 50);
+    const t = setTimeout(() => setCc(backtestRecord(CV_D.room)), 50);
     return () => clearTimeout(t);
   }, [eng.version, eng.room]);
   const pct = (x) => `${x.toFixed(1)}%`;
