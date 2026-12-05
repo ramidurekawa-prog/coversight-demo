@@ -753,6 +753,7 @@
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
         "tests/sample-coherence.test.js",
+        "tests/service-decision.test.ts",
         "tests/staffing-feedback.test.ts"
       ],
       "acceptance": null
