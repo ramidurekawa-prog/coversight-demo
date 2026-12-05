@@ -415,6 +415,57 @@ export const jobQueue = pgTable(
   (t) => [unique('job_queue_key').on(t.key), index('job_queue_due_idx').on(t.status, t.nextAt), index('job_queue_org_idx').on(t.orgId, t.status)],
 );
 
+/**
+ * What Covercast issued (release record B8.1): one row for a room, the day forecast and the room's local day it
+ * was issued on. Written once by the nightly pass (server/forecast-issued.ts), never from a page read and never
+ * for a sample group or a room still on the sample's days; the forecast columns are never changed afterwards.
+ * Once the day is in the room's data the scorer fills the `actual_*`, `*_error` (forecast less actual) and
+ * `*_inside` (the actual fell inside the 80% range) columns. The live record reads scored rows only.
+ * `horizon` is the engine's: days past the last day of data the forecast was made from (`data_through`).
+ */
+export const forecastIssues = pgTable(
+  'forecast_issues',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id').notNull().references(() => orgs.id, { onDelete: 'cascade' }),
+    roomId: text('room_id').notNull(),
+    targetDay: date('target_day').notNull(),
+    issueDay: date('issue_day').notNull(),
+    issuedAt: at('issued_at').notNull().defaultNow(),
+    dataThrough: date('data_through').notNull(),
+    horizon: integer('horizon').notNull(),
+    /** Where the room's days came from: 'toast' or 'manual'. Never 'sample'. */
+    source: text('source').notNull(),
+    /** The engine version, and the model that made the covers forecast (sales always run on v1). */
+    engine: text('engine').notNull(),
+    model: text('model').notNull(),
+    /** A holiday or an event moved (or could have moved) the day: left out of the range's hit rate, as in the backtest. */
+    special: boolean('special').notNull().default(false),
+    covers: doublePrecision('covers'),
+    coversLow: doublePrecision('covers_low'),
+    coversHigh: doublePrecision('covers_high'),
+    /** The range came from this room's own misses at this horizon (false: too few yet, or widened for an unlearned day). */
+    coversCalibrated: boolean('covers_calibrated').notNull().default(false),
+    net: doublePrecision('net'),
+    netLow: doublePrecision('net_low'),
+    netHigh: doublePrecision('net_high'),
+    netCalibrated: boolean('net_calibrated').notNull().default(false),
+    /** A fingerprint of everything the forecast read (days, hours, signals, model, prior). Not reversible. */
+    inputsHash: text('inputs_hash').notNull(),
+    actualCovers: doublePrecision('actual_covers'),
+    actualNet: doublePrecision('actual_net'),
+    coversError: doublePrecision('covers_error'),
+    netError: doublePrecision('net_error'),
+    coversInside: boolean('covers_inside'),
+    netInside: boolean('net_inside'),
+    scoredAt: at('scored_at'),
+  },
+  (t) => [
+    unique('forecast_issues_once').on(t.orgId, t.roomId, t.targetDay, t.issueDay),
+    index('forecast_issues_room_idx').on(t.orgId, t.roomId, t.horizon, t.targetDay),
+  ],
+);
+
 /** The nightly detection's latest output per room (levers, findings, the week). */
 export const snapshots = pgTable(
   'snapshots',
@@ -1190,4 +1241,4 @@ export const stdCountLines = pgTable(
   (t) => [index('std_count_lines_org_item_idx').on(t.orgId, t.roomId, t.item)],
 );
 
-export const schema = { twoFactors, passkeys, ssoProviders, orgSecurity, securityEvents, users, sessions, accounts, verifications, orgs, memberships, rooms, roomData, inputs, actions, auditLog, memberRole, windowStatus, testWindows, checkpoints, jobRuns, jobQueue, snapshots, taskStatus, tasks, notifications, notificationReads, outbox, invites, invoices, toastConnections, posDays, linkedSources, agentCycles, agentEvents, agentRuns, agentProposals, meetingSessions, meetingActions, taskEvents, serviceLive, staffConnections, ingestRuns, rawPayloads, stdDays, stdChecks, stdLines, stdPayments, stdShifts, stdInvoiceLines, stdCountLines };
+export const schema = { twoFactors, passkeys, ssoProviders, orgSecurity, securityEvents, users, sessions, accounts, verifications, orgs, memberships, rooms, roomData, inputs, actions, auditLog, memberRole, windowStatus, testWindows, checkpoints, jobRuns, jobQueue, forecastIssues, snapshots, taskStatus, tasks, notifications, notificationReads, outbox, invites, invoices, toastConnections, posDays, linkedSources, agentCycles, agentEvents, agentRuns, agentProposals, meetingSessions, meetingActions, taskEvents, serviceLive, staffConnections, ingestRuns, rawPayloads, stdDays, stdChecks, stdLines, stdPayments, stdShifts, stdInvoiceLines, stdCountLines };

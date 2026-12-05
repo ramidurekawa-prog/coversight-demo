@@ -162,6 +162,13 @@
       "when": 1796495727143,
       "tag": "0022_overjoyed_thanos",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796496957821,
+      "tag": "0023_open_penance",
+      "breakpoints": true
     }
   ]
 }
