@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { readToastExports } from '../lib/data/toast.js';
 import { weeklySeries } from '../lib/data/readers.js';
 import type { Db } from '../server/db/client';
-import { checkpoints, jobRuns, orgs, snapshots, testWindows, users } from '../server/db/schema';
+import { checkpoints, jobQueue, jobRuns, orgs, snapshots, testWindows, users } from '../server/db/schema';
 import { runJob, runCleanup, jobStatus } from '../server/jobs';
 import { commitInput, createSampleOrg } from '../server/org';
 import { listWindows, runProofLoop, runReverify, startWindow, stopWindow } from '../server/proof';
@@ -180,6 +180,34 @@ describe('the cron route', () => {
     expect((await ok.json()).orgs).toBe(1);
     expect((await db.select().from(jobRuns)).length).toBe(1);
     expect((await db.select().from(checkpoints)).length).toBe(0);
+    delete process.env.CRON_SECRET;
+  });
+
+  it('only queues the job and then works the queue: the run is a queue row, taken and closed (B9.2)', async () => {
+    const { GET } = await import('../app/api/cron/[job]/route');
+    process.env.CRON_SECRET = 's3cret-s3cret-s3cret-s3cret-s3cret';
+    const call = () => GET(new Request('http://x/api/cron/detection', { headers: { authorization: `Bearer ${process.env.CRON_SECRET}` } }), { params: Promise.resolve({ job: 'detection' }) });
+    const ok = await call();
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toMatchObject({ job: 'detection', orgs: 1, failed: 0, waiting: 0 });
+    const queued = await db.select().from(jobQueue);
+    expect(queued).toHaveLength(1);
+    expect(queued[0]).toMatchObject({ job: 'detection', orgId, status: 'done', attempts: 1, trigger: 'schedule' });
+    // The scheduler delivering the same slot again runs nothing a second time.
+    expect(await (await call()).json()).toMatchObject({ orgs: 0 });
+    expect((await db.select().from(jobRuns)).length).toBe(1);
+    delete process.env.CRON_SECRET;
+  });
+
+  it('still runs the job the old way on a database that has no queue table yet', async () => {
+    const { sql } = await import('drizzle-orm');
+    await db.execute(sql`drop table job_queue`);
+    const { GET } = await import('../app/api/cron/[job]/route');
+    process.env.CRON_SECRET = 's3cret-s3cret-s3cret-s3cret-s3cret';
+    const ok = await GET(new Request('http://x/api/cron/detection', { headers: { authorization: `Bearer ${process.env.CRON_SECRET}` } }), { params: Promise.resolve({ job: 'detection' }) });
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toMatchObject({ job: 'detection', orgs: 1, failed: 0 });
+    expect((await db.select().from(jobRuns)).filter((r) => r.ok)).toHaveLength(1);
     delete process.env.CRON_SECRET;
   });
 });

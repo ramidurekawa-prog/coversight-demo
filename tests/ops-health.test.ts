@@ -363,7 +363,9 @@ describe('the runbook', () => {
     // runJob calls with the group that asked; the deliveries are sent from there.
     expect(run).toMatch(/export async function afterRun\([\s\S]*?await deliverInvoices\(db, \{[^\n]*orgId[^\n]*\n\}/);
     expect(run).toMatch(/await afterRun\(db, \[job\], \{[^\n]*orgId[^\n]*\n\s*return results;/);
-    expect(readFileSync('app/api/jobs/route.ts', 'utf8')).toContain('runJob(db, job as JobName, { orgId: v.orgId');
+    // Run now goes through the queue (runNow, server/job-queue.ts), which ends the same way for that group.
+    expect(readFileSync('server/job-queue.ts', 'utf8')).toMatch(/export async function runNow\([\s\S]*?await afterRun\(db, \[job\], \{[^\n]*orgId \}\);\n\s*return result;/);
+    expect(readFileSync('app/api/jobs/route.ts', 'utf8')).toContain('runNow(db, job as JobName, { orgId: v.orgId');
     const text = readFileSync('docs/release/RUNBOOK.md', 'utf8');
     const sections = [...text.matchAll(/^### `([a-z.]+)`\n([\s\S]*?)(?=^##+ |(?![\s\S]))/gm)].map((m) => ({ id: m[1]!, body: m[2]! }));
     const safeOf = (body: string) => body.slice(body.indexOf('**Safe.**'), body.indexOf('**Needs Ramidu’s go-ahead.**'));

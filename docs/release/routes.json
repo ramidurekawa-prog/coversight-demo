@@ -176,7 +176,7 @@
       "auth": "cron-secret",
       "roles": null,
       "scope": "all-groups",
-      "note": "Bearer CRON_SECRET; 503 when it is not set."
+      "note": "Bearer CRON_SECRET; 503 when it is not set. Queues the job (one row per group, once per slot) and works a bounded amount of the job queue; with no queue table it runs the job inline as before."
     },
     {
       "route": "/api/export",
