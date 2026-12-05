@@ -42,6 +42,7 @@ import { InputError } from '../org';
 import { SyncError, toastClient, toastLogin } from '../pos-sync';
 import { AuthError, can, type Viewer } from '../session';
 import { createTask } from '../tasks';
+import { callOver } from '../../lib/data/page/service-call.js';
 import { unseal } from '../toast-conn';
 
 type V = Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>;
@@ -75,7 +76,8 @@ export type ServiceDecision = {
   /** Covers so far in this service when it was taken. */
   covers: number | null;
   pace: number | null;
-  call: { mode: string; at: number | null; serversNow: number | null; checkAt: number | null; why: string | null } | null;
+  /** `over`: covers so far are above the top of the likely range (Service then says keep everyone on, before any "looks quiet"). */
+  call: { mode: string; at: number | null; serversNow: number | null; checkAt: number | null; why: string | null; over: boolean } | null;
   /** When Toast last failed after this call was taken, if it did. */
   failedAt: string | null;
 };
@@ -253,7 +255,7 @@ function decisionOf(k: Kept | null, p: { connected: boolean; meal: Meal; date: s
     state: changed || failed || old ? 'stale' : 'fresh', why: changed ? 'changed' : failed ? 'error' : old ? 'old' : null,
     meal: p.meal, date: p.date, at: k.at, time: clockOf(k.at, p.tz), source: k.source,
     covers: call.so ?? null, pace: call.pace ?? null,
-    call: { mode: call.mode, at: call.at ?? null, serversNow: call.serversNow ?? null, checkAt: call.checkAt ?? null, why: call.why ?? null },
+    call: { mode: call.mode, at: call.at ?? null, serversNow: call.serversNow ?? null, checkAt: call.checkAt ?? null, why: call.why ?? null, over: callOver(call) },
     failedAt: failed,
   };
 }
