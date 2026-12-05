@@ -174,6 +174,31 @@ describe('open work owned by someone who can no longer act', () => {
       expect(await notes()).toHaveLength(0);
     });
 
+    // Review of B4.4: any change to a membership since the meeting started was read as "lost this room" when the
+    // person does not have the room now, so someone who never had it was written as "no longer has access".
+    it('someone who never had the room, and whose membership changed for another reason, is not written as having lost it', async () => {
+      await db.insert(memberships).values({ orgId, userId: 'u3', role: 'gm', rooms: ['berkeley'] });
+      const { vendor } = await meetWith('Al', () => updateMember(db, owner(), 'u3', { role: 'gm', rooms: ['berkeley', 'walnut'] }));
+      expect([vendor.owner, vendor.reason]).toEqual(['Al', null]);
+      expect((vendor.history as { event: string }[]).some((h) => /no longer has access/.test(h.event))).toBe(false);
+      expect(await notes()).toHaveLength(0);
+      expect(await db.select().from(auditLog).where(and(eq(auditLog.orgId, orgId), eq(auditLog.action, 'member.items_unowned')))).toHaveLength(0);
+    });
+
+    it('the room taken away in one change and something else changed after it is still a loss', async () => {
+      const { vendor } = await meetWith('Gina Park', async () => {
+        await updateMember(db, owner(), 'u2', { role: 'gm', rooms: ['berkeley'] });
+        await updateMember(db, owner(), 'u2', { role: 'floor', rooms: ['berkeley'] });
+      });
+      expect([vendor.owner, vendor.reason]).toEqual(['', UNOWNED_WHY]);
+    });
+
+    it('a change recorded before the record said what the person had is read as before: it cannot be told, so the action is not left with them', async () => {
+      await db.insert(memberships).values({ orgId, userId: 'u3', role: 'gm', rooms: ['berkeley'] });
+      const { vendor } = await meetWith('Al', () => db.insert(auditLog).values({ orgId, userId: 'u1', action: 'member.updated', detail: { userId: 'u3', role: 'gm', rooms: ['berkeley'] }, at: new Date(START.getTime() + 60_000) }));
+      expect([vendor.owner, vendor.reason]).toEqual(['', UNOWNED_WHY]);
+    });
+
     it('a name someone else in the group also has is left alone, as the hand-over leaves it', async () => {
       await db.update(users).set({ name: 'gina park' }).where(eq(users.id, 'u3'));
       await db.insert(memberships).values({ orgId, userId: 'u3', role: 'floor', rooms: ['oakland'] });

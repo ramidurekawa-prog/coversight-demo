@@ -104,12 +104,13 @@ export async function tellUnowned(tx: Db, by: { orgId: string; userId: string | 
  * (trimmed, lower case). For a meeting that was live when it happened: the hand-over above clears the actions that
  * are stored, and the meeting's own state still carries the name until it is finalized. Read from what the three
  * ways of taking access away write (`member.removed` and `member.updated` in the audit log, `scim.removed` in the
- * security log). As in the hand-over, a name another member of the group also has is left out: it cannot be told
- * whose the work is.
+ * security log). A change to a membership counts only when the room was theirs before it (`was`, `had` on the
+ * line): someone who never had the room is not written as having lost it. As in the hand-over, a name another
+ * member of the group also has is left out: it cannot be told whose the work is.
  */
 export async function lostAccess(tx: Db, orgId: string, roomId: string, since: Date): Promise<Map<string, { userId: string; name: string }>> {
   const out = new Map<string, { userId: string; name: string }>();
-  const logged = await tx.select({ detail: auditLog.detail }).from(auditLog).where(and(eq(auditLog.orgId, orgId), inArray(auditLog.action, ['member.removed', 'member.updated']), gte(auditLog.at, since)));
+  const logged = await tx.select({ action: auditLog.action, detail: auditLog.detail }).from(auditLog).where(and(eq(auditLog.orgId, orgId), inArray(auditLog.action, ['member.removed', 'member.updated']), gte(auditLog.at, since)));
   const provider = await tx.select({ userId: securityEvents.userId }).from(securityEvents).where(and(eq(securityEvents.orgId, orgId), eq(securityEvents.action, 'scim.removed'), gte(securityEvents.createdAt, since)));
   const ids = [...new Set([...logged.map((l) => (l.detail as { userId?: unknown } | null)?.userId), ...provider.map((e) => e.userId)].filter((id): id is string => typeof id === 'string' && !!id))];
   if (!ids.length) return out;
@@ -118,6 +119,15 @@ export async function lostAccess(tx: Db, orgId: string, roomId: string, since: D
   for (const p of people) {
     const m = members.find((x) => x.userId === p.id);
     if (m && (allRooms(m.role) || !m.rooms || m.rooms.includes(roomId))) continue;
+    // Still a member, without this room: a loss only when a change since then took the room from them. A change to a
+    // membership that never held the room (another room added, a role changed) is not one. A change written before
+    // the record said what the person had (`was`) cannot be told apart and is read as it was: as a loss.
+    if (m && !provider.some((e) => e.userId === p.id) && !logged.some((l) => {
+      const d = (l.detail ?? {}) as { userId?: unknown; was?: unknown; had?: unknown };
+      if (d.userId !== p.id) return false;
+      if (l.action !== 'member.updated' || typeof d.was !== 'string') return true;
+      return allRooms(d.was) || !Array.isArray(d.had) || d.had.includes(roomId);
+    })) continue;
     const name = p.anonymous ? '' : p.name.trim();
     if (!name || members.some((x) => x.userId !== p.id && same(x.name, name.toLowerCase()))) continue;
     out.set(name.toLowerCase(), { userId: p.id, name });

@@ -231,7 +231,8 @@ export async function updateMember(db: Db, v: V, userId: string, input: unknown)
     if (m.role === 'owner' && p.data.role !== 'owner' && !(await ownersLeft(tx, v.orgId, userId))) throw new InputError('A group needs at least one owner.');
     const roomList = await checkRooms(tx, v.orgId, p.data.role, p.data.rooms);
     await tx.update(memberships).set({ role: p.data.role, rooms: roomList }).where(and(eq(memberships.orgId, v.orgId), eq(memberships.userId, userId)));
-    await tx.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'member.updated', detail: { userId, role: p.data.role, rooms: roomList } });
+    // `was` and `had`: the role and rooms before this change (null: every room), so a later reader can tell a room taken away from a change that never touched it (server/handover.ts lostAccess).
+    await tx.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'member.updated', detail: { userId, role: p.data.role, rooms: roomList, was: m.role, had: m.rooms ?? null } });
     // The rooms they had and no longer have: open work there that names them reads "no owner" (server/handover.ts).
     if (roomList) {
       const had = m.rooms ?? (await tx.select({ id: rooms.id }).from(rooms).where(eq(rooms.orgId, v.orgId))).map((r) => r.id);
