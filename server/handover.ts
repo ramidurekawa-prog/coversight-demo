@@ -14,7 +14,7 @@
 import { and, eq, inArray, ne, sql } from 'drizzle-orm';
 
 import { PLAN_KEY } from '../lib/data/page/week.js';
-import { lockAction, storedAction, writeAction } from './action-lock';
+import { lockAction, lockMeetingActions, storedAction, writeAction } from './action-lock';
 import type { Db } from './db/client';
 import { auditLog, meetingActions, memberships, rooms, users } from './db/schema';
 import { notify } from './notify';
@@ -46,15 +46,20 @@ export async function releaseOwned(tx: Db, by: { orgId: string; userId: string |
   const counts: Record<string, { actions: number; plan: number }> = {};
   const count = (roomId: string) => (counts[roomId] ??= { actions: 0, plan: 0 });
 
-  const mine = await tx.select().from(meetingActions).where(and(eq(meetingActions.orgId, by.orgId), eq(meetingActions.status, 'open'), inArray(meetingActions.roomId, roomIds), sql`lower(trim(${meetingActions.owner})) = ${key}`));
+  // The room's meeting actions are read and changed under their lock (lockMeetingActions in server/action-lock.ts,
+  // where the order of locks is written down): a meeting being finalized or a change from the list in the same
+  // moment is wholly before this or wholly after it. All the rooms' locks first, in one order, then the rows.
+  for (const roomId of roomIds) await lockMeetingActions(tx, by.orgId, roomId);
+  const mine = await tx.select().from(meetingActions).where(and(eq(meetingActions.orgId, by.orgId), eq(meetingActions.status, 'open'), inArray(meetingActions.roomId, roomIds), sql`lower(trim(${meetingActions.owner})) = ${key}`)).orderBy(meetingActions.roomId, meetingActions.id);
   for (const a of mine) {
     const history = [...((a.history as object[] | null) ?? []), { at: now.toISOString(), by: actor?.name ?? 'Coversight', event: 'owner cleared: no longer has access', detail: a.owner.trim() }].slice(-50);
-    await tx.update(meetingActions).set({ owner: '', reason: UNOWNED_WHY, history, updatedAt: now }).where(eq(meetingActions.id, a.id));
-    count(a.roomId).actions++;
+    // Only while it is still open: a closed action is the record of who did it, whatever was read a moment ago.
+    const [done] = await tx.update(meetingActions).set({ owner: '', reason: UNOWNED_WHY, history, updatedAt: now }).where(and(eq(meetingActions.id, a.id), eq(meetingActions.status, 'open'))).returning({ id: meetingActions.id });
+    if (done) count(a.roomId).actions++;
   }
 
   // The plan is one saved value per room: read, changed and written under its key's lock (server/action-lock.ts),
-  // held to the end of this transaction. Rooms in one order, so two of these never wait on each other.
+  // held to the end of this transaction. Rooms in one order, after every room's meeting actions (the order in server/action-lock.ts).
   for (const roomId of roomIds) {
     await lockAction(tx, by.orgId, roomId, PLAN_KEY);
     const plan = (await storedAction(tx, by.orgId, roomId, PLAN_KEY))?.value as PlanValue | null | undefined;

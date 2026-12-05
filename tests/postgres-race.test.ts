@@ -23,11 +23,12 @@ import { decide } from '../server/agents/service';
 import { countInWindow } from '../server/auth-store';
 import { loadTalkFor, runSous, talkSous } from '../server/ai/sous';
 import { draftInvoice, finalizeInvoice } from '../server/billing';
-import { actions, agentProposals, auditLog, checkpoints, events, inputHeads, inputRequests, inputs, invoices, memberships, notifications, schema, tasks, testWindows, users, verifications } from '../server/db/schema';
+import { actions, agentProposals, auditLog, checkpoints, events, inputHeads, inputRequests, inputs, invoices, meetingActions, memberships, notifications, schema, tasks, testWindows, users, verifications } from '../server/db/schema';
 import { drainEvents, type Handler } from '../server/events';
 import { limitSaves, RATE, RateLimitError } from '../server/http';
 import { commitInput, createSampleOrg } from '../server/org';
 import { commitChecked } from '../server/page/inputs';
+import { UNOWNED_WHY } from '../server/handover';
 import { finalizeMeeting, loadMeeting, saveMeeting, startMeeting } from '../server/page/meeting';
 import { actOnToday, loadToday } from '../server/page/today';
 import { commitWeekPlan, loadWeekPlan, updateWeekPlanItem } from '../server/page/week';
@@ -611,6 +612,101 @@ describe.skipIf(!url)('real PostgreSQL, many connections at once', () => {
   });
 
   // B9.6d: the everyday-save limit is one insert-or-add-one statement, so it must hold with no lock around it.
+  // B4.4b: a person is taken out of the group while the open work that names them is being changed by someone else.
+  describe('open work of a person losing access, changed at the same moment', () => {
+    const AT = new Date('2026-11-10T17:00:00Z');
+    const boss = () => ({ orgId, userId: people[0]!, role: 'owner' as const, rooms: null });
+    let gina: string;
+    const act = (sourceKey: string, due: string, roomId = 'oakland') => ({ orgId, roomId, sourceKey, title: `Do ${sourceKey}`, owner: 'Gina Park', due, status: 'open', createdBy: people[0]! });
+    const row = async (sourceKey: string) => (await db.select().from(meetingActions).where(and(eq(meetingActions.orgId, orgId), eq(meetingActions.sourceKey, sourceKey))))[0]!;
+    const lines = (a: { history: unknown }) => ((a.history as { event: string }[] | null) ?? []).map((h) => h.event);
+    const CLEARED = 'owner cleared: no longer has access';
+    const pause = (ms = 900) => new Promise((r) => setTimeout(r, ms));
+    /** 'fulfilled', or why not (PostgreSQL's code first: 40P01 is a deadlock). */
+    const settled = (r: PromiseSettledResult<unknown>) => (r.status === 'fulfilled' ? r.status : `${r.reason?.cause?.code ?? ''} ${String(r.reason?.message ?? r.reason).slice(0, 80)}`.trim());
+    const isMember = async () => (await count(memberships, and(eq(memberships.orgId, orgId), eq(memberships.userId, gina)))) === 1;
+
+    beforeEach(async () => {
+      gina = `race-gina-${randomUUID()}`;
+      await db.insert(users).values({ id: gina, name: 'Gina Park', email: `${gina}@example.com` });
+      await db.insert(memberships).values({ orgId, userId: gina, role: 'gm', rooms: null });
+    });
+
+    /** A live meeting, saved, that closes these follow-ups (by source) and, when asked, says a finding is not for this room. */
+    async function meeting(close: string[], reject?: string) {
+      const before = await loadMeeting(db, boss(), 'oakland', AT);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const agenda = buildAgenda(deriveRoom(SEED, 'oakland'), { sample: true, now: AT, actions: before.actions }) as any;
+      const live = (await startMeeting(db, boss(), { roomId: 'oakland', agenda, attendees: ['Racer'] }, AT)).live!;
+      let state = live.state;
+      for (const key of close) {
+        const item = agenda.items.find((x: { follow?: string }) => x.follow && before.actions.some((a) => a.id === x.follow && a.sourceKey === key));
+        expect(item, `${key} is on the agenda`).toBeTruthy();
+        state = setOutcome(state, item, { status: 'done' }, AT);
+      }
+      if (reject) state = setOutcome(state, agenda.items.find((x: { id: string }) => x.id === `dec:${reject}`), { status: 'rejected' }, AT);
+      const saved = await saveMeeting(db, boss(), { id: live.id, version: live.version, state }, AT);
+      return { id: live.id, version: saved.version, state };
+    }
+    /** Another connection holds one action's row until let go, so whoever reaches that row waits there. */
+    function holdRow(id: string) {
+      let letGo!: () => void;
+      let ready!: () => void;
+      const gate = new Promise<void>((r) => { letGo = r; });
+      const held = new Promise<void>((r) => { ready = r; });
+      const done = sql.begin(async (t) => { await t`select id from meeting_actions where id = ${id} for update`; ready(); await gate; });
+      return { held, letGo, done };
+    }
+
+    // The meeting closes two of the person's actions in agenda order (by due date); the removal clears them in the
+    // order it read them. Whichever row the meeting reaches second is held, so both are stopped mid-way. With no
+    // shared lock, in one of the two orders each then holds the row the other needs (deadlock, 40P01): the meeting
+    // fails, or the removal's hand-over is the one cancelled and the person stays the owner of open work.
+    it.each([['race:a', 'race:b'], ['race:b', 'race:a']])('a meeting closes two of their actions (%s, then %s) while they are removed: both finish, and their other open work is released', async (first, second) => {
+      await db.insert(meetingActions).values(act('race:b', second === 'race:b' ? '2026-11-02' : '2026-11-01'));
+      await db.insert(meetingActions).values(act('race:a', second === 'race:a' ? '2026-11-02' : '2026-11-01'));
+      await db.insert(meetingActions).values(act('race:other-room', '2026-12-20', 'berkeley'));
+      const m = await meeting([first, second]);
+      const hold = holdRow((await row(second)).id);
+      await hold.held;
+      const out = removeMember(db, boss(), gina);
+      await Promise.race([out.catch(() => {}), pause()]);
+      const fin = finalizeMeeting(db, boss(), { id: m.id, version: m.version, state: m.state }, new Date(AT.getTime() + 14 * 60_000));
+      await Promise.race([fin.catch(() => {}), pause()]);
+      hold.letGo();
+      const res = await Promise.allSettled([out, fin, hold.done]);
+      expect(res.map(settled)).toEqual(['fulfilled', 'fulfilled', 'fulfilled']);
+      expect(await isMember()).toBe(false);
+      expect([(await row('race:a')).status, (await row('race:b')).status]).toEqual(['done', 'done']);
+      // The open action in the other room is not left with someone who can no longer act on it, and the managers are told.
+      expect(await row('race:other-room')).toMatchObject({ status: 'open', owner: '', reason: UNOWNED_WHY });
+      expect(await count(notifications, and(eq(notifications.orgId, orgId), eq(notifications.kind, 'team.unowned'), eq(notifications.roomId, 'berkeley')))).toBe(1);
+    }, 120_000);
+
+    // The meeting has closed the action and is about to finish (it waits for the room's set-aside findings); the
+    // removal reads the person's open work in that moment. A closed action is the record of who did it: not touched.
+    it('a meeting closes their action while they are removed: the closed action keeps its owner and its history', async () => {
+      await db.insert(meetingActions).values([act('race:y', '2026-11-01'), act('race:other-room', '2026-12-20', 'berkeley')]);
+      const m = await meeting(['race:y'], 'ribeye');
+      let letGo!: () => void;
+      let holding!: () => void;
+      const gate = new Promise<void>((r) => { letGo = r; });
+      const held = new Promise<void>((r) => { holding = r; });
+      const save = changeAction(db, orgId, 'oakland', 'findings', async () => { holding(); await gate; });
+      await held;
+      const fin = finalizeMeeting(db, boss(), { id: m.id, version: m.version, state: m.state }, new Date(AT.getTime() + 14 * 60_000));
+      await Promise.race([fin.catch(() => {}), pause()]);
+      const out = removeMember(db, boss(), gina);
+      await Promise.race([out.catch(() => {}), pause()]);
+      letGo();
+      await Promise.all([save, fin, out]);
+      const y = await row('race:y');
+      expect(y).toMatchObject({ status: 'done', owner: 'Gina Park', reason: null });
+      expect(lines(y)).toEqual(['done (confirmed in a meeting)']);
+      expect(await row('race:other-room')).toMatchObject({ status: 'open', owner: '', reason: UNOWNED_WHY });
+    }, 120_000);
+  });
+
   describe('the save limit', () => {
     it('more saves than the limit sent at once from four server instances: exactly the limit is accepted', async () => {
       // Each instance has its own connections and its own memory of used-up keys.

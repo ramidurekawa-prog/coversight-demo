@@ -25,6 +25,24 @@ export async function lockAction(tx: Db, orgId: string, room: string, key: strin
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${actionLockName(orgId, room, key)}))`);
 }
 
+/**
+ * The lock every writer of a room's meeting actions takes before it reads the rows it will change: finalizing a
+ * meeting, a change from the follow-through list (server/page/meeting.ts) and the hand-over when a person loses the
+ * room (server/handover.ts). Held to the end of the transaction, so each builds on the rows the one before left
+ * (status, owner, history), and no two of them ever hold rows the other is waiting for.
+ *
+ * The order locks are taken in, by everyone who takes more than one. Never take an earlier one while holding a later one:
+ *   1. the group's members (`members:<org>`, server/team.ts): only a change to who is in the group
+ *   2. a meeting's own row (finalize claims it)
+ *   3. this lock; for several rooms, in ascending room id
+ *   4. the rows of meeting_actions
+ *   5. a saved key's lock (lockAction): `findings` when a meeting finalizes, `week.plan` in the hand-over (several
+ *      rooms: ascending room id). A writer under a key's lock takes none of 1 to 4.
+ */
+export async function lockMeetingActions(tx: Db, orgId: string, roomId: string) {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`meeting-actions:${orgId}:${roomId}`}))`);
+}
+
 /** Run `change` in one transaction, under the key's lock. What it reads through the `db` it is handed is the value every earlier writer left. */
 export function changeAction<T>(outer: Db, orgId: string, room: string, key: string, change: (db: Db) => Promise<T>): Promise<T> {
   return outer.transaction(async (t) => {

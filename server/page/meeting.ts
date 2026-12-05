@@ -13,7 +13,7 @@ import {
 import { findingBlocked } from '../../lib/data/findings.js';
 import { deriveRoom } from '../../lib/data/model.js';
 import { groupPeople, wordsAbout } from '../../lib/data/people.js';
-import { lockAction, storedAction, writeAction } from '../action-lock';
+import { lockAction, lockMeetingActions, storedAction, writeAction } from '../action-lock';
 import { loadDataset } from '../dataset';
 import type { Db } from '../db/client';
 import { UNOWNED_WHY } from '../handover';
@@ -472,6 +472,10 @@ export async function finalizeMeeting(db: Db, v: Who, body: { id?: unknown; vers
     const [claimed] = await tx.update(meetingSessions).set({ status: 'finalized', state, record, endedAt: now, version: s.version + 1, editorId: null, lockedUntil: null, updatedAt: now })
       .where(and(eq(meetingSessions.id, s.id), eq(meetingSessions.version, s.version), eq(meetingSessions.status, 'live'))).returning({ id: meetingSessions.id });
     if (!claimed) throw new ConflictError('This meeting changed somewhere else. Reload to see the latest.');
+    // The room's actions are read and written under their lock (server/action-lock.ts, with the order of locks): after
+    // the meeting is claimed, before any action's row and before the findings key. What is read below is what a
+    // hand-over (server/handover.ts) or a change from the list left, so its history line is added to, not replaced.
+    await lockMeetingActions(tx as unknown as Db, v.orgId, room.id);
     for (const u of upserts) {
       const [cur] = await tx.select().from(meetingActions).where(and(eq(meetingActions.orgId, v.orgId), eq(meetingActions.roomId, room.id), eq(meetingActions.sourceKey, u.sourceKey), inArray(meetingActions.status, ['open', 'deferred'])));
       const fields = { title: u.title, owner: u.owner, due: u.due, priority: u.priority, doneWhen: u.doneWhen, approval: u.approval, status: u.status, reason: u.reason ?? null, findingId: u.findingId ?? null, meetingId: s.id, updatedAt: now };
