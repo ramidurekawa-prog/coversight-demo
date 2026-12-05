@@ -15,9 +15,10 @@ export const stateFor = (role, { orgId = 'group-a', sample = true } = {}) => ({ 
 /**
  * Load a fresh engine. `routes` maps a path (without its query) to a function of the request that returns a
  * reply; anything else answers an empty list. `role` null: no server (the browser-only demo).
- * @param {{ role?: string | null, routes?: Record<string, (init: any, path: string) => any> }} [o]
+ * `sample: false` loads it as a real group (pages then read the server's lists, not the sample's story).
+ * @param {{ role?: string | null, sample?: boolean, routes?: Record<string, (init: any, path: string) => any> }} [o]
  */
-export async function loadApp({ role = 'owner', routes = {} } = {}) {
+export async function loadApp({ role = 'owner', routes = {}, sample = true } = {}) {
   vi.resetModules();
   const calls = [];
   const store = new Map();
@@ -25,7 +26,7 @@ export async function loadApp({ role = 'owner', routes = {} } = {}) {
   vi.stubGlobal('window', { localStorage, location: { pathname: '/', search: '', assign: () => {} }, addEventListener: () => {}, removeEventListener: () => {} });
   vi.stubGlobal('document', { visibilityState: 'hidden', addEventListener: () => {}, removeEventListener: () => {} });
   vi.stubGlobal('setInterval', () => 1);
-  const all = { '/api/state': () => (role ? reply(stateFor(role)) : reply({}, 404)), ...routes };
+  const all = { '/api/state': () => (role ? reply(stateFor(role, { sample })) : reply({}, 404)), ...routes };
   vi.stubGlobal('fetch', async (path, init = {}) => {
     const bare = String(path).split('?')[0];
     calls.push({ path: String(path), method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : null });
@@ -50,3 +51,8 @@ export async function loadApp({ role = 'owner', routes = {} } = {}) {
 
 /** The visible words of rendered HTML, tags dropped. */
 export const words = (html) => html.replace(/<[^>]+>/g, ' ').replace(/&#x27;|&apos;/g, '’').replace(/\s+/g, ' ').trim();
+
+/** A request that never answers: the page stays in its loading state. */
+export const hang = () => new Promise(() => {});
+/** Wait for timers and answers in flight (debounced saves wait 350 ms). */
+export const settle = (ms = 0) => new Promise((r) => setTimeout(r, ms));

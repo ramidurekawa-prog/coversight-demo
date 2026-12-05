@@ -40,7 +40,7 @@ function CvProof() {
   /* A real group's results come from its tests list. Until it arrives, or when it failed, there is no dollar to
      rely on: the page says so instead of showing $0 or "nothing proven" (#52, #53). */
   const tests = useList("windows");
-  const unknown = own && (tests.loading || (tests.failed && !(eng.windows || []).length));
+  const unknown = own && (tests.loading || (tests.failed && !tests.at));
   if (unknown) {
     return (
       <div className="cv-page wide">

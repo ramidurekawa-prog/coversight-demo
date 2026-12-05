@@ -309,10 +309,13 @@ export function useTaskAdd() {
   return { add, busy, error, retry, clear };
 }
 
-/** A task that failed to reach Today: which one, why, and Try again. */
-export function TaskFailed({ t, what = 'it to Today' }) {
+/**
+ * A task that failed to reach Today: which one, why, and Try again. `onRetry`: when adding the task is one step of
+ * a larger action (starting a trial), Try again runs the whole action, not only the task.
+ */
+export function TaskFailed({ t, what = 'it to Today', onRetry }) {
   if (!t?.error) return null;
-  return <Failed what={what} save error={t.error} kept="Nothing was added, so nothing is lost: try again when you’re ready." onRetry={t.retry} busy={t.busy} />;
+  return <Failed what={what} save error={t.error} kept="Nothing was added, so nothing is lost: try again when you’re ready." onRetry={onRetry || t.retry} busy={t.busy} />;
 }
 
 /* ------------------------------------------------------------------ the shell's guard */

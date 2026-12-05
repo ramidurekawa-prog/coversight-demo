@@ -452,7 +452,7 @@ function CvToday() {
       {receipt && <Receipt key={receipt.at} r={receipt} onClose={() => setReceipt(null)} onUndo={receipt.undo ? () => undo(receipt.undo) : undefined} />}
 
       {/* Today reads as three numbered parts: 1 what you do, 2 how it's going, 3 what Coversight is handling. */}
-      <Part n={1} title="Your to-do" count={todoCount || null} sub={todoCount ? 'Start at the top. Each one is a tap or two.' : CV_D.room?.blank ? 'Your to-do list starts once your numbers are in.' : 'Nothing needs you right now.'}>
+      <Part n={1} title="Your to-do" count={todoCount || null} sub={todoCount ? 'Start at the top. Each one is a tap or two.' : pending || unread ? undefined : CV_D.room?.blank ? 'Your to-do list starts once your numbers are in.' : 'Nothing needs you right now.'}>
         {pending || (taskList.loading && !lead) ? (
           <Waiting what="your to-do" lines={2} />
         ) : unread && !lead ? (

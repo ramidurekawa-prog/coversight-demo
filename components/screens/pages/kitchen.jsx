@@ -174,7 +174,7 @@ function TrialCard({ p, trials, setTrials, preview = false }) {
         {preview ? <Button variant="secondary" icon="Lock" disabled>Try it this weekend</Button> : <Button icon="Play" onClick={start} disabled={busy || !!hold}>{busy ? 'Starting…' : 'Try it this weekend'}</Button>}
         <span className={s.small}>Measured on {plural(TRIAL_NIGHTS, 'matching night')}. No dollar claimed.</span>
       </div>
-      <TaskFailed t={adding} what="the trial’s steps to Today" />
+      <TaskFailed t={adding} what="the trial’s steps to Today" onRetry={start} />
     </section>
   );
 }

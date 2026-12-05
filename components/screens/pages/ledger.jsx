@@ -85,7 +85,7 @@ function LedgerReal() {
     sub="Measured once, over 28 days. Everything after that is bookkeeping on that one measurement: the day is the week spread out, the month is its days added up." />;
   // A ledger that hasn't loaded is not a $0 ledger: say which it is before drawing any total.
   if (tests.loading && !tests.ready) return <div className="cv-page wide">{head}<Waiting what="the verified tests behind the ledger" lines={4} /></div>;
-  if (tests.failed && !eng.windows) return <div className="cv-page wide">{head}<Failed what="the verified tests behind the ledger" error={tests.error} kept="No total is shown until they load, so a missing answer never reads as $0." onRetry={tests.retry} /></div>;
+  if (tests.failed && !tests.at) return <div className="cv-page wide">{head}<Failed what="the verified tests behind the ledger" error={tests.error} kept="No total is shown until they load, so a missing answer never reads as $0." onRetry={tests.retry} /></div>;
   return (
     <div className="cv-page wide">
       {tests.failed && <Failed what="the latest tests" error={tests.error} kept="The totals below are from the last good load." onRetry={tests.retry} />}
