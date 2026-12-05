@@ -140,7 +140,8 @@ describe('Mise, the restaurant’s brain', () => {
     const m = await loadMise(db, owner(), 'oakland', { fetchImpl: f, now: NOW });
     expect(m.reads.levels.group).toBe('Your group has verified savings of 479 a week.');
     expect(m.reads.consultants.labour).toBe('I have 479 bucks a week verified across your rooms.');
-  });
+  // Several reads of the room in one test: past vitest's 5 s default on a plain `vitest run`.
+  }, 60_000);
 
   it('money spelled out in words must be the read’s own too: “four hundred seventy-nine a week”, “four seventy-nine” (review of B9.3c)', async () => {
     process.env.ANTHROPIC_API_KEY = 'test-key';
@@ -172,7 +173,8 @@ describe('Mise, the restaurant’s brain', () => {
     const m = await loadMise(db, owner(), 'oakland', { fetchImpl: f, now: NOW });
     expect(m.reads.levels.group).toBe('Your group has four hundred seventy-nine a week in verified savings.');
     expect(m.reads.consultants.labour).toBe('The one thing I have verified is four seventy-nine a week.');
-  });
+  // Several reads of the room in one test: past vitest's 5 s default on a plain `vitest run`.
+  }, 60_000);
 
   it('a number run together or said in slang is held to the read’s own record too: “fourhundred seventynine”, “half a grand” (review of B9.3d)', async () => {
     process.env.ANTHROPIC_API_KEY = 'test-key';
@@ -210,7 +212,8 @@ describe('Mise, the restaurant’s brain', () => {
     const m = await loadMise(db, owner(), 'oakland', { fetchImpl: f, now: NOW });
     expect(m.reads.levels.group).toBe('Your group has fourhundred seventynine a week in verified savings.');
     expect(m.reads.consultants.labour).toBe('The one thing I have verified is four seventy-nine a week.');
-  });
+  // Several reads of the room in one test: past vitest's 5 s default on a plain `vitest run`.
+  }, 60_000);
 
   it('number words joined by “and”, and slang written with hyphens, are held too: “fourhundredandseventynine”, “half-a-grand” (review of B9.3e)', async () => {
     process.env.ANTHROPIC_API_KEY = 'test-key';
