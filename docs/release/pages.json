@@ -2032,6 +2032,7 @@
         "client": [
           "lib/data/dense.js",
           "lib/data/forecast/index.js",
+          "lib/data/forecast/issued.js",
           "lib/data/page/labour.js",
           "lib/data/page/week.js",
           "lib/data/readers.js"
@@ -4075,6 +4076,13 @@
           ]
         },
         {
+          "route": "/api/forecast",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/how.jsx"
+          ]
+        },
+        {
           "route": "/api/network",
           "method": "GET",
           "via": [
@@ -4140,6 +4148,7 @@
           "lib/ai/casebook.js",
           "lib/ai/network.js",
           "lib/ai/training.js",
+          "lib/data/forecast/issued.js",
           "lib/data/switchback.js"
         ],
         "server": [
@@ -4147,6 +4156,8 @@
           "server/auth.ts",
           "server/brain.ts",
           "server/db/client.ts",
+          "server/forecast-issued.ts",
+          "server/forecast.ts",
           "server/http.ts",
           "server/network-view.ts",
           "server/notify.ts",

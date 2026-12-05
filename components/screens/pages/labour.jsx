@@ -8,6 +8,8 @@ import { tonightPlan } from '../week';
 import { weeklySeries } from '../../../lib/data/readers';
 import { HOURLY_WEEKS } from '../../../lib/data/dense';
 import { covercastRoom, shiftPulseDay } from '../../../lib/data/forecast/index.js';
+import { ISSUED_SAMPLE } from '../../../lib/data/forecast/issued.js';
+import { LiveRecord } from '../issued';
 import { Failed, Waiting, fetchJson, useLoad } from '../states';
 import {
   checkCrew, lunchPace, checkEntry, costByRole, DAYS, dayName, dayOfTitle, deptSplit, entryTotals, followUps, forecastWeek, gapGrid, groupShare, kitchenLoad, lineCheck, listOf, loadGridFromPlans, loadGridFromServices,
@@ -434,13 +436,15 @@ function Empty({ title, text, cta, on }) {
  */
 function useForecast(room, roomId, useServer, own) {
   // Signed in: the server's forecast, with its loading and failure kept apart from "not enough history".
-  const srv = useLoad(useServer ? () => fetchJson(`/api/forecast?room=${encodeURIComponent(roomId)}&days=14`).then((b) => (b?.forecast?.ready ? b.forecast : null)) : null, [roomId, useServer]);
+  // `issued` is Covercast's live record (forecasts kept each night and scored), kept with the forecast it came with.
+  const srv = useLoad(useServer ? () => fetchJson(`/api/forecast?room=${encodeURIComponent(roomId)}&days=14`).then((b) => ({ cast: b?.forecast?.ready ? b.forecast : null, issued: b?.issued ?? null })) : null, [roomId, useServer]);
   const local = React.useMemo(() => {
     if (useServer || own) return null;
     try { const f = covercastRoom(room); return f.ready ? f : null; } catch { return null; }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roomId, useServer, own]);
-  return useServer ? { cast: srv.data ?? null, loading: srv.loading, failed: srv.failed, error: srv.error, retry: srv.retry } : { cast: local, loading: false, failed: false, error: null, retry: srv.retry };
+  // With no server there is nobody to keep an issue: the sample's sentence, as the route gives it for a sample group.
+  return useServer ? { cast: srv.data?.cast ?? null, issued: srv.data?.issued ?? null, loading: srv.loading, failed: srv.failed, error: srv.error, retry: srv.retry } : { cast: local, issued: ISSUED_SAMPLE, loading: false, failed: false, error: null, retry: srv.retry };
 }
 
 /* A room on its own data (Toast, or typed on the Data page) reads its own hours; only the sample reads the sample's. */
@@ -773,6 +777,7 @@ function CvLabour() {
         <div>
           <span className={s.sumStrong}>{ahead.short ? `Repeating this schedule leaves ${hrs(ahead.short)} short next week${ahead.worst ? `, most on ${dayName(ahead.worst.day)}` : ''}.` : ahead.spare ? `No hour is forecast short next week. ${hrs(ahead.spare)} look spare.` : 'This schedule matches next week’s forecast.'}</span>
           <span className={s.sumSub}>Counts the hours your schedule covers ({ahead.days.find((x) => x.svc)?.svc.replace(/^\w+ /, '')}). Servers are sized a little above the forecast so most hours are covered.{miss ? ` Day-ahead forecasts missed by ${miss.wape.toFixed(1)}% on average over the last ${miss.n} days.` : ''}</span>
+          <LiveRecord issued={castLoad.issued} className={s.sumSub} />
         </div>
         <button type="button" className={s.textLink} onClick={() => cv.go('service')}>Tonight on Service<Icon name="ChevronRight" size={15} /></button>
       </div>

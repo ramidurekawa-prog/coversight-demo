@@ -91,3 +91,32 @@ describe('the live record, beside the backtest', () => {
     }
   });
 });
+
+describe('where accuracy is drawn, the live record is on the page', () => {
+  it('How We Work, signed in: waits for the live record by name; with no server it says the sample’s sentence', async () => {
+    const { hang, loadApp, words } = await import('./helpers/page-render.jsx');
+    const { ISSUED_SAY } = await import('../lib/data/forecast/issued.js');
+    let app = await loadApp({ role: 'owner', sample: false, routes: { '/api/forecast': hang } });
+    expect(words(app.render('how'))).toMatch(/Loading Covercast’s live record/);
+    app = await loadApp({ role: null });
+    const w = words(app.render('how'));
+    expect(w).toContain(`Live record. ${ISSUED_SAY.sample}`);
+    expect(w).not.toMatch(/Loading Covercast’s live record/);
+  });
+
+  it('Labor keeps the route’s live record with the forecast it came with, and How We Work reads the same route', async () => {
+    const { readFileSync } = await import('node:fs');
+    const labour = readFileSync(new URL('../components/screens/pages/labour.jsx', import.meta.url), 'utf8');
+    const how = readFileSync(new URL('../components/screens/pages/how.jsx', import.meta.url), 'utf8');
+    // Labor's card is drawn after the first paint (its view is chosen in the browser), so its wiring is read
+    // from the file here and looked at in a browser: the backtest line is as it was, the live record is beside it.
+    expect(labour).toMatch(/Day-ahead forecasts missed by \$\{miss\.wape\.toFixed\(1\)\}% on average over the last \$\{miss\.n\} days\./);
+    expect(labour).toMatch(/<LiveRecord issued=\{castLoad\.issued\}/);
+    expect(labour).toMatch(/issued: ISSUED_SAMPLE/);
+    for (const src of [labour, how]) {
+      expect(src).toMatch(/<LiveRecord /);
+      expect(src).toMatch(/\/api\/forecast\?room=/);
+      expect(src).toMatch(/\.issued\b/);
+    }
+  });
+});

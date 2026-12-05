@@ -3,11 +3,13 @@
 import * as React from 'react';
 import { Icon } from '../../kit';
 import { useEngine, useSaved } from '../../engine';
-import { ListState, SaveState, Waiting, useList } from '../states';
+import { Failed, ListState, SaveState, Waiting, fetchJson, useList, useLoad } from '../states';
 import { Button } from '../../kit';
 import { CV_CLAIM, CV_D, CV_GROUP, CV_NOW, CV_ROOM, Claim, PageHead } from '../core';
 import { CONSULTANTS } from '../../../lib/ai/casebook';
 import { backtestRecord } from '../covercast';
+import { LiveRecord } from '../issued';
+import { ISSUED_SAMPLE } from '../../../lib/data/forecast/issued.js';
 import { CV_PAGES } from '../../../lib/pages';
 import { forgetNetwork, roomBook, useNetwork } from '../../mise';
 import { networkSay } from '../../../lib/ai/network';
@@ -164,6 +166,9 @@ function CvHow() {
     const t = setTimeout(() => setCc(backtestRecord(CV_D.room)), 50);
     return () => clearTimeout(t);
   }, [eng.version, eng.room]);
+  // Covercast's live record: forecasts kept each night and scored (GET /api/forecast `issued`). With no server, the sample's sentence.
+  const served = eng.mode === 'server';
+  const live = useLoad(served ? () => fetchJson(`/api/forecast?room=${encodeURIComponent(CV_D.id)}&days=14`).then((b) => b?.issued ?? null) : null, [CV_D.id, served]);
   const pct = (x) => `${x.toFixed(1)}%`;
   return (
     <div className="cv-page wide">
@@ -237,6 +242,10 @@ function CvHow() {
             <p className={s.small}>Average miss, as a share of covers. Lower is better. “Usual night” is the average of the last 8 of the same weekday, the way most restaurants plan.{cc.inside != null ? ` The actual count landed inside Covercast’s likely range on ${pct(cc.inside)} of those days.` : ''} Past accuracy is not a guarantee of future accuracy.</p>
           </div>
         ) : <p className={s.small}>Covercast shows its accuracy on your own data on the Service page once it has enough days of sales.</p>}
+        {!served ? <LiveRecord issued={ISSUED_SAMPLE} className={s.small} detail />
+          : live.loading ? <p className={s.small}><Waiting what="Covercast’s live record" inline /></p>
+            : live.failed ? <Failed what="Covercast’s live record" error={live.error} kept="The rest of this page is unaffected." onRetry={live.retry} />
+              : <LiveRecord issued={live.data} className={s.small} detail />}
       </section>
 
       <div className={s.two}>
