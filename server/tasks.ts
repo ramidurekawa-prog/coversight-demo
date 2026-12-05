@@ -13,6 +13,7 @@ import { kitchenPage } from '../lib/data/page/kitchen.js';
 import { staffPage } from '../lib/data/page/staff.js';
 import { tablesModel, tablesMove } from '../lib/data/page/throughput.js';
 import { findingBehind, findingTaskIds } from '../lib/data/page/week.js';
+import { lockMeetingActions } from './action-lock';
 import { DEFAULT_TZ, localDay, todayCards } from '../lib/data/page/today.js';
 import { shiftCheck, staffingOutcome } from '../lib/data/page/staffing.js';
 import type { Db } from './db/client';
@@ -426,6 +427,10 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
     const t = tx as unknown as Db;
     // Keyed on the finding, not on the id it came under: the plan's `agent:<id>` and Lever Check's `lever:<id>` at
     // the same moment take turns here, and the second is handed the first one's task.
+    // A finding's task starts from its meeting action (ownerDueAtStart below). Taking the room's meeting-actions lock
+    // first means a writer of that action either finished before this reads it, or runs tasksFollow after this task is
+    // committed and so finds it: the two never end out of step (lock order: server/action-lock.ts).
+    if (finding) await lockMeetingActions(t, v.orgId, roomId);
     await t.execute(sql`select pg_advisory_xact_lock(hashtext(${`task:${v.orgId}:${roomId}:${finding ? `finding:${finding}` : approvalId}`}))`);
     const dup = await live(t);
     if (dup) return { row: handable(dup), fresh: false };

@@ -356,7 +356,7 @@ describe('a finding’s task follows its action under every id that work can car
     // As migration 0024 leaves every task already there, and as code from before it writes one: no finding stored.
     await db.update(tasks).set({ findingId: null }).where(eq(tasks.id, family.id));
     // A void-rule task from before it never had an owner or a date (the code before B4.1b gave it none).
-    const [old] = await db.insert(tasks).values({ orgId, roomId: 'oakland', approvalId: 'void-reason', title: 'Require a reason code', system: 'Toast', steps: [], expect: {}, status: 'verified' }).returning();
+    const [old] = await db.insert(tasks).values({ orgId, roomId: 'oakland', approvalId: 'void-reason', title: 'Require a reason code', system: 'Toast', steps: [], expect: {}, status: 'open' }).returning();
     await updateAction(db, owner(), { id: a.id, version: 1, patch: { owner: 'Devon', due: '2026-11-20' } }, MEETING);
     const now = await taskOf(family.id);
     expect([now.findingId, now.ownerId, now.dueOn, now.version]).toEqual([null, 'u3', '2026-11-20', 2]);

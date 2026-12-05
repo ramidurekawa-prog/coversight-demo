@@ -133,6 +133,31 @@ describe.skipIf(!url)('real PostgreSQL, many connections at once', () => {
     }
   }, 60_000);
 
+  it('a finding’s task made at the same moment its meeting action changes ends with the action’s owner and date (review of B4.1d)', async () => {
+    const solo = `solo-${randomUUID()}`;
+    const name = `Solo ${solo.slice(5, 13)}`;
+    await db.insert(users).values({ id: solo, name, email: `${solo}@example.com` });
+    await db.insert(memberships).values({ orgId, userId: solo, role: 'gm', rooms: ['oakland'] });
+    // How long making the task takes alone, so the change can be aimed at every point of it.
+    const t0 = performance.now();
+    await createTask(db, who(people[0]!), { roomId: 'oakland', approvalId: 'agent:vendor', title: 'x', system: 'x', diff: [] });
+    const took = performance.now() - t0;
+    for (let i = 0; i < 40; i++) {
+      await db.delete(tasks).where(eq(tasks.orgId, orgId));
+      await db.delete(meetingActions).where(eq(meetingActions.orgId, orgId));
+      const [a] = await db.insert(meetingActions).values({ orgId, roomId: 'oakland', sourceKey: 'finding:vendor', findingId: 'vendor', title: 'Call the vendor', owner: '', due: '2026-11-13' }).returning();
+      const res = await Promise.allSettled([
+        createTask(db, who(people[0]!), { roomId: 'oakland', approvalId: 'agent:vendor', title: 'x', system: 'x', diff: [] }),
+        // Started a little later each round, so the change lands at every point of the task's own transaction.
+        new Promise((r) => setTimeout(r, (took * 1.2 * i) / 40)).then(() => updateAction(db, who(people[1]!), { id: a!.id, version: 1, patch: { owner: name, due: '2026-11-20' } })),
+      ]);
+      expect(res.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
+      const [row] = await db.select().from(tasks).where(and(eq(tasks.orgId, orgId), eq(tasks.approvalId, 'agent:vendor')));
+      // Whichever went first, the task reads what the action says now.
+      expect([row!.ownerId, row!.dueOn], `round ${i}`).toEqual([solo, '2026-11-20']);
+    }
+  });
+
   it('a new owner on a meeting action and Done on its task at the same moment: no deadlock, every change is one version and one line, and the task ends with the owner', async () => {
     const solo = `solo-${randomUUID()}`;
     await db.insert(users).values({ id: solo, name: `Solo ${solo.slice(5, 13)}`, email: `${solo}@example.com` });
