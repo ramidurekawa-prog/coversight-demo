@@ -11,6 +11,9 @@ import { analyze, attention, checkRows, cleanOpts, commitSummary, currentIds, ex
 import { applyInputs } from '../lib/data/apply.js';
 import { mapColumns } from '../lib/data/ingest.js';
 import { deriveRoom } from '../lib/data/model.js';
+import { safeCell } from '../lib/data/csv.js';
+import { toCsv } from '../lib/data/page/service.js';
+import { readFileSync } from 'node:fs';
 import { SEED } from '../lib/data/seed.js';
 import { freshDb } from './helpers/db';
 
@@ -106,6 +109,20 @@ describe('shared rules', () => {
     expect(out.split('\n')[1]).toBe(`"'=HYPERLINK(""x"")",-12.5,'@SUM(A1)`);
   });
 
+  it('every CSV the app hands out uses the one safe cell (B3.6)', () => {
+    const bad = '=HYPERLINK("x")';
+    const safe = `"'=HYPERLINK(""x"")"`;
+    expect(safeCell(bad)).toBe(safe);
+    expect([safeCell('-12.5'), safeCell(-3), safeCell('+1+1'), safeCell('\tx'), safeCell(null), safeCell(-1e-7), safeCell(NaN)]).toEqual(['-12.5', '-3', "'+1+1", "'\tx", '', '-1e-7', '']);
+    expect(toCsv([{ note: bad }])).toBe(`note\n${safe}`);
+    // No page or service writes its own cell rule: each one imports this one.
+    for (const f of ['lib/data/page/trends.js', 'lib/data/page/service.js', 'lib/data/page/inputs.js', 'lib/data/periods.js', 'server/security.ts']) {
+      const src = readFileSync(f, 'utf8');
+      expect(src, f).toContain('safeCell');
+      expect(src, f).not.toMatch(/replace\(\/"\/g, '""'\)/);
+    }
+  });
+
   it('preview and commit summary come from the same computation', () => {
     const rows = [salmonCost(9)];
     const a = analyze({ base: S, inputs: {}, roomId: 'oakland', kind: 'recipes', rows });
@@ -162,6 +179,19 @@ describe('daily sales and labor', () => {
     expect(odd.issues.some((i: { msg: string }) => /above sales/.test(i.msg))).toBe(true);
   });
 
+  // Release record B3.4: food cost is an optional figure of the day. Fails if the
+  // column goes, if a blank becomes a zero, or if a typed zero stops being a zero.
+  it('takes an optional food cost for the day, and a blank stays unknown', () => {
+    const got = checkRows('days', [{ date: '2026-10-20', sales: '5,000', food_cost: '1,450.50' }, { date: '2026-10-21', sales: '5,000', food_cost: '' }, { date: '2026-10-22', sales: '5,000', food_cost: '0' }, { date: '2026-10-23', sales: '5,000' }], S.rooms.oakland, undefined, { now: NOW });
+    expect(got.ok).toBe(true);
+    expect(got.rows.map((r: { food_cost: number | null }) => r.food_cost)).toEqual([1450.5, null, 0, null]);
+    expect(got.issues.filter((i: { col: string | null }) => i.col === 'food_cost')).toEqual([]);
+    const high = checkRows('days', [{ date: '2026-10-20', sales: 5000, food_cost: 5001 }], S.rooms.oakland, undefined, { now: NOW });
+    expect(high.ok).toBe(true);
+    expect(high.issues.filter((i: { col: string | null }) => i.col === 'food_cost')).toMatchObject([{ level: 'warn', msg: 'Food cost is above sales for the day' }]);
+    expect(checkRows('days', [{ date: '2026-10-20', sales: 5000, food_cost: -1 }], S.rooms.oakland, undefined, { now: NOW }).error).toMatch(/Food cost can't be negative/);
+  });
+
   it('a day entered again replaces that day; other days stay', () => {
     const m = mergeRows('days', [day('2026-10-20', 100), day('2026-10-21', 200)], [day('2026-10-21', 250), day('2026-10-22', 300)]);
     expect(m.rows).toEqual([day('2026-10-20', 100), day('2026-10-21', 250), day('2026-10-22', 300)]);
@@ -206,7 +236,7 @@ describe('daily sales and labor', () => {
   it('saving on the server adds days to the ones already there', async () => {
     await commitChecked(db, owner(), { roomId: 'oakland', kind: 'days', rows: [{ date: '2026-10-20', sales: 5000 }] });
     await commitChecked(db, owner(), { roomId: 'oakland', kind: 'days', rows: [{ date: '2026-10-21', sales: 6000 }, { date: '2026-10-20', sales: 5100 }] });
-    expect((await loadInputs(db, orgId)).inputs.oakland!.days!.rows).toEqual([{ date: '2026-10-20', sales: 5100, covers: null, labor_cost: null, labor_hours: null }, { date: '2026-10-21', sales: 6000, covers: null, labor_cost: null, labor_hours: null }]);
+    expect((await loadInputs(db, orgId)).inputs.oakland!.days!.rows).toEqual([{ date: '2026-10-20', sales: 5100, covers: null, labor_cost: null, labor_hours: null, food_cost: null }, { date: '2026-10-21', sales: 6000, covers: null, labor_cost: null, labor_hours: null, food_cost: null }]);
     await commitChecked(db, owner(), { roomId: 'oakland', kind: 'days', rows: [{ date: '2026-10-22', sales: 7000 }], opts: { replace: true }, confirm: true });
     expect((await loadInputs(db, orgId)).inputs.oakland!.days!.n).toBe(1);
   });

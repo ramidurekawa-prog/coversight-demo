@@ -9,15 +9,17 @@
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 
 import { deriveRoom } from '../../lib/data/model.js';
-import { awaitingData, buildCommit, PLAN_KEY, planState, REVIEW_KEY, setItemStatus, weekDigest, weekView } from '../../lib/data/page/week.js';
+import { awaitingData, buildCommit, PLAN_KEY, PLAN_MAX, planState, REVIEW_KEY, setItemStatus, weekDigest, weekView } from '../../lib/data/page/week.js';
 import type { Db } from '../db/client';
 import { actions, auditLog, orgs, users } from '../db/schema';
-import { loadActions } from '../actions';
+import { changeAction, writeAction } from '../action-lock';
+import { loadActions, seenSaved } from '../actions';
 import { loadDataset } from '../dataset';
 import { notify } from '../notify';
 import { InputError } from '../org';
 import { listWindows } from '../proof';
 import { listTasks } from '../tasks';
+import { meetingReader, OWNER_SAYS, type MeetingReader } from './meeting';
 import { AuthError, type Viewer } from '../session';
 
 type Review = { week: string; at: string; note: string | null; by: string | null };
@@ -25,12 +27,13 @@ type Plan = { week: string; committedAt: string; revision: number; items: Return
 type V = Pick<Viewer, 'orgId' | 'rooms'> & Partial<Pick<Viewer, 'userId' | 'role'>>;
 
 /** Who marked each week reviewed: the person whose save first carried that week's current stamp. */
-export async function reviewsFor(db: Db, orgId: string, roomId: string): Promise<Review[]> {
+export async function reviewsFor(db: Db, orgId: string, roomId: string, role: string | null = null): Promise<Review[]> {
   const rows = await db.select({ value: actions.value, at: actions.at, name: users.name, anonymous: users.isAnonymous })
     .from(actions).leftJoin(users, eq(users.id, actions.userId))
     .where(and(eq(actions.orgId, orgId), eq(actions.roomId, roomId), eq(actions.key, REVIEW_KEY)))
     .orderBy(asc(actions.at), asc(actions.id));
-  const current = (rows.at(-1)?.value ?? {}) as Record<string, { at: string; note?: string }>;
+  // A review's note is typed by hand: as the reader's role is given it (server/actions.ts seenSaved), the same as on /api/state.
+  const current = ((await seenSaved(db, orgId, role, roomId, REVIEW_KEY, rows.at(-1)?.value ?? {})) ?? {}) as Record<string, { at: string; note?: string }>;
   return Object.entries(current).map(([week, r]) => {
     const first = rows.find((x) => (x.value as Record<string, { at?: string }> | null)?.[week]?.at === r.at);
     return { week, at: r.at, note: r.note ?? null, by: first ? (first.anonymous ? 'A guest' : first.name || null) : null };
@@ -56,11 +59,11 @@ export async function loadWeekPlan(db: Db, orgId: string, roomId: string) {
 async function roomContext(db: Db, v: V, roomId: unknown, now: Date) {
   if (typeof roomId !== 'string' || !roomId) throw new InputError('room is required');
   if (v.rooms && !v.rooms.includes(roomId)) throw new AuthError(403, 'That room is not one of yours.');
-  const loaded = await loadDataset(db, v.orgId, v.rooms);
+  const loaded = await loadDataset(db, v.orgId, v.rooms, v.role);
   if (!loaded?.ds.rooms[roomId]) throw new InputError(`no room '${roomId}' in this group`);
   const sample = !!loaded.org.sample;
   const windows = sample ? null : await withOwners(db, await listWindows(db, v.orgId, v.rooms, now));
-  const tasks = (await listTasks(db, v.orgId, [roomId])).map((t) => ({ ...t, createdAt: t.createdAt.toISOString() }));
+  const tasks = (await listTasks(db, v.orgId, [roomId], v.role ?? null)).map((t) => ({ ...t, createdAt: t.createdAt.toISOString() }));
   const acts = (await loadActions(db, v.orgId, [roomId]))[roomId] ?? {};
   const d = deriveRoom(loaded.ds, roomId);
   const view = weekView(d, {
@@ -71,7 +74,31 @@ async function roomContext(db: Db, v: V, roomId: unknown, now: Date) {
     tasks,
     now,
   });
-  return { view, tasks, sample };
+  return { view, tasks, sample, d };
+}
+
+/* ------------------------------------------------------------------ the committed plan, per reader
+ * The plan is stored once, as whoever committed it was given the room. A role without 'staff.names' (floor manager,
+ * accountant) reads it shaped, on This Week and in the reply to a commit or a status change (founder, 2026-12-03):
+ *  - an item is held back when its finding is one the room as stored builds and the role's reduced room does not
+ *    (the overtime move for one person's week, with its dollars), or when its title names anyone the group names;
+ *  - an owner the group names reads "A team member" (the weekly meeting's rule for an action's owner);
+ *  - a history line is the save's summary, which carries titles and owners: one that names someone, or that is
+ *    about a held item, is said in plain words ("commit r2", "status changed").
+ * A save by such a role keeps the held items (commitWeekPlan) and cannot move one along (updateWeekPlanItem); an
+ * owner sent back as "A team member" keeps the name it stands for (a status change never touches an owner).
+ */
+type Item = Plan['items'][number];
+type Stored = Awaited<ReturnType<typeof loadWeekPlan>>;
+const heldItem = (i: Item, r: MeetingReader) => r.one(i.id) || r.says([i.title]);
+const reader = (db: Db, v: V, roomId: string, plan: Plan | null, d: unknown) => (v.role ? meetingReader(db, { orgId: v.orgId, role: v.role }, roomId, (plan?.items ?? []).map((i) => i.id), { seen: d }) : Promise.resolve(null));
+
+function seenPlan(stored: Stored, r: MeetingReader | null): Stored {
+  if (!r) return stored;
+  const held = (stored.plan?.items ?? []).filter((i) => heldItem(i, r));
+  const plan = stored.plan && { ...stored.plan, items: stored.plan.items.filter((i) => !held.includes(i)).map((i) => (r.says([i.owner]) ? { ...i, owner: OWNER_SAYS } : i)) };
+  const history = stored.history.map((h) => (r.says([h.summary]) || held.some((i) => h.summary.includes(i.title)) ? { ...h, summary: /^commit r\d+/.exec(h.summary)?.[0] ?? 'status changed' } : h));
+  return { ...stored, plan, history };
 }
 
 /** Who started each window, for "responsible manager" on tests in flight. */
@@ -83,46 +110,70 @@ async function withOwners<T extends { userId: string | null }>(db: Db, ws: T[]) 
 
 /** The week for one room, scoped to the viewer. */
 export async function weekSummary(db: Db, v: V, roomId: unknown, now = new Date()) {
-  const { view, tasks } = await roomContext(db, v, roomId, now);
-  const stored = await loadWeekPlan(db, v.orgId, roomId as string);
+  const { view, tasks, d } = await roomContext(db, v, roomId, now);
+  const full = await loadWeekPlan(db, v.orgId, roomId as string);
+  const stored = seenPlan(full, await reader(db, v, roomId as string, full.plan, d));
   return {
     view: toJson(view),
     digest: weekDigest(view),
-    reviews: await reviewsFor(db, v.orgId, roomId as string),
+    reviews: await reviewsFor(db, v.orgId, roomId as string, v.role ?? null),
     plan: { ...planState(view, stored.plan, tasks), committedBy: stored.committedBy, history: stored.history },
   };
 }
 
-/** Commit (or re-commit, after reviewing revisions) this week's plan. */
-export async function commitWeekPlan(db: Db, v: V & { userId: string }, body: { roomId?: unknown; week?: unknown; items?: unknown }, now = new Date()) {
-  const { view, tasks } = await roomContext(db, v, body.roomId, now);
-  let items;
-  try { items = buildCommit(view, body); } catch (err) { throw new InputError((err as Error).message); }
-  const prev = (await loadWeekPlan(db, v.orgId, body.roomId as string)).plan;
-  const plan: Plan = { week: view.period!.start, committedAt: now.toISOString(), revision: prev && prev.week === view.period!.start ? prev.revision + 1 : 1, items };
-  await save(db, v, body.roomId as string, plan, `commit r${plan.revision}: ${items.map((i) => `${i.title} (${i.owner}, due ${i.due})`).join('; ')}`.slice(0, 400));
-  return weekSummaryFrom(db, v, body.roomId as string, view, tasks);
+/**
+ * Commit (or re-commit, after reviewing revisions) this week's plan.
+ * The stored plan is read, changed and written as one step under the key's lock (server/action-lock.ts), so a
+ * commit or a move made in the same moment by someone else is in the plan this one builds on. The week itself
+ * (roomContext) is worked out before the lock is taken: it reads no part of the plan.
+ */
+export async function commitWeekPlan(outer: Db, v: V & { userId: string }, body: { roomId?: unknown; week?: unknown; items?: unknown }, now = new Date()) {
+  const { view, tasks, d } = await roomContext(outer, v, body.roomId, now);
+  let sent: ReturnType<typeof buildCommit>;
+  try { sent = buildCommit(view, body); } catch (err) { throw new InputError((err as Error).message); }
+  await changeAction(outer, v.orgId, body.roomId as string, PLAN_KEY, async (db) => {
+    let items = sent;
+    const prev = (await loadWeekPlan(db, v.orgId, body.roomId as string)).plan;
+    const same = prev && prev.week === view.period!.start ? prev : null;
+    // A commit replaces the plan. The items held back from the person committing are not theirs to replace: they stay, first.
+    const r = await reader(db, v, body.roomId as string, same, d);
+    const kept = r && same ? same.items.filter((i) => heldItem(i, r)) : [];
+    // An owner the group names was handed to this person as "A team member", and the page sends every item back with
+    // the owner it was given. That stand-in is not a new owner: the stored one stands. Any other owner is their own choice.
+    if (r && same) items = items.map((i) => { const was = same.items.find((x) => x.id === i.id); return i.owner === OWNER_SAYS && was && was.owner !== OWNER_SAYS && r.says([was.owner]) ? { ...i, owner: was.owner } : i; });
+    if (kept.length + items.length > PLAN_MAX) throw new InputError(`This week’s plan already holds ${kept.length === 1 ? 'an action' : `${kept.length} actions`} your role is not shown, so there is room for ${PLAN_MAX - kept.length} more.`);
+    const plan: Plan = { week: view.period!.start, committedAt: now.toISOString(), revision: same ? same.revision + 1 : 1, items: [...kept, ...items.filter((i) => !kept.some((k) => k.id === i.id))] };
+    await save(db, v, body.roomId as string, plan, `commit r${plan.revision}: ${items.map((i) => `${i.title} (${i.owner}, due ${i.due})`).join('; ')}`.slice(0, 400));
+  });
+  return weekSummaryFrom(outer, v, body.roomId as string, view, tasks, d);
 }
 
-/** Move one committed action along: planned, doing, done, dropped. */
-export async function updateWeekPlanItem(db: Db, v: V & { userId: string }, body: { roomId?: unknown; week?: unknown; id?: unknown; status?: unknown }, now = new Date()) {
-  const { view, tasks } = await roomContext(db, v, body.roomId, now);
-  const prev = (await loadWeekPlan(db, v.orgId, body.roomId as string)).plan;
-  if (!prev || prev.week !== body.week) throw new InputError('There is no committed plan for that week.');
-  let next;
-  try { next = setItemStatus(prev, String(body.id ?? ''), String(body.status ?? '')); } catch (err) { throw new InputError((err as Error).message); }
-  const item = next.items.find((i: { id: string; title: string; status: string }) => i.id === body.id)!;
-  await save(db, v, body.roomId as string, next, `status: ${item.title} → ${item.status}`);
-  return weekSummaryFrom(db, v, body.roomId as string, view, tasks);
+/** Move one committed action along: planned, doing, done, dropped. One step under the key's lock, as a commit is. */
+export async function updateWeekPlanItem(outer: Db, v: V & { userId: string }, body: { roomId?: unknown; week?: unknown; id?: unknown; status?: unknown }, now = new Date()) {
+  const { view, tasks, d } = await roomContext(outer, v, body.roomId, now);
+  await changeAction(outer, v.orgId, body.roomId as string, PLAN_KEY, async (db) => {
+    const prev = (await loadWeekPlan(db, v.orgId, body.roomId as string)).plan;
+    if (!prev || prev.week !== body.week) throw new InputError('There is no committed plan for that week.');
+    // An item held back from the person is not in the plan they read, so it is not theirs to move along.
+    const r = await reader(db, v, body.roomId as string, prev, d);
+    if (r && prev.items.some((i) => i.id === body.id && heldItem(i, r))) throw new InputError('That action isn’t in the plan.');
+    let next;
+    try { next = setItemStatus(prev, String(body.id ?? ''), String(body.status ?? '')); } catch (err) { throw new InputError((err as Error).message); }
+    const item = next.items.find((i: { id: string; title: string; status: string }) => i.id === body.id)!;
+    await save(db, v, body.roomId as string, next, `status: ${item.title} → ${item.status}`);
+  });
+  return weekSummaryFrom(outer, v, body.roomId as string, view, tasks, d);
 }
 
+/** Only called under the key's lock (changeAction). */
 async function save(db: Db, v: V & { userId: string }, roomId: string, plan: Plan, summary: string) {
-  await db.insert(actions).values({ orgId: v.orgId, roomId, key: PLAN_KEY, value: plan, summary, userId: v.userId });
+  await writeAction(db, { orgId: v.orgId, roomId, key: PLAN_KEY, value: plan, summary, userId: v.userId });
   await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: `action.${PLAN_KEY}`, detail: { roomId, summary } });
 }
 
-async function weekSummaryFrom(db: Db, v: V, roomId: string, view: ReturnType<typeof weekView>, tasks: unknown[]) {
-  const stored = await loadWeekPlan(db, v.orgId, roomId);
+async function weekSummaryFrom(db: Db, v: V, roomId: string, view: ReturnType<typeof weekView>, tasks: unknown[], d: unknown) {
+  const full = await loadWeekPlan(db, v.orgId, roomId);
+  const stored = seenPlan(full, await reader(db, v, roomId, full.plan, d));
   return { plan: { ...planState(view, stored.plan, tasks as never[]), committedBy: stored.committedBy, history: stored.history } };
 }
 

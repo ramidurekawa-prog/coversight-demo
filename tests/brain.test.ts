@@ -108,9 +108,11 @@ describe('the brain’s saved keys', () => {
     await expect(saveAction(db, { ...v, role: 'gm', rooms: ['oakland'] }, { key: 'brain.bonus', value })).rejects.toThrow(/owner/);
     await expect(saveAction(db, v, { key: 'brain.bonus', value: { pct: 26, at: AT } })).rejects.toThrow(/invalid brain\.bonus/);
     expect((await saveAction(db, v, { key: 'brain.bonus', value })).value).toEqual(value);
-    // Only who reads the books reads the share back: a GM or a floor manager of the same group never gets it.
-    expect((await loadActions(db, v.orgId, null, v.userId, 'owner'))['']?.['brain.bonus']).toEqual(value);
-    expect((await loadActions(db, v.orgId, null, v.userId, 'accountant'))['']?.['brain.bonus']).toEqual(value);
+    // Who reads the share back: a role that reads the books and is given people's pay (owner, admin).
+    // Changed on purpose (2026-12-04): the accountant read it too. The bonus is one person's pay, the GM's, and the
+    // founder's rule of 2026-12-03 gives no accountant any person's pay (lib/data/gm-bonus.js BONUS_READERS).
+    for (const role of ['owner', 'admin'] as const) expect((await loadActions(db, v.orgId, null, v.userId, role))['']?.['brain.bonus'], role).toEqual(value);
+    expect((await loadActions(db, v.orgId, null, v.userId, 'accountant'))['']?.['brain.bonus']).toBeUndefined();
     for (const role of ['gm', 'floor'] as const) expect((await loadActions(db, v.orgId, ['oakland'], v.userId, role))['']?.['brain.bonus'], role).toBeUndefined();
   });
 
@@ -359,7 +361,12 @@ describe('the brain’s read-only routes', () => {
     await verified(v.orgId, 20_000);
     expect((await verifiedFor(db, v, { now: NOW })).body).toMatchObject({ bonus: null });
     await saveAction(db, v, { key: 'brain.bonus', value: { pct: 10, at: AT } });
-    const out = await verifiedFor(db, { ...v, role: 'accountant' }, { now: NOW });
+    // Changed on purpose (2026-12-04): this read the bonus as the accountant. The accountant gets the same record and no
+    // bonus (one person's pay); the owner and an admin get both.
+    const books = (await verifiedFor(db, { ...v, role: 'accountant' }, { now: NOW })).body as { record: unknown; bonus: unknown };
+    expect(books.bonus).toBeNull();
+    const out = await verifiedFor(db, { ...v, role: 'admin' }, { now: NOW });
+    expect(books.record).toEqual((out.body as { record: unknown }).record);
     const body = out.body as { record: { totals: { weeklyCents: number } }; bonus: { pct: number; basis: string; rooms: { roomId: string; accruedCents: number; bonusCents: number; claim: string }[] } };
     expect(body.record.totals.weeklyCents).toBe(20_000);
     expect(body.bonus).toMatchObject({ pct: 10, period: '2026-10', basis: 'A suggested bonus. You decide and you pay it.' });

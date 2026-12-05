@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { readToastExports } from '../lib/data/toast.js';
 import { TASK_MOVES, taskMove } from '../lib/data/task-state.js';
 import { fixTask } from '../lib/data/page/summary.js';
-import { stepsFor } from '../lib/data/writebacks.js';
+import { stepChanges, stepsFor } from '../lib/data/writebacks.js';
 import type { Db } from '../server/db/client';
 import { actions, auditLog, rooms, tasks, testWindows, users } from '../server/db/schema';
 import { commitInput, createSampleOrg } from '../server/org';
@@ -37,7 +37,225 @@ describe('guided write-back tasks', () => {
       'Save, then Publish so the change reaches the POS',
       'Come back here and tap Done',
     ]);
+    // The lines every checklist of a system carries are told apart from the task's own change lines (the name rule reads only those).
+    for (const system of ['Toast menu', '7shifts', 'Your schedule', 'Nowhere']) expect(stepChanges(stepsFor(system, [['Ribeye', '$42', '$44'], ['Note', '—', 'Done']])), system).toEqual(['Ribeye: change “$42” to “$44”', 'Note: set to “Done”']);
   });
+
+  it('the kitchen trial, the tables hold and Today’s overtime task are rebuilt on the server (B4.3b3)', async () => {
+    const sent = { system: 'Anywhere', title: 'Save $9,999 tonight', diff: [['Tickets', '30 min', '$9,999'], ['Tell the team', '', 'At line-up']] };
+    const made = async (roomId: string, approvalId: string) => createTask(db, owner(), { ...sent, roomId, approvalId });
+    // Each id is the one the page builds from the sample; the task's words are the server's.
+    const k = await made('oakland', 'kitchen:oakland:grill:frisat:19-20');
+    expect([k.system, k.title]).toEqual(['Kitchen display', expect.stringMatching(/^Take load off the grill, Friday and Saturday/)]);
+    const h = await made('oakland', 'throughput:hold:Fri:19-20');
+    expect([h.system, h.title]).toEqual(['The floor', expect.stringMatching(/^Turn tables in \d+ minutes on Friday/)]);
+    const o = await made('oakland', 'today:ot');
+    expect(o.system).toBe('7shifts');
+    expect(o.steps.some((x) => x.includes('Move 4 hours to Luis'))).toBe(true);
+    for (const t of [k, h, o]) {
+      expect(JSON.stringify([t.title, t.steps])).not.toMatch(/9,999|Anywhere/);
+      expect(t.steps).toContain('Tell the team: set to “At line-up”');
+    }
+    // A figure written in other digits, a percent or another currency is dropped too, and at most three notes are kept.
+    await db.delete(tasks).where(eq(tasks.id, h.id));
+    const odd = await createTask(db, owner(), { roomId: 'oakland', approvalId: 'throughput:hold:Fri:19-20', title: 'x', system: 'x', diff: [['Comp', '', '５００ dollars'], ['Refund', '', '٩٩٩٩'], ['Cut', '', 'half%'], ['Pay', '', '€ lots'], ['a', '', 'b'], ['c', '', 'd'], ['e', '', 'f'], ['g', '', 'h']] });
+    expect(JSON.stringify(odd.steps)).not.toMatch(/５００|٩٩٩٩|half%|€|g: set/);
+    expect(odd.steps.filter((x) => /^[ace]: set to/.test(x)).length).toBe(3);
+    // Another room's hours, a made-up id, a card that is not a task and a room with nothing to change are refused.
+    await expect(made('oakland', 'throughput:hold:Fri:19-21')).rejects.toThrow(/no longer what this room/);
+    await expect(made('oakland', 'kitchen:oakland:grill:frisat:17-22')).rejects.toThrow(/no longer what this room/);
+    await expect(made('walnut', 'kitchen:walnut:grill:frisat:19-20')).rejects.toThrow(/no longer what this room/);
+    await expect(made('oakland', 'today:cut')).rejects.toThrow(/no longer what this room/);
+    await expect(made('oakland', 'today:made-up')).rejects.toThrow(/no longer what this room/);
+    expect((await listTasks(db, orgId)).length).toBe(3);
+    // A group on its own data, with nothing entered, has none of the three.
+    await db.insert(users).values({ id: 'u2', name: 'V', email: 'v@x.co' });
+    const own = await createOwnOrg(db, 'u2', { name: 'Harbor', rooms: [{ name: 'Harbor Grill', seats: 60 }] }, { blank: true });
+    const r = (await db.select({ id: rooms.id }).from(rooms).where(eq(rooms.orgId, own.id))).find((x) => x.id !== 'all');
+    const me = { orgId: own.id, userId: 'u2', role: 'owner' as const, rooms: null };
+    for (const approvalId of ['kitchen:x:grill:frisat:19-20', 'throughput:hold:Fri:19-20', 'today:ot']) {
+      await expect(createTask(db, me, { ...sent, roomId: r!.id, approvalId })).rejects.toThrow(/no longer what this room|aren’t connected/);
+    }
+  });
+
+  it('a task about a person is written by the server and hidden from roles that may not see names (B4.3b3)', async () => {
+    const sent = { roomId: 'oakland', system: 'Anywhere', title: 'Fire Kayla and save $9,999', diff: [['Kayla P.', '$0', '$9,999'], ['Tell the team', '', 'At line-up']] };
+    const as = (role: 'owner' | 'admin' | 'regional' | 'gm' | 'floor' | 'accountant') => ({ orgId, userId: 'u1', role, rooms: role === 'owner' || role === 'admin' || role === 'accountant' ? null : ['oakland'] });
+    // The page's own action, a private word, and one person's coaching: the server's words and figures.
+    const talk = await createTask(db, as('gm'), { ...sent, approvalId: 'staff:kayla-p:talk' });
+    expect([talk.system, talk.title]).toEqual(['Coaching', expect.stringMatching(/a private word with Kayla P\./)]);
+    const coach = await createTask(db, as('regional'), { ...sent, approvalId: 'staff:nora-p:desserts' });
+    expect(coach.title).toBe('Coach Nora P. on desserts');
+    expect(coach.steps.some((x) => x.includes('desserts per 100 guests') && x.includes('“9”') && x.includes('“15”'))).toBe(true);
+    for (const t of [talk, coach]) expect(JSON.stringify([t.title, t.steps])).not.toMatch(/9,999|Fire|Anywhere/);
+    // Someone the read does not single out, a habit that is not theirs, another room's person, a made-up id.
+    for (const approvalId of ['staff:nora-p:talk', 'staff:nora-p:wine', 'staff:dani-k:talk', 'staff:nobody:talk', 'staff:team:made-up']) {
+      await expect(createTask(db, as('owner'), { ...sent, approvalId })).rejects.toThrow(/no longer what this room/);
+    }
+    // A floor manager or an accountant cannot make one, see one, or tick one off, even one that already exists.
+    for (const role of ['floor', 'accountant'] as const) {
+      // Changed on purpose (review finding B): an accountant is refused sooner, for having no `room.write`, so the sentence names the floor manager too.
+      const says = role === 'floor' ? /Only an owner, admin, regional manager or GM can plan coaching/ : /Only an owner, admin, regional manager, GM or floor manager can change this/;
+      await expect(createTask(db, as(role), { ...sent, approvalId: 'staff:omar-r:desserts' })).rejects.toThrow(says);
+      await expect(createTask(db, as(role), { ...sent, approvalId: 'staff:kayla-p:talk' })).rejects.toThrow(says);
+      expect((await listTasks(db, orgId, as(role).rooms, role)).length).toBe(0);
+      await expect(updateTask(db, as(role), talk.id, 'done')).rejects.toThrow(/no such task/);
+    }
+    // An unknown role, or none at all, is treated the same way; the system's own read (no role passed) sees them.
+    expect((await listTasks(db, orgId, null, null)).length).toBe(0);
+    expect((await listTasks(db, orgId, null, 'viewer')).length).toBe(0);
+    for (const role of ['owner', 'admin', 'regional', 'gm'] as const) expect((await listTasks(db, orgId, null, role)).length).toBe(2);
+    expect((await listTasks(db, orgId)).length).toBe(2);
+    // Other tasks are still there for the floor.
+    await createTask(db, as('owner'), { ...sent, approvalId: 'lever:satpeak' });
+    expect((await listTasks(db, orgId, ['oakland'], 'floor')).map((t) => t.approvalId)).toEqual(['lever:satpeak']);
+    // Every route that hands tasks to a person passes that person's role.
+    const { readFileSync } = await import('node:fs');
+    for (const f of ['app/api/tasks/route.ts', 'app/api/tasks/[id]/route.ts', 'server/ai/sous.ts', 'server/ai/mise.ts', 'server/page/week.ts']) {
+      const calls = readFileSync(f, 'utf8').match(/listTasks\(db, v\.orgId[^)]*\)/g) ?? [];
+      expect(calls.length, f).toBeGreaterThan(0);
+      for (const c of calls) expect(c, f).toMatch(/v\.role/);
+    }
+  });
+
+  it('a finding or Today-card task about one person is not made, listed or ticked off by a role that may not see people (B1.7b)', async () => {
+    const sent = { system: 'Anywhere', title: 'x', diff: [] as [string, string, string][] };
+    const ALL = ['owner', 'admin', 'regional', 'gm', 'floor', 'accountant'] as const;
+    const as = (role: (typeof ALL)[number]) => ({ orgId, userId: 'u1', role, rooms: role === 'owner' || role === 'admin' || role === 'accountant' ? null : ['oakland', 'berkeley', 'walnut'] });
+    // The sample's overtime call names whose hours to move: one Today card and one finding in each room.
+    const ONE = [['oakland', 'today:ot'], ['oakland', 'agent:ot'], ['oakland', 'lever:ot'], ['berkeley', 'today:ot'], ['berkeley', 'lever:bk-ot'], ['walnut', 'agent:wc-ot']] as const;
+    // A role without names cannot make one: the words are the ones a made-up id gets, so nothing says it exists.
+    for (const [roomId, approvalId] of ONE) {
+      await expect(createTask(db, as('floor'), { ...sent, roomId, approvalId }), approvalId).rejects.toThrow(approvalId.startsWith('today:') ? /no longer what this room/ : /no longer in this room/);
+      await expect(createTask(db, as('accountant'), { ...sent, roomId, approvalId }), approvalId).rejects.toThrow();
+    }
+    await expect(createTask(db, as('floor'), { ...sent, roomId: 'oakland', approvalId: 'today:made-up' })).rejects.toThrow(/no longer what this room/);
+    await expect(createTask(db, as('floor'), { ...sent, roomId: 'oakland', approvalId: 'agent:made-up' })).rejects.toThrow(/no longer in this room/);
+    expect(await listTasks(db, orgId)).toEqual([]);
+    // The four roles that see people make them, one each.
+    const makers = ['owner', 'admin', 'regional', 'gm', 'owner', 'gm'] as const;
+    const made: Awaited<ReturnType<typeof createTask>>[] = [];
+    for (const [i, [roomId, approvalId]] of ONE.entries()) made.push(await createTask(db, as(makers[i]!), { ...sent, roomId, approvalId }));
+    expect(made.map((t) => t.approvalId)).toEqual(ONE.map((x) => x[1]));
+    expect(JSON.stringify(made.map((t) => [t.title, t.steps]))).toMatch(/Ana|Luis/);
+    // Every other finding the sample can act on becomes a task too, so the rule is shown to hide only the six.
+    const { deriveRoom } = await import('../lib/data/model.js');
+    const { loadDataset } = await import('../server/dataset');
+    const ds = (await loadDataset(db, orgId))!.ds;
+    const other: string[] = [];
+    for (const roomId of ['oakland', 'berkeley', 'walnut']) {
+      for (const c of deriveRoom(ds, roomId).candidates as { id: string }[]) {
+        if (/ot$/.test(c.id)) continue;
+        const t = await createTask(db, as('owner'), { ...sent, roomId, approvalId: `agent:${c.id}` }).catch(() => null);
+        if (t) other.push(t.id);
+      }
+    }
+    const kitchen = await createTask(db, as('owner'), { ...sent, roomId: 'oakland', approvalId: 'kitchen:oakland:grill:frisat:19-20' });
+    other.push(kitchen.id);
+    expect(other.length).toBeGreaterThan(6);
+    const total = made.length + other.length;
+    for (const role of ALL) {
+      const seen = await listTasks(db, orgId, as(role).rooms, role);
+      const sees = role !== 'floor' && role !== 'accountant';
+      expect(seen.length, role).toBe(sees ? total : other.length);
+      expect(seen.filter((t) => made.some((m) => m.id === t.id)).length, role).toBe(sees ? made.length : 0);
+      if (!sees) expect(JSON.stringify(seen.map((t) => [t.title, t.steps])), role).not.toMatch(/Ana|Luis|Theo|Iris/);
+    }
+    // No role and an unknown role are read as the reduced one; the system's own read (no role passed) is unchanged.
+    expect((await listTasks(db, orgId, null, null)).length).toBe(other.length);
+    expect((await listTasks(db, orgId, null, 'viewer')).length).toBe(other.length);
+    expect((await listTasks(db, orgId)).length).toBe(total);
+    // Asking again for one a GM made does not hand it back, and it cannot be ticked off or cancelled.
+    for (const role of ['floor', 'accountant'] as const) {
+      await expect(createTask(db, as(role), { ...sent, roomId: 'oakland', approvalId: 'today:ot' }), role).rejects.toThrow();
+      for (const t of made) for (const action of ['done', 'cancel'] as const) await expect(updateTask(db, as(role), t.id, action), `${role} ${t.approvalId}`).rejects.toThrow(/no such task/);
+    }
+    // A task that is not about a person is still theirs to tick off.
+    expect((await updateTask(db, as('floor'), kitchen.id, 'done')).status).toBe('done');
+    for (const [i, role] of (['owner', 'admin', 'regional', 'gm'] as const).entries()) expect((await updateTask(db, as(role), made[i]!.id, 'done')).status, role).not.toBe('open');
+    // Once the data has moved on and no longer builds the id, the name in the task still keeps it hidden.
+    await db.update(tasks).set({ approvalId: 'agent:since-gone' }).where(eq(tasks.id, made[5]!.id));
+    expect((await listTasks(db, orgId, null, 'accountant')).some((t) => t.id === made[5]!.id)).toBe(false);
+    await expect(updateTask(db, as('floor'), made[5]!.id, 'cancel')).rejects.toThrow(/no such task/);
+    expect((await listTasks(db, orgId, null, 'gm')).some((t) => t.id === made[5]!.id)).toBe(true);
+    // And an id the reduced room does build never hands back a stored task that names someone.
+    const free = (deriveRoom(ds, 'berkeley').candidates as { id: string }[]).find((c) => !/ot$/.test(c.id))!.id;
+    await db.update(tasks).set({ approvalId: `lever:${free}`, status: 'open' }).where(eq(tasks.id, made[4]!.id));
+    await expect(createTask(db, as('floor'), { ...sent, roomId: 'berkeley', approvalId: `lever:${free}` })).rejects.toThrow(/no longer in this room/);
+    expect((await createTask(db, as('gm'), { ...sent, roomId: 'berkeley', approvalId: `lever:${free}` })).id).toBe(made[4]!.id);
+  }, 120_000);
+
+  it('a server called Don hides no task that says “Done”: a name is matched as a whole word, never in the checklist’s own wording (review finding 2)', async () => {
+    const { validate } = await import('../lib/data/ingest.js');
+    const { deriveRoom } = await import('../lib/data/model.js');
+    const { loadDataset } = await import('../server/dataset');
+    const sent = { system: 'Anywhere', title: 'x', diff: [] as [string, string, string][] };
+    const as = (role: 'owner' | 'floor' | 'accountant') => ({ orgId, userId: 'u1', role, rooms: role === 'floor' ? ['oakland'] : null });
+    // A schedule typed with first names only, one of them "Don".
+    const shift = (name: string) => ({ date: '2026-11-24', role: 'Server', name, start: '16:00', end: '22:00' });
+    await commitInput(db, { orgId, userId: 'u1', roomId: 'oakland', kind: 'shifts', rows: validate('shifts', [shift('Don'), shift('Ana')]).rows });
+    const ds = (await loadDataset(db, orgId))!.ds;
+    expect(ds.rooms.oakland.shifts.map((r: { name: string }) => r.name)).toContain('Don');
+    // The floor manager makes a finding task; the owner makes another. Every finding task's steps say "Done".
+    const made: Awaited<ReturnType<typeof createTask>>[] = [];
+    for (const c of deriveRoom(ds, 'oakland').candidates as { id: string }[]) {
+      if (/ot$/.test(c.id) || made.length === 2) continue;
+      const t = await createTask(db, as(made.length ? 'owner' : 'floor'), { ...sent, roomId: 'oakland', approvalId: `agent:${c.id}` }).catch(() => null);
+      if (t) made.push(t);
+    }
+    expect(made).toHaveLength(2);
+    expect(made.every((t) => JSON.stringify(t.steps).includes('Done'))).toBe(true);
+    for (const role of ['floor', 'accountant'] as const) {
+      const seen = await listTasks(db, orgId, as(role).rooms, role);
+      expect(made.filter((t) => seen.some((x) => x.id === t.id)).length, role).toBe(2);
+    }
+    // Asking again hands the task back, and the person who made it can tick it off.
+    expect((await createTask(db, as('floor'), { ...sent, roomId: 'oakland', approvalId: made[0]!.approvalId })).id).toBe(made[0]!.id);
+    expect((await updateTask(db, as('floor'), made[0]!.id, 'done')).status).toBe('done');
+    // The overtime call, which is about one person, is still hidden (the ids decide it).
+    const ot = await createTask(db, as('owner'), { ...sent, roomId: 'oakland', approvalId: 'today:ot' });
+    for (const role of ['floor', 'accountant'] as const) expect((await listTasks(db, orgId, as(role).rooms, role)).some((t) => t.id === ot.id), role).toBe(false);
+    // A stored task the data no longer builds: hidden when it says Don as a word, shown when it only says "Done".
+    await db.update(tasks).set({ approvalId: 'agent:since-gone', title: 'Done early: recount the walk-in' }).where(eq(tasks.id, made[1]!.id));
+    expect((await listTasks(db, orgId, null, 'accountant')).some((t) => t.id === made[1]!.id)).toBe(true);
+    for (const title of ['Ask Don to cover Friday', 'Move two hours off Don’s week']) {
+      await db.update(tasks).set({ title }).where(eq(tasks.id, made[1]!.id));
+      expect((await listTasks(db, orgId, null, 'accountant')).some((t) => t.id === made[1]!.id), title).toBe(false);
+      await expect(updateTask(db, as('floor'), made[1]!.id, 'cancel'), title).rejects.toThrow(/no such task/);
+    }
+    expect((await listTasks(db, orgId, null, 'gm')).some((t) => t.id === made[1]!.id)).toBe(true);
+  }, 120_000);
+
+  it('an accountant makes no task and starts or stops no test; ticking one off is left as it was (review finding B)', async () => {
+    const { startWindow, stopWindow } = await import('../server/proof');
+    const as = (role: string) => ({ orgId, userId: 'u1', role: role as 'owner', rooms: role === 'floor' || role === 'gm' || role === 'regional' ? ['oakland'] : null });
+    const SAYS = 'Only an owner, admin, regional manager, GM or floor manager can change this.';
+    const refused = async (f: () => Promise<unknown>) => f().then(() => null, (e: { status?: number; message: string }) => [e.status, e.message]);
+    // Whatever is sent, valid or not, an accountant, an unknown role and no role get the same 403 before anything is read.
+    for (const role of ['accountant', 'viewer']) {
+      expect(await refused(() => createTask(db, as(role), priceTask)), role).toEqual([403, SAYS]);
+      expect(await refused(() => createTask(db, as(role), {})), role).toEqual([403, SAYS]);
+      expect(await refused(() => startWindow(db, as(role), { roomId: 'oakland', lever: 'labour' })), role).toEqual([403, SAYS]);
+    }
+    expect(await refused(() => startWindow(db, { ...as('owner'), role: null }, { roomId: 'oakland', lever: 'labour' }))).toEqual([403, SAYS]);
+    expect(await listTasks(db, orgId)).toEqual([]);
+    expect(await db.select().from(testWindows)).toEqual([]);
+    // The five roles that act on a room still can.
+    const made: string[] = [];
+    for (const role of ['owner', 'admin', 'regional', 'gm', 'floor']) {
+      const w = await startWindow(db, as(role), { roomId: 'oakland', lever: 'labour' });
+      expect(await refused(() => stopWindow(db, as('accountant'), w.id)), role).toEqual([403, SAYS]);
+      expect((await db.select().from(testWindows).where(eq(testWindows.id, w.id)))[0]!.status).toBe('running');
+      await stopWindow(db, as(role), w.id);
+      made.push((await createTask(db, as(role), { ...priceTask, approvalId: `price:ribeye:${43 + made.length * 0.25}` }).catch((e: Error) => ({ id: e.message }))).id);
+    }
+    expect(made[0]).toMatch(/^[0-9a-f-]{36}$/);
+    for (const id of made.slice(1)) expect(id).toMatch(/^[0-9a-f-]{36}$|fence allows one move/);
+    // The system's own start (a verified price change opens its test) passes no role and is not refused.
+    expect((await startWindow(db, { orgId, userId: null, rooms: null }, { roomId: 'oakland', lever: 'labour' })).status).toBe('running');
+    // Left as it was, an open question for the founder: an accountant can still tick off a task that is not about a person.
+    expect((await updateTask(db, as('accountant'), made[0]!, 'done')).status).not.toBe('open');
+  }, 120_000);
 
   it('a finding approval is checked against the room’s data and written by the server (B4.3b)', async () => {
     const sent = { roomId: 'oakland', system: 'Anywhere', title: 'Cut every Saturday shift and save $9,999', diff: [['Saturday', '$0', '$9,999'], ['Tell the team', 'No', 'At line-up']] };

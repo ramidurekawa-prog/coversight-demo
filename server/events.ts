@@ -94,5 +94,10 @@ export async function eventBacklog(db: Db, orgId?: string, now = new Date()) {
     .where(and(orgId ? eq(events.orgId, orgId) : undefined, inArray(events.status, ['pending', 'claimed', 'dead']))).groupBy(events.status);
   const of = (s: string) => rows.find((r) => r.status === s);
   const oldest = [of('pending')?.oldest, of('claimed')?.oldest].filter(Boolean).map((d) => new Date(d as Date).getTime());
-  return { pending: of('pending')?.n ?? 0, claimed: of('claimed')?.n ?? 0, dead: of('dead')?.n ?? 0, oldestAgeMs: oldest.length ? now.getTime() - Math.min(...oldest) : 0 };
+  const dead = of('dead')?.oldest;
+  return {
+    pending: of('pending')?.n ?? 0, claimed: of('claimed')?.n ?? 0, dead: of('dead')?.n ?? 0, oldestAgeMs: oldest.length ? now.getTime() - Math.min(...oldest) : 0,
+    /** How long the oldest dead event has been on record (0 with none). */
+    oldestDeadAgeMs: dead ? now.getTime() - new Date(dead).getTime() : 0,
+  };
 }

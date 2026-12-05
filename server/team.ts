@@ -3,23 +3,24 @@
 // everything, delete the group.
 import { createHash, randomBytes } from 'node:crypto';
 
-import { and, asc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, ne, notLike, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { emptyRoom } from '../lib/data/empty.js';
 import { SEED } from '../lib/data/seed.js';
 import type { Db } from './db/client';
 import {
-  actions, auditLog, checkpoints, inputs, invites, memberships, notifications, orgs, outbox, roomData, rooms, snapshots, tasks, testWindows, users,
+  actions, auditLog, checkpoints, inputs, invites, invoices, memberships, notifications, orgs, outbox, roomData, rooms, sessions, snapshots, tasks, testWindows, users,
 } from './db/schema';
+import { securityEvent } from './auth-store';
 import { MODELS_KIND } from './network';
 import { notify } from './notify';
 import { InputError } from './org';
-import { AuthError, allRooms, roomLevel, roleName, type Viewer } from './session';
+import { AuthError, can, allRooms, roleName, type Viewer } from './session';
 
 type V = Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>;
-const manage = (v: V) => { if (roomLevel(v.role)) throw new AuthError(403, 'Only an owner or admin can manage the team.'); };
-const ownerOnly = (v: V) => { if (v.role !== 'owner') throw new AuthError(403, 'Only an owner can do this.'); };
+const manage = (v: V) => { if (!can(v.role, 'group.manage')) throw new AuthError(403, 'Only an owner or admin can manage the team.'); };
+const ownerOnly = (v: V) => { if (!can(v.role, 'group.own')) throw new AuthError(403, 'Only an owner can do this.'); };
 const hash = (t: string) => createHash('sha256').update(t).digest('hex');
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) || 'room';
 
@@ -39,9 +40,15 @@ const newGroup = z.object({
  * sees is only ever its own data. It is off until every page has its empty
  * state (docs/release/RELEASE_RECORD.md, B3.1f and B3.1g).
  */
-export async function createOwnOrg(db: Db, userId: string, input: unknown, { blank = false }: { blank?: boolean } = {}) {
+/** A new group's name and rooms, checked. Throws InputError (400) on anything else. The route checks this before it counts the request. */
+export function parseNewGroup(input: unknown) {
   const p = newGroup.safeParse(input);
   if (!p.success) throw new InputError(`invalid group: ${p.error.issues[0]?.path.join('.')} ${p.error.issues[0]?.message}`);
+  return p.data;
+}
+
+export async function createOwnOrg(db: Db, userId: string, input: unknown, { blank = false }: { blank?: boolean } = {}) {
+  const p = { data: parseNewGroup(input) };
   const seed = SEED as unknown as { rooms: Record<string, Record<string, unknown>>; locs: { id: string; name: string; short: string }[] } & Record<string, unknown>;
   const { rooms: seedRooms, locs, ...meta } = seed;
   const templates = Object.keys(seedRooms);
@@ -101,7 +108,7 @@ export async function listOrgs(db: Db, userId: string) {
 export async function listMembers(db: Db, v: V) {
   const people = await db.select({ userId: memberships.userId, role: memberships.role, rooms: memberships.rooms, name: users.name, email: users.email, guest: users.isAnonymous, since: memberships.createdAt })
     .from(memberships).innerJoin(users, eq(users.id, memberships.userId)).where(eq(memberships.orgId, v.orgId)).orderBy(asc(memberships.createdAt));
-  const pending = roomLevel(v.role) ? [] : await db.select({ id: invites.id, role: invites.role, rooms: invites.rooms, email: invites.email, createdAt: invites.createdAt, expiresAt: invites.expiresAt })
+  const pending = !can(v.role, 'group.manage') ? [] : await db.select({ id: invites.id, role: invites.role, rooms: invites.rooms, email: invites.email, createdAt: invites.createdAt, expiresAt: invites.expiresAt })
     .from(invites).where(and(eq(invites.orgId, v.orgId), isNull(invites.acceptedAt), isNull(invites.revokedAt))).orderBy(asc(invites.createdAt));
   return { people: people.map((p) => ({ ...p, email: p.guest ? null : p.email, you: p.userId === v.userId })), invites: pending.filter((i) => i.expiresAt > new Date()) };
 }
@@ -122,7 +129,7 @@ export async function createInvite(db: Db, v: V, input: unknown) {
   manage(v);
   const p = roleBody.extend({ email: z.string().trim().email().max(200).nullable().optional() }).safeParse(input);
   if (!p.success) throw new InputError(`invalid invite: ${p.error.issues[0]?.path.join('.')} ${p.error.issues[0]?.message}`);
-  if (p.data.role === 'owner' && v.role !== 'owner') throw new AuthError(403, 'Only an owner can invite another owner.');
+  if (p.data.role === 'owner' && !can(v.role, 'group.own')) throw new AuthError(403, 'Only an owner can invite another owner.');
   // Owners, admins and accountants see money and billing: their invite is bound to one address, and only that verified address can accept it.
   if (allRooms(p.data.role) && !p.data.email) throw new InputError(`An ${p.data.role === 'accountant' ? 'accountant' : 'owner or admin'} invite needs the person’s email, so only they can accept it.`);
   const roomList = await checkRooms(db, v.orgId, p.data.role, p.data.rooms);
@@ -218,7 +225,7 @@ export async function updateMember(db: Db, v: V, userId: string, input: unknown)
     manage(actor);
     const [m] = await tx.select().from(memberships).where(and(eq(memberships.orgId, v.orgId), eq(memberships.userId, userId)));
     if (!m) throw new InputError('not a member of this group');
-    if ((m.role === 'owner' || p.data.role === 'owner') && actor.role !== 'owner') throw new AuthError(403, 'Only an owner can change an owner.');
+    if ((m.role === 'owner' || p.data.role === 'owner') && !can(actor.role, 'group.own')) throw new AuthError(403, 'Only an owner can change an owner.');
     if (m.role === 'owner' && p.data.role !== 'owner' && !(await ownersLeft(tx, v.orgId, userId))) throw new InputError('A group needs at least one owner.');
     const roomList = await checkRooms(tx, v.orgId, p.data.role, p.data.rooms);
     await tx.update(memberships).set({ role: p.data.role, rooms: roomList }).where(and(eq(memberships.orgId, v.orgId), eq(memberships.userId, userId)));
@@ -226,47 +233,66 @@ export async function updateMember(db: Db, v: V, userId: string, input: unknown)
   });
 }
 
+/** Take someone out of the group (or leave it yourself). Someone removed by another person is signed out everywhere. */
 export async function removeMember(db: Db, v: V, userId: string) {
   if (userId !== v.userId) manage(v);
   await changingMembers(db, v, async (tx, actor) => {
     if (userId !== v.userId) manage(actor);
     const [m] = await tx.select().from(memberships).where(and(eq(memberships.orgId, v.orgId), eq(memberships.userId, userId)));
     if (!m) throw new InputError('not a member of this group');
-    if (m.role === 'owner' && actor.role !== 'owner') throw new AuthError(403, 'Only an owner can remove an owner.');
+    if (m.role === 'owner' && !can(actor.role, 'group.own')) throw new AuthError(403, 'Only an owner can remove an owner.');
     if (m.role === 'owner' && !(await ownersLeft(tx, v.orgId, userId))) throw new InputError('A group needs at least one owner. Delete the group instead.');
     await tx.delete(memberships).where(and(eq(memberships.orgId, v.orgId), eq(memberships.userId, userId)));
     await tx.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'member.removed', detail: { userId } });
+    /* Removed by someone else: every session they have ends in the same transaction (as a removal by the group's
+       identity provider does, server/scim.ts), so no open tab carries on in another group or a new sample.
+       Leaving on your own keeps you signed in. */
+    if (userId !== v.userId) await tx.delete(sessions).where(eq(sessions.userId, userId));
   });
+  if (userId !== v.userId) await securityEvent(db, { userId, orgId: v.orgId, action: 'sessions.revoked', detail: { by: v.userId, reason: 'removed' } });
 }
 
 /* ------------------------------------------------------------------ export / delete */
 /**
  * Everything the group owns, as plain JSON. Never: password hashes, sessions,
- * invite tokens (only their existence), other groups' data, or provider keys.
+ * invite tokens (only their existence), email bodies, other groups' data,
+ * provider keys or ids, or another person's own settings (rows under `user:<id>`
+ * that are not the exporting owner's).
+ *
+ * Every table is read inside one read-only repeatable-read transaction, so the
+ * file is the group at one moment: an invoice in it always matches the test
+ * windows and decisions beside it, whatever was being saved while it was read.
  */
 export async function exportOrg(db: Db, v: V) {
   ownerOnly(v);
-  const [org] = await db.select().from(orgs).where(eq(orgs.id, v.orgId));
-  const w = await db.select().from(testWindows).where(eq(testWindows.orgId, v.orgId));
-  const wIds = w.map((x) => x.id);
-  const out = {
-    format: 'coversight-export/v2',
-    exportedAt: new Date().toISOString(),
-    org: { id: org!.id, name: org!.name, sample: org!.sample, createdAt: org!.createdAt },
-    members: (await listMembers(db, { ...v, role: 'owner' })).people.map(({ name, email, role, rooms: r, since }) => ({ name, email, role, rooms: r, since })),
-    rooms: await db.select({ id: rooms.id, position: rooms.position, loc: rooms.loc }).from(rooms).where(eq(rooms.orgId, v.orgId)).orderBy(asc(rooms.position)),
-    roomData: await db.select({ roomId: roomData.roomId, kind: roomData.kind, data: roomData.data }).from(roomData).where(eq(roomData.orgId, v.orgId)),
-    inputs: await db.select({ id: inputs.id, roomId: inputs.roomId, kind: inputs.kind, rows: inputs.rows, opts: inputs.opts, summary: inputs.summary, undone: inputs.undone, createdAt: inputs.createdAt }).from(inputs).where(eq(inputs.orgId, v.orgId)),
-    decisions: await db.select({ roomId: actions.roomId, key: actions.key, value: actions.value, summary: actions.summary, at: actions.at }).from(actions).where(eq(actions.orgId, v.orgId)),
-    testWindows: w,
-    checkpoints: wIds.length ? await db.select().from(checkpoints).where(inArray(checkpoints.windowId, wIds)) : [],
-    tasks: await db.select().from(tasks).where(eq(tasks.orgId, v.orgId)),
-    // The network's model copy is kept per pooling group only because a snapshot needs one; it is not the group's data.
-    snapshots: await db.select().from(snapshots).where(and(eq(snapshots.orgId, v.orgId), ne(snapshots.kind, MODELS_KIND))),
-    notifications: await db.select().from(notifications).where(eq(notifications.orgId, v.orgId)),
-    emails: await db.select({ kind: outbox.kind, toAddress: outbox.toAddress, subject: outbox.subject, status: outbox.status, createdAt: outbox.createdAt, sentAt: outbox.sentAt }).from(outbox).where(eq(outbox.orgId, v.orgId)),
-    auditLog: await db.select({ action: auditLog.action, detail: auditLog.detail, at: auditLog.at }).from(auditLog).where(eq(auditLog.orgId, v.orgId)).orderBy(asc(auditLog.at)),
-  };
+  const out = await db.transaction(async (t) => {
+    const tx = t as unknown as Db;
+    const [org] = await tx.select().from(orgs).where(eq(orgs.id, v.orgId));
+    const w = await tx.select().from(testWindows).where(eq(testWindows.orgId, v.orgId));
+    const wIds = w.map((x) => x.id);
+    return {
+      format: 'coversight-export/v2',
+      exportedAt: new Date().toISOString(),
+      org: { id: org!.id, name: org!.name, sample: org!.sample, createdAt: org!.createdAt },
+      members: (await listMembers(tx, { ...v, role: 'owner' })).people.map(({ name, email, role, rooms: r, since }) => ({ name, email, role, rooms: r, since })),
+      rooms: await tx.select({ id: rooms.id, position: rooms.position, loc: rooms.loc }).from(rooms).where(eq(rooms.orgId, v.orgId)).orderBy(asc(rooms.position)),
+      roomData: await tx.select({ roomId: roomData.roomId, kind: roomData.kind, data: roomData.data }).from(roomData).where(eq(roomData.orgId, v.orgId)),
+      inputs: await tx.select({ id: inputs.id, roomId: inputs.roomId, kind: inputs.kind, rows: inputs.rows, opts: inputs.opts, summary: inputs.summary, undone: inputs.undone, createdAt: inputs.createdAt }).from(inputs).where(eq(inputs.orgId, v.orgId)),
+      decisions: await tx.select({ roomId: actions.roomId, key: actions.key, value: actions.value, summary: actions.summary, at: actions.at }).from(actions)
+        .where(and(eq(actions.orgId, v.orgId), or(notLike(actions.roomId, 'user:%'), eq(actions.roomId, `user:${v.userId}`)))),
+      testWindows: w,
+      checkpoints: wIds.length ? await tx.select().from(checkpoints).where(inArray(checkpoints.windowId, wIds)) : [],
+      // Each invoice with its lines (credits are lines of kind 'credit') and the daily accruals they were built from.
+      invoices: await tx.select({ period: invoices.period, status: invoices.status, lines: invoices.lines, accruals: invoices.accruals, pricing: invoices.pricing, reconciledCents: invoices.reconciledCents, totalCents: invoices.totalCents, delivery: invoices.delivery, createdAt: invoices.createdAt, updatedAt: invoices.updatedAt })
+        .from(invoices).where(eq(invoices.orgId, v.orgId)).orderBy(asc(invoices.period)),
+      tasks: await tx.select().from(tasks).where(eq(tasks.orgId, v.orgId)),
+      // The network's model copy is kept per pooling group only because a snapshot needs one; it is not the group's data.
+      snapshots: await tx.select().from(snapshots).where(and(eq(snapshots.orgId, v.orgId), ne(snapshots.kind, MODELS_KIND))),
+      notifications: await tx.select().from(notifications).where(eq(notifications.orgId, v.orgId)),
+      emails: await tx.select({ kind: outbox.kind, toAddress: outbox.toAddress, subject: outbox.subject, status: outbox.status, createdAt: outbox.createdAt, sentAt: outbox.sentAt }).from(outbox).where(eq(outbox.orgId, v.orgId)),
+      auditLog: await tx.select({ action: auditLog.action, detail: auditLog.detail, at: auditLog.at }).from(auditLog).where(eq(auditLog.orgId, v.orgId)).orderBy(asc(auditLog.at)),
+    };
+  }, { isolationLevel: 'repeatable read', accessMode: 'read only' });
   await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'org.exported', detail: {} });
   return out;
 }

@@ -28,7 +28,7 @@ import type { Db } from './db/client';
 import { memberships, sessions, ssoProviders, users, verifications } from './db/schema';
 import { InputError } from './org';
 import { isFresh, policyFor, type SessionFacts } from './security';
-import { AuthError } from './session';
+import { AuthError, can } from './session';
 
 type V = { userId: string; anonymous: boolean; orgId: string; role: string };
 type Role = 'floor' | 'gm';
@@ -45,7 +45,7 @@ const PATCH = 'urn:ietf:params:scim:api:messages:2.0:PatchOp';
 
 /* ------------------------------------------------------------- owner's side */
 
-const owner = (v: V) => { if (v.role !== 'owner' || v.anonymous) throw new AuthError(403, 'Only an owner can set up automatic adding and removing of people.'); };
+const owner = (v: V) => { if (!can(v.role, 'group.own') || v.anonymous) throw new AuthError(403, 'Only an owner can set up automatic adding and removing of people.'); };
 
 async function domains(db: Db, orgId: string) {
   const rows = await db.select({ domain: ssoProviders.domain }).from(ssoProviders).where(and(eq(ssoProviders.organizationId, orgId), eq(ssoProviders.domainVerified, true)));

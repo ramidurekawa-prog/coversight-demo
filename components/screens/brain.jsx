@@ -5,6 +5,7 @@ import { useEngine, useSaved } from '../engine';
 import { CV_D, CV_GROUP, CV_NOW } from './core';
 import { casebook, recordCalls } from '../../lib/ai/casebook';
 import { roomMoves } from '../../lib/ai/room-moves';
+import { can } from '../../lib/auth/roles';
 
 /* What Mise (the restaurant's brain) and the consultants read for the room in
    view, shared by the Mise and Consultants pages: the room's saved decisions,
@@ -25,6 +26,8 @@ export function useBrain() {
   React.useEffect(() => {
     const next = recordCalls(calls, moves);
     const n = next.length - (calls?.length || 0);
+    /* The log is the room's record: a role that cannot write it (the accountant) reads the page without adding to it. */
+    if (eng.mode === 'server' && !can(eng.viewer?.role, 'room.write')) return;
     if (next !== calls) saveCalls(next, `Logged ${n} consultant call${n === 1 ? '' : 's'}`);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [moves]);

@@ -101,7 +101,8 @@ describe('All rooms: the daily portfolio job', () => {
     expect(later.escalated).toBe(1);
     const all = await notes(orgId);
     expect(all.find((n) => n.kind === 'portfolio.issue')).toMatchObject({ roomId: 'berkeley', dedupe: `portfolio:item:berkeley:reversed:${w.id}` });
-    expect(all.find((n) => n.kind === 'portfolio.escalation')).toMatchObject({ roomId: null });
+    // Changed on purpose (review finding D): an escalation is sent with its room, so the room filter decides who hears it.
+    expect(all.find((n) => n.kind === 'portfolio.escalation')).toMatchObject({ roomId: 'berkeley' });
     expect(all.filter((n) => n.kind === 'portfolio.weekly').length).toBeGreaterThanOrEqual(1);
   });
 

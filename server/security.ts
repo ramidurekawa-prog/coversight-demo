@@ -10,10 +10,10 @@ import { securityEvent, type SecurityAction } from './auth-store';
 import type { Db } from './db/client';
 import { accounts, memberships, orgSecurity, orgs, passkeys, securityEvents, sessions, ssoProviders, twoFactors, users } from './db/schema';
 import { InputError } from './org';
-import { AuthError } from './session';
+import { AuthError, can } from './session';
+import { safeCell } from '../lib/data/csv.js';
 
 type Role = 'owner' | 'gm' | 'admin' | 'floor' | 'accountant' | 'regional';
-const groupWide = (role: string) => role === 'owner' || role === 'admin';
 
 /** Changing how an account signs in (yours, or a member's) needs a sign-in or a second step this recent. */
 export const FRESH_MS = 30 * 60e3;
@@ -58,8 +58,9 @@ export function gateFor(a: { user: { twoFactorEnabled?: boolean | null; anonymou
   const now = a.now ?? Date.now();
   if (now - new Date(a.session.createdAt).getTime() > a.policy.sessionHours * 3600e3) return 'expired';
   const viaCompany = a.session.authMethod === 'sso' && !!a.session.authProvider && a.providers.includes(a.session.authProvider);
-  if (a.policy.ssoOnly && a.providers.length > 0 && a.role !== 'owner' && !viaCompany) return 'sso';
-  const must = a.policy.twoStep === 'everyone' || (a.policy.twoStep === 'admins' && groupWide(a.role));
+  // An owner can always get in past company sign-in, so a broken provider cannot lock the group out. Asked of the one list, like every other owner-only rule.
+  if (a.policy.ssoOnly && a.providers.length > 0 && !can(a.role, 'group.own') && !viaCompany) return 'sso';
+  const must = a.policy.twoStep === 'everyone' || (a.policy.twoStep === 'admins' && can(a.role, 'group.manage'));
   if (must && !(viaCompany || a.session.authMethod === 'passkey' || (a.user.twoFactorEnabled && a.session.twoStepAt))) return a.user.twoFactorEnabled ? 'two_step' : 'enroll';
   return null;
 }
@@ -87,7 +88,7 @@ export const GATE_MESSAGE: Record<Exclude<Gate, null>, string> = {
 /** Does any group this person belongs to require two-step for their role? Then they can't turn it off. */
 export async function twoStepRequiredFor(db: Db, userId: string) {
   const rows = await db.select({ role: memberships.role, twoStep: orgSecurity.twoStep }).from(memberships).innerJoin(orgSecurity, eq(orgSecurity.orgId, memberships.orgId)).where(eq(memberships.userId, userId));
-  return rows.some((r) => r.twoStep === 'everyone' || (r.twoStep === 'admins' && groupWide(r.role)));
+  return rows.some((r) => r.twoStep === 'everyone' || (r.twoStep === 'admins' && can(r.role, 'group.manage')));
 }
 
 /* ------------------------------------------------------------- your account */
@@ -114,7 +115,7 @@ export async function accountSecurity(db: Db, v: V, currentToken: string | null)
     // Never a session token: the id is enough to end one.
     devices: sess.map((s) => ({ id: s.id, device: deviceName(s.userAgent) ?? 'Unknown device', method: s.authMethod ?? null, signedIn: s.createdAt, lastSeen: s.updatedAt, current: s.token === currentToken })),
     events: events.map(eventOut),
-    required: policy.twoStep === 'everyone' || (policy.twoStep === 'admins' && groupWide(v.role)),
+    required: policy.twoStep === 'everyone' || (policy.twoStep === 'admins' && can(v.role, 'group.manage')),
   };
 }
 
@@ -132,7 +133,7 @@ export async function revokeDevice(db: Db, v: V, input: unknown, headers: Header
 
 /* ---------------------------------------------------------------- the group */
 
-const manage = (v: V) => { if (!groupWide(v.role)) throw new AuthError(403, 'Only an owner or admin can see the group’s security settings.'); };
+const manage = (v: V) => { if (!can(v.role, 'group.manage')) throw new AuthError(403, 'Only an owner or admin can see the group’s security settings.'); };
 
 const providerOut = (p: typeof ssoProviders.$inferSelect) => ({ providerId: p.providerId, kind: p.samlConfig ? 'saml' : 'oidc', issuer: p.issuer, domain: p.domain, verified: !!p.domainVerified });
 
@@ -151,7 +152,7 @@ export async function orgSecurityView(db: Db, v: V) {
   const last = ids.length ? await db.select({ userId: securityEvents.userId, at: sql<Date>`max(${securityEvents.createdAt})` }).from(securityEvents).where(and(inArray(securityEvents.userId, ids), eq(securityEvents.action, 'sign-in'))).groupBy(securityEvents.userId) : [];
   return {
     role: v.role,
-    canEdit: v.role === 'owner' && !v.anonymous,
+    canEdit: can(v.role, 'group.own') && !v.anonymous,
     policy,
     sessionHours: SESSION_HOURS,
     providers,
@@ -159,7 +160,7 @@ export async function orgSecurityView(db: Db, v: V) {
       userId: p.userId, name: p.name || (p.guest ? 'Sample guest' : p.email), role: p.role, you: p.userId === v.userId,
       twoStep: !!p.twoStep, passkeys: keyCounts.find((k) => k.userId === p.userId)?.n ?? 0, company: company.some((c) => c.userId === p.userId),
       lastSignIn: last.find((l) => l.userId === p.userId)?.at ?? null,
-      must: policy.twoStep === 'everyone' || (policy.twoStep === 'admins' && groupWide(p.role)),
+      must: policy.twoStep === 'everyone' || (policy.twoStep === 'admins' && can(p.role, 'group.manage')),
     })),
   };
 }
@@ -173,7 +174,7 @@ export async function orgSecurityLog(db: Db, v: V, limit = 200) {
   return rows.map((e) => ({ ...eventOut(e), who: names.find((n) => n.id === e.userId)?.name || names.find((n) => n.id === e.userId)?.email || null, ip: e.ip, detail: e.detail }));
 }
 
-const csvCell = (v: unknown) => { const s = v == null ? '' : String(v); return /[",\n]|^[=+\-@]/.test(s) ? `"${(/^[=+\-@]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"` : s; };
+const csvCell = safeCell as (v: unknown) => string;
 export function securityCsv(rows: Awaited<ReturnType<typeof orgSecurityLog>>) {
   return [['time', 'person', 'event', 'method', 'device', 'ip'], ...rows.map((r) => [new Date(r.at).toISOString(), r.who, r.action, r.method, r.device, r.ip])].map((l) => l.map(csvCell).join(',')).join('\n');
 }
@@ -191,7 +192,7 @@ const policyBody = z.object({
  * and "company sign-in only" needs a provider whose domain is proved.
  */
 export async function setPolicy(db: Db, v: V, input: unknown, session: SessionFacts & { twoFactorEnabled?: boolean | null }, headers: Headers) {
-  if (v.role !== 'owner' || v.anonymous) throw new AuthError(403, 'Only an owner can change the group’s sign-in rules.');
+  if (!can(v.role, 'group.own') || v.anonymous) throw new AuthError(403, 'Only an owner can change the group’s sign-in rules.');
   const p = policyBody.safeParse(input);
   if (!p.success) throw new InputError(p.error.issues[0]?.message || 'Those settings aren’t valid.');
   const before = await policyFor(db, v.orgId);
@@ -216,7 +217,7 @@ export async function setPolicy(db: Db, v: V, input: unknown, session: SessionFa
  * account this group does not own.
  */
 export async function resetMemberTwoStep(db: Db, v: V, input: unknown, session: SessionFacts, headers: Headers) {
-  if (v.role !== 'owner' || v.anonymous) throw new AuthError(403, 'Only an owner can reset someone’s two-step sign-in.');
+  if (!can(v.role, 'group.own') || v.anonymous) throw new AuthError(403, 'Only an owner can reset someone’s two-step sign-in.');
   const p = z.object({ userId: z.string().min(1).max(100) }).safeParse(input);
   if (!p.success) throw new InputError('Pick a person.');
   if (!isFresh(session)) throw new AuthError(403, 'For your security, sign in again before resetting someone’s two-step sign-in.', 'confirm');
@@ -227,7 +228,7 @@ export async function resetMemberTwoStep(db: Db, v: V, input: unknown, session: 
   if (!u?.twoStep) throw new InputError('That person doesn’t have two-step sign-in on.');
   const elsewhere = await db.select({ role: memberships.role }).from(memberships).innerJoin(orgs, eq(orgs.id, memberships.orgId))
     .where(and(eq(memberships.userId, p.data.userId), sql`${memberships.orgId} <> ${v.orgId}`, eq(orgs.sample, false)));
-  if (elsewhere.some((e) => groupWide(e.role))) throw new InputError('This person also runs another group, so their two-step can’t be reset from here. They can use a backup code.');
+  if (elsewhere.some((e) => can(e.role, 'group.manage'))) throw new InputError('This person also runs another group, so their two-step can’t be reset from here. They can use a backup code.');
   await db.transaction(async (tx) => {
     await tx.delete(twoFactors).where(eq(twoFactors.userId, p.data.userId));
     await tx.update(users).set({ twoFactorEnabled: false }).where(eq(users.id, p.data.userId));

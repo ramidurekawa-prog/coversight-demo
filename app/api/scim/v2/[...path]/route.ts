@@ -4,6 +4,7 @@
 // on what it may do.
 import { getAuth } from '../../../../../server/auth';
 import { getDb, hasDatabase } from '../../../../../server/db/client';
+import { BODY, limit, RATE, RateLimitError, readText, TooLargeError } from '../../../../../server/http';
 import { scimHandle, scimOrg } from '../../../../../server/scim';
 
 export const dynamic = 'force-dynamic';
@@ -17,16 +18,23 @@ async function handle(req: Request, ctx: { params: Promise<{ path: string[] }> }
     if (!hasDatabase()) return error(503, 'Not available.');
     const db = getDb();
     const orgId = await scimOrg(db, req.headers.get('authorization'));
-    if (!orgId) return error(401, 'The secret is missing or no longer valid.');
+    // A wrong secret is counted by address, so guessing is slowed. A right one is counted per group, so
+    // two groups whose provider calls from the same address never use up each other's allowance.
+    if (!orgId) {
+      await limit(db, 'scim-guess', RATE.scimGuess, req.headers);
+      return error(401, 'The secret is missing or no longer valid.');
+    }
+    await limit(db, 'scim', RATE.scim, { group: orgId });
     let body: unknown = null;
     if (req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH') {
-      const text = await req.text();
-      if (text.length > 100_000) return error(413, 'Too large.');
+      const text = await readText(req, BODY.scim);
       try { body = JSON.parse(text); } catch { return error(400, 'The request isn’t valid JSON.'); }
     }
     const r = await scimHandle(db, orgId, req.method, (await ctx.params).path, new URL(req.url).searchParams, body, String(getAuth().options.baseURL ?? '').replace(/\/+$/, ''));
     return reply(r.status, r.body);
   } catch (err) {
+    if (err instanceof TooLargeError) return error(413, 'Too large.');
+    if (err instanceof RateLimitError) return new Response(JSON.stringify({ schemas: ['urn:ietf:params:scim:api:messages:2.0:Error'], status: '429', detail: 'Too many requests. Try again in a moment.' }), { status: 429, headers: { ...SCIM, 'retry-after': String(err.retryAfter) } });
     const traceId = crypto.randomUUID();
     console.error(`[${traceId}] scim`, err);
     return error(500, `Something went wrong on our side (${traceId}).`);

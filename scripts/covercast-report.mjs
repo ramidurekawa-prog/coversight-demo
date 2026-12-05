@@ -2,7 +2,14 @@
 // today ("usual night": the average of up to 8 recent same weekdays), on the
 // sample group and on a synthetic room with known growth, a step change and
 // holiday effects. Every figure is a backtest: each forecast is made from the
-// days before its origin only. Run: node scripts/covercast-report.mjs
+// days before its origin only.
+//
+// Three periods, kept apart (lib/data/forecast/select.js): the model is PICKED
+// on the first, CONFIRMED on the second, and every day-level accuracy figure
+// in the tables below is REPORTED on the third only, for the model that runs.
+// The pick and confirm errors are printed in the last table as the record of
+// how the choice was made; they are not accuracy.
+// Run: node scripts/covercast-report.mjs
 import { applyInputs } from '../lib/data/apply.js';
 import { backtestDays, backtestHours } from '../lib/data/forecast/engine.js';
 import { seriesFromSample } from '../lib/data/forecast/series.js';
@@ -23,9 +30,14 @@ const gain = (a, b) => (a && b ? `${Math.round((1 - a.wape / b.wape) * 100)}%` :
 const out = [];
 out.push('| Room | Figure | Level | Usual night (now) | Covercast | Error cut |', '|---|---|---|---|---|---|');
 const extra = [];
+const picks = new Map();
 for (const { name, s, evalDays } of sets) {
+  // evalDays: the days the pick and the confirm take together; the report period follows them.
+  const p = pickModels(s, { evalDays });
+  picks.set(name, p);
   for (const m of ['covers', 'net']) {
-    const b = backtestDays(s.days, m, { evalDays });
+    // With a pick: only the report period, and covers with the model that runs (sales always run on V1).
+    const b = backtestDays(s.days, m, p.ready ? { from: p.reportFrom, model: m === 'covers' ? p.uses.day : 'v1' } : { evalDays });
     const h = backtestHours(s.days, s.hours, m);
     const label = m === 'covers' ? 'Covers' : 'Sales';
     const row = (lvl, cc, cur) => out.push(`| ${name} | ${label} | ${lvl} | ${pct(cur?.wape)} | ${pct(cc?.wape)} | ${gain(cc, cur)} |`);
@@ -38,13 +50,14 @@ for (const { name, s, evalDays } of sets) {
       for (const cut of [12, 15, 18]) row(`Rest of day, at ${cut > 12 ? cut - 12 : cut} ${cut >= 12 ? 'pm' : 'am'}`, h.intraday[cut].covercast, h.intraday[cut].current);
     }
     row('Holidays only (day ahead)', b.horizons[1].specialDays.covercast, b.horizons[1].specialDays.current);
-    extra.push({ name, label, coverage: b.horizons[1].coverage, width: b.horizons[1].rangeWidth, methods: b.horizons[1].methods, from: b.from, through: b.through });
+    extra.push({ name, label, coverage: b.horizons[1].coverage, width: b.horizons[1].rangeWidth, methods: b.horizons[1].methods, from: b.from, through: b.through, model: b.model ?? 'v1', heldOut: !!b.heldOut });
   }
 }
 console.log(`Error is WAPE: total absolute miss ÷ total actual, over every day (or hour, or service) in the window. Lower is better.\n`);
+console.log('Day and week rows are scored on the report period only (days that played no part in picking the model or confirming it). Service, hour and rest-of-day rows are V1 on every day with hours on file; the rest-of-day trust is tuned on the first half of those days and scored on the second.\n');
 console.log(out.join('\n'));
-console.log('\n| Room | Figure | Days scored | 80% range held on | Range width (avg) |\n|---|---|---|---|---|');
-for (const e of extra) console.log(`| ${e.name} | ${e.label} | ${e.from} to ${e.through} | ${pct(e.coverage)} of days | ±${(e.width / 2).toFixed(1)}% |`);
+console.log('\n| Room | Figure | Model scored | Days scored (report period) | 80% range held on | Range width (avg) |\n|---|---|---|---|---|---|');
+for (const e of extra) console.log(`| ${e.name} | ${e.label} | ${e.model} | ${e.from} to ${e.through}${e.heldOut ? '' : ' (no pick made: whole window)'} | ${e.coverage == null ? 'n/a' : `${pct(e.coverage)} of days`} | ${e.width == null ? 'n/a' : `±${(e.width / 2).toFixed(1)}%`} |`);
 console.log('\nEach method alone (day ahead, normal days, covers):\n');
 console.log(`| Room | ${Object.values(METHODS).map((x) => x.label).join(' | ')} |\n|---|${Object.keys(METHODS).map(() => '---').join('|')}|`);
 for (const e of extra.filter((x) => x.label === 'Covers')) console.log(`| ${e.name} | ${Object.keys(METHODS).map((k) => pct(e.methods[k]?.wape)).join(' | ')} |`);
@@ -64,21 +77,22 @@ for (const id of Object.keys(ds.rooms)) {
   }
 }
 
-// The model by task (lib/data/forecast/select.js): each candidate's error on the first half
-// (where the pick is made) and the second half (which checks it), and what each task uses.
-console.log('\nModel by task (error on first half / second half; "use" = what runs):\n');
-for (const { name, s } of sets) {
-  const p = pickModels(s);
+// The model by task (lib/data/forecast/select.js): what each task uses and its error on the report
+// period (the accuracy), then each candidate's error on the pick and confirm periods (how it was chosen).
+console.log('\nModel by task ("use" = what runs; reported = its error on the report period, beside V1; candidates = error on the pick period / the confirm period, not accuracy):\n');
+for (const { name } of sets) {
+  const p = picks.get(name);
   if (!p.ready) continue;
-  console.log(`**${name}** (scored ${p.from} to ${p.through}, split at ${p.splitAt})\n`);
-  console.log('| Task | Use | Candidates |\n|---|---|---|');
+  console.log(`**${name}** (picked ${p.from} up to ${p.splitAt}, confirmed up to ${p.reportFrom}, reported ${p.reportFrom} to ${p.through})\n`);
+  console.log('| Task | Use | Reported (report period) | Candidates (pick / confirm) |\n|---|---|---|---|');
   for (const [k, t] of Object.entries(p.tasks)) {
     if (!t?.candidates) continue;
     const c = Object.entries(t.candidates).map(([key, x]) => `${key} ${pct(x.pick?.wape)} / ${pct(x.check?.wape)}`).join(', ');
-    console.log(`| ${k} (${t.unit}) | ${t.use}${t.use !== t.pick ? ` (picked ${t.pick}, didn't hold up)` : ''} | ${c} |`);
+    const r = t.report ? `${pct(t.report.use.wape)} (V1 ${pct(t.report.base?.wape)}, n ${t.report.n}, from ${t.reportFrom})` : 'n/a';
+    console.log(`| ${k} (${t.unit}) | ${t.use}${t.use !== t.pick ? ` (picked ${t.pick}, didn't hold up)` : ''} | ${r} | ${c} |`);
   }
   const n = p.tasks.nights.v1;
-  console.log(`\nNights (V1, day ahead): busy ${pct(n.busy.wape)} (old ${pct(n.busy.oldWape)}, above range ${n.busy.aboveRange}%, n ${n.busy.n}) · special ${pct(n.special.wape)} (old ${pct(n.special.oldWape)}, n ${n.special.n}) · ordinary ${pct(n.ordinary.wape)} (old ${pct(n.ordinary.oldWape)}, n ${n.ordinary.n})\n`);
+  console.log(`\nNights (V1, day ahead, report period from ${p.tasks.nights.from}): busy ${pct(n.busy.wape)} (old ${pct(n.busy.oldWape)}, above range ${n.busy.aboveRange}%, n ${n.busy.n}) · special ${pct(n.special.wape)} (old ${pct(n.special.oldWape)}, n ${n.special.n}) · ordinary ${pct(n.ordinary.wape)} (old ${pct(n.ordinary.oldWape)}, n ${n.ordinary.n})\n`);
 }
 
 // Restaurants like yours (docs/NETWORK_LAYER.md): the network prior and ranking trained on the

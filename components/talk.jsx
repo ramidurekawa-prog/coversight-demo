@@ -5,6 +5,7 @@ import * as React from 'react';
 import { consultantFor } from '../lib/ai/consult/index';
 import { TALK_ROOMS, converse, readThread, talkFact, talkLog, talkMove } from '../lib/ai/converse';
 import { SOUS } from '../lib/ai/sous';
+import { groupFetch } from '../lib/client/backend.js';
 import { money } from '../lib/data/model';
 import { compareQuote, quoteRowsFrom } from '../lib/data/purchasing-scan';
 import { CV_PAGES } from '../lib/pages';
@@ -123,7 +124,7 @@ export function useTalk({ server, page, local, role, voice, remember, tap, setAc
     if (server) {
       try {
         const body = { roomId, page, ...(typeof input === 'string' ? { text: input } : input) };
-        const res = await fetch('/api/sous/converse', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+        const res = await groupFetch('/api/sous/converse', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
         if (res.ok) {
           const b = await res.json();
           out = { thread: readThread(b.thread ?? null), turn: b.turn, quotes: cur.quotes, saved: b.quotes || [], engine: b.engine || 'builtin', offline: false };
@@ -171,7 +172,7 @@ export function useTalk({ server, page, local, role, voice, remember, tap, setAc
     if (server) {
       setBusy(true);
       try {
-        const res = await fetch('/api/sous/converse', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ roomId, page, resume: true }) });
+        const res = await groupFetch('/api/sous/converse', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ roomId, page, resume: true }) });
         if (res.ok) turn = (await res.json()).turn || null;
       } catch { /* shown below from what was saved */ }
       setBusy(false);

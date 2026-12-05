@@ -8,6 +8,7 @@ import { Button } from '../kit';
 import { useCv, CV_D, CV_DS, CV_LOCS, CV_ROOM, Pill, Callout } from './core';
 import { WORKER_JOBS, statusz } from '../../lib/data/pilot.js';
 import { engine, useEngine } from '../engine';
+import { groupFetch } from '../../lib/client/backend.js';
 
 /* Coversight — the live platform, as it runs in a pilot today: connecting a
    restaurant's own Toast, a test window run by the daily proof loop with the
@@ -56,7 +57,7 @@ function JobsPanel() {
   const run = async (job) => {
     setBusy(job); setErr(null);
     try {
-      const r = await fetch('/api/jobs', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ job }) });
+      const r = await groupFetch('/api/jobs', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ job }) });
       const b = await r.json();
       if (!r.ok) throw new Error(b.error);
       setSt(b.status);

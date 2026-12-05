@@ -8,12 +8,14 @@ import { z } from 'zod';
 
 import { addDays, DEFAULT_TZ, localNow } from '../../lib/data/page/service.js';
 import { evidenceOf, parseShiftId, staffingDecision, staffingOutcome } from '../../lib/data/page/staffing.js';
+import { seenSaved } from '../actions';
 import type { Db } from '../db/client';
 import { actions, rooms, tasks, toastConnections, users } from '../db/schema';
 import { loadDataset } from '../dataset';
 import { InputError } from '../org';
 import { rolesWith } from '../../lib/auth/roles.js';
-import { AuthError, type Viewer } from '../session';
+import { AuthError, can, type Viewer } from '../session';
+import { STAFFING_APPROVAL_REFUSAL, tasksFor } from '../tasks';
 import { covercastFor } from './service';
 
 type V = Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>;
@@ -54,17 +56,20 @@ export async function staffingContext(db: Db, v: V, roomId: string, { now = new 
   if (v.rooms && !v.rooms.includes(roomId)) throw new AuthError(403, 'That room is not one of yours.');
   const [r] = await db.select({ id: rooms.id }).from(rooms).where(and(eq(rooms.orgId, v.orgId), eq(rooms.id, roomId)));
   if (!r) throw new InputError(`no room '${roomId}' in this group`);
-  const loaded = await loadDataset(db, v.orgId, v.rooms);
+  const loaded = await loadDataset(db, v.orgId, v.rooms, v.role);
   const room = loaded?.ds.rooms[roomId];
   if (!room) throw new InputError(`no room '${roomId}' in this group`);
   const tz = await tzFor(db, v.orgId, roomId, room);
   const clock = localNow(now, tz);
   const fences = await fencesFor(db, v.orgId, roomId);
-  const roomTasks = await db.select().from(tasks).where(and(eq(tasks.orgId, v.orgId), eq(tasks.roomId, roomId)));
+  // The room's tasks as this viewer is given them (server/tasks.ts tasksFor): an approved change comes back in the call
+  // below, so a floor manager gets it without the person's pay and an accountant without their name too.
+  const roomTasks = await tasksFor(db, v.orgId, v.role, await db.select().from(tasks).where(and(eq(tasks.orgId, v.orgId), eq(tasks.roomId, roomId))));
   const cc = covercast && !room.serviceOwn ? await covercastFor(db, v, roomId, clock.date, now, fetchImpl) : null;
   const entries = (loaded!.ds.inputs?.[roomId] ?? {}) as Record<string, { at?: string; date?: string }>;
   // The manager's own changes to the guests expected (staffing.adjust): the call is worked out on them here too.
-  const adjust = await savedFor(db, v.orgId, roomId, 'staffing.adjust');
+  // A change's note is typed by hand: as the reader's role is given it (server/actions.ts seenSaved). The guests and the hour, which the call is worked out on, are never touched.
+  const adjust = await seenSaved(db, v.orgId, v.role, roomId, 'staffing.adjust', await savedFor(db, v.orgId, roomId, 'staffing.adjust'));
   return { room, tz, clock, fences, tasks: roomTasks, cc, entries, adjust, sample: !!loaded!.org.sample };
 }
 
@@ -100,7 +105,7 @@ export async function loadStaffing(db: Db, v: V, raw: unknown, opts: Opts = {}) 
  * refused. Returns the server's own decision and the evidence to keep.
  */
 export async function refuseShift(db: Db, v: V, input: { roomId: string; approvalId: string }, opts: Opts = {}) {
-  if (!STAFFING_APPROVERS.includes(v.role)) throw new AuthError(403, 'A floor manager can review this and record what happened. The GM or the owner approves a schedule change.');
+  if (!can(v.role, 'staffing.approve')) throw new AuthError(403, STAFFING_APPROVAL_REFUSAL);
   const id = parseShiftId(input.approvalId);
   if (!id) throw new InputError('That isn’t a staffing change.');
   const c = await staffingContext(db, v, input.roomId, opts);

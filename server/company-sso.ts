@@ -17,12 +17,12 @@ import type { Db } from './db/client';
 import { sealKeyReady, SealKeyError } from './db/sealed';
 import { orgSecurity, ssoProviders, verifications } from './db/schema';
 import { InputError } from './org';
-import { AuthError } from './session';
+import { AuthError, can } from './session';
 
 type V = { userId: string; anonymous: boolean; orgId: string; role: string };
 
 const TOKEN_PREFIX = 'coversight-verify';
-const owner = (v: V) => { if (v.role !== 'owner' || v.anonymous) throw new AuthError(403, 'Only an owner can set up company sign-in.'); };
+const owner = (v: V) => { if (!can(v.role, 'group.own') || v.anonymous) throw new AuthError(403, 'Only an owner can set up company sign-in.'); };
 
 const domainField = z.string().trim().toLowerCase().max(253).regex(/^(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))+$/, 'Enter your email domain, like yourgroup.com.');
 /** Mail anyone can sign up for: no group can claim these. */

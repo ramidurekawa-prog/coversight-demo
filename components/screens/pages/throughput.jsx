@@ -193,9 +193,10 @@ function MoveCard({ v, move, preview }) {
   const task = eng.tasks.find((t) => t.roomId === CV_D.id && t.approvalId === move.id && t.status !== 'cancelled');
   const add = async () => {
     setBusy(true);
-    await engine.createTask(move.id, { title: move.title, system: 'The floor', diff: move.diff });
+    // The server can refuse (the engine then shows why): say "Added" only when a task was made.
+    const made = await engine.createTask(move.id, { title: move.title, system: 'The floor', diff: move.diff });
     setBusy(false);
-    cv.toast('Added to Today. Say it at the pre-shift huddle; we’ll compare the next one with the ones before.');
+    if (made) cv.toast('Added to Today. Say it at the pre-shift huddle; we’ll compare the next one with the ones before.');
   };
   return (
     <section className={`${s.card} ${s.move}`}>

@@ -3,7 +3,8 @@
 import { addCompanySignIn, removeCompanySignIn, setupDetails, verifyCompanyDomain } from '../../../../server/company-sso';
 import { getDb } from '../../../../server/db/client';
 import { InputError } from '../../../../server/org';
-import { AuthError, errorResponse, viewerFor } from '../../../../server/session';
+import { limit, RATE, readJson } from '../../../../server/http';
+import { AuthError, can, errorResponse, viewerFor } from '../../../../server/session';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,8 +12,9 @@ export async function POST(req: Request) {
   try {
     const db = getDb();
     const v = await viewerFor(req.headers, db);
-    if (v.role !== 'owner') throw new AuthError(403, 'Only an owner can set up company sign-in.');
-    const b = (await req.json().catch(() => null)) as { action?: string; providerId?: string } | null;
+    await limit(db, 'org-sso', RATE.admin, v);
+    if (!can(v.role, 'group.own')) throw new AuthError(403, 'Only an owner can set up company sign-in.');
+    const b = (await readJson(req)) as { action?: string; providerId?: string } | null;
     if (b?.action === 'add') return Response.json(await addCompanySignIn(db, v, b, req.headers));
     if (b?.action === 'verify') return Response.json(await verifyCompanyDomain(db, v, b, req.headers));
     if (b?.action === 'remove') return Response.json(await removeCompanySignIn(db, v, b, req.headers));

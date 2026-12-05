@@ -17,6 +17,7 @@ import { useCovercast } from './covercast';
 import { Editor } from './pages/inputs-editor';
 import s from './staffing.module.css';
 import { can } from '../../lib/auth/roles.js';
+import { groupFetch } from '../../lib/client/backend.js';
 
 /* Pages remount when the data changes (shell.jsx keys them by version), so an editor opened in
    place would close the moment its rows are saved. This keeps that one bit of view state. */
@@ -67,10 +68,13 @@ const sigOf = (x) => [x.room, x.fences, x.cc, x.tasks, x.entries, x.adjust, x.to
  * nothing keeps warning about it.
  */
 export function useSeenCalls(decisions) {
+  const eng = useEngine();
   const [seen, setSeen] = useSaved('staffing.seen', null);
   const acts = (decisions || []).filter((d) => d && d.state === 'act');
   const sig = acts.map((d) => `${d.id}:${d.version}`).join('|');
   React.useEffect(() => {
+    /* A role that cannot write the room's record (the accountant) is shown the calls and remembers none. */
+    if (eng.mode === 'server' && !can(eng.viewer?.role, 'room.write')) return;
     const cur = seen || {};
     const fresh = acts.filter((d) => cur[d.id]?.version !== d.version);
     if (!fresh.length) return;
@@ -109,7 +113,7 @@ export function useStaffingDecision(date, meal, choose = null) {
 }
 
 async function call(path, init) {
-  const r = await fetch(path, { credentials: 'same-origin', headers: { 'content-type': 'application/json' }, ...init });
+  const r = await groupFetch(path, { credentials: 'same-origin', headers: { 'content-type': 'application/json' }, ...init });
   const b = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(b.error || `HTTP ${r.status}`);
   return b;

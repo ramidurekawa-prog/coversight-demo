@@ -7,6 +7,8 @@ import { useEngine, useSaved } from '../../engine';
 import { GmBonus } from '../brain-ui';
 import { CV_DS } from '../core';
 import { samplePackage, sampleInvoices } from '../../../lib/data/sample-close.js';
+import { can } from '../../../lib/auth/roles.js';
+import { groupFetch } from '../../../lib/client/backend.js';
 
 /* ================================================================ Billing */
 const $c = (c) => cvMoney(c / 100, { cents: true });
@@ -16,7 +18,7 @@ const monthName = (p) => new Date(`${p}-01T00:00:00Z`).toLocaleDateString('en-US
 function BillingReal() {
   const cv = useCv();
   const eng = useEngine();
-  const isOwner = eng.viewer?.role === 'owner';
+  const isOwner = can(eng.viewer?.role, 'group.own');
   const [b, setB] = React.useState(null);
   const [err, setErr] = React.useState(null);
   const [busy, setBusy] = React.useState(null);
@@ -26,7 +28,7 @@ function BillingReal() {
   React.useEffect(() => { load(); }, [load]);
   const post = async (path, period, label) => {
     setBusy(period); setErr(null);
-    const r = await fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ period }) });
+    const r = await groupFetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ period }) });
     const j = await r.json().catch(() => ({}));
     setBusy(null);
     if (!r.ok) { setErr(j.error); return; }
@@ -62,7 +64,7 @@ function BillingReal() {
             <div className="cv-col" style={{ gap: 8 }}>
               <label className="cv-row" style={{ gap: 8 }}><span className="cv-small" style={{ width: 160 }}>Per room, per month</span>$<input className="input" type="number" min="0" step="1" style={{ width: 110 }} value={price.room} disabled={!isOwner} onChange={(e) => setPrice({ ...price, room: e.target.value })} aria-label="Price per room per month" /></label>
               <label className="cv-row" style={{ gap: 8 }}><span className="cv-small" style={{ width: 160 }}>Fee on reconciled savings</span><input className="input" type="number" min="0" max="50" step="0.5" style={{ width: 110 }} value={price.fee} disabled={!isOwner} onChange={(e) => setPrice({ ...price, fee: e.target.value })} aria-label="Fee percent" />%</label>
-              {isOwner && <span><Button size="sm" variant="secondary" onClick={() => { savePricing({ perRoomMonthlyCents: Math.round(Number(price.room) * 100), feePct: Number(price.fee) }, 'Pricing changed'); setTimeout(load, 700); cv.toast('Pricing saved. Drafts recalculate; finalized invoices never change.'); }}>Save pricing</Button></span>}
+              {isOwner && <span><Button size="sm" variant="secondary" onClick={() => { /* false: held (the last refresh failed) or refused, and the engine says so; nothing is called saved. */ if (savePricing({ perRoomMonthlyCents: Math.round(Number(price.room) * 100), feePct: Number(price.fee) }, 'Pricing changed') === false) return; setTimeout(load, 700); cv.toast('Pricing saved. Drafts recalculate; finalized invoices never change.'); }}>Save pricing</Button></span>}
               <span className="cv-xs cv-faint">Set at onboarding. Finalized invoices keep the pricing they were issued with.</span>
             </div>
           )}
@@ -107,7 +109,8 @@ function BillingReal() {
 
 function CvBilling() {
   const eng = useEngine();
-  if (eng.mode === 'server' && eng.org && !eng.org.sample && !['gm', 'floor'].includes(eng.viewer?.role)) {
+  /* A real group's invoices are for the roles that read the books (lib/auth/roles.js); anyone else gets the sample's story, as the server would refuse them. */
+  if (eng.mode === 'server' && eng.org && !eng.org.sample && can(eng.viewer?.role, 'books.view')) {
     return (
       <div className="cv-page">
         <PageHead over={`Billing · ${eng.org.name}`} q="What did we charge, and on what?"

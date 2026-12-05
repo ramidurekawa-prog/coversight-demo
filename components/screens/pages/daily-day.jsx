@@ -72,7 +72,7 @@ export function MoneyBreakdown({ day, base, has, own }) {
     line('covers', 'Covers', (d) => d.covers, { count: true }),
     line('check', 'Average check (net ÷ covers)', (d) => d.check, { cents: true }),
     ...(has.labour ? [line('lab', 'Labor (actual pay)', (d) => d.labour, { invert: true }), line('labp', 'Labor % of net', (d) => ratio(d.labour, d.net), { pct: true, invert: true })] : []),
-    ...(has.food ? [line('fc', 'Food cost (sample)', (d) => d.food, { invert: true })] : []),
+    ...(has.food ? [line('fc', 'Food cost (sample)', (d) => d.food, { invert: true })] : has.foodEntered ? [line('fc', 'Food cost (as entered)', (d) => d.food, { invert: true })] : []),
     ...(has.voids ? [line('void', 'Voids after the kitchen saw them', (d) => d.voids, { invert: true })] : []),
     ...(has.tax ? [line('tax', 'Tax collected (not sales)', (d) => d.tax, { aside: true })] : []),
     ...(has.tips ? [line('tips', 'Tips and gratuity (not sales)', (d) => d.tips, { aside: true })] : []),

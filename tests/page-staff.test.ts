@@ -61,5 +61,35 @@ describe('the staff API', () => {
     expect((await staffCoach(db, owner, { room: 'oakland', person: 'kayla-p' }, fakeClaude({ text: 'You should fire Kayla.' }).f)).by).toBe('coversight');
     expect((await staffCoach(db, owner, { room: 'oakland', person: 'kayla-p' }, fakeClaude({ text: 'She cost you $9,999 last month.' }).f)).by).toBe('coversight');
     expect((await staffCoach(db, owner, { room: 'oakland' }, fakeClaude({}, 529).f)).by).toBe('coversight');
+    // A figure the manager typed is not a fact: saying it back, citing nothing, is not Claude's answer.
+    expect((await staffCoach(db, owner, { room: 'oakland', person: 'kayla-p', question: 'Did she cost me $9,999 in comps?' }, fakeClaude({ text: 'She cost you $9,999 in comps last week.', used: [] }).f)).by).toBe('coversight');
+  });
+
+  it('coach: a figure is shown only when it is in a fact the reply cited (B8.2)', async () => {
+    const org = await createSampleOrg(db, { ownerId: 'u1' });
+    const owner = { orgId: org.id, userId: 'u1', role: 'owner' as const, rooms: null };
+    process.env.ANTHROPIC_API_KEY = 'test';
+    // The facts as the model is handed them, each with its id; the id of the fact that starts with these words.
+    const idOf = (body: Record<string, any>, starts: string) => (String(body.messages[0].content).match(new RegExp(`^\\[(\\w+)\\] ${starts}`, 'm')) ?? [])[1] ?? 'none';
+    const coach = (reply: (b: Record<string, any>) => unknown) => { const c = fakeClaude(reply); return staffCoach(db, owner, { room: 'oakland', person: 'kayla-p' }, c.f).then((r) => ({ r, c })); };
+    // Her peers' desserts figure (15 per 100 guests), said of her starters and cited to the starters fact: a true number on the wrong thing.
+    const wrong = await coach((b) => ({ text: 'Her starters run 15 per 100 guests, so start there.', used: [idOf(b, 'Starters')] }));
+    expect(JSON.stringify(wrong.c.calls[0]!.body.messages)).toMatch(/Desserts: 13 per 100 guests \(peers 15\)/);
+    expect(wrong.r.by).toBe('coversight');
+    // A figure with no fact cited, and one cited to an id that is not a fact.
+    expect((await coach(() => ({ text: 'She sells $324 an hour.', used: [] }))).r.by).toBe('coversight');
+    expect((await coach(() => ({ text: 'She sells $324 an hour.' }))).r.by).toBe('coversight');
+    expect((await coach(() => ({ text: 'She sells $324 an hour.', used: ['f99'] }))).r.by).toBe('coversight');
+    // The same kind of figure: the fact's $324 is not 324%.
+    expect((await coach((b) => ({ text: 'Her sales are up 324%.', used: [idOf(b, 'Sales per hour')] }))).r.by).toBe('coversight');
+    // B8.2e: the same wrong sentence with every fact cited passed (the desserts fact holds the 15). At most one fact per sentence.
+    const every = await coach((b) => ({ text: 'Her starters run 15 per 100 guests, so start there.', used: [...String(b.messages[0].content).matchAll(/^\[(\w+)\]/gm)].map((m) => m[1]) }));
+    expect(every.r.by).toBe('coversight');
+    // Cited to the fact that holds it, it is shown.
+    const right = await coach((b) => ({ text: 'She sells $324 an hour, in the top third. Worth a private word about the cancelled orders.', used: [idOf(b, 'Sales per hour')] }));
+    expect(right.r).toMatchObject({ by: 'claude', text: 'She sells $324 an hour, in the top third. Worth a private word about the cancelled orders.' });
+    const body = right.c.calls[0]!.body;
+    expect(body.output_config.format.schema.required).toContain('used');
+    expect(body.system[0].text).toMatch(/fact you list/);
   });
 });

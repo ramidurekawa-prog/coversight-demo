@@ -7,6 +7,7 @@ import { CV_LOCS, Callout, PageHead, Pill, useCv } from '../core';
 import { CV_ROLES } from '../../../lib/pages';
 import { useEngine } from '../../engine';
 import { can, needsRooms, ROLE_LABEL } from '../../../lib/auth/roles.js';
+import { changingGroup, groupFetch, leaveFor } from '../../../lib/client/backend.js';
 
 /* Team & groups: which groups you belong to (and switching), starting your own
  * group, the people in this one, invite links, roles and rooms. */
@@ -15,8 +16,11 @@ const roomRole = needsRooms;
 const ROLE = ROLE_LABEL;
 const inputStyle = { height: 32, padding: '0 8px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-strong)', background: 'var(--surface)', color: 'var(--fg-1)', font: 'inherit', fontSize: 'var(--text-sm)' };
 
-async function call(path, body) {
-  const res = await fetch(path, { method: body === undefined ? 'GET' : 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+async function call(path, body, changing) {
+  /* Every request names the group this tab shows, except the one whose job is to change group.
+     `changing`: this request is the one changing group (changingGroup()); groupFetch releases it if this tab turns out to be showing another group. */
+  const send = path === '/api/orgs/switch' ? fetch : groupFetch;
+  const res = await send(path, { method: body === undefined ? 'GET' : 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }, changing);
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(json.error || `Request failed (${res.status})`);
   return json;
@@ -42,14 +46,16 @@ function Groups() {
   const [busy, setBusy] = React.useState(false);
   const [err, setErr] = React.useState(null);
   React.useEffect(() => { call('/api/orgs').then(setOrgs).catch((e) => setErr(e.message)); }, []);
-  const go = async (orgId) => { await call('/api/orgs/switch', { orgId }); window.location.assign('/'); };
+  const go = async (orgId) => { const failed = changingGroup(); try { await call('/api/orgs/switch', { orgId }); } catch (x) { failed(); setErr(x.message); return; } leaveFor('/'); };
   const create = async (e) => {
     e.preventDefault();
     setBusy(true); setErr(null);
+    /* Making a group moves this browser into it. Until this answers, "you are in another group" on some other request is expected and must not replace the way to the Data page. */
+    const failed = changingGroup();
     try {
-      await call('/api/orgs', { name: form.name, rooms: form.rooms.map((r) => ({ name: r.name, seats: Number(r.seats) || 1 })) });
-      window.location.assign('/inputs/');
-    } catch (x) { setErr(x.message); setBusy(false); }
+      await call('/api/orgs', { name: form.name, rooms: form.rooms.map((r) => ({ name: r.name, seats: Number(r.seats) || 1 })) }, failed);
+      leaveFor('/inputs/');
+    } catch (x) { failed(); setErr(x.message); setBusy(false); }
   };
   const setRoom = (i, k, v) => setForm({ ...form, rooms: form.rooms.map((r, j) => (j === i ? { ...r, [k]: v } : r)) });
   return (
@@ -124,7 +130,7 @@ function People() {
               </span>
               <Pill>{ROLE[p.role]}</Pill>
               {canManage && !p.you && <Button size="sm" variant="ghost" icon="Pencil" onClick={() => setEdit(edit?.userId === p.userId ? null : { userId: p.userId, role: p.role, rooms: p.rooms || [] })}>Change</Button>}
-              {p.you && team.people.length > 1 && <Button size="sm" variant="ghost" onClick={async () => { const r = await run(call(`/api/team/members/${p.userId}/remove`, {})); if (r?.left) window.location.assign('/'); }}>Leave</Button>}
+              {p.you && team.people.length > 1 && <Button size="sm" variant="ghost" onClick={async () => { const r = await run(call(`/api/team/members/${p.userId}/remove`, {})); if (r?.left) leaveFor('/'); }}>Leave</Button>}
             </div>
             {edit?.userId === p.userId && (
               <div className="cv-row" style={{ gap: 8, paddingLeft: 4 }}>
@@ -133,7 +139,7 @@ function People() {
                 </select>
                 {roomRole(edit.role) && <RoomPicks value={edit.rooms} onChange={(rooms) => setEdit({ ...edit, rooms })} />}
                 <Button size="sm" icon="Check" onClick={async () => { if (await run(call(`/api/team/members/${p.userId}`, { role: edit.role, rooms: roomRole(edit.role) ? edit.rooms : null }))) { setEdit(null); cv.toast('Role saved.'); } }}>Save</Button>
-                <Button size="sm" variant="ghost" icon="Trash2" onClick={async () => { if (await run(call(`/api/team/members/${p.userId}/remove`, {}))) { setEdit(null); cv.toast('Removed from the group. Their login stays.'); } }}>Remove from group</Button>
+                <Button size="sm" variant="ghost" icon="Trash2" onClick={async () => { if (await run(call(`/api/team/members/${p.userId}/remove`, {}))) { setEdit(null); cv.toast('Removed from the group and signed out everywhere. Their login stays.'); } }}>Remove from group</Button>
               </div>
             )}
           </div>

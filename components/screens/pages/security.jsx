@@ -8,7 +8,8 @@ import { TwoStepSetup } from '../../auth/TwoStepSetup';
 import { engine, useEngine } from '../../engine';
 import { Button, Icon } from '../../kit';
 import { Callout, PageHead, Pill, useCv } from '../core';
-import { ROLE_LABEL } from '../../../lib/auth/roles.js';
+import { can, ROLE_LABEL } from '../../../lib/auth/roles.js';
+import { groupFetch } from '../../../lib/client/backend.js';
 
 /* Sign-in security (a Settings tab). Left: your own sign-in, two-step,
  * passkeys and the devices signed in as you. Right, for owners and admins:
@@ -44,7 +45,7 @@ const when = (t) => {
 const stamp = (t) => new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
 async function call(path, body, method) {
-  const res = await fetch(path, { method: method || (body === undefined ? 'GET' : 'POST'), credentials: 'same-origin', headers: { 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  const res = await groupFetch(path, { method: method || (body === undefined ? 'GET' : 'POST'), credentials: 'same-origin', headers: { 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(json.error || `Request failed (${res.status})`);
   return json;
@@ -537,7 +538,7 @@ function CvSecurity() {
   const [org, setOrg] = React.useState(undefined);
   const [err, setErr] = React.useState(null);
   const server = eng.mode === 'server';
-  const groupWide = eng.viewer?.role === 'owner' || eng.viewer?.role === 'admin';
+  const groupWide = can(eng.viewer?.role, 'group.manage');
   const load = React.useCallback(() => {
     call('/api/account/security').then(setMe).catch((e) => setErr(e.message));
     if (groupWide) call('/api/org/security').then(setOrg).catch(() => setOrg(null)); else setOrg(null);

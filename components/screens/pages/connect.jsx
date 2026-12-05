@@ -8,6 +8,7 @@ import { engine, useEngine } from '../../engine';
 import { can } from '../../../lib/auth/roles.js';
 import { ToastImport } from '../toast-import';
 import { ROOM_IDS, GROUP_NAME, pilotOf, locOf, SAMPLE_CLIENT } from '../live';
+import { groupFetch } from '../../../lib/client/backend.js';
 
 /* ================================================================ Connect Toast */
 const HOW_TO = [
@@ -33,7 +34,7 @@ function checkCredentials(form) {
 
 /* Server mode: data exports today, plus real Toast credentials checked against Toast and stored sealed. */
 async function jpost(url, body) {
-  const r = await fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const r = await groupFetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || `Request failed (${r.status})`);
   return j;
@@ -80,7 +81,7 @@ function SyncPanel({ st, rooms, canRun, busy, onRun }) {
 function CvConnectReal() {
   const cv = useCv();
   const eng = useEngine();
-  const isOwner = eng.viewer?.role === 'owner';
+  const isOwner = can(eng.viewer?.role, 'group.own');
   const rooms = CV_LOCS.filter((l) => l.id !== 'all');
   const [st, setSt] = React.useState(undefined);
   const [canStore, setCanStore] = React.useState(true);
@@ -240,7 +241,7 @@ function CvConnect() {
 
 function CvConnectDemo() {
   const cv = useCv();
-  const canManage = cv.role === 'owner';
+  const canManage = can(cv.role, 'group.own');
   const [mode, setMode] = React.useState('status'); // status | form
   const [conn, setConn] = React.useState({ connected: true, state: 'syncing', rooms: ROOM_IDS, lastError: null, alerted: false });
   const [form, setForm] = React.useState({ host: 'ws-api.toasttab.com', clientId: '', secret: '', guids: '' });

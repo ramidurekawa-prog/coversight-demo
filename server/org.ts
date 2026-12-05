@@ -1,7 +1,7 @@
 // Orgs and their data: copy the sample group into the database, read an org's
 // dataset back in the exact shape the model reads, and keep hand-entered
 // inputs with their history.
-import { and, asc, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 
 import { SEED } from '../lib/data/seed.js';
 import { KIND_LABEL } from '../lib/data/apply.js';
@@ -40,46 +40,85 @@ export async function createSampleOrg(db: Db, { name, ownerId, inTx = false }: {
 export async function loadBase(db: Db, orgId: string, roomScope: string[] | null = null) {
   const [org] = await db.select().from(orgs).where(eq(orgs.id, orgId));
   if (!org) return null;
-  const locRows = await db.select().from(rooms).where(eq(rooms.orgId, orgId)).orderBy(asc(rooms.position));
+  // A scoped reader's rooms are picked in SQL, so another room's data never leaves the database for them.
+  const none = !!roomScope && !roomScope.length;
+  const locRows = none ? [] : await db.select().from(rooms).where(and(eq(rooms.orgId, orgId), roomScope ? inArray(rooms.id, roomScope) : undefined)).orderBy(asc(rooms.position));
   // The group entry ('all') is a location row with no room data of its own.
-  const visible = locRows.filter((r) => !roomScope || roomScope.includes(r.id));
-  const dataRows = await db.select().from(roomData).where(eq(roomData.orgId, orgId));
+  const dataRows = none ? [] : await db.select().from(roomData).where(and(eq(roomData.orgId, orgId), roomScope ? inArray(roomData.roomId, roomScope) : undefined));
   const byRoom: Record<string, Json> = {};
   for (const d of dataRows) {
-    if (roomScope && !roomScope.includes(d.roomId)) continue;
     byRoom[d.roomId] ??= { id: d.roomId };
     byRoom[d.roomId]![d.kind] = d.data;
   }
   // Rooms in the group's own order (the first one is where a new viewer lands).
   const ordered: Record<string, Json> = {};
-  for (const r of visible) if (byRoom[r.id]) ordered[r.id] = byRoom[r.id]!;
-  return { org: { id: org.id, name: org.name, sample: org.sample }, base: { ...(org.meta as Json), locs: visible.map((r) => r.loc), rooms: ordered } };
+  for (const r of locRows) if (byRoom[r.id]) ordered[r.id] = byRoom[r.id]!;
+  return { org: { id: org.id, name: org.name, sample: org.sample }, base: { ...(org.meta as Json), locs: locRows.map((r) => r.loc), rooms: ordered } };
 }
 
 /** Hand-entered inputs in the engine's shape: the latest live entry per room and kind (with its version), plus the log. */
 const entryOf = (r: typeof inputs.$inferSelect, version: number | null): Json => ({ rows: r.rows, date: dateLabel(r.createdAt), at: r.createdAt.toISOString(), label: KIND_LABEL[r.kind as keyof typeof KIND_LABEL], n: (r.rows as unknown[]).length, id: r.id, version, ...(r.opts ? { opts: r.opts } : {}) });
 
-export async function loadInputs(db: Db, orgId: string) {
-  const rows = await db.select().from(inputs).where(eq(inputs.orgId, orgId)).orderBy(desc(inputs.createdAt));
-  const heads = await db.select().from(inputHeads).where(eq(inputHeads.orgId, orgId));
-  const versions = new Map(heads.map((h) => [`${h.roomId}|${h.kind}`, h.version]));
+/**
+ * The entry each room holds now for each kind. Two rules, in this order:
+ * the pointer (`input_heads`) wins when it names a live entry; otherwise it is
+ * the newest live entry by time (a room saved to before pointers existed, or a
+ * pointer left on an undone entry). Only the entries in use are read with
+ * their rows: history and undone entries stay in the database.
+ */
+async function currentEntries(db: Db, orgId: string, { rooms: scope = null, kind = null }: { rooms?: string[] | null; kind?: string | null } = {}) {
   const current: Record<string, Record<string, Json>> = {};
-  for (const r of [...rows].reverse()) {
-    if (r.undone) continue;
-    current[r.roomId] ??= {};
-    current[r.roomId]![r.kind] = entryOf(r, versions.get(`${r.roomId}|${r.kind}`) ?? null);
-  }
-  // Where a room and kind has a pointer, the pointer says which entry is current, whatever the timestamps say.
-  const byId = new Map(rows.map((r) => [r.id, r]));
+  if (scope && !scope.length) return current;
+  // Pointers, with whether the entry each names is live. No rows payload.
+  const heads = await db.select({ roomId: inputHeads.roomId, kind: inputHeads.kind, version: inputHeads.version, id: inputs.id, entryRoom: inputs.roomId, entryKind: inputs.kind, undone: inputs.undone })
+    .from(inputHeads).leftJoin(inputs, and(eq(inputs.id, inputHeads.inputId), eq(inputs.orgId, orgId)))
+    .where(and(eq(inputHeads.orgId, orgId), scope ? inArray(inputHeads.roomId, scope) : undefined, kind ? eq(inputHeads.kind, kind) : undefined));
+  // The newest live entry per room and kind, ids only.
+  const newest = await db.selectDistinctOn([inputs.roomId, inputs.kind], { id: inputs.id, roomId: inputs.roomId, kind: inputs.kind }).from(inputs)
+    .where(and(eq(inputs.orgId, orgId), eq(inputs.undone, false), scope ? inArray(inputs.roomId, scope) : undefined, kind ? eq(inputs.kind, kind) : undefined))
+    .orderBy(asc(inputs.roomId), asc(inputs.kind), desc(inputs.createdAt));
+  const versions = new Map(heads.map((h) => [`${h.roomId}|${h.kind}`, h.version]));
+  const pick = new Map<string, { id: string; version: number | null }>();
+  for (const n of newest) pick.set(`${n.roomId}|${n.kind}`, { id: n.id, version: versions.get(`${n.roomId}|${n.kind}`) ?? null });
   for (const h of heads) {
-    const r = h.inputId ? byId.get(h.inputId) : undefined;
-    if (!r || r.undone) continue;
-    current[r.roomId] ??= {};
-    current[r.roomId]![r.kind] = entryOf(r, h.version);
+    if (!h.id || h.undone || !h.entryRoom || !h.entryKind) continue;
+    if (scope && !scope.includes(h.entryRoom)) continue;
+    if (kind && h.entryKind !== kind) continue;
+    pick.set(`${h.entryRoom}|${h.entryKind}`, { id: h.id, version: h.version });
   }
-  const log = rows.slice(0, 50).map((r) => ({ id: r.id, kind: r.kind, room: r.roomId, at: stampLabel(r.createdAt), rows: (r.rows as unknown[]).length, summary: r.summary, undone: r.undone }));
+  if (!pick.size) return current;
+  const versionOf = new Map([...pick.values()].map((p) => [p.id, p.version]));
+  const rows = await db.select().from(inputs).where(and(eq(inputs.orgId, orgId), inArray(inputs.id, [...versionOf.keys()])));
+  for (const r of rows) {
+    current[r.roomId] ??= {};
+    current[r.roomId]![r.kind] = entryOf(r, versionOf.get(r.id) ?? null);
+  }
+  return current;
+}
+
+/** How many log lines a read returns: the newest entries, undone ones included. */
+export const INPUT_LOG_LIMIT = 50;
+
+/**
+ * `roomScope` keeps both the entries and the log to those rooms, in SQL.
+ * The log is read without each entry's rows (only their count).
+ */
+export async function loadInputs(db: Db, orgId: string, roomScope: string[] | null = null) {
+  if (roomScope && !roomScope.length) return { inputs: {} as Record<string, Record<string, Json>>, log: [] };
+  const current = await currentEntries(db, orgId, { rooms: roomScope });
+  const recent = await db.select({ id: inputs.id, kind: inputs.kind, roomId: inputs.roomId, createdAt: inputs.createdAt, n: rowCount, summary: inputs.summary, undone: inputs.undone })
+    .from(inputs).where(and(eq(inputs.orgId, orgId), roomScope ? inArray(inputs.roomId, roomScope) : undefined)).orderBy(desc(inputs.createdAt)).limit(INPUT_LOG_LIMIT);
+  const log = recent.map((r) => ({ id: r.id, kind: r.kind, room: r.roomId, at: stampLabel(r.createdAt), rows: r.n, summary: r.summary, undone: r.undone }));
   return { inputs: current, log };
 }
+
+/** One room's current entry for one kind (same two rules as loadInputs), or null. */
+export async function currentInput(db: Db, orgId: string, roomId: string, kind: string): Promise<Json | null> {
+  return (await currentEntries(db, orgId, { rooms: [roomId], kind }))[roomId]?.[kind] ?? null;
+}
+
+/** An entry's row count, counted in the database so a list of entries never carries their rows. */
+export const rowCount = sql<number>`case when jsonb_typeof(${inputs.rows}) = 'array' then jsonb_array_length(${inputs.rows}) else 0 end`.mapWith(Number);
 
 export class InputError extends Error {
   override name = 'InputError';
@@ -88,7 +127,7 @@ export class InputError extends Error {
 /** A save made against a version that is no longer current, or an attempt id reused for different content. The browser shows what changed and lets the person decide. */
 export class ConflictError extends Error {
   override name = 'ConflictError';
-  constructor(message: string, readonly detail: { reason: 'stale_version' | 'key_reused' | 'stale_status'; currentVersion?: number; expectedVersion?: number; roomId?: string; kind?: string; status?: string; was?: string } = { reason: 'stale_version' }) { super(message); }
+  constructor(message: string, readonly detail: { reason: 'stale_version' | 'key_reused' | 'stale_status' | 'group_switched'; currentVersion?: number; expectedVersion?: number; roomId?: string; kind?: string; status?: string; was?: string } = { reason: 'stale_version' }) { super(message); }
 }
 
 /** Serialise every writer of one room's one kind for the rest of the transaction. Lock order: an attempt's key first (page/inputs.ts), then this. */

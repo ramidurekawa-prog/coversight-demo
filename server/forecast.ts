@@ -16,7 +16,9 @@ import { loadDataset } from './dataset';
 import { arrivalsFeed, eventsFeed, reservationsFeed, weatherFeed } from './forecast-feeds';
 import { priorFor, snapshotStore } from './network-layer';
 import { InputError } from './org';
-import { AuthError, type Viewer } from './session';
+import { EVENT_SAYS, wordsAbout } from '../lib/data/people.js';
+import { groupNames } from './people-view';
+import { AuthError, can, type Viewer } from './session';
 
 type V = Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>;
 type Fetch = typeof fetch;
@@ -55,7 +57,7 @@ export async function loadForecast(db: Db, v: V, room: unknown, { now = new Date
   const p = roomId.safeParse(room);
   if (!p.success) throw new InputError('room is required');
   if (v.rooms && !v.rooms.includes(p.data)) throw new AuthError(403, 'That room is not one of yours.');
-  const loaded = await loadDataset(db, v.orgId, v.rooms);
+  const loaded = await loadDataset(db, v.orgId, v.rooms, v.role);
   const r = loaded?.ds.rooms[p.data];
   if (!loaded || !r) throw new InputError(`no room '${p.data}' in this group`);
   const tz: string = r.tz || DEFAULT_TZ;
@@ -121,12 +123,25 @@ export async function loadForecast(db: Db, v: V, room: unknown, { now = new Date
       intraday = { from: 'toast', ...reforecast(first, hoursFromSlots(live.slots), opt) };
     }
   }
+  // An event's name is typed by hand ("<someone>'s leaving party"). The forecast is worked out on the stored signals,
+  // the same for everyone (a named event keys its own learned effect); what goes back to a role that is not given
+  // people says such an event plainly, wherever its name was written into the forecast.
+  let seen = f;
+  if (!can(v.role, 'staff.names') && own.events?.length) {
+    const people = await groupNames(db, v.orgId);
+    const held = own.events.map((e) => e.name.trim()).filter((name) => wordsAbout([name], people));
+    if (held.length) {
+      let text = JSON.stringify(f);
+      for (const name of [...new Set(held)].sort((x, y) => y.length - x.length)) for (const [from, to] of [[name, EVENT_SAYS], [name.toLowerCase(), EVENT_SAYS.toLowerCase()]] as const) text = text.split(JSON.stringify(from).slice(1, -1)).join(to);
+      seen = JSON.parse(text);
+    }
+  }
   return {
     roomId: p.data, today, tz, source, sample,
     feeds: [wx?.status ?? { key: 'weather', label: 'Weather', status: 'off', note: 'Not used for the sample group.' }, ev?.status ?? { key: 'events', label: 'Events nearby', status: 'off', note: 'Not used for the sample group.' }, rs.status, arrivalsStatus],
     prior: net.status,
     location: loc,
-    forecast: f,
+    forecast: seen,
     intraday,
     arrivals,
   };

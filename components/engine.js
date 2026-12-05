@@ -1,12 +1,13 @@
 'use client';
 
-import { noBackend, staleRefusal } from '../lib/client/backend.js';
-import { claimStorage, clearTenantStorage, ownerOf } from '../lib/client/tenant-storage.js';
+import { GROUP_HEADER, groupSwitched, heldWhenStale, lateResponse, noBackend, showsGroup, staleRefusal } from '../lib/client/backend.js';
+import { claimStorage, clearTenantStorage, OWNER_KEY, ownerOf } from '../lib/client/tenant-storage.js';
 import { taskMove } from '../lib/data/task-state.js';
 import * as React from 'react';
 
 import { applyFormats, savedFormats } from '../lib/ai/brain.js';
 import { applyInputs, KIND_LABEL } from '../lib/data/apply';
+import { withPeoplePatch } from '../lib/data/people';
 import { SEED } from '../lib/data/seed';
 import { INPUT_KINDS as KINDS } from '../lib/data/apply';
 import { authClient } from '../lib/client/auth';
@@ -27,11 +28,15 @@ import { expectFor, stepsFor } from '../lib/data/writebacks';
 
 const KEY = 'coversight-demo:v2';
 const OLD_KEYS = ['coversight-demo:v1'];
+/** Saved lists the server settles before storing (server/actions.ts settleNotes): the reply's value is shown when it differs from what was sent. */
+const SETTLED_KEYS = ['sous.notes'];
 const INITIAL = { mode: 'pending', base: SEED, org: null, viewer: null, room: 'oakland', inputs: {}, log: [], actions: {}, tasks: [], windows: [], notes: { items: [], unread: 0 }, version: 0, notice: null, saving: false };
 let state = INITIAL;
 const subs = new Set();
 const pending = new Map();
 let notesTimer = null;
+/* Pages that send their own requests (lib/client/backend.js groupFetch) name the same group the engine's do. */
+showsGroup(() => (state.mode === 'server' ? state.org?.id ?? null : null));
 
 function emit() { subs.forEach((f) => f()); }
 function persist() {
@@ -108,10 +113,25 @@ const stamp = () => new Date().toLocaleString('en-US', { month: 'short', day: 'n
 
 const STEP_OWED = new Set(['two_step', 'enroll', 'sso']);
 
-async function api(path, init) {
-  const res = await fetch(path, { credentials: 'same-origin', headers: { 'content-type': 'application/json' }, ...init });
+/* A promise that never settles: the page is on its way to a reload, and neither the caller's "saved" nor its roll-back may run. */
+const never = () => new Promise(() => {});
+let watching = false;
+
+/**
+ * Every request names the group this tab is showing (`bind`), so the server
+ * refuses it if the browser has moved to another group since. The load itself
+ * (`/api/state`) passes `bind: false`: it is how the tab learns its group.
+ */
+async function api(path, init, { bind = true } = {}) {
+  const sentFor = bind && state.mode === 'server' ? state.org?.id ?? null : null;
+  const res = await fetch(path, { credentials: 'same-origin', headers: { 'content-type': 'application/json', ...(sentFor ? { [GROUP_HEADER]: sentFor } : {}) }, ...init });
   const body = await res.json().catch(() => ({}));
+  // Answered after this tab moved to another group: dropped, so the old group's rows are neither applied nor rolled back onto this one.
+  if (lateResponse(sentFor, state.org?.id)) return never();
   if (!res.ok) {
+    // The browser is in another group now (switched in another tab, or removed from this one). Nothing was saved: start again from what it shows,
+    // unless this tab is already leaving (it just made or deleted a group): that navigation is not replaced.
+    if (body.reason === 'group_switched' && typeof window !== 'undefined') { groupSwitched(); return never(); }
     // The server says a sign-in step is owed (the second step, setting it up, or the company sign-in): go and do it, then come back here.
     if (STEP_OWED.has(body.reason) && typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
       window.location.assign(`/login/?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
@@ -147,7 +167,7 @@ export const engine = {
     let body;
     try {
       /* A request that never answers is a failed load after 20 s: the shell then says so, with Reload, instead of waiting forever. */
-      body = await api('/api/state', { signal: AbortSignal.timeout(20_000) });
+      body = await api('/api/state', { signal: AbortSignal.timeout(20_000) }, { bind: false });
     } catch (err) {
       if (STEP_OWED.has(err.reason)) return; // already on its way to the sign-in screen for that step
       if (err.status === 401) {
@@ -167,6 +187,8 @@ export const engine = {
       emit();
       return;
     }
+    /* This tab was showing one group and the browser is now in another: what the screens hold belongs to the old one, so start again. */
+    if (state.mode === 'server' && state.org && body.org?.id !== state.org.id) { groupSwitched(); return; }
     /* Another person or another group used this browser last: what they left (unsaved rows, notes, the room in view) goes before anything reads it. */
     try { claimStorage(window.localStorage, ownerOf(body.viewer, body.org)); } catch { /* storage blocked: nothing is kept anyway */ }
     const saved = sanitizeSaved(savedRoom() || {}, body.base) || {};
@@ -186,6 +208,11 @@ export const engine = {
     api('/api/tasks').then((b) => { state = { ...state, tasks: b.tasks || [] }; emit(); }).catch(() => { /* tasks load best-effort */ });
     engine.refreshNotes();
     engine.refreshWindows();
+    /* Another tab moved this browser to another group or person (it stamps storage when it loads): reload now, before any button here is pressed. */
+    if (!watching) {
+      watching = true;
+      window.addEventListener('storage', (e) => { if (e.key === OWNER_KEY && e.newValue && state.mode === 'server' && e.newValue !== ownerOf(state.viewer, state.org)) window.location.assign('/'); });
+    }
     if (!notesTimer) notesTimer = setInterval(() => { if (document.visibilityState === 'visible') engine.refreshNotes(); }, 60_000);
   },
 
@@ -215,7 +242,7 @@ export const engine = {
       /* The version this screen replaced and a key for this one save: a colleague's newer list is not overwritten (409), and a double send stores once. */
       const attempt = `eng-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
       api('/api/inputs', { method: 'POST', body: JSON.stringify({ roomId, kind, rows, opts, summary, attempt, expectedVersion: prev?.version ?? undefined }) })
-        .then((b) => { state = { ...state, inputs: b.inputs, log: b.log, saving: false }; reload(); })
+        .then((b) => { state = { ...state, base: withPeoplePatch(state.base, b.people), inputs: b.inputs, log: b.log, saving: false }; reload(); })
         .catch((err) => { state = { ...state, ...before, saving: false, notice: `Not saved: ${err.message}` }; reload(); });
     }
     persist();
@@ -229,7 +256,7 @@ export const engine = {
     if (!e || e.undone) return;
     if (state.mode === 'server') {
       api(`/api/inputs/${encodeURIComponent(logId)}/undo`, { method: 'POST' })
-        .then((b) => { state = { ...state, inputs: b.inputs, log: b.log }; reload(); })
+        .then((b) => { state = { ...state, base: withPeoplePatch(state.base, b.people), inputs: b.inputs, log: b.log }; reload(); })
         .catch((err) => { state = { ...state, notice: `Couldn’t undo: ${err.message}` }; emit(); });
       return;
     }
@@ -247,7 +274,7 @@ export const engine = {
   reset() {
     if (state.mode === 'server') {
       api('/api/inputs/reset', { method: 'POST' })
-        .then((b) => { state = { ...state, inputs: b.inputs, log: b.log, notice: null }; reload(); })
+        .then((b) => { state = { ...state, base: withPeoplePatch(state.base, b.people), inputs: b.inputs, log: b.log, notice: null }; reload(); })
         .catch((err) => { state = { ...state, notice: `Couldn’t reset: ${err.message}` }; emit(); });
       return;
     }
@@ -264,9 +291,10 @@ export const engine = {
    * refused write rolls back to the last saved value with a notice. Doesn't
    * re-derive figures, so screens keep their local state. */
   act(key, value, { room = state.room, summary = '' } = {}) {
-    /* An approval from a screen whose refresh failed is not recorded: reload first, approve what is true now. */
-    if (key === 'approvals' && state.mode === 'server') {
-      const stale = staleRefusal(state.refresh);
+    /* An approval or a rule change from a screen whose refresh failed is not recorded: reload first, decide on what is true now. */
+    const held = heldWhenStale(key);
+    if (held && state.mode === 'server') {
+      const stale = staleRefusal(state.refresh, held);
       if (stale) { state = { ...state, notice: stale }; emit(); void engine.hydrate(); return false; }
     }
     const slot = `${room}/${key}`;
@@ -281,7 +309,15 @@ export const engine = {
       pending.delete(slot);
       state = { ...state, saving: true }; emit();
       api('/api/actions', { method: 'POST', body: JSON.stringify({ roomId: room, key, value, summary }) })
-        .then(() => { state = { ...state, saving: false }; emit(); })
+        .then((r) => {
+          /* The room's notebook is settled by the server: it keeps the notes held back from this role and trims what was
+             sent to the room left, and replies with the list as this role reads it. When that differs from what was sent,
+             and nothing newer was typed since, the screen shows what a reload would. (The call log is not taken back:
+             Consultants adds the calls on offer to it whenever it changes, so the sent list stands until a reload.) */
+          const settled = SETTLED_KEYS.includes(key) && r && Array.isArray(r.value) && state.actions[room]?.[key] === value && JSON.stringify(r.value) !== JSON.stringify(value);
+          state = { ...state, saving: false, ...(settled ? { actions: { ...state.actions, [room]: { ...(state.actions[room] || {}), [key]: r.value } } } : {}) };
+          emit();
+        })
         .catch((err) => {
           const roomActs = { ...(state.actions[room] || {}) };
           if (p.confirmed === undefined) delete roomActs[key]; else roomActs[key] = p.confirmed;
@@ -351,6 +387,9 @@ export const engine = {
   /** Start a 28-day test on a lever in a room. Resolves to { ok, error? }. */
   startWindow(lever, { roomId = state.room, dish } = {}) {
     if (state.mode !== 'server') return Promise.resolve({ ok: false, error: 'Tests need the server; this preview runs in your browser only.' });
+    /* A test is started on the numbers in view: not from a screen whose refresh failed. */
+    const stale = staleRefusal(state.refresh, 'test');
+    if (stale) { void engine.hydrate(); return Promise.resolve({ ok: false, error: stale }); }
     return api('/api/windows', { method: 'POST', body: JSON.stringify({ roomId, lever, dish }) })
       .then((b) => { state = { ...state, windows: b.windows }; emit(); return { ok: true, window: b.window }; })
       .catch((err) => ({ ok: false, error: err.message }));
@@ -404,15 +443,17 @@ export function useEngine() {
 /** Like useState, but saved: per room (or for the whole group with { group: true },
  * or just for this person with { person: true }),
  * on the server when signed in, else in this browser. set(next, summary) takes a
- * value or an updater. */
+ * value or an updater, and answers whether the decision was recorded on screen. */
 export function useSaved(key, initial, { group = false, person = false } = {}) {
   const eng = useEngine();
   const room = person ? ME : group ? GROUP : eng.room;
   const v = eng.actions[room]?.[key];
   const value = v === undefined ? initial : v;
+  /* Returns false when the decision was held and not recorded (engine.act refuses a held key while the last refresh
+     failed), true otherwise. A caller that says "approved" or "saved" checks it first; one that ignores it is as before. */
   const set = (next, summary) => {
     const cur = engine.saved(key, room);
-    engine.act(key, typeof next === 'function' ? next(cur === undefined ? initial : cur) : next, { room, summary });
+    return engine.act(key, typeof next === 'function' ? next(cur === undefined ? initial : cur) : next, { room, summary }) !== false;
   };
   return [value, set];
 }

@@ -8,17 +8,22 @@ import { checkShared } from './auth-store';
 import { getDb, type Db } from './db/client';
 import { memberships, sessions } from './db/schema';
 import { can as roleCan, ROLE_LABEL } from '../lib/auth/roles.js';
-import { createSampleOrg } from './org';
+import { GROUP_HEADER } from '../lib/client/backend.js';
+import { limitSaves, rateLimitMessage } from './http';
+import { ConflictError, createSampleOrg } from './org';
 import { GATE_MESSAGE, groupGate, twoStepPending, type Gate, type SessionFacts } from './security';
 
 export type Role = 'owner' | 'gm' | 'admin' | 'floor' | 'accountant' | 'regional';
 export type Viewer = { userId: string; anonymous: boolean; orgId: string; role: Role; rooms: string[] | null };
 /** The one permission check (lib/auth/roles.js). An unknown role or permission is refused. */
 export const can = (role: string | null | undefined, permission: string): boolean => (roleCan as (r: unknown, p: string) => boolean)(role, permission);
-/** Owners and admins run the whole group. Nobody else does, whatever they can see. */
+/** What a role without `room.write` is told when it tries to act on a room's work (the accountant keeps the books only, D4). One sentence, wherever it is refused. */
+export const ROOM_WRITE_REFUSAL = 'Only an owner, admin, regional manager, GM or floor manager can change this.';
+/**
+ * Owners and admins run the whole group. Nobody else does, whatever they can see. Kept for the tests that read it:
+ * a service or a route writes `can(role, 'group.manage')` itself, so each check names what it asks (tests/roles.test.ts).
+ */
 export const groupWide = (role: string) => can(role, 'group.manage');
-/** Everyone who does not run the group: no group settings, no team. */
-export const roomLevel = (role: string) => !groupWide(role);
 /** Sees every location without a list of them (owner, admin, accountant). */
 export const allRooms = (role: string) => can(role, 'rooms.all');
 const SPOKEN: Record<string, string> = { owner: 'owner', admin: 'admin', gm: 'GM' };
@@ -39,6 +44,19 @@ export class AuthError extends Error {
  */
 export async function viewerFor(headers: Headers, db: Db = getDb()): Promise<Viewer> {
   return (await viewerWithSession(headers, db)).viewer;
+}
+
+/**
+ * `viewerFor` for a route that saves: the same person, then one count against
+ * the everyday-save limit (`RATE.save`, server/http.ts), before the body is
+ * read or anything is stored. Every handler that is not a GET takes its viewer
+ * from here unless it has a limit of its own; tests/save-limit.test.ts fails
+ * on one that has neither. Never for a GET.
+ */
+export async function saverFor(headers: Headers, db: Db = getDb()): Promise<Viewer> {
+  const viewer = await viewerFor(headers, db);
+  await limitSaves(db, viewer);
+  return viewer;
 }
 
 /**
@@ -74,6 +92,11 @@ export async function viewerAndGate(headers: Headers, db: Db = getDb()): Promise
     [m] = await db.select().from(memberships).where(eq(memberships.userId, userId));
     if (!m) throw new AuthError(403, 'No organization for this account.');
   }
+  /* A tab says which group it is showing (components/engine.js). If the browser has since moved to another group
+     (the switcher in another tab, or this person was taken out of that one), nothing is read or saved for the
+     wrong group: the tab is told and reloads. A request that names no group is served as before. */
+  const showing = headers.get(GROUP_HEADER);
+  if (showing && showing !== m.orgId) throw new ConflictError('This tab was showing another group. Nothing was saved. Reloading now.', { reason: 'group_switched' });
   const anonymous = !!(session.user as { isAnonymous?: boolean }).isAnonymous;
   const twoFactorEnabled = !!(session.user as { twoFactorEnabled?: boolean | null }).twoFactorEnabled;
   const facts = session.session as typeof session.session & { authMethod?: string | null; authProvider?: string | null; twoStepAt?: Date | null };
@@ -100,6 +123,13 @@ export async function signedInFor(headers: Headers) {
   return session;
 }
 
+/** The same request without the group a tab says it is showing: for the one route whose job is to change group. */
+export function anyGroup(headers: Headers) {
+  const h = new Headers(headers);
+  h.delete(GROUP_HEADER);
+  return h;
+}
+
 export const ORG_COOKIE = 'cv-org';
 export function orgCookie(headers: Headers) {
   const m = /(?:^|;\s*)cv-org=([0-9a-f-]{36})/.exec(headers.get('cookie') ?? '');
@@ -117,7 +147,8 @@ export function setOrgCookie(orgId: string | null) {
  * reads; `code` is what code branches on and never changes wording:
  *   unauthenticated 401 · forbidden 403 · invalid_input 400 · conflict 409
  *   (a stale version or a reused attempt id: re-read, then decide) ·
- *   unavailable 503 (retry later) · internal 500 (carries a traceId; the
+ *   too_large 413 (past the route's byte limit) · rate_limited 429 (wait
+ *   Retry-After seconds) · unavailable 503 (retry later) · internal 500 (carries a traceId; the
  *   stack stays in the server log, never in the reply).
  */
 export function errorResponse(err: unknown) {
@@ -125,6 +156,13 @@ export function errorResponse(err: unknown) {
   const e = err as { name?: string; message?: string; detail?: Record<string, unknown> };
   if (e?.name === 'InputError') return Response.json({ error: e.message, code: 'invalid_input' }, { status: 400 });
   if (e?.name === 'ConflictError') return Response.json({ error: e.message, code: 'conflict', ...(e.detail ?? {}) }, { status: 409 });
+  // Past a route's byte limit (server/http.ts): refused before the body is parsed.
+  if (e?.name === 'TooLargeError') return Response.json({ error: 'That is too large to send.', code: 'too_large' }, { status: 413 });
+  // A costly route called too often: the browser is told how many seconds to wait.
+  if (e?.name === 'RateLimitError') {
+    const wait = Math.max(1, Math.ceil((err as { retryAfter?: number }).retryAfter ?? 1));
+    return Response.json({ error: rateLimitMessage(wait), code: 'rate_limited' }, { status: 429, headers: { 'Retry-After': String(wait) } });
+  }
   // No database: a 503 the browser reads as "run the demo locally", not a crash with a stack trace on every request.
   if (e?.name === 'NoDatabaseError') return Response.json({ error: 'No database is connected, so this runs in your browser only.', code: 'unavailable' }, { status: 503 });
   const traceId = crypto.randomUUID();

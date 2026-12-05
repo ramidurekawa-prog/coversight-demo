@@ -1,13 +1,18 @@
 // Guided write-back tasks: created when a change is approved, ticked off by the
 // manager, confirmed by the next data upload where the data can show it.
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { findingBlocked } from '../lib/data/findings.js';
 import { approvalFor } from '../lib/agents/crew.js';
 import { deriveRoom } from '../lib/data/model.js';
-import { checkExpect, expectFor, markupTask, stepsFor, VOID_TASK } from '../lib/data/writebacks.js';
+import { namesAnyone, peopleOf, shapeTask } from '../lib/data/people.js';
+import { checkExpect, expectFor, markupTask, stepChanges, stepsFor, VOID_TASK } from '../lib/data/writebacks.js';
 import { MARKUP, markupOffered } from '../lib/data/page/channels.js';
+import { kitchenPage } from '../lib/data/page/kitchen.js';
+import { staffPage } from '../lib/data/page/staff.js';
+import { tablesModel, tablesMove } from '../lib/data/page/throughput.js';
+import { DEFAULT_TZ, localDay, todayCards } from '../lib/data/page/today.js';
 import { shiftCheck, staffingOutcome } from '../lib/data/page/staffing.js';
 import type { Db } from './db/client';
 import { actions, auditLog, rooms, tasks } from './db/schema';
@@ -16,7 +21,7 @@ import { taskMove } from '../lib/data/task-state.js';
 import { ConflictError, InputError } from './org';
 import { startWindow } from './proof';
 import { notify } from './notify';
-import { AuthError, type Viewer } from './session';
+import { AuthError, can, ROOM_WRITE_REFUSAL, type Viewer } from './session';
 
 type V = Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>;
 
@@ -77,7 +82,7 @@ async function refuseFinding(db: Db, orgId: string, roomId: string, approvalId: 
   if (!room) throw new InputError(`no room '${roomId}' in this org`);
   const c = deriveRoom(loaded!.ds, roomId).candidates.find((x: { id: string }) => x.id === m[2]) as { id: string; title: string; kind: string; lever?: string; item?: string } | undefined;
   // menu:<id> is the Menu page's id for a menu finding that is not a price (a price goes by price:<dish>:<price>).
-  if (!c || (m[1] === 'menu' && (c.lever !== 'Menu' || c.kind === 'price'))) throw new InputError('That finding is no longer in this room’s data. Reload for the latest.');
+  if (!c || (m[1] === 'menu' && (c.lever !== 'Menu' || c.kind === 'price'))) throw new InputError(FINDING_GONE);
   const why = findingBlocked(c, room);
   if (why) throw new InputError(why);
   // The Menu page files its findings under Menu and sends its own "change X to Y" row, which the server's row replaces.
@@ -88,7 +93,7 @@ async function refuseFinding(db: Db, orgId: string, roomId: string, approvalId: 
 
 /** A plain note from the browser that the server keeps beside its own rows: no figure, and never a "change X to Y" of its own. */
 const plainNotes = (diff: [string, string, string][], own: string[]) =>
-  diff.filter((row) => !row.some((cell) => /\$|\d/.test(cell)) && (!row[1] || row[1] === '—') && !own.some((o) => o.toLowerCase() === row[0].toLowerCase()));
+  diff.filter((row) => !row.some((cell) => /[\p{N}\p{Sc}%]/u.test(cell)) && (!row[1] || row[1] === '—') && !own.some((o) => o.toLowerCase() === row[0].toLowerCase())).slice(0, 3);
 
 /**
  * `delivery-markup`: the delivery price rise. Checked against the room's own markup finding as the
@@ -102,7 +107,7 @@ async function refuseMarkup(db: Db, orgId: string, roomId: string, approvalId: s
   const room = loaded?.ds.rooms[roomId];
   if (!room) throw new InputError(`no room '${roomId}' in this org`);
   const c = deriveRoom(loaded!.ds, roomId).candidates.find((x: { kind: string }) => x.kind === 'markup') as { title: string; kind: string; hi?: number | null } | undefined;
-  if (!c) throw new InputError('That finding is no longer in this room’s data. Reload for the latest.');
+  if (!c) throw new InputError(FINDING_GONE);
   const why = findingBlocked(c, room);
   if (why) throw new InputError(why);
   if (c.hi == null) throw new InputError('Delivery isn’t costed in this room yet, so a price rise can’t be sized. Enter each delivery app’s fee and packaging on the Data page first.');
@@ -131,6 +136,172 @@ async function refuseVoidRule(db: Db, orgId: string, roomId: string, approvalId:
   return { title: text.title, system: text.system, diff: [...text.diff, ...plainNotes(diff, [text.title, ...text.diff.map((r) => r[0])])] };
 }
 
+type Move = { title: string; system: string; diff: [string, string, string][] };
+const GONE = 'That is no longer what this room’s data calls for. Reload for the latest.';
+
+/**
+ * The three approvals a page builds from the room's own figures: the kitchen's weekend trial
+ * (`kitchen:…`), the Tables hold (`throughput:hold:…`) and a Today card that becomes steps in
+ * another system (`today:<card>`). Each is rebuilt here by the same code the page runs, on the data
+ * and saved floor the server holds. The id carries the day and hours, so an id the server would not
+ * build now (the data moved on, or the id was made up) is refused; the title and steps are the
+ * server's, and of what the browser sent only a figure-free note is kept.
+ */
+async function refusePageMove(db: Db, orgId: string, roomId: string, approvalId: string, diff: [string, string, string][], now = new Date()): Promise<Move | null> {
+  const family = /^(kitchen|throughput:hold|today):/.exec(approvalId)?.[1];
+  if (!family) return null;
+  const loaded = await loadDataset(db, orgId);
+  const room = loaded?.ds.rooms[roomId];
+  if (!room) throw new InputError(`no room '${roomId}' in this org`);
+  const d = deriveRoom(loaded!.ds, roomId);
+  const latest = async (key: string) => {
+    const [r] = await db.select({ value: actions.value }).from(actions)
+      .where(and(eq(actions.orgId, orgId), eq(actions.roomId, roomId), eq(actions.key, key))).orderBy(desc(actions.at), desc(actions.id)).limit(1);
+    return r?.value ?? null;
+  };
+  let move: Move | null = null;
+  if (family === 'kitchen') {
+    const feed = (d.feeds as { name: string; state: string }[]).find((f) => f.name === 'Kitchen display') ?? null;
+    const p = kitchenPage(d.room, { proofs: d.proofs, feed, roomId }) as { locked: boolean; move?: { id: string; title: string; task: { system: string; diff: [string, string, string][] } } | null };
+    if (p.locked) throw new InputError('Kitchen times aren’t connected for this room, so there is no trial to add yet.');
+    if (p.move?.id === approvalId) move = { title: p.move.title, system: p.move.task.system, diff: p.move.task.diff };
+  } else if (family === 'throughput:hold') {
+    const [floor, waits] = (await Promise.all([latest('throughput.floor'), latest('throughput.waits')])) as [any[] | null, any[] | null];
+    const v = floor?.length || waits?.length ? tablesModel(d.room, { floor: floor ?? [], waits: waits ?? [] }) : d.tables;
+    const m = tablesMove(v) as { id: string; title: string; diff: [string, string, string][] } | null;
+    if (m?.id === approvalId) move = { title: m.title, system: 'The floor', diff: m.diff };
+  } else {
+    const dismissed = ((await latest('findings')) ?? {}) as Record<string, string>;
+    const cards = todayCards(d, { today: localDay(now, d.room.tz || DEFAULT_TZ), dismissed }) as { id: string; title: string; blocked?: string | null; task?: { system: string; diff: [string, string, string][] } }[];
+    const c = cards.find((x) => `today:${x.id}` === approvalId && x.task);
+    if (c?.blocked) throw new InputError(c.blocked);
+    if (c) move = { title: c.title, system: c.task!.system, diff: c.task!.diff };
+  }
+  if (!move) throw new InputError(GONE);
+  return { ...move, diff: [...move.diff, ...plainNotes(diff, [move.title, ...move.diff.map((r) => r[0])])] };
+}
+
+/** A task about a person (`staff:…`): coaching, a private word, a schedule ask. Only roles that may see names see or touch these. */
+export const isStaffTask = (approvalId: string) => approvalId.startsWith('staff:');
+const seesStaffTasks = (role: string | null | undefined) => can(role, 'staff.names');
+
+/** Approvals that name a finding or a Today card. One of these can be about one person without being `staff:…` (an overtime call names whose hours to move). */
+const FINDING_FAMILY = /^(agent|lever|menu|today):/;
+const FINDING_GONE = 'That finding is no longer in this room’s data. Reload for the latest.';
+
+/** The finding and Today-card approvals a room's data builds now: each id with the title the room gives it. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function builtIds(ds: any, roomId: string, now: Date) {
+  const ids = new Map<string, string>();
+  if (!ds?.rooms?.[roomId]) return ids;
+  const d = deriveRoom(ds, roomId);
+  for (const c of (d.candidates ?? []) as { id: string; title?: string }[]) for (const family of ['agent', 'lever', 'menu']) ids.set(`${family}:${c.id}`, String(c.title ?? ''));
+  for (const c of todayCards(d, { today: localDay(now, d.room.tz || DEFAULT_TZ) }) as { id: string; title?: string; task?: unknown }[]) if (c.task) ids.set(`today:${c.id}`, String(c.title ?? ''));
+  return ids;
+}
+
+type Told = { roomId: string; approvalId: string; title: string; steps: unknown };
+/**
+ * Which finding and Today-card tasks a role without `staff.names` may hold (release record B1.7b).
+ * The room is read twice, as stored and as that role is given it (loadDataset with the role, the one
+ * place that removes people), each room once per call:
+ *  - `offered`: the id is one the reduced room builds. Anything else may not be made by this role.
+ *  - `hidden`: a stored task is about one person. The ids decide it first: the full room builds the
+ *    id and the reduced one does not. Otherwise (a task made before the data moved on, or a stored
+ *    task under an id the reduced room builds) it is hidden when what was written for it says the
+ *    name of someone on the room's team or schedule, as a whole word with its capitals. What is read
+ *    for that is the title and the task's own change lines: never the wording every checklist
+ *    carries ("…tap Done"), and never the title the reduced room itself gives that id, which this
+ *    role is shown anyway. So a server called Don hides nothing that says "Done".
+ * No column says "about a person", so this is worked out from the data each time.
+ */
+async function personRule(db: Db, orgId: string, role: string | null | undefined, { now = new Date(), findings = true }: { now?: Date; findings?: boolean } = {}) {
+  // The reduced room is only ever read to see which findings it builds: a caller with no finding to ask about skips it.
+  const [full, seen] = await Promise.all([loadDataset(db, orgId), findings ? loadDataset(db, orgId, null, role ?? '') : null]);
+  // Who a room names is read off the stored room. The ids are the model's work (two derives a room), done on first ask only.
+  const ids = new Map<string, { full: Map<string, string>; seen: Map<string, string> }>();
+  const built = (roomId: string) => {
+    let r = ids.get(roomId);
+    if (!r) ids.set(roomId, (r = { full: builtIds(full?.ds, roomId, now), seen: builtIds(seen?.ds, roomId, now) }));
+    return r;
+  };
+  const names = new Map<string, string[]>();
+  const people = (roomId: string) => {
+    let p = names.get(roomId);
+    if (!p) names.set(roomId, (p = peopleOf(full?.ds.rooms[roomId]) as string[]));
+    return p;
+  };
+  return {
+    offered: (roomId: string, approvalId: string) => built(roomId).seen.has(approvalId),
+    hidden: (t: Told) => {
+      if (!FINDING_FAMILY.test(t.approvalId)) return false;
+      const r = built(t.roomId);
+      const own = r.seen.get(t.approvalId);
+      if (own === undefined && r.full.has(t.approvalId)) return true;
+      const said = [t.title, ...(stepChanges(t.steps) as string[])].map((line) => (own ? String(line).split(own).join('') : line));
+      return namesAnyone(said, people(t.roomId));
+    },
+    people,
+  };
+}
+
+type PersonRule = Awaited<ReturnType<typeof personRule>>;
+type Handed = { roomId: string; approvalId: string; title: string; steps: unknown; evidence?: unknown; outcome?: unknown; note?: string | null };
+
+/** Only these roles approve a change to who works when (lib/auth/roles.js `staffing.approve`). */
+export const STAFFING_APPROVAL_REFUSAL = 'A floor manager can review this and record what happened. The GM or the owner approves a schedule change.';
+
+/**
+ * Task rows as one role is given them. Every path that hands a task to a person comes here: the list,
+ * the answer to making one (a new one, or the one already there) and to ticking one off, Staffing's
+ * read of the room's tasks and Today's. Founder, 2026-12-03: nobody below GM, and no accountant, gets
+ * a person's pay; an accountant gets no names.
+ *  - `staff.names`: the rows as stored.
+ *  - without it: no `staff:…` task, no finding or Today-card task about one person (personRule), and
+ *    every other row through shapeTask (lib/data/people.js): no pay rate and no dollar figure priced at
+ *    one person's rate; without `schedule.names` no name either, or the row is left out.
+ * `role` undefined is the system's own read (jobs, the crew) and gets the rows as stored; null or an
+ * unknown role is read as the most reduced one.
+ */
+export async function tasksFor<T extends Handed>(db: Db, orgId: string, role: string | null | undefined, rows: T[], rule: PersonRule | null = null): Promise<T[]> {
+  if (role === undefined || seesStaffTasks(role)) return rows;
+  const schedule = can(role, 'schedule.names');
+  const mine = rows.filter((t) => !isStaffTask(t.approvalId));
+  // The data is read only when there is a task it could hide.
+  const findings = mine.some((t) => FINDING_FAMILY.test(t.approvalId));
+  const needs = findings || mine.some((t) => !schedule && t.approvalId.startsWith('shift:'));
+  const people = needs ? rule ?? (await personRule(db, orgId, role, { findings })) : null;
+  return mine.flatMap((t) => {
+    if (people?.hidden(t)) return [];
+    const shaped = (shapeTask as (task: T, opts: { pay: boolean; schedule: boolean; people: string[] }) => T | null)(t, { pay: false, schedule, people: people?.people(t.roomId) ?? [] });
+    return shaped ? [shaped] : [];
+  });
+}
+
+/**
+ * `staff:…`: refused for a role that may not see people's names, then rebuilt from the Staff page's
+ * own read of the room (lib/data/page/staff.js) as the server has it: the page's one action, or the
+ * coaching or private word the page offers for that person. A person the read does not single out,
+ * a habit that is not theirs, and anything made up are refused; the words and figures are the server's.
+ */
+async function refuseStaff(db: Db, v: V, roomId: string, approvalId: string, diff: [string, string, string][]): Promise<Move | null> {
+  if (!isStaffTask(approvalId)) return null;
+  if (!seesStaffTasks(v.role)) throw new AuthError(403, 'Only an owner, admin, regional manager or GM can plan coaching.');
+  const loaded = await loadDataset(db, v.orgId);
+  if (!loaded?.ds.rooms[roomId]) throw new InputError(`no room '${roomId}' in this org`);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const page = staffPage(loaded.ds, roomId) as any;
+  const act = page?.team?.action;
+  let move: Move | null = act?.approvalId === approvalId ? { title: act.task.title, system: act.task.system, diff: act.task.diff } : null;
+  const m = /^staff:([\w.-]+):([\w.-]+)$/.exec(approvalId);
+  const p = m && !move ? (page?.people ?? []).find((x: { id: string }) => x.id === m[1]) : null;
+  const r = p?.read;
+  if (r?.kind === 'closer' && m![2] === 'talk') move = { title: `A private word with ${p.name}`, system: 'Coaching', diff: [[`${p.name}: ${r.habit}`, 'Not yet', 'Talk before their next shift']] };
+  else if (r?.habitKey && m![2] === r.habitKey) move = { title: `Coach ${p.name} on ${r.habitKey}`, system: 'Coaching', diff: [[`${r.habitKey} per 100 guests`, String(r.now), String(r.goal)]] };
+  if (!move) throw new InputError(GONE);
+  return { ...move, diff: [...move.diff, ...plainNotes(diff, [move.title, ...move.diff.map((row) => row[0])])] };
+}
+
 const usd = (n: number) => `$${n.toFixed(2)}`;
 /**
  * What a price task tells the person to do is written here, from the price on file and the price in the
@@ -157,9 +328,15 @@ type CreateOpts = { now?: Date; fetchImpl?: typeof fetch; checked?: boolean };
  *    data); one server text each, shared with Lever Check.
  *  - agent:<id>, lever:<id>, menu:<id>  refuseFinding (the finding still stands in the room's data and is not
  *    held); the title and first step are the server's finding.
+ *  - kitchen:…, throughput:hold:…, today:<card>  refusePageMove (the page's own move, rebuilt on the
+ *    server's data; the id must be the one the server would build now).
+ *  - staff:…  refuseStaff (a role that may see names; the Staff page's own read of that person).
+ * Whatever the id, the caller needs `room.write` (lib/auth/roles.js), as for any other decision on a room's work.
  * `checked` is for a caller that has just run the same check (approveCut).
  */
 export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts = {}) {
+  // Approving a change is acting on a room's work: not for a role that keeps the books only (the accountant, D4).
+  if (!can(v.role, 'room.write')) throw new AuthError(403, ROOM_WRITE_REFUSAL);
   const p = body.safeParse(input);
   if (!p.success) throw new InputError(`invalid task: ${p.error.issues[0]?.path.join('.')} ${p.error.issues[0]?.message}`);
   const { roomId, approvalId } = p.data;
@@ -169,8 +346,21 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
   if (!room) throw new InputError(`no room '${roomId}' in this org`);
   const live = () => db.select().from(tasks).where(and(eq(tasks.orgId, v.orgId), eq(tasks.roomId, roomId), eq(tasks.approvalId, approvalId), inArray(tasks.status, ['open', 'done'])));
   // A retry, a double tap or a second manager on the same change resolves to the task already there.
+  if (isStaffTask(approvalId) && !seesStaffTasks(v.role)) throw new AuthError(403, 'Only an owner, admin, regional manager or GM can plan coaching.');
+  // A finding or a Today card about one person is not in the room this role is given: refused with the words a made-up id gets, before anything is read back.
+  const people = !seesStaffTasks(v.role) && FINDING_FAMILY.test(approvalId) ? await personRule(db, v.orgId, v.role) : null;
+  const gone = () => new InputError(approvalId.startsWith('today:') ? GONE : FINDING_GONE);
+  if (people && !people.offered(roomId, approvalId)) throw gone();
+  // A staffing change is approved by a GM or above: asked before the task already there is read back, so a floor manager is not handed it.
+  if (/^shift:/.test(approvalId) && !can(v.role, 'staffing.approve')) throw new AuthError(403, STAFFING_APPROVAL_REFUSAL);
+  // Whatever comes back, new or already there, is the row as this role is given it (tasksFor).
+  const hand = async (row: typeof tasks.$inferSelect) => (await tasksFor(db, v.orgId, v.role, [row], people))[0] ?? null;
   const [early] = await live();
-  if (early) return early;
+  if (early) {
+    const mine = await hand(early);
+    if (!mine) throw gone();
+    return mine;
+  }
   let evidence: unknown = null;
   if (/^shift:/.test(approvalId)) {
     const { refuseShift } = await import('./page/staffing');
@@ -185,11 +375,11 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
   }
   // One open task per approval per room: approving twice, or from two screens at once
   // (the approval sheet and Today both ask), doesn't duplicate the work.
-  return db.transaction(async (tx) => {
+  const made = await db.transaction(async (tx) => {
     const t = tx as unknown as Db;
     await t.execute(sql`select pg_advisory_xact_lock(hashtext(${`task:${v.orgId}:${roomId}:${approvalId}`}))`);
     const [dup] = await t.select().from(tasks).where(and(eq(tasks.orgId, v.orgId), eq(tasks.roomId, roomId), eq(tasks.approvalId, approvalId), inArray(tasks.status, ['open', 'done'])));
-    if (dup) return dup;
+    if (dup) return { row: dup, fresh: false };
     // One staffing change per service: a second manager approving a different change at the same moment waits here and is refused.
     const sh = /^shift:(\d{4}-\d{2}-\d{2}):(lunch|dinner):/.exec(approvalId);
     if (sh) {
@@ -204,15 +394,31 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
     if (finding) ({ title, system, diff } = finding);
     const rule = (await refuseMarkup(t, v.orgId, roomId, approvalId, diff)) ?? (await refuseVoidRule(t, v.orgId, roomId, approvalId, diff));
     if (rule) ({ title, system, diff } = rule);
+    const move = await refusePageMove(t, v.orgId, roomId, approvalId, diff);
+    if (move) ({ title, system, diff } = move);
+    const person = await refuseStaff(t, v, roomId, approvalId, diff);
+    if (person) ({ title, system, diff } = person);
     const [row] = await t.insert(tasks).values({ orgId: v.orgId, roomId, approvalId, title, system, steps: stepsFor(system, diff), expect: expectFor(approvalId), createdBy: v.userId, evidence }).returning();
     await t.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'task.created', detail: { id: row!.id, roomId, approvalId, ...(evidence ? { evidence: true, version: (evidence as { version?: string }).version } : {}) } });
-    return row!;
+    return { row: row!, fresh: true };
   });
+  const mine = await hand(made.row);
+  // One that someone else made in the same moment is handed back like any task already there; the person's own new task is theirs.
+  if (!mine && !made.fresh) throw gone();
+  return mine ?? made.row;
 }
 
-export async function listTasks(db: Db, orgId: string, roomScope: string[] | null = null) {
-  const rows = await db.select().from(tasks).where(roomScope ? and(eq(tasks.orgId, orgId), inArray(tasks.roomId, roomScope)) : eq(tasks.orgId, orgId)).orderBy(desc(tasks.createdAt)).limit(200);
-  return rows;
+/**
+ * The group's tasks, newest first. `role` is the reader's: a role that may not see people's names
+ * gets no task about a person: none of `staff:…`, no finding or Today-card task about one person,
+ * and a staffing change without the person's pay (and, for an accountant, without their name): tasksFor.
+ * Leave it out only for the system's own reads (jobs, the crew).
+ */
+export async function listTasks(db: Db, orgId: string, roomScope: string[] | null = null, role?: string | null) {
+  const reduced = role !== undefined && !seesStaffTasks(role);
+  const hide = reduced ? sql`${tasks.approvalId} not like 'staff:%'` : undefined;
+  const rows = await db.select().from(tasks).where(and(eq(tasks.orgId, orgId), roomScope ? inArray(tasks.roomId, roomScope) : undefined, hide)).orderBy(desc(tasks.createdAt)).limit(200);
+  return tasksFor(db, orgId, role, rows);
 }
 
 /**
@@ -226,7 +432,8 @@ export async function updateTask(db: Db, v: V, id: string, action: unknown, { wa
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw new InputError('no such task');
   await db.transaction(async (tx) => {
     const [t] = await tx.select().from(tasks).where(and(eq(tasks.orgId, v.orgId), eq(tasks.id, id))).for('update');
-    if (!t) throw new InputError('no such task');
+    // A task this role is not handed (about a person, or one that cannot be said without a name) is not there to act on, as in the list.
+    if (!t || !(await tasksFor(tx as unknown as Db, v.orgId, v.role, [t])).length) throw new InputError('no such task');
     if (v.rooms && !v.rooms.includes(t.roomId)) throw new AuthError(403, 'That room is not one of yours.');
     if (typeof was === 'string' && was !== t.status) throw new ConflictError('This task changed since you opened it. Check it, then try again.', { reason: 'stale_status', status: t.status, was });
     const move = taskMove(t.status, action);
@@ -236,12 +443,51 @@ export async function updateTask(db: Db, v: V, id: string, action: unknown, { wa
       action === 'reopen' ? { status: 'open' as const, doneAt: null, doneBy: null, note: null } :
       { status: 'cancelled' as const };
     await tx.update(tasks).set(set).where(eq(tasks.id, id));
-    await tx.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: `task.${action}`, detail: { id, from: t.status, to: move.to } });
+    await tx.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: `task.${action}`, detail: { id, roomId: t.roomId, from: t.status, to: move.to } });
   });
   // A price confirmed by the data already, the moment it's ticked off.
   if (action === 'done') await verifyTasks(db, v.orgId);
   const [row] = await db.select().from(tasks).where(eq(tasks.id, id));
-  return row!;
+  const [mine] = await tasksFor(db, v.orgId, v.role, [row!]);
+  if (!mine) throw new InputError('no such task');
+  return mine;
+}
+
+/** The notes verifyTasks raises (`task.verified:<task id>`, `task.mismatch:<task id>`): their title and body are written from the stored task. */
+const TASK_NOTE = /^task\.(?:verified|mismatch):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+/** A money figure. Nothing on a staffing change is in dollars except pay. */
+const MONEY = /\p{Sc}\s?\d/u;
+type TaskNote = { id: string; kind: string; dedupe: string | null; title: string; body: string };
+
+/**
+ * Notes about a task as one role reads them (review finding 1, 2026-12-04). A note is stored once for the room,
+ * with the stored task's words ("Clock-ins match: Start Diana at 5 pm…", "Diana clocked in at 5 pm…"), so it is
+ * shaped where it is read and where it is mailed (server/notify.ts), never where it is written.
+ *
+ * There is no second rule: the note's title and body ride through tasksFor in the task's own title and note, so
+ * what a role is told about a task in a note is what it is told on the task (shapeTask in lib/data/people.js).
+ *  - `staff.names`: every note as stored (the map is empty).
+ *  - without it: a note of a task this role is not handed is not handed either (null); so is one whose task is
+ *    gone, and a staffing note that shows a money figure (pay). Without `schedule.names` the person is said by
+ *    their job, or the note is left out when it cannot be said without the name.
+ * Returns only the notes that change: id → the words to show, or null for "not for this role".
+ */
+export async function taskNotesFor(db: Db, orgId: string, role: string | null | undefined, notes: TaskNote[]): Promise<Map<string, { title: string; body: string } | null>> {
+  const out = new Map<string, { title: string; body: string } | null>();
+  if (role === undefined || seesStaffTasks(role)) return out;
+  const mine = notes.flatMap((n) => { const m = n.kind.startsWith('task.') ? TASK_NOTE.exec(n.dedupe ?? '') : null; return m ? [{ n, taskId: m[1]!.toLowerCase() }] : []; });
+  if (!mine.length) return out;
+  const rows = await db.select().from(tasks).where(and(eq(tasks.orgId, orgId), inArray(tasks.id, [...new Set(mine.map((x) => x.taskId))])));
+  const byId = new Map(rows.map((t) => [t.id, t]));
+  const asTasks = mine.flatMap(({ n, taskId }) => { const t = byId.get(taskId); return t ? [{ ...t, id: n.id, title: n.title, note: n.body }] : []; });
+  const handed = new Map((await tasksFor(db, orgId, role, asTasks)).map((t) => [t.id, t]));
+  for (const { n, taskId } of mine) {
+    const t = byId.get(taskId), said = handed.get(n.id);
+    const body = said?.note ?? '';
+    if (!t || !said || (t.approvalId.startsWith('shift:') && MONEY.test(`${said.title} ${body}`))) out.set(n.id, null);
+    else if (said.title !== n.title || body !== n.body) out.set(n.id, { title: said.title, body });
+  }
+  return out;
 }
 
 const GRACE_DAYS = 7;
@@ -253,8 +499,8 @@ const GRACE_DAYS = 7;
  */
 export async function verifyTasks(db: Db, orgId: string) {
   // Open staffing changes are read too: clock-ins can show a change was made before anyone ticks it off.
-  const open = (await db.select().from(tasks).where(and(eq(tasks.orgId, orgId), inArray(tasks.status, ['open', 'done', 'mismatch']))))
-    .filter((t) => t.status !== 'open' || (t.expect as { type?: string } | null)?.type === 'shift');
+  // Picked in SQL: a group's open price and menu tasks are never loaded here.
+  const open = await db.select().from(tasks).where(and(eq(tasks.orgId, orgId), or(inArray(tasks.status, ['done', 'mismatch']), and(eq(tasks.status, 'open'), sql`${tasks.expect}->>'type' = 'shift'`))));
   if (!open.length) return { checked: 0, verified: [], mismatched: [] };
   const loaded = await loadDataset(db, orgId);
   const verified: string[] = [], mismatched: string[] = [];
@@ -270,7 +516,7 @@ export async function verifyTasks(db: Db, orgId: string) {
       if (status === t.status) { await db.update(tasks).set({ outcome: brief, note: chk.note }).where(eq(tasks.id, t.id)); continue; }
       (chk.ok ? verified : mismatched).push(t.id);
       await db.update(tasks).set({ status, checkedAt: new Date(), note: chk.note, outcome: brief }).where(eq(tasks.id, t.id));
-      await db.insert(auditLog).values({ orgId, userId: null, action: `task.${chk.ok ? 'verified' : 'mismatch'}`, detail: { id: t.id, from: 'clock-ins' } });
+      await db.insert(auditLog).values({ orgId, userId: null, action: `task.${chk.ok ? 'verified' : 'mismatch'}`, detail: { id: t.id, roomId: t.roomId, from: 'clock-ins' } });
       await notify(db, { orgId, roomId: t.roomId, kind: chk.ok ? 'task.verified' : 'task.mismatch', severity: chk.ok ? 'good' : 'warn', link: '/today/', dedupe: `task.${status}:${t.id}`,
         title: chk.ok ? `Clock-ins match: ${t.title}` : `Clock-ins don’t match yet: ${t.title}`, body: chk.note });
       continue;
@@ -281,7 +527,7 @@ export async function verifyTasks(db: Db, orgId: string) {
     if (ok) {
       verified.push(t.id);
       await db.update(tasks).set({ status: 'verified', checkedAt: new Date(), note: `Toast data to ${room.fromToast.end} shows the new price.` }).where(eq(tasks.id, t.id));
-      await db.insert(auditLog).values({ orgId, userId: null, action: 'task.verified', detail: { id: t.id } });
+      await db.insert(auditLog).values({ orgId, userId: null, action: 'task.verified', detail: { id: t.id, roomId: t.roomId } });
       await notify(db, { orgId, roomId: t.roomId, kind: 'task.verified', severity: 'good', link: '/windows/', dedupe: `task.verified:${t.id}`, title: `Confirmed in Toast: ${t.title}`, body: 'Guests are paying the new price. Its 28-day test has started.' });
       const e = t.expect as { type: string; dish?: string };
       if (e.type === 'price' && e.dish) {
@@ -290,7 +536,7 @@ export async function verifyTasks(db: Db, orgId: string) {
     } else if (t.doneAt && dataEnd >= t.doneAt.getTime() + GRACE_DAYS * 864e5 && t.status !== 'mismatch') {
       mismatched.push(t.id);
       await db.update(tasks).set({ status: 'mismatch', checkedAt: new Date(), note: `Toast data to ${room.fromToast.end} still shows the old price. Check it was published.` }).where(eq(tasks.id, t.id));
-      await db.insert(auditLog).values({ orgId, userId: null, action: 'task.mismatch', detail: { id: t.id } });
+      await db.insert(auditLog).values({ orgId, userId: null, action: 'task.mismatch', detail: { id: t.id, roomId: t.roomId } });
       await notify(db, { orgId, roomId: t.roomId, kind: 'task.mismatch', severity: 'warn', link: '/today/', dedupe: `task.mismatch:${t.id}`, title: `Not showing in Toast yet: ${t.title}`, body: `It was marked done, but a week of Toast data later guests still pay the old price. Check the change was published in ${t.system}.` });
     }
   }

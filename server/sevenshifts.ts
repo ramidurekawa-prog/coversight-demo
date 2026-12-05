@@ -15,7 +15,7 @@ import { LIVE } from '../lib/data/live.js';
 import type { Db } from './db/client';
 import { auditLog, rooms, serviceLive, staffConnections } from './db/schema';
 import { InputError } from './org';
-import { AuthError, type Viewer } from './session';
+import { AuthError, can, type Viewer } from './session';
 import { seal, unseal } from './toast-conn';
 
 type Fetch = typeof fetch;
@@ -78,7 +78,7 @@ const connectBody = checkBody.extend({
 
 /** Owner only: check, then store the token sealed with its location → room map. */
 export async function connectSevenShifts(db: Db, v: Pick<Viewer, 'orgId' | 'userId' | 'role'>, raw: unknown, fetchImpl: Fetch = fetch) {
-  if (v.role !== 'owner') throw new AuthError(403, 'Only an owner can connect 7shifts.');
+  if (!can(v.role, 'group.own')) throw new AuthError(403, 'Only an owner can connect 7shifts.');
   const p = connectBody.safeParse(raw);
   if (!p.success) throw new InputError(`invalid 7shifts setup: ${p.error.issues[0]?.path.join('.')} ${p.error.issues[0]?.message}`);
   const check = await checkSevenShifts(p.data, fetchImpl);
@@ -106,7 +106,7 @@ export async function staffStatus(db: Db, orgId: string) {
 }
 
 export async function disconnectSevenShifts(db: Db, v: Pick<Viewer, 'orgId' | 'userId' | 'role'>) {
-  if (v.role !== 'owner') throw new AuthError(403, 'Only an owner can disconnect 7shifts.');
+  if (!can(v.role, 'group.own')) throw new AuthError(403, 'Only an owner can disconnect 7shifts.');
   await db.delete(staffConnections).where(eq(staffConnections.orgId, v.orgId));
   await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'staff.disconnected', detail: { provider: '7shifts' } });
 }

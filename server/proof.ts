@@ -12,6 +12,7 @@ import { auditLog, checkpoints, orgs, testWindows } from './db/schema';
 import { loadDataset } from './dataset';
 import { InputError } from './org';
 import { notify } from './notify';
+import { AuthError, can, ROOM_WRITE_REFUSAL } from './session';
 
 const WINDOW_DAYS = 28;
 const EVERY = 7;
@@ -69,7 +70,15 @@ function pilotOf(w: Win, cps: Cp[], room: Room, sample: boolean) {
   };
 }
 
-export async function startWindow(db: Db, v: { orgId: string; userId: string | null; rooms: string[] | null }, { roomId, lever, dish }: { roomId: unknown; lever: unknown; dish?: unknown }) {
+/**
+ * Who may start or stop a test: a role with `room.write`. `role` is the person's; it is left out only by
+ * the system's own start (a verified price change opens its test, server/tasks.ts verifyTasks) and never by a route.
+ */
+type Actor = { orgId: string; rooms: string[] | null; role?: string | null };
+const mayRunTests = (v: Actor) => { if (v.role !== undefined && !can(v.role, 'room.write')) throw new AuthError(403, ROOM_WRITE_REFUSAL); };
+
+export async function startWindow(db: Db, v: Actor & { userId: string | null }, { roomId, lever, dish }: { roomId: unknown; lever: unknown; dish?: unknown }) {
+  mayRunTests(v);
   if (typeof roomId !== 'string' || typeof lever !== 'string' || !(lever in LEVER_METRIC)) throw new InputError('roomId and a known lever are required');
   if (v.rooms && !v.rooms.includes(roomId)) throw new InputError('That room is not one of yours.');
   const loaded = await loadDataset(db, v.orgId);
@@ -110,7 +119,8 @@ export async function startWindow(db: Db, v: { orgId: string; userId: string | n
   return row!;
 }
 
-export async function stopWindow(db: Db, v: { orgId: string; userId: string; rooms: string[] | null }, id: string) {
+export async function stopWindow(db: Db, v: Actor & { userId: string }, id: string) {
+  mayRunTests(v);
   const [w] = await db.select().from(testWindows).where(and(eq(testWindows.orgId, v.orgId), eq(testWindows.id, id)));
   if (!w) throw new InputError('no such test');
   if (v.rooms && !v.rooms.includes(w.roomId)) throw new InputError('That room is not one of yours.');
@@ -119,7 +129,7 @@ export async function stopWindow(db: Db, v: { orgId: string; userId: string; roo
   const [stopped] = await db.update(testWindows).set({ status: 'stopped', bookedCents: 0, closedAt: new Date(), updatedAt: new Date() })
     .where(and(eq(testWindows.orgId, v.orgId), eq(testWindows.id, id), inArray(testWindows.status, ['running', 'waiting']))).returning({ id: testWindows.id });
   if (!stopped) throw new InputError('This test already closed.');
-  await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'window.stopped', detail: { id } });
+  await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'window.stopped', detail: { id, roomId: w.roomId } });
 }
 
 /** Every window in the org with its live state; `now` decides whether data is stale. */
@@ -173,7 +183,7 @@ export async function runProofLoop(db: Db, orgId: string, now = new Date()) {
     if (!moved) continue;
     if (isClosed) {
       closed.push(w.id);
-      await db.insert(auditLog).values({ orgId, userId: null, action: `window.${st.status}`, detail: { id: w.id, verdict: st.verdict, bookedCents: st.bookedCents, lowCents: st.effect.lowCents, pointCents: st.effect.pointCents, method: st.effect.method, n: st.effect.n, baseline: w.baseline, checkpoints: cps.map((c) => ({ day: c.day, weekEnd: c.weekEnd, observed: c.observed, services: c.services })), gates: st.gates.map((g: { key: string; ok: boolean }) => ({ key: g.key, ok: g.ok })) } });
+      await db.insert(auditLog).values({ orgId, userId: null, action: `window.${st.status}`, detail: { id: w.id, roomId: w.roomId, verdict: st.verdict, bookedCents: st.bookedCents, lowCents: st.effect.lowCents, pointCents: st.effect.pointCents, method: st.effect.method, n: st.effect.n, baseline: w.baseline, checkpoints: cps.map((c) => ({ day: c.day, weekEnd: c.weekEnd, observed: c.observed, services: c.services })), gates: st.gates.map((g: { key: string; ok: boolean }) => ({ key: g.key, ok: g.ok })) } });
       const dollars = `$${Math.round(st.bookedCents / 100).toLocaleString('en-US')}`;
       const notProven = st.verdict === 'inconclusive'
         ? 'The 28-day test closed, but the measured range includes zero, so the result is inconclusive. Nothing is booked. You can keep the change or undo it.'
@@ -229,7 +239,7 @@ export async function runReverify(db: Db, orgId: string) {
         title: `Reversed: ${w.title}`,
         body: `A guardrail broke after this result was verified (${bad.map((r: { label: string; pct: number }) => `${r.label} ${r.pct.toFixed(1)}%`).join(', ')}). It no longer books savings. Consider undoing the change.`,
       });
-      await db.insert(auditLog).values({ orgId, userId: null, action: 'window.reversed', detail: { id: w.id, rows: bad } });
+      await db.insert(auditLog).values({ orgId, userId: null, action: 'window.reversed', detail: { id: w.id, roomId: w.roomId, rows: bad } });
     } else if (res.missing) {
       unchecked.push(w.id);
       const what = res.rows.filter((r) => r.required && r.missing).map((r) => String(r.label).toLowerCase()).join(' and ');

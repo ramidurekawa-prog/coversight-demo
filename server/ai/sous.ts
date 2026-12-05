@@ -7,28 +7,32 @@
 import { and, desc, eq, inArray, like } from 'drizzle-orm';
 import { z } from 'zod';
 
-import { numbersOk, sousBrief, sousCites, sousFacts, sousHash, sousNoticed, sousRole, sousSheet, sousSuggest, sousToday } from '../../lib/ai/sous.js';
+import { citesOk, claimsOk, numbersOk, sourcedOk, sousBrief, sousCites, sousFacts, sousHash, sousNoticed, sousRole, sousSheet, sousSuggest, sousToday } from '../../lib/ai/sous.js';
 import { agentAnswer, agentBrief, agentFor, agentRead } from '../../lib/ai/agents.js';
 import { agentRecord, sousMoves, sousRemember } from '../../lib/ai/moves.js';
 import { addNote, rankMoves, respectNotes, sousLearned } from '../../lib/ai/learn.js';
-import { CLASSIFY_RULES, REWORD_RULES, TALK_ROOMS, aiBrief, aiReword, classifySchema, converse, needsReading, openQuestion, readThread, talkFact, talkFollowUp, talkLog, validClass } from '../../lib/ai/converse.js';
+import { CLASSIFY_RULES, REWORD_RULES, TALK_ROOMS, aiBrief, aiReword, classifySchema, converse, needsReading, openQuestion, readThread, talkFact, talkFollowUp, talkLog, talkOffered, validClass } from '../../lib/ai/converse.js';
 import { consultantFor } from '../../lib/ai/consult/index.js';
 import { turnCorpus, validateTurn } from '../../lib/ai/consult/contract.js';
 import { addSignal, tapFor } from '../../lib/ai/signals.js';
 import { QUOTE_KEEP, cleanQuoteRows, compareQuote, quoteRowsFrom } from '../../lib/data/purchasing-scan.js';
 import { localDay } from '../../lib/data/page/today.js';
-import { recordCalls } from '../../lib/ai/casebook.js';
+import { CALLS_MAX, recordCalls } from '../../lib/ai/casebook.js';
+import { peopleView, type Call, type PeopleView } from '../people-view';
+import { callAbout, givenOf, groupPeople, keepHeld, namesAnyone, noteAbout, talkSeen } from '../../lib/data/people.js';
 import { brainRank } from '../../lib/ai/brain.js';
 import { roomMoves } from '../../lib/ai/room-moves.js';
 import { deriveGroup, deriveRoom } from '../../lib/data/model.js';
 import { CV_PAGES } from '../../lib/pages.js';
-import { ACTION_KEYS, ME, loadActions, saveAction } from '../actions';
+import { changeAction, storedAction, writeAction } from '../action-lock';
+import { ACTION_KEYS, ME, NOTES_FULL, loadActions, permissionFor, saveAction } from '../actions';
 import { loadDataset } from '../dataset';
+import { meetingReader, seenAction } from '../page/meeting';
 import type { Db } from '../db/client';
 import { actions, auditLog, meetingActions, memberships, orgs, snapshots, testWindows } from '../db/schema';
 import { draftEmail, notify } from '../notify';
 import { InputError } from '../org';
-import type { Viewer } from '../session';
+import { can, type Viewer } from '../session';
 import { listTasks } from '../tasks';
 import { loadSeries } from '../forecast';
 import { covercastFor } from '../page/service';
@@ -37,7 +41,7 @@ import { aiAllowance, aiConfigured, askClaude } from './claude';
 
 type V = Pick<Viewer, 'orgId' | 'role' | 'rooms'> & { userId: string | null };
 /** One room's entry in the person's 'sous.thread' (server/actions.ts). */
-type TalkEntry = { thread: Record<string, unknown> | null; quotes?: { vendor: string; at: string; rows: { item: string; unit: string; price: number; vendor: string }[] }[]; at: string; reword?: { hash: string; reply: { say: string; detail: string; ask: string } } };
+type TalkEntry = { /** What the person's role was given of the room's people when the thread was written (lib/data/people.js givenOf). */ given?: 'people' | 'schedule' | 'none'; thread: Record<string, unknown> | null; quotes?: { vendor: string; at: string; rows: { item: string; unit: string; price: number; vendor: string }[] }[]; at: string; reword?: { hash: string; reply: { say: string; detail: string; ask: string; /** The ids of the records the re-wording cited (B8.2). */ used?: string[] } } };
 type Fact = { id: string; topic: string; text: string; claim?: string; go?: string; label: string };
 type Line = { id: string; icon: string; label: string; text: string; claim: string | null; go?: string };
 type Brief = { room: string; role: string; headline: string; lines: Line[]; action: { title: string; why: string; value: string | null; claim: string | null; go: string; cta: string } | null; noticed: { id: string; topic: string; tone: string; icon: string; title: string; text: string; claim: string; go: string }[] };
@@ -55,7 +59,7 @@ Records labeled "You told me" are things the people here asked you to remember. 
 
 Everything you know about this restaurant is in the records in the user's message. Each line is one record with its id in square brackets. Work only from those records.
 
-Figures matter more than anything else here, because people act on them. Every figure you write is checked against the records, and your whole reply is thrown away if one of them is not there. So copy figures exactly as the records write them, and do not add, subtract, average, round or annualize them yourself. When you quote a dollar figure, keep the word that says how sure it is (estimated, modeled, verified, observed): an estimate must never read like money already saved, and "potential" is the right word for anything not yet verified.
+Figures matter more than anything else here, because people act on them. Every figure you write is checked against the records you say you used, and your whole reply is thrown away if one of them is not there. So whenever you write a figure, list the id of the record it comes from: a figure that is not in a record you list counts as made up, even if it is somewhere else in the records. Copy figures exactly as the records write them, and do not add, subtract, average, round or annualize them yourself. When you quote a dollar figure, keep the word that says how sure it is (estimated, modeled, verified, observed): an estimate must never read like money already saved, and "potential" is the right word for anything not yet verified.
 
 If the records do not answer something, say so plainly. A confident guess can cost a restaurant real money; "I don't have that yet" never does.`;
 
@@ -66,7 +70,7 @@ const ANSWER_SCHEMA = {
   properties: {
     answer: { type: 'string', description: 'The reply: one or two short sentences. The first sentence is the answer or the thing to do; the second, only if needed, is the reason with its figure. The person can open the records for more, so do not list them.' },
     answered: { type: 'boolean', description: 'False when the records do not answer the question.' },
-    used: { type: 'array', items: { type: 'string' }, description: 'The ids of the records the answer draws on.' },
+    used: { type: 'array', items: { type: 'string' }, description: 'The ids of the records the answer draws on, exactly as written in the square brackets. Every figure in the answer must be in one of these records. List only the records the answer stands on, at most one for each sentence of it that holds a figure (one in all when none does): an answer that lists more is thrown away.' },
     follow_up: { type: 'string', description: 'One short question the person would naturally ask next that the records can answer, or an empty string.' },
   },
 };
@@ -74,14 +78,19 @@ const ANSWER_SCHEMA = {
 const BRIEF_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['headline', 'lines'],
+  required: ['headline', 'headline_used', 'lines'],
   properties: {
     headline: { type: 'string', description: 'One sentence, at most 22 words: the single most important thing about this restaurant right now.' },
+    headline_used: { type: 'array', items: { type: 'string' }, description: 'The ids of the records any figure in the headline comes from, when it is not already in the headline as it reads now. Empty when there is none.' },
     lines: {
       type: 'array',
       items: {
-        type: 'object', additionalProperties: false, required: ['id', 'text'],
-        properties: { id: { type: 'string', description: 'The id of the line being rewritten.' }, text: { type: 'string', description: 'The line, at most 28 words, with the reason it matters when another record explains it.' } },
+        type: 'object', additionalProperties: false, required: ['id', 'text', 'used'],
+        properties: {
+          id: { type: 'string', description: 'The id of the line being rewritten.' },
+          text: { type: 'string', description: 'The line, at most 28 words, with the reason it matters when another record explains it.' },
+          used: { type: 'array', items: { type: 'string' }, description: 'The ids of the other records any figure in the line comes from, exactly as written in the square brackets. Empty when every figure is already in the line as it reads now.' },
+        },
       },
     },
   },
@@ -89,21 +98,27 @@ const BRIEF_SCHEMA = {
 
 /** The room in view and everything Sous reads about it, scoped to what this viewer may see. */
 async function context(db: Db, v: V, roomRaw: unknown, now: Date) {
-  const loaded = await loadDataset(db, v.orgId, v.rooms);
+  const loaded = await loadDataset(db, v.orgId, v.rooms, v.role);
   if (!loaded) throw new InputError('Organization not found.');
   const ids = Object.keys(loaded.ds.rooms);
   const roomId = typeof roomRaw === 'string' && roomRaw ? roomRaw : ids[0];
   if (!roomId || !ids.includes(roomId)) throw new InputError('That room is not one of yours.');
   const d = deriveRoom(loaded.ds, roomId);
   const raw = loaded.ds.rooms[roomId] as { fromToast?: unknown; tz?: string };
-  const [acts, wins, tasks, meeting, series] = await Promise.all([
-    loadActions(db, v.orgId, v.rooms, v.userId),
+  const [acts, wins, tasks, meetingRows, series] = await Promise.all([
+    // Saved decisions as this role reads them: the call log without its one-person calls, no people notes, no books.
+    loadActions(db, v.orgId, v.rooms, v.userId, v.role),
     db.select({ roomId: testWindows.roomId, lever: testWindows.lever, title: testWindows.title, status: testWindows.status }).from(testWindows).where(and(eq(testWindows.orgId, v.orgId), eq(testWindows.roomId, roomId))),
-    listTasks(db, v.orgId, v.rooms),
-    db.select({ id: meetingActions.id, title: meetingActions.title, owner: meetingActions.owner, due: meetingActions.due, status: meetingActions.status }).from(meetingActions)
+    listTasks(db, v.orgId, v.rooms, v.role),
+    db.select({ id: meetingActions.id, title: meetingActions.title, owner: meetingActions.owner, due: meetingActions.due, status: meetingActions.status, doneWhen: meetingActions.doneWhen, approval: meetingActions.approval, reason: meetingActions.reason, sourceKey: meetingActions.sourceKey, findingId: meetingActions.findingId }).from(meetingActions)
       .where(and(eq(meetingActions.orgId, v.orgId), eq(meetingActions.roomId, roomId), inArray(meetingActions.status, ['open', 'deferred']))).limit(50),
     raw?.fromToast ? loadSeries(db, v.orgId, roomId, raw, now).catch(() => null) : Promise.resolve(null),
   ]);
+  // Open meeting actions go into the day loop's facts, moves and answers as their own words ("Talk to … about comps"),
+  // so they are read here the way the meeting page hands them over (server/page/meeting.ts seenAction): for a role
+  // that is not given people, without the ones about one person, and with a team member who owns one not named.
+  const reader = meetingRows.length ? await meetingReader(db, v, roomId, meetingRows.flatMap((a) => [a.findingId, a.sourceKey.startsWith('finding:') ? a.sourceKey.slice(8) : null]), { seen: d }) : null;
+  const meeting = meetingRows.flatMap((a) => { const seen = seenAction(a, reader); return seen ? [{ id: seen.id, title: seen.title, owner: seen.owner, due: seen.due, status: seen.status }] : []; });
   const saved = (acts[roomId] ?? {}) as { queue?: unknown; findings?: unknown; fences?: unknown; 'receiving.credits'?: Record<string, { state: string; at?: string; cents?: number }>; sous?: Record<string, { at: string; how: 'handled' | 'dismissed'; sig: string; title?: string }>; 'sous.notes'?: { id: string; text: string; at: string }[]; 'sous.learn'?: { topic: string; id: string; at: string }[] };
   const role = sousRole(v.role);
   const today = sousToday(d, { stored: saved.queue ?? null, dismissed: saved.findings ?? {}, windows: wins, tasks, now: now.getTime() });
@@ -143,7 +158,7 @@ const records = (facts: Fact[]) => `Records for this restaurant:\n${sousSheet(fa
 
 /** Ask Claude to write the brief from the facts. Returns null when the engine is off or the text fails the figure check. */
 async function writeBrief(c: Awaited<ReturnType<typeof context>>, fetchImpl?: typeof fetch): Promise<Pick<Brief, 'headline' | 'lines'> | null> {
-  const r = await askClaude<{ headline: string; lines: { id: string; text: string }[] }>({
+  const r = await askClaude<{ headline: string; headline_used?: string[]; lines: { id: string; text: string; used?: string[] }[] }>({
     system: WHO,
     schema: BRIEF_SCHEMA,
     maxTokens: 3000,
@@ -151,19 +166,29 @@ async function writeBrief(c: Awaited<ReturnType<typeof context>>, fetchImpl?: ty
       role: 'user',
       content: [
         { type: 'text', text: records(c.facts), cache_control: { type: 'ephemeral' } },
-        { type: 'text', text: `Write this morning's brief for ${ROLE_WORD[c.role]} of ${c.brief.room}. Rewrite the headline and each line below so it reads as one colleague telling another what matters, connecting it to the reason when another record explains it. Keep each line about the same record it is about now, and return the same line ids.\n\nHeadline now: ${c.brief.headline}\n${c.brief.lines.map((l) => `Line ${l.id} (${l.label}): ${l.text}`).join('\n')}` },
+        { type: 'text', text: `Write this morning's brief for ${ROLE_WORD[c.role]} of ${c.brief.room}. Rewrite the headline and each line below so it reads as one colleague telling another what matters, connecting it to the reason when another record explains it. Keep each line about the same record it is about now, and return the same line ids. Keep what each one claims: do not call a figure verified, saved, proven, booked or certain when the line does not already say so, unless that figure comes from a record you list that says it.\n\nHeadline now: ${c.brief.headline}\n${c.brief.lines.map((l) => `Line ${l.id} (${l.label}): ${l.text}`).join('\n')}` },
       ],
     }],
   }, fetchImpl);
   if (!r.ok) return null;
   const sheet = sousSheet(c.facts);
+  // Two checks, both needed. The floor: no figure the records don't hold at all. Then the source: each figure is in
+  // the built-in words being rewritten (already made from the records) or in a record the reply cited for it.
+  // Then the claim: the figure checks can't see a line keep its figure and change what it says about it ("kept" into
+  // "verified savings"), so a re-wording may not add a claim word the built-in words don't have (claimsOk).
+  const sourced = (text: string, cited: unknown, builtIn: string, claim: string | null = null) => {
+    if (!numbersOk(text, sheet)) return false;
+    const src = sourcedOk(text, cited, c.facts, { also: builtIn });
+    return src.ok && claimsOk(text, builtIn, { claim, cited: src.used }).ok;
+  };
   const lines = c.brief.lines.map((l) => {
-    const text = r.data.lines?.find((x) => x.id === l.id)?.text?.trim();
-    // A line that fails the check keeps its built-in wording; the rest still read as written.
-    return text && text.length <= 400 && numbersOk(text, sheet) ? { ...l, text } : l;
+    const mine = r.data.lines?.find((x) => x.id === l.id);
+    const text = mine?.text?.trim();
+    // A line that fails a check keeps its built-in wording; the rest still read as written.
+    return text && text.length <= 400 && sourced(text, mine?.used, l.text, l.claim) ? { ...l, text } : l;
   });
   const headline = String(r.data.headline ?? '').trim();
-  return { headline: headline && headline.length <= 300 && numbersOk(headline, sheet) ? headline : c.brief.headline, lines };
+  return { headline: headline && headline.length <= 300 && sourced(headline, r.data.headline_used, c.brief.headline) ? headline : c.brief.headline, lines };
 }
 
 /**
@@ -174,7 +199,8 @@ async function writeBrief(c: Awaited<ReturnType<typeof context>>, fetchImpl?: ty
 export async function loadSous(db: Db, v: V, roomRaw: unknown, { fetchImpl, now = new Date(), page }: { fetchImpl?: typeof fetch; now?: Date; page?: string | null } = {}) {
   const c = await context(db, v, roomRaw, now);
   const kind = `sous:${c.role}`;
-  const hash = sousHash([...c.facts, { id: 'brief', topic: '', label: '', text: JSON.stringify([c.brief.headline, c.brief.lines.map((l) => l.id)]) }]);
+  // 'sourced', 'claims': a brief kept from before the source-linked check or the claim-word check was written without them, so it is not reused.
+  const hash = sousHash([...c.facts, { id: 'brief', topic: '', label: '', text: JSON.stringify([c.brief.headline, c.brief.lines.map((l) => l.id), 'sourced', 'claims']) }]);
   let brief: Brief = c.brief, engine: 'ai' | 'builtin' = 'builtin';
   if (aiConfigured()) {
     const [snap] = await db.select().from(snapshots).where(and(eq(snapshots.orgId, v.orgId), eq(snapshots.roomId, c.roomId), eq(snapshots.kind, kind)));
@@ -216,6 +242,8 @@ export async function askSous(db: Db, v: V, raw: unknown, { fetchImpl, now = new
   const move = agentRead(page, c.personal, c.noticed, { role: c.role, moves: c.moves }).move;
   const local = agentAnswer(page, p.data.question, c.personal, { room: c.brief.room, role: c.role, move }) as { text: string; short?: string; move?: unknown; used: string[]; cites: { label: string; go: string }[]; claim: string | null; grounded: boolean; suggest: string[] };
   let out = { ...local, engine: 'builtin' as 'ai' | 'builtin' };
+  // Why a reply the model did write was not shown: a figure the records don't hold, or one not in a record it cited.
+  let discarded: 'figures' | 'sources' | null = null;
   if (aiConfigured() && (await aiAllowance(db, v.orgId, 'ask'))) {
     const turns = (p.data.history ?? []).flatMap((t) => [{ role: 'user' as const, content: t.q }, { role: 'assistant' as const, content: t.a }]);
     const r = await askClaude<{ answer: string; answered: boolean; used: string[]; follow_up: string }>({
@@ -231,16 +259,24 @@ export async function askSous(db: Db, v: V, raw: unknown, { fetchImpl, now = new
     }, fetchImpl);
     const sheet = sousSheet(c.personal);
     const text = r.ok ? String(r.data.answer ?? '').trim() : '';
-    // Earlier answers were checked when they were written, so their figures may be repeated.
-    if (r.ok && text && text.length <= 2000 && numbersOk(text, `${sheet}\n${turns.map((t) => t.content).join('\n')}`, p.data.question)) {
-      const used = c.personal.filter((f) => (r.data.used ?? []).includes(f.id));
+    // The floor: no figure that is nowhere in the records, the earlier turns or the question.
+    const floor = r.ok && !!text && text.length <= 2000 && numbersOk(text, `${sheet}\n${turns.map((t) => t.content).join('\n')}`, p.data.question);
+    // The source: each figure is in a record the reply cited by id. The question's own figures may be said back only
+    // by a reply that cites no record (sourcedOk), so a figure the person typed is never shown as checked. The earlier turns
+    // come from the browser, so a figure repeated from one still needs its record cited.
+    const src = r.ok && floor ? sourcedOk(text, r.data.used, c.personal, { question: p.data.question }) : null;
+    // And how many: at most one cited record per sentence that holds a figure (citesOk), so a short reply cannot stand on every record.
+    const within = !!src?.ok && citesOk(text, src.used).ok;
+    if (r.ok && text && text.length <= 2000) discarded = !floor ? 'figures' : within ? null : 'sources';
+    if (r.ok && floor && within && src) {
+      const used = src.used as Fact[];
       const grounded = r.data.answered !== false && used.length > 0;
       const follow = String(r.data.follow_up ?? '').trim().slice(0, 120);
       out = { text, short: text, move: local.move, used: used.map((f) => f.id), cites: grounded ? sousCites(used) : [], claim: grounded ? (used.find((f) => f.claim)?.claim ?? null) : null, grounded, suggest: grounded ? (follow ? [follow] : []) : (sousSuggest(c.personal, c.role) as string[]), engine: 'ai' };
     }
   }
   // The question itself is not kept: only that one was asked, how it was answered and what it drew on.
-  await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'sous.ask', detail: { roomId: c.roomId, role: c.role, agent: agent.id, engine: out.engine, grounded: out.grounded, used: out.used.slice(0, 6) } });
+  await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'sous.ask', detail: { roomId: c.roomId, role: c.role, agent: agent.id, engine: out.engine, grounded: out.grounded, used: out.used.slice(0, 6), ...(discarded ? { discarded } : {}) } });
   return { roomId: c.roomId, agent: agent.name, ...out };
 }
 
@@ -258,6 +294,7 @@ export async function runSous(db: Db, orgId: string, { fetchImpl, now = new Date
     db.select().from(testWindows).where(eq(testWindows.orgId, orgId)),
     listTasks(db, orgId, null),
   ]);
+  let views: PeopleView | null = null;
   // The promoted network ranking, the same one Sous's context passes (real groups only; brainRank's gate still decides per room).
   const ranker = (loaded.org as { sample?: boolean }).sample ? null : await rankerFor(snapshotStore(db), orgId).catch(() => null);
   for (const roomId of Object.keys(loaded.ds.rooms)) {
@@ -265,8 +302,28 @@ export async function runSous(db: Db, orgId: string, { fetchImpl, now = new Date
     // The consultants' casebook: every move put forward tonight is a call, logged once with what it estimated then.
     const saved = (acts[roomId] ?? {}) as Record<string, unknown>;
     const log = (saved['sous.calls'] ?? []) as unknown[];
-    const next = recordCalls(log, roomMoves(d, saved, { windows: wins, tasks, now: now.getTime(), network: ranker ? { ranker } : null }), now.getTime());
-    if (next !== log) await db.insert(actions).values({ orgId, roomId, key: 'sous.calls', value: next, summary: `Logged ${next.length - log.length} consultant call${next.length - log.length === 1 ? '' : 's'}`, userId: null });
+    const moves = roomMoves(d, saved, { windows: wins, tasks, now: now.getTime(), network: ranker ? { ranker } : null });
+    // Each call is marked here, where it is logged, with whether it is about one person (the room as stored offers it and the
+    // room without its people does not, or its title names someone), so a role that is not given people reads the log by the
+    // mark and the model is never run for a read. Calls logged before they were marked, or by a browser today, are marked too.
+    const view = (views ??= await peopleView(db, orgId, '', { full: loaded }));
+    const logged = async (from: unknown[]) => {
+      const next = recordCalls(from, moves, now.getTime()) as unknown[];
+      return { next, marked: (await view.mark(roomId, next as Call[], saved, { derived: d, ctx: { windows: wins, tasks, now: now.getTime() } })) as unknown[] };
+    };
+    // Worked out on the log this run read at its start, then written under the key's lock (server/action-lock.ts) on the
+    // log as it stands then: a call someone logged since (a plan chosen with Sous, a save from the Pass) is kept, and
+    // tonight's calls and marks are worked out again on that log. With the tasks and tests given, a mark reads nothing.
+    const first = await logged(log);
+    let added = first.next.length - log.length;
+    if (first.marked !== log) await changeAction(db, orgId, roomId, 'sous.calls', async (tx) => {
+      const cur = (await storedAction(tx, orgId, roomId, 'sous.calls'))?.value;
+      const stored = (Array.isArray(cur) ? cur : []) as unknown[];
+      const { next, marked } = JSON.stringify(stored) === JSON.stringify(log) ? first : await logged(stored);
+      const base = next === first.next ? log : stored;
+      added = next.length - base.length;
+      if (marked !== base) await writeAction(tx, { orgId, roomId, key: 'sous.calls', value: marked, summary: next !== base ? `Logged ${next.length - base.length} consultant call${next.length - base.length === 1 ? '' : 's'}` : 'Marked which consultant calls are about one person', userId: null });
+    });
     const week = d.hist?.rows?.at(-1)?.iso ?? 'now';
     const noticed = sousNoticed(d).filter((n: { tone: string }) => n.tone === 'warn');
     let told = 0;
@@ -276,7 +333,7 @@ export async function runSous(db: Db, orgId: string, { fetchImpl, now = new Date
     }
     // Conversations whose plan is done: the data read again, and the person told when there is news. Never a sample group.
     const notes = (saved['sous.notes'] ?? []) as unknown[];
-    const talked = (loaded.org as { sample?: boolean }).sample ? 0 : await followTalks(db, orgId, roomId, d, { facts: sousFacts(d, { noticed: sousNoticed(d), notes }) as Fact[], notes });
+    const talked = (loaded.org as { sample?: boolean }).sample ? 0 : await followTalks(db, orgId, roomId, roomView(roomId, d, notes, (role) => loadDataset(db, orgId, null, role), groupPeople(loaded.ds) as string[]));
     let briefs = 0;
     if (aiConfigured()) {
       for (const role of ['owner', 'gm'] as const) {
@@ -284,12 +341,38 @@ export async function runSous(db: Db, orgId: string, { fetchImpl, now = new Date
         if (r.engine === 'ai') briefs += 1;
       }
     }
-    byRoom[roomId] = { noticed: noticed.length, told, briefs, calls: next.length - log.length, talked };
+    byRoom[roomId] = { noticed: noticed.length, told, briefs, calls: added, talked };
   }
   return { rooms: Object.keys(byRoom).length, byRoom };
 }
 
 /* ------------------------------------------------------------------ conversations (docs/CONVERSATIONS.md) */
+
+type Loaded = NonNullable<Awaited<ReturnType<typeof loadDataset>>>;
+/**
+ * One room and its records as a role is given them, for a note that goes to one person (followTalks). A role
+ * that is given people reads the room the job already derived; any other reads the dataset without people
+ * (`reduced(role)`: loadDataset with the role), derived once per kind of role and only when such a person
+ * has a conversation to follow up.
+ */
+export function roomView(roomId: string, d: unknown, notes: unknown[], reduced: (role: string) => Promise<Loaded | null>, people: string[] | null = null) {
+  const facts = (room: unknown, told: unknown[] = notes) => sousFacts(room, { noticed: sousNoticed(room), notes: told }) as Fact[];
+  // The notebook as a role without people is given it (server/actions.ts loadActions): no note that names someone
+  // in `people` (everyone the group names, groupPeople), and none at all when the caller cannot say who that is.
+  const seenNotes = (notes as { text?: string }[]).filter((n) => !noteAbout(n, people));
+  const by = new Map<string, Promise<{ d: unknown; facts: Fact[]; notes: unknown[] } | null>>();
+  return (role: string) => {
+    const kind = givenOf(role) as string;
+    if (!by.has(kind)) {
+      by.set(kind, kind === 'people' ? Promise.resolve({ d, facts: facts(d), notes }) : reduced(role).then((seen) => {
+        if (!seen?.ds.rooms[roomId]) return null;
+        const mine = deriveRoom(seen.ds, roomId);
+        return { d: mine, facts: facts(mine, seenNotes), notes: seenNotes };
+      }));
+    }
+    return by.get(kind)!;
+  };
+}
 
 const talkBody = z.object({
   page: z.string().max(40).optional(),
@@ -320,22 +403,37 @@ async function loadTalk(db: Db, orgId: string, userId: string): Promise<Record<s
 }
 
 /**
+ * One room's saved conversation as this person may read it now (lib/data/people.js talkHeld): a thread written
+ * when their role was given more of the room's people than it is now is held back, with its re-wording. The
+ * room's names are read (the dataset as stored, no figure worked out) only for an entry saved before `given`.
+ */
+async function talkEntry(db: Db, v: Pick<V, 'orgId' | 'role'>, roomId: string, entry: TalkEntry | undefined): Promise<TalkEntry | undefined> {
+  if (!entry || can(v.role, 'staff.names')) return entry;
+  const full = entry.given || !(entry.thread || entry.reword) ? null : await loadDataset(db, v.orgId);
+  return talkSeen(entry, v.role, full?.ds.rooms[roomId] ? (groupPeople(full.ds) as string[]) : null) as TalkEntry;
+}
+
+/**
  * Save the person's conversations: the schema's bounds and size, the most
  * recent rooms kept. Only this path writes the key. A conversation is a
  * working copy, not a decision log, so it is kept as one row per person,
  * updated in place: talking more never adds rows.
  */
-async function saveTalk(db: Db, v: V & { userId: string }, all: Record<string, TalkEntry>, now = new Date()) {
-  const keep = Object.fromEntries(Object.entries(all).sort((a, b) => String(b[1].at).localeCompare(String(a[1].at))).slice(0, TALK_ROOMS));
+async function saveTalk(outer: Db, v: V & { userId: string }, talkRoom: string, entry: TalkEntry, now = new Date()) {
   const spec = ACTION_KEYS['sous.thread'];
-  const parsed = spec.schema.safeParse(keep);
-  if (!parsed.success || JSON.stringify(parsed.data).length > spec.maxBytes) return false;
   const roomId = `user:${v.userId}`;
-  const [row] = await db.select({ id: actions.id }).from(actions)
-    .where(and(eq(actions.orgId, v.orgId), eq(actions.roomId, roomId), eq(actions.key, 'sous.thread'))).orderBy(desc(actions.at), desc(actions.id)).limit(1);
-  if (row) await db.update(actions).set({ value: parsed.data, at: now }).where(eq(actions.id, row.id));
-  else await db.insert(actions).values({ orgId: v.orgId, roomId, key: 'sous.thread', value: parsed.data, summary: '', userId: v.userId });
-  return true;
+  // One room's conversation is set into the person's saved ones as they stand now, under the key's lock
+  // (server/action-lock.ts): a turn taken in another room in the same moment (a second tab) is kept.
+  return changeAction(outer, v.orgId, roomId, 'sous.thread', async (db) => {
+    const row = await storedAction(db, v.orgId, roomId, 'sous.thread');
+    const all = { ...(row?.value && typeof row.value === 'object' ? (row.value as Record<string, TalkEntry>) : {}), [talkRoom]: entry };
+    const keep = Object.fromEntries(Object.entries(all).sort((a, b) => String(b[1].at).localeCompare(String(a[1].at))).slice(0, TALK_ROOMS));
+    const parsed = spec.schema.safeParse(keep);
+    if (!parsed.success || JSON.stringify(parsed.data).length > spec.maxBytes) return false;
+    if (row) await db.update(actions).set({ value: parsed.data, at: now }).where(eq(actions.id, row.id));
+    else await writeAction(db, { orgId: v.orgId, roomId, key: 'sous.thread', value: parsed.data, userId: v.userId });
+    return true;
+  });
 }
 
 /** The quote the person added, as quote rows, or why it could not be read. Never written into the invoices. */
@@ -353,20 +451,24 @@ type Turn = Record<string, any> & { say: string; area: string; stage: string };
  * The model re-words a turn like a warm, sharp consultant, from aiBrief() only:
  * the structured turn, the records it may use, what the person told Sous here
  * and the notebook. Its text is kept field by field only where it passes the
- * figure check against those records and the turn's stakes, names nothing the
+ * figure check against those records and the turn's stakes (a figure from outside
+ * the turn only from a record the reply cited by id), names nothing the
  * records do not, and leaves the options and acts exactly as they were.
  * Cached by hash in the person's own saved conversation ('sous.thread', person
  * scope), never in the group's snapshots: what they said is theirs alone.
  */
 type Reword = NonNullable<TalkEntry['reword']>;
+/** The most record ids kept with a cached re-wording (server/actions.ts bounds the same list). */
+const REWORD_USED = 12;
 async function rewordTurn(db: Db, v: V & { userId: string }, roomId: string, thread: unknown, turn: Turn, facts: Fact[], cache: Reword | null, fetchImpl?: typeof fetch): Promise<{ turn: Turn; cache: Reword | null }> {
-  const brief = aiBrief(thread, turn, facts) as { records: string; told: string[]; turn: unknown; corpus: string; schema: Record<string, unknown>; rules: string[] };
-  const hash = sousHash([{ id: 'talk', topic: '', label: '', text: JSON.stringify([brief.records, brief.told, brief.turn]) }]) as string;
+  const brief = aiBrief(thread, turn, facts) as { records: string; told: string[]; turn: unknown; corpus: string; sources: Fact[]; built: string; schema: Record<string, unknown>; rules: string[] };
+  // 'sourced': a re-wording kept from before the source-linked check carries no ids, so it is asked for again.
+  const hash = sousHash([{ id: 'talk', topic: '', label: '', text: JSON.stringify([brief.records, brief.told, brief.turn, 'sourced']) }]) as string;
   let reply = cache?.hash === hash ? cache.reply : null;
   let kept: Reword | null = cache;
   if (!reply) {
     if (!(await aiAllowance(db, v.orgId, 'ask'))) return { turn, cache };
-    const r = await askClaude<{ say: string; detail: string; ask: string }>({
+    const r = await askClaude<{ say: string; detail: string; ask: string; used?: string[] }>({
       system: WHO,
       schema: brief.schema,
       maxTokens: 1500,
@@ -380,7 +482,10 @@ async function rewordTurn(db: Db, v: V & { userId: string }, roomId: string, thr
     }, fetchImpl);
     await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'sous.talk', detail: { roomId, step: 'reword', area: turn.area, stage: turn.stage, engine: r.ok ? 'ai' : 'builtin' } });
     if (!r.ok) return { turn, cache };
-    reply = { say: String(r.data.say ?? '').slice(0, 600), detail: String(r.data.detail ?? '').slice(0, 2400), ask: String(r.data.ask ?? '').slice(0, 400) };
+    // Only ids of records the model was handed are kept, so what is saved with the person is bounded by the records themselves.
+    const known = new Set(brief.sources.map((f) => f.id));
+    const used = (Array.isArray(r.data.used) ? r.data.used : []).filter((x): x is string => typeof x === 'string' && known.has(x)).slice(0, REWORD_USED);
+    reply = { say: String(r.data.say ?? '').slice(0, 600), detail: String(r.data.detail ?? '').slice(0, 2400), ask: String(r.data.ask ?? '').slice(0, 400), used };
     kept = { hash, reply };
   }
   const out = aiReword(turn, reply, brief) as Turn;
@@ -421,7 +526,7 @@ export async function talkSous(db: Db, v: V, raw: unknown, { fetchImpl, now = ne
   const c = await context(db, v, p.data.roomId, now);
   const page = pageId(p.data.page);
   const all = await loadTalk(db, v.orgId, me.userId);
-  const entry: TalkEntry = all[c.roomId] ?? { thread: null, at: now.toISOString() };
+  const entry: TalkEntry = (await talkEntry(db, v, c.roomId, all[c.roomId])) ?? { thread: null, at: now.toISOString() };
   let thread = p.data.reset ? null : (readThread(entry.thread) as Record<string, unknown> | null);
   let quotes = entry.quotes ?? [];
   const notes = (c.saved['sous.notes'] ?? []) as { id: string; text: string; at: string }[];
@@ -481,8 +586,11 @@ export async function talkSous(db: Db, v: V, raw: unknown, { fetchImpl, now = ne
     let list = notes as unknown[];
     for (const n of keep) list = addNote(list, n, { by: v.role, now: now.getTime() });
     if (list !== notes) {
-      await saveAction(db, v as Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>, { roomId: c.roomId, key: 'sous.notes', value: list, summary: `Sous will remember: ${keep[keep.length - 1]!.slice(0, 120)}` });
-      saved = { note: keep[keep.length - 1]! };
+      // A notebook with no room left for this role's note (server/actions.ts settleNotes) refuses it: the conversation
+      // goes on, and the reply does not say the note was saved.
+      const kept = await saveAction(db, v as Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>, { roomId: c.roomId, key: 'sous.notes', value: list, summary: `Sous will remember: ${keep[keep.length - 1]!.slice(0, 120)}` })
+        .then(() => true, (err) => { if (err instanceof InputError && err.message === NOTES_FULL) return false; throw err; });
+      if (kept) saved = { note: keep[keep.length - 1]! };
     }
   }
   // A choice is logged the way an acted move is: 'sous.learn', a tap and a call in the casebook.
@@ -493,13 +601,55 @@ export async function talkSous(db: Db, v: V, raw: unknown, { fetchImpl, now = ne
     const sig = tapFor(log.move, log.tap, day);
     const signals = (c.saved['brain.signals'] ?? []) as unknown[];
     const nextSignals = sig ? addSignal(signals, sig, now.getTime()) : signals;
-    if (nextSignals !== signals) await saveAction(db, v as Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>, { roomId: c.roomId, key: 'brain.signals', value: nextSignals, summary: log.tap === 'approved' ? `Sous: approved: ${log.move.title}` : '' });
+    // Which call these lines are about, and whether it is about one person: decided now, by the call's id, and kept
+    // with each line (server/actions.ts About), so the activity feed never reads a title to tell (the same choice
+    // picked again has the same id and other words). The stored call under this id answers when it says the same
+    // words and stake; otherwise it is worked out for this move (talkAbout).
+    const [row] = await db.select({ value: actions.value }).from(actions).where(and(eq(actions.orgId, v.orgId), eq(actions.roomId, c.roomId), eq(actions.key, 'sous.calls'))).orderBy(desc(actions.at), desc(actions.id)).limit(1);
+    const calls = (Array.isArray(row?.value) ? row!.value : []) as Call[];
+    // The call as the log would hold it now (lib/ai/casebook.js recordCalls), or null when the move is no consultant's.
+    const mine = (recordCalls([], [log.move], now.getTime()) as Call[])[0] ?? null;
+    const was = calls.find((x) => x.id === log.move!.id) ?? null;
+    const same = !!was && !!mine && was.title === mine.title && (was.value ?? null) === (mine.value ?? null) && typeof was.person === 'boolean';
+    const person = same ? was!.person === true : await talkAbout(db, v, c, thread, log.move, ctx, notes);
+    const about = { call: log.move.id, person };
+    // The tap log is the room's work: a role that may not write it on /api/actions (the accountant) taps nothing by talking.
+    const taps = permissionFor('brain.signals');
+    if (nextSignals !== signals && (!taps || can(v.role, taps))) await saveAction(db, v as Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>, { roomId: c.roomId, key: 'brain.signals', value: nextSignals, summary: log.tap === 'approved' ? `Sous: approved: ${log.move.title}` : '' }, about);
     if (log.learn) {
       const acts = ((c.saved['sous.learn'] ?? []) as { topic: string; id: string; at: string }[]);
-      await saveAction(db, v as Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>, { roomId: c.roomId, key: 'sous.learn', value: [{ ...log.learn, at: now.toISOString() }, ...acts].slice(0, 100), summary: `Sous: chose ${log.move.title}` });
-      const calls = (c.saved['sous.calls'] ?? []) as unknown[];
-      const next = recordCalls(calls, [log.move], now.getTime());
-      if (next !== calls) await db.insert(actions).values({ orgId: v.orgId, roomId: c.roomId, key: 'sous.calls', value: next, summary: 'Logged a conversation call', userId: null });
+      await saveAction(db, v as Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>, { roomId: c.roomId, key: 'sous.learn', value: [{ ...log.learn, at: now.toISOString() }, ...acts].slice(0, 100), summary: `Sous: chose ${log.move.title}` }, about);
+      // The casebook's call log is written here directly, so the rule for the key is asked here: a role that may not
+      // write it on /api/actions (the accountant, who writes the books and nothing else in a room) logs no call by
+      // talking. The log added to is the stored one, read above, never a copy a role was given without its one-person
+      // calls (the conversation reads that copy), so a choice made by a floor manager never drops a call held back from them.
+      const needs = permissionFor('sous.calls');
+      if (mine && (!needs || can(v.role, needs))) {
+        // The call is marked here, where it is logged, with whether it is about one person: the nightly job builds
+        // no conversation's call, so it can only keep this mark (lib/data/people.js markCalls).
+        // A choice picked again under other words or another stake (the private word, now with the bartender) is
+        // the same call id: its title, stake, date and mark are brought up to this pick, so the mark never
+        // outlives the words it was decided on. A role that is not given people does not replace a call held
+        // back from it: the stored call stands.
+        // On a full log a new call pushes the oldest out. For a role that is not given people the oldest it loses is
+        // one it was given: the calls held back from it stay, all of them (lib/data/people.js keepHeld, as
+        // server/actions.ts settleCalls does; a call with no mark is kept too, since nothing here reads the names).
+        // Read, changed and written as one step under the key's lock (server/action-lock.ts), on the log as it stands
+        // then: the log read above answered who the call is about, and may be a moment old by now (the nightly job,
+        // someone else's choice). The stored call under this id is looked at again, by the same rules.
+        const moveId = log.move.id;
+        await changeAction(db, v.orgId, c.roomId, 'sous.calls', async (tx) => {
+          const cur = (await storedAction(tx, v.orgId, c.roomId, 'sous.calls'))?.value;
+          const calls = (Array.isArray(cur) ? cur : []) as Call[];
+          const was = calls.find((x) => x.id === moveId) ?? null;
+          const same = !!was && was.title === mine.title && (was.value ?? null) === (mine.value ?? null) && typeof was.person === 'boolean';
+          const held = can(v.role, 'staff.names') ? [] : calls.filter((x) => callAbout(x, null));
+          const next = !was ? (held.length ? (keepHeld([{ ...mine, person }, ...calls.filter((x) => !held.includes(x))], held, CALLS_MAX) as Call[]) : [{ ...mine, person }, ...calls].slice(0, CALLS_MAX))
+            : same || (!can(v.role, 'staff.names') && callAbout(was, null)) ? calls
+            : calls.map((x) => (x.id === mine.id ? { ...mine, person } : x));
+          if (next !== calls) await writeAction(tx, { orgId: v.orgId, roomId: c.roomId, key: 'sous.calls', value: next, summary: 'Logged a conversation call', userId: null });
+        });
+      }
     }
   }
   // A picked plan's email is saved to the person's drafts once, here, when it is picked: never again on a re-show or a resume.
@@ -508,11 +658,33 @@ export async function talkSous(db: Db, v: V, raw: unknown, { fetchImpl, now = ne
     const row = await draftEmail(db, me, { kind: turn.area === 'purchasing' ? 'vendor' : 'gm-note', subject: String(act.subject).slice(0, 200), body: String(act.body).slice(0, 5000) }, now).catch(() => null);
     if (row) { thread = { ...thread, chosen: { ...(thread.chosen as Record<string, unknown>), draft: 'saved' } }; turn = { ...turn, draftSaved: true }; }
   } else if (turn.stage === 'plan' && (thread?.chosen as { draft?: string } | undefined)?.draft) turn = { ...turn, draftSaved: true };
-  await saveTalk(db, me, { ...all, [c.roomId]: { thread, ...(quotes.length ? { quotes } : {}), ...(reword ? { reword } : {}), at: now.toISOString() } }, now);
+  // Saved with what this role is given of the room's people now, so a role given less later does not read it back.
+  await saveTalk(db, me, c.roomId, { thread, ...(quotes.length ? { quotes } : {}), ...(reword ? { reword } : {}), given: givenOf(v.role) as TalkEntry['given'], at: now.toISOString() }, now);
   // Only that a turn happened, in which area and stage: never what was typed.
   await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'sous.turn', detail: { roomId: c.roomId, role: c.role, area: turn.area, stage: turn.stage, engine } });
   const { answer: _a, ...shown } = turn;
   return { roomId: c.roomId, turn: <Turn>{ ...shown, ...(turn.answer ? { answer: { text: turn.answer.text, short: turn.answer.short, used: turn.answer.used, cites: turn.answer.cites, claim: turn.answer.claim, grounded: turn.answer.grounded } } : {}) }, thread, quotes: quoteSummary(c.d, quotes), engine, saved };
+}
+
+/**
+ * Is the call a conversation is logging about one person? Decided here, where it is logged:
+ *  - its title says the name of someone the group names, in any room (the overtime choice: "Move 4 hours off Iris’s week"), or
+ *  - the same consultant, on the room without its people, does not offer that choice with the same words and
+ *    stake (lib/ai/converse.js talkOffered): "Have a private word with the server", worth one server's excess
+ *    comps, names nobody and is still one person's.
+ * A role that is given nobody talks from that room already, so only the title is read. When it cannot be told
+ * (the room cannot be read without its people), the call is held back.
+ */
+async function talkAbout(db: Db, v: V, c: Awaited<ReturnType<typeof context>>, thread: unknown, move: { title: string; value: string | null }, ctx: Record<string, unknown>, notes: unknown[]): Promise<boolean> {
+  const full = await loadDataset(db, v.orgId);
+  const room = full?.ds.rooms[c.roomId];
+  if (!room) return true;
+  const everyone = groupPeople(full!.ds) as string[];
+  if (namesAnyone([move.title], everyone)) return true;
+  if (givenOf(v.role) === 'none') return false;
+  const seen = await roomView(c.roomId, c.d, notes, (role) => loadDataset(db, v.orgId, null, role), everyone)('');
+  if (!seen) return true;
+  return !talkOffered(seen.d, thread, move, { ...ctx, facts: seen.facts, notes: seen.notes });
 }
 
 /** What each saved quote matched, for the screen: counts and the vendor, never the rows. */
@@ -529,12 +701,14 @@ function quoteSummary(d: unknown, quotes: TalkEntry['quotes'] = []) {
  */
 export async function loadTalkFor(db: Db, v: V, roomRaw: unknown) {
   if (!v.userId) throw new InputError('A conversation needs a signed-in person.');
-  const loaded = await loadDataset(db, v.orgId, v.rooms);
+  // The room as this person's role is given it, as the conversation itself reads it (context): the quotes are
+  // matched against the room's invoices, never against a dataset that holds people a role is not given.
+  const loaded = await loadDataset(db, v.orgId, v.rooms, v.role);
   if (!loaded) throw new InputError('Organization not found.');
   const ids = Object.keys(loaded.ds.rooms);
   const roomId = typeof roomRaw === 'string' && roomRaw ? roomRaw : ids[0];
   if (!roomId || !ids.includes(roomId)) throw new InputError('That room is not one of yours.');
-  const entry = (await loadTalk(db, v.orgId, v.userId))[roomId];
+  const entry = await talkEntry(db, v, roomId, (await loadTalk(db, v.orgId, v.userId))[roomId]);
   const thread = readThread(entry?.thread ?? null);
   const d = deriveRoom(loaded.ds, roomId);
   const last = thread ? [...(thread.turns as { by: string }[])].reverse().find((t) => t.by === 'sous') ?? null : null;
@@ -546,18 +720,24 @@ export async function loadTalkFor(db: Db, v: V, roomRaw: unknown) {
  * (they said so), read the data again and tell them when there is news (it
  * worked, it got worse, a quote reopened the choices). Once per thread and
  * result. Never for a sample group, so a sample guest is never emailed.
+ * `view(role)`: the room and its records as that role is given them (runSous roomView).
  */
-async function followTalks(db: Db, orgId: string, roomId: string, d: unknown, ctx: { facts: Fact[]; notes: unknown[] }) {
+export async function followTalks(db: Db, orgId: string, roomId: string, view: (role: string) => Promise<{ d: unknown; facts: Fact[]; notes: unknown[] } | null>) {
   const rows = await db.selectDistinctOn([actions.roomId], { roomId: actions.roomId, value: actions.value }).from(actions)
     .where(and(eq(actions.orgId, orgId), eq(actions.key, 'sous.thread'), like(actions.roomId, 'user:%'))).orderBy(actions.roomId, desc(actions.at), desc(actions.id));
   let told = 0;
   for (const r of rows) {
     const userId = r.roomId.slice(5);
-    const entry = (r.value as Record<string, TalkEntry> | null)?.[roomId];
-    if (!entry?.thread) continue;
+    const stored = (r.value as Record<string, TalkEntry> | null)?.[roomId];
+    if (!stored?.thread) continue;
     const [m] = await db.select({ role: memberships.role, rooms: memberships.rooms }).from(memberships).where(and(eq(memberships.orgId, orgId), eq(memberships.userId, userId)));
     if (!m || (m.rooms && !m.rooms.includes(roomId))) continue;
-    const news = talkFollowUp(d, entry.thread, { facts: ctx.facts, notes: ctx.notes, quotes: (entry.quotes ?? []).map((q) => ({ vendor: q.vendor, rows: q.rows })), role: m.role }) as { area: string; name: string; status: string; say: string } | null;
+    // The note goes to one person, so it is written as that person's role reads the room: from the dataset
+    // without people for a role that is not given them, and never from a thread written when they were given more.
+    const entry = await talkEntry(db, { orgId, role: m.role }, roomId, stored);
+    const ctx = entry?.thread ? await view(m.role) : null;
+    if (!entry?.thread || !ctx) continue;
+    const news = talkFollowUp(ctx.d, entry.thread, { facts: ctx.facts, notes: ctx.notes, quotes: (entry.quotes ?? []).map((q) => ({ vendor: q.vendor, rows: q.rows })), role: m.role }) as { area: string; name: string; status: string; say: string } | null;
     if (!news) continue;
     const t = entry.thread as { id?: string };
     const row = await notify(db, { orgId, roomId, userId, kind: 'sous.talk', severity: news.status === 'worse' ? 'warn' : 'info', title: `Sous on ${news.name}: ${news.status === 'worked' ? 'it worked' : news.status === 'worse' ? 'it got worse' : 'something new'}`, body: news.say, link: `/${(consultantFor(news.area) as { page: string } | null)?.page ?? 'today'}`, dedupe: `talk:${userId}:${roomId}:${t.id ?? ''}:${news.status}` });

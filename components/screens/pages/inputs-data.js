@@ -7,9 +7,10 @@ import * as React from 'react';
 
 import { engine, useEngine } from '../../engine';
 import { currentIds } from '../../../lib/data/page/inputs';
+import { groupFetch } from '../../../lib/client/backend.js';
 
 export async function jfetch(url, init) {
-  const r = await fetch(url, { credentials: 'same-origin', headers: { 'content-type': 'application/json' }, ...init });
+  const r = await groupFetch(url, { credentials: 'same-origin', headers: { 'content-type': 'application/json' }, ...init });
   const j = await r.json().catch(() => ({}));
   // The server's stable code (invalid_input, conflict, forbidden…) rides on the error, so a caller can branch without reading the sentence.
   if (!r.ok) throw Object.assign(new Error(j.error || `Request failed (${r.status})`), { code: j.code ?? null, status: r.status, detail: j });

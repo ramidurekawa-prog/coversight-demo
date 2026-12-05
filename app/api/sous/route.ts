@@ -2,6 +2,7 @@
 // and what to ask; POST { roomId, page?, question, history? } → one grounded answer.
 import { askSous, loadSous } from '../../../server/ai/sous';
 import { getDb } from '../../../server/db/client';
+import { limit, RATE, readJson } from '../../../server/http';
 import { errorResponse, viewerFor } from '../../../server/session';
 
 export const dynamic = 'force-dynamic';
@@ -22,7 +23,8 @@ export async function POST(req: Request) {
   try {
     const db = getDb();
     const v = await viewerFor(req.headers, db);
-    return Response.json(await askSous(db, v, await req.json().catch(() => null)));
+    await limit(db, 'sous', RATE.ai, v);
+    return Response.json(await askSous(db, v, await readJson(req)));
   } catch (err) {
     return errorResponse(err);
   }

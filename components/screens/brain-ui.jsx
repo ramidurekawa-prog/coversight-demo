@@ -8,8 +8,9 @@ import { EVIDENCE } from '../../lib/ai/evidence';
 import { FORMAT_PROFILES, formatCalls, formatFact, formatProfile, hiddenPagesFor } from '../../lib/ai/formats';
 import { rankerFact } from '../../lib/ai/ranker';
 import { can } from '../../lib/auth/roles.js';
+import { changingGroup, leaveFor } from '../../lib/client/backend.js';
 import { buildInvoice } from '../../lib/data/billing';
-import { GM_BONUS, GM_BONUS_BASIS, gmBonus, validBonus } from '../../lib/data/gm-bonus';
+import { GM_BONUS, GM_BONUS_BASIS, gmBonus, seesBonus, validBonus } from '../../lib/data/gm-bonus';
 import { LEVER_METRIC, dailySeries, dataEnd } from '../../lib/data/readers';
 import { shadowCompare, shadowReport, shadowWhyNot } from '../../lib/data/shadow';
 import { MAX_WEEKS, MIN_PAIRS, MIN_WEEKS, SWITCHBACK_BILLABLE, SWITCHBACK_EXPLAIN, SWITCHBACK_LABEL, planSwitchback } from '../../lib/data/switchback';
@@ -619,9 +620,11 @@ export function ClientList() {
   if (!data || data.clients.length < 2) return null;
   const month = new Date(`${data.asOf.slice(0, 7)}-01T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', timeZone: 'UTC' });
   const go = async (id) => {
+    /* The one request whose job is to change group, so it is sent without this tab's group. Until it answers, "you are in another group" on some other request is expected and must not replace the way to the books. */
+    const failed = changingGroup();
     const r = await fetch('/api/orgs/switch', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ orgId: id }) }).catch(() => null);
-    if (r?.ok) window.location.assign('/accountant/');
-    else cv.toast('That group could not be opened. Try again in a moment.');
+    if (r?.ok) leaveFor('/accountant/');
+    else { failed(); cv.toast('That group could not be opened. Try again in a moment.'); }
   };
   return (
     <section className="cv-card flush" aria-labelledby="brain-clients">
@@ -669,7 +672,8 @@ export function GmBonus() {
   const [draft, setDraft] = React.useState(/** @type {string | null} */ (null));
   const [remote, setRemote] = React.useState(/** @type {any} */ (null));
   const [err, setErr] = React.useState(false);
-  const allowed = can(role, 'books.view');
+  // The bonus is pay about one person, the GM: for a role that reads the books and is given people's pay (the owner, an admin), never the accountant.
+  const allowed = seesBonus(role);
   React.useEffect(() => {
     if (!server || !allowed) return undefined;
     let live = true;

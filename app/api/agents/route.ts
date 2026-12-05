@@ -9,7 +9,7 @@ export async function GET(req: Request) {
   try {
     const db = getDb();
     const v = await viewerFor(req.headers, db);
-    return Response.json(await agentStatus(db, v.orgId, v.rooms));
+    return Response.json(await agentStatus(db, v.orgId, v.rooms, v.role));
   } catch (err) {
     return errorResponse(err);
   }

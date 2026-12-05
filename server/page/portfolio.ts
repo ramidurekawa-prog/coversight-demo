@@ -1,7 +1,8 @@
 // All rooms on the server: the same view the page computes (lib/data/page/portfolio.js
 // over the viewer's own rooms), and the daily portfolio job that routes urgent
-// issues to the people running each room, escalates to the group only when an
-// issue stays open, and sends the owner one weekly summary.
+// issues to the people running each room, escalates (to everyone who sees that
+// room, never to another room's people) only when an issue stays open, and
+// sends the people who see every room one weekly summary.
 import { and, eq } from 'drizzle-orm';
 
 import { deriveGroup } from '../../lib/data/model.js';
@@ -13,15 +14,15 @@ import { loadDataset } from '../dataset';
 import { notify } from '../notify';
 import { listWindows } from '../proof';
 
-/** An urgent item open this long, and not acknowledged or snoozed, is raised to the whole group. */
+/** An urgent item open this long, and not acknowledged or snoozed, is raised again, with its room, so only people who see that room hear it. */
 export const ESCALATE_AFTER_DAYS = 2;
 const DAY = 864e5;
 
 type Opts = { period?: 'week' | '4w'; comparison?: 'own' | 'ly' | 'budget'; now?: number };
 
 /** The view for one viewer: only their group's rooms, and only the rooms they can see. */
-export async function portfolioFor(db: Db, v: { orgId: string; rooms: string[] | null }, { period = 'week', comparison = 'own', now = Date.now() }: Opts = {}) {
-  const loaded = await loadDataset(db, v.orgId, v.rooms);
+export async function portfolioFor(db: Db, v: { orgId: string; rooms: string[] | null; role?: string | null }, { period = 'week', comparison = 'own', now = Date.now() }: Opts = {}) {
+  const loaded = await loadDataset(db, v.orgId, v.rooms, v.role ?? null);
   if (!loaded) return null;
   const [windows, acts] = await Promise.all([listWindows(db, v.orgId, v.rooms), loadActions(db, v.orgId, v.rooms)]);
   const handled = Object.fromEntries(Object.entries(acts).map(([room, keys]) => [room, (keys as Record<string, unknown>)[HANDLED_KEY] ?? {}]));
@@ -55,7 +56,7 @@ export async function runPortfolio(db: Db, orgId: string, now = new Date()) {
     const open = now.getTime() - Date.parse(firstSeen[x.id]!);
     if (open >= ESCALATE_AFTER_DAYS * DAY) {
       const days = Math.floor(open / DAY);
-      if (await notify(db, { orgId, roomId: null, kind: 'portfolio.escalation', severity: 'warn', title: `Still open after ${days} days at ${x.room}: ${x.title}`, body: `${x.body}\n\nNobody has acknowledged or snoozed it on All rooms yet.`, link: '/portfolio', dedupe: `portfolio:escalate:${x.id}` })) escalated++;
+      if (await notify(db, { orgId, roomId: x.roomId, kind: 'portfolio.escalation', severity: 'warn', title: `Still open after ${days} days at ${x.room}: ${x.title}`, body: `${x.body}\n\nNobody has acknowledged or snoozed it on All rooms yet.`, link: '/portfolio', dedupe: `portfolio:escalate:${x.id}` })) escalated++;
     }
   }
   /* One summary a week, on the first run on or after Monday. */

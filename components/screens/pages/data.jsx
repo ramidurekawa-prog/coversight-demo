@@ -5,7 +5,8 @@ import { Icon, Button } from '../../kit';
 import { useCv, CV_DS, CV_PROOF, Pill, Callout, PageHead } from '../core';
 import { useEngine } from '../../engine';
 import { ROOM_IDS, GROUP_NAME, SAMPLE_CLIENT } from '../live';
-import { ROLE_WITH_ARTICLE } from '../../../lib/auth/roles.js';
+import { can, ROLE_WITH_ARTICLE } from '../../../lib/auth/roles.js';
+import { changingGroup, groupFetch, leaveFor } from '../../../lib/client/backend.js';
 
 /* ================================================================ Your data */
 function exportBundle() {
@@ -38,7 +39,7 @@ function CvData() {
 function CvDataReal() {
   const cv = useCv();
   const eng = useEngine();
-  const isOwner = eng.viewer?.role === 'owner';
+  const isOwner = can(eng.viewer?.role, 'group.own');
   const name = eng.org?.name || '';
   const [typed, setTyped] = React.useState('');
   const [busy, setBusy] = React.useState(null);
@@ -53,10 +54,12 @@ function CvDataReal() {
   };
   const del = async () => {
     setBusy('delete'); setErr(null);
-    const r = await fetch('/api/org/delete', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ confirm: typed }) });
-    const b = await r.json().catch(() => ({}));
-    if (!r.ok) { setErr(b.error || 'Couldn’t delete.'); setBusy(null); return; }
-    window.location.assign('/');
+    /* Deleting the group moves this browser to another one. Until this answers, "you are in another group" on some other request is expected and must not send the tab anywhere. */
+    const failed = changingGroup();
+    const r = await groupFetch('/api/org/delete', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ confirm: typed }) }, failed).catch(() => null);
+    const b = r ? await r.json().catch(() => ({})) : {};
+    if (!r?.ok) { failed(); setErr(b.error || 'Couldn’t delete.'); setBusy(null); return; }
+    leaveFor('/');
   };
   return (
     <div className="cv-page">
@@ -89,7 +92,7 @@ function CvDataReal() {
 
 function CvDataDemo() {
   const cv = useCv();
-  const canManage = cv.role === 'owner';
+  const canManage = can(cv.role, 'group.own');
   const [typed, setTyped] = React.useState('');
   const [deleted, setDeleted] = React.useState(false);
   const bundle = React.useMemo(exportBundle, []);
@@ -97,7 +100,7 @@ function CvDataDemo() {
     ['Locations', bundle.locations.length],
     ['Menu items', bundle.locations.reduce((s, l) => s + l.menuItems.length, 0)],
     ['Invoice lines', bundle.locations.reduce((s, l) => s + l.invoices.length, 0)],
-    ['Staff', bundle.locations.reduce((s, l) => s + l.staff.length, 0)],
+    ['Staff', bundle.locations.reduce((s, l) => s + l.staff.reduce((n, p) => n + (p.people ?? 1), 0), 0)],
     ['Weeks of history', bundle.locations.reduce((s, l) => s + l.weeklyHistory.length, 0)],
     ['Test windows', bundle.locations.length],
     ['Verifications', bundle.verifications.length],

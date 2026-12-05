@@ -20,7 +20,7 @@ import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import { brainFor, clientBooks } from '../lib/ai/brain.js';
 import { NETWORK } from '../lib/ai/casebook.js';
 import { exportDataset, leaks, readinessSay } from '../lib/ai/training.js';
-import { GM_BONUS_BASIS, gmBonus, validBonus } from '../lib/data/gm-bonus.js';
+import { GM_BONUS_BASIS, gmBonus, seesBonus, validBonus } from '../lib/data/gm-bonus.js';
 import { deriveRoom } from '../lib/data/model.js';
 import { SWITCHBACK_KEPT_KIND, keepReadings, switchbackTests } from '../lib/data/switchback-room.js';
 import { toCsv, toText, verifiedRecord } from '../lib/data/verified-record.js';
@@ -39,16 +39,22 @@ import { listOrgs } from './team';
 type V = Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>;
 const today = (now: Date) => now.toISOString().slice(0, 10);
 
-/** One room's learning. Any member with the room in scope. */
+/**
+ * One room's learning. Any member with the room in scope, each as their role is given the room
+ * (founder, 2026-12-03): the dataset without people for a role that is not given them, the call
+ * log without its one-person calls (loadActions) and the tasks as that role is handed them
+ * (listTasks: no pay for a floor manager, no name for an accountant), so "done or not" never
+ * says a person's name or a figure priced at their rate.
+ */
 export async function brainRoom(db: Db, v: V, roomRaw: unknown) {
-  const loaded = await loadDataset(db, v.orgId, v.rooms);
+  const loaded = await loadDataset(db, v.orgId, v.rooms, v.role);
   if (!loaded) throw new InputError('Organization not found.');
   const ids = Object.keys(loaded.ds.rooms);
   const roomId = typeof roomRaw === 'string' && roomRaw ? roomRaw : ids[0];
   if (!roomId || !ids.includes(roomId)) throw new InputError('That room is not one of yours.');
   const sample = !!(loaded.org as { sample?: boolean } | undefined)?.sample;
   const [acts, tasks, [keptRow]] = await Promise.all([
-    loadActions(db, v.orgId, v.rooms, v.userId, v.role), listTasks(db, v.orgId, v.rooms),
+    loadActions(db, v.orgId, v.rooms, v.userId, v.role), listTasks(db, v.orgId, v.rooms, v.role),
     db.select({ data: snapshots.data }).from(snapshots).where(and(eq(snapshots.orgId, v.orgId), eq(snapshots.roomId, roomId), eq(snapshots.kind, SWITCHBACK_KEPT_KIND))),
   ]);
   const saved = (acts[roomId] ?? {}) as Record<string, unknown>;
@@ -135,6 +141,9 @@ async function recordFor(db: Db, orgId: string, asOf: string) {
  * ones listed and no longer counted. A sample group's is stamped 'Sample data'
  * on every line. As JSON it also carries the suggested GM bonus per room for
  * the month so far, when the owner has set a share: a suggestion, never paid here.
+ * The bonus is pay about one person, a room's GM, so it goes only to a role that
+ * reads the books and is given people's pay (seesBonus: owner and admin). The
+ * accountant gets the record with `bonus: null`, as if no share were set.
  */
 export async function verifiedFor(db: Db, v: Pick<V, 'orgId' | 'role'>, { format = 'json', now = new Date() }: { format?: string; now?: Date } = {}) {
   if (!can(v.role, 'books.view')) throw new AuthError(403, 'Only an owner, admin or accountant can see the verified record.');
@@ -143,6 +152,7 @@ export async function verifiedFor(db: Db, v: Pick<V, 'orgId' | 'role'>, { format
   const { rooms: names, windows, record } = await recordFor(db, v.orgId, asOf);
   if (format === 'csv') return { kind: 'csv' as const, body: toCsv(record) };
   if (format === 'text') return { kind: 'text' as const, body: toText(record) };
+  if (!seesBonus(v.role)) return { kind: 'json' as const, body: { record, bonus: null } };
   const [row] = await db.select({ value: actions.value }).from(actions).where(and(eq(actions.orgId, v.orgId), eq(actions.roomId, ''), eq(actions.key, 'brain.bonus'))).orderBy(desc(actions.at), desc(actions.id)).limit(1);
   const setting = validBonus(row?.value) ? (row!.value as { pct: number; at: string }) : null;
   let bonus: { pct: number; at: string; period: string; basis: string; rooms: unknown[] } | null = null;

@@ -10,12 +10,14 @@
 import { and, asc, eq, inArray, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
-import { addDays, buildDaily, CALC_VERSION, DAY_STARTS_AT, KEEP_DAYS, MAX_CHECKS, NOTE_MAX, summarizeDays, weeklyItems, withTyped } from '../../lib/data/page/daily.js';
+import { addDays, buildDaily, CALC_VERSION, closeFields, DAY_STARTS_AT, KEEP_DAYS, MAX_CHECKS, NOTE_MAX, summarizeDays, weeklyItems, withTyped } from '../../lib/data/page/daily.js';
 import { daysToFiles } from '../../lib/data/toast-api.js';
 import type { Db } from '../db/client';
 import { auditLog, dailyDays, dailyNotes, orgs, posDays, rooms, toastConnections, users } from '../db/schema';
-import { InputError, loadInputs } from '../org';
-import { AuthError, type Viewer } from '../session';
+import { InputError, currentInput } from '../org';
+import { wordsAbout } from '../../lib/data/people.js';
+import { groupNames } from '../people-view';
+import { AuthError, can, type Viewer } from '../session';
 
 export const DAILY = {
   /** Synced days summarised per request; the page asks again while more are waiting. */
@@ -80,7 +82,9 @@ export function businessDayEnd(day: string, tz: string = DEFAULT_TZ) {
 
 async function connection(db: Db, orgId: string, roomId: string) {
   const [c] = await db.select({ restaurants: toastConnections.restaurants, syncedAt: toastConnections.syncedAt, syncState: toastConnections.syncState }).from(toastConnections).where(eq(toastConnections.orgId, orgId));
-  return { tz: c?.restaurants.find((r) => r.roomId === roomId)?.tz || DEFAULT_TZ, syncedAt: c?.syncedAt ?? null, syncState: c?.syncState ?? null };
+  // Only Toast tells us a room's zone today. Without it the zone is assumed, and says so.
+  const own = c?.restaurants.find((r) => r.roomId === roomId)?.tz || null;
+  return { tz: own || DEFAULT_TZ, tzSource: (own ? 'toast' : 'default') as 'toast' | 'default', syncedAt: c?.syncedAt ?? null, syncState: c?.syncState ?? null };
 }
 
 /**
@@ -122,7 +126,7 @@ async function typedRowsOf(db: Db, orgId: string, roomId: string): Promise<unkno
   // Only for a group on its own data. On a copy of the sample, typed days fold into the sample's weeks, and this page stays the sample's.
   const [org] = await db.select({ meta: orgs.meta }).from(orgs).where(eq(orgs.id, orgId));
   if ((org?.meta as { ownBase?: unknown } | null)?.ownBase !== true) return [];
-  const entry = (await loadInputs(db, orgId)).inputs[roomId]?.days as { rows?: unknown[] } | undefined;
+  const entry = (await currentInput(db, orgId, roomId, 'days')) as { rows?: unknown[] } | null;
   return Array.isArray(entry?.rows) ? entry.rows : [];
 }
 
@@ -131,7 +135,7 @@ async function typedRowsOf(db: Db, orgId: string, roomId: string): Promise<unkno
  * has no days of its own), notes, and provenance: when the sync last ran is
  * not the same as the day the data is complete through.
  */
-export async function loadDaily(db: Db, v: Pick<Viewer, 'orgId' | 'rooms'>, roomIdIn: unknown) {
+export async function loadDaily(db: Db, v: Pick<Viewer, 'orgId' | 'rooms' | 'role'>, roomIdIn: unknown) {
   const roomId = await assertRoom(db, v, roomIdIn);
   const { pending } = await buildFromSync(db, v.orgId, roomId);
   const stored = await db.select({ day: dailyDays.day, source: dailyDays.source, summary: dailyDays.summary, complete: dailyDays.complete, builtAt: dailyDays.builtAt }).from(dailyDays)
@@ -146,36 +150,47 @@ export async function loadDaily(db: Db, v: Pick<Viewer, 'orgId' | 'rooms'>, room
   const uploaded = stored.filter((r) => r.source === 'toast-export');
   const conn = await connection(db, v.orgId, roomId);
   return {
-    roomId, view, pending, notes: await listNotes(db, v.orgId, roomId),
+    roomId, view, pending, notes: await listNotes(db, v.orgId, roomId, v.role),
     provenance: {
       synced: stored.length - uploaded.length, uploaded: uploaded.length, typed,
       uploadedAt: uploaded.reduce<Date | null>((a, r) => (!a || r.builtAt > a ? r.builtAt : a), null)?.toISOString() ?? null,
       first: full[0]?.day ?? null, last: full.at(-1)?.day ?? null,
       dataThrough: full.filter((d: { complete?: boolean }) => d.complete !== false).at(-1)?.day ?? null,
       partial: stored.filter((r) => !r.complete).map((r) => r.day),
-      lastSyncAt: conn.syncedAt?.toISOString() ?? null, syncState: conn.syncState, tz: conn.tz, calc: CALC_VERSION,
+      lastSyncAt: conn.syncedAt?.toISOString() ?? null, syncState: conn.syncState, tz: conn.tz, tzSource: conn.tzSource, dayStartsAt: DAY_STARTS_AT, calc: CALC_VERSION,
     },
   };
 }
 
+/** A day's close figures, each with its source and status, read the same way the page's view is. */
+const fieldsOf = (summary: unknown) => closeFields(buildDaily([{ ...(summary as DaySummary), dishes: {} }], { items: [] })!.days[0]);
+
 /** One day in full: its dishes and its checks (from the sync's rows, or the upload's). */
-export async function loadDay(db: Db, v: Pick<Viewer, 'orgId' | 'rooms'>, roomIdIn: unknown, dayIn: unknown) {
+/** A check row's server name is at this place (see checkRow). */
+const CHECK_SERVER = 4;
+
+/**
+ * One day to drill into. A check names who rang it up, beside its amount, discount and void: a role
+ * that may not see people's names gets every check with that name blank. Amounts, times and tables stay.
+ */
+export async function loadDay(db: Db, v: Pick<Viewer, 'orgId' | 'rooms' | 'role'>, roomIdIn: unknown, dayIn: unknown) {
   const roomId = await assertRoom(db, v, roomIdIn);
   const day = iso.safeParse(dayIn);
   if (!day.success) throw new InputError('day must be a date like 2026-10-24');
   const [row] = await db.select().from(dailyDays).where(and(eq(dailyDays.orgId, v.orgId), eq(dailyDays.roomId, roomId), eq(dailyDays.day, day.data)));
   if (!row) {
     // A typed day is held, with nothing behind it to drill into.
-    const typed = withTyped([], await typedRowsOf(db, v.orgId, roomId)).some((t: { day: string }) => t.day === day.data);
-    return typed ? { day: day.data, held: true as const, source: 'typed', complete: true, dishes: {}, checks: null, checksKept: false } : { day: day.data, held: false as const };
+    const typed = withTyped([], await typedRowsOf(db, v.orgId, roomId)).find((t: { day: string }) => t.day === day.data);
+    return typed ? { day: day.data, held: true as const, source: 'typed', complete: true, fields: fieldsOf(typed), dishes: {}, checks: null, checksKept: false } : { day: day.data, held: false as const };
   }
   let checks = (row.checks as unknown[] | null) ?? null;
   if (row.source === 'toast-api') {
     const [p] = await db.select().from(posDays).where(and(eq(posDays.orgId, v.orgId), eq(posDays.roomId, roomId), eq(posDays.day, day.data)));
     checks = p ? summarizeDays(daysToFiles([p]), { day: day.data }).checks[day.data] ?? [] : null;
   }
+  if (checks && !can(v.role, 'staff.names')) checks = checks.map((c) => (Array.isArray(c) ? c.map((x, i) => (i === CHECK_SERVER ? '' : x)) : c));
   const s = row.summary as DaySummary;
-  return { day: day.data, held: true as const, source: row.source, complete: row.complete, dishes: s.dishes, checks, checksKept: checks != null };
+  return { day: day.data, held: true as const, source: row.source, complete: row.complete, fields: fieldsOf({ ...s, source: row.source, complete: row.complete }), dishes: s.dishes, checks, checksKept: checks != null };
 }
 
 /** Days parsed from dropped Toast exports. Synced days are kept; the rest are added or replaced. */
@@ -214,22 +229,41 @@ export async function removeUploadedDays(db: Db, v: Pick<Viewer, 'orgId' | 'user
 
 /* ------------------------------------------------------------------ notes */
 
-export async function listNotes(db: Db, orgId: string, roomId: string) {
+/** What a role that is not given people is told when the day's note is one held back from it. */
+export const NOTE_HELD = 'This day already has a note from a manager that your role is not shown, so yours was not saved. Ask a manager to add it.';
+
+/**
+ * A room's day notes as a role reads them. A note is a manager's own words about a day ("Iris called out, comps
+ * ran high"): for a role that is not given people (no 'staff.names': floor manager, accountant) a note that says
+ * the name of anyone the group names is held back (lib/data/people.js wordsAbout, the notebook's rule), and so is
+ * every note when the names cannot be read. With no role (a job) the notes come as stored.
+ */
+export async function listNotes(db: Db, orgId: string, roomId: string, role: string | null = null) {
   const rows = await db.select({ day: dailyNotes.day, text: dailyNotes.text, author: dailyNotes.author, at: dailyNotes.updatedAt }).from(dailyNotes)
     .where(and(eq(dailyNotes.orgId, orgId), eq(dailyNotes.roomId, roomId))).orderBy(asc(dailyNotes.day));
-  return Object.fromEntries(rows.map((r) => [r.day, { text: r.text, by: r.author, at: r.at.toISOString() }]));
+  const people = rows.length && role && !can(role, 'staff.names') ? { names: await groupNames(db, orgId) } : null;
+  return Object.fromEntries(rows.filter((r) => !people || !wordsAbout([r.text], people.names)).map((r) => [r.day, { text: r.text, by: r.author, at: r.at.toISOString() }]));
 }
 
 const noteBody = z.object({ roomId: z.string(), day: iso, text: z.string().max(NOTE_MAX * 2) });
 
-/** Write, change or (with empty text) remove the note on one day. */
-export async function saveNote(db: Db, v: Pick<Viewer, 'orgId' | 'userId' | 'rooms'>, body: unknown) {
+/**
+ * Write, change or (with empty text) remove the note on one day. A day holds one note. When that note is one held
+ * back from the person's role (listNotes), their save is refused in plain words and nothing is stored: writing over
+ * it, or removing it, would lose a manager's note the person never saw. Who may write a day's note is unchanged
+ * here: anyone who can open the room.
+ */
+export async function saveNote(db: Db, v: Pick<Viewer, 'orgId' | 'userId' | 'rooms' | 'role'>, body: unknown) {
   const p = noteBody.safeParse(body);
   if (!p.success) throw new InputError(`invalid note: ${p.error.issues[0]?.path.join('.')} ${p.error.issues[0]?.message}`);
   const roomId = await assertRoom(db, v, p.data.roomId);
   const text = p.data.text.replace(/\s+/g, ' ').trim();
   if (text.length > NOTE_MAX) throw new InputError(`a note is at most ${NOTE_MAX} characters`);
   const where = and(eq(dailyNotes.orgId, v.orgId), eq(dailyNotes.roomId, roomId), eq(dailyNotes.day, p.data.day));
+  if (!can(v.role, 'staff.names')) {
+    const [cur] = await db.select({ text: dailyNotes.text }).from(dailyNotes).where(where);
+    if (cur && wordsAbout([cur.text], await groupNames(db, v.orgId))) throw new InputError(NOTE_HELD);
+  }
   if (!text) {
     await db.delete(dailyNotes).where(where);
   } else {
@@ -239,5 +273,5 @@ export async function saveNote(db: Db, v: Pick<Viewer, 'orgId' | 'userId' | 'roo
     await db.insert(dailyNotes).values(row).onConflictDoUpdate({ target: [dailyNotes.orgId, dailyNotes.roomId, dailyNotes.day], set: row });
   }
   await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: text ? 'daily.note' : 'daily.note.removed', detail: { roomId, day: p.data.day } });
-  return { notes: await listNotes(db, v.orgId, roomId) };
+  return { notes: await listNotes(db, v.orgId, roomId, v.role) };
 }

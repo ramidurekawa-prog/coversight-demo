@@ -8,6 +8,7 @@ import { buildDaily, daysFromExports } from '../../../lib/data/page/daily';
 import { detectToastFile } from '../../../lib/data/toast';
 import { gridToTable } from '../../../lib/data/ingest';
 import { readAny } from '../../../lib/data/sniff';
+import { groupFetch } from '../../../lib/client/backend.js';
 
 /* Where Daily detail's own days and notes live.
  *  - server mode: /api/page/daily (stored per group and room, scoped to the
@@ -45,7 +46,7 @@ function localPayload(roomId) {
 }
 
 async function api(path, init) {
-  const res = await fetch(path, { credentials: 'same-origin', headers: { 'content-type': 'application/json' }, ...init });
+  const res = await groupFetch(path, { credentials: 'same-origin', headers: { 'content-type': 'application/json' }, ...init });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error || `Request failed (${res.status})`);
   return body;

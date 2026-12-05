@@ -15,7 +15,7 @@ import { getAuth, resetAuth } from '../server/auth';
 import { setDb, type Db } from '../server/db/client';
 import { jobRuns, memberships } from '../server/db/schema';
 import { viewerFor } from '../server/session';
-import { ROLES } from '../lib/auth/roles.js';
+import { ROLES, can } from '../lib/auth/roles.js';
 import { freshDb } from './helpers/db';
 
 type Entry = { route: string; method: string; auth: string; roles: 'any' | string[] | null; scope: string; roomParam?: string; note?: string };
@@ -62,8 +62,9 @@ describe('the route list', () => {
     for (const f of FILES) {
       if (NOT_SESSION[routeOf(f)]) continue;
       const src = readFileSync(f, 'utf8');
-      // One sign-in check per handler, at least: viewerFor, or viewerWithSession (server/session.ts), which runs the same gate and also hands back the session facts.
-      expect(src.split(/\bviewer(?:For|WithSession)\(/).length - 1, routeOf(f)).toBeGreaterThanOrEqual(methodsOf(src).length);
+      // One sign-in check per handler, at least: viewerFor, or viewerWithSession (server/session.ts), which runs the same gate and also hands back the session facts,
+      // or saverFor, which is viewerFor followed by the everyday-save count (B9.6d; tests/save-limit.test.ts holds it to a 401 with nobody signed in).
+      expect(src.split(/\b(?:viewer(?:For|WithSession)|saverFor)\(/).length - 1, routeOf(f)).toBeGreaterThanOrEqual(methodsOf(src).length);
     }
   });
 
@@ -149,6 +150,25 @@ describe('the routes, held to the list', () => {
     expect(body.runs.map((r) => r.job).sort()).toEqual(['billing', 'cleanup']);
     expect(JSON.stringify(body)).not.toContain('123456');
     for (const r of body.runs) expect(r.detail).toBeNull();
+  });
+
+  it('the health summary is refused to a floor manager and gives an owner counts, never what a run found', async () => {
+    const e = MATRIX.find((x) => x.route === '/api/system/health' && x.method === 'GET')!;
+    expect(e.roles).toEqual(ROLES.filter((r) => can(r, 'group.manage')));
+    expect((await call(e, floor)).status).toBe(403);
+    await db.insert(jobRuns).values({ job: 'proof', orgId, ok: false, finishedAt: new Date(), detail: { error: 'secret-detail-777' } });
+    const v = await viewerFor(floor, db);
+    await db.update(memberships).set({ role: 'owner', rooms: null }).where(eq(memberships.userId, v.userId));
+    try {
+      const res = await call(e, floor);
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { alerts: string[]; jobs: { failed: { job: string }[] } };
+      expect(body.jobs.failed.map((f) => f.job)).toEqual(['proof']);
+      expect(body.alerts).toContain('jobs.failed');
+      expect(JSON.stringify(body)).not.toMatch(/secret-detail-777|123456|example\.com/);
+    } finally {
+      await db.update(memberships).set({ role: 'floor', rooms: ['berkeley'] }).where(eq(memberships.userId, v.userId));
+    }
   });
 
   it('never lists a verb the handler does not export', async () => {

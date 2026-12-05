@@ -44,7 +44,7 @@ function CvControls() {
   const eng = useEngine();
   const lever = useLevers()('controls');
   const S = CV_D.staff;
-  const lead = EXCEPTION_TYPES.find(({ k }) => S.types[k].signals.length)?.k || null;
+  const lead = EXCEPTION_TYPES.find(({ k }) => S.types[k].over)?.k || null;
   const [type, setType] = React.useState(lead || 'postVoid');
   React.useEffect(() => { setType(lead || 'postVoid'); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [CV_D.id]);
   const [sent, setSent] = React.useState(false);
@@ -81,23 +81,26 @@ function CvControls() {
         : k
           ? <Call page="controls" title={`Have a quiet word with ${k.name}`} line={`Their ${PLAIN[lead][1]} run ${times.toFixed(0)} times everyone else’s. A reason to talk, not an accusation.`} cta="Email talking points to the GM" icon="Mail" done={sent} onAct={email}
               after={sent && <div className={s.row}><Chip tone="good" icon="Mail">Opened in your email</Chip><button type="button" className="cv-link" onClick={() => setSent(false)}>Open again</button></div>} />
+          : S.hidden && S.signalCount
+            ? <p className={s.small}>{S.overPeople === 1 ? 'One person is' : `${S.overPeople} people are`} past their limit. Names and each person’s numbers are shown to an owner, admin, regional manager or GM.</p>
           : <AllGood title="Everyone is inside their limit" line="We watch every cancelled order, free item and discount, and tell you when someone drifts." />}
-      picTitle="Who gives away the most" picSub="Last 4 weeks, as a share of each person’s sales"
+      picTitle={S.hidden ? 'What this location gives away' : 'Who gives away the most'} picSub={S.hidden ? 'Last 4 weeks, the whole team together' : 'Last 4 weeks, as a share of each person’s sales'}
       picture={<>
         {lever?.big && <BigFig value={lever.big.value} label={lever.big.label} claim={lever.big.claim} tone={S.signalCount ? 'bad' : 'good'} />}
-        <Seg value={type} onChange={setType} label="Kind of giveaway" options={EXCEPTION_TYPES.map((t) => [t.k, `${PLAIN[t.k][0]}${S.types[t.k].signals.length ? ` · ${S.types[t.k].signals.length}` : ''}`])} />
-        <Bars label={`${PLAIN[type][0]} by person, against each person’s limit`}
-          rows={top.map((p) => ({ key: p.name, label: p.name, frac: p[`${type}Rate`] / scale, tick: p[`${type}Ucl`] / scale, tickLabel: `Limit ${pc2(p[`${type}Ucl`])}`, text: pc1(p[`${type}Rate`]), tone: p[`${type}Signal`] ? 'bad' : 'good' }))} />
-        <Key items={[['ok', 'Inside their limit'], ['bad', 'Over it'], ['tick', 'Their limit']]} />
+        <Seg value={type} onChange={setType} label="Kind of giveaway" options={EXCEPTION_TYPES.map((t) => [t.k, `${PLAIN[t.k][0]}${S.types[t.k].over ? ` · ${S.types[t.k].over}` : ''}`])} />
+        {S.hidden && <p className={s.small}>You see this location’s totals. Each person’s share is shown to an owner, admin, regional manager or GM.</p>}
+        {!S.hidden && <Bars label={`${PLAIN[type][0]} by person, against each person’s limit`}
+          rows={top.map((p) => ({ key: p.name, label: p.name, frac: p[`${type}Rate`] / scale, tick: p[`${type}Ucl`] / scale, tickLabel: `Limit ${pc2(p[`${type}Ucl`])}`, text: pc1(p[`${type}Rate`]), tone: p[`${type}Signal`] ? 'bad' : 'good' }))} />}
+        {!S.hidden && <Key items={[['ok', 'Inside their limit'], ['bad', 'Over it'], ['tick', 'Their limit']]} />}
       </>}
-      detailHint="The whole room week by week, every person, how limits work">
+      detailHint={S.hidden ? 'The whole room week by week, how limits work' : 'The whole room week by week, every person, how limits work'}>
       <div>
         <h4 className={s.whyH}>All giveaways as a share of sales, {series.length} weeks{own ? ' (your Toast data)' : ''}</h4>
         {!charted && <span className={s.small}>The week-by-week share shows once two weeks hold both your sales and your register exceptions. The per-person limits use what you entered.</span>}
         {charted && <ControlChart series={series} mean={lim.mean} ucl={lim.ucl} lcl={lim.lcl} labels={labels} />}
         {charted && <span className={s.small}>{last > lim.ucl ? <>The room is above its usual range at {last.toFixed(1)}% last week.</> : <>The room is inside its usual range: {last.toFixed(1)}% last week, {cvMoney(Math.round(S.weekTotal))} of {cvMoney(Math.round(CV_D.week.net))}.</>}</span>}
       </div>
-      <div className="cv-tablewrap" tabIndex={0} role="group" aria-label="Scrollable table" style={{ maxHeight: 420, overflowY: 'auto' }}>
+      {!S.hidden && <div className="cv-tablewrap" tabIndex={0} role="group" aria-label="Scrollable table" style={{ maxHeight: 420, overflowY: 'auto' }}>
         <table className="cv-table">
           <thead><tr><th>Person</th><th className="r">Sales, 28 days</th><th className="r">{PLAIN[type][0]}</th><th className="r">Share</th><th className="r">Their limit</th><th>Status</th></tr></thead>
           <tbody>
@@ -113,7 +116,7 @@ function CvControls() {
             ))}
           </tbody>
         </table>
-      </div>
+      </div>}
       {/* The sample group's own story (its Walnut Creek test): shown only where that test exists, never to a real group. */}
       {wcComps && <section className={s.handled}>
         <span className={s.handledText}><b>The same check, across the group</b><span className={s.small}>Walnut Creek’s bar comps crossed their limit in September. The policy reset verified at {cvMoney(wcComps.bookable)}/wk <Claim k="book" />, then paused itself when comps crossed the line again. That pause is the loop working.</span></span>
