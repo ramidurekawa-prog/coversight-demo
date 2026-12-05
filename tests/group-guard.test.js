@@ -147,6 +147,24 @@ describe('a saved decision says whether it was recorded (review finding F)', () 
     expect(set({ f: { maxPrice: 6 } })).toBe(true);
     expect(engine.saved('fences')).toEqual({ f: { maxPrice: 6 } });
   });
+
+  it('the period package and Billing read the answer before they say it worked (the two pages B3.5c2 left)', () => {
+    const src = (p) => readFileSync(`components/screens/pages/${p}.jsx`, 'utf8');
+    /** Every place a setter's call is followed by a success toast: the toast must come after a `=== false) return`. */
+    const unread = (text, setter) => text.split('\n').filter((line) => new RegExp(`\\b${setter}\\(`).test(line) && /cv\.toast\(/.test(line))
+      .flatMap((line) => [...line.matchAll(/onClick=\{\(\) => \{(.*?)\}\}>/g)].map((m) => m[1]))
+      .filter((body) => new RegExp(`\\b${setter}\\(`).test(body) && /cv\.toast\(/.test(body) && !new RegExp(`if \\(${setter}\\(.*\\) === false\\) return;.*cv\\.toast\\(`).test(body));
+    const accountant = src('accountant');
+    expect(unread(accountant, 'setPkg')).toEqual([]);
+    expect(unread(accountant, 'setGl')).toEqual([]);
+    expect(unread(src('billing'), 'savePricing')).toEqual([]);
+    // It finds what it is for: approve and dispute on the real and the sample package, the GL mapping, the pricing.
+    expect(accountant.match(/if \(setPkg\([^\n]*?\) === false\) return;/g)?.length).toBeGreaterThanOrEqual(4);
+    expect(unread("<Button onClick={() => { setPkg({ status: 'approved' }, 'x'); cv.toast('Approved.'); }}>Approve</Button>", 'setPkg')).toHaveLength(1);
+    // A held dispute keeps the form open with what was typed: the form is closed only after the answer.
+    for (const m of accountant.matchAll(/if \(setPkg\(\{ status: ["']disputed["'][^\n]*?=== false\) return; (\w+)\(false\);/g)) expect(m[1]).toBe('setDisputing');
+    expect([...accountant.matchAll(/if \(setPkg\(\{ status: ["']disputed["'][^\n]*?=== false\) return; setDisputing\(false\);/g)]).toHaveLength(2);
+  });
 });
 
 describe('a page that sends its own request (review finding G)', () => {
@@ -270,8 +288,11 @@ describe('a page that sends its own request (review finding G)', () => {
     expect(assigned).toEqual(['/']);
   });
 
-  /* Held by other open PRs: not edited here, and not scanned until they are free (release record B1.8b3). */
-  const HELD = ['accountant.jsx', 'billing.jsx', 'consultants.jsx', 'how.jsx', 'proof.jsx', 'start.jsx', 'menu.jsx'];
+  /* Held by another open PR: not edited here, and not scanned until it is free (release record B1.8b3). The six
+     other pages held until main's PR 121 was merged in (accountant, billing, consultants, how, proof, start) are scanned now. */
+  const HELD = ['menu.jsx'];
+  /* Files outside the pages folder that send to /api themselves: Sous and its conversations, Mise, and the brain's screens (PR 121). */
+  const SHARED = ['components/sous.jsx', 'components/talk.jsx', 'components/mise.jsx', 'components/screens/brain-ui.jsx'];
   const DIR = 'components/screens/pages';
   const args = (src, from) => { let depth = 0; for (let i = from; i < src.length; i++) { if (src[i] === '(') depth++; else if (src[i] === ')' && --depth === 0) return src.slice(from, i + 1); } return src.slice(from); };
   /** Calls to bare fetch that can send a write: a method, a body, or an init handed in by a caller. A plain read (a URL and credentials) is not one. */
@@ -279,6 +300,8 @@ describe('a page that sends its own request (review finding G)', () => {
     const out = [];
     for (const m of src.matchAll(/(?<![\w.$])fetch\(/g)) {
       const call = args(src, m.index + 'fetch'.length);
+      // The one route that is sent without the tab's group is the one whose job is to change it, named in the call itself.
+      if (/^\(\s*'\/api\/orgs\/switch'/.test(call)) continue;
       if (/\bmethod\b|\bbody\b|\.\.\.\s*\(?\s*\w*init\b/i.test(call)) out.push(call.slice(0, 80));
     }
     // fetch handed on under another name is a way round the scan: allowed only where the line is about the switch route.
@@ -291,12 +314,23 @@ describe('a page that sends its own request (review finding G)', () => {
     expect(files.length).toBeGreaterThan(30);
     const found = Object.fromEntries(files.map((f) => [f, bareWrites(readFileSync(`${DIR}/${f}`, 'utf8'))]).filter(([, hits]) => hits.length));
     expect(found).toEqual({});
+    // The pages freed by the merge of PR 121 are among them, and so are the shared files that send for themselves.
+    for (const f of ['accountant.jsx', 'billing.jsx', 'consultants.jsx', 'how.jsx', 'proof.jsx', 'start.jsx']) expect(files, f).toContain(f);
+    expect(Object.fromEntries(SHARED.map((f) => [f, bareWrites(readFileSync(f, 'utf8'))]).filter(([, hits]) => hits.length))).toEqual({});
+    // Billing's finalize, retry and recalculate, a question to Sous and each turn of a conversation name the tab's group.
+    expect(readFileSync(`${DIR}/billing.jsx`, 'utf8')).toMatch(/const r = await groupFetch\(path, \{ method: 'POST'/);
+    expect(readFileSync('components/sous.jsx', 'utf8')).toMatch(/await groupFetch\('\/api\/sous', \{ method: 'POST'/);
+    expect(readFileSync('components/talk.jsx', 'utf8').match(/await groupFetch\('\/api\/sous\/converse', \{ method: 'POST'/g)).toHaveLength(2);
+    // An accountant opening another client changes group: sent bare, held while it is out, and it leaves on purpose.
+    expect(readFileSync('components/screens/brain-ui.jsx', 'utf8')).toMatch(/const failed = changingGroup\(\);\n    const r = await fetch\('\/api\/orgs\/switch'[^\n]+\n    if \(r\?\.ok\) leaveFor\('\/accountant\/'\);\n    else \{ failed\(\);/);
     // The scan sees what it is for.
     expect(bareWrites("await fetch('/api/x', { method: 'POST', body: '{}' });")).toHaveLength(1);
     expect(bareWrites('const res = await fetch(path, { credentials: \'same-origin\', ...init });')).toHaveLength(1);
     expect(bareWrites('const send = ok ? fetch : groupFetch;')).toHaveLength(1);
     expect(bareWrites("fetch('/api/toast', { credentials: 'same-origin' }).then((r) => r.json())")).toEqual([]);
     expect(bareWrites("await groupFetch('/api/x', { method: 'POST' }); // not fetch")).toEqual([]);
+    expect(bareWrites("await fetch('/api/orgs/switch', { method: 'POST', body: '{}' })")).toEqual([]);
+    expect(bareWrites("await fetch('/api/orgs', { method: 'POST', body: JSON.stringify({ to: '/api/orgs/switch' }) })")).toHaveLength(1);
   });
 
   it('the page helpers named in the review send through it; only the switch route is sent without', () => {

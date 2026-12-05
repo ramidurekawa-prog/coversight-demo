@@ -17,10 +17,10 @@ import { securityEvent } from './auth-store';
 import { MODELS_KIND } from './network';
 import { notify } from './notify';
 import { InputError } from './org';
-import { AuthError, can, allRooms, roomLevel, roleName, type Viewer } from './session';
+import { AuthError, can, allRooms, roleName, type Viewer } from './session';
 
 type V = Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>;
-const manage = (v: V) => { if (roomLevel(v.role)) throw new AuthError(403, 'Only an owner or admin can manage the team.'); };
+const manage = (v: V) => { if (!can(v.role, 'group.manage')) throw new AuthError(403, 'Only an owner or admin can manage the team.'); };
 const ownerOnly = (v: V) => { if (!can(v.role, 'group.own')) throw new AuthError(403, 'Only an owner can do this.'); };
 const hash = (t: string) => createHash('sha256').update(t).digest('hex');
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) || 'room';
@@ -109,7 +109,7 @@ export async function listOrgs(db: Db, userId: string) {
 export async function listMembers(db: Db, v: V) {
   const people = await db.select({ userId: memberships.userId, role: memberships.role, rooms: memberships.rooms, name: users.name, email: users.email, guest: users.isAnonymous, since: memberships.createdAt })
     .from(memberships).innerJoin(users, eq(users.id, memberships.userId)).where(eq(memberships.orgId, v.orgId)).orderBy(asc(memberships.createdAt));
-  const pending = roomLevel(v.role) ? [] : await db.select({ id: invites.id, role: invites.role, rooms: invites.rooms, email: invites.email, createdAt: invites.createdAt, expiresAt: invites.expiresAt })
+  const pending = !can(v.role, 'group.manage') ? [] : await db.select({ id: invites.id, role: invites.role, rooms: invites.rooms, email: invites.email, createdAt: invites.createdAt, expiresAt: invites.expiresAt })
     .from(invites).where(and(eq(invites.orgId, v.orgId), isNull(invites.acceptedAt), isNull(invites.revokedAt))).orderBy(asc(invites.createdAt));
   return { people: people.map((p) => ({ ...p, email: p.guest ? null : p.email, you: p.userId === v.userId })), invites: pending.filter((i) => i.expiresAt > new Date()) };
 }

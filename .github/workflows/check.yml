@@ -13,7 +13,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     # A throwaway PostgreSQL for this run only. The other tests use an in-memory database with a
     # single connection, where two requests never truly overlap; the save path's locks are also
     # checked here with real concurrent connections (tests/postgres-race.test.ts).

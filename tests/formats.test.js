@@ -9,6 +9,7 @@ import { FORMATS } from '../lib/ai/record.js';
 import { emptyRoom } from '../lib/data/empty.js';
 import { KINDS } from '../lib/data/ingest.js';
 import { deriveRoom } from '../lib/data/model.js';
+import { reducePeople } from '../lib/data/people.js';
 import { SEED, buildSeed } from '../lib/data/seed.js';
 import { CV_PAGES } from '../lib/pages.js';
 
@@ -129,6 +130,34 @@ describe('formatCalls', () => {
     const mine = { ...as('bar'), ownData: true, inputs: {} };
     expect(formatCalls(as('bar')).find((c) => c.id === 'bar:pour-cost').status).toBe('ready');
     expect(formatCalls(mine).find((c) => c.id === 'bar:pour-cost')).toMatchObject({ status: 'needs', needs: 'To make this call I need an inventory count and invoice lines.' });
+  });
+});
+
+describe('formatCalls on a room given without its people (lib/data/people.js)', () => {
+  const seen = (role) => reducePeople(SEED, {}, { schedule: role === 'floor' }).base;
+  const as = (ds, format) => deriveRoom({ ...ds, rooms: { ...ds.rooms, oakland: { ...ds.rooms.oakland, profile: { ...ds.rooms.oakland.profile, format } } } }, 'oakland');
+
+  it('is not asked for a schedule the stored room has, and is not offered the by-person call', () => {
+    for (const role of ['floor', 'accountant']) {
+      const ds = seen(role);
+      expect(ds.rooms.oakland.peopleHidden, role).toBe(true);
+      expect(ds.rooms.oakland.staffShifts, role).toBeUndefined();
+      // Counter service has "Crew by hour", made from guests by hour and the schedule: the same answer as the owner gets.
+      const full = formatCalls(as(SEED, 'quick_service')), mine = formatCalls(as(ds, 'quick_service'));
+      expect(full.find((c) => c.id === 'quick_service:crew-by-hour').status).toBe('ready');
+      expect(mine, role).toEqual(full);
+      // Full service and a bar have a call made from each person's comps and voids: every other call, unchanged.
+      for (const format of ['full_service', 'bar']) {
+        const all = formatCalls(as(SEED, format));
+        expect(all.some((c) => /:comps-by-/.test(c.id)), format).toBe(true);
+        expect(formatCalls(as(ds, format)), `${role} ${format}`).toEqual(all.filter((c) => !/:comps-by-/.test(c.id)));
+      }
+    }
+    // A room whose stored schedule is empty is still asked for one, reduced or not.
+    const bare = { ...SEED, rooms: { ...SEED.rooms, oakland: { ...SEED.rooms.oakland, staffShifts: { ...SEED.rooms.oakland.staffShifts, rows: [] } } } };
+    const need = (ds) => formatCalls(as(ds, 'quick_service')).find((c) => c.id === 'quick_service:crew-by-hour');
+    expect(need(bare)).toMatchObject({ status: 'needs', needs: 'To make this call I need the staff schedule.' });
+    expect(need(reducePeople(bare, {}, {}).base)).toEqual(need(bare));
   });
 });
 

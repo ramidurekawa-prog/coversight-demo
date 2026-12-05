@@ -116,6 +116,11 @@ data" on every line. Claim: Bookable. It is not an audited statement.
 **GM bonus.** A suggestion. The owner sets the share (at most 25%) and pays it
 themselves. It is a share of one room's verified savings in a month, less the
 savings behind any credit returned after a reversal, never below zero.
+It is pay about one person, the room's GM, so it follows the rule for a
+person's pay (founder, 2026-12-03): the share and the dollars are read only by
+a role that reads the books and is given people (`BONUS_READERS` in
+`lib/data/gm-bonus.js`: owner and admin). The accountant gets the verified
+record with `bonus: null` and no `brain.bonus` in the saved decisions.
 
 **Price levers.** Menu and Channels records never leave the group. Trust on
 them is learned from the room's own taps only.
@@ -152,9 +157,9 @@ are stored only for a promoted, `shareable()` model; routes return
 
 | Route | Who | Returns |
 | --- | --- | --- |
-| `GET /api/brain?room=` | anyone with the room in scope | `{ roomId, format, formatCalls, signals: { count, calls, stats, lessons }, evidence: { counts, checked, rate, rows }, ranker, switchback }` |
+| `GET /api/brain?room=` | anyone with the room in scope, as their role is given the room (no person's rows, no one-person task or call for a floor manager or an accountant) | `{ roomId, format, formatCalls, signals: { count, calls, stats, lessons }, evidence: { counts, checked, rate, rows }, ranker, switchback }` |
 | `GET /api/brain/training` | owner, admin (`group.manage`) | `{ version, counts, ready, need, dropped, leaks, say }` |
-| `GET /api/brain/verified?format=json\|csv\|text` | owner, admin, accountant (`books.view`) | JSON `{ record, bonus }`, or the CSV or text download |
+| `GET /api/brain/verified?format=json\|csv\|text` | owner, admin, accountant (`books.view`) | JSON `{ record, bonus }` (`bonus` is null for the accountant), or the CSV or text download |
 | `GET /api/brain/clients` | anyone signed in | `{ asOf, clients }`: each of the person's own groups whose books their role may read, with `weeklyCents` and `monthCents` |
 
 `/api/brain/clients` reads the person's own memberships only, so a group they

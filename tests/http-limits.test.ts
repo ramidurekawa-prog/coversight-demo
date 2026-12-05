@@ -209,7 +209,7 @@ describe('every route', () => {
   });
 
   it('that is costly or easy to abuse counts its calls', () => {
-    const limited = ['invites/[token]', 'invites/accept', 'scim/v2/[...path]', 'inputs/link', 'inputs/links', 'inputs/extract', 'agents/ask', 'sous', 'page/staff/coach',
+    const limited = ['invites/[token]', 'invites/accept', 'scim/v2/[...path]', 'inputs/link', 'inputs/links', 'inputs/extract', 'agents/ask', 'sous', 'sous/converse', 'page/staff/coach',
       'team/invites', 'outbox', 'toast/check', 'toast/connect', 'toast/recheck', 'staff', 'jobs', 'agents/run', 'billing/draft', 'billing/finalize', 'billing/retry',
       'org/delete', 'org/sso', 'org/scim', 'org/security', 'account/security', 'orgs', 'export'];
     for (const r of limited) expect(readFileSync(`app/api/${r}/route.ts`, 'utf8'), r).toMatch(/await limit\(\w+(\(\))?, '[\w-]+', RATE\.\w+, /);

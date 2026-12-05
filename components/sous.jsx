@@ -11,6 +11,8 @@ import { testReads, withMise } from '../lib/ai/mise';
 import { lineCheck } from '../lib/ai/playbook';
 import { SOUS, firstSentence, sousBrief, sousCites, sousFacts, sousNoticed, sousRelevant, sousRole, sousSuggest, sousToday } from '../lib/ai/sous';
 import { money } from '../lib/data/model';
+import { can } from '../lib/auth/roles';
+import { groupFetch } from '../lib/client/backend.js';
 import { CV_PAGES } from '../lib/pages';
 import { ME, engine, useEngine, useSaved } from './engine';
 import { Button, Icon } from './kit';
@@ -78,6 +80,8 @@ const SHOWN = new Map();
  *  - 'approved' is recorded only where the person commits: the approval sheet's confirm, or
  *    taking the draft to send. Opening something is never an approval.
  * Nothing is saved when the log would not change (the same call opened twice in a day).
+ * The log is the room's work (it orders the room's moves for everyone), so a role that cannot write it
+ * (the accountant) taps nothing: the server would refuse the save. Conversations pass their taps through here too.
  */
 function useTap() {
   const [, setLog] = useSaved('brain.signals', []);
@@ -85,6 +89,8 @@ function useTap() {
   save.current = setLog;
   return React.useCallback((m, act) => {
     if (!m?.id || !m.topic) return;
+    const at = engine.get();
+    if (at.mode === 'server' && !can(at.viewer?.role, 'room.write')) return;
     const room = CV_D.id;
     const tap = { id: String(m.id).slice(0, 120), topic: m.topic, title: m.title, ...(m.moveKind ? { kind: m.moveKind } : {}), act, day: localDay(), src: m.loop ? 'loop' : m.source };
     if (act === 'shown') {
@@ -661,7 +667,7 @@ export function SousPanel({ onClose, go, role: shellRole = 'owner', tools = fals
     let a = null;
     if (server) {
       try {
-        const res = await fetch('/api/sous', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ roomId, page, question: q, history: turns.filter((t) => t.a).slice(-4).map((t) => ({ q: t.q, a: t.a })) }) });
+        const res = await groupFetch('/api/sous', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ roomId, page, question: q, history: turns.filter((t) => t.a).slice(-4).map((t) => ({ q: t.q, a: t.a })) }) });
         if (res.ok) a = await res.json();
       } catch { /* fall through to the built-in answer */ }
     }

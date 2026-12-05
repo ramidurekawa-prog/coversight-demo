@@ -16,7 +16,7 @@ import { callAbout, markCalls, peopleOf } from '../lib/data/people.js';
 import { SEED } from '../lib/data/seed.js';
 import { ACTION_KEYS, loadActions, saveAction } from '../server/actions';
 import { agentStatus, runAgents } from '../server/agents/service';
-import { runSous } from '../server/ai/sous';
+import { runSous, talkSous } from '../server/ai/sous';
 import { loadDataset } from '../server/dataset';
 import type { Db } from '../server/db/client';
 import { actions, memberships, users } from '../server/db/schema';
@@ -173,6 +173,56 @@ describe('the call log is marked where it is logged and read by the mark', () =>
     expect(derives.n).toBeLessThanOrEqual(2 * ROOMS.length);
   }, 120_000);
 
+  // Review finding 2 (fourth review, 2026-12-04): a call logged by a conversation ("Have a private word with the
+  // bartender", with that person's excess comps as its value) names nobody and carried no mark, so it was given to a
+  // floor manager and an accountant, and the nightly job then marked it "not about a person" (the room builds no talk: id).
+  it('a conversation’s call about one person is marked where it is logged, and the nightly job leaves the mark', async () => {
+    const talk = async (role: Role, room: string, page: string, want: string) => {
+      const say = (body: Record<string, unknown>) => talkSous(db, viewer(role), { roomId: room, page, ...body }, { fetchImpl: offline }) as Promise<Any>;
+      await say({ reset: true });
+      let t = await say({ text: page === 'controls' ? 'Who is giving away too many comps?' : 'How can I save money on purchasing?' });
+      for (let i = 0; i < 10 && t.turn.stage !== 'plan'; i++) t = await say(t.turn.stage === 'options' ? { pick: (t.turn.options.find((o: Any) => o.id === want) ?? t.turn.options[0]).id } : { answer: t.turn.ask.answers[0].id });
+      expect(t.turn.stage, `${role} ${room} ${page}`).toBe('plan');
+      return t;
+    };
+    // A GM talks comps through in Walnut Creek and picks the private word: one person's register pattern, by their job.
+    const plan = await talk('gm', 'walnut', 'controls', 'talk');
+    expect(plan.turn.chosen).toBe('talk');
+    const word = (await stored('walnut')).find((c) => c.id === 'talk:controls:talk');
+    expect(word).toMatchObject({ title: expect.stringMatching(/^Have a private word with the /), value: expect.stringMatching(/^\$\d/), person: true });
+    // The same GM's purchasing choice in Oakland is about a supplier: marked as about nobody, and given to everyone.
+    await talk('gm', 'oakland', 'purchasing', 'ask-back');
+    const supplier = (await stored('oakland')).find((c) => c.id.startsWith('talk:purchasing:'));
+    expect(supplier).toMatchObject({ person: false });
+    derives.n = 0;
+    for (const role of ['floor', 'accountant'] as Role[]) {
+      expect((await given(role, 'walnut')).some((c) => c.id === 'talk:controls:talk'), role).toBe(false);
+      expect(await given(role, 'oakland'), role).toContainEqual(supplier);
+    }
+    expect(await given('gm', 'walnut')).toContainEqual(word);
+    expect(derives.n).toBe(0);
+    // The nightly job builds no talk: id. It leaves the mark the call was logged with.
+    await runSous(db, orgId, { fetchImpl: offline });
+    expect((await stored('walnut')).find((c) => c.id === 'talk:controls:talk')).toEqual(word);
+    expect((await stored('oakland')).find((c) => c.id === supplier.id)).toEqual(supplier);
+    // One logged before conversations marked their calls has no mark: it is held back as it is, with no derive,
+    // and the nightly job does not mark it "about nobody" (it cannot tell).
+    const { person: _p, ...old } = word;
+    void _p;
+    await put('walnut', (await stored('walnut')).map((c) => (c.id === old.id ? old : c)));
+    derives.n = 0;
+    for (const role of ['floor', 'accountant'] as Role[]) expect((await given(role, 'walnut')).some((c) => c.id === old.id), role).toBe(false);
+    expect(derives.n).toBe(0);
+    await runSous(db, orgId, { fetchImpl: offline });
+    expect((await stored('walnut')).find((c) => c.id === old.id)).toEqual(old);
+    for (const role of ['floor', 'accountant'] as Role[]) expect((await given(role, 'walnut')).some((c) => c.id === old.id), role).toBe(false);
+    // A floor manager's own conversation is from the room without its people: its call is marked as about nobody.
+    await talk('floor', 'walnut', 'controls', 'policy');
+    const mine = (await stored('walnut')).find((c) => /^talk:controls:(add-data|policy)$/.test(c.id));
+    expect(mine).toMatchObject({ person: false });
+    expect(await given('accountant', 'walnut')).toContainEqual(mine);
+  }, 120_000);
+
   it('the two rules, on their own (pure)', async () => {
     const people = peopleOf((await loadDataset(db, orgId))!.ds.rooms.walnut) as string[];
     const first = people[0]!.split(' ')[0]!;
@@ -194,5 +244,11 @@ describe('the call log is marked where it is logged and read by the mark', () =>
     expect((markCalls(log, { ...ids, only: new Set(['both']) }) as Any[]).map((c) => c.person)).toEqual([undefined, undefined, false, true, undefined]);
     const marked = markCalls(log, ids);
     expect(markCalls(marked, ids)).toBe(marked);
+    // A conversation's call (talk:…) is one the room never builds: it keeps the mark it was logged with, and with
+    // none it is left with none and held back, whoever the room names.
+    const said = [call('talk:controls:talk', 'Have a private word with the server'), call('talk:controls:talk2', 'Have a private word with the server', { person: true }), call('talk:purchasing:ask-back', 'Ask for the old price back', { person: false })];
+    expect(markCalls(said, ids)).toBe(said);
+    expect(said.map((c) => callAbout(c, people))).toEqual([true, true, false]);
+    expect(callAbout(said[0], [])).toBe(true);
   });
 });

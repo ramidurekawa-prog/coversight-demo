@@ -11,15 +11,30 @@ import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { deriveRoom } from '../lib/data/model.js';
+import { buildAgenda, setOutcome } from '../lib/data/page/meeting.js';
+import { SEED } from '../lib/data/seed.js';
+import { changeAction, storedAction, writeAction } from '../server/action-lock';
+import { dbStore } from '../server/agents/store';
 import { setDb, type Db } from '../server/db/client';
-import { saveAction } from '../server/actions';
+import { readToastExports } from '../lib/data/toast.js';
+import { GROUP, saveAction } from '../server/actions';
+import { decide } from '../server/agents/service';
+import { countInWindow } from '../server/auth-store';
+import { loadTalkFor, runSous, talkSous } from '../server/ai/sous';
 import { draftInvoice, finalizeInvoice } from '../server/billing';
-import { auditLog, events, inputHeads, inputRequests, inputs, invoices, memberships, schema, tasks, testWindows, users } from '../server/db/schema';
+import { actions, agentProposals, auditLog, checkpoints, events, inputHeads, inputRequests, inputs, invoices, memberships, notifications, schema, tasks, testWindows, users, verifications } from '../server/db/schema';
 import { drainEvents, type Handler } from '../server/events';
-import { createSampleOrg } from '../server/org';
+import { limitSaves, RATE, RateLimitError } from '../server/http';
+import { commitInput, createSampleOrg } from '../server/org';
 import { commitChecked } from '../server/page/inputs';
+import { finalizeMeeting, loadMeeting, saveMeeting, startMeeting } from '../server/page/meeting';
+import { actOnToday, loadToday } from '../server/page/today';
+import { commitWeekPlan, loadWeekPlan, updateWeekPlanItem } from '../server/page/week';
+import { runProofLoop, runReverify, startWindow, stopWindow } from '../server/proof';
 import { createTask, updateTask } from '../server/tasks';
 import { createOwnOrg, removeMember, updateMember } from '../server/team';
+import { toastFixture } from './helpers/toast-fixture.js';
 
 const url = process.env.PG_TEST_URL;
 const ITEMS = ['Salmon fillet', 'Romaine hearts', 'Ribeye, choice', 'Chicken, whole'];
@@ -162,6 +177,406 @@ describe.skipIf(!url)('real PostgreSQL, many connections at once', () => {
       const finals = await db.select().from(invoices).where(and(eq(invoices.orgId, real), eq(invoices.status, 'final')));
       const credits = finals.flatMap((f) => (f.lines as { kind: string; cents: number }[]).filter((l) => l.kind === 'credit'));
       expect(credits.map((c) => c.cents)).toEqual([-600]);
+    }, 120_000);
+  });
+
+  // F07: a test window closes, reverses and stops by compare-and-set on the status the run read.
+  describe('proof', () => {
+    const cut = Date.UTC(2026, 9, 25);
+    const summary = (opts: Parameters<typeof toastFixture>[0]) => {
+      const files = toastFixture(opts);
+      const { unknown: _unknown, ...s } = readToastExports(Object.entries(files).map(([name, text]) => ({ name, text })));
+      return JSON.parse(JSON.stringify(s));
+    };
+    const now = new Date('2026-11-23T12:00:00Z');
+    /** A real group whose overtime test has all four weeks in and is ready to close as verified on the next run. */
+    async function readyToClose() {
+      const real = (await createOwnOrg(db, people[0]!, { name: `Race Group ${randomUUID().slice(0, 8)}`, rooms: [{ name: 'Main Street', seats: 80 }] })).id;
+      const v = { orgId: real, userId: people[0]!, role: 'owner' as const, rooms: null };
+      await commitInput(db, { ...v, roomId: 'main-street', kind: 'toast', rows: [summary({})] });
+      const w = await startWindow(db, v, { roomId: 'main-street', lever: 'overtime' });
+      await commitInput(db, { ...v, roomId: 'main-street', kind: 'toast', rows: [summary({ weeks: 17, end: Date.UTC(2026, 10, 22), otCut: cut })] });
+      return { real, v, w };
+    }
+    const audits = async (orgId: string, action: string) => (await db.select().from(auditLog).where(and(eq(auditLog.orgId, orgId), eq(auditLog.action, action)))).length;
+    const told = async (orgId: string, kind: string) => (await db.select().from(notifications).where(and(eq(notifications.orgId, orgId), eq(notifications.kind, kind)))).length;
+    const statusOf = async (id: string) => (await db.select().from(testWindows).where(eq(testWindows.id, id)))[0]!.status;
+
+    it('six runs of the proof loop at once: the test closes once, is recorded once and tells people once', async () => {
+      const { real, w } = await readyToClose();
+      const runs = await Promise.all(Array.from({ length: 6 }, () => runProofLoop(db, real, now)));
+      expect(runs.flatMap((r) => r.closed ?? [])).toEqual([w.id]);
+      expect(await statusOf(w.id)).toBe('verified');
+      expect(await audits(real, 'window.verified')).toBe(1);
+      expect(await told(real, 'window.verified')).toBe(1);
+      // Each week's reading is stored once, whichever run got there first.
+      expect(await count(checkpoints, eq(checkpoints.windowId, w.id))).toBe(4);
+    }, 120_000);
+
+    it('six reverifications at once after a guardrail breaks: reversed once, recorded once, told once', async () => {
+      const { real, w } = await readyToClose();
+      await runProofLoop(db, real, now);
+      expect(await statusOf(w.id)).toBe('verified');
+      // The guest-spend baseline the test froze, doubled: the latest week now reads as a drop far past the limit.
+      const g = (await db.select().from(testWindows).where(eq(testWindows.id, w.id)))[0]!.guard as { avgCheckBase: number };
+      await db.update(testWindows).set({ guard: { ...g, avgCheckBase: g.avgCheckBase * 2 } }).where(eq(testWindows.id, w.id));
+      const runs = await Promise.all(Array.from({ length: 6 }, () => runReverify(db, real)));
+      expect(runs.flatMap((r) => r.reversed)).toEqual([w.id]);
+      const [row] = await db.select().from(testWindows).where(eq(testWindows.id, w.id));
+      expect(row).toMatchObject({ status: 'reversed', bookedCents: 0 });
+      expect(await audits(real, 'window.reversed')).toBe(1);
+      expect(await told(real, 'window.reversed')).toBe(1);
+    }, 120_000);
+
+    it('a Stop pressed while the proof loop closes the test: exactly one of them happens, and the record says which', async () => {
+      // A Stop sent with the run never raced it: the Stop is two short statements and the run reads the whole group
+      // first, so the Stop always finished before the run had read the test. Here the two are made to overlap: the
+      // test's row is held (as a slow writer would hold it) until the Stop and the run have both read the test as
+      // running and each is waiting to write its ending. Then the row is let go, and the one that asked first
+      // writes; the other finds the test no longer as it read it. Which asked first alternates round by round.
+      const waiting = async (n: number) => {
+        for (let i = 0; i < 4000; i++) {
+          const [r] = await sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`;
+          if (r!.n >= n) return;
+          await new Promise((res) => setTimeout(res, 5));
+        }
+        throw new Error(`fewer than ${n} writers reached the held row`);
+      };
+      const ends: string[] = [];
+      for (let i = 0; i < 6; i++) {
+        const { real, v, w } = await readyToClose();
+        let letGo!: () => void;
+        let holding!: () => void;
+        const gate = new Promise<void>((r) => { letGo = r; });
+        const held = new Promise<void>((r) => { holding = r; });
+        // The lock a plain update takes: it holds back both endings and nothing the run does before its own.
+        const holder = sql.begin(async (tx) => { await tx`select id from test_windows where id = ${w.id} for no key update`; holding(); await gate; });
+        await held;
+        const start = { stop: () => stopWindow(db, v, w.id), run: () => runProofLoop(db, real, now) };
+        const order = i % 2 ? (['run', 'stop'] as const) : (['stop', 'run'] as const);
+        const going: Partial<Record<'stop' | 'run', Promise<PromiseSettledResult<unknown>>>> = {};
+        for (const [n, k] of order.entries()) {
+          going[k] = start[k]().then((value) => ({ status: 'fulfilled' as const, value }), (reason) => ({ status: 'rejected' as const, reason }));
+          await waiting(n + 1);
+        }
+        letGo();
+        await holder;
+        const [stop, run] = [await going.stop!, await going.run!];
+        expect(run.status).toBe('fulfilled');
+        const closed = (run as PromiseFulfilledResult<{ closed?: string[] }>).value.closed ?? [];
+        const status = await statusOf(w.id);
+        ends.push(status);
+        if (order[0] === 'stop') {
+          // The Stop asked first: nothing is verified, booked or announced, though the run had read the test as running.
+          expect(stop.status).toBe('fulfilled');
+          expect(status).toBe('stopped');
+          expect(closed).toEqual([]);
+          expect([await audits(real, 'window.stopped'), await audits(real, 'window.verified'), await told(real, 'window.verified')]).toEqual([1, 0, 0]);
+          expect((await db.select().from(testWindows).where(eq(testWindows.id, w.id)))[0]!.bookedCents).toBe(0);
+        } else {
+          // The close asked first: the Stop, which had read the test as running, is refused and leaves no line.
+          expect(stop.status).toBe('rejected');
+          expect(((stop as PromiseRejectedResult).reason as Error).message).toMatch(/already closed/);
+          expect(status).toBe('verified');
+          expect(closed).toEqual([w.id]);
+          expect([await audits(real, 'window.stopped'), await audits(real, 'window.verified'), await told(real, 'window.verified')]).toEqual([0, 1, 1]);
+        }
+      }
+      // Both endings were seen, three rounds each.
+      expect(ends).toEqual(['stopped', 'verified', 'stopped', 'verified', 'stopped', 'verified']);
+    }, 240_000);
+
+    it('two people press Stop on one test at once: stopped once, one line on the record', async () => {
+      const { real, v, w } = await readyToClose();
+      const res = await Promise.allSettled([stopWindow(db, v, w.id), stopWindow(db, { ...v, userId: people[1]! }, w.id)]);
+      expect(res.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+      expect(await statusOf(w.id)).toBe('stopped');
+      expect(await audits(real, 'window.stopped')).toBe(1);
+    }, 120_000);
+  });
+
+  // Saved decisions (server/actions.ts): a key is a list of rows and the newest row is the value.
+  describe('saved decisions', () => {
+    const manager = () => ({ orgId, userId: people[1]!, role: 'gm' as const, rooms: ['oakland'] });
+    const floor = (i = 2) => ({ orgId, userId: people[i]!, role: 'floor' as const, rooms: ['oakland'] });
+    const latest = async (key: string, roomId = 'oakland') => (await db.select().from(actions).where(and(eq(actions.orgId, orgId), eq(actions.roomId, roomId), eq(actions.key, key))).orderBy(desc(actions.at), desc(actions.id)).limit(1))[0]?.value;
+    const iso = () => new Date().toISOString();
+
+    it('a manager and a floor manager save the ideas list at the same moment: no idea held back from the floor manager is lost', async () => {
+      const heldIds: string[] = [];
+      for (let i = 0; i < 8; i++) {
+        const stored = ((await latest('ideas')) ?? []) as { id: string; title: string; at: string }[];
+        // What a floor manager's page holds: the list without the ideas that name someone on the team.
+        const shown = stored.filter((x) => !heldIds.includes(x.id));
+        const held = { id: `held-${i}`, title: `Ask Ana B. about covering the patio, round ${i}`, at: iso() };
+        const mine = { id: `floor-${i}`, title: `Try a second printer at the pass, round ${i}`, at: iso() };
+        heldIds.push(held.id);
+        const res = await Promise.allSettled([
+          saveAction(db, manager(), { roomId: 'oakland', key: 'ideas', value: [...stored, held] }),
+          saveAction(db, floor(), { roomId: 'oakland', key: 'ideas', value: [...shown, mine] }),
+        ]);
+        expect(res.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
+        // The floor manager's reply never carries the held idea, whoever went first.
+        expect(((res[1] as PromiseFulfilledResult<{ value: { id: string }[] }>).value.value).some((x) => heldIds.includes(x.id))).toBe(false);
+        const after = ((await latest('ideas')) ?? []) as { id: string }[];
+        expect(heldIds.filter((id) => !after.some((x) => x.id === id))).toEqual([]);
+      }
+      expect(await count(actions, and(eq(actions.orgId, orgId), eq(actions.key, 'ideas')))).toBe(16);
+      expect(await count(auditLog, and(eq(auditLog.orgId, orgId), eq(auditLog.action, 'action.ideas')))).toBe(16);
+    }, 120_000);
+
+    it('six people decide six different Today cards at the same moment, then take them back at once: every decision lands', async () => {
+      const when = new Date();
+      const all = { orgId, userId: people[0]!, role: 'owner' as const, rooms: null };
+      const ids = (await loadToday(db, all, 'oakland', when)).cards.map((c: { id: string }) => c.id) as string[];
+      expect(ids.length).toBeGreaterThanOrEqual(4);
+      for (let round = 0; round < 3; round++) {
+        await Promise.all(ids.map((cardId, i) => actOnToday(db, { ...all, userId: people[i % people.length]! }, { roomId: 'oakland', op: 'assign', cardId, to: 'gm' }, when)));
+        const q = (await latest('queue')) as { assigned: Record<string, unknown>; person: Record<string, boolean> };
+        expect(Object.keys(q.assigned).sort()).toEqual([...ids].sort());
+        // Each decided card carries the server's mark, so a reduced role is told them apart without a model run.
+        expect(Object.keys(q.person).sort()).toEqual([...ids].sort());
+        await Promise.all(ids.map((cardId, i) => actOnToday(db, { ...all, userId: people[i % people.length]! }, { roomId: 'oakland', op: 'undo', cardId }, when)));
+        expect(Object.keys(((await latest('queue')) as { assigned: Record<string, unknown> }).assigned)).toEqual([]);
+      }
+      // One row and one line on the record per decision: none doubled, none dropped.
+      expect(await count(actions, and(eq(actions.orgId, orgId), eq(actions.key, 'queue')))).toBe(ids.length * 6);
+      expect(await count(auditLog, and(eq(auditLog.orgId, orgId), eq(auditLog.action, 'action.queue')))).toBe(ids.length * 6);
+    }, 240_000);
+
+    it('Today is opened (and writes its marks) while a decision is saved: the decision and the marks are both kept', async () => {
+      const when = new Date();
+      const all = { orgId, userId: people[0]!, role: 'owner' as const, rooms: null };
+      const ids = (await loadToday(db, all, 'oakland', when)).cards.map((c: { id: string }) => c.id) as string[];
+      const pairs = Math.floor(ids.length / 2);
+      expect(pairs).toBeGreaterThanOrEqual(2);
+      for (let i = 0; i < pairs; i++) {
+        const [a, b] = [ids[2 * i]!, ids[2 * i + 1]!];
+        // A decision saved whole by a browser carries no mark: the next read of Today works it out and stores it.
+        const was = ((await latest('queue')) ?? { done: {}, refused: {} }) as { done: Record<string, string>; refused: Record<string, string>; assigned?: Record<string, unknown> };
+        await saveAction(db, all, { roomId: 'oakland', key: 'queue', value: { ...was, assigned: { ...(was.assigned ?? {}), [a]: { to: 'kitchen', at: iso() } } } });
+        expect((((await latest('queue')) as { person?: Record<string, boolean> }).person ?? {})[a]).toBeUndefined();
+        await Promise.all([
+          loadToday(db, all, 'oakland', when),
+          loadToday(db, { ...all, userId: people[3]! }, 'oakland', when),
+          actOnToday(db, { ...all, userId: people[1]! }, { roomId: 'oakland', op: 'assign', cardId: b, to: 'gm' }, when),
+        ]);
+        const q = (await latest('queue')) as { assigned: Record<string, unknown>; person: Record<string, boolean> };
+        expect(Object.keys(q.assigned)).toEqual(expect.arrayContaining([a, b]));
+        expect(typeof q.person[a]).toBe('boolean');
+        expect(typeof q.person[b]).toBe('boolean');
+      }
+    }, 240_000);
+
+    it('a manager decides a card about one person while a floor manager saves the queue: the manager’s decision is kept', async () => {
+      const when = new Date();
+      // The overtime card names one person: a floor manager's Today does not build it or show a decision on it.
+      expect((await loadToday(db, floor(), 'oakland', when)).cards.some((c: { id: string }) => c.id === 'ot')).toBe(false);
+      const later = (ms: number) => new Promise((r) => setTimeout(r, ms));
+      for (let i = 0; i < 4; i++) {
+        const shown = (await loadToday(db, floor(), 'oakland', when)).state as { done: Record<string, string>; refused: Record<string, string>; snoozed: Record<string, string>; assigned: Record<string, { to: string; at: string }> };
+        expect(shown.assigned.ot).toBeUndefined();
+        // The floor manager's page saves the queue whole, as it was shown it (no overtime card), again and again
+        // while the manager's decision is being worked out and written: before it, during it and after it.
+        const theirs = (n: number) => later(n * 15).then(() => saveAction(db, floor(2 + (n % 4)), { roomId: 'oakland', key: 'queue', value: { done: shown.done, refused: shown.refused, snoozed: shown.snoozed, assigned: { ...shown.assigned, count: { to: 'kitchen', at: iso() } } } }));
+        const res = await Promise.allSettled([
+          actOnToday(db, manager(), { roomId: 'oakland', op: 'assign', cardId: 'ot', to: 'owner' }, when),
+          ...Array.from({ length: 40 }, (_, n) => theirs(n)),
+        ]);
+        expect(res.filter((r) => r.status === 'rejected')).toEqual([]);
+        const q = (await latest('queue')) as { assigned: Record<string, { to: string }>; person: Record<string, boolean> };
+        expect(q.assigned.ot).toMatchObject({ to: 'owner' });
+        expect(q.person.ot).toBe(true);
+        // What the floor manager is sent back never carries it.
+        for (const r of res.slice(1)) expect((r as PromiseFulfilledResult<{ value: { assigned?: Record<string, unknown> } }>).value.value.assigned?.ot).toBeUndefined();
+        await actOnToday(db, manager(), { roomId: 'oakland', op: 'undo', cardId: 'ot' }, when);
+      }
+    }, 240_000);
+  });
+
+  // Every other writer of the `actions` table (server/action-lock.ts): read, change and write under the key's lock.
+  describe('writers of a saved key outside /api/actions', () => {
+    const all = () => ({ orgId, userId: people[0]!, role: 'owner' as const, rooms: null });
+
+    it('two people move two different actions of this week’s plan at the same moment: both moves are kept', async () => {
+      const now = new Date('2026-10-27T12:00:00Z');
+      const week = '2026-10-19';
+      const steps = ['doing', 'done', 'planned'];
+      await commitWeekPlan(db, all(), { roomId: 'oakland', week, items: [{ id: 'ribeye', owner: 'Gina', due: '2026-10-30' }, { id: 'vendor', owner: 'Maria', due: '2026-11-02' }] }, now);
+      for (let i = 0; i < 9; i++) {
+        const to = steps[i % steps.length]!;
+        const res = await Promise.allSettled([
+          updateWeekPlanItem(db, all(), { roomId: 'oakland', week, id: 'ribeye', status: to }, now),
+          updateWeekPlanItem(db, { ...all(), userId: people[1]! }, { roomId: 'oakland', week, id: 'vendor', status: to }, now),
+        ]);
+        expect(res.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
+        const { plan } = await loadWeekPlan(db, orgId, 'oakland');
+        expect(plan!.items.map((x) => [x.id, x.status])).toEqual([['ribeye', to], ['vendor', to]]);
+      }
+      // One row and one line on the record per commit and per move.
+      expect(await count(actions, and(eq(actions.orgId, orgId), eq(actions.key, 'week.plan')))).toBe(19);
+      expect(await count(auditLog, and(eq(auditLog.orgId, orgId), eq(auditLog.action, 'action.week.plan')))).toBe(19);
+    }, 240_000);
+
+    // The scripted purchasing conversation (tests/converse.test.ts), up to the choices; the last line picks one.
+    const NIGHT = new Date('2026-10-28T03:15:00Z');
+    const offline = (async () => { throw new Error('offline'); }) as unknown as typeof fetch;
+    const talkIn = (group: string) => (userId: string, body: Record<string, unknown>) => talkSous(db, { orgId: group, userId, role: 'owner' as const, rooms: null }, { roomId: 'oakland', page: 'purchasing', ...body }, { now: NIGHT });
+    async function toChoices(say: (userId: string, body: Record<string, unknown>) => Promise<unknown>, userId: string) {
+      await say(userId, { text: 'How can I save money on purchasing?' });
+      await say(userId, { answer: 'free' });
+      await say(userId, { text: 'they are good, I want to keep them' });
+      await say(userId, { text: 'yes, Pacific Seafood' });
+    }
+    const callIds = async (group: string) => (((await db.select().from(actions).where(and(eq(actions.orgId, group), eq(actions.roomId, 'oakland'), eq(actions.key, 'sous.calls'))).orderBy(desc(actions.at), desc(actions.id)).limit(1))[0]?.value ?? []) as { id: string }[]).map((c) => c.id);
+
+    it('two people choose two different plans with Sous at the same moment: both calls are in the casebook', async () => {
+      for (let round = 0; round < 3; round++) {
+        const group = round ? (await createSampleOrg(db, { ownerId: people[0]! })).id : orgId;
+        const say = talkIn(group);
+        await toChoices(say, people[0]!);
+        await toChoices(say, people[1]!);
+        const res = await Promise.allSettled([say(people[0]!, { pick: 'ask-back' }), say(people[1]!, { pick: 'hold' })]);
+        expect(res.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
+        expect((await callIds(group)).sort()).toEqual(['talk:purchasing:ask-back', 'talk:purchasing:hold']);
+      }
+    }, 240_000);
+
+    it('one person talks to Sous about two rooms at the same moment (two tabs): both conversations are kept, in one row', async () => {
+      const me = { ...all(), userId: people[2]! };
+      const say = (roomId: string, body: Record<string, unknown>) => talkSous(db, me, { roomId, page: 'purchasing', ...body }, { now: NIGHT });
+      const rooms = ['oakland', 'berkeley'];
+      for (let round = 0; round < 5; round++) {
+        // Start both over, one after the other, then open both at once.
+        if (round) for (const r of rooms) await say(r, { reset: true });
+        const res = await Promise.allSettled(rooms.map((r) => say(r, { text: 'How can I save money on purchasing?' })));
+        expect(res.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
+        for (const r of rooms) expect((await loadTalkFor(db, me, r)).thread, `${r}, round ${round}`).not.toBeNull();
+        expect(await count(actions, and(eq(actions.orgId, orgId), eq(actions.roomId, `user:${me.userId}`), eq(actions.key, 'sous.thread')))).toBe(1);
+      }
+    }, 240_000);
+
+    it('a weekly meeting is finalized while a save of the room’s set-aside findings is in flight: both stay set aside', async () => {
+      const at = new Date('2026-11-10T17:00:00Z');
+      const before = await loadMeeting(db, all(), 'oakland', at);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const agenda = buildAgenda(deriveRoom(SEED, 'oakland'), { sample: true, now: at, actions: before.actions }) as any;
+      const live = (await startMeeting(db, all(), { roomId: 'oakland', agenda, attendees: ['Racer'] }, at)).live!;
+      // The meeting decides the ribeye finding is not for this room.
+      const state = setOutcome(live.state, agenda.items.find((x: { id: string }) => x.id === 'dec:ribeye'), { status: 'rejected' }, at);
+      const saved = await saveMeeting(db, all(), { id: live.id, version: live.version, state }, at);
+      // A save of the same key that has read the stored value and holds the key's lock, as saveAction does, until let go.
+      let letGo!: () => void;
+      let holding!: () => void;
+      const gate = new Promise<void>((r) => { letGo = r; });
+      const held = new Promise<void>((r) => { holding = r; });
+      const save = changeAction(db, orgId, 'oakland', 'findings', async (tx) => {
+        const cur = ((await storedAction(tx, orgId, 'oakland', 'findings'))?.value ?? {}) as Record<string, string>;
+        holding();
+        await gate;
+        await writeAction(tx, { orgId, roomId: 'oakland', key: 'findings', value: { ...cur, vendor: '2027-03-01T00:00:00.000Z' }, userId: people[1]! });
+      });
+      await held;
+      const fin = finalizeMeeting(db, all(), { id: live.id, version: saved.version, state }, new Date(at.getTime() + 14 * 60_000));
+      // The meeting gets as far as it can on its own (to the end, with no lock; to the lock, with one), then the save lands.
+      await Promise.race([fin.catch(() => {}), new Promise((r) => setTimeout(r, 1500))]);
+      letGo();
+      await Promise.all([save, fin]);
+      const findings = ((await storedAction(db, orgId, 'oakland', 'findings'))?.value ?? {}) as Record<string, string>;
+      expect(Object.keys(findings).sort()).toEqual(['ribeye', 'vendor']);
+    }, 120_000);
+
+    it('two account mappings confirmed at the same moment: both stay in the group’s map', async () => {
+      const boss = { orgId, userId: people[0]!, role: 'owner' as const, rooms: null };
+      const want: string[] = [];
+      for (let round = 0; round < 6; round++) {
+        const levers = [`Lever${round}a`, `Lever${round}b`];
+        const ids = await Promise.all(levers.map(async (lever) => (await db.insert(agentProposals).values({ orgId, key: `mapping:race:${lever}`, agent: 'ledger', kind: 'mapping', title: lever, payload: { lever, account: `40${round}0` } }).returning({ id: agentProposals.id }))[0]!.id));
+        const done = await Promise.allSettled(ids.map((id) => decide(db, boss, id, { decision: 'accept' })));
+        expect(done.map((d) => d.status)).toEqual(['fulfilled', 'fulfilled']);
+        want.push(...levers);
+        const map = ((await storedAction(db, orgId, GROUP, 'glmap'))?.value ?? {}) as Record<string, unknown>;
+        for (const lever of want) expect(Object.keys(map), `round ${round}`).toContain(lever);
+      }
+    }, 120_000);
+
+    it('the guardrail agent lowers two levers of one room at the same moment: both are lowered', async () => {
+      const guardrail = { id: 'guardrail', permission: 'act' };
+      const levers = ['Labour', 'Menu', 'Purchasing', 'Kitchen'];
+      for (let round = 0; round < 6; round++) {
+        const room = ['oakland', 'berkeley'][round % 2]!;
+        const was = ((await storedAction(db, orgId, room, 'autonomy'))?.value ?? {}) as Record<string, number>;
+        const [a, b] = [levers[round % 4]!, levers[(round + 1) % 4]!];
+        const to = 3 - Math.floor(round / 2);
+        await Promise.all([a, b].map((lever) => dbStore(db, orgId).apply(guardrail, { type: 'autonomy.lower', roomId: room, lever, from: to + 1, to })));
+        expect((await storedAction(db, orgId, room, 'autonomy'))?.value).toEqual({ ...was, [a]: to, [b]: to });
+      }
+      expect(await count(actions, and(eq(actions.orgId, orgId), eq(actions.key, 'autonomy')))).toBe(12);
+      expect(await count(auditLog, and(eq(auditLog.orgId, orgId), eq(auditLog.action, 'agents.autonomy.lower')))).toBe(12);
+    }, 120_000);
+
+    it('the nightly job logs its calls while someone chooses a plan with Sous: the casebook keeps both', async () => {
+      // What the nightly job logs for Oakland when nobody else is writing.
+      await runSous(db, orgId, { fetchImpl: offline, now: NIGHT });
+      const nightly = await callIds(orgId);
+      expect(nightly.length).toBeGreaterThan(0);
+      for (let round = 0; round < 3; round++) {
+        const group = (await createSampleOrg(db, { ownerId: people[0]! })).id;
+        const say = talkIn(group);
+        await toChoices(say, people[1]!);
+        const res = await Promise.allSettled([runSous(db, group, { fetchImpl: offline, now: NIGHT }), say(people[1]!, { pick: 'ask-back' })]);
+        expect(res.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
+        expect((await callIds(group)).sort()).toEqual([...nightly, 'talk:purchasing:ask-back'].sort());
+      }
+    }, 240_000);
+  });
+
+  // B9.6d: the everyday-save limit is one insert-or-add-one statement, so it must hold with no lock around it.
+  describe('the save limit', () => {
+    it('more saves than the limit sent at once from four server instances: exactly the limit is accepted', async () => {
+      // Each instance has its own connections and its own memory of used-up keys.
+      const pools = Array.from({ length: 4 }, () => postgres(url!, { max: 3, onnotice: () => {} }));
+      try {
+        const instances = pools.map((p) => drizzle(p, { schema }) as unknown as Db);
+        const whoSaves = { orgId, userId: people[0]! };
+        const extra = 60;
+        const results = await Promise.allSettled(Array.from({ length: RATE.save.max + extra }, (_, i) => limitSaves(instances[i % instances.length]!, whoSaves)));
+        const refused = results.filter((r) => r.status === 'rejected') as PromiseRejectedResult[];
+        expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(RATE.save.max);
+        expect(refused).toHaveLength(extra);
+        for (const r of refused) {
+          expect(r.reason).toBeInstanceOf(RateLimitError);
+          expect(r.reason.retryAfter).toBeGreaterThan(0);
+          expect(r.reason.retryAfter).toBeLessThanOrEqual(RATE.save.window);
+        }
+        const [row] = await db.select().from(verifications).where(eq(verifications.id, `rate:save:${orgId}:${people[0]}`));
+        expect(row).toMatchObject({ value: String(RATE.save.max) });
+        // Another person, and the same person in another group, are not held up by it.
+        await expect(limitSaves(instances[0]!, { orgId, userId: people[1]! })).resolves.toBeUndefined();
+        await expect(limitSaves(instances[1]!, { orgId: randomUUID(), userId: people[0]! })).resolves.toBeUndefined();
+      } finally {
+        await Promise.all(pools.map((p) => p.end()));
+      }
+    }, 120_000);
+
+    it('a window that has ended, counted again by many at once: it starts once and still lets through only the limit', async () => {
+      const rule = { window: 60, max: 20 };
+      const key = `save:race:${randomUUID()}`;
+      const then = Date.now() - 10 * 60_000;
+      // Use the old window up, ten minutes ago.
+      for (let i = 0; i < rule.max; i++) expect((await countInWindow(db, key, rule, then)).allowed).toBe(true);
+      const pools = Array.from({ length: 3 }, () => postgres(url!, { max: 3, onnotice: () => {} }));
+      try {
+        const instances = pools.map((p) => drizzle(p, { schema }) as unknown as Db);
+        const at = Date.now();
+        const results = await Promise.all(Array.from({ length: 50 }, (_, i) => countInWindow(instances[i % instances.length]!, key, rule, at)));
+        expect(results.filter((r) => r.allowed)).toHaveLength(rule.max);
+        const [row] = await db.select().from(verifications).where(eq(verifications.id, `rate:${key}`));
+        expect(row).toMatchObject({ value: String(rule.max) });
+        expect(row!.expiresAt.getTime()).toBe(at + rule.window * 1000);
+      } finally {
+        await Promise.all(pools.map((p) => p.end()));
+      }
     }, 120_000);
   });
 });

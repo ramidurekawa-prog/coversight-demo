@@ -4,7 +4,7 @@
 import { getDb } from '../../../../server/db/client';
 import { ConflictError, discardMeeting, finalizeMeeting, loadMeeting, saveMeeting, startMeeting, updateAction } from '../../../../server/page/meeting';
 import { BODY, readJson } from '../../../../server/http';
-import { errorResponse, viewerFor } from '../../../../server/session';
+import { errorResponse, saverFor, viewerFor } from '../../../../server/session';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,7 +28,7 @@ const OPS = { start: startMeeting, save: saveMeeting, finalize: finalizeMeeting,
 export async function POST(req: Request) {
   try {
     const db = getDb();
-    const v = await viewerFor(req.headers, db);
+    const v = await saverFor(req.headers, db);
     const body = (await readJson(req, BODY.meeting)) as ({ op?: string } & Record<string, unknown>) | null;
     if (!body || typeof body.op !== 'string' || !(body.op in OPS)) return Response.json({ error: 'Unknown meeting operation.' }, { status: 400 });
     return Response.json(await OPS[body.op as keyof typeof OPS](db, v, body as never));

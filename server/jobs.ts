@@ -52,6 +52,9 @@ export const JOBS = {
   train: { schedule: 'Daily, with Mise at 4:30 am Pacific, after every group', what: 'Trains the models that learn from restaurants like yours on what real groups chose to share, checks each on restaurants it never saw, and keeps or promotes it. Nothing runs below the network floor. From the schedule only, never Run now', cron: null, manual: false },
 } as const;
 export type JobName = keyof typeof JOBS;
+/** Jobs the schedule runs only for real groups (a sample visitor can still run one by hand from System).
+ * The meeting reminders are picked in their own branch of runJob, for real groups too. */
+export const REAL_ONLY: ReadonlySet<JobName> = new Set<JobName>(['agents', 'week', 'trends', 'portfolio', 'sous', 'mise', 'industry', 'meeting']);
 /** Jobs that bring in new data or new results; Mise re-reads the group after each. */
 const AFTER_DATA = new Set<JobName>(['sync', 'links', 'proof', 'reverify']);
 
@@ -141,7 +144,7 @@ export async function runJob(db: Db, job: JobName, { orgId, trigger = 'schedule'
   }
   // The sync and linked sheets run only for groups that have them, the crew only for real groups
   // (a sample visitor runs it from System); every other job, for every group.
-  const ids = orgId ? [orgId] : job === 'sync' ? (await db.select({ id: toastConnections.orgId }).from(toastConnections)).map((o) => o.id) : job === 'links' ? [...new Set((await db.select({ id: linkedSources.orgId }).from(linkedSources)).map((o) => o.id))] : (job === 'agents' || job === 'week' || job === 'trends' || job === 'portfolio' || job === 'sous' || job === 'mise' || job === 'industry') ? (await db.select({ id: orgs.id }).from(orgs).where(eq(orgs.sample, false))).map((o) => o.id) : (await db.select({ id: orgs.id }).from(orgs)).map((o) => o.id);
+  const ids = orgId ? [orgId] : job === 'sync' ? (await db.select({ id: toastConnections.orgId }).from(toastConnections)).map((o) => o.id) : job === 'links' ? [...new Set((await db.select({ id: linkedSources.orgId }).from(linkedSources)).map((o) => o.id))] : REAL_ONLY.has(job) ? (await db.select({ id: orgs.id }).from(orgs).where(eq(orgs.sample, false))).map((o) => o.id) : (await db.select({ id: orgs.id }).from(orgs)).map((o) => o.id);
   const results = [];
   // Mise's scheduled slot also runs, per group, the industry pass first, and after every group, training once.
   const nightly = job === 'mise' && !orgId;

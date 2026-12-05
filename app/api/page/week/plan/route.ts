@@ -5,14 +5,14 @@
 import { getDb } from '../../../../../server/db/client';
 import { commitWeekPlan, updateWeekPlanItem } from '../../../../../server/page/week';
 import { readJson } from '../../../../../server/http';
-import { errorResponse, viewerFor } from '../../../../../server/session';
+import { errorResponse, saverFor } from '../../../../../server/session';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: Request) {
   try {
     const db = getDb();
-    const v = await viewerFor(req.headers, db);
+    const v = await saverFor(req.headers, db);
     const body = (await readJson(req)) as { op?: unknown; roomId?: unknown; week?: unknown; items?: unknown; id?: unknown; status?: unknown } | null;
     if (!body) return Response.json({ error: 'A JSON body is required.' }, { status: 400 });
     if (body.op === 'commit') return Response.json(await commitWeekPlan(db, v, body));

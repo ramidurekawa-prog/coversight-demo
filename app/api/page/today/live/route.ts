@@ -4,7 +4,7 @@
 import { getDb } from '../../../../../server/db/client';
 import { loadLive, saveManual } from '../../../../../server/live';
 import { readJson } from '../../../../../server/http';
-import { errorResponse, viewerFor } from '../../../../../server/session';
+import { errorResponse, saverFor, viewerFor } from '../../../../../server/session';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -22,7 +22,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   try {
     const db = getDb();
-    const v = await viewerFor(req.headers, db);
+    const v = await saverFor(req.headers, db);
     return Response.json(await saveManual(db, v, await readJson(req)));
   } catch (err) {
     return errorResponse(err);

@@ -1,5 +1,5 @@
 {
-  "about": "Every API route, who may call it and what it can reach. tests/route-matrix.test.ts fails when a route or method is missing here, when a route outside the public list has no sign-in check, and when a listed role rule does not hold. auth: session = a signed-in member of the group in view. roles: any = every member (owner, admin, regional, gm, floor, accountant); the roles and what each may do are lib/auth/roles.js. scope: rooms = only the rooms this person may see; group = the whole group; own = the person; none = no group data.",
+  "about": "Every API route, who may call it and what it can reach. tests/route-matrix.test.ts fails when a route or method is missing here, when a route outside the public list has no sign-in check, and when a listed role rule does not hold. tests/route-writes.test.ts fails when a method that is not a GET is added here without either a case that sends it for a room the person is not given, or a stated reason it cannot reach a room. auth: session = a signed-in member of the group in view. roles: any = every member (owner, admin, regional, gm, floor, accountant); the roles and what each may do are lib/auth/roles.js. limit: on a method that is not a GET, the key of RATE in server/http.ts that counts its calls (save = the wide per-person limit every everyday save shares, taken through saverFor); unlimited: the reason it has none. tests/save-limit.test.ts fails when such a method has neither, or does not count what it says. scope: rooms = only the rooms this person may see; group = the whole group; own = the person; none = no group data.",
   "routes": [
     {
       "route": "/api/account/security",
@@ -15,6 +15,7 @@
       "auth": "session",
       "roles": "any",
       "scope": "own",
+      "limit": "admin",
       "note": "Signs out one of your own devices by id."
     },
     {
@@ -23,6 +24,7 @@
       "auth": "session-no-group",
       "roles": null,
       "scope": "own",
+      "limit": "save",
       "note": "Signed in, maybe no group yet: sets the person's name and makes their one private sample workspace (a retry returns the same one; an invited person already has a group)."
     },
     {
@@ -31,6 +33,7 @@
       "auth": "session",
       "roles": "any",
       "scope": "rooms",
+      "limit": "save",
       "note": "Per key: server/actions.ts ACTION_KEYS names scope, class and writers. The class names the permission (CLASS_RULES): a person's own preferences any member; room records, work, staffing answers, trials and menu settings need room.write (not the accountant); fences and autonomy policy.write; the books books.write; pricing group.own. What a person tells Sous (sous, sous.notes, sous.learn) is open to any member of the room."
     },
     {
@@ -55,6 +58,7 @@
       "auth": "session",
       "roles": "any",
       "scope": "rooms",
+      "limit": "ai",
       "note": "The accountant copilot only for owner, admin and accountant; anyone else gets the operator. Answers use the viewer's rooms only, no invoices without the books, no tasks about a person for floor or accountant."
     },
     {
@@ -63,6 +67,7 @@
       "auth": "session",
       "roles": "any",
       "scope": "rooms",
+      "limit": "save",
       "note": "Account mappings: owner or admin."
     },
     {
@@ -73,7 +78,8 @@
         "owner",
         "admin"
       ],
-      "scope": "group"
+      "scope": "group",
+      "limit": "run"
     },
     {
       "route": "/api/auth/[...all]",
@@ -81,6 +87,7 @@
       "auth": "auth-library",
       "roles": null,
       "scope": "none",
+      "unlimited": "Better Auth's own routes: it counts its own calls in the same shared store (rateLimit in server/auth.ts).",
       "note": "Better Auth sign-in, sign-up and session endpoints."
     },
     {
@@ -102,7 +109,8 @@
         "owner",
         "admin"
       ],
-      "scope": "group"
+      "scope": "group",
+      "limit": "billing"
     },
     {
       "route": "/api/billing/finalize",
@@ -111,7 +119,8 @@
       "roles": [
         "owner"
       ],
-      "scope": "group"
+      "scope": "group",
+      "limit": "billing"
     },
     {
       "route": "/api/billing/retry",
@@ -120,7 +129,8 @@
       "roles": [
         "owner"
       ],
-      "scope": "group"
+      "scope": "group",
+      "limit": "billing"
     },
     {
       "route": "/api/brain",
@@ -201,6 +211,7 @@
       "auth": "session",
       "roles": "any",
       "scope": "rooms",
+      "limit": "save",
       "note": "For a role without staff.names (floor manager, accountant) the reply's inputs come without people's rows, with `people` (each room's team totals as they stand). 403 for register exceptions; 403 for the schedule from an accountant; 403 for a Toast summary handed back without its people. A floor manager's schedule save keeps the stored pay rates."
     },
     {
@@ -209,6 +220,7 @@
       "auth": "session",
       "roles": "any",
       "scope": "rooms",
+      "limit": "save",
       "note": "For a role without staff.names (floor manager, accountant) the reply is shaped as on a save; 403 to undo register exceptions, and for an accountant the schedule."
     },
     {
@@ -225,6 +237,7 @@
       "auth": "session",
       "roles": "any",
       "scope": "group",
+      "limit": "extract",
       "note": "Daily allowance per group; rows go back for review, nothing is saved."
     },
     {
@@ -242,6 +255,7 @@
       "auth": "session",
       "roles": "any",
       "scope": "none",
+      "limit": "fetch",
       "note": "Fetches a Google Sheets or Dropbox link (those hosts only); saves nothing."
     },
     {
@@ -256,21 +270,24 @@
       "method": "POST",
       "auth": "session",
       "roles": "any",
-      "scope": "rooms"
+      "scope": "rooms",
+      "limit": "fetch"
     },
     {
       "route": "/api/inputs/links/[id]",
       "method": "POST",
       "auth": "session",
       "roles": "any",
-      "scope": "rooms"
+      "scope": "rooms",
+      "limit": "save"
     },
     {
       "route": "/api/inputs/links/[id]",
       "method": "DELETE",
       "auth": "session",
       "roles": "any",
-      "scope": "rooms"
+      "scope": "rooms",
+      "limit": "save"
     },
     {
       "route": "/api/inputs/reset",
@@ -281,6 +298,7 @@
         "admin"
       ],
       "scope": "group",
+      "limit": "save",
       "note": "Reply shaped as on a save."
     },
     {
@@ -297,6 +315,7 @@
       "auth": "session-no-group",
       "roles": null,
       "scope": "none",
+      "limit": "invite",
       "note": "Signed in, not yet a member: the token decides the group."
     },
     {
@@ -315,7 +334,8 @@
         "owner",
         "admin"
       ],
-      "scope": "group"
+      "scope": "group",
+      "limit": "run"
     },
     {
       "route": "/api/mise",
@@ -377,6 +397,7 @@
       "auth": "session",
       "roles": "any",
       "scope": "rooms",
+      "limit": "save",
       "note": "Marks read only what the viewer's list may hold (same rule as GET)."
     },
     {
@@ -386,7 +407,8 @@
       "roles": [
         "owner"
       ],
-      "scope": "group"
+      "scope": "group",
+      "limit": "remove"
     },
     {
       "route": "/api/org/security",
@@ -407,6 +429,7 @@
         "owner"
       ],
       "scope": "group",
+      "limit": "admin",
       "note": "Changes the group's sign-in rules. Refuses a rule the owner doesn't meet themselves, and company-only without a proved domain."
     },
     {
@@ -417,6 +440,7 @@
         "owner"
       ],
       "scope": "group",
+      "limit": "admin",
       "note": "An owner resets a member's two-step sign-in: needs a recent sign-in, never themselves, never someone who runs another group. The member is signed out and told by account mail."
     },
     {
@@ -437,6 +461,7 @@
         "owner"
       ],
       "scope": "group",
+      "limit": "admin",
       "note": "Makes or replaces the provider's secret (returned once, stored hashed; needs a recent sign-in and a proved domain) or turns it off."
     },
     {
@@ -447,6 +472,7 @@
         "owner"
       ],
       "scope": "group",
+      "limit": "admin",
       "note": "Adds, checks or removes the group's company sign-in. The provider's secret is stored sealed and never returned."
     },
     {
@@ -463,6 +489,7 @@
       "auth": "session",
       "roles": "any",
       "scope": "own",
+      "limit": "group",
       "note": "Not for sample guests."
     },
     {
@@ -471,6 +498,7 @@
       "auth": "session",
       "roles": "any",
       "scope": "own",
+      "unlimited": "Stores nothing: it only sets this browser's cookie for which of the person's own groups is in view.",
       "note": "Only to a group this person belongs to. The one route that ignores the `x-cv-group` header: switching is how a tab leaves the group it shows."
     },
     {
@@ -490,6 +518,7 @@
       "auth": "session",
       "roles": "any",
       "scope": "group",
+      "limit": "mail",
       "note": "Anyone may save a draft. Sending to an address: owner, admin or GM of a real group, under a daily limit (tests/mail-guard.test.ts)."
     },
     {
@@ -505,14 +534,16 @@
       "method": "POST",
       "auth": "session",
       "roles": "any",
-      "scope": "rooms"
+      "scope": "rooms",
+      "limit": "save"
     },
     {
       "route": "/api/page/daily",
       "method": "DELETE",
       "auth": "session",
       "roles": "any",
-      "scope": "rooms"
+      "scope": "rooms",
+      "limit": "save"
     },
     {
       "route": "/api/page/daily/day",
@@ -528,7 +559,8 @@
       "method": "POST",
       "auth": "session",
       "roles": "any",
-      "scope": "rooms"
+      "scope": "rooms",
+      "limit": "save"
     },
     {
       "route": "/api/page/meeting",
@@ -543,7 +575,8 @@
       "method": "POST",
       "auth": "session",
       "roles": "any",
-      "scope": "rooms"
+      "scope": "rooms",
+      "limit": "save"
     },
     {
       "route": "/api/page/portfolio",
@@ -566,7 +599,8 @@
       "method": "POST",
       "auth": "session",
       "roles": "any",
-      "scope": "rooms"
+      "scope": "rooms",
+      "limit": "save"
     },
     {
       "route": "/api/page/staff",
@@ -587,7 +621,8 @@
         "regional",
         "gm"
       ],
-      "scope": "rooms"
+      "scope": "rooms",
+      "limit": "ai"
     },
     {
       "route": "/api/page/staffing",
@@ -613,6 +648,7 @@
       "auth": "session",
       "roles": "any",
       "scope": "rooms",
+      "limit": "save",
       "note": "Handing a card about one person's hours or pay to a floor manager or accountant is refused (400)."
     },
     {
@@ -628,7 +664,8 @@
       "method": "POST",
       "auth": "session",
       "roles": "any",
-      "scope": "rooms"
+      "scope": "rooms",
+      "limit": "save"
     },
     {
       "route": "/api/page/week",
@@ -644,7 +681,8 @@
       "method": "POST",
       "auth": "session",
       "roles": "any",
-      "scope": "rooms"
+      "scope": "rooms",
+      "limit": "save"
     },
     {
       "route": "/api/scim/v2/[...path]",
@@ -652,6 +690,7 @@
       "auth": "scim-secret",
       "roles": null,
       "scope": "group",
+      "limit": "scim, scimGuess",
       "note": "SCIM 2.0 for the group's identity provider, with the group's own secret. Only people at the group's proved domain, never owners, never another group."
     },
     {
@@ -668,6 +707,7 @@
       "auth": "scim-secret",
       "roles": null,
       "scope": "group",
+      "limit": "scim, scimGuess",
       "note": "SCIM 2.0 for the group's identity provider, with the group's own secret. Only people at the group's proved domain, never owners, never another group."
     },
     {
@@ -676,6 +716,7 @@
       "auth": "scim-secret",
       "roles": null,
       "scope": "group",
+      "limit": "scim, scimGuess",
       "note": "SCIM 2.0 for the group's identity provider, with the group's own secret. Only people at the group's proved domain, never owners, never another group."
     },
     {
@@ -684,6 +725,7 @@
       "auth": "scim-secret",
       "roles": null,
       "scope": "group",
+      "limit": "scim, scimGuess",
       "note": "SCIM 2.0 for the group's identity provider, with the group's own secret. Only people at the group's proved domain, never owners, never another group."
     },
     {
@@ -700,7 +742,8 @@
       "method": "POST",
       "auth": "session",
       "roles": "any",
-      "scope": "rooms"
+      "scope": "rooms",
+      "limit": "ai"
     },
     {
       "route": "/api/sous/converse",
@@ -717,6 +760,7 @@
       "auth": "session",
       "roles": "any",
       "scope": "rooms",
+      "limit": "ai",
       "note": "One turn of the person's own conversation. The thread is read from what the server saved, never from the request."
     },
     {
@@ -734,7 +778,8 @@
       "roles": [
         "owner"
       ],
-      "scope": "group"
+      "scope": "group",
+      "limit": "toast"
     },
     {
       "route": "/api/state",
@@ -743,6 +788,17 @@
       "roles": "any",
       "scope": "rooms",
       "note": "For a role without staff.names (floor manager, accountant) the dataset and inputs hold no row about one person: the team as job totals (jobs of three or more), giveaways as room totals, voids by week, no staffShifts, no register-exception rows, no pay rate on a shift, no card or call written about one person. Room totals are the same for every role. A floor manager keeps names on schedule rows (schedule.names); an accountant does not. The books' saved decisions (package, prices, GL accounts, fiscal calendar) only for owner, admin and accountant."
+    },
+    {
+      "route": "/api/system/health",
+      "method": "GET",
+      "auth": "session",
+      "roles": [
+        "owner",
+        "admin"
+      ],
+      "scope": "group",
+      "note": "Read-only health summary for the group in view (server/ops-health.ts): outbox events waiting and dead, jobs failed, unfinished or overdue, mail skipped or failed, invoice deliveries retrying or stopped, stale feeds. Counts, ages, job names and room ids only; never an error text, address, amount or key. A sample group's feeds and invoice delivery are not reported. What each alert means and what to do: docs/release/RUNBOOK.md (tests/ops-health.test.ts)."
     },
     {
       "route": "/api/tasks",
@@ -762,14 +818,16 @@
         "gm",
         "floor"
       ],
-      "scope": "rooms"
+      "scope": "rooms",
+      "limit": "save"
     },
     {
       "route": "/api/tasks/[id]",
       "method": "POST",
       "auth": "session",
       "roles": "any",
-      "scope": "rooms"
+      "scope": "rooms",
+      "limit": "save"
     },
     {
       "route": "/api/team",
@@ -787,7 +845,8 @@
         "owner",
         "admin"
       ],
-      "scope": "group"
+      "scope": "group",
+      "limit": "mail"
     },
     {
       "route": "/api/team/invites/[id]/revoke",
@@ -797,7 +856,8 @@
         "owner",
         "admin"
       ],
-      "scope": "group"
+      "scope": "group",
+      "limit": "save"
     },
     {
       "route": "/api/team/members/[userId]",
@@ -807,7 +867,8 @@
         "owner",
         "admin"
       ],
-      "scope": "group"
+      "scope": "group",
+      "limit": "save"
     },
     {
       "route": "/api/team/members/[userId]/remove",
@@ -815,6 +876,7 @@
       "auth": "session",
       "roles": "any",
       "scope": "group",
+      "limit": "save",
       "note": "Owner or admin; anyone may remove themselves. Someone removed by another person is signed out everywhere; leaving keeps your session."
     },
     {
@@ -832,7 +894,8 @@
       "roles": [
         "owner"
       ],
-      "scope": "group"
+      "scope": "group",
+      "limit": "toast"
     },
     {
       "route": "/api/toast/connect",
@@ -841,7 +904,8 @@
       "roles": [
         "owner"
       ],
-      "scope": "group"
+      "scope": "group",
+      "limit": "toast"
     },
     {
       "route": "/api/toast/disconnect",
@@ -850,7 +914,8 @@
       "roles": [
         "owner"
       ],
-      "scope": "group"
+      "scope": "group",
+      "limit": "save"
     },
     {
       "route": "/api/toast/recheck",
@@ -860,7 +925,8 @@
         "owner",
         "admin"
       ],
-      "scope": "group"
+      "scope": "group",
+      "limit": "toast"
     },
     {
       "route": "/api/windows",
@@ -880,7 +946,8 @@
         "gm",
         "floor"
       ],
-      "scope": "rooms"
+      "scope": "rooms",
+      "limit": "save"
     },
     {
       "route": "/api/windows/[id]/stop",
@@ -893,7 +960,8 @@
         "gm",
         "floor"
       ],
-      "scope": "rooms"
+      "scope": "rooms",
+      "limit": "save"
     }
   ]
 }

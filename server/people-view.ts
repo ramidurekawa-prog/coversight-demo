@@ -18,7 +18,7 @@ import { eq } from 'drizzle-orm';
 
 import { roomMoves } from '../lib/ai/room-moves.js';
 import { deriveRoom } from '../lib/data/model.js';
-import { markCalls, namesAnyone, peopleOf } from '../lib/data/people.js';
+import { groupPeople, markCalls, namesAnyone, peopleOf } from '../lib/data/people.js';
 import type { Db } from './db/client';
 import { tasks, testWindows } from './db/schema';
 import { loadDataset } from './dataset';
@@ -29,6 +29,15 @@ type Any = any;
 type Loaded = NonNullable<Awaited<ReturnType<typeof loadDataset>>>;
 /** What decides which moves a room offers besides its data: the group's tasks and tests, and the moment. */
 type Ctx = { tasks: Any[]; windows: Any[]; now?: number; network?: Any };
+
+/**
+ * Everyone the group names, from the dataset as stored (lib/data/people.js groupPeople): what hand-typed words are
+ * read against for a role that is not given people. Null when there is no dataset, which holds the words back.
+ * A dataset load and no more: this never derives a room.
+ */
+export async function groupNames(db: Db, orgId: string): Promise<string[] | null> {
+  return groupPeople((await loadDataset(db, orgId))?.ds) as string[] | null;
+}
 
 /**
  * `role`: the reader's. An empty role is read as the most reduced one (no people, no schedule names), which is
@@ -64,6 +73,16 @@ export async function peopleView(db: Db, orgId: string, role: string | null | un
     people,
     /** A finding id only the room as stored builds: it is about one person. */
     finding: (roomId: string | null | undefined, id: unknown) => { const r = roomId ? of(roomId) : null; if (!r || typeof id !== 'string') return false; const ids = r.ids(); return ids.full.has(id) && !ids.seen.has(id); },
+    /**
+     * A room's cards as stored and without its people, built the same way from each (`build`: the caller's own
+     * rules, so only the people make the difference). A card id the first holds and the second does not is about
+     * one person. Null for a room the dataset does not hold. Derives each room once, like `finding`.
+     */
+    cards(roomId: string, build: (d: Any) => { id: string }[]): { full: Set<string>; seen: Set<string> } | null {
+      const r = of(roomId);
+      const set = (d: Any) => new Set<string>(build(d).map((c) => c.id));
+      return r ? { full: set(r.full()), seen: set(r.seen()) } : null;
+    },
     /** Does this say the name of someone the room (or, with no room, the group) names? */
     says: (roomId: string | null | undefined, value: unknown) => namesAnyone(value, people(roomId)),
     /**
@@ -80,7 +99,8 @@ export async function peopleView(db: Db, orgId: string, role: string | null | un
       if (!r || !Array.isArray(log) || !log.length) return log;
       const ctx: Ctx = opts.ctx ?? (await context());
       const ids = (d: Any) => new Set<string>((roomMoves(d, saved, { ...ctx, network: ctx.network ?? null }) as { id: string }[]).map((m) => m.id));
-      return markCalls(log, { fullIds: ids(opts.derived ?? r.full()), seenIds: ids(r.seen()), people: r.people, only: opts.only ?? null }) as T[];
+      // A title is read against everyone the group names: a call in one room can name someone on another room's team.
+      return markCalls(log, { fullIds: ids(opts.derived ?? r.full()), seenIds: ids(r.seen()), people: people(null), only: opts.only ?? null }) as T[];
     },
   };
 }

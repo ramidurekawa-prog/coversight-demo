@@ -3,7 +3,7 @@
 import { getDb } from '../../../../server/db/client';
 import { loadDaily, removeUploadedDays, saveUploadedDays } from '../../../../server/page/daily';
 import { BODY, readJson } from '../../../../server/http';
-import { errorResponse, viewerFor } from '../../../../server/session';
+import { errorResponse, saverFor, viewerFor } from '../../../../server/session';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,7 +20,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   try {
     const db = getDb();
-    const v = await viewerFor(req.headers, db);
+    const v = await saverFor(req.headers, db);
     return Response.json(await saveUploadedDays(db, v, await readJson(req, BODY.large)));
   } catch (err) {
     return errorResponse(err);
@@ -30,7 +30,7 @@ export async function POST(req: Request) {
 export async function DELETE(req: Request) {
   try {
     const db = getDb();
-    const v = await viewerFor(req.headers, db);
+    const v = await saverFor(req.headers, db);
     return Response.json(await removeUploadedDays(db, v, new URL(req.url).searchParams.get('room')));
   } catch (err) {
     return errorResponse(err);

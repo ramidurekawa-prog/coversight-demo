@@ -11,7 +11,7 @@ import type { Db } from './db/client';
 import { actions, auditLog, dailyDays, inputs, memberships, notificationReads, notifications, orgs, outbox, posDays, users } from './db/schema';
 import { InputError } from './org';
 import { rolesWith } from '../lib/auth/roles.js';
-import { AuthError, can, roomLevel, groupWide, type Viewer } from './session';
+import { AuthError, can, type Viewer } from './session';
 import { taskNotesFor } from './tasks';
 
 export type Note = { orgId: string; roomId?: string | null; kind: string; severity?: 'info' | 'good' | 'warn'; title: string; body?: string; link?: string; dedupe?: string; userId?: string | null };
@@ -55,7 +55,7 @@ export const seesKind = (kind: string, who: { role: string; rooms: string[] | nu
 async function recipients(db: Db, orgId: string, roomId: string | null, kind: string) {
   const rows = await db.select({ userId: memberships.userId, role: memberships.role, rooms: memberships.rooms, email: users.email, anonymous: users.isAnonymous })
     .from(memberships).innerJoin(users, eq(users.id, memberships.userId)).where(eq(memberships.orgId, orgId));
-  return rows.filter((r) => !r.anonymous && (groupWide(r.role) || !roomId || !r.rooms || r.rooms.includes(roomId)) && seesKind(kind, { role: r.role, rooms: r.rooms ?? null }, roomId));
+  return rows.filter((r) => !r.anonymous && (can(r.role, 'group.manage') || !roomId || !r.rooms || r.rooms.includes(roomId)) && seesKind(kind, { role: r.role, rooms: r.rooms ?? null }, roomId));
 }
 
 /** Hours 10 pm – 7 am Pacific are quiet when the room asks for it. */
@@ -231,7 +231,7 @@ export const maskJoinLinks = (body: string) => body.replace(/\/join\/[^/\s?#]+/g
  * email that is sent are unchanged.
  */
 export async function listOutbox(db: Db, v: Pick<Viewer, 'orgId' | 'role'>) {
-  if (roomLevel(v.role)) throw new AuthError(403, 'Only an owner or admin can see the outbox.');
+  if (!can(v.role, 'group.manage')) throw new AuthError(403, 'Only an owner or admin can see the outbox.');
   const rows = await db.select({ id: outbox.id, channel: outbox.channel, kind: outbox.kind, toAddress: outbox.toAddress, subject: outbox.subject, body: outbox.body, status: outbox.status, error: outbox.error, createdAt: outbox.createdAt, sentAt: outbox.sentAt })
     .from(outbox).where(eq(outbox.orgId, v.orgId)).orderBy(desc(outbox.createdAt)).limit(100);
   return rows.map((m) => (m.kind === 'invite' ? { ...m, body: maskJoinLinks(m.body) } : m));

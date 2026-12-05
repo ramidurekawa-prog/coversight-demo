@@ -6,12 +6,12 @@ import { drainEvents } from '../../../server/events';
 import { getDb } from '../../../server/db/client';
 import { commitChecked, scopedInputs } from '../../../server/page/inputs';
 import { BODY, readJson } from '../../../server/http';
-import { errorResponse, viewerFor } from '../../../server/session';
+import { errorResponse, saverFor } from '../../../server/session';
 
 export async function POST(req: Request) {
   try {
     const db = getDb();
-    const v = await viewerFor(req.headers, db);
+    const v = await saverFor(req.headers, db);
     const result = await commitChecked(db, v, await readJson(req, BODY.large));
     // New data: the save's outbox event is worked once the reply has gone (Mise re-reads the group), so saving stays fast.
     // If this server dies first, the next job run picks the event up.

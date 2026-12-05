@@ -2,6 +2,7 @@
 // group. Short-lived ones live in Better Auth's own `verifications` table:
 //
 //   rate:<key>             shared, atomic request limits across every Vercel instance
+//   rate:save:<group>:<person>  the everyday-save count: the same, in one statement (countInWindow)
 //   cooldown:<what>:<id>   "wait before asking again" (resend a code)
 //   shared:<token hash>    a shared-device session: its hard cap and last activity
 //
@@ -59,6 +60,56 @@ export function rateLimitStorage(getDb: () => Db) {
       });
     },
   };
+}
+
+/** Per server instance: keys this instance already knows are used up, and until when. Only ever a shortcut to the same refusal the row would give. */
+const usedUp = new WeakMap<object, Map<string, number>>();
+
+/**
+ * The cheap count, for limits that sit on every save (release record B9.6d).
+ * One row per key for good (its id is the key, so the primary key does the
+ * work a unique index would), and one statement per call: insert the row at
+ * one, or add one to it, or start it again when its window has ended. No
+ * transaction and no advisory lock: Postgres takes the row's own lock for the
+ * length of that statement, so two instances counting the same key cannot
+ * both read the old number, and nobody else's key waits. Past the limit the
+ * statement changes nothing; this instance then remembers the key is used up
+ * until its window ends and answers further calls without the database.
+ */
+export async function countInWindow(db: Db, key: string, rule: { window: number; max: number }, now = Date.now()) {
+  const id = `rate:${key}`;
+  const wait = (until: number) => ({ allowed: false as const, retryAfter: Math.max(1, Math.ceil((until - now) / 1e3)) });
+  let known = usedUp.get(db);
+  if (!known) usedUp.set(db, (known = new Map()));
+  const until = known.get(id);
+  if (until != null) {
+    if (until > now) return wait(until);
+    known.delete(id);
+  }
+  const at = new Date(now).toISOString();
+  const ended = sql`${verifications.expiresAt} <= ${at}::timestamptz`;
+  const end = new Date(now + rule.window * 1e3);
+  const counted = await db.insert(verifications).values({ id, identifier: id, value: '1', expiresAt: end })
+    .onConflictDoUpdate({
+      target: verifications.id,
+      set: {
+        value: sql`case when ${ended} then '1' else (${verifications.value}::int + 1)::text end`,
+        expiresAt: sql`case when ${ended} then ${end.toISOString()}::timestamptz else ${verifications.expiresAt} end`,
+        updatedAt: new Date(now),
+      },
+      setWhere: sql`${ended} or ${verifications.value}::int < ${rule.max}`,
+    })
+    .returning({ id: verifications.id });
+  if (counted.length) return { allowed: true as const, retryAfter: null };
+  // Used up: nothing was written. Read when the window ends, to say how long to wait.
+  const [row] = await db.select({ expiresAt: verifications.expiresAt }).from(verifications).where(eq(verifications.id, id)).limit(1);
+  const stop = row?.expiresAt.getTime() ?? now + 1e3;
+  if (stop > now) {
+    // Bounded: a flood of different keys cannot grow this without end.
+    if (known.size >= 5000) known.clear();
+    known.set(id, stop);
+  }
+  return wait(stop);
 }
 
 /** True when `what` for `id` happened less than `seconds` ago; otherwise starts the wait and says false. */

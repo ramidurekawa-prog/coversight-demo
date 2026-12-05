@@ -8,6 +8,7 @@ import { z } from 'zod';
 
 import { addDays, DEFAULT_TZ, localNow } from '../../lib/data/page/service.js';
 import { evidenceOf, parseShiftId, staffingDecision, staffingOutcome } from '../../lib/data/page/staffing.js';
+import { seenSaved } from '../actions';
 import type { Db } from '../db/client';
 import { actions, rooms, tasks, toastConnections, users } from '../db/schema';
 import { loadDataset } from '../dataset';
@@ -67,7 +68,8 @@ export async function staffingContext(db: Db, v: V, roomId: string, { now = new 
   const cc = covercast && !room.serviceOwn ? await covercastFor(db, v, roomId, clock.date, now, fetchImpl) : null;
   const entries = (loaded!.ds.inputs?.[roomId] ?? {}) as Record<string, { at?: string; date?: string }>;
   // The manager's own changes to the guests expected (staffing.adjust): the call is worked out on them here too.
-  const adjust = await savedFor(db, v.orgId, roomId, 'staffing.adjust');
+  // A change's note is typed by hand: as the reader's role is given it (server/actions.ts seenSaved). The guests and the hour, which the call is worked out on, are never touched.
+  const adjust = await seenSaved(db, v.orgId, v.role, roomId, 'staffing.adjust', await savedFor(db, v.orgId, roomId, 'staffing.adjust'));
   return { room, tz, clock, fences, tasks: roomTasks, cc, entries, adjust, sample: !!loaded!.org.sample };
 }
 

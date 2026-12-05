@@ -4,7 +4,7 @@
 // createTask, saveAction), with that person as the actor, never an agent.
 import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm';
 
-import { numbersOk } from '../../lib/ai/sous.js';
+import { numbersOk, sourcedOk } from '../../lib/ai/sous.js';
 import { answer } from '../../lib/agents/copilot.js';
 import { approvalFor, CREW, LEVER_ACCOUNT, rankingBody } from '../../lib/agents/crew.js';
 import { runCycle } from '../../lib/agents/cycle.js';
@@ -13,6 +13,7 @@ import { findingTest } from '../../lib/data/findings.js';
 import { deriveRoom } from '../../lib/data/model.js';
 import type { Db } from '../db/client';
 import { agentCycles, agentEvents, agentProposals, agentRuns, auditLog, orgs, users } from '../db/schema';
+import { changeAction, storedAction } from '../action-lock';
 import { GROUP, loadActions, saveAction } from '../actions';
 import { loadDataset } from '../dataset';
 import { InputError } from '../org';
@@ -134,10 +135,13 @@ export async function decide(db: Db, v: V, id: string, raw: unknown) {
       }
       outcome = `Task “${task.title ?? c.title}” created for the change.${started}`;
     } else if (p.kind === 'mapping') {
-      const acts = await loadActions(db, v.orgId);
-      const cur = (acts[GROUP]?.glmap ?? {}) as Record<string, { account: string; by: string; at: string }>;
       const lever = String(payload.lever);
-      await saveAction(db, v, { key: 'glmap', value: { ...cur, [lever]: { account: String(payload.account ?? LEVER_ACCOUNT[lever as keyof typeof LEVER_ACCOUNT]?.account), by: name, at: new Date().toISOString() } }, summary: `${lever} savings → ${payload.account}` });
+      // The map is one saved value for the group: read it and write it back under the key's lock, so two mappings
+      // confirmed at the same moment both stay in it.
+      await changeAction(db, v.orgId, GROUP, 'glmap', async (tx) => {
+        const cur = ((await storedAction(tx, v.orgId, GROUP, 'glmap'))?.value ?? {}) as Record<string, { account: string; by: string; at: string }>;
+        await saveAction(tx, v, { key: 'glmap', value: { ...cur, [lever]: { account: String(payload.account ?? LEVER_ACCOUNT[lever as keyof typeof LEVER_ACCOUNT]?.account), by: name, at: new Date().toISOString() } }, summary: `${lever} savings → ${payload.account}` });
+      });
       outcome = `${lever} savings now map to ${payload.account}, confirmed by ${name}.`;
     } else {
       outcome = 'Marked done.';
@@ -179,15 +183,19 @@ export async function ask(db: Db, v: V, raw: unknown, fetchImpl?: typeof fetch) 
   const base = answer(copilot, q, scoped, { roomId: roomId && (!v.rooms || v.rooms.includes(roomId)) ? roomId : undefined });
   let text = base.text, phrased = false;
   if (base.topic !== 'help' && aiConfigured() && (await aiAllowance(db, v.orgId, 'ask'))) {
-    const r = await askClaude<{ text: string }>({
-      system: `You are Coversight's ${copilot} copilot for a restaurant group. Answer the question using only the facts given. Keep every number exactly as given, because your reply is discarded if it contains a number the facts don't; add no new numbers, estimates or advice beyond the facts. Plain words, at most 120 words. If the facts don't answer it, say so.`,
-      schema: { type: 'object', additionalProperties: false, required: ['text'], properties: { text: { type: 'string' } } },
+    // The built-in answer is one fact per line; each gets an id so the re-phrasing can say which line a figure comes from.
+    const records = base.text.split('\n').filter((l) => l.trim()).map((line, i) => ({ id: `f${i + 1}`, text: line }));
+    const r = await askClaude<{ text: string; used?: string[] }>({
+      system: `You are Coversight's ${copilot} copilot for a restaurant group. Answer the question using only the facts given. Each fact has its id in square brackets. Keep every number exactly as given and list the id of the fact each number comes from: every number in your reply is checked against the facts you say you used, and your reply is discarded if one is not there, because a number that is not in a fact you list counts as made up. Add no new numbers, estimates or advice beyond the facts. Plain words, at most 120 words. If the facts don't answer it, say so.`,
+      schema: { type: 'object', additionalProperties: false, required: ['text', 'used'], properties: { text: { type: 'string' }, used: { type: 'array', items: { type: 'string' }, description: 'The ids of the facts the reply draws on, exactly as written in the square brackets. Every number in the reply must be in one of these facts. Empty when the reply holds no number.' } } },
       maxTokens: 2000,
-      messages: [{ role: 'user', content: `Question: ${q}\n\nFacts:\n${base.text}` }],
+      messages: [{ role: 'user', content: `Question: ${q}\n\nFacts:\n${records.map((f) => `[${f.id}] ${f.text}`).join('\n')}` }],
     }, fetchImpl);
     const t = r.ok ? String(r.data.text ?? '').trim() : '';
-    // Keep the phrasing only if it introduced no number the facts don't contain.
-    if (t && numbersOk(t, base.text, q)) { text = t; phrased = true; }
+    // Keep the phrasing only if it introduced no number the facts don't contain (the floor) and each number is in a
+    // fact the reply cited, as the same kind of figure (the source), so one room's dollars are never said of another.
+    // A figure typed in the question is not a fact, so it does not count.
+    if (t && numbersOk(t, base.text) && sourcedOk(t, r.ok ? r.data.used : null, records).ok) { text = t; phrased = true; }
   }
   await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'agents.ask', detail: { copilot, topic: base.topic, phrased, engine: phrased ? 'ai' : 'builtin' } });
   return { copilot, topic: base.topic, text, facts: base.text, phrased, cites: base.cites };

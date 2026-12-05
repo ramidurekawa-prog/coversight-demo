@@ -4,12 +4,12 @@ import { after } from 'next/server';
 import { drainEvents } from '../../../../../server/events';
 import { getDb } from '../../../../../server/db/client';
 import { scopedInputs, undoChecked } from '../../../../../server/page/inputs';
-import { errorResponse, viewerFor } from '../../../../../server/session';
+import { errorResponse, saverFor } from '../../../../../server/session';
 
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
     const db = getDb();
-    const v = await viewerFor(req.headers, db);
+    const v = await saverFor(req.headers, db);
     const { id } = await ctx.params;
     await undoChecked(db, v, id);
     // New data: the save's outbox event is worked once the reply has gone (Mise re-reads the group), so saving stays fast.

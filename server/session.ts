@@ -9,7 +9,7 @@ import { getDb, type Db } from './db/client';
 import { memberships, sessions } from './db/schema';
 import { can as roleCan, ROLE_LABEL } from '../lib/auth/roles.js';
 import { GROUP_HEADER } from '../lib/client/backend.js';
-import { rateLimitMessage } from './http';
+import { limitSaves, rateLimitMessage } from './http';
 import { ConflictError, createSampleOrg } from './org';
 import { GATE_MESSAGE, groupGate, twoStepPending, type Gate, type SessionFacts } from './security';
 
@@ -17,12 +17,13 @@ export type Role = 'owner' | 'gm' | 'admin' | 'floor' | 'accountant' | 'regional
 export type Viewer = { userId: string; anonymous: boolean; orgId: string; role: Role; rooms: string[] | null };
 /** The one permission check (lib/auth/roles.js). An unknown role or permission is refused. */
 export const can = (role: string | null | undefined, permission: string): boolean => (roleCan as (r: unknown, p: string) => boolean)(role, permission);
-/** Owners and admins run the whole group. Nobody else does, whatever they can see. */
 /** What a role without `room.write` is told when it tries to act on a room's work (the accountant keeps the books only, D4). One sentence, wherever it is refused. */
 export const ROOM_WRITE_REFUSAL = 'Only an owner, admin, regional manager, GM or floor manager can change this.';
+/**
+ * Owners and admins run the whole group. Nobody else does, whatever they can see. Kept for the tests that read it:
+ * a service or a route writes `can(role, 'group.manage')` itself, so each check names what it asks (tests/roles.test.ts).
+ */
 export const groupWide = (role: string) => can(role, 'group.manage');
-/** Everyone who does not run the group: no group settings, no team. */
-export const roomLevel = (role: string) => !groupWide(role);
 /** Sees every location without a list of them (owner, admin, accountant). */
 export const allRooms = (role: string) => can(role, 'rooms.all');
 const SPOKEN: Record<string, string> = { owner: 'owner', admin: 'admin', gm: 'GM' };
@@ -43,6 +44,19 @@ export class AuthError extends Error {
  */
 export async function viewerFor(headers: Headers, db: Db = getDb()): Promise<Viewer> {
   return (await viewerWithSession(headers, db)).viewer;
+}
+
+/**
+ * `viewerFor` for a route that saves: the same person, then one count against
+ * the everyday-save limit (`RATE.save`, server/http.ts), before the body is
+ * read or anything is stored. Every handler that is not a GET takes its viewer
+ * from here unless it has a limit of its own; tests/save-limit.test.ts fails
+ * on one that has neither. Never for a GET.
+ */
+export async function saverFor(headers: Headers, db: Db = getDb()): Promise<Viewer> {
+  const viewer = await viewerFor(headers, db);
+  await limitSaves(db, viewer);
+  return viewer;
 }
 
 /**

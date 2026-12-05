@@ -8,6 +8,7 @@ import { and, desc, eq, inArray, notLike, or } from 'drizzle-orm';
 import { z } from 'zod';
 
 import type { Db } from './db/client';
+import { changeAction, writeAction } from './action-lock';
 import { kitchenSchemas } from './page/kitchen';
 import { throughputSchemas } from './page/throughput';
 import { meetingSchemas } from './page/meeting';
@@ -17,19 +18,21 @@ import { stampApproval, type PackageApproval } from './billing';
 import { dataChanged } from './invalidate';
 import { withdraw } from './network';
 import { rolesWith } from '../lib/auth/roles.js';
-import { AuthError, can, roomLevel, ROOM_WRITE_REFUSAL, type Viewer } from './session';
+import { AuthError, can, ROOM_WRITE_REFUSAL, type Viewer } from './session';
 import { CAUSES as TRENDS_CAUSES, NOTE_KEY_RE as TRENDS_NOTE_KEY } from '../lib/data/page/trends.js';
 import { CALLS_MAX, casebook, LEVELS } from '../lib/ai/casebook.js';
 import { FORMATS } from '../lib/ai/record.js';
 import { SIGNAL_ACTS, SIGNALS_MAX, URGENT_SOURCES } from '../lib/ai/signals.js';
-import { GM_BONUS } from '../lib/data/gm-bonus.js';
+import { BONUS_READERS, GM_BONUS } from '../lib/data/gm-bonus.js';
 import { THREAD_MAX, TALK_ROOMS } from '../lib/ai/converse.js';
 import { QUOTE_KEEP, QUOTE_LIMITS } from '../lib/data/purchasing-scan.js';
 import { LEVER_METRIC, dataEnd } from '../lib/data/readers.js';
 import { MAX_WEEKS, MIN_WEEKS } from '../lib/data/switchback.js';
 import { deriveRoom } from '../lib/data/model.js';
 import { MANUAL_MAX, validateEntry } from '../lib/data/industry/manual.js';
-import { callAbout, peopleOf } from '../lib/data/people.js';
+import { callAbout, EVENT_SAYS, groupPeople, keepHeld, keepNotes, noteAbout, queueKeep, queueMarks, queueSeen, talkCall, talkSeen, wordsAbout } from '../lib/data/people.js';
+import { parseShiftId } from '../lib/data/page/staffing.js';
+import { MEETING_LIMITS } from '../lib/data/page/meeting.js';
 import { loadDataset } from './dataset';
 import { peopleView, type Call } from './people-view';
 import { testWindows } from './db/schema';
@@ -92,8 +95,11 @@ const layoutRole = z.object({ metrics: z.array(z.string().max(20)).max(6), widge
 export const ACTION_KEYS = {
   /** Today's layout for one person, per role they view it as: which numbers and extras show. Never changes a figure. */
   'today.layout': { scope: 'person', class: 'preference', schema: z.object({ owner: layoutRole.optional(), gm: layoutRole.optional(), floor: layoutRole.optional() }) },
-  /** Today's work queue: cards done or declined (with when, and why declined), snoozed (until which day) and assigned (to which role). Written by /api/page/today. */
-  queue: { scope: 'room', class: 'work', schema: z.object({ done: flags, refused: flags, snoozed: flags.optional(), assigned: z.record(id, z.object({ to: z.union([z.enum(['gm', 'kitchen', 'bar', 'owner']), z.string().regex(/^user:[\w-]{1,80}$/)]), at: isoDate, name: z.string().max(80).optional(), from: z.string().max(80).optional(), ack: z.object({ at: isoDate, by: z.string().max(80).optional() }).optional() })).optional(), meta: z.record(id, z.object({ reason: z.enum(['not_relevant', 'handled', 'disagree', 'not_now']).optional(), worth: z.number().min(0).max(1e7).optional() })).optional() }).refine((q) => Object.keys(q.done).length + Object.keys(q.refused).length + Object.keys(q.snoozed ?? {}).length + Object.keys(q.assigned ?? {}).length <= 300, 'too many cards') },
+  /**
+   * Today's work queue: cards done or declined (with when, and why declined), snoozed (until which day) and assigned (to which role). Written by /api/page/today.
+   * `person`: the server's mark per decided card, true when the card is about one person (lib/data/people.js queueMarks); one sent by a browser is never taken (settleQueue).
+   */
+  queue: { scope: 'room', class: 'work', schema: z.object({ done: flags, refused: flags, snoozed: flags.optional(), person: z.record(id, z.boolean()).optional(), assigned: z.record(id, z.object({ to: z.union([z.enum(['gm', 'kitchen', 'bar', 'owner']), z.string().regex(/^user:[\w-]{1,80}$/)]), at: isoDate, name: z.string().max(80).optional(), from: z.string().max(80).optional(), ack: z.object({ at: isoDate, by: z.string().max(80).optional() }).optional() })).optional(), meta: z.record(id, z.object({ reason: z.enum(['not_relevant', 'handled', 'disagree', 'not_now']).optional(), worth: z.number().min(0).max(1e7).optional() })).optional() }).refine((q) => Object.keys(q.done).length + Object.keys(q.refused).length + Object.keys(q.snoozed ?? {}).length + Object.keys(q.assigned ?? {}).length <= 300, 'too many cards') },
   /** Tonight's one labour suggestion on the Service screen. */
   service: { scope: 'room', class: 'work', schema: z.enum(['ask', 'yes', 'no']) },
   /** Approvals written back, by approval id. */
@@ -124,7 +130,7 @@ export const ACTION_KEYS = {
   glmap: { scope: 'group', class: 'finance', schema: z.record(z.string().min(1).max(40), z.object({ account: z.string().trim().min(1).max(80), by: z.string().max(80), at: isoDate })) },
   /** What the room has told Sous about things it noticed: handled (checked again after two weeks) or set aside (until the numbers change). */
   sous: { scope: 'room', class: 'work', anyMember: true, schema: z.record(z.string().min(1).max(80).regex(/^[\w:.-]+$/), z.object({ at: isoDate, how: z.enum(['handled', 'dismissed']), sig: z.string().max(40), title: z.string().max(200).optional() })).refine((r) => Object.keys(r).length <= 100, 'too many') },
-  /** The room's notebook: what people told Sous to remember. Read as records in every answer. */
+  /** The room's notebook: what people told Sous to remember. Read as records in every answer. A note that names someone the room names is held back from a role without 'staff.names', and kept when such a role saves the list (settleNotes). */
   'sous.notes': { scope: 'room', class: 'room-data', anyMember: true, schema: z.array(z.object({ id: z.string().min(1).max(40).regex(/^[\w-]+$/), text: z.string().trim().min(3).max(240), at: isoDate, by: z.string().max(80).optional() })).max(50) },
   /** Suggestions this room acted on, by area, so Sous learns what gets used here. */
   'sous.learn': { scope: 'room', class: 'work', anyMember: true, schema: z.array(z.object({ topic: z.string().min(1).max(40).regex(/^[\w-]+$/), id: z.string().max(120), at: isoDate })).max(100) },
@@ -140,14 +146,16 @@ export const ACTION_KEYS = {
    * saveTalk); maxBytes is the real worst case (a full thread, two full quotes and a re-wording per room).
    */
   'sous.thread': {
-    scope: 'person', class: 'preference', writers: [] as readonly string[], maxBytes: TALK_ROOMS * (THREAD_MAX + 2 * QUOTE_KEEP * (QUOTE_LIMITS.item + QUOTE_LIMITS.unit + QUOTE_LIMITS.vendor + 60) + 4_000),
+    scope: 'person', class: 'preference', writers: [] as readonly string[], maxBytes: TALK_ROOMS * (THREAD_MAX + 2 * QUOTE_KEEP * (QUOTE_LIMITS.item + QUOTE_LIMITS.unit + QUOTE_LIMITS.vendor + 60) + 4_000 + 12 * 124),
     schema: z.record(z.string().min(1).max(60).regex(/^[\w-]+$/), z.object({
       thread: z.object({ v: z.literal(1), area: z.string().min(1).max(40) }).passthrough().refine((t) => JSON.stringify(t).length <= THREAD_MAX, 'thread too long').nullable(),
       quotes: z.array(z.object({
         vendor: z.string().max(QUOTE_LIMITS.vendor), at: isoDate,
         rows: z.array(z.object({ item: z.string().min(1).max(QUOTE_LIMITS.item), unit: z.string().max(QUOTE_LIMITS.unit), price: z.number().positive().max(QUOTE_LIMITS.price), vendor: z.string().max(QUOTE_LIMITS.vendor) })).min(1).max(QUOTE_KEEP),
       })).max(2).optional(),
-      reword: z.object({ hash: z.string().max(80), reply: z.object({ say: z.string().max(600), detail: z.string().max(2400), ask: z.string().max(400) }) }).optional(),
+      reword: z.object({ hash: z.string().max(80), reply: z.object({ say: z.string().max(600), detail: z.string().max(2400), ask: z.string().max(400), /** The ids of the records the re-wording cited (server/ai/sous.ts rewordTurn). */ used: z.array(z.string().max(120)).max(12).optional() }) }).optional(),
+      /** What the person's role was given of the room's people when this thread was written (lib/data/people.js givenOf): a role given less since does not read it back (talkHeld). */
+      given: z.enum(['people', 'schedule', 'none']).optional(),
       at: isoDate,
     })).refine((r) => Object.keys(r).length <= TALK_ROOMS, 'too many rooms'),
   },
@@ -162,18 +170,22 @@ export const ACTION_KEYS = {
    * Newest first. Counts only: no dollars, no names. Read by the ranking and the "Learning from you" record; never pooled.
    * `day` is the room's own day of the tap and `src` marks a call that came from something urgent. addSignal() keeps the
    * log under SIGNALS_BYTES, so it fits the usual size limit; a tap with no summary (shown, opened) leaves no audit row.
+   * The room's work ('room.write'): the log is saved whole and orders the room's moves for everyone, so a role that
+   * writes nothing else in a room (the accountant) does not write it, from a screen or by talking (server/ai/sous.ts).
    */
   'brain.signals': {
-    scope: 'room', class: 'work', anyMember: true,
+    scope: 'room', class: 'work',
     schema: z.array(z.object({ id: z.string().min(1).max(120), topic: z.string().min(1).max(40).regex(/^[\w-]+$/), kind: z.string().min(1).max(20).regex(/^[a-z_]+$/), act: z.enum(SIGNAL_ACTS as [string, ...string[]]), at: when, day: day.optional(), src: z.enum(URGENT_SOURCES as [string, ...string[]]).optional() })).max(SIGNALS_MAX),
   },
   /** The kind of place this room is (lib/ai/record.js FORMATS), set by a person. Changes which levers lead and what the room is compared with; never a figure. */
   'brain.format': { scope: 'room', class: 'policy', writers: POLICY_WRITERS, schema: z.object({ format: z.enum(Object.keys(FORMATS) as [string, ...string[]]), at: when }) },
   /**
    * The share of a month's verified savings the owner suggests as the GM's bonus (lib/data/gm-bonus.js). A suggestion:
-   * Coversight never pays it. Only who may set it writes it ('bonus.set'), and only who reads the books reads it back.
+   * Coversight never pays it. Only who may set it writes it ('bonus.set'). It is pay about one person, the GM, so it is
+   * read back only by a role that reads the books and is given people's pay (BONUS_READERS: owner and admin), never the
+   * accountant (founder, 2026-12-03); the share alone would give the dollars, next to the verified record.
    */
-  'brain.bonus': { scope: 'group', class: 'pricing', writers: rolesWith('bonus.set') as readonly string[], readers: rolesWith('books.view') as readonly string[], schema: z.object({ pct: z.number().min(0).max(GM_BONUS.maxPct), at: when }) },
+  'brain.bonus': { scope: 'group', class: 'pricing', writers: rolesWith('bonus.set') as readonly string[], readers: BONUS_READERS as readonly string[], schema: z.object({ pct: z.number().min(0).max(GM_BONUS.maxPct), at: when }) },
   /**
    * Alternating-day tests a person planned for this room (lib/data/switchback.js): the lever, the first day, how many
    * weeks, which weekdays the room is open (0 = Sunday) and the seed the on and off days are picked from, so the plan
@@ -200,9 +212,11 @@ export const ACTION_KEYS = {
    * Public industry figures typed in by hand (lib/data/industry/manual.js): a price index month, the minimum wage,
    * a local event. The manual path for every industry feed. Kept per group, never pooled. Each entry must pass
    * validateEntry() (known series, the right period form, a value of the right kind, a label on local events only).
+   * Written by who runs the group (owner, admin): it is one list for every room, and no screen offers a form yet.
    */
   'industry.entries': {
-    scope: 'group', class: 'policy', writers: POLICY_WRITERS,
+    // A group key: saveAction lets only who runs the group ('group.manage') write any group setting, so the list says that.
+    scope: 'group', class: 'policy', writers: rolesWith('group.manage') as readonly string[],
     schema: z.array(z.object({
       id: z.string().regex(/^[\w-]{1,40}$/), series: z.string().max(80), period: z.string().max(10), value: z.number().nullable(),
       label: z.string().max(60).optional(), asOf: day, at: isoDate,
@@ -330,7 +344,7 @@ const writersFor = (key: string): readonly string[] | null => {
   const spec = ACTION_KEYS[key as ActionKey] as { writers?: readonly string[] } | undefined;
   return spec?.writers ?? null;
 };
-const WRITER_SAYS: Record<string, string> = { 'sous.thread': 'A conversation is saved by Sous as you talk.', 'network.share': 'Only an owner can choose whether to share.', 'industry.entries': 'Only an owner, admin, regional manager or GM can enter industry figures.', fences: 'Only an owner, admin, regional manager or GM can change limits and alerts.', autonomy: 'Only an owner, admin, regional manager or GM can change what an agent may do.', pricing: 'Only an owner can change pricing.', 'brain.format': 'Only an owner, admin, regional manager or GM can say what kind of place this is.', 'brain.bonus': 'Only an owner can set the suggested bonus.', 'brain.switchback': 'Only an owner, admin, regional manager or GM can plan a test.' };
+const WRITER_SAYS: Record<string, string> = { 'sous.thread': 'A conversation is saved by Sous as you talk.', 'network.share': 'Only an owner can choose whether to share.', 'industry.entries': 'Only an owner or admin can enter industry figures.', fences: 'Only an owner, admin, regional manager or GM can change limits and alerts.', autonomy: 'Only an owner, admin, regional manager or GM can change what an agent may do.', pricing: 'Only an owner can change pricing.', 'brain.format': 'Only an owner, admin, regional manager or GM can say what kind of place this is.', 'brain.bonus': 'Only an owner can set the suggested bonus.', 'brain.switchback': 'Only an owner, admin, regional manager or GM can plan a test.' };
 
 /** Keys anyone allowed may write but only some roles are sent back (the suggested bonus: a pay setting, for those who read the books). */
 const readersFor = (key: string): readonly string[] | null => {
@@ -346,6 +360,8 @@ const rolesFor = (key: string): readonly string[] | null => {
 
 export type ActionKey = keyof typeof ACTION_KEYS;
 const MAX_BYTES = 20_000;
+/** The notebook's limit, as its schema has it. */
+const NOTES_MAX = 50;
 export const GROUP = '';
 /** The client's bucket for the viewer's own person-scoped keys. */
 export const ME = '@me';
@@ -377,21 +393,281 @@ export async function loadActions(db: Db, orgId: string, roomScope: string[] | n
   // sample when it was). Only a call with no mark needs the room's names, which is a dataset load and no more.
   if (role && !can(role, 'staff.names')) {
     const logged = Object.entries(out).filter(([roomId, kv]) => roomId !== ME && roomId !== GROUP && Array.isArray(kv['sous.calls']) && (kv['sous.calls'] as unknown[]).length);
-    const names = logged.some(([, kv]) => unmarked(kv['sous.calls'] as Call[])) ? await roomPeople(db, orgId) : () => null;
-    for (const [roomId, kv] of logged) kv['sous.calls'] = (kv['sous.calls'] as Call[]).filter((c) => !callAbout(c, names(roomId)));
+    // The room's notebook is people's own words ("Iris never works Sundays"): a note that names someone the room
+    // names is held back too. Notes carry no mark, so a room with notes needs its names (the dataset, never a derive).
+    const noted = Object.entries(out).filter(([roomId, kv]) => roomId !== ME && roomId !== GROUP && Array.isArray(kv['sous.notes']) && (kv['sous.notes'] as unknown[]).length);
+    const names = noted.length || logged.some(([, kv]) => unmarked(kv['sous.calls'] as Call[])) ? await roomPeople(db, orgId) : () => null;
+    for (const [roomId, kv] of logged) kv['sous.calls'] = seenValue('sous.calls', kv['sous.calls'], names(roomId));
+    for (const [roomId, kv] of noted) kv['sous.notes'] = seenValue('sous.notes', kv['sous.notes'], names(roomId));
+    // The person's own conversations: one written when their role was given more of the room's people than it is
+    // now is not read back (lib/data/people.js talkHeld). Only one saved before conversations carried `given` needs names.
+    // Every other key that carries people (HELD_KEYS): shaped the same way, with the names read once.
+    const rest = Object.entries(out).filter(([roomId]) => roomId !== ME && roomId !== GROUP).flatMap(([roomId, kv]) => Object.keys(kv).filter((k) => k in HELD_KEYS).map((k) => ({ roomId, kv, k })));
+    if (rest.length) {
+      const who = rest.some(({ kv, k }) => wantsNames(k, kv[k], role)) ? await roomPeople(db, orgId) : () => null;
+      for (const { roomId, kv, k } of rest) kv[k] = HELD_KEYS[k]!(kv[k], readerFor(role, who(roomId))).seen;
+    }
+    const talks = out[ME]?.['sous.thread'] as Record<string, TalkEntry> | undefined;
+    if (talks && typeof talks === 'object') {
+      const who = Object.values(talks).some((e) => e && (e.thread || e.reword) && !e.given) ? await roomPeople(db, orgId) : names;
+      out[ME]!['sous.thread'] = Object.fromEntries(Object.entries(talks).map(([roomId, e]) => [roomId, talkSeen(e, role, who(roomId))]));
+    }
   }
   return out;
 }
 
-const unmarked = (log: Call[]) => log.some((c) => typeof c?.person !== 'boolean');
-/** Who each room names, from the dataset as stored. No figure is worked out: this never derives a room. A room the dataset does not hold answers null. */
+type TalkEntry = { thread?: unknown; reword?: unknown; given?: string; [k: string]: unknown };
+type Note = { id: string; text: string; at: string; by?: string };
+/**
+ * A room's call log or notebook as a role that is not given people reads it: without the calls and notes about one
+ * person (lib/data/people.js callAbout, noteAbout). The one filter, for a read (loadActions) and for the reply to a
+ * save (saveAction), so a save never hands back what a read holds back. Any other key's value is given as it is.
+ */
+function seenValue(key: string, value: unknown, people: string[] | null): unknown {
+  if (!Array.isArray(value)) return value;
+  if (key === 'sous.calls') return (value as Call[]).filter((c) => !callAbout(c, people));
+  if (key === 'sous.notes') return (value as Note[]).filter((n) => !noteAbout(n, people));
+  return value;
+}
+/** The names a read of this value needs: a notebook always (notes carry no mark), a call log only for a call with no mark. */
+const needsNames = (key: string, value: unknown) => Array.isArray(value) && value.length > 0 && (key === 'sous.notes' || (key === 'sous.calls' && unmarked(value as Call[])));
+/** Does reading this log need the room's names? Only for a call with no mark that its words decide; a conversation's is held back without them. */
+const unmarked = (log: Call[]) => log.some((c) => typeof c?.person !== 'boolean' && !talkCall(c));
+/**
+ * Who the group names, from the dataset as stored: everyone on any room's team or schedule, including rooms the
+ * viewer cannot open (a full read, for the names only). A note or a call written in one room can name someone on
+ * another room's team ("Cruz covers Oakland on Fridays"), so the words are read against the whole group whichever
+ * room is asked about. No figure is worked out: this never derives a room.
+ */
 async function roomPeople(db: Db, orgId: string) {
   const full = await loadDataset(db, orgId);
-  const by = new Map<string, string[] | null>();
-  return (roomId: string): string[] | null => {
-    if (!by.has(roomId)) by.set(roomId, full?.ds.rooms[roomId] ? (peopleOf(full.ds.rooms[roomId]) as string[]) : null);
-    return by.get(roomId) ?? null;
+  const everyone = groupPeople(full?.ds) as string[] | null;
+  // A room the dataset does not hold answers null: nothing can be told about what was written there, so it is held back.
+  return (roomId: string): string[] | null => (full?.ds.rooms[roomId] ? everyone : null);
+}
+
+/* ------------------------------------------------------------------ every other saved key, per reader
+ * Founder, 2026-12-03: nobody below GM, and no accountant, gets any person's sales, voids, comps or pay; an
+ * accountant gets no names. The notebook and the call log are shaped above. These are the other saved keys that
+ * carry people: words typed by hand (a week's review note, why a week was unusual, an event's name), titles a
+ * screen writes from a one-person move (Labor's "planned" marks), and ids that carry a person (an approval for a
+ * private word, a staffing change's id with the name from the schedule). One table (HELD_KEYS) says, per key,
+ * what a role without 'staff.names' is given; it is used for a read (loadActions), for the reply to a save, and
+ * by the pages that read a key themselves (seenSaved). Words are read against everyone the group names, in any
+ * capitals, and held back when the names cannot be read (lib/data/people.js wordsAbout).
+ * Each key is saved whole, so the same table says what stays when such a role saves it (`settle`): an entry that
+ * was held back from the role, or shown to it without its words, stands as stored, whatever was sent.
+ * Names on the schedule stay for a role that runs it ('schedule.names': the floor manager); the accountant gets
+ * no staffing change's id that carries one, and none of the staffing calls a browser logged (`staffing.seen`).
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Any = any;
+type Reader = { says: (value: unknown) => boolean; schedule: boolean; shiftNamed: (approvalId: unknown) => boolean };
+type Shaped = { seen: unknown; settle: (sent: Any) => Any };
+export { EVENT_SAYS };
+/** How a line trial whose title names someone is said. */
+export const TRIAL_SAYS = 'A line trial';
+
+/** A record keyed by id. `strip` answers the entry itself (kept), another entry (shown instead) or undefined (not shown). */
+function heldRecord(value: unknown, strip: (entry: Any, id: string) => unknown): Shaped {
+  const held: Record<string, unknown> = {};
+  const seen: Record<string, unknown> = {};
+  for (const [id, e] of Object.entries((value && typeof value === 'object' ? value : {}) as Record<string, unknown>)) {
+    const x = strip(e, id);
+    if (x !== e) held[id] = e;
+    if (x !== undefined) seen[id] = x;
+  }
+  return { seen, settle: (sent) => ({ ...(sent ?? {}), ...held }) };
+}
+/** A list of entries with ids, the same way: a held entry goes back where the person sent it, or at the end, under the list's limit. */
+function heldList(value: unknown, strip: (entry: Any) => unknown, max: number): { seen: Any[]; settle: (sent: Any[]) => Any[] } {
+  const held = new Map<string, Any>();
+  const seen: Any[] = [];
+  for (const e of (Array.isArray(value) ? value : []) as Any[]) {
+    const x = strip(e);
+    if (x !== e) held.set(e.id, e);
+    if (x !== undefined) seen.push(x);
+  }
+  return {
+    seen,
+    settle: (sent) => {
+      const mine = (Array.isArray(sent) ? sent : []) as Any[];
+      const rest = [...held.values()].filter((h) => !mine.some((x) => x?.id === h.id));
+      // The held entries are counted first, so what was sent can never push one out.
+      let room = Math.max(0, max - held.size);
+      return [...mine.flatMap((x) => (held.has(x?.id) ? [held.get(x.id)] : room-- > 0 ? [x] : [])), ...rest];
+    },
   };
+}
+const without = (e: Any, field: string) => { const { [field]: _gone, ...rest } = e; void _gone; return rest; };
+const STAFF_APPROVAL = /^staff:(?!\d{4}-\d{2}-\d{2}:(lunch|dinner)$)/;
+
+const HELD_KEYS: Record<string, (value: Any, r: Reader) => Shaped> = {
+  /** Labor's marks carry the move's title ("Move 4 hours off …’s week"): a mark whose title names someone is not shown. */
+  'labour.moves': (v, r) => heldRecord(v, (e) => (e?.t && r.says([e.t]) ? undefined : e)),
+  /** An approval for a person (`staff:<person>:…`) is not shown; nor, to a role without schedule names, a staffing change whose id carries one. */
+  approvals: (v, r) => heldRecord(v, (e, id) => (STAFF_APPROVAL.test(id) || (!r.schedule && r.shiftNamed(id)) ? undefined : e)),
+  /** The staffing calls a browser logged are sentences with the name from the schedule: nothing for a role without schedule names. */
+  'staffing.seen': (v, r) => (r.schedule ? { seen: v, settle: (sent) => sent } : heldRecord(v, () => undefined)),
+  'service.night': (v, r) => {
+    if (r.schedule || !v || typeof v !== 'object') return { seen: v, settle: (sent) => sent };
+    const strip = (e: Any) => (e?.approvalId && r.shiftNamed(e.approvalId) ? without(e, 'approvalId') : e);
+    const seen = strip(Array.isArray(v.past) ? { ...v, past: v.past.map(strip) } : v);
+    // Only a role that runs the schedule answers the night's call, so nothing is merged: what is stored stands.
+    return { seen, settle: () => v };
+  },
+  'week.review': (v, r) => heldRecord(v, (e) => (e?.note && r.says([e.note]) ? without(e, 'note') : e)),
+  'trends.notes': (v, r) => heldRecord(v, (e) => (e?.text && r.says([e.text]) ? { ...e, text: '' } : e)),
+  sous: (v, r) => heldRecord(v, (e) => (e?.title && r.says([e.title]) ? without(e, 'title') : e)),
+  'staffing.adjust': (v, r) => {
+    const l = heldList(v?.list, (e) => (e?.note && r.says([e.note]) ? without(e, 'note') : e), 60);
+    return { seen: v && typeof v === 'object' ? { ...v, list: l.seen } : v, settle: (sent) => ({ ...sent, list: l.settle(sent?.list) }) };
+  },
+  'brain.switchback': (v, r) => heldList(v, (e) => (e?.title && r.says([e.title]) ? without(e, 'title') : e), 6),
+  /**
+   * Today's decisions: an entry under a card about one person (by the server's mark, or with no mark yet) is not shown, nor any mark.
+   * A save keeps every such entry as stored (queueKeep). No words are read, so no names are loaded and no model is run.
+   */
+  queue: (v) => ({ seen: queueSeen(v), settle: (sent) => queueKeep(v, sent) }),
+  'kitchen.trials': (v, r) => heldList(v, (e) => (r.says([e?.title, e?.station]) ? { ...e, title: r.says([e.title]) ? TRIAL_SAYS : e.title, station: e.station && r.says([e.station]) ? null : e.station } : e), 30),
+  ideas: (v, r) => heldList(v, (e) => (r.says([e?.title, e?.why]) ? undefined : e), 50),
+  /**
+   * The weekly meeting's usual attendees are typed names ("GM", "Cruz C."): one the group names is not shown. A save by
+   * such a role keeps them, first, under the list's limit, whatever list was sent (and when none was).
+   */
+  'meeting.schedule': (v, r) => {
+    const all = (Array.isArray(v?.attendees) ? v.attendees : []) as string[];
+    const held = all.filter((a) => r.says([a]));
+    if (!held.length) return { seen: v, settle: (sent) => sent };
+    return {
+      seen: { ...v, attendees: all.filter((a) => !held.includes(a)) },
+      settle: (sent) => (sent && typeof sent === 'object' ? { ...sent, attendees: [...held, ...((Array.isArray(sent.attendees) ? sent.attendees : []) as string[]).filter((a) => !held.includes(a))].slice(0, MEETING_LIMITS.attendees) } : sent),
+    };
+  },
+  /** The meeting record kept as a plain log, before meetings were sessions. A clear (null) by such a role is refused while a line is held: saveAction, keepLegacy. */
+  meeting: (v, r) => {
+    if (!v || !Array.isArray(v.log)) return { seen: v, settle: (sent) => sent };
+    const held = (v.log as string[]).filter((line) => r.says([line]));
+    return { seen: { ...v, log: (v.log as string[]).filter((line) => !held.includes(line)) }, settle: (sent) => (sent && Array.isArray(sent.log) ? { ...sent, log: [...held, ...(sent.log as string[]).filter((line) => !held.includes(line)).slice(0, Math.max(0, 20 - held.length))] } : sent) };
+  },
+  /** An event keeps its day and its lift (the forecast is worked out on the stored signals, the same for everyone); a name that names someone reads "An event". */
+  'forecast.signals': (v, r) => {
+    const events = (Array.isArray(v?.events) ? v.events : []) as Any[];
+    const held = events.filter((e) => r.says([e?.name]));
+    if (!held.length) return { seen: v, settle: (sent) => sent };
+    return {
+      seen: { ...v, events: events.map((e) => (held.includes(e) ? { ...e, name: EVENT_SAYS } : e)) },
+      settle: (sent) => {
+        const mine = [...((Array.isArray(sent?.events) ? sent.events : []) as Any[])];
+        const lost: Any[] = [];
+        // A held event sent back under its plain name gets its own name again, on its own day.
+        const back = (h: Any, i: number) => { if (i >= 0) mine[i] = { ...mine[i], name: h.name }; return i >= 0; };
+        const rest = held.filter((h) => !back(h, mine.findIndex((e) => e?.date === h.date && e?.name === EVENT_SAYS)));
+        // The plain name on another day is that event moved only when nothing else it could be: one held event not
+        // yet matched, one plain name left, and that one is not an event stored under those very words. Otherwise
+        // the held events stay as stored, and a plain name that stands for one of them is never stored beside it.
+        const own = (e: Any) => events.some((x) => !held.includes(x) && x?.date === e?.date && x?.name === e?.name);
+        const loose = mine.map((e, i) => (e?.name === EVENT_SAYS && !own(e) ? i : -1)).filter((i) => i >= 0);
+        if (rest.length === 1 && loose.length === 1) back(rest[0], loose[0]!);
+        else if (rest.length) { lost.push(...rest); for (const i of loose.reverse()) mine.splice(i, 1); }
+        return { ...sent, events: [...lost, ...mine.slice(0, Math.max(0, 100 - lost.length))] };
+      },
+    };
+  },
+};
+
+/**
+ * Every saved key, and how a role that is not given people ('staff.names') reads it. One line per key, so a new
+ * key cannot be added without saying which it is (the type and tests/action-classes.test.ts both fail):
+ *  - 'held': in HELD_KEYS above; shaped on a read, in a save's reply, and kept on a save;
+ *  - 'own':  held back by a rule of its own, named in the line;
+ *  - 'open': handed over as stored, with why nothing in it is about one person.
+ */
+export const KEY_PEOPLE: Record<ActionKey, readonly ['held' | 'own' | 'open', string]> = {
+  'today.layout': ['open', 'The person’s own choice of which numbers and extras Today shows: ids of figures, no words.'],
+  queue: ['held', 'A decision on a card about one person (done, declined with its dollar worth, handed to someone) is not shown: the card is not built for a role without staff.names, and the server marks each decided card where it is saved. An entry with no mark yet is not shown either. All of them are kept on a save, and a stand-in under a held id is never stored.'],
+  service: ['open', 'One of three fixed answers.'],
+  approvals: ['held', 'An approval for a person (staff:<person>:…) is not shown; a staffing change whose id carries a name is not shown to a role without schedule names.'],
+  meeting: ['held', 'Lines of an old meeting log typed by hand: a line that names someone is not shown, and is kept when the log is saved or cleared.'],
+  findings: ['open', 'Finding ids with the date each may come back: no name, no dollars.'],
+  fences: ['open', 'Limits and alert switches: numbers and yes/no.'],
+  plan: ['open', 'Manager hours this week: one number.'],
+  billing: ['open', 'The period package: a status, totals and the dispute note typed on the Accountant page by those who keep the books. A group key, read only by roles with books.view; its note is not read against names (founder question, release record).'],
+  'accountant.calendar': ['open', 'One of four fixed calendars.'],
+  glmap: ['open', 'Account names from the chart of accounts and the signed-in person who confirmed each. A group key, read only by roles with books.view; not read against names (founder question, release record).'],
+  sous: ['held', 'A notice’s title is written from the room: one that names someone is shown without its title, and kept on a save.'],
+  'sous.notes': ['own', 'The notebook: a note that names someone is held back on a read and in a reply, and kept on a save (seenValue, settleNotes).'],
+  'sous.learn': ['open', 'Call ids with their area and a time: ids only, never a title. The feed line a save writes is shaped where it is read (server/activity.ts).'],
+  'sous.me': ['open', 'The person’s own counts of what they ask about, by area.'],
+  'sous.thread': ['own', 'The person’s own conversation: held back when their role has since been given less of the room’s people (talkSeen).'],
+  'sous.seen': ['open', 'The person’s own marks of what each page’s agent last told them: hashes by room and page.'],
+  'sous.calls': ['own', 'The call log: a call about one person is held back by its mark on a read and in a reply, and kept on a save (seenValue, settleCalls).'],
+  'brain.signals': ['open', 'Taps on calls: ids, areas, acts and times; counts only, no title and no dollars.'],
+  'brain.format': ['open', 'One of the fixed kinds of place.'],
+  'brain.bonus': ['own', 'The GM’s suggested bonus share is pay about one person: read back only by BONUS_READERS (owner, admin), never a floor manager or the accountant.'],
+  'brain.switchback': ['held', 'A planned test’s title is typed by hand: one that names someone is shown without it; only policy writers save the list.'],
+  ideas: ['held', 'An idea’s title and reason are typed by hand: one that names someone is not shown, and is kept on a save.'],
+  autonomy: ['open', 'A level from 0 to 4 per lever.'],
+  'network.share': ['open', 'The owner’s yes or no to sharing, and when.'],
+  'industry.entries': ['open', 'Public industry figures by series and month; a label is allowed on a local event only and is typed by an owner or admin. A group key; the label is not read against names (founder question, release record).'],
+  pricing: ['open', 'Two prices for the invoice; read only by roles with books.view.'],
+  'service.night': ['held', 'Tonight’s staffing answer carries the staffing change’s id: shown without an id that carries a name to a role without schedule names, who never saves it.'],
+  'forecast.signals': ['held', 'An event’s name is typed by hand: one that names someone reads "An event" with its day and lift, and gets its name back on a save.'],
+  'receiving.credits': ['open', 'Invoice ids with a state and cents: suppliers, not people.'],
+  'forecast.live': ['open', 'The host’s counts by service and time: numbers.'],
+  'forecast.decisions': ['open', 'Costs per hour for the whole room and the pilot ledger: numbers by day and service.'],
+  'staffing.adjust': ['held', 'A change to the guests expected carries a note typed by hand: one that names someone is shown without its note, and kept on a save.'],
+  'staffing.seen': ['held', 'The staffing calls a browser logged are sentences with the name from the schedule: all of them for a role with schedule names, none for the accountant.'],
+  'meeting.schedule': ['held', 'The usual attendees are typed names: one the group names is not shown, and is kept, first, on a save.'],
+  'labour.entries': ['open', 'A day’s labor cost and hours for the whole room: numbers.'],
+  'labour.view': ['open', 'The person’s own choice of view.'],
+  'labour.moves': ['held', 'A mark carries the move’s title ("Move 4 hours off …’s week"): one that names someone is not shown, and is kept on a save.'],
+  'labour.crew': ['open', 'Cooks on the line by weekday and hour: counts, nobody named.'],
+  'trends.notes': ['held', 'Why a week was unusual, typed by hand: a note that names someone is shown with its cause and no text, and kept on a save.'],
+  'service.manual': ['open', 'Tonight’s covers and servers on, counted by hand: numbers.'],
+  'week.review': ['held', 'A week’s review note is typed by hand: one that names someone is shown without the note, and kept on a save.'],
+  'kitchen.trials': ['held', 'A line trial’s title and station are typed by hand: one that names someone reads "A line trial", and the stored trial stands on a save.'],
+  'throughput.floor': ['open', 'Tables and seats: table labels and counts.'],
+  'throughput.waits': ['open', 'Parties who waited or left, by night and hour: counts.'],
+  'staff.notes': ['own', 'A manager’s notes on a person: neither read nor written by a role without staff.names (the key’s `roles`).'],
+  'portfolio.handled': ['open', 'Attention items acknowledged or snoozed: ids made of a room, a kind and a key, with dates.'],
+  'daily.dayparts': ['open', 'The room’s day parts: a short label ("Brunch") and whole hours.'],
+  'menu.lab': ['open', 'One number: the least share of orders a price move may keep.'],
+  'menu.deals': ['open', 'Specials: dish names from the menu, thresholds and weekly counts.'],
+  'menu.rollout': ['open', 'Price change ids (dish and price) with the time each step was ticked.'],
+};
+/** The keys in HELD_KEYS, for the test that holds KEY_PEOPLE to it. */
+export const HELD_KEY_NAMES: readonly string[] = Object.keys(HELD_KEYS);
+
+const nameSlug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+/** The reader for a role that is not given people. `people`: everyone the group names, or null when that cannot be read (everything typed is then held back). */
+function readerFor(role: string, people: string[] | null): Reader {
+  const slugs = people ? [...new Set(people.flatMap((n) => [nameSlug(n), nameSlug(n.trim().split(/\s+/)[0] ?? '')]).filter(Boolean))] : null;
+  return {
+    says: (value) => wordsAbout(value, people),
+    schedule: can(role, 'schedule.names'),
+    // A staffing change's id is `shift:<date>:<meal>:<kind>:<job>[-<who>]-<hhmm>:<to>` (lib/data/page/staffing.js shiftKeyOf).
+    shiftNamed: (approvalId) => { const id = parseShiftId(approvalId) as { shift: string } | null; return !!id && (!slugs || slugs.some((n) => `-${id.shift}-`.includes(`-${n}-`) && !id.shift.startsWith(`${n}-`))); },
+  };
+}
+/** Does shaping this value need the group's names? Only when it holds words to read, or (without schedule names) a staffing change's id. Asked by a dry run of the key's own rule. */
+function wantsNames(key: string, value: unknown, role: string): boolean {
+  if (!(key in HELD_KEYS) || value == null) return false;
+  let asked = false;
+  const text = (x: unknown): boolean => (typeof x === 'string' ? !!x.trim() : Array.isArray(x) ? x.some(text) : !!x && typeof x === 'object' && Object.values(x).some(text));
+  HELD_KEYS[key]!(value, { says: (x) => { asked ||= text(x); return false; }, schedule: can(role, 'schedule.names'), shiftNamed: (id) => { asked ||= !!parseShiftId(id); return false; } });
+  return asked;
+}
+
+/**
+ * One saved room key as a role is given it, for the pages that read a key themselves instead of through loadActions
+ * (This Week's reviews, pre-shift staffing's changes). A role that is given people, and a key that is not in the
+ * table, get the value as stored.
+ */
+export async function seenSaved(db: Db, orgId: string, role: string | null | undefined, roomId: string, key: string, value: unknown): Promise<unknown> {
+  if (!role || can(role, 'staff.names') || !(key in HELD_KEYS)) return value;
+  const people = wantsNames(key, value, role) ? (await roomPeople(db, orgId))(roomId) : null;
+  return HELD_KEYS[key]!(value, readerFor(role, people)).seen;
 }
 
 /**
@@ -402,9 +678,10 @@ async function roomPeople(db: Db, orgId: string) {
  *    logged, so it is marked now, with any call still unmarked (server/people-view.ts mark, which runs the model).
  *    A save that adds and rewords nothing reads no data.
  *  - A role that is given the log without its one-person calls cannot overwrite the full log with that copy:
- *    the calls held back from it stay, whatever was sent. What the person sent is added around them (an entry
- *    under a held-back id is dropped), newest first, to the log's limit. Its new calls are stored as sent, with
- *    no mark, and the nightly job marks them. No model run here either.
+ *    the calls held back from it stay, all of them and first, whatever was sent. What the person sent goes in
+ *    the room left under the log's limit (an entry under a held-back id is dropped; its newest stay), and the
+ *    whole is put newest first. Its new calls are stored as sent, with no mark and never dated ahead of now, and
+ *    the nightly job marks them. No model run here either.
  */
 async function settleCalls(db: Db, v: Pick<Viewer, 'orgId' | 'role'>, roomId: string, sent: Call[]): Promise<Call[]> {
   const [row] = await db.select({ value: actions.value }).from(actions)
@@ -419,26 +696,152 @@ async function settleCalls(db: Db, v: Pick<Viewer, 'orgId' | 'role'>, roomId: st
     const only = new Set([...fresh, ...mine.filter((c) => typeof c.person !== 'boolean')].map((c) => c.id));
     return (await peopleView(db, v.orgId, '')).mark(roomId, mine, saved, { only });
   }
-  // A role that may not see people cannot reword a call it was given: the stored words and mark stand, so a mark never outlives its text.
-  for (let i = 0; i < mine.length; i++) { const was = had.get(mine[i].id); if (was && (was.title !== mine[i].title || was.value !== mine[i].value)) mine[i] = was; }
+  // A role that may not see people cannot change a call it was given: the stored call stands, words, date and mark,
+  // so a mark never outlives its text. A call it adds cannot be dated ahead of now.
+  for (let i = 0; i < mine.length; i++) { const was = had.get(mine[i].id); mine[i] = was ?? notAhead(mine[i]); }
   const names = unmarked(log) ? (await roomPeople(db, v.orgId))(roomId) : null;
   const hidden = log.filter((c) => callAbout(c, names));
   if (!hidden.length) return mine;
-  const held = new Set(hidden.map((c) => c.id));
-  // Stable: calls logged in the same moment keep the order they were sent in, ahead of the ones kept for them.
-  return [...mine.filter((c) => !held.has(c.id)), ...hidden].map((c, i) => ({ c, i })).sort((a, b) => Date.parse(b.c.at) - Date.parse(a.c.at) || a.i - b.i).map((x) => x.c).slice(0, CALLS_MAX);
+  // The held-back calls first, all of them; what was sent is trimmed to the room left (lib/data/people.js keepHeld).
+  return keepHeld(mine, hidden, CALLS_MAX) as Call[];
 }
 
+/**
+ * Today's decisions as they will be stored, and the stored value they are settled against.
+ *  - The `person` marks are the server's: one sent with the value is dropped. A decided card keeps the mark the
+ *    stored value has for it, or takes the one the Today page just worked out with the room in hand (`marks`,
+ *    from server/page/today.ts only; never read from a request's body). A card with neither stays unmarked, which
+ *    a read holds back from a role that is not given people until the Today page marks it.
+ *    From a role that is not given people, an "about nobody" never replaces a stored "about one person".
+ *  - The stored value is read with those marks too (`cur`), so what saveAction then keeps for such a role
+ *    (HELD_KEYS.queue, queueKeep) is exactly what that role was not shown. No model run here.
+ */
+async function settleQueue(db: Db, v: Pick<Viewer, 'orgId' | 'role'>, roomId: string, sent: unknown, given?: Record<string, boolean>) {
+  const [row] = await db.select({ value: actions.value }).from(actions)
+    .where(and(eq(actions.orgId, v.orgId), eq(actions.roomId, roomId), eq(actions.key, 'queue'))).orderBy(desc(actions.at), desc(actions.id)).limit(1);
+  // A stored "about one person" stands against an "about nobody" worked out for a role that is not given people:
+  // that role's read of the room cannot tell, and taking it would hand the held entry over to be replaced.
+  const was = (row?.value as { person?: Record<string, boolean> } | null | undefined)?.person ?? {};
+  const marks = given && !can(v.role, 'staff.names') ? Object.fromEntries(Object.entries(given).filter(([id, m]) => m || was[id] !== true)) : given;
+  const cur = row?.value != null ? queueMarks(row.value, row.value, marks ?? null) : null;
+  return { cur, data: queueMarks(sent, cur, marks ?? null) };
+}
+
+/** An entry a role that is not given people sent, never dated after now: a date ahead would keep it first in the list for good. */
+const notAhead = <T extends { at: string }>(x: T, now = Date.now()): T => (Date.parse(x.at) > now ? { ...x, at: new Date(now).toISOString() } : x);
+/** What a role that is not given people is told when the notes held back from it leave no room for a new one. */
+export const NOTES_FULL = 'The notebook is full, so this was not saved. Ask a manager to clear some notes first.';
+
+/**
+ * The notebook as it will be stored when a role that is not given people saves it: the notes held back from
+ * that role (loadActions) stay in it, all of them, whatever list was sent; what was sent is trimmed to the room
+ * left (lib/data/people.js keepNotes). When the held-back notes alone fill the notebook, a new note is refused in
+ * plain words. No model run.
+ */
+async function settleNotes(db: Db, v: Pick<Viewer, 'orgId' | 'role'>, roomId: string, sent: Note[]): Promise<Note[]> {
+  if (can(v.role, 'staff.names')) return sent;
+  const [row] = await db.select({ value: actions.value }).from(actions)
+    .where(and(eq(actions.orgId, v.orgId), eq(actions.roomId, roomId), eq(actions.key, 'sous.notes'))).orderBy(desc(actions.at), desc(actions.id)).limit(1);
+  const stored = (Array.isArray(row?.value) ? row!.value : []) as Note[];
+  if (!stored.length) return sent.map((n) => notAhead(n));
+  const people = (await roomPeople(db, v.orgId))(roomId);
+  // A note already stored keeps its date; a new one cannot be dated ahead of now.
+  const had = new Map(stored.map((n) => [n.id, n]));
+  const mine = sent.map((n) => (had.has(n.id) ? { ...n, at: had.get(n.id)!.at } : notAhead(n)));
+  const kept = keepNotes(mine, stored, people, NOTES_MAX) as Note[];
+  // The held-back notes fill the notebook: a note this person just wrote has nowhere to go, and saying it was saved would be untrue.
+  if (mine.some((n) => !had.has(n.id) && !kept.some((k) => k.id === n.id)) && stored.filter((n) => noteAbout(n, people)).length >= NOTES_MAX) throw new InputError(NOTES_FULL);
+  return kept;
+}
+
+/** Said to a role that is not given people when it clears the old meeting log while a line in it is held back from them. */
+export const LOG_HELD = 'This log has lines from a manager that your role is not shown, so it was not cleared. Ask a manager to clear it.';
+
+/**
+ * The old meeting log (`meeting`) when a role that is not given people clears it. The page's history is every row
+ * back to the last clear (server/page/meeting.ts legacyHistory), so a clear wipes them all. When any of them holds a
+ * line that was held back from this role, the clear is refused in plain words and nothing is stored (as a day's note
+ * is, NOTE_HELD): the history reads the same afterwards for everyone. With nothing held anywhere, the clear is a clear.
+ */
+async function keepLegacy(db: Db, v: Pick<Viewer, 'orgId' | 'role'>, roomId: string): Promise<void> {
+  const rows = await db.select({ value: actions.value }).from(actions)
+    .where(and(eq(actions.orgId, v.orgId), eq(actions.roomId, roomId), eq(actions.key, 'meeting'))).orderBy(desc(actions.at), desc(actions.id)).limit(60);
+  const lines: string[] = [];
+  for (const r of rows) { if (r.value === null) break; const x = r.value as { log?: unknown }; if (Array.isArray(x?.log)) lines.push(...(x.log as string[])); }
+  if (!lines.length) return;
+  const says = readerFor(v.role, (await roomPeople(db, v.orgId))(roomId)).says;
+  if (lines.some((line) => says([line]))) throw new InputError(LOG_HELD);
+}
+
+/** The saved keys whose summary carries a call's title ("Sous: chose …", "Sous: approved: …", "Sous: set aside: …"). */
+export const TITLED_KEYS: readonly string[] = ['sous.learn', 'brain.signals', 'sous'];
+/** Which call a saved decision's line is about, and whether that call is about one person: the server's answer, kept with the line. */
+export type About = { call: string; person: boolean };
+
+/** The taps that answer a call (lib/ai/signals.js); 'shown' and 'opened' say only that it was on screen. */
+const ANSWER_ACTS: readonly string[] = ['approved', 'edited', 'aside', 'acted'];
+
+/**
+ * Which call is a decision's summary about? Decided where the line is written, by the call's id, never by its
+ * title (a conversation's call keeps one id, `talk:<area>:<choice>`, while its title changes with whose pattern
+ * it is). The ids are the answers this save adds to what was stored: a move acted on, a notice answered, and in
+ * the tap log only a tap that is an answer (approved, edited, set aside). A browser saves the tap log whole, so
+ * one save can carry an answer together with 'shown' taps of other calls: those are never what the line is about.
+ * The room's call log says whether an answered call is about one person (callAbout):
+ *  - any answered call in the log that is about one person: the line is tied to it, `person: true`;
+ *  - every answered call is in the log and none is about one person: `person: false`;
+ *  - otherwise (an answer to a call the log does not hold yet, or no answer at all) nothing is said, and the feed
+ *    holds the line's words back from a role that is not given people (server/activity.ts).
+ * Two small reads, no model run.
+ */
+async function aboutCall(db: Db, orgId: string, roomId: string, key: string, next: unknown): Promise<Partial<About>> {
+  const latest = async (k: string) => (await db.select({ value: actions.value }).from(actions)
+    .where(and(eq(actions.orgId, orgId), eq(actions.roomId, roomId), eq(actions.key, k))).orderBy(desc(actions.at), desc(actions.id)).limit(1))[0]?.value;
+  const prev = await latest(key);
+  // An entry as one string whatever order its fields come back in (a stored row's do not keep the order sent). Entries are flat.
+  const flat = (x: unknown) => (x && typeof x === 'object' ? JSON.stringify(x, Object.keys(x).sort()) : JSON.stringify(x));
+  // One answer each: the ids its call may be logged under.
+  let answers: string[][];
+  if (key === 'sous') {
+    const was = (prev && typeof prev === 'object' ? prev : {}) as Record<string, unknown>;
+    // A notice's id is its call's id without the "do:" (lib/ai/casebook.js callStates).
+    answers = Object.entries((next ?? {}) as Record<string, unknown>).filter(([k, x]) => flat(was[k]) !== flat(x)).map(([k]) => [k, `do:${k}`]);
+  } else {
+    const was = new Set((Array.isArray(prev) ? prev : []).map(flat));
+    const added = (Array.isArray(next) ? (next as { id?: unknown; act?: unknown }[]) : []).filter((x) => !was.has(flat(x)));
+    const ids = (key === 'brain.signals' ? added.filter((x) => ANSWER_ACTS.includes(String(x?.act))) : added).map((x) => String(x?.id ?? '')).filter(Boolean);
+    answers = [...new Set(ids)].map((id) => [id]);
+  }
+  if (!answers.length) return {};
+  const calls = await latest('sous.calls');
+  const log = (Array.isArray(calls) ? calls : []) as Call[];
+  const found = answers.map((ids) => log.find((c) => ids.includes(c.id)) ?? null);
+  const known = found.filter((c): c is Call => !!c);
+  if (!known.length) return {};
+  const names = unmarked(known) ? (await roomPeople(db, orgId))(roomId) : null;
+  const one = known.find((c) => callAbout(c, names));
+  if (one) return { call: one.id, person: true };
+  // An answer to a call the log does not hold cannot be told from a one-person one: the line stays untied.
+  return known.length === answers.length ? { call: known[0]!.id, person: false } : {};
+}
+
+/**
+ * `about`: for the server's own callers only (a conversation, which knows the call it is logging before the log
+ * holds it); never read from a request's body.
+ * `server.person`: for the Today page only: which decided cards of a `queue` are about one person (settleQueue).
+ */
 export async function saveAction(
-  db: Db,
+  outer: Db,
   v: Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>,
   { roomId, key, value, summary }: { roomId?: unknown; key?: unknown; value?: unknown; summary?: unknown },
+  about?: About,
+  server?: { person?: Record<string, boolean> },
 ) {
   if (typeof key !== 'string' || !(key in ACTION_KEYS)) throw new InputError(`unknown action '${String(key)}'`);
   const spec = ACTION_KEYS[key as ActionKey];
   const room = spec.scope === 'group' ? GROUP : spec.scope === 'person' ? `user:${v.userId}` : roomId;
   if (typeof room !== 'string') throw new InputError('roomId is required');
-  if (spec.scope === 'group' && roomLevel(v.role) && !(BOOKS_KEYS.includes(key) && can(v.role, 'books.write'))) throw new AuthError(403, BOOKS_KEYS.includes(key) ? 'Only an owner, admin or accountant can change this.' : 'Only an owner or admin can change this.');
+  if (spec.scope === 'group' && !can(v.role, 'group.manage') && !(BOOKS_KEYS.includes(key) && can(v.role, 'books.write'))) throw new AuthError(403, BOOKS_KEYS.includes(key) ? 'Only an owner, admin or accountant can change this.' : WRITER_SAYS[key] ?? 'Only an owner or admin can change this.');
   const only = rolesFor(key);
   if (only && !only.includes(v.role)) throw new AuthError(403, 'Only an owner, admin, regional manager or GM can change this.');
   const writers = writersFor(key);
@@ -447,30 +850,66 @@ export async function saveAction(
   if (needs && !can(v.role, needs)) throw new AuthError(403, CLASS_RULES[(spec as Spec).class!].says);
   if (spec.scope === 'room') {
     if (v.rooms && !v.rooms.includes(room)) throw new AuthError(403, 'That room is not one of yours.');
-    const [r] = await db.select({ id: rooms.id }).from(rooms).where(and(eq(rooms.orgId, v.orgId), eq(rooms.id, room)));
+    const [r] = await outer.select({ id: rooms.id }).from(rooms).where(and(eq(rooms.orgId, v.orgId), eq(rooms.id, room)));
     if (!r) throw new InputError(`no room '${room}' in this org`);
   }
   const parsed = spec.schema.safeParse(value);
   if (!parsed.success) throw new InputError(`invalid ${key}: ${parsed.error.issues[0]?.message ?? 'bad value'}`);
   if (JSON.stringify(parsed.data ?? null).length > ((spec as { maxBytes?: number }).maxBytes ?? MAX_BYTES)) throw new InputError(`${key} is too large`);
-  if (key === 'autonomy') await guardAutonomy(db, v, room, parsed.data as Record<string, number>);
-  // The call log: the server's own mark on each call, and the calls a role was not given kept (settleCalls).
-  if (key === 'sous.calls') (parsed as { data: unknown }).data = await settleCalls(db, v, room, parsed.data as Call[]);
-  if (key === 'brain.switchback') (parsed as { data: unknown }).data = await guardSwitchback(db, v, room, parsed.data as SwitchPlan[]);
-  // An approval of the month's package is bound to that month and to the totals the server has for it now.
-  if (key === 'billing') (parsed as { data: unknown }).data = await stampApproval(db, v.orgId, parsed.data as PackageApproval);
-  const note = String(summary ?? '').slice(0, 400);
-  const [row] = await db
-    .insert(actions)
-    .values({ orgId: v.orgId, roomId: room, key, value: parsed.data ?? null, summary: note, userId: v.userId })
-    .returning({ id: actions.id, at: actions.at });
-  // A tap that only says a call was shown or opened is no decision: it is kept in the log and leaves no audit row.
-  if (!(key === 'brain.signals' && !note)) await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: `action.${key}`, detail: { roomId: room, summary: note } });
-  // A no to sharing takes the group's rooms out of the pool at once; a yes joins on Mise's next pass.
-  if (key === 'network.share' && !(parsed.data as { on: boolean }).on) await withdraw(db, v.orgId);
+  /*
+   * A room's key: read, settle and write as one step. A save settles what it was sent against the stored value
+   * (the entries held back from the saver's role, the server's marks), so a save that read the value before
+   * another save landed would write over that save's part: a manager's idea that names someone, lost to a floor
+   * manager saving the same list in the same moment. One lock per room and key, held to the end of the
+   * transaction; Today's queue takes the lock /api/page/today already holds (server/page/today.ts), so every
+   * writer of the queue takes turns on the same one (server/action-lock.ts, which every other writer of the
+   * table goes through too). A group's or a person's key is never settled against what
+   * is stored, and is written as before.
+   */
+  const write = async (db: Db) => {
+    if (key === 'autonomy') await guardAutonomy(db, v, room, parsed.data as Record<string, number>);
+    // The call log: the server's own mark on each call, and the calls a role was not given kept (settleCalls).
+    if (key === 'sous.calls') (parsed as { data: unknown }).data = await settleCalls(db, v, room, parsed.data as Call[]);
+    // The notebook: the notes a role was not given are kept (settleNotes).
+    if (key === 'sous.notes') (parsed as { data: unknown }).data = await settleNotes(db, v, room, parsed.data as Note[]);
+    // Today's decisions: the server's own mark on each decided card, whoever saves (settleQueue).
+    const queue = key === 'queue' ? await settleQueue(db, v, room, parsed.data, server?.person) : null;
+    if (queue) (parsed as { data: unknown }).data = queue.data;
+    // Any other key that carries people: what was held back from the saver's role stands as stored (HELD_KEYS).
+    let reader: Reader | null = null;
+    if (key in HELD_KEYS && spec.scope === 'room' && !can(v.role, 'staff.names')) {
+      const [cur] = queue ? [{ value: queue.cur }] : await db.select({ value: actions.value }).from(actions).where(and(eq(actions.orgId, v.orgId), eq(actions.roomId, room), eq(actions.key, key))).orderBy(desc(actions.at), desc(actions.id)).limit(1);
+      // The names are read whenever the stored value or the one sent has anything to read: the reply is shaped with them too.
+      reader = readerFor(v.role, wantsNames(key, cur?.value, v.role) || wantsNames(key, parsed.data, v.role) ? (await roomPeople(db, v.orgId))(room) : null);
+      if (cur?.value != null) (parsed as { data: unknown }).data = HELD_KEYS[key]!(cur.value, reader).settle(parsed.data);
+      // Clearing the old meeting log: the lines held back from this role are not theirs to clear (keepLegacy).
+      if (key === 'meeting' && parsed.data == null) await keepLegacy(db, v, room);
+    }
+    if (key === 'brain.switchback') (parsed as { data: unknown }).data = await guardSwitchback(db, v, room, parsed.data as SwitchPlan[]);
+    // An approval of the month's package is bound to that month and to the totals the server has for it now.
+    if (key === 'billing') (parsed as { data: unknown }).data = await stampApproval(db, v.orgId, parsed.data as PackageApproval);
+    const note = String(summary ?? '').slice(0, 400);
+    // A line whose summary carries a call's title is tied to that call by id, here, before the row is written.
+    const tied: Partial<About> = note && spec.scope === 'room' && TITLED_KEYS.includes(key) ? about ?? (await aboutCall(db, v.orgId, room, key, parsed.data)) : {};
+    // The row's time is the moment it is written, not the moment its transaction began (the column's default): a save
+    // that waited for a lock would otherwise look older than the save it waited for, and "newest row" would name the other.
+    const row = await writeAction(db, { orgId: v.orgId, roomId: room, key, value: parsed.data ?? null, summary: note, userId: v.userId });
+    // A tap that only says a call was shown or opened is no decision: it is kept in the log and leaves no audit row.
+    if (!(key === 'brain.signals' && !note)) await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: `action.${key}`, detail: { roomId: room, summary: note, ...(tied.call ? { call: tied.call } : {}), ...(typeof tied.person === 'boolean' ? { person: tied.person } : {}) } });
+    // A no to sharing takes the group's rooms out of the pool at once; a yes joins on Mise's next pass.
+    if (key === 'network.share' && !(parsed.data as { on: boolean }).on) await withdraw(db, v.orgId);
+    // The reply is the value as the saver's role reads it (seenValue), never the stored one: what settleCalls and
+    // settleNotes kept for a role that is not given people stays in the row and out of the reply, as on a reload.
+    let back: unknown = parsed.data ?? null;
+    if ((key === 'sous.calls' || key === 'sous.notes') && !can(v.role, 'staff.names')) back = seenValue(key, back, needsNames(key, back) ? (await roomPeople(db, v.orgId))(room) : null);
+    if (reader) back = HELD_KEYS[key]!(back, reader).seen;
+    return { id: row.id, at: row.at.toISOString(), value: back };
+  };
+  const saved = spec.scope !== 'room' ? await write(outer) : await changeAction(outer, v.orgId, room, key, write);
+  // Once the row is committed, so nothing kept for the room is rebuilt from the value before it.
   // Signals, the host's counts, staffing changes and the kind of place feed what is kept per room: what was kept for the room is dropped.
   if (key.startsWith('forecast.') || key.startsWith('staffing.') || key === 'fences' || key === 'brain.format') dataChanged(v.orgId, spec.scope === 'room' ? room : undefined);
-  return { id: row!.id, at: row!.at.toISOString(), value: parsed.data ?? null };
+  return saved;
 }
 
 /**

@@ -239,7 +239,7 @@ describe('the Today API', () => {
     // Luis can hand it back; a floor manager can't change group settings.
     const done = await actOnToday(db, floor, { roomId: 'oakland', op: 'undo', cardId: 'cut' }, now);
     expect(done.state.assigned).toEqual({});
-    await expect(saveAction(db, floor, { key: 'pricing', value: { perRoomMonthlyCents: 1, feePct: 1 } })).rejects.toThrow(/owner or admin/);
+    await expect(saveAction(db, floor, { key: 'pricing', value: { perRoomMonthlyCents: 1, feePct: 1 } })).rejects.toThrow(/Only an owner can change pricing/); // changed on purpose: a group key now refuses in its own words (1ba282c); pricing is the owner's alone
   });
 
   it('keeps each person’s Today layout to themselves', async () => {
