@@ -4,9 +4,10 @@ import * as React from 'react';
 
 import { agentAnswer, agentFor, agentRead, agentTeam } from '../lib/ai/agents';
 import { brainRank } from '../lib/ai/brain';
-import { addSignal, answerToken } from '../lib/ai/signals';
+import { answerToken } from '../lib/ai/signals';
+import { addLines, SHOWN_HELD } from '../lib/ai/lines';
 import { agentRecord, noticedSig, sousBoard, sousMoves, sousRemember } from '../lib/ai/moves';
-import { addNote, asNote, favoriteTopic, learnAsk, notesFor, rankMoves, rankQuestions, respectNotes, sousLearned } from '../lib/ai/learn';
+import { asNote, favoriteTopic, learnAsk, notesFor, rankMoves, rankQuestions, respectNotes, sousLearned } from '../lib/ai/learn';
 import { testReads, withMise } from '../lib/ai/mise';
 import { lineCheck } from '../lib/ai/playbook';
 import { SOUS, firstSentence, sousBrief, sousCites, sousFacts, sousNoticed, sousRelevant, sousRole, sousSuggest, sousToday } from '../lib/ai/sous';
@@ -95,17 +96,20 @@ function useTap() {
     const tap = { id: String(m.id).slice(0, 120), topic: m.topic, title: m.title, ...(m.moveKind ? { kind: m.moveKind } : {}), act, day: localDay(), src: m.loop ? 'loop' : m.source };
     if (act === 'shown') {
       const held = SHOWN.get(room) || [];
-      if (!held.some((h) => h.tap.id === tap.id && h.tap.day === tap.day)) SHOWN.set(room, [...held, { tap, now: Date.now() }].slice(-40));
+      if (!held.some((h) => h.tap.id === tap.id && h.tap.day === tap.day)) SHOWN.set(room, [...held, { tap, now: Date.now() }].slice(-SHOWN_HELD));
       return;
     }
     const held = SHOWN.get(room) || [];
-    const apply = (xs) => addSignal(held.reduce((log, h) => addSignal(log, h.tap, h.now), Array.isArray(xs) ? xs : []), tap);
+    // The taps as lines (lib/ai/lines.js): the server adds them to the log as it is stored, so a tap is never refused
+    // because the log moved (a conversation's own tap, a colleague's) and never writes over one.
+    const lines = [...held.map((h) => ({ tap: h.tap, now: h.now })), { tap, now: Date.now() }];
+    const apply = (xs) => addLines('brain.signals', xs, lines);
     const cur = engine.saved('brain.signals');
     const log = Array.isArray(cur) ? cur : [];
     if (apply(log) === log) return;
     SHOWN.delete(room);
     // Opening a ticket is logged by the screen: if a colleague's tap landed first, theirs stands and nothing is said (engine.js `quiet`).
-    save.current(apply, act === 'opened' ? '' : `Sous: ${act === 'aside' ? 'set aside' : 'approved'}: ${m.title}`, { quiet: act === 'opened' });
+    save.current(apply, act === 'opened' ? '' : `Sous: ${act === 'aside' ? 'set aside' : 'approved'}: ${m.title}`, { quiet: act === 'opened', add: lines });
   }, []);
 }
 
@@ -571,7 +575,8 @@ export function SousPanel({ onClose, go, role: shellRole = 'owner', tools = fals
   // This person's usual areas come first.
   const suggest = rankQuestions(special && me.ask.length ? me.ask : local.suggest, local.me, (q) => sousRelevant(q, local.facts, 1, me.topics)[0]?.topic || '');
   const fav = favoriteTopic(local.me);
-  const keep = (text) => { const next = addNote(notes, text, { by: eng.viewer?.name || '' }); if (next !== notes) setNotes(next, `Sous: remembered: ${String(text).slice(0, 80)}`); return next !== notes; };
+  // A note is a line added to the notebook (lib/ai/lines.js), not the notebook sent whole; forgetting one is a whole save.
+  const keep = (text) => { const line = [{ text, by: eng.viewer?.name || '', now: Date.now() }]; const next = addLines('sous.notes', notes, line); if (next !== notes) setNotes(next, `Sous: remembered: ${String(text).slice(0, 80)}`, { add: line }); return next !== notes; };
   const leave = (p, params, opts) => { onClose(); go(p, params, opts); };
   const push = (t) => { setFront('answer'); setTurns((xs) => [...xs, { by: voiceOf(me.agent), ...t }]); };
   const board = sousBoard(CV_D, { moves: local.moves, memory: local.memory, mem: eng.actions?.[CV_D.id]?.sous || {}, page: me.agent.id });
@@ -582,10 +587,11 @@ export function SousPanel({ onClose, go, role: shellRole = 'owner', tools = fals
 
   /* The working session (components/talk.jsx): one area's consultant talking a decision through. */
   const keepAll = (texts) => {
-    let next = notes;
-    for (const x of texts) next = addNote(next, x, { by: eng.viewer?.name || '' });
+    const at = Date.now();
+    const lines = texts.map((x, i) => ({ text: x, by: eng.viewer?.name || '', now: at + i }));
+    const next = addLines('sous.notes', notes, lines);
     if (next === notes) return false;
-    setNotes(next, `Sous: remembered: ${String(texts[texts.length - 1]).slice(0, 80)}`);
+    setNotes(next, `Sous: remembered: ${String(texts[texts.length - 1]).slice(0, 80)}`, { add: lines });
     return true;
   };
   const talk = useTalk({ server, page, local, role: server ? eng.viewer?.role : shellRole, voice: role, remember: keepAll, tap, setActs, toast: cv.toast });
@@ -617,7 +623,8 @@ export function SousPanel({ onClose, go, role: shellRole = 'owner', tools = fals
   /** Carry out a move, up to the point where the person decides: a draft to send, an approval to give, or the screen to do it on. */
   const act = async (m) => {
     // Acting on a suggestion teaches Sous what gets used here.
-    setActs((xs) => [{ topic: m.topic, id: m.id, at: new Date().toISOString() }, ...(Array.isArray(xs) ? xs : [])].slice(0, 100), `Sous: acted on: ${m.title}`);
+    const line = [{ topic: m.topic, id: m.id, at: new Date().toISOString() }];
+    setActs((xs) => addLines('sous.learn', xs, line), `Sous: acted on: ${m.title}`, { add: line });
     // Opening it is not a yes: 'approved' is recorded when the sheet is confirmed or the draft is taken to send.
     tap(m, 'opened');
     if (m.act.kind === 'email') {

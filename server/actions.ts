@@ -23,6 +23,7 @@ import { CAUSES as TRENDS_CAUSES, NOTE_KEY_RE as TRENDS_NOTE_KEY } from '../lib/
 import { CALLS_MAX, casebook, LEVELS } from '../lib/ai/casebook.js';
 import { FORMATS } from '../lib/ai/record.js';
 import { SIGNAL_ACTS, SIGNALS_MAX, URGENT_SOURCES } from '../lib/ai/signals.js';
+import { addLines, LINE_KEYS, LINES_MAX } from '../lib/ai/lines.js';
 import { BONUS_READERS, GM_BONUS } from '../lib/data/gm-bonus.js';
 import { THREAD_MAX, TALK_ROOMS } from '../lib/ai/converse.js';
 import { QUOTE_KEEP, QUOTE_LIMITS } from '../lib/data/purchasing-scan.js';
@@ -959,6 +960,29 @@ export function addToAction(
   about?: About,
 ) {
   return save(outer, v, { roomId, key, summary }, about, undefined, add);
+}
+
+/**
+ * Lines a browser adds to one of the room's three line lists (lib/ai/lines.js: a tap, a "what works here" line, a
+ * note), for /api/actions `{ roomId, key, add: [...] }`. The same step a conversation's lines take (addToAction):
+ * added to the list as it is stored, under the key's lock, as the saver's role reads it, then one save with every
+ * rule of saveAction (who may write the key, the schema, what is held back from the role and kept). No version is
+ * sent or checked: a line is added to whatever is there, so nothing is written over and nothing can be stale.
+ * Answers like a save (`id`, `at`, `value` as the role reads it); when the list already says it (a tap counted
+ * today, a note already there) nothing is written and the answer is the stored list, marked `unchanged`.
+ */
+export async function addLinesTo(outer: Db, v: Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>, { roomId, key, add, summary }: { roomId?: unknown; key?: unknown; add?: unknown; summary?: unknown }) {
+  if (typeof key !== 'string' || !(LINE_KEYS as readonly string[]).includes(key)) throw new InputError(`'${String(key)}' is saved whole, not line by line`);
+  if (!Array.isArray(add) || !add.length || add.length > LINES_MAX || !add.every((l) => l && typeof l === 'object' && !Array.isArray(l))) throw new InputError(`add must be a list of 1 to ${LINES_MAX} lines`);
+  const row = await addToAction(outer, v, { roomId, key, summary }, (seen) => {
+    const from = Array.isArray(seen) ? seen : [];
+    let next: unknown[];
+    try { next = addLines(key, from, add) as unknown[]; } catch { throw new InputError(`invalid ${key}: a line could not be read`); }
+    return next === from ? seen : next;
+  });
+  if (row) return row;
+  const now = await loadSaved(outer, v.orgId, v.rooms, v.userId, v.role, [{ roomId: roomId as string, key }]);
+  return { id: now.versions[roomId as string]?.[key] ?? null, at: now.at[roomId as string]?.[key] ?? null, value: now.actions[roomId as string]?.[key] ?? [], unchanged: true };
 }
 
 async function save(

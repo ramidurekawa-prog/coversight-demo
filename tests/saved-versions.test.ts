@@ -11,7 +11,9 @@
 //   - the route's 409 and what /api/state hands out;
 //   - a key the person's own request wrote on the server (a conversation's taps, lines and calls; a meeting's
 //     set-aside findings; Today's queue) comes back with its new version in that request's reply, so the same
-//     tab's next whole save of it is stored. From the version before, the save is still refused: that is the rule.
+//     tab's next whole save of it is stored. From the version before, the save is still refused: that is the rule;
+//   - a tap, a "what works here" line and a note are sent as lines to add (`add`), not as the whole list: added to
+//     the list as it is stored, under the key's lock, with every rule of a save and no version to be stale.
 import { and, desc, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -243,6 +245,73 @@ describe('through the routes', () => {
     const lines = await db.select().from(auditLog).where(and(eq(auditLog.orgId, me.orgId), eq(auditLog.action, 'action.plan')));
     expect(lines.filter((l) => (l.detail as Any).unversioned === true)).toHaveLength(1);
   });
+  describe('a line added from the screen (a tap, a learn line, a note)', () => {
+    const asOther = async (email: string, role: string) => {
+      const res = await getAuth().api.signUpEmail({ body: { email, password: 'correct horse battery', name: role }, asResponse: true });
+      const h = new Headers({ cookie: res.headers.get('set-cookie')!.split(';')[0]! });
+      const them = await viewerFor(h, db);
+      // Their own sample group is left; they are put in the owner's group with this role.
+      await db.insert(memberships).values({ orgId: me.orgId, userId: them.userId, role: role as never, rooms: role === 'accountant' ? null : [room] });
+      return new Headers({ cookie: `${h.get('cookie')}; cv-org=${me.orgId}` });
+    };
+    const postAs = async (h: Headers, body: unknown) => {
+      const { POST } = await import('../app/api/actions/route');
+      return POST(new Request('http://localhost/api/actions', { method: 'POST', headers: new Headers([...h, ['content-type', 'application/json']]), body: JSON.stringify(body) }));
+    };
+    const storedRows = (key: string) => db.select().from(actions).where(and(eq(actions.orgId, me.orgId), eq(actions.roomId, room), eq(actions.key, key))).orderBy(desc(actions.at), desc(actions.id));
+
+    it('two taps from tabs that read the same list are both stored: neither carries a version, neither is refused', async () => {
+      const before = (await storedRows('brain.signals'))[0]?.value as Any[] | undefined ?? [];
+      const tap = (id: string, act: string) => ({ tap: { id, topic: 'labour', title: 'Trim Tuesday', act, day: '2026-12-05' }, now: Date.now() });
+      const a = await post({ roomId: room, key: 'brain.signals', add: [tap('line:a', 'shown'), tap('line:a', 'opened')], summary: '' });
+      expect(a.status).toBe(200);
+      const b = await post({ roomId: room, key: 'brain.signals', add: [tap('line:b', 'aside')], summary: 'Sous: set aside: Trim Tuesday' });
+      expect(b.status).toBe(200);
+      const out = await b.json() as Any;
+      const row = (await storedRows('brain.signals'))[0]!;
+      expect(out.id).toBe(row.id);
+      expect(out.value).toEqual(row.value);
+      expect((row.value as Any[]).slice(0, 3).map((t) => `${t.id}:${t.act}`)).toEqual(['line:b:aside', 'line:a:opened', 'line:a:shown']);
+      expect((row.value as Any[]).length).toBe(before.length + 3);
+      // The tap the log already counts today adds nothing: no row, and the reply says what is stored.
+      const rows = (await storedRows('brain.signals')).length;
+      const again = await (await post({ roomId: room, key: 'brain.signals', add: [tap('line:a', 'opened')] })).json() as Any;
+      expect(again).toMatchObject({ id: row.id, unchanged: true });
+      expect(again.value).toEqual(row.value);
+      expect(await storedRows('brain.signals')).toHaveLength(rows);
+      // The reply's version is the newest: a whole save from it goes through.
+      expect((await post({ roomId: room, key: 'brain.signals', value: row.value, expected: again.id })).status).toBe(200);
+    }, 60_000);
+
+    it('a learn line and a note are added the same way, and the reply is the list as stored', async () => {
+      const learn = await (await post({ roomId: room, key: 'sous.learn', add: [{ topic: 'menu', id: 'm:1', at: iso() }], summary: 'Sous: acted on: Reprice the ribeye' })).json() as Any;
+      expect(learn.value[0]).toMatchObject({ topic: 'menu', id: 'm:1' });
+      const note = await (await post({ roomId: room, key: 'sous.notes', add: [{ text: 'the fish truck comes on Tuesdays', by: 'Person' }], summary: 'Sous: remembered' })).json() as Any;
+      expect(note.value[0]).toMatchObject({ text: 'the fish truck comes on Tuesdays', by: 'Person' });
+      expect((await storedRows('sous.notes'))[0]!.id).toBe(note.id);
+      // The same note again is not written twice.
+      expect(await (await post({ roomId: room, key: 'sous.notes', add: [{ text: 'The fish truck comes on Tuesdays' }] })).json()).toMatchObject({ id: note.id, unchanged: true });
+    }, 60_000);
+
+    it('every rule of a save still holds: the key, the lines, the schema and who may write', async () => {
+      // Only the three lists a screen adds a line to; anything else is sent whole, with its version.
+      expect((await post({ roomId: room, key: 'findings', add: [{ x: 1 }] })).status).toBe(400);
+      expect((await post({ roomId: room, key: 'sous.calls', add: [{ id: 'c', topic: 'menu', title: 'x', at: iso() }] })).status).toBe(400);
+      expect((await post({ roomId: room, key: 'sous.learn', add: [] })).status).toBe(400);
+      expect((await post({ roomId: room, key: 'sous.learn', add: 'x' })).status).toBe(400);
+      expect((await post({ roomId: room, key: 'sous.learn', add: Array.from({ length: 200 }, () => ({ topic: 'menu', id: 'm', at: iso() })) })).status).toBe(400);
+      // A line the key's schema does not take is refused whole: nothing is stored.
+      const rows = (await storedRows('sous.learn')).length;
+      expect((await post({ roomId: room, key: 'sous.learn', add: [{ topic: 'not a topic!', id: 'm', at: iso() }] })).status).toBe(400);
+      expect(await storedRows('sous.learn')).toHaveLength(rows);
+      // The accountant may not write the room's tap log by a whole save, and not line by line either.
+      const books = await asOther('line-books@example.com', 'accountant');
+      const no = await postAs(books, { roomId: room, key: 'brain.signals', add: [{ tap: { id: 'z', topic: 'labour', act: 'aside' } }] });
+      expect(no.status).toBe(403);
+      expect(((await storedRows('brain.signals'))[0]!.value as Any[]).some((t) => t.id === 'z')).toBe(false);
+    }, 60_000);
+  });
+
   // Review of B9.3g: a write the person's own request made on the server left their tab on the old version, so
   // their next whole save of the key was refused as "someone else changed this" and dropped.
   describe('a key this person’s own request wrote on the server', () => {

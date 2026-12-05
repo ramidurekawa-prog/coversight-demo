@@ -267,4 +267,44 @@ describe('a key this tab’s own request wrote on the server', () => {
     expect(sent[1].expected).toBe('l3');
     expect(engine.get().notice).toBe(null);
   });
+
+  // A tap, a "what works here" line and a note only add a line (lib/ai/lines.js): the line is sent, not the list.
+  it('a line added from the Pass is sent as a line with no version, cannot be refused as stale, and the stored list is shown', async () => {
+    const mine = { topic: 'purchasing', id: 'm1', at: T2 };
+    const theirs = { topic: 'menu', id: 'colleague', at: T2 };
+    // A colleague's line landed since this tab read the list: the reply is the list as stored, with both.
+    routes['/api/actions'] = () => reply({ id: 'l9', at: T3, value: [mine, theirs, { topic: 'labour', id: 'a', at: T1 }] });
+    engine.act('sous.learn', [mine, ...engine.saved('sous.learn', 'oakland')], { room: 'oakland', summary: 'Sous: acted on: Ask Bay Fish Co.', add: [mine] });
+    // On screen at once, as any decision is.
+    expect(engine.saved('sous.learn', 'oakland')[0]).toEqual(mine);
+    await wait(450);
+    expect(sent[0]).toEqual({ roomId: 'oakland', key: 'sous.learn', add: [mine], summary: 'Sous: acted on: Ask Bay Fish Co.' });
+    expect(engine.saved('sous.learn', 'oakland').map((x) => x.id)).toEqual(['m1', 'colleague', 'a']);
+    expect(engine.get().versions.oakland['sous.learn']).toBe('l9');
+    expect(engine.get().notice).toBe(null);
+  });
+
+  it('lines added close together go in one request, in order; a whole change among them is sent whole, from the version the lines left', async () => {
+    const tap = (id) => ({ tap: { id, topic: 'labour', title: 'Trim Tuesday', act: 'aside', day: '2026-12-05' }, now: Date.parse(T2) });
+    const row = (id) => ({ id, topic: 'labour', kind: 'other', act: 'aside', at: T2, day: '2026-12-05' });
+    routes['/api/actions'] = (init) => reply({ id: 's1', at: T3, value: JSON.parse(init.body).add.map((l) => row(l.tap.id)).reverse() });
+    engine.act('brain.signals', [row('t1')], { room: 'oakland', add: [tap('t1')] });
+    engine.act('brain.signals', [row('t2'), row('t1')], { room: 'oakland', add: [tap('t2')] });
+    await wait(450);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].add.map((l) => l.tap.id)).toEqual(['t1', 't2']);
+    expect('expected' in sent[0] || 'value' in sent[0]).toBe(false);
+    // Forgetting something is not a line: the whole list goes, with the version the lines' reply gave.
+    routes['/api/actions'] = () => reply({ id: 's2', at: T3, value: [row('t2')] });
+    engine.act('brain.signals', [row('t3'), row('t2')], { room: 'oakland', add: [tap('t3')] });
+    engine.act('brain.signals', [row('t2')], { room: 'oakland' });
+    await wait(450);
+    expect(sent[1]).toMatchObject({ key: 'brain.signals', value: [row('t2')], expected: 's1' });
+    expect('add' in sent[1]).toBe(false);
+    // A key that is not a line list is never sent as lines, whatever a caller passes.
+    routes['/api/actions'] = () => reply({ id: 'v2', at: T3, value: { hours: 2 } });
+    engine.act('plan', { hours: 2 }, { room: 'oakland', add: [{ x: 1 }] });
+    await wait(450);
+    expect(sent[2]).toMatchObject({ key: 'plan', value: { hours: 2 }, expected: 'v1' });
+  });
 });

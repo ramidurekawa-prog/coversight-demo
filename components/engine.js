@@ -6,6 +6,7 @@ import { taskMove } from '../lib/data/task-state.js';
 import * as React from 'react';
 
 import { applyFormats, savedFormats } from '../lib/ai/brain.js';
+import { LINE_KEYS, LINES_MAX } from '../lib/ai/lines.js';
 import { applyInputs, KIND_LABEL } from '../lib/data/apply';
 import { withPeoplePatch } from '../lib/data/people';
 import { SEED } from '../lib/data/seed';
@@ -382,9 +383,13 @@ export const engine = {
    * last saved value with a notice; one refused because someone else saved
    * first (409) shows their value instead and says so (`quiet`: without
    * saying so, for a save the screen makes by itself, unless a change the
-   * person made was waiting behind it). Doesn't re-derive
+   * person made was waiting behind it). `add`: the lines this change added to
+   * one of the room's line lists (lib/ai/lines.js: a tap, a learn line, a
+   * note); the server is then sent the lines, not the list, and adds them
+   * to the list as it is stored: no version, never refused as stale, and
+   * its reply (the stored list) is shown. Doesn't re-derive
    * figures, so screens keep their local state. */
-  act(key, value, { room = state.room, summary = '', quiet = false } = {}) {
+  act(key, value, { room = state.room, summary = '', quiet = false, add = null } = {}) {
     /* An approval or a rule change from a screen whose refresh failed is not recorded: reload first, decide on what is true now. */
     const held = heldWhenStale(key);
     if (held && state.mode === 'server') {
@@ -404,7 +409,7 @@ export const engine = {
        as stale by this tab's own save). */
     const send = () => {
       if (p.sending || !p.next) return;
-      const { value, summary, quiet } = p.next;
+      const { value, summary, quiet, adds } = p.next;
       p.next = null;
       p.sending = true;
       state = { ...state, saving: true }; emit();
@@ -412,13 +417,15 @@ export const engine = {
          was stored. A colleague's newer value is not written over: the server refuses (409) and their value is shown. */
       const expected = state.versions ? state.versions[room]?.[key] ?? null : undefined;
       const shown = () => { if (key === 'brain.format') reload(); else emit(); };
-      api('/api/actions', { method: 'POST', body: JSON.stringify({ roomId: room, key, value, summary, expected }) })
+      /* Lines added and nothing else since the last send: the lines go, and the server adds them to the list as stored. */
+      api('/api/actions', { method: 'POST', body: JSON.stringify(adds ? { roomId: room, key, add: adds, summary } : { roomId: room, key, value, summary, expected }) })
         .then((r) => {
           /* The room's notebook is settled by the server: it keeps the notes held back from this role and trims what was
              sent to the room left, and replies with the list as this role reads it. When that differs from what was sent,
              and nothing newer was typed since, the screen shows what a reload would. (The call log is not taken back:
              Consultants adds the calls on offer to it whenever it changes, so the sent list stands until a reload.) */
-          const settled = SETTLED_KEYS.includes(key) && r && Array.isArray(r.value) && state.actions[room]?.[key] === value && JSON.stringify(r.value) !== JSON.stringify(value);
+          /* Lines added: the reply is the list as stored (other people's lines too), shown unless something newer was done here since. */
+          const settled = (adds || SETTLED_KEYS.includes(key)) && r && Array.isArray(r.value) && state.actions[room]?.[key] === value && JSON.stringify(r.value) !== JSON.stringify(value);
           p.confirmed = settled ? r.value : value;
           state = { ...state, saving: false, ...withSaved(room, key, settled ? r.value : state.actions[room]?.[key], typeof r?.id === 'string' ? r.id : undefined) };
           const at = timeOf(r?.at);
@@ -460,7 +467,10 @@ export const engine = {
           else if (!p.next && !p.timer && pending.get(slot) === p) pending.delete(slot);
         });
     };
-    p.next = { value, summary, quiet };
+    /* Lines stay lines only while every change waiting to go is one; a whole value typed among them is sent whole (it holds the lines). */
+    const lines = Array.isArray(add) && add.length ? add : null;
+    const adds = lines && (!p.next || p.next.adds) ? [...(p.next?.adds || []), ...lines] : null;
+    p.next = { value, summary, quiet, adds: adds && adds.length <= LINES_MAX && LINE_KEYS.includes(key) ? adds : null };
     clearTimeout(p.timer);
     p.timer = setTimeout(() => { p.timer = null; send(); }, 350);
   },
@@ -585,7 +595,9 @@ export function useEngine() {
  * On the server a save carries the version the value was read at; when someone
  * else saved first it is refused, their value is shown and the person is told
  * (set(next, summary, { quiet: true }) for a save the screen makes by itself:
- * their value is shown and nothing is said). */
+ * their value is shown and nothing is said; { add: [lines] } when the change
+ * only added lines to a line list, lib/ai/lines.js: the lines are sent, not
+ * the list, and are never refused as stale). */
 export function useSaved(key, initial, { group = false, person = false } = {}) {
   const eng = useEngine();
   const room = person ? ME : group ? GROUP : eng.room;
@@ -593,9 +605,9 @@ export function useSaved(key, initial, { group = false, person = false } = {}) {
   const value = v === undefined ? initial : v;
   /* Returns false when the decision was held and not recorded (engine.act refuses a held key while the last refresh
      failed), true otherwise. A caller that says "approved" or "saved" checks it first; one that ignores it is as before. */
-  const set = (next, summary, { quiet = false } = {}) => {
+  const set = (next, summary, { quiet = false, add = null } = {}) => {
     const cur = engine.saved(key, room);
-    return engine.act(key, typeof next === 'function' ? next(cur === undefined ? initial : cur) : next, { room, summary, quiet }) !== false;
+    return engine.act(key, typeof next === 'function' ? next(cur === undefined ? initial : cur) : next, { room, summary, quiet, add }) !== false;
   };
   return [value, set];
 }
