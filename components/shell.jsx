@@ -629,6 +629,8 @@ function AppShell({ children }) {
     [go, loc, eng.room, eng.version, pickRoom, role, showToast, tools],
   );
 
+  // A page this role may not open shows only why (PageGuard): its agent's moves aren't shown either.
+  const allowed = canOpen(useRole(), page);
   const chooseRole = (r) => {
     setRole(r);
     go(CV_ROLES[r].home);
@@ -683,7 +685,7 @@ function AppShell({ children }) {
             <main id="cv-main" className="scroll" ref={scrollRef} tabIndex={0} aria-label={CV_PAGES[page].title}>
               <OwnNote />
               <PageTabs page={page} />
-              <PageAgent key={`${eng.room}:${page}`} page={page} role={role} onOpen={(q, run, onYes) => (run && run.act.kind === 'approve' ? setApproval({ id: run.act.id, onOk: onYes }) : run && run.act.kind === 'go' ? (actHere(run.act.page) || go(run.act.page, run.act.goId ? { id: run.act.goId } : undefined, { why: true })) : setAsk({ q: q || '', run: run || null }))} />
+              {allowed && <PageAgent key={`${eng.room}:${page}`} page={page} role={role} onOpen={(q, run, onYes) => (run && run.act.kind === 'approve' ? setApproval({ id: run.act.id, onOk: onYes }) : run && run.act.kind === 'go' ? (actHere(run.act.page) || go(run.act.page, run.act.goId ? { id: run.act.goId } : undefined, { why: true })) : setAsk({ q: q || '', run: run || null }))} />}
               <React.Fragment key={`${eng.room}-${eng.version}`}>{children}</React.Fragment>
             </main>
           </div>

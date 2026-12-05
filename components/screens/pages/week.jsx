@@ -713,7 +713,7 @@ function CloseOut({ v, names }) {
 }
 
 /* ---------------------------------------------------------------- waiting for data */
-function Waiting({ v }) {
+function AwaitingData({ v }) {
   const cv = useCv();
   return (
     <div className="cv-empty">
@@ -745,7 +745,7 @@ function CvThisWeek() {
     return (
       <div className={`cv-page ${s.page}`} data-page="week">
         <PageHead over={CV_ROOM.name} q={q} />
-        <Waiting v={v} />
+        <AwaitingData v={v} />
       </div>
     );
   }
