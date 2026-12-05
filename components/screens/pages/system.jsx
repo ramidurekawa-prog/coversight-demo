@@ -6,6 +6,7 @@ import { Crew } from '../crew';
 import { useEngine, useSaved } from '../../engine';
 import { useCv, CV_D, CV_NOW, CV_ROOM, Pill, Callout, PageHead } from '../core';
 import { casebook } from '../../../lib/ai/casebook';
+import { AsOf, Failed, SaveState, Waiting, fetchJson, useLoad } from '../states';
 
 /* ================================================================ System (autonomy and the crew) */
 /** Each lever's level and what it has earned: computed from its consultant's casebook (lib/ai/casebook.js), never typed. */
@@ -22,11 +23,9 @@ function CvSystem() {
   const CV_LEVERS = cvLevers(casebook(CV_D, own ? { windows: eng.windows || [] } : { today: CV_NOW.iso }));
   const [levels, saveLevels] = useSaved('autonomy', Object.fromEntries(CV_LEVERS.map((l) => [l.k, l.now])));
   const setLevels = (fn) => saveLevels(fn, 'Autonomy changed');
-  const [real, setReal] = React.useState(null);
-  React.useEffect(() => {
-    if (eng.mode !== 'server') return;
-    fetch('/api/activity', { credentials: 'same-origin' }).then((r) => r.json()).then((b) => setReal(b.activity || [])).catch(() => setReal([]));
-  }, [eng.mode]);
+  // A failed read of the audit log is never shown as "Nothing yet": an empty history and a missing one are different.
+  const log = useLoad(eng.mode === 'server' ? () => fetchJson('/api/activity') : null, [eng.mode, eng.org?.id]);
+  const real = eng.mode === 'server' ? log.data?.activity ?? null : null;
   const when = (d) => new Date(d).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   const LV = ["Observes", "Recommends", "Drafts", "Executes within a fence", "Holds the line"];
   return (
@@ -52,16 +51,22 @@ function CvSystem() {
             </div>
           ))}
         </div>
+        <SaveState k="autonomy" what="the autonomy change" />
       </section>
       <Crew />
+      {eng.mode === 'server' && !real && (log.failed
+        ? <Failed what="the audit log" error={log.error} kept="Nothing in it was lost; it just didn’t load." onRetry={log.retry} />
+        : <Waiting what="the audit log" lines={3} />)}
       {real && (
         <section className="cv-card flush">
           <div className="cv-row" style={{ padding: "14px 16px", borderBottom: "1px solid var(--border)", justifyContent: "space-between" }}>
             <span className="cv-h4">What people and jobs did</span><Pill icon="ScrollText">From the audit log</Pill>
           </div>
           <div className="cv-feed" style={{ maxHeight: 320, overflowY: "auto" }}>
-            {real.length ? real.map((e, i) => <div key={i} className="ev"><span className="t">{when(e.at)}</span><span className="a">{e.who}</span><span className="m">{e.what}{e.room ? ` · ${e.room}` : ''}</span></div>) : <div className="ev"><span className="m">Nothing yet.</span></div>}
+            {real.length ? real.map((e, i) => <div key={i} className="ev"><span className="t">{when(e.at)}</span><span className="a">{e.who}</span><span className="m">{e.what}{e.room ? ` · ${e.room}` : ''}</span></div>) : <div className="ev"><span className="m">No one has done anything here yet. Approvals, saves and jobs show up here as they happen.</span></div>}
           </div>
+          <div style={{ padding: '8px 16px' }}><AsOf at={log.at ?? undefined} label="Log as of" /></div>
+          {log.failed && <Failed what="the newest entries" error={log.error} kept="What’s above is from the last good load." onRetry={log.retry} />}
         </section>
       )}
     </div>

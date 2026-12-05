@@ -8,6 +8,7 @@ import { CV_ROLES } from '../../../lib/pages';
 import { useEngine } from '../../engine';
 import { can, needsRooms, ROLE_LABEL } from '../../../lib/auth/roles.js';
 import { changingGroup, groupFetch, leaveFor } from '../../../lib/client/backend.js';
+import { Failed, Waiting } from '../states';
 
 /* Team & groups: which groups you belong to (and switching), starting your own
  * group, the people in this one, invite links, roles and rooms. */
@@ -45,7 +46,9 @@ function Groups() {
   const [form, setForm] = React.useState({ name: '', rooms: [{ name: '', seats: 80 }] });
   const [busy, setBusy] = React.useState(false);
   const [err, setErr] = React.useState(null);
-  React.useEffect(() => { call('/api/orgs').then(setOrgs).catch((e) => setErr(e.message)); }, []);
+  const [loadErr, setLoadErr] = React.useState(null);
+  const loadOrgs = React.useCallback(() => { setLoadErr(null); call('/api/orgs').then(setOrgs).catch((e) => setLoadErr(e.message)); }, []);
+  React.useEffect(() => { loadOrgs(); }, [loadOrgs]);
   const go = async (orgId) => { const failed = changingGroup(); try { await call('/api/orgs/switch', { orgId }); } catch (x) { failed(); setErr(x.message); return; } leaveFor('/'); };
   const create = async (e) => {
     e.preventDefault();
@@ -61,7 +64,7 @@ function Groups() {
   return (
     <section className="cv-card" aria-labelledby="groups-head">
       <div className="cv-card-head"><span className="cv-h4" id="groups-head">Your groups</span></div>
-      {!orgs ? <span className="cv-skel cv-skel-line" role="status" aria-label="Loading" style={{ display: 'block', width: 'min(320px, 100%)' }} /> : (
+      {!orgs ? (loadErr ? <Failed what="your groups" error={loadErr} onRetry={loadOrgs} /> : <Waiting what="your groups" lines={2} />) : (
         <div className="cv-col" style={{ gap: 0 }}>
           {orgs.orgs.map((o) => (
             <div key={o.id} className="cv-row nowrap" style={{ gap: 10, padding: '8px 0', borderTop: '1px solid var(--border)' }}>
@@ -94,7 +97,7 @@ function Groups() {
           </span>
         </form>
       )}
-      {err && <Callout tone="warn" icon="CircleX">{err}</Callout>}
+      {err && <Failed save what="that change" error={err} kept="Nothing changed. What you typed is still here." />}
     </section>
   );
 }
@@ -106,7 +109,8 @@ function People() {
   const [inv, setInv] = React.useState({ role: 'gm', rooms: [], email: '' });
   const [link, setLink] = React.useState(null);
   const [edit, setEdit] = React.useState(null);
-  const load = React.useCallback(() => call('/api/team').then(setTeam).catch((e) => setErr(e.message)), []);
+  const [loadErr, setLoadErr] = React.useState(null);
+  const load = React.useCallback(() => { setLoadErr(null); return call('/api/team').then(setTeam).catch((e) => setLoadErr(e.message)); }, []);
   React.useEffect(() => { load(); }, [load]);
   const canManage = team && can(team.role, 'group.manage');
   const run = (p) => p.then((t) => { if (t.people) setTeam((x) => ({ ...x, ...t })); setErr(null); return t; }).catch((e) => { setErr(e.message); return null; });
@@ -116,7 +120,7 @@ function People() {
     if (r?.link) { setLink({ url: new URL(r.link, window.location.origin).toString(), to: inv.email.trim() || null, mailed: !!r.mail }); setInv({ role: 'gm', rooms: [], email: '' }); }
   };
   const roomName = (id) => CV_LOCS.find((l) => l.id === id)?.short || id;
-  if (!team) return <section className="cv-card">{err ? <span className="cv-small cv-muted">{err}</span> : <span className="cv-skel cv-skel-line" role="status" aria-label="Loading" style={{ display: 'block', width: 'min(320px, 100%)' }} />}</section>;
+  if (!team) return <section className="cv-card">{loadErr ? <Failed what="the people in this group" error={loadErr} kept="No one was added, changed or removed." onRetry={load} /> : <Waiting what="the people in this group" lines={3} />}</section>;
   return (
     <section className="cv-card" aria-labelledby="people-head">
       <div className="cv-card-head"><span className="cv-h4" id="people-head">People in this group</span><Pill icon="Users">{team.people.length}</Pill></div>
@@ -182,7 +186,7 @@ function People() {
           )}
         </>
       )}
-      {err && <Callout tone="warn" icon="CircleX">{err}</Callout>}
+      {err && <Failed save what="that change" error={err} kept="Nothing changed. What you typed is still here." />}
     </section>
   );
 }
