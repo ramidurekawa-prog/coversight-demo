@@ -388,4 +388,24 @@ describe('the nightly pass on a stale feed, a partial day and a late run', () =>
     expect(r.horizons![7].covers).toEqual({ n: 1, need: ISSUED.floor, enough: false });
     expect(r.horizons![1].covers).toEqual({ n: 1, need: ISSUED.floor, enough: false });
   }, 300_000);
+
+  let partial = '';
+  it('a day pulled while it was still under way is not scored: it waits until a pull after the day closed', async () => {
+    const orgId = partial = await group('Partial Day Group');
+    await keep(orgId, night('2026-11-17'));
+    // The sync pulled the 17th at 2 pm Pacific (3 of its orders so far); the next night's pull failed.
+    const some = ordersOf('2026-11-17').slice(0, 3);
+    await db.insert(posDays).values({ orgId, roomId: R, day: '2026-11-17', items: [], orders: some, time: [], payments: [], fetchedAt: new Date('2026-11-17T22:00:00Z') });
+    expect(await keep(orgId, night('2026-11-18'))).toMatchObject({ scored: 0, failed: 0 });
+    const waiting = (await rowsOfOrg(orgId)).find((x) => x.targetDay === '2026-11-17' && x.issueDay === '2026-11-17')!;
+    expect(waiting).toMatchObject({ scoredAt: null, actualCovers: null, coversError: null });
+    const r = await issuedFor(db, { orgId, rooms: null }, reply('2026-11-18'));
+    expect(r.horizons![1].covers.n).toBe(0);
+    expect(r).toMatchObject({ counts: { waiting: 1 } });
+    // The day re-pulled after it closed (4 am the next morning in the room's zone) is scored on the whole day.
+    await db.update(posDays).set({ orders: ordersOf('2026-11-17'), fetchedAt: new Date('2026-11-19T10:20:00Z') }).where(and(eq(posDays.orgId, orgId), eq(posDays.roomId, R), eq(posDays.day, '2026-11-17')));
+    expect(await keep(orgId, night('2026-11-19'))).toMatchObject({ scored: 1 });
+    const whole = seriesFromOrders([{ day: '2026-11-17', orders: ordersOf('2026-11-17') }]).days[0]!;
+    expect((await rowsOfOrg(orgId)).find((x) => x.id === waiting.id)).toMatchObject({ actualCovers: whole.covers });
+  }, 300_000);
 });

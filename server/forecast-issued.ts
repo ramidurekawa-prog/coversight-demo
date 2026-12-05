@@ -10,9 +10,10 @@ import { addDays } from '../lib/data/forecast/calendar.js';
 import { inputsPrint, ISSUED, issuedRecord, issuesOf, scoreIssue } from '../lib/data/forecast/issued.js';
 import { withManualDays } from '../lib/data/forecast/series.js';
 import type { Db } from './db/client';
-import { forecastIssues } from './db/schema';
+import { forecastIssues, posDays } from './db/schema';
 import { loadDataset } from './dataset';
 import { forecastParts } from './forecast';
+import { businessDayEnd } from './page/daily';
 import type { Viewer } from './session';
 
 type V = Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>;
@@ -68,10 +69,20 @@ export async function keepForecasts(db: Db, orgId: string, { now = new Date(), f
       const series = withManualDays(parts.series, parts.signals.days || []);
       const days = new Map<string, { covers?: number | null; net?: number | null }>(series.days.map((d: { iso: string; covers?: number | null; net?: number | null }) => [d.iso, d]));
 
-      // 1. Score: every issue for a day that is over, as far back as ISSUED.rescoreDays, against the data as it stands.
+      // A pulled day is whole only when it was pulled after it closed (4 am the next morning in the room's zone,
+      // as on Daily): the sync pulls today too, so a row can hold part of a day. A typed day has no pull to read
+      // and is taken as entered.
+      const tz = parts.reply.tz;
+      const pulls = await db.select({ day: posDays.day, fetchedAt: posDays.fetchedAt }).from(posDays)
+        .where(and(eq(posDays.orgId, orgId), eq(posDays.roomId, roomId), gte(posDays.day, addDays(today, -ISSUED.rescoreDays)), lt(posDays.day, today)));
+      const part = new Set(pulls.filter((p) => p.fetchedAt < businessDayEnd(p.day, tz)).map((p) => p.day));
+
+      // 1. Score: every issue for a day that is over and whole in the data, as far back as ISSUED.rescoreDays,
+      // against the data as it stands. A day not whole yet waits: it is not scored, and a score it has stands.
       const due = await db.select().from(forecastIssues)
         .where(and(eq(forecastIssues.orgId, orgId), eq(forecastIssues.roomId, roomId), gte(forecastIssues.targetDay, addDays(today, -ISSUED.rescoreDays)), lt(forecastIssues.targetDay, today)));
       for (const row of due) {
+        if (part.has(row.targetDay)) continue;
         const s = scoreIssue(row, days.get(row.targetDay));
         if (!s) continue;
         if (row.scoredAt && same(row.actualCovers, s.actualCovers) && same(row.actualNet, s.actualNet) && same(row.coversError, s.coversError) && same(row.netError, s.netError) && same(row.coversInside, s.coversInside) && same(row.netInside, s.netInside)) continue;
