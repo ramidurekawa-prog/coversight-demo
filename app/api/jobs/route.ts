@@ -28,7 +28,7 @@ export async function POST(req: Request) {
     if (job === 'train') return Response.json({ error: TRAIN_REFUSED }, { status: 400 });
     if (!job || !(job in JOBS) || job === 'cleanup') return Response.json({ error: 'Pick one of the jobs listed on System (sync, links, agents, detection, proof, reverify, billing, mise, industry and the rest).' }, { status: 400 });
     // A job run by this person can write saved keys (the call log, a lever's level): their new versions go back (server/actions.ts handing).
-    return handingJson(db, v, async () => { const [result] = await runJob(db, job as JobName, { orgId: v.orgId, trigger: 'manual' }); return { result, status: await jobStatus(db, v.orgId, v.rooms) }; });
+    return await handingJson(db, v, async () => { const [result] = await runJob(db, job as JobName, { orgId: v.orgId, trigger: 'manual' }); return { result, status: await jobStatus(db, v.orgId, v.rooms) }; });
   } catch (err) {
     return errorResponse(err);
   }

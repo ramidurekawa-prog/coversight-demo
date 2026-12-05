@@ -13,7 +13,7 @@ export async function GET(req: Request) {
     const db = getDb();
     const v = await viewerFor(req.headers, db);
     // A read can write the queue's marks (keepMarks), and a decision writes the queue: either way its new version goes back (server/actions.ts handing).
-    return handingJson(db, v, () => loadToday(db, v, new URL(req.url).searchParams.get('room')));
+    return await handingJson(db, v, () => loadToday(db, v, new URL(req.url).searchParams.get('room')));
   } catch (err) {
     return errorResponse(err);
   }
@@ -24,7 +24,7 @@ export async function POST(req: Request) {
     const db = getDb();
     const v = await saverFor(req.headers, db);
     const body = await readJson(req);
-    return handingJson(db, v, () => actOnToday(db, v, body));
+    return await handingJson(db, v, () => actOnToday(db, v, body));
   } catch (err) {
     return errorResponse(err);
   }

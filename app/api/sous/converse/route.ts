@@ -29,7 +29,7 @@ export async function POST(req: Request) {
     await limit(db, 'sous-converse', RATE.ai, v);
     // The taps, notes and calls a turn wrote come back with their versions, so this tab's next save of them is not stale (server/actions.ts handing).
     const body = await readJson(req);
-    return handingJson(db, v, () => talkSous(db, v, body));
+    return await handingJson(db, v, () => talkSous(db, v, body));
   } catch (err) {
     return errorResponse(err);
   }

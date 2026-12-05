@@ -33,7 +33,7 @@ export async function POST(req: Request) {
     const body = (await readJson(req, BODY.meeting)) as ({ op?: string } & Record<string, unknown>) | null;
     if (!body || typeof body.op !== 'string' || !(body.op in OPS)) return Response.json({ error: 'Unknown meeting operation.' }, { status: 400 });
     // A finalized meeting sets findings aside: their new version goes back with the reply (server/actions.ts handing).
-    return handingJson(db, v, () => OPS[body.op as keyof typeof OPS](db, v, body as never) as Promise<object>);
+    return await handingJson(db, v, () => OPS[body.op as keyof typeof OPS](db, v, body as never) as Promise<object>);
   } catch (err) {
     return fail(err);
   }

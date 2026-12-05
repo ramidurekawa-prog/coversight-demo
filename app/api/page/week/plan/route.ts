@@ -17,8 +17,8 @@ export async function POST(req: Request) {
     const body = (await readJson(req)) as { op?: unknown; roomId?: unknown; week?: unknown; items?: unknown; id?: unknown; status?: unknown } | null;
     if (!body) return Response.json({ error: 'A JSON body is required.' }, { status: 400 });
     // The plan's new version goes back with the reply (server/actions.ts handing).
-    if (body.op === 'commit') return handingJson(db, v, () => commitWeekPlan(db, v, body));
-    if (body.op === 'status') return handingJson(db, v, () => updateWeekPlanItem(db, v, body));
+    if (body.op === 'commit') return await handingJson(db, v, () => commitWeekPlan(db, v, body));
+    if (body.op === 'status') return await handingJson(db, v, () => updateWeekPlanItem(db, v, body));
     return Response.json({ error: "op must be 'commit' or 'status'" }, { status: 400 });
   } catch (err) {
     return errorResponse(err);

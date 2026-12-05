@@ -15,7 +15,7 @@ export async function POST(req: Request) {
     await limit(db, 'agents-run', RATE.run, v);
     if (!can(v.role, 'group.manage')) throw new AuthError(403, 'An owner or admin runs the crew; it covers every room.');
     // The crew run by this person can lower a lever's level (the guardrail): the key's new version goes back (server/actions.ts handing).
-    return handingJson(db, v, async () => ({ result: await runAgents(db, v.orgId, { trigger: 'manual' }), status: await agentStatus(db, v.orgId, v.rooms, v.role) }), (out) => (out.result.ok ? 200 : 409));
+    return await handingJson(db, v, async () => ({ result: await runAgents(db, v.orgId, { trigger: 'manual' }), status: await agentStatus(db, v.orgId, v.rooms, v.role) }), (out) => (out.result.ok ? 200 : 409));
   } catch (err) {
     return errorResponse(err);
   }
