@@ -10,7 +10,7 @@ import { buildAgenda, setOutcome, startState } from '../lib/data/page/meeting.js
 import { GET as tasksGet } from '../app/api/tasks/route';
 import { STALE_SAYS } from '../server/actions';
 import type { Db } from '../server/db/client';
-import { auditLog, meetingActions, memberships, taskEvents, tasks, users } from '../server/db/schema';
+import { auditLog, meetingActions, meetingSessions, memberships, taskEvents, tasks, users } from '../server/db/schema';
 import { commitInput, createSampleOrg } from '../server/org';
 import { actionHistory, finalizeMeeting, loadMeeting, OWNER_SAYS, saveMeeting, startMeeting, updateAction } from '../server/page/meeting';
 import { errorResponse } from '../server/session';
@@ -359,3 +359,155 @@ describe('a meeting action has a version and a history', () => {
     await expect(actionHistory(db, { ...as('gm'), rooms: ['berkeley'] }, a.id)).rejects.toThrow(/not one of yours/);
   });
 });
+
+describe('finalizing a meeting never writes over an action that someone changed since the meeting read it (review of B4.1b)', () => {
+  const NEXT = new Date('2026-11-17T17:00:00Z');
+  const later = (mins: number) => new Date(NEXT.getTime() + mins * 60_000);
+  /** Next week's meeting, started with last week's vendor action on its agenda as a follow-up. */
+  async function followUp() {
+    await meet(accept('dec:vendor'));
+    const a = await vendorAction();
+    const before = await loadMeeting(db, owner(), 'oakland', NEXT);
+    const agenda = buildAgenda(deriveRoom(SEED, 'oakland'), { sample: true, now: NEXT, actions: before.actions }) as unknown as Agenda;
+    const live = (await startMeeting(db, owner(), { roomId: 'oakland', agenda, attendees: ['Maria'] }, NEXT)).live!;
+    const item = agenda.items.find((x) => x.id === `follow:${a.id}`)!;
+    expect(item).toBeTruthy();
+    return { a, live, item, st: live.state as St };
+  }
+  const reassign = (st: St, item: Item, at: Date, who = 'Maria', due = '2026-11-19') => setOutcome(st, item, { status: 'reassigned', action: { owner: who, due } }, at) as St;
+  const finalized = async () => (await db.select().from(auditLog).where(and(eq(auditLog.orgId, orgId), eq(auditLog.action, 'meeting.finalized')))).length;
+
+  it('is refused with the saved decisions’ 409 naming the action, and nothing of the meeting is written', async () => {
+    const { a, live, item, st } = await followUp();
+    const t = await vendorTask();
+    const state = reassign(st, item, later(1));
+    const saved = await saveMeeting(db, owner(), { id: live.id, version: live.version, state }, later(1));
+    // While the meeting is open, a GM changes the action from the list, from the version they were shown.
+    await updateAction(db, as('gm', 'u2'), { id: a.id, version: 1, patch: { owner: 'Devon', due: '2026-11-25' } }, later(2));
+    // Another decision of the same meeting, which would set a finding aside and make a new action.
+    const other = (live.agenda as Agenda).items.find((x) => x.id.startsWith('dec:') && x.id !== 'dec:vendor')!;
+    const both = setOutcome(state, other, { status: 'rejected', reason: 'Not for us' }, later(3)) as St;
+    const saved2 = await saveMeeting(db, owner(), { id: live.id, version: saved.version, state: both }, later(3));
+    const rows = async () => [(await db.select().from(meetingActions).where(eq(meetingActions.orgId, orgId))).length, (await db.select().from(taskEvents).where(eq(taskEvents.orgId, orgId))).length, await finalized()];
+    const was = await rows();
+
+    const err = await finalizeMeeting(db, owner(), { id: live.id, version: saved2.version, state: both }, later(10)).catch((e) => e);
+    expect(err.name).toBe('ConflictError');
+    expect(err.detail).toMatchObject({ reason: 'stale_version', key: `meeting-action:${a.id}`, currentVersion: 2, expectedVersion: 1, current: { id: '2', value: { id: a.id, owner: 'Devon', due: '2026-11-25', version: 2 } } });
+    expect(err.message).toMatch(/was changed .* while this meeting was open/);
+    expect(JSON.stringify(err.detail)).not.toMatch(/history/);
+    const res = errorResponse(err);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'conflict', reason: 'stale_version', key: `meeting-action:${a.id}`, currentVersion: 2 });
+
+    // The GM's change stands, in the action and in its task; no line was added to either history.
+    const [a2, t2] = [await vendorAction(), await vendorTask()];
+    expect([a2.owner, a2.ownerId, a2.due, a2.version]).toEqual(['Devon', 'u3', '2026-11-25', 2]);
+    expect([t2.id, t2.ownerId, t2.dueOn, t2.version]).toEqual([t.id, 'u3', '2026-11-25', 2]);
+    // Nothing else of the finalize was written: the meeting is still live at the same version, no record, no new
+    // action, no finding set aside, no log line.
+    expect(await rows()).toEqual(was);
+    const now = await loadMeeting(db, owner(), 'oakland', later(11));
+    expect([now.live?.id, now.live?.version, now.live?.status]).toEqual([live.id, saved2.version, 'live']);
+    expect(now.history.some((h) => h.id === live.id)).toBe(false);
+    // What the meeting read is the server's own note: it is not handed to the page.
+    expect(JSON.stringify(now.live!.agenda)).not.toMatch(/actionsRead/);
+
+    // Sent again unchanged, it is refused again: being told once is not a go-ahead.
+    await expect(finalizeMeeting(db, owner(), { id: live.id, version: saved2.version, state: both }, later(12))).rejects.toMatchObject({ detail: { reason: 'stale_version', key: `meeting-action:${a.id}` } });
+    // Decided again after being told (the person has now been given the action as it stands), it goes through.
+    const again = reassign(both, item, later(13));
+    const done = await finalizeMeeting(db, owner(), { id: live.id, version: saved2.version, state: again }, later(14));
+    expect(done.live).toBeNull();
+    const a3 = await vendorAction();
+    expect([a3.owner, a3.ownerId, a3.due, a3.version]).toEqual(['Maria', 'u1', '2026-11-19', 3]);
+    expect((await actionHistory(db, owner(), a.id)).history.filter((e) => e.event === 'owner').map((e) => [e.version, e.from, e.to, e.by])).toEqual([
+      [1, { owner: null }, { owner: 'Gina' }, 'Maria'], [2, { owner: 'Gina' }, { owner: 'Devon' }, 'Gina'], [3, { owner: 'Devon' }, { owner: 'Maria' }, 'Maria'],
+    ]);
+  });
+
+  it('a decision changed after the action moved, but before anyone was told, is refused too; a save after being told clears it', async () => {
+    const { a, live, item, st } = await followUp();
+    const s1 = await saveMeeting(db, owner(), { id: live.id, version: live.version, state: reassign(st, item, later(1)) }, later(1));
+    await updateAction(db, as('gm', 'u2'), { id: a.id, patch: { due: '2026-11-25' } }, later(2));
+    // The chair picks another date without having been shown the GM's (the agenda is frozen from the start).
+    const changed = reassign(st, item, later(3), 'Maria', '2026-11-21');
+    const s2 = await saveMeeting(db, owner(), { id: live.id, version: s1.version, state: changed }, later(3));
+    await expect(finalizeMeeting(db, owner(), { id: live.id, version: s2.version, state: changed }, later(4))).rejects.toMatchObject({ detail: { reason: 'stale_version', currentVersion: 2, expectedVersion: 1 } });
+    expect((await vendorAction()).due).toBe('2026-11-25');
+    // Told, they decide again and it is saved as the meeting goes; finishing then needs nothing more.
+    const again = reassign(changed, item, later(5), 'Maria', '2026-11-26');
+    const s3 = await saveMeeting(db, owner(), { id: live.id, version: s2.version, state: again }, later(5));
+    await finalizeMeeting(db, owner(), { id: live.id, version: s3.version, state: again }, later(6));
+    expect([(await vendorAction()).due, (await vendorAction()).version]).toEqual(['2026-11-26', 3]);
+  });
+
+  it('closing in the meeting an action that was changed from the list is refused the same way; one nobody touched is not', async () => {
+    const { a, live, item, st } = await followUp();
+    await updateAction(db, as('gm', 'u2'), { id: a.id, version: 1, patch: { owner: 'Devon' } }, later(1));
+    const state = setOutcome(st, item, { status: 'cancelled' }, later(2)) as St;
+    const saved = await saveMeeting(db, owner(), { id: live.id, version: live.version, state }, later(2));
+    await expect(finalizeMeeting(db, owner(), { id: live.id, version: saved.version, state }, later(3))).rejects.toMatchObject({ detail: { reason: 'stale_version', key: `meeting-action:${a.id}` } });
+    expect((await vendorAction()).status).toBe('open');
+    // Left as it is ("kept"), the meeting writes nothing to it and finishes.
+    const kept = setOutcome(state, item, { status: 'kept' }, later(4)) as St;
+    const done = await finalizeMeeting(db, owner(), { id: live.id, version: saved.version, state: kept }, later(5));
+    expect(done.live).toBeNull();
+    expect([(await vendorAction()).owner, (await vendorAction()).version]).toEqual(['Devon', 2]);
+  });
+
+  it('a hand-over while the meeting is open is not a save of the action: the meeting still finishes, as before; a change from the list after it is refused', async () => {
+    const { a, live, item, st } = await followUp();
+    const state = reassign(st, item, later(1), 'Devon');
+    const saved = await saveMeeting(db, owner(), { id: live.id, version: live.version, state }, later(1));
+    await removeMember(db, owner(), 'u2');
+    expect([(await vendorAction()).owner, (await vendorAction()).version]).toEqual(['', 2]);
+    // From the list, after the hand-over: someone picks it up and moves the date.
+    await updateAction(db, owner(), { id: a.id, version: 2, patch: { due: '2026-11-28' } }, later(2));
+    await expect(finalizeMeeting(db, owner(), { id: live.id, version: saved.version, state }, later(3))).rejects.toMatchObject({ detail: { reason: 'stale_version', key: `meeting-action:${a.id}`, currentVersion: 3, expectedVersion: 1 } });
+    expect([(await vendorAction()).due, (await vendorAction()).version]).toEqual(['2026-11-28', 3]);
+  });
+
+  it('with only the hand-over between, the meeting finishes and names the new owner', async () => {
+    const { a, live, item, st } = await followUp();
+    await removeMember(db, owner(), 'u2');
+    const state = reassign(st, item, later(2), 'Devon');
+    const saved = await saveMeeting(db, owner(), { id: live.id, version: live.version, state }, later(2));
+    await finalizeMeeting(db, owner(), { id: live.id, version: saved.version, state }, later(3));
+    expect([(await vendorAction()).id, (await vendorAction()).owner, (await vendorAction()).ownerId, (await vendorAction()).version]).toEqual([a.id, 'Devon', 'u3', 3]);
+  });
+
+  it('a live action for a finding that the meeting would update (decided again in the meeting) is held to the same rule', async () => {
+    // Last week the finding was deferred: a live action with no owner. This week's agenda offers the finding again.
+    await meet((ag, st) => setOutcome(st, ag.items.find((x) => x.id === 'dec:vendor')!, { status: 'deferred', reason: 'After the holidays' }, MEETING) as St);
+    const a = await vendorAction();
+    expect([a.status, a.version]).toEqual(['deferred', 1]);
+    const at = new Date('2027-01-12T17:00:00Z');
+    const before = await loadMeeting(db, owner(), 'oakland', at);
+    const agenda = buildAgenda(deriveRoom(SEED, 'oakland'), { sample: true, now: at, actions: before.actions }) as unknown as Agenda;
+    const item = agenda.items.find((x) => x.id === 'dec:vendor')!;
+    expect(item).toBeTruthy();
+    const live = (await startMeeting(db, owner(), { roomId: 'oakland', agenda, attendees: ['Maria'] }, at)).live!;
+    const state = accept('dec:vendor', 'Maria', '2027-01-15')(agenda, live.state as St);
+    const saved = await saveMeeting(db, owner(), { id: live.id, version: live.version, state }, at);
+    // From the list, meanwhile: the deferred action is given to Devon.
+    await updateAction(db, as('gm', 'u2'), { id: a.id, version: 1, patch: { owner: 'Devon' } }, new Date(at.getTime() + 60_000));
+    await expect(finalizeMeeting(db, owner(), { id: live.id, version: saved.version, state }, new Date(at.getTime() + 120_000))).rejects.toMatchObject({ detail: { reason: 'stale_version', key: `meeting-action:${a.id}`, currentVersion: 2, expectedVersion: 1 } });
+    const now = await vendorAction();
+    expect([now.owner, now.status, now.version]).toEqual(['Devon', 'deferred', 2]);
+    expect(await vendorTask()).toBeUndefined();
+  });
+
+  it('a meeting started before this rule (nothing noted of what it read) finishes as it did', async () => {
+    const { a, live, item, st } = await followUp();
+    const [row] = await db.select().from(meetingSessions).where(eq(meetingSessions.id, live.id));
+    const { actionsRead: _none, ...old } = row!.agenda as Record<string, unknown>;
+    void _none;
+    await db.update(meetingSessions).set({ agenda: old }).where(eq(meetingSessions.id, live.id));
+    await updateAction(db, as('gm', 'u2'), { id: a.id, version: 1, patch: { owner: 'Devon' } }, later(1));
+    const state = reassign(st, item, later(2));
+    await finalizeMeeting(db, owner(), { id: live.id, version: live.version, state }, later(3));
+    expect((await vendorAction()).owner).toBe('Maria');
+  });
+});
+

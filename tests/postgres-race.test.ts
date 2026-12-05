@@ -156,6 +156,60 @@ describe.skipIf(!url)('real PostgreSQL, many connections at once', () => {
     }
   }, 60_000);
 
+  it('a meeting finalized and its follow-up action changed from the list at the same moment: one of the two is refused as stale, never one written over the other', async () => {
+    // Review of B4.1b: finalizing wrote to an action through no version check, so a change from the list made while
+    // the meeting was open was overwritten. The meeting keeps the version it read; whichever gets the room's
+    // meeting-actions lock second finds the row moved and is refused whole.
+    const AT = new Date('2026-11-17T17:00:00Z');
+    let refusedMeeting = 0;
+    let refusedList = 0;
+    for (let i = 0; i < 8; i++) {
+      const [a] = await db.insert(meetingActions).values({ orgId, roomId: 'oakland', sourceKey: `race:${randomUUID()}`, title: 'Call the vendor', owner: 'Racer One', due: '2026-11-13' }).returning();
+      const before = await loadMeeting(db, who(people[0]!), 'oakland', AT);
+      const agenda = buildAgenda(deriveRoom(SEED, 'oakland'), { sample: true, now: AT, actions: before.actions.filter((x) => x.id === a!.id) }) as unknown as { items: { id: string }[] };
+      const item = agenda.items.find((x) => x.id === `follow:${a!.id}`)!;
+      expect(item).toBeTruthy();
+      const live = (await startMeeting(db, who(people[0]!), { roomId: 'oakland', agenda, attendees: ['Racer'] }, AT)).live!;
+      const state = setOutcome(live.state, item, { status: 'reassigned', action: { owner: 'Racer Two', due: '2026-11-19' } }, AT);
+      const saved = await saveMeeting(db, who(people[0]!), { id: live.id, version: live.version, state }, AT);
+      const res = await Promise.allSettled([
+        finalizeMeeting(db, who(people[0]!), { id: live.id, version: saved.version, state }, new Date(AT.getTime() + 10 * 60_000)),
+        updateAction(db, who(people[1]!), { id: a!.id, version: 1, patch: { owner: 'Racer Three', due: '2026-11-25' } }, new Date(AT.getTime() + 5 * 60_000)),
+      ]);
+      // Exactly one is saved; the other is told the action moved on, with the 409 a stale saved decision gets.
+      expect(res.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+      const lost = res.find((r) => r.status === 'rejected') as PromiseRejectedResult;
+      expect(lost.reason.detail).toMatchObject({ reason: 'stale_version', key: `meeting-action:${a!.id}`, currentVersion: 2, expectedVersion: 1 });
+      const [row] = await db.select().from(meetingActions).where(eq(meetingActions.id, a!.id));
+      const lines = (await db.select().from(taskEvents).where(eq(taskEvents.meetingActionId, a!.id))).map((e) => [e.version, e.event, e.userId]).sort();
+      const after = await loadMeeting(db, who(people[0]!), 'oakland', AT);
+      const logged = await count(auditLog, and(eq(auditLog.orgId, orgId), eq(auditLog.action, 'meeting.finalized')));
+      if (res[0]!.status === 'fulfilled') {
+        // The meeting got there first: its owner and date, one version, and the list's change is nowhere.
+        expect([row!.owner, row!.due, row!.version]).toEqual(['Racer Two', '2026-11-19', 2]);
+        expect(lines).toEqual([[2, 'due', people[0]], [2, 'owner', people[0]]]);
+        expect(after.live).toBeNull();
+        refusedList++;
+      } else {
+        // The list got there first: its change stands whole, and nothing of the meeting was written. It is still live.
+        expect([row!.owner, row!.due, row!.version]).toEqual(['Racer Three', '2026-11-25', 2]);
+        expect(lines).toEqual([[2, 'due', people[1]], [2, 'owner', people[1]]]);
+        expect([after.live?.id, after.live?.version]).toEqual([live.id, saved.version]);
+        expect(after.history.some((h) => h.id === live.id)).toBe(false);
+        refusedMeeting++;
+        // Decided again on what they were told, the meeting finishes over version 2, in order.
+        const again = setOutcome(state, item, { status: 'reassigned', action: { owner: 'Racer Two', due: '2026-11-20' } }, new Date(AT.getTime() + 11 * 60_000));
+        await finalizeMeeting(db, who(people[0]!), { id: live.id, version: saved.version, state: again }, new Date(AT.getTime() + 12 * 60_000));
+        const [end] = await db.select().from(meetingActions).where(eq(meetingActions.id, a!.id));
+        expect([end!.owner, end!.due, end!.version]).toEqual(['Racer Two', '2026-11-20', 3]);
+      }
+      expect(await count(auditLog, and(eq(auditLog.orgId, orgId), eq(auditLog.action, 'meeting.finalized')))).toBe(logged + (res[0]!.status === 'fulfilled' ? 0 : 1));
+      // One live meeting per room: this round's is finished either way; the action is closed for the next round's agenda.
+      await db.update(meetingActions).set({ status: 'done' }).where(eq(meetingActions.id, a!.id));
+    }
+    expect(refusedMeeting + refusedList).toBe(8);
+  }, 120_000);
+
   it('two owners remove or demote each other at the same moment: the group always keeps an owner', async () => {
     for (let i = 0; i < 6; i++) {
       const [a, b] = [`own-a-${randomUUID()}`, `own-b-${randomUUID()}`];

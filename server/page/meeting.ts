@@ -4,7 +4,7 @@
 // person at a time (a lease other people can see), and finalized in one
 // transaction into the room's record plus meeting actions: owner, due date,
 // definition of done, one live action per source so nothing duplicates.
-import { and, desc, eq, gte, inArray, lte, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, inArray, lte, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import {
@@ -17,10 +17,10 @@ import { lockAction, lockMeetingActions, storedAction, writeAction } from '../ac
 import { loadDataset } from '../dataset';
 import type { Db } from '../db/client';
 import { lostAccess, tellUnowned, UNOWNED_WHY } from '../handover';
-import { actions, auditLog, meetingActions, meetingSessions, rooms, users } from '../db/schema';
+import { actions, auditLog, meetingActions, meetingSessions, rooms, taskEvents, users } from '../db/schema';
 import { notify } from '../notify';
-import { InputError } from '../org';
-import { addAction, historyOf, moveAction, refuseStaleVersion, sentVersion } from '../task-events';
+import { ConflictError as StaleError, InputError } from '../org';
+import { addAction, historyOf, moveAction, ownerCleared, refuseStaleVersion, sameValue, sentVersion } from '../task-events';
 import { tasksForOutcomes } from '../outcome-task';
 import { AuthError, can, type Viewer } from '../session';
 
@@ -339,7 +339,7 @@ const findingIdsOf = (agenda: unknown, records: unknown[], acts: ActionRow[]) =>
 /* ------------------------------------------------------------------ reading */
 function shapeSession(s: typeof meetingSessions.$inferSelect, editor: string | null, v: Who, now: Date, seen: { agenda: unknown; state: unknown } | null = null) {
   return {
-    id: s.id, roomId: s.roomId, week: s.week, status: s.status, version: s.version, agenda: seen ? seen.agenda : s.agenda, state: seen ? seen.state : s.state,
+    id: s.id, roomId: s.roomId, week: s.week, status: s.status, version: s.version, agenda: withoutRead(seen ? seen.agenda : s.agenda), state: seen ? seen.state : s.state,
     startedAt: s.startedAt.toISOString(), editor, editorIsMe: !s.editorId || s.editorId === v.userId,
     lockedUntil: s.lockedUntil?.toISOString() ?? null, canEdit: mayEdit(s, v, now).ok, canTakeOver: can(v.role, 'group.manage'),
   };
@@ -418,6 +418,59 @@ export async function actionHistory(db: Db, v: Who, id: unknown) {
   return { id: cur.id, version: cur.version, status: cur.status, owner: mine.owner || null, due: cur.dueOn ?? cur.due, history: await historyOf(db, v.orgId, { meetingActionId: cur.id }, { name: (n) => (r?.says([n]) ? OWNER_SAYS : n), evidence: !r }) };
 }
 
+/* ------------------------------------------------------------------ what the meeting read of the room's actions
+ * Founder, 2026-12-04: a save made on an older version is refused and the person asked to reload; never merged,
+ * never last save wins. A meeting is a long save: it is started on the actions as they stood, and finalizing it
+ * writes to them (a follow-up closed or handed on, a live action for a finding updated). So the meeting keeps the
+ * version of each action as it read it, and finalizing refuses to write to one that someone has changed since.
+ *
+ * Kept with the frozen agenda under `actionsRead`, the server's own note: never taken from a request (the agenda
+ * schema drops it) and never handed to a page (`withoutRead`). No schema change. A meeting started before this
+ * has none and finishes as it did.
+ *  - `at`: action id -> its version when the meeting started.
+ *  - `told`: action id -> what a refused finalize told the person: the action's version then, the agenda item,
+ *    and the decision that was refused. Deciding that item again (any decision other than the refused one) is the
+ *    person's change made again on what they were shown, so the told version becomes the one read. Sending the
+ *    same decision again is refused again.
+ * Every change from the list counts. One kind of step does not: a hand-over clearing the owner because that
+ * person lost the room (server/handover.ts), which nobody typed into this action and which finalizing already
+ * carries (`lostAccess`): a meeting open while someone is removed still finishes, as it did. An action the meeting
+ * did not read at all (not live and not on the list when it started) and now would write to has changed since too.
+ */
+type Told = { version: number; item: string; outcome: unknown };
+type ActionsRead = { at: Record<string, number>; told: Record<string, Told> };
+const readOf = (agenda: unknown): ActionsRead | null => {
+  const r = (agenda as { actionsRead?: Partial<ActionsRead> } | null)?.actionsRead;
+  return r && typeof r === 'object' && r.at && typeof r.at === 'object' ? { at: r.at, told: r.told && typeof r.told === 'object' ? r.told : {} } : null;
+};
+const withoutRead = (agenda: unknown) => {
+  if (!agenda || typeof agenda !== 'object' || !('actionsRead' in agenda)) return agenda;
+  const { actionsRead: _server, ...rest } = agenda as Record<string, unknown>;
+  void _server;
+  return rest;
+};
+/** The versions of the room's actions a meeting starting now reads: every live one, and those changed in the days the list shows. */
+async function versionsRead(db: Db, orgId: string, roomId: string, now: Date): Promise<Record<string, number>> {
+  const since = new Date(now.getTime() - 30 * 864e5);
+  const rows = await db.select({ id: meetingActions.id, version: meetingActions.version }).from(meetingActions).where(and(eq(meetingActions.orgId, orgId), eq(meetingActions.roomId, roomId),
+    or(inArray(meetingActions.status, ['open', 'deferred']), gte(meetingActions.updatedAt, since))));
+  return Object.fromEntries(rows.map((r) => [r.id, r.version]));
+}
+/** What was read, once the decisions in `state` are counted: an item decided again after its refusal reads the action as the person was told it. */
+function readAfter(read: ActionsRead, state: State): { read: ActionsRead; moved: boolean } {
+  const at = { ...read.at };
+  const told = { ...read.told };
+  let moved = false;
+  for (const [id, t] of Object.entries(read.told)) {
+    const o = state.outcomes[t.item];
+    if (!o || sameValue(o, t.outcome)) continue;
+    at[id] = t.version;
+    delete told[id];
+    moved = true;
+  }
+  return { read: { at, told }, moved };
+}
+
 /* ------------------------------------------------------------------ the meeting */
 /** Start this week's meeting, or pick up the one already running (nothing is duplicated by starting twice). */
 export async function startMeeting(db: Db, v: Who, body: { roomId?: unknown; agenda?: unknown; attendees?: unknown }, now = new Date()) {
@@ -430,8 +483,10 @@ export async function startMeeting(db: Db, v: Who, body: { roomId?: unknown; age
   const usual = await usualHeld(db, v.orgId, room.id, r);
   const attendees = [...usual, ...sentAttendees.filter((a) => !usual.includes(a))].slice(0, ML.attendees);
   const state = { i: 0, itemAt: now.toISOString(), outcomes: {}, notes: {}, attendees, events: [] };
+  // The actions as this meeting reads them (see "what the meeting read" above).
+  const actionsRead: ActionsRead = { at: await versionsRead(db, v.orgId, room.id, now), told: {} };
   const [row] = await db.insert(meetingSessions).values({
-    orgId: v.orgId, roomId: room.id, week: weekOf(now), agendaVersion: agenda.version, dataThrough: agenda.dataThrough, agenda, state,
+    orgId: v.orgId, roomId: room.id, week: weekOf(now), agendaVersion: agenda.version, dataThrough: agenda.dataThrough, agenda: { ...agenda, actionsRead }, state,
     editorId: v.userId, lockedUntil: new Date(now.getTime() + LEASE_MS), startedBy: v.userId, startedAt: now,
   }).onConflictDoNothing().returning();
   if (row) await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'meeting.started', detail: { roomId: room.id, meetingId: row.id, items: agenda.items.length } });
@@ -449,8 +504,11 @@ export async function saveMeeting(db: Db, v: Who, body: { id?: unknown; version?
   // A role that was given the meeting without some of it saves around what was held back (mergeState). A save with no state only keeps the lease.
   const hold = sent ? await holdFor(db, v, s, now) : null;
   const state = !sent ? s.state : hold ? mergeState(s.state as State, sent, hold) : sent;
+  // An item decided again after a refused finish: the action is read as the person was told it.
+  const was = sent ? readOf(s.agenda) : null;
+  const reread = was ? readAfter(was, state as State) : null;
   const [row] = await db.update(meetingSessions)
-    .set({ state, version: s.version + 1, editorId: v.userId, lockedUntil: new Date(now.getTime() + LEASE_MS), updatedAt: now })
+    .set({ state, ...(reread?.moved ? { agenda: { ...(s.agenda as object), actionsRead: reread.read } } : {}), version: s.version + 1, editorId: v.userId, lockedUntil: new Date(now.getTime() + LEASE_MS), updatedAt: now })
     .where(and(eq(meetingSessions.id, s.id), eq(meetingSessions.version, s.version), eq(meetingSessions.status, 'live'))).returning();
   if (!row) throw new ConflictError('This meeting changed somewhere else. Reload to see the latest.');
   if (s.editorId && s.editorId !== v.userId) await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'meeting.taken_over', detail: { meetingId: s.id, roomId: s.roomId, from: s.editorId } });
@@ -465,6 +523,9 @@ export async function discardMeeting(db: Db, v: Who, body: { id?: unknown }, now
   await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'meeting.discarded', detail: { meetingId: s.id, roomId: s.roomId } });
   return loadMeeting(db, v, s.roomId, now);
 }
+
+/** What a person finishing a meeting is told when an action it would write to was changed meanwhile. A title is said only as their role is given it. */
+const staleInMeeting = (title: string | null | undefined) => `${title ? `“${title}”` : 'An earlier action'} was changed by someone else while this meeting was open, so the meeting was not finished and nothing was saved over their change. Reload to see it, decide that item again, then finish.`;
 
 type History = { at: string; by: string; event: string; detail?: string }[];
 type Upsert = { sourceKey: string; findingId?: string; title: string; owner: string; due: string; priority: string; doneWhen: string; approval: string; status: 'open' | 'deferred'; reason?: string };
@@ -488,7 +549,32 @@ export async function finalizeMeeting(db: Db, v: Who, body: { id?: unknown; vers
   const at = now.toISOString();
   // A follow-up handed on with the owner as this role was given it ("A team member") keeps its named owner.
   const plain = !can(v.role, 'staff.names') && updates.some((u) => u.owner === OWNER_SAYS) ? await meetingReader(db, v, room.id) : null;
-  await db.transaction(async (tx) => {
+  // What this meeting read of the room's actions (null: started before that was kept, and finished as it was then).
+  const stored = readOf(s.agenda);
+  const read = stored ? readAfter(stored, state).read : null;
+  const itemOf = (u: { id?: string; sourceKey?: string }) => agenda.items.find((x) => (u.id ? x.follow === u.id : x.action?.sourceKey === u.sourceKey))?.id ?? '';
+  let refused: { id: string; told: Told } | null = null;
+  const run = () => db.transaction(async (tx) => {
+    /**
+     * Before the meeting writes to an action: has someone changed it since the meeting read it? Then the whole
+     * finalize is refused, with the 409 a stale saved decision gets and the action as this role is given it, and
+     * the transaction undoes the claim on the meeting: nothing of it is written. Called under the room's
+     * meeting-actions lock, so the row cannot move between this and the write.
+     */
+    const unchanged = async (cur: typeof meetingActions.$inferSelect, item: string) => {
+      if (!read) return;
+      const seen = read.at[cur.id] ?? 0;
+      if (cur.version <= seen) return;
+      // A hand-over's own write (the owner cleared when a person lost the room) is not a person's save of this
+      // action, and what it left is carried below (`lostAccess`, `gone`): only if every step since was one, go on.
+      const since = await tx.select({ version: taskEvents.version, event: taskEvents.event, to: taskEvents.to }).from(taskEvents).where(and(eq(taskEvents.meetingActionId, cur.id), gt(taskEvents.version, seen)));
+      const handed = new Set(since.filter(ownerCleared).map((e) => e.version));
+      if (handed.size === cur.version - seen && [...handed].every((n) => n > seen && n <= cur.version)) return;
+      const r = await meetingReader(tx as unknown as Db, v, room.id, [cur.findingId, cur.sourceKey.startsWith('finding:') ? cur.sourceKey.slice(8) : null]);
+      const mine = seenAction(actionOut(cur), r);
+      refused = { id: cur.id, told: { version: cur.version, item, outcome: state.outcomes[item] ?? null } };
+      throw new StaleError(staleInMeeting(mine?.title), { reason: 'stale_version', key: `meeting-action:${cur.id}`, currentVersion: cur.version, expectedVersion: seen, current: { id: String(cur.version), value: mine } });
+    };
     const [claimed] = await tx.update(meetingSessions).set({ status: 'finalized', state, record, endedAt: now, version: s.version + 1, editorId: null, lockedUntil: null, updatedAt: now })
       .where(and(eq(meetingSessions.id, s.id), eq(meetingSessions.version, s.version), eq(meetingSessions.status, 'live'))).returning({ id: meetingSessions.id });
     if (!claimed) throw new ConflictError('This meeting changed somewhere else. Reload to see the latest.');
@@ -509,6 +595,7 @@ export async function finalizeMeeting(db: Db, v: Who, body: { id?: unknown; vers
     for (const u of upserts) {
       const [cur] = await tx.select().from(meetingActions).where(and(eq(meetingActions.orgId, v.orgId), eq(meetingActions.roomId, room.id), eq(meetingActions.sourceKey, u.sourceKey), inArray(meetingActions.status, ['open', 'deferred'])));
       const left = gone(u.owner, u.status);
+      if (cur) await unchanged(cur, itemOf({ sourceKey: u.sourceKey }));
       const fields = { title: u.title, owner: left ? '' : u.owner, due: u.due, priority: u.priority, doneWhen: u.doneWhen, approval: u.approval, status: u.status, reason: left ? UNOWNED_WHY : u.reason ?? null, findingId: u.findingId ?? null, meetingId: s.id, updatedAt: now };
       const said = (history: History) => (left ? event(history, left) : history);
       // Written through moveAction and addAction (server/task-events.ts): the version, the history table and the finding's tasks move with the row.
@@ -518,6 +605,7 @@ export async function finalizeMeeting(db: Db, v: Who, body: { id?: unknown; vers
     for (const u of updates) {
       const [cur] = await tx.select().from(meetingActions).where(and(eq(meetingActions.id, u.id), eq(meetingActions.orgId, v.orgId), eq(meetingActions.roomId, room.id)));
       if (!cur || cur.status !== 'open') continue;
+      await unchanged(cur, itemOf({ id: u.id }));
       const closing = u.status === 'done' || u.status === 'cancelled';
       const named = u.owner && !standIn(u.owner, cur.owner, plain);
       // A follow-up handed on to them and left open is the same; one closed in this meeting keeps who did it.
@@ -541,6 +629,19 @@ export async function finalizeMeeting(db: Db, v: Who, body: { id?: unknown; vers
     }
     await tx.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'meeting.finalized', detail: { meetingId: s.id, roomId: room.id, actions: upserts.length, updated: updates.length, dismissed: Object.keys(dismiss) } });
   });
+  try {
+    await run();
+  } catch (err) {
+    // Refused over a changed action. The transaction is undone; what the person is now told is noted on the meeting
+    // (its own statement, after the rollback), so deciding that item again can go through and the same decision
+    // sent again cannot. The meeting's version does not move: the page's copy of it is still the current one.
+    const hit = refused as { id: string; told: Told } | null;
+    if (hit && stored) {
+      await db.update(meetingSessions).set({ agenda: { ...(s.agenda as object), actionsRead: { at: stored.at, told: { ...stored.told, [hit.id]: hit.told } } } })
+        .where(and(eq(meetingSessions.id, s.id), eq(meetingSessions.version, s.version), eq(meetingSessions.status, 'live')));
+    }
+    throw err;
+  }
   // One action per outcome (server/outcome-task.ts): a finding accepted as it stands is the finding's task on Today,
   // the same one This Week's plan points at. After the meeting is saved, so nothing about a task can undo it.
   const accepted = upserts.flatMap((u) => {

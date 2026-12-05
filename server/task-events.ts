@@ -174,6 +174,15 @@ export async function tasksFollow(tx: Db, a: { orgId: string; roomId: string; so
   return moved;
 }
 
+/**
+ * Is this history line an owner being cleared (to nobody: no account and no typed name)? Only a hand-over writes
+ * that (server/handover.ts, when the owner loses the room): the list and a meeting always name someone.
+ */
+export const ownerCleared = (e: { event: string; to: unknown }) => {
+  const to = (e.to ?? {}) as { ownerId?: unknown; owner?: unknown };
+  return e.event === 'owner' && !to.ownerId && !(typeof to.owner === 'string' && to.owner.trim());
+};
+
 type ActionRow = typeof meetingActions.$inferSelect;
 type ActionSet = Partial<Omit<typeof meetingActions.$inferInsert, 'id' | 'orgId' | 'roomId' | 'version' | 'ownerId' | 'dueOn'>>;
 /** What is to be done, in the action's own words. Words can name a person, so a role without names is told only that they changed. */
