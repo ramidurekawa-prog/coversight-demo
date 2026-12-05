@@ -326,6 +326,34 @@ describe.skipIf(!url)('real PostgreSQL, many connections at once', () => {
       expect(await count(auditLog, and(eq(auditLog.orgId, orgId), eq(auditLog.action, 'action.ideas')))).toBe(16);
     }, 120_000);
 
+    it('two people save one list whole from the same version at the same moment: exactly one is stored, the other is refused and told to reload (room, group and person keys)', async () => {
+      // Founder, 2026-12-04: the later save is refused; never merged, never last save wins.
+      const owner = (i: number) => ({ orgId, userId: people[i]!, role: 'owner' as const, rooms: null });
+      const cases: { key: string; room: string; body: Record<string, unknown>; who: [number, number]; values: [unknown, unknown] }[] = [
+        { key: 'plan', room: 'oakland', body: { roomId: 'oakland' }, who: [0, 0], values: [{ hours: 1 }, { hours: 2 }] },
+        { key: 'accountant.calendar', room: GROUP, body: {}, who: [0, 0], values: [{ calendar: '445' }, { calendar: '454' }] },
+        // One person, two tabs.
+        { key: 'labour.view', room: `user:${people[0]!}`, body: {}, who: [0, 0], values: ['gm', 'ops'] },
+      ];
+      for (const c of cases) {
+        let version: string | null = null;
+        for (let round = 0; round < 6; round++) {
+          const res = await Promise.allSettled(c.values.map((value, i) => saveAction(db, owner(c.who[i]!), { ...c.body, key: c.key, value, expected: version }, undefined, { browser: true })));
+          const won = res.filter((r) => r.status === 'fulfilled') as PromiseFulfilledResult<{ id: string; value: unknown }>[];
+          const lost = res.filter((r) => r.status === 'rejected') as PromiseRejectedResult[];
+          expect([c.key, round, won.length, lost.length]).toEqual([c.key, round, 1, 1]);
+          // The one refused is told whose value stands: the row the other one wrote.
+          expect(lost[0]!.reason).toMatchObject({ name: 'ConflictError', detail: { reason: 'stale_version', key: c.key, current: { id: won[0]!.value.id, value: won[0]!.value.value } } });
+          const rows = await db.select().from(actions).where(and(eq(actions.orgId, orgId), eq(actions.roomId, c.room), eq(actions.key, c.key))).orderBy(desc(actions.at), desc(actions.id));
+          expect(rows).toHaveLength(round + 1);
+          expect(rows[0]!.id).toBe(won[0]!.value.id);
+          version = won[0]!.value.id;
+        }
+        // One line on the record per stored row; a refused save leaves none.
+        expect(await count(auditLog, and(eq(auditLog.orgId, orgId), eq(auditLog.action, `action.${c.key}`)))).toBe(6);
+      }
+    }, 120_000);
+
     it('six people decide six different Today cards at the same moment, then take them back at once: every decision lands', async () => {
       const when = new Date();
       const all = { orgId, userId: people[0]!, role: 'owner' as const, rooms: null };
