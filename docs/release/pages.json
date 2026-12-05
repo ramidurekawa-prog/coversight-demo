@@ -1315,7 +1315,8 @@
         "tests/people-by-role.test.ts",
         "tests/postgres-race.test.ts",
         "tests/role-table.test.ts",
-        "tests/roles.test.ts"
+        "tests/roles.test.ts",
+        "tests/saved-versions.test.ts"
       ],
       "acceptance": null
     },
@@ -4378,6 +4379,7 @@
         ],
         "client": [],
         "server": [
+          "server/actions.ts",
           "server/db/client.ts",
           "server/http.ts",
           "server/notify.ts",
