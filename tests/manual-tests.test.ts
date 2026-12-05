@@ -256,3 +256,31 @@ describe('a manual-only room runs a Labor test on the hours it typed in', () => 
     await expect(startWindow(db, v, { roomId: R, lever: 'labour' })).rejects.toThrow(/own data/);
   });
 });
+
+// B3.2c. A refusal says which figure is missing and where it goes; for the two Menu levers it says no page takes it.
+describe('a manual room\u2019s test that cannot start says which figure is missing', () => {
+  const bare = () => enter(BEFORE.map(({ overtime_minutes: _o, voids_comps: _v, turn_minutes: _t, ...r }) => r));
+
+  it('names the column under Daily sales and labor for overtime, voids and comps, and turn time; Guests by hour for Labor', async () => {
+    await bare();
+    await expect(startWindow(db, v, { roomId: R, lever: 'overtime' })).rejects.toThrow(/own data.*Overtime minutes.*Daily sales and labor/);
+    await expect(startWindow(db, v, { roomId: R, lever: 'void_comp' })).rejects.toThrow(/own data.*Voids, comps and discounts.*Daily sales and labor/);
+    await expect(startWindow(db, v, { roomId: R, lever: 'turns' })).rejects.toThrow(/own data.*Turn time.*Daily sales and labor/);
+    await expect(startWindow(db, v, { roomId: R, lever: 'labour' })).rejects.toThrow(/own data.*Guests by hour/);
+  });
+
+  it('Menu price and Menu mix stay closed: they read each dish\u2019s price and plates sold week by week, which nothing on the Data page takes', async () => {
+    await enter(BEFORE);
+    // The menu as typed in: one price and "plates in a usual week" per dish, with no date. Not a week's reading.
+    await commitChecked(db, v, { roomId: R, kind: 'recipes', rows: [{ dish: 'Burger', category: 'Food', price: 20, cost: 6, units: 100 }, { dish: 'Salad', category: 'Food', price: 12, cost: 3, units: 50 }, { dish: 'Soup', category: 'Food', price: 8, cost: 2, units: 40 }] });
+    const r = await room();
+    const burger = r.menu.find((m: { name: string }) => m.name === 'Burger').key;
+    expect(weeklySeries(r, 'dishMargin', { dish: burger, own: true })).toEqual([]);
+    expect(weeklySeries(r, 'menuMargin', { own: true })).toEqual([]);
+    for (const [lever, dish] of [['menu_margin', burger], ['mix', undefined]] as const) {
+      await expect(startWindow(db, v, { roomId: R, lever, dish })).rejects.toThrow(/own data.*plates sold.*week by week.*register/);
+      await expect(startWindow(db, v, { roomId: R, lever, dish })).rejects.not.toThrow(/Add it on the Data page/);
+    }
+    expect(await db.select().from(testWindows).where(eq(testWindows.orgId, v.orgId))).toEqual([]);
+  });
+});

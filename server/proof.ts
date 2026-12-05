@@ -5,6 +5,8 @@ import { dataRevisions } from './storage';
 import { STD_VERSION } from '../lib/data/standard.js';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 
+import { KIND_LABEL } from '../lib/data/apply.js';
+import { SCHEMAS } from '../lib/data/ingest.js';
 import { leverReport } from '../lib/data/levers.js';
 import { deriveRoom } from '../lib/data/model.js';
 import { guardrailCheck, guardsFor, minServicesFor, windowState } from '../lib/data/pilot.js';
@@ -50,6 +52,24 @@ function centsPerUnit(metric: string, room: Room, lever: { weekly?: number; expe
 
 /** The register data (a key of room.leversOwn) each lever's report is sized and named from. */
 const LEVER_DATA = { overtime: 'ot', labour: 'serviceHours', void_comp: 'voidWeeks', menu_margin: 'priceHistory', mix: 'priceHistory', turns: 'turns' } as const;
+
+/**
+ * What a real group's room is missing when a lever has too few weeks of its own: the figure, and where it goes. The
+ * two Menu levers read each dish's price and plates sold by the week, which only the register's lane carries: no page takes them.
+ */
+const OWN_WEEKS_NEEDED = 'This lever needs at least 2 weeks of this room\u2019s own data before a test can start.';
+function missingFigure(metric: string) {
+  const column = (k: string) => (SCHEMAS.days.columns as { k: string; label: string }[]).find((c) => c.k === k)?.label ?? k;
+  const byDay = (k: string) => `Enter \u201c${column(k)}\u201d for every day the room serves under ${KIND_LABEL.days} on the Data page.`;
+  switch (metric) {
+    case 'otMinutes': return byDay('overtime_minutes');
+    case 'exceptionDollars': return byDay('voids_comps');
+    case 'turnMinutes': return byDay('turn_minutes');
+    case 'idleServerHours': return `Enter guests and servers for every hour of every day the room serves under ${KIND_LABEL.services} on the Data page, and those weeks\u2019 days under ${KIND_LABEL.days}.`;
+    case 'dishMargin': case 'menuMargin': return 'It reads each dish\u2019s price and plates sold week by week, which today only a register connection supplies: nothing on the Data page takes them yet.';
+    default: return 'Add it on the Data page.';
+  }
+}
 
 const last = <T>(a: T[]) => a[a.length - 1];
 
@@ -109,17 +129,19 @@ export async function startWindow(db: Db, v: Actor & { userId: string | null }, 
   const open = await db.select({ id: testWindows.id }).from(testWindows)
     .where(and(eq(testWindows.orgId, v.orgId), eq(testWindows.roomId, roomId), eq(testWindows.lever, lever), inArray(testWindows.status, ['running', 'waiting'])));
   if (open.length) throw new InputError('A test on this lever is already running in this room.');
+  const sample = !!loaded!.org.sample;
+  // A real group with no price history of its own cannot be measured on a Menu lever: say so before asking for a dish.
+  if (!sample && (spec.metric === 'dishMargin' || spec.metric === 'menuMargin') && !(room.leversOwn || []).includes('priceHistory')) throw new InputError(`${OWN_WEEKS_NEEDED} ${missingFigure(spec.metric)}`);
   let dishKey: string | null = null;
   if (spec.metric === 'dishMargin') {
     dishKey = typeof dish === 'string' ? dish : null;
     if (!dishKey || !room.menu.some((m: { key: string }) => m.key === dishKey) || !room.levers?.priceHistory?.[dishKey]) throw new InputError('Pick a dish with price history to test.');
   }
-  const sample = !!loaded!.org.sample;
   const series = weeklySeries(room, spec.metric, { dish: dishKey ?? undefined, ...readOpts(sample) });
   const startedAt = dataEnd(room);
   const baseline = baselineOf(series, startedAt);
   if (baseline == null || series.filter((p) => p.weekEnd <= startedAt).length < 2) {
-    throw new InputError(sample ? 'Not enough weeks of data on this lever to set a baseline (needs 2+).' : 'This lever needs at least 2 weeks of this room\u2019s own data before a test can start. Add it on the Data page.');
+    throw new InputError(sample ? 'Not enough weeks of data on this lever to set a baseline (needs 2+).' : `${OWN_WEEKS_NEEDED} ${missingFigure(spec.metric)}`);
   }
   // A zero baseline can't carry a percentage move: nothing to measure against.
   if (baseline === 0) throw new InputError('This lever reads zero here, so there is nothing for a test to measure against.');
