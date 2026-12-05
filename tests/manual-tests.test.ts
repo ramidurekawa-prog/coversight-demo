@@ -239,7 +239,8 @@ describe('a manual-only room runs a Labor test on the hours it typed in', () => 
    */
   const weekend = (date: string) => [5, 6, 0].includes(new Date(`${date}T12:00:00Z`).getUTCDay());
   const shaped = (from: string, weeks: number, servers: (w: number, d: number) => number[], top = 20): Hour[] =>
-    hourSpan(from, weeks, servers).map((h, i) => ({ ...h, covers: (weekend(h.date) ? [5, 10, top, 10, 5] : [6, 10, 18, 10, 6])[i % 5]! }));
+    hourSpan(from, weeks, servers).map((h, i) => ({ ...h, covers: (weekend(h.date) ? [5 + (20 - top), 10, top, 10, 5] : [6, 10, 18, 10, 6])[i % 5]! }));
+  // A quieter peak moves its guests to the first hour, so each day's hours still seat the 50 typed for the day (review of B3.2f).
   const SHAPED_BEFORE = shaped('2026-09-28', 4, () => [2, 2, 2, 2, 2]);
 
   it('staffing unchanged and a slightly quieter peak: every week reads what it read at the start, and nothing is booked', async () => {
@@ -263,6 +264,20 @@ describe('a manual-only room runs a Labor test on the hours it typed in', () => 
     ]);
     // The pace the baseline was read at is kept with it: 10 guests a server-hour, though the room's hours now measure 9.5.
     expect((w.guard as { pace?: unknown }).pace).toBe(10);
+  });
+
+  it('hours left out of each day are not a cut: the week has no reading, the test waits and nothing is booked (review of B3.2f)', async () => {
+    await enter(BEFORE);
+    await enterHours(SHAPED_BEFORE);
+    const w = await startWindow(db, v, { roomId: R, lever: 'labour' });
+    await enter(plain());
+    // Same days, guests and two servers, but only the middle three hours of each day are typed: they seat 38 or 40 of the day's 50.
+    await enterHours(shaped('2026-10-26', 4, () => [2, 2, 2, 2, 2]).filter((h) => !['17:00', '21:00'].includes(h.hour)));
+    await runProofLoop(db, v.orgId, afterClose);
+    expect(await db.select().from(checkpoints).where(eq(checkpoints.windowId, w.id))).toEqual([]);
+    const [state] = await listWindows(db, v.orgId);
+    expect(state!.status).not.toBe('verified');
+    expect(state!.bookedCents).toBe(0);
   });
 
   it('a real cut is read at the frozen pace too: each week falls by the server-hours taken off, no more', async () => {
