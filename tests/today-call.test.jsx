@@ -91,14 +91,18 @@ describe('Today’s tonight tile shows Service’s call', () => {
     expect(x.faceWords).toContain(`${dec.covers} covers vs`);
   }, 60_000);
 
-  it('the sample: the Today page itself draws the sample night’s call', async () => {
-    // Service's headline for the same night is the same callTitle (tests/service-call.test.js); its hero waits on
-    // the forecast, which a server-side render never loads, so the two pages side by side are checked in a browser.
+  it('the sample: the Today page draws no call until the forecast is in, as Service does', async () => {
+    // Changed on purpose (review of B4.2b): this render used to show the call paced from the usual night while
+    // Covercast was still being worked out, which could differ from Service's (Walnut Creek: "Looks quiet" against
+    // "Keep all 5 servers on"). A server-side render never loads the forecast, so here the tile shows its pace and
+    // no call; the call once the forecast is in is held equal to Service's in tests/consistency.test.js and was
+    // seen in a browser.
     const app = await loadApp({ role: null });
     const title = callView(sampleDecision(SEED.rooms[app.engine.get().room], null, NOW)).title;
     expect(title).toBeTruthy();
     const w = words(app.render('today'));
-    expect(w).toContain(title);
-    expect(w).toContain(`As of ${NOW.time}`);
+    expect(w).not.toContain(title);
+    expect(w).not.toContain(`As of ${NOW.time}`);
+    expect(w).toMatch(/covers vs \d+ usual/);
   }, 60_000);
 });

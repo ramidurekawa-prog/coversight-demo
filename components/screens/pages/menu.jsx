@@ -333,7 +333,8 @@ function CostFix({ dish, unlocks, compact }) {
            nothing is merged, and the figure typed here stays to send again (SaveState below says so). */
         plateDraft.keep(CV_D.id, dish, val);
         const r = await saveList({ roomId: CV_D.id, kind: 'recipes', rows: res.rows, opts, summary, confirm: confirmed, slot: fixSlot(dish) });
-        if (!r.ok) { cv.toast(`Not saved: ${r.error}`); return; }
+        // A colleague's save first is said once, beside the field (SaveState), never also as a toast.
+        if (!r.ok) { if (!r.conflict) cv.toast(`Not saved: ${r.error}`); return; }
         plateDraft.drop(CV_D.id, dish);
       } else {
         engine.commit('recipes', CV_D.id, a.rows, summary, opts);
@@ -741,6 +742,15 @@ function CvMenu() {
   /* A plate cost a colleague saved first, for a dish that no longer asks for one: its field would be gone with their
      rows, so it stays here, with what was typed, until the person saves it again or taps OK. */
   const refused = Object.values(eng.saveErrors || {}).filter((f) => f.room === CV_D.id).map((f) => CV_MENU.find((d) => fixSlot(d) === f.key)).filter((d) => d && !fixes.some((x) => x.key === d.key));
+  /* The refused figure moves up here from its card, so bring it into view and hand it the focus: on a phone it would
+     otherwise be redrawn above the fold with nothing on screen saying so. */
+  const refusedRef = React.useRef(null);
+  const refusedCount = refused.length;
+  React.useEffect(() => {
+    if (!refusedCount || !refusedRef.current) return;
+    refusedRef.current.scrollIntoView?.({ block: 'center' });
+    refusedRef.current.focus?.({ preventScroll: true });
+  }, [refusedCount]);
   const changes = menuChanges(CV_D, { tasks: eng.tasks || [], windows: eng.windows || [] });
   const [deals] = useSaved('menu.deals', []);
   const liveDeals = (Array.isArray(deals) ? deals : []).filter((x) => x.status === 'live').length;
@@ -767,7 +777,7 @@ function CvMenu() {
       </nav>
 
       {refused.length > 0 && (
-        <section className={s.fixCard} aria-label="Plate cost not saved">
+        <section className={s.fixCard} aria-label="Plate cost not saved" ref={refusedRef} tabIndex={-1}>
           {refused.map((d) => <CostFix key={d.key} dish={d} compact />)}
         </section>
       )}

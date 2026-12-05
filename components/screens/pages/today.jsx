@@ -7,7 +7,7 @@ import { engine, useEngine, useSaved } from '../../engine';
 import {
   applyOp, assigneeLabel, cardState, DECLINE, DEFAULT_TZ, isActive, localDay, queueSummary, queueView, TEST_DAYS, todayCards, upNextOrder, worthOf,
 } from '../../../lib/data/page/today';
-import { sampleDecision } from '../../../lib/data/page/service-call';
+import { sampleDecisionWhen } from '../../../lib/data/page/service-call';
 import { areaOf, briefing, cardTrust, clockMinutes, results as resultsOf, servicePeriod, tonight } from '../../../lib/data/page/today-brief';
 import { TasksPanel, tasksToShow } from '../tasks';
 import { cvApproval, useCv, CV_D, CV_GROUP, CV_NOW } from '../core';
@@ -15,7 +15,7 @@ import { useDense } from '../dense-ui';
 import { reportTodayView } from './today.badge';
 import { useClock } from '../../clock';
 import { onOwnData } from '../../../lib/data/own';
-import { useCovercast } from '../covercast';
+import { useCovercastState } from '../covercast';
 import { Failed, Waiting, useList } from '../states';
 import { RefreshNote, approveStaffing, useCanApprove, useCoveredCalls, useStaffingCards, useSticky } from '../staffing';
 import { Yesterday } from './today.last';
@@ -306,13 +306,14 @@ function CvToday() {
   const period = servicePeriod(clockMinutes(now.time));
   const live = useLive(own);
   // The sample paces from Covercast like Service does (own rooms get it from the server's live read).
-  const cc = useCovercast(CV_D.room, CV_D.id, eng.mode === 'server', !own);
+  const ccState = useCovercastState(CV_D.room, CV_D.id, eng.mode === 'server', !own);
+  const cc = ccState.cc;
   const liveData = own ? live.data : (cc ? { covercast: cc } : null);
   const sv = tonight(d, now, liveData);
   const brief = briefing(d, { cards, view, now, live: liveData });
   const res = resultsOf(d, { cards, view });
   // The staffing call Service made: the server's kept one for a room on its own data (during service), the sample night's own otherwise.
-  const decision = own ? (live.data?.inService ? live.data.decision ?? null : null) : sv ? sampleDecision(CV_D.room, cc, now) : null;
+  const decision = own ? (live.data?.inService ? live.data.decision ?? null : null) : sv ? sampleDecisionWhen(CV_D.room, ccState, now) : null;
   const tiles = tileData({ d, dense: sc.noHistory ? null : dense, sv, flags: sc, now, live: own ? live.data : null, decision });
   const through = cards[0]?.source?.through || liveCards[0]?.source?.through;
 

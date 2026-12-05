@@ -15,7 +15,8 @@ import { leverSummary } from '../lib/data/page/summary.js';
 import { general } from '../lib/ai/consult/general.js';
 import { purchasing, riseTotal } from '../lib/ai/consult/purchasing.js';
 import { sousFacts, sousNoticed } from '../lib/ai/sous.js';
-import { callTitle, callView, sampleCall, sampleDecision, samplePace } from '../lib/data/page/service-call.js';
+import { covercastRoom } from '../lib/data/forecast/index.js';
+import { callTitle, callView, sampleCall, sampleDecision, sampleDecisionWhen, samplePace } from '../lib/data/page/service-call.js';
 import { tonight } from '../lib/data/page/today-brief.js';
 
 const ROOMS = Object.keys(SEED.rooms);
@@ -189,6 +190,20 @@ describe('tonight’s staffing call reads the same on Today and Service', () => 
       expect(shown.title).toBe(callTitle(sampleCall(room, service)));
       expect(shown.asOf).toBe(NOW.time);
       expect(shown.state).toBe('fresh');
+    });
+
+    it(`${id}: Today shows no call while the forecast is loading or failed, then the one Service shows (review of B4.2b)`, () => {
+      const room = SEED.rooms[id];
+      const cc = covercastRoom(room, { accuracy: false });
+      // A call paced from the usual night can differ from the one paced from Covercast, so Today waits as Service does.
+      expect(sampleDecisionWhen(room, { cc: null, pending: true }, NOW)).toBeNull();
+      expect(sampleDecisionWhen(room, { cc: null, failed: true }, NOW)).toBeNull();
+      const service = samplePace(room.service, cc, NOW.iso);
+      const shown = callView(sampleDecisionWhen(room, { cc, pending: false, failed: false }, NOW));
+      expect(shown.title).toBe(callTitle(sampleCall(room, service)));
+      expect(shown.covers).toBe(service.so);
+      // No forecast to be had (too little history): both pages pace from the usual night.
+      expect(callView(sampleDecisionWhen(room, { cc: null, pending: false, failed: false }, NOW)).title).toBe(callTitle(sampleCall(room, samplePace(room.service, null, NOW.iso))));
     });
   }
 });

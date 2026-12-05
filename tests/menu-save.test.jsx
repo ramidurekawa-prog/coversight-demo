@@ -131,4 +131,11 @@ describe('the page', () => {
     expect(src).toMatch(/saveList\(/);
     expect(src).toMatch(/<SaveState k=\{fixSlot\(dish\)\}/);
   });
+
+  it('a refused plate cost is said once, beside the field: the page raises no toast on a conflict (review of B3.3e)', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync(new URL('../components/screens/pages/menu.jsx', import.meta.url), 'utf8');
+    expect(src).toContain('if (!r.conflict) cv.toast(`Not saved: ${r.error}`)');
+    expect(src.match(/cv\.toast\(`Not saved/g)).toHaveLength(1);
+  });
 });

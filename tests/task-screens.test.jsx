@@ -79,6 +79,8 @@ describe('a task on Today', () => {
     const { TasksPanel, TaskRow } = await import('../components/screens/tasks.jsx');
     expect(await app.engine.taskAction(ID(1), 'done')).toBe(null);
     await settle();
+    // Said once, beside the row: a stale change raises no toast as well (review of B4.1f).
+    expect(app.engine.get().notice).toBeFalsy();
     // Their version is the one in the list: cancelled at version 4, not this tab's Done.
     expect(app.engine.get().tasks).toEqual([theirs]);
     const w = words(app.renderEl(<TaskRow t={app.engine.get().tasks[0]} />));

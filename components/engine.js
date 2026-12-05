@@ -543,8 +543,8 @@ export const engine = {
       return api(`/api/tasks/${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify({ action, ...(cur?.status ? { was: cur.status } : {}), ...(Number.isInteger(cur?.version) ? { version: cur.version } : {}) }) })
         .then((b) => { state = { ...state, tasks: b.tasks, saveErrors: without(state.saveErrors, slot) }; emit(); return b.task; })
         .catch((err) => {
-          state = { ...state, notice: `Couldn’t update the task: ${err.message}` }; emit();
-          if (err.status !== 409) return null;
+          // A stale change is said once, beside the row (SaveState), never also as a toast.
+          if (err.status !== 409) { state = { ...state, notice: `Couldn’t update the task: ${err.message}` }; emit(); return null; }
           return api('/api/tasks')
             .then((b) => { state = { ...state, tasks: b.tasks || [] }; engine.refuse(`task:${id}`, cur?.roomId ?? state.room, err, true); })
             .catch(() => { engine.refuse(`task:${id}`, cur?.roomId ?? state.room, err, false); })
