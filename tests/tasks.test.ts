@@ -134,9 +134,14 @@ describe('guided write-back tasks', () => {
     expect(await listTasks(db, orgId)).toEqual([]);
     // The four roles that see people make them, one each.
     const makers = ['owner', 'admin', 'regional', 'gm', 'owner', 'gm'] as const;
-    const made: Awaited<ReturnType<typeof createTask>>[] = [];
-    for (const [i, [roomId, approvalId]] of ONE.entries()) made.push(await createTask(db, as(makers[i]!), { ...sent, roomId, approvalId }));
-    expect(made.map((t) => t.approvalId)).toEqual(ONE.map((x) => x[1]));
+    const asked: Awaited<ReturnType<typeof createTask>>[] = [];
+    for (const [i, [roomId, approvalId]] of ONE.entries()) asked.push(await createTask(db, as(makers[i]!), { ...sent, roomId, approvalId }));
+    // Changed on purpose (review of B4.4a): this pinned six tasks, one per id. Oakland's `agent:ot` and `lever:ot` are
+    // one finding, so they are one task now: asking under `lever:ot` hands back the task made under `agent:ot`.
+    expect(asked.map((t) => t.approvalId)).toEqual(ONE.map((x) => (x[0] === 'oakland' && x[1] === 'lever:ot' ? 'agent:ot' : x[1])));
+    expect(asked[2]!.id).toBe(asked[1]!.id);
+    const made = asked.filter((t, i) => asked.findIndex((x) => x.id === t.id) === i);
+    expect(made).toHaveLength(ONE.length - 1);
     expect(JSON.stringify(made.map((t) => [t.title, t.steps]))).toMatch(/Ana|Luis/);
     // Every other finding the sample can act on becomes a task too, so the rule is shown to hide only the six.
     const { deriveRoom } = await import('../lib/data/model.js');
@@ -174,15 +179,15 @@ describe('guided write-back tasks', () => {
     expect((await updateTask(db, as('floor'), kitchen.id, 'done')).status).toBe('done');
     for (const [i, role] of (['owner', 'admin', 'regional', 'gm'] as const).entries()) expect((await updateTask(db, as(role), made[i]!.id, 'done')).status, role).not.toBe('open');
     // Once the data has moved on and no longer builds the id, the name in the task still keeps it hidden.
-    await db.update(tasks).set({ approvalId: 'agent:since-gone' }).where(eq(tasks.id, made[5]!.id));
-    expect((await listTasks(db, orgId, null, 'accountant')).some((t) => t.id === made[5]!.id)).toBe(false);
-    await expect(updateTask(db, as('floor'), made[5]!.id, 'cancel')).rejects.toThrow(/no such task/);
-    expect((await listTasks(db, orgId, null, 'gm')).some((t) => t.id === made[5]!.id)).toBe(true);
+    await db.update(tasks).set({ approvalId: 'agent:since-gone' }).where(eq(tasks.id, made[made.length - 1]!.id));
+    expect((await listTasks(db, orgId, null, 'accountant')).some((t) => t.id === made[made.length - 1]!.id)).toBe(false);
+    await expect(updateTask(db, as('floor'), made[made.length - 1]!.id, 'cancel')).rejects.toThrow(/no such task/);
+    expect((await listTasks(db, orgId, null, 'gm')).some((t) => t.id === made[made.length - 1]!.id)).toBe(true);
     // And an id the reduced room does build never hands back a stored task that names someone.
     const free = (deriveRoom(ds, 'berkeley').candidates as { id: string }[]).find((c) => !/ot$/.test(c.id))!.id;
-    await db.update(tasks).set({ approvalId: `lever:${free}`, status: 'open' }).where(eq(tasks.id, made[4]!.id));
+    await db.update(tasks).set({ approvalId: `lever:${free}`, status: 'open' }).where(eq(tasks.id, made[made.length - 2]!.id));
     await expect(createTask(db, as('floor'), { ...sent, roomId: 'berkeley', approvalId: `lever:${free}` })).rejects.toThrow(/no longer in this room/);
-    expect((await createTask(db, as('gm'), { ...sent, roomId: 'berkeley', approvalId: `lever:${free}` })).id).toBe(made[4]!.id);
+    expect((await createTask(db, as('gm'), { ...sent, roomId: 'berkeley', approvalId: `lever:${free}` })).id).toBe(made[made.length - 2]!.id);
   }, 120_000);
 
   it('a server called Don hides no task that says “Done”: a name is matched as a whole word, never in the checklist’s own wording (review finding 2)', async () => {

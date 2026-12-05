@@ -12,15 +12,11 @@
 //  - a finding the data no longer builds, one held for missing data, one the acting person's role is
 //    not given, and a person who may not act on the room's work: createTask refuses each as it does
 //    anywhere else, and the outcome itself (the meeting action, the plan item) is still saved.
-import { and, eq, inArray } from 'drizzle-orm';
-
 import { approvalFor } from '../lib/agents/crew.js';
 import { deriveRoom } from '../lib/data/model.js';
 import { approvalNeeded } from '../lib/data/page/meeting.js';
-import { findingTaskIds } from '../lib/data/page/week.js';
 import { loadDataset } from './dataset';
 import type { Db } from './db/client';
-import { tasks } from './db/schema';
 import { ConflictError, InputError } from './org';
 import { AuthError, type Viewer } from './session';
 import { createTask } from './tasks';
@@ -46,11 +42,8 @@ export async function tasksForOutcomes(db: Db, v: V, roomId: string, wanted: Wan
     if (w.title !== undefined && w.title.trim() !== c.title) { out.push({ findingId: c.id, taskId: null, why: 'other words' }); continue; }
     if (approvalNeeded(c)) { out.push({ findingId: c.id, taskId: null, why: 'needs approval' }); continue; }
     try {
-      // The one already there under another screen's id is handed back as the person's role is given it, by asking for that id.
-      const [there] = await db.select({ approvalId: tasks.approvalId }).from(tasks)
-        .where(and(eq(tasks.orgId, v.orgId), eq(tasks.roomId, roomId), inArray(tasks.approvalId, findingTaskIds(c.id)), inArray(tasks.status, ['open', 'done'])));
-      const approvalId = there?.approvalId ?? `agent:${c.id}`;
-      const task = await createTask(db, v as Parameters<typeof createTask>[1], { roomId, approvalId, title: c.title, system: (approvalFor(c, room) as { system: string }).system, diff: [] }, { from });
+      // One already there under another screen's id is found by createTask, under the finding's lock, and handed back as the person's role is given it.
+      const task = await createTask(db, v as Parameters<typeof createTask>[1], { roomId, approvalId: `agent:${c.id}`, title: c.title, system: (approvalFor(c, room) as { system: string }).system, diff: [] }, { from });
       out.push({ findingId: c.id, taskId: task.id });
     } catch (err) {
       if (!(err instanceof InputError || err instanceof AuthError || err instanceof ConflictError)) console.error(`outcome task for ${from} not made`, (err as Error)?.message);

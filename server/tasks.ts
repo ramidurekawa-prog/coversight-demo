@@ -12,6 +12,7 @@ import { MARKUP, markupOffered } from '../lib/data/page/channels.js';
 import { kitchenPage } from '../lib/data/page/kitchen.js';
 import { staffPage } from '../lib/data/page/staff.js';
 import { tablesModel, tablesMove } from '../lib/data/page/throughput.js';
+import { findingTaskIds } from '../lib/data/page/week.js';
 import { DEFAULT_TZ, localDay, todayCards } from '../lib/data/page/today.js';
 import { shiftCheck, staffingOutcome } from '../lib/data/page/staffing.js';
 import type { Db } from './db/client';
@@ -200,6 +201,12 @@ function builtIds(ds: any, roomId: string, now: Date) {
   return ids;
 }
 
+/**
+ * The finding an approval is the task of, whichever screen's id it came under (`agent:`, `lever:`, `menu:`): one
+ * finding is one piece of work, so createTask looks for its task, and takes its lock, by the finding.
+ */
+const findingOf = (approvalId: string) => /^(?:agent|lever|menu):([\w.-]+)$/.exec(approvalId)?.[1] ?? null;
+
 type Told = { roomId: string; approvalId: string; title: string; steps: unknown };
 /**
  * Which finding and Today-card tasks a role without `staff.names` may hold (release record B1.7b).
@@ -332,7 +339,8 @@ type CreateOpts = { now?: Date; fetchImpl?: typeof fetch; checked?: boolean; /**
  *    server's data; the id must be the one the server would build now).
  *  - staff:…  refuseStaff (a role that may see names; the Staff page's own read of that person).
  * A finding accepted in the weekly meeting or committed to This Week's plan comes here too, as `agent:<id>`
- * (server/outcome-task.ts), so both are the one task.
+ * (server/outcome-task.ts), so both are the one task. A finding has one task whichever of `agent:`, `lever:` and
+ * `menu:` it was asked under: the lookup and the lock are by the finding (findingOf), for every caller.
  * Whatever the id, the caller needs `room.write` (lib/auth/roles.js), as for any other decision on a room's work.
  * `checked` is for a caller that has just run the same check (approveCut).
  */
@@ -346,7 +354,14 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
   if (v.rooms && !v.rooms.includes(roomId)) throw new AuthError(403, 'That room is not one of yours.');
   const [room] = await db.select({ id: rooms.id }).from(rooms).where(and(eq(rooms.orgId, v.orgId), eq(rooms.id, roomId)));
   if (!room) throw new InputError(`no room '${roomId}' in this org`);
-  const live = () => db.select().from(tasks).where(and(eq(tasks.orgId, v.orgId), eq(tasks.roomId, roomId), eq(tasks.approvalId, approvalId), inArray(tasks.status, ['open', 'done'])));
+  // The task already there for this approval. A finding is one piece of work under every screen's id (`agent:`,
+  // `lever:`, `menu:`), so its task is looked for under all three: the one asked for first, then the newest.
+  const finding = findingOf(approvalId);
+  const sameWork = finding ? (findingTaskIds(finding) as string[]) : [approvalId];
+  const live = async (t: Db = db) => {
+    const rows = await t.select().from(tasks).where(and(eq(tasks.orgId, v.orgId), eq(tasks.roomId, roomId), inArray(tasks.approvalId, sameWork), inArray(tasks.status, ['open', 'done']))).orderBy(desc(tasks.createdAt));
+    return rows.find((r) => r.approvalId === approvalId) ?? rows[0] ?? null;
+  };
   // A retry, a double tap or a second manager on the same change resolves to the task already there.
   if (isStaffTask(approvalId) && !seesStaffTasks(v.role)) throw new AuthError(403, 'Only an owner, admin, regional manager or GM can plan coaching.');
   // A finding or a Today card about one person is not in the room this role is given: refused with the words a made-up id gets, before anything is read back.
@@ -357,7 +372,7 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
   if (/^shift:/.test(approvalId) && !can(v.role, 'staffing.approve')) throw new AuthError(403, STAFFING_APPROVAL_REFUSAL);
   // Whatever comes back, new or already there, is the row as this role is given it (tasksFor).
   const hand = async (row: typeof tasks.$inferSelect) => (await tasksFor(db, v.orgId, v.role, [row], people))[0] ?? null;
-  const [early] = await live();
+  const early = await live();
   if (early) {
     const mine = await hand(early);
     if (!mine) throw gone();
@@ -379,8 +394,10 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
   // (the approval sheet and Today both ask), doesn't duplicate the work.
   const made = await db.transaction(async (tx) => {
     const t = tx as unknown as Db;
-    await t.execute(sql`select pg_advisory_xact_lock(hashtext(${`task:${v.orgId}:${roomId}:${approvalId}`}))`);
-    const [dup] = await t.select().from(tasks).where(and(eq(tasks.orgId, v.orgId), eq(tasks.roomId, roomId), eq(tasks.approvalId, approvalId), inArray(tasks.status, ['open', 'done'])));
+    // Keyed on the finding, not on the id it came under: the plan's `agent:<id>` and Lever Check's `lever:<id>` at
+    // the same moment take turns here, and the second is handed the first one's task.
+    await t.execute(sql`select pg_advisory_xact_lock(hashtext(${`task:${v.orgId}:${roomId}:${finding ? `finding:${finding}` : approvalId}`}))`);
+    const dup = await live(t);
     if (dup) return { row: dup, fresh: false };
     // One staffing change per service: a second manager approving a different change at the same moment waits here and is refused.
     const sh = /^shift:(\d{4}-\d{2}-\d{2}):(lunch|dinner):/.exec(approvalId);
@@ -392,8 +409,8 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
     }
     const price = await refusePrice(t, v.orgId, roomId, approvalId);
     if (price) ({ title, system, diff } = priceText(price, diff));
-    const finding = await refuseFinding(t, v.orgId, roomId, approvalId, diff);
-    if (finding) ({ title, system, diff } = finding);
+    const found = await refuseFinding(t, v.orgId, roomId, approvalId, diff);
+    if (found) ({ title, system, diff } = found);
     const rule = (await refuseMarkup(t, v.orgId, roomId, approvalId, diff)) ?? (await refuseVoidRule(t, v.orgId, roomId, approvalId, diff));
     if (rule) ({ title, system, diff } = rule);
     const move = await refusePageMove(t, v.orgId, roomId, approvalId, diff);

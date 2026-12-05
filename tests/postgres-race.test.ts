@@ -749,6 +749,88 @@ describe.skipIf(!url)('real PostgreSQL, many connections at once', () => {
     }, 240_000);
   });
 
+  // Review of B4.4a: one finding is one task whichever id it is asked under. createTask's lock was keyed on the exact
+  // approval id, so the plan's or the meeting's `agent:<id>` and Lever Check's `lever:<id>` never waited on each other.
+  describe('one finding, asked for under every screen’s id at the same moment', () => {
+    const AT = new Date('2026-11-10T17:00:00Z');
+    const WEEK_NOW = new Date('2026-10-27T12:00:00Z');
+    const vendorTasks = () => db.select().from(tasks).where(and(eq(tasks.orgId, orgId), eq(tasks.roomId, 'oakland')));
+    const title = () => (deriveRoom(SEED, 'oakland').candidates.find((x: { id: string }) => x.id === 'vendor') as { title: string }).title;
+    const ask = (userId: string, family: string) => createTask(db, who(userId), { roomId: 'oakland', approvalId: `${family}:vendor`, title: title(), system: 'Vendor', diff: [] });
+
+    it('eight approvals of one finding at once, half as agent: and half as lever:: one task, and all eight are handed it', async () => {
+      const results = await Promise.all(people.map((p, i) => ask(p, i % 2 ? 'lever' : 'agent')));
+      const rows = await vendorTasks();
+      expect(rows).toHaveLength(1);
+      expect(new Set(results.map((t) => t.id))).toEqual(new Set([rows[0]!.id]));
+      expect(await count(auditLog, and(eq(auditLog.orgId, orgId), eq(auditLog.action, 'task.created')))).toBe(1);
+    }, 120_000);
+
+    /** A meeting on Oakland, saved, that accepts the vendor finding as it stands. */
+    async function agreed() {
+      const before = await loadMeeting(db, who(people[0]!), 'oakland', AT);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const agenda = buildAgenda(deriveRoom(SEED, 'oakland'), { sample: true, now: AT, actions: before.actions }) as any;
+      const live = (await startMeeting(db, who(people[0]!), { roomId: 'oakland', agenda, attendees: ['Racer'] }, AT)).live!;
+      const item = agenda.items.find((x: { id: string }) => x.id === 'dec:vendor');
+      const state = setOutcome(live.state, item, { status: 'accepted', action: { title: item.title, owner: 'Racer', due: '2026-11-13', priority: 'normal', doneWhen: 'Confirmed in writing', approval: 'None' } }, AT);
+      const saved = await saveMeeting(db, who(people[0]!), { id: live.id, version: live.version, state }, AT);
+      return { id: live.id, version: saved.version, state };
+    }
+    const finalize = (m: Awaited<ReturnType<typeof agreed>>) => finalizeMeeting(db, who(people[0]!), m, new Date(AT.getTime() + 600_000));
+    const commit = () => commitWeekPlan(db, who(people[1]!), { roomId: 'oakland', week: '2026-10-19', items: [{ id: 'vendor', owner: 'Racer', due: '2026-10-30' }] }, WEEK_NOW);
+
+    // The overlap is held, not hoped for: another connection holds the lock the meeting's and the plan's task wait
+    // on (the finding's; and the one keyed on `agent:vendor` that createTask took before this fix), so both have
+    // looked for the finding's task, found none and stopped just short of making it. Lever Check is approved then.
+    // Before the fix it took a different lock, made `lever:vendor` at once, and the two let go made `agent:vendor`.
+    it('the meeting and the plan have both looked and are about to make the task when Lever Check is approved: one task', async () => {
+      const m = await agreed();
+      let letGo!: () => void;
+      let ready!: () => void;
+      const gate = new Promise<void>((r) => { letGo = r; });
+      const held = new Promise<void>((r) => { ready = r; });
+      const holder = sql.begin(async (t) => {
+        for (const key of [`task:${orgId}:oakland:finding:vendor`, `task:${orgId}:oakland:agent:vendor`]) await t`select pg_advisory_xact_lock(hashtext(${key}))`;
+        ready();
+        await gate;
+      });
+      await held;
+      const two = Promise.allSettled([finalize(m), commit()]);
+      const waiting = async () => Number((await sql`select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())`)[0]!.n);
+      for (let i = 0; (await waiting()) < 2; i++) { expect(i, 'the meeting and the plan both reach the lock').toBeLessThan(400); await new Promise((r) => setTimeout(r, 50)); }
+      const lever = ask(people[2]!, 'lever');
+      // Long enough for an approval that waits on nobody to have been written.
+      await Promise.race([lever, new Promise((r) => setTimeout(r, 1500))]);
+      letGo();
+      await holder;
+      expect((await two).map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
+      const rows = await vendorTasks();
+      expect(rows.map((t) => t.status)).toEqual(['open']);
+      expect((await lever).id).toBe(rows[0]!.id);
+      expect(await count(auditLog, and(eq(auditLog.orgId, orgId), eq(auditLog.action, 'task.created')))).toBe(1);
+    }, 120_000);
+
+    it('Lever Check approved over and over while the meeting is finalized and the plan committed: one task, and every approval is handed it', async () => {
+      const m = await agreed();
+      let running = true;
+      const levers: Promise<{ id: string }>[] = [];
+      const tapping = (async () => {
+        for (let i = 0; running; i++) { levers.push(ask(people[2 + (i % 6)]!, 'lever')); await new Promise((r) => setTimeout(r, 15)); }
+      })();
+      const results = await Promise.allSettled([finalize(m), commit()]);
+      levers.push(ask(people[2]!, 'lever'));
+      running = false;
+      await tapping;
+      const handed = await Promise.all(levers);
+      expect(results.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
+      const rows = await vendorTasks();
+      expect(rows.map((t) => t.status)).toEqual(['open']);
+      expect(new Set(handed.map((t) => t.id))).toEqual(new Set([rows[0]!.id]));
+      expect(await count(auditLog, and(eq(auditLog.orgId, orgId), eq(auditLog.action, 'task.created')))).toBe(1);
+    }, 120_000);
+  });
+
   describe('the save limit', () => {
     it('more saves than the limit sent at once from four server instances: exactly the limit is accepted', async () => {
       // Each instance has its own connections and its own memory of used-up keys.

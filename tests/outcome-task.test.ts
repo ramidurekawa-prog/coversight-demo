@@ -126,4 +126,39 @@ describe('one action per outcome', () => {
     await plan({ orgId, userId: 'u2', role: 'floor', rooms: ['oakland'] }, ['vendor']);
     expect((await roomTasks()).map((t) => [t.approvalId, t.createdBy])).toEqual([['agent:vendor', 'u2']]);
   });
+
+  // Review of B4.4a, finding 1: createTask deduped on the exact approval id only, so the finding's task under
+  // `agent:` did not stop Lever Check's `lever:` (or the Menu page's `menu:`) from being a second open one.
+  it('the plan first, Lever Check second: Lever Check is handed the plan’s task, not a second one', async () => {
+    await plan(owner(), ['vendor']);
+    const [first] = await roomTasks();
+    const c = deriveRoom(SEED, 'oakland').candidates.find((x: { id: string }) => x.id === 'vendor') as { title: string };
+    const lever = await createTask(db, owner(), { roomId: 'oakland', approvalId: 'lever:vendor', title: c.title, system: 'Vendor', diff: [] });
+    expect(lever.id).toBe(first!.id);
+    expect((await roomTasks()).map((t) => t.approvalId)).toEqual(['agent:vendor']);
+    // Marked done, it is still the finding's one task for every screen's id.
+    await db.update(tasks).set({ status: 'done', doneAt: new Date() }).where(eq(tasks.id, first!.id));
+    expect((await createTask(db, owner(), { roomId: 'oakland', approvalId: 'lever:vendor', title: c.title, system: 'Vendor', diff: [] })).id).toBe(first!.id);
+    expect(await roomTasks()).toHaveLength(1);
+  });
+
+  it('the meeting first, Lever Check second, then the plan: one task', async () => {
+    await meet(owner(), accept('dec:vendor'));
+    const [first] = await roomTasks();
+    const c = deriveRoom(SEED, 'oakland').candidates.find((x: { id: string }) => x.id === 'vendor') as { title: string };
+    const lever = await createTask(db, owner(), { roomId: 'oakland', approvalId: 'lever:vendor', title: c.title, system: 'Vendor', diff: [] });
+    expect(lever.id).toBe(first!.id);
+    await plan(owner(), ['vendor']);
+    expect((await roomTasks()).map((t) => t.id)).toEqual([first!.id]);
+  });
+
+  it('a finding’s task under one id does not stand in for another finding, or for an approval that is not a finding', async () => {
+    await plan(owner(), ['vendor']);
+    const other = (deriveRoom(SEED, 'oakland').candidates as { id: string; title: string; kind: string }[]).find((x) => x.id !== 'vendor' && x.kind !== 'price' && x.kind !== 'markup')!;
+    const second = await createTask(db, owner(), { roomId: 'oakland', approvalId: `lever:${other.id}`, title: other.title, system: 'x', diff: [] }).catch((e: Error) => e);
+    // Whatever the server says about the other finding (made, or held for data), it is never handed the vendor task.
+    const [vendor] = (await roomTasks()).filter((t) => t.approvalId === 'agent:vendor');
+    expect((second as { id?: string }).id).not.toBe(vendor!.id);
+    expect((await roomTasks()).filter((t) => t.approvalId.endsWith(':vendor'))).toHaveLength(1);
+  });
 });
