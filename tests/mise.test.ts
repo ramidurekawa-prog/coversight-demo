@@ -248,6 +248,53 @@ describe('Mise, the restaurant’s brain', () => {
     expect(m.reads.consultants.labour).toBe('No grandstand here: I have 479 a week verified.');
   }, 60_000);
 
+  it('a dash that is not the keyboard’s hyphen, “and” twice inside the word, and slang with no gap are held too: “half\u2011a\u2011grand”, “fourhundredandandseventynine”, “halfagrand” (review of B9.3f)', async () => {
+    process.env.ANTHROPIC_API_KEY = 'test-key';
+    // The number-word checks split on a space or the ASCII hyphen only, so the same words joined by a non-breaking
+    // hyphen, an en dash or a figure dash were not read; the run-together rule took one "and" between number words,
+    // not two; and the slang list wanted a gap between its words.
+    const said = [
+      ['Oakland has half\u2011a\u2011grand a week in verified savings.', 'I have about half\u2013a\u2013grand a week verified.'],
+      ['Oakland has a couple\u2010hundred a week in verified savings.', 'I have 5\u2012grand a year verified.'],
+      ['Oakland has fourhundredandandseventynine a week in verified savings.', 'I have Fourhundredandandseventynine a week verified.'],
+      ['Oakland has halfagrand a week in verified savings.', 'I have about halfagrand a week verified.'],
+      ['Oakland has a couplehundred a week in verified savings.', 'I have a fewthousand a year verified.'],
+      ['Oakland has four hundred seventy\u2011nine a week in verified savings.', 'I have four hundred and seventy\u2013nine a week verified.'],
+    ];
+    const kept: string[] = [];
+    for (const [level, consultant] of said) {
+      await db.delete(snapshots).where(and(eq(snapshots.orgId, orgId), eq(snapshots.kind, 'mise')));
+      const { f } = fakeClaude({
+        levels: [{ id: 'location', read: level, used: ['know:location', 'know:group'] }],
+        consultants: [{ page: 'menu', read: consultant, used: ['track:menu', 'track:labour'] }],
+      });
+      const m = await loadMise(db, owner(), 'oakland', { fetchImpl: f, now: NOW });
+      if (m.reads.levels.location) kept.push(m.reads.levels.location);
+      if (m.reads.consultants.menu) kept.push(m.reads.consultants.menu);
+    }
+    expect(kept).toEqual([]);
+    // Negatives. Said of the one whose record holds it, the number joined by another dash is the same number and is
+    // kept as written; and a word that only begins like slang ("halfback", "quarterback", "fewer", "several") is not slang.
+    await db.delete(snapshots).where(and(eq(snapshots.orgId, orgId), eq(snapshots.kind, 'mise')));
+    const dash = fakeClaude({
+      levels: [{ id: 'group', read: 'Your group has four hundred seventy\u2011nine a week in verified savings.', used: ['know:group', 'know:location'] }],
+      consultants: [{ page: 'labour', read: 'No halfback or quarterback here, and fewer guesses: I have 479 a week verified.', used: ['track', 'track:labour'] }],
+    });
+    const m = await loadMise(db, owner(), 'oakland', { fetchImpl: dash.f, now: NOW });
+    expect(m.reads.levels.group).toBe('Your group has four hundred seventy\u2011nine a week in verified savings.');
+    expect(m.reads.consultants.labour).toBe('No halfback or quarterback here, and fewer guesses: I have 479 a week verified.');
+    // "and" twice is still the same number when it is said of the record that holds it; a dash between two plain
+    // words, or in a range of days, makes no number of them.
+    await db.delete(snapshots).where(and(eq(snapshots.orgId, orgId), eq(snapshots.kind, 'mise')));
+    const twice = fakeClaude({
+      levels: [{ id: 'group', read: 'Your group has fourhundredandandseventynine a week in verified savings.', used: ['know:group', 'know:location'] }],
+      consultants: [{ page: 'labour', read: 'A well\u2011run week, Tuesday\u2013Thursday: I have 479 a week verified.', used: ['track', 'track:labour'] }],
+    });
+    const m2 = await loadMise(db, owner(), 'oakland', { fetchImpl: twice.f, now: NOW });
+    expect(m2.reads.levels.group).toBe('Your group has fourhundredandandseventynine a week in verified savings.');
+    expect(m2.reads.consultants.labour).toBe('A well\u2011run week, Tuesday\u2013Thursday: I have 479 a week verified.');
+  }, 60_000);
+
   it('does not reuse a read kept from before the source-linked check (B8.2)', async () => {
     process.env.ANTHROPIC_API_KEY = 'test-key';
     const first = fakeClaude({ levels: [{ id: 'management', read: 'Marcus runs Oakland day to day.', used: [] }], consultants: [] });
