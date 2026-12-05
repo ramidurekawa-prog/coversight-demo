@@ -364,7 +364,8 @@ export const engine = {
    * with the version the value was read at. A refused write rolls back to the
    * last saved value with a notice; one refused because someone else saved
    * first (409) shows their value instead and says so (`quiet`: without
-   * saying so, for a save the screen makes by itself). Doesn't re-derive
+   * saying so, for a save the screen makes by itself, unless a change the
+   * person made was waiting behind it). Doesn't re-derive
    * figures, so screens keep their local state. */
   act(key, value, { room = state.room, summary = '', quiet = false } = {}) {
     /* An approval or a rule change from a screen whose refresh failed is not recorded: reload first, decide on what is true now. */
@@ -416,11 +417,13 @@ export const engine = {
           if (err.status === 409 && err.reason === 'stale_version' && err.current) {
             /* Someone else saved this first. Nothing of this tab's was stored, and nothing is merged: the stored value is
                shown with its version, and anything typed on top of the refused value goes with it. The person is told,
-               unless the save was one the screen made by itself (`quiet`): there is nothing for them to do again. */
+               unless the save was one the screen made by itself (`quiet`): there is nothing for them to do again. A change
+               of their own waiting behind that save is dropped with it, so then they are told all the same. */
+            const silent = quiet && (!p.next || p.next.quiet);
             clearTimeout(p.timer); p.timer = null; p.next = null; p.handed = null;
             writtenAt.delete(slot);
             p.confirmed = err.current.id ? err.current.value : undefined;
-            state = { ...state, saving: false, ...withSaved(room, key, p.confirmed, err.current.id ?? null), ...(quiet ? {} : { notice: STALE_NOTICE }) };
+            state = { ...state, saving: false, ...withSaved(room, key, p.confirmed, err.current.id ?? null), ...(silent ? {} : { notice: STALE_NOTICE }) };
             shown();
             return;
           }

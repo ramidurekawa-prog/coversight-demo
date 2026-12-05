@@ -90,6 +90,21 @@ describe('a decision saved from the screen', () => {
     expect(engine.get().notice).toBe(null);
   });
 
+  it('a change the person made, waiting behind a save the screen made by itself, is not dropped without a word', async () => {
+    let release;
+    routes['/api/actions'] = () => new Promise((r) => { release = () => r(stale('staffing.seen', 's2', { theirs: { title: 'Add a server', version: '1', at: '2026-12-05T10:00:00.000Z' } })); });
+    engine.act('staffing.seen', {}, { room: 'oakland', quiet: true });
+    await wait(400);
+    // The person's own change, made while the quiet save is out: it waits for that save's reply.
+    engine.act('staffing.seen', { mine: { title: 'Cut a busser', version: '1', at: '2026-12-05T10:01:00.000Z' } }, { room: 'oakland', summary: 'Seen: cut a busser' });
+    release();
+    await wait(450);
+    // The quiet save was refused and the person's change went with it: they are told.
+    expect(sent).toHaveLength(1);
+    expect(Object.keys(engine.saved('staffing.seen', 'oakland'))).toEqual(['theirs']);
+    expect(engine.get().notice).toBe(STALE_NOTICE);
+  });
+
   it('one request at a time per key: a change made while a save is on its way waits, and goes from that save’s version', async () => {
     let release;
     routes['/api/actions'] = () => new Promise((r) => { release = () => r(reply({ id: 'v2', at: 'x', value: { hours: 2 } })); });
