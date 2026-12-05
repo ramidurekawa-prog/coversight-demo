@@ -5,6 +5,7 @@ import React from 'react';
 import { Button, Icon } from '../kit';
 import { CV_D, CV_DS, CV_ROOM, Claim, cvMoney, useCv } from './core';
 import { engine, useEngine } from '../engine';
+import { Held, ListState, TaskFailed, feedHold, useHold, useList, useTaskAdd } from './states';
 import { deriveRoom } from '../../lib/data/model.js';
 import { fixTask, leverSummary } from '../../lib/data/page/summary.js';
 import { Part } from './handled';
@@ -53,20 +54,25 @@ export const winText = (f) => (f.range || f.claim === 'est'
  * Coversight's call: one call, one sentence, one number, one button that says what it does.
  * fix: a Lever Check move (approves the same task as Lever Check); onAct: a page's own action instead.
  */
-export function Call({ page, fix, title, line, cta, icon = 'Check', onAct, done, after }) {
+export function Call({ page, fix, title, line, cta, icon = 'Check', onAct, done, after, feeds = [], hold: own = null }) {
   const cv = useCv();
   const eng = useEngine();
   const t = fix ? fixTask(fix) : null;
   const task = t ? (eng.tasks || []).find((x) => x.roomId === CV_D.id && x.approvalId === t.approvalId && x.status !== 'cancelled') : null;
-  const [busy, setBusy] = React.useState(false);
+  const adding = useTaskAdd();
+  const tasks = useList('tasks');
+  /* The call rests on its evidence: it waits while a feed it reads has stopped coming in, the page's own reason
+     (a count that was corrected, a reason that changed), or a screen whose numbers are old. Until the work list
+     is in, whether it is already approved is not known, so it is not offered twice. */
+  const hold = useHold(own || feedHold(feeds) || (t && tasks.loading ? 'Checking whether this is already on Today.' : null));
   const act = async () => {
+    if (hold) return null;
     if (onAct) return onAct();
-    setBusy(true);
-    const made = await engine.createTask(t.approvalId, { title: t.title, system: t.system || 'Coversight', diff: t.diff });
-    setBusy(false);
+    const made = await adding.add(t.approvalId, { title: t.title, system: t.system || 'Coversight', diff: t.diff });
     if (made) cv.toast?.('Done. The steps are on Today, and we’ll check that it worked.');
     return made;
   };
+  const busy = adding.busy;
   const isDone = done ?? !!task;
   return (
     <div className={`${s.call} ${isDone ? s.callDone : ''}`}>
@@ -81,9 +87,12 @@ export function Call({ page, fix, title, line, cta, icon = 'Check', onAct, done,
             <button type="button" className="cv-link" onClick={() => engine.taskAction(task.id, 'cancel')}>Undo</button>
           </>
         ) : !isDone ? (
-          <Button icon={icon} onClick={act} disabled={busy} data-agent-here={page} data-agent-label="Do it here">{cta}</Button>
+          <Button icon={icon} onClick={act} disabled={busy || !!hold} data-agent-here={page} data-agent-label="Do it here">{busy ? 'Adding…' : cta}</Button>
         ) : null}
       </div>
+      {!isDone && <Held reason={hold} />}
+      {!isDone && t && tasks.failed && <ListState name="tasks" what="whether this is already on Today" />}
+      <TaskFailed t={adding} what="this to Today" />
       {after}
     </div>
   );

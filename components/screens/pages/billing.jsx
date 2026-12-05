@@ -9,6 +9,7 @@ import { CV_DS } from '../core';
 import { samplePackage, sampleInvoices } from '../../../lib/data/sample-close.js';
 import { can } from '../../../lib/auth/roles.js';
 import { groupFetch } from '../../../lib/client/backend.js';
+import { AsOf, Failed, Held, SaveState, Waiting, fetchJson, useHold, useLoad } from '../states';
 
 /* ================================================================ Billing */
 const $c = (c) => cvMoney(c / 100, { cents: true });
@@ -19,24 +20,33 @@ function BillingReal() {
   const cv = useCv();
   const eng = useEngine();
   const isOwner = can(eng.viewer?.role, 'group.own');
-  const [b, setB] = React.useState(null);
-  const [err, setErr] = React.useState(null);
+  const read = useLoad(() => fetchJson('/api/billing'), [eng.org?.id]);
+  const [invoices, setInvoices] = React.useState(null); // the server's answer to the last action, newer than the read
+  React.useEffect(() => { setInvoices(null); }, [read.data]);
+  const b = read.data ? { ...read.data, invoices: invoices ?? read.data.invoices } : null;
+  const [fail, setFail] = React.useState(/** @type {{ what: string, error: string, again: () => void } | null} */ (null));
   const [busy, setBusy] = React.useState(null);
   const [price, setPrice] = React.useState(null);
+  React.useEffect(() => { if (read.data) setPrice({ room: read.data.pricing.perRoomMonthlyCents / 100, fee: read.data.pricing.feePct }); }, [read.data]);
   const [, savePricing] = useSaved('pricing', null, { group: true });
-  const load = React.useCallback(() => fetch('/api/billing', { credentials: 'same-origin' }).then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error); setB(j); setPrice({ room: j.pricing.perRoomMonthlyCents / 100, fee: j.pricing.feePct }); }).catch((e) => setErr(e.message)), []);
-  React.useEffect(() => { load(); }, [load]);
-  const post = async (path, period, label) => {
-    setBusy(period); setErr(null);
-    const r = await groupFetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ period }) });
-    const j = await r.json().catch(() => ({}));
-    setBusy(null);
-    if (!r.ok) { setErr(j.error); return; }
-    setB((x) => ({ ...x, invoices: j.invoices }));
-    cv.toast(label);
+  // Finalizing bills a month for good: never on figures the page couldn't refresh.
+  const hold = useHold(read.failed ? 'The invoices couldn’t be refreshed, so these may be out of date. Try again first.' : read.refreshing ? 'Refreshing the invoices.' : null);
+  const post = async (path, period, label, what) => {
+    if (busy) return;
+    setBusy(period); setFail(null);
+    const again = () => post(path, period, label, what);
+    try {
+      const r = await groupFetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ period }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { setFail({ what, error: j.error || `The server answered ${r.status}.`, again }); return; }
+      setInvoices(j.invoices);
+      cv.toast(label);
+    } catch (e) {
+      setFail({ what, error: e instanceof Error ? e.message : 'No connection.', again });
+    } finally { setBusy(null); }
   };
-  if (err && !b) return <Callout tone="warn" icon="CircleX">{err}</Callout>;
-  if (!b) return <span className="cv-small cv-muted">Loading invoices…</span>;
+  if (read.loading) return <Waiting what="invoices" lines={4} />;
+  if (!b) return <Failed what="invoices" error={read.error} kept="Nothing is finalized or sent until they load." onRetry={read.retry} />;
   const cur = b.invoices.find((i) => i.period === b.current);
   const past = b.invoices.filter((i) => i.period !== b.current);
   const Lines = ({ inv }) => (
@@ -48,7 +58,10 @@ function BillingReal() {
   );
   return (
     <>
-      {err && <Callout tone="warn" icon="CircleX">{err}</Callout>}
+      {read.failed && <Failed what="the latest invoices" error={read.error} kept="What’s below is from the last good load." onRetry={read.retry} />}
+      {fail && <Failed save what={fail.what} error={fail.error} kept="Nothing changed on the invoice." onRetry={fail.again} busy={!!busy} />}
+      <Held reason={past.some((i) => i.status !== 'final') && isOwner ? hold : null} />
+      <AsOf at={read.at ?? undefined} label="Invoices as of" />
       <div className="cv-grid g-hero">
         {cur && (
           <section className="cv-card">
@@ -64,7 +77,8 @@ function BillingReal() {
             <div className="cv-col" style={{ gap: 8 }}>
               <label className="cv-row" style={{ gap: 8 }}><span className="cv-small" style={{ width: 160 }}>Per room, per month</span>$<input className="input" type="number" min="0" step="1" style={{ width: 110 }} value={price.room} disabled={!isOwner} onChange={(e) => setPrice({ ...price, room: e.target.value })} aria-label="Price per room per month" /></label>
               <label className="cv-row" style={{ gap: 8 }}><span className="cv-small" style={{ width: 160 }}>Fee on reconciled savings</span><input className="input" type="number" min="0" max="50" step="0.5" style={{ width: 110 }} value={price.fee} disabled={!isOwner} onChange={(e) => setPrice({ ...price, fee: e.target.value })} aria-label="Fee percent" />%</label>
-              {isOwner && <span><Button size="sm" variant="secondary" onClick={() => { /* false: held (the last refresh failed) or refused, and the engine says so; nothing is called saved. */ if (savePricing({ perRoomMonthlyCents: Math.round(Number(price.room) * 100), feePct: Number(price.fee) }, 'Pricing changed') === false) return; setTimeout(load, 700); cv.toast('Pricing saved. Drafts recalculate; finalized invoices never change.'); }}>Save pricing</Button></span>}
+              {isOwner && <span><Button size="sm" variant="secondary" onClick={() => { /* false: held (the last refresh failed) or refused, and the engine says so; nothing is called saved. */ if (savePricing({ perRoomMonthlyCents: Math.round(Number(price.room) * 100), feePct: Number(price.fee) }, 'Pricing changed') === false) return; setTimeout(read.retry, 700); cv.toast('Pricing saved. Drafts recalculate; finalized invoices never change.'); }}>Save pricing</Button></span>}
+              <SaveState k="pricing" what="the pricing" group />
               <span className="cv-xs cv-faint">Set at onboarding. Finalized invoices keep the pricing they were issued with.</span>
             </div>
           )}
@@ -88,11 +102,11 @@ function BillingReal() {
                     : i.delivery === 'pending' ? <span title={i.deliveryError ?? 'Sending to Stripe'}><Pill icon="Clock">Final · sending{i.deliveryAttempts ? `, try ${i.deliveryAttempts + 1}` : ''}</Pill></span>
                     : i.delivery === 'failed' ? <span title={i.deliveryError ?? ''}><Pill tone="bad" icon="TriangleAlert">Final · Stripe stopped</Pill></span>
                     : <Pill tone="good" icon="BadgeCheck">Final</Pill>}</td>
-                  <td>{i.status === 'final' && i.delivery === 'failed' && isOwner && <Button size="sm" variant="secondary" disabled={!!busy} onClick={() => post('/api/billing/retry', i.period, 'Sent to Stripe again.')}>Retry</Button>}
+                  <td>{i.status === 'final' && i.delivery === 'failed' && isOwner && <Button size="sm" variant="secondary" disabled={!!busy} onClick={() => post('/api/billing/retry', i.period, 'Sent to Stripe again.', `the resend for ${monthName(i.period)}`)}>Retry</Button>}
                   {i.status !== 'final' && isOwner && (
                     <span className="cv-row nowrap" style={{ gap: 6 }}>
-                      <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => post('/api/billing/draft', i.period, 'Recalculated.')}>Recalculate</Button>
-                      <Button size="sm" disabled={!!busy} onClick={() => post('/api/billing/finalize', i.period, `${monthName(i.period)} finalized.`)}>Finalize</Button>
+                      <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => post('/api/billing/draft', i.period, 'Recalculated.', `the recalculation for ${monthName(i.period)}`)}>Recalculate</Button>
+                      <Button size="sm" disabled={!!busy || !!hold} onClick={() => post('/api/billing/finalize', i.period, `${monthName(i.period)} finalized.`, `the finalized ${monthName(i.period)} invoice`)}>{busy === i.period ? 'Working…' : 'Finalize'}</Button>
                     </span>
                   )}</td>
                 </tr>

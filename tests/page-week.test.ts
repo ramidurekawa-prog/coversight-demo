@@ -135,5 +135,24 @@ describe('committing the week’s plan', () => {
     const rows = await db.select().from(actions).where(and(eq(actions.orgId, org.id), eq(actions.key, 'week.plan')));
     expect(rows).toHaveLength(2); // append-only
   });
-});
 
+  it('refuses a commit made on a plan someone else replaced, and saves nothing', async () => {
+    const org = await createSampleOrg(db, { ownerId: 'u1' });
+    const owner = { orgId: org.id, userId: 'u1', role: 'owner' as const, rooms: null };
+    const now = new Date('2026-10-27T12:00:00Z');
+    const items = [{ id: 'ribeye', owner: 'Gina', due: '2026-10-30' }];
+    // Both opened the week with no plan (revision 0); the first commit wins.
+    const first = await commitWeekPlan(db, owner, { roomId: 'oakland', week: '2026-10-19', items, basedOn: 0 }, now);
+    expect(first.plan.committed).toMatchObject({ revision: 1 });
+    await expect(commitWeekPlan(db, owner, { roomId: 'oakland', week: '2026-10-19', items: [{ id: 'vendor', owner: 'Maria', due: '2026-11-02' }], basedOn: 0 }, now)).rejects.toMatchObject({ name: 'ConflictError' });
+    const rows = await db.select().from(actions).where(and(eq(actions.orgId, org.id), eq(actions.key, 'week.plan')));
+    expect(rows).toHaveLength(1);
+    // B9.3j: the one stale check, with the refusal /api/actions gives (409, stale_version, the key, the newest row and plan).
+    const refusal = await commitWeekPlan(db, owner, { roomId: 'oakland', week: '2026-10-19', items, basedOn: 0 }, now).catch((e) => e);
+    expect(refusal.detail).toMatchObject({ reason: 'stale_version', key: 'week.plan', current: { id: rows[0]!.id, value: { week: '2026-10-19', revision: 1 } } });
+    expect(await db.select().from(actions).where(and(eq(actions.orgId, org.id), eq(actions.key, 'week.plan')))).toHaveLength(1);
+    // Reloaded on revision 1, the second person's commit goes through.
+    const second = await commitWeekPlan(db, owner, { roomId: 'oakland', week: '2026-10-19', items: [{ id: 'vendor', owner: 'Maria', due: '2026-11-02' }], basedOn: 1 }, now);
+    expect(second.plan.committed).toMatchObject({ revision: 2 });
+  });
+});

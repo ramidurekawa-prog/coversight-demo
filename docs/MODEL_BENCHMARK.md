@@ -5,6 +5,12 @@ measured on made-up restaurants and is **Simulated**. It is never shown to an
 owner as a real result, and it says nothing about how any real restaurant
 trades or decides.
 
+The benchmark runs `trainStep` without the shadow and golden-set gates: those
+switch on only for a real pool (`docs/NETWORK_LAYER.md` 6.5), so the decisions
+below are unchanged. `lib/ai/train/honesty.js` `misspecification()` flags a
+gain that shows on Simulated restaurants and not on real ones, and no model is
+served on Simulated evidence alone.
+
 ## What it measures
 
 `node scripts/network-benchmark.mjs` (plain node, from the repo root, under a

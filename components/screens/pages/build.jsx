@@ -5,10 +5,13 @@ import { Icon, Tabs } from '../../kit';
 import { CV_PAGES } from '../../../lib/pages';
 import { Pill, Callout, PageHead } from '../core';
 import { CV_GAPS, CV_WAVES, CV_PAGE_DEPS, CV_GRADE_TONE } from '../extra';
+import { Empty } from '../states';
 
 /* ================================================================ What's missing (build view) */
-function CvBuild({ focus, onOpen }) {
+function CvBuild({ focus: asked, onOpen }) {
   const [grade, setGrade] = React.useState("all");
+  // A link to a screen that doesn't exist shows every gap, never a blank page.
+  const focus = asked && CV_PAGES[asked] ? asked : null;
   const deps = focus ? CV_PAGE_DEPS[focus] || [] : null;
   const gaps = CV_GAPS.filter((g) => (grade === "all" || g.grade === grade) && (!deps || deps.includes(g.n)));
   const screensFor = (n) => Object.entries(CV_PAGE_DEPS).filter(([, d]) => d.includes(n)).map(([p]) => p);
@@ -40,6 +43,7 @@ function CvBuild({ focus, onOpen }) {
             <table className="cv-table">
               <thead><tr><th>#</th><th>Gap</th><th>Today</th><th>Value at stake</th><th>Effort</th><th>Grade</th><th>Wave</th><th>Screens it unblocks</th></tr></thead>
               <tbody>
+                {gaps.length === 0 && <tr><td colSpan={8}><Empty title="No gaps here">{grade === "all" ? "Nothing on the build plan blocks this screen." : `No grade ${grade} gaps${deps ? " behind this screen" : ""}.`}</Empty></td></tr>}
                 {gaps.map((g) => (
                   <tr key={g.n}>
                     <td className="n">{g.n}</td>

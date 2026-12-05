@@ -10,6 +10,7 @@ import { DenseService } from '../dense-sections';
 import { covercastPace, shiftPulseDay } from '../../../lib/data/forecast/index.js';
 import { serviceCut } from '../../../lib/data/model.js';
 import { useCovercastState } from '../covercast';
+import { Failed, Held, Waiting, useHold } from '../states';
 import { ShiftCall } from '../staffing';
 import {
   addDays, bandSpread, clockLabel, clockMinutes, cutApprovalId, dayOfDate, dayOutlook, fencesOf, hhmm, hourRows, isCutFor, localNow,
@@ -112,19 +113,22 @@ async function call(path, init) {
 /** Lunch and dinner today, live from Toast, refreshed every two minutes while the page is open and visible. */
 function useLive(roomId, enabled) {
   const [live, setLive] = React.useState(null);
+  // The last poll that failed (when, and why): a later failure is not hidden behind an earlier good answer.
+  const [fail, setFail] = React.useState(/** @type {null | { at: number, error: string }} */ (null));
+  const [nonce, setNonce] = React.useState(0);
   React.useEffect(() => {
     if (!enabled) return undefined;
     let stop = false;
     const load = () => {
       if (document.visibilityState !== 'visible') return;
-      call(`/api/page/service?roomId=${encodeURIComponent(roomId)}&meal=all`).then((b) => { if (!stop) setLive(b); }).catch(() => { if (!stop) setLive((l) => l ?? { error: true }); });
+      call(`/api/page/service?roomId=${encodeURIComponent(roomId)}&meal=all`).then((b) => { if (!stop) { setLive(b); setFail(null); } }).catch((err) => { if (!stop) { setLive((l) => l ?? { error: true }); setFail({ at: Date.now(), error: err?.message || 'No connection' }); } });
     };
     load();
     const t = setInterval(load, POLL_MS);
     document.addEventListener('visibilitychange', load);
     return () => { stop = true; clearInterval(t); document.removeEventListener('visibilitychange', load); };
-  }, [roomId, enabled]);
-  return live;
+  }, [roomId, enabled, nonce]);
+  return { live, fail, retry: () => setNonce((n) => n + 1) };
 }
 
 /* ================================================================ one shape for every live source */
@@ -355,7 +359,7 @@ function CvService() {
   const tools = useDemoTools();
   const [more, setMore] = React.useState(false);
   const [showDetail, setShowDetail] = React.useState(false);
-  const live = useLive(CV_D.id, server && own);
+  const { live, fail: liveFail, retry: retryLive } = useLive(CV_D.id, server && own);
   const [fencesSaved] = useSaved('fences', null);
   const myRole = pageVoice(eng.viewer?.role) ?? (cv.role === 'gm' ? 'gm' : 'owner');
   const role = view.role ?? myRole;
@@ -371,7 +375,7 @@ function CvService() {
   const nowMin = clock.minutes;
 
   // Covercast reads Toast or the sample; a history typed by hand stands on its own (lib/data/page/staffing.js does the same).
-  const { cc, pending: ccPending } = useCovercastState(CV_D.room, CV_D.id, server, !handOwn);
+  const { cc, pending: ccPending, failed: ccFailed, retry: retryCc } = useCovercastState(CV_D.room, CV_D.id, server, !handOwn);
   const sp = cc ? shiftPulseDay(cc, date) : null;
   const plans = { lunch: servicePlan(CV_D.room, day, fencesSaved, 'lunch', sp?.lunch ?? null), dinner: servicePlan(CV_D.room, day, fencesSaved, 'dinner', sp?.dinner ?? null) };
   const outlook = dayOutlook(plans);
@@ -479,9 +483,11 @@ function CvService() {
           : plan ? { dot: '', text: `Plan from your recent ${dayOf(day)}s · no live count yet` } : { dot: '', text: `No ${M.label.toLowerCase()} data yet` };
 
   const lv = live?.[meal];
+  const at = (ms) => new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).toLowerCase();
   const banner = !own || !server || !isToday ? null
-    : live == null ? <Note icon="Loader">Checking Toast…</Note>
-      : live.error ? <Note tone="warn" icon="TriangleAlert">Couldn’t reach Coversight just now. Type your count in the card.</Note>
+    : live == null ? <Waiting what="live covers from Toast" inline />
+      : live.error ? <Failed what="live covers from Toast" error={liveFail?.error} kept="Type your count in the card to decide from your own numbers." onRetry={retryLive} />
+        : liveFail ? <Failed what="the latest covers from Toast" error={liveFail.error} kept={`Showing the count from before ${at(liveFail.at)}. Type your count in the card if service has moved since.`} onRetry={retryLive} />
         : lv?.why === 'not-connected' ? <Note icon="PlugZap" action={<Button size="sm" variant="ghost" iconRight="ArrowRight" onClick={() => cv.go('connect')}>Connect Toast</Button>}>Toast isn’t connected. Type your count in the card, or connect Toast to track service live.</Note>
           : lv?.why === 'error' ? <Note tone="warn" icon="TriangleAlert">{lv.message || 'Couldn’t reach Toast.'} Type your count in the card.</Note>
             : lv?.why === 'no-history' ? <Note icon="Hourglass">Live tracking starts once two recent {dayOf(day)}s are synced from Toast. Type your count until then.</Note>
@@ -532,6 +538,8 @@ function CvService() {
   ) : null;
 
   const showManual = isToday && (own || handOwn) && !L;
+  // A send-home rests on tonight's live count: while the latest poll failed it waits, so nobody is sent home on a stale count.
+  const liveHold = useHold(answer?.cut && L?.source === 'toast' && liveFail ? `The live count from Toast failed at ${new Date(liveFail.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).toLowerCase()}. Try again, or type your count, before sending anyone home.` : null);
   const before = cut ? { on: cut.servers, need: cut.servers - 1 } : null;
   const impact = cut ? (cut.source === 'live' ? L.value : plan?.value ?? null) : null;
   const hoursLeft = cut ? Math.max(0, ((L?.end ?? M.to * 60) - cut.at) / 60) : 0;
@@ -719,6 +727,8 @@ function CvService() {
         {!own && <ServiceCheck d={CV_D} period="Last week" />}
       </div>
       {banner}
+      {/* The forecast failed to load: the plan below is from usual nights only. Say which input failed, and retry. */}
+      {ccFailed && !handOwn && <Failed what="tonight’s forecast" kept="Until it loads, the plan uses your usual nights, and nothing is sent home on a forecast." onRetry={retryCc} />}
 
       {ccPending ? <ServiceSkeleton /> : <>
       <div className={`${s.strip} ${s.stripSlim}`} role="group" aria-label="Lunch, dinner or the full day">
@@ -744,9 +754,10 @@ function CvService() {
           {showManual && <ManualForm key={`${meal}:${manual?.saved ?? 'new'}`} meal={meal} entry={latest(meal)} nowMin={nowMin} onSave={saveManual} primary={!cut || !!state} />}
           {showManual && manual && <span className={s.typedNote}><Icon name="PenLine" size={14} />Typed by you for {clockLabel(clockMinutes(manual.at))}. One count can’t check sections or breaks. Change a number and save to fix it.</span>}
           {cut && !state && schedLate && <span className={s.typedNote} role="status"><Icon name="TriangleAlert" size={14} />7shifts last updated {schedLate.last}. Check who is on the floor before you approve.</span>}
+          {cut && !state && <Held reason={liveHold} />}
           {cut && (state ?? (
             <div className={s.heroActions}>
-              <Button className={s.cta} icon="Check" onClick={approve} disabled={busy}>{busy ? 'Checking…' : schedLate ? 'Verify staffing first' : `Approve ${clockLabel(cut.at)} send-home`}</Button>
+              <Button className={s.cta} icon="Check" onClick={approve} disabled={busy || !!liveHold}>{busy ? 'Checking…' : schedLate ? 'Verify staffing first' : `Approve ${clockLabel(cut.at)} send-home`}</Button>
               <Button variant="secondary" onClick={decline} disabled={busy}>Not tonight</Button>
               {!more ? <Button variant="ghost" iconRight="ChevronRight" onClick={() => setMore(true)} aria-expanded={false}>More</Button> : (
                 <span className={s.handoff} role="group" aria-label="More choices">

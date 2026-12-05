@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import { CV_D, CV_ROOM, Money, cvMoney, useCv } from '../core';
+import { useEngine } from '../../engine';
 import { AllGood, Bars, BigFig, Call, Key, LeverPage, Notes, Seg, leverStyles as s, useLevers } from '../lever';
 import { PackUse } from '../packaging';
 
@@ -33,10 +34,16 @@ function CvInventory() {
   const title = food?.bad?.text || bar?.bad?.text || 'What you used matches what you sold';
   const plain = (r) => r.label.replace(/\s*\(.*\)$/, '').split(',')[0];
 
+  // A count still saving can change the gap: the action waits for it to land (#41).
+  const eng = useEngine();
+  const countSaving = eng.saving && eng.log?.[0]?.kind === 'counts' ? 'Your latest count is still saving. The gap updates when it lands.' : null;
   return (
     <LeverPage name="Food & drink used" lever={food} title={title}
       call={fix
-        ? <Call page="inventory" fix={fix} title={fix.title} line="More left the shelf than you sold. A count shows if it’s portions or waste." cta="Approve the count" />
+        ? <Call page="inventory" feeds={['Inventory counts', 'Invoices', 'Toast']} hold={countSaving} fix={fix} title={fix.title} line="More left the shelf than you sold. A count shows if it’s portions or waste." cta="Approve the count" />
+        : !U.rows.length
+          // No counts yet is not "nothing missing": it is nothing measured (#39).
+          ? <Call page="inventory" title="Count your top items once to start" line="Until something is counted, what left the shelf can’t be checked against what you sold." cta="Enter a count" icon="ClipboardList" onAct={() => cv.go('inputs', { kind: 'counts' })} />
         : top
           ? <Call page="inventory" title={`Count ${plain(top).toLowerCase()} this week`} line={`About ${num(top.unexplained)} ${unitWord(top.unit)} more left the shelf than you sold.`} cta="Enter a count" icon="ClipboardList" onAct={() => cv.go('inputs', { kind: 'counts' })} />
           : <AllGood title="Nothing is going missing" line={`Every counted item is right on at ${CV_ROOM.short}.`} />}

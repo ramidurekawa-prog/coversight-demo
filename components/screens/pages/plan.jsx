@@ -4,6 +4,7 @@ import * as React from 'react';
 import { Icon, Button } from '../../kit';
 import { useEngine, useSaved } from '../../engine';
 import { dataEnd as roomDataEnd } from '../../../lib/data/readers';
+import { Empty, ListState, SaveState } from '../states';
 import { useCv, cvMoney, CV_D, CV_ROOM, CV_PERSIST, cvPlanCandidates, cvChoosePlan, Claim, Pill, Callout, PageHead } from '../core';
 
 /* ================================================================ The plan */
@@ -47,6 +48,7 @@ function CvPlan() {
             <label htmlFor="cv-hours" className="cv-small" style={{ fontWeight: 600 }}>Manager hours available this week: <span className="cv-num">{hours.toFixed(2).replace(/\.?0+$/, '')} h</span></label>
             <input id="cv-hours" className="cv-range" type="range" min="0.5" max="5" step="0.25" value={hours} onChange={(e) => setHours(+e.target.value)} />
             <span className="cv-xs cv-faint">Drag it. The chosen set re-forms to fit.</span>
+            <SaveState k="plan" what="the manager hours" />
           </div>
           <div className="cv-col" style={{ gap: 2 }}>
             <span className="cv-xs cv-faint">Expected durable value of the chosen set</span>
@@ -61,6 +63,16 @@ function CvPlan() {
         </div>
       </section>
 
+      {/* Where each action stands comes from the work list: until it is in, a status reads as loading, not as "not started". */}
+      <ListState name="tasks" what="where each action stands" />
+      {sorted.length === 0 ? (
+        <Empty title={dismissed && Object.keys(dismissed).length ? 'Everything left was set aside for now' : 'Nothing to plan yet'}
+          action={{ label: 'Add data', onClick: () => cv.go('inputs') }}>
+          {CV_D.room.blank || CV_D.room.ownBase
+            ? 'The plan fills in once Coversight has your sales, costs and labor to find money in. Add your first week on Data.'
+            : 'No action is worth a manager’s hour this week. Set-aside findings come back when their date passes.'}
+        </Empty>
+      ) : (
       <section className="cv-card flush">
         <div className="cv-plan-row head">
           <span />
@@ -112,6 +124,7 @@ function CvPlan() {
           );
         })}
       </section>
+      )}
       <Callout icon="Lightbulb">The biggest number is not always first. Ranking is by expected value that lasts, per hour of a manager's time, so a quick, likely, durable change beats a bigger one that takes an afternoon.</Callout>
     </div>
   );

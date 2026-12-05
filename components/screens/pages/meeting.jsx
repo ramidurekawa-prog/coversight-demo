@@ -11,6 +11,7 @@ import {
 import { BigNum, Drivers, MeetingWeeks, Ring, TimeBar, ValueBars, WeekBars } from './meeting.charts';
 import { localApi, serverApi } from './meeting.api';
 import s from './meeting.module.css';
+import { Failed, Held, Waiting, useHold } from '../states';
 
 /* ================================================================ Weekly meeting
  * Turns a short management meeting into accountable decisions. The agenda is
@@ -568,9 +569,13 @@ function Runner({ session, onFinalized, onDiscarded, owners, api }) {
   });
   const editOutcome = (patch) => update((cur) => ({ ...cur, outcomes: { ...cur.outcomes, [item.id]: { ...cur.outcomes[item.id], ...patch } } }));
 
+  // Finishing writes the record and hands out actions: never over a version someone else replaced, never while a change is unsaved.
+  const hold = useHold(save.conflict ? 'Someone else changed or took over this meeting. Reload to see their version before you finish it.' : save.state === 'error' ? 'Your last change didn’t save. Try again before you finish, so the record has it.' : null);
+  const retrySave = () => { pending.current = st; void flush(); };
   const preview = finalizeMeeting(session.agenda, st, { now, startedAt: session.startedAt });
   const problems = finalizeProblems(session.agenda, st);
   const finalize = async () => {
+    if (hold) return;
     clearTimeout(timer.current);
     pending.current = null;
     setFinalizing(true);
@@ -659,11 +664,13 @@ function Runner({ session, onFinalized, onDiscarded, owners, api }) {
             <div className="cv-row" style={{ gap: 6 }}>
               {i > 0 && <Button size="sm" variant="ghost" icon="ArrowLeft" onClick={() => go(i - 1)}>Back</Button>}
               {item.seg === 'E'
-                ? <Button icon="CircleCheck" onClick={finalize} disabled={finalizing || problems.length > 0}>{finalizing ? 'Saving…' : 'Finish and assign'}</Button>
+                ? <Button icon="CircleCheck" onClick={finalize} disabled={finalizing || problems.length > 0 || !!hold || save.state === 'saving'}>{finalizing ? 'Saving…' : 'Finish and assign'}</Button>
                 : <Button size="sm" variant={o ? 'primary' : 'secondary'} iconRight="ArrowRight" onClick={() => go(i + 1)}>{o ? 'Next' : 'Skip'}</Button>}
             </div>
           </div>
-          {save.conflict && <Callout tone="warn" icon="TriangleAlert">Someone else changed or took over this meeting. <button className="cv-link" onClick={() => window.location.reload()}>Reload</button>.</Callout>}
+          {item.seg === 'E' && <Held reason={hold} />}
+          {save.conflict ? <Callout tone="warn" icon="TriangleAlert">Someone else changed or took over this meeting. <button className="cv-link" onClick={() => window.location.reload()}>Reload</button>.</Callout>
+            : save.state === 'error' && <Failed save what="your last change" error={save.message} kept="It’s still on screen." onRetry={retrySave} />}
         </section>
 
         <aside className={s.side}>
@@ -715,6 +722,7 @@ function CvMeeting() {
   const [starting, setStarting] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [finished, setFinished] = React.useState(null);
+  const [startErr, setStartErr] = React.useState(null);
   const room = eng.room;
   const roomName = CV_ROOM.name;
   const api = React.useMemo(
@@ -736,7 +744,8 @@ function CvMeeting() {
 
   const start = async () => {
     setStarting(true);
-    try { setData(await api.start(room, agenda, attendees)); setFinished(null); } catch (e) { cv.toast(`Couldn’t start: ${e.message}`); }
+    setStartErr(null);
+    try { setData(await api.start(room, agenda, attendees)); setFinished(null); } catch (e) { setStartErr(e.message); }
     setStarting(false);
   };
   const patch = async (id, p) => {
@@ -749,15 +758,16 @@ function CvMeeting() {
     return (
       <div className="cv-page">
         <PageHead q="The weekly meeting" />
-        <Callout tone="bad" icon="TriangleAlert">The meeting couldn&apos;t load: {error}. <button className="cv-link" onClick={load}>Try again</button></Callout>
+        <Failed what="the meeting" error={error} kept="Nothing in it was changed." onRetry={load} />
       </div>
     );
   }
-  if (!data) return <div className="cv-page"><PageHead q="The weekly meeting" sub="Loading this room’s meeting…" /></div>;
+  if (!data) return <div className="cv-page"><PageHead q="The weekly meeting" /><Waiting what={`${roomName}’s meeting`} lines={4} /></div>;
 
   const live = data.live;
   return (
     <div className="cv-page wide">
+      {startErr && <Failed save what="the new meeting" error={startErr} kept="No meeting was started." onRetry={start} busy={starting} />}
       <datalist id="cv-meeting-owners">{owners.map((o) => <option key={o} value={o} />)}</datalist>
       {live && live.canEdit ? (
         <Runner key={live.id} session={live} api={api} owners={owners}

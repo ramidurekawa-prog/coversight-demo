@@ -3,12 +3,14 @@
 import * as React from 'react';
 import { Button } from '../../kit';
 import { useCv, CV_ROOM, Pill, Callout, PageHead } from '../core';
-import { useSaved } from '../../engine';
+import { useSaved, useSaveState } from '../../engine';
+import { SaveState } from '../states';
 
 /* ================================================================ Fences & alerts */
 function CvFences() {
   const cv = useCv();
   const [saved, setSaved] = useSaved("fences", { version: 3, f: { minDinner: 4, minAny: 3, cutBy: "8:30 pm", lockHours: 24, maxPrice: 8, priceGap: 6, maxPar: 15 }, al: { push: true, sms: true, email: false, onePerService: true, quiet: true } });
+  const st = useSaveState("fences");
   const [f, setF] = React.useState(saved.f);
   const [al, setAl] = React.useState(saved.al);
   const dirty = JSON.stringify(f) !== JSON.stringify(saved.f) || JSON.stringify(al) !== JSON.stringify(saved.al);
@@ -65,7 +67,9 @@ function CvFences() {
           <Callout icon="Users">The GM gets service and labor messages. The owner gets alarms and the weekly summary. The controller gets period packages only.</Callout>
         </section>
       </div>
-      <div className="cv-row"><Button icon="Check" disabled={!dirty} onClick={() => { const version = saved.version + 1; setSaved({ version, f, al }, `Fences saved as version ${version}`); cv.toast(`Fences saved as version ${version}, effective now. Drafts re-check them every time.`); }}>Save fences</Button><span className="cv-xs cv-faint cv-num">v{saved.version}</span><span className="cv-xs cv-faint">Every change is versioned and shown on the verification packets it affects.</span></div>
+      {st.error && <p className="cv-small" role="status">Version {saved.version} is still the one in effect: every draft and change is checked against it until your edits save. What you changed is still on screen.</p>}
+      <SaveState k="fences" what="your limits" />
+      <div className="cv-row"><Button icon="Check" disabled={!dirty || st.saving} onClick={() => { const version = saved.version + 1; /* false: held (the last refresh failed); the rules in effect stay as they were. */ if (setSaved({ version, f, al }, `Fences saved as version ${version}`) === false) return; cv.toast(`Fences saved as version ${version}. Drafts re-check them every time.`); }}>{st.saving ? 'Saving…' : 'Save fences'}</Button><span className="cv-xs cv-faint cv-num">In effect: v{saved.version}</span><span className="cv-xs cv-faint">Every change is versioned and shown on the verification packets it affects.</span></div>
     </div>
   );
 }

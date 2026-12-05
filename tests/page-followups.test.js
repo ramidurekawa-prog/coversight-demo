@@ -12,24 +12,27 @@ const body = (src, name) => {
 };
 
 describe('a task the server refused', () => {
-  test('Kitchen starts no trial and says nothing: the engine already shows the refusal', () => {
-    const start = body(page('kitchen'), 'start');
-    expect(start).toMatch(/const made = await engine\.createTask\(/);
+  test('Kitchen starts no trial unless the task was made, and says why with Try again', () => {
+    const src = page('kitchen');
+    const start = body(src, 'start');
+    expect(start).toMatch(/const made = await adding\.add\(/);
     const stop = start.indexOf('if (!made) return;');
     expect(stop).toBeGreaterThan(-1);
     // Saving the running trial and the success words both come after the check.
     expect(start.indexOf('setTrials(')).toBeGreaterThan(stop);
     expect(start.indexOf('cv.toast(')).toBeGreaterThan(stop);
-    // The button is freed either way.
-    expect(start.indexOf('setBusy(false)')).toBeLessThan(stop);
     expect(start.match(/cv\.toast\(/g)).toHaveLength(1);
+    // The refusal is shown on the card, and Try again starts the whole trial again.
+    expect(src).toMatch(/<TaskFailed t=\{adding\} what="the trial’s steps to Today" onRetry=\{start\} \/>/);
   });
 
-  test('Tables says "Added to Today" only when a task came back', () => {
-    const add = body(page('throughput'), 'add');
-    expect(add).toMatch(/const made = await engine\.createTask\(/);
+  test('Tables says "Added to Today" only when a task came back, and says why when it didn’t', () => {
+    const src = page('throughput');
+    const add = body(src, 'add');
+    expect(add).toMatch(/const made = await adding\.add\(/);
     expect(add).toMatch(/if \(made\) cv\.toast\('Added to Today\./);
     expect(add.match(/cv\.toast\(/g)).toHaveLength(1);
+    expect(src).toMatch(/<TaskFailed t=\{adding\}/);
   });
 });
 

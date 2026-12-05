@@ -44,6 +44,7 @@ import { CvTrends } from './screens/pages/trends';
 import { CvThisWeek } from './screens/pages/week';
 import { CvWindows } from './screens/pages/windows';
 import { LeverGate } from './screens/lever-empty';
+import { PageBoundary, PageGuard } from './screens/states';
 import { pathFor } from '../lib/pages';
 
 /** Page id → screen component. Every key in CV_PAGES has one (tests check). */
@@ -99,7 +100,7 @@ export function Screen({ page, id = null }) {
   const C = SCREENS[page];
   return (
     <div data-style={OWN_STYLE.includes(page) ? undefined : 'today'} style={{ display: 'contents' }}>
-      <LeverGate page={page}><C params={id ? { id } : {}} /></LeverGate>
+      <PageGuard page={page}><LeverGate page={page}><C params={id ? { id } : {}} /></LeverGate></PageGuard>
     </div>
   );
 }
@@ -122,5 +123,5 @@ export function BuildScreen() {
       setFocus(null);
     }
   };
-  return <CvBuild focus={focus} onOpen={onOpen} />;
+  return <PageBoundary page="build"><CvBuild focus={focus} onOpen={onOpen} /></PageBoundary>;
 }

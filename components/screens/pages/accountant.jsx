@@ -8,6 +8,7 @@ import { samplePackage } from '../../../lib/data/sample-close.js';
 import { can } from '../../../lib/auth/roles.js';
 import { CALENDARS, periodPnl, pnlCsv } from '../../../lib/data/periods';
 import { ClientList, VerifiedRecordCard } from '../brain-ui';
+import { AsOf, Empty, Failed, SaveState, Waiting, fetchJson, useLoad } from '../states';
 
 /* ================================================================ Accountant */
 /** The sample's September claims, computed from its packets and books (lib/data/sample-close.js). */
@@ -29,19 +30,19 @@ const mName = (p) => new Date(`${p}-01T00:00:00Z`).toLocaleDateString('en-US', {
 function AccountantReal() {
   const cv = useCv();
   const eng = useEngine();
-  const [b, setB] = React.useState(null);
-  const [period, setPeriod] = React.useState(null);
-  const [err, setErr] = React.useState(null);
+  const load = useLoad(() => fetchJson('/api/billing'), [eng.org?.id]);
+  const b = load.data;
+  const [picked, setPeriod] = React.useState(null);
   const [pkg, setPkg] = useSaved('billing', { status: 'open' }, { group: true });
   const [gl, setGl] = useSaved('glmap', {}, { group: true });
   const [draftGl, setDraftGl] = React.useState({});
   const [disputing, setDisputing] = React.useState(false);
   const [note, setNote] = React.useState('');
-  React.useEffect(() => {
-    fetch('/api/billing', { credentials: 'same-origin' }).then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error); setB(j); const prev = j.invoices.find((i) => i.period !== j.current); setPeriod(prev?.period ?? j.current); }).catch((e) => setErr(e.message));
-  }, []);
-  if (err) return <Callout tone="warn" icon="CircleX">{err}</Callout>;
-  if (!b || !period) return <span className="cv-small cv-muted">Loading the package…</span>;
+  if (load.loading) return <Waiting what="the month’s package" lines={4} />;
+  if (!b) return <Failed what="the month’s package" error={load.error} kept="Nothing is approved or disputed until it loads." onRetry={load.retry} />;
+  // The last closed month first (it is the one to review); the current month while nothing has closed.
+  const period = picked ?? b.invoices.find((i) => i.period !== b.current)?.period ?? b.current;
+  if (!b.invoices?.length || !period) return <Empty title="No month to review yet">A package appears here at the end of the first month a test verifies. Until then there is nothing to approve, dispute or map.</Empty>;
   const inv = b.invoices.find((i) => i.period === period);
   const forThis = !pkg.period || pkg.period === period;
   const state = disputing ? 'dispute' : forThis ? pkg.status : 'open';
@@ -57,6 +58,7 @@ function AccountantReal() {
   };
   return (
     <>
+      {load.failed && <Failed what="the latest package" error={load.error} kept="The figures below are from the last good load." onRetry={load.retry} />}
       <div className="cv-row" style={{ gap: 8 }}>
         <span className="cv-small" style={{ fontWeight: 600 }}>Period</span>
         <select className="input" style={{ width: 'auto' }} value={period} onChange={(e) => { setPeriod(e.target.value); setDisputing(false); }} aria-label="Period">
@@ -69,6 +71,8 @@ function AccountantReal() {
         {(state === 'approved' || state === 'disputed') && inv?.status !== 'final' && <Button size="sm" variant="ghost" icon="Undo2" onClick={() => setPkg({ status: 'open', period }, `${mName(period)} package reopened`)}>Reopen</Button>}
         <Button size="sm" variant="secondary" icon="Download" onClick={csv}>CSV</Button>
       </div>
+      <SaveState k="billing" what="the package decision" group />
+      <AsOf at={load.at ?? undefined} label="Figures as of" />
       {state === 'disputed' && pkg.note && <Callout tone="warn" icon="MessageSquareWarning">Your dispute: {pkg.note}</Callout>}
       {state === 'dispute' && (
         <section className="cv-card">
@@ -93,6 +97,7 @@ function AccountantReal() {
       </section>
       <section className="cv-card">
         <div className="cv-card-head"><span className="cv-h4">Where savings land in your books</span><span className="cv-xs cv-faint">Only a named person confirms a mapping</span></div>
+        <SaveState k="glmap" what="the account mapping" group />
         {levers.length === 0 ? <span className="cv-small cv-muted">Nothing to map until a test verifies.</span> : levers.map((k) => (
           <div key={k} className="cv-row nowrap" style={{ gap: 8 }}>
             <span className="cv-small" style={{ width: 150, fontWeight: 600 }}>{LEVER_NAMES[k] || k}</span>
@@ -159,7 +164,8 @@ function PeriodPnl() {
             </tbody>
           </table>
         </div>
-      ) : <span className="cv-small cv-muted">This fills in once there is a week of your own sales.</span>}
+      ) : <Empty title="No closed week yet">This fills in once there is a week of your own sales. Add them on Data, or connect Toast.</Empty>}
+      <SaveState k="accountant.calendar" what="how you close your books" group />
       <div className="cv-row" style={{ marginTop: 10, gap: 8 }}><Claim k="mod" /><span className="cv-xs cv-muted">Food cost is plates sold × recipe cost, not invoices. Rent and other costs are not included.</span></div>
     </div>
   );

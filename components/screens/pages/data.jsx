@@ -7,6 +7,7 @@ import { useEngine } from '../../engine';
 import { ROOM_IDS, GROUP_NAME, SAMPLE_CLIENT } from '../live';
 import { can, ROLE_WITH_ARTICLE } from '../../../lib/auth/roles.js';
 import { changingGroup, groupFetch, leaveFor } from '../../../lib/client/backend.js';
+import { Failed } from '../states';
 
 /* ================================================================ Your data */
 function exportBundle() {
@@ -44,13 +45,24 @@ function CvDataReal() {
   const [typed, setTyped] = React.useState('');
   const [busy, setBusy] = React.useState(null);
   const [err, setErr] = React.useState(null);
-  const download = () => {
-    setBusy('export');
-    const a = document.createElement('a');
-    a.href = '/api/export';
-    a.click();
-    setTimeout(() => setBusy(null), 1500);
-    cv.toast('Export started: everything this group holds, as plain JSON.');
+  const [exportErr, setExportErr] = React.useState(null);
+  // Fetched, not linked: a failed export says so here instead of saving an error page as the file.
+  const download = async () => {
+    if (busy) return;
+    setBusy('export'); setExportErr(null);
+    try {
+      const r = await groupFetch('/api/export', { credentials: 'same-origin' });
+      if (!r.ok) { const b = await r.json().catch(() => ({})); throw new Error(b.error || `The server answered ${r.status}.`); }
+      const file = /filename="([^"]+)"/.exec(r.headers.get('content-disposition') || '')?.[1] || 'coversight-export.json';
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(await r.blob());
+      a.download = file;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+      cv.toast('Export downloaded: everything this group holds, as plain JSON.');
+    } catch (e) {
+      setExportErr(e instanceof Error ? e.message : 'No connection.');
+    } finally { setBusy(null); }
   };
   const del = async () => {
     setBusy('delete'); setErr(null);
@@ -58,7 +70,7 @@ function CvDataReal() {
     const failed = changingGroup();
     const r = await groupFetch('/api/org/delete', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ confirm: typed }) }, failed).catch(() => null);
     const b = r ? await r.json().catch(() => ({})) : {};
-    if (!r?.ok) { failed(); setErr(b.error || 'Couldn’t delete.'); setBusy(null); return; }
+    if (!r?.ok) { failed(); setErr(b.error || (r ? `The server answered ${r.status}.` : 'No connection.')); setBusy(null); return; }
     leaveFor('/');
   };
   return (
@@ -71,7 +83,8 @@ function CvDataReal() {
           <ul className="cv-ul">
             {['Rooms and their data (menus, team, history, your Toast summaries)', 'Every day pulled from Toast, each day’s summary and your notes on it', 'Meetings, live service counts and what the agents proposed', 'Everything entered by hand, including undone entries', 'Decisions, approvals, tasks and test windows with every checkpoint', 'Notifications, emails sent or drafted, and the full audit log', 'People in the group and their roles'].map((t) => <li key={t}><Icon name="Check" size={14} />{t}</li>)}
           </ul>
-          <Button icon="Download" disabled={!isOwner || busy === 'export'} onClick={download}>Download all your data</Button>
+          <Button icon="Download" disabled={!isOwner || !!busy} onClick={download}>{busy === 'export' ? 'Preparing the export…' : 'Download all your data'}</Button>
+          {exportErr && <Failed what="the export" error={exportErr} kept="Nothing was downloaded." onRetry={download} busy={busy === 'export'} />}
           <span className="cv-xs cv-faint">Never included: passwords, sessions, invite links, connection secrets, or anyone else&apos;s groups.</span>
         </section>
         <section className="cv-card">
@@ -82,7 +95,7 @@ function CvDataReal() {
             <input className="input" value={typed} onChange={(e) => setTyped(e.target.value)} disabled={!isOwner} aria-label="Group name to confirm" />
           </label>
           <Button variant="secondary" icon="Trash2" disabled={!isOwner || typed !== name || busy === 'delete'} onClick={del}>{busy === 'delete' ? 'Deleting…' : 'Delete the group'}</Button>
-          {err && <Callout tone="warn" icon="CircleX">{err}</Callout>}
+          {err && <Failed save what="the deletion" error={err} kept="Nothing was deleted. Your data is all still here." />}
         </section>
       </div>
       {!isOwner && <Callout icon="Lock">Only an owner can export or delete. You&apos;re signed in as {ROLE_WITH_ARTICLE[eng.viewer?.role] || 'a member'}.</Callout>}

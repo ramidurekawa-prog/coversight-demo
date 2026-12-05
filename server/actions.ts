@@ -21,7 +21,9 @@ import { rolesWith } from '../lib/auth/roles.js';
 import { AuthError, can, ROOM_WRITE_REFUSAL, type Viewer } from './session';
 import { CAUSES as TRENDS_CAUSES, NOTE_KEY_RE as TRENDS_NOTE_KEY } from '../lib/data/page/trends.js';
 import { CALLS_MAX, casebook, LEVELS } from '../lib/ai/casebook.js';
-import { FORMATS } from '../lib/ai/record.js';
+import { FORMATS, MOVE_KINDS } from '../lib/ai/record.js';
+import { EDIT_FIELDS, EDIT_LIMITS, EDIT_REASONS, EDITS_MAX } from '../lib/ai/edits.js';
+import { EXPLORE_ACTS, EXPLORE_MAX } from '../lib/ai/explore.js';
 import { SIGNAL_ACTS, SIGNALS_MAX, URGENT_SOURCES } from '../lib/ai/signals.js';
 import { addLines, LINE_KEYS, LINES_MAX } from '../lib/ai/lines.js';
 import { BONUS_READERS, GM_BONUS } from '../lib/data/gm-bonus.js';
@@ -177,6 +179,30 @@ export const ACTION_KEYS = {
   'brain.signals': {
     scope: 'room', class: 'work',
     schema: z.array(z.object({ id: z.string().min(1).max(120), topic: z.string().min(1).max(40).regex(/^[\w-]+$/), kind: z.string().min(1).max(20).regex(/^[a-z_]+$/), act: z.enum(SIGNAL_ACTS as [string, ...string[]]), at: when, day: day.optional(), src: z.enum(URGENT_SOURCES as [string, ...string[]]).optional() })).max(SIGNALS_MAX),
+  },
+  /**
+   * A person's changes to a call before taking it (lib/ai/edits.js): the call's id, area, kind of move and field, the number
+   * before and after, and a one-tap reason (no typed text: a note is not kept). One entry per call and field a day, newest first. The room's own: it teaches
+   * where a call starts from (never a price) and is never pooled or written into a shared record. The room's work.
+   */
+  'brain.edits': {
+    scope: 'room', class: 'work',
+    schema: z.array(z.object({
+      id: z.string().min(1).max(EDIT_LIMITS.id), topic: z.string().min(1).max(EDIT_LIMITS.topic).regex(/^[\w-]+$/), kind: z.enum(MOVE_KINDS as [string, ...string[]]),
+      field: z.enum(EDIT_FIELDS as [string, ...string[]]), from: z.number().finite().nonnegative().max(100000), to: z.number().finite().nonnegative().max(100000),
+      reason: z.enum(EDIT_REASONS as [string, ...string[]]), day: day.optional(), at: when,
+    })).max(EDITS_MAX),
+  },
+  /**
+   * Second choices offered beside the lead (lib/ai/explore.js) and what the person did: the lead's and the second
+   * choice's ids, the room's day and the act. Ids and dates only: no title and no dollars. The offer is logged once a day
+   * when the lead is first shown (so an unanswered offer is counted); the answer only with the person's own tap. It changes
+   * no order. The room's work. A screen adds its lines (lib/ai/lines.js LINE_KEYS, addLinesTo): never a whole list, so
+   * an offer two screens log at once lands once and neither is refused as stale.
+   */
+  'brain.explore': {
+    scope: 'room', class: 'work',
+    schema: z.array(z.object({ id: z.string().min(1).max(120), alt: z.string().min(1).max(120), day, act: z.enum(EXPLORE_ACTS as [string, ...string[]]), at: when })).max(EXPLORE_MAX),
   },
   /** The kind of place this room is (lib/ai/record.js FORMATS), set by a person. Changes which levers lead and what the room is compared with; never a figure. */
   'brain.format': { scope: 'room', class: 'policy', writers: POLICY_WRITERS, schema: z.object({ format: z.enum(Object.keys(FORMATS) as [string, ...string[]]), at: when }) },
@@ -656,6 +682,8 @@ export const KEY_PEOPLE: Record<ActionKey, readonly ['held' | 'own' | 'open', st
   'sous.seen': ['open', 'The person’s own marks of what each page’s agent last told them: hashes by room and page.'],
   'sous.calls': ['own', 'The call log: a call about one person is held back by its mark on a read and in a reply, and kept on a save (seenValue, settleCalls).'],
   'brain.signals': ['open', 'Taps on calls: ids, areas, acts and times; counts only, no title and no dollars.'],
+  'brain.edits': ['open', 'Edits to calls: ids, the number before and after and a one-tap reason, no typed text (a note is dropped on save); this room only, never pooled.'],
+  'brain.explore': ['open', 'Which second choice was offered and whether it was taken: ids, a day and an act; counts only.'],
   'brain.format': ['open', 'One of the fixed kinds of place.'],
   'brain.bonus': ['own', 'The GM’s suggested bonus share is pay about one person: read back only by BONUS_READERS (owner, admin), never a floor manager or the accountant.'],
   'brain.switchback': ['held', 'A planned test’s title is typed by hand: one that names someone is shown without it; only policy writers save the list.'],
@@ -963,8 +991,8 @@ export function addToAction(
 }
 
 /**
- * Lines a browser adds to one of the room's three line lists (lib/ai/lines.js: a tap, a "what works here" line, a
- * note), for /api/actions `{ roomId, key, add: [...] }`. The same step a conversation's lines take (addToAction):
+ * Lines a browser adds to one of the room's line lists (lib/ai/lines.js: a tap, a "what works here" line, a
+ * note, a second choice offered or answered), for /api/actions `{ roomId, key, add: [...] }`. The same step a conversation's lines take (addToAction):
  * added to the list as it is stored, under the key's lock, as the saver's role reads it, then one save with every
  * rule of saveAction (who may write the key, the schema, what is held back from the role and kept). No version is
  * sent or checked: a line is added to whatever is there, so nothing is written over and nothing can be stale.
@@ -1070,7 +1098,7 @@ async function save(
     // that waited for a lock would otherwise look older than the save it waited for, and "newest row" would name the other.
     const row = await writeAction(db, { orgId: v.orgId, roomId: room, key, value: parsed.data ?? null, summary: note, userId: v.userId });
     // A tap that only says a call was shown or opened is no decision: it is kept in the log and leaves no audit row.
-    if (!(key === 'brain.signals' && !note)) await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: `action.${key}`, detail: { roomId: room, summary: note, ...(tied.call ? { call: tied.call } : {}), ...(typeof tied.person === 'boolean' ? { person: tied.person } : {}), ...(unversioned ? { unversioned: true } : {}) } });
+    if (!((key === 'brain.signals' || key === 'brain.explore') && !note)) await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: `action.${key}`, detail: { roomId: room, summary: note, ...(tied.call ? { call: tied.call } : {}), ...(typeof tied.person === 'boolean' ? { person: tied.person } : {}), ...(unversioned ? { unversioned: true } : {}) } });
     // A no to sharing takes the group's rooms out of the pool at once; a yes joins on Mise's next pass.
     if (key === 'network.share' && !(parsed.data as { on: boolean }).on) await withdraw(db, v.orgId);
     // The reply is the value as the saver's role reads it (seenValue), never the stored one: what settleCalls and

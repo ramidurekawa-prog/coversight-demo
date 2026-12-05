@@ -20,9 +20,10 @@ export function useBrain() {
   const own = eng.mode === 'server' && eng.org && !eng.org.sample;
   const rooms = React.useMemo(() => Object.fromEntries((CV_GROUP.rows || []).map((r) => [r.id, r.name])), [eng.version]);
 
-  const moves = React.useMemo(() => roomMoves(CV_D, saved, { windows: eng.windows || [], tasks: eng.tasks || [] }),
+  /* Only a real group's tests teach the order (as on the Pass): a sample's windows never do. */
+  const moves = React.useMemo(() => roomMoves(CV_D, saved, { windows: eng.windows || [], tasks: eng.tasks || [], learn: own ? eng.windows || [] : null }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [eng.version, eng.room, eng.actions, eng.windows, eng.tasks]);
+    [eng.version, eng.room, eng.actions, eng.windows, eng.tasks, own]);
   React.useEffect(() => {
     const next = recordCalls(calls, moves);
     const n = next.length - (calls?.length || 0);

@@ -6,6 +6,7 @@ import { EXCEPTION_TYPES, controlLimits } from '../../../lib/data/model';
 import { weeklySeries } from '../../../lib/data/readers';
 import { engine, useEngine } from '../../engine';
 import { DenseControls } from '../dense-sections';
+import { Failed } from '../states';
 import { ControlChart } from '../areas';
 import { AllGood, Bars, BigFig, Call, Chip, Key, LeverPage, Notes, Seg, leverStyles as s, useLevers } from '../lever';
 
@@ -73,14 +74,17 @@ function CvControls() {
   const last = charted ? series[series.length - 1] : null;
 
   const title = S.signalCount ? (lever?.bad?.text ?? 'Someone gives away too much') : 'No one gives away too much';
-  const email = () => { if (eng.mode === 'server') engine.draftEmail({ kind: 'gm-note', subject: tp.subject, body: tp.body }).catch(() => null); setSent(true); window.location.href = `mailto:?subject=${encodeURIComponent(tp.subject)}&body=${encodeURIComponent(tp.body)}`; };
+  // The copy kept in the outbox can fail while the email still opens: say so, so the follow-up isn't lost (#47).
+  const [mailErr, setMailErr] = React.useState(/** @type {string | null} */ (null));
+  const email = () => { setMailErr(null); if (eng.mode === 'server') engine.draftEmail({ kind: 'gm-note', subject: tp.subject, body: tp.body }).catch((err) => setMailErr(err?.message || 'No connection.')); setSent(true); window.location.href = `mailto:?subject=${encodeURIComponent(tp.subject)}&body=${encodeURIComponent(tp.body)}`; };
   return (
     <LeverPage name="Giveaways" lever={lever} title={title}
       call={k && lead === 'postVoid'
-        ? <Call page="controls" fix={lever?.fix || null} title="Ask for a manager code to cancel a cooked order" line={`${k.name} cancels cooked orders ${times.toFixed(0)} times as often as everyone else.`} cta="Review the rule" icon="ShieldCheck" onAct={() => cv.approve('void-reason')} />
+        ? <Call page="controls" feeds={['Toast']} fix={lever?.fix || null} title="Ask for a manager code to cancel a cooked order" line={`${k.name} cancels cooked orders ${times.toFixed(0)} times as often as everyone else.`} cta="Review the rule" icon="ShieldCheck" onAct={() => cv.approve('void-reason')} />
         : k
-          ? <Call page="controls" title={`Have a quiet word with ${k.name}`} line={`Their ${PLAIN[lead][1]} run ${times.toFixed(0)} times everyone else’s. A reason to talk, not an accusation.`} cta="Email talking points to the GM" icon="Mail" done={sent} onAct={email}
-              after={sent && <div className={s.row}><Chip tone="good" icon="Mail">Opened in your email</Chip><button type="button" className="cv-link" onClick={() => setSent(false)}>Open again</button></div>} />
+          ? <Call page="controls" feeds={['Toast']} title={`Have a quiet word with ${k.name}`} line={`Their ${PLAIN[lead][1]} run ${times.toFixed(0)} times everyone else’s. A reason to talk, not an accusation.`} cta="Email talking points to the GM" icon="Mail" done={sent} onAct={email}
+              after={<>{sent && <div className={s.row}><Chip tone="good" icon="Mail">Opened in your email</Chip><button type="button" className="cv-link" onClick={() => setSent(false)}>Open again</button></div>}
+                {mailErr && <Failed what="a copy to your outbox" save error={mailErr} kept="The email still opened in your own email app." onRetry={email} />}</>} />
           : S.hidden && S.signalCount
             ? <p className={s.small}>{S.overPeople === 1 ? 'One person is' : `${S.overPeople} people are`} past their limit. Names and each person’s numbers are shown to an owner, admin, regional manager or GM.</p>
           : <AllGood title="Everyone is inside their limit" line="We watch every cancelled order, free item and discount, and tell you when someone drifts." />}

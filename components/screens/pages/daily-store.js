@@ -147,7 +147,8 @@ export function useDailyData(roomId, mode) {
       return;
     }
     const b = await api('/api/page/daily/notes', { method: 'POST', body: JSON.stringify({ roomId, day, text }) });
-    setState((s) => ({ ...s, notes: b.notes }));
+    // The note belongs to the room it was written for: if the page moved to another room meanwhile, its notes are not replaced.
+    setState((s) => (s.roomId === roomId ? { ...s, notes: b.notes } : s));
   }, [roomId, mode]);
 
   /** One day in full: dishes and checks. */

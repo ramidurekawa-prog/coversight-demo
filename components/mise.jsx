@@ -48,6 +48,13 @@ export function MiseLine({ b }) {
   return <span className={`${s.line} ${l.tone === 'warn' ? s.warn : ''}`} title={l.text}><Icon name={l.tone === 'warn' ? 'History' : 'Target'} size={13} /><span className={s.lineText}>{l.text}</span></span>;
 }
 
+const pct1 = (x) => `${(Math.round(x * 1000) / 10).toFixed(1)}%`;
+/** How big this kind of change has been (lib/ai/effects.js): a share of weekly sales, in dollars only from this group's own results. */
+function effectLine(e) {
+  const dollars = e.dollars ? ` Here that is about ${e.dollars.week < 0 ? '−' : ''}$${Math.abs(e.dollars.week).toLocaleString('en-US')} a week.` : '';
+  return `This kind of change moved about ${pct1(e.share)} of weekly sales (80% range ${pct1(e.lo)} to ${pct1(e.hi)}, from ${e.n} results${e.pooled ? ', some from restaurants like yours' : ''}).${dollars} Not a saving until a test here verifies it.`;
+}
+
 /** Why, how, the record, last time, who does it and how we'll know, for one move. */
 export function MiseBrief({ b }) {
   if (!b) return null;
@@ -59,7 +66,10 @@ export function MiseBrief({ b }) {
       {b.elsewhere && <><dt>Restaurants like yours</dt><dd>{b.elsewhere.text}</dd></>}
       {b.risks.length > 0 && <><dt>Last time</dt><dd>{b.risks.map((r) => <p key={r} className={s.warn}>{r}</p>)}</dd></>}
       <dt>Who does it</dt><dd><b>{b.who}</b>, A{b.level.n} {b.level.name}. {b.level.does}</dd>
-      {b.measure && <><dt>How we’ll know</dt><dd>{b.measure}</dd></>}
+      {b.measure && <><dt>How we’ll know</dt><dd>{b.measure}{b.test?.todo && <> {b.test.todo}</>}</dd></>}
+      {b.edits && <><dt>What you change</dt><dd>{b.edits.text}{b.edits.start != null ? `, so I would start from ${b.edits.start}.` : '.'} You decide.</dd></>}
+      {b.effect && <><dt>How big it has been</dt><dd>{effectLine(b.effect)} <Claim k={b.effect.claim} /></dd></>}
+      {b.also && <><dt>Second choice</dt><dd>{b.also.text} {b.also.say}</dd></>}
     </dl>
   );
 }

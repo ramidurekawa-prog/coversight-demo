@@ -9,6 +9,7 @@ import { engine, useEngine } from '../../engine';
 import { Button, Icon } from '../../kit';
 import { Callout, PageHead, Pill, useCv } from '../core';
 import { can, ROLE_LABEL } from '../../../lib/auth/roles.js';
+import { Failed, Waiting } from '../states';
 import { groupFetch } from '../../../lib/client/backend.js';
 
 /* Sign-in security (a Settings tab). Left: your own sign-in, two-step,
@@ -51,7 +52,7 @@ async function call(path, body, method) {
   return json;
 }
 
-const Skel = () => <span className="cv-skel cv-skel-line" role="status" aria-label="Loading" style={{ display: 'block', width: 'min(320px, 100%)' }} />;
+const Skel = ({ what = 'this' }) => <Waiting what={what} lines={2} />;
 const Card = ({ id, title, right, children }) => (
   <section className="cv-card" aria-labelledby={id}>
     <div className="cv-card-head"><span className="cv-h4" id={id}>{title}</span>{right}</div>
@@ -356,7 +357,9 @@ function AutoPeople({ live }) {
   const [busy, setBusy] = React.useState(null);
   const [err, setErr] = React.useState(null);
   const [sure, setSure] = React.useState(false);
-  React.useEffect(() => { call('/api/org/scim').then(setSt).catch((x) => setErr(x.message)); }, [live]);
+  const [loadErr, setLoadErr] = React.useState(null);
+  const loadScim = React.useCallback(() => { setLoadErr(null); call('/api/org/scim').then(setSt).catch((x) => setLoadErr(x.message)); }, []);
+  React.useEffect(() => { loadScim(); }, [live, loadScim]);
   const run = async (action) => {
     setBusy(action); setErr(null);
     try {
@@ -367,9 +370,9 @@ function AutoPeople({ live }) {
     setBusy(null);
   };
   return (
-    <Card id="sec-scim" title="Add and remove people automatically" right={<Pill tone={st?.on ? 'good' : 'neutral'} icon="RefreshCw">{st?.on ? 'On' : 'Off'}</Pill>}>
+    <Card id="sec-scim" title="Add and remove people automatically" right={st ? <Pill tone={st.on ? 'good' : 'neutral'} icon="RefreshCw">{st.on ? 'On' : 'Off'}</Pill> : null}>
       <span className="cv-small cv-muted">Your identity provider adds people to this group when they start and removes them the moment their work account is closed. Nobody has to remember.</span>
-      {!st ? (err ? null : <Skel />) : !st.ready ? (
+      {!st ? (loadErr ? <Failed what="automatic sign-up" error={loadErr} kept="Nothing was turned on or off." onRetry={loadScim} /> : <Skel what="automatic sign-up" />) : !st.ready ? (
         <span className="cv-xs cv-faint">Set up company sign-in and prove your domain first. Only people at a proved domain can be added.</span>
       ) : (
         <>
@@ -444,7 +447,7 @@ function Group({ org, me, reload }) {
             </select>
           </label>
         </fieldset>
-        {err && <Callout tone="warn" icon="CircleX">{err}</Callout>}
+        {err && <Failed save what="the sign-in rules" error={err} kept="The rules already in effect still apply. Your edits are still here." onRetry={save} busy={busy} />}
         {!ro && dirty && (
           <span className="cv-row" style={{ gap: 8 }}>
             <Button variant={me.twoStep ? 'primary' : 'secondary'} icon="Check" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save rules'}</Button>
@@ -537,11 +540,14 @@ function CvSecurity() {
   const [me, setMe] = React.useState(null);
   const [org, setOrg] = React.useState(undefined);
   const [err, setErr] = React.useState(null);
+  const [orgErr, setOrgErr] = React.useState(null);
   const server = eng.mode === 'server';
   const groupWide = can(eng.viewer?.role, 'group.manage');
+  // A group's rules that failed to load are never shown as "set by its owners" to the person who manages them.
   const load = React.useCallback(() => {
     call('/api/account/security').then(setMe).catch((e) => setErr(e.message));
-    if (groupWide) call('/api/org/security').then(setOrg).catch(() => setOrg(null)); else setOrg(null);
+    setOrgErr(null);
+    if (groupWide) call('/api/org/security').then(setOrg).catch((e) => setOrgErr(e.message)); else setOrg(null);
   }, [groupWide]);
   React.useEffect(() => { if (server) load(); }, [server, load]);
 
@@ -554,14 +560,14 @@ function CvSecurity() {
       ) : eng.viewer?.anonymous ? (
         <Callout icon="Lock">You’re looking around the sample as a guest, so there is no sign-in to protect. Sign out and create an account to set up two-step sign-in, passkeys and your group’s rules.</Callout>
       ) : err && !me ? (
-        <Callout tone="warn" icon="CircleX">{err} <Button size="sm" variant="secondary" onClick={() => { setErr(null); load(); }}>Try again</Button></Callout>
+        <Failed what="your sign-in settings" error={err} kept="Nothing was changed." onRetry={() => { setErr(null); load(); }} />
       ) : !me ? (
-        <section className="cv-card"><Skel /></section>
+        <section className="cv-card"><Skel what="your sign-in settings" /></section>
       ) : (
         <>
           <div className="cv-grid g2" style={{ alignItems: 'start' }}>
             <Mine me={me} reload={load} />
-            {org === undefined ? <section className="cv-card"><Skel /></section> : org ? <Group org={org} me={me} reload={load} /> : (
+            {org === undefined ? <section className="cv-card">{orgErr ? <Failed what="your group’s sign-in rules" error={orgErr} kept="The rules in effect haven’t changed." onRetry={load} /> : <Skel what="your group’s sign-in rules" />}</section> : org ? <Group org={org} me={me} reload={load} /> : (
               <Callout icon="Building2">Your group’s sign-in rules are set by its owners. {me.required ? 'They require two-step sign-in for your role.' : 'Nothing extra is required for your role right now.'}</Callout>
             )}
           </div>
