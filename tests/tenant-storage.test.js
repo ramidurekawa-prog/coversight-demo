@@ -74,7 +74,7 @@ describe('browser storage belongs to one person in one group', () => {
 
   it('every browser store keyed by a room is on the list', () => {
     // Any localStorage key built in components/ or lib/ must be a known tenant key or a known preference.
-    const PREFS = ['cv-tools', 'cv-nav-open', 'cv-theme', 'cv.service.view', 'cv-today-layout-v4:', 'cv-portfolio-view', 'cv-today-theme', 'cv-today-font', OWNER_KEY];
+    const PREFS = ['cv-tools', 'cv-nav-open', 'cv-theme', 'cv.service.view', 'cv.menu.dishView', 'cv-today-layout-v4:', 'cv-portfolio-view', 'cv-today-theme', 'cv-today-font', OWNER_KEY];
     const known = [...TENANT_KEYS, ...TENANT_PREFIXES, ...PREFS];
     const files = [];
     const walk = (d) => { for (const f of readdirSync(d)) { const p = join(d, f); if (statSync(p).isDirectory()) walk(p); else if (/\.(js|jsx)$/.test(f)) files.push(p); } };

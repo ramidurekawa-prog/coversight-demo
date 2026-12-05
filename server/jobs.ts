@@ -16,6 +16,8 @@ import { deliverOutbox } from './notify';
 import { deliverInvoices, runBilling } from './billing';
 import { previousPeriod } from '../lib/data/billing.js';
 import { syncToast } from './pos-sync';
+import { runRecompute } from './recompute';
+import { pullSchedules } from './sevenshifts';
 import { pullLinks } from './links';
 import { runAgents } from './agents/service';
 import { runMeetingReminders } from './page/meeting';
@@ -35,7 +37,7 @@ export const JOBS = {
   proof: { schedule: 'Daily, 4:00 am Pacific', what: 'Records due checkpoints and closes test windows that reached day 28', cron: '0 12 * * *' },
   reverify: { schedule: 'Mondays, 3:00 am Pacific', what: 'Checks average check and turn time against each verified test’s guardrails; a breach reverses it', cron: '0 11 * * 1' },
   billing: { schedule: '2nd of the month, 6:00 am Pacific', what: 'Drafts last month’s invoice for every group from its verified tests', cron: '0 14 2 * *' },
-  cleanup: { schedule: 'Daily, 5:00 am Pacific', what: 'Deletes “try the sample” guests older than 30 days and their sample copies, removes old reset links from the outbox, and clears expired sign-in records', cron: '0 13 * * *' },
+  cleanup: { schedule: 'Daily, 5:00 am Pacific', what: 'Deletes “try the sample” guests older than 30 days and their sample copies, removes old reset links from the outbox, clears expired sign-in records, and deletes restaurant data older than 7 years', cron: '0 13 * * *' },
   live: { schedule: 'Off until Vercel Pro (then every 5 minutes: add */5 * * * * for /api/cron/live). Today pulls the same data every 5 minutes while it’s open', what: 'Pulls tonight’s Toast covers and 7shifts shifts for every connected room during dinner', cron: null },
   meeting: { schedule: 'Daily, 7:00 am Pacific', what: 'Reminds each room about weekly-meeting actions due tomorrow or overdue, and about the meeting on its day', cron: '0 15 * * *' },
   trends: { schedule: 'Daily, 2:10 am Pacific', what: 'Judges every room’s latest weeks against its control limits and tells the room about a new, unexplained signal', cron: '10 10 * * *' },
@@ -45,6 +47,8 @@ export const JOBS = {
   sous: { schedule: 'Daily, 2:50 am Pacific', what: 'Sous, the AI teammate, re-reads every room of every real group: tells its people what it noticed (once per finding per week of data) and writes the morning briefs', cron: '50 10 * * *' },
   // No cron of their own: both ride in Mise's nightly slot (docs/NETWORK_LAYER.md 7.2).
   industry: { schedule: 'Daily, with Mise at 4:30 am Pacific, before it re-reads each group', what: 'Reads public industry data for every real group (price indexes, minimum wage) from each feed that has a key, and keeps what was entered by hand. Never for a sample group', cron: null },
+  schedules: { schedule: 'Daily, 1:45 am Pacific', what: 'Keeps every connected 7shifts location’s published schedule for yesterday and the week ahead, as sent and as scheduled shifts, so scheduled hours can be checked against worked hours over weeks', cron: '45 9 * * *' },
+  recompute: { schedule: 'Sundays, 1:00 am Pacific', what: 'Rebuilds each stored POS day from what the POS sent and checks it reads the same as what is stored; reports any day that differs and never changes a booked result. Also re-keeps invoice and count lines', cron: '0 9 * * 0' },
   train: { schedule: 'Daily, with Mise at 4:30 am Pacific, after every group', what: 'Trains the models that learn from restaurants like yours on what real groups chose to share, checks each on restaurants it never saw, and keeps or promotes it. On real restaurants only, a new model first runs quietly beside the one in use and is re-scored on a fixed set before it can replace it. Nothing runs below the network floor. From the schedule only, never Run now', cron: null, manual: false },
 } as const;
 export type JobName = keyof typeof JOBS;
@@ -87,7 +91,10 @@ export async function runCleanup(db: Db, now = new Date()) {
   const { pruneAuthStore } = await import('./auth-store');
   const scrubbed = await scrubResetSecrets(db);
   const authRows = await pruneAuthStore(db, now);
-  return { guests: gone.length, orgs: orphans.length, attempts: attempts.length, events: worked.length, resetLinksRemoved: scrubbed.rows, resetLinksEnded: scrubbed.linksEnded, authRows };
+  // A restaurant's original data and the standard rows read from it: 7 years (docs/STORAGE.md).
+  const { pruneOriginals } = await import('./storage');
+  const originals = await pruneOriginals(db, now);
+  return { originals, guests: gone.length, orgs: orphans.length, attempts: attempts.length, events: worked.length, resetLinksRemoved: scrubbed.rows, resetLinksEnded: scrubbed.linksEnded, authRows };
 }
 
 async function record(db: Db, job: JobName, orgId: string | null, trigger: string, fn: () => Promise<unknown>) {
@@ -118,6 +125,14 @@ export async function runJob(db: Db, job: JobName, { orgId, trigger = 'schedule'
     const ids = orgId ? [orgId] : [...new Set([...(await db.select({ id: toastConnections.orgId }).from(toastConnections)).map((o) => o.id), ...(await db.select({ id: staffConnections.orgId }).from(staffConnections)).map((o) => o.id)])];
     const out = [];
     for (const id of ids) out.push(await record(db, job, id, trigger, () => runLive(db, id, { now, ...(fetchImpl ? { fetchImpl } : {}) })));
+    return out;
+  }
+  if (job === 'schedules' || job === 'recompute') {
+    const ids = orgId ? [orgId] : job === 'schedules'
+      ? (await db.select({ id: staffConnections.orgId }).from(staffConnections)).map((o) => o.id)
+      : (await db.select({ id: orgs.id }).from(orgs).where(eq(orgs.sample, false))).map((o) => o.id);
+    const out = [];
+    for (const id of ids) out.push(await record(db, job, id, trigger, () => (job === 'schedules' ? pullSchedules(db, id, { now, ...(fetchImpl ? { fetchImpl } : {}) }) : runRecompute(db, id))));
     return out;
   }
   if (job === 'meeting') {

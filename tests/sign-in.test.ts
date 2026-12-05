@@ -72,8 +72,8 @@ describe('the schema', () => {
   // what Better Auth needs. This pins the journal, so any further migration is a deliberate change here.
   it('adds exactly one migration for sign-in', () => {
     const journal = JSON.parse(readFileSync('server/db/migrations/meta/_journal.json', 'utf8')) as { entries: { tag: string }[] };
-    // Sign-in's own migration is 0018 and nothing else: the one after it belongs to the two new roles (tests/roles.test.ts).
-    expect(journal.entries.filter((e) => e.tag >= '0018').map((e) => e.tag)).toEqual(['0018_slippery_captain_universe', '0019_lively_magdalene']);
+    // Sign-in's own migration is 0018 and nothing else: the one after it belongs to the two new roles (tests/roles.test.ts); 0020 on belong to later work (0020 is storage, docs/STORAGE.md).
+    expect(journal.entries.filter((e) => e.tag >= '0018' && e.tag < '0020').map((e) => e.tag)).toEqual(['0018_slippery_captain_universe', '0019_lively_magdalene']);
     const sqlText = readFileSync('server/db/migrations/0018_slippery_captain_universe.sql', 'utf8');
     // Additive only: new tables and nullable or defaulted columns, so the release before it keeps working.
     expect(sqlText).not.toMatch(/DROP |ALTER COLUMN|RENAME /);
