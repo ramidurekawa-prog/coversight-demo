@@ -12,8 +12,13 @@
 //  - A meeting action's typed name and text date stay where they were (`owner`, `due`); the typed columns are
 //    written with them (`ownerIdFor`, `dueOnOf`) and a row from before reads its old columns.
 //  - A task has neither of its own today: its owner and date are those of the meeting action agreed for the same
-//    finding. They are copied when the task is made and whenever that action's owner or date changes
-//    (`tasksFollow`), and read from the action while the task's columns are null (`ownerDue`).
+//    finding, which is one action and one only: `actionForFinding` (the live one, else the newest). They are copied
+//    when the task is made and whenever a write to any action of that finding leaves `actionForFinding` saying
+//    something else (`tasksFollow`), and read from it while the task's columns are null (`ownerDue`).
+//  - Rows from before the migration have neither column and are not backfilled. They are resolved when read
+//    (`actionForFinding` finds the account behind the typed name and the day in the text date) and filled in on the
+//    first write that touches them (`moveAction`, `tasksFollow`), without a version or a history line: nothing a
+//    person would see changed.
 //
 // Nothing here is a figure. A task's events hold no words of the task (a title can name a person): only what moved.
 // What the data showed, and a meeting action's earlier words, are stored and given only to a role with names.
@@ -97,20 +102,26 @@ const findingOfApproval = (approvalId: string) => /^(?:agent|lever|menu):([\w.-]
 const idsOfFinding = (findingId: string) => ['agent', 'lever', 'menu'].map((f) => `${f}:${findingId}`);
 
 type ActionOwner = { owner: string; ownerId: string | null; due: string; dueOn: string | null };
-/** The meeting action agreed for a finding in a room: the live one, else the newest. Null when there is none. */
+/**
+ * The meeting action agreed for a finding in a room: the live one, else the newest. Null when there is none. This
+ * is the one answer to "whose is this finding's work, and by when": a task's typed owner and date are these, always.
+ * A row with no account written (from before migration 0022, or a typed name that was no one account when it was
+ * written) has it looked up from the typed name here, and its day read from the text date: resolved on read.
+ */
 export async function actionForFinding(db: Db, orgId: string, roomId: string, findingId: string): Promise<ActionOwner | null> {
-  const rows = await db.select({ owner: meetingActions.owner, ownerId: meetingActions.ownerId, due: meetingActions.due, dueOn: meetingActions.dueOn, status: meetingActions.status, updatedAt: meetingActions.updatedAt })
+  const rows = await db.select({ id: meetingActions.id, owner: meetingActions.owner, ownerId: meetingActions.ownerId, due: meetingActions.due, dueOn: meetingActions.dueOn, status: meetingActions.status, updatedAt: meetingActions.updatedAt })
     .from(meetingActions).where(and(eq(meetingActions.orgId, orgId), eq(meetingActions.roomId, roomId), eq(meetingActions.sourceKey, `finding:${findingId}`)));
   const live = (s: string) => (s === 'open' || s === 'deferred' ? 1 : 0);
-  const [a] = rows.sort((x, y) => live(y.status) - live(x.status) || y.updatedAt.getTime() - x.updatedAt.getTime());
-  return a ? { owner: a.owner, ownerId: a.ownerId, due: a.due, dueOn: a.dueOn ?? dueOnOf(a.due) } : null;
+  // The id last, so two rows written in one instant are always read in the same order.
+  const [a] = rows.sort((x, y) => live(y.status) - live(x.status) || y.updatedAt.getTime() - x.updatedAt.getTime() || (x.id < y.id ? -1 : 1));
+  return a ? { owner: a.owner, ownerId: a.ownerId ?? (await ownerIdFor(db, orgId, roomId, a.owner)), due: a.due, dueOn: a.dueOn ?? dueOnOf(a.due) } : null;
 }
 
 /** What a new task for this approval starts with: the owner and date of the meeting action for the same finding, when there is one. */
 export async function ownerDueAtStart(db: Db, orgId: string, roomId: string, approvalId: string): Promise<{ ownerId: string | null; dueOn: string | null; owner: string }> {
   const f = findingOfApproval(approvalId);
   const a = f ? await actionForFinding(db, orgId, roomId, f) : null;
-  return { ownerId: a?.ownerId ?? (a ? await ownerIdFor(db, orgId, roomId, a.owner) : null), dueOn: a?.dueOn ?? null, owner: a?.owner ?? '' };
+  return { ownerId: a?.ownerId ?? null, dueOn: a?.dueOn ?? null, owner: a?.owner ?? '' };
 }
 
 /**
@@ -125,25 +136,38 @@ export async function ownerDue(db: Db, t: { orgId: string; roomId: string; appro
   return { ownerId, owner: (u && !u.anonymous ? u.name : null) ?? (t.ownerId ? null : a?.owner.trim() || null), due: t.dueOn ?? a?.dueOn ?? a?.due ?? null };
 }
 
+const findingOfSource = (sourceKey: string) => (sourceKey.startsWith('finding:') ? sourceKey.slice(8) : null);
+
 /**
- * A meeting action's owner or date was written: the tasks still under way for the same finding follow it. Call it
- * in the transaction that wrote the action, after the action's row (locks: server/action-lock.ts, the task rows
- * come after the meeting action's and before any saved key's). A task that already says the same is left alone, so
- * its version does not move. Only an action made for a finding has a task to find.
+ * A meeting action of a finding was written: the tasks still under way for that finding are brought in step with
+ * `actionForFinding`, read again here, after the write. So a change to an action the finding does not read from (a
+ * closed one, while a live one stands) moves no task, and one that changes which action is read (the live one
+ * closed, an older one reopened) does. Call it in the transaction that wrote the action, after the action's row
+ * (locks: server/action-lock.ts, the task rows come after the meeting action's and before any saved key's).
+ *
+ * `before` is what `actionForFinding` gave before the write. A task whose own column is null (made before
+ * migration 0022, or by the code before it) was being read from that, so that is what it changes *from*: its
+ * history says the change a person saw and nothing else, and where nothing they saw changed the column is filled
+ * with no version and no line. Only an action made for a finding has a task to find.
  */
-export async function tasksFollow(tx: Db, a: { orgId: string; roomId: string; sourceKey: string; owner: string; ownerId: string | null; due: string }, actor: Actor) {
-  const findingId = a.sourceKey.startsWith('finding:') ? a.sourceKey.slice(8) : null;
+export async function tasksFollow(tx: Db, a: { orgId: string; roomId: string; sourceKey: string }, before: ActionOwner | null, actor: Actor) {
+  const findingId = findingOfSource(a.sourceKey);
   if (!findingId) return 0;
+  const now = await actionForFinding(tx, a.orgId, a.roomId, findingId);
+  if (!now) return 0;
   const rows = await tx.select({ id: tasks.id, ownerId: tasks.ownerId, dueOn: tasks.dueOn, version: tasks.version }).from(tasks)
     .where(and(eq(tasks.orgId, a.orgId), eq(tasks.roomId, a.roomId), inArray(tasks.approvalId, idsOfFinding(findingId)), inArray(tasks.status, ['open', 'done', 'mismatch']))).orderBy(asc(tasks.id)).for('update');
-  const dueOn = dueOnOf(a.due);
   let moved = 0;
   for (const t of rows) {
+    // What the task was read with: its own column, else the action the finding read from before this write.
+    const was = { ownerId: t.ownerId ?? before?.ownerId ?? null, dueOn: t.dueOn ?? before?.dueOn ?? null };
     const changes: Change[] = [];
-    if (t.ownerId !== a.ownerId) changes.push({ event: 'owner', from: { ownerId: t.ownerId }, to: { ownerId: a.ownerId, ...(a.owner.trim() ? { owner: a.owner.trim() } : {}) } });
-    if (dueOn && t.dueOn !== dueOn) changes.push({ event: 'due', from: t.dueOn, to: dueOn });
+    if (was.ownerId !== now.ownerId) changes.push({ event: 'owner', from: { ownerId: was.ownerId, ...(t.ownerId === null && before?.owner.trim() ? { owner: before.owner.trim() } : {}) }, to: { ownerId: now.ownerId, ...(now.owner.trim() ? { owner: now.owner.trim() } : {}) } });
+    if (now.dueOn && was.dueOn !== now.dueOn) changes.push({ event: 'due', from: was.dueOn, to: now.dueOn });
+    const set = { ...(t.ownerId !== now.ownerId ? { ownerId: now.ownerId } : {}), ...(now.dueOn && t.dueOn !== now.dueOn ? { dueOn: now.dueOn } : {}) };
+    if (!Object.keys(set).length) continue;
+    await tx.update(tasks).set({ ...set, ...(changes.length ? { version: bump(tasks.version) } : {}) }).where(eq(tasks.id, t.id));
     if (!changes.length) continue;
-    await tx.update(tasks).set({ ownerId: a.ownerId, ...(dueOn ? { dueOn } : {}), version: bump(tasks.version) }).where(eq(tasks.id, t.id));
     await recordEvents(tx, { orgId: a.orgId, roomId: a.roomId, taskId: t.id }, t.version + 1, changes, { ...actor, unversioned: false });
     moved++;
   }
@@ -163,7 +187,14 @@ const ownerOf = (a: Pick<ActionRow, 'owner' | 'ownerId'>) => ({ ownerId: a.owner
  * new owner or date. `only`: a further condition on the row (a hand-over changes it only while it is still open).
  * Returns the new version, or null when the row was not changed.
  */
-export async function moveAction(tx: Db, cur: ActionRow, set: ActionSet, actor: Actor, only?: ReturnType<typeof eq>): Promise<number | null> {
+export async function moveAction(tx: Db, stored: ActionRow, set: ActionSet, actor: Actor, only?: ReturnType<typeof eq>): Promise<number | null> {
+  // A row from before the typed columns (migration 0022 backfills nothing): the account behind its typed name and
+  // the day in its text date are worked out here and written with this change. They are what the row already said,
+  // so they are not a change: no history line, and on their own no version.
+  const cur: ActionRow = { ...stored, ownerId: stored.ownerId ?? (await ownerIdFor(tx, stored.orgId, stored.roomId, stored.owner)), dueOn: stored.dueOn ?? dueOnOf(stored.due) };
+  const fill = { ...(cur.ownerId !== stored.ownerId ? { ownerId: cur.ownerId } : {}), ...(cur.dueOn !== stored.dueOn ? { dueOn: cur.dueOn } : {}) };
+  const findingId = findingOfSource(cur.sourceKey);
+  const before = findingId ? await actionForFinding(tx, cur.orgId, cur.roomId, findingId) : null;
   const ownerId = set.owner !== undefined ? await ownerIdFor(tx, cur.orgId, cur.roomId, set.owner) : cur.ownerId;
   const next = { ...cur, ...set, ownerId } as ActionRow;
   const changes: Change[] = [];
@@ -172,24 +203,27 @@ export async function moveAction(tx: Db, cur: ActionRow, set: ActionSet, actor: 
   if (next.status !== cur.status) changes.push({ event: 'status', from: cur.status, to: next.status });
   if (!sameValue(wordsOf(cur), wordsOf(next))) changes.push({ event: 'steps', from: wordsOf(cur), to: wordsOf(next) });
   const [now] = await tx.update(meetingActions)
-    .set({ ...set, ...(set.owner !== undefined ? { ownerId } : {}), ...(set.due !== undefined ? { dueOn: dueOnOf(set.due) } : {}), ...(changes.length ? { version: bump(meetingActions.version) } : {}) })
+    .set({ ...fill, ...set, ...(set.owner !== undefined ? { ownerId } : {}), ...(set.due !== undefined ? { dueOn: dueOnOf(set.due) } : {}), ...(changes.length ? { version: bump(meetingActions.version) } : {}) })
     .where(only ? and(eq(meetingActions.id, cur.id), only) : eq(meetingActions.id, cur.id)).returning({ version: meetingActions.version });
   if (!now) return null;
   await recordEvents(tx, { orgId: cur.orgId, roomId: cur.roomId, meetingActionId: cur.id }, now.version, changes, actor);
-  if (changes.some((c) => c.event === 'owner' || c.event === 'due')) await tasksFollow(tx, next, actor);
+  // The status too: closing or reopening an action can change which one the finding reads from.
+  if (changes.some((c) => c.event === 'owner' || c.event === 'due' || c.event === 'status')) await tasksFollow(tx, cur, before, actor);
   return now.version;
 }
 
 /** A new meeting action, with its typed owner and date, its first history lines, and the finding's tasks following it. */
 export async function addAction(tx: Db, values: Omit<typeof meetingActions.$inferInsert, 'id' | 'version' | 'ownerId' | 'dueOn'>, actor: Actor) {
   const ownerId = await ownerIdFor(tx, values.orgId, values.roomId, values.owner);
+  const findingId = findingOfSource(values.sourceKey);
+  const before = findingId ? await actionForFinding(tx, values.orgId, values.roomId, findingId) : null;
   const [row] = await tx.insert(meetingActions).values({ ...values, ownerId, dueOn: dueOnOf(values.due) }).returning();
   await recordEvents(tx, { orgId: row!.orgId, roomId: row!.roomId, meetingActionId: row!.id }, row!.version, [
     { event: 'created', to: { status: row!.status } },
     ...(row!.owner.trim() ? [{ event: 'owner' as const, from: { ownerId: null }, to: ownerOf(row!) }] : []),
     { event: 'due', from: null, to: row!.due },
   ], actor);
-  await tasksFollow(tx, row!, actor);
+  await tasksFollow(tx, row!, before, actor);
   return row!;
 }
 

@@ -14,7 +14,7 @@ import { auditLog, meetingActions, memberships, taskEvents, tasks, users } from 
 import { commitInput, createSampleOrg } from '../server/org';
 import { actionHistory, finalizeMeeting, loadMeeting, OWNER_SAYS, saveMeeting, startMeeting, updateAction } from '../server/page/meeting';
 import { errorResponse } from '../server/session';
-import { STALE_TASK_SAYS, TEAM_MEMBER_SAYS } from '../server/task-events';
+import { actionForFinding, STALE_TASK_SAYS, TEAM_MEMBER_SAYS } from '../server/task-events';
 import { createTask, listTasks, taskHistory, updateTask, verifyTasks } from '../server/tasks';
 import { removeMember } from '../server/team';
 import { freshDb } from './helpers/db';
@@ -225,6 +225,93 @@ describe('owner and due date are typed columns, kept in step with the meeting ac
     const h = await actionHistory(db, owner(), a.id);
     expect(h.history.at(-2)).toMatchObject({ event: 'owner', from: { owner: 'Gina' }, to: { owner: null }, by: 'Maria', version: 2 });
     expect((await taskHistory(db, owner(), t.id)).history.at(-1)).toMatchObject({ event: 'owner', from: { owner: 'Gina' }, to: { owner: null }, version: 2 });
+  });
+});
+
+describe('a task’s typed owner and date are always the ones of the action its finding reads from (review of B4.1b)', () => {
+  /** A task's own columns against what a reader of the finding's action is given. */
+  const inStep = async () => {
+    const t = await vendorTask();
+    const a = (await actionForFinding(db, orgId, 'oakland', 'vendor'))!;
+    return [[t.ownerId, t.dueOn], [a.ownerId, a.dueOn]];
+  };
+
+  it('a change to a closed action for the same finding leaves the task with the live action’s owner and date', async () => {
+    await meet(accept('dec:vendor'));
+    const t = await vendorTask();
+    // An older action for the same finding, long closed (Devon's, in October).
+    const [old] = await db.insert(meetingActions).values({ orgId, roomId: 'oakland', sourceKey: 'finding:vendor', findingId: 'vendor', title: 'Call the vendor', owner: 'Devon', ownerId: 'u3', due: '2026-10-01', dueOn: '2026-10-01', status: 'done', closedAt: new Date('2026-10-02T00:00:00Z'), updatedAt: new Date('2026-10-02T00:00:00Z') }).returning();
+    await updateAction(db, owner(), { id: old!.id, version: 1, patch: { due: '2026-10-05' } }, MEETING);
+    expect((await db.select().from(meetingActions).where(eq(meetingActions.id, old!.id)))[0]!.due).toBe('2026-10-05');
+    const now = await vendorTask();
+    expect([now.ownerId, now.dueOn, now.version]).toEqual(['u2', '2026-11-13', 1]);
+    expect(await eventsOf(t.id)).toHaveLength(3);
+    const [task, action] = await inStep();
+    expect(task).toEqual(action);
+    // The tab that shows the task at version 1 is not stale: nothing about the task moved.
+    expect((await updateTask(db, as('gm', 'u2'), t.id, 'done', { version: 1 })).status).toBe('done');
+  });
+
+  it('closing the live action, then changing an older one, keeps the task on whichever the finding now reads from', async () => {
+    await meet(accept('dec:vendor'));
+    const a = await vendorAction();
+    const [old] = await db.insert(meetingActions).values({ orgId, roomId: 'oakland', sourceKey: 'finding:vendor', findingId: 'vendor', title: 'Call the vendor', owner: 'Devon', ownerId: 'u3', due: '2026-10-01', dueOn: '2026-10-01', status: 'done', closedAt: new Date('2026-10-02T00:00:00Z'), updatedAt: new Date('2026-10-02T00:00:00Z') }).returning();
+    await updateAction(db, owner(), { id: a.id, version: 1, patch: { status: 'cancelled' } }, MEETING);
+    let [task, action] = await inStep();
+    expect(task).toEqual(action);
+    expect(task).toEqual(['u2', '2026-11-13']);
+    // No live action now: the newest one is read, so a later change to the older action is the task's too, and says so.
+    await updateAction(db, owner(), { id: old!.id, version: 1, patch: { due: '2026-10-05' } }, new Date(MEETING.getTime() + 60_000));
+    [task, action] = await inStep();
+    expect(task).toEqual(action);
+    expect(task).toEqual(['u3', '2026-10-05']);
+    const h = (await taskHistory(db, owner(), (await vendorTask()).id)).history.filter((e) => e.version === 2);
+    expect(h.map((e) => [e.event, e.from, e.to])).toEqual([['owner', { owner: 'Gina' }, { owner: 'Devon' }], ['due', '2026-11-13', '2026-10-05']]);
+  });
+
+  it('an action from before the typed columns: a new date keeps the task’s owner, fills the action’s account, and writes no owner line', async () => {
+    await meet(accept('dec:vendor'));
+    const a = await vendorAction();
+    const t = await vendorTask();
+    // As migration 0022 leaves every action that was already there: the typed name and the text date only.
+    await db.update(meetingActions).set({ ownerId: null, dueOn: null }).where(eq(meetingActions.id, a.id));
+    await db.delete(taskEvents).where(eq(taskEvents.meetingActionId, a.id));
+    // Read: the account is found from the typed name, so the task and its finding's action agree before any write.
+    let [task, action] = await inStep();
+    expect(task).toEqual(action);
+    await updateAction(db, owner(), { id: a.id, version: 1, patch: { due: '2026-11-20' } }, MEETING);
+    const [a2, t2] = [await vendorAction(), await vendorTask()];
+    expect([a2.owner, a2.ownerId, a2.due, a2.dueOn, a2.version]).toEqual(['Gina', 'u2', '2026-11-20', '2026-11-20', 2]);
+    expect([t2.ownerId, t2.dueOn, t2.version]).toEqual(['u2', '2026-11-20', 2]);
+    expect(said((await eventsOf(t.id)).filter((e) => e.version === 2))).toEqual([[2, 'due', '2026-11-13', '2026-11-20']]);
+    expect((await actionHistory(db, owner(), a.id)).history.map((e) => [e.version, e.event, e.from, e.to])).toEqual([[2, 'due', '2026-11-13', '2026-11-20']]);
+    [task, action] = await inStep();
+    expect(task).toEqual(action);
+  });
+
+  it('a task from before the typed columns too: it says the change it was shown, and nothing that did not change', async () => {
+    await meet(accept('dec:vendor'));
+    const a = await vendorAction();
+    const t = await vendorTask();
+    await db.update(meetingActions).set({ ownerId: null, dueOn: null }).where(eq(meetingActions.id, a.id));
+    await db.update(tasks).set({ ownerId: null, dueOn: null }).where(eq(tasks.id, t.id));
+    await db.delete(taskEvents).where(eq(taskEvents.taskId, t.id));
+    // Read from the action's old columns, as before the migration.
+    expect(await taskHistory(db, owner(), t.id)).toMatchObject({ owner: 'Gina', due: '2026-11-13', version: 1 });
+    // A change that is not to the owner or the date (the action is put on hold elsewhere) moves nothing on the task.
+    await updateAction(db, owner(), { id: a.id, version: 1, patch: { reason: 'Waiting on the rep' } }, MEETING);
+    expect((await vendorTask()).version).toBe(1);
+    expect(await eventsOf(t.id)).toHaveLength(0);
+    // A new date: one line, the date; the owner is the same person as before and is not said to have changed.
+    await updateAction(db, owner(), { id: a.id, patch: { due: '2026-11-20' } }, MEETING);
+    const t2 = await vendorTask();
+    expect([t2.ownerId, t2.dueOn, t2.version]).toEqual(['u2', '2026-11-20', 2]);
+    expect(said(await eventsOf(t.id))).toEqual([[2, 'due', '2026-11-13', '2026-11-20']]);
+    // A new owner: said from the owner the task was read with.
+    await updateAction(db, owner(), { id: a.id, patch: { owner: 'Devon' } }, MEETING);
+    expect((await taskHistory(db, owner(), t.id)).history.at(-1)).toMatchObject({ event: 'owner', from: { owner: 'Gina' }, to: { owner: 'Devon' }, version: 3 });
+    const [task, action] = await inStep();
+    expect(task).toEqual(action);
   });
 });
 
