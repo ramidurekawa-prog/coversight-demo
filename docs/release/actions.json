@@ -403,6 +403,18 @@
       "scope": "group"
     },
     {
+      "job": "schedules",
+      "cron": "45 9 * * *",
+      "runNow": true,
+      "scope": "group"
+    },
+    {
+      "job": "recompute",
+      "cron": "0 9 * * 0",
+      "runNow": true,
+      "scope": "group"
+    },
+    {
       "job": "industry",
       "cron": null,
       "runNow": true,
