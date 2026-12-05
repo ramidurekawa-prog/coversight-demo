@@ -23,7 +23,7 @@ import { decide } from '../server/agents/service';
 import { countInWindow } from '../server/auth-store';
 import { loadTalkFor, runSous, talkSous } from '../server/ai/sous';
 import { draftInvoice, finalizeInvoice } from '../server/billing';
-import { actions, agentProposals, auditLog, checkpoints, events, inputHeads, inputRequests, inputs, invoices, meetingActions, memberships, notifications, schema, tasks, testWindows, users, verifications } from '../server/db/schema';
+import { actions, agentProposals, auditLog, checkpoints, events, inputHeads, inputRequests, inputs, invoices, meetingActions, memberships, notifications, posDays, schema, snapshots, tasks, testWindows, users, verifications } from '../server/db/schema';
 import { drainEvents, type Handler } from '../server/events';
 import { limitSaves, RATE, RateLimitError } from '../server/http';
 import { commitInput, createSampleOrg } from '../server/org';
@@ -31,10 +31,15 @@ import { commitChecked } from '../server/page/inputs';
 import { UNOWNED_WHY } from '../server/handover';
 import { finalizeMeeting, loadMeeting, saveMeeting, startMeeting, updateAction } from '../server/page/meeting';
 import { actOnToday, loadToday } from '../server/page/today';
+import { clearServiceCache, LIVE_TTL_MS, liveService } from '../server/page/service';
 import { commitWeekPlan, loadWeekPlan, updateWeekPlanItem } from '../server/page/week';
 import { runProofLoop, runReverify, startWindow, stopWindow } from '../server/proof';
 import { createTask, updateTask } from '../server/tasks';
 import { createOwnOrg, removeMember, updateMember } from '../server/team';
+import { connectToast } from '../server/toast-conn';
+import { loadLive } from '../server/live';
+import { mapToastDay } from '../lib/data/toast-api.js';
+import { fakeToastApi, GUID, ordersFor, timeFor } from './helpers/fake-toast';
 import { toastFixture } from './helpers/toast-fixture.js';
 
 const url = process.env.PG_TEST_URL;
@@ -959,5 +964,92 @@ describe.skipIf(!url)('real PostgreSQL, many connections at once', () => {
         await Promise.all(pools.map((p) => p.end()));
       }
     }, 120_000);
+  });
+
+  describe('the kept staffing call (B4.2)', () => {
+    // Thursday Oct 29, 7:10 pm Pacific.
+    const NOW = new Date('2026-10-30T02:10:00Z');
+    const later = (ms: number) => new Date(NOW.getTime() + ms);
+    const refs = { employees: [{ guid: 'e1', firstName: 'Ana', lastName: 'Ruiz' }, { guid: 'e2', firstName: 'Ben', lastName: 'Cho' }], jobs: [{ guid: 'j1', title: 'Server' }, { guid: 'j2', title: 'Line Cook' }] };
+    const keptRow = async () => (await db.select().from(snapshots).where(and(eq(snapshots.orgId, orgId), eq(snapshots.roomId, 'oakland'), eq(snapshots.kind, 'service:dinner'))))[0]!.data as { at: string; failed?: { at: string } | null };
+    /** A Toast that holds a pull at its orders request until the test lets it go, then answers or refuses. */
+    function held(inner: typeof fetch, { refuse = false } = {}) {
+      let release!: () => void, arrived!: () => void;
+      const gate = new Promise<void>((r) => { release = r; });
+      const waiting = new Promise<void>((r) => { arrived = r; });
+      const f = (async (u: string, init?: RequestInit) => {
+        if (String(u).includes('/orders/v2/ordersBulk')) {
+          arrived();
+          await gate;
+          if (refuse) return new Response('{}', { status: 403, headers: { 'content-type': 'application/json' } });
+        }
+        return inner(u, init);
+      }) as unknown as typeof fetch;
+      return { f, release, waiting };
+    }
+    async function connected() {
+      process.env.CREDENTIALS_KEY = 'k'.repeat(40);
+      clearServiceCache();
+      const api = fakeToastApi();
+      await connectToast(db, who(people[0]!), { host: 'ws-api.toasttab.com', clientId: 'client-abcdef', secret: 'super-secret-value', restaurants: [{ guid: GUID, roomId: 'oakland' }] }, api.f);
+      for (const day of ['2026-10-22', '2026-10-15', '2026-10-08']) {
+        const m = mapToastDay({ orders: ordersFor(day) as never[], timeEntries: timeFor(day) as never[], refs: refs as never, tz: 'America/Los_Angeles' });
+        await db.insert(posDays).values({ orgId, roomId: 'oakland', day, items: m.items, orders: m.orders, time: m.time, payments: m.payments });
+      }
+      return api;
+    }
+
+    it('a pull that began earlier and ends later does not replace the newer call; Today and Service answer with the newer one', async () => {
+      const api = await connected();
+      const a = held(api.f);
+      const slow = liveService(db, who(people[0]!), 'oakland', { now: NOW, fetchImpl: a.f });
+      await a.waiting;
+      const newer = later(110_000);
+      const b = await liveService(db, who(people[1]!), 'oakland', { now: newer, fetchImpl: api.f });
+      expect(b.decision).toMatchObject({ state: 'fresh', at: newer.toISOString() });
+      a.release();
+      const answered = await slow;
+      expect((await keptRow()).at).toBe(newer.toISOString());
+      const today = await loadLive(db, who(people[0]!), 'oakland', { now: later(115_000), fetchImpl: api.f });
+      expect(today.decision).toMatchObject({ state: 'fresh', at: newer.toISOString(), time: '19:11' });
+      expect(answered.decision).toMatchObject({ state: 'fresh', at: newer.toISOString() });
+      expect((await liveService(db, who(people[1]!), 'oakland', { now: later(115_000), fetchImpl: api.f })).decision).toEqual(today.decision);
+    }, 120_000);
+
+    it('a pull that fails after a newer one succeeded neither marks the newer call failed nor puts the older one back', async () => {
+      const api = await connected();
+      await liveService(db, who(people[0]!), 'oakland', { now: NOW, fetchImpl: api.f });
+      clearServiceCache();
+      const a = held(api.f, { refuse: true });
+      const slow = liveService(db, who(people[0]!), 'oakland', { now: later(LIVE_TTL_MS + 10_000), fetchImpl: a.f });
+      await a.waiting;
+      const newer = later(LIVE_TTL_MS + 15_000);
+      await liveService(db, who(people[1]!), 'oakland', { now: newer, fetchImpl: api.f });
+      a.release();
+      const answered = await slow;
+      expect(answered).toMatchObject({ live: false, why: 'error' });
+      const row = await keptRow();
+      expect(row.at).toBe(newer.toISOString());
+      expect(row.failed ?? null).toBeNull();
+      const today = await loadLive(db, who(people[0]!), 'oakland', { now: later(LIVE_TTL_MS + 20_000), fetchImpl: api.f });
+      expect(today.decision).toMatchObject({ state: 'fresh', why: null, at: newer.toISOString(), failedAt: null });
+      expect(answered.decision).toEqual(today.decision);
+    }, 120_000);
+
+    it('eight pulls taken at eight moments and written at once: the call left is the newest, every time', async () => {
+      const api = await connected();
+      for (let round = 0; round < 3; round++) {
+        clearServiceCache();
+        const base = (round + 1) * 10 * 60_000;
+        // Started newest first, so the oldest tends to be written last.
+        const moments = Array.from({ length: 8 }, (_, i) => later(base + (7 - i) * 1000));
+        const replies = await Promise.all(moments.map((now, i) => liveService(db, who(people[i]!), 'oakland', { now, fresh: true, fetchImpl: api.f })));
+        const newest = moments[0]!.toISOString();
+        expect((await keptRow()).at).toBe(newest);
+        // No reader is told a call older than the one it took itself.
+        replies.forEach((r, i) => expect(r.decision!.at! >= moments[i]!.toISOString()).toBe(true));
+        expect((await loadLive(db, who(people[0]!), 'oakland', { now: moments[0]!, fetchImpl: api.f })).decision).toMatchObject({ state: 'fresh', at: newest });
+      }
+    }, 240_000);
   });
 });

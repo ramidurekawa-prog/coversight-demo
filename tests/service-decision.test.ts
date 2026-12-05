@@ -30,6 +30,26 @@ const refs = { employees: [{ guid: 'e1', firstName: 'Ana', lastName: 'Ruiz' }, {
 /** A server instance that has never seen this room: nothing kept in memory. */
 const anotherInstance = () => clearServiceCache();
 const down = () => fakeToastApi({ failOrders: 500 }).f;
+/**
+ * A Toast that holds one pull at its orders request until the test lets it go
+ * (and then answers, or refuses): the pull began at its own moment and ends
+ * after whatever the test did meanwhile.
+ */
+function held(inner: typeof fetch, { refuse = false } = {}) {
+  let release!: () => void, arrived!: () => void;
+  const gate = new Promise<void>((r) => { release = r; });
+  const waiting = new Promise<void>((r) => { arrived = r; });
+  const f = (async (url: string, init?: RequestInit) => {
+    if (String(url).includes('/orders/v2/ordersBulk')) {
+      arrived();
+      await gate;
+      if (refuse) return new Response('{}', { status: 403, headers: { 'content-type': 'application/json' } });
+    }
+    return inner(url, init);
+  }) as unknown as typeof fetch;
+  return { f, release, waiting };
+}
+const keptRow = async () => (await db.select().from(snapshots)).find((s) => s.kind === 'service:dinner')!.data as { at: string; failed?: { at: string } | null };
 
 async function connected() {
   const api = fakeToastApi();
@@ -170,3 +190,69 @@ describe('tonight’s staffing call is one thing, read by Service and by Today',
     expect((await loadLive(db, owner(), 'oakland', { now: later(60_000), fetchImpl: f })).decision).toEqual(next.decision);
   });
 });
+
+describe('a pull that began earlier never replaces a newer kept call', () => {
+  it('a slow pull that ends after a newer one: the newer call stays, and the slow reader answers with it', async () => {
+    const api = await connected();
+    // Pull A begins at 7:10 and waits on Toast.
+    const a = held(api.f);
+    const slow = liveService(db, owner(), 'oakland', { now: NOW, fetchImpl: a.f });
+    await a.waiting;
+    // Pull B begins at 7:11:50 on another instance, ends, and is kept.
+    const newer = later(110_000);
+    const b = await liveService(db, owner(), 'oakland', { now: newer, fetchImpl: api.f });
+    if (!b.live) throw new Error(`not live: ${b.why}`);
+    expect(b.decision).toMatchObject({ state: 'fresh', at: newer.toISOString() });
+    // A ends.
+    a.release();
+    const answered = await slow;
+    expect((await keptRow()).at).toBe(newer.toISOString());
+    const today = await loadLive(db, owner(), 'oakland', { now: later(115_000), fetchImpl: api.f });
+    expect(today.decision).toMatchObject({ state: 'fresh', at: newer.toISOString(), time: '19:11' });
+    // The slow reader is told the call that stands, not the older one it worked out.
+    if (!answered.live) throw new Error(`not live: ${answered.why}`);
+    expect(answered.fetchedAt).toBe(newer.toISOString());
+    expect(answered.night.call).toEqual(b.night.call);
+    expect(answered.decision).toMatchObject({ state: 'fresh', at: newer.toISOString() });
+    // And Service, read again at Today's moment, gives Today's answer.
+    expect((await liveService(db, owner(), 'oakland', { now: later(115_000), fetchImpl: api.f })).decision).toEqual(today.decision);
+  });
+
+  it('a slow pull that fails after a newer one succeeded: the newer call is not marked failed, nor put back', async () => {
+    const api = await connected();
+    await liveService(db, owner(), 'oakland', { now: NOW, fetchImpl: api.f });
+    anotherInstance();
+    // Pull A begins once the first call's lifetime is over, and waits on Toast, which will refuse it.
+    const a = held(api.f, { refuse: true });
+    const slow = liveService(db, owner(), 'oakland', { now: later(LIVE_TTL_MS + 10_000), fetchImpl: a.f });
+    await a.waiting;
+    // Pull B begins five seconds later, succeeds and is kept.
+    const newer = later(LIVE_TTL_MS + 15_000);
+    const b = await liveService(db, owner(), 'oakland', { now: newer, fetchImpl: api.f });
+    expect(b.decision).toMatchObject({ state: 'fresh', at: newer.toISOString() });
+    a.release();
+    const answered = await slow;
+    expect(answered).toMatchObject({ live: false, why: 'error' });
+    const row = await keptRow();
+    expect(row.at).toBe(newer.toISOString());
+    expect(row.failed ?? null).toBeNull();
+    const today = await loadLive(db, owner(), 'oakland', { now: later(LIVE_TTL_MS + 20_000), fetchImpl: api.f });
+    expect(today.decision).toMatchObject({ state: 'fresh', why: null, at: newer.toISOString(), failedAt: null });
+    // The reader whose pull failed is told the call that stands, as Today is.
+    expect(answered.decision).toEqual(today.decision);
+  });
+
+  it('a pull that fails with nothing newer kept still marks the call it read as failed', async () => {
+    const api = await connected();
+    await liveService(db, owner(), 'oakland', { now: NOW, fetchImpl: api.f });
+    anotherInstance();
+    const at = later(LIVE_TTL_MS + 10_000);
+    const a = held(api.f, { refuse: true });
+    const slow = liveService(db, owner(), 'oakland', { now: at, fetchImpl: a.f });
+    await a.waiting;
+    a.release();
+    expect((await slow).decision).toMatchObject({ state: 'stale', why: 'error', at: NOW.toISOString(), failedAt: at.toISOString() });
+    expect(await keptRow()).toMatchObject({ at: NOW.toISOString(), failed: { at: at.toISOString() } });
+  });
+});
+

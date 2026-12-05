@@ -15,7 +15,7 @@
 // so; it is never worked out a second way.
 import { onDataChange } from '../invalidate';
 import { dropForecastCache } from '../../lib/data/forecast/index.js';
-import { and, desc, eq, gte, inArray, lt } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { LIVE } from '../../lib/data/live.js';
@@ -163,9 +163,32 @@ async function keptCall(db: Db, orgId: string, roomId: string, meal: Meal): Prom
   return k && k.v === 1 && k.meal === meal && k.value?.live === true && typeof k.at === 'string' ? k : null;
 }
 
-async function keepCall(db: Db, orgId: string, roomId: string, k: Kept, now: Date) {
-  await db.insert(snapshots).values({ orgId, roomId, kind: decisionKind(k.meal), data: k, at: now })
-    .onConflictDoUpdate({ target: [snapshots.orgId, snapshots.roomId, snapshots.kind], set: { data: k, at: now } });
+/**
+ * Keep a call, unless a newer one is already kept: a pull that began earlier and ended later must not put its older
+ * call over the newer one. The check is in the write itself (one statement), so two instances cannot both pass it.
+ * Answers with the call that stands afterwards: this one, or the newer one that was already there.
+ */
+async function keepCall(db: Db, orgId: string, roomId: string, k: Kept, now: Date): Promise<Kept> {
+  const wrote = await db.insert(snapshots).values({ orgId, roomId, kind: decisionKind(k.meal), data: k, at: now })
+    .onConflictDoUpdate({
+      target: [snapshots.orgId, snapshots.roomId, snapshots.kind], set: { data: k, at: now },
+      // ISO moments in UTC sort as text. A row with no moment in it is not a call and is replaced.
+      setWhere: sql`coalesce(${snapshots.data}->>'at', '') <= ${k.at}`,
+    })
+    .returning({ kind: snapshots.kind });
+  return wrote.length ? k : (await keptCall(db, orgId, roomId, k.meal)) ?? k;
+}
+
+/**
+ * Mark the call a reader saw as failed since (its pull did not get through), only while that call is still the one
+ * kept: a newer call taken meanwhile is left as it is. Answers with the call that stands afterwards.
+ */
+async function markFailed(db: Db, orgId: string, roomId: string, seen: Kept, failed: { at: string; message: string }): Promise<Kept | null> {
+  const next: Kept = { ...seen, failed };
+  await db.update(snapshots).set({ data: next })
+    .where(and(eq(snapshots.orgId, orgId), eq(snapshots.roomId, roomId), eq(snapshots.kind, decisionKind(seen.meal)), sql`${snapshots.data}->>'at' = ${seen.at}`))
+    .catch(() => null);
+  return keptCall(db, orgId, roomId, seen.meal).catch(() => next);
 }
 
 /** Forget a room's kept calls (a release was approved: the next read works it out with the release in it). */
@@ -249,7 +272,9 @@ export async function liveService(db: Db, v: V, roomIdRaw: unknown, { now = new 
       ]);
       const mapped = mapToastDay({ orders: orders as never[], timeEntries: timeEntries as never[], refs: { employees, jobs } as never, tz });
       m = { orders: mapped.orders as Rows, time: mapped.time as Rows };
-      pulls.set(pk, { at: now.getTime(), date, m });
+      // A pull that began earlier and ended later does not replace a newer one in this instance either.
+      const cur = pulls.get(pk);
+      if (!cur || cur.at <= now.getTime()) pulls.set(pk, { at: now.getTime(), date, m });
     }
     const fences = await fencesFor(db, v.orgId, roomId);
     const cc = await covercastFor(db, v, roomId, date, now, fetchImpl);
@@ -261,14 +286,16 @@ export async function liveService(db: Db, v: V, roomIdRaw: unknown, { now = new 
     value = night ? { live: true, ...head, night, fetchedAt: now.toISOString(), cadenceMin: LIVE_CADENCE_MIN } : { live: false, ...head, why: 'no-history' };
   } catch (e) {
     const message = e instanceof SyncError ? e.message : 'Couldn’t reach Toast just now. The plan from your recent weeks still holds.';
-    // The last call stays, marked as failed since: both pages then say it is stale, with its time.
-    const last = hit && hit.date === date ? { ...hit, failed: { at: now.toISOString(), message } } : null;
-    if (last) await keepCall(db, v.orgId, roomId, last, now).catch(() => null);
+    // The last call stays, marked as failed since: both pages then say it is stale, with its time. A newer call
+    // another reader kept while this pull was out is not touched, and is the one this reader is told.
+    const last = hit && hit.date === date ? await markFailed(db, v.orgId, roomId, hit, { at: now.toISOString(), message }) : await keptCall(db, v.orgId, roomId, meal).catch(() => null);
     return { live: false, ...head, why: 'error', message, decision: told(last) };
   }
   // Kept for every instance and for Today. A night with no history is not a call: nothing is kept for it.
-  const kept: Kept | null = value.live ? { v: 1, date, meal, at: value.fetchedAt, source: 'toast', value, failed: null } : null;
-  if (kept) await keepCall(db, v.orgId, roomId, kept, now);
+  const mine: Kept | null = value.live ? { v: 1, date, meal, at: value.fetchedAt, source: 'toast', value, failed: null } : null;
+  const kept = mine ? await keepCall(db, v.orgId, roomId, mine, now) : null;
+  // A newer call was kept while this one was being taken: that one stands, and it is what this reader is told too.
+  if (kept && kept !== mine) return { ...kept.value, nowMin, decision: told(kept) };
 
   // The one message per service: when the call turns into a cut nobody has answered yet.
   if (value.live && value.night.call.mode === 'cut' && !value.night.execution) {
