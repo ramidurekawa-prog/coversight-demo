@@ -104,7 +104,8 @@ function useTap() {
     const log = Array.isArray(cur) ? cur : [];
     if (apply(log) === log) return;
     SHOWN.delete(room);
-    save.current(apply, act === 'opened' ? '' : `Sous: ${act === 'aside' ? 'set aside' : 'approved'}: ${m.title}`);
+    // Opening a ticket is logged by the screen: if a colleague's tap landed first, theirs stands and nothing is said (engine.js `quiet`).
+    save.current(apply, act === 'opened' ? '' : `Sous: ${act === 'aside' ? 'set aside' : 'approved'}: ${m.title}`, { quiet: act === 'opened' });
   }, []);
 }
 
@@ -221,7 +222,8 @@ function PageAgentLine({ page, role: shellRole = 'owner', onOpen }) {
     const t0 = Date.now();
     return () => {
       const l = latest.current;
-      if (l.fresh && Date.now() - t0 > 2500) setSeen((s) => ({ ...Object.fromEntries(Object.entries(s || {}).slice(-250)), [l.key]: l.sig }));
+      // Marked by the screen, not by the person: if another tab of theirs marked first, that one stands and nothing is said.
+      if (l.fresh && Date.now() - t0 > 2500) setSeen((s) => ({ ...Object.fromEntries(Object.entries(s || {}).slice(-250)), [l.key]: l.sig }), undefined, { quiet: true });
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);

@@ -80,7 +80,8 @@ export function useSeenCalls(decisions) {
     if (!fresh.length) return;
     const next = { ...cur };
     for (const d of fresh) next[d.id] = { title: d.title, kind: d.kind, version: d.version, at: new Date().toISOString(), ...(d.proposedId ? { approvalId: d.proposedId } : {}) };
-    setSeen(Object.fromEntries(Object.entries(next).sort((a, b) => Date.parse(b[1].at) - Date.parse(a[1].at)).slice(0, 30)));
+    // Logged by the screen: if a colleague's page logged first, their record stands and nothing is said (engine.js `quiet`).
+    setSeen(Object.fromEntries(Object.entries(next).sort((a, b) => Date.parse(b[1].at) - Date.parse(a[1].at)).slice(0, 30)), undefined, { quiet: true });
   }, [sig]); // eslint-disable-line react-hooks/exhaustive-deps
   return seen || {};
 }
