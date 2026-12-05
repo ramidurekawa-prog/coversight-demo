@@ -1,0 +1,1 @@
+ALTER TABLE "tasks" ADD COLUMN "finding_id" text;

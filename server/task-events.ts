@@ -14,7 +14,8 @@
 //  - A task has neither of its own today: its owner and date are those of the meeting action agreed for the same
 //    finding, which is one action and one only: `actionForFinding` (the live one, else the newest). They are copied
 //    when the task is made and whenever a write to any action of that finding leaves `actionForFinding` saying
-//    something else (`tasksFollow`), and read from it while the task's columns are null (`ownerDue`).
+//    something else (`tasksFollow`), and read from it while the task's columns are null (`ownerDue`). Which
+//    finding a task is the work of is stored on it (`tasks.finding_id`, migration 0024; `findingOfTask`).
 //  - Rows from before the migration have neither column and are not backfilled. They are resolved when read
 //    (`actionForFinding` finds the account behind the typed name and the day in the text date) and filled in on the
 //    first write that touches them (`moveAction`, `tasksFollow`), without a version or a history line: nothing a
@@ -24,7 +25,7 @@
 // What the data showed, and a meeting action's earlier words, are stored and given only to a role with names.
 // Reading history goes through the task's or the action's own hiding rule first (server/tasks.ts `taskHistory`,
 // server/page/meeting.ts `actionHistory`).
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 
 import type { Db } from './db/client';
 import { meetingActions, memberships, taskEvents, tasks, users } from './db/schema';
@@ -97,9 +98,18 @@ export async function ownerIdFor(db: Db, orgId: string, roomId: string, name: un
   return one && (one.rooms == null || one.rooms.includes(roomId)) ? one.userId : null;
 }
 
-/** The finding a task's approval names (`agent:`, `lever:`, `menu:`), which is how a meeting action for the same work is found. */
+/** The finding a task's approval names (`agent:`, `lever:`, `menu:`). */
 const findingOfApproval = (approvalId: string) => /^(?:agent|lever|menu):([\w.-]+)$/.exec(approvalId)?.[1] ?? null;
 const idsOfFinding = (findingId: string) => ['agent', 'lever', 'menu'].map((f) => `${f}:${findingId}`);
+/**
+ * The finding a task is the work of, which is how the meeting action for the same work is found: the one stored on
+ * it when it was made (`tasks.finding_id`, migration 0024: createTask writes what `workOf` resolved, so a task filed
+ * under `void-reason`, `delivery-markup` or `today:ot` has it too). A task with none stored (made before the column,
+ * or by code from before it; nothing is backfilled) is read as it was before: by its id's family.
+ */
+const findingOfTask = (t: { approvalId: string; findingId?: string | null }) => t.findingId ?? findingOfApproval(t.approvalId);
+/** The tasks of a finding, by the same rule as `findingOfTask`, for a query. */
+const tasksOfFinding = (findingId: string) => or(eq(tasks.findingId, findingId), and(isNull(tasks.findingId), inArray(tasks.approvalId, idsOfFinding(findingId))));
 
 type ActionOwner = { owner: string; ownerId: string | null; due: string; dueOn: string | null };
 /**
@@ -117,10 +127,9 @@ export async function actionForFinding(db: Db, orgId: string, roomId: string, fi
   return a ? { owner: a.owner, ownerId: a.ownerId ?? (await ownerIdFor(db, orgId, roomId, a.owner)), due: a.due, dueOn: a.dueOn ?? dueOnOf(a.due) } : null;
 }
 
-/** What a new task for this approval starts with: the owner and date of the meeting action for the same finding, when there is one. */
-export async function ownerDueAtStart(db: Db, orgId: string, roomId: string, approvalId: string): Promise<{ ownerId: string | null; dueOn: string | null; owner: string }> {
-  const f = findingOfApproval(approvalId);
-  const a = f ? await actionForFinding(db, orgId, roomId, f) : null;
+/** What a new task starts with: the owner and date of the meeting action for the finding it is the work of (`workOf`), when there is one. */
+export async function ownerDueAtStart(db: Db, orgId: string, roomId: string, findingId: string | null): Promise<{ ownerId: string | null; dueOn: string | null; owner: string }> {
+  const a = findingId ? await actionForFinding(db, orgId, roomId, findingId) : null;
   return { ownerId: a?.ownerId ?? null, dueOn: a?.dueOn ?? null, owner: a?.owner ?? '' };
 }
 
@@ -128,8 +137,8 @@ export async function ownerDueAtStart(db: Db, orgId: string, roomId: string, app
  * A task's owner and due date as they are read: its own columns, and where one is null the meeting action for the
  * same finding (the place that held them before the columns, and still holds a typed name with no account).
  */
-export async function ownerDue(db: Db, t: { orgId: string; roomId: string; approvalId: string; ownerId: string | null; dueOn: string | null }): Promise<{ ownerId: string | null; owner: string | null; due: string | null }> {
-  const f = t.ownerId && t.dueOn ? null : findingOfApproval(t.approvalId);
+export async function ownerDue(db: Db, t: { orgId: string; roomId: string; approvalId: string; findingId?: string | null; ownerId: string | null; dueOn: string | null }): Promise<{ ownerId: string | null; owner: string | null; due: string | null }> {
+  const f = t.ownerId && t.dueOn ? null : findingOfTask(t);
   const a = f ? await actionForFinding(db, t.orgId, t.roomId, f) : null;
   const ownerId = t.ownerId ?? a?.ownerId ?? null;
   const [u] = ownerId ? await db.select({ name: users.name, anonymous: users.isAnonymous }).from(users).where(eq(users.id, ownerId)) : [];
@@ -148,7 +157,8 @@ const findingOfSource = (sourceKey: string) => (sourceKey.startsWith('finding:')
  * `before` is what `actionForFinding` gave before the write. A task whose own column is null (made before
  * migration 0022, or by the code before it) was being read from that, so that is what it changes *from*: its
  * history says the change a person saw and nothing else, and where nothing they saw changed the column is filled
- * with no version and no line. Only an action made for a finding has a task to find.
+ * with no version and no line. Only an action made for a finding has a task to find, and it finds them by the
+ * finding stored on the task, under whatever id the task was filed (`tasksOfFinding`).
  */
 export async function tasksFollow(tx: Db, a: { orgId: string; roomId: string; sourceKey: string }, before: ActionOwner | null, actor: Actor) {
   const findingId = findingOfSource(a.sourceKey);
@@ -156,7 +166,7 @@ export async function tasksFollow(tx: Db, a: { orgId: string; roomId: string; so
   const now = await actionForFinding(tx, a.orgId, a.roomId, findingId);
   if (!now) return 0;
   const rows = await tx.select({ id: tasks.id, ownerId: tasks.ownerId, dueOn: tasks.dueOn, version: tasks.version }).from(tasks)
-    .where(and(eq(tasks.orgId, a.orgId), eq(tasks.roomId, a.roomId), inArray(tasks.approvalId, idsOfFinding(findingId)), inArray(tasks.status, ['open', 'done', 'mismatch']))).orderBy(asc(tasks.id)).for('update');
+    .where(and(eq(tasks.orgId, a.orgId), eq(tasks.roomId, a.roomId), tasksOfFinding(findingId), inArray(tasks.status, ['open', 'done', 'mismatch']))).orderBy(asc(tasks.id)).for('update');
   let moved = 0;
   for (const t of rows) {
     // What the task was read with: its own column, else the action the finding read from before this write.

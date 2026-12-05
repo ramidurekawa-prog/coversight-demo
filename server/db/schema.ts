@@ -510,6 +510,13 @@ export const tasks = pgTable(
     ownerId: text('owner_id').references(() => users.id, { onDelete: 'set null' }),
     /** The day it is due, when it has one. Null: read from the meeting action it came from. */
     dueOn: date('due_on'),
+    /**
+     * The finding this task is the work of, when it is one (server/tasks.ts `workOf`), written when the task is made
+     * and never after: how a meeting action for the same finding finds its tasks under any approval id, also the ones
+     * outside the finding families (`void-reason`, `delivery-markup`, `today:ot`). Null: not a finding's task, or made
+     * before the column (migration 0024, no backfill), where the id's family says it (server/task-events.ts `findingOfTask`).
+     */
+    findingId: text('finding_id'),
   },
   (t) => [index('tasks_org_status_idx').on(t.orgId, t.status)],
 );

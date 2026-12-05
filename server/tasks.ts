@@ -448,8 +448,9 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
     const person = await refuseStaff(t, v, roomId, approvalId, diff);
     if (person) ({ title, system, diff } = person);
     // Its owner and date are those of the meeting action agreed for the same finding, when there is one (server/task-events.ts).
-    const start = await ownerDueAtStart(t, v.orgId, roomId, finding ? `agent:${finding}` : approvalId);
-    const [row] = await t.insert(tasks).values({ orgId: v.orgId, roomId, approvalId, title, system, steps: stepsFor(system, diff), expect: expectFor(approvalId), createdBy: v.userId, evidence, ownerId: start.ownerId, dueOn: start.dueOn }).returning();
+    // The finding is stored on the task (`finding_id`), so that action's later changes find it under whatever id it was filed.
+    const start = await ownerDueAtStart(t, v.orgId, roomId, finding);
+    const [row] = await t.insert(tasks).values({ orgId: v.orgId, roomId, approvalId, title, system, steps: stepsFor(system, diff), expect: expectFor(approvalId), createdBy: v.userId, evidence, ownerId: start.ownerId, dueOn: start.dueOn, findingId: finding }).returning();
     await recordEvents(t, { orgId: v.orgId, roomId, taskId: row!.id }, row!.version, [
       { event: 'created', to: { status: row!.status, ...(opts.from ? { from: opts.from } : {}) } },
       ...(start.ownerId ? [{ event: 'owner' as const, from: { ownerId: null }, to: { ownerId: start.ownerId, ...(start.owner.trim() ? { owner: start.owner.trim() } : {}) } }] : []),

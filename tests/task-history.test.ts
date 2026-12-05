@@ -14,7 +14,7 @@ import { auditLog, meetingActions, meetingSessions, memberships, taskEvents, tas
 import { commitInput, createSampleOrg } from '../server/org';
 import { actionHistory, finalizeMeeting, loadMeeting, OWNER_SAYS, saveMeeting, startMeeting, updateAction } from '../server/page/meeting';
 import { errorResponse } from '../server/session';
-import { actionForFinding, STALE_TASK_SAYS, TEAM_MEMBER_SAYS } from '../server/task-events';
+import { actionForFinding, addAction, STALE_TASK_SAYS, TEAM_MEMBER_SAYS } from '../server/task-events';
 import { createTask, listTasks, taskHistory, updateTask, verifyTasks } from '../server/tasks';
 import { removeMember } from '../server/team';
 import { freshDb } from './helpers/db';
@@ -312,6 +312,58 @@ describe('a task’s typed owner and date are always the ones of the action its 
     expect((await taskHistory(db, owner(), t.id)).history.at(-1)).toMatchObject({ event: 'owner', from: { owner: 'Gina' }, to: { owner: 'Devon' }, version: 3 });
     const [task, action] = await inStep();
     expect(task).toEqual(action);
+  });
+});
+
+describe('a finding’s task follows its action under every id that work can carry (review of B4.1c, migration 0024)', () => {
+  // Oakland's sample has all three: the void rule is the work of finding `voids`, the delivery price rise of
+  // `delivery`, Today's overtime card of `ot` (findingBehind). The ids are the screens' own, never typed figures.
+  const WORK: [string, string][] = [['void-reason', 'voids'], ['delivery-markup', 'delivery'], ['today:ot', 'ot']];
+  const sent = { roomId: 'oakland', title: 'x', system: 'Anywhere', diff: [] as [string, string, string][] };
+  const agreed = (finding: string) => addAction(db, { orgId, roomId: 'oakland', sourceKey: `finding:${finding}`, findingId: finding, title: 'Agreed in the meeting', owner: 'Gina', due: '2026-11-13', status: 'open' }, { userId: 'u1' });
+  const taskOf = async (id: string) => (await db.select().from(tasks).where(eq(tasks.id, id)))[0]!;
+
+  it.each(WORK)('a task filed under %s keeps the owner and date of finding %s’s action when the action moves', async (approvalId, finding) => {
+    const a = await agreed(finding);
+    const t = await createTask(db, owner(), { ...sent, approvalId });
+    const made = await taskOf(t.id);
+    expect([made.approvalId, made.findingId, made.ownerId, made.dueOn, made.version]).toEqual([approvalId, finding, 'u2', '2026-11-13', 1]);
+    await updateAction(db, as('gm', 'u2'), { id: a.id, version: 1, patch: { owner: 'Devon', due: '2026-11-20' } }, MEETING);
+    const now = await taskOf(t.id);
+    const read = (await actionForFinding(db, orgId, 'oakland', finding))!;
+    expect([read.ownerId, read.dueOn]).toEqual(['u3', '2026-11-20']);
+    expect([now.ownerId, now.dueOn, now.version]).toEqual(['u3', '2026-11-20', 2]);
+    const h = await taskHistory(db, owner(), t.id);
+    expect(h).toMatchObject({ owner: 'Devon', due: '2026-11-20', version: 2 });
+    expect(h.history.filter((e) => e.version === 2).map((e) => [e.event, e.from, e.to, e.by])).toEqual([['owner', { owner: 'Gina' }, { owner: 'Devon' }, 'Gina'], ['due', '2026-11-13', '2026-11-20', 'Gina']]);
+  });
+
+  it('an action agreed after the task was made is the task’s owner and date too, and a hand-over clears both in step', async () => {
+    const t = await createTask(db, owner(), { ...sent, approvalId: 'void-reason' });
+    expect([(await taskOf(t.id)).findingId, (await taskOf(t.id)).ownerId]).toEqual(['voids', null]);
+    await agreed('voids');
+    expect([(await taskOf(t.id)).ownerId, (await taskOf(t.id)).dueOn, (await taskOf(t.id)).version]).toEqual(['u2', '2026-11-13', 2]);
+    await removeMember(db, owner(), 'u2');
+    const now = await taskOf(t.id);
+    expect([now.ownerId, now.version]).toEqual([null, 3]);
+    expect((await taskHistory(db, owner(), t.id)).history.at(-1)).toMatchObject({ event: 'owner', from: { owner: 'Gina' }, to: { owner: null }, version: 3 });
+  });
+
+  it('a task from before the column (no finding stored) is still found by its id’s family, and one the family does not name is left as it was', async () => {
+    const a = await agreed('voids');
+    const family = await createTask(db, owner(), { ...sent, approvalId: 'agent:voids' });
+    expect((await taskOf(family.id)).findingId).toBe('voids');
+    // As migration 0024 leaves every task already there, and as code from before it writes one: no finding stored.
+    await db.update(tasks).set({ findingId: null }).where(eq(tasks.id, family.id));
+    // A void-rule task from before it never had an owner or a date (the code before B4.1b gave it none).
+    const [old] = await db.insert(tasks).values({ orgId, roomId: 'oakland', approvalId: 'void-reason', title: 'Require a reason code', system: 'Toast', steps: [], expect: {}, status: 'verified' }).returning();
+    await updateAction(db, owner(), { id: a.id, version: 1, patch: { owner: 'Devon', due: '2026-11-20' } }, MEETING);
+    const now = await taskOf(family.id);
+    expect([now.findingId, now.ownerId, now.dueOn, now.version]).toEqual([null, 'u3', '2026-11-20', 2]);
+    expect(await taskHistory(db, owner(), family.id)).toMatchObject({ owner: 'Devon', due: '2026-11-20' });
+    const left = await taskOf(old!.id);
+    expect([left.findingId, left.ownerId, left.dueOn, left.version]).toEqual([null, null, null, 1]);
+    expect(await taskHistory(db, owner(), old!.id)).toMatchObject({ owner: null, due: null, history: [] });
   });
 });
 
