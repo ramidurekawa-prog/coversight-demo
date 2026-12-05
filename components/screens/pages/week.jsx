@@ -13,7 +13,9 @@ import './today.module.css';
 import { HowWeKnow } from '../touches';
 import s from './week.module.css';
 import { groupFetch } from '../../../lib/client/backend.js';
-import { Failed, Held, Waiting, useHold } from '../states';
+import { Failed, Held, Waiting, fetchJson, useHold } from '../states';
+import { ItemHistory } from '../history';
+import { ownerDueWords } from '../../../lib/data/page/task-history.js';
 
 /* This week: your week in review, mostly as pictures. Big numbers first,
    then where the money moved, the weeks around it, and a short plan with
@@ -255,6 +257,23 @@ function PlanDraft({ v, rec, defaults, onCancel }) {
   );
 }
 
+/**
+ * A committed item's one task on Today: where it stands, the task's owner and date from its typed fields where they
+ * are not the plan's own (drawn beside it already), and who changed it behind one tap.
+ */
+function PlanTask({ item }) {
+  const eng = useEngine();
+  if (!item.progress && !item.task) return null;
+  const t = item.task ? (eng.tasks || []).find((x) => x.id === item.task.id) : null;
+  const said = [item.progress, ...(t ? ownerDueWords(t, item) : [])].filter(Boolean).join(' · ');
+  return (
+    <>
+      {said && <span className="cv-xs cv-muted"><Icon name="ListChecks" size={12} /> {said}</span>}
+      {eng.mode === 'server' && item.task && <ItemHistory load={() => fetchJson(`/api/tasks?history=${encodeURIComponent(item.task.id)}`)} title={item.title} />}
+    </>
+  );
+}
+
 function PlanCommitted({ v, rec, plan, onRevise }) {
   const cv = useCv();
   const setStatus = async (id, status) => {
@@ -288,7 +307,7 @@ function PlanCommitted({ v, rec, plan, onRevise }) {
                 ))}
               </div>
             </div>
-            {i.progress && <span className="cv-xs cv-muted"><Icon name="ListChecks" size={12} /> {i.progress}</span>}
+            <PlanTask item={i} />
           </PlanRow>
         ))}
       </div>
@@ -784,4 +803,4 @@ function DayByDay() {
   );
 }
 
-export { CvThisWeek };
+export { CvThisWeek, PlanTask };

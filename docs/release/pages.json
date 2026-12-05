@@ -835,6 +835,13 @@
           "via": [
             "components/screens/pages/week.jsx"
           ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/week.jsx"
+          ]
         }
       ],
       "writes": [
@@ -890,6 +897,7 @@
           "CV_ROOM"
         ],
         "client": [
+          "lib/data/page/task-history.js",
           "lib/data/page/week.js"
         ],
         "server": [
@@ -897,7 +905,8 @@
           "server/db/client.ts",
           "server/http.ts",
           "server/page/week.ts",
-          "server/session.ts"
+          "server/session.ts",
+          "server/tasks.ts"
         ]
       },
       "states": {

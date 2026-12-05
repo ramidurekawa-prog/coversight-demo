@@ -199,3 +199,22 @@ describe('a meeting in progress', () => {
     expect(w).not.toMatch(/Someone else changed or took over this meeting/);
   });
 });
+
+/* ------------------------------------------------------------------ This Week */
+describe('a plan item on This Week', () => {
+  it('says its task’s owner and date from the typed fields where they are not the plan’s own, and offers the task’s history', async () => {
+    // The plan's own owner and date are drawn beside it already: only what differs is added, so nothing is said twice.
+    expect(ownerDueWords({ owner: 'Gina', due: '2026-11-13' }, { owner: 'Gina', due: '2026-11-13' })).toEqual([]);
+    expect(ownerDueWords({ owner: 'Devon', due: '2026-11-13' }, { owner: 'Gina', due: '2026-11-13' })).toEqual(['Devon']);
+    expect(ownerDueWords({ owner: 'Gina', due: '2026-11-20' }, { owner: 'Gina', due: '2026-11-13' })).toEqual(['Due Fri, Nov 20']);
+
+    const app = await loadApp({ role: 'owner', routes: { '/api/tasks': () => reply({ tasks: [task({ owner: 'Devon', due: '2026-11-20' })] }) } });
+    const { PlanTask } = await import('../components/screens/pages/week.jsx');
+    const item = { id: 'vendor', title: 'Vendor price', owner: 'Gina', due: '2026-11-13', progress: 'In Today’s tasks', task: { id: ID(1), status: 'open' } };
+    const w = words(app.renderEl(<PlanTask item={item} />));
+    expect(w).toMatch(/In Today’s tasks · Devon · Due Fri, Nov 20/);
+    expect(w).toMatch(/History/);
+    // No task: the line as it was, and no history to offer.
+    expect(words(app.renderEl(<PlanTask item={{ ...item, task: null, progress: null }} />))).toBe('');
+  });
+});
