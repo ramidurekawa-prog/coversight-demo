@@ -380,7 +380,7 @@ Each job, read from its code on 2026-12-05:
 | `trends` | Yes | Replaces the snapshot; a signal's note is sent once | 3 |
 | `week` | Yes | Sent once per room and week of data | 3 |
 | `portfolio` | Yes | Each note is sent once per issue and once per week; replaces the snapshot | 3 |
-| `mise` | Yes | Replaces what it keeps per room; a test's lesson is told once; the written read is cached by what it was written from | 3 |
+| `mise` | Yes | Replaces what it keeps per room; a test's lesson is told once; the written read is cached by what it was written from. Its 4:30 am run also keeps each room's forecast as issued (`forecast_issues`: one row per room, forecast day and issue day, so a second run writes nothing) and scores the days now in the data (a score is rewritten only when the day's data changed) | 3 |
 | `sous` | Yes | A notice is sent once per finding and week of data; a brief is rewritten only when the data changed | 3 |
 | `industry` | Yes | Merges the feed's points into what is kept and replaces it. No slot of its own: it runs inside Mise's scheduled run | 3 |
 | `schedules` | Yes | A day's schedule is stored only when it differs from the latest kept | 3 |
