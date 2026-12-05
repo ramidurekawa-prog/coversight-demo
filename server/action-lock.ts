@@ -10,8 +10,9 @@
 // open), read the stored value after it (`storedAction`), and write with `writeAction`. saveAction in
 // server/actions.ts does the same through these, so /api/actions and every direct writer take turns on
 // one lock per group, room and key. Today's queue keeps the lock /api/page/today holds for the whole room.
-// A group's or a person's key saved whole through /api/actions is last save wins (no lock in saveAction); a writer
-// that changes part of one (the account map) takes the lock itself.
+// A whole value sent by a browser carries the version it read (the newest row's id) and is refused under the lock
+// when that row is no longer the newest (saveAction, founder 2026-12-04), for a room's, the group's and a person's
+// key alike; a writer that changes part of a value (the account map, a conversation's lines) takes the lock itself.
 import { and, desc, eq, sql } from 'drizzle-orm';
 
 import type { Db } from './db/client';
