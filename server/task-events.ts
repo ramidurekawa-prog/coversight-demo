@@ -145,6 +145,29 @@ export async function ownerDue(db: Db, t: { orgId: string; roomId: string; appro
   return { ownerId, owner: (u && !u.anonymous ? u.name : null) ?? (t.ownerId ? null : a?.owner.trim() || null), due: t.dueOn ?? a?.dueOn ?? a?.due ?? null };
 }
 
+/**
+ * `ownerDue` for a whole list, as the same rule reads it: one read of the action per finding that a task still
+ * leans on (a null column), one read of the accounts. Keyed by task id. For the list a screen draws.
+ */
+export async function ownersDue(db: Db, rows: { id: string; orgId: string; roomId: string; approvalId: string; findingId?: string | null; ownerId: string | null; dueOn: string | null }[]): Promise<Map<string, { owner: string | null; due: string | null }>> {
+  const acts = new Map<string, ActionOwner | null>();
+  const read: { t: (typeof rows)[number]; a: ActionOwner | null }[] = [];
+  for (const t of rows) {
+    const f = t.ownerId && t.dueOn ? null : findingOfTask(t);
+    const k = f ? `${t.roomId}/${f}` : '';
+    if (f && !acts.has(k)) acts.set(k, await actionForFinding(db, t.orgId, t.roomId, f));
+    read.push({ t, a: f ? acts.get(k) ?? null : null });
+  }
+  const ids = [...new Set(read.map(({ t, a }) => t.ownerId ?? a?.ownerId ?? null).filter((x): x is string => !!x))];
+  const names = new Map((ids.length ? await db.select({ id: users.id, name: users.name, anonymous: users.isAnonymous }).from(users).where(inArray(users.id, ids)) : []).map((u) => [u.id, u.anonymous ? null : u.name]));
+  return new Map(read.map(({ t, a }) => {
+    const ownerId = t.ownerId ?? a?.ownerId ?? null;
+    const account = ownerId ? names.get(ownerId) : undefined;
+    const typed = t.ownerId ? null : a?.owner.trim() || null;
+    return [t.id, { owner: account || typed, due: t.dueOn ?? a?.dueOn ?? a?.due ?? null }];
+  }));
+}
+
 const findingOfSource = (sourceKey: string) => (sourceKey.startsWith('finding:') ? sourceKey.slice(8) : null);
 
 /**

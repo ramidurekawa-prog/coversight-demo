@@ -217,6 +217,22 @@ describe('owner and due date are typed columns, kept in step with the meeting ac
     expect(await actionHistory(db, owner(), a.id)).toMatchObject({ owner: 'Chef Paolo', due: '2026-11-13' });
   });
 
+  it('the list hands each task its owner by name and its date, so a screen can show them (B4.1b screen part)', async () => {
+    await meet(accept('dec:vendor'));
+    const mine = async (role: Role) => (await listTasks(db, orgId, as(role).rooms, role)).find((t) => t.approvalId === 'agent:vendor') as unknown as { owner: string | null; due: string | null; version: number };
+    expect(await mine('owner')).toMatchObject({ owner: 'Gina', due: '2026-11-13', version: 1 });
+    // A task with no action behind it has neither: nothing is made up.
+    const t = await createTask(db, owner(), plain);
+    expect((await listTasks(db, orgId, null, 'owner')).find((x) => x.id === t.id)).toMatchObject({ owner: null, due: null });
+    // A typed name that is no account is read from the action; a name the group's data holds reads "A team member" to floor and accountant.
+    const a = await vendorAction();
+    await updateAction(db, owner(), { id: a.id, version: 1, patch: { owner: 'Luis', due: '2026-11-20' } }, MEETING);
+    expect(await mine('owner')).toMatchObject({ owner: 'Luis', due: '2026-11-20' });
+    for (const role of ['floor', 'accountant'] as const) expect(await mine(role)).toMatchObject({ owner: TEAM_MEMBER_SAYS, due: '2026-11-20' });
+    // The system's own read (jobs, the crew) is the rows as stored.
+    expect((await listTasks(db, orgId))[0]).not.toHaveProperty('owner');
+  });
+
   it('when the owner loses access, the action and its task lose their owner in step, and the history says so', async () => {
     await meet(accept('dec:vendor'));
     await removeMember(db, owner(), 'u2');

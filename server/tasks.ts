@@ -24,7 +24,7 @@ import { ConflictError, InputError } from './org';
 import { startWindow } from './proof';
 import { notify } from './notify';
 import { AuthError, can, ROOM_WRITE_REFUSAL, type Viewer } from './session';
-import { bump, historyOf, ownerDue, ownerDueAtStart, recordEvents, refuseStaleVersion, sameValue, sentVersion, TEAM_MEMBER_SAYS, type Change } from './task-events';
+import { bump, historyOf, ownerDue, ownerDueAtStart, ownersDue, recordEvents, refuseStaleVersion, sameValue, sentVersion, TEAM_MEMBER_SAYS, type Change } from './task-events';
 
 type V = Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>;
 
@@ -480,7 +480,23 @@ export async function listTasks(db: Db, orgId: string, roomScope: string[] | nul
   const reduced = role !== undefined && !seesStaffTasks(role);
   const hide = reduced ? sql`${tasks.approvalId} not like 'staff:%'` : undefined;
   const rows = await db.select().from(tasks).where(and(eq(tasks.orgId, orgId), roomScope ? inArray(tasks.roomId, roomScope) : undefined, hide)).orderBy(desc(tasks.createdAt)).limit(200);
-  return tasksFor(db, orgId, role, rows);
+  const mine = await tasksFor(db, orgId, role, rows);
+  if (role === undefined || !mine.length) return mine;
+  // For a person: each task's owner by name and its date, read by the one rule (server/task-events.ts ownerDue), so a
+  // screen shows them from the typed fields. A name is said as this role is given names (the history's rule).
+  const read = await ownersDue(db, mine);
+  const name = [...read.values()].some((x) => x.owner) ? await ownerSayer(db, orgId, role) : (n: string) => n;
+  return mine.map((t) => { const x = read.get(t.id); return { ...t, owner: x?.owner ? name(x.owner) : null, due: x?.due ?? null }; });
+}
+
+/**
+ * How an owner's name is said to a role: as written for a role given names; for any other, "A team member" when the
+ * group's data names that person (in any room), and when that cannot be read, for any name.
+ */
+async function ownerSayer(db: Db, orgId: string, role: string | null | undefined): Promise<(n: string) => string> {
+  if (seesStaffTasks(role)) return (n) => n;
+  const people = (await loadDataset(db, orgId).then((l) => (l ? groupPeople(l.ds) : null))) as string[] | null;
+  return (n) => (people && !namesAnyone([n], people) ? n : TEAM_MEMBER_SAYS);
 }
 
 /**
@@ -599,8 +615,7 @@ export async function taskHistory(db: Db, v: Pick<Viewer, 'orgId' | 'role' | 'ro
   if (v.rooms && !v.rooms.includes(t.roomId)) throw new AuthError(403, 'That room is not one of yours.');
   const full = seesStaffTasks(v.role);
   // Everyone the group's data names, in any room; when that cannot be read, any name is held back.
-  const people = full ? null : ((await loadDataset(db, v.orgId).then((l) => (l ? groupPeople(l.ds) : null))) as string[] | null);
-  const name = (n: string) => (full || (people && !namesAnyone([n], people)) ? n : TEAM_MEMBER_SAYS);
+  const name = await ownerSayer(db, v.orgId, v.role);
   const now = await ownerDue(db, t);
   return { id: t.id, version: t.version, status: t.status, owner: now.owner ? name(now.owner) : null, due: now.due, history: await historyOf(db, v.orgId, { taskId: t.id }, { name, evidence: full }) };
 }
