@@ -5,7 +5,7 @@ import { sql } from 'drizzle-orm';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { score } from '../lib/data/forecast/engine.js';
-import { ISSUED, inputsPrint, issuedRecord, issuesOf, scoreIssue } from '../lib/data/forecast/issued.js';
+import { dayStartsAt, ISSUED, inputsPrint, issuableToday, issuedRecord, issuesOf, scoreIssue } from '../lib/data/forecast/issued.js';
 import { addDays } from '../lib/data/forecast/calendar.js';
 import { seriesFromOrders } from '../lib/data/forecast/series.js';
 import { mapToastDay } from '../lib/data/toast-api.js';
@@ -356,6 +356,19 @@ describe('the live record counts a day once per horizon (pure)', () => {
     const open = issuedRecord([issue('2026-11-17', '2026-11-23', 106, null), issue('2026-11-18', '2026-11-23', 106, null), issue('2026-11-18', '2026-11-25', 99, null), issue('2026-11-19', '2026-11-25', 99, null)], { today: '2026-11-24' });
     expect(open.counts).toEqual({ issued: 2, scored: 0, waiting: 1, ahead: 1 });
   });
+
+  it('the room’s day starts at the earliest hour it has taken an order in its last four weeks, else at the fallback hour', () => {
+    const hours = [{ iso: '2026-11-10', hour: 17, covers: 4 }, { iso: '2026-11-11', hour: 11, covers: 2 }, { iso: '2026-11-11', hour: 1, covers: 3 }, { iso: '2026-09-01', hour: 7, covers: 9 }];
+    // 1 am is the tail of the night before (the business day runs 4 am to 4 am); a day outside four weeks is not read.
+    expect(dayStartsAt({ hours }, '2026-11-17')).toBe(11);
+    expect(dayStartsAt({ hours: [] }, '2026-11-17')).toBe(ISSUED.startHour);
+    expect(dayStartsAt(null, '2026-11-17')).toBe(ISSUED.startHour);
+    expect(issuableToday(4, { hours }, '2026-11-17')).toBe(true);
+    expect(issuableToday(11, { hours }, '2026-11-17')).toBe(false);
+    expect(issuableToday(21, { hours }, '2026-11-17')).toBe(false);
+    expect(issuableToday(ISSUED.startHour - 1, null, '2026-11-17')).toBe(true);
+    expect(issuableToday(ISSUED.startHour, null, '2026-11-17')).toBe(false);
+  });
 });
 
 describe('the nightly pass on a stale feed, a partial day and a late run', () => {
@@ -407,5 +420,18 @@ describe('the nightly pass on a stale feed, a partial day and a late run', () =>
     expect(await keep(orgId, night('2026-11-19'))).toMatchObject({ scored: 1 });
     const whole = seriesFromOrders([{ day: '2026-11-17', orders: ordersOf('2026-11-17') }]).days[0]!;
     expect((await rowsOfOrg(orgId)).find((x) => x.id === waiting.id)).toMatchObject({ actualCovers: whole.covers });
+  }, 300_000);
+
+  it('a pass late in the room’s day writes no issue for that day; the next morning’s pass still does', async () => {
+    const orgId = partial;
+    // A pass late in the room's day (9:30 pm Pacific on the 20th) writes no issue for the 20th: it issues from tomorrow on.
+    const late = new Date('2026-11-21T05:30:00Z');
+    expect(await keep(orgId, late)).toMatchObject({ issued: 13, failed: 0 });
+    const made = (await rowsOfOrg(orgId)).filter((x) => x.issueDay === '2026-11-20');
+    expect(made.map((x) => x.targetDay)).toEqual(Array.from({ length: 13 }, (_, i) => addDays('2026-11-21', i)));
+    expect(made.every((x) => x.issuedAt.getTime() === late.getTime())).toBe(true);
+    // The morning pass of the 21st still keeps that day, a day ahead.
+    await keep(orgId, night('2026-11-21'));
+    expect((await rowsOfOrg(orgId)).filter((x) => x.targetDay === '2026-11-21').map((x) => x.issueDay)).toEqual(['2026-11-17', '2026-11-18', '2026-11-19', '2026-11-20', '2026-11-21']);
   }, 300_000);
 });

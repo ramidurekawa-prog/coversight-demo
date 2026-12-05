@@ -7,7 +7,7 @@
 import { and, eq, gte, inArray, lt } from 'drizzle-orm';
 
 import { addDays } from '../lib/data/forecast/calendar.js';
-import { inputsPrint, ISSUED, issuedRecord, issuesOf, scoreIssue } from '../lib/data/forecast/issued.js';
+import { inputsPrint, issuableToday, ISSUED, issuedRecord, issuesOf, scoreIssue } from '../lib/data/forecast/issued.js';
 import { withManualDays } from '../lib/data/forecast/series.js';
 import type { Db } from './db/client';
 import { forecastIssues, posDays } from './db/schema';
@@ -90,11 +90,14 @@ export async function keepForecasts(db: Db, orgId: string, { now = new Date(), f
         out.scored++;
       }
 
-      // 2. Issue: tonight's forecast for each day from today on, once. The forecast columns are never updated.
+      // 2. Issue: tonight's forecast for each day from today on, once; from tomorrow on when the room's day has
+      // already started (a pass run late, or a room far east of the schedule). The forecast columns are never updated.
       const f = parts.made;
       if (!f.ready) continue;
       const inputsHash = inputsPrint({ series, signals: parts.signals, model: f.covers?.model ?? 'v1', days: ISSUED.ahead, prior: parts.prior, notes: parts.notes, cases: parts.cases });
-      const rows = issuesOf(f).filter((r: { targetDay: string }) => r.targetDay >= today)
+      const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: '2-digit', hourCycle: 'h23' }).format(now));
+      const from = issuableToday(hour, series, today) ? today : addDays(today, 1);
+      const rows = issuesOf(f).filter((r: { targetDay: string }) => r.targetDay >= from)
         .map((r: ReturnType<typeof issuesOf>[number]) => ({ ...r, orgId, roomId, issueDay: today, issuedAt: now, source: parts.reply.source, inputsHash }));
       if (!rows.length) continue;
       const made = await db.insert(forecastIssues).values(rows).onConflictDoNothing().returning({ id: forecastIssues.id });
