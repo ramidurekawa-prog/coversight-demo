@@ -29,7 +29,7 @@ import { limitSaves, RATE, RateLimitError } from '../server/http';
 import { commitInput, createSampleOrg } from '../server/org';
 import { commitChecked } from '../server/page/inputs';
 import { UNOWNED_WHY } from '../server/handover';
-import { finalizeMeeting, loadMeeting, saveMeeting, startMeeting } from '../server/page/meeting';
+import { finalizeMeeting, loadMeeting, saveMeeting, startMeeting, updateAction } from '../server/page/meeting';
 import { actOnToday, loadToday } from '../server/page/today';
 import { commitWeekPlan, loadWeekPlan, updateWeekPlanItem } from '../server/page/week';
 import { runProofLoop, runReverify, startWindow, stopWindow } from '../server/proof';
@@ -704,6 +704,25 @@ describe.skipIf(!url)('real PostgreSQL, many connections at once', () => {
       expect(y).toMatchObject({ status: 'done', owner: 'Gina Park', reason: null });
       expect(lines(y)).toEqual(['done (confirmed in a meeting)']);
       expect(await row('race:other-room')).toMatchObject({ status: 'open', owner: '', reason: UNOWNED_WHY });
+    }, 120_000);
+
+    // Marked done from the follow-through list (no meeting) in the moment the removal clears its owner: each writer
+    // builds on what the other left, so who the owner was stays in the action's history.
+    it('their action is marked done from the list while they are removed: neither history line is lost', async () => {
+      await db.insert(meetingActions).values(act('race:y', '2026-11-01'));
+      const y0 = await row('race:y');
+      const hold = holdRow(y0.id);
+      await hold.held;
+      const out = removeMember(db, boss(), gina);
+      await Promise.race([out.catch(() => {}), pause()]);
+      const upd = updateAction(db, boss(), { id: y0.id, patch: { status: 'done' } }, AT);
+      await Promise.race([upd.catch(() => {}), pause()]);
+      hold.letGo();
+      await Promise.all([out, upd, hold.done]);
+      const y = await row('race:y');
+      expect(y.status).toBe('done');
+      // Cleared while it was still open, then closed: the line that says who the owner was is still there.
+      expect(lines(y)).toEqual(y.owner === '' ? [CLEARED, 'done'] : ['done']);
     }, 120_000);
   });
 

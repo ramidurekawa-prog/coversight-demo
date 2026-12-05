@@ -520,34 +520,44 @@ export async function finalizeMeeting(db: Db, v: Who, body: { id?: unknown; vers
 const actionPatch = z.object({ status: z.enum(['open', 'done', 'cancelled']).optional(), owner: text(ML.owner).min(1).optional(), due: day.optional(), reason: text(ML.reason).optional() });
 
 /** Done, cancelled, reopened, or a new owner or date, from the follow-through list. */
-export async function updateAction(db: Db, v: Who, body: { id?: unknown; patch?: unknown }, now = new Date()) {
+export async function updateAction(outer: Db, v: Who, body: { id?: unknown; patch?: unknown }, now = new Date()) {
   if (typeof body.id !== 'string' || !/^[0-9a-f-]{36}$/.test(body.id)) throw new InputError('action id is required');
   const patch = parse(actionPatch, body.patch, 'action');
-  const [cur] = await db.select().from(meetingActions).where(and(eq(meetingActions.id, body.id), eq(meetingActions.orgId, v.orgId)));
-  if (!cur) throw new InputError('no such action');
-  await roomFor(db, v, cur.roomId);
-  // An action held back from the reader's role is not theirs to change: it reads as it does on the list, not there.
-  const r = await meetingReader(db, v, cur.roomId, [cur.findingId, cur.sourceKey.startsWith('finding:') ? cur.sourceKey.slice(8) : null]);
-  if (!seenAction(cur, r)) throw new InputError('no such action');
-  if (patch.status === 'open' && cur.status !== 'open') {
-    const [clash] = await db.select({ id: meetingActions.id }).from(meetingActions).where(and(eq(meetingActions.orgId, v.orgId), eq(meetingActions.roomId, cur.roomId), eq(meetingActions.sourceKey, cur.sourceKey), inArray(meetingActions.status, ['open', 'deferred'])));
-    if (clash) throw new ConflictError('There is already a live action for this.');
-  }
-  const by = (await nameOf(db, v.userId)) ?? 'Someone';
-  const closing = patch.status === 'done' || patch.status === 'cancelled';
-  // The owner as this role was given it ("A team member"), sent back with the form, is not a new owner: the named one stands.
-  const owner = standIn(patch.owner, cur.owner, r) ? undefined : patch.owner;
-  const what = patch.status ? (patch.status === 'open' ? 'reopened' : patch.status) : [owner && `owner → ${owner}`, patch.due && `due → ${patch.due}`].filter(Boolean).join(', ');
-  // Only the stand-in was sent: nothing changes, so nothing is written.
-  if (patch.status || owner || patch.due || patch.reason || !patch.owner) {
-    await db.update(meetingActions).set({
-      ...(patch.status ? { status: patch.status, closedAt: closing ? now : null } : {}), ...(owner ? { owner } : {}), ...(patch.due ? { due: patch.due } : {}),
-      // "Its owner no longer has access" (server/handover.ts) stands until a new owner is named.
-      ...(owner && cur.reason === UNOWNED_WHY ? { reason: null } : {}),
-      updatedAt: now, history: event(cur.history, { at: now.toISOString(), by, event: what || 'updated', ...(patch.reason ? { detail: patch.reason } : {}) }),
-    }).where(eq(meetingActions.id, cur.id));
-    await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'meeting.action', detail: { actionId: cur.id, roomId: cur.roomId, change: what } });
-  }
+  const [found] = await outer.select({ roomId: meetingActions.roomId }).from(meetingActions).where(and(eq(meetingActions.id, body.id), eq(meetingActions.orgId, v.orgId)));
+  if (!found) throw new InputError('no such action');
+  await roomFor(outer, v, found.roomId);
+  // Read, judged and written as one step under the room's meeting-actions lock (server/action-lock.ts): the action
+  // as a meeting or a hand-over left it a moment ago is the one this changes, and its history is added to.
+  const { cur, r } = await outer.transaction(async (t) => {
+    const db = t as unknown as Db;
+    await lockMeetingActions(db, v.orgId, found.roomId);
+    const [cur] = await db.select().from(meetingActions).where(and(eq(meetingActions.id, body.id as string), eq(meetingActions.orgId, v.orgId)));
+    if (!cur) throw new InputError('no such action');
+    // An action held back from the reader's role is not theirs to change: it reads as it does on the list, not there.
+    const r = await meetingReader(db, v, cur.roomId, [cur.findingId, cur.sourceKey.startsWith('finding:') ? cur.sourceKey.slice(8) : null]);
+    if (!seenAction(cur, r)) throw new InputError('no such action');
+    if (patch.status === 'open' && cur.status !== 'open') {
+      const [clash] = await db.select({ id: meetingActions.id }).from(meetingActions).where(and(eq(meetingActions.orgId, v.orgId), eq(meetingActions.roomId, cur.roomId), eq(meetingActions.sourceKey, cur.sourceKey), inArray(meetingActions.status, ['open', 'deferred'])));
+      if (clash) throw new ConflictError('There is already a live action for this.');
+    }
+    const by = (await nameOf(db, v.userId)) ?? 'Someone';
+    const closing = patch.status === 'done' || patch.status === 'cancelled';
+    // The owner as this role was given it ("A team member"), sent back with the form, is not a new owner: the named one stands.
+    const owner = standIn(patch.owner, cur.owner, r) ? undefined : patch.owner;
+    const what = patch.status ? (patch.status === 'open' ? 'reopened' : patch.status) : [owner && `owner → ${owner}`, patch.due && `due → ${patch.due}`].filter(Boolean).join(', ');
+    // Only the stand-in was sent: nothing changes, so nothing is written.
+    if (patch.status || owner || patch.due || patch.reason || !patch.owner) {
+      await db.update(meetingActions).set({
+        ...(patch.status ? { status: patch.status, closedAt: closing ? now : null } : {}), ...(owner ? { owner } : {}), ...(patch.due ? { due: patch.due } : {}),
+        // "Its owner no longer has access" (server/handover.ts) stands until a new owner is named.
+        ...(owner && cur.reason === UNOWNED_WHY ? { reason: null } : {}),
+        updatedAt: now, history: event(cur.history, { at: now.toISOString(), by, event: what || 'updated', ...(patch.reason ? { detail: patch.reason } : {}) }),
+      }).where(eq(meetingActions.id, cur.id));
+      await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'meeting.action', detail: { actionId: cur.id, roomId: cur.roomId, change: what } });
+    }
+    return { cur, r };
+  });
+  const db = outer;
   const rows = await listActions(db, v.orgId, cur.roomId, now);
   return { actions: seenActions(rows, r && (await meetingReader(db, v, cur.roomId, findingIdsOf(null, [], rows)))).acts };
 }
