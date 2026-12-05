@@ -753,6 +753,48 @@ describe.skipIf(!url)('real PostgreSQL, many connections at once', () => {
       expect(lines(y)).toEqual(y.owner === '' ? [CLEARED, 'done'] : ['done']);
     }, 120_000);
 
+    // B3.3d: a meeting that is finalized reads who lost the room "since the meeting started" from the record's lines
+    // by their time. A line took its time from now(), the moment its transaction began, so a change that began before
+    // the meeting started and was made after it (it waited its turn behind another change to the group's members) was
+    // dated before the meeting, and the person it took out stayed the owner of an open action. The same when it waits
+    // later, in its hand-over, for the room's meeting actions: so the line is the last thing the change writes.
+    // `change`: the two ways a person on the Team page takes the room away. `lock`: what it waits for.
+    const removed = (id: string) => removeMember(db, boss(), id);
+    const oneRoomLeft = (id: string) => updateMember(db, boss(), id, { role: 'gm', rooms: ['berkeley'] });
+    it.each([
+      ['removed from the group', 'another change to the members', removed, () => `members:${orgId}`],
+      ['left with another room only', 'another change to the members', oneRoomLeft, () => `members:${orgId}`],
+      ['removed from the group', 'the room’s meeting actions', removed, () => `meeting-actions:${orgId}:oakland`],
+      ['left with another room only', 'the room’s meeting actions', oneRoomLeft, () => `meeting-actions:${orgId}:oakland`],
+    ])('%s by a change that waited for %s while the meeting started: the meeting still writes their action with no owner', async (_how, _what, change, lock) => {
+      // Someone else holds what the change needs (the members' lock, or the room's meeting actions) until let go.
+      let letGo!: () => void;
+      let holding!: () => void;
+      const gate = new Promise<void>((r) => { letGo = r; });
+      const held = new Promise<void>((r) => { holding = r; });
+      const other = sql.begin(async (t) => { await t`select pg_advisory_xact_lock(hashtext(${lock()}))`; holding(); await gate; });
+      await held;
+      const out = change(gina);
+      await Promise.race([out.catch(() => {}), pause()]);
+      expect(await isMember()).toBe(true);
+      // The meeting starts now, on the clock: after the change began, before it is made.
+      const start = new Date();
+      const before = await loadMeeting(db, boss(), 'oakland', start);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const agenda = buildAgenda(deriveRoom(SEED, 'oakland'), { sample: true, now: start, actions: before.actions }) as any;
+      const live = (await startMeeting(db, boss(), { roomId: 'oakland', agenda, attendees: ['Racer'] }, start)).live!;
+      const item = agenda.items.find((x: { id: string }) => x.id === 'dec:vendor');
+      const state = setOutcome(live.state, item, { status: 'accepted', action: { title: item.title, owner: 'Gina Park', due: '2099-01-01', priority: 'normal', doneWhen: 'Confirmed in writing', approval: 'None' } }, start);
+      const saved = await saveMeeting(db, boss(), { id: live.id, version: live.version, state }, start);
+      await pause(50);
+      letGo();
+      await Promise.all([out, other]);
+      await finalizeMeeting(db, boss(), { id: live.id, version: saved.version, state }, new Date());
+      const [vendor] = await db.select().from(meetingActions).where(and(eq(meetingActions.orgId, orgId), eq(meetingActions.meetingId, live.id), eq(meetingActions.sourceKey, 'finding:vendor')));
+      expect([vendor!.status, vendor!.owner, vendor!.reason]).toEqual(['open', '', UNOWNED_WHY]);
+      expect(lines(vendor!).at(-1)).toBe(CLEARED);
+    }, 120_000);
+
     // This week's plan is one saved value, already read and written under its key's lock by both sides.
     it('their plan item is marked done, and another moved, while they are removed: every change is kept and a done item is not touched after', async () => {
       const now = new Date('2026-10-27T12:00:00Z');

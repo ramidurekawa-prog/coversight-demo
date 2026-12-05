@@ -219,6 +219,16 @@ async function changingMembers<T>(db: Db, v: V, fn: (tx: Db, actor: V) => Promis
   });
 }
 
+/**
+ * The time on a line that says someone's access changed: the moment the line is written, as the last thing the change
+ * does, not the moment its transaction began (the column's default, now()). A meeting that is finalized reads who lost
+ * the room "since it started" by this time (server/handover.ts lostAccess); a change that began before the meeting
+ * started and was made after it (it waited for the members' lock, or for a room's meeting actions) would otherwise be
+ * dated before the meeting and never be read. What is left: a meeting started between this line and the commit that
+ * follows it at once, with nothing to wait for in between.
+ */
+const WRITTEN = sql`clock_timestamp()`;
+
 export async function updateMember(db: Db, v: V, userId: string, input: unknown) {
   manage(v);
   const p = roleBody.safeParse(input);
@@ -231,13 +241,13 @@ export async function updateMember(db: Db, v: V, userId: string, input: unknown)
     if (m.role === 'owner' && p.data.role !== 'owner' && !(await ownersLeft(tx, v.orgId, userId))) throw new InputError('A group needs at least one owner.');
     const roomList = await checkRooms(tx, v.orgId, p.data.role, p.data.rooms);
     await tx.update(memberships).set({ role: p.data.role, rooms: roomList }).where(and(eq(memberships.orgId, v.orgId), eq(memberships.userId, userId)));
-    // `was` and `had`: the role and rooms before this change (null: every room), so a later reader can tell a room taken away from a change that never touched it (server/handover.ts lostAccess).
-    await tx.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'member.updated', detail: { userId, role: p.data.role, rooms: roomList, was: m.role, had: m.rooms ?? null } });
     // The rooms they had and no longer have: open work there that names them reads "no owner" (server/handover.ts).
     if (roomList) {
       const had = m.rooms ?? (await tx.select({ id: rooms.id }).from(rooms).where(eq(rooms.orgId, v.orgId))).map((r) => r.id);
       await handOver(tx, { orgId: v.orgId, userId: v.userId }, userId, had.filter((r) => !roomList.includes(r)));
     }
+    // `was` and `had`: the role and rooms before this change (null: every room), so a later reader can tell a room taken away from a change that never touched it (server/handover.ts lostAccess).
+    await tx.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'member.updated', detail: { userId, role: p.data.role, rooms: roomList, was: m.role, had: m.rooms ?? null }, at: WRITTEN });
   });
 }
 
@@ -251,13 +261,13 @@ export async function removeMember(db: Db, v: V, userId: string) {
     if (m.role === 'owner' && !can(actor.role, 'group.own')) throw new AuthError(403, 'Only an owner can remove an owner.');
     if (m.role === 'owner' && !(await ownersLeft(tx, v.orgId, userId))) throw new InputError('A group needs at least one owner. Delete the group instead.');
     await tx.delete(memberships).where(and(eq(memberships.orgId, v.orgId), eq(memberships.userId, userId)));
-    await tx.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'member.removed', detail: { userId } });
     /* Removed by someone else: every session they have ends in the same transaction (as a removal by the group's
        identity provider does, server/scim.ts), so no open tab carries on in another group or a new sample.
        Leaving on your own keeps you signed in. */
     if (userId !== v.userId) await tx.delete(sessions).where(eq(sessions.userId, userId));
     // Open work that names them is not left with someone who cannot act on it (server/handover.ts).
     await handOver(tx, { orgId: v.orgId, userId: v.userId }, userId, null);
+    await tx.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'member.removed', detail: { userId }, at: WRITTEN });
   });
   if (userId !== v.userId) await securityEvent(db, { userId, orgId: v.orgId, action: 'sessions.revoked', detail: { by: v.userId, reason: 'removed' } });
 }
