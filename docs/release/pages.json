@@ -489,6 +489,7 @@
         }
       },
       "tests": [
+        "tests/consistency.test.js",
         "tests/handled.test.js",
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
@@ -767,6 +768,7 @@
         }
       },
       "tests": [
+        "tests/consistency.test.js",
         "tests/covercast-for.test.ts",
         "tests/day-loop.test.js",
         "tests/held-back-pages.test.ts",
