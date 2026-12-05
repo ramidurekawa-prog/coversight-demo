@@ -2,10 +2,11 @@
 
 import * as React from 'react';
 
-import { CV_NAV, CV_PAGES, CV_SETTINGS, CV_TABS, pathFor } from '../lib/pages';
+import { CV_NAV, CV_PAGES, CV_SETTINGS, CV_TABS, canOpen, pathFor } from '../lib/pages';
 import { useDialogFocus } from './dialog';
 import { Icon } from './kit';
 import { CV_LOCS } from './screens/core';
+import { useRole } from './screens/states';
 
 /**
  * Search or jump to (⌘K / Ctrl+K): every page, every tab and every location,
@@ -33,7 +34,9 @@ export function CommandPalette({ onClose, onGo, onLoc }) {
   useDialogFocus(ref, onClose);
   const [q, setQ] = React.useState('');
   const [at, setAt] = React.useState(0);
-  const all = React.useMemo(entries, []);
+  const role = useRole();
+  // Only the pages this role may open (lib/pages.js PAGE_ACCESS).
+  const all = React.useMemo(() => entries().filter((e) => e.kind !== 'page' || canOpen(role, e.id)), [role]);
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const list = all.filter((e) => words.every((w) => `${e.label} ${e.hint}`.toLowerCase().includes(w))).slice(0, 12);
   const pick = (e) => {

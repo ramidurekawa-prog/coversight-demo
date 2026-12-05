@@ -145,6 +145,8 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
 
   const go = (path = next) => window.location.assign(path);
   const clear = () => { setFieldErr(null); setStatus(null); };
+  /* A network failure throws instead of answering: treat it as status 0, which says the service can't be reached. */
+  const offline = () => ({ error: { status: 0 } });
   const fail = (error) => {
     const e = explain(error);
     if (e.where === 'field') setFieldErr(e.text); else setStatus({ tone: 'bad', text: e.text });
@@ -172,7 +174,9 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
     setWho({ email: user.email, name: user.name, anonymous: false, emailVerified: user.emailVerified });
     if (user.twoFactorEnabled && !passed) { setBusy(null); setCode(''); to('two-step'); return; }
     if (invite) {
-      const r = await fetch('/api/invites/accept', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: invite.token }) });
+      // Offline or the server down: say so and free the button, never leave "Joining…" up for good.
+      const r = await fetch('/api/invites/accept', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: invite.token }) }).catch(() => null);
+      if (!r) { setBusy(null); setStatus({ tone: 'bad', text: 'Couldn’t reach Coversight to join. Check your connection and try again.' }); return; }
       const b = await r.json().catch(() => ({}));
       if (!r.ok) {
         if (b.code === 'verify_email') { await startVerify(user.email); return; }
@@ -210,7 +214,7 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
     clear();
     setBusy('company');
     const back = invite ? `/join/${invite.token}/` : next;
-    const r = await authClient.signIn.sso({ email: address, callbackURL: back, newUserCallbackURL: back, errorCallbackURL: `/login/?error=company${invite ? `&invite=${encodeURIComponent(invite.token)}` : ''}` });
+    const r = await authClient.signIn.sso({ email: address, callbackURL: back, newUserCallbackURL: back, errorCallbackURL: `/login/?error=company${invite ? `&invite=${encodeURIComponent(invite.token)}` : ''}` }).catch(offline);
     if (r?.error) { setBusy(null); setStatus({ tone: 'bad', text: 'Company sign-in isn’t available for that address right now. Use a code or your password.' }); }
   }
 
@@ -218,7 +222,7 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
     if (busy) return;
     clear();
     setBusy('passkey');
-    const r = await authClient.signIn.passkey();
+    const r = await authClient.signIn.passkey().catch(offline);
     if (!r || r.error) { setBusy(null); if (r?.error) fail(r.error); return; }
     await afterSignIn(r.data.user, true);
   }
@@ -229,7 +233,7 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
     clear();
     if (value.length !== 6) { setFieldErr('Enter all 6 digits.'); return; }
     setBusy('verify');
-    const r = await authClient.twoFactor.verifyTotp({ code: value });
+    const r = await authClient.twoFactor.verifyTotp({ code: value }).catch(offline);
     if (r.error) { setBusy(null); setCode(''); fail(r.error); return; }
     await afterSignIn({ ...(who || {}), ...(r.data?.user || {}) }, true);
   }
@@ -240,7 +244,7 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
     clear();
     if (backup.trim().length < 6) { setFieldErr('Enter one of your backup codes.'); return; }
     setBusy('verify');
-    const r = await authClient.twoFactor.verifyBackupCode({ code: backup.trim() });
+    const r = await authClient.twoFactor.verifyBackupCode({ code: backup.trim() }).catch(offline);
     if (r.error) { setBusy(null); fail(r.error); return; }
     await afterSignIn({ ...(who || {}), ...(r.data?.user || {}) }, true);
   }
@@ -251,7 +255,7 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
     clear();
     if (!validEmail(email)) { setFieldErr('Enter your email address, like name@restaurant.com.'); return; }
     setBusy('code');
-    const r = await authClient.emailOtp.sendVerificationOtp({ email: email.trim(), type: 'sign-in' });
+    const r = await authClient.emailOtp.sendVerificationOtp({ email: email.trim(), type: 'sign-in' }).catch(offline);
     setBusy(null);
     if (r.error) { fail(r.error); return; }
     setCode('');
@@ -264,7 +268,7 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
     clear();
     if (value.length !== 6) { setFieldErr('Enter all 6 digits.'); return; }
     setBusy('verify');
-    const r = await authClient.signIn.emailOtp({ email: email.trim(), otp: value });
+    const r = await authClient.signIn.emailOtp({ email: email.trim(), otp: value }).catch(offline);
     if (r.error) { setBusy(null); setCode(''); fail(r.error); return; }
     await afterSignIn(r.data.user);
   }
@@ -275,7 +279,7 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
     clear();
     if (!password) { setFieldErr('Enter your password.'); return; }
     setBusy('password');
-    const r = await authClient.signIn.email({ email: email.trim(), password });
+    const r = await authClient.signIn.email({ email: email.trim(), password }).catch(offline);
     if (r.error) { setBusy(null); fail(r.error); return; }
     // Two-step is on: no session yet, the code from the app comes next.
     if (r.data.twoFactorRedirect) { setBusy(null); setPassword(''); setCode(''); setWho({ email: email.trim(), name: '', emailVerified: true }); to('two-step'); return; }
@@ -288,14 +292,14 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
     clear();
     if (password.length < 15) { setFieldErr('Use at least 15 characters. A short phrase you’ll remember works well.'); return; }
     setBusy('create');
-    const r = await authClient.signUp.email({ email: email.trim(), password, name: '' });
+    const r = await authClient.signUp.email({ email: email.trim(), password, name: '' }).catch(offline);
     if (r.error) { setBusy(null); fail(r.error); return; }
     await afterSignIn(r.data.user);
   }
 
   async function startVerify(address) {
     setBusy('verify-send');
-    const r = await authClient.emailOtp.sendVerificationOtp({ email: address, type: 'email-verification' });
+    const r = await authClient.emailOtp.sendVerificationOtp({ email: address, type: 'email-verification' }).catch(offline);
     setBusy(null);
     setCode('');
     to('verify');
@@ -308,7 +312,7 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
     if (value.length !== 6) { setFieldErr('Enter all 6 digits.'); return; }
     setBusy('verify');
     const address = who?.email || email.trim();
-    const r = await authClient.emailOtp.verifyEmail({ email: address, otp: value });
+    const r = await authClient.emailOtp.verifyEmail({ email: address, otp: value }).catch(offline);
     if (r.error) { setBusy(null); setCode(''); fail(r.error); return; }
     await afterSignIn({ email: address, name: who?.name ?? '', emailVerified: true });
   }
@@ -319,7 +323,7 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
     clear();
     if (!validEmail(email)) { setFieldErr('Enter your email address, like name@restaurant.com.'); return; }
     setBusy('reset');
-    const r = await authClient.requestPasswordReset({ email: email.trim(), redirectTo: '/reset-password/' });
+    const r = await authClient.requestPasswordReset({ email: email.trim(), redirectTo: '/reset-password/' }).catch(offline);
     setBusy(null);
     if (r.error && (r.error.status === 429 || r.error.status >= 500)) { fail(r.error); return; }
     to('reset-sent');
@@ -332,7 +336,8 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
     if (!name.trim()) { setFieldErr({ name: 'Add your name.' }); return; }
     if (!invite && group.trim().length < 2) { setFieldErr({ group: 'Add your restaurant group’s name.' }); return; }
     setBusy('setup');
-    const r = await fetch('/api/account/setup', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: name.trim(), group: invite ? null : group.trim() }) });
+    const r = await fetch('/api/account/setup', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: name.trim(), group: invite ? null : group.trim() }) }).catch(() => null);
+    if (!r) { setBusy(null); setStatus({ tone: 'bad', text: 'Couldn’t reach Coversight. Check your connection and try again, your details are kept.' }); return; }
     const b = await r.json().catch(() => ({}));
     if (!r.ok) { setBusy(null); setStatus({ tone: 'bad', text: r.status >= 500 ? 'Coversight can’t finish setting up right now. Try again, your details are kept.' : b.error || 'That didn’t work. Try again.' }); return; }
     await finish(invite ? '/today/' : next);
@@ -343,7 +348,7 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
     clear();
     setBusy('google');
     const back = invite ? `/join/${invite.token}/` : next;
-    const r = await authClient.signIn.social({ provider: 'google', callbackURL: back, newUserCallbackURL: back, errorCallbackURL: `/login/?error=google${invite ? `&invite=${encodeURIComponent(invite.token)}` : ''}` });
+    const r = await authClient.signIn.social({ provider: 'google', callbackURL: back, newUserCallbackURL: back, errorCallbackURL: `/login/?error=google${invite ? `&invite=${encodeURIComponent(invite.token)}` : ''}` }).catch(offline);
     if (r?.error) { setBusy(null); fail(r.error); }
   }
 
@@ -353,7 +358,7 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
     setBusy('sample');
     setStep('sample');
     if (!database) { go('/today/'); return; }
-    const r = await authClient.signIn.anonymous();
+    const r = await authClient.signIn.anonymous().catch(() => ({ error: true }));
     if (r.error) { setBusy(null); setStatus({ tone: 'bad', text: 'The sample didn’t open. Try again.' }); return; }
     go('/today/');
   }

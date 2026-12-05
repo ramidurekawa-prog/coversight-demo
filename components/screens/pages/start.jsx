@@ -6,18 +6,19 @@ import { useCv, CV_DS, Claim, Callout, PageHead, cvMoney } from '../core';
 import * as M from '../../../lib/data/model';
 import { useEngine } from '../../engine';
 import { ShadowSaved } from '../brain-ui';
+import { Failed, fetchJson, useList, useLoad } from '../states';
 
 /* ================================================================ First six weeks */
 /* A real group's first weeks: a checklist read from what has actually happened. */
 function StartReal() {
   const cv = useCv();
   const eng = useEngine();
-  const [team, setTeam] = React.useState(null);
-  const [mail, setMail] = React.useState(null);
-  React.useEffect(() => {
-    fetch('/api/team', { credentials: 'same-origin' }).then((r) => r.json()).then(setTeam).catch(() => setTeam({ people: [] }));
-    fetch('/api/outbox', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).then(setMail).catch(() => setMail(null));
-  }, []);
+  // A step whose evidence hasn't loaded, or failed to, is never shown as not done: it says it's still being checked.
+  const teamRead = useLoad(() => fetchJson('/api/team'), [eng.org?.id]);
+  const mailRead = useLoad(() => fetchJson('/api/outbox'), [eng.org?.id]);
+  const tests = useList('windows');
+  const team = teamRead.data, mail = mailRead.data;
+  const unknown = (r) => (r.loading ? 'checking' : r.failed && r.data === undefined ? 'unknown' : null);
   const rooms = Object.values(CV_DS.rooms);
   const own = rooms.filter((r) => r.fromToast).length;
   const estimated = rooms.reduce((t, r) => t + r.menu.filter((m) => m.costEstimated).length, 0);
@@ -29,13 +30,14 @@ function StartReal() {
     { k: 'Created the group', s: 'done', go: 'team' },
     { k: `Loaded Toast data for every room (${own} of ${rooms.length})`, s: own === rooms.length ? 'done' : own ? 'now' : 'next', go: 'inputs' },
     { k: estimated ? `Entered plate costs (${estimated} dishes still estimated)` : 'Entered plate costs for every dish', s: own && !estimated ? 'done' : own ? 'now' : 'next', go: 'inputs' },
-    { k: 'Invited your GMs and accountant', s: team ? (team.people.length > 1 ? 'done' : 'now') : 'next', go: 'team' },
+    { k: 'Invited your GMs and accountant', s: unknown(teamRead) ?? (team?.people?.length > 1 ? 'done' : 'now'), go: 'team' },
     { k: 'Set your fences and alerts', s: fences ? 'done' : 'next', go: 'fences' },
-    { k: 'Started the first 28-day test', s: ws.length ? 'done' : own ? 'now' : 'next', go: 'windows' },
-    { k: 'First test verified (around 4 weeks after it starts)', s: ws.some((w) => w.status === 'verified') ? 'done' : ws.length ? 'now' : 'next', go: 'proof' },
+    { k: 'Started the first 28-day test', s: ws.length ? 'done' : tests.loading ? 'checking' : tests.failed ? 'unknown' : own ? 'now' : 'next', go: 'windows' },
+    { k: 'First test verified (around 4 weeks after it starts)', s: ws.some((w) => w.status === 'verified') ? 'done' : tests.loading ? 'checking' : tests.failed ? 'unknown' : ws.length ? 'now' : 'next', go: 'proof' },
     { k: 'Accountant approved a month', s: approved ? 'done' : 'next', go: 'accountant' },
-    { k: 'Email turned on for alerts and invites', s: mail?.provider ? 'done' : 'next', go: 'system' },
+    { k: 'Email turned on for alerts and invites', s: unknown(mailRead) ?? (mail?.provider ? 'done' : 'next'), go: 'system' },
   ];
+  const failedReads = [teamRead.failed && ['your team', teamRead], mailRead.failed && ['the email setup', mailRead]].filter(Boolean);
   const done = steps.filter((x) => x.s === 'done').length;
   return (
     <div className="cv-page">
@@ -43,13 +45,17 @@ function StartReal() {
         sub="Read from what has actually happened in your group. Each step links to where it's done." />
       <div className="progress"><span style={{ width: `${(done / steps.length) * 100}%` }} /></div>
       <span className="cv-small cv-muted">{done} of {steps.length} done</span>
+      {failedReads.map(([what, r]) => <Failed key={what} what={what} error={r.error} kept="Its step shows as not checked, not as not done." onRetry={r.retry} />)}
+      {tests.failed && <Failed what="your tests" error={tests.error} kept="The test steps show as not checked, not as not done." onRetry={tests.retry} />}
       {own > 0 && <ShadowSaved />}
       <section className="cv-card">
         {steps.map((x) => (
           <div key={x.k} className="cv-row nowrap" style={{ gap: 10, padding: '8px 0', borderTop: '1px solid var(--border)' }}>
             <RowMark name={x.s === 'done' ? 'CircleCheck' : 'Circle'} size={18} className={x.s === 'done' ? 'ok' : ''} />
             <span className="cv-small" style={{ flex: 1, fontWeight: x.s === 'now' ? 700 : 400 }}>{x.k}</span>
-            {x.s !== 'done' && <Button size="sm" variant={x.s === 'now' ? 'primary' : 'ghost'} onClick={() => cv.go(x.go)}>Go</Button>}
+            {x.s === 'checking' && <span className="cv-xs cv-muted" role="status">Checking…</span>}
+            {x.s === 'unknown' && <span className="cv-xs cv-muted">Couldn’t check</span>}
+            {x.s !== 'done' && x.s !== 'checking' && <Button size="sm" variant={x.s === 'now' ? 'primary' : 'ghost'} onClick={() => cv.go(x.go)}>Go</Button>}
           </div>
         ))}
       </section>

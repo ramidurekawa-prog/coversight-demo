@@ -1,5 +1,6 @@
 'use client';
 
+import { Held, SaveState, TaskFailed, feedHold, useHold, useTaskAdd } from '../states';
 import React from 'react';
 
 import { Button, Icon } from '../../kit';
@@ -179,7 +180,10 @@ function WaitsEmpty() {
 function MoveCard({ v, move, preview }) {
   const cv = useCv();
   const eng = useEngine();
-  const [busy, setBusy] = React.useState(false);
+  const adding = useTaskAdd();
+  const busy = adding.busy;
+  // A turn-time call rests on recent table times: it waits while Toast's orders have stopped coming in (#33).
+  const hold = useHold(feedHold(['Toast', 'Waitlist']));
   if (!move) {
     return (
       <section className={`${s.card} ${s.allGood}`}>
@@ -192,10 +196,9 @@ function MoveCard({ v, move, preview }) {
   }
   const task = eng.tasks.find((t) => t.roomId === CV_D.id && t.approvalId === move.id && t.status !== 'cancelled');
   const add = async () => {
-    setBusy(true);
-    // The server can refuse (the engine then shows why): say "Added" only when a task was made.
-    const made = await engine.createTask(move.id, { title: move.title, system: 'The floor', diff: move.diff });
-    setBusy(false);
+    if (hold) return;
+    // The server can refuse (the page then says why, with Try again): say "Added" only when a task was made.
+    const made = await adding.add(move.id, { title: move.title, system: 'The floor', diff: move.diff });
     if (made) cv.toast('Added to Today. Say it at the pre-shift huddle; we’ll compare the next one with the ones before.');
   };
   return (
@@ -213,8 +216,10 @@ function MoveCard({ v, move, preview }) {
       <div className={s.row}>
         {task ? <Chip tone="good" icon="ListChecks">On Today’s plan</Chip>
           : preview ? <Button variant="secondary" icon="Lock" disabled>Add to Today</Button>
-          : <Button icon="Plus" onClick={add} disabled={busy}>Add to Today</Button>}
+          : <Button icon="Plus" onClick={add} disabled={busy || !!hold}>{busy ? 'Adding…' : 'Add to Today'}</Button>}
       </div>
+      {!task && !preview && <Held reason={hold} />}
+      <TaskFailed t={adding} what="this to Today" />
     </section>
   );
 }
@@ -464,6 +469,9 @@ function YourData({ v, floor, setFloor, waits, setWaits }) {
         <div className={s.why}>
           <FloorEditor key={v.floorSource + v.nTables} v={v} floor={floor} setFloor={setFloor} />
           <WaitsEntry waits={waits} setWaits={setWaits} />
+          {/* A count or a floor that failed to save says which, with Try again: never read as a night with no wait (#32). */}
+          <SaveState k="throughput.floor" what="the floor" />
+          <SaveState k="throughput.waits" what="the wait count" />
           <p className={s.small}>A waitlist feed (Yelp Guest Manager, OpenTable, Resy) switches on once its connection is approved. Until then, a count after the rush is enough.</p>
         </div>
       )}

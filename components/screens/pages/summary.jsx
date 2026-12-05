@@ -1,5 +1,6 @@
 'use client';
 
+import { Failed, Held, ListState, TaskFailed, useHold, useList, useTaskAdd } from '../states';
 import * as React from 'react';
 
 import { Button, Icon } from '../../kit';
@@ -22,7 +23,7 @@ import s from './summary.module.css';
  * Figures come from lib/data/page/summary.js (deriveRoom, the This week
  * comparators, the room's own test windows). Nothing is typed in. */
 
-const TONE = { bad: 'var(--error-600)', watch: 'var(--warning-500)', good: 'var(--success-600)', nodata: 'var(--border-strong)' };
+const TONE = { bad: 'var(--error-600)', failed: 'var(--warning-600)', watch: 'var(--warning-500)', good: 'var(--success-600)', nodata: 'var(--border-strong)' };
 
 /** A claim as its icon only, for a dollar inside a sentence; the name is in the tooltip and for screen readers. */
 function ClaimDot({ k, light }) {
@@ -128,8 +129,13 @@ function FixPanel({ f, onClose }) {
   const t = fixTask(f);
   const task = (eng.tasks || []).find((x) => x.roomId === CV_D.id && x.approvalId === t.approvalId && x.status !== 'cancelled');
   const steps = t.system ? stepsFor(t.system, t.diff).slice(0, -1) : null;
+  const adding = useTaskAdd();
+  const tasks = useList('tasks');
+  // Until the work list is in, whether this is already approved isn't known; the screen's numbers must be current.
+  const hold = useHold(tasks.loading ? 'Checking whether this is already on Today.' : null);
   const approve = async () => {
-    const made = await engine.createTask(t.approvalId, { title: t.title, system: t.system || 'Coversight', diff: t.diff });
+    if (hold) return;
+    const made = await adding.add(t.approvalId, { title: t.title, system: t.system || 'Coversight', diff: t.diff });
     if (made) cv.toast?.('Approved. The steps are on Today, and we’ll check that it worked.');
   };
   return (
@@ -145,6 +151,8 @@ function FixPanel({ f, onClose }) {
           </ol>
         )}
         {task && <p className={s.fixWhy}>The steps are on Today. Tap Done there when it’s made, and we’ll check that it worked.</p>}
+        {!task && <Held reason={hold} />}
+        <TaskFailed t={adding} what="this fix to Today" />
       </div>
       <div className={s.fixSide}>
         {task ? (
@@ -154,7 +162,7 @@ function FixPanel({ f, onClose }) {
           </>
         ) : (
           <>
-            <Button icon="Check" onClick={approve}>Approve this fix</Button>
+            <Button icon="Check" onClick={approve} disabled={!!hold || adding.busy}>{adding.busy ? 'Approving…' : 'Approve this fix'}</Button>
             <button type="button" className={s.link} onClick={onClose}>Not now</button>
           </>
         )}
@@ -205,6 +213,15 @@ function Tile({ l, selected, onPick }) {
       </button>
     );
   }
+  if (l.status === 'failed') {
+    // A check that couldn't run is named, so an incomplete review is never read as all clear (#35).
+    return (
+      <button type="button" className={`${s.tile} ${s.tile_watch} ${selected ? s.tileOn : ''}`} aria-pressed={selected} onClick={onPick}>
+        <span className={s.tileHead}><span className={s.tileNameWrap}><span className={s.tileName}>{l.name}</span><span className={s.tileAbout}>{l.about}</span></span><StatusPill status="failed" /></span>
+        <span className={s.tileLine}><span>This check couldn’t run on your data. Tap to see why.</span></span>
+      </button>
+    );
+  }
   const line = l.status === 'good' ? l.good : l.bad || l.good;
   const ok = l.status === 'good' || !l.bad;
   return (
@@ -240,7 +257,9 @@ function Detail({ l, go, onClose, onFix }) {
         {l.rank && <span className={`${s.rank} ${s[`rank_${l.rank.tone}`]}`}><Icon name={l.rank.rank === 1 ? 'Trophy' : 'Building2'} size={13} />{l.rank.text}</span>}
         <button type="button" className={s.close} onClick={onClose} aria-label="Close"><Icon name="X" size={16} keep /></button>
       </header>
-      {l.status === 'nodata' ? (
+      {l.status === 'failed' ? (
+        <div className={s.detailBody}><Failed what={`the ${l.name.toLowerCase()} check`} error={l.error} kept="The other checks are unaffected. If reloading doesn’t fix it, the data behind it needs a look." onRetry={() => engine.hydrate()} /></div>
+      ) : l.status === 'nodata' ? (
         <div className={s.detailBody}><p className={s.note}>{needs(l.missing)} and we can check this. Until then we don’t guess.</p>
           <button type="button" className={s.link} onClick={() => go(l.next.go)}>{l.next.label} <Icon name="ArrowRight" size={13} /></button></div>
       ) : (
@@ -320,6 +339,8 @@ function CvSummary() {
           <span className={s.gridTitle}>Every part of your restaurant</span>
           <span className={s.faint}>Tap any card to see more.</span>
         </div>
+        {/* Which levers are already being tested comes from the tests list: while it loads or fails, say so (#34). */}
+        {real && <ListState name="windows" what="which levers are being tested" lines={0} />}
         {GROUPS.map((g) => {
           const mine = sorted.filter((l) => l.group === g.id);
           const shown = mine.find((l) => l.id === open);

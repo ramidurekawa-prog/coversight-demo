@@ -30,7 +30,7 @@ const KEY = 'coversight-demo:v2';
 const OLD_KEYS = ['coversight-demo:v1'];
 /** Saved lists the server settles before storing (server/actions.ts settleNotes): the reply's value is shown when it differs from what was sent. */
 const SETTLED_KEYS = ['sous.notes'];
-const INITIAL = { mode: 'pending', base: SEED, org: null, viewer: null, room: 'oakland', inputs: {}, log: [], actions: {}, tasks: [], windows: [], notes: { items: [], unread: 0 }, version: 0, notice: null, saving: false };
+const INITIAL = { mode: 'pending', base: SEED, org: null, viewer: null, room: 'oakland', inputs: {}, log: [], actions: {}, tasks: [], windows: [], notes: { items: [], unread: 0 }, version: 0, notice: null, saving: false, lists: { tasks: 'idle', windows: 'idle' }, listErrors: {}, saveErrors: {}, inflight: {} };
 let state = INITIAL;
 const subs = new Set();
 const pending = new Map();
@@ -39,6 +39,13 @@ let notesTimer = null;
 showsGroup(() => (state.mode === 'server' ? state.org?.id ?? null : null));
 
 function emit() { subs.forEach((f) => f()); }
+const without = (o, k) => { if (!o || !(k in o)) return o || {}; const { [k]: _gone, ...rest } = o; return rest; };
+function listState(name, st, error) {
+  // A list already on screen being fetched again is 'refreshing': it keeps showing, it does not flash back to loading.
+  if (st === 'loading' && (state.lists[name] === 'ready' || state.lists[name] === 'refreshing')) st = 'refreshing';
+  state = { ...state, lists: { ...state.lists, [name]: st }, listErrors: st === 'error' ? { ...state.listErrors, [name]: error || 'No connection' } : without(state.listErrors, name), ...(st === 'ready' ? { listAt: { ...(state.listAt || {}), [name]: Date.now() } } : {}) };
+  emit();
+}
 function persist() {
   try {
     const saved = state.mode === 'server' ? { room: state.room } : { room: state.room, inputs: state.inputs, log: state.log, actions: state.actions, tasks: state.tasks };
@@ -153,7 +160,7 @@ function hydrateLocal() {
   let saved = savedRoom();
   try { OLD_KEYS.forEach((k) => window.localStorage.removeItem(k)); } catch { /* ignore */ }
   saved = saved ? sanitizeSaved(saved, SEED) : null;
-  state = { ...state, mode: 'local', base: SEED, ...(saved || {}) };
+  state = { ...state, mode: 'local', base: SEED, ...(saved || {}), lists: { tasks: 'ready', windows: 'ready' }, listErrors: {} };
   reload();
 }
 
@@ -205,7 +212,7 @@ export const engine = {
       refresh: { failedAt: null, error: null, syncedAt: Date.now() },
     };
     reload();
-    api('/api/tasks').then((b) => { state = { ...state, tasks: b.tasks || [] }; emit(); }).catch(() => { /* tasks load best-effort */ });
+    void engine.refreshTasks();
     engine.refreshNotes();
     engine.refreshWindows();
     /* Another tab moved this browser to another group or person (it stamps storage when it loads): reload now, before any button here is pressed. */
@@ -305,6 +312,7 @@ export const engine = {
     if (key === 'brain.format') reload(); else emit();
     if (state.mode !== 'server') { persist(); pending.delete(slot); return; }
     clearTimeout(p.timer);
+    state = { ...state, inflight: { ...state.inflight, [slot]: true } };
     p.timer = setTimeout(() => {
       pending.delete(slot);
       state = { ...state, saving: true }; emit();
@@ -315,13 +323,14 @@ export const engine = {
              and nothing newer was typed since, the screen shows what a reload would. (The call log is not taken back:
              Consultants adds the calls on offer to it whenever it changes, so the sent list stands until a reload.) */
           const settled = SETTLED_KEYS.includes(key) && r && Array.isArray(r.value) && state.actions[room]?.[key] === value && JSON.stringify(r.value) !== JSON.stringify(value);
-          state = { ...state, saving: false, ...(settled ? { actions: { ...state.actions, [room]: { ...(state.actions[room] || {}), [key]: r.value } } } : {}) };
+          state = { ...state, saving: false, inflight: without(state.inflight, slot), saveErrors: without(state.saveErrors, slot), ...(settled ? { actions: { ...state.actions, [room]: { ...(state.actions[room] || {}), [key]: r.value } } } : {}) };
           emit();
         })
         .catch((err) => {
           const roomActs = { ...(state.actions[room] || {}) };
           if (p.confirmed === undefined) delete roomActs[key]; else roomActs[key] = p.confirmed;
-          state = { ...state, saving: false, actions: { ...state.actions, [room]: roomActs }, notice: `Not saved: ${err.message}` };
+          /* What the person tried is kept (saveErrors) so the page can say which change failed and send it again: useSaveState. */
+          state = { ...state, saving: false, inflight: without(state.inflight, slot), actions: { ...state.actions, [room]: roomActs }, saveErrors: { ...state.saveErrors, [slot]: { key, room, value, summary, error: err.message, status: err.status ?? null, at: Date.now() } }, notice: `Not saved: ${err.message}` };
           if (key === 'brain.format') reload(); else emit();
         });
     }, 350);
@@ -379,10 +388,36 @@ export const engine = {
     return Promise.resolve(state.tasks.find((t) => t.id === id));
   },
 
+  /**
+   * The work list (tasks) and the tests (windows) arrive after the first load. Until they do, a page that reads
+   * them says they are loading (`lists.tasks === 'loading'`), and when one fails it says so with Try again
+   * (`'error'`, the words in `listErrors`): an empty list that only failed to arrive never reads as a clear day.
+   */
+  refreshTasks() {
+    if (state.mode !== 'server') return Promise.resolve(state.tasks);
+    listState('tasks', 'loading');
+    return api('/api/tasks').then((b) => { state = { ...state, tasks: b.tasks || [] }; listState('tasks', 'ready'); return state.tasks; })
+      .catch((err) => { listState('tasks', 'error', err.message); return null; });
+  },
   /** Test windows (server mode only). */
   refreshWindows() {
     if (state.mode !== 'server') return Promise.resolve([]);
-    return api('/api/windows').then((b) => { state = { ...state, windows: b.windows || [] }; emit(); return b.windows; }).catch(() => []);
+    listState('windows', 'loading');
+    return api('/api/windows').then((b) => { state = { ...state, windows: b.windows || [] }; listState('windows', 'ready'); return b.windows; })
+      .catch((err) => { listState('windows', 'error', err.message); return null; });
+  },
+  /** A decision that failed to save: send the same value again. */
+  retrySave(slot) {
+    const f = state.saveErrors[slot];
+    if (!f) return false;
+    return engine.act(f.key, f.value, { room: f.room, summary: f.summary });
+  },
+  /** Forget a failed save (the person chose to keep what is saved). */
+  dropSave(slot) {
+    if (!state.saveErrors[slot]) return;
+    const { [slot]: _gone, ...rest } = state.saveErrors;
+    state = { ...state, saveErrors: rest };
+    emit();
   },
   /** Start a 28-day test on a lever in a room. Resolves to { ok, error? }. */
   startWindow(lever, { roomId = state.room, dish } = {}) {
@@ -444,6 +479,19 @@ export function useEngine() {
  * or just for this person with { person: true }),
  * on the server when signed in, else in this browser. set(next, summary) takes a
  * value or an updater, and answers whether the decision was recorded on screen. */
+/**
+ * Whether a saved decision is on its way, or failed: { saving, error, status, retry, dismiss }. The value the person
+ * tried stays in the engine after a failure, so `retry()` sends it again and the page can say which change failed.
+ * A 409 (`status`) means a colleague saved a newer version: reload to see it rather than send this one again.
+ */
+export function useSaveState(key, { group = false, person = false } = {}) {
+  const eng = useEngine();
+  const room = person ? ME : group ? GROUP : eng.room;
+  const slot = `${room}/${key}`;
+  const f = eng.saveErrors?.[slot] || null;
+  return { saving: !!eng.inflight?.[slot], error: f?.error || null, status: f?.status ?? null, retry: () => engine.retrySave(slot), dismiss: () => engine.dropSave(slot) };
+}
+
 export function useSaved(key, initial, { group = false, person = false } = {}) {
   const eng = useEngine();
   const room = person ? ME : group ? GROUP : eng.room;

@@ -19,6 +19,7 @@ import { explain, predict, reactionWord } from '../../../lib/data/page/menu-lab'
 import { DEAL_KINDS, costTrend, dealChecks, dealEconomics, dealPicks, dealResults, keptPerGuest, supplierMoves, visitLadder } from '../../../lib/data/page/menu-deals';
 import { analyze, checkRows } from '../../../lib/data/page/inputs';
 import { jfetch } from './inputs-data';
+import { Held, ListState, feedHold, useHold } from '../states';
 import s from './menu.module.css';
 
 const money = (n, o) => cvMoney(Math.round(n), o);
@@ -443,6 +444,8 @@ function Tester({ v, sel, setSel, onAll }) {
   const id = `price:${item.key}:${price}`;
   const done = eng.tasks?.some((t) => t.roomId === CV_D.id && t.approvalId.startsWith(`price:${item.key}:`) && t.status !== 'cancelled');
   const needsCost = item.costEstimated || (move && move.needsCost && move.item === item.key);
+  // A price is approved on current sales: not while Toast has stopped coming in, the numbers are loading, or the last refresh failed.
+  const hold = useHold(feedHold(['Toast']));
   const unlock = v.waiting.find((m) => m.item === item.key);
   const plates = r ? Math.round(r.lost) : 0;
   const say = changed && r ? explain(v.lab, item, r) : null;
@@ -508,10 +511,11 @@ function Tester({ v, sel, setSel, onAll }) {
             <span className={s.doneMark}><Icon name="CircleCheck" size={18} />Approved. The steps are on Today.</span>
             {v.pick && <Button variant="secondary" iconRight="ArrowRight" onClick={() => setSel({ move: v.pick.id, dish: v.pick.item || sel.dish, price: v.pick.to ?? sel.price })}>Next change</Button>}
           </>
-            : <Button icon="Check" className={s.cta} disabled={!changed || over || !r || r.kept <= 0} onClick={() => cv.approve(id)}>Review this change</Button>}
+            : <Button icon="Check" className={s.cta} disabled={!changed || over || !r || r.kept <= 0 || !!hold} onClick={() => cv.approve(id)}>Review this change</Button>}
           {r && changed && <button type="button" className={s.whyBtn} aria-expanded={why} onClick={() => setWhy(!why)}>Why this price?<Icon name={why ? 'ChevronUp' : 'ChevronDown'} size={16} /></button>}
         </div>
       )}
+      {!needsCost && !done && changed && <Held reason={hold} />}
 
       {why && r && changed && (
         <div className={s.why}>
@@ -638,6 +642,7 @@ function NextStep({ v, onWhy }) {
   const waiting = v.waiting.find((m) => m.needsCost);
   const waitDish = waiting ? CV_MENU.find((m) => m.key === waiting.item) : null;
   const approved = pick && eng.tasks?.some((t) => t.roomId === CV_D.id && t.approvalId === pick.taskId && t.status !== 'cancelled');
+  const hold = useHold(feedHold(['Toast']));
 
   /* Nothing ready: the step is the plate cost that unlocks one. */
   if ((!pick || !item) && waitDish) {
@@ -672,9 +677,11 @@ function NextStep({ v, onWhy }) {
       </p>
       <div className={s.ctaRow}>
         {approved ? <span className={s.doneMark}><Icon name="CircleCheck" size={18} />Approved. The steps are on Today.</span>
-          : <Button icon="Check" className={s.cta} onClick={() => cv.approve(pick.taskId)}>Review price change</Button>}
+          : <Button icon="Check" className={s.cta} disabled={!!hold} onClick={() => cv.approve(pick.taskId)}>Review price change</Button>}
         <button type="button" className={s.whyBtn} onClick={() => onWhy(pick)}>Why this price?<Icon name="ArrowRight" size={16} /></button>
       </div>
+      {!approved && <Held reason={hold} />}
+      {!approved && <ListState name="tasks" what="which changes are already approved" lines={0} />}
       {waitDish && (
         <div className={s.nextAlso}>
           <button type="button" className={s.textBtn} aria-expanded={fixOpen} onClick={() => setFixOpen(!fixOpen)}>

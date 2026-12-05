@@ -1,5 +1,6 @@
 'use client';
 
+import { Held, SaveState, TaskFailed, useHold, useTaskAdd } from '../states';
 import React from 'react';
 
 import { Button, Icon } from '../../kit';
@@ -117,8 +118,11 @@ function HourMeter({ p }) {
 function TrialCard({ p, trials, setTrials, preview = false }) {
   const cv = useCv();
   const eng = useEngine();
-  const [busy, setBusy] = React.useState(false);
+  const adding = useTaskAdd();
+  const busy = adding.busy;
   const task = p.move ? eng.tasks.find((t) => t.roomId === CV_D.id && t.approvalId === p.move.id && t.status !== 'cancelled') : null;
+  // A trial starts only from current ticket times: never from a kitchen screen that stopped sending (#45).
+  const hold = useHold(p.feed?.state === 'stale' ? `The kitchen screen stopped sending ticket times on ${p.feed.last}. Start a trial once it’s sending again, so it’s measured against today’s line.` : null);
 
   if (p.active) {
     const r = p.active.result;
@@ -151,11 +155,10 @@ function TrialCard({ p, trials, setTrials, preview = false }) {
   }
 
   const start = async () => {
-    setBusy(true);
+    if (hold) return;
     const m = p.move;
-    // The server can refuse (the engine then shows why): only a task that was made starts a trial.
-    const made = await engine.createTask(m.id, { title: m.title, system: m.task.system, diff: m.task.diff });
-    setBusy(false);
+    // The server can refuse (the page then shows why, with Try again): only a task that was made starts a trial.
+    const made = await adding.add(m.id, { title: m.title, system: m.task.system, diff: m.task.diff });
     if (!made) return;
     setTrials((list) => [...list.filter((x) => x.id !== m.id), { id: m.id, title: m.title, station: m.station, days: m.days, from: m.from, to: m.to, start: todayIso(), status: 'running', at: new Date().toISOString() }], `Line Trial started: ${m.title}`);
     cv.toast('Trial started. The chef’s steps are on Today, and we measure the next weekend against the ones before.');
@@ -166,11 +169,12 @@ function TrialCard({ p, trials, setTrials, preview = false }) {
       <h3 className={s.trialTitle}>{p.move.title}</h3>
       <p className={s.body}>{p.move.how}</p>
       <div className={s.aims}><Icon name="Target" size={16} /><span>{p.move.aims}</span></div>
-      {p.feed?.state === 'stale' && <p className={s.small}>The kitchen screen stopped sending times on {p.feed.last}. The trial is measured once it’s sending again.</p>}
+      {!preview && <Held reason={hold} />}
       <div className={s.row}>
-        {preview ? <Button variant="secondary" icon="Lock" disabled>Try it this weekend</Button> : <Button icon="Play" onClick={start} disabled={busy}>Try it this weekend</Button>}
+        {preview ? <Button variant="secondary" icon="Lock" disabled>Try it this weekend</Button> : <Button icon="Play" onClick={start} disabled={busy || !!hold}>{busy ? 'Starting…' : 'Try it this weekend'}</Button>}
         <span className={s.small}>Measured on {plural(TRIAL_NIGHTS, 'matching night')}. No dollar claimed.</span>
       </div>
+      <TaskFailed t={adding} what="the trial’s steps to Today" onRetry={start} />
     </section>
   );
 }
@@ -382,6 +386,7 @@ function KitchenView({ p, trials, setTrials, preview = false, onClose }) {
 
       <div className={s.hero}>
         <TrialCard p={p} trials={trials} setTrials={setTrials} preview={preview} />
+        {!preview && <SaveState k="kitchen.trials" what="the Line Trial" />}
         <section className={`${s.card} ${s.picture}`}>
           <div className={s.picHead}>
             <div className={s.seg} role="group" aria-label="Show">

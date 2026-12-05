@@ -16,7 +16,7 @@ import { changeAction, writeAction } from '../action-lock';
 import { loadActions, seenSaved } from '../actions';
 import { loadDataset } from '../dataset';
 import { notify } from '../notify';
-import { InputError } from '../org';
+import { ConflictError, InputError } from '../org';
 import { listWindows } from '../proof';
 import { listTasks } from '../tasks';
 import { meetingReader, OWNER_SAYS, type MeetingReader } from './meeting';
@@ -127,7 +127,7 @@ export async function weekSummary(db: Db, v: V, roomId: unknown, now = new Date(
  * commit or a move made in the same moment by someone else is in the plan this one builds on. The week itself
  * (roomContext) is worked out before the lock is taken: it reads no part of the plan.
  */
-export async function commitWeekPlan(outer: Db, v: V & { userId: string }, body: { roomId?: unknown; week?: unknown; items?: unknown }, now = new Date()) {
+export async function commitWeekPlan(outer: Db, v: V & { userId: string }, body: { roomId?: unknown; week?: unknown; items?: unknown; basedOn?: unknown }, now = new Date()) {
   const { view, tasks, d } = await roomContext(outer, v, body.roomId, now);
   let sent: ReturnType<typeof buildCommit>;
   try { sent = buildCommit(view, body); } catch (err) { throw new InputError((err as Error).message); }
@@ -135,6 +135,9 @@ export async function commitWeekPlan(outer: Db, v: V & { userId: string }, body:
     let items = sent;
     const prev = (await loadWeekPlan(db, v.orgId, body.roomId as string)).plan;
     const same = prev && prev.week === view.period!.start ? prev : null;
+    // The revision the person was looking at (0: none yet). Someone committed a newer one since: this commit was
+    // built on a plan that no longer stands, so it is refused rather than written over theirs (page audit #5).
+    if (body.basedOn !== undefined && (same?.revision ?? 0) !== body.basedOn) throw new ConflictError('Someone committed a newer plan for this week after you opened it. Nothing was saved. Reload to see their plan, then commit again.');
     // A commit replaces the plan. The items held back from the person committing are not theirs to replace: they stay, first.
     const r = await reader(db, v, body.roomId as string, same, d);
     const kept = r && same ? same.items.filter((i) => heldItem(i, r)) : [];
