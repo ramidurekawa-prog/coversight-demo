@@ -14,8 +14,14 @@ milliseconds, job names, room ids and yes/no values: never an error message,
 an email address, a subject, an amount, a Stripe id, what a job found, or a
 key. The `alerts` list holds the ids below.
 
-It is **not shown on any screen yet**. Showing it on System is owed (release
-record, B9.7); until then it is read by calling the route while signed in.
+It is shown at the top of System (Settings, Autonomy) to an owner or admin:
+one status line, each alert that is on with its safe action in one line, and
+the job queue by plain name (`lib/ops/health.js` holds the words;
+`tests/system-health.test.jsx` keeps them level with this runbook). A Run now
+is drawn there only under an alert whose Safe paragraph below gives it, never
+for `billing`, `cleanup` or `train`, and never while `invoices.provider` is
+true and `invoices.pending.count` is above zero. The older jobs list on System
+(demo tools on) still offers Run now for every job but `cleanup`.
 
 Where the detail behind a count lives, for the same owner or admin:
 
@@ -354,7 +360,9 @@ in the request and answers with the result; it is never tried again.
 - **Order.** Training is taken only after every group's Mise run queued with
   it has ended.
 - **Summary.** `queue` in the health summary: `queued`, `retrying`,
-  `running`, `oldestQueuedAgeMs`, `dead`, `oldestDeadAgeMs`, `deadJobs`. It is
+  `running`, `oldestQueuedAgeMs`, `dead`, `oldestDeadAgeMs`, `deadJobs`, and
+  `open` (each job still on the queue by name: `running`, `retrying` or
+  `waiting`, how many and since when). It is
   null, with `held.queue` saying why, on a database that has no `job_queue`
   table yet; there the routes run every job the old way.
 - **Kept.** Rows that ended are deleted by `cleanup` after 30 days.

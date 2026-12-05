@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { PlatformHealth } from '../live';
+import { PlatformHealth, SystemHealth } from '../live';
 import { Crew } from '../crew';
 import { useEngine, useSaved } from '../../engine';
 import { useCv, CV_D, CV_NOW, CV_ROOM, Pill, Callout, PageHead } from '../core';
@@ -32,6 +32,7 @@ function CvSystem() {
     <div className="cv-page wide">
       <PageHead over="System" q="How much Coversight may do on its own"
         sub="Autonomy is granted per lever and per room, never globally. Each level is earned by the lever consultant's own record (see Consultants), and any guardrail breach drops that lever back to recommending." />
+      <SystemHealth />
       {cv.tools && <PlatformHealth />}
       {cv.tools && <button type="button" className="cv-link cv-small" style={{ alignSelf: 'flex-start' }} onClick={() => cv.go('levers')}>Lever pilots (demo tools)</button>}
       <Callout icon="Info">Autonomy is saved per room, but in practice every lever is at most <b>Recommends</b> today: Coversight can&apos;t write to Toast or 7shifts yet, so an approval becomes a guided task (Today) rather than a change made for you.</Callout>

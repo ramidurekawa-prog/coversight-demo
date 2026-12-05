@@ -5608,6 +5608,10 @@
           {
             "permission": "group.manage",
             "file": "components/screens/crew.jsx"
+          },
+          {
+            "permission": "group.manage",
+            "file": "components/screens/live.jsx"
           }
         ]
       },
@@ -5662,6 +5666,13 @@
           "via": [
             "components/screens/crew.jsx",
             "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/system/health",
+          "method": "GET",
+          "via": [
+            "components/screens/live.jsx"
           ]
         },
         {
@@ -5747,6 +5758,7 @@
           "server/job-queue.ts",
           "server/jobs.ts",
           "server/notify.ts",
+          "server/ops-health.ts",
           "server/org.ts",
           "server/page/inputs.ts",
           "server/proof.ts",
@@ -6092,10 +6104,6 @@
     },
     {
       "route": "/api/storage/download",
-      "method": "GET"
-    },
-    {
-      "route": "/api/system/health",
       "method": "GET"
     }
   ],
