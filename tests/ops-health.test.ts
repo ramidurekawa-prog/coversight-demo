@@ -359,7 +359,10 @@ describe('the runbook', () => {
   it('says, wherever Run now is the safe action, when it also sends invoices to Stripe and so needs the go-ahead', async () => {
     // What the runbook must warn about is what the code does: a Run now ends with the group's due Stripe deliveries.
     const run = readFileSync('server/jobs.ts', 'utf8');
-    expect(run).toMatch(/await deliverInvoices\(db, \{[^\n]*orgId[^\n]*\n\s*return results;/);
+    // Changed on purpose with the job queue (B9.2): what rides on the end of a run moved into afterRun, which
+    // runJob calls with the group that asked; the deliveries are sent from there.
+    expect(run).toMatch(/export async function afterRun\([\s\S]*?await deliverInvoices\(db, \{[^\n]*orgId[^\n]*\n\}/);
+    expect(run).toMatch(/await afterRun\(db, \[job\], \{[^\n]*orgId[^\n]*\n\s*return results;/);
     expect(readFileSync('app/api/jobs/route.ts', 'utf8')).toContain('runJob(db, job as JobName, { orgId: v.orgId');
     const text = readFileSync('docs/release/RUNBOOK.md', 'utf8');
     const sections = [...text.matchAll(/^### `([a-z.]+)`\n([\s\S]*?)(?=^##+ |(?![\s\S]))/gm)].map((m) => ({ id: m[1]!, body: m[2]! }));

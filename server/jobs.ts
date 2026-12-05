@@ -112,54 +112,86 @@ async function record(db: Db, job: JobName, orgId: string | null, trigger: strin
   }
 }
 
-/** Run a job for one org (owner's "Run now") or every org (the schedule). */
-export async function runJob(db: Db, job: JobName, { orgId, trigger = 'schedule', now = new Date(), fetchImpl }: { orgId?: string; trigger?: string; now?: Date; fetchImpl?: typeof fetch } = {}) {
-  if (job === 'cleanup') return [await record(db, job, null, trigger, () => runCleanup(db, now))];
-  // Training is one pass over the whole pool (like cleanup), from the schedule only: no group can start it,
-  // read its counts or rewrite every pooling group's model copy on demand (a sample visitor owns their copy).
-  if (job === 'train') {
-    if (orgId) return [{ orgId, ok: false, detail: { refused: TRAIN_REFUSED } }];
-    return [await record(db, job, null, trigger, () => trainWithin(db, now))];
-  }
-  if (job === 'live') {
-    const ids = orgId ? [orgId] : [...new Set([...(await db.select({ id: toastConnections.orgId }).from(toastConnections)).map((o) => o.id), ...(await db.select({ id: staffConnections.orgId }).from(staffConnections)).map((o) => o.id)])];
-    const out = [];
-    for (const id of ids) out.push(await record(db, job, id, trigger, () => runLive(db, id, { now, ...(fetchImpl ? { fetchImpl } : {}) })));
-    return out;
-  }
-  if (job === 'schedules' || job === 'recompute') {
-    const ids = orgId ? [orgId] : job === 'schedules'
-      ? (await db.select({ id: staffConnections.orgId }).from(staffConnections)).map((o) => o.id)
-      : (await db.select({ id: orgs.id }).from(orgs).where(eq(orgs.sample, false))).map((o) => o.id);
-    const out = [];
-    for (const id of ids) out.push(await record(db, job, id, trigger, () => (job === 'schedules' ? pullSchedules(db, id, { now, ...(fetchImpl ? { fetchImpl } : {}) }) : runRecompute(db, id))));
-    return out;
-  }
-  if (job === 'meeting') {
-    const real = orgId ? [orgId] : (await db.select({ id: orgs.id }).from(orgs).where(eq(orgs.sample, false))).map((o) => o.id);
-    const out = [];
-    for (const id of real) out.push(await record(db, job, id, trigger, () => runMeetingReminders(db, id, now)));
-    await deliverOutbox(db, { now }).catch(() => null);
-    return out;
-  }
+type RunOpts = { trigger?: string; now?: Date; fetchImpl?: typeof fetch };
+export type UnitResult = { orgId: string | null; ok: boolean; detail: unknown };
+
+/**
+ * The groups a job runs for: the one that asked ("Run now"), or every group the schedule runs it for.
+ * `null` stands for one pass over every group at once (cleanup, training).
+ */
+export async function jobTargets(db: Db, job: JobName, orgId?: string): Promise<(string | null)[]> {
+  if (job === 'cleanup' || job === 'train') return [null];
+  if (orgId) return [orgId];
+  if (job === 'live') return [...new Set([...(await db.select({ id: toastConnections.orgId }).from(toastConnections)).map((o) => o.id), ...(await db.select({ id: staffConnections.orgId }).from(staffConnections)).map((o) => o.id)])];
+  if (job === 'schedules') return (await db.select({ id: staffConnections.orgId }).from(staffConnections)).map((o) => o.id);
   // The sync and linked sheets run only for groups that have them, the crew only for real groups
   // (a sample visitor runs it from System); every other job, for every group.
-  const ids = orgId ? [orgId] : job === 'sync' ? (await db.select({ id: toastConnections.orgId }).from(toastConnections)).map((o) => o.id) : job === 'links' ? [...new Set((await db.select({ id: linkedSources.orgId }).from(linkedSources)).map((o) => o.id))] : REAL_ONLY.has(job) ? (await db.select({ id: orgs.id }).from(orgs).where(eq(orgs.sample, false))).map((o) => o.id) : (await db.select({ id: orgs.id }).from(orgs)).map((o) => o.id);
-  const results = [];
-  // Mise's scheduled slot also runs, per group, the industry pass first, and after every group, training once.
-  const nightly = job === 'mise' && !orgId;
-  for (const id of ids) {
-    if (nightly) await record(db, 'industry', id, trigger, () => runIndustry(db, id, { now, ...(fetchImpl ? { fetchImpl } : {}) }));
-    results.push(await record(db, job, id, trigger, () => (job === 'sync' ? syncToast(db, id, { now, ...(fetchImpl ? { fetchImpl } : {}) }) : job === 'links' ? pullLinks(db, id, fetchImpl ? { fetchImpl } : {}) : job === 'agents' ? runAgents(db, id, { trigger, now, ...(fetchImpl ? { fetchImpl } : {}) }) : job === 'detection' ? runDetection(db, id) : job === 'proof' ? runProofLoop(db, id, now) : job === 'billing' ? runBilling(db, id, previousPeriod(now)) : job === 'week' ? runWeekDigest(db, id, now) : job === 'trends' ? runTrendsWatch(db, id) : job === 'portfolio' ? runPortfolio(db, id, now) : job === 'sous' ? runSous(db, id, { now, ...(fetchImpl ? { fetchImpl } : {}) }) : job === 'mise' ? thinkMise(db, id, { now, ...(fetchImpl ? { fetchImpl } : {}) }) : job === 'industry' ? runIndustry(db, id, { now, ...(fetchImpl ? { fetchImpl } : {}) }) : runReverify(db, id))));
-    // New data has landed: Mise re-reads the group straight away instead of waiting for the night.
-    if (AFTER_DATA.has(job)) await thinkMise(db, id, { now, ...(fetchImpl ? { fetchImpl } : {}) }).catch(() => null);
-  }
-  if (nightly) await record(db, 'train', null, trigger, () => trainWithin(db, now));
+  if (job === 'sync') return (await db.select({ id: toastConnections.orgId }).from(toastConnections)).map((o) => o.id);
+  if (job === 'links') return [...new Set((await db.select({ id: linkedSources.orgId }).from(linkedSources)).map((o) => o.id))];
+  if (job === 'recompute' || REAL_ONLY.has(job)) return (await db.select({ id: orgs.id }).from(orgs).where(eq(orgs.sample, false))).map((o) => o.id);
+  return (await db.select({ id: orgs.id }).from(orgs)).map((o) => o.id);
+}
+
+/**
+ * One job for one group (or, with no group, the one pass over every group), recorded in job_runs.
+ * Never throws for a job's own failure. `nightly`: Mise's scheduled slot, which reads the group's
+ * industry data first. The job queue (server/job-queue.ts) and runJob both run a job through here,
+ * so a job does the same work whichever way it was started.
+ */
+export async function runUnit(db: Db, job: JobName, orgId: string | null, { trigger = 'schedule', now = new Date(), fetchImpl, nightly = false }: RunOpts & { nightly?: boolean } = {}): Promise<UnitResult> {
+  const f = fetchImpl ? { fetchImpl } : {};
+  if (job === 'cleanup') return record(db, job, null, trigger, () => runCleanup(db, now));
+  if (job === 'train') return record(db, job, null, trigger, () => trainWithin(db, now));
+  if (!orgId) return { orgId: null, ok: false, detail: { error: 'This job runs for one group at a time.' } };
+  const id = orgId;
+  if (job === 'live') return record(db, job, id, trigger, () => runLive(db, id, { now, ...f }));
+  if (job === 'schedules') return record(db, job, id, trigger, () => pullSchedules(db, id, { now, ...f }));
+  if (job === 'recompute') return record(db, job, id, trigger, () => runRecompute(db, id));
+  if (job === 'meeting') return record(db, job, id, trigger, () => runMeetingReminders(db, id, now));
+  // Mise's scheduled slot also runs, per group, the industry pass first.
+  if (nightly && job === 'mise') await record(db, 'industry', id, trigger, () => runIndustry(db, id, { now, ...f }));
+  const res = await record(db, job, id, trigger, () => (job === 'sync' ? syncToast(db, id, { now, ...f }) : job === 'links' ? pullLinks(db, id, f) : job === 'agents' ? runAgents(db, id, { trigger, now, ...f }) : job === 'detection' ? runDetection(db, id) : job === 'proof' ? runProofLoop(db, id, now) : job === 'billing' ? runBilling(db, id, previousPeriod(now)) : job === 'week' ? runWeekDigest(db, id, now) : job === 'trends' ? runTrendsWatch(db, id) : job === 'portfolio' ? runPortfolio(db, id, now) : job === 'sous' ? runSous(db, id, { now, ...f }) : job === 'mise' ? thinkMise(db, id, { now, ...f }) : job === 'industry' ? runIndustry(db, id, { now, ...f }) : runReverify(db, id)));
+  // New data has landed: Mise re-reads the group straight away instead of waiting for the night.
+  if (AFTER_DATA.has(job)) await thinkMise(db, id, { now, ...f }).catch(() => null);
+  return res;
+}
+
+/** Jobs that are followed by nothing: they touch no outbox event, email or invoice. */
+const NO_FOLLOW_UP = new Set<JobName>(['cleanup', 'train', 'live', 'schedules', 'recompute']);
+
+/**
+ * What rides on the end of a job run (or of a drain of the queue that ran these jobs), once:
+ * outbox events left behind, email that is due and Stripe deliveries that are due. With `orgId`
+ * ("Run now"), that group's events and deliveries only.
+ */
+export async function afterRun(db: Db, jobs: JobName[], { now = new Date(), fetchImpl, orgId }: { now?: Date; fetchImpl?: typeof fetch; orgId?: string } = {}) {
+  const followed = jobs.filter((j) => !NO_FOLLOW_UP.has(j));
+  if (!followed.length) return;
+  // The meeting reminders only send their own email.
+  if (followed.every((j) => j === 'meeting')) { await deliverOutbox(db, { now }).catch(() => null); return; }
   // Outbox events left behind (a save whose server went away before the follow-up ran) are picked up on every job run.
   await drainEvents(db, { now, ...(fetchImpl ? { fetchImpl } : {}), ...(orgId ? { orgId } : {}) }).catch(() => null);
   await deliverOutbox(db, { now }).catch(() => null);
   // Stripe deliveries that are due (retries with backoff) ride on every job run.
   await deliverInvoices(db, { now, ...(fetchImpl ? { fetchImpl } : {}), ...(orgId ? { orgId } : {}) }).catch(() => null);
+}
+
+/**
+ * Run a job here and now, one group after another: for one org or for every org. The schedule and
+ * "Run now" go through the queue (server/job-queue.ts); this is what they fall back to on a database
+ * that has no queue table yet, and what the queue's own runs are made of (runUnit, afterRun).
+ */
+export async function runJob(db: Db, job: JobName, { orgId, trigger = 'schedule', now = new Date(), fetchImpl }: RunOpts & { orgId?: string } = {}) {
+  // Training is one pass over the whole pool (like cleanup), from the schedule only: no group can start it,
+  // read its counts or rewrite every pooling group's model copy on demand (a sample visitor owns their copy).
+  if (job === 'train' && orgId) return [{ orgId, ok: false, detail: { refused: TRAIN_REFUSED } }];
+  const opts = { trigger, now, ...(fetchImpl ? { fetchImpl } : {}) };
+  // Mise's scheduled slot also runs, per group, the industry pass first, and after every group, training once.
+  const nightly = job === 'mise' && !orgId;
+  const results: UnitResult[] = [];
+  for (const id of await jobTargets(db, job, orgId)) results.push(await runUnit(db, job, id, { ...opts, nightly }));
+  if (nightly) await runUnit(db, 'train', null, opts);
+  await afterRun(db, [job], { now, ...(fetchImpl ? { fetchImpl } : {}), ...(orgId ? { orgId } : {}) });
   return results;
 }
 

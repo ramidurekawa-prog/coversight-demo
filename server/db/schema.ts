@@ -383,6 +383,38 @@ export const jobRuns = pgTable(
   (t) => [index('job_runs_org_idx').on(t.orgId, t.startedAt)],
 );
 
+/**
+ * The job queue (server/job-queue.ts). The schedule adds one row per job and
+ * group; a worker takes a row with a lease, and a run that crashed or timed
+ * out is taken again after the lease. `job_runs` stays the log of what each
+ * run found; this table is what is waiting, running, retrying or given up.
+ * `org_id` is null for a job that is one pass over every group (cleanup, training).
+ */
+export const jobQueue = pgTable(
+  'job_queue',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    job: text('job').notNull(),
+    orgId: uuid('org_id').references(() => orgs.id, { onDelete: 'cascade' }),
+    /** The same job for the same group and period is one row. */
+    key: text('key').notNull(),
+    trigger: text('trigger').notNull().default('schedule'),
+    /** queued, running, done, failed (waiting for its next try, or a Run now that failed), dead. */
+    status: text('status').notNull().default('queued'),
+    attempts: integer('attempts').notNull().default(0),
+    maxAttempts: integer('max_attempts').notNull().default(1),
+    leaseOwner: text('lease_owner'),
+    leaseUntil: at('lease_until'),
+    nextAt: at('next_at'),
+    /** Plain words, one of a fixed set of sentences: never a provider's message. */
+    error: text('error'),
+    createdAt: at('created_at').notNull().defaultNow(),
+    startedAt: at('started_at'),
+    finishedAt: at('finished_at'),
+  },
+  (t) => [unique('job_queue_key').on(t.key), index('job_queue_due_idx').on(t.status, t.nextAt), index('job_queue_org_idx').on(t.orgId, t.status)],
+);
+
 /** The nightly detection's latest output per room (levers, findings, the week). */
 export const snapshots = pgTable(
   'snapshots',
@@ -1114,4 +1146,4 @@ export const stdCountLines = pgTable(
   (t) => [index('std_count_lines_org_item_idx').on(t.orgId, t.roomId, t.item)],
 );
 
-export const schema = { twoFactors, passkeys, ssoProviders, orgSecurity, securityEvents, users, sessions, accounts, verifications, orgs, memberships, rooms, roomData, inputs, actions, auditLog, memberRole, windowStatus, testWindows, checkpoints, jobRuns, snapshots, taskStatus, tasks, notifications, notificationReads, outbox, invites, invoices, toastConnections, posDays, linkedSources, agentCycles, agentEvents, agentRuns, agentProposals, meetingSessions, meetingActions, serviceLive, staffConnections, ingestRuns, rawPayloads, stdDays, stdChecks, stdLines, stdPayments, stdShifts, stdInvoiceLines, stdCountLines };
+export const schema = { twoFactors, passkeys, ssoProviders, orgSecurity, securityEvents, users, sessions, accounts, verifications, orgs, memberships, rooms, roomData, inputs, actions, auditLog, memberRole, windowStatus, testWindows, checkpoints, jobRuns, jobQueue, snapshots, taskStatus, tasks, notifications, notificationReads, outbox, invites, invoices, toastConnections, posDays, linkedSources, agentCycles, agentEvents, agentRuns, agentProposals, meetingSessions, meetingActions, serviceLive, staffConnections, ingestRuns, rawPayloads, stdDays, stdChecks, stdLines, stdPayments, stdShifts, stdInvoiceLines, stdCountLines };

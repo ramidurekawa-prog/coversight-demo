@@ -148,6 +148,13 @@
       "when": 1796430451812,
       "tag": "0020_ordinary_blizzard",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796494002397,
+      "tag": "0021_faithful_ghost_rider",
+      "breakpoints": true
     }
   ]
 }
