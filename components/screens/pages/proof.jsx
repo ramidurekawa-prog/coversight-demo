@@ -5,6 +5,7 @@ import { Button, Icon, Tabs } from '../../kit';
 import { useEngine } from '../../engine';
 import { useCv, cvMoney, CV_LOCS, CV_PROOF, Claim, Outcome, Callout, PageHead, SampleNote } from '../core';
 import { ShadowSaved, Switchback } from '../brain-ui';
+import { AsOf, ListState, useList } from '../states';
 
 /* Coversight — proof surfaces: Proof, Verification packet, Accountant, Savings ledger,
    Comparison, Sources, System. */
@@ -36,6 +37,18 @@ function CvProof() {
   // One restaurant can prove a change on its own days: the alternating-day test, for the room in view (or the only room).
   const roomIds = CV_LOCS.filter((l) => l.id !== "all").map((l) => l.id);
   const oneRoom = scope !== "all" ? scope : roomIds.length === 1 ? roomIds[0] : null;
+  /* A real group's results come from its tests list. Until it arrives, or when it failed, there is no dollar to
+     rely on: the page says so instead of showing $0 or "nothing proven" (#52, #53). */
+  const tests = useList("windows");
+  const unknown = own && (tests.loading || (tests.failed && !(eng.windows || []).length));
+  if (unknown) {
+    return (
+      <div className="cv-page wide">
+        <PageHead over="Proof" q={tests.loading ? "Loading your results…" : "Your results didn’t load"} />
+        <ListState name="windows" what="your tests and results" lines={4} />
+      </div>
+    );
+  }
   return (
     <div className="cv-page wide">
       <PageHead over="Proof" q={rows.length ? `${cvMoney(bookable)} a week proven.${count(["testing"]) ? ` ${count(["testing"])} more in test.` : ""}` : "Nothing proven yet. Your first test starts the count."}
@@ -44,6 +57,8 @@ function CvProof() {
           <Tabs value={scope} onChange={setScope} tabs={roomTabs()} />
       {!own && <SampleNote what="The verification history" why="Banked dollars come from tests that ran for weeks on the sample group. A real restaurant starts at $0 banked, and its first result lands after its first test window closes." />}
         </>} />
+      {/* A later refresh of the results that failed: what's shown is from the last good load, and says so (#54). */}
+      {own && tests.failed && <ListState name="windows" what="the latest results" />}
       {own && rows.length === 0 && <Callout icon="Timer">No tests yet. Start one from Today or Test windows; its result lands here when it closes at day 28.</Callout>}
       {/* Before anything is verified, a new group sees what its own past days say. Simulated, never counted above. */}
       {own && !rows.some((r) => r.outcome === "verified") && <ShadowSaved />}
@@ -57,6 +72,7 @@ function CvProof() {
           <span className="cv-small cv-muted">Bookable now</span>
           <span className="cv-fig md cv-up">{cvMoney(bookable)}<span className="cv-small cv-faint" style={{ fontFamily: "var(--font-sans)", fontWeight: 400 }}>/wk</span></span>
           <Claim k="book" />
+          {own && <AsOf at={tests.at} label="Results as of" />}
         </div>
         <Button icon="FileOutput" onClick={() => cv.go("accountant")}>Package for your accountant</Button>
       </div>

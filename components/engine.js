@@ -43,7 +43,7 @@ const without = (o, k) => { if (!o || !(k in o)) return o || {}; const { [k]: _g
 function listState(name, st, error) {
   // A list already on screen being fetched again is 'refreshing': it keeps showing, it does not flash back to loading.
   if (st === 'loading' && (state.lists[name] === 'ready' || state.lists[name] === 'refreshing')) st = 'refreshing';
-  state = { ...state, lists: { ...state.lists, [name]: st }, listErrors: st === 'error' ? { ...state.listErrors, [name]: error || 'No connection' } : without(state.listErrors, name) };
+  state = { ...state, lists: { ...state.lists, [name]: st }, listErrors: st === 'error' ? { ...state.listErrors, [name]: error || 'No connection' } : without(state.listErrors, name), ...(st === 'ready' ? { listAt: { ...(state.listAt || {}), [name]: Date.now() } } : {}) };
   emit();
 }
 function persist() {

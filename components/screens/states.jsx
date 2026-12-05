@@ -253,7 +253,7 @@ const LIST_RETRY = { tasks: () => engine.refreshTasks(), windows: () => engine.r
 export function useList(name) {
   const eng = useEngine();
   const st = eng.mode === 'server' ? eng.lists?.[name] || 'idle' : eng.mode === 'pending' ? 'loading' : 'ready';
-  return { loading: st === 'loading' || st === 'idle', refreshing: st === 'refreshing', failed: st === 'error', ready: st === 'ready' || st === 'refreshing', error: eng.listErrors?.[name] || null, retry: LIST_RETRY[name] };
+  return { loading: st === 'loading' || st === 'idle', refreshing: st === 'refreshing', failed: st === 'error', ready: st === 'ready' || st === 'refreshing', error: eng.listErrors?.[name] || null, at: eng.listAt?.[name] ?? null, retry: LIST_RETRY[name] };
 }
 
 /** Loading or failed for one of the engine's lists, drawn the same way everywhere. Null when the list is in. */
