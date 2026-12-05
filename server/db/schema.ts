@@ -4,7 +4,7 @@
 //     itself, stored per room and per kind in the same shape the model reads
 //     (lib/data/seed.js), so every figure is still computed by lib/data/model.js.
 import { relations, sql } from 'drizzle-orm';
-import { boolean, customType, doublePrecision, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { boolean, check, customType, date, doublePrecision, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
 import { sealedText } from './sealed';
 
@@ -453,6 +453,12 @@ export const tasks = pgTable(
     evidence: jsonb('evidence'),
     /** What the data later showed (clock-ins, observed difference, guardrail result). Null until there is something to show. */
     outcome: jsonb('outcome'),
+    /** Counts every change a person would see (status, owner, due, steps, evidence): a save sent from an older number is refused (server/task-events.ts). A row written before this, or by code that does not count, reads 1. */
+    version: integer('version').notNull().default(1),
+    /** The account that owns the task, when one does. Null: read from the meeting action it came from (server/task-events.ts `ownerDue`). */
+    ownerId: text('owner_id').references(() => users.id, { onDelete: 'set null' }),
+    /** The day it is due, when it has one. Null: read from the meeting action it came from. */
+    dueOn: date('due_on'),
   },
   (t) => [index('tasks_org_status_idx').on(t.orgId, t.status)],
 );
@@ -763,10 +769,48 @@ export const meetingActions = pgTable(
     createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
     closedAt: at('closed_at'),
     ...timestamps,
+    /** Counts every change to the action, as `tasks.version` does. */
+    version: integer('version').notNull().default(1),
+    /** The account behind `owner`, when the typed name is exactly one member of the group who has the room. Null: only the typed name is known. */
+    ownerId: text('owner_id').references(() => users.id, { onDelete: 'set null' }),
+    /** `due` as a date, written with it. Null (a row from before this): read `due`. */
+    dueOn: date('due_on'),
   },
   (t) => [
     index('meeting_actions_org_room_idx').on(t.orgId, t.roomId, t.status),
     uniqueIndex('meeting_actions_one_live').on(t.orgId, t.roomId, t.sourceKey).where(sql`status in ('open', 'deferred')`),
+  ],
+);
+
+/**
+ * The history of a task or a meeting action: one row per thing that changed (created, owner, due, status, steps,
+ * evidence), with who changed it, when, from what and to what, and the row's version after the change. Written in
+ * the transaction that makes the change (server/task-events.ts), never edited. Exactly one of `taskId` and
+ * `meetingActionId` is set. No words of the task are stored here (a title can name a person): only what moved.
+ */
+export const taskEvents = pgTable(
+  'task_events',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id').notNull().references(() => orgs.id, { onDelete: 'cascade' }),
+    roomId: text('room_id').notNull(),
+    taskId: uuid('task_id').references(() => tasks.id, { onDelete: 'cascade' }),
+    meetingActionId: uuid('meeting_action_id').references(() => meetingActions.id, { onDelete: 'cascade' }),
+    version: integer('version').notNull(),
+    event: text('event').notNull(),
+    from: jsonb('from'),
+    to: jsonb('to'),
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    /** 'person', or 'system' for the nightly check, a hand-over and anything else nobody pressed. */
+    actor: text('actor').notNull().default('person'),
+    /** The change came from a browser that sent no version (a tab from before versions): accepted, and marked. */
+    unversioned: boolean('unversioned').notNull().default(false),
+    at: at('at').notNull().defaultNow(),
+  },
+  (t) => [
+    index('task_events_task_idx').on(t.taskId, t.at),
+    index('task_events_action_idx').on(t.meetingActionId, t.at),
+    check('task_events_one_subject', sql`(${t.taskId} is null) <> (${t.meetingActionId} is null)`),
   ],
 );
 
@@ -1146,4 +1190,4 @@ export const stdCountLines = pgTable(
   (t) => [index('std_count_lines_org_item_idx').on(t.orgId, t.roomId, t.item)],
 );
 
-export const schema = { twoFactors, passkeys, ssoProviders, orgSecurity, securityEvents, users, sessions, accounts, verifications, orgs, memberships, rooms, roomData, inputs, actions, auditLog, memberRole, windowStatus, testWindows, checkpoints, jobRuns, jobQueue, snapshots, taskStatus, tasks, notifications, notificationReads, outbox, invites, invoices, toastConnections, posDays, linkedSources, agentCycles, agentEvents, agentRuns, agentProposals, meetingSessions, meetingActions, serviceLive, staffConnections, ingestRuns, rawPayloads, stdDays, stdChecks, stdLines, stdPayments, stdShifts, stdInvoiceLines, stdCountLines };
+export const schema = { twoFactors, passkeys, ssoProviders, orgSecurity, securityEvents, users, sessions, accounts, verifications, orgs, memberships, rooms, roomData, inputs, actions, auditLog, memberRole, windowStatus, testWindows, checkpoints, jobRuns, jobQueue, snapshots, taskStatus, tasks, notifications, notificationReads, outbox, invites, invoices, toastConnections, posDays, linkedSources, agentCycles, agentEvents, agentRuns, agentProposals, meetingSessions, meetingActions, taskEvents, serviceLive, staffConnections, ingestRuns, rawPayloads, stdDays, stdChecks, stdLines, stdPayments, stdShifts, stdInvoiceLines, stdCountLines };

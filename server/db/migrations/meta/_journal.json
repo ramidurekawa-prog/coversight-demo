@@ -155,6 +155,13 @@
       "when": 1796494002397,
       "tag": "0021_faithful_ghost_rider",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796495727143,
+      "tag": "0022_overjoyed_thanos",
+      "breakpoints": true
     }
   ]
 }
