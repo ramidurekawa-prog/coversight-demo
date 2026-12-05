@@ -271,11 +271,22 @@ export function ListState({ name, what, lines = 2 }) {
  * colleague saved a newer version and the person's own change is not sent over it. This is the one place a refused
  * save is said on a page (the stale-save rule, engine.act): when the reply carried their version it is already on
  * screen (`theirs`), so the person checks it and makes the change again; when it did not, they reload to see it.
+ * `room`: the row's own room when it is not the one in view; `onReload`: the page's own read, for a row the page loads.
  */
-export function SaveState({ k, what, group = false, person = false }) {
-  const st = useSaveState(k, { group, person });
+export function SaveState({ k, what, group = false, person = false, room = null, onReload }) {
+  const st = useSaveState(k, { group, person, room });
   if (st.saving) return <span className="cv-wait-inline" role="status" aria-live="polite">Saving…</span>;
   if (!st.error) return null;
+  /* A task or a meeting action someone else changed first (engine.refuse): the server's own sentence. Nothing was
+     merged and it is never sent again: their version is showing, or one tap reads it. */
+  if (st.says) {
+    return (
+      <Failed what={what} save error={st.error} kept={st.theirs ? 'Their version is showing now.' : undefined}>
+        {st.theirs ? <Button size="sm" variant="secondary" onClick={st.dismiss}>OK</Button>
+          : <Button size="sm" variant="secondary" onClick={() => { st.dismiss(); if (onReload) onReload(); else void engine.hydrate(); }}>Reload</Button>}
+      </Failed>
+    );
+  }
   if (st.status === 409 && st.theirs) {
     return (
       <Failed what={what} save error="Someone else changed it while you had it open" kept="Your change wasn’t saved over theirs. Their version is showing now: check it, then make your change again.">

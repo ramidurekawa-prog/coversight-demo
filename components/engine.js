@@ -530,17 +530,25 @@ export const engine = {
     return Promise.resolve(task);
   },
 
-  /** done | reopen | cancel */
+  /**
+   * done | reopen | cancel. On the server the change carries what this screen showed: the status (`was`) and the
+   * version the task was read at. A task someone else changed since is refused (409): nothing is merged and nothing
+   * is sent again; the list is read again so their version shows, and the refusal is kept in the server's own words
+   * for SaveState beside the task (`refuse`).
+   */
   taskAction(id, action) {
     if (state.mode === 'server') {
-      /* `was` is the status on this screen: if someone else moved the task since, the server refuses and the list is reloaded. */
-      const was = state.tasks.find((t) => t.id === id)?.status;
-      return api(`/api/tasks/${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify({ action, ...(was ? { was } : {}) }) })
-        .then((b) => { state = { ...state, tasks: b.tasks }; emit(); return b.task; })
+      const cur = state.tasks.find((t) => t.id === id);
+      const slot = `${cur?.roomId ?? state.room}/task:${id}`;
+      return api(`/api/tasks/${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify({ action, ...(cur?.status ? { was: cur.status } : {}), ...(Number.isInteger(cur?.version) ? { version: cur.version } : {}) }) })
+        .then((b) => { state = { ...state, tasks: b.tasks, saveErrors: without(state.saveErrors, slot) }; emit(); return b.task; })
         .catch((err) => {
           state = { ...state, notice: `Couldn’t update the task: ${err.message}` }; emit();
-          if (err.status === 409) api('/api/tasks').then((b) => { state = { ...state, tasks: b.tasks || [] }; emit(); }).catch(() => { /* the next load brings it */ });
-          return null;
+          if (err.status !== 409) return null;
+          return api('/api/tasks')
+            .then((b) => { state = { ...state, tasks: b.tasks || [] }; engine.refuse(`task:${id}`, cur?.roomId ?? state.room, err, true); })
+            .catch(() => { engine.refuse(`task:${id}`, cur?.roomId ?? state.room, err, false); })
+            .then(() => null);
         });
     }
     /* The browser-only demo makes the same moves the server allows (lib/data/task-state.js), and no others. */
@@ -570,6 +578,15 @@ export const engine = {
     listState('windows', 'loading');
     return api('/api/windows').then((b) => { state = { ...state, windows: b.windows || [] }; listState('windows', 'ready'); return b.windows; })
       .catch((err) => { listState('windows', 'error', err.message); return null; });
+  },
+  /**
+   * A change to a row that is not a saved key (a task, a meeting action) that the server refused because someone else
+   * changed the row first. Kept where a saved decision's refusal is, so the page says it the one way (SaveState), in
+   * the server's own sentence (`says`). `theirs`: their version is already on screen. Never sent again (retrySave).
+   */
+  refuse(key, room, err, theirs) {
+    state = { ...state, saveErrors: { ...state.saveErrors, [`${room}/${key}`]: { key, room, error: err?.message || 'It wasn’t saved.', says: true, status: err?.status ?? 409, theirs: !!theirs, at: Date.now() } } };
+    emit();
   },
   /** A decision that failed to save: send the same value again. */
   retrySave(slot) {
@@ -656,13 +673,15 @@ export function useEngine() {
  * tried stays in the engine after a failure, so `retry()` sends it again and the page can say which change failed.
  * A 409 (`status`) means a colleague saved a newer version: it is never sent again over theirs (retry refuses). With
  * `theirs` the stored value is already on screen with its version (the stale-save rule, act); without it the person reloads.
+ * `says`: the error is the server's own sentence for a refused task or meeting action (engine.refuse). `room`: the room
+ * of a row that is not the room in view's.
  */
-export function useSaveState(key, { group = false, person = false } = {}) {
+export function useSaveState(key, { group = false, person = false, room: named = null } = {}) {
   const eng = useEngine();
-  const room = person ? ME : group ? GROUP : eng.room;
+  const room = named ?? (person ? ME : group ? GROUP : eng.room);
   const slot = `${room}/${key}`;
   const f = eng.saveErrors?.[slot] || null;
-  return { saving: !!eng.inflight?.[slot], error: f?.error || null, status: f?.status ?? null, theirs: !!f?.theirs, retry: () => engine.retrySave(slot), dismiss: () => engine.dropSave(slot) };
+  return { saving: !!eng.inflight?.[slot], error: f?.error || null, status: f?.status ?? null, theirs: !!f?.theirs, says: !!f?.says, retry: () => engine.retrySave(slot), dismiss: () => engine.dropSave(slot) };
 }
 
 export function useSaved(key, initial, { group = false, person = false } = {}) {

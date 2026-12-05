@@ -286,7 +286,8 @@
           "method": "GET",
           "via": [
             "components/screens/pages/inputs-editor.jsx",
-            "components/screens/pages/today.jsx"
+            "components/screens/pages/today.jsx",
+            "components/screens/states.jsx"
           ]
         },
         {
@@ -308,7 +309,8 @@
           "method": "GET",
           "via": [
             "components/screens/pages/inputs-editor.jsx",
-            "components/screens/pages/today.jsx"
+            "components/screens/pages/today.jsx",
+            "components/screens/states.jsx"
           ]
         },
         {

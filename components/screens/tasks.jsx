@@ -8,6 +8,9 @@ import s from './tasks.module.css';
 import { engine, useEngine } from '../engine';
 import { StaffingOutcome, useSticky } from './staffing';
 import { Editor } from './pages/inputs-editor';
+import { ItemHistory } from './history';
+import { SaveState, fetchJson } from './states';
+import { ownerDueWords } from '../../lib/data/page/task-history.js';
 
 /* Approved changes waiting to be made in another system. Each one: the exact
  * steps, Done when it's made, and, for a price, a check against the next Toast
@@ -21,8 +24,12 @@ const STATUS = {
   cancelled: { tone: 'neutral', icon: 'CircleMinus', label: 'Cancelled' },
 };
 
-function TaskRow({ t }) {
+/** A change to this task that the server refused because someone else changed it first (engine.refuse), by its slot. */
+const refusedSlot = (t) => `${t.roomId}/task:${t.id}`;
+
+export function TaskRow({ t }) {
   const cv = useCv();
+  const eng = useEngine();
   const live = t.status === 'open' || t.status === 'mismatch';
   // A staffing change stays open until its clock-ins confirm it: that's where its evidence shows.
   const [open, setOpen] = React.useState(live || (String(t.approvalId || '').startsWith('shift:') && t.status === 'done'));
@@ -40,11 +47,14 @@ function TaskRow({ t }) {
         <Icon name={st.icon} size={15} className={s[st.tone]} />
         <span className={s.text}>
           <span className={s.title}>{t.title}</span>
-          <span className={s.sub}>{t.system} · {st.label}{t.note ? ` · ${t.note}` : ''}</span>
+          {/* Owner and date as the server reads them from the typed fields (server/tasks.ts listTasks); none typed, none drawn. */}
+          <span className={s.sub}>{[t.system, `${st.label}${t.note ? ` · ${t.note}` : ''}`, ...ownerDueWords(t)].join(' · ')}</span>
         </span>
         {live && <span className={s.steps}>{done}/{t.steps.length} steps</span>}
         <Icon name={open ? 'ChevronUp' : 'ChevronDown'} size={15} className={s.chev} />
       </button>
+      {/* Someone else changed it first: the server's sentence, outside the fold so it shows on a closed row too. */}
+      <SaveState k={`task:${t.id}`} room={t.roomId} what="this task" />
       {open && (
         <div id={id} className={s.body}>
           <ol className={s.list}>
@@ -71,18 +81,24 @@ function TaskRow({ t }) {
             {t.status === 'done' && <Button size="sm" variant="secondary" icon="Undo2" onClick={() => act('reopen', 'Reopened.')}>Not done after all</Button>}
             {live && <Button size="sm" variant="ghost" onClick={() => act('cancel', 'Cancelled. Nothing was changed.')}>Cancel</Button>}
           </div>
+          {eng.mode === 'server' && <ItemHistory load={() => fetchJson(`/api/tasks?history=${encodeURIComponent(t.id)}`)} title={t.title} />}
         </div>
       )}
     </li>
   );
 }
 
+/** Is there anything for the panel to draw for this room? Today asks before it gives the panel a place. */
+export const tasksToShow = (eng, roomId) => (eng.tasks || []).some((t) => t.roomId === roomId && (t.status === 'open' || t.status === 'mismatch' || t.status === 'done' || eng.saveErrors?.[refusedSlot(t)]));
+
 export function TasksPanel({ all = false }) {
   const eng = useEngine();
   const mine = (eng.tasks || []).filter((t) => all || t.roomId === CV_D.id);
   const live = mine.filter((t) => t.status === 'open' || t.status === 'mismatch' || t.status === 'done');
   const recent = mine.filter((t) => t.status === 'verified').slice(0, 3);
-  if (!live.length && !recent.length) return null;
+  // A task someone else just moved off this list (cancelled) stays until its refusal is read.
+  const told = mine.filter((t) => eng.saveErrors?.[refusedSlot(t)] && !live.includes(t) && !recent.includes(t));
+  if (!live.length && !recent.length && !told.length) return null;
   const todo = mine.filter((t) => t.status === 'open' || t.status === 'mismatch').length;
   return (
     <section className={s.panel} aria-labelledby="tasks-head">
@@ -92,7 +108,7 @@ export function TasksPanel({ all = false }) {
         <span className={s.note}>Approved here, made by hand in the other system{all ? '' : ` for ${CV_ROOM.short}`}.</span>
       </div>
       <ul className={s.tasks}>
-        {[...live, ...recent].map((t) => <TaskRow key={`${t.id}-${t.status}`} t={t} />)}
+        {[...live, ...told, ...recent].map((t) => <TaskRow key={`${t.id}-${t.status}`} t={t} />)}
       </ul>
       {eng.mode === 'local' && <p className={s.local}><Icon name="Info" size={13} />Saved in this browser only until the server is set up.</p>}
     </section>

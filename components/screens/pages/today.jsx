@@ -9,7 +9,7 @@ import {
 } from '../../../lib/data/page/today';
 import { sampleDecision } from '../../../lib/data/page/service-call';
 import { areaOf, briefing, cardTrust, clockMinutes, results as resultsOf, servicePeriod, tonight } from '../../../lib/data/page/today-brief';
-import { TasksPanel } from '../tasks';
+import { TasksPanel, tasksToShow } from '../tasks';
 import { cvApproval, useCv, CV_D, CV_GROUP, CV_NOW } from '../core';
 import { useDense } from '../dense-ui';
 import { reportTodayView } from './today.badge';
@@ -528,7 +528,7 @@ function CvToday() {
         <HandledPanel h={handled} view={view} d={d} busy={busy} onClose={() => setHandledOpen(false)} meId={meId}
           onAck={(c) => decide('ack', c, { summary: `${c.title}: seen` }, 'Marked seen. Whoever handed it to you has been told.')}
           onUndo={undo} onDone={(c) => decide('done', c, { summary: `${c.title}: done` }, 'Marked done, with your name and the time.')}
-          steps={roomTasks.some((t) => t.status === 'open' || t.status === 'mismatch' || t.status === 'done') ? <TasksPanel /> : null}
+          steps={tasksToShow(eng, CV_D.id) ? <TasksPanel /> : null}
           decided={<Decided cards={cards} view={view} history={history} tz={tz} busy={busy} own={own} onUndo={undo} onReset={reset} />} />
       )}
       {issue && <IssuePanel i={issue} Track={Track} Money={IssueMoney} trackNames={TRACK} onClose={() => setIssue(null)} onGo={issue.page ? (p) => { setIssue(null); cv.go(p); } : undefined} />}
