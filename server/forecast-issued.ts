@@ -7,7 +7,7 @@
 import { and, eq, gte, inArray, lt } from 'drizzle-orm';
 
 import { addDays } from '../lib/data/forecast/calendar.js';
-import { inputsPrint, issuableToday, ISSUED, issuedRecord, issuesOf, scoreIssue } from '../lib/data/forecast/issued.js';
+import { inputsPrint, issuableToday, ISSUED, ISSUED_SAMPLE, ISSUED_SAY, issuedRecord, issuesOf, scoreIssue } from '../lib/data/forecast/issued.js';
 import { withManualDays } from '../lib/data/forecast/series.js';
 import type { Db } from './db/client';
 import { forecastIssues, posDays } from './db/schema';
@@ -38,12 +38,8 @@ export async function issuedReady(db: Db): Promise<boolean> {
   }
 }
 
-export const SAID = {
-  off: 'Issued forecasts are not kept in this database yet.',
-  sample: 'Not kept for the sample group: a live record is a real restaurant’s own forecasts, scored against its own days.',
-  none: 'No forecast has been issued for this room yet. One is kept each night once the room has days of its own.',
-  ready: 'Forecasts as issued each night, scored against the days as they turned out.',
-} as const;
+/** The sentences live with the record's rules (lib/data/forecast/issued.js), so a screen with no server says the same. */
+export const SAID = ISSUED_SAY;
 
 const same = (a: unknown, b: unknown) => (a ?? null) === (b ?? null);
 
@@ -117,7 +113,7 @@ export async function keepForecasts(db: Db, orgId: string, { now = new Date(), f
  */
 export async function issuedFor(db: Db, v: Pick<Viewer, 'orgId' | 'rooms'>, reply: { roomId: string; today: string; sample: boolean; source: string }) {
   const none = { claim: null, floor: ISSUED.floor, horizons: null };
-  if (reply.sample) return { status: 'sample' as const, ...none, say: SAID.sample };
+  if (reply.sample) return { ...ISSUED_SAMPLE };
   if (v.rooms && !v.rooms.includes(reply.roomId)) return { status: 'none' as const, ...none, say: SAID.none };
   if (!(await issuedReady(db))) return { status: 'off' as const, ...none, say: SAID.off };
   const t = forecastIssues;
