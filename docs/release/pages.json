@@ -1780,20 +1780,23 @@
           "route": "/api/notifications",
           "method": "GET",
           "via": [
-            "components/screens/pages/menu.jsx"
+            "components/screens/pages/inputs-data.js",
+            "components/screens/states.jsx"
           ]
         },
         {
           "route": "/api/state",
           "method": "GET",
           "via": [
-            "components/screens/pages/menu.jsx"
+            "components/screens/pages/inputs-data.js",
+            "components/screens/states.jsx"
           ]
         },
         {
           "route": "/api/tasks",
           "method": "GET",
           "via": [
+            "components/screens/pages/inputs-data.js",
             "components/screens/pages/menu.jsx",
             "components/screens/states.jsx"
           ]
@@ -1802,7 +1805,7 @@
           "route": "/api/windows",
           "method": "GET",
           "via": [
-            "components/screens/pages/menu.jsx",
+            "components/screens/pages/inputs-data.js",
             "components/screens/states.jsx"
           ]
         }
@@ -1819,6 +1822,7 @@
           "route": "/api/inputs",
           "method": "POST",
           "via": [
+            "components/screens/pages/inputs-data.js",
             "components/screens/pages/menu.jsx"
           ]
         },
