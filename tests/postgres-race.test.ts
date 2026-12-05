@@ -23,7 +23,7 @@ import { decide } from '../server/agents/service';
 import { countInWindow } from '../server/auth-store';
 import { loadTalkFor, runSous, talkSous } from '../server/ai/sous';
 import { draftInvoice, finalizeInvoice } from '../server/billing';
-import { actions, agentProposals, auditLog, checkpoints, events, inputHeads, inputRequests, inputs, invoices, jobQueue, meetingActions, memberships, notifications, posDays, schema, snapshots, tasks, testWindows, users, verifications } from '../server/db/schema';
+import { actions, agentProposals, auditLog, checkpoints, events, inputHeads, inputRequests, inputs, invoices, jobQueue, meetingActions, memberships, notifications, posDays, schema, snapshots, taskEvents, tasks, testWindows, users, verifications } from '../server/db/schema';
 import { drainJobs, enqueueJob, JOB_LEASE_MS, JOB_MAX_ATTEMPTS, type UnitRun } from '../server/job-queue';
 import { drainEvents, type Handler } from '../server/events';
 import { limitSaves, RATE, RateLimitError } from '../server/http';
@@ -94,6 +94,65 @@ describe.skipIf(!url)('real PostgreSQL, many connections at once', () => {
       const moves = (await db.select().from(auditLog).where(eq(auditLog.orgId, orgId))).filter((a) => (a.detail as { id?: string })?.id === t.id && a.action !== 'task.created');
       expect(moves).toHaveLength(1);
       expect((moves[0]!.detail as { to: string }).to).toBe(row!.status);
+    }
+  }, 60_000);
+
+  // B4.1b (migration 0022): the version. Both moves below are allowed by the table of moves from where the task
+  // stands, so before versions the later one was simply applied over the earlier (last save wins).
+  it('two people change one task from the same version at the same moment: one is saved, the other is refused as stale, and the history has one line', async () => {
+    for (let i = 0; i < 6; i++) {
+      const t = await createTask(db, who(people[0]!), { roomId: 'oakland', approvalId: `race-v-${i}-${randomUUID().slice(0, 8)}`, title: 'Require a reason code', system: 'Toast', diff: [['Void after send', 'Server can void', 'Manager only']] });
+      const done = await updateTask(db, who(people[0]!), t.id, 'done', { version: t.version });
+      expect(done.version).toBe(2);
+      const res = await Promise.allSettled([updateTask(db, who(people[0]!), t.id, 'reopen', { version: 2 }), updateTask(db, who(people[1]!), t.id, 'cancel', { version: 2 })]);
+      expect(res.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+      const lost = res.find((r) => r.status === 'rejected') as PromiseRejectedResult;
+      expect(lost.reason.name).toBe('ConflictError');
+      expect(lost.reason.detail).toMatchObject({ reason: 'stale_version', key: `task:${t.id}`, currentVersion: 3, expectedVersion: 2 });
+      const [row] = await db.select().from(tasks).where(eq(tasks.id, t.id));
+      expect(row!.version).toBe(3);
+      const lines = await db.select().from(taskEvents).where(eq(taskEvents.taskId, t.id));
+      expect(lines.map((e) => e.version).sort()).toEqual([1, 2, 3]);
+      expect(lines.find((e) => e.version === 3)).toMatchObject({ event: 'status', from: 'done', to: row!.status });
+      expect((lost.reason.detail.current.value as { status: string }).status).toBe(row!.status);
+    }
+  }, 60_000);
+
+  it('two people change one meeting action from the same version at the same moment: one is saved, the other is refused as stale', async () => {
+    for (let i = 0; i < 6; i++) {
+      const [a] = await db.insert(meetingActions).values({ orgId, roomId: 'oakland', sourceKey: `race:${randomUUID()}`, title: 'Call the vendor', owner: '', due: '2026-11-13' }).returning();
+      const res = await Promise.allSettled([updateAction(db, who(people[0]!), { id: a!.id, version: 1, patch: { due: '2026-11-20' } }), updateAction(db, who(people[1]!), { id: a!.id, version: 1, patch: { status: 'done' } })]);
+      expect(res.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+      const lost = res.find((r) => r.status === 'rejected') as PromiseRejectedResult;
+      expect(lost.reason.detail).toMatchObject({ reason: 'stale_version', key: `meeting-action:${a!.id}`, currentVersion: 2, expectedVersion: 1 });
+      const [row] = await db.select().from(meetingActions).where(eq(meetingActions.id, a!.id));
+      expect(row!.version).toBe(2);
+      // Exactly one of the two changes is in the row, and the history has that one line.
+      expect([row!.due === '2026-11-20', row!.status === 'done'].filter(Boolean)).toHaveLength(1);
+      expect((await db.select().from(taskEvents).where(eq(taskEvents.meetingActionId, a!.id))).map((e) => e.version)).toEqual([2]);
+    }
+  }, 60_000);
+
+  it('a new owner on a meeting action and Done on its task at the same moment: no deadlock, every change is one version and one line, and the task ends with the owner', async () => {
+    const solo = `solo-${randomUUID()}`;
+    await db.insert(users).values({ id: solo, name: `Solo ${solo.slice(5, 13)}`, email: `${solo}@example.com` });
+    await db.insert(memberships).values({ orgId, userId: solo, role: 'gm', rooms: ['oakland'] });
+    for (let i = 0; i < 6; i++) {
+      const t = await createTask(db, who(people[0]!), { roomId: 'oakland', approvalId: 'agent:vendor', title: 'x', system: 'x', diff: [] });
+      expect([t.version, t.ownerId]).toEqual([1, null]);
+      const [a] = await db.insert(meetingActions).values({ orgId, roomId: 'oakland', sourceKey: 'finding:vendor', findingId: 'vendor', title: 'Call the vendor', owner: '', due: '2026-11-13' }).returning();
+      const res = await Promise.allSettled([updateAction(db, who(people[0]!), { id: a!.id, version: 1, patch: { owner: `Solo ${solo.slice(5, 13)}` } }), updateTask(db, who(people[1]!), t.id, 'done', { version: 1 })]);
+      // The owner change always lands. Done lands when it got the row first; behind the owner change it is stale.
+      expect(res[0]!.status).toBe('fulfilled');
+      const [row] = await db.select().from(tasks).where(eq(tasks.id, t.id));
+      expect(row!.ownerId).toBe(solo);
+      if (res[1]!.status === 'rejected') expect((res[1] as PromiseRejectedResult).reason.detail).toMatchObject({ reason: 'stale_version', currentVersion: 2 });
+      expect([row!.status, row!.version]).toEqual(res[1]!.status === 'fulfilled' ? ['done', 3] : ['open', 2]);
+      const lines = await db.select().from(taskEvents).where(eq(taskEvents.taskId, t.id));
+      expect([...new Set(lines.map((e) => e.version))].sort()).toEqual(Array.from({ length: row!.version }, (_, n) => n + 1));
+      // Clear the way for the next round: one live action per source, one task under way per finding.
+      await db.delete(meetingActions).where(eq(meetingActions.id, a!.id));
+      await db.update(tasks).set({ status: 'cancelled' }).where(eq(tasks.id, t.id));
     }
   }, 60_000);
 
