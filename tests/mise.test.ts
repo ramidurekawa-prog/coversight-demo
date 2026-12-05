@@ -174,6 +174,44 @@ describe('Mise, the restaurant’s brain', () => {
     expect(m.reads.consultants.labour).toBe('The one thing I have verified is four seventy-nine a week.');
   });
 
+  it('a number run together or said in slang is held to the read’s own record too: “fourhundred seventynine”, “half a grand” (review of B9.3d)', async () => {
+    process.env.ANTHROPIC_API_KEY = 'test-key';
+    // The spelled-number rule read whole number words only, so the group's $479 written "fourhundred seventynine" was
+    // no number to it; and an amount in slang ("half a grand") is in no record at all, so nothing could hold it to one.
+    const said = [
+      ['Oakland has fourhundred seventynine a week in verified savings.', 'I have fourhundredseventynine a week verified.'],
+      ['Oakland has four hundred seventynine a week in verified savings.', 'I have Fourhundred and Seventynine a week verified.'],
+      ['Oakland has half a grand a week in verified savings.', 'I have about half a grand a week verified.'],
+      ['Oakland has a couple hundred a week in verified savings.', 'I have a few hundred bucks a week verified.'],
+      ['Oakland has a grand a week in verified savings.', 'I have 5 grand a year verified.'],
+    ];
+    const kept: string[] = [];
+    for (const [level, consultant] of said) {
+      await db.delete(snapshots).where(and(eq(snapshots.orgId, orgId), eq(snapshots.kind, 'mise')));
+      const { f } = fakeClaude({
+        levels: [{ id: 'location', read: level, used: ['know:location', 'know:group'] }],
+        consultants: [{ page: 'menu', read: consultant, used: ['track:menu', 'track:labour'] }],
+      });
+      const m = await loadMise(db, owner(), 'oakland', { fetchImpl: f, now: NOW });
+      if (m.reads.levels.location) kept.push(m.reads.levels.location);
+      if (m.reads.consultants.menu) kept.push(m.reads.consultants.menu);
+    }
+    expect(kept).toEqual([]);
+    // Slang is refused wherever it is said, even of the record that holds the money: no record says "half a grand".
+    await db.delete(snapshots).where(and(eq(snapshots.orgId, orgId), eq(snapshots.kind, 'mise')));
+    const slang = fakeClaude({ levels: [{ id: 'group', read: 'Your group has about half a grand a week in verified savings.', used: ['know:group'] }], consultants: [] });
+    expect((await loadMise(db, owner(), 'oakland', { fetchImpl: slang.f, now: NOW })).reads.levels.group).toBeUndefined();
+    // The pinned positives stand: the same number, in whole words or run together, said of the one whose record holds it.
+    await db.delete(snapshots).where(and(eq(snapshots.orgId, orgId), eq(snapshots.kind, 'mise')));
+    const { f } = fakeClaude({
+      levels: [{ id: 'group', read: 'Your group has fourhundred seventynine a week in verified savings.', used: ['know:group', 'know:location'] }],
+      consultants: [{ page: 'labour', read: 'The one thing I have verified is four seventy-nine a week.', used: ['track', 'track:labour'] }],
+    });
+    const m = await loadMise(db, owner(), 'oakland', { fetchImpl: f, now: NOW });
+    expect(m.reads.levels.group).toBe('Your group has fourhundred seventynine a week in verified savings.');
+    expect(m.reads.consultants.labour).toBe('The one thing I have verified is four seventy-nine a week.');
+  });
+
   it('does not reuse a read kept from before the source-linked check (B8.2)', async () => {
     process.env.ANTHROPIC_API_KEY = 'test-key';
     const first = fakeClaude({ levels: [{ id: 'management', read: 'Marcus runs Oakland day to day.', used: [] }], consultants: [] });
