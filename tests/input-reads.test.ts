@@ -3,13 +3,13 @@
 // history; a scoped reader's rooms are filtered in the database. The first
 // block holds the new input read to the old one (tests/helpers/load-inputs-reference.ts) on every fixture, so
 // no figure can move because of how its inputs were fetched.
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { applyInputs } from '../lib/data/apply.js';
 import { loadDataset } from '../server/dataset';
 import type { Db } from '../server/db/client';
-import { inputHeads, inputs, users } from '../server/db/schema';
+import { auditLog, inputHeads, inputs, users } from '../server/db/schema';
 import { INPUT_LOG_LIMIT, commitInput, createSampleOrg, currentInput, loadBase, loadInputs, resetInputs, undoInput } from '../server/org';
 import { commitChecked, inputHistory, scopedInputs } from '../server/page/inputs';
 import { freshDb } from './helpers/db';
@@ -210,5 +210,18 @@ describe('history', () => {
     expect(fromFile.every((e) => e.source === 'file' && e.verified === true)).toBe(true);
     const stored = await db.select().from(inputs).where(eq(inputs.orgId, orgId));
     for (const e of entries) expect(e.rows).toBe((stored.find((s) => s.id === e.id)!.rows as unknown[]).length);
+  });
+
+  // B3.3d: history finds an entry's "where it came from" line among the lines written since the page's oldest entry.
+  // The entry is timed when it is written (F26); its line took the moment the save's transaction began, so it was
+  // always dated before its own entry, and a save that waited longer for the room's turn than the read allows for
+  // would have been shown with no source. The line is written after the entry and is never dated before it.
+  it('an entry’s provenance line is never dated before the entry it describes', async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < 3; i++) ids.push((await commitChecked(db, owner(), { roomId: 'oakland', kind: 'waste', rows: [waste(i + 1)], provenance: { source: 'file', file: `w${i}.csv` } })).id);
+    const stored = await db.select({ id: inputs.id, createdAt: inputs.createdAt }).from(inputs).where(eq(inputs.orgId, orgId));
+    const lines = (await db.select().from(auditLog).where(and(eq(auditLog.orgId, orgId), eq(auditLog.action, 'inputs.import')))).filter((l) => ids.includes((l.detail as { inputId: string }).inputId));
+    expect(lines).toHaveLength(3);
+    for (const l of lines) expect(l.at.getTime(), 'the line is dated at or after its entry').toBeGreaterThanOrEqual(stored.find((s) => s.id === (l.detail as { inputId: string }).inputId)!.createdAt.getTime());
   });
 });

@@ -25,6 +25,7 @@ import { z } from 'zod';
 
 import { securityEvent } from './auth-store';
 import type { Db } from './db/client';
+import { handOver } from './handover';
 import { memberships, sessions, ssoProviders, users, verifications } from './db/schema';
 import { InputError } from './org';
 import { isFresh, policyFor, type SessionFacts } from './security';
@@ -172,6 +173,8 @@ async function setActive(db: Db, orgId: string, p: Person, active: boolean): Pro
     if (m) await saveMark(db, orgId, p.id, { ...p.mark, role: m.role === 'gm' || m.role === 'admin' ? 'gm' : 'floor' });
     await db.delete(memberships).where(and(eq(memberships.orgId, orgId), eq(memberships.userId, p.id)));
     await db.delete(sessions).where(eq(sessions.userId, p.id));
+    // As for a removal on the Team page: open work that names them reads "no owner", and the group's managers are told.
+    if (m) await handOver(db, { orgId, userId: null }, p.id, null);
     await securityEvent(db, { userId: p.id, orgId, action: 'scim.removed', method: 'scim' });
   }
   return null;

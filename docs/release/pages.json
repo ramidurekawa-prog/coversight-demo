@@ -490,7 +490,9 @@
         "tests/handled.test.js",
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
+        "tests/lever-lanes.test.ts",
         "tests/live.test.ts",
+        "tests/manual-tests.test.ts",
         "tests/own-data-plan.test.ts",
         "tests/own-org.test.ts",
         "tests/own-readers.test.js",
@@ -764,6 +766,8 @@
         "tests/held-back-pages.test.ts",
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
+        "tests/lever-lanes.test.ts",
+        "tests/manual-tests.test.ts",
         "tests/own-data-plan.test.ts",
         "tests/own-org.test.ts",
         "tests/own-readers.test.js",
@@ -782,6 +786,7 @@
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
         "tests/sample-coherence.test.js",
+        "tests/service-decision.test.ts",
         "tests/staffing-feedback.test.ts"
       ],
       "acceptance": null
@@ -912,8 +917,10 @@
       },
       "tests": [
         "tests/consistency.test.js",
+        "tests/handover.test.ts",
         "tests/held-back-pages.test.ts",
         "tests/held-back-sent-back.test.ts",
+        "tests/outcome-task.test.ts",
         "tests/own-org.test.ts",
         "tests/own-partial.test.js",
         "tests/own-readers.test.js",
@@ -1261,6 +1268,8 @@
       "tests": [
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
+        "tests/lever-lanes.test.ts",
+        "tests/manual-tests.test.ts",
         "tests/own-data-plan.test.ts",
         "tests/own-org.test.ts",
         "tests/own-partial.test.js",
@@ -1414,8 +1423,10 @@
         }
       },
       "tests": [
+        "tests/handover.test.ts",
         "tests/held-back-pages.test.ts",
         "tests/held-back-sent-back.test.ts",
+        "tests/outcome-task.test.ts",
         "tests/own-org.test.ts",
         "tests/own-partial.test.js",
         "tests/own-readers.test.js",
@@ -1423,7 +1434,8 @@
         "tests/people-by-role.test.ts",
         "tests/postgres-race.test.ts",
         "tests/role-table.test.ts",
-        "tests/roles.test.ts"
+        "tests/roles.test.ts",
+        "tests/saved-versions.test.ts"
       ],
       "acceptance": null
     },
@@ -1553,6 +1565,8 @@
       "tests": [
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
+        "tests/lever-lanes.test.ts",
+        "tests/manual-tests.test.ts",
         "tests/own-data-plan.test.ts",
         "tests/own-org.test.ts",
         "tests/own-said.test.ts",
@@ -1846,6 +1860,8 @@
         "tests/consult-menu.test.js",
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
+        "tests/lever-lanes.test.ts",
+        "tests/manual-tests.test.ts",
         "tests/own-data-plan.test.ts",
         "tests/own-org.test.ts",
         "tests/own-readers.test.js",
@@ -2246,6 +2262,8 @@
         "tests/consult-throughput.test.js",
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
+        "tests/lever-lanes.test.ts",
+        "tests/manual-tests.test.ts",
         "tests/own-data-plan.test.ts",
         "tests/own-org.test.ts",
         "tests/own-said.test.ts",
@@ -2390,6 +2408,8 @@
         "tests/consistency.test.js",
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
+        "tests/lever-lanes.test.ts",
+        "tests/manual-tests.test.ts",
         "tests/own-data-plan.test.ts",
         "tests/own-levers.test.js",
         "tests/own-org.test.ts",
@@ -2562,6 +2582,8 @@
         "tests/consistency.test.js",
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
+        "tests/lever-lanes.test.ts",
+        "tests/manual-tests.test.ts",
         "tests/own-data-plan.test.ts",
         "tests/own-levers.test.js",
         "tests/own-org.test.ts",
@@ -2808,6 +2830,8 @@
         "tests/consult-kitchen.test.js",
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
+        "tests/lever-lanes.test.ts",
+        "tests/manual-tests.test.ts",
         "tests/own-data-plan.test.ts",
         "tests/own-org.test.ts",
         "tests/own-readers.test.js",
@@ -3066,6 +3090,8 @@
         "tests/consult-channels.test.js",
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
+        "tests/lever-lanes.test.ts",
+        "tests/manual-tests.test.ts",
         "tests/own-data-plan.test.ts",
         "tests/own-org.test.ts",
         "tests/own-readers.test.js",
@@ -3483,6 +3509,8 @@
       "tests": [
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
+        "tests/lever-lanes.test.ts",
+        "tests/manual-tests.test.ts",
         "tests/own-data-plan.test.ts",
         "tests/own-org.test.ts",
         "tests/own-said.test.ts",
@@ -3931,6 +3959,8 @@
       "tests": [
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
+        "tests/lever-lanes.test.ts",
+        "tests/manual-tests.test.ts",
         "tests/own-data-plan.test.ts",
         "tests/own-org.test.ts",
         "tests/own-said.test.ts",
@@ -4086,6 +4116,8 @@
       "tests": [
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
+        "tests/lever-lanes.test.ts",
+        "tests/manual-tests.test.ts",
         "tests/own-data-plan.test.ts",
         "tests/own-org.test.ts",
         "tests/own-said.test.ts",
@@ -4280,6 +4312,8 @@
       "tests": [
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
+        "tests/lever-lanes.test.ts",
+        "tests/manual-tests.test.ts",
         "tests/own-data-plan.test.ts",
         "tests/own-org.test.ts",
         "tests/own-said.test.ts",
@@ -4501,6 +4535,8 @@
       "tests": [
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
+        "tests/lever-lanes.test.ts",
+        "tests/manual-tests.test.ts",
         "tests/own-data-plan.test.ts",
         "tests/own-org.test.ts",
         "tests/own-said.test.ts",
@@ -4602,6 +4638,8 @@
       "tests": [
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
+        "tests/lever-lanes.test.ts",
+        "tests/manual-tests.test.ts",
         "tests/own-data-plan.test.ts",
         "tests/own-org.test.ts",
         "tests/own-said.test.ts",
@@ -4789,6 +4827,8 @@
       "tests": [
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
+        "tests/lever-lanes.test.ts",
+        "tests/manual-tests.test.ts",
         "tests/own-data-plan.test.ts",
         "tests/own-org.test.ts",
         "tests/own-said.test.ts",
@@ -5124,6 +5164,8 @@
         "tests/edited-start.test.js",
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
+        "tests/lever-lanes.test.ts",
+        "tests/manual-tests.test.ts",
         "tests/own-data-plan.test.ts",
         "tests/own-org.test.ts",
         "tests/own-readers.test.js",
@@ -5253,6 +5295,8 @@
       "tests": [
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
+        "tests/lever-lanes.test.ts",
+        "tests/manual-tests.test.ts",
         "tests/own-data-plan.test.ts",
         "tests/own-org.test.ts",
         "tests/own-said.test.ts",
@@ -5364,6 +5408,7 @@
         ],
         "client": [],
         "server": [
+          "server/actions.ts",
           "server/db/client.ts",
           "server/http.ts",
           "server/notify.ts",
@@ -5727,6 +5772,8 @@
       "tests": [
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
+        "tests/lever-lanes.test.ts",
+        "tests/manual-tests.test.ts",
         "tests/own-data-plan.test.ts",
         "tests/own-org.test.ts",
         "tests/own-said.test.ts",

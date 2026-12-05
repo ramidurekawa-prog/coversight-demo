@@ -126,6 +126,18 @@ describe('a failed save says what failed and what still holds', () => {
     const w = words(app.render('plan'));
     expect(w).toMatch(/Reload/);
   });
+
+  // B9.3j: the stale-save rule puts the other person's value on screen with the refusal, so the page says that instead of Reload.
+  it('a change someone else replaced, with their version in the refusal: it is showing, and the page says so', async () => {
+    const app = await loadApp({ role: 'owner', routes: { '/api/actions': () => reply({ error: 'Someone else changed this.', code: 'conflict', reason: 'stale_version', key: 'plan', current: { id: 'v9', value: { hours: 4 } } }, 409) } });
+    app.engine.act('plan', { hours: 9 }, { summary: 'Plan hours' });
+    await settle(400);
+    const w = words(app.render('plan'));
+    expect(w).toMatch(/Couldn’t save the manager hours/);
+    expect(w).toMatch(/Their version is showing now/);
+    expect(w).not.toMatch(/Try again/);
+    expect(app.engine.get().actions[app.engine.get().room]?.plan).toEqual({ hours: 4 });
+  });
 });
 
 describe('numbers that couldn’t refresh hold what rests on them', () => {

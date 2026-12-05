@@ -13,12 +13,14 @@ import {
 import { findingBlocked } from '../../lib/data/findings.js';
 import { deriveRoom } from '../../lib/data/model.js';
 import { groupPeople, wordsAbout } from '../../lib/data/people.js';
-import { lockAction, storedAction, writeAction } from '../action-lock';
+import { lockAction, lockMeetingActions, storedAction, writeAction } from '../action-lock';
 import { loadDataset } from '../dataset';
 import type { Db } from '../db/client';
+import { lostAccess, tellUnowned, UNOWNED_WHY } from '../handover';
 import { actions, auditLog, meetingActions, meetingSessions, rooms, users } from '../db/schema';
 import { notify } from '../notify';
 import { InputError } from '../org';
+import { tasksForOutcomes } from '../outcome-task';
 import { AuthError, can, type Viewer } from '../session';
 
 /** How long an editor holds the meeting without saving before someone else may pick it up. */
@@ -470,22 +472,43 @@ export async function finalizeMeeting(db: Db, v: Who, body: { id?: unknown; vers
     const [claimed] = await tx.update(meetingSessions).set({ status: 'finalized', state, record, endedAt: now, version: s.version + 1, editorId: null, lockedUntil: null, updatedAt: now })
       .where(and(eq(meetingSessions.id, s.id), eq(meetingSessions.version, s.version), eq(meetingSessions.status, 'live'))).returning({ id: meetingSessions.id });
     if (!claimed) throw new ConflictError('This meeting changed somewhere else. Reload to see the latest.');
+    // The room's actions are read and written under their lock (server/action-lock.ts, with the order of locks): after
+    // the meeting is claimed, before any action's row and before the findings key. What is read below is what a
+    // hand-over (server/handover.ts) or a change from the list left, so its history line is added to, not replaced.
+    await lockMeetingActions(tx as unknown as Db, v.orgId, room.id);
+    // Someone who lost this room while the meeting was live is still named in its state (the hand-over cleared what
+    // was stored then, server/handover.ts): an open action is not written with them as its owner. It is written with
+    // no owner and the hand-over's reason, who it was stays in its history, and the managers are told the same way.
+    const lost = await lostAccess(tx as unknown as Db, v.orgId, room.id, s.startedAt);
+    const cleared = new Map<string, { userId: string; name: string; n: number }>();
+    const gone = (owner: unknown, status: unknown) => {
+      const p = status === 'open' && typeof owner === 'string' ? lost.get(owner.trim().toLowerCase()) : undefined;
+      if (p) cleared.set(p.userId, { ...p, n: (cleared.get(p.userId)?.n ?? 0) + 1 });
+      return p ? { at, by: 'Coversight', event: 'owner cleared: no longer has access', detail: (owner as string).trim() } : null;
+    };
     for (const u of upserts) {
       const [cur] = await tx.select().from(meetingActions).where(and(eq(meetingActions.orgId, v.orgId), eq(meetingActions.roomId, room.id), eq(meetingActions.sourceKey, u.sourceKey), inArray(meetingActions.status, ['open', 'deferred'])));
-      const fields = { title: u.title, owner: u.owner, due: u.due, priority: u.priority, doneWhen: u.doneWhen, approval: u.approval, status: u.status, reason: u.reason ?? null, findingId: u.findingId ?? null, meetingId: s.id, updatedAt: now };
-      if (cur) await tx.update(meetingActions).set({ ...fields, history: event(cur.history, { at, by, event: cur.status === u.status ? 'updated in a meeting' : `${u.status === 'deferred' ? 'deferred' : 'reopened'} in a meeting`, detail: u.reason }) }).where(eq(meetingActions.id, cur.id));
-      else await tx.insert(meetingActions).values({ ...fields, orgId: v.orgId, roomId: room.id, sourceKey: u.sourceKey, createdBy: v.userId, history: [{ at, by, event: u.status === 'deferred' ? 'deferred in a meeting' : 'assigned in a meeting', ...(u.reason ? { detail: u.reason } : {}) }] });
+      const left = gone(u.owner, u.status);
+      const fields = { title: u.title, owner: left ? '' : u.owner, due: u.due, priority: u.priority, doneWhen: u.doneWhen, approval: u.approval, status: u.status, reason: left ? UNOWNED_WHY : u.reason ?? null, findingId: u.findingId ?? null, meetingId: s.id, updatedAt: now };
+      const said = (history: History) => (left ? event(history, left) : history);
+      if (cur) await tx.update(meetingActions).set({ ...fields, history: said(event(cur.history, { at, by, event: cur.status === u.status ? 'updated in a meeting' : `${u.status === 'deferred' ? 'deferred' : 'reopened'} in a meeting`, detail: u.reason })) }).where(eq(meetingActions.id, cur.id));
+      else await tx.insert(meetingActions).values({ ...fields, orgId: v.orgId, roomId: room.id, sourceKey: u.sourceKey, createdBy: v.userId, history: said([{ at, by, event: u.status === 'deferred' ? 'deferred in a meeting' : 'assigned in a meeting', ...(u.reason ? { detail: u.reason } : {}) }]) });
     }
     for (const u of updates) {
       const [cur] = await tx.select().from(meetingActions).where(and(eq(meetingActions.id, u.id), eq(meetingActions.orgId, v.orgId), eq(meetingActions.roomId, room.id)));
       if (!cur || cur.status !== 'open') continue;
       const closing = u.status === 'done' || u.status === 'cancelled';
+      const named = u.owner && !standIn(u.owner, cur.owner, plain);
+      // A follow-up handed on to them and left open is the same; one closed in this meeting keeps who did it.
+      const left = named && !closing ? gone(u.owner, 'open') : null;
+      const history = event(cur.history, { at, by, event: closing ? `${u.status} (confirmed in a meeting)` : 'owner or date changed in a meeting' });
       await tx.update(meetingActions).set({
-        ...(u.status ? { status: u.status } : {}), ...(u.owner && !standIn(u.owner, cur.owner, plain) ? { owner: u.owner } : {}), ...(u.due ? { due: u.due } : {}),
+        ...(u.status ? { status: u.status } : {}), ...(left ? { owner: '', reason: UNOWNED_WHY } : named ? { owner: u.owner, ...(cur.reason === UNOWNED_WHY ? { reason: null } : {}) } : {}), ...(u.due ? { due: u.due } : {}),
         ...(closing ? { closedAt: now } : {}), updatedAt: now,
-        history: event(cur.history, { at, by, event: closing ? `${u.status} (confirmed in a meeting)` : 'owner or date changed in a meeting' }),
+        history: left ? event(history, left) : history,
       }).where(eq(meetingActions.id, cur.id));
     }
+    for (const p of cleared.values()) await tellUnowned(tx as unknown as Db, { orgId: v.orgId, userId: v.userId }, p, { [room.id]: { actions: p.n, plan: 0 } }, now);
     if (Object.keys(dismiss).length) {
       // The room's set-aside findings are added to as they stand when this is written: the key's lock first
       // (server/action-lock.ts, held to the end of this transaction), then the stored value, then a row timed now.
@@ -497,6 +520,13 @@ export async function finalizeMeeting(db: Db, v: Who, body: { id?: unknown; vers
     }
     await tx.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'meeting.finalized', detail: { meetingId: s.id, roomId: room.id, actions: upserts.length, updated: updates.length, dismissed: Object.keys(dismiss) } });
   });
+  // One action per outcome (server/outcome-task.ts): a finding accepted as it stands is the finding's task on Today,
+  // the same one This Week's plan points at. After the meeting is saved, so nothing about a task can undo it.
+  const accepted = upserts.flatMap((u) => {
+    const item = agenda.items.find((x) => x.action?.sourceKey === u.sourceKey);
+    return u.status === 'open' && u.findingId && u.sourceKey === `finding:${u.findingId}` && item && state.outcomes[item.id]?.status === 'accepted' ? [{ findingId: u.findingId, title: u.title }] : [];
+  });
+  await tasksForOutcomes(db, v, room.id, accepted, 'meeting');
   const after = await loadMeeting(db, v, room.id, now);
   // For a role that is not given people the reply's record is the one their history now holds (shaped), never the stored one.
   const mine = can(v.role, 'staff.names') ? null : (after.history.find((h) => h.id === s.id) as Record<string, unknown> | undefined);
@@ -507,32 +537,44 @@ export async function finalizeMeeting(db: Db, v: Who, body: { id?: unknown; vers
 const actionPatch = z.object({ status: z.enum(['open', 'done', 'cancelled']).optional(), owner: text(ML.owner).min(1).optional(), due: day.optional(), reason: text(ML.reason).optional() });
 
 /** Done, cancelled, reopened, or a new owner or date, from the follow-through list. */
-export async function updateAction(db: Db, v: Who, body: { id?: unknown; patch?: unknown }, now = new Date()) {
+export async function updateAction(outer: Db, v: Who, body: { id?: unknown; patch?: unknown }, now = new Date()) {
   if (typeof body.id !== 'string' || !/^[0-9a-f-]{36}$/.test(body.id)) throw new InputError('action id is required');
   const patch = parse(actionPatch, body.patch, 'action');
-  const [cur] = await db.select().from(meetingActions).where(and(eq(meetingActions.id, body.id), eq(meetingActions.orgId, v.orgId)));
-  if (!cur) throw new InputError('no such action');
-  await roomFor(db, v, cur.roomId);
-  // An action held back from the reader's role is not theirs to change: it reads as it does on the list, not there.
-  const r = await meetingReader(db, v, cur.roomId, [cur.findingId, cur.sourceKey.startsWith('finding:') ? cur.sourceKey.slice(8) : null]);
-  if (!seenAction(cur, r)) throw new InputError('no such action');
-  if (patch.status === 'open' && cur.status !== 'open') {
-    const [clash] = await db.select({ id: meetingActions.id }).from(meetingActions).where(and(eq(meetingActions.orgId, v.orgId), eq(meetingActions.roomId, cur.roomId), eq(meetingActions.sourceKey, cur.sourceKey), inArray(meetingActions.status, ['open', 'deferred'])));
-    if (clash) throw new ConflictError('There is already a live action for this.');
-  }
-  const by = (await nameOf(db, v.userId)) ?? 'Someone';
-  const closing = patch.status === 'done' || patch.status === 'cancelled';
-  // The owner as this role was given it ("A team member"), sent back with the form, is not a new owner: the named one stands.
-  const owner = standIn(patch.owner, cur.owner, r) ? undefined : patch.owner;
-  const what = patch.status ? (patch.status === 'open' ? 'reopened' : patch.status) : [owner && `owner → ${owner}`, patch.due && `due → ${patch.due}`].filter(Boolean).join(', ');
-  // Only the stand-in was sent: nothing changes, so nothing is written.
-  if (patch.status || owner || patch.due || patch.reason || !patch.owner) {
-    await db.update(meetingActions).set({
-      ...(patch.status ? { status: patch.status, closedAt: closing ? now : null } : {}), ...(owner ? { owner } : {}), ...(patch.due ? { due: patch.due } : {}),
-      updatedAt: now, history: event(cur.history, { at: now.toISOString(), by, event: what || 'updated', ...(patch.reason ? { detail: patch.reason } : {}) }),
-    }).where(eq(meetingActions.id, cur.id));
-    await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'meeting.action', detail: { actionId: cur.id, roomId: cur.roomId, change: what } });
-  }
+  const [found] = await outer.select({ roomId: meetingActions.roomId }).from(meetingActions).where(and(eq(meetingActions.id, body.id), eq(meetingActions.orgId, v.orgId)));
+  if (!found) throw new InputError('no such action');
+  await roomFor(outer, v, found.roomId);
+  // Read, judged and written as one step under the room's meeting-actions lock (server/action-lock.ts): the action
+  // as a meeting or a hand-over left it a moment ago is the one this changes, and its history is added to.
+  const { cur, r } = await outer.transaction(async (t) => {
+    const db = t as unknown as Db;
+    await lockMeetingActions(db, v.orgId, found.roomId);
+    const [cur] = await db.select().from(meetingActions).where(and(eq(meetingActions.id, body.id as string), eq(meetingActions.orgId, v.orgId)));
+    if (!cur) throw new InputError('no such action');
+    // An action held back from the reader's role is not theirs to change: it reads as it does on the list, not there.
+    const r = await meetingReader(db, v, cur.roomId, [cur.findingId, cur.sourceKey.startsWith('finding:') ? cur.sourceKey.slice(8) : null]);
+    if (!seenAction(cur, r)) throw new InputError('no such action');
+    if (patch.status === 'open' && cur.status !== 'open') {
+      const [clash] = await db.select({ id: meetingActions.id }).from(meetingActions).where(and(eq(meetingActions.orgId, v.orgId), eq(meetingActions.roomId, cur.roomId), eq(meetingActions.sourceKey, cur.sourceKey), inArray(meetingActions.status, ['open', 'deferred'])));
+      if (clash) throw new ConflictError('There is already a live action for this.');
+    }
+    const by = (await nameOf(db, v.userId)) ?? 'Someone';
+    const closing = patch.status === 'done' || patch.status === 'cancelled';
+    // The owner as this role was given it ("A team member"), sent back with the form, is not a new owner: the named one stands.
+    const owner = standIn(patch.owner, cur.owner, r) ? undefined : patch.owner;
+    const what = patch.status ? (patch.status === 'open' ? 'reopened' : patch.status) : [owner && `owner → ${owner}`, patch.due && `due → ${patch.due}`].filter(Boolean).join(', ');
+    // Only the stand-in was sent: nothing changes, so nothing is written.
+    if (patch.status || owner || patch.due || patch.reason || !patch.owner) {
+      await db.update(meetingActions).set({
+        ...(patch.status ? { status: patch.status, closedAt: closing ? now : null } : {}), ...(owner ? { owner } : {}), ...(patch.due ? { due: patch.due } : {}),
+        // "Its owner no longer has access" (server/handover.ts) stands until a new owner is named.
+        ...(owner && cur.reason === UNOWNED_WHY ? { reason: null } : {}),
+        updatedAt: now, history: event(cur.history, { at: now.toISOString(), by, event: what || 'updated', ...(patch.reason ? { detail: patch.reason } : {}) }),
+      }).where(eq(meetingActions.id, cur.id));
+      await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'meeting.action', detail: { actionId: cur.id, roomId: cur.roomId, change: what } });
+    }
+    return { cur, r };
+  });
+  const db = outer;
   const rows = await listActions(db, v.orgId, cur.roomId, now);
   return { actions: seenActions(rows, r && (await meetingReader(db, v, cur.roomId, findingIdsOf(null, [], rows)))).acts };
 }

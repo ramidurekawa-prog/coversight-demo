@@ -23,17 +23,23 @@ import { decide } from '../server/agents/service';
 import { countInWindow } from '../server/auth-store';
 import { loadTalkFor, runSous, talkSous } from '../server/ai/sous';
 import { draftInvoice, finalizeInvoice } from '../server/billing';
-import { actions, agentProposals, auditLog, checkpoints, events, inputHeads, inputRequests, inputs, invoices, memberships, notifications, schema, tasks, testWindows, users, verifications } from '../server/db/schema';
+import { actions, agentProposals, auditLog, checkpoints, events, inputHeads, inputRequests, inputs, invoices, meetingActions, memberships, notifications, posDays, schema, snapshots, tasks, testWindows, users, verifications } from '../server/db/schema';
 import { drainEvents, type Handler } from '../server/events';
 import { limitSaves, RATE, RateLimitError } from '../server/http';
 import { commitInput, createSampleOrg } from '../server/org';
 import { commitChecked } from '../server/page/inputs';
-import { finalizeMeeting, loadMeeting, saveMeeting, startMeeting } from '../server/page/meeting';
+import { UNOWNED_WHY } from '../server/handover';
+import { finalizeMeeting, loadMeeting, saveMeeting, startMeeting, updateAction } from '../server/page/meeting';
 import { actOnToday, loadToday } from '../server/page/today';
+import { clearServiceCache, LIVE_TTL_MS, liveService } from '../server/page/service';
 import { commitWeekPlan, loadWeekPlan, updateWeekPlanItem } from '../server/page/week';
 import { runProofLoop, runReverify, startWindow, stopWindow } from '../server/proof';
 import { createTask, updateTask } from '../server/tasks';
 import { createOwnOrg, removeMember, updateMember } from '../server/team';
+import { connectToast } from '../server/toast-conn';
+import { loadLive } from '../server/live';
+import { mapToastDay } from '../lib/data/toast-api.js';
+import { fakeToastApi, GUID, ordersFor, timeFor } from './helpers/fake-toast';
 import { toastFixture } from './helpers/toast-fixture.js';
 
 const url = process.env.PG_TEST_URL;
@@ -325,6 +331,34 @@ describe.skipIf(!url)('real PostgreSQL, many connections at once', () => {
       expect(await count(auditLog, and(eq(auditLog.orgId, orgId), eq(auditLog.action, 'action.ideas')))).toBe(16);
     }, 120_000);
 
+    it('two people save one list whole from the same version at the same moment: exactly one is stored, the other is refused and told to reload (room, group and person keys)', async () => {
+      // Founder, 2026-12-04: the later save is refused; never merged, never last save wins.
+      const owner = (i: number) => ({ orgId, userId: people[i]!, role: 'owner' as const, rooms: null });
+      const cases: { key: string; room: string; body: Record<string, unknown>; who: [number, number]; values: [unknown, unknown] }[] = [
+        { key: 'plan', room: 'oakland', body: { roomId: 'oakland' }, who: [0, 0], values: [{ hours: 1 }, { hours: 2 }] },
+        { key: 'accountant.calendar', room: GROUP, body: {}, who: [0, 0], values: [{ calendar: '445' }, { calendar: '454' }] },
+        // One person, two tabs.
+        { key: 'labour.view', room: `user:${people[0]!}`, body: {}, who: [0, 0], values: ['gm', 'ops'] },
+      ];
+      for (const c of cases) {
+        let version: string | null = null;
+        for (let round = 0; round < 6; round++) {
+          const res = await Promise.allSettled(c.values.map((value, i) => saveAction(db, owner(c.who[i]!), { ...c.body, key: c.key, value, expected: version }, undefined, { browser: true })));
+          const won = res.filter((r) => r.status === 'fulfilled') as PromiseFulfilledResult<{ id: string; value: unknown }>[];
+          const lost = res.filter((r) => r.status === 'rejected') as PromiseRejectedResult[];
+          expect([c.key, round, won.length, lost.length]).toEqual([c.key, round, 1, 1]);
+          // The one refused is told whose value stands: the row the other one wrote.
+          expect(lost[0]!.reason).toMatchObject({ name: 'ConflictError', detail: { reason: 'stale_version', key: c.key, current: { id: won[0]!.value.id, value: won[0]!.value.value } } });
+          const rows = await db.select().from(actions).where(and(eq(actions.orgId, orgId), eq(actions.roomId, c.room), eq(actions.key, c.key))).orderBy(desc(actions.at), desc(actions.id));
+          expect(rows).toHaveLength(round + 1);
+          expect(rows[0]!.id).toBe(won[0]!.value.id);
+          version = won[0]!.value.id;
+        }
+        // One line on the record per stored row; a refused save leaves none.
+        expect(await count(auditLog, and(eq(auditLog.orgId, orgId), eq(auditLog.action, `action.${c.key}`)))).toBe(6);
+      }
+    }, 120_000);
+
     it('six people decide six different Today cards at the same moment, then take them back at once: every decision lands', async () => {
       const when = new Date();
       const all = { orgId, userId: people[0]!, role: 'owner' as const, rooms: null };
@@ -442,6 +476,38 @@ describe.skipIf(!url)('real PostgreSQL, many connections at once', () => {
       }
     }, 240_000);
 
+    it('two people choose two different plans with Sous at the same moment: both taps and both “what works here” lines are kept', async () => {
+      const ids = async (group: string, key: string) => ((((await storedAction(db, group, 'oakland', key))?.value ?? []) as { id: string }[]).map((x) => x.id)).filter((id) => id.startsWith('talk:')).sort();
+      for (let round = 0; round < 3; round++) {
+        const group = round ? (await createSampleOrg(db, { ownerId: people[0]! })).id : orgId;
+        const say = talkIn(group);
+        await toChoices(say, people[0]!);
+        await toChoices(say, people[1]!);
+        const res = await Promise.allSettled([say(people[0]!, { pick: 'ask-back' }), say(people[1]!, { pick: 'hold' })]);
+        expect(res.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
+        // Each choice adds one line to the room's tap log and one to what was acted on: a line added to the list as it
+        // stood when the turn began wrote over the other person's line.
+        expect(await ids(group, 'sous.learn'), `sous.learn, round ${round}`).toEqual(['talk:purchasing:ask-back', 'talk:purchasing:hold']);
+        expect(await ids(group, 'brain.signals'), `brain.signals, round ${round}`).toEqual(['talk:purchasing:ask-back', 'talk:purchasing:hold']);
+      }
+    }, 240_000);
+
+    it('two people tell Sous two lasting things at the same moment: both notes are in the room’s notebook', async () => {
+      for (let round = 0; round < 3; round++) {
+        const group = round ? (await createSampleOrg(db, { ownerId: people[0]! })).id : orgId;
+        // A minute apart on the clock each turn is given, so the two notes are two notes by id as well as by words.
+        const say = (userId: string, text: string, at: Date) => talkSous(db, { orgId: group, userId, role: 'owner' as const, rooms: null }, { roomId: 'oakland', page: 'purchasing', text }, { now: at });
+        const later = new Date(NIGHT.getTime() + 60_000);
+        await say(people[0]!, 'Can you scan for better supplier options?', NIGHT);
+        await say(people[1]!, 'Can you scan for better supplier options?', later);
+        const res = await Promise.allSettled([say(people[0]!, 'yes, until June', NIGHT), say(people[1]!, 'yes, until March', later)]);
+        expect(res.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
+        expect(res.map((r) => (r as PromiseFulfilledResult<{ saved: { note: string } | null }>).value.saved?.note)).toEqual(['We have a price deal with Bay Fish Co.: until June', 'We have a price deal with Bay Fish Co.: until March']);
+        const notes = (((await storedAction(db, group, 'oakland', 'sous.notes'))?.value ?? []) as { text: string }[]).map((n) => n.text).filter((t) => t.startsWith('We have a price deal'));
+        expect(notes.sort(), `round ${round}`).toEqual(['We have a price deal with Bay Fish Co.: until June', 'We have a price deal with Bay Fish Co.: until March']);
+      }
+    }, 240_000);
+
     it('one person talks to Sous about two rooms at the same moment (two tabs): both conversations are kept, in one row', async () => {
       const me = { ...all(), userId: people[2]! };
       const say = (roomId: string, body: Record<string, unknown>) => talkSous(db, me, { roomId, page: 'purchasing', ...body }, { now: NIGHT });
@@ -520,18 +586,338 @@ describe.skipIf(!url)('real PostgreSQL, many connections at once', () => {
       await runSous(db, orgId, { fetchImpl: offline, now: NIGHT });
       const nightly = await callIds(orgId);
       expect(nightly.length).toBeGreaterThan(0);
-      for (let round = 0; round < 3; round++) {
-        const group = (await createSampleOrg(db, { ownerId: people[0]! })).id;
-        const say = talkIn(group);
-        await toChoices(say, people[1]!);
-        const res = await Promise.allSettled([runSous(db, group, { fetchImpl: offline, now: NIGHT }), say(people[1]!, { pick: 'ask-back' })]);
-        expect(res.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
-        expect((await callIds(group)).sort()).toEqual([...nightly, 'talk:purchasing:ask-back'].sort());
+      // Sent together, the two never overlapped on the log: the job reads the whole group before it writes, the choice
+      // is a few short statements, and the job reads the log again before writing, so this passed with the key's lock
+      // taken out. Here they are made to overlap. A row of Oakland's call log is held back at the moment it is written
+      // (a trigger on this scratch database that waits for a gate the test holds; gone again when the test ends), so
+      // the first writer has read the log and is waiting to write when the second arrives. With the key's lock the
+      // second waits its turn and builds on the first; without it both have read the same log, and one call is lost.
+      const GATE = 'race:gate:sous.calls';
+      const waiting = async (n: number) => {
+        for (let i = 0; i < 6000; i++) {
+          const [r] = await sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`;
+          if (r!.n >= n) return;
+          await new Promise((res) => setTimeout(res, 5));
+        }
+        throw new Error(`fewer than ${n} writers reached the call log`);
+      };
+      await sql.unsafe(`
+        create or replace function race_gate_calls() returns trigger language plpgsql as $$
+        begin
+          if new.key = 'sous.calls' and new.room_id = 'oakland' then perform pg_advisory_xact_lock_shared(hashtext('${GATE}')); end if;
+          return new;
+        end $$;
+        drop trigger if exists race_gate_calls on actions;
+        create trigger race_gate_calls before insert on actions for each row execute function race_gate_calls();
+      `);
+      try {
+        for (let round = 0; round < 4; round++) {
+          const group = (await createSampleOrg(db, { ownerId: people[0]! })).id;
+          const say = talkIn(group);
+          await toChoices(say, people[1]!);
+          let letGo!: () => void;
+          let holding!: () => void;
+          const gate = new Promise<void>((r) => { letGo = r; });
+          const held = new Promise<void>((r) => { holding = r; });
+          const holder = sql.begin(async (tx) => { await tx`select pg_advisory_xact_lock(hashtext(${GATE}))`; holding(); await gate; });
+          await held;
+          const start = { job: () => runSous(db, group, { fetchImpl: offline, now: NIGHT }), pick: () => say(people[1]!, { pick: 'ask-back' }) };
+          // Which one reaches the log first alternates: the job builds on the choice, and the choice on the job.
+          const order = round % 2 ? (['pick', 'job'] as const) : (['job', 'pick'] as const);
+          const going: Promise<PromiseSettledResult<unknown>>[] = [];
+          try {
+            for (const [n, k] of order.entries()) {
+              going.push(start[k]().then((value) => ({ status: 'fulfilled' as const, value }), (reason) => ({ status: 'rejected' as const, reason })));
+              // The first is waiting to write its row; the second is waiting for the key's lock (or, with no lock, to write its own).
+              await waiting(n + 1);
+            }
+          } finally {
+            letGo();
+            await holder;
+          }
+          expect((await Promise.all(going)).map((r) => r.status), `round ${round}`).toEqual(['fulfilled', 'fulfilled']);
+          expect((await callIds(group)).sort(), `round ${round}, ${order[0]} first`).toEqual([...nightly, 'talk:purchasing:ask-back'].sort());
+        }
+      } finally {
+        await sql.unsafe('drop trigger if exists race_gate_calls on actions; drop function if exists race_gate_calls();');
       }
     }, 240_000);
   });
 
   // B9.6d: the everyday-save limit is one insert-or-add-one statement, so it must hold with no lock around it.
+  // B4.4b: a person is taken out of the group while the open work that names them is being changed by someone else.
+  describe('open work of a person losing access, changed at the same moment', () => {
+    const AT = new Date('2026-11-10T17:00:00Z');
+    const boss = () => ({ orgId, userId: people[0]!, role: 'owner' as const, rooms: null });
+    let gina: string;
+    const act = (sourceKey: string, due: string, roomId = 'oakland') => ({ orgId, roomId, sourceKey, title: `Do ${sourceKey}`, owner: 'Gina Park', due, status: 'open', createdBy: people[0]! });
+    const row = async (sourceKey: string) => (await db.select().from(meetingActions).where(and(eq(meetingActions.orgId, orgId), eq(meetingActions.sourceKey, sourceKey))))[0]!;
+    const lines = (a: { history: unknown }) => ((a.history as { event: string }[] | null) ?? []).map((h) => h.event);
+    const CLEARED = 'owner cleared: no longer has access';
+    const pause = (ms = 900) => new Promise((r) => setTimeout(r, ms));
+    /** 'fulfilled', or why not (PostgreSQL's code first: 40P01 is a deadlock). */
+    const settled = (r: PromiseSettledResult<unknown>) => (r.status === 'fulfilled' ? r.status : `${r.reason?.cause?.code ?? ''} ${String(r.reason?.message ?? r.reason).slice(0, 80)}`.trim());
+    const isMember = async () => (await count(memberships, and(eq(memberships.orgId, orgId), eq(memberships.userId, gina)))) === 1;
+
+    beforeEach(async () => {
+      gina = `race-gina-${randomUUID()}`;
+      await db.insert(users).values({ id: gina, name: 'Gina Park', email: `${gina}@example.com` });
+      await db.insert(memberships).values({ orgId, userId: gina, role: 'gm', rooms: null });
+    });
+
+    /** A live meeting, saved, that closes these follow-ups (by source) and, when asked, says a finding is not for this room. */
+    async function meeting(close: string[], reject?: string) {
+      const before = await loadMeeting(db, boss(), 'oakland', AT);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const agenda = buildAgenda(deriveRoom(SEED, 'oakland'), { sample: true, now: AT, actions: before.actions }) as any;
+      const live = (await startMeeting(db, boss(), { roomId: 'oakland', agenda, attendees: ['Racer'] }, AT)).live!;
+      let state = live.state;
+      for (const key of close) {
+        const item = agenda.items.find((x: { follow?: string }) => x.follow && before.actions.some((a) => a.id === x.follow && a.sourceKey === key));
+        expect(item, `${key} is on the agenda`).toBeTruthy();
+        state = setOutcome(state, item, { status: 'done' }, AT);
+      }
+      if (reject) state = setOutcome(state, agenda.items.find((x: { id: string }) => x.id === `dec:${reject}`), { status: 'rejected' }, AT);
+      const saved = await saveMeeting(db, boss(), { id: live.id, version: live.version, state }, AT);
+      return { id: live.id, version: saved.version, state };
+    }
+    /** Another connection holds one action's row until let go, so whoever reaches that row waits there. */
+    function holdRow(id: string) {
+      let letGo!: () => void;
+      let ready!: () => void;
+      const gate = new Promise<void>((r) => { letGo = r; });
+      const held = new Promise<void>((r) => { ready = r; });
+      const done = sql.begin(async (t) => { await t`select id from meeting_actions where id = ${id} for update`; ready(); await gate; });
+      return { held, letGo, done };
+    }
+
+    // The meeting closes two of the person's actions in agenda order (by due date); the removal clears them in the
+    // order it read them. Whichever row the meeting reaches second is held, so both are stopped mid-way. With no
+    // shared lock, in one of the two orders each then holds the row the other needs (deadlock, 40P01): the meeting
+    // fails, or the removal's hand-over is the one cancelled and the person stays the owner of open work.
+    it.each([['race:a', 'race:b'], ['race:b', 'race:a']])('a meeting closes two of their actions (%s, then %s) while they are removed: both finish, and their other open work is released', async (first, second) => {
+      await db.insert(meetingActions).values(act('race:b', second === 'race:b' ? '2026-11-02' : '2026-11-01'));
+      await db.insert(meetingActions).values(act('race:a', second === 'race:a' ? '2026-11-02' : '2026-11-01'));
+      await db.insert(meetingActions).values(act('race:other-room', '2026-12-20', 'berkeley'));
+      const m = await meeting([first, second]);
+      const hold = holdRow((await row(second)).id);
+      await hold.held;
+      const out = removeMember(db, boss(), gina);
+      await Promise.race([out.catch(() => {}), pause()]);
+      const fin = finalizeMeeting(db, boss(), { id: m.id, version: m.version, state: m.state }, new Date(AT.getTime() + 14 * 60_000));
+      await Promise.race([fin.catch(() => {}), pause()]);
+      hold.letGo();
+      const res = await Promise.allSettled([out, fin, hold.done]);
+      expect(res.map(settled)).toEqual(['fulfilled', 'fulfilled', 'fulfilled']);
+      expect(await isMember()).toBe(false);
+      expect([(await row('race:a')).status, (await row('race:b')).status]).toEqual(['done', 'done']);
+      // The open action in the other room is not left with someone who can no longer act on it, and the managers are told.
+      expect(await row('race:other-room')).toMatchObject({ status: 'open', owner: '', reason: UNOWNED_WHY });
+      expect(await count(notifications, and(eq(notifications.orgId, orgId), eq(notifications.kind, 'team.unowned'), eq(notifications.roomId, 'berkeley')))).toBe(1);
+    }, 120_000);
+
+    // The meeting has closed the action and is about to finish (it waits for the room's set-aside findings); the
+    // removal reads the person's open work in that moment. A closed action is the record of who did it: not touched.
+    it('a meeting closes their action while they are removed: the closed action keeps its owner and its history', async () => {
+      await db.insert(meetingActions).values([act('race:y', '2026-11-01'), act('race:other-room', '2026-12-20', 'berkeley')]);
+      const m = await meeting(['race:y'], 'ribeye');
+      let letGo!: () => void;
+      let holding!: () => void;
+      const gate = new Promise<void>((r) => { letGo = r; });
+      const held = new Promise<void>((r) => { holding = r; });
+      const save = changeAction(db, orgId, 'oakland', 'findings', async () => { holding(); await gate; });
+      await held;
+      const fin = finalizeMeeting(db, boss(), { id: m.id, version: m.version, state: m.state }, new Date(AT.getTime() + 14 * 60_000));
+      await Promise.race([fin.catch(() => {}), pause()]);
+      const out = removeMember(db, boss(), gina);
+      await Promise.race([out.catch(() => {}), pause()]);
+      letGo();
+      await Promise.all([save, fin, out]);
+      const y = await row('race:y');
+      expect(y).toMatchObject({ status: 'done', owner: 'Gina Park', reason: null });
+      expect(lines(y)).toEqual(['done (confirmed in a meeting)']);
+      expect(await row('race:other-room')).toMatchObject({ status: 'open', owner: '', reason: UNOWNED_WHY });
+    }, 120_000);
+
+    // Marked done from the follow-through list (no meeting) in the moment the removal clears its owner: each writer
+    // builds on what the other left, so who the owner was stays in the action's history.
+    it('their action is marked done from the list while they are removed: neither history line is lost', async () => {
+      await db.insert(meetingActions).values(act('race:y', '2026-11-01'));
+      const y0 = await row('race:y');
+      const hold = holdRow(y0.id);
+      await hold.held;
+      const out = removeMember(db, boss(), gina);
+      await Promise.race([out.catch(() => {}), pause()]);
+      const upd = updateAction(db, boss(), { id: y0.id, patch: { status: 'done' } }, AT);
+      await Promise.race([upd.catch(() => {}), pause()]);
+      hold.letGo();
+      await Promise.all([out, upd, hold.done]);
+      const y = await row('race:y');
+      expect(y.status).toBe('done');
+      // Cleared while it was still open, then closed: the line that says who the owner was is still there.
+      expect(lines(y)).toEqual(y.owner === '' ? [CLEARED, 'done'] : ['done']);
+    }, 120_000);
+
+    // B3.3d: a meeting that is finalized reads who lost the room "since the meeting started" from the record's lines
+    // by their time. A line took its time from now(), the moment its transaction began, so a change that began before
+    // the meeting started and was made after it (it waited its turn behind another change to the group's members) was
+    // dated before the meeting, and the person it took out stayed the owner of an open action. The same when it waits
+    // later, in its hand-over, for the room's meeting actions: so the line is the last thing the change writes.
+    // `change`: the two ways a person on the Team page takes the room away. `lock`: what it waits for.
+    const removed = (id: string) => removeMember(db, boss(), id);
+    const oneRoomLeft = (id: string) => updateMember(db, boss(), id, { role: 'gm', rooms: ['berkeley'] });
+    it.each([
+      ['removed from the group', 'another change to the members', removed, () => `members:${orgId}`],
+      ['left with another room only', 'another change to the members', oneRoomLeft, () => `members:${orgId}`],
+      ['removed from the group', 'the room’s meeting actions', removed, () => `meeting-actions:${orgId}:oakland`],
+      ['left with another room only', 'the room’s meeting actions', oneRoomLeft, () => `meeting-actions:${orgId}:oakland`],
+    ])('%s by a change that waited for %s while the meeting started: the meeting still writes their action with no owner', async (_how, _what, change, lock) => {
+      // Someone else holds what the change needs (the members' lock, or the room's meeting actions) until let go.
+      let letGo!: () => void;
+      let holding!: () => void;
+      const gate = new Promise<void>((r) => { letGo = r; });
+      const held = new Promise<void>((r) => { holding = r; });
+      const other = sql.begin(async (t) => { await t`select pg_advisory_xact_lock(hashtext(${lock()}))`; holding(); await gate; });
+      await held;
+      const out = change(gina);
+      await Promise.race([out.catch(() => {}), pause()]);
+      expect(await isMember()).toBe(true);
+      // The meeting starts now, on the clock: after the change began, before it is made.
+      const start = new Date();
+      const before = await loadMeeting(db, boss(), 'oakland', start);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const agenda = buildAgenda(deriveRoom(SEED, 'oakland'), { sample: true, now: start, actions: before.actions }) as any;
+      const live = (await startMeeting(db, boss(), { roomId: 'oakland', agenda, attendees: ['Racer'] }, start)).live!;
+      const item = agenda.items.find((x: { id: string }) => x.id === 'dec:vendor');
+      const state = setOutcome(live.state, item, { status: 'accepted', action: { title: item.title, owner: 'Gina Park', due: '2099-01-01', priority: 'normal', doneWhen: 'Confirmed in writing', approval: 'None' } }, start);
+      const saved = await saveMeeting(db, boss(), { id: live.id, version: live.version, state }, start);
+      await pause(50);
+      letGo();
+      await Promise.all([out, other]);
+      await finalizeMeeting(db, boss(), { id: live.id, version: saved.version, state }, new Date());
+      const [vendor] = await db.select().from(meetingActions).where(and(eq(meetingActions.orgId, orgId), eq(meetingActions.meetingId, live.id), eq(meetingActions.sourceKey, 'finding:vendor')));
+      expect([vendor!.status, vendor!.owner, vendor!.reason]).toEqual(['open', '', UNOWNED_WHY]);
+      expect(lines(vendor!).at(-1)).toBe(CLEARED);
+    }, 120_000);
+
+    // This week's plan is one saved value, already read and written under its key's lock by both sides.
+    it('their plan item is marked done, and another moved, while they are removed: every change is kept and a done item is not touched after', async () => {
+      const now = new Date('2026-10-27T12:00:00Z');
+      const week = '2026-10-19';
+      for (let i = 0; i < 4; i++) {
+        if (!(await isMember())) await db.insert(memberships).values({ orgId, userId: gina, role: 'gm', rooms: null });
+        await db.insert(meetingActions).values(act(`race:plan-${i}`, '2026-11-01'));
+        await commitWeekPlan(db, boss(), { roomId: 'oakland', week, items: [{ id: 'ribeye', owner: 'Maria', due: '2026-10-30' }, { id: 'vendor', owner: 'Gina Park', due: '2026-11-02' }] }, now);
+        const res = await Promise.allSettled([
+          removeMember(db, boss(), gina),
+          updateWeekPlanItem(db, boss(), { roomId: 'oakland', week, id: 'vendor', status: 'done' }, now),
+          updateWeekPlanItem(db, { ...boss(), userId: people[1]! }, { roomId: 'oakland', week, id: 'ribeye', status: 'doing' }, now),
+        ]);
+        expect(res.map(settled)).toEqual(['fulfilled', 'fulfilled', 'fulfilled']);
+        const items = (await loadWeekPlan(db, orgId, 'oakland')).plan!.items as { id: string; owner: string; status: string; unowned?: string }[];
+        expect(items.map((x) => [x.id, x.status])).toEqual([['ribeye', 'doing'], ['vendor', 'done']]);
+        expect(items[0]).toMatchObject({ owner: 'Maria' });
+        // Cleared before it was done (no owner, with the reason), or done first and then left as it was. Never half of each.
+        expect([['', UNOWNED_WHY], ['Gina Park', undefined]]).toContainEqual([items[1]!.owner, items[1]!.unowned]);
+        expect(await row(`race:plan-${i}`)).toMatchObject({ status: 'open', owner: '', reason: UNOWNED_WHY });
+      }
+    }, 240_000);
+  });
+
+  // Review of B4.4a: one finding is one task whichever id it is asked under. createTask's lock was keyed on the exact
+  // approval id, so the plan's or the meeting's `agent:<id>` and Lever Check's `lever:<id>` never waited on each other.
+  describe('one finding, asked for under every screen’s id at the same moment', () => {
+    const AT = new Date('2026-11-10T17:00:00Z');
+    const WEEK_NOW = new Date('2026-10-27T12:00:00Z');
+    const vendorTasks = () => db.select().from(tasks).where(and(eq(tasks.orgId, orgId), eq(tasks.roomId, 'oakland')));
+    const title = () => (deriveRoom(SEED, 'oakland').candidates.find((x: { id: string }) => x.id === 'vendor') as { title: string }).title;
+    const ask = (userId: string, family: string) => createTask(db, who(userId), { roomId: 'oakland', approvalId: `${family}:vendor`, title: title(), system: 'Vendor', diff: [] });
+
+    it('eight approvals of one finding at once, half as agent: and half as lever:: one task, and all eight are handed it', async () => {
+      const results = await Promise.all(people.map((p, i) => ask(p, i % 2 ? 'lever' : 'agent')));
+      const rows = await vendorTasks();
+      expect(rows).toHaveLength(1);
+      expect(new Set(results.map((t) => t.id))).toEqual(new Set([rows[0]!.id]));
+      expect(await count(auditLog, and(eq(auditLog.orgId, orgId), eq(auditLog.action, 'task.created')))).toBe(1);
+    }, 120_000);
+
+    /** A meeting on Oakland, saved, that accepts the vendor finding as it stands. */
+    async function agreed() {
+      const before = await loadMeeting(db, who(people[0]!), 'oakland', AT);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const agenda = buildAgenda(deriveRoom(SEED, 'oakland'), { sample: true, now: AT, actions: before.actions }) as any;
+      const live = (await startMeeting(db, who(people[0]!), { roomId: 'oakland', agenda, attendees: ['Racer'] }, AT)).live!;
+      const item = agenda.items.find((x: { id: string }) => x.id === 'dec:vendor');
+      const state = setOutcome(live.state, item, { status: 'accepted', action: { title: item.title, owner: 'Racer', due: '2026-11-13', priority: 'normal', doneWhen: 'Confirmed in writing', approval: 'None' } }, AT);
+      const saved = await saveMeeting(db, who(people[0]!), { id: live.id, version: live.version, state }, AT);
+      return { id: live.id, version: saved.version, state };
+    }
+    const finalize = (m: Awaited<ReturnType<typeof agreed>>) => finalizeMeeting(db, who(people[0]!), m, new Date(AT.getTime() + 600_000));
+    const commit = () => commitWeekPlan(db, who(people[1]!), { roomId: 'oakland', week: '2026-10-19', items: [{ id: 'vendor', owner: 'Racer', due: '2026-10-30' }] }, WEEK_NOW);
+
+    // The overlap is held, not hoped for: another connection holds the lock the meeting's and the plan's task wait
+    // on (the finding's; and the one keyed on `agent:vendor` that createTask took before this fix), so both have
+    // looked for the finding's task, found none and stopped just short of making it. Lever Check is approved then.
+    // Before the fix it took a different lock, made `lever:vendor` at once, and the two let go made `agent:vendor`.
+    it('the meeting and the plan have both looked and are about to make the task when Lever Check is approved: one task', async () => {
+      const m = await agreed();
+      let letGo!: () => void;
+      let ready!: () => void;
+      const gate = new Promise<void>((r) => { letGo = r; });
+      const held = new Promise<void>((r) => { ready = r; });
+      const holder = sql.begin(async (t) => {
+        for (const key of [`task:${orgId}:oakland:finding:vendor`, `task:${orgId}:oakland:agent:vendor`]) await t`select pg_advisory_xact_lock(hashtext(${key}))`;
+        ready();
+        await gate;
+      });
+      await held;
+      const two = Promise.allSettled([finalize(m), commit()]);
+      const waiting = async () => Number((await sql`select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())`)[0]!.n);
+      for (let i = 0; (await waiting()) < 2; i++) { expect(i, 'the meeting and the plan both reach the lock').toBeLessThan(400); await new Promise((r) => setTimeout(r, 50)); }
+      const lever = ask(people[2]!, 'lever');
+      // Long enough for an approval that waits on nobody to have been written.
+      await Promise.race([lever, new Promise((r) => setTimeout(r, 1500))]);
+      letGo();
+      await holder;
+      expect((await two).map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
+      const rows = await vendorTasks();
+      expect(rows.map((t) => t.status)).toEqual(['open']);
+      expect((await lever).id).toBe(rows[0]!.id);
+      expect(await count(auditLog, and(eq(auditLog.orgId, orgId), eq(auditLog.action, 'task.created')))).toBe(1);
+    }, 120_000);
+
+    it('Lever Check approved over and over while the meeting is finalized and the plan committed: one task, and every approval is handed it', async () => {
+      const m = await agreed();
+      let running = true;
+      const levers: Promise<{ id: string }>[] = [];
+      const tapping = (async () => {
+        for (let i = 0; running; i++) { levers.push(ask(people[2 + (i % 6)]!, 'lever')); await new Promise((r) => setTimeout(r, 15)); }
+      })();
+      const results = await Promise.allSettled([finalize(m), commit()]);
+      levers.push(ask(people[2]!, 'lever'));
+      running = false;
+      await tapping;
+      const handed = await Promise.all(levers);
+      expect(results.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
+      const rows = await vendorTasks();
+      expect(rows.map((t) => t.status)).toEqual(['open']);
+      expect(new Set(handed.map((t) => t.id))).toEqual(new Set([rows[0]!.id]));
+      expect(await count(auditLog, and(eq(auditLog.orgId, orgId), eq(auditLog.action, 'task.created')))).toBe(1);
+    }, 120_000);
+
+    it.each(['verified', 'mismatch'] as const)('the finding’s task is %s when the meeting is finalized and the plan committed twice at the same moment: no second task', async (status) => {
+      const first = await ask(people[2]!, 'lever');
+      await db.update(tasks).set({ status, doneAt: new Date(), checkedAt: new Date() }).where(eq(tasks.id, first.id));
+      const m = await agreed();
+      const results = await Promise.allSettled([finalize(m), commit(), commit()]);
+      // The plan is one saved list: two commits at once may be told to look again, never both lost.
+      expect(results[0]!.status).toBe('fulfilled');
+      expect(results.slice(1).some((r) => r.status === 'fulfilled')).toBe(true);
+      expect((await vendorTasks()).map((t) => [t.id, t.status])).toEqual([[first.id, status]]);
+      expect(await count(auditLog, and(eq(auditLog.orgId, orgId), eq(auditLog.action, 'task.created')))).toBe(1);
+    }, 120_000);
+  });
+
   describe('the save limit', () => {
     it('more saves than the limit sent at once from four server instances: exactly the limit is accepted', async () => {
       // Each instance has its own connections and its own memory of used-up keys.
@@ -578,5 +964,92 @@ describe.skipIf(!url)('real PostgreSQL, many connections at once', () => {
         await Promise.all(pools.map((p) => p.end()));
       }
     }, 120_000);
+  });
+
+  describe('the kept staffing call (B4.2)', () => {
+    // Thursday Oct 29, 7:10 pm Pacific.
+    const NOW = new Date('2026-10-30T02:10:00Z');
+    const later = (ms: number) => new Date(NOW.getTime() + ms);
+    const refs = { employees: [{ guid: 'e1', firstName: 'Ana', lastName: 'Ruiz' }, { guid: 'e2', firstName: 'Ben', lastName: 'Cho' }], jobs: [{ guid: 'j1', title: 'Server' }, { guid: 'j2', title: 'Line Cook' }] };
+    const keptRow = async () => (await db.select().from(snapshots).where(and(eq(snapshots.orgId, orgId), eq(snapshots.roomId, 'oakland'), eq(snapshots.kind, 'service:dinner'))))[0]!.data as { at: string; failed?: { at: string } | null };
+    /** A Toast that holds a pull at its orders request until the test lets it go, then answers or refuses. */
+    function held(inner: typeof fetch, { refuse = false } = {}) {
+      let release!: () => void, arrived!: () => void;
+      const gate = new Promise<void>((r) => { release = r; });
+      const waiting = new Promise<void>((r) => { arrived = r; });
+      const f = (async (u: string, init?: RequestInit) => {
+        if (String(u).includes('/orders/v2/ordersBulk')) {
+          arrived();
+          await gate;
+          if (refuse) return new Response('{}', { status: 403, headers: { 'content-type': 'application/json' } });
+        }
+        return inner(u, init);
+      }) as unknown as typeof fetch;
+      return { f, release, waiting };
+    }
+    async function connected() {
+      process.env.CREDENTIALS_KEY = 'k'.repeat(40);
+      clearServiceCache();
+      const api = fakeToastApi();
+      await connectToast(db, who(people[0]!), { host: 'ws-api.toasttab.com', clientId: 'client-abcdef', secret: 'super-secret-value', restaurants: [{ guid: GUID, roomId: 'oakland' }] }, api.f);
+      for (const day of ['2026-10-22', '2026-10-15', '2026-10-08']) {
+        const m = mapToastDay({ orders: ordersFor(day) as never[], timeEntries: timeFor(day) as never[], refs: refs as never, tz: 'America/Los_Angeles' });
+        await db.insert(posDays).values({ orgId, roomId: 'oakland', day, items: m.items, orders: m.orders, time: m.time, payments: m.payments });
+      }
+      return api;
+    }
+
+    it('a pull that began earlier and ends later does not replace the newer call; Today and Service answer with the newer one', async () => {
+      const api = await connected();
+      const a = held(api.f);
+      const slow = liveService(db, who(people[0]!), 'oakland', { now: NOW, fetchImpl: a.f });
+      await a.waiting;
+      const newer = later(110_000);
+      const b = await liveService(db, who(people[1]!), 'oakland', { now: newer, fetchImpl: api.f });
+      expect(b.decision).toMatchObject({ state: 'fresh', at: newer.toISOString() });
+      a.release();
+      const answered = await slow;
+      expect((await keptRow()).at).toBe(newer.toISOString());
+      const today = await loadLive(db, who(people[0]!), 'oakland', { now: later(115_000), fetchImpl: api.f });
+      expect(today.decision).toMatchObject({ state: 'fresh', at: newer.toISOString(), time: '19:11' });
+      expect(answered.decision).toMatchObject({ state: 'fresh', at: newer.toISOString() });
+      expect((await liveService(db, who(people[1]!), 'oakland', { now: later(115_000), fetchImpl: api.f })).decision).toEqual(today.decision);
+    }, 120_000);
+
+    it('a pull that fails after a newer one succeeded neither marks the newer call failed nor puts the older one back', async () => {
+      const api = await connected();
+      await liveService(db, who(people[0]!), 'oakland', { now: NOW, fetchImpl: api.f });
+      clearServiceCache();
+      const a = held(api.f, { refuse: true });
+      const slow = liveService(db, who(people[0]!), 'oakland', { now: later(LIVE_TTL_MS + 10_000), fetchImpl: a.f });
+      await a.waiting;
+      const newer = later(LIVE_TTL_MS + 15_000);
+      await liveService(db, who(people[1]!), 'oakland', { now: newer, fetchImpl: api.f });
+      a.release();
+      const answered = await slow;
+      expect(answered).toMatchObject({ live: false, why: 'error' });
+      const row = await keptRow();
+      expect(row.at).toBe(newer.toISOString());
+      expect(row.failed ?? null).toBeNull();
+      const today = await loadLive(db, who(people[0]!), 'oakland', { now: later(LIVE_TTL_MS + 20_000), fetchImpl: api.f });
+      expect(today.decision).toMatchObject({ state: 'fresh', why: null, at: newer.toISOString(), failedAt: null });
+      expect(answered.decision).toEqual(today.decision);
+    }, 120_000);
+
+    it('eight pulls taken at eight moments and written at once: the call left is the newest, every time', async () => {
+      const api = await connected();
+      for (let round = 0; round < 3; round++) {
+        clearServiceCache();
+        const base = (round + 1) * 10 * 60_000;
+        // Started newest first, so the oldest tends to be written last.
+        const moments = Array.from({ length: 8 }, (_, i) => later(base + (7 - i) * 1000));
+        const replies = await Promise.all(moments.map((now, i) => liveService(db, who(people[i]!), 'oakland', { now, fresh: true, fetchImpl: api.f })));
+        const newest = moments[0]!.toISOString();
+        expect((await keptRow()).at).toBe(newest);
+        // No reader is told a call older than the one it took itself.
+        replies.forEach((r, i) => expect(r.decision!.at! >= moments[i]!.toISOString()).toBe(true));
+        expect((await loadLive(db, who(people[0]!), 'oakland', { now: moments[0]!, fetchImpl: api.f })).decision).toMatchObject({ state: 'fresh', at: newest });
+      }
+    }, 240_000);
   });
 });

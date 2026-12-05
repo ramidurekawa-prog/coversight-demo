@@ -164,9 +164,9 @@ export async function loadMise(db: Db, v: V, roomRaw: unknown, { fetchImpl, now 
   const base = { roomId, thought, model: BRAIN_MODEL, ai: aiConfigured(), engine: 'builtin' as 'ai' | 'builtin', reads: { levels: {} as Record<string, string>, consultants: {} as Record<string, string> } };
   if (!aiConfigured()) return base;
 
-  // 'sourced, own money, however written': a read kept from before the source-linked check, before a read's dollars had to be its own
-  // record's, or before money written without a dollar sign was held to that too, is not reused.
-  const hash = sousHash([...facts, { id: 'read', topic: '', label: '', text: 'sourced, own money, however written' }]);
+  // 'sourced, own money, however written or spelled out': a read kept from before the source-linked check, before a read's dollars had
+  // to be its own record's, or before money written without a dollar sign or spelled out in words was held to that too, is not reused.
+  const hash = sousHash([...facts, { id: 'read', topic: '', label: '', text: 'sourced, own money, however written or spelled out' }]);
   const [snap] = await db.select().from(snapshots).where(and(eq(snapshots.orgId, v.orgId), eq(snapshots.roomId, roomId), eq(snapshots.kind, 'mise')));
   const kept = snap?.data as { hash: string; reads: typeof base.reads } | undefined;
   if (kept?.hash === hash) return { ...base, engine: 'ai' as const, reads: kept.reads };

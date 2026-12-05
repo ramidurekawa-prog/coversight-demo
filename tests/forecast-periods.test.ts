@@ -3,7 +3,7 @@
 // move the pick or whether it is used, and no reported figure may come from before it.
 import { describe, expect, it } from 'vitest';
 import { applyInputs } from '../lib/data/apply.js';
-import { backtestDays } from '../lib/data/forecast/engine.js';
+import { backtestDays, backtestHours } from '../lib/data/forecast/engine.js';
 import { covercastRoom, seriesFromSample } from '../lib/data/forecast/index.js';
 import { choose, pickModels } from '../lib/data/forecast/select.js';
 import { SEED } from '../lib/data/seed.js';
@@ -86,6 +86,54 @@ describe('Covercast keeps picking, confirming and reporting apart', () => {
     const plain = covercastRoom(ds.rooms.berkeley, {}) as any;
     expect(plain.accuracy.covers.days.heldOut).toBeUndefined();
     expect(plain.accuracy.covers.days.days).toBe(182);
+  }, 120_000);
+
+  // B8.1 open point (2): the hour, service and rest-of-day accuracy was V1 on every day with hours on file, whatever
+  // day model runs, and on days the service and slot picks were made and confirmed on.
+  it('the hour and service accuracy returned with a pick is scored on days no pick read, for the model that runs', () => {
+    const r = covercastRoom(ds.rooms.berkeley, { models: true }) as any;
+    const plain = covercastRoom(ds.rooms.berkeley, {}) as any;
+    // Outside the day pick and outside the service and slot picks: the latest of their report periods.
+    const from = [r.models.reportFrom, r.models.tasks.service.reportFrom, r.models.tasks.slot.reportFrom].sort().at(-1)!;
+    expect(from > r.models.reportFrom).toBe(true);
+    for (const m of ['covers', 'net'] as const) {
+      const h = r.accuracy[m].hours, was = plain.accuracy[m].hours;
+      expect(h).toMatchObject({ from, heldOut: true, model: m === 'covers' ? r.models.uses.day : 'v1' });
+      const days = new Set(s.hours.filter((x: any) => x.iso >= from).map((x: any) => x.iso)).size;
+      expect(h.days).toBeGreaterThan(0);
+      expect(h.days).toBeLessThanOrEqual(days);
+      expect(h.days).toBeLessThan(was.days);
+      expect(h.hour.covercast.n).toBeLessThan(was.hour.covercast.n);
+      expect(h.shift.covercast.n).toBeLessThanOrEqual(2 * days);
+      for (const cut of Object.keys(was.intraday)) {
+        // What the live re-forecast runs on (the pace trust and its range) is not touched by this: only what is scored.
+        expect([h.intraday[cut].kappa, h.intraday[cut].q]).toEqual([was.intraday[cut].kappa, was.intraday[cut].q]);
+        expect(h.intraday[cut].covercast.n).toBeLessThanOrEqual(days);
+      }
+    }
+    // With no pick made, nothing was chosen on these days: every day with hours on file, as before.
+    expect(plain.accuracy.covers.hours.heldOut).toBeUndefined();
+    expect(plain.accuracy.covers.hours).toEqual(backtestHours(s.days, s.hours, 'covers'));
+  }, 120_000);
+
+  it('backtestHours scores the day model that runs, split by the weekday’s shape, from a given day on', () => {
+    const from = p.tasks.service.reportFrom as string;
+    const full = backtestHours(s.days, s.hours, 'covers') as any;
+    const v1 = backtestHours(s.days, s.hours, 'covers', { from, model: 'v1' }) as any;
+    const v2 = backtestHours(s.days, s.hours, 'covers', { from, model: 'v2' }) as any;
+    const usual = backtestHours(s.days, s.hours, 'covers', { from, model: 'current' }) as any;
+    expect(v1).toMatchObject({ from, heldOut: true, model: 'v1' });
+    expect([v2.model, usual.model]).toEqual(['v2', 'current']);
+    // The same days and the same reference for every model; only Covercast's side differs.
+    for (const x of [v2, usual]) {
+      expect(x.days).toBe(v1.days);
+      expect(x.shift.current).toEqual(v1.shift.current);
+      expect(x.hour.current).toEqual(v1.hour.current);
+      expect(x.shift.covercast.wape).not.toBe(v1.shift.covercast.wape);
+    }
+    expect(v1.days).toBeLessThan(full.days);
+    // V1 on every day is V1's backtest as it was: the model and the day are what narrow it.
+    expect(backtestHours(s.days, s.hours, 'covers', { model: 'v1' }) as any).toMatchObject({ days: full.days, hour: full.hour, shift: full.shift, byShift: full.byShift, intraday: full.intraday, heldOut: false });
   }, 120_000);
 
   it('backtestDays scores one method alone from a given day on', () => {

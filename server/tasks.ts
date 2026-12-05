@@ -12,6 +12,7 @@ import { MARKUP, markupOffered } from '../lib/data/page/channels.js';
 import { kitchenPage } from '../lib/data/page/kitchen.js';
 import { staffPage } from '../lib/data/page/staff.js';
 import { tablesModel, tablesMove } from '../lib/data/page/throughput.js';
+import { findingBehind, findingTaskIds } from '../lib/data/page/week.js';
 import { DEFAULT_TZ, localDay, todayCards } from '../lib/data/page/today.js';
 import { shiftCheck, staffingOutcome } from '../lib/data/page/staffing.js';
 import type { Db } from './db/client';
@@ -200,6 +201,29 @@ function builtIds(ds: any, roomId: string, now: Date) {
   return ids;
 }
 
+/**
+ * The finding an approval is the task of, whichever screen's id it came under: one finding is one piece of work, so
+ * createTask looks for its task, and takes its lock, by the finding. `agent:`, `lever:` and `menu:` name the finding;
+ * `void-reason`, `delivery-markup` and `today:ot` are the same work as one of the room's findings where the room has
+ * it (findingBehind, lib/data/page/week.js), read from the room's data as the server has it now.
+ * `ids`: every approval id that work's task can carry. `menuOk`: false when the id is `menu:<id>` and the finding is
+ * not one the Menu page files (refuseFinding's own rule), so it is never handed another screen's task.
+ */
+type Finding = { id: string; kind: string; lever?: string };
+async function workOf(db: Db, orgId: string, roomId: string, approvalId: string): Promise<{ finding: string | null; ids: string[]; menuOk: boolean }> {
+  const m = /^(agent|lever|menu):([\w.-]+)$/.exec(approvalId);
+  if (!m && !OTHER_FINDING_IDS.includes(approvalId)) return { finding: null, ids: [approvalId], menuOk: true };
+  const loaded = await loadDataset(db, orgId);
+  const candidates = (loaded?.ds.rooms[roomId] ? deriveRoom(loaded.ds, roomId).candidates ?? [] : []) as Finding[];
+  if (m) {
+    const c = candidates.find((x) => x.id === m[2]);
+    return { finding: m[2]!, ids: findingTaskIds(m[2], candidates) as string[], menuOk: m[1] !== 'menu' || (!!c && c.lever === 'Menu' && c.kind !== 'price') };
+  }
+  const c = findingBehind(approvalId, candidates) as Finding | null;
+  return c ? { finding: c.id, ids: findingTaskIds(c.id, candidates) as string[], menuOk: true } : { finding: null, ids: [approvalId], menuOk: true };
+}
+const OTHER_FINDING_IDS = ['void-reason', 'delivery-markup', 'today:ot'];
+
 type Told = { roomId: string; approvalId: string; title: string; steps: unknown };
 /**
  * Which finding and Today-card tasks a role without `staff.names` may hold (release record B1.7b).
@@ -313,7 +337,7 @@ function priceText(p: { name: string; from: number; to: number }, diff: [string,
   return { title: `Change the ${p.name.toLowerCase()} from ${usd(p.from)} to ${usd(p.to)}`, system: 'Toast menu', diff: [[p.name, usd(p.from), usd(p.to)] as [string, string, string], ...notes] };
 }
 
-type CreateOpts = { now?: Date; fetchImpl?: typeof fetch; checked?: boolean };
+type CreateOpts = { now?: Date; fetchImpl?: typeof fetch; checked?: boolean; /** Where the approval came from when it was not a screen's own button (server/outcome-task.ts): kept on the log line. */ from?: 'meeting' | 'week' };
 
 /**
  * One approval becomes one task. Every path that creates one comes here, so
@@ -331,6 +355,11 @@ type CreateOpts = { now?: Date; fetchImpl?: typeof fetch; checked?: boolean };
  *  - kitchen:…, throughput:hold:…, today:<card>  refusePageMove (the page's own move, rebuilt on the
  *    server's data; the id must be the one the server would build now).
  *  - staff:…  refuseStaff (a role that may see names; the Staff page's own read of that person).
+ * A finding accepted in the weekly meeting or committed to This Week's plan comes here too, as `agent:<id>`
+ * (server/outcome-task.ts), so both are the one task. A finding has one task whichever of `agent:`, `lever:` and
+ * `menu:` it was asked under, and under `void-reason`, `delivery-markup` or `today:ot` where that is the same work: the lookup and the lock are by the finding (workOf), for every caller. For an
+ * outcome (`from`) a verified or mismatch task of the finding is that task too, so agreeing or committing the same
+ * finding again never opens a second one.
  * Whatever the id, the caller needs `room.write` (lib/auth/roles.js), as for any other decision on a room's work.
  * `checked` is for a caller that has just run the same check (approveCut).
  */
@@ -344,7 +373,21 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
   if (v.rooms && !v.rooms.includes(roomId)) throw new AuthError(403, 'That room is not one of yours.');
   const [room] = await db.select({ id: rooms.id }).from(rooms).where(and(eq(rooms.orgId, v.orgId), eq(rooms.id, roomId)));
   if (!room) throw new InputError(`no room '${roomId}' in this org`);
-  const live = () => db.select().from(tasks).where(and(eq(tasks.orgId, v.orgId), eq(tasks.roomId, roomId), eq(tasks.approvalId, approvalId), inArray(tasks.status, ['open', 'done'])));
+  // The task already there for this approval. A finding is one piece of work under every screen's id (`agent:`,
+  // `lever:`, `menu:`), so its task is looked for under all three: the one asked for first, then the newest.
+  // So is the id outside those families that is the same work (`void-reason`, `delivery-markup`, `today:ot`): workOf.
+  const { finding, ids: sameWork, menuOk } = await workOf(db, v.orgId, roomId, approvalId);
+  // An outcome (the meeting agreeing a finding, the plan committing it: `from`) is not a person approving the change
+  // again, so there a task the data has since confirmed, or has not shown, is still the finding's task: the one under
+  // way first, else the newest of those. A person's own approval is as before: only an open or done task is "already
+  // there", and approving a mismatch again starts it again.
+  const settled = finding && opts.from ? (['verified', 'mismatch'] as const) : [];
+  const live = async (t: Db = db) => {
+    const rows = await t.select().from(tasks).where(and(eq(tasks.orgId, v.orgId), eq(tasks.roomId, roomId), inArray(tasks.approvalId, sameWork), inArray(tasks.status, ['open', 'done', ...settled]))).orderBy(desc(tasks.createdAt));
+    const under = rows.filter((r) => r.status === 'open' || r.status === 'done');
+    const among = under.length ? under : rows;
+    return among.find((r) => r.approvalId === approvalId) ?? among[0] ?? null;
+  };
   // A retry, a double tap or a second manager on the same change resolves to the task already there.
   if (isStaffTask(approvalId) && !seesStaffTasks(v.role)) throw new AuthError(403, 'Only an owner, admin, regional manager or GM can plan coaching.');
   // A finding or a Today card about one person is not in the room this role is given: refused with the words a made-up id gets, before anything is read back.
@@ -355,9 +398,12 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
   if (/^shift:/.test(approvalId) && !can(v.role, 'staffing.approve')) throw new AuthError(403, STAFFING_APPROVAL_REFUSAL);
   // Whatever comes back, new or already there, is the row as this role is given it (tasksFor).
   const hand = async (row: typeof tasks.$inferSelect) => (await tasksFor(db, v.orgId, v.role, [row], people))[0] ?? null;
-  const [early] = await live();
+  // menu:<id> is handed another screen's task only for a finding the Menu page files: asked for any other finding it is
+  // refused as refuseFinding refuses it, whether or not that finding has a task (a retry of its own task is as before).
+  const handable = (row: typeof tasks.$inferSelect) => { if (!menuOk && row.approvalId !== approvalId) throw gone(); return row; };
+  const early = await live();
   if (early) {
-    const mine = await hand(early);
+    const mine = await hand(handable(early));
     if (!mine) throw gone();
     return mine;
   }
@@ -377,9 +423,11 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
   // (the approval sheet and Today both ask), doesn't duplicate the work.
   const made = await db.transaction(async (tx) => {
     const t = tx as unknown as Db;
-    await t.execute(sql`select pg_advisory_xact_lock(hashtext(${`task:${v.orgId}:${roomId}:${approvalId}`}))`);
-    const [dup] = await t.select().from(tasks).where(and(eq(tasks.orgId, v.orgId), eq(tasks.roomId, roomId), eq(tasks.approvalId, approvalId), inArray(tasks.status, ['open', 'done'])));
-    if (dup) return { row: dup, fresh: false };
+    // Keyed on the finding, not on the id it came under: the plan's `agent:<id>` and Lever Check's `lever:<id>` at
+    // the same moment take turns here, and the second is handed the first one's task.
+    await t.execute(sql`select pg_advisory_xact_lock(hashtext(${`task:${v.orgId}:${roomId}:${finding ? `finding:${finding}` : approvalId}`}))`);
+    const dup = await live(t);
+    if (dup) return { row: handable(dup), fresh: false };
     // One staffing change per service: a second manager approving a different change at the same moment waits here and is refused.
     const sh = /^shift:(\d{4}-\d{2}-\d{2}):(lunch|dinner):/.exec(approvalId);
     if (sh) {
@@ -390,8 +438,8 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
     }
     const price = await refusePrice(t, v.orgId, roomId, approvalId);
     if (price) ({ title, system, diff } = priceText(price, diff));
-    const finding = await refuseFinding(t, v.orgId, roomId, approvalId, diff);
-    if (finding) ({ title, system, diff } = finding);
+    const found = await refuseFinding(t, v.orgId, roomId, approvalId, diff);
+    if (found) ({ title, system, diff } = found);
     const rule = (await refuseMarkup(t, v.orgId, roomId, approvalId, diff)) ?? (await refuseVoidRule(t, v.orgId, roomId, approvalId, diff));
     if (rule) ({ title, system, diff } = rule);
     const move = await refusePageMove(t, v.orgId, roomId, approvalId, diff);
@@ -399,7 +447,7 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
     const person = await refuseStaff(t, v, roomId, approvalId, diff);
     if (person) ({ title, system, diff } = person);
     const [row] = await t.insert(tasks).values({ orgId: v.orgId, roomId, approvalId, title, system, steps: stepsFor(system, diff), expect: expectFor(approvalId), createdBy: v.userId, evidence }).returning();
-    await t.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'task.created', detail: { id: row!.id, roomId, approvalId, ...(evidence ? { evidence: true, version: (evidence as { version?: string }).version } : {}) } });
+    await t.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'task.created', detail: { id: row!.id, roomId, approvalId, ...(opts.from ? { from: opts.from } : {}), ...(evidence ? { evidence: true, version: (evidence as { version?: string }).version } : {}) } });
     return { row: row!, fresh: true };
   });
   const mine = await hand(made.row);

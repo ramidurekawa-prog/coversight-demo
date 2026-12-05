@@ -268,12 +268,21 @@ export function ListState({ name, what, lines = 2 }) {
 
 /**
  * A saved decision (useSaved) on its way or failed: "Saving…", or which change failed with Try again. A 409 means a
- * colleague saved a newer version: the person reloads to see it, and their own change is not sent over it.
+ * colleague saved a newer version and the person's own change is not sent over it. This is the one place a refused
+ * save is said on a page (the stale-save rule, engine.act): when the reply carried their version it is already on
+ * screen (`theirs`), so the person checks it and makes the change again; when it did not, they reload to see it.
  */
 export function SaveState({ k, what, group = false, person = false }) {
   const st = useSaveState(k, { group, person });
   if (st.saving) return <span className="cv-wait-inline" role="status" aria-live="polite">Saving…</span>;
   if (!st.error) return null;
+  if (st.status === 409 && st.theirs) {
+    return (
+      <Failed what={what} save error="Someone else changed it while you had it open" kept="Your change wasn’t saved over theirs. Their version is showing now: check it, then make your change again.">
+        <Button size="sm" variant="secondary" onClick={st.dismiss}>OK</Button>
+      </Failed>
+    );
+  }
   if (st.status === 409) {
     return (
       <Failed what={what} save error="Someone else changed it after you opened this page" kept="Your change wasn’t saved over theirs. Reload to see the newest version, then make your change again.">
