@@ -10,8 +10,11 @@ import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 import { LIVE } from '../lib/data/live.js';
 import { mapToastDay } from '../lib/data/toast-api.js';
 import { saveAction } from '../server/actions';
+import { commitInput } from '../server/org';
+import { updateTask } from '../server/tasks';
 import type { Db } from '../server/db/client';
 import { posDays, snapshots, users } from '../server/db/schema';
+import { and, eq } from 'drizzle-orm';
 import { loadLive } from '../server/live';
 import { createSampleOrg } from '../server/org';
 import { approveCut, clearServiceCache, LIVE_TTL_MS, liveService } from '../server/page/service';
@@ -59,6 +62,26 @@ async function connected() {
     await db.insert(posDays).values({ orgId, roomId: 'oakland', day, items: m.items, orders: m.orders, time: m.time, payments: m.payments });
   }
   return api;
+}
+
+const FENCES = { version: 2, f: { minDinner: 2, minAny: 2, cutBy: '9:00 pm', lockHours: 24, maxPrice: 8, priceGap: 6, maxPar: 15 }, al: { push: true, sms: true, email: false, onePerService: true, quiet: true } };
+/** A night when one fewer server is safe: the call is a release at 7:15 pm, with eight servers on. */
+async function releaseNight() {
+  const api = fakeToastApi();
+  // Tonight: eight servers clocked in at 4 pm, against busy comparable Thursdays, so one fewer is safe.
+  const eight = Array.from({ length: 8 }, (_, i) => ({ guid: `te${i}`, employeeReference: { guid: `s${i}` }, jobReference: { guid: 'j1' }, inDate: '2026-10-29T23:00:00.000Z', regularHours: 0, hourlyWage: 18 }));
+  const f = (async (url: string, init?: RequestInit) => (String(url).includes('/labor/v1/timeEntries') && String(url).includes('20261029')
+    ? new Response(JSON.stringify(eight), { headers: { 'content-type': 'application/json' } })
+    : api.f(url, init))) as unknown as typeof fetch;
+  await connectToast(db, owner(), { host: 'ws-api.toasttab.com', clientId: 'client-abcdef', secret: 'super-secret-value', restaurants: [{ guid: GUID, roomId: 'oakland' }] }, f);
+  await saveAction(db, owner(), { roomId: 'oakland', key: 'fences', value: FENCES });
+  for (const day of ['2026-10-22', '2026-10-15', '2026-10-08']) {
+    const shift = Date.parse(`${day}T12:00:00Z`) - Date.parse('2026-10-24T12:00:00Z');
+    const orders = ordersFor('2026-10-24').map((o) => ({ ...o, openedDate: new Date(Date.parse(o.openedDate) + shift).toISOString() }));
+    const m = mapToastDay({ orders: orders as never[], timeEntries: [], refs: refs as never, tz: 'America/Los_Angeles' });
+    await db.insert(posDays).values({ orgId, roomId: 'oakland', day, items: [], orders: m.orders, time: [], payments: [] });
+  }
+  return f;
 }
 
 beforeEach(async () => {
@@ -160,20 +183,7 @@ describe('tonight’s staffing call is one thing, read by Service and by Today',
   });
 
   it('an approved release drops the kept call, so the next read is worked out with the release in it', async () => {
-    const api = fakeToastApi();
-    // Tonight: eight servers clocked in at 4 pm, against busy comparable Thursdays, so one fewer is safe.
-    const eight = Array.from({ length: 8 }, (_, i) => ({ guid: `te${i}`, employeeReference: { guid: `s${i}` }, jobReference: { guid: 'j1' }, inDate: '2026-10-29T23:00:00.000Z', regularHours: 0, hourlyWage: 18 }));
-    const f = (async (url: string, init?: RequestInit) => (String(url).includes('/labor/v1/timeEntries') && String(url).includes('20261029')
-      ? new Response(JSON.stringify(eight), { headers: { 'content-type': 'application/json' } })
-      : api.f(url, init))) as unknown as typeof fetch;
-    await connectToast(db, owner(), { host: 'ws-api.toasttab.com', clientId: 'client-abcdef', secret: 'super-secret-value', restaurants: [{ guid: GUID, roomId: 'oakland' }] }, f);
-    await saveAction(db, owner(), { roomId: 'oakland', key: 'fences', value: { version: 2, f: { minDinner: 2, minAny: 2, cutBy: '9:00 pm', lockHours: 24, maxPrice: 8, priceGap: 6, maxPar: 15 }, al: { push: true, sms: true, email: false, onePerService: true, quiet: true } } });
-    for (const day of ['2026-10-22', '2026-10-15', '2026-10-08']) {
-      const shift = Date.parse(`${day}T12:00:00Z`) - Date.parse('2026-10-24T12:00:00Z');
-      const orders = ordersFor('2026-10-24').map((o) => ({ ...o, openedDate: new Date(Date.parse(o.openedDate) + shift).toISOString() }));
-      const m = mapToastDay({ orders: orders as never[], timeEntries: [], refs: refs as never, tz: 'America/Los_Angeles' });
-      await db.insert(posDays).values({ orgId, roomId: 'oakland', day, items: [], orders: m.orders, time: [], payments: [] });
-    }
+    const f = await releaseNight();
     const first = await liveService(db, owner(), 'oakland', { now: NOW, fetchImpl: f });
     if (!first.live) throw new Error(`not live: ${first.why}`);
     expect(first.decision).toMatchObject({ state: 'fresh', call: { mode: 'cut', at: 19 * 60 + 15, serversNow: 8 } });
@@ -256,3 +266,93 @@ describe('a pull that began earlier never replaces a newer kept call', () => {
   });
 });
 
+describe('what the call was worked out from is printed into it: a call whose inputs moved is never said to be fresh', () => {
+  it('a floor rule saved after the call: Today says the call is stale, and Service works it out again at once', async () => {
+    const f = await releaseNight();
+    const first = await liveService(db, owner(), 'oakland', { now: NOW, fetchImpl: f });
+    expect(first.decision).toMatchObject({ state: 'fresh', call: { mode: 'cut', at: 19 * 60 + 15, serversNow: 8 } });
+    // The floor is raised to the eight servers on: the release is no longer allowed.
+    await saveAction(db, owner(), { roomId: 'oakland', key: 'fences', value: { ...FENCES, f: { ...FENCES.f, minDinner: 8 } } });
+    anotherInstance();
+    // Today, ten minutes on, with nobody on Service since: the old call is shown with its time and said to be stale.
+    const at = later(10 * 60_000);
+    const today = await loadLive(db, owner(), 'oakland', { now: at, fetchImpl: f });
+    expect(today.decision).toMatchObject({ state: 'stale', why: 'changed', at: NOW.toISOString(), time: '19:10', call: { mode: 'cut', at: 19 * 60 + 15 } });
+    // Service at the same moment works the call out with the new floor; Today then gives that answer.
+    const service = await liveService(db, owner(), 'oakland', { now: at, fetchImpl: f });
+    expect(service.decision).toMatchObject({ state: 'fresh', why: null, at: at.toISOString(), call: { mode: 'quiet', why: 'floor' } });
+    expect((await loadLive(db, owner(), 'oakland', { now: at, fetchImpl: f })).decision).toEqual(service.decision);
+  });
+
+  it('inside the kept call’s two minutes too: Service does not serve a call taken under the old floor', async () => {
+    const f = await releaseNight();
+    await liveService(db, owner(), 'oakland', { now: NOW, fetchImpl: f });
+    await saveAction(db, owner(), { roomId: 'oakland', key: 'fences', value: { ...FENCES, f: { ...FENCES.f, minDinner: 8 } } });
+    const at = later(30_000);
+    expect((await loadLive(db, owner(), 'oakland', { now: at, fetchImpl: f })).decision).toMatchObject({ state: 'stale', why: 'changed', at: NOW.toISOString() });
+    const service = await liveService(db, owner(), 'oakland', { now: at, fetchImpl: f });
+    if (!service.live) throw new Error(`not live: ${service.why}`);
+    expect(service.night.call).toMatchObject({ mode: 'quiet', why: 'floor' });
+    expect(service.decision).toMatchObject({ state: 'fresh', at: at.toISOString() });
+  });
+
+  it('tonight’s release cancelled after the call: the call that still counts the release is stale', async () => {
+    const f = await releaseNight();
+    await liveService(db, owner(), 'oakland', { now: NOW, fetchImpl: f });
+    const { task } = await approveCut(db, owner(), { roomId: 'oakland', date: '2026-10-29', at: '19:15' }, { now: NOW, fetchImpl: f });
+    const withRelease = await liveService(db, owner(), 'oakland', { now: later(60_000), fetchImpl: f });
+    if (!withRelease.live) throw new Error(`not live: ${withRelease.why}`);
+    expect(withRelease.night.execution).not.toBeNull();
+    expect((await loadLive(db, owner(), 'oakland', { now: later(70_000), fetchImpl: f })).decision).toMatchObject({ state: 'fresh', at: later(60_000).toISOString() });
+    await updateTask(db, owner(), task.id, 'cancel', { was: 'open' });
+    const at = later(90_000);
+    expect((await loadLive(db, owner(), 'oakland', { now: at, fetchImpl: f })).decision).toMatchObject({ state: 'stale', why: 'changed', at: later(60_000).toISOString() });
+    const service = await liveService(db, owner(), 'oakland', { now: at, fetchImpl: f });
+    if (!service.live) throw new Error(`not live: ${service.why}`);
+    expect(service.night.execution).toBeNull();
+    expect((await loadLive(db, owner(), 'oakland', { now: at, fetchImpl: f })).decision).toEqual(service.decision);
+  });
+
+  it('a signal, an entry or a synced day that Covercast would forget its forecast for: the call taken before it is stale', async () => {
+    const api = await connected();
+    const changes: [string, () => Promise<unknown>][] = [
+      ['a forecast signal', () => saveAction(db, owner(), { roomId: 'oakland', key: 'forecast.signals', value: { closures: [], events: [{ date: '2026-10-29', name: 'Street fair', lift: 10 }] } })],
+      ['a data entry', () => commitInput(db, { orgId, userId: 'u1', roomId: 'oakland', kind: 'waste', rows: [{ item: 'Salmon fillet', qty: 1, reason: 'trim', date: '2026-10-20' }] })],
+      ['a synced day', () => db.update(posDays).set({ fetchedAt: later(0) }).where(and(eq(posDays.orgId, orgId), eq(posDays.roomId, 'oakland'), eq(posDays.day, '2026-10-22')))],
+    ];
+    let step = 0;
+    for (const [what, change] of changes) {
+      const taken = later(step * 5 * 60_000);
+      const kept = await liveService(db, owner(), 'oakland', { now: taken, fresh: true, fetchImpl: api.f });
+      expect(kept.decision, what).toMatchObject({ state: 'fresh', at: taken.toISOString() });
+      await change();
+      const at = new Date(taken.getTime() + 30_000);
+      expect((await loadLive(db, owner(), 'oakland', { now: at, fetchImpl: api.f })).decision, what).toMatchObject({ state: 'stale', why: 'changed', at: taken.toISOString() });
+      // Service takes a new call instead of serving the kept one, and Today follows it.
+      const service = await liveService(db, owner(), 'oakland', { now: at, fetchImpl: api.f });
+      expect(service.decision, what).toMatchObject({ state: 'fresh', at: at.toISOString() });
+      expect((await loadLive(db, owner(), 'oakland', { now: at, fetchImpl: api.f })).decision, what).toEqual(service.decision);
+      step++;
+    }
+  });
+
+  it('another room’s rule, or reading the pages, changes nothing: the call stays fresh', async () => {
+    const api = await connected();
+    const first = await liveService(db, owner(), 'oakland', { now: NOW, fetchImpl: api.f });
+    await saveAction(db, owner(), { roomId: 'berkeley', key: 'fences', value: { ...FENCES, f: { ...FENCES.f, minDinner: 8 } } });
+    for (let i = 0; i < 3; i++) {
+      anotherInstance();
+      expect((await loadLive(db, owner(), 'oakland', { now: later(20_000 * (i + 1)), fetchImpl: api.f })).decision).toEqual(first.decision);
+      expect((await liveService(db, owner(), 'oakland', { now: later(20_000 * (i + 1)), fetchImpl: api.f })).decision).toEqual(first.decision);
+    }
+  });
+
+  it('a call kept with no print of its inputs is read as stale, never as fresh', async () => {
+    const api = await connected();
+    await liveService(db, owner(), 'oakland', { now: NOW, fetchImpl: api.f });
+    const [row] = (await db.select().from(snapshots)).filter((s) => s.kind === 'service:dinner');
+    const { print: _print, ...bare } = row!.data as Record<string, unknown>;
+    await db.update(snapshots).set({ data: bare }).where(and(eq(snapshots.orgId, orgId), eq(snapshots.roomId, 'oakland'), eq(snapshots.kind, 'service:dinner')));
+    expect((await loadLive(db, owner(), 'oakland', { now: later(30_000), fetchImpl: api.f })).decision).toMatchObject({ state: 'stale', why: 'changed', at: NOW.toISOString() });
+  });
+});

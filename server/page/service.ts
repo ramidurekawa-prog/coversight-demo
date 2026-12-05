@@ -13,9 +13,20 @@
 // with the same row through `serviceDecision`, so the two pages cannot give a
 // different call. A snapshot that is old, or was never taken, is said to be
 // so; it is never worked out a second way.
+//
+// The call also carries a print of everything it was worked out from besides
+// Toast's live pull (`callInputs`): the floor rules, tonight's release and its
+// state, and whatever makes Covercast forget its forecast (a signal, a
+// staffing change, an entry, a synced day). A kept call whose print is not
+// the one read now is said to be stale on both routes and Service works a new
+// one out. The print is checked by the reader, so a new writer of one of these
+// cannot forget to drop the call; a new *input* to the call must be added to
+// `callInputs`.
+import { createHash } from 'node:crypto';
+
 import { onDataChange } from '../invalidate';
 import { dropForecastCache } from '../../lib/data/forecast/index.js';
-import { and, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, inArray, like, lt, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { LIVE } from '../../lib/data/live.js';
@@ -25,7 +36,7 @@ import { mapToastDay } from '../../lib/data/toast-api.js';
 import { loadForecast } from '../forecast';
 import { loadDataset } from '../dataset';
 import type { Db } from '../db/client';
-import { actions, posDays, rooms, snapshots, tasks, toastConnections } from '../db/schema';
+import { actions, inputHeads, posDays, rooms, snapshots, tasks, toastConnections } from '../db/schema';
 import { notify } from '../notify';
 import { InputError } from '../org';
 import { SyncError, toastClient, toastLogin } from '../pos-sync';
@@ -53,8 +64,8 @@ export type Live = LiveValue & { decision?: ServiceDecision };
  */
 export type ServiceDecision = {
   state: 'fresh' | 'stale' | 'missing';
-  /** Why it is not fresh: Toast is not connected, nobody has asked yet today, the last pull failed, or it is old. */
-  why: 'not-connected' | 'not-taken' | 'error' | 'old' | null;
+  /** Why it is not fresh: Toast is not connected, nobody has asked yet today, what it was worked out from has changed since (a floor rule, tonight's release, the forecast's data), the last pull failed, or it is old. */
+  why: 'not-connected' | 'not-taken' | 'changed' | 'error' | 'old' | null;
   meal: Meal;
   date: string;
   /** When the call was worked out (ISO), and that moment on the room's clock (HH:MM). */
@@ -125,10 +136,46 @@ async function roomFor(db: Db, v: V, roomId: unknown) {
   return roomId;
 }
 
-async function fencesFor(db: Db, orgId: string, roomId: string) {
-  const [row] = await db.select({ value: actions.value }).from(actions)
+type Fences = { f?: unknown } | null;
+type Cut = { at: number; before: number; status: string } | null;
+/** The statuses in which a cut task still counts as tonight's release. */
+const CUT_LIVE = ['open', 'done', 'verified', 'mismatch'] as const;
+
+/**
+ * Everything a call is worked out from besides Toast's live pull, read once: the room's floor rules, tonight's
+ * release, and a print of both together with what Covercast's forecast is dropped for (`dataChanged`: a forecast
+ * signal, the host's counts, a staffing change, the kind of place, a data entry saved or undone, a synced day).
+ * The fences and the cut handed back are the very rows that were printed, so a call cannot be kept under a print
+ * that is not what it used. Ids, versions, counts and times only: no value, no name.
+ */
+async function callInputs(db: Db, orgId: string, roomId: string, date: string): Promise<{ fences: Fences; cut: Cut; print: string }> {
+  const [rule] = await db.select({ id: actions.id, value: actions.value }).from(actions)
     .where(and(eq(actions.orgId, orgId), eq(actions.roomId, roomId), eq(actions.key, 'fences'))).orderBy(desc(actions.at), desc(actions.id)).limit(1);
-  return (row?.value as { f?: unknown } | undefined) ?? null;
+  const cuts = (await db.select({ id: tasks.id, approvalId: tasks.approvalId, steps: tasks.steps, status: tasks.status }).from(tasks)
+    .where(and(eq(tasks.orgId, orgId), eq(tasks.roomId, roomId), inArray(tasks.status, [...CUT_LIVE])))).filter((x) => isCutFor(x.approvalId, date));
+  // The newest saved decision of the kinds a forecast is dropped for, for this room or the whole group.
+  const [signal] = await db.select({ id: actions.id }).from(actions)
+    .where(and(eq(actions.orgId, orgId), inArray(actions.roomId, [roomId, '']), or(like(actions.key, 'forecast.%'), like(actions.key, 'staffing.%'), eq(actions.key, 'brain.format'))))
+    .orderBy(desc(actions.at), desc(actions.id)).limit(1);
+  // Each list of entries that has ever been saved, at its version (a save and an undo both raise it).
+  const heads = await db.select({ kind: inputHeads.kind, version: inputHeads.version }).from(inputHeads)
+    .where(and(eq(inputHeads.orgId, orgId), eq(inputHeads.roomId, roomId), gt(inputHeads.version, 0)));
+  // The synced days: each day and when it was written, as one digest (a day added, revised or removed moves it).
+  const [days] = await db.select({ print: sql<string | null>`md5(string_agg(${posDays.day} || '@' || extract(epoch from ${posDays.fetchedAt})::text, ',' order by ${posDays.day}))` })
+    .from(posDays).where(and(eq(posDays.orgId, orgId), eq(posDays.roomId, roomId)));
+
+  const t = cuts[0] ?? null;
+  const m = t ? /:(\d{2}):(\d{2})$/.exec(t.approvalId) : null;
+  const before = t ? (t.steps || []).map((x) => /“(\d+) servers” to “\d+ servers”/.exec(x)).find(Boolean) : null;
+  const cut: Cut = t && m && before ? { at: +m[1]! * 60 + +m[2]!, before: +before[1]!, status: t.status } : null;
+  const print = createHash('sha256').update(JSON.stringify({
+    fences: rule?.id ?? null,
+    cuts: cuts.map((c) => [c.id, c.approvalId, c.status, c.steps ?? []]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+    signal: signal?.id ?? null,
+    heads: heads.map((h) => `${h.kind}:${h.version}`).sort(),
+    days: days?.print ?? null,
+  })).digest('hex').slice(0, 32);
+  return { fences: (rule?.value as Fences | undefined) ?? null, cut, print };
 }
 
 /** The plan's inputs for a room: its covers per server-hour and blended wage, from the same dataset the browser reads. */
@@ -139,23 +186,12 @@ async function planFor(db: Db, orgId: string, roomId: string, day: string, fence
   return room ? servicePlan(room, day, fences, meal, sp?.[meal] ?? null) : null;
 }
 
-/** Tonight's approved cut for a room, if any: its time and the servers on before it (from the task's own steps). */
-async function tonightCut(db: Db, orgId: string, roomId: string, date: string) {
-  const rows = await db.select({ approvalId: tasks.approvalId, steps: tasks.steps, status: tasks.status }).from(tasks)
-    .where(and(eq(tasks.orgId, orgId), eq(tasks.roomId, roomId), inArray(tasks.status, ['open', 'done', 'verified', 'mismatch'])));
-  const t = rows.find((x) => isCutFor(x.approvalId, date));
-  if (!t) return null;
-  const m = /:(\d{2}):(\d{2})$/.exec(t.approvalId);
-  const before = (t.steps || []).map((x) => /“(\d+) servers” to “\d+ servers”/.exec(x)).find(Boolean);
-  if (!m || !before) return null;
-  return { at: +m[1]! * 60 + +m[2]!, before: +before[1]!, status: t.status };
-}
-
 /* ------------------------------------------------------------------ the decision snapshot */
 
 /** One row per room and service in `snapshots`. */
 const decisionKind = (meal: Meal) => `service:${meal}`;
-type Kept = { v: 1; date: string; meal: Meal; at: string; source: 'toast'; value: Extract<LiveValue, { live: true }>; failed?: { at: string; message: string } | null };
+/** `print`: what the call was worked out from (`callInputs`). A row kept before the print existed has none and is read as changed. */
+type Kept = { v: 1; date: string; meal: Meal; at: string; source: 'toast'; print?: string; value: Extract<LiveValue, { live: true }>; failed?: { at: string; message: string } | null };
 
 async function keptCall(db: Db, orgId: string, roomId: string, meal: Meal): Promise<Kept | null> {
   const [row] = await db.select({ data: snapshots.data }).from(snapshots).where(and(eq(snapshots.orgId, orgId), eq(snapshots.roomId, roomId), eq(snapshots.kind, decisionKind(meal))));
@@ -191,7 +227,10 @@ async function markFailed(db: Db, orgId: string, roomId: string, seen: Kept, fai
   return keptCall(db, orgId, roomId, seen.meal).catch(() => next);
 }
 
-/** Forget a room's kept calls (a release was approved: the next read works it out with the release in it). */
+/**
+ * Forget a room's kept calls (a release was approved: the next read works it out with the release in it). The
+ * print already makes a call taken before the release stale; this only spares Today showing it meanwhile.
+ */
 async function dropCalls(db: Db, orgId: string, roomId: string) {
   await db.delete(snapshots).where(and(eq(snapshots.orgId, orgId), eq(snapshots.roomId, roomId), inArray(snapshots.kind, Object.keys(MEALS).map((m) => decisionKind(m as Meal)))));
 }
@@ -199,7 +238,7 @@ async function dropCalls(db: Db, orgId: string, roomId: string) {
 const clockOf = (iso: string, tz: string) => hhmm(localNow(new Date(iso), tz).minutes);
 
 /** The kept call as the pages are told it. The one place that says fresh, stale or missing. */
-function decisionOf(k: Kept | null, p: { connected: boolean; meal: Meal; date: string; tz: string; now: Date }): ServiceDecision {
+function decisionOf(k: Kept | null, p: { connected: boolean; meal: Meal; date: string; tz: string; now: Date; print: string | null }): ServiceDecision {
   const none = { meal: p.meal, date: p.date, at: null, time: null, source: null, covers: null, pace: null, call: null, failedAt: null };
   if (!p.connected) return { state: 'missing', why: 'not-connected', ...none };
   // Yesterday's call is not today's.
@@ -208,8 +247,10 @@ function decisionOf(k: Kept | null, p: { connected: boolean; meal: Meal; date: s
   const failed = k.failed && Date.parse(k.failed.at) >= Date.parse(k.at) ? k.failed.at : null;
   // Old by the rule Today already uses for Toast data it should not read as now.
   const old = p.now.getTime() - Date.parse(k.at) > LIVE.staleMs;
+  // Worked out from a floor rule, a release or forecast data that is not what is stored now: not a call for now.
+  const changed = !k.print || k.print !== p.print;
   return {
-    state: failed || old ? 'stale' : 'fresh', why: failed ? 'error' : old ? 'old' : null,
+    state: changed || failed || old ? 'stale' : 'fresh', why: changed ? 'changed' : failed ? 'error' : old ? 'old' : null,
     meal: p.meal, date: p.date, at: k.at, time: clockOf(k.at, p.tz), source: k.source,
     covers: call.so ?? null, pace: call.pace ?? null,
     call: { mode: call.mode, at: call.at ?? null, serversNow: call.serversNow ?? null, checkAt: call.checkAt ?? null, why: call.why ?? null },
@@ -229,7 +270,11 @@ export async function serviceDecision(db: Db, orgId: string, roomId: string, { n
   const r = c?.restaurants.find((x) => x.roomId === roomId);
   const tz = r?.tz || DEFAULT_TZ;
   const connected = !!c && !!r && c.status !== 'disconnected';
-  return decisionOf(connected ? await keptCall(db, orgId, roomId, meal) : null, { connected, meal, date: localNow(now, tz).date, tz, now });
+  const date = localNow(now, tz).date;
+  const k = connected ? await keptCall(db, orgId, roomId, meal) : null;
+  // Read after the call, so a change that landed in between is seen.
+  const print = k && k.date === date ? (await callInputs(db, orgId, roomId, date)).print : null;
+  return decisionOf(k, { connected, meal, date, tz, now, print });
 }
 
 /** One service today (lunch or dinner) for one room, live from Toast when it's connected for that room. */
@@ -241,13 +286,16 @@ export async function liveService(db: Db, v: V, roomIdRaw: unknown, { now = new 
   const tz = r?.tz || DEFAULT_TZ;
   const { date, day, minutes: nowMin } = localNow(now, tz);
   const head = { tz, date, day, nowMin, meal };
-  const told = (k: Kept | null, connected = true) => decisionOf(k, { connected, meal, date, tz, now });
-  if (!c || !r || c.status === 'disconnected') return { live: false, ...head, why: 'not-connected', decision: told(null, false) };
+  if (!c || !r || c.status === 'disconnected') return { live: false, ...head, why: 'not-connected', decision: decisionOf(null, { connected: false, meal, date, tz, now, print: null }) };
 
   // The call already taken, whichever instance took it: served as it stands inside its lifetime.
+  // ...unless what it was worked out from has changed since: then it is worked out again now.
   const hit = await keptCall(db, v.orgId, roomId, meal);
+  // What this call is worked out from, read once, after the kept call: these fences and this cut are the ones used below.
+  const inputs = await callInputs(db, v.orgId, roomId, date);
+  const told = (k: Kept | null) => decisionOf(k, { connected: true, meal, date, tz, now, print: inputs.print });
   const age = hit ? now.getTime() - Date.parse(hit.at) : NaN;
-  if (!fresh && hit && !hit.failed && hit.date === date && age >= 0 && age < LIVE_TTL_MS) return { ...hit.value, nowMin, decision: told(hit) };
+  if (!fresh && hit && !hit.failed && hit.print === inputs.print && hit.date === date && age >= 0 && age < LIVE_TTL_MS) return { ...hit.value, nowMin, decision: told(hit) };
 
   // The same weekday on recent weeks, from the days the nightly sync keeps.
   const since = addDays(date, -7 * COMPARABLE_WEEKS);
@@ -276,10 +324,9 @@ export async function liveService(db: Db, v: V, roomIdRaw: unknown, { now = new 
       const cur = pulls.get(pk);
       if (!cur || cur.at <= now.getTime()) pulls.set(pk, { at: now.getTime(), date, m });
     }
-    const fences = await fencesFor(db, v.orgId, roomId);
+    const { fences, cut } = inputs;
     const cc = await covercastFor(db, v, roomId, date, now, fetchImpl);
     const plan = await planFor(db, v.orgId, roomId, day, fences, meal, cc, date);
-    const cut = await tonightCut(db, v.orgId, roomId, date);
     const ccDay = cc?.covers?.days?.find((d: { iso: string }) => d.iso === date) ?? null;
     const covercast = ccDay ? { day: ccDay, tuned: liveTuning(cc.shiftPulse, meal, nowMin) } : null;
     const night = liveNight({ today: { day: date, orders: m.orders, time: m.time }, comparable, nowMin, rate: plan?.rate ?? null, wage: plan?.wage ?? null, fences, cut: cut && mealOf(Math.floor(cut.at / 60)) === meal ? cut : null, meal, covercast });
@@ -292,7 +339,7 @@ export async function liveService(db: Db, v: V, roomIdRaw: unknown, { now = new 
     return { live: false, ...head, why: 'error', message, decision: told(last) };
   }
   // Kept for every instance and for Today. A night with no history is not a call: nothing is kept for it.
-  const mine: Kept | null = value.live ? { v: 1, date, meal, at: value.fetchedAt, source: 'toast', value, failed: null } : null;
+  const mine: Kept | null = value.live ? { v: 1, date, meal, at: value.fetchedAt, source: 'toast', print: inputs.print, value, failed: null } : null;
   const kept = mine ? await keepCall(db, v.orgId, roomId, mine, now) : null;
   // A newer call was kept while this one was being taken: that one stands, and it is what this reader is told too.
   if (kept && kept !== mine) return { ...kept.value, nowMin, decision: told(kept) };
@@ -348,7 +395,7 @@ export async function refuseCut(db: Db, v: V, input: { roomId: string; date: str
     if (call.mode !== 'cut' || want < call.at! || want % SLOT_MIN !== 0 || want > call.fences.cutBy) throw new InputError('Tonight’s numbers moved since this was shown. Look again before approving.');
     return { live, title: `${live.day} ${live.date}: release one server from ${clockLabel(want)} to close`, servers: call.serversNow! };
   }
-  const fences = await fencesFor(db, v.orgId, input.roomId);
+  const { fences } = await callInputs(db, v.orgId, input.roomId, live.date);
   const cc = await covercastFor(db, v, input.roomId, live.date, opts.now ?? new Date(), opts.fetchImpl ?? (fetch as Fetch));
   const plan = await planFor(db, v.orgId, input.roomId, live.day, fences, meal, cc, live.date);
   if (!plan) throw new InputError(`Not enough ${live.day} ${meal === 'lunch' ? 'lunches' : `${MEALS[meal].label.toLowerCase()}s`} with servers on the floor to plan it.`);
