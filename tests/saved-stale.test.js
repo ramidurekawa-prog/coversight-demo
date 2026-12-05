@@ -4,7 +4,9 @@
 //   - every save carries the version its value was read at (from /api/state, then from each save's own reply);
 //   - a 409 puts the stored value on screen with its version and tells the person; nothing of theirs is merged in;
 //   - one request per room and key at a time, so a tab is never refused by its own save;
-//   - a reload while a change is waiting never hands that change a version the person did not see.
+//   - a reload while a change is waiting never hands that change a version the person did not see;
+//   - a key this tab's own request wrote on the server (a conversation, a finalized meeting) comes back in that
+//     request's reply and is put in place, so the person's next save of it is stored and nothing is said.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { SEED } from '../lib/data/seed.js';
@@ -14,6 +16,8 @@ vi.mock('../lib/client/auth', () => ({ authClient: { signOut: async () => {} } }
 const reply = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const SAYS = 'Someone else changed this since you opened it, so your change was not saved. Reload to see their change, then make yours again.';
+/** A reply that hands back the saved keys its request wrote (server/actions.ts handing): the body's `handed` and the header that says so. */
+const handing = (body) => { const r = { ok: true, status: 200, headers: { get: (h) => (h === 'x-cv-handed' ? '1' : null) }, json: async () => body, clone: () => r }; return r; };
 const stale = (key, id, value) => reply({ error: SAYS, code: 'conflict', reason: 'stale_version', key, current: { id, value } }, 409);
 
 let engine, STALE_NOTICE, routes, sent, stateBody;
@@ -136,5 +140,87 @@ describe('a decision saved from the screen', () => {
     engine.act('plan', { hours: 2 }, { room: 'oakland' });
     await wait(450);
     expect('expected' in sent[0]).toBe(false);
+  });
+});
+
+// Review of B9.3g: the same person, one tab. Their own request wrote the key on the server; their next save of it
+// was sent from the version before, refused as "someone else changed this" and dropped.
+describe('a key this tab’s own request wrote on the server', () => {
+  const T1 = '2026-12-05T10:00:00.000Z';
+  const T2 = '2026-12-05T10:00:05.000Z';
+  const T3 = '2026-12-05T10:00:09.000Z';
+  let groupFetch;
+  beforeEach(async () => {
+    ({ groupFetch } = await import('../lib/client/backend.js'));
+    stateBody = { ...stateBody, actions: { oakland: { plan: { hours: 1 }, 'sous.learn': [{ topic: 'labour', id: 'a', at: T1 }], findings: { old: T1 } } }, versions: { oakland: { plan: 'v1', 'sous.learn': 'l1', findings: 'f1' } } };
+    await engine.hydrate();
+  });
+
+  it('talk to Sous, then tap on the Pass: the tap goes from the version the conversation left, is stored, and nothing is said', async () => {
+    const line = { topic: 'purchasing', id: 'talk:purchasing:ask-back', at: T2 };
+    routes['/api/sous/converse'] = () => handing({ turn: { stage: 'plan' }, handed: { actions: { oakland: { 'sous.learn': [line, { topic: 'labour', id: 'a', at: T1 }] } }, versions: { oakland: { 'sous.learn': 'l2', 'sous.calls': 'c1' } }, at: { oakland: { 'sous.learn': T2, 'sous.calls': T2 } } } });
+    // The conversation is a page's own request (components/talk.jsx), not the engine's.
+    const res = await groupFetch('/api/sous/converse', { method: 'POST', body: '{}' });
+    expect((await res.json()).turn.stage).toBe('plan');
+    // The line the server wrote is on screen with its version; a key with no value in the reply gets its version only.
+    expect(engine.saved('sous.learn', 'oakland')).toHaveLength(2);
+    expect(engine.get().versions.oakland).toMatchObject({ 'sous.learn': 'l2', 'sous.calls': 'c1', plan: 'v1' });
+    // "Acted on" from the Pass: a whole save of the list, built on what the conversation left.
+    routes['/api/actions'] = (init) => (JSON.parse(init.body).expected === 'l2' ? reply({ id: 'l3', at: T3, value: JSON.parse(init.body).value }) : stale('sous.learn', 'l2', []));
+    engine.act('sous.learn', [{ topic: 'purchasing', id: 'm1', at: T3 }, ...engine.saved('sous.learn', 'oakland')], { room: 'oakland', summary: 'Sous: acted on: Ask Bay Fish Co.' });
+    await wait(450);
+    expect(sent[0]).toMatchObject({ key: 'sous.learn', expected: 'l2' });
+    expect(engine.saved('sous.learn', 'oakland').map((x) => x.id)).toEqual(['m1', 'talk:purchasing:ask-back', 'a']);
+    expect(engine.get().versions.oakland['sous.learn']).toBe('l3');
+    expect(engine.get().notice).toBe(null);
+  });
+
+  it('finalize a meeting, then decline on Today: the findings are saved from the version the meeting left', async () => {
+    routes['/api/page/meeting'] = () => handing({ record: {}, handed: { actions: { oakland: { findings: { old: T1, ribeye: T2 } } }, versions: { oakland: { findings: 'f2' } }, at: { oakland: { findings: T2 } } } });
+    await groupFetch('/api/page/meeting', { method: 'POST', body: '{}' });
+    routes['/api/actions'] = (init) => (JSON.parse(init.body).expected === 'f2' ? reply({ id: 'f3', at: T3, value: JSON.parse(init.body).value }) : stale('findings', 'f2', { old: T1, ribeye: T2 }));
+    engine.act('findings', { ...engine.saved('findings', 'oakland'), vendor: T3 }, { room: 'oakland', summary: 'Vendor: not for us' });
+    await wait(450);
+    expect(sent[0]).toMatchObject({ key: 'findings', value: { old: T1, ribeye: T2, vendor: T3 }, expected: 'f2' });
+    expect(Object.keys(engine.saved('findings', 'oakland'))).toEqual(['old', 'ribeye', 'vendor']);
+    expect(engine.get().notice).toBe(null);
+  });
+
+  it('the engine’s own requests take it the same way, and a version older than the one held is dropped', async () => {
+    routes['/api/windows'] = () => reply({ windows: [], handed: { actions: { oakland: { findings: { old: T1, x: T2 } } }, versions: { oakland: { findings: 'f5' } }, at: { oakland: { findings: T2 } } } });
+    await engine.refreshWindows();
+    expect(engine.get().versions.oakland.findings).toBe('f5');
+    // A reply that left the server earlier and arrives later does not put the older version back.
+    engine.take({ actions: { oakland: { findings: { old: T1 } } }, versions: { oakland: { findings: 'f4' } }, at: { oakland: { findings: T1 } } });
+    expect(engine.get().versions.oakland.findings).toBe('f5');
+    expect(Object.keys(engine.saved('findings', 'oakland'))).toEqual(['old', 'x']);
+    // Nothing a reply says is trusted further than a version for a key: a broken one changes nothing.
+    engine.take({ versions: { oakland: { findings: 7 } } });
+    engine.take(null);
+    expect(engine.get().versions.oakland.findings).toBe('f5');
+  });
+
+  it('a save on its way when the reply arrives: once it is stored, the server’s later write stands with its version', async () => {
+    let release;
+    routes['/api/actions'] = () => new Promise((r) => { release = () => r(reply({ id: 'l2', at: T2, value: [] })); });
+    const mine = [{ topic: 'labour', id: 'b', at: T2 }, { topic: 'labour', id: 'a', at: T1 }];
+    engine.act('sous.learn', mine, { room: 'oakland' });
+    await wait(400);
+    expect(sent[0].expected).toBe('l1');
+    // The conversation's line was added on the server after this save was stored (it is in the list, and its row is later).
+    const after = [{ topic: 'purchasing', id: 'c', at: T3 }, ...mine];
+    engine.take({ actions: { oakland: { 'sous.learn': after } }, versions: { oakland: { 'sous.learn': 'l3' } }, at: { oakland: { 'sous.learn': T3 } } });
+    // Not touched while the save is out: the screen keeps what the person did.
+    expect(engine.get().versions.oakland['sous.learn']).toBe('l1');
+    expect(engine.saved('sous.learn', 'oakland')).toEqual(mine);
+    release();
+    await wait(30);
+    expect(engine.get().versions.oakland['sous.learn']).toBe('l3');
+    expect(engine.saved('sous.learn', 'oakland')).toEqual(after);
+    routes['/api/actions'] = () => reply({ id: 'l4', at: T3, value: [] });
+    engine.act('sous.learn', [{ topic: 'labour', id: 'd', at: T3 }, ...after], { room: 'oakland' });
+    await wait(450);
+    expect(sent[1].expected).toBe('l3');
+    expect(engine.get().notice).toBe(null);
   });
 });

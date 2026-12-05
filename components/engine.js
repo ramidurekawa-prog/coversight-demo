@@ -1,6 +1,6 @@
 'use client';
 
-import { GROUP_HEADER, groupSwitched, heldWhenStale, lateResponse, noBackend, showsGroup, staleRefusal } from '../lib/client/backend.js';
+import { GROUP_HEADER, groupSwitched, handsTo, heldWhenStale, lateResponse, noBackend, showsGroup, staleRefusal } from '../lib/client/backend.js';
 import { claimStorage, clearTenantStorage, OWNER_KEY, ownerOf } from '../lib/client/tenant-storage.js';
 import { taskMove } from '../lib/data/task-state.js';
 import * as React from 'react';
@@ -120,6 +120,50 @@ function withSaved(room, key, value, version) {
   return { actions: { ...state.actions, [room]: acts }, versions: { ...state.versions, [room]: vers } };
 }
 
+/* When the version this tab holds for a room's key was written (the row's own time), where a reply said. */
+const writtenAt = new Map();
+const timeOf = (at) => { const t = typeof at === 'string' ? Date.parse(at) : NaN; return Number.isNaN(t) ? null : t; };
+/** Put one handed-back key in place: its version, and its value when the reply carried one. */
+function place(room, key, h) {
+  const slot = `${room}/${key}`;
+  state = { ...state, ...withSaved(room, key, h.has ? h.value : state.actions[room]?.[key], h.id) };
+  if (h.at != null) writtenAt.set(slot, h.at); else writtenAt.delete(slot);
+}
+/**
+ * The saved keys a request of this tab wrote on the server, handed back in its reply (server/actions.ts `handing`:
+ * a conversation's taps, notes and calls, a meeting's set-aside findings, Today's queue…): each key's value as this
+ * person reads it, its version and when that version was written. The one place they are put in the tab's state,
+ * whoever sent the request (the engine's own api(), or a page's groupFetch through lib/client/backend.js handsTo),
+ * so the next whole save of the key carries the version the person's own request left and is not refused as stale.
+ *  - A version older than the one this tab already holds (a reply that arrived out of order) is dropped.
+ *  - A key with a change of its own typed or on its way is not touched here: its version is the one that change was
+ *    made from. The handed one waits on the slot and is taken when that save is stored before it (act's reply).
+ */
+function take(handed) {
+  if (state.mode !== 'server' || !isObj(handed) || !isObj(handed.versions)) return;
+  let placed = false;
+  let derive = false;
+  for (const [room, keys] of Object.entries(handed.versions)) {
+    if (!isObj(keys)) continue;
+    for (const [key, id] of Object.entries(keys)) {
+      if (typeof id !== 'string' || !id) continue;
+      const slot = `${room}/${key}`;
+      const at = timeOf(handed.at?.[room]?.[key]);
+      const held = writtenAt.get(slot);
+      if (held != null && at != null && at < held) continue;
+      const has = isObj(handed.actions?.[room]) && Object.hasOwn(handed.actions[room], key);
+      const h = { id, at, has, value: has ? handed.actions[room][key] : undefined };
+      const p = pending.get(slot);
+      if (p) { p.handed = h; continue; }
+      place(room, key, h);
+      placed = true;
+      derive ||= key === 'brain.format';
+    }
+  }
+  if (derive) reload(); else if (placed) emit();
+}
+handsTo(take);
+
 const today = () => new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 const stamp = () => new Date().toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
@@ -150,6 +194,7 @@ async function api(path, init, { bind = true } = {}) {
     }
     throw Object.assign(new Error(body.error || `Request failed (${res.status})`), { status: res.status, code: body.code, reason: body.reason, current: body.current });
   }
+  if (body && body.handed) take(body.handed);
   return body;
 }
 
@@ -226,6 +271,8 @@ export const engine = {
     };
     /* Kept with the version it was changed from, never the one just loaded: if a colleague saved in between, its save
        is refused and their value shown, instead of going through on a version the person never saw. */
+    // A load says nothing of when each version was written: what was noted before it is dropped.
+    writtenAt.clear();
     for (const w of waiting) state = { ...state, ...withSaved(w.room, w.key, w.value, w.version) };
     reload();
     api('/api/tasks').then((b) => { state = { ...state, tasks: b.tasks || [] }; emit(); }).catch(() => { /* tasks load best-effort */ });
@@ -238,6 +285,9 @@ export const engine = {
     }
     if (!notesTimer) notesTimer = setInterval(() => { if (document.visibilityState === 'visible') engine.refreshNotes(); }, 60_000);
   },
+
+  /** Saved keys a request of this tab wrote on the server, from that request's reply (see `take`). */
+  take,
 
   dismissNotice() { state = { ...state, notice: null }; emit(); },
 
@@ -324,7 +374,7 @@ export const engine = {
       if (stale) { state = { ...state, notice: stale }; emit(); void engine.hydrate(); return false; }
     }
     const slot = `${room}/${key}`;
-    if (!pending.has(slot)) pending.set(slot, { confirmed: state.actions[room]?.[key], timer: null, sending: false, next: null, shown: undefined });
+    if (!pending.has(slot)) pending.set(slot, { confirmed: state.actions[room]?.[key], timer: null, sending: false, next: null, shown: undefined, handed: null });
     const p = pending.get(slot);
     p.shown = value;
     state = { ...state, actions: { ...state.actions, [room]: { ...(state.actions[room] || {}), [key]: value } } };
@@ -353,6 +403,13 @@ export const engine = {
           const settled = SETTLED_KEYS.includes(key) && r && Array.isArray(r.value) && state.actions[room]?.[key] === value && JSON.stringify(r.value) !== JSON.stringify(value);
           p.confirmed = settled ? r.value : value;
           state = { ...state, saving: false, ...withSaved(room, key, settled ? r.value : state.actions[room]?.[key], typeof r?.id === 'string' ? r.id : undefined) };
+          const at = timeOf(r?.at);
+          if (at != null) writtenAt.set(slot, at); else writtenAt.delete(slot);
+          /* A request of this tab's wrote the key on the server while this save was on its way (take). This save was
+             stored, so that write came after it and was made on top of it: its value and version are the newest. */
+          const h = p.handed;
+          p.handed = null;
+          if (h && !p.next && !(h.at != null && at != null && h.at < at)) { if (h.has) p.confirmed = h.value; place(room, key, h); }
           emit();
         })
         .catch((err) => {
@@ -360,14 +417,19 @@ export const engine = {
             /* Someone else saved this first. Nothing of this tab's was stored, and nothing is merged: the stored value is
                shown with its version, and anything typed on top of the refused value goes with it. The person is told,
                unless the save was one the screen made by itself (`quiet`): there is nothing for them to do again. */
-            clearTimeout(p.timer); p.timer = null; p.next = null;
+            clearTimeout(p.timer); p.timer = null; p.next = null; p.handed = null;
+            writtenAt.delete(slot);
             p.confirmed = err.current.id ? err.current.value : undefined;
             state = { ...state, saving: false, ...withSaved(room, key, p.confirmed, err.current.id ?? null), ...(quiet ? {} : { notice: STALE_NOTICE }) };
             shown();
             return;
           }
           /* Refused or not sent. With something newer waiting to go, the screen keeps it (it is sent next); else back to the last saved value. */
+          const h = p.next ? null : p.handed;
+          p.handed = null;
+          if (h?.has) p.confirmed = h.value;
           state = { ...state, saving: false, ...(p.next ? {} : withSaved(room, key, p.confirmed)), notice: `Not saved: ${err.message}` };
+          if (h) place(room, key, h);
           shown();
         })
         .finally(() => {
