@@ -48,6 +48,9 @@ function centsPerUnit(metric: string, room: Room, lever: { weekly?: number; expe
   }
 }
 
+/** The register data (a key of room.leversOwn) each lever's report is sized and named from. */
+const LEVER_DATA = { overtime: 'ot', labour: 'serviceHours', void_comp: 'voidWeeks', menu_margin: 'priceHistory', mix: 'priceHistory', turns: 'turns' } as const;
+
 const last = <T>(a: T[]) => a[a.length - 1];
 
 /** Frozen at the start of a test. controlBase: the comparison's own baseline (null when the lever has no measured comparison, so the result is before/after). */
@@ -130,7 +133,10 @@ export async function startWindow(db: Db, v: Actor & { userId: string | null }, 
   const controlBase = control.filter((p: { weekEnd: string }) => p.weekEnd <= startedAt).length >= 2 ? baselineOf(control, startedAt) || null : null;
   const cents = centsPerUnit(spec.metric, room, l, sample);
   if (cents == null) throw new InputError('This test is put in dollars with this room\u2019s hourly pay, and the room has none yet. Enter labor cost and labor hours for its days on the Data page, then start the test.');
-  const title = `${l?.name ?? lever}: ${spec.metric === 'dishMargin' ? room.menu.find((m: { key: string }) => m.key === dishKey).name : l?.scope ?? room.profile.short}`;
+  // The lever report names a lever from levers.* (a role, a weekday). In a real group that is the room's own only when its
+  // register supplied it; otherwise it is what the sample's report found, and the test is named for what it measures and the room.
+  const named = sample || (room.leversOwn || []).includes(LEVER_DATA[lever as keyof typeof LEVER_DATA]) ? l : undefined;
+  const title = `${named?.name ?? (sample ? lever : spec.label)}: ${spec.metric === 'dishMargin' ? room.menu.find((m: { key: string }) => m.key === dishKey).name : named?.scope ?? room.profile.short}`;
   const [row] = await db.insert(testWindows).values({
     orgId: v.orgId, roomId, lever, metric: spec.metric, dish: dishKey, title, direction: spec.direction, baseline,
     centsPerUnitWeek: cents, startedAt, guard: { avgCheckBase: check, turnBase: turn, controlBase, ...guardsFor(lever), minServices: minServicesFor(room.profile?.openDays) }, userId: v.userId,

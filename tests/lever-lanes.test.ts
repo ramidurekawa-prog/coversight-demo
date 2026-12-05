@@ -216,6 +216,19 @@ describe('a real group that started as a renamed sample room (not blank)', () =>
   };
   const load = (s: unknown) => commitInput(db, { orgId: v.orgId, userId: 'u1', roomId: R, kind: 'toast', rows: [s] });
 
+  it('a test on figures it typed in is named for the room, never for what the sample\u2019s lever report found (a role, a weekday)', async () => {
+    await commitChecked(db, v, { roomId: R, kind: 'days', rows: BEFORE });
+    await commitChecked(db, v, { roomId: R, kind: 'services', rows: ['2026-09-28', '2026-10-05', '2026-10-12', '2026-10-19'].flatMap((d) => hourWeek(d)) });
+    const short = (await room()).profile.short;
+    expect((await startWindow(db, v, { roomId: R, lever: 'labour' })).title).toBe(`Server-hours above what covers needed: ${short}`);
+    expect((await startWindow(db, v, { roomId: R, lever: 'overtime' })).title).toBe(`Overtime minutes a week: ${short}`);
+  });
+
+  it('a test on its register\u2019s own lever data keeps the lever report\u2019s name', async () => {
+    await load(register(true));
+    expect((await startWindow(db, v, { roomId: R, lever: 'labour' })).title).toMatch(/^Labor overstaff: /);
+  });
+
   it('a register with clock-ins and no pay rates: the server-hours test is not priced at the sample’s server wage, it is refused like the overtime test', async () => {
     await load(register(false));
     const r = await room();
