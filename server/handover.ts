@@ -18,6 +18,7 @@ import { lockAction, lockMeetingActions, storedAction, writeAction } from './act
 import type { Db } from './db/client';
 import { auditLog, meetingActions, memberships, rooms, securityEvents, users } from './db/schema';
 import { notify } from './notify';
+import { moveAction } from './task-events';
 import { allRooms } from './session';
 
 /** Shown where an action's reason is, and on the plan item (`unowned`), until a new owner is named. */
@@ -55,8 +56,9 @@ export async function releaseOwned(tx: Db, by: { orgId: string; userId: string |
   for (const a of mine) {
     const history = [...((a.history as object[] | null) ?? []), { at: now.toISOString(), by: actor?.name ?? 'Coversight', event: 'owner cleared: no longer has access', detail: a.owner.trim() }].slice(-50);
     // Only while it is still open: a closed action is the record of who did it, whatever was read a moment ago.
-    const [done] = await tx.update(meetingActions).set({ owner: '', reason: UNOWNED_WHY, history, updatedAt: now }).where(and(eq(meetingActions.id, a.id), eq(meetingActions.status, 'open'))).returning({ id: meetingActions.id });
-    if (done) count(a.roomId).actions++;
+    // Through moveAction (server/task-events.ts): the version, the history table and the finding's tasks move with the row.
+    const done = await moveAction(tx, a, { owner: '', reason: UNOWNED_WHY, history, updatedAt: now }, by.userId ? { userId: by.userId } : { userId: null, system: true }, eq(meetingActions.status, 'open'));
+    if (done !== null) count(a.roomId).actions++;
   }
 
   // The plan is one saved value per room: read, changed and written under its key's lock (server/action-lock.ts),
