@@ -146,7 +146,17 @@ describe('jobs', () => {
       { job: 'proof', orgId: other, key: 'h', status: 'dead', createdAt: ago(20 * HOUR) },
     ]);
     const h = await opsHealth(db, owner(real), { now });
-    expect(h.queue).toEqual({ queued: 2, retrying: 1, running: 1, oldestQueuedAgeMs: 2 * HOUR, dead: 1, oldestDeadAgeMs: 8 * HOUR, deadJobs: [{ job: 'trends', count: 1, ageMs: 8 * HOUR }] });
+    // Changed on purpose (B9.7, the queue on System): `open` names each job still on the queue, so the screen can say
+    // which job is waiting, running or being tried again and since when. Names, counts and ages only.
+    expect(h.queue).toEqual({
+      queued: 2, retrying: 1, running: 1, oldestQueuedAgeMs: 2 * HOUR, dead: 1, oldestDeadAgeMs: 8 * HOUR, deadJobs: [{ job: 'trends', count: 1, ageMs: 8 * HOUR }],
+      open: [
+        { job: 'cleanup', state: 'running', count: 1, ageMs: MIN },
+        { job: 'sous', state: 'retrying', count: 1, ageMs: 30 * MIN },
+        { job: 'proof', state: 'waiting', count: 1, ageMs: 2 * HOUR },
+        { job: 'detection', state: 'waiting', count: 1, ageMs: HOUR },
+      ],
+    });
     expect(h.alerts).toContain('jobs.dead');
     expect(JSON.stringify(h)).not.toContain(SECRET);
     // A later run of the same job that worked puts the dead one behind it, and the alert clears.

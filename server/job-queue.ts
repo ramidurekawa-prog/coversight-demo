@@ -277,7 +277,16 @@ export async function queueBacklog(db: Db, orgId: string, now = new Date()) {
   const dead = await db.select({ job: jobQueue.job, n: sql<number>`count(*)::int`, oldest: sql<Date | null>`min(coalesce(${jobQueue.finishedAt}, ${jobQueue.createdAt}))` })
     .from(jobQueue).where(and(mine, eq(jobQueue.status, 'dead'), sql`not ${exists(worked)}`)).groupBy(jobQueue.job).orderBy(asc(jobQueue.job));
   const deadJobs = dead.filter((d) => d.job in JOBS).map((d) => ({ job: d.job, count: d.n, ageMs: age(d.oldest) }));
+  // Each job still on the queue, by name, for the System page: running since it started, the others since they were queued.
+  const named = await db.select({ job: jobQueue.job, status: jobQueue.status, n: sql<number>`count(*)::int`, oldest: sql<Date | null>`min(case when ${jobQueue.status} = 'running' then coalesce(${jobQueue.startedAt}, ${jobQueue.createdAt}) else ${jobQueue.createdAt} end)` })
+    .from(jobQueue).where(and(mine, open)).groupBy(jobQueue.job, jobQueue.status);
+  const STATE = { running: 'running', failed: 'retrying', queued: 'waiting' } as const;
+  const ORDER = ['running', 'retrying', 'waiting'];
+  const openJobs = named.filter((r) => r.job in JOBS && r.status in STATE)
+    .map((r) => ({ job: r.job, state: STATE[r.status as keyof typeof STATE], count: r.n, ageMs: age(r.oldest) }))
+    .sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || b.ageMs - a.ageMs || a.job.localeCompare(b.job));
   return {
+    open: openJobs,
     queued: count('queued'), retrying: count('failed'), running: count('running'),
     /** How long the oldest job not yet started (or waiting for another try) has been on the queue. */
     oldestQueuedAgeMs: Math.max(0, ...[...of('queued'), ...of('failed')].map((r) => age(r.oldest))),

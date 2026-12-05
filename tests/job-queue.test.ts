@@ -264,7 +264,10 @@ describe('what is waiting', () => {
     await db.update(jobQueue).set({ status: 'running', leaseUntil: later(JOB_LEASE_MS) }).where(eq(jobQueue.job, 'cleanup'));
     await db.update(jobQueue).set({ status: 'failed', attempts: 1, nextAt: later(5 * MIN) }).where(eq(jobQueue.job, 'proof'));
     const at = later(10 * MIN);
-    expect(await queueBacklog(db, real, at)).toEqual({ queued: 1, retrying: 1, running: 1, oldestQueuedAgeMs: 10 * MIN, dead: 0, oldestDeadAgeMs: 0, deadJobs: [] });
+    // Changed on purpose (B9.7, the queue on System): `open` names each job still on the queue and since when.
+    // A running job counts from when it started (the drain above took cleanup a minute in), the others from when they were queued.
+    const open = [['cleanup', 'running', 9], ['proof', 'retrying', 10], ['detection', 'waiting', 10]].map(([job, state, min]) => ({ job, state, count: 1, ageMs: (min as number) * MIN }));
+    expect(await queueBacklog(db, real, at)).toEqual({ queued: 1, retrying: 1, running: 1, oldestQueuedAgeMs: 10 * MIN, dead: 0, oldestDeadAgeMs: 0, deadJobs: [], open });
     await db.update(jobQueue).set({ status: 'dead', nextAt: null, finishedAt: later(6 * MIN) }).where(eq(jobQueue.job, 'proof'));
     const b = (await queueBacklog(db, real, at))!;
     expect(b).toMatchObject({ retrying: 0, dead: 1, oldestDeadAgeMs: 4 * MIN, deadJobs: [{ job: 'proof', count: 1, ageMs: 4 * MIN }] });
