@@ -330,3 +330,62 @@ describe('a sample group, the sample’s days, and a database without the table'
     expect(body.issued).toEqual({ status: 'off', claim: null, floor: ISSUED.floor, horizons: null, say: SAID.off });
   }, 120_000);
 });
+
+// Review of B8.1c: a day counts once per horizon; a day is scored only once its actuals are complete; today's
+// issue is written only before the room's day starts. Each of these failed on the tree before its change.
+describe('the live record counts a day once per horizon (pure)', () => {
+  const issue = (issueDay: string, targetDay: string, covers: number, actual: number | null) => {
+    const row = { targetDay, issueDay, horizon: 7, special: false, covers, coversLow: covers - 15, coversHigh: covers + 15, coversCalibrated: true, net: null, netLow: null, netHigh: null, netCalibrated: false };
+    return actual == null ? { ...row, scoredAt: null } : { ...row, scoredAt: 'x', ...scoreIssue(row, { covers: actual })! };
+  };
+
+  it('a day issued on several nights from the same stale data is one scored day, read from its first issue', () => {
+    // The feed stood still: four nights each kept a forecast for the 23rd at the same horizon.
+    const rows = [issue('2026-11-19', '2026-11-23', 120, 103), issue('2026-11-17', '2026-11-23', 106, 103), issue('2026-11-18', '2026-11-23', 110, 103), issue('2026-11-20', '2026-11-23', 130, 103)];
+    const r = issuedRecord(rows, { today: '2026-11-24' });
+    expect(r.horizons[7].covers).toEqual({ n: 1, need: ISSUED.floor, enough: false });
+    expect(r.counts).toMatchObject({ issued: 1, scored: 1, waiting: 0, ahead: 0 });
+    // At the floor the figure is the score of the first issue of each day, not of every row.
+    const many = Array.from({ length: ISSUED.floor }, (_, i) => {
+      const d = addDays('2026-09-01', i);
+      return [issue(addDays(d, -1), d, 150, 100), issue(addDays(d, -2), d, 104, 100)];
+    }).flat();
+    const full = issuedRecord(many, { today: '2026-12-01' });
+    expect(full.horizons[7].covers).toMatchObject({ enough: true, n: ISSUED.floor, wape: 4 });
+    // A day still open is one day waiting or ahead, however many nights issued it.
+    const open = issuedRecord([issue('2026-11-17', '2026-11-23', 106, null), issue('2026-11-18', '2026-11-23', 106, null), issue('2026-11-18', '2026-11-25', 99, null), issue('2026-11-19', '2026-11-25', 99, null)], { today: '2026-11-24' });
+    expect(open.counts).toEqual({ issued: 2, scored: 0, waiting: 1, ahead: 1 });
+  });
+});
+
+describe('the nightly pass on a stale feed, a partial day and a late run', () => {
+  let db: Db;
+  const keep = (orgId: string, at: Date) => keepForecasts(db, orgId, { now: at, fetchImpl: offline });
+  const rowsOfOrg = (orgId: string) => db.select().from(forecastIssues).where(eq(forecastIssues.orgId, orgId)).orderBy(asc(forecastIssues.issueDay), asc(forecastIssues.targetDay));
+  const group = async (name: string) => {
+    const orgId = (await createOwnOrg(db, 'u1', { name, rooms: [{ name: 'Harbor Grill', seats: 90 }] }, { blank: true })).id;
+    for (let i = 0; i < 42; i++) await putDay(db, orgId, R, addDays(FIRST, i)); // through 2026-11-16
+    return orgId;
+  };
+  const reply = (today: string) => ({ roomId: R, today, sample: false, source: 'toast' });
+
+  beforeAll(async () => {
+    db = await freshDb();
+    await db.insert(users).values({ id: 'u1', name: 'Maria', email: 'maria@example.com' });
+  }, 120_000);
+
+  it('four nights with no new data, then the days arrive: each day is one scored day at its horizon', async () => {
+    const orgId = await group('Stale Feed Group');
+    for (const d of ['2026-11-17', '2026-11-18', '2026-11-19', '2026-11-20']) expect(await keep(orgId, night(d))).toMatchObject({ issued: 14, failed: 0 });
+    for (let i = 0; i < 7; i++) await putDay(db, orgId, R, addDays('2026-11-17', i)); // the 17th to the 23rd
+    await keep(orgId, night('2026-11-24'));
+    // What each night issued is all kept: four rows for the 23rd, a week past the same last day of data.
+    const week = (await rowsOfOrg(orgId)).filter((x) => x.targetDay === '2026-11-23' && x.horizon === 7);
+    expect(week.map((x) => x.issueDay)).toEqual(['2026-11-17', '2026-11-18', '2026-11-19', '2026-11-20']);
+    expect(week.every((x) => x.scoredAt && x.dataThrough === '2026-11-16')).toBe(true);
+    // The record counts the 23rd once a week ahead, and the 17th once a day ahead.
+    const r = await issuedFor(db, { orgId, rooms: null }, reply('2026-11-24'));
+    expect(r.horizons![7].covers).toEqual({ n: 1, need: ISSUED.floor, enough: false });
+    expect(r.horizons![1].covers).toEqual({ n: 1, need: ISSUED.floor, enough: false });
+  }, 300_000);
+});

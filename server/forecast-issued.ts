@@ -108,7 +108,7 @@ export async function issuedFor(db: Db, v: Pick<Viewer, 'orgId' | 'rooms'>, repl
   if (!(await issuedReady(db))) return { status: 'off' as const, ...none, say: SAID.off };
   const t = forecastIssues;
   // The horizons the record reports, over the same year of days the forecast itself reads.
-  const rows = await db.select({ targetDay: t.targetDay, horizon: t.horizon, special: t.special, covers: t.covers, coversCalibrated: t.coversCalibrated, net: t.net, netCalibrated: t.netCalibrated, actualCovers: t.actualCovers, actualNet: t.actualNet, coversInside: t.coversInside, netInside: t.netInside, scoredAt: t.scoredAt })
+  const rows = await db.select({ targetDay: t.targetDay, issueDay: t.issueDay, horizon: t.horizon, special: t.special, covers: t.covers, coversCalibrated: t.coversCalibrated, net: t.net, netCalibrated: t.netCalibrated, actualCovers: t.actualCovers, actualNet: t.actualNet, coversInside: t.coversInside, netInside: t.netInside, scoredAt: t.scoredAt })
     .from(t).where(and(eq(t.orgId, v.orgId), eq(t.roomId, reply.roomId), inArray(t.horizon, [...ISSUED.horizons]), gte(t.targetDay, addDays(reply.today, -371))));
   const record = issuedRecord(rows, { today: reply.today });
   const dayAhead = record.horizons[1]?.covers;
