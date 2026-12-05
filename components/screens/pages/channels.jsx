@@ -146,7 +146,7 @@ function FeeForm({ c, raw, onDone }) {
     try {
       const r = await save('channels', rows, `${c.name} fees: ${Number(rate)}% + ${c2(Number(flat))} per order`, confirmed);
       if (r.error) setMsg(r.error); else if (r.confirm) setAsk(r.confirm); else onDone();
-    } catch (e) { setMsg(e.message); }
+    } catch (e) { setMsg(`Not saved: ${e.message}. What you typed is still here.`); }
   };
   return (
     <div className={s.form}>
@@ -219,7 +219,7 @@ function PriceForm({ supply, onDone }) {
     try {
       const r = await save('invoices', rows, `${supply.name}: ${c2(Number(price))} a case of ${per}`, confirmed);
       if (r.error) setMsg(r.error); else if (r.confirm) setAsk(r.confirm); else onDone();
-    } catch (e) { setMsg(e.message); }
+    } catch (e) { setMsg(`Not saved: ${e.message}. What you typed is still here.`); }
   };
   return (
     <div className={s.form}>
@@ -297,7 +297,7 @@ function SpecEditor({ forLabel, items, onDone }) {
     try {
       const r = await save('packaging', next, `Packing spec for ${forLabel.toLowerCase()} updated`, true);
       if (r.error) setMsg(r.error); else onDone();
-    } catch (e) { setMsg(e.message); }
+    } catch (e) { setMsg(`Not saved: ${e.message}. What you typed is still here.`); }
   };
   return (
     <div className={s.form}>
@@ -419,7 +419,7 @@ function CvChannels() {
     <LeverPage name="Sales channels" lever={lever} title={v.title} todo={fix ? 1 : 0}
       handling={<Handling v={v} onOpen={openTab} />} detailOpen={detail} onDetail={setDetail}
       call={fix
-        ? <Call page="channels" fix={fix} title="Charge 10% more on the delivery apps" line={`The apps take ${c2(v.appCut)} of every delivery order, but your delivery menu charges dining-room prices.`} cta="Review the 10% markup" icon="Tag" onAct={() => cv.approve('delivery-markup')} after={<CallCompare v={v} />} />
+        ? <Call page="channels" feeds={['Toast', 'Delivery statements']} fix={fix} title="Charge 10% more on the delivery apps" line={`The apps take ${c2(v.appCut)} of every delivery order, but your delivery menu charges dining-room prices.`} cta="Review the 10% markup" icon="Tag" onAct={() => cv.approve('delivery-markup')} after={<CallCompare v={v} />} />
         : <AllGood title={v.del ? 'Every way you sell is paying its way' : 'Nothing to do here yet'} line={v.del ? 'We’ll tell you if the apps’ cut, packaging or refunds start to climb.' : 'When delivery orders show up, this page shows what each one leaves you.'} />}
       picTitle="What you keep of every dollar" picSub="This week, after food, fees, packaging and refunds, before staff pay"
       picture={<>

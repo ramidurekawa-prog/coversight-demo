@@ -1,5 +1,6 @@
 'use client';
 
+import { Failed, TaskFailed, useTaskAdd } from '../states';
 import * as React from 'react';
 import { Icon } from '../../kit';
 import { engine, useEngine } from '../../engine';
@@ -73,10 +74,18 @@ function CvPurchasing() {
   const names = [...new Set(calls.map((r) => r.vendor))];
   const sampleLines = CV_D.room.fromToast && !CV_D.inputs.invoices;
 
+  const adding = useTaskAdd();
+  const [outboxErr, setOutboxErr] = React.useState(/** @type {string | null} */ (null));
   const draft = async () => {
     setOpen(true);
-    if (eng.mode === 'server') await Promise.all(drafts.map((d) => engine.draftEmail({ kind: 'vendor', subject: d.subject, body: d.body }).catch(() => null)));
-    if (fix) { const t = fixTask(fix); await engine.createTask(t.approvalId, { title: t.title, system: t.system || 'Coversight', diff: t.diff }); }
+    setOutboxErr(null);
+    // Each email is shown below either way; one that didn't reach the outbox, or a follow-up that didn't reach Today, says so (#37).
+    if (eng.mode === 'server') {
+      const sent = await Promise.all(drafts.map((d) => engine.draftEmail({ kind: 'vendor', subject: d.subject, body: d.body }).then(() => null, (err) => err?.message || 'No connection.')));
+      const err = sent.find(Boolean);
+      if (err) setOutboxErr(err);
+    }
+    if (fix) { const t = fixTask(fix); await adding.add(t.approvalId, { title: t.title, system: t.system || 'Coversight', diff: t.diff }); }
     cv.toast(`Written. Open ${drafts.length === 1 ? 'it' : 'each one'} below to send from your own email.`);
   };
 
@@ -88,11 +97,13 @@ function CvPurchasing() {
   return (
     <LeverPage name="Supplier prices" lever={lever} title={title} after={<DeliveryCheck />}
       call={calls.length
-        ? <Call page="purchasing" fix={fix || null} title={`Ask for the old price back on ${items.join(' and ')}`}
+        ? <Call page="purchasing" feeds={['Invoices']} fix={fix || null} title={`Ask for the old price back on ${items.join(' and ')}`}
             line={`The ${drafts.length === 1 ? 'email is' : 'emails are'} already written from your invoices. You just send ${drafts.length === 1 ? 'it' : 'them'}.`}
             cta={drafts.length === 1 ? 'Write the email' : 'Write both emails'} icon="Mail" onAct={draft}
             after={open && (
               <div className={s.drafts}>
+                {outboxErr && <Failed what="the emails to your outbox" save error={outboxErr} kept="They’re written below: send them from your own email." onRetry={draft} />}
+                <TaskFailed t={adding} what="the follow-up to Today" />
                 {drafts.map((d) => (
                   <details key={d.vendor} className={s.draft}>
                     <summary>To {d.vendor}: {d.subject}</summary>
