@@ -138,6 +138,35 @@ describe('a decision saved from the screen', () => {
     expect(engine.get().notice).toBe(STALE_NOTICE);
   });
 
+  it('a reload read before this tab’s save was stored, answering after the save’s reply, does not put the old version and value back', async () => {
+    // The reload's read of /api/state happens now (the old value and version), and its answer is held up.
+    let land;
+    routes['/api/state'] = () => new Promise((r) => { land = () => r(reply(stateBody)); });
+    const loading = engine.hydrate();
+    await wait(10);
+    routes['/api/actions'] = () => reply({ id: 'v2', at: '2026-12-05T10:00:00.000Z', value: { hours: 2 } });
+    engine.act('plan', { hours: 2 }, { room: 'oakland' });
+    await wait(450);
+    expect(engine.get().versions.oakland.plan).toBe('v2');
+    // The held-up answer arrives: it says v1 and one hour, read before the save.
+    land();
+    await loading;
+    expect(engine.saved('plan', 'oakland')).toEqual({ hours: 2 });
+    expect(engine.get().versions.oakland.plan).toBe('v2');
+    // The next change goes from the save's own version and is not refused by it.
+    routes['/api/actions'] = (init) => (JSON.parse(init.body).expected === 'v2' ? reply({ id: 'v3', at: '2026-12-05T10:00:01.000Z', value: { hours: 3 } }) : stale('plan', 'v2', { hours: 2 }));
+    engine.act('plan', { hours: 3 }, { room: 'oakland' });
+    await wait(450);
+    expect(sent[1]).toMatchObject({ expected: 'v2' });
+    expect(engine.get().notice).toBe(null);
+    // A reload begun after the save's reply is believed as before.
+    stateBody = { ...stateBody, actions: { oakland: { plan: { hours: 9 } } }, versions: { oakland: { plan: 'v9' } } };
+    routes['/api/state'] = () => reply(stateBody);
+    await engine.hydrate();
+    expect(engine.saved('plan', 'oakland')).toEqual({ hours: 9 });
+    expect(engine.get().versions.oakland.plan).toBe('v9');
+  });
+
   it('any other refusal rolls back to the last saved value and says why, as before', async () => {
     routes['/api/actions'] = () => reply({ error: 'That room is not one of yours.' }, 403);
     engine.act('plan', { hours: 2 }, { room: 'oakland' });

@@ -122,12 +122,18 @@ function withSaved(room, key, value, version) {
 
 /* When the version this tab holds for a room's key was written (the row's own time), where a reply said. */
 const writtenAt = new Map();
+/* The order things happened in this tab: each load is stamped when it starts, and each key when a reply about it
+   (its own save, a refusal, a handed-back version) arrives. A load that started before a key's reply arrived may
+   have read the key before that reply's write, so it is not believed over the reply (hydrate). */
+let clock = 0;
+const landed = new Map();
 const timeOf = (at) => { const t = typeof at === 'string' ? Date.parse(at) : NaN; return Number.isNaN(t) ? null : t; };
 /** Put one handed-back key in place: its version, and its value when the reply carried one. */
 function place(room, key, h) {
   const slot = `${room}/${key}`;
   state = { ...state, ...withSaved(room, key, h.has ? h.value : state.actions[room]?.[key], h.id) };
   if (h.at != null) writtenAt.set(slot, h.at); else writtenAt.delete(slot);
+  landed.set(slot, ++clock);
 }
 /**
  * The saved keys a request of this tab wrote on the server, handed back in its reply (server/actions.ts `handing`:
@@ -222,6 +228,7 @@ export const engine = {
   /** Load the signed-in org from the server; with no backend, fall back to this browser. */
   async hydrate() {
     let body;
+    const began = ++clock;
     try {
       /* A request that never answers is a failed load after 20 s: the shell then says so, with Reload, instead of waiting forever. */
       body = await api('/api/state', { signal: AbortSignal.timeout(20_000) }, { bind: false });
@@ -255,6 +262,15 @@ export const engine = {
       const [room, key] = [slot.slice(0, i), slot.slice(i + 1)];
       return { room, key, value: p.shown, version: state.versions?.[room]?.[key] ?? null };
     });
+    /* A key whose own reply (a save, a refusal, a handed-back version) arrived after this load started: the load may
+       have read it before that write was stored, so the reply's value and version stand. If someone else saved after
+       it, the next save from here is refused and their value shown, as the rule says. Not in a tab that had no group yet. */
+    const was = state.mode === 'server' ? state : null;
+    const newer = was ? [...landed].filter(([, seq]) => seq > began).map(([slot]) => {
+      const i = slot.indexOf('/');
+      const [room, key] = [slot.slice(0, i), slot.slice(i + 1)];
+      return { slot, room, key, value: was.actions[room]?.[key], version: was.versions?.[room]?.[key] ?? null };
+    }) : [];
     state = {
       ...state,
       mode: 'server',
@@ -271,8 +287,9 @@ export const engine = {
     };
     /* Kept with the version it was changed from, never the one just loaded: if a colleague saved in between, its save
        is refused and their value shown, instead of going through on a version the person never saw. */
-    // A load says nothing of when each version was written: what was noted before it is dropped.
-    writtenAt.clear();
+    // A load says nothing of when each version was written: what was noted before it is dropped, but for the keys kept.
+    for (const slot of [...writtenAt.keys()]) if (!newer.some((n) => n.slot === slot)) writtenAt.delete(slot);
+    for (const n of newer) state = { ...state, ...withSaved(n.room, n.key, n.value, n.version) };
     for (const w of waiting) state = { ...state, ...withSaved(w.room, w.key, w.value, w.version) };
     reload();
     api('/api/tasks').then((b) => { state = { ...state, tasks: b.tasks || [] }; emit(); }).catch(() => { /* tasks load best-effort */ });
@@ -406,6 +423,7 @@ export const engine = {
           state = { ...state, saving: false, ...withSaved(room, key, settled ? r.value : state.actions[room]?.[key], typeof r?.id === 'string' ? r.id : undefined) };
           const at = timeOf(r?.at);
           if (at != null) writtenAt.set(slot, at); else writtenAt.delete(slot);
+          landed.set(slot, ++clock);
           /* A request of this tab's wrote the key on the server while this save was on its way (take). This save was
              stored, so that write came after it and was made on top of it: its value and version are the newest. */
           const h = p.handed;
@@ -422,6 +440,7 @@ export const engine = {
             const silent = quiet && (!p.next || p.next.quiet);
             clearTimeout(p.timer); p.timer = null; p.next = null; p.handed = null;
             writtenAt.delete(slot);
+            landed.set(slot, ++clock);
             p.confirmed = err.current.id ? err.current.value : undefined;
             state = { ...state, saving: false, ...withSaved(room, key, p.confirmed, err.current.id ?? null), ...(silent ? {} : { notice: STALE_NOTICE }) };
             shown();
