@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { citesOk, claimsOk, numbersOk, sourcedOk, sousBrief, sousCites, sousFacts, sousHash, sousNoticed, sousRole, sousSheet, sousSuggest, sousToday } from '../../lib/ai/sous.js';
 import { agentAnswer, agentBrief, agentFor, agentRead } from '../../lib/ai/agents.js';
 import { agentRecord, sousMoves, sousRemember } from '../../lib/ai/moves.js';
-import { addNote, rankMoves, respectNotes, sousLearned } from '../../lib/ai/learn.js';
+import { addNote, rankMoves, sousLearned } from '../../lib/ai/learn.js';
 import { CLASSIFY_RULES, REWORD_RULES, TALK_ROOMS, aiBrief, aiReword, classifySchema, converse, needsReading, openQuestion, readThread, talkFact, talkFollowUp, talkLog, talkOffered, validClass } from '../../lib/ai/converse.js';
 import { consultantFor } from '../../lib/ai/consult/index.js';
 import { turnCorpus, validateTurn } from '../../lib/ai/consult/contract.js';
@@ -20,8 +20,8 @@ import { localDay } from '../../lib/data/page/today.js';
 import { CALLS_MAX, recordCalls } from '../../lib/ai/casebook.js';
 import { peopleView, type Call, type PeopleView } from '../people-view';
 import { callAbout, givenOf, groupPeople, keepHeld, namesAnyone, noteAbout, talkSeen } from '../../lib/data/people.js';
-import { brainRank } from '../../lib/ai/brain.js';
-import { roomMoves } from '../../lib/ai/room-moves.js';
+import { orderMoves, roomMoves } from '../../lib/ai/room-moves.js';
+import { learningFacts } from '../../lib/ai/learning.js';
 import { deriveGroup, deriveRoom } from '../../lib/data/model.js';
 import { CV_PAGES } from '../../lib/pages.js';
 import { changeAction, storedAction, writeAction } from '../action-lock';
@@ -105,7 +105,8 @@ async function context(db: Db, v: V, roomRaw: unknown, now: Date) {
   if (!roomId || !ids.includes(roomId)) throw new InputError('That room is not one of yours.');
   const d = deriveRoom(loaded.ds, roomId);
   const raw = loaded.ds.rooms[roomId] as { fromToast?: unknown; tz?: string };
-  const [acts, wins, tasks, meetingRows, series] = await Promise.all([
+  const sampleOrg = !!(loaded.org as { sample?: boolean }).sample;
+  const [acts, wins, tasks, meetingRows, series, groupWins] = await Promise.all([
     // Saved decisions as this role reads them: the call log without its one-person calls, no people notes, no books.
     loadActions(db, v.orgId, v.rooms, v.userId, v.role),
     db.select({ roomId: testWindows.roomId, lever: testWindows.lever, title: testWindows.title, status: testWindows.status }).from(testWindows).where(and(eq(testWindows.orgId, v.orgId), eq(testWindows.roomId, roomId))),
@@ -113,6 +114,8 @@ async function context(db: Db, v: V, roomRaw: unknown, now: Date) {
     db.select({ id: meetingActions.id, title: meetingActions.title, owner: meetingActions.owner, due: meetingActions.due, status: meetingActions.status, doneWhen: meetingActions.doneWhen, approval: meetingActions.approval, reason: meetingActions.reason, sourceKey: meetingActions.sourceKey, findingId: meetingActions.findingId }).from(meetingActions)
       .where(and(eq(meetingActions.orgId, v.orgId), eq(meetingActions.roomId, roomId), inArray(meetingActions.status, ['open', 'deferred']))).limit(50),
     raw?.fromToast ? loadSeries(db, v.orgId, roomId, raw, now).catch(() => null) : Promise.resolve(null),
+    // What a real group's tests showed teaches the order of moves (lib/ai/learning.js); a sample group's never does.
+    sampleOrg ? Promise.resolve(null) : db.select().from(testWindows).where(eq(testWindows.orgId, v.orgId)).then((ws) => ws.filter((w) => !v.rooms || v.rooms.includes(w.roomId))),
   ]);
   // Open meeting actions go into the day loop's facts, moves and answers as their own words ("Talk to … about comps"),
   // so they are read here the way the meeting page hands them over (server/page/meeting.ts seenAction): for a role
@@ -137,9 +140,19 @@ async function context(db: Db, v: V, roomRaw: unknown, now: Date) {
   // The network (docs/NETWORK_LAYER.md): for a real group only, the promoted ranking (refitted on other groups, gate unchanged)
   // and the parts Sous reads as facts (benchmarks, the forecast head start, the ranking's gate, industry data). Each is
   // silent below its floor (lib/ai/sous.js networkFacts), so a sample group or an empty network reads exactly as before.
-  const sample = !!(loaded.org as { sample?: boolean }).sample;
+  const sample = sampleOrg;
   const net = sample ? { ranker: null, network: null } : await networkContext(db, v.orgId, d, saved as Record<string, unknown>, { now }).catch(() => ({ ranker: null, network: null }));
-  const facts = sousFacts(d, { role, windows: wins, card: today.card, open: today.open, noticed, group: deriveGroup(loaded.ds), notes: saved['sous.notes'] ?? [], learned, day, ...taps, ...(cc ? { forecast: cc } : {}), ...(net.network ? { network: net.network } : {}) }) as Fact[];
+  // The network ranking (docs/NETWORK_LAYER.md 4.2): only for a real group, only a promoted model, and brainRank still
+  // uses it only while it beats the rules and this room's own ranking on calls it has not seen. Null leaves the order as is.
+  const ranker = net.ranker;
+  // One order everywhere (lib/ai/room-moves.js orderMoves, as the browser runs it): the brain, what a real group's tests
+  // showed, the room's notes, and a second choice on the room's exploration days.
+  const moves = orderMoves(rankMoves(sousMoves(d, { noticed, card: today.card, role, quietIds: memory.quietIds, day }), learned), d, saved as Record<string, unknown>, { windows: groupWins, today: today.today, network: ranker ? { ranker } : null, now: now.getTime() });
+  // What the room's learning says (results, edits, overlaps, effect sizes, tests that teach, second choices), each past its floor.
+  const group = deriveGroup(loaded.ds);
+  const seedNow = (loaded.ds as { now?: { iso?: string } }).now?.iso;
+  const learning = learningFacts(d, saved as Record<string, unknown>, { windows: groupWins, asOf: sampleOrg ? seedNow ?? today.today : today.today, rooms: Object.fromEntries(group.rows.map((r: { id: string; name: string }) => [r.id, r.name])), tasks: day.tasks, moves, seedNow, own: !sampleOrg });
+  const facts = sousFacts(d, { role, windows: wins, card: today.card, open: today.open, noticed, group, notes: saved['sous.notes'] ?? [], learned, day, ...taps, ...(cc ? { forecast: cc } : {}), ...(net.network ? { network: net.network } : {}), learning }) as Fact[];
   const brief = sousBrief(d, { role, facts, noticed, card: today.card, open: today.open }) as Brief;
   // This person's open conversation in the room, as one record ("You and I are working on ..."). It is private to them:
   // it goes only into `personal`, the records for their own answers, never into `facts`, which the cached brief and
@@ -147,10 +160,6 @@ async function context(db: Db, v: V, roomRaw: unknown, now: Date) {
   const talk = (acts[ME]?.['sous.thread'] as Record<string, TalkEntry> | undefined)?.[roomId] ?? null;
   const open = talkFact(talk?.thread ?? null) as Fact | null;
   const personal = open ? [...facts, open] : facts;
-  // The network ranking (docs/NETWORK_LAYER.md 4.2): only for a real group, only a promoted model, and brainRank still
-  // uses it only while it beats the rules and this room's own ranking on calls it has not seen. Null leaves the order as is.
-  const ranker = net.ranker;
-  const moves = respectNotes(brainRank(rankMoves(sousMoves(d, { noticed, card: today.card, role, quietIds: memory.quietIds, day }), learned), d, { ...taps, network: ranker ? { ranker } : null }), saved['sous.notes'] ?? []);
   return { org: loaded.org as { sample?: boolean }, roomId, d, role, noticed, facts, personal, brief, moves, memory, saved: saved as Record<string, unknown>, talk, tz: raw?.tz };
 }
 
@@ -302,7 +311,7 @@ export async function runSous(db: Db, orgId: string, { fetchImpl, now = new Date
     // The consultants' casebook: every move put forward tonight is a call, logged once with what it estimated then.
     const saved = (acts[roomId] ?? {}) as Record<string, unknown>;
     const log = (saved['sous.calls'] ?? []) as unknown[];
-    const moves = roomMoves(d, saved, { windows: wins, tasks, now: now.getTime(), network: ranker ? { ranker } : null });
+    const moves = roomMoves(d, saved, { windows: wins, tasks, now: now.getTime(), network: ranker ? { ranker } : null, learn: (loaded.org as { sample?: boolean }).sample ? null : wins });
     // Each call is marked here, where it is logged, with whether it is about one person (the room as stored offers it and the
     // room without its people does not, or its title names someone), so a role that is not given people reads the log by the
     // mark and the model is never run for a read. Calls logged before they were marked, or by a browser today, are marked too.

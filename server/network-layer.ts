@@ -23,6 +23,7 @@ import { NET_MIN, RANKER_TRAINER, rankerTrainer } from '../lib/ai/network-ranker
 import { networkPick } from '../lib/ai/room-moves.js';
 import { K_ANON, buildPattern, cohortOf, regionOf, shareablePattern } from '../lib/ai/patterns.js';
 import { trainStep } from '../lib/ai/train/promote.js';
+import { promotable } from '../lib/ai/train/honesty.js';
 import { currentModel, registrySummary } from '../lib/ai/train/registry.js';
 import { PRIOR_TRAINER, priorStatus } from '../lib/data/forecast/network-prior.js';
 import { FOOD_CATEGORIES, SERIES, entriesToPoints, eventSeriesFor, industryNeeds, keepLastFeed, mergePoints, wageSeriesFor } from '../lib/data/industry/index.js';
@@ -201,9 +202,15 @@ export async function runTraining(store: NetworkStore, { now = new Date(), budge
   for (const id of ['prior', 'ranker'] as const) {
     if (clock() - start > budgetMs) { out[id] = { skipped: 'time' }; continue; }
     const reg = await store.getRegistry(id);
-    const { registry, record } = trainStep(TRAINERS[id], { patterns, records }, reg, { now, validate: shareablePattern });
+    // A real pool only (docs/NETWORK_LAYER.md 6.5): a candidate first runs quietly beside the model in use (shadow) and is
+    // re-scored on a fixed set of held-out restaurants (golden) before it can replace it. trainStep is pure, so the plain
+    // step is worked out first and the gated one only when its evidence is real; a Simulated pool keeps today's decisions.
+    const plain = trainStep(TRAINERS[id], { patterns, records }, reg, { now, validate: shareablePattern });
+    const { registry, record } = (plain.record as { evidence?: string }).evidence === 'real'
+      ? trainStep(TRAINERS[id], { patterns, records }, reg, { now, validate: shareablePattern, shadow: true, golden: true })
+      : plain;
     await store.putRegistry(id, registry as Registry);
-    out[id] = { decision: record.decision, reason: record.reason, trainedOn: record.trainedOn, heldOut: record.heldOut, simulated: record.simulated, summary: registrySummary(registry) };
+    out[id] = { decision: record.decision, reason: record.reason, trainedOn: record.trainedOn, heldOut: record.heldOut, simulated: record.simulated, evidence: (record as { evidence?: string }).evidence ?? null, summary: registrySummary(registry) };
   }
   return out;
 }
@@ -243,7 +250,8 @@ export function servable(reg: Registry | null, trainer: { id: string; version: s
   const history = (reg as { history?: { decision?: string; version?: number; simulated?: boolean }[] }).history ?? [];
   const last = [...history].reverse().find((h) => h?.decision === 'promote' || h?.decision === 'rollback');
   if (!last) return true;
-  return last.decision === 'promote' && last.version === (reg as { current?: number | null }).current && last.simulated !== true;
+  // The honesty gate (lib/ai/train/honesty.js): never on Simulated or mixed evidence, and a shadow promote only after real runs.
+  return last.decision === 'promote' && last.version === (reg as { current?: number | null }).current && last.simulated !== true && promotable(reg, trainer);
 }
 
 /** Refits kept a minute per (model, group), keyed by the pool read they came from. */
@@ -311,6 +319,19 @@ export async function rankerFor(store: NetworkStore, orgId: string, { sample = f
   const groups = new Set(units.map((u: any) => u.group)).size;
   if (units.length < NET_MIN.restaurants || groups < NET_MIN.groups || rows < NET_MIN.rows) return null;
   return refit('ranker', orgId, pool, () => TRAINERS.ranker.fit(units));
+}
+
+/**
+ * Other groups' shared decision records, for learning how big each kind of change has been (lib/ai/effects.js):
+ * already-shared records only (no new pooled kind, nothing new goes through pooling()), never a Simulated row, never
+ * the viewer's own group, and nothing below the pool-wide NETWORK floor. effectSizes() applies K_ANON per cell and
+ * never turns a pooled share into this room's dollars. Empty for a sample group.
+ */
+export async function effectPool(store: NetworkStore, orgId: string, { sample = false }: { sample?: boolean } = {}): Promise<PoolRecords[]> {
+  if (sample) return [];
+  const pool = (await store.loadRecords()).filter((p) => p.group !== orgId && !p.simulated);
+  const have = counts(pool);
+  return have.restaurants < NEED.restaurants || have.groups < NEED.groups ? [] : pool;
 }
 
 /** The empty, off benchmark a sample group or a missing pattern gets. */

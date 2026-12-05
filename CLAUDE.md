@@ -199,6 +199,21 @@ here ships to customers.
   the owner sets (`brain.bonus`) and pays themselves. Routes: `/api/brain`,
   `/api/brain/training`, `/api/brain/verified`, `/api/brain/clients`
   (`server/brain.ts`, read-only). `tests/brain.test.ts`.
+  Learning is joined in `lib/ai/learning.js` and ordered once by
+  `orderMoves()` (`lib/ai/room-moves.js`, browser and server): a real group's
+  measured results (`outcomes.js`, from 3 clear reads) rank before the learned
+  ranking, with overlapping tests' credit split for learning only
+  (`overlap.js`; booked, billed and Proof figures never change); effect sizes
+  are Modeled shares (`effects.js`); a person's edits (`brain.edits`, one-tap
+  reason, never pooled, never a price) set where a call starts; each lever
+  move proposes its test (`test-plan.js`, alternating days by default, a
+  person starts it); a second choice is only ever offered (`explore.js`,
+  `brain.explore`, never urgent or a price, never reorders). With no real
+  windows, edits or logs every order and figure is byte-for-byte unchanged.
+  New models run in shadow and on a golden set, and are never served on
+  Simulated evidence (`lib/ai/train/shadow.js`, `golden.js`, `honesty.js`,
+  real pools only). `lib/data/detail.js` is the brain side of PR 127's stored
+  rows (pure, takes the row shapes); its server wiring lands after 127 merges.
 - **Mise, the restaurant's brain** (`docs/MISE.md`): an always-on system
   built into the platform, never a page. `lib/ai/understanding.js` (pure) knows
   the room at five levels (industry, group, location, management, team), each
@@ -251,7 +266,12 @@ here ships to customers.
   `capacity`) feed demand. `live.js` forecasts the rest of a shift from the
   host's counts (`forecast.live`); `decisions.js` sizes staffing and prep by
   cost and keeps the pilot ledger (`forecast.decisions`). Backtest savings are
-  Simulated; only logged outcomes are Observed.
+  Simulated; only logged outcomes are Observed. Before anything learns,
+  `covercastRoom` leaves a room's bad days out (`lib/data/day-quality.js`,
+  never sample days), then its self-check (`lib/data/forecast/tune.js`:
+  scorecard, miss cost, range calibration, regime) may correct a kind of
+  night, widen the range or relearn after a change of level, each only past
+  its own floor; Mise keeps it in `mise.state.covercast`.
 - **Roles:** `lib/auth/roles.js` is the one list (owner, admin, regional, gm,
   floor, accountant) and what each may do; `can(role, permission)` refuses
   anything it does not name. Check a role with `can()` on the server and in

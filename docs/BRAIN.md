@@ -26,6 +26,17 @@ the saved logs, dollars come from the room's data with their claim strength.
 | Training export | `lib/ai/training.js` | The shared pool as fine-tuning examples, with a readiness count and a leak check |
 | Verified record | `lib/data/verified-record.js` | Verified results for a lender, landlord or buyer |
 | GM bonus | `lib/data/gm-bonus.js` | A suggested bonus from a month's verified savings |
+| Results | `lib/ai/outcomes.js` | What a real group's closed tests showed per kind of move (held up, broke a guardrail, mean share of weekly sales), ranked before the learned ranking |
+| Edits | `lib/ai/edits.js` | A person's changes to a call with a one-tap reason; after three one way, where the next call starts (never a price) |
+| Effect sizes | `lib/ai/effects.js` | How much each kind of change moved weekly sales, per kind of place, pulled toward its parent; Modeled shares |
+| Overlap | `lib/ai/overlap.js` | Tests that ran in the same weeks split the credit for learning; booked and billed figures never change |
+| Tests that teach | `lib/ai/test-plan.js` | The test a move would get: an alternating-day test by default where the change allows it, else matched weeks |
+| Second choice | `lib/ai/explore.js` | Now and then a close, safe alternative offered beside the lead; never reorders, never urgent, never a price |
+| The learning join | `lib/ai/learning.js` | `outcomesFor()`, `exploreFor()`, `designsFor()`, `effectsFor()`, `briefLearning()`, `learningFacts()`: one place the browser and the server join the above |
+| Day quality | `lib/data/day-quality.js` | Bad days (typo-looking, partial, after a stale feed, corrected and settling, marked closed with sales) left out before anything learns or scores |
+| Detail rows | `lib/data/detail.js` | The brain side of the stored POS rows (PR 127): hour and service actuals, scheduled vs worked, whether a staffing change happened, price moves, count gaps. Server wiring lands after PR 127 merges |
+| Forecast self-check | `lib/data/forecast/scorecard.js`, `miss-cost.js`, `calibration.js`, `regime.js`, `tune.js` | Every day-before call scored by kind of night and service, misses priced short vs idle, the 80% range checked and widened, a changed restaurant noticed |
+| Model gates | `lib/ai/train/shadow.js`, `golden.js`, `honesty.js` | A candidate runs quietly beside the model in use, is re-scored on a fixed set, and is never served on Simulated evidence |
 
 ## Saved state (no migration)
 
@@ -37,6 +48,8 @@ All in the append-only `actions` table (`server/actions.ts` `ACTION_KEYS`):
 | `brain.format` | room | owner, admin, regional, GM (`policy.write`) | `{ format, at }`, `format` one of `record.js` `FORMATS` |
 | `brain.switchback` | room | owner, admin, regional, GM | up to 6 of `{ id, lever, title?, start, weeks, openDays, seed, at, stoppedAt? }` |
 | `brain.bonus` | group | owner | `{ pct (0 to 25), at }` |
+| `brain.edits` | room | anyone in the room who writes its work | up to 200 of `{ id, topic, kind, field, from, to, reason, day?, at }`, newest first; no typed text |
+| `brain.explore` | room | anyone in the room who writes its work | up to 200 of `{ id, alt, day, act: offered\|taken\|passed, at }`; ids and dates only |
 
 `sous.calls` entries may also carry `approvalId`, so a call can be tied to the
 task its approval made.
@@ -153,6 +166,64 @@ reason. A model in use that stops beating the baseline is rolled back. Params
 are stored only for a promoted, `shareable()` model; routes return
 `registrySummary()` only (`GET /api/network/status`, owner and admin).
 
+**Learning from results.** `brainRank(moves, d, { outcomes })` puts kinds of
+move that held up in a real group's tests first and kinds that mostly did not
+last, after the taps and before the learned ranking. It acts only from
+`OUTCOME_MIN` (3) clear reads per kind. Only a real group's test windows count
+(`orderMoves()` in `lib/ai/room-moves.js`, the one order the browser, Sous on
+the server and `roomMoves()` share); a sample passes none, so its order is
+byte-for-byte what it was. Nothing urgent ever moves.
+
+**Overlap.** Tests that ran on the same days in one room split the credit for
+those shared days only, for learning (in proportion to what each running that
+day estimated). A test keeps full credit for the days it ran alone, and tests
+never chain (A with B and B with C says nothing of A and C). Each test's result
+is read against its own room's weekly sales. The casebook, billing, the
+verified record and Proof keep exactly what was measured.
+
+**Edits.** When a person picks another time than a staffing call suggested,
+one optional tap says why (`EditReason` in `components/screens/staffing.jsx`)
+and an `edited` tap is saved with it. After three edits one way (two thirds),
+the next staffing call like it shows the time the person usually picks, with
+one tap to use it (`startOption()`, `EditedStart` in staffing.jsx); nothing is
+picked for them, and starts round to a quarter hour. Other fields (servers,
+prep, par) are kept in mind and say so until a call carries that number;
+never a price. "Just this once" teaches nothing. Edits stay in the room: never pooled,
+never in a decision record.
+
+**Effect sizes.** From measured results only (held up or reversed, never a
+change the data says was not made), per lever, kind of move and kind of place,
+each pulled toward its parent. On the server, other groups' already-shared
+records join (`effectPool()` in `server/network-layer.ts`: never Simulated,
+never the viewer's group, nothing below `NETWORK`; `K_ANON` per cell). They
+are Modeled shares; only a cell from this group's own results becomes dollars.
+
+**Tests that teach every week.** Each lever move's brief proposes the test
+that would measure it: an alternating-day test (`brain.switchback` shape) by
+default where the lever is kept by the day, else matched weeks. It is only
+proposed: a person saves the plan on Proof, `guardSwitchback` still applies,
+and it books nothing while `SWITCHBACK_BILLABLE` is false (Causal).
+
+**Second choice.** On about one day in ten per room (a hash of the room and
+the day), once the room has 15 answered calls, the lead may carry a close,
+safe alternative (same area or kind, a casebook lever, inside the fences, no
+recent guardrail break, never urgent, never a price). The order never changes.
+The offer is logged in `brain.explore` the first time the lead is shown (once
+a day, so an unanswered offer is counted and not repeated inside the gap);
+what the person does is logged with their own tap.
+
+**Bad days first.** Covercast (`covercastRoom`) judges a room's own days
+(`dayQuality`) and leaves the bad ones out of the forecast, the accuracy
+report and the self-check before anything learns from them. Holidays and
+days marked as events in the forecast signals are never called a typo (only
+an extra-zero jump is). Sample days are never judged. After a clear change of
+level, covers, sales, prep and the Service record all learn from the same
+weeks; a note on Trends explains the change but never moves where the series
+is cut (the browser reads no notes). The drift correction and the range
+widening are measured on V1 and held off any other model, and the shadow
+ledger and golden set score each night against the drift fit only on the
+nights before it. Sous's Data Steward says which days were left out (`data:blocked`).
+
 ## Routes (`server/brain.ts`, read-only, session required)
 
 | Route | Who | Returns |
@@ -173,11 +244,23 @@ in use), `done` (done or not) and `shadow` (past days). Pass `signals`,
 `calls`, `day.tasks` and `forecast` (or `shadow`) in `sousFacts()`'s context;
 a record shows only when what it is built from was passed in.
 
+From the learning (`learningFacts()`, passed as `learning`): `learn:outcomes`,
+`learn:edits`, `learn:overlap`, `learn:effects`, `learn:explore` and
+`test:alternating`. From Covercast (`forecastFacts()`, read from `forecast`):
+`forecast:scorecard`, `forecast:miss-cost`, `forecast:calibration`,
+`forecast:regime` and `data:blocked`. Each is silent below its own floor; a
+sample room gets only `test:alternating` (when a move on offer could be tested
+on alternating days).
+
 ## Tests
 
 `tests/brain.test.ts` (PGlite: the saved keys, the routes, Mise) and one file
 per module: `signals`, `evidence`, `formats`, `ranker`, `switchback`,
-`pos-canonical`, `shadow`, `training`, `verified-record`, `gm-bonus`.
+`pos-canonical`, `shadow`, `training`, `verified-record`, `gm-bonus`,
+`outcomes`, `edits`, `effects`, `overlap`, `test-plan`, `explore`,
+`day-quality`, `detail`, `forecast-scorecard`, `miss-cost`,
+`forecast-calibration`, `regime`, `forecast-tune`, `train-shadow`, `golden`,
+`honesty`; the wiring in `tests/wire-learning.test.js`.
 
 ## On screen
 
@@ -187,7 +270,9 @@ The brain has no page of its own. Its pieces sit inside pages that exist
 - **Taps** are recorded by `useTap()` in `components/sous.jsx`: shown (the
   page strip and the Pass's Do now lane, once per call per day), opened (Why
   or a ticket), approved (the move taken up) and aside ("Not for us").
-  `edited` has no screen yet: drafts are sent from the person's own mail app.
+  `edited` is saved with the reason tap when a person picks another time than
+  a staffing call suggested; drafts are still sent from the person's own mail app.
+  A second choice's answer is saved in `brain.explore` by the same tap.
 - **Consultants** (Settings): "Learning from you" and "What kind of place is
   this?" (`brain.format`; the sidebar and the consultant list follow it, and a
   left-out lever page still opens by its URL).
