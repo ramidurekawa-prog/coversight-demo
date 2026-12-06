@@ -8,6 +8,7 @@ import { CV_D, CV_ROOM, Claim, cvMoney, useCv } from '../core';
 import { engine, useEngine, useSaved } from '../../engine';
 import { useCovercastState } from '../covercast';
 import { BUSY_TABLES, DAY_NAME, DOWS, PLAN_RESET_MIN, busiestDay, hourLabel, hourRange, tablesModel, tablesMove } from '../../../lib/data/page/throughput.js';
+import { demandMap, fillMove, shiftMove } from '../../../lib/data/demand.js';
 import s from './throughput.module.css';
 
 /* ================================================================ Tables
@@ -220,6 +221,100 @@ function MoveCard({ v, move, preview }) {
       </div>
       {!task && !preview && <Held reason={hold} />}
       <TaskFailed t={adding} what="this to Today" />
+    </section>
+  );
+}
+
+
+/* ---------------------------------------------------------------- the demand layer: when guests come */
+
+/** One service's hours for a demand move: Now (usual guests), Coversight's call (after the move), Target. */
+function DemandChart({ move }) {
+  const rows = move.rows;
+  const W = 680, H = 190, P = { l: 44, r: 10, t: 22, b: 30 };
+  const top = Math.max(1, ...rows.flatMap((r) => [r.now, r.call ?? 0, r.target])) * 1.15;
+  const bw = (W - P.l - P.r) / Math.max(1, rows.length);
+  const y = (n) => H - P.b - (Math.max(0, n) / top) * (H - P.b - P.t);
+  const step = top <= 20 ? 5 : top <= 60 ? 10 : 20;
+  const ticks = []; for (let t = 0; t <= top; t += step) ticks.push(t);
+  return (
+    <svg className={s.chart} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Guests by hour, ${move.when}. ${rows.map((r) => `${hourLabel(r.hour)} now ${Math.round(r.now)}${r.call != null ? `, with the move ${Math.round(r.call)}` : ''}`).join('; ')}`}>
+      {ticks.map((t) => <g key={t}><line className={s.grid} x1={P.l} x2={W - P.r} y1={y(t)} y2={y(t)} /><text className={s.axis} x={P.l - 8} y={y(t) + 4} textAnchor="end">{t}</text></g>)}
+      <text className={s.axis} x={2} y={P.t - 8}>guests</text>
+      {rows.map((r, i) => {
+        const x = P.l + i * bw + bw * 0.2, w = bw * 0.6, cx = x + w / 2;
+        return (
+          <g key={r.hour}>
+            <rect className={s.barGood} x={x} y={y(r.now)} width={w} height={Math.max(1, y(0) - y(r.now))} rx="4"><title>{`${hourLabel(r.hour)}: about ${Math.round(r.now)} guests now`}</title></rect>
+            {r.call != null && <rect className={s.callBar} x={x - 3} y={y(r.call)} width={w + 6} height={Math.max(1, y(0) - y(r.call))} rx="6"><title>{`Coversight’s call, ${hourLabel(r.hour)}: about ${Math.round(r.call)} guests`}</title></rect>}
+            <line className={s.targetTick} x1={x - 4} x2={x + w + 4} y1={y(r.target)} y2={y(r.target)}><title>{`Target, ${hourLabel(r.hour)}: about ${Math.round(r.target)} guests`}</title></line>
+            <text className={s.barVal} x={cx} y={Math.min(y(r.now), r.call != null ? y(r.call) : Infinity, y(r.target)) - 6} textAnchor="middle">{r.call != null ? `${Math.round(r.now)}→${Math.round(r.call)}` : Math.round(r.now)}</text>
+            <text className={s.axisX} x={cx} y={H - P.b + 18} textAnchor="middle">{short(r.hour)}</text>
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+function DemandMove({ move, source }) {
+  const cv = useCv();
+  const eng = useEngine();
+  const adding = useTaskAdd();
+  const hold = useHold(feedHold(['Toast']));
+  const id = `demand:${move.id}`;
+  const task = eng.tasks.find((t) => t.roomId === CV_D.id && t.approvalId === id && t.status !== 'cancelled');
+  const add = async () => {
+    if (hold) return;
+    const diff = move.kind === 'fill'
+      ? [['Guests, ' + move.when, `about ${move.now}`, `about ${move.now + move.guests}`]]
+      : [['Guests, ' + move.when, 'too many, some wait', `about ${move.guests} fewer`], ['Guests, ' + move.intoWhen, 'seats free', `about ${move.guests} more`]];
+    const made = await adding.add(id, { title: move.title, system: 'Guests', diff });
+    if (made) cv.toast('Added to Today. Coversight will compare those hours with the weeks before.');
+  };
+  const target = move.kind === 'fill' ? 'the room’s usual for that hour' : 'nobody waits; no hour past your best pace';
+  return (
+    <div className={s.demandMove}>
+      <div className={s.demandText}>
+        <span className={`${s.over} ${move.kind === 'fill' ? s.good : ''}`}>{move.kind === 'fill' ? 'Quiet hours to fill' : `Too full: move guests ${move.into < move.from ? 'earlier' : 'later'}`}</span>
+        <h4 className={s.demandTitle}>{move.title}</h4>
+        <p className={s.body}>{move.why}</p>
+        <p className={s.small}>{move.how}</p>
+        {move.kind === 'fill' && move.value && (
+          <div className={s.stake}>
+            <b className={`${s.stakeFig} ${s.okWord}`}>{move.value}<small>/wk</small></b>
+            <span className={s.stakeText}>potential, before the offer’s cost <Claim k="est" /></span>
+          </div>
+        )}
+        <div className={s.row}>
+          {task ? <Chip tone="good">On Today’s plan</Chip> : <Button variant="secondary" onClick={add} disabled={adding.busy || !!hold}>{adding.busy ? 'Adding…' : 'Add to Today'}</Button>}
+        </div>
+        {!task && <Held reason={hold} />}
+        <TaskFailed t={adding} what="this to Today" />
+      </div>
+      <div className={s.demandPic}>
+        <div className={s.chartScroll} tabIndex={0} role="group" aria-label="Chart, scrolls sideways on small screens"><DemandChart move={move} /></div>
+        <div className={s.legend}>
+          <span><i className={s.swGood} /><b>Now</b> usual {DAY_NAME[move.dow]}</span>
+          <span><i className={s.swCall} /><b>Coversight’s call</b> with the move</span>
+          <span><i className={s.swTick} /><b>Target</b> {target}</span>
+          <Claim k="mod" label={source === 'sample' ? 'Modeled from the sample floor' : 'Call is modeled'} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Coversight's marketing for this room: move guests out of a rush, fill the quietest stretch. Shown only when there is a move. */
+function DemandCard({ d }) {
+  const map = React.useMemo(() => demandMap(d), [d]);
+  const moves = React.useMemo(() => (map.ready ? [shiftMove(map, d), fillMove(map, d)].filter(Boolean) : []), [map, d]);
+  if (!moves.length) return null;
+  return (
+    <section className={s.card} aria-labelledby="demand-title">
+      <h3 id="demand-title" className={s.demandHead}>Shape when guests come</h3>
+      <p className={s.small}>Guests moved out of the rush and into the hours you already pay for. You approve and send every offer; nothing counts as made until those hours show it.</p>
+      {moves.map((m) => <DemandMove key={m.id} move={m} source={map.source} />)}
     </section>
   );
 }
@@ -530,6 +625,7 @@ function CvThroughput() {
         <Picture v={v} cc={cc} move={move} />
       </div>
 
+      {v === CV_D.tables && <DemandCard d={CV_D} />}
       <Tiles v={v} />
       <TableList v={v} />
       <SeeWhy v={v} />
