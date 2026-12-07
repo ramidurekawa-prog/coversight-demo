@@ -1,6 +1,10 @@
 // Vercel Cron entry point: GET /api/cron/<job> with "Authorization: Bearer <CRON_SECRET>".
+// It only queues the job (one row per group, once per slot) and then works through a bounded amount of
+// whatever is due on the queue, this job's or an earlier one's (server/job-queue.ts). On a database
+// with no queue table yet it runs the job the old way, one group after another.
 import { getDb, hasDatabase } from '../../../../server/db/client';
-import { JOBS, runJob, type JobName } from '../../../../server/jobs';
+import { runScheduled } from '../../../../server/job-queue';
+import { JOBS, type JobName } from '../../../../server/jobs';
 import { ownDataPlan } from '../../../../server/own-data';
 import { verifiedReview } from '../../../../server/proof';
 
@@ -17,7 +21,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ job: string }> 
   /* Read-only: which verified results still pass today's rules (server/proof.ts verifiedReview). Writes nothing. */
   if (job === 'verified-review') return Response.json(await verifiedReview(getDb()));
   if (!(job in JOBS)) return Response.json({ error: `unknown job '${job}'` }, { status: 404 });
-  const results = await runJob(getDb(), job as JobName);
-  const failed = results.filter((r) => !r.ok).length;
-  return Response.json({ job, orgs: results.length, failed }, { status: failed ? 207 : 200 });
+  // `orgs`: runs made in this request; `failed`: how many of them failed; `waiting`: rows left for a later drain.
+  const { orgs, failed, queued, waiting } = await runScheduled(getDb(), job as JobName);
+  return Response.json({ job, orgs, failed, queued, waiting }, { status: failed ? 207 : 200 });
 }

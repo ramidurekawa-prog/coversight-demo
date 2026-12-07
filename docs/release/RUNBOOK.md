@@ -14,8 +14,14 @@ milliseconds, job names, room ids and yes/no values: never an error message,
 an email address, a subject, an amount, a Stripe id, what a job found, or a
 key. The `alerts` list holds the ids below.
 
-It is **not shown on any screen yet**. Showing it on System is owed (release
-record, B9.7); until then it is read by calling the route while signed in.
+It is shown at the top of System (Settings, Autonomy) to an owner or admin:
+one status line, each alert that is on with its safe action in one line, and
+the job queue by plain name (`lib/ops/health.js` holds the words;
+`tests/system-health.test.jsx` keeps them level with this runbook). A Run now
+is drawn there only under an alert whose Safe paragraph below gives it, never
+for `billing`, `cleanup` or `train`, and never while `invoices.provider` is
+true and `invoices.pending.count` is above zero. The older jobs list on System
+(demo tools on) still offers Run now for every job but `cleanup`.
 
 Where the detail behind a count lives, for the same owner or admin:
 
@@ -200,6 +206,36 @@ schedule, a redeploy. A Run now on a real group with Stripe connected and
 due deliveries, a first try as much as a retry, so `invoices.retrying` being
 off does not make it safe.
 
+### `jobs.dead`
+
+**Means.** A job on the job queue failed on every one of its tries (3 tries
+for most jobs, waiting 5 and then 30 minutes between them; 1 try for `live`
+and `train`), or was cut off on its last try, and no later run of the same
+job for the same group has worked since. The work of that slot was not done.
+Each owner of the group was told once in the bell ("A scheduled job stopped
+after 3 tries"), once per job and day. A job that is one pass over every
+group (`cleanup`, `train`) has no owner to tell and shows only here.
+
+**Check.** `queue.deadJobs` lists the job names, how many rows of each are
+dead and how long ago the oldest gave up. Why each try failed is in that
+run's detail on System (the queue row itself stores only a fixed sentence).
+`jobs.failed` will usually name the same job.
+
+**Safe.** Nothing has to be done for the job to be tried again: its next
+scheduled slot queues a new run, and the alert clears when that run, or any
+later run of the job for the group, works. To do the work sooner, Run now the
+same job once the cause is fixed; a Run now that works also clears the alert.
+First read `invoices.provider` and `invoices.pending.count` in the summary:
+with the provider on and the count above zero, the Run now also sends that
+group's due deliveries to Stripe when it finishes. That is money and needs
+Ramidu’s go-ahead before it is pressed. With the count at zero it sends
+nothing to Stripe.
+
+**Needs Ramidu’s go-ahead.** A dead `billing` job (it drafts invoices: money),
+a dead `cleanup` or `train` (they cover every group and cannot be run from
+System), any change to rows in the `job_queue` table, and anything that needs
+a code change, a deploy or a key.
+
 ### `mail.skipped`
 
 **Means.** No mail provider is set (`RESEND_API_KEY` and `MAIL_FROM`), so
@@ -300,6 +336,65 @@ With the count at zero it sends nothing to Stripe.
 behalf, connecting or disconnecting their Toast or 7shifts, and any change to
 stored feed states in the database.
 
+## The job queue
+
+Since B9.2 the schedule does not run a job for every group in one loop.
+`GET /api/cron/<job>` adds one row per group to the `job_queue` table (the
+same job for the same group and hour is one row, so a slot delivered twice
+runs once) and then works through what is due on the queue, oldest first, for
+up to 180 seconds or 200 jobs. What is left waits for the next scheduled job
+of any name, which drains it the same way. Run now makes its own row, runs it
+in the request and answers with the result; it is never tried again.
+
+- **Lease.** A worker takes a job with a 6-minute lease, longer than the 5
+  minutes a job route may run. A run that crashed or was cut off is taken
+  again after the lease; a worker that answers after its lease was taken over
+  cannot write over the newer run.
+- **Retries.** A failed run waits 5 and then 30 minutes and is tried again at
+  the first drain after that; after 3 tries it is dead (see `jobs.dead`). On
+  the current hosting plan a drain happens only when a scheduled job fires
+  (the nightly slots), so a retry can wait until the next slot.
+- **Backlog.** A row no worker has started stands for the next slot too, so a
+  queue that is not draining does not grow by a row a night. `billing` is the
+  exception: each month's row is kept and drafts the month it was queued in.
+- **Order.** Training is taken only after every group's Mise run queued with
+  it has ended.
+- **Summary.** `queue` in the health summary: `queued`, `retrying`,
+  `running`, `oldestQueuedAgeMs`, `dead`, `oldestDeadAgeMs`, `deadJobs`, and
+  `open` (each job still on the queue by name: `running`, `retrying` or
+  `waiting`, how many and since when). It is
+  null, with `held.queue` saying why, on a database that has no `job_queue`
+  table yet; there the routes run every job the old way.
+- **Kept.** Rows that ended are deleted by `cleanup` after 30 days.
+
+### Safe to run twice
+
+A job can run twice: the scheduler can deliver a slot again in the next hour,
+a lease can pass while a run is still going, and a failed run is tried again.
+Each job, read from its code on 2026-12-05:
+
+| Job | Safe to run twice | Why | Tries |
+|---|---|---|---|
+| `sync` | Yes | Each POS day is stored on (group, room, day) and replaced; the room's figures are rebuilt from the stored days; its notes are sent once. A second run pulls the next days of a backfill. Each run adds one line to the activity log | 3 |
+| `links` | Yes | A tab that reads the same as the entry in use is left alone; a failure note is sent once per link and day | 3 |
+| `agents` | Yes | A cycle refuses to start while one is running for the group (recorded as failed, tried again later); a cycle on unchanged data changes nothing | 3 |
+| `detection` | Yes | Replaces the one snapshot per room | 3 |
+| `proof` | Yes | A checkpoint is unique per test and day; a close is compare-and-set; each note is sent once per test | 3 |
+| `reverify` | Yes | A reversal is compare-and-set; its note is sent once per test | 3 |
+| `billing` | Yes | Rewrites the month's draft and never touches a final invoice; its note is sent once per month. Runs for the month it was queued in, whenever it runs | 3 |
+| `cleanup` | Yes | Deletes by age; a second run finds nothing left | 3 |
+| `live` | Yes | Replaces the one row per room and day. Kept at one try: a retry would be stale, and the next pull replaces it | 1 |
+| `meeting` | Yes | Each reminder is sent once per action and stage, and once per room and day | 3 |
+| `trends` | Yes | Replaces the snapshot; a signal's note is sent once | 3 |
+| `week` | Yes | Sent once per room and week of data | 3 |
+| `portfolio` | Yes | Each note is sent once per issue and once per week; replaces the snapshot | 3 |
+| `mise` | Yes | Replaces what it keeps per room; a test's lesson is told once; the written read is cached by what it was written from. Covercast's self-check is kept in the same one row per room: the night ledger holds one entry per night (a second run replaces last night's), the fixed past nights are kept until too few are still scored, and its two notes are sent once (a changed restaurant once per room and change date, a corrected kind of night once per room, kind and month). Its 4:30 am run also keeps each room's forecast as issued (`forecast_issues`: one row per room, forecast day and issue day, so a second run writes nothing) and scores the days now in the data (a score is rewritten only when the day's data changed) | 3 |
+| `sous` | Yes | A notice is sent once per finding and week of data; a brief is rewritten only when the data changed | 3 |
+| `industry` | Yes | Merges the feed's points into what is kept and replaces it. No slot of its own: it runs inside Mise's scheduled run | 3 |
+| `schedules` | Yes | A day's schedule is stored only when it differs from the latest kept | 3 |
+| `recompute` | Yes | Reports only and never changes a booked result; a second run checks the days checked longest ago | 3 |
+| `train` | Not shown to be | A second pass the same night is a second training step on the same records, not a repeat of the first; on a real pool that step now also counts as one more quiet run of a new model beside the one in use. Kept at one try; it runs again the next night | 1 |
+
 ## What this does not watch yet
 
 - No one is paged: the summary is read, not pushed. Sending these alerts to a
@@ -307,6 +402,9 @@ stored feed states in the database.
 - No request, error-rate or latency numbers; no view across groups for the
   platform's own operator. The route answers only for the group in view.
 - A dead event and a failed email cannot be marked as dealt with, so their
-  alerts stay on until the row is changed in the database.
+  alerts stay on until the row is changed in the database. (A dead job clears
+  itself when a later run of that job works.)
+- A job waiting on the queue has no alert of its own; a job that never
+  started is reported by `jobs.overdue`.
 - Sign-in mail (codes, reset links) is sent outside the outbox and has no
   count here.

@@ -4,11 +4,14 @@
    don't edit this file: ask for a shared change so it lands once. */
 
 import * as React from 'react';
-import { Button } from '../kit';
+import { Button, RowMark } from '../kit';
 import { useCv, CV_D, CV_DS, CV_LOCS, CV_ROOM, Pill, Callout } from './core';
 import { WORKER_JOBS, statusz } from '../../lib/data/pilot.js';
 import { engine, useEngine } from '../engine';
 import { groupFetch } from '../../lib/client/backend.js';
+import { healthView, JOB_NAMES } from '../../lib/ops/health.js';
+import { can } from '../../lib/auth/roles.js';
+import { AsOf, Failed, Held, Waiting, fetchJson, useLoad, useRole, useSave } from './states';
 
 /* Coversight — the live platform, as it runs in a pilot today: connecting a
    restaurant's own Toast, a test window run by the daily proof loop with the
@@ -107,6 +110,104 @@ function JobsPanel() {
   );
 }
 
+/* ================================================================ The health summary (on System) */
+/* What GET /api/system/health returns, for the roles that may read it (group.manage): one status line, the alerts
+   that are on with the one thing to do, and the job queue by plain name. Words come from lib/ops/health.js. */
+
+/** Run one job now for the group in view. Answers in plain words: what a run found or why it failed stays in the jobs list. */
+async function runJobNow(job) {
+  const name = JOB_NAMES[job] || 'The job';
+  const b = await fetchJson('/api/jobs', { method: 'POST', body: JSON.stringify({ job }) });
+  return b.result?.ok ? { ok: true, say: `${name} ran.` } : { ok: false, error: `${name} ran and failed again. Nothing else was changed.` };
+}
+
+const HEALTH_ROW = { justifyContent: 'space-between', padding: '8px 0', borderTop: '1px solid var(--border)' };
+
+/** The summary, drawn. `view` is healthView(summary); `onRun(job)` starts a Run now; `busy` is the job running. */
+function HealthView({ view, at, onRun, busy = null, ran = null, children }) {
+  return (
+    <section className="cv-card" aria-labelledby="health-head">
+      <div className="cv-row" style={{ justifyContent: 'space-between' }}>
+        <span className="cv-row nowrap" style={{ gap: 8 }}>
+          <RowMark name={view.calm ? 'Check' : 'dot'} size={16} className={view.calm ? 'ok' : 'warn'} color={view.calm ? 'var(--success-600)' : undefined} />
+          <span className="cv-h4" id="health-head">{view.line}</span>
+        </span>
+        <AsOf at={at} label="Checked" />
+      </div>
+      {view.sends > 0 && view.alerts.some((a) => a.acts.length) && (
+        <Held reason={`Running a job now would also send ${view.sends} ${view.sends === 1 ? 'invoice that is' : 'invoices that are'} waiting to go to Stripe. That is a money step, so Run now is off here until ${view.sends === 1 ? 'it has' : 'they have'} gone.`} />
+      )}
+      {view.alerts.length > 0 && (
+        <ul className="cv-col" style={{ gap: 0, listStyle: 'none', margin: 0, padding: 0 }}>
+          {view.alerts.map((a) => (
+            <li key={a.id} className="cv-col" style={{ gap: 4, padding: '10px 0', borderTop: '1px solid var(--border)' }}>
+              <span style={{ fontWeight: 600 }}>{a.say}</span>
+              <span className="cv-small cv-muted">{a.todo}</span>
+              {a.acts.map((x) => (
+                <div key={x.job} className={`cv-row${x.run && onRun ? ' nowrap' : ''}`} style={{ justifyContent: 'space-between', gap: 8 }}>
+                  <span className="cv-small" style={{ minWidth: 0 }}>{x.name} <span className="cv-faint">{x.when}</span></span>
+                  {x.run && onRun
+                    ? <Button size="sm" variant="secondary" disabled={!!busy} onClick={() => onRun(x.job)}>{busy === x.job ? 'Running…' : 'Run now'}</Button>
+                    : x.why ? <span className="cv-xs cv-faint">{x.why}</span> : null}
+                </div>
+              ))}
+            </li>
+          ))}
+        </ul>
+      )}
+      {children}
+      {ran?.ok && <span className="cv-small cv-muted" role="status">{ran.say}</span>}
+      {view.queue.length > 0 && (
+        <div className="cv-col" style={{ gap: 0 }}>
+          <span className="cv-over" style={{ paddingBottom: 6 }}>Jobs in line</span>
+          {view.queue.map((q) => (
+            <div key={`${q.job}:${q.state}`} className="cv-row nowrap" style={HEALTH_ROW}>
+              <span className="cv-small" style={{ minWidth: 0 }}>{q.name}{q.count > 1 ? ` (${q.count})` : ''}</span>
+              <span className="cv-row nowrap cv-small" style={{ gap: 6, flex: 'none' }}>
+                <RowMark name="dot" size={12} className={q.mark} />
+                <span>{q.word}</span>
+                <span className="cv-faint">{q.when}</span>
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function SystemHealth() {
+  const eng = useEngine();
+  const role = useRole();
+  // The route's own rule (server/ops-health.ts): the people who see a run's detail and the outbox.
+  const may = role != null && can(role, 'group.manage');
+  const on = eng.mode === 'server' && may;
+  const h = useLoad(on ? () => fetchJson('/api/system/health') : null, [on, eng.org?.id]);
+  const save = useSave();
+  const [busy, setBusy] = React.useState(null);
+  const [ran, setRan] = React.useState(null);
+  if (!on) return null;
+  if (h.data === undefined) {
+    return h.failed
+      ? <Failed what="the system’s status" error={h.error} kept="Nothing was changed; it just didn’t load." onRetry={h.retry} />
+      : <Waiting what="the system’s status" lines={1} />;
+  }
+  const run = async (job) => {
+    setBusy(job); setRan(null);
+    const r = await save.run(() => runJobNow(job));
+    setBusy(null);
+    if (r.ok) setRan(r.value);
+    h.retry();
+    engine.refreshWindows(); engine.refreshNotes();
+  };
+  return (
+    <HealthView view={healthView(h.data)} at={h.at ?? undefined} onRun={run} busy={busy} ran={ran}>
+      {save.error && <Failed what="the result of that run" error={save.error} />}
+      {h.failed && <Failed what="the newest status" error={h.error} kept="What’s above is from the last good load." onRetry={h.retry} />}
+    </HealthView>
+  );
+}
+
 function PlatformHealth() {
   const eng = useEngine();
   if (eng.mode === 'server') return <JobsPanel />;
@@ -156,4 +257,4 @@ function ToastConnectionLine() {
   return <Callout icon="PencilLine"><span>{CV_ROOM.name} has data entered by hand; the rest is still sample. Load your Toast data exports on <button className="cv-link" onClick={() => cv.go('inputs')}>Add & Manage Data</button> for sales, team and timings.</span></Callout>;
 }
 
-export { ROOM_IDS, GROUP_NAME, pilotOf, locOf, SAMPLE_CLIENT, ago, runSummary, OUT_TONE, JobsPanel, PlatformHealth, PlatformHealthDemo, ToastConnectionLine };
+export { ROOM_IDS, GROUP_NAME, pilotOf, locOf, SAMPLE_CLIENT, ago, runSummary, OUT_TONE, JobsPanel, runJobNow, HealthView, SystemHealth, PlatformHealth, PlatformHealthDemo, ToastConnectionLine };

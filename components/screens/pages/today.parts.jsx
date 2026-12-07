@@ -13,6 +13,8 @@ import { MAX_METRICS, METRICS, SCENARIOS, WIDGETS } from './today.layout';
 import { FONTS, THEMES, tokensFor } from './today.themes';
 import { AgeBar, HoursBar, MarkBar, PaceCurve, RefundBars, Spark, StaffBar } from './today.viz';
 import { StaffingHours } from '../staffing';
+import { AsOf, Held } from '../states';
+import { callView } from '../../../lib/data/page/service-call';
 import s from './today.module.css';
 
 const money = (v) => cvMoney(Math.round(v));
@@ -144,7 +146,11 @@ export function FeedsPanel({ warn, onClose, onGo }) {
  * words saying against what, and the facts behind it for the detail panel.
  * No basis means no comparison, said out loud, never a zero.
  */
-export function tileData({ d, dense, sv, flags, now, live = null }) {
+export function tileData({ d, dense, sv, flags, now, live = null, decision = null }) {
+  // Tonight's staffing call is Service's, kept on the server (or the sample night's own): shown with its time,
+  // or said in a sentence when it is stale or missing. Never worked out here.
+  const call = callView(decision);
+  const withCall = (tile) => (call ? { ...tile, call, facts: [...tile.facts.slice(0, -1), ['Staffing call', call.fact], ...tile.facts.slice(-1)] } : tile);
   const rows = d.hist?.rows || [];
   const last = rows.at(-1);
   const before = rows.slice(-5, -1);
@@ -251,7 +257,7 @@ export function tileData({ d, dense, sv, flags, now, live = null }) {
         entry, go: lt.feeds.toast === 'off' ? 'connect' : 'service',
       }
       : null;
-  if (t.tonight) return t;
+  if (t.tonight) { t.tonight = withCall(t.tonight); return t; }
   t.tonight = sv
     ? {
       label: 'Dinner pace', when: 'Tonight, so far', live: true, fig: `${sv.pace >= 0 ? '+' : '−'}${Math.abs(sv.pace)}%`, cmp: `${sv.so} covers vs ${sv.usual} usual by ${CV_NOW.time}`, delta: sv.pace / 100,
@@ -261,7 +267,9 @@ export function tileData({ d, dense, sv, flags, now, live = null }) {
     }
     /* A room on its own data with no count tonight: say so, instead of showing the Covers tile twice. */
     : d.room.ownBase ? { label: 'Dinner pace', when: 'Tonight', fig: null, cmp: 'Shows once tonight’s guest count is in', facts: [['Source', src()]], go: 'service' }
-    : { ...t.covers };
+    : null;
+  // With no night to show, the tile repeats Covers and carries no call.
+  t.tonight = t.tonight ? withCall(t.tonight) : { ...t.covers };
   return t;
 }
 
@@ -279,6 +287,14 @@ export function Tiles({ ids, tiles, onOpen }) {
             <span className={s.tileFoot}>
               <span className={s.tileCmp}>{dir && <Icon name={dir} size={13} />}{t.cmp}</span>
               {t.warn && <StateChip k="delayed" label={typeof t.warn === 'string' ? t.warn : 'Feed delayed'} />}
+              {/* The staffing call Service made, with its time; stale or missing is a sentence, never a call for now. */}
+              {t.call && t.call.why !== 'not-connected' && (
+                <span className={s.tileCall}>
+                  {t.call.state === 'fresh' ? <><b>{t.call.title}</b><AsOf at={t.call.asOf} /></>
+                    : t.call.state === 'stale' ? <AsOf label="Staffing call from" at={t.call.asOf}>out of date</AsOf>
+                      : <span className="cv-asof">{t.call.say}</span>}
+                </span>
+              )}
             </span>
             {t.viz && <span className={s.tileViz}>{t.viz}</span>}
           </button>
@@ -333,6 +349,7 @@ export function TilePanel({ t, onClose, onGo, onEntry }) {
           <span className={s.panelClaim}>{t.claim && <Claim k={t.claim} />}<span>{t.cmp}</span></span>
           {t.viz && <span className={s.tileViz}>{t.viz}</span>}
         </div>
+        {t.call && t.call.state !== 'fresh' && t.call.why !== 'not-connected' && <Held reason={t.call.say}>Open Service for a new one.</Held>}
         <dl className={s.facts}>{t.facts.map(([k, v]) => <React.Fragment key={k}><dt>{k}</dt><dd>{v}</dd></React.Fragment>)}</dl>
         {t.entry && onEntry && <LiveEntry entry={t.entry} onSave={onEntry} />}
         {t.go && <button type="button" className={s.textLink} onClick={() => onGo(t.go)}>See it in full<Icon name="ArrowRight" size={13} /></button>}

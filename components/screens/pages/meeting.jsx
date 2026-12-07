@@ -5,13 +5,14 @@ import { Icon, Button } from '../../kit';
 import { useCv, CV_D, CV_ROOM, Pill, PageHead, Callout } from '../core';
 import { engine, useEngine, useSaved } from '../../engine';
 import {
-  actionProgress, activeActions, buildAgenda, DAYS, DEFAULT_SCHEDULE, DISMISS_DAYS, draftAction, finalizeMeeting, finalizeProblems, HOLD_DAYS,
+  actionProgress, activeActions, buildAgenda, DAYS, DEFAULT_SCHEDULE, DISMISS_DAYS, draftAction, finalizeMeeting, finalizeProblems, followNow, HOLD_DAYS,
   isoDay, MEETING_LIMITS as ML, meetingStats, nextMeeting, OUTCOMES, readiness, SEGMENTS, setOutcome, slotLabel, summaryEmail, summaryText, usd,
 } from '../../../lib/data/page/meeting';
 import { BigNum, Drivers, MeetingWeeks, Ring, TimeBar, ValueBars, WeekBars } from './meeting.charts';
-import { localApi, serverApi } from './meeting.api';
+import { finishRefusal, localApi, serverApi, staleAction, withTheirs } from './meeting.api';
 import s from './meeting.module.css';
-import { Failed, Held, Waiting, useHold } from '../states';
+import { Failed, Held, SaveState, Waiting, useHold } from '../states';
+import { ItemHistory } from '../history';
 
 /* ================================================================ Weekly meeting
  * Turns a short management meeting into accountable decisions. The agenda is
@@ -177,7 +178,7 @@ function MeetingDetail({ rec }) {
 const STATE_COLOR = { done: 'var(--signal-good)', verified: 'var(--signal-good)', monitoring: 'var(--accent)', assigned: 'var(--accent)', overdue: 'var(--signal-warn)', deferred: 'var(--border-strong)' };
 const STATE_GROUP = { done: 'Done', verified: 'Done', monitoring: 'On track', assigned: 'On track', overdue: 'Overdue', deferred: 'Deferred' };
 
-function ActionRow({ a, onPatch, busy }) {
+function ActionRow({ a, onPatch, busy, history = null, onReload }) {
   const cv = useCv();
   const eng = useEngine();
   const [edit, setEdit] = React.useState(null);
@@ -195,6 +196,9 @@ function ActionRow({ a, onPatch, busy }) {
           {a.findingId && <button className="cv-link cv-xs" onClick={() => cv.go('finding', { id: a.findingId })}>Evidence</button>}
         </span>
         {a.status === 'deferred' && a.reason && <span className={s.actMeta}>{a.reason}</span>}
+        {/* Someone else changed it first: the server's sentence, with their version in the row above. */}
+        <SaveState k={`meeting-action:${a.id}`} room={a.roomId} what="this action" onReload={onReload} />
+        {history && <ItemHistory load={() => history(a.id)} title={a.title} rev={a.version} />}
         {edit && (
           <form className={s.inlineForm} onSubmit={(e) => { e.preventDefault(); onPatch(a.id, { ...(edit.owner.trim() && edit.owner !== a.owner ? { owner: edit.owner.trim() } : {}), ...(edit.due && edit.due !== a.due ? { due: edit.due } : {}) }).then(() => setEdit(null)); }}>
             <input className="input" value={edit.owner} onChange={(e) => setEdit({ ...edit, owner: e.target.value })} maxLength={ML.owner} aria-label="Owner" list="cv-meeting-owners" />
@@ -218,7 +222,7 @@ function ActionRow({ a, onPatch, busy }) {
   );
 }
 
-function FollowThrough({ actions, onPatch, busy }) {
+function FollowThrough({ actions, onPatch, busy, history, onReload }) {
   const eng = useEngine();
   const [filter, setFilter] = React.useState(null);
   const now = new Date();
@@ -244,7 +248,7 @@ function FollowThrough({ actions, onPatch, busy }) {
               ))}
             </div>
           </div>
-          <ul className={s.acts}>{shown.map(({ a }) => <ActionRow key={a.id} a={a} onPatch={onPatch} busy={busy} />)}</ul>
+          <ul className={s.acts}>{shown.map(({ a }) => <ActionRow key={a.id} a={a} onPatch={onPatch} busy={busy} history={history} onReload={onReload} />)}</ul>
         </>
       ) : <div className={s.empty}><Icon name="ListChecks" size={22} /><span>Accepted decisions land here with an owner and a due date.</span></div>}
     </section>
@@ -340,7 +344,7 @@ function LastWeek({ fin }) {
   );
 }
 
-function Ready({ agenda, actions, history, schedule, setSchedule, attendees, onStart, starting, finished, onCloseFinished, onPatch, busy, sample, onResetSample }) {
+function Ready({ agenda, actions, history, schedule, setSchedule, attendees, onStart, starting, finished, onCloseFinished, onPatch, busy, sample, onResetSample, actionHistory, onReload }) {
   const cv = useCv();
   const [panel, setPanel] = React.useState(null);
   const [seg, setSeg] = React.useState(null);
@@ -424,7 +428,7 @@ function Ready({ agenda, actions, history, schedule, setSchedule, attendees, onS
       )}
 
       <div className={s.cols}>
-        <FollowThrough actions={actions} onPatch={onPatch} busy={busy} />
+        <FollowThrough actions={actions} onPatch={onPatch} busy={busy} history={actionHistory} onReload={onReload} />
         <History history={history} pick={pick} setPick={setPick} />
       </div>
       {sample && history?.length > 0 && onResetSample && <div><Button size="sm" variant="ghost" icon="Undo2" onClick={onResetSample}>Clear the sample meeting record</Button></div>}
@@ -515,13 +519,15 @@ function ConfirmPlan({ preview, problems, items, onGo }) {
   );
 }
 
-function Runner({ session, onFinalized, onDiscarded, owners, api }) {
+function Runner({ session, onFinalized, onDiscarded, owners, api, actions = [], onTheirs }) {
   const cv = useCv();
   const items = session.agenda.items;
   const [st, setSt] = React.useState(session.state);
   const [save, setSave] = React.useState({ state: 'saved' });
   const [discard, setDiscard] = React.useState(false);
   const [finalizing, setFinalizing] = React.useState(false);
+  /* A finish refused because someone changed an action the meeting writes to: which action, the agenda item to decide again, and the decision that was refused. */
+  const [stale, setStale] = React.useState(null);
   const now = useNow(true);
   const vRef = React.useRef(session.version);
   const timer = React.useRef(null);
@@ -569,8 +575,17 @@ function Runner({ session, onFinalized, onDiscarded, owners, api }) {
   });
   const editOutcome = (patch) => update((cur) => ({ ...cur, outcomes: { ...cur.outcomes, [item.id]: { ...cur.outcomes[item.id], ...patch } } }));
 
+  /* The action this item is about, as it is now: the follow-up's own, read from the list in hand (their version after a refusal). */
+  const nowOf = followNow(item, actions, now);
+  const again = stale?.item && st.outcomes[stale.item] === stale.outcome ? items.find((x) => x.id === stale.item) : null;
+  /* Decided again: that is the person's change made on what they were shown (the server reads it so), and the refusal is done with. */
+  React.useEffect(() => {
+    if (!stale || again || !stale.item) return;
+    engine.dropSave(`${session.roomId}/${stale.key}`);
+    setStale(null);
+  }, [stale, again, session.roomId]);
   // Finishing writes the record and hands out actions: never over a version someone else replaced, never while a change is unsaved.
-  const hold = useHold(save.conflict ? 'Someone else changed or took over this meeting. Reload to see their version before you finish it.' : save.state === 'error' ? 'Your last change didn’t save. Try again before you finish, so the record has it.' : null);
+  const hold = useHold(again ? `Decide “${again.title}” again, then finish.` : save.conflict ? 'Someone else changed or took over this meeting. Reload to see their version before you finish it.' : save.state === 'error' ? 'Your last change didn’t save. Try again before you finish, so the record has it.' : null);
   const retrySave = () => { pending.current = st; void flush(); };
   const preview = finalizeMeeting(session.agenda, st, { now, startedAt: session.startedAt });
   const problems = finalizeProblems(session.agenda, st);
@@ -584,7 +599,17 @@ function Runner({ session, onFinalized, onDiscarded, owners, api }) {
       onFinalized(r);
       cv.toast('Meeting saved. Its actions are on Follow-through.');
     } catch (err) {
-      setSave({ state: 'error', message: err.message, conflict: err.status === 409 });
+      const r = finishRefusal(err, items, actions);
+      if (r.stale) {
+        /* Nothing of the meeting was written and the meeting itself did not change. The server's sentence names the
+           action; their version takes its place, and the person is taken to the item to decide again. */
+        engine.refuse(r.key, session.roomId, err, !!r.theirs);
+        if (r.theirs && onTheirs) onTheirs(r.theirs);
+        const it = r.item >= 0 ? items[r.item] : null;
+        setStale({ key: r.key, item: it?.id ?? null, outcome: it ? st.outcomes[it.id] : undefined });
+        setSave({ state: 'saved' });
+        if (it) go(r.item);
+      } else setSave({ state: 'error', message: err.message, conflict: r.conflict });
       setFinalizing(false);
     }
   };
@@ -623,6 +648,9 @@ function Runner({ session, onFinalized, onDiscarded, owners, api }) {
             </span>
           </div>
           <h3 className={s.itemTitle} id="cv-meeting-item">{item.title}</h3>
+          {nowOf && <span className={s.chipsRow}><span className={`${s.chip} ${nowOf.owner ? '' : s.missing}`}>{nowOf.owner || 'No owner'}</span><span className={s.chip}>Due {dayLabel(nowOf.due)}</span></span>}
+          {/* An action someone else changed while the meeting was open: the server's sentence, at the item it is about, above the choices so a phone shows it first. */}
+          {(item.follow || stale?.key) && <SaveState k={item.follow ? `meeting-action:${item.follow}` : stale.key} room={session.roomId} what="the meeting" onReload={() => window.location.reload()} />}
 
           {item.seg === 'E' ? (
             <ConfirmPlan preview={preview} problems={problems} items={items} onGo={go} />
@@ -650,7 +678,7 @@ function Runner({ session, onFinalized, onDiscarded, owners, api }) {
                 ? <div className={s.inlineForm}><input className="input" value={o.action.owner || ''} onChange={(e) => editOutcome({ action: { ...o.action, owner: e.target.value } })} placeholder="New owner" aria-label="New owner" list="cv-meeting-owners" /><input className="input" type="date" value={o.action.due || ''} onChange={(e) => editOutcome({ action: { ...o.action, due: e.target.value } })} aria-label="New due date" /></div>
                 : <ActionEditor key={`${item.id}:${o.status}`} value={o.action} onChange={(action) => editOutcome({ action })} />)}
               <div className={s.moreRow}>
-                {item.body && <More label="Why?"><p className={s.para}>{item.body}</p>{item.findingId && <button className="cv-link cv-xs" onClick={() => cv.go('finding', { id: item.findingId })}>Open the evidence</button>}</More>}
+                {item.body && <More label="Why?"><p className={s.para}>{nowOf?.body ?? item.body}</p>{item.findingId && <button className="cv-link cv-xs" onClick={() => cv.go('finding', { id: item.findingId })}>Open the evidence</button>}</More>}
                 <More label={st.notes[item.id] ? 'Note' : 'Add a note'} open={!!st.notes[item.id]}>
                   <textarea className={`input ${s.note}`} rows={2} value={st.notes[item.id] || ''} maxLength={ML.note} placeholder="For the record" aria-label={`Notes on ${item.title}`}
                     onChange={(e) => { const v = e.target.value; update((cur) => ({ ...cur, notes: { ...cur.notes, [item.id]: v } })); }} />
@@ -750,7 +778,21 @@ function CvMeeting() {
   };
   const patch = async (id, p) => {
     setBusy(true);
-    try { const r = await api.action(id, p); setData((d) => ({ ...d, actions: r.actions })); } catch (e) { cv.toast(`Not saved: ${e.message}`); }
+    /* Sent with the version the list showed. Someone else's newer change is never written over and nothing is merged:
+       their version takes the row's place and the server's sentence is said beside it (SaveState). */
+    const shown = data?.actions?.find((a) => a.id === id);
+    try {
+      const r = await api.action(id, p, shown?.version);
+      setData((d) => ({ ...d, actions: r.actions }));
+      engine.dropSave(`${room}/meeting-action:${id}`);
+    } catch (e) {
+      const st = staleAction(e);
+      if (!st) cv.toast(`Not saved: ${e.message}`);
+      else {
+        if (st.theirs) setData((d) => ({ ...d, actions: withTheirs(d.actions, st.theirs) }));
+        engine.refuse(st.key, room, e, !!st.theirs);
+      }
+    }
     setBusy(false);
   };
 
@@ -770,7 +812,8 @@ function CvMeeting() {
       {startErr && <Failed save what="the new meeting" error={startErr} kept="No meeting was started." onRetry={start} busy={starting} />}
       <datalist id="cv-meeting-owners">{owners.map((o) => <option key={o} value={o} />)}</datalist>
       {live && live.canEdit ? (
-        <Runner key={live.id} session={live} api={api} owners={owners}
+        <Runner key={live.id} session={live} api={api} owners={owners} actions={data.actions}
+          onTheirs={(a) => setData((d) => ({ ...d, actions: withTheirs(d.actions, a) }))}
           onFinalized={(r) => { setData({ live: r.live, history: r.history, actions: r.actions }); setFinished(r.record); }}
           onDiscarded={(r) => setData(r)} />
       ) : live ? (
@@ -778,10 +821,10 @@ function CvMeeting() {
       ) : (
         <Ready agenda={agenda} actions={data.actions} history={data.history} schedule={sched} setSchedule={setSchedule} attendees={attendees} owners={owners}
           onStart={start} starting={starting} finished={finished} onCloseFinished={() => setFinished(null)} onPatch={patch} busy={busy}
-          sample={sample} onResetSample={api.reset ? () => api.reset(room).then(setData) : null} />
+          sample={sample} onResetSample={api.reset ? () => api.reset(room).then(setData) : null} actionHistory={api.history || null} onReload={load} />
       )}
     </div>
   );
 }
 
-export { CvMeeting };
+export { CvMeeting, ActionRow, Runner };

@@ -116,6 +116,9 @@ button.pill { cursor: pointer; }
 .tileFoot { grid-area: c; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .tileCmp { display: inline-flex; align-items: center; gap: 3px; font-size: 15px; font-weight: 500; color: var(--fg-2); }
 .tileCmp svg { color: var(--fg-1); }
+/* The staffing call under the comparison: its words, then "as of" its time (states.jsx AsOf). */
+.tileCall { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 15px; font-weight: 600; color: var(--fg-1); }
+.tileCall b { font-weight: 600; }
 
 /* micro visuals */
 .sparkWrap { display: flex; flex-direction: column; gap: 6px; width: 100%; }

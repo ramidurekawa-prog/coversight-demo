@@ -196,6 +196,8 @@
 .fixField input { width: 70px; border: none; outline: none; background: none; font: inherit; font-size: 17px; font-weight: 700; color: var(--fg-1); }
 .fixNote, .fixErr { grid-column: 1 / -1; margin: 0; font-size: 13px; color: var(--warning-700); }
 .fixErr { display: flex; gap: 6px; align-items: center; color: var(--r); }
+/* A refused save (SaveState) takes the row's full width, under the field it is about. */
+.fixSay { grid-column: 1 / -1; min-width: 0; }
 
 /* ---------------------------------------------------------------- detail */
 .detail { display: flex; flex-direction: column; border-radius: var(--r-box); background: var(--surface); box-shadow: var(--soft); overflow: hidden; }

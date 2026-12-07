@@ -55,6 +55,8 @@ const commitBody = z.object({
   attempt: z.string().regex(/^[\w-]{8,64}$/).optional(),
   /** The version of this room's list the person was looking at. A replace made against an older version is refused with 409. */
   expectedVersion: z.number().int().min(0).max(1_000_000_000).nullable().optional(),
+  /** The screen showed this list as never saved, so it has no version to send. A replace is refused with 409 once the list holds an entry. */
+  expectedEmpty: z.boolean().optional(),
 });
 
 type Analysis = {
@@ -132,7 +134,7 @@ const appends = (kind: string, opts: unknown) => appendsKind(kind, opts as { rep
 /**
  * Check a commit like the screen does, then save it: one transaction.
  *
- * Request: { roomId, kind, rows, opts?, confirm?, attempt?, expectedVersion?, provenance? }.
+ * Request: { roomId, kind, rows, opts?, confirm?, attempt?, expectedVersion?, expectedEmpty?, provenance? }.
  * Result:  CommitResult (the stored entry's id and version, the read-back check, what moved).
  * Errors:  invalid_input 400 (rows refused, or a confirmation is needed) · forbidden 403 (not your room) ·
  *          conflict 409 { reason: 'stale_version', currentVersion } when the list changed since
@@ -201,6 +203,10 @@ async function commitOnce(db: Db, v: V, data: z.infer<typeof commitBody>): Promi
   const guard = !appends(kind, data.opts) && data.expectedVersion != null ? data.expectedVersion : null;
   if (guard != null && guard !== head.version) {
     throw new ConflictError('Someone else saved this list since you opened it. Check their change, then save yours again.', { reason: 'stale_version', currentVersion: head.version, expectedVersion: guard, roomId, kind });
+  }
+  // The screen saw nothing saved and has no version to name: a colleague's entry since then is not replaced unseen.
+  if (guard == null && data.expectedVersion == null && data.expectedEmpty && !appends(kind, data.opts) && head.inputId) {
+    throw new ConflictError('Someone else saved this list since you opened it. Check their change, then save yours again.', { reason: 'stale_version', currentVersion: head.version, roomId, kind });
   }
   // Every room's current entries (the checks below read the group's data as the pages do); no history is loaded.
   const { inputs: live } = await loadInputs(db, v.orgId);

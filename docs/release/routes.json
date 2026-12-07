@@ -176,7 +176,7 @@
       "auth": "cron-secret",
       "roles": null,
       "scope": "all-groups",
-      "note": "Bearer CRON_SECRET; 503 when it is not set."
+      "note": "Bearer CRON_SECRET; 503 when it is not set. Queues the job (one row per group, once per slot) and works a bounded amount of the job queue; with no queue table it runs the job inline as before."
     },
     {
       "route": "/api/export",
@@ -195,7 +195,7 @@
       "roles": "any",
       "scope": "rooms",
       "roomParam": "room",
-      "note": "Built from the dataset as the viewer's role may hold it: for a role without staff.names, no person's rows (room totals unchanged)."
+      "note": "Built from the dataset as the viewer's role may hold it: for a role without staff.names, no person's rows (room totals unchanged). `issued` is the room's live record (forecasts kept each night, scored against the days as they turned out): counts always, accuracy only from the floor of scored days up, never for a sample group. Read-only: the route never writes an issue."
     },
     {
       "route": "/api/health",
@@ -568,7 +568,8 @@
       "auth": "session",
       "roles": "any",
       "scope": "rooms",
-      "roomParam": "room"
+      "roomParam": "room",
+      "note": "With ?history=<action id>: that meeting action's history, only for a role that is shown the action (server/page/meeting.ts actionHistory, tests/task-history.test.ts)."
     },
     {
       "route": "/api/page/meeting",
@@ -576,7 +577,8 @@
       "auth": "session",
       "roles": "any",
       "scope": "rooms",
-      "limit": "save"
+      "limit": "save",
+      "note": "op `action` takes `version`, the action's version as the person read it: a stale one is refused with 409 stale_version; none is accepted and marked unversioned (B4.1b)."
     },
     {
       "route": "/api/page/portfolio",
@@ -829,7 +831,8 @@
       "method": "GET",
       "auth": "session",
       "roles": "any",
-      "scope": "rooms"
+      "scope": "rooms",
+      "note": "With ?history=<task id>: that task's history (who changed what, when, from what to what), only for a role that is handed the task; a coaching task or one about a person is 'no such task' to floor and accountant (server/tasks.ts taskHistory, tests/task-history.test.ts)."
     },
     {
       "route": "/api/tasks",
@@ -851,7 +854,8 @@
       "auth": "session",
       "roles": "any",
       "scope": "rooms",
-      "limit": "save"
+      "limit": "save",
+      "note": "`version` is the task's version as the person read it: a stale one is refused with 409 stale_version; none is accepted and marked unversioned (B4.1b, tests/task-history.test.ts)."
     },
     {
       "route": "/api/team",

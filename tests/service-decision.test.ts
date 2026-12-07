@@ -5,6 +5,7 @@
 // the call out again instead of reading the one kept, or when an old or absent
 // call is not said to be one. The same idea as tests/consistency.test.js, on
 // the two server reads behind `/api/page/service` and `/api/page/today/live`.
+import { callOver } from '../lib/data/page/service-call.js';
 import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 
 import { LIVE } from '../lib/data/live.js';
@@ -108,6 +109,9 @@ describe('tonight’s staffing call is one thing, read by Service and by Today',
       covers: call.so, pace: call.pace, call: { mode: call.mode, at: call.at, serversNow: call.serversNow },
     });
     expect(Number.isFinite(today.decision.covers)).toBe(true);
+    // Whether covers are above the likely range goes with the call (B4.2b), so Today can say "keep everyone on" as Service does.
+    expect(today.decision.call!.over).toBe(callOver(call));
+    expect(typeof today.decision.call!.over).toBe('boolean');
   });
 
   it('a second server instance reads the call that was kept, and does not work it out again', async () => {

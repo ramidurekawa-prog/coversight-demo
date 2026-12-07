@@ -6,7 +6,7 @@
 import * as React from 'react';
 
 import { engine, useEngine } from '../../engine';
-import { currentIds } from '../../../lib/data/page/inputs';
+import { currentIds, fingerprint } from '../../../lib/data/page/inputs';
 import { groupFetch } from '../../../lib/client/backend.js';
 
 export async function jfetch(url, init) {
@@ -15,6 +15,45 @@ export async function jfetch(url, init) {
   // The server's stable code (invalid_input, conflict, forbidden…) rides on the error, so a caller can branch without reading the sentence.
   if (!r.ok) throw Object.assign(new Error(j.error || `Request failed (${r.status})`), { code: j.code ?? null, status: r.status, detail: j });
   return j;
+}
+
+/* One key per save a page makes of a room's list: the same rows sent again (a lost answer, a double tap) go under the
+ * same key, so the server stores them once; a save that went in, or was refused as stale, ends its key. */
+const attempts = new Map();
+
+/**
+ * Replace one room's list from a page that edits it in place (Menu's plate cost), the way the Data editor does: with
+ * the version of the list on screen and a key for this one save. Server mode only.
+ * A colleague saved first (409): nothing is merged and nothing is sent again. Their rows are read in, and the refusal
+ * is kept under `slot` in the server's own words for SaveState beside the field. Resolves `{ ok: true, result }` or
+ * `{ ok: false, conflict: true, error }`; any other failure throws, as jfetch does.
+ */
+export async function saveList({ roomId, kind, rows, opts, summary, confirm, slot, provenance = { source: 'grid' } }) {
+  const where = `${roomId}/${kind}`;
+  const print = `${fingerprint(rows)}:${JSON.stringify(opts ?? null)}`;
+  if (attempts.get(where)?.print !== print) attempts.set(where, { print, id: `pg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}` });
+  /* What this screen shows for the list: its version, or that nobody has saved it yet (then there is no version to
+     name, and the server refuses once a colleague's entry is there). */
+  const seen = engine.get().inputs?.[roomId]?.[kind];
+  try {
+    const result = await jfetch('/api/inputs', { method: 'POST', body: JSON.stringify({
+      roomId, kind, rows, opts, summary, confirm: confirm || undefined, attempt: attempts.get(where).id,
+      expectedVersion: seen?.version ?? undefined, expectedEmpty: seen ? undefined : true, provenance,
+    }) });
+    attempts.delete(where);
+    if (slot) engine.dropSave(`${roomId}/${slot}`);
+    await engine.hydrate();
+    return { ok: true, result };
+  } catch (e) {
+    if (e?.status !== 409) throw e;
+    attempts.delete(where);
+    await engine.hydrate();
+    // Their version is on screen only if that read arrived: otherwise SaveState offers Reload.
+    const now = engine.get().inputs?.[roomId]?.[kind]?.version;
+    const theirs = e.detail?.currentVersion != null ? now === e.detail.currentVersion : !engine.get().refresh?.failedAt;
+    if (slot) engine.refuse(slot, roomId, e, theirs);
+    return { ok: false, conflict: true, error: e.message };
+  }
 }
 
 /** Linked sheets for the viewer's rooms (server only). */

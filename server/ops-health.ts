@@ -17,6 +17,7 @@ import { loadDataset } from './dataset';
 import type { Db } from './db/client';
 import { invoices, jobRuns, linkedSources, orgs, outbox, toastConnections } from './db/schema';
 import { EVENT_BACKOFF_MIN, EVENT_LEASE_MS, eventBacklog, MAX_ATTEMPTS } from './events';
+import { queueBacklog } from './job-queue';
 import { JOBS, REAL_ONLY, type JobName } from './jobs';
 import { AuthError, can, type Viewer } from './session';
 
@@ -27,6 +28,7 @@ export const ALERTS = {
   'jobs.failed': 'The last run of a job failed.',
   'jobs.unfinished': 'A job started and never recorded an end.',
   'jobs.overdue': 'A scheduled job did not run at its time.',
+  'jobs.dead': 'A queued job gave up after its last try and no later run of it has worked.',
   'mail.skipped': 'Email is being kept instead of sent: no mail provider is set.',
   'mail.failed': 'The mail provider refused an email. It is not retried.',
   'invoices.stopped': 'A final invoice’s delivery to Stripe stopped after its last try.',
@@ -117,6 +119,13 @@ export async function opsHealth(db: Db, v: Pick<Viewer, 'orgId' | 'rooms'> & { r
   if (overdue.length) alerts.add('jobs.overdue');
   const jobs = { scheduler: !!process.env.CRON_SECRET, failed, unfinished, overdue };
 
+  // ── The job queue: this group's rows and the jobs that are one pass over every group ──
+  // Counts and ages only. Waiting has no alert of its own: a job that was queued and never started is
+  // already `jobs.overdue` once its slot is past the allowed lateness.
+  const queue = await queueBacklog(db, v.orgId, now);
+  if (!queue) held.queue = 'This database has no job queue table yet, so jobs run the old way: each at its scheduled time, one group after another, with no retries.';
+  else if (queue.dead) alerts.add('jobs.dead');
+
   // ── Mail ───────────────────────────────────────────────────────────────────
   const sent = await db.select({ status: outbox.status, n: sql<number>`count(*)::int`, oldest: sql<Date | null>`min(${outbox.createdAt})`, newest: sql<Date | null>`max(${outbox.createdAt})` }).from(outbox)
     .where(and(eq(outbox.orgId, v.orgId), eq(outbox.channel, 'email'), inArray(outbox.status, ['skipped', 'failed', 'queued', 'held']))).groupBy(outbox.status);
@@ -164,5 +173,5 @@ export async function opsHealth(db: Db, v: Pick<Viewer, 'orgId' | 'rooms'> & { r
     if (feeds.stale) alerts.add('feeds.stale');
   }
 
-  return { at: now.toISOString(), sample: org.sample, alerts: (Object.keys(ALERTS) as AlertId[]).filter((a) => alerts.has(a)), events, jobs, mail, invoices: invoiceHealth, feeds, held };
+  return { at: now.toISOString(), sample: org.sample, alerts: (Object.keys(ALERTS) as AlertId[]).filter((a) => alerts.has(a)), events, jobs, queue, mail, invoices: invoiceHealth, feeds, held };
 }

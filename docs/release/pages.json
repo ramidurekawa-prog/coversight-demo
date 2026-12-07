@@ -286,7 +286,8 @@
           "method": "GET",
           "via": [
             "components/screens/pages/inputs-editor.jsx",
-            "components/screens/pages/today.jsx"
+            "components/screens/pages/today.jsx",
+            "components/screens/states.jsx"
           ]
         },
         {
@@ -308,7 +309,8 @@
           "method": "GET",
           "via": [
             "components/screens/pages/inputs-editor.jsx",
-            "components/screens/pages/today.jsx"
+            "components/screens/pages/today.jsx",
+            "components/screens/states.jsx"
           ]
         },
         {
@@ -440,6 +442,7 @@
           "lib/ai/handled.js",
           "lib/data/model.js",
           "lib/data/own.js",
+          "lib/data/page/service-call.js",
           "lib/data/page/today-brief.js",
           "lib/data/page/today.js"
         ],
@@ -448,6 +451,7 @@
           "server/auth.ts",
           "server/db/client.ts",
           "server/events.ts",
+          "server/forecast-issued.ts",
           "server/forecast.ts",
           "server/http.ts",
           "server/live.ts",
@@ -487,6 +491,7 @@
         }
       },
       "tests": [
+        "tests/consistency.test.js",
         "tests/handled.test.js",
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
@@ -510,6 +515,8 @@
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
+        "tests/service-call.test.js",
+        "tests/service-decision.test.ts",
         "tests/staffing-feedback.test.js",
         "tests/staffing-feedback.test.ts",
         "tests/today-covercast.test.js"
@@ -720,6 +727,7 @@
         "client": [
           "lib/data/forecast/index.js",
           "lib/data/model.js",
+          "lib/data/page/service-call.js",
           "lib/data/page/service.js"
         ],
         "server": [
@@ -727,6 +735,7 @@
           "server/auth.ts",
           "server/db/client.ts",
           "server/events.ts",
+          "server/forecast-issued.ts",
           "server/forecast.ts",
           "server/http.ts",
           "server/notify.ts",
@@ -761,6 +770,7 @@
         }
       },
       "tests": [
+        "tests/consistency.test.js",
         "tests/covercast-for.test.ts",
         "tests/day-loop.test.js",
         "tests/held-back-pages.test.ts",
@@ -786,6 +796,7 @@
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
         "tests/sample-coherence.test.js",
+        "tests/service-call.test.js",
         "tests/service-decision.test.ts",
         "tests/staffing-feedback.test.ts"
       ],
@@ -820,6 +831,13 @@
       "reads": [
         {
           "route": "/api/page/week",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/week.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks",
           "method": "GET",
           "via": [
             "components/screens/pages/week.jsx"
@@ -879,6 +897,7 @@
           "CV_ROOM"
         ],
         "client": [
+          "lib/data/page/task-history.js",
           "lib/data/page/week.js"
         ],
         "server": [
@@ -886,7 +905,8 @@
           "server/db/client.ts",
           "server/http.ts",
           "server/page/week.ts",
-          "server/session.ts"
+          "server/session.ts",
+          "server/tasks.ts"
         ]
       },
       "states": {
@@ -1003,6 +1023,7 @@
         "server": [
           "server/actions.ts",
           "server/db/client.ts",
+          "server/forecast-issued.ts",
           "server/forecast.ts",
           "server/http.ts",
           "server/session.ts"
@@ -1318,6 +1339,13 @@
       },
       "reads": [
         {
+          "route": "/api/notifications",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
           "route": "/api/page/meeting",
           "method": "GET",
           "via": [
@@ -1325,10 +1353,25 @@
           ]
         },
         {
+          "route": "/api/state",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
           "route": "/api/windows",
           "method": "GET",
           "via": [
-            "components/screens/pages/meeting.jsx"
+            "components/screens/pages/meeting.jsx",
+            "components/screens/states.jsx"
           ]
         }
       ],
@@ -1388,12 +1431,16 @@
         ],
         "server": [
           "server/actions.ts",
+          "server/auth.ts",
           "server/db/client.ts",
           "server/http.ts",
           "server/notify.ts",
+          "server/org.ts",
+          "server/page/inputs.ts",
           "server/page/meeting.ts",
           "server/proof.ts",
-          "server/session.ts"
+          "server/session.ts",
+          "server/tasks.ts"
         ]
       },
       "states": {
@@ -1426,16 +1473,27 @@
         "tests/handover.test.ts",
         "tests/held-back-pages.test.ts",
         "tests/held-back-sent-back.test.ts",
+        "tests/input-reads.test.ts",
+        "tests/input-save.test.ts",
+        "tests/lever-lanes.test.ts",
+        "tests/manual-tests.test.ts",
         "tests/outcome-task.test.ts",
+        "tests/own-data-plan.test.ts",
         "tests/own-org.test.ts",
         "tests/own-partial.test.js",
         "tests/own-readers.test.js",
+        "tests/own-said.test.ts",
+        "tests/page-inputs.test.ts",
         "tests/page-meeting.test.ts",
         "tests/people-by-role.test.ts",
         "tests/postgres-race.test.ts",
+        "tests/receiving.test.ts",
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
-        "tests/saved-versions.test.ts"
+        "tests/route-writes.test.ts",
+        "tests/saved-versions.test.ts",
+        "tests/staffing-feedback.test.ts",
+        "tests/task-history.test.ts"
       ],
       "acceptance": null
     },
@@ -1722,20 +1780,23 @@
           "route": "/api/notifications",
           "method": "GET",
           "via": [
-            "components/screens/pages/menu.jsx"
+            "components/screens/pages/inputs-data.js",
+            "components/screens/states.jsx"
           ]
         },
         {
           "route": "/api/state",
           "method": "GET",
           "via": [
-            "components/screens/pages/menu.jsx"
+            "components/screens/pages/inputs-data.js",
+            "components/screens/states.jsx"
           ]
         },
         {
           "route": "/api/tasks",
           "method": "GET",
           "via": [
+            "components/screens/pages/inputs-data.js",
             "components/screens/pages/menu.jsx",
             "components/screens/states.jsx"
           ]
@@ -1744,7 +1805,7 @@
           "route": "/api/windows",
           "method": "GET",
           "via": [
-            "components/screens/pages/menu.jsx",
+            "components/screens/pages/inputs-data.js",
             "components/screens/states.jsx"
           ]
         }
@@ -1761,6 +1822,7 @@
           "route": "/api/inputs",
           "method": "POST",
           "via": [
+            "components/screens/pages/inputs-data.js",
             "components/screens/pages/menu.jsx"
           ]
         },
@@ -1975,6 +2037,7 @@
         "client": [
           "lib/data/dense.js",
           "lib/data/forecast/index.js",
+          "lib/data/forecast/issued.js",
           "lib/data/page/labour.js",
           "lib/data/page/week.js",
           "lib/data/readers.js"
@@ -1982,6 +2045,7 @@
         "server": [
           "server/actions.ts",
           "server/db/client.ts",
+          "server/forecast-issued.ts",
           "server/forecast.ts",
           "server/http.ts",
           "server/session.ts",
@@ -2239,6 +2303,7 @@
           "server/actions.ts",
           "server/auth.ts",
           "server/db/client.ts",
+          "server/forecast-issued.ts",
           "server/forecast.ts",
           "server/http.ts",
           "server/notify.ts",
@@ -3217,6 +3282,7 @@
           "server/actions.ts",
           "server/brain.ts",
           "server/db/client.ts",
+          "server/forecast-issued.ts",
           "server/forecast.ts",
           "server/http.ts",
           "server/network-view.ts",
@@ -4016,6 +4082,13 @@
           ]
         },
         {
+          "route": "/api/forecast",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/how.jsx"
+          ]
+        },
+        {
           "route": "/api/network",
           "method": "GET",
           "via": [
@@ -4081,7 +4154,7 @@
           "lib/ai/casebook.js",
           "lib/ai/network.js",
           "lib/ai/training.js",
-          "lib/data/forecast/index.js",
+          "lib/data/forecast/issued.js",
           "lib/data/switchback.js"
         ],
         "server": [
@@ -4089,6 +4162,8 @@
           "server/auth.ts",
           "server/brain.ts",
           "server/db/client.ts",
+          "server/forecast-issued.ts",
+          "server/forecast.ts",
           "server/http.ts",
           "server/network-view.ts",
           "server/notify.ts",
@@ -4427,6 +4502,7 @@
         "server": [
           "server/actions.ts",
           "server/db/client.ts",
+          "server/forecast-issued.ts",
           "server/forecast.ts",
           "server/http.ts",
           "server/network-view.ts",
@@ -4799,6 +4875,7 @@
           "server/db/client.ts",
           "server/events.ts",
           "server/http.ts",
+          "server/job-queue.ts",
           "server/jobs.ts",
           "server/notify.ts",
           "server/org.ts",
@@ -5124,6 +5201,7 @@
           "server/db/client.ts",
           "server/events.ts",
           "server/extract.ts",
+          "server/forecast-issued.ts",
           "server/forecast.ts",
           "server/http.ts",
           "server/links.ts",
@@ -5600,6 +5678,10 @@
           {
             "permission": "group.manage",
             "file": "components/screens/crew.jsx"
+          },
+          {
+            "permission": "group.manage",
+            "file": "components/screens/live.jsx"
           }
         ]
       },
@@ -5654,6 +5736,13 @@
           "via": [
             "components/screens/crew.jsx",
             "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/system/health",
+          "method": "GET",
+          "via": [
+            "components/screens/live.jsx"
           ]
         },
         {
@@ -5736,8 +5825,10 @@
           "server/auth.ts",
           "server/db/client.ts",
           "server/http.ts",
+          "server/job-queue.ts",
           "server/jobs.ts",
           "server/notify.ts",
+          "server/ops-health.ts",
           "server/org.ts",
           "server/page/inputs.ts",
           "server/proof.ts",
@@ -6083,10 +6174,6 @@
     },
     {
       "route": "/api/storage/download",
-      "method": "GET"
-    },
-    {
-      "route": "/api/system/health",
       "method": "GET"
     }
   ],

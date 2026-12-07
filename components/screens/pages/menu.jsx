@@ -14,12 +14,12 @@ import { Button, Icon } from '../../kit';
 import { engine, useEngine, useSaved } from '../../engine';
 import { useCv, cvMoney, CV_D, CV_DS, CV_ROOM, CV_MENU, Claim, cvScale } from '../core';
 import { DenseMenu } from '../dense-sections';
-import { CORNERS, HIGH_FOOD, WAIT_WEEKS, menuChanges, menuView, plateCostRows, teamNote } from '../../../lib/data/page/menu';
+import { CORNERS, HIGH_FOOD, WAIT_WEEKS, fixSlot, menuChanges, menuView, plateCostRows, plateDraft, teamNote } from '../../../lib/data/page/menu';
 import { explain, predict, reactionWord } from '../../../lib/data/page/menu-lab';
 import { DEAL_KINDS, costTrend, dealChecks, dealEconomics, dealPicks, dealResults, keptPerGuest, supplierMoves, visitLadder } from '../../../lib/data/page/menu-deals';
 import { analyze, checkRows } from '../../../lib/data/page/inputs';
-import { jfetch } from './inputs-data';
-import { Held, ListState, feedHold, useHold } from '../states';
+import { saveList } from './inputs-data';
+import { Held, ListState, SaveState, feedHold, useHold } from '../states';
 import s from './menu.module.css';
 
 const money = (n, o) => cvMoney(Math.round(n), o);
@@ -308,11 +308,14 @@ function CornerLists({ v, sel, onSel }) {
 function CostFix({ dish, unlocks, compact }) {
   const cv = useCv();
   const eng = useEngine();
-  const [val, setVal] = React.useState(String(dish.cost.toFixed(2)));
+  /* What was typed when a colleague's list went in first is still here to redo, even when their rows redraw this field. */
+  const [val, setVal] = React.useState(() => plateDraft.read(CV_D.id, dish, eng) ?? String(dish.cost.toFixed(2)));
   const [ask, setAsk] = React.useState(null);
   const [busy, setBusy] = React.useState(false);
   const [err, setErr] = React.useState(null);
   const cost = Number(String(val).replace(/[$,\s]/g, ''));
+  /* A colleague's list went in first: the row says what is saved now, beside what was typed here. */
+  const refused = !!eng.saveErrors?.[`${CV_D.id}/${fixSlot(dish)}`];
   const save = async (confirmed = false) => {
     setErr(null);
     const prior = eng.inputs?.[CV_D.id]?.recipes;
@@ -326,8 +329,13 @@ function CostFix({ dish, unlocks, compact }) {
     setBusy(true);
     try {
       if (eng.mode === 'server') {
-        await jfetch('/api/inputs', { method: 'POST', body: JSON.stringify({ roomId: CV_D.id, kind: 'recipes', rows: res.rows, opts, summary, confirm: confirmed || undefined, provenance: { source: 'grid' } }) });
-        await engine.hydrate();
+        /* With the version of the list on screen and a key for this save. A colleague saved first: their rows show,
+           nothing is merged, and the figure typed here stays to send again (SaveState below says so). */
+        plateDraft.keep(CV_D.id, dish, val);
+        const r = await saveList({ roomId: CV_D.id, kind: 'recipes', rows: res.rows, opts, summary, confirm: confirmed, slot: fixSlot(dish) });
+        // A colleague's save first is said once, beside the field (SaveState), never also as a toast.
+        if (!r.ok) { if (!r.conflict) cv.toast(`Not saved: ${r.error}`); return; }
+        plateDraft.drop(CV_D.id, dish);
       } else {
         engine.commit('recipes', CV_D.id, a.rows, summary, opts);
       }
@@ -340,7 +348,7 @@ function CostFix({ dish, unlocks, compact }) {
     <div className={compact ? s.fixRowCompact : s.fixRow}>
       <div className={s.fixDish}>
         <b>{dish.name}</b>
-        <span>{dish.costEstimated ? 'Plate cost is a guess' : 'Plate cost needs a check'} · sells for {cents(dish.price)}</span>
+        <span>{refused ? `Saved now: ${cents(dish.cost)}` : dish.costEstimated ? 'Plate cost is a guess' : 'Plate cost needs a check'} · sells for {cents(dish.price)}</span>
       </div>
       <label className={s.fixField}>
         <span className="sr-only">Plate cost for {dish.name}</span>
@@ -354,6 +362,7 @@ function CostFix({ dish, unlocks, compact }) {
       )}
       {ask && <p className={s.fixNote}>{ask.join(' ')}</p>}
       {err && <p className={s.fixErr} role="alert"><Icon name="TriangleAlert" size={14} />{err}</p>}
+      {refused && <div className={s.fixSay}><SaveState k={fixSlot(dish)} what="the plate cost" /></div>}
     </div>
   );
 }
@@ -730,6 +739,18 @@ function CvMenu() {
   };
   const fixes = [...new Map([...v.waiting.filter((m) => m.needsCost).map((m) => CV_MENU.find((d) => d.key === m.item)).filter(Boolean), ...v.estimated].map((d) => [d.key, d])).values()];
   const firstWaiting = (key) => v.waiting.find((m) => m.item === key)?.value;
+  /* A plate cost a colleague saved first, for a dish that no longer asks for one: its field would be gone with their
+     rows, so it stays here, with what was typed, until the person saves it again or taps OK. */
+  const refused = Object.values(eng.saveErrors || {}).filter((f) => f.room === CV_D.id).map((f) => CV_MENU.find((d) => fixSlot(d) === f.key)).filter((d) => d && !fixes.some((x) => x.key === d.key));
+  /* The refused figure moves up here from its card, so bring it into view and hand it the focus: on a phone it would
+     otherwise be redrawn above the fold with nothing on screen saying so. */
+  const refusedRef = React.useRef(null);
+  const refusedCount = refused.length;
+  React.useEffect(() => {
+    if (!refusedCount || !refusedRef.current) return;
+    refusedRef.current.scrollIntoView?.({ block: 'center' });
+    refusedRef.current.focus?.({ preventScroll: true });
+  }, [refusedCount]);
   const changes = menuChanges(CV_D, { tasks: eng.tasks || [], windows: eng.windows || [] });
   const [deals] = useSaved('menu.deals', []);
   const liveDeals = (Array.isArray(deals) ? deals : []).filter((x) => x.status === 'live').length;
@@ -754,6 +775,12 @@ function CvMenu() {
           </button>
         ))}
       </nav>
+
+      {refused.length > 0 && (
+        <section className={s.fixCard} aria-label="Plate cost not saved" ref={refusedRef} tabIndex={-1}>
+          {refused.map((d) => <CostFix key={d.key} dish={d} compact />)}
+        </section>
+      )}
 
       <div role="tabpanel" id={`menu-panel-${tab}`} aria-labelledby={`menu-tab-${tab}`} className={s.panel}>
         {tab === 'dishes' && <Dishes v={v} moves={moves} onTry={tryDish} />}

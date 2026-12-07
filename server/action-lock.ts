@@ -38,7 +38,8 @@ export async function lockAction(tx: Db, orgId: string, room: string, key: strin
  *   1. the group's members (`members:<org>`, server/team.ts): only a change to who is in the group
  *   2. a meeting's own row (finalize claims it)
  *   3. this lock; for several rooms, in ascending room id
- *   4. the rows of meeting_actions
+ *   4. the rows of meeting_actions, then the rows of `tasks` for the same finding (server/task-events.ts tasksFollow:
+ *      a new owner or date is copied to them). A writer holding a task's row (updateTask) takes none of 1 to 4.
  *   5. a saved key's lock (lockAction): `findings` when a meeting finalizes, `week.plan` in the hand-over (several
  *      rooms: ascending room id). A writer under a key's lock takes none of 1 to 4.
  */
