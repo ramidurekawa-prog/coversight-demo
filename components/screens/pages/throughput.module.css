@@ -237,3 +237,11 @@
   .fig { font-size: 36px; }
   .waitList li { grid-template-columns: 1fr auto; }
 }
+
+/* The demand layer: when guests come */
+.demandHead { margin: 0; font-size: var(--text-h3); font-weight: 700; color: var(--fg-1); }
+.demandMove { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 20px; padding-top: 16px; border-top: 1px solid var(--border); }
+.demandText { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.demandTitle { margin: 0; font-size: var(--text-lg); font-weight: 700; color: var(--fg-1); }
+.demandPic { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+@media (max-width: 860px) { .demandMove { grid-template-columns: 1fr; } }

@@ -1920,6 +1920,7 @@
       "tests": [
         "tests/consistency.test.js",
         "tests/consult-menu.test.js",
+        "tests/demand.test.js",
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
         "tests/lever-lanes.test.ts",
@@ -2295,6 +2296,7 @@
           "CV_ROOM"
         ],
         "client": [
+          "lib/data/demand.js",
           "lib/data/page/throughput.js"
         ],
         "server": [
