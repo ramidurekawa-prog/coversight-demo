@@ -273,6 +273,17 @@ here ships to customers.
   scorecard, miss cost, range calibration, regime) may correct a kind of
   night, widen the range or relearn after a change of level, each only past
   its own floor; Mise keeps it in `mise.state.covercast`.
+- **The demand layer** (marketing that runs the operation, `lib/data/demand.js`,
+  pure): `demandMap()` marks every open service hour of the usual week rush,
+  steady or lull from the room's own seatings (`d.tables`); `shiftMove()` moves
+  guests out of a rush into the hour next to it, `fillMove()` fills the
+  quietest stretch with one offer from `dealPicks()`. Never an offer in a rush
+  hour, never a dish whose supplier cost is rising, never past the room's
+  usual for those hours, never sent by Coversight. They are the Tables
+  specialist's line checks (`demandChecks`), so they reach Sous, the Pass and
+  the test plan (matched weeks) with no page of their own; the Tables page
+  shows them in "Shape when guests come". Not a lever: no new page.
+  `tests/demand.test.js`.
 - **Roles:** `lib/auth/roles.js` is the one list (owner, admin, regional, gm,
   floor, accountant) and what each may do; `can(role, permission)` refuses
   anything it does not name. Check a role with `can()` on the server and in
