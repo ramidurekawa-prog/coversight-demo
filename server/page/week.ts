@@ -17,6 +17,7 @@ import { loadActions, seenSaved } from '../actions';
 import { loadDataset } from '../dataset';
 import { notify } from '../notify';
 import { ConflictError, InputError } from '../org';
+import { tasksForOutcomes } from '../outcome-task';
 import { listWindows } from '../proof';
 import { listTasks } from '../tasks';
 import { meetingReader, OWNER_SAYS, type MeetingReader } from './meeting';
@@ -133,11 +134,21 @@ export async function commitWeekPlan(outer: Db, v: V & { userId: string }, body:
   try { sent = buildCommit(view, body); } catch (err) { throw new InputError((err as Error).message); }
   await changeAction(outer, v.orgId, body.roomId as string, PLAN_KEY, async (db) => {
     let items = sent;
-    const prev = (await loadWeekPlan(db, v.orgId, body.roomId as string)).plan;
+    const full = await loadWeekPlan(db, v.orgId, body.roomId as string);
+    const prev = full.plan;
     const same = prev && prev.week === view.period!.start ? prev : null;
     // The revision the person was looking at (0: none yet). Someone committed a newer one since: this commit was
     // built on a plan that no longer stands, so it is refused rather than written over theirs (page audit #5).
-    if (body.basedOn !== undefined && (same?.revision ?? 0) !== body.basedOn) throw new ConflictError('Someone committed a newer plan for this week after you opened it. Nothing was saved. Reload to see their plan, then commit again.');
+    // The plan's one stale check: here, under the key's lock, where the plan it is compared with is the one this
+    // commit would replace. The refusal is the one /api/actions gives a stale save (server/actions.ts refuseStale:
+    // 409, `stale_version`, the key, and `current`: the newest row's id and the plan as this person's role reads it);
+    // nothing is written, so the reply hands no version back. A sender that names no revision (a tab from before
+    // this, the hand-over) is not checked, as a save with no version is not.
+    if (body.basedOn !== undefined && (same?.revision ?? 0) !== body.basedOn) {
+      const [row] = await db.select({ id: actions.id }).from(actions).where(and(eq(actions.orgId, v.orgId), eq(actions.roomId, body.roomId as string), eq(actions.key, PLAN_KEY))).orderBy(desc(actions.at), desc(actions.id)).limit(1);
+      const seen = seenPlan(full, await reader(db, v, body.roomId as string, full.plan, d)).plan;
+      throw new ConflictError('Someone committed a newer plan for this week after you opened it. Nothing was saved. Reload to see their plan, then commit again.', { reason: 'stale_version', key: PLAN_KEY, current: { id: row?.id ?? null, value: seen } });
+    }
     // A commit replaces the plan. The items held back from the person committing are not theirs to replace: they stay, first.
     const r = await reader(db, v, body.roomId as string, same, d);
     const kept = r && same ? same.items.filter((i) => heldItem(i, r)) : [];
@@ -148,7 +159,11 @@ export async function commitWeekPlan(outer: Db, v: V & { userId: string }, body:
     const plan: Plan = { week: view.period!.start, committedAt: now.toISOString(), revision: same ? same.revision + 1 : 1, items: [...kept, ...items.filter((i) => !kept.some((k) => k.id === i.id))] };
     await save(db, v, body.roomId as string, plan, `commit r${plan.revision}: ${items.map((i) => `${i.title} (${i.owner}, due ${i.due})`).join('; ')}`.slice(0, 400));
   });
-  return weekSummaryFrom(outer, v, body.roomId as string, view, tasks, d);
+  // One action per outcome (server/outcome-task.ts): each committed finding is its task on Today, the same one a
+  // decision in the weekly meeting makes. After the plan is saved; committing again finds the tasks already there.
+  const made = await tasksForOutcomes(outer, v, body.roomId as string, sent.map((i) => ({ findingId: i.id })), 'week');
+  const now2 = made.some((m) => m.taskId) ? (await listTasks(outer, v.orgId, [body.roomId as string], v.role ?? null)).map((t) => ({ ...t, createdAt: t.createdAt.toISOString() })) : tasks;
+  return weekSummaryFrom(outer, v, body.roomId as string, view, now2, d);
 }
 
 /** Move one committed action along: planned, doing, done, dropped. One step under the key's lock, as a commit is. */

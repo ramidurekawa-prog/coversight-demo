@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { citesOk, claimWords, claimsOk, numbersOk, sourcedOk, sousAnswer, sousBrief, sousFacts, sousHash, sousNoticed, sousRelevant, sousSheet, sousSuggest, sousToday } from '../lib/ai/sous.js';
+import { citesOk, claimWords, claimsOk, numbersOk, sourcedOk, sousAnswer, sousBrief, sousFacts, sousHash, sousNoticed, sousRelevant, sousSheet, sousSuggest, sousToday, ownMoneyOk } from '../lib/ai/sous.js';
 import { CLAIM_SAY } from '../lib/ai/consult/contract.js';
 import { applyInputs } from '../lib/data/apply.js';
 import { deriveRoom, money } from '../lib/data/model.js';
@@ -292,6 +292,52 @@ describe('the source-linked check on AI-written text', () => {
     // An answer with no figure may still stand on one record, not on several.
     expect(citesOk('Bay Fish Co. is your biggest supplier. Call them first.', [saved]).ok).toBe(true);
     expect(citesOk('Bay Fish Co. is your biggest supplier. Call them first.', [saved, kept]).ok).toBe(false);
+  });
+  it('a record is earned by a new figure, not by a digit: a figure said again or a digit in a name earns none (review of B9.3c)', () => {
+    // One figure said three times is one figure: three sentences with a digit bought three records.
+    const again = 'Delivery saved you $97. That is $97 a week. Yes, $97.';
+    expect(sourcedOk(again, [saved.id, kept.id, facts[0].id], facts).ok).toBe(true);
+    expect(citesOk(again, [saved, kept, facts[0]])).toMatchObject({ ok: false, sentences: 3, max: 1 });
+    expect(citesOk(again, [saved, kept]).ok).toBe(false);
+    expect(citesOk(again, [saved]).ok).toBe(true);
+    // Said again another way is still said again: in words, as dollars, with a comma.
+    expect(citesOk('You have 2 tests running. Two tests, yes.', [saved, kept]).ok).toBe(false);
+    expect(citesOk('Oakland kept $18,940. That is 18940 dollars.', [saved, kept]).ok).toBe(false);
+    // A digit inside a name is no figure: a product's name, a numbered step.
+    for (const name of ['7shifts is connected.', 'Step 1 is done.', 'Ask 7shifts for the roster.', 'Then do step 2.', 'It is in the Q3 report.']) {
+      expect(citesOk(name, [saved, kept]), name).toMatchObject({ ok: false, max: 1 });
+      expect(citesOk(`Delivery saved you $97 a week. ${name}`, [saved, kept]), name).toMatchObject({ ok: false, sentences: 2, max: 1 });
+      expect(citesOk(`Delivery saved you $97 a week. ${name}`, [saved]).ok, name).toBe(true);
+    }
+    // A sentence that brings a new figure beside an old one, or beside a name, still earns its record.
+    expect(citesOk('You saved $97 a week. Oakland kept $18,940, on top of the $97.', [saved, kept])).toMatchObject({ ok: true, max: 2 });
+    expect(citesOk('You saved $97 a week. 7shifts shows 12 open shifts.', [saved, kept])).toMatchObject({ ok: true, max: 2 });
+    expect(citesOk('You saved $97 a week. Step 1 took 3 days.', [saved, kept])).toMatchObject({ ok: true, max: 2 });
+    // A size is part of the figure: $97K is not $97 said again.
+    expect(citesOk('You saved $97 a week. The year comes to $97K.', [saved, kept])).toMatchObject({ ok: true, max: 2 });
+  });
+  it('a number word earns a record only when it counts something: a spelled step label and a bare number word earn none (review of B9.3d)', () => {
+    // A step numbered in words is the same name as one numbered in digits ("Step 1" already earned nothing).
+    expect(citesOk('Step one. Step two.', [saved, kept])).toMatchObject({ ok: false, sentences: 2, max: 1 });
+    expect(citesOk('Step two. Step three. Step four.', [saved, kept, facts[0]])).toMatchObject({ ok: false, sentences: 3, max: 1 });
+    for (const label of ['Step two is next.', 'Then do step three.', 'That is phase two.', 'Start with option two.', 'It is item twenty-one.', 'See no. four.']) {
+      expect(citesOk(label, [saved, kept]), label).toMatchObject({ ok: false, max: 1 });
+      expect(citesOk(`Delivery saved you $97 a week. ${label}`, [saved, kept]), label).toMatchObject({ ok: false, sentences: 2, max: 1 });
+      expect(citesOk(`Delivery saved you $97 a week. ${label}`, [saved]).ok, label).toBe(true);
+    }
+    // A number word that counts nothing is no figure: on its own, at the end of a sentence, or run together.
+    expect(citesOk('Twenty. Thirty.', [saved, kept])).toMatchObject({ ok: false, sentences: 2, max: 1 });
+    expect(citesOk('Twenty. Thirty. Forty.', [saved, kept, facts[0]])).toMatchObject({ ok: false, sentences: 3, max: 1 });
+    for (const bare of ['Twenty.', 'Yes, thirty.', 'Twenty-five!', 'Four hundred and two.', 'Twentyfive.', 'So, two?']) {
+      expect(citesOk(`Delivery saved you $97 a week. ${bare}`, [saved, kept]), bare).toMatchObject({ ok: false, sentences: 2, max: 1 });
+      expect(citesOk(`Delivery saved you $97 a week. ${bare}`, [saved]).ok, bare).toBe(true);
+    }
+    // A count of something still earns its record, as pinned above ("Two tests are still running."), and so does a step that brings a figure.
+    expect(citesOk('You saved $97 a week. Two tests are still running.', [saved, kept])).toMatchObject({ ok: true, max: 2 });
+    expect(citesOk('You saved $97 a week. Step two took three days.', [saved, kept])).toMatchObject({ ok: true, max: 2 });
+    expect(citesOk('You saved $97 a week. Twenty-one covers were turned away.', [saved, kept])).toMatchObject({ ok: true, max: 2 });
+    // Run together, a count said again is still said again.
+    expect(citesOk('You have 21 covers waiting. Twentyone covers, yes.', [saved, kept]).ok).toBe(false);
   });
   it('text with no figures needs no source, and the person’s own figures may be said back', () => {
     expect(sourcedOk('I don’t have that yet.', [], facts)).toMatchObject({ ok: true, used: [] });
@@ -788,5 +834,21 @@ describe('Sous learns the restaurant and the person', () => {
     const topic = { a: 'week', b: 'labor', c: 'menu' };
     expect(rankQuestions(['a', 'b', 'c'], me, (q) => topic[q])).toEqual(['b', 'a', 'c']);
     expect(rankQuestions(['a', 'b', 'c'], { asked: {} }, (q) => topic[q])).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('a number said in words, of a read’s own record (review of B9.3h)', () => {
+  const facts = [{ id: 'a', text: 'Oakland keeps 2 or 3 servers on, with $120 a week verified.' }, { id: 'b', text: 'Berkeley has $479 a week verified.' }];
+  const ok = (t) => ownMoneyOk(t, ['a', 'b'], facts, 'a').ok;
+  it('an en or em dash between two whole number words is a range, read as two numbers the record holds', () => {
+    expect(ok('Oakland keeps two\u2013three servers on, with $120 a week verified.')).toBe(true);
+    expect(ok('Oakland keeps two\u2014three servers on, with $120 a week verified.')).toBe(true);
+    // The range is still read: a number the own record does not hold is refused.
+    expect(ok('Oakland keeps two\u2013nine servers on, with $120 a week verified.')).toBe(false);
+    // And a hyphen-like dash still joins one number.
+    expect(ok('Oakland has four hundred seventy\u2011nine a week verified.')).toBe(false);
+  });
+  it('slang joined by any dash, by a character that shows nothing, or with "of a" is still slang', () => {
+    for (const t of ['half\u2043a\u2043grand', 'half\u2E3Aa\u2E3Agrand', 'half\uFE31a\uFE31grand', 'half\u200Ba\u200Bgrand', 'half\u2060a\u2060grand', 'halfofagrand', 'half\u2013a\u2013grand', 'halfagrand']) expect(ok(`Oakland has ${t} a week verified.`), t).toBe(false);
   });
 });

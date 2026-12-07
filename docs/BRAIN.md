@@ -291,6 +291,7 @@ The brain has no page of its own. Its pieces sit inside pages that exist
   `edited` is saved with the reason tap when a person picks another time than
   a staffing call suggested; drafts are still sent from the person's own mail app.
   A second choice's answer is saved in `brain.explore` by the same tap.
+  Offers and answers are sent as lines (`lib/ai/lines.js`), like the taps: added to the log as stored, never refused as stale.
 - **Consultants** (Settings): "Learning from you" and "What kind of place is
   this?" (`brain.format`; the sidebar and the consultant list follow it, and a
   left-out lever page still opens by its URL).

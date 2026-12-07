@@ -235,8 +235,10 @@ async function commitOnce(db: Db, v: V, data: z.infer<typeof commitBody>): Promi
   const verify = await verifyStored(db, id, a.rows);
   const effects = { moved: a.moves.filter((m) => m.changed).length, unblocked: a.findings.unblocked.map((f) => f.title), tests: a.tests.map((t) => t.title) };
   const pv = p.data.provenance ?? {};
+  // Timed when it is written, as the entry is (commitInput): history looks for this line among those written since
+  // the entry (gteAt), and the default, the moment this save began, is before a save that waited its turn was made.
   await db.insert(auditLog).values({
-    orgId: v.orgId, userId: v.userId, action: 'inputs.import',
+    orgId: v.orgId, userId: v.userId, action: 'inputs.import', at: sql`clock_timestamp()`,
     detail: {
       inputId: id, roomId, kind, source: pv.source ?? 'grid', file: pv.file ?? null, filePrint: pv.filePrint ?? null, rowsPrint: a.fingerprint,
       mapping: pv.mapping ?? null, mappingVersion: 1, confirmed: a.confirm,

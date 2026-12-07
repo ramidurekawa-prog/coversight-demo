@@ -19,7 +19,8 @@ import s from './staffing.module.css';
 import { can } from '../../lib/auth/roles.js';
 import { EDIT_REASONS, EDIT_REASON_LABEL, addEdit, editStats, startOption } from '../../lib/ai/edits.js';
 import { moveKind } from '../../lib/ai/record.js';
-import { addSignal, tapFor } from '../../lib/ai/signals.js';
+import { tapFor } from '../../lib/ai/signals.js';
+import { addLines } from '../../lib/ai/lines.js';
 import { groupFetch } from '../../lib/client/backend.js';
 
 /* Pages remount when the data changes (shell.jsx keys them by version), so an editor opened in
@@ -83,7 +84,8 @@ export function useSeenCalls(decisions) {
     if (!fresh.length) return;
     const next = { ...cur };
     for (const d of fresh) next[d.id] = { title: d.title, kind: d.kind, version: d.version, at: new Date().toISOString(), ...(d.proposedId ? { approvalId: d.proposedId } : {}) };
-    setSeen(Object.fromEntries(Object.entries(next).sort((a, b) => Date.parse(b[1].at) - Date.parse(a[1].at)).slice(0, 30)));
+    // Logged by the screen: if a colleague's page logged first, their record stands and nothing is said (engine.js `quiet`).
+    setSeen(Object.fromEntries(Object.entries(next).sort((a, b) => Date.parse(b[1].at) - Date.parse(a[1].at)).slice(0, 30)), undefined, { quiet: true });
   }, [sig]); // eslint-disable-line react-hooks/exhaustive-deps
   return seen || {};
 }
@@ -473,7 +475,8 @@ export function EditReason({ dec, choose }) {
   const pick = (reason) => {
     setLog((xs) => addEdit(xs, { ...edit, reason }, Date.now()), `Changed a staffing call's time: ${EDIT_REASON_LABEL[reason].toLowerCase()}`);
     const tap = tapFor({ id: edit.id, topic: 'labor', title: dec.title }, 'edited', dec.date);
-    if (tap) setSignals((xs) => addSignal(Array.isArray(xs) ? xs : [], tap), '');
+    // A tap is sent as a line, never as the whole log: it cannot be refused as stale by someone else's tap (B9.3h).
+    if (tap) { const line = [{ tap, now: Date.now() }]; setSignals((xs) => addLines('brain.signals', xs, line), '', { add: line }); }
   };
   return (
     <div className={s.reasons} role="group" aria-label="Why the other time? Optional">

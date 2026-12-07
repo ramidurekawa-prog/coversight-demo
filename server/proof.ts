@@ -5,10 +5,12 @@ import { dataRevisions } from './storage';
 import { STD_VERSION } from '../lib/data/standard.js';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 
+import { KIND_LABEL } from '../lib/data/apply.js';
+import { SCHEMAS } from '../lib/data/ingest.js';
 import { leverReport } from '../lib/data/levers.js';
 import { deriveRoom } from '../lib/data/model.js';
 import { guardrailCheck, guardsFor, minServicesFor, windowState } from '../lib/data/pilot.js';
-import { LEVER_METRIC, baselineOf, controlDeltaAt, controlSeries, dataDay, dataEnd, dueCheckpoints, weeklySeries } from '../lib/data/readers.js';
+import { LEVER_METRIC, baselineOf, controlDeltaAt, controlSeries, dataDay, dataEnd, dueCheckpoints, ownWage, servicePace, weeklySeries } from '../lib/data/readers.js';
 import type { Db } from './db/client';
 import { auditLog, checkpoints, orgs, testWindows } from './db/schema';
 import { loadDataset } from './dataset';
@@ -26,12 +28,21 @@ type Cp = typeof checkpoints.$inferSelect;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Room = any;
 
-function centsPerUnit(metric: string, room: Room, lever: { weekly?: number; expectedUnits?: number | null } | undefined) {
-  const wage = room.levers?.wage ?? 18;
+/**
+ * Cents a week for one unit of the metric. Overtime and server-hours are priced at the room's hourly pay: a real
+ * group's own (its register's server pay for server-hours when the register gave pay rates, else ownWage), and null when it has none, so its test does not start on an assumed rate. The sample keeps its seed wage.
+ */
+function centsPerUnit(metric: string, room: Room, lever: { weekly?: number; expectedUnits?: number | null } | undefined, sample: boolean) {
+  const wage: number | null = sample ? room.levers?.wage ?? 18 : ownWage(room);
   switch (metric) {
     case 'exceptionDollars': case 'dishMargin': case 'menuMargin': return 100;
-    case 'otMinutes': return Math.round(((wage * 0.5) / 60) * 100);
-    case 'idleServerHours': return Math.round((room.levers?.serverWage ?? wage) * 100);
+    case 'otMinutes': return wage == null ? null : Math.round(((wage * 0.5) / 60) * 100);
+    case 'idleServerHours': {
+      // levers.serverWage is the room's own only when its register gave pay rates ('wage' in leversOwn); otherwise it is still the sample's.
+      const servers = sample || (room.leversOwn || []).includes('wage') ? room.levers?.serverWage : null;
+      const w = Number.isFinite(servers) && servers > 0 ? servers : wage;
+      return w == null ? null : Math.round(w * 100);
+    }
     default: {
       const w = lever?.weekly, u = lever?.expectedUnits;
       return w && u ? Math.max(1, Math.round(Math.abs(w / u) * 100)) : 100;
@@ -39,11 +50,33 @@ function centsPerUnit(metric: string, room: Room, lever: { weekly?: number; expe
   }
 }
 
+/** The register data (a key of room.leversOwn) each lever's report is sized and named from. */
+const LEVER_DATA = { overtime: 'ot', labour: 'serviceHours', void_comp: 'voidWeeks', menu_margin: 'priceHistory', mix: 'priceHistory', turns: 'turns' } as const;
+
+/**
+ * What a real group's room is missing when a lever has too few weeks of its own: the figure, and where it goes. The
+ * two Menu levers read each dish's price and plates sold by the week, which only the register's lane carries: no page takes them.
+ */
+const OWN_WEEKS_NEEDED = 'This lever needs at least 2 weeks of this room\u2019s own data before a test can start.';
+function missingFigure(metric: string) {
+  const column = (k: string) => (SCHEMAS.days.columns as { k: string; label: string }[]).find((c) => c.k === k)?.label ?? k;
+  const byDay = (k: string) => `Enter \u201c${column(k)}\u201d for every day the room serves under ${KIND_LABEL.days} on the Data page.`;
+  switch (metric) {
+    case 'otMinutes': return byDay('overtime_minutes');
+    case 'exceptionDollars': return byDay('voids_comps');
+    case 'turnMinutes': return byDay('turn_minutes');
+    case 'idleServerHours': return `Enter guests and servers for every hour of every day the room serves under ${KIND_LABEL.services} on the Data page, and those weeks\u2019 days under ${KIND_LABEL.days}.`;
+    case 'dishMargin': case 'menuMargin': return 'It reads each dish\u2019s price and plates sold week by week, which today only a register connection supplies: nothing on the Data page takes them yet.';
+    default: return 'Add it on the Data page.';
+  }
+}
+
 const last = <T>(a: T[]) => a[a.length - 1];
 
 /** Frozen at the start of a test. controlBase: the comparison's own baseline (null when the lever has no measured comparison, so the result is before/after). */
 /* required / watched: the lever's guardrail list (LEVER_GUARDS), frozen with the test. Absent on a test started before the list existed: every guardrail is then required. */
-type Guard = { avgCheckBase: number | null; turnBase: number | null; controlBase?: number | null; required?: string[]; watched?: string[]; minServices?: number };
+/* pace: for server-hours above need, the guests a server-hour the baseline was read at, frozen with it. Every later read of the test's weeks uses it (seriesOpts). */
+type Guard = { avgCheckBase: number | null; turnBase: number | null; controlBase?: number | null; required?: string[]; watched?: string[]; minServices?: number; pace?: number | null };
 /**
  * How a group's data is read for proof. A real group reads only weeks and
  * lever data it supplied itself, with the days behind each week counted from
@@ -51,6 +84,18 @@ type Guard = { avgCheckBase: number | null; turnBase: number | null; controlBase
  * services each) and it never bills.
  */
 const readOpts = (sample: boolean) => ({ own: !sample });
+/** The metric whose weeks are worked out at a pace (servers the hour's guests needed), which moves as hours are added unless it is frozen. */
+const PACED = 'idleServerHours';
+/**
+ * How a test's own weeks are read, at every checkpoint, at the close and beside the test: as its baseline was. For
+ * server-hours above need that is the pace frozen at the start, so a week reads lower only when its server-hours or
+ * guests changed, never because the pace was measured again on later hours. A test with no frozen pace (started
+ * before the pace was kept) has no reading: it waits and books nothing.
+ */
+const frozenPace = (w: Pick<Win, 'metric' | 'guard'>) => { const p = (w.guard as Guard | null)?.pace; return typeof p === 'number' && Number.isFinite(p) && p > 0 ? p : null; };
+const seriesOpts = (w: Pick<Win, 'metric' | 'guard' | 'dish'>, own: boolean) => ({ dish: w.dish ?? undefined, own, ...(w.metric === PACED ? { pace: frozenPace(w) } : {}) });
+const NO_PACE_WHY = 'This test was started before the pace its hours are read at was kept with its baseline, so its weeks cannot be read the way its baseline was.';
+const NO_PACE = `${NO_PACE_WHY} Stop it and start it again.`;
 const servicesOf = (sample: boolean, counted: number | null | undefined) => (sample ? 7 : Number.isFinite(counted) ? (counted as number) : 0);
 
 /** The pilot-shaped object windowState() reads, from a window and its checkpoints. A week with no guardrail reading stays missing: never the baseline standing in. */
@@ -97,17 +142,21 @@ export async function startWindow(db: Db, v: Actor & { userId: string | null }, 
   const open = await db.select({ id: testWindows.id }).from(testWindows)
     .where(and(eq(testWindows.orgId, v.orgId), eq(testWindows.roomId, roomId), eq(testWindows.lever, lever), inArray(testWindows.status, ['running', 'waiting'])));
   if (open.length) throw new InputError('A test on this lever is already running in this room.');
+  const sample = !!loaded!.org.sample;
+  // A real group with no price history of its own cannot be measured on a Menu lever: say so before asking for a dish.
+  if (!sample && (spec.metric === 'dishMargin' || spec.metric === 'menuMargin') && !(room.leversOwn || []).includes('priceHistory')) throw new InputError(`${OWN_WEEKS_NEEDED} ${missingFigure(spec.metric)}`);
   let dishKey: string | null = null;
   if (spec.metric === 'dishMargin') {
     dishKey = typeof dish === 'string' ? dish : null;
     if (!dishKey || !room.menu.some((m: { key: string }) => m.key === dishKey) || !room.levers?.priceHistory?.[dishKey]) throw new InputError('Pick a dish with price history to test.');
   }
-  const sample = !!loaded!.org.sample;
-  const series = weeklySeries(room, spec.metric, { dish: dishKey ?? undefined, ...readOpts(sample) });
+  // Server-hours above need: the pace the baseline is read at, kept with it in the guard. Null (too few busy hours) is no reading, refused below.
+  const pace = spec.metric === PACED ? servicePace(room, readOpts(sample)) : undefined;
+  const series = weeklySeries(room, spec.metric, { dish: dishKey ?? undefined, ...readOpts(sample), ...(pace === undefined ? {} : { pace }) });
   const startedAt = dataEnd(room);
   const baseline = baselineOf(series, startedAt);
   if (baseline == null || series.filter((p) => p.weekEnd <= startedAt).length < 2) {
-    throw new InputError(sample ? 'Not enough weeks of data on this lever to set a baseline (needs 2+).' : 'This lever needs at least 2 weeks of this room\u2019s own data before a test can start. Add it on the Data page.');
+    throw new InputError(sample ? 'Not enough weeks of data on this lever to set a baseline (needs 2+).' : `${OWN_WEEKS_NEEDED} ${missingFigure(spec.metric)}`);
   }
   // A zero baseline can't carry a percentage move: nothing to measure against.
   if (baseline === 0) throw new InputError('This lever reads zero here, so there is nothing for a test to measure against.');
@@ -119,10 +168,15 @@ export async function startWindow(db: Db, v: Actor & { userId: string | null }, 
   // The comparison's baseline, frozen with the test's own (same weeks, same rule: 2 or more). None, and the result will be before/after.
   const control = controlSeries(room, spec.metric, { dish: dishKey ?? undefined, ...readOpts(sample) });
   const controlBase = control.filter((p: { weekEnd: string }) => p.weekEnd <= startedAt).length >= 2 ? baselineOf(control, startedAt) || null : null;
-  const title = `${l?.name ?? lever}: ${spec.metric === 'dishMargin' ? room.menu.find((m: { key: string }) => m.key === dishKey).name : l?.scope ?? room.profile.short}`;
+  const cents = centsPerUnit(spec.metric, room, l, sample);
+  if (cents == null) throw new InputError('This test is put in dollars with this room\u2019s hourly pay, and the room has none yet. Enter labor cost and labor hours for its days on the Data page, then start the test.');
+  // The lever report names a lever from levers.* (a role, a weekday). In a real group that is the room's own only when its
+  // register supplied it; otherwise it is what the sample's report found, and the test is named for what it measures and the room.
+  const named = sample || (room.leversOwn || []).includes(LEVER_DATA[lever as keyof typeof LEVER_DATA]) ? l : undefined;
+  const title = `${named?.name ?? (sample ? lever : spec.label)}: ${spec.metric === 'dishMargin' ? room.menu.find((m: { key: string }) => m.key === dishKey).name : named?.scope ?? room.profile.short}`;
   const [row] = await db.insert(testWindows).values({
     orgId: v.orgId, roomId, lever, metric: spec.metric, dish: dishKey, title, direction: spec.direction, baseline,
-    centsPerUnitWeek: centsPerUnit(spec.metric, room, l), startedAt, guard: { avgCheckBase: check, turnBase: turn, controlBase, ...guardsFor(lever), minServices: minServicesFor(room.profile?.openDays) }, userId: v.userId,
+    centsPerUnitWeek: cents, startedAt, guard: { avgCheckBase: check, turnBase: turn, controlBase, ...guardsFor(lever), minServices: minServicesFor(room.profile?.openDays), ...(pace == null ? {} : { pace }) }, userId: v.userId,
   }).returning();
   await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'window.started', detail: { id: row!.id, roomId, lever, baseline, startedAt } });
   return row!;
@@ -151,7 +205,7 @@ export async function listWindows(db: Db, orgId: string, roomScope: string[] | n
   return ws.filter((w) => !roomScope || roomScope.includes(w.roomId)).map((w) => {
     const room = loaded.ds.rooms[w.roomId];
     const mine = cps.filter((c) => c.windowId === w.id);
-    const series = room ? weeklySeries(room, w.metric, { dish: w.dish ?? undefined, ...readOpts(!!loaded.org.sample) }) : [];
+    const series = room ? weeklySeries(room, w.metric, seriesOpts(w, !loaded.org.sample)) : [];
     return { ...w, checkpoints: mine, series: series.slice(-12), staleDays: room ? Math.round((now.getTime() - Date.parse(`${dataEnd(room)}T23:59:59Z`)) / 864e5) : null, unit: LEVER_METRIC[w.lever as keyof typeof LEVER_METRIC]?.unit };
   });
 }
@@ -167,7 +221,8 @@ export async function runProofLoop(db: Db, orgId: string, now = new Date()) {
   for (const w of ws) {
     const room = loaded.ds.rooms[w.roomId];
     if (!room) continue;
-    const series = weeklySeries(room, w.metric, { dish: w.dish ?? undefined, ...readOpts(sample) });
+    const series = weeklySeries(room, w.metric, seriesOpts(w, !sample));
+    const unread = w.metric === PACED && frozenPace(w) == null;
     const controlBase = (w.guard as Guard).controlBase ?? null;
     const control = controlBase ? controlSeries(room, w.metric, { dish: w.dish ?? undefined, ...readOpts(sample) }) : [];
     for (const c of dueCheckpoints(series, w.startedAt, WINDOW_DAYS, EVERY)) {
@@ -181,7 +236,9 @@ export async function runProofLoop(db: Db, orgId: string, now = new Date()) {
     const day = Math.min(WINDOW_DAYS, dataDay(room, w.startedAt));
     const stale = (now.getTime() - Date.parse(`${dataEnd(room)}T23:59:59Z`)) / 864e5 > STALE_DAYS;
     // With a comparison reading at every checkpoint the result is difference-in-differences; one missing and it is before/after (lib/data/pilot.js).
-    const st = windowState(pilotOf(w, cps, room, sample), { day, controls: true, feedFailing: stale && day < WINDOW_DAYS });
+    const read = windowState(pilotOf(w, cps, room, sample), { day, controls: true, feedFailing: stale && day < WINDOW_DAYS });
+    // No frozen pace, no reading: the test waits whatever checkpoints an earlier run recorded at a pace measured that day, and books nothing.
+    const st = unread ? { ...read, status: 'waiting', verdict: null, reason: NO_PACE, bookedCents: 0 } : read;
     const isClosed = st.status === 'verified' || st.status === 'rejected';
     // Compare-and-set on the status this run read: two runs (or a run and a Stop) can't both close it, and only the one that did tells anyone.
     const [moved] = await db.update(testWindows).set({
@@ -214,7 +271,8 @@ export async function runProofLoop(db: Db, orgId: string, now = new Date()) {
         title: noData ? `Test paused: no new data since ${dataEnd(room)}` : `Test waiting: ${w.title}`,
         body: noData
           ? `${w.title} needs the next week of data to keep measuring. Add it on the Data page; the test picks up where it left off.`
-          : `${st.reason ?? 'A reading the test needs is missing.'} Nothing is booked until it is in. Add it on the Data page.`,
+          : unread ? `${NO_PACE} Nothing is booked.`
+            : `${st.reason ?? 'A reading the test needs is missing.'} Nothing is booked until it is in. Add it on the Data page.`,
       });
     }
   }
@@ -297,7 +355,7 @@ export async function verifiedReview(db: Db) {
       if (!room) { results.push({ ...head, today: null, outcome: 'cannot_be_read', why: 'The room this result belongs to is no longer in the group.' }); continue; }
       const g = w.guard as Guard;
       // Measured again from the data as stored now, read as a real group's always is: its own weeks only.
-      const series = weeklySeries(room, w.metric, { dish: w.dish ?? undefined, own: true });
+      const series = weeklySeries(room, w.metric, seriesOpts(w, true));
       const controlBase = g.controlBase ?? null;
       const control = controlBase ? controlSeries(room, w.metric, { dish: w.dish ?? undefined, own: true }) : [];
       const cps = dueCheckpoints(series, w.startedAt, WINDOW_DAYS, EVERY).map((c: { day: number; weekEnd: string; observed: number; services: number | null }) => ({
@@ -315,7 +373,7 @@ export async function verifiedReview(db: Db) {
       results.push({
         ...head, today,
         outcome: !holds ? 'would_be_pending_review' : billed ? 'holds' : 'holds_shown_not_billed',
-        why: !holds ? (st.reason ?? failing[0] ?? 'It does not pass every check a new test must pass.')
+        why: !holds ? (w.metric === PACED && frozenPace(w) == null ? NO_PACE_WHY : st.reason ?? failing[0] ?? 'It does not pass every check a new test must pass.')
           : billed ? 'Measured again from today\u2019s data, it passes every check a new test must pass.'
             : 'It passes every check, but it was measured before/after only (no comparison group), so it is shown and not billed.',
       });

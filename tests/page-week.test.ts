@@ -147,6 +147,10 @@ describe('committing the week’s plan', () => {
     await expect(commitWeekPlan(db, owner, { roomId: 'oakland', week: '2026-10-19', items: [{ id: 'vendor', owner: 'Maria', due: '2026-11-02' }], basedOn: 0 }, now)).rejects.toMatchObject({ name: 'ConflictError' });
     const rows = await db.select().from(actions).where(and(eq(actions.orgId, org.id), eq(actions.key, 'week.plan')));
     expect(rows).toHaveLength(1);
+    // B9.3j: the one stale check, with the refusal /api/actions gives (409, stale_version, the key, the newest row and plan).
+    const refusal = await commitWeekPlan(db, owner, { roomId: 'oakland', week: '2026-10-19', items, basedOn: 0 }, now).catch((e) => e);
+    expect(refusal.detail).toMatchObject({ reason: 'stale_version', key: 'week.plan', current: { id: rows[0]!.id, value: { week: '2026-10-19', revision: 1 } } });
+    expect(await db.select().from(actions).where(and(eq(actions.orgId, org.id), eq(actions.key, 'week.plan')))).toHaveLength(1);
     // Reloaded on revision 1, the second person's commit goes through.
     const second = await commitWeekPlan(db, owner, { roomId: 'oakland', week: '2026-10-19', items: [{ id: 'vendor', owner: 'Maria', due: '2026-11-02' }], basedOn: 1 }, now);
     expect(second.plan.committed).toMatchObject({ revision: 2 });

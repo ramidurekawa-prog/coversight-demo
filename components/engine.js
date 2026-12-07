@@ -1,11 +1,12 @@
 'use client';
 
-import { GROUP_HEADER, groupSwitched, heldWhenStale, lateResponse, noBackend, showsGroup, staleRefusal } from '../lib/client/backend.js';
+import { GROUP_HEADER, groupSwitched, handsTo, heldWhenStale, lateResponse, noBackend, showsGroup, staleRefusal } from '../lib/client/backend.js';
 import { claimStorage, clearTenantStorage, OWNER_KEY, ownerOf } from '../lib/client/tenant-storage.js';
 import { taskMove } from '../lib/data/task-state.js';
 import * as React from 'react';
 
 import { applyFormats, savedFormats } from '../lib/ai/brain.js';
+import { LINE_KEYS, LINES_MAX } from '../lib/ai/lines.js';
 import { applyInputs, KIND_LABEL } from '../lib/data/apply';
 import { withPeoplePatch } from '../lib/data/people';
 import { SEED } from '../lib/data/seed';
@@ -30,7 +31,9 @@ const KEY = 'coversight-demo:v2';
 const OLD_KEYS = ['coversight-demo:v1'];
 /** Saved lists the server settles before storing (server/actions.ts settleNotes): the reply's value is shown when it differs from what was sent. */
 const SETTLED_KEYS = ['sous.notes'];
-const INITIAL = { mode: 'pending', base: SEED, org: null, viewer: null, room: 'oakland', inputs: {}, log: [], actions: {}, tasks: [], windows: [], notes: { items: [], unread: 0 }, version: 0, notice: null, saving: false, lists: { tasks: 'idle', windows: 'idle' }, listErrors: {}, saveErrors: {}, inflight: {} };
+/** What a person is told when a saved list they changed was changed by someone else first (the server's 409, server/actions.ts STALE_SAYS). */
+export const STALE_NOTICE = 'Someone else changed this while you had it open, so your change was not saved. Their version is showing now: check it, then make your change again.';
+const INITIAL = { mode: 'pending', base: SEED, org: null, viewer: null, room: 'oakland', inputs: {}, log: [], actions: {}, versions: null, tasks: [], windows: [], notes: { items: [], unread: 0 }, version: 0, notice: null, saving: false, lists: { tasks: 'idle', windows: 'idle' }, listErrors: {}, saveErrors: {}, inflight: {} };
 let state = INITIAL;
 const subs = new Set();
 const pending = new Map();
@@ -115,6 +118,66 @@ function reload() {
   state = { ...state, version: state.version + 1 };
   emit();
 }
+/** One saved value and the version it was read at, put in place (a value of `undefined` takes the key away). */
+function withSaved(room, key, value, version) {
+  const acts = { ...(state.actions[room] || {}) };
+  if (value === undefined) delete acts[key]; else acts[key] = value;
+  if (!state.versions) return { actions: { ...state.actions, [room]: acts } };
+  const vers = { ...(state.versions[room] || {}) };
+  if (version) vers[key] = version; else if (version === null) delete vers[key];
+  return { actions: { ...state.actions, [room]: acts }, versions: { ...state.versions, [room]: vers } };
+}
+
+/* When the version this tab holds for a room's key was written (the row's own time), where a reply said. */
+const writtenAt = new Map();
+/* The order things happened in this tab: each load is stamped when it starts, and each key when a reply about it
+   (its own save, a refusal, a handed-back version) arrives. A load that started before a key's reply arrived may
+   have read the key before that reply's write, so it is not believed over the reply (hydrate). */
+let clock = 0;
+const landed = new Map();
+const timeOf = (at) => { const t = typeof at === 'string' ? Date.parse(at) : NaN; return Number.isNaN(t) ? null : t; };
+/** Put one handed-back key in place: its version, and its value when the reply carried one. */
+function place(room, key, h) {
+  const slot = `${room}/${key}`;
+  state = { ...state, ...withSaved(room, key, h.has ? h.value : state.actions[room]?.[key], h.id) };
+  if (h.at != null) writtenAt.set(slot, h.at); else writtenAt.delete(slot);
+  landed.set(slot, ++clock);
+}
+/**
+ * The saved keys a request of this tab wrote on the server, handed back in its reply (server/actions.ts `handing`:
+ * a conversation's taps, notes and calls, a meeting's set-aside findings, Today's queue…): each key's value as this
+ * person reads it, its version and when that version was written. The one place they are put in the tab's state,
+ * whoever sent the request (the engine's own api(), or a page's groupFetch through lib/client/backend.js handsTo),
+ * so the next whole save of the key carries the version the person's own request left and is not refused as stale.
+ *  - A version older than the one this tab already holds (a reply that arrived out of order) is dropped.
+ *  - A key with a change of its own typed or on its way is not touched here: its version is the one that change was
+ *    made from. The handed one waits on the slot and is taken when that save is stored before it (act's reply).
+ */
+function take(handed) {
+  if (state.mode !== 'server' || !isObj(handed) || !isObj(handed.versions)) return;
+  let placed = false;
+  let derive = false;
+  for (const [room, keys] of Object.entries(handed.versions)) {
+    if (!isObj(keys)) continue;
+    for (const [key, id] of Object.entries(keys)) {
+      if (typeof id !== 'string' || !id) continue;
+      const slot = `${room}/${key}`;
+      const at = timeOf(handed.at?.[room]?.[key]);
+      const held = writtenAt.get(slot);
+      if (held != null && at != null && at < held) continue;
+      const has = isObj(handed.actions?.[room]) && Object.hasOwn(handed.actions[room], key);
+      const h = { id, at, has, value: has ? handed.actions[room][key] : undefined };
+      const p = pending.get(slot);
+      if (p) { p.handed = h; continue; }
+      place(room, key, h);
+      placed = true;
+      derive ||= key === 'brain.format';
+    }
+  }
+  if (derive) reload(); else if (placed) emit();
+}
+handsTo(take);
+
 const today = () => new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 const stamp = () => new Date().toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
@@ -143,8 +206,9 @@ async function api(path, init, { bind = true } = {}) {
     if (STEP_OWED.has(body.reason) && typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
       window.location.assign(`/login/?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
     }
-    throw Object.assign(new Error(body.error || `Request failed (${res.status})`), { status: res.status, code: body.code, reason: body.reason });
+    throw Object.assign(new Error(body.error || `Request failed (${res.status})`), { status: res.status, code: body.code, reason: body.reason, current: body.current });
   }
+  if (body && body.handed) take(body.handed);
   return body;
 }
 
@@ -172,6 +236,7 @@ export const engine = {
   /** Load the signed-in org from the server; with no backend, fall back to this browser. */
   async hydrate() {
     let body;
+    const began = ++clock;
     try {
       /* A request that never answers is a failed load after 20 s: the shell then says so, with Reload, instead of waiting forever. */
       body = await api('/api/state', { signal: AbortSignal.timeout(20_000) }, { bind: false });
@@ -199,6 +264,21 @@ export const engine = {
     /* Another person or another group used this browser last: what they left (unsaved rows, notes, the room in view) goes before anything reads it. */
     try { claimStorage(window.localStorage, ownerOf(body.viewer, body.org)); } catch { /* storage blocked: nothing is kept anyway */ }
     const saved = sanitizeSaved(savedRoom() || {}, body.base) || {};
+    /* A decision typed or on its way while this load was read: its place on screen and the version it was changed from are kept below. */
+    const waiting = [...pending].filter(([, p]) => p.shown !== undefined).map(([slot, p]) => {
+      const i = slot.indexOf('/');
+      const [room, key] = [slot.slice(0, i), slot.slice(i + 1)];
+      return { room, key, value: p.shown, version: state.versions?.[room]?.[key] ?? null };
+    });
+    /* A key whose own reply (a save, a refusal, a handed-back version) arrived after this load started: the load may
+       have read it before that write was stored, so the reply's value and version stand. If someone else saved after
+       it, the next save from here is refused and their value shown, as the rule says. Not in a tab that had no group yet. */
+    const was = state.mode === 'server' ? state : null;
+    const newer = was ? [...landed].filter(([, seq]) => seq > began).map(([slot]) => {
+      const i = slot.indexOf('/');
+      const [room, key] = [slot.slice(0, i), slot.slice(i + 1)];
+      return { slot, room, key, value: was.actions[room]?.[key], version: was.versions?.[room]?.[key] ?? null };
+    }) : [];
     state = {
       ...state,
       mode: 'server',
@@ -209,8 +289,16 @@ export const engine = {
       inputs: body.inputs || {},
       log: body.log || [],
       actions: body.actions || {},
+      /* The version each saved value was read at, by room and key (a server from before versions sends none, and none are sent back). */
+      versions: body.versions || null,
       refresh: { failedAt: null, error: null, syncedAt: Date.now() },
     };
+    /* Kept with the version it was changed from, never the one just loaded: if a colleague saved in between, its save
+       is refused and their value shown, instead of going through on a version the person never saw. */
+    // A load says nothing of when each version was written: what was noted before it is dropped, but for the keys kept.
+    for (const slot of [...writtenAt.keys()]) if (!newer.some((n) => n.slot === slot)) writtenAt.delete(slot);
+    for (const n of newer) state = { ...state, ...withSaved(n.room, n.key, n.value, n.version) };
+    for (const w of waiting) state = { ...state, ...withSaved(w.room, w.key, w.value, w.version) };
     reload();
     void engine.refreshTasks();
     engine.refreshNotes();
@@ -222,6 +310,9 @@ export const engine = {
     }
     if (!notesTimer) notesTimer = setInterval(() => { if (document.visibilityState === 'visible') engine.refreshNotes(); }, 60_000);
   },
+
+  /** Saved keys a request of this tab wrote on the server, from that request's reply (see `take`). */
+  take,
 
   dismissNotice() { state = { ...state, notice: null }; emit(); },
 
@@ -294,10 +385,18 @@ export const engine = {
   saved(key, room = state.room) { return state.actions[room]?.[key]; },
 
   /** Save one operator decision. Shown at once; on the server the write is
-   * debounced per room and key (a dragged slider sends one request), and a
-   * refused write rolls back to the last saved value with a notice. Doesn't
-   * re-derive figures, so screens keep their local state. */
-  act(key, value, { room = state.room, summary = '' } = {}) {
+   * debounced per room and key (a dragged slider sends one request) and sent
+   * with the version the value was read at. A refused write rolls back to the
+   * last saved value with a notice; one refused because someone else saved
+   * first (409) shows their value instead and says so (`quiet`: without
+   * saying so, for a save the screen makes by itself, unless a change the
+   * person made was waiting behind it). `add`: the lines this change added to
+   * one of the room's line lists (lib/ai/lines.js: a tap, a learn line, a
+   * note); the server is then sent the lines, not the list, and adds them
+   * to the list as it is stored: no version, never refused as stale, and
+   * its reply (the stored list) is shown. Doesn't re-derive
+   * figures, so screens keep their local state. */
+  act(key, value, { room = state.room, summary = '', quiet = false, add = null } = {}) {
     /* An approval or a rule change from a screen whose refresh failed is not recorded: reload first, decide on what is true now. */
     const held = heldWhenStale(key);
     if (held && state.mode === 'server') {
@@ -305,35 +404,101 @@ export const engine = {
       if (stale) { state = { ...state, notice: stale }; emit(); void engine.hydrate(); return false; }
     }
     const slot = `${room}/${key}`;
-    if (!pending.has(slot)) pending.set(slot, { confirmed: state.actions[room]?.[key], timer: null });
+    if (!pending.has(slot)) pending.set(slot, { confirmed: state.actions[room]?.[key], timer: null, sending: false, next: null, shown: undefined, handed: null });
     const p = pending.get(slot);
+    p.shown = value;
     state = { ...state, actions: { ...state.actions, [room]: { ...(state.actions[room] || {}), [key]: value } } };
     // The kind of place changes what the room is read as (which levers lead, which calls it gets): re-derive.
     if (key === 'brain.format') reload(); else emit();
     if (state.mode !== 'server') { persist(); pending.delete(slot); return; }
-    clearTimeout(p.timer);
     state = { ...state, inflight: { ...state.inflight, [slot]: true } };
-    p.timer = setTimeout(() => {
-      pending.delete(slot);
+    /* Send this slot's newest value. One request per room and key at a time: the next one waits for this one's reply,
+       because it must carry the version that reply hands out (a save sent from the version before would be refused
+       as stale by this tab's own save). */
+    const send = () => {
+      if (p.sending || !p.next) return;
+      const { value, summary, quiet, adds } = p.next;
+      p.next = null;
+      p.sending = true;
       state = { ...state, saving: true }; emit();
-      api('/api/actions', { method: 'POST', body: JSON.stringify({ roomId: room, key, value, summary }) })
+      /* The version this value was changed from: the row /api/state or this tab's last save named, or null when nothing
+         was stored. A colleague's newer value is not written over: the server refuses (409) and their value is shown. */
+      const expected = state.versions ? state.versions[room]?.[key] ?? null : undefined;
+      const shown = () => { if (key === 'brain.format') reload(); else emit(); };
+      /* A save that did not go in, as useSaveState reads it. `theirs`: refused as stale, and the stored value is already on screen. */
+      const refused = (error, status, theirs) => ({ key, room, value, summary, add: adds || null, error, status, theirs, at: Date.now() });
+      /* Lines added and nothing else since the last send: the lines go, and the server adds them to the list as stored. */
+      api('/api/actions', { method: 'POST', body: JSON.stringify(adds ? { roomId: room, key, add: adds, summary } : { roomId: room, key, value, summary, expected }) })
         .then((r) => {
           /* The room's notebook is settled by the server: it keeps the notes held back from this role and trims what was
              sent to the room left, and replies with the list as this role reads it. When that differs from what was sent,
              and nothing newer was typed since, the screen shows what a reload would. (The call log is not taken back:
              Consultants adds the calls on offer to it whenever it changes, so the sent list stands until a reload.) */
-          const settled = SETTLED_KEYS.includes(key) && r && Array.isArray(r.value) && state.actions[room]?.[key] === value && JSON.stringify(r.value) !== JSON.stringify(value);
-          state = { ...state, saving: false, inflight: without(state.inflight, slot), saveErrors: without(state.saveErrors, slot), ...(settled ? { actions: { ...state.actions, [room]: { ...(state.actions[room] || {}), [key]: r.value } } } : {}) };
+          /* Lines added: the reply is the list as stored (other people's lines too), shown unless something newer was done here since. */
+          /* A whole change made here while lines were on their way was made on the list this tab showed, not on the list
+             the lines landed in (a colleague's line may be in it). Nothing is merged and nothing of theirs is written
+             over: the stored list is shown with its version, and the whole change goes, with the notice. */
+          if (adds && p.next && !p.next.adds && Array.isArray(r?.value) && typeof r?.id === 'string') {
+            clearTimeout(p.timer); p.timer = null; p.next = null; p.handed = null;
+            const at = timeOf(r.at);
+            if (at != null) writtenAt.set(slot, at); else writtenAt.delete(slot);
+            landed.set(slot, ++clock);
+            p.confirmed = r.value;
+            state = { ...state, saving: false, inflight: without(state.inflight, slot), ...withSaved(room, key, r.value, r.id), saveErrors: { ...state.saveErrors, [slot]: refused(STALE_NOTICE, 409, true) }, notice: STALE_NOTICE };
+            emit();
+            return;
+          }
+          const settled = (adds || SETTLED_KEYS.includes(key)) && r && Array.isArray(r.value) && state.actions[room]?.[key] === value && JSON.stringify(r.value) !== JSON.stringify(value);
+          p.confirmed = settled ? r.value : value;
+          state = { ...state, saving: false, inflight: p.next ? state.inflight : without(state.inflight, slot), saveErrors: without(state.saveErrors, slot), ...withSaved(room, key, settled ? r.value : state.actions[room]?.[key], typeof r?.id === 'string' ? r.id : undefined) };
+          const at = timeOf(r?.at);
+          if (at != null) writtenAt.set(slot, at); else writtenAt.delete(slot);
+          landed.set(slot, ++clock);
+          /* A request of this tab's wrote the key on the server while this save was on its way (take). This save was
+             stored, so that write came after it and was made on top of it: its value and version are the newest. */
+          const h = p.handed;
+          p.handed = null;
+          if (h && !p.next && !(h.at != null && at != null && h.at < at)) { if (h.has) p.confirmed = h.value; place(room, key, h); }
           emit();
         })
         .catch((err) => {
-          const roomActs = { ...(state.actions[room] || {}) };
-          if (p.confirmed === undefined) delete roomActs[key]; else roomActs[key] = p.confirmed;
+          if (err.status === 409 && err.reason === 'stale_version' && err.current) {
+            /* Someone else saved this first. Nothing of this tab's was stored, and nothing is merged: the stored value is
+               shown with its version, and anything typed on top of the refused value goes with it. The person is told,
+               unless the save was one the screen made by itself (`quiet`): there is nothing for them to do again. A change
+               of their own waiting behind that save is dropped with it, so then they are told all the same. */
+            const silent = quiet && (!p.next || p.next.quiet);
+            clearTimeout(p.timer); p.timer = null; p.next = null; p.handed = null;
+            writtenAt.delete(slot);
+            landed.set(slot, ++clock);
+            p.confirmed = err.current.id ? err.current.value : undefined;
+            /* Said twice, the one way each (main's page states): the toast, and SaveState beside the control on a page that draws one. */
+            state = { ...state, saving: false, inflight: without(state.inflight, slot), ...withSaved(room, key, p.confirmed, err.current.id ?? null), ...(silent ? { saveErrors: without(state.saveErrors, slot) } : { saveErrors: { ...state.saveErrors, [slot]: refused(STALE_NOTICE, 409, true) }, notice: STALE_NOTICE }) };
+            shown();
+            return;
+          }
+          /* Refused or not sent. With something newer waiting to go, the screen keeps it (it is sent next); else back to the last saved value. */
+          const h = p.next ? null : p.handed;
+          p.handed = null;
+          if (h?.has) p.confirmed = h.value;
           /* What the person tried is kept (saveErrors) so the page can say which change failed and send it again: useSaveState. */
-          state = { ...state, saving: false, inflight: without(state.inflight, slot), actions: { ...state.actions, [room]: roomActs }, saveErrors: { ...state.saveErrors, [slot]: { key, room, value, summary, error: err.message, status: err.status ?? null, at: Date.now() } }, notice: `Not saved: ${err.message}` };
-          if (key === 'brain.format') reload(); else emit();
+          state = { ...state, saving: false, inflight: p.next ? state.inflight : without(state.inflight, slot), ...(p.next ? {} : withSaved(room, key, p.confirmed)), saveErrors: { ...state.saveErrors, [slot]: refused(err.message, err.status ?? null, false) }, notice: `Not saved: ${err.message}` };
+          if (h) place(room, key, h);
+          shown();
+        })
+        .finally(() => {
+          p.sending = false;
+          if (p.next && !p.timer) send();
+          else if (!p.next && !p.timer && pending.get(slot) === p) pending.delete(slot);
         });
-    }, 350);
+    };
+    /* Lines stay lines only while every change waiting to go is one; a whole value typed among them is sent whole (it holds the lines). */
+    const lines = Array.isArray(add) && add.length ? add : null;
+    const adds = lines && (!p.next || p.next.adds) ? [...(p.next?.adds || []), ...lines] : null;
+    /* Quiet only while every change folded into the one waiting was quiet; a person's summary is kept under a quiet change. */
+    p.next = { value, summary: summary || p.next?.summary || '', quiet: quiet && (p.next?.quiet ?? true), adds: adds && adds.length <= LINES_MAX && LINE_KEYS.includes(key) ? adds : null };
+    clearTimeout(p.timer);
+    p.timer = setTimeout(() => { p.timer = null; send(); }, 350);
   },
 
   /** An approved change becomes a guided task: steps to do in the other system, then Done. */
@@ -409,8 +574,9 @@ export const engine = {
   /** A decision that failed to save: send the same value again. */
   retrySave(slot) {
     const f = state.saveErrors[slot];
-    if (!f) return false;
-    return engine.act(f.key, f.value, { room: f.room, summary: f.summary });
+    /* Refused because someone else saved first: their value stands, and this one is never sent over it. */
+    if (!f || f.status === 409) return false;
+    return engine.act(f.key, f.value, { room: f.room, summary: f.summary, add: f.add });
   },
   /** Forget a failed save (the person chose to keep what is saved). */
   dropSave(slot) {
@@ -478,18 +644,25 @@ export function useEngine() {
 /** Like useState, but saved: per room (or for the whole group with { group: true },
  * or just for this person with { person: true }),
  * on the server when signed in, else in this browser. set(next, summary) takes a
- * value or an updater, and answers whether the decision was recorded on screen. */
+ * value or an updater, and answers whether the decision was recorded on screen.
+ * On the server a save carries the version the value was read at; when someone
+ * else saved first it is refused, their value is shown and the person is told
+ * (set(next, summary, { quiet: true }) for a save the screen makes by itself:
+ * their value is shown and nothing is said; { add: [lines] } when the change
+ * only added lines to a line list, lib/ai/lines.js: the lines are sent, not
+ * the list, and are never refused as stale). */
 /**
  * Whether a saved decision is on its way, or failed: { saving, error, status, retry, dismiss }. The value the person
  * tried stays in the engine after a failure, so `retry()` sends it again and the page can say which change failed.
- * A 409 (`status`) means a colleague saved a newer version: reload to see it rather than send this one again.
+ * A 409 (`status`) means a colleague saved a newer version: it is never sent again over theirs (retry refuses). With
+ * `theirs` the stored value is already on screen with its version (the stale-save rule, act); without it the person reloads.
  */
 export function useSaveState(key, { group = false, person = false } = {}) {
   const eng = useEngine();
   const room = person ? ME : group ? GROUP : eng.room;
   const slot = `${room}/${key}`;
   const f = eng.saveErrors?.[slot] || null;
-  return { saving: !!eng.inflight?.[slot], error: f?.error || null, status: f?.status ?? null, retry: () => engine.retrySave(slot), dismiss: () => engine.dropSave(slot) };
+  return { saving: !!eng.inflight?.[slot], error: f?.error || null, status: f?.status ?? null, theirs: !!f?.theirs, retry: () => engine.retrySave(slot), dismiss: () => engine.dropSave(slot) };
 }
 
 export function useSaved(key, initial, { group = false, person = false } = {}) {
@@ -499,9 +672,9 @@ export function useSaved(key, initial, { group = false, person = false } = {}) {
   const value = v === undefined ? initial : v;
   /* Returns false when the decision was held and not recorded (engine.act refuses a held key while the last refresh
      failed), true otherwise. A caller that says "approved" or "saved" checks it first; one that ignores it is as before. */
-  const set = (next, summary) => {
+  const set = (next, summary, { quiet = false, add = null } = {}) => {
     const cur = engine.saved(key, room);
-    return engine.act(key, typeof next === 'function' ? next(cur === undefined ? initial : cur) : next, { room, summary }) !== false;
+    return engine.act(key, typeof next === 'function' ? next(cur === undefined ? initial : cur) : next, { room, summary, quiet, add }) !== false;
   };
   return [value, set];
 }

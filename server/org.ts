@@ -127,7 +127,7 @@ export class InputError extends Error {
 /** A save made against a version that is no longer current, or an attempt id reused for different content. The browser shows what changed and lets the person decide. */
 export class ConflictError extends Error {
   override name = 'ConflictError';
-  constructor(message: string, readonly detail: { reason: 'stale_version' | 'key_reused' | 'stale_status' | 'group_switched'; currentVersion?: number; expectedVersion?: number; roomId?: string; kind?: string; status?: string; was?: string } = { reason: 'stale_version' }) { super(message); }
+  constructor(message: string, readonly detail: { reason: 'stale_version' | 'key_reused' | 'stale_status' | 'group_switched'; currentVersion?: number; expectedVersion?: number; roomId?: string; kind?: string; status?: string; was?: string; /** A saved decision (server/actions.ts): the key, and its newest row as the sender's role reads it. */ key?: string; current?: { id: string | null; value: unknown } } = { reason: 'stale_version' }) { super(message); }
 }
 
 /** Serialise every writer of one room's one kind for the rest of the transaction. Lock order: an attempt's key first (page/inputs.ts), then this. */

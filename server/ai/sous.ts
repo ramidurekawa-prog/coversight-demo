@@ -26,7 +26,7 @@ import { detailFacts, keptScore } from '../brain-detail';
 import { deriveGroup, deriveRoom } from '../../lib/data/model.js';
 import { CV_PAGES } from '../../lib/pages.js';
 import { changeAction, storedAction, writeAction } from '../action-lock';
-import { ACTION_KEYS, ME, NOTES_FULL, loadActions, permissionFor, saveAction } from '../actions';
+import { ACTION_KEYS, ME, NOTES_FULL, addToAction, loadActions, permissionFor } from '../actions';
 import { loadDataset } from '../dataset';
 import { meetingReader, seenAction } from '../page/meeting';
 import type { Db } from '../db/client';
@@ -600,15 +600,20 @@ export async function talkSous(db: Db, v: V, raw: unknown, { fetchImpl, now = ne
   const keep = [turn.note, turn.remember].filter((x): x is string => typeof x === 'string' && x.trim().length >= 3);
   let saved: { note: string } | null = null;
   if (keep.length) {
-    let list = notes as unknown[];
-    for (const n of keep) list = addNote(list, n, { by: v.role, now: now.getTime() });
-    if (list !== notes) {
-      // A notebook with no room left for this role's note (server/actions.ts settleNotes) refuses it: the conversation
-      // goes on, and the reply does not say the note was saved.
-      const kept = await saveAction(db, v as Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>, { roomId: c.roomId, key: 'sous.notes', value: list, summary: `Sous will remember: ${keep[keep.length - 1]!.slice(0, 120)}` })
-        .then(() => true, (err) => { if (err instanceof InputError && err.message === NOTES_FULL) return false; throw err; });
-      if (kept) saved = { note: keep[keep.length - 1]! };
-    }
+    // Added to the notebook as it is stored when the note is written (addToAction: under the key's lock, as this role
+    // reads it), not to the copy this turn read when it began: a note someone else's turn wrote since is kept. A note
+    // already there adds nothing, and nothing is written.
+    const add = (cur: unknown) => {
+      const from = (Array.isArray(cur) ? cur : []) as unknown[];
+      let list = from;
+      for (const n of keep) list = addNote(list, n, { by: v.role, now: now.getTime() });
+      return list === from ? cur : list;
+    };
+    // A notebook with no room left for this role's note (server/actions.ts settleNotes) refuses it: the conversation
+    // goes on, and the reply does not say the note was saved.
+    const kept = await addToAction(db, v as Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>, { roomId: c.roomId, key: 'sous.notes', summary: `Sous will remember: ${keep[keep.length - 1]!.slice(0, 120)}` }, add)
+      .then((row) => !!row, (err) => { if (err instanceof InputError && err.message === NOTES_FULL) return false; throw err; });
+    if (kept) saved = { note: keep[keep.length - 1]! };
   }
   // A choice is logged the way an acted move is: 'sous.learn', a tap and a call in the casebook.
   const log = talkLog(before, thread, turn) as { learn: { topic: string; id: string } | null; tap: 'opened' | 'approved' | null; move: { id: string; topic: string; title: string; value: string | null; claim: string | null; act: unknown; source: string } | null };
@@ -616,8 +621,6 @@ export async function talkSous(db: Db, v: V, raw: unknown, { fetchImpl, now = ne
     // The room's own day, as the Pass's taps are (lib/ai/signals.js), so the once-a-day count lines up whichever path wrote it.
     const day = localDay(now, c.tz) as string;
     const sig = tapFor(log.move, log.tap, day);
-    const signals = (c.saved['brain.signals'] ?? []) as unknown[];
-    const nextSignals = sig ? addSignal(signals, sig, now.getTime()) : signals;
     // Which call these lines are about, and whether it is about one person: decided now, by the call's id, and kept
     // with each line (server/actions.ts About), so the activity feed never reads a title to tell (the same choice
     // picked again has the same id and other words). The stored call under this id answers when it says the same
@@ -632,10 +635,17 @@ export async function talkSous(db: Db, v: V, raw: unknown, { fetchImpl, now = ne
     const about = { call: log.move.id, person };
     // The tap log is the room's work: a role that may not write it on /api/actions (the accountant) taps nothing by talking.
     const taps = permissionFor('brain.signals');
-    if (nextSignals !== signals && (!taps || can(v.role, taps))) await saveAction(db, v as Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>, { roomId: c.roomId, key: 'brain.signals', value: nextSignals, summary: log.tap === 'approved' ? `Sous: approved: ${log.move.title}` : '' }, about);
+    // The tap and the "what works here" line are each one line added to the room's list as it is stored when the line
+    // is written (addToAction: under the key's lock), not to the list this turn read when it began: a line another
+    // person's choice added since is kept. A tap the log already counts today adds nothing, and nothing is written.
+    if (sig && (!taps || can(v.role, taps))) await addToAction(db, v as Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>, { roomId: c.roomId, key: 'brain.signals', summary: log.tap === 'approved' ? `Sous: approved: ${log.move.title}` : '' }, (cur) => {
+      const signals = (Array.isArray(cur) ? cur : []) as unknown[];
+      const next = addSignal(signals, sig, now.getTime()) as unknown[];
+      return next === signals ? cur : next;
+    }, about);
     if (log.learn) {
-      const acts = ((c.saved['sous.learn'] ?? []) as { topic: string; id: string; at: string }[]);
-      await saveAction(db, v as Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>, { roomId: c.roomId, key: 'sous.learn', value: [{ ...log.learn, at: now.toISOString() }, ...acts].slice(0, 100), summary: `Sous: chose ${log.move.title}` }, about);
+      const line = { ...log.learn, at: now.toISOString() };
+      await addToAction(db, v as Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>, { roomId: c.roomId, key: 'sous.learn', summary: `Sous: chose ${log.move.title}` }, (cur) => [line, ...(Array.isArray(cur) ? cur : [])].slice(0, 100), about);
       // The casebook's call log is written here directly, so the rule for the key is asked here: a role that may not
       // write it on /api/actions (the accountant, who writes the books and nothing else in a room) logs no call by
       // talking. The log added to is the stored one, read above, never a copy a role was given without its one-person

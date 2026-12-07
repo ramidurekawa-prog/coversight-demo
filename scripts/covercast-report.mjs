@@ -38,7 +38,9 @@ for (const { name, s, evalDays } of sets) {
   for (const m of ['covers', 'net']) {
     // With a pick: only the report period, and covers with the model that runs (sales always run on V1).
     const b = backtestDays(s.days, m, p.ready ? { from: p.reportFrom, model: m === 'covers' ? p.uses.day : 'v1' } : { evalDays });
-    const h = backtestHours(s.days, s.hours, m);
+    // Hours and services: the same model split by the weekday's shape, from the first day no pick read (the latest report period of the day, service and slot picks).
+    const hoursFrom = p.ready ? [p.reportFrom, p.tasks.service?.reportFrom, p.tasks.slot?.reportFrom].filter((x) => typeof x === 'string').sort().at(-1) : null;
+    const h = backtestHours(s.days, s.hours, m, p.ready ? { from: hoursFrom, model: m === 'covers' ? p.uses.day : 'v1' } : {});
     const label = m === 'covers' ? 'Covers' : 'Sales';
     const row = (lvl, cc, cur) => out.push(`| ${name} | ${label} | ${lvl} | ${pct(cur?.wape)} | ${pct(cc?.wape)} | ${gain(cc, cur)} |`);
     row('Day, 1 day ahead', b.horizons[1].covercast, b.horizons[1].current);
@@ -54,7 +56,7 @@ for (const { name, s, evalDays } of sets) {
   }
 }
 console.log(`Error is WAPE: total absolute miss ÷ total actual, over every day (or hour, or service) in the window. Lower is better.\n`);
-console.log('Day and week rows are scored on the report period only (days that played no part in picking the model or confirming it). Service, hour and rest-of-day rows are V1 on every day with hours on file; the rest-of-day trust is tuned on the first half of those days and scored on the second.\n');
+console.log('Day and week rows are scored on the report period only (days that played no part in picking the model or confirming it). Service, hour and rest-of-day rows are the same model split by the weekday’s shape, on days outside the service and slot picks as well (fewer days, so they move more); the rest-of-day trust is tuned on the first half of the days with hours on file and scored only on later days.\n');
 console.log(out.join('\n'));
 console.log('\n| Room | Figure | Model scored | Days scored (report period) | 80% range held on | Range width (avg) |\n|---|---|---|---|---|---|');
 for (const e of extra) console.log(`| ${e.name} | ${e.label} | ${e.model} | ${e.from} to ${e.through}${e.heldOut ? '' : ' (no pick made: whole window)'} | ${e.coverage == null ? 'n/a' : `${pct(e.coverage)} of days`} | ${e.width == null ? 'n/a' : `±${(e.width / 2).toFixed(1)}%`} |`);

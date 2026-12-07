@@ -8,12 +8,12 @@ import { and, desc, eq, inArray, notLike, or } from 'drizzle-orm';
 import { z } from 'zod';
 
 import type { Db } from './db/client';
-import { changeAction, writeAction } from './action-lock';
+import { changeAction, recording, storedAction, writeAction } from './action-lock';
 import { kitchenSchemas } from './page/kitchen';
 import { throughputSchemas } from './page/throughput';
 import { meetingSchemas } from './page/meeting';
 import { actions, auditLog, rooms } from './db/schema';
-import { InputError } from './org';
+import { ConflictError, InputError } from './org';
 import { stampApproval, type PackageApproval } from './billing';
 import { dataChanged } from './invalidate';
 import { withdraw } from './network';
@@ -25,6 +25,7 @@ import { FORMATS, MOVE_KINDS } from '../lib/ai/record.js';
 import { EDIT_FIELDS, EDIT_LIMITS, EDIT_REASONS, EDITS_MAX } from '../lib/ai/edits.js';
 import { EXPLORE_ACTS, EXPLORE_MAX } from '../lib/ai/explore.js';
 import { SIGNAL_ACTS, SIGNALS_MAX, URGENT_SOURCES } from '../lib/ai/signals.js';
+import { addLines, LINE_KEYS, LINES_MAX } from '../lib/ai/lines.js';
 import { BONUS_READERS, GM_BONUS } from '../lib/data/gm-bonus.js';
 import { THREAD_MAX, TALK_ROOMS } from '../lib/ai/converse.js';
 import { QUOTE_KEEP, QUOTE_LIMITS } from '../lib/data/purchasing-scan.js';
@@ -196,7 +197,8 @@ export const ACTION_KEYS = {
    * Second choices offered beside the lead (lib/ai/explore.js) and what the person did: the lead's and the second
    * choice's ids, the room's day and the act. Ids and dates only: no title and no dollars. The offer is logged once a day
    * when the lead is first shown (so an unanswered offer is counted); the answer only with the person's own tap. It changes
-   * no order. The room's work.
+   * no order. The room's work. A screen adds its lines (lib/ai/lines.js LINE_KEYS, addLinesTo): never a whole list, so
+   * an offer two screens log at once lands once and neither is refused as stale.
    */
   'brain.explore': {
     scope: 'room', class: 'work',
@@ -391,26 +393,51 @@ export const GROUP = '';
 /** The client's bucket for the viewer's own person-scoped keys. */
 export const ME = '@me';
 
+/** Is this key's value sent to this role at all? The one rule, for a read and for what a refused save may say. Jobs and agents pass no role and read everything. */
+const sentTo = (role: string | null, key: string): boolean => {
+  if (!role) return true;
+  const only = rolesFor(key) ?? readersFor(key);
+  if (only && !only.includes(role)) return false;
+  // The books stay with the roles that may see them.
+  return !(BOOKS_READ_KEYS.includes(key) && !BOOKS_READERS.includes(role));
+};
+
 /** Current values: { [roomId | '']: { [key]: value } }, limited to the viewer's rooms. */
 export async function loadActions(db: Db, orgId: string, roomScope: string[] | null = null, userId: string | null = null, role: string | null = null) {
+  return (await loadSaved(db, orgId, roomScope, userId, role)).actions;
+}
+
+/**
+ * The current values, and beside each the version it was read at: the id of the key's newest row, from the same
+ * read (`versions`, shaped like `actions`). A browser sends that id back with a whole value it saves, and a save
+ * from a version that is no longer the newest is refused (saveAction, founder 2026-12-04). A key the role is not
+ * sent has no version either.
+ */
+export async function loadSaved(db: Db, orgId: string, roomScope: string[] | null = null, userId: string | null = null, role: string | null = null, only: { roomId: string; key: string }[] | null = null) {
+  // `only`: just these rooms' keys (what one request wrote, `handing` below); everything else about the read is the same.
+  if (only && !only.length) return { actions: {}, versions: {}, at: {} };
+  const these = only ? or(...only.map((s) => and(eq(actions.roomId, s.roomId), eq(actions.key, s.key)))) : undefined;
   // Person rows are the viewer's own only; agents and jobs (no userId) never see them.
   const own = userId ? or(notLike(actions.roomId, 'user:%'), eq(actions.roomId, `user:${userId}`)) : notLike(actions.roomId, 'user:%');
   const where = roomScope
-    ? and(eq(actions.orgId, orgId), inArray(actions.roomId, [GROUP, ...roomScope, ...(userId ? [`user:${userId}`] : [])]))
-    : and(eq(actions.orgId, orgId), own);
+    ? and(eq(actions.orgId, orgId), inArray(actions.roomId, [GROUP, ...roomScope, ...(userId ? [`user:${userId}`] : [])]), these)
+    : and(eq(actions.orgId, orgId), own, these);
   const rows = await db
-    .selectDistinctOn([actions.roomId, actions.key], { roomId: actions.roomId, key: actions.key, value: actions.value })
+    .selectDistinctOn([actions.roomId, actions.key], { id: actions.id, roomId: actions.roomId, key: actions.key, value: actions.value, at: actions.at })
     .from(actions)
     .where(where)
     .orderBy(actions.roomId, actions.key, desc(actions.at), desc(actions.id));
   const out: Record<string, Record<string, unknown>> = {};
+  const versions: Record<string, Record<string, string>> = {};
+  // When each version was written (the row's own time): a tab that is handed versions out of order keeps the newer one.
+  const at: Record<string, Record<string, string>> = {};
   for (const r of rows) {
     if (!(r.key in ACTION_KEYS)) continue;
-    const only = role ? rolesFor(r.key) ?? readersFor(r.key) : null;
-    if (only && !only.includes(role!)) continue;
-    // The books stay with the roles that may see them. Jobs and agents pass no role and read everything.
-    if (role && BOOKS_READ_KEYS.includes(r.key) && !BOOKS_READERS.includes(role)) continue;
-    (out[r.roomId.startsWith('user:') ? ME : r.roomId] ??= {})[r.key] = r.value;
+    if (!sentTo(role, r.key)) continue;
+    const bucket = r.roomId.startsWith('user:') ? ME : r.roomId;
+    (out[bucket] ??= {})[r.key] = r.value;
+    (versions[bucket] ??= {})[r.key] = r.id;
+    (at[bucket] ??= {})[r.key] = r.at.toISOString();
   }
   // The consultants' call log holds calls about one person ("Move 4 hours off Ana's week…", with its dollars):
   // a role that may not see people gets the log without them. Each call carries the answer from when it was
@@ -438,7 +465,34 @@ export async function loadActions(db: Db, orgId: string, roomScope: string[] | n
       out[ME]!['sous.thread'] = Object.fromEntries(Object.entries(talks).map(([roomId, e]) => [roomId, talkSeen(e, role, who(roomId))]));
     }
   }
-  return out;
+  return { actions: out, versions, at };
+}
+
+export type Handed = { actions: Record<string, Record<string, unknown>>; versions: Record<string, Record<string, string>>; at: Record<string, Record<string, string>> };
+/**
+ * Run one request's work and hand back, beside its reply, the saved keys it wrote as this person reads them now
+ * (`handed`: value, version and the row's time, exactly as /api/state would give them: a key the role is not sent
+ * is not there, and a value that holds people is shaped for the role). For every route that writes saved keys as a
+ * side effect (a conversation's taps, notes and calls; a meeting's set-aside findings; Today's queue; This Week's
+ * plan; an accepted proposal; "Run now"): the tab that asked puts the versions in place (components/engine.js
+ * `take`), so its next whole save of one of those keys is not refused as stale because of its own request. What
+ * another person or a nightly job wrote reaches no tab this way, and a save from the older version is refused, as
+ * the rule says. A reply that is not a plain record is returned as it is.
+ */
+export async function handing<T>(db: Db, v: Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>, run: () => Promise<T>): Promise<T> {
+  const { out, wrote } = await recording(run);
+  const mine = wrote.filter((w) => w.orgId === v.orgId);
+  if (!mine.length || !out || typeof out !== 'object' || Array.isArray(out)) return out;
+  const handed: Handed = await loadSaved(db, v.orgId, v.rooms, v.userId, v.role, mine);
+  return Object.keys(handed.versions).length ? { ...out, handed } : out;
+}
+/** The header a reply carries when it hands versions back, so the browser reads the body for them only then (lib/client/backend.js). */
+export const HANDED_HEADER = 'x-cv-handed';
+/** `handing`, as the route's JSON reply. */
+export async function handingJson<T>(db: Db, v: Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>, run: () => Promise<T>, status: (out: T) => number = () => 200): Promise<Response> {
+  const out = await handing(db, v, run);
+  const has = !!out && typeof out === 'object' && 'handed' in out;
+  return Response.json(out, { status: status(out), ...(has ? { headers: { [HANDED_HEADER]: '1' } } : {}) });
 }
 
 type TalkEntry = { thread?: unknown; reword?: unknown; given?: string; [k: string]: unknown };
@@ -852,17 +906,120 @@ async function aboutCall(db: Db, orgId: string, roomId: string, key: string, nex
   return known.length === answers.length ? { call: known[0]!.id, person: false } : {};
 }
 
+/** What a person is told when the saved value changed after they read it. Nothing of theirs was stored. */
+export const STALE_SAYS = 'Someone else changed this since you opened it, so your change was not saved. Reload to see their change, then make yours again.';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+/** One string for a stored value whatever order its fields come back in. */
+const canon = (x: unknown): string => (Array.isArray(x) ? `[${x.map(canon).join(',')}]` : x && typeof x === 'object' ? `{${Object.keys(x).sort().map((k) => `${JSON.stringify(k)}:${canon((x as Record<string, unknown>)[k])}`).join(',')}}` : JSON.stringify(x ?? null));
+/** Nothing to read in it: no value, or lists and records that hold nothing. What a role is given of a value whose every entry is held back from it. */
+const blank = (x: unknown): boolean => x == null || (typeof x === 'object' && Object.values(x as object).every(blank));
+
+/**
+ * Refuse a whole-value save made from a version that is no longer the key's newest row. Called under the key's
+ * lock, before anything is settled or written.
+ *
+ * A role that is not given people reads some keys without the entries about one person (HELD_KEYS, the notebook,
+ * the call log). A refusal would tell it that such an entry was written: the page it reloads reads exactly as
+ * before. So for those keys the question is asked of what the role was shown: when the value it read and the
+ * newest one read the same to it, the save is not stale for that person and goes on, and what is held back from
+ * them stays stored as on any save of theirs (the settle steps in `save`). When something they are shown did
+ * change, the refusal carries the newest value as they read it, never as stored.
+ */
+async function refuseStale(db: Db, v: Pick<Viewer, 'orgId' | 'role'>, room: string, key: string, expected: string | null): Promise<void> {
+  const cur = await storedAction(db, v.orgId, room, key);
+  if ((cur?.id ?? null) === expected) return;
+  let value: unknown = cur?.value ?? null;
+  const spec = ACTION_KEYS[key as ActionKey];
+  if (spec.scope === 'room' && !can(v.role, 'staff.names') && (key in HELD_KEYS || key === 'sous.calls' || key === 'sous.notes')) {
+    const own = key === 'sous.calls' || key === 'sous.notes';
+    // The row the sender read: only a row of this very key, group and room is looked at.
+    const [was] = expected && UUID.test(expected)
+      ? await db.select({ value: actions.value }).from(actions).where(and(eq(actions.id, expected), eq(actions.orgId, v.orgId), eq(actions.roomId, room), eq(actions.key, key)))
+      : [];
+    const both = [was?.value ?? null, value];
+    const names = both.some((x) => (own ? needsNames(key, x) : wantsNames(key, x, v.role))) ? (await roomPeople(db, v.orgId))(room) : null;
+    const seen = (x: unknown) => (x == null ? null : own ? seenValue(key, x, names) : HELD_KEYS[key]!(x, readerFor(v.role, names)).seen);
+    value = seen(value);
+    if (expected === null ? blank(value) : !!was && canon(seen(was.value)) === canon(value)) return;
+  }
+  throw new ConflictError(STALE_SAYS, { reason: 'stale_version', key, current: { id: cur?.id ?? null, value } });
+}
+
 /**
  * `about`: for the server's own callers only (a conversation, which knows the call it is logging before the log
  * holds it); never read from a request's body.
  * `server.person`: for the Today page only: which decided cards of a `queue` are about one person (settleQueue).
+ * `server.browser`: for /api/actions only: the value was sent whole by a browser, so one that carries no version
+ * is marked on the record.
+ *
+ * `body.expected` is the version the sender read (founder, 2026-12-04: when two people save the same list at
+ * once, the later save is refused and the person reloads; never merged, never last save wins): the id of the
+ * key's newest row as /api/state or the last save's reply gave it, or null when nothing was stored under the key.
+ * Under the key's lock, a save whose version is not the newest row is refused (ConflictError, a 409 that says
+ * STALE_SAYS and carries the newest row as the sender's role reads it) and nothing is stored. With no `expected`
+ * at all the save is taken as before: the server's own callers, which change a value under a lock they already
+ * hold, and a browser tab opened before versions were handed out (marked `unversioned` on its audit line).
  */
 export async function saveAction(
   outer: Db,
   v: Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>,
-  { roomId, key, value, summary }: { roomId?: unknown; key?: unknown; value?: unknown; summary?: unknown },
+  body: { roomId?: unknown; key?: unknown; value?: unknown; summary?: unknown; expected?: unknown },
   about?: About,
-  server?: { person?: Record<string, boolean> },
+  server?: { person?: Record<string, boolean>; browser?: boolean },
+) {
+  return (await save(outer, v, body, about, server))!;
+}
+
+/**
+ * Add to a room's saved list from the list as it is stored, under the key's lock: `add` is handed the stored value
+ * as the saver's role reads it (what a load would give them, read after the lock is taken) and returns the value
+ * they would have sent; from there it is one save, with every rule of saveAction (who may write the key, the schema,
+ * what is held back from the role and kept). For a writer that adds one line to a list other people add to in the
+ * same moment (a conversation's tap, its "what works here" line, a note): a line added to a list read before the
+ * lock writes over whatever was added since. Handing back the value it was given writes nothing and returns null.
+ * A whole value sent by a browser goes through saveAction with the version it read, and is refused when stale.
+ */
+export function addToAction(
+  outer: Db,
+  v: Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>,
+  { roomId, key, summary }: { roomId?: unknown; key?: unknown; summary?: unknown },
+  add: (seen: unknown) => unknown,
+  about?: About,
+) {
+  return save(outer, v, { roomId, key, summary }, about, undefined, add);
+}
+
+/**
+ * Lines a browser adds to one of the room's line lists (lib/ai/lines.js: a tap, a "what works here" line, a
+ * note, a second choice offered or answered), for /api/actions `{ roomId, key, add: [...] }`. The same step a conversation's lines take (addToAction):
+ * added to the list as it is stored, under the key's lock, as the saver's role reads it, then one save with every
+ * rule of saveAction (who may write the key, the schema, what is held back from the role and kept). No version is
+ * sent or checked: a line is added to whatever is there, so nothing is written over and nothing can be stale.
+ * Answers like a save (`id`, `at`, `value` as the role reads it); when the list already says it (a tap counted
+ * today, a note already there) nothing is written and the answer is the stored list, marked `unchanged`.
+ */
+export async function addLinesTo(outer: Db, v: Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>, { roomId, key, add, summary }: { roomId?: unknown; key?: unknown; add?: unknown; summary?: unknown }) {
+  if (typeof key !== 'string' || !(LINE_KEYS as readonly string[]).includes(key)) throw new InputError(`'${String(key)}' is saved whole, not line by line`);
+  if (!Array.isArray(add) || !add.length || add.length > LINES_MAX || !add.every((l) => l && typeof l === 'object' && !Array.isArray(l))) throw new InputError(`add must be a list of 1 to ${LINES_MAX} lines`);
+  const row = await addToAction(outer, v, { roomId, key, summary }, (seen) => {
+    const from = Array.isArray(seen) ? seen : [];
+    let next: unknown[];
+    try { next = addLines(key, from, add) as unknown[]; } catch { throw new InputError(`invalid ${key}: a line could not be read`); }
+    return next === from ? seen : next;
+  });
+  if (row) return row;
+  const now = await loadSaved(outer, v.orgId, v.rooms, v.userId, v.role, [{ roomId: roomId as string, key }]);
+  return { id: now.versions[roomId as string]?.[key] ?? null, at: now.at[roomId as string]?.[key] ?? null, value: now.actions[roomId as string]?.[key] ?? [], unchanged: true };
+}
+
+async function save(
+  outer: Db,
+  v: Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>,
+  { roomId, key, value, summary, expected }: { roomId?: unknown; key?: unknown; value?: unknown; summary?: unknown; expected?: unknown },
+  about?: About,
+  server?: { person?: Record<string, boolean>; browser?: boolean },
+  add?: (seen: unknown) => unknown,
 ) {
   if (typeof key !== 'string' || !(key in ACTION_KEYS)) throw new InputError(`unknown action '${String(key)}'`);
   const spec = ACTION_KEYS[key as ActionKey];
@@ -880,9 +1037,20 @@ export async function saveAction(
     const [r] = await outer.select({ id: rooms.id }).from(rooms).where(and(eq(rooms.orgId, v.orgId), eq(rooms.id, room)));
     if (!r) throw new InputError(`no room '${room}' in this org`);
   }
-  const parsed = spec.schema.safeParse(value);
-  if (!parsed.success) throw new InputError(`invalid ${key}: ${parsed.error.issues[0]?.message ?? 'bad value'}`);
-  if (JSON.stringify(parsed.data ?? null).length > ((spec as { maxBytes?: number }).maxBytes ?? MAX_BYTES)) throw new InputError(`${key} is too large`);
+  const checked = (sent: unknown): { data: unknown } => {
+    const p = spec.schema.safeParse(sent);
+    if (!p.success) throw new InputError(`invalid ${key}: ${p.error.issues[0]?.message ?? 'bad value'}`);
+    if (JSON.stringify(p.data ?? null).length > ((spec as { maxBytes?: number }).maxBytes ?? MAX_BYTES)) throw new InputError(`${key} is too large`);
+    return { data: p.data };
+  };
+  // A value worked out from the stored one (addToAction) is checked once it is known, inside the lock. Only for a room's
+  // key whose held-back part this function reads itself (the call log, the notebook) or that holds nothing back.
+  if (add && (spec.scope !== 'room' || key in HELD_KEYS)) throw new InputError(`'${key}' cannot be added to this way`);
+  let parsed = add ? { data: undefined as unknown } : checked(value);
+  if (expected !== undefined && expected !== null && typeof expected !== 'string') throw new InputError('expected must be the version you read, or null');
+  // A key the saver's role is never sent has no version it could have read: nothing is checked, and nothing about the row is said.
+  const versioned = !add && expected !== undefined && sentTo(v.role, key);
+  const unversioned = !add && !!server?.browser && !versioned;
   /*
    * A room's key: read, settle and write as one step. A save settles what it was sent against the stored value
    * (the entries held back from the saver's role, the server's marks), so a save that read the value before
@@ -891,9 +1059,17 @@ export async function saveAction(
    * transaction; Today's queue takes the lock /api/page/today already holds (server/page/today.ts), so every
    * writer of the queue takes turns on the same one (server/action-lock.ts, which every other writer of the
    * table goes through too). A group's or a person's key is never settled against what
-   * is stored, and is written as before.
+   * is stored; it takes its lock too, so the version check and the row are one step.
    */
   const write = async (db: Db) => {
+    if (versioned) await refuseStale(db, v, room, key, expected as string | null);
+    if (add) {
+      const cur = (await storedAction(db, v.orgId, room, key))?.value ?? null;
+      const seen = (key === 'sous.calls' || key === 'sous.notes') && !can(v.role, 'staff.names') ? seenValue(key, cur, needsNames(key, cur) ? (await roomPeople(db, v.orgId))(room) : null) : cur;
+      const next = add(seen);
+      if (next === seen) return null;
+      parsed = checked(next);
+    }
     if (key === 'autonomy') await guardAutonomy(db, v, room, parsed.data as Record<string, number>);
     // The call log: the server's own mark on each call, and the calls a role was not given kept (settleCalls).
     if (key === 'sous.calls') (parsed as { data: unknown }).data = await settleCalls(db, v, room, parsed.data as Call[]);
@@ -922,7 +1098,7 @@ export async function saveAction(
     // that waited for a lock would otherwise look older than the save it waited for, and "newest row" would name the other.
     const row = await writeAction(db, { orgId: v.orgId, roomId: room, key, value: parsed.data ?? null, summary: note, userId: v.userId });
     // A tap that only says a call was shown or opened is no decision: it is kept in the log and leaves no audit row.
-    if (!((key === 'brain.signals' || key === 'brain.explore') && !note)) await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: `action.${key}`, detail: { roomId: room, summary: note, ...(tied.call ? { call: tied.call } : {}), ...(typeof tied.person === 'boolean' ? { person: tied.person } : {}) } });
+    if (!((key === 'brain.signals' || key === 'brain.explore') && !note)) await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: `action.${key}`, detail: { roomId: room, summary: note, ...(tied.call ? { call: tied.call } : {}), ...(typeof tied.person === 'boolean' ? { person: tied.person } : {}), ...(unversioned ? { unversioned: true } : {}) } });
     // A no to sharing takes the group's rooms out of the pool at once; a yes joins on Mise's next pass.
     if (key === 'network.share' && !(parsed.data as { on: boolean }).on) await withdraw(db, v.orgId);
     // The reply is the value as the saver's role reads it (seenValue), never the stored one: what settleCalls and
@@ -932,7 +1108,7 @@ export async function saveAction(
     if (reader) back = HELD_KEYS[key]!(back, reader).seen;
     return { id: row.id, at: row.at.toISOString(), value: back };
   };
-  const saved = spec.scope !== 'room' ? await write(outer) : await changeAction(outer, v.orgId, room, key, write);
+  const saved = await changeAction(outer, v.orgId, room, key, write);
   // Once the row is committed, so nothing kept for the room is rebuilt from the value before it.
   // Signals, the host's counts, staffing changes and the kind of place feed what is kept per room: what was kept for the room is dropped.
   if (key.startsWith('forecast.') || key.startsWith('staffing.') || key === 'fences' || key === 'brain.format') dataChanged(v.orgId, spec.scope === 'room' ? room : undefined);

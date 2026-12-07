@@ -19,7 +19,7 @@ import { auditLog, posDays, serviceLive, staffConnections, toastConnections, use
 import { InputError } from './org';
 import { SyncError, toastClient, toastLogin } from './pos-sync';
 import { AuthError, type Viewer } from './session';
-import { covercastFor } from './page/service';
+import { covercastFor, serviceDecision } from './page/service';
 import { SEVEN, pullStaff } from './sevenshifts';
 import { unseal } from './toast-conn';
 
@@ -92,7 +92,10 @@ export async function loadLive(db: Db, v: V, room: unknown, { now = new Date(), 
     day, slots: row?.slots ?? null, orders: row?.orders ?? 0, pulledAt: iso(row?.pulledAt), error: row?.error ?? null,
     manual: row?.manual ?? null, staff: row?.staff ?? null, staffAt: iso(row?.staffAt), staffError: row?.staffError ?? null,
   }, usual, { nowMs: now.getTime(), nowMin, connected: { toast: !!f.toast, staff: f.staff }, cc });
-  return { roomId: p.data, day, tz: f.tz, time: stamp.slice(11, 16), inService, refreshMs: LIVE.refreshMs, tonight };
+  // The staffing call is Service's, read from the one snapshot it keeps: the same covers, call and time the
+  // Service page answers with, or said to be stale or missing. Never a second working-out here.
+  const decision = await serviceDecision(db, v.orgId, p.data, { now, meal: 'dinner' });
+  return { roomId: p.data, day, tz: f.tz, time: stamp.slice(11, 16), inService, refreshMs: LIVE.refreshMs, tonight, decision };
 }
 
 const manualBody = z.object({
