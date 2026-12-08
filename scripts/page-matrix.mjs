@@ -322,6 +322,11 @@ export const STATE_MARKS = {
     { kind: 'text', re: /Held back:/ },
     { kind: 'refusal', re: /staleRefusal\(/ },
   ],
+  /* Read only when none of the above and no held saved key is found (so earlier rows keep their marks): an action
+     that waits while the numbers behind it are stale, loading or offline (components/screens/states.jsx useHold). */
+  heldHook: [
+    { kind: 'hook', re: /\buseHold\(/ },
+  ],
 };
 
 const codeLines = (text) => text.split('\n').filter((l) => !/^\s*(\/\/|\/\*|\*|\{\/\*)/.test(l));
@@ -448,6 +453,8 @@ function readRoot(root, own, ctx) {
   }
   const states = {};
   for (const kind of Object.keys(STATE_MARKS)) states[kind] = stateIn(kind, mine, others);
+  const heldHook = states.heldHook;
+  delete states.heldHook;
   return {
     reads: all.filter((c) => c.method === 'GET'),
     writes: all.filter((c) => c.method !== 'GET'),
@@ -455,6 +462,7 @@ function readRoot(root, own, ctx) {
     checks: uniq(checks.map((c) => `${c.permission}\u0001${c.file}`)).map((s) => { const [permission, file] = s.split('\u0001'); return { permission, file }; }),
     source: { room: [...room].sort(), client: uniq(client), server: uniq(server) },
     states,
+    heldHook,
     files: uniq(mine.map((r) => r.file)),
   };
 }
@@ -523,6 +531,7 @@ export async function buildMatrix(keep = {}) {
     const states = { ...r.states };
     if (!states.empty && gates.includes(id)) states.empty = { file: 'components/screens/lever-empty.jsx', mark: `${id}: { levers:`, kind: 'lever-gate', own: false };
     if (!states.held) { const k = r.saved.find((s) => s.heldWhenStale); if (k) states.held = { file: k.file, mark: k.mark, kind: 'saved-key', own: own(k.file) }; }
+    if (!states.held && r.heldHook) states.held = r.heldHook;
     return {
       id,
       title: P.CV_PAGES[id].title,

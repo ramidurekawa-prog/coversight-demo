@@ -9,6 +9,7 @@
 import * as React from 'react';
 
 import { leverNeeds } from '../../lib/data/page/summary';
+import { channelsNeeds } from '../../lib/data/page/channels';
 import { CV_PAGES } from '../../lib/pages';
 import { useEngine } from '../engine';
 import { Button, Icon } from '../kit';
@@ -20,13 +21,14 @@ export const LEVER_GATES = {
   purchasing: { levers: ['purchasing'], kind: 'invoices', shows: 'whether a rise in food cost came from vendor prices or from what you bought' },
   inventory: { levers: ['inventory', 'bar'], kind: 'counts', shows: 'what was used beyond what you sold, in the kitchen and at the bar' },
   controls: { levers: ['controls'], kind: 'exceptions', shows: 'comps, voids and discounts by person, against what is normal for their sales' },
-  channels: { levers: ['channels'], kind: 'channels', shows: 'what each sales channel leaves you after commissions and packaging' },
+  /* Once any sales by channel are in, Sales channels draws its own list of what is left (fees and a packaging price taken on the page). */
+  channels: { levers: ['channels'], kind: 'channels', shows: 'what each sales channel leaves you after commissions and packaging', ownSetup: (d) => channelsNeeds(d).some((x) => x.done) },
 };
 
 /** What the page still needs on this room, or null when it can be shown. Only ever set for a room on its own data. */
 export function leverGate(page, d) {
   const g = LEVER_GATES[page];
-  if (!g || !d?.room?.ownBase) return null;
+  if (!g || !d?.room?.ownBase || g.ownSetup?.(d)) return null;
   const needs = g.levers.map((id) => leverNeeds(id, d));
   if (needs.some((n) => !n.length)) return null;
   return { ...g, needs: [...new Set(needs.flat())] };

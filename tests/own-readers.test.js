@@ -150,7 +150,8 @@ describe('levers on a room on its own data', () => {
       expect(l[id].next.label, id).toMatch(/^Add /);
     }
     expect(by({ invoices: INVOICES }).purchasing.missing).toEqual(['a later invoice for the same items']);
-    expect(by(OWN_SETS.everything).channels.missing).toEqual(['channel commissions and packaging costs']);
+    /* Sales channels names each step still open (channelsNeeds): the fee rates that were not entered, then packaging. */
+    expect(by(OWN_SETS.everything).channels.missing).toEqual(['the fee rate for Dine-in and DoorDash', 'one packaging price or packing spec']);
   });
 
   it('the test levers leave out any lever the room has no data for: nothing is graded from nothing', () => {

@@ -55,8 +55,8 @@
 /* ---- the small forms (fees, a supply's price, a spec) -------------------------- */
 .formGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 12px; }
 .field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; color: var(--fg-2); }
-.field input, .specEdit input, .specEdit select { min-height: 40px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--r-ctl); background: var(--surface); color: var(--fg-1); font: 500 15px/1.2 var(--font-sans); }
-.field input:focus-visible, .specEdit :is(input, select):focus-visible { outline: none; box-shadow: var(--ring); }
+.field input, .field select, .specEdit input, .specEdit select { min-height: 40px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--r-ctl); background: var(--surface); color: var(--fg-1); font: 500 15px/1.2 var(--font-sans); }
+.field :is(input, select):focus-visible, .specEdit :is(input, select):focus-visible { outline: none; box-shadow: var(--ring); }
 .formRow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .specEdit { display: grid; grid-template-columns: 1fr 64px auto; gap: 8px; align-items: center; }
 
@@ -116,3 +116,12 @@
   .handling .handlingBtn > :nth-child(4):empty { display: none; }
 }
 .handledTick { color: var(--success-700); }
+
+/* ---- a room on its own data: what the page still needs, entered here where it can be ---- */
+.setup { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; padding: 16px 18px; border: 1px solid var(--border); border-radius: var(--r-box); background: var(--surface); }
+.setupTitle { margin: 0; font-size: 17px; font-weight: 650; }
+.setupList { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.setupRow { display: flex; flex-direction: column; gap: 6px; }
+.setupLine { display: inline-flex; align-items: center; gap: 10px; font-size: 15px; }
+.setupDo { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 16px; padding-left: 26px; }
+.setupDo .form { flex: 1 1 280px; }

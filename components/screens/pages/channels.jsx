@@ -6,11 +6,11 @@ import { engine, useEngine } from '../../engine';
 import { CV_D, CV_DS, CV_ROOM, Claim, cvMoney, useCv } from '../core';
 import { DenseChannels } from '../dense-sections';
 import { PackPrices, PackUse } from '../packaging';
-import { AllGood, BigFig, Call, Chip, LeverPage, Notes, Seg, useLevers } from '../lever';
-import { bridgeOf, channelsView, feeInputRows, keptOf, specInputRows, supplyInvoiceRows } from '../../../lib/data/page/channels';
+import { AllGood, BigFig, Call, Chip, LeverPage, Notes, Seg, plural, useLevers } from '../lever';
+import { bridgeOf, channelsNeeds, channelsView, feeInputRows, keptOf, specInputRows, supplyInvoiceRows } from '../../../lib/data/page/channels';
 import { ORDER_LINES } from '../../../lib/data/packaging';
 import { analyze, checkRows } from '../../../lib/data/page/inputs';
-import { jfetch } from './inputs-data';
+import { saveList } from './inputs-data';
 import s from './channels.module.css';
 import hs from '../handled.module.css';
 
@@ -37,8 +37,10 @@ function useSaveInput() {
     const a = analyze({ base: eng.base, inputs: eng.inputs, roomId: CV_D.id, kind, rows: res.rows, windows: eng.windows, issues: res.issues });
     if (a.confirm.length && !confirmed) return { confirm: a.confirm };
     if (eng.mode === 'server') {
-      await jfetch('/api/inputs', { method: 'POST', body: JSON.stringify({ roomId: CV_D.id, kind, rows: res.rows, summary, confirm: confirmed || undefined, provenance: { source: 'grid' } }) });
-      await engine.hydrate();
+      /* With the version of the list on screen, as the Data editor and Menu save: a colleague's save in between is
+         refused (409), never overwritten, and their rows are read in. */
+      const r = await saveList({ roomId: CV_D.id, kind, rows: res.rows, summary, confirm: confirmed });
+      if (!r.ok) return { error: `${r.error} Their change is on screen now.` };
     } else {
       engine.commit(kind, CV_D.id, a.rows, summary);
     }
@@ -55,11 +57,12 @@ function KeepBars({ v, sel, onSel }) {
   return (
     <div className={s.keep} role="group" aria-label="Cents kept of every dollar, by way of selling. Pick one to see where its money goes.">
       {v.groups.map((g) => (
-        <button key={g.k} type="button" className={`${s.keepRow} ${sel === g.k ? s.keepOn : ''}`} aria-pressed={sel === g.k} onClick={() => onSel(g.k)}>
-          <span className={s.keepName}><span className={s.keepLabel}><Icon name={g.icon} size={17} />{g.name}</span>
-            <span className={s.small}>{Math.round((g.sales / total) * 100)}% of sales · {Math.round(g.orders).toLocaleString('en-US')} orders</span></span>
+        /* One number per row (the cents kept); its share of sales and its orders are in the detail's table, and said to screen readers. */
+        <button key={g.k} type="button" className={`${s.keepRow} ${sel === g.k ? s.keepOn : ''}`} aria-pressed={sel === g.k} onClick={() => onSel(g.k)}
+          aria-label={`${g.name}: keeps ${keptOf(g)} of every dollar. ${Math.round((g.sales / total) * 100)}% of sales, ${Math.round(g.orders).toLocaleString('en-US')} orders this week.`}>
+          <span className={s.keepName}><span className={s.keepLabel}><Icon name={g.icon} size={17} />{g.name}</span></span>
           <span className={s.keepTrack} aria-hidden="true"><i className={leak(g) ? s.keepBad : s.keepGood} style={{ width: `${Math.max(2, Math.min(100, g.per100))}%` }} /></span>
-          <span className={s.keepVal}><b className={leak(g) ? s.bad : s.good}>{keptOf(g)}</b><span className={s.small}>of $1</span></span>
+          <span className={s.keepVal}><b className={leak(g) ? s.bad : s.good}>{keptOf(g)}</b></span>
         </button>
       ))}
     </div>
@@ -104,6 +107,7 @@ function CallCompare({ v }) {
           <span className={s.cmpTrack}><i className={claim ? s.cmpCall : s.cmpNow} style={{ width: `${(val / top) * 100}%` }} /></span>
         </div>
       ))}
+      <span className={s.faint}>A delivery price can’t be tested here yet, so this stays an estimate.</span>
     </div>
   );
 }
@@ -135,12 +139,13 @@ function Receipt({ c, onEdit }) {
 function FeeForm({ c, raw, onDone }) {
   const eng = useEngine();
   const save = useSaveInput();
-  const [rate, setRate] = React.useState(String(+(c.fee * 100).toFixed(2)));
+  const [rate, setRate] = React.useState(c.fee == null ? '' : String(+(c.fee * 100).toFixed(2)));
   const [flat, setFlat] = React.useState(String(c.perOrderFee || 0));
   const [msg, setMsg] = React.useState(null);
   const [ask, setAsk] = React.useState(null);
   const go = async (confirmed) => {
     setMsg(null);
+    if (rate.trim() === '' || !Number.isFinite(Number(rate))) { setMsg('Enter the rate from your statement.'); return; }
     const prior = eng.inputs?.[CV_D.id]?.channels?.rows;
     const rows = feeInputRows(prior, raw, { feePct: Number(rate), perOrderFee: Number(flat) });
     try {
@@ -369,16 +374,16 @@ function Handling({ v, onOpen }) {
   const p = CV_D.pack;
   const chans = v.groups.flatMap((g) => g.channels).filter((c) => c.per);
   const ownFees = chans.filter((c) => c.feeEntered).length;
-  const priced = v.priced.invoice + v.priced.standard;
+  const priced = v.priced.invoice + v.priced.standard; // supplies with a price, from invoices or typical
   const rises = p?.rises || [];
   const u = p?.use;
   const ownSpecs = p?.ownSpecs || 0;
   const specDishes = (p?.dishes || []).filter((d) => d.units > 0 && (d.out || d.src === 'yours')).length;
   const rows = [
-    { tab: 'cents', title: 'Costing every order to the cent', sub: ownFees === chans.length ? 'With your own fee rates' : `${chans.length - ownFees} of ${chans.length} use a standard fee until you enter yours`, chip: ownFees === chans.length ? ['good', 'Your fees'] : ['warn', 'Standard fees'] },
-    p && { tab: 'pack', title: 'Reading packaging prices off your invoices', sub: `${v.priced.invoice} of ${priced} supplies priced from invoices`, chip: rises.length ? ['warn', `${rises.length} rose, email drafted`] : ['good', 'No rises'] },
+    { tab: 'cents', title: 'Costing every order to the cent', sub: ownFees === chans.length ? 'With your own fee rates' : 'Standard fees until you enter yours', chip: ownFees === chans.length ? ['good', 'Your fees'] : ['warn', 'Standard fees'] },
+    p && { tab: 'pack', title: 'Reading packaging prices off your invoices', sub: !v.priced.invoice ? 'Typical prices until your invoices come in' : v.priced.invoice === priced ? 'Every supply from your invoices' : 'Some from your invoices, the rest typical', chip: rises.length ? ['warn', `${rises.length} rose, email drafted`] : ['good', 'No rises'] },
     u?.rows?.length && { tab: 'use', title: 'Checking what you buy against what orders use', sub: u.flagged.length ? `${u.flagged.map((r) => r.name.toLowerCase()).join(' and ').replace(/^./, (c) => c.toUpperCase())}: more than orders need` : 'Everything in line', chip: u.flagged.length ? ['warn', `${u.flagged.length} over`] : ['good', 'In line'], money: u.flagged.length ? Math.round(u.week) : null },
-    p && { tab: 'spec', title: 'Packing every to-go order the same way', sub: `${specDishes} dishes on a spec`, chip: ownSpecs ? ['good', `${ownSpecs} yours`] : ['mute', 'Standard specs'] },
+    p && { tab: 'spec', title: 'Packing every to-go order the same way', sub: specDishes ? 'Dish by dish, plus the bag and extras' : 'Nothing sold to go yet', chip: ownSpecs ? ['good', `${ownSpecs} yours`] : ['mute', 'Standard specs'] },
   ].filter(Boolean);
   return (
     <ul className={`${hs.list} ${s.handling}`} aria-label="What Coversight is doing on this page">
@@ -393,6 +398,61 @@ function Handling({ v, onOpen }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+/* ---------------------------------------------------------------- a room on its own data: what is still missing */
+/** Until every channel's order can be split, the page lists what it still needs (channelsNeeds, the same list as
+ * Lever Check's) and takes the fee rates and a packaging price right here; plate costs come from the menu on Data. */
+function SetupSteps() {
+  const cv = useCv();
+  const [edit, setEdit] = React.useState(null);
+  const [supplyId, setSupplyId] = React.useState(null);
+  const steps = channelsNeeds(CV_D);
+  if (!steps.some((x) => x.done)) return null; // no sales by channel yet: the headline already says so
+  const chans = CV_D.chan.channels;
+  const supplies = CV_D.pack?.supplies || [];
+  const kit = CV_D.pack?.kits?.delivery?.items?.[0]?.[0] || CV_D.pack?.kits?.take?.items?.[0]?.[0];
+  const supply = supplies.find((x) => x.id === (supplyId || kit)) || supplies[0];
+  const say = {
+    fees: (st) => (st.done ? 'Fee rates entered' : `Fee rate for ${st.channels.join(', ')}: from your app or card statement`),
+    packaging: (st) => (st.done ? 'Packaging priced' : 'What you pay for one packaging supply (the rest use typical prices until you enter them)'),
+    food: (st) => (st.done ? 'Food cost known' : 'Plate costs for your menu, so each order’s food is known'),
+    sales: () => 'Sales by channel entered',
+  };
+  return (
+    <section className={s.setup} aria-label="What this page still needs">
+      <h3 className={s.setupTitle}>{plural(steps.filter((x) => !x.done).length, 'thing')} left before every order is split to the cent</h3>
+      <ol className={s.setupList}>
+        {steps.map((st) => (
+          <li key={st.k} className={s.setupRow}>
+            <span className={s.setupLine}>
+              <RowMark name={st.done ? 'CircleCheck' : 'Circle'} size={16} className={st.done ? s.good : undefined} />
+              <span className={st.done ? s.faint : undefined}>{say[st.k](st)}</span>
+            </span>
+            {!st.done && st.k === 'fees' && (
+              <span className={s.setupDo}>{st.channels.map((name) => {
+                const c = chans.find((x) => x.name === name);
+                return edit === `fee:${c.k}`
+                  ? <FeeForm key={c.k} c={{ ...c, feeEntered: false }} raw={c} onDone={() => setEdit(null)} />
+                  : <button key={c.k} type="button" className="cv-link" onClick={() => setEdit(`fee:${c.k}`)}>Enter {c.name}’s fee</button>;
+              })}</span>
+            )}
+            {!st.done && st.k === 'packaging' && supply && (
+              <span className={s.setupDo}>{edit === 'pack'
+                ? <>
+                    <label className={s.field}><span>Supply</span>
+                      <select value={supply.id} onChange={(e) => setSupplyId(e.target.value)}>{supplies.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
+                    </label>
+                    <PriceForm key={supply.id} supply={supply} onDone={() => setEdit(null)} />
+                  </>
+                : <button type="button" className="cv-link" onClick={() => setEdit('pack')}>Enter a packaging price</button>}</span>
+            )}
+            {!st.done && st.k === 'food' && <span className={s.setupDo}><button type="button" className="cv-link" onClick={() => cv.go('inputs')}>Add plate costs on Data</button></span>}
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }
 
@@ -414,19 +474,23 @@ function CvChannels() {
   }); };
   const offBy = C.total - CV_D.week.net;
   const fix = lever?.fix;
+  /* A real room with some sales by channel: the first step still open. Fees and a packaging price are entered right
+     here (SetupSteps), so the page's button doesn't send the person to Data for them. */
+  const setup = lever?.status === 'nodata' && CV_D.room.ownBase ? channelsNeeds(CV_D).find((x) => !x.done)?.k || null : null;
 
   return (
-    <LeverPage name="Sales channels" lever={lever} title={v.title} todo={fix ? 1 : 0}
+    <LeverPage name="Sales channels" lever={setup && ['fees', 'packaging'].includes(setup) ? { ...lever, next: false } : lever} title={v.title} todo={fix ? 1 : 0}
+      after={setup ? <SetupSteps /> : null}
       handling={<Handling v={v} onOpen={openTab} />} detailOpen={detail} onDetail={setDetail}
       call={fix
         ? <Call page="channels" feeds={['Toast', 'Delivery statements']} fix={fix} title="Charge 10% more on the delivery apps" line={`The apps take ${c2(v.appCut)} of every delivery order, but your delivery menu charges dining-room prices.`} cta="Review the 10% markup" icon="Tag" onAct={() => cv.approve('delivery-markup')} after={<CallCompare v={v} />} />
         : <AllGood title={v.del ? 'Every way you sell is paying its way' : 'Nothing to do here yet'} line={v.del ? 'We’ll tell you if the apps’ cut, packaging or refunds start to climb.' : 'When delivery orders show up, this page shows what each one leaves you.'} />}
-      picTitle="What you keep of every dollar" picSub="This week, after food, fees, packaging and refunds, before staff pay"
+      picTitle="Cents you keep of every dollar" picSub="This week, after food, fees, packaging and refunds, before staff pay"
       picture={<>
         {/* The delivery bar carries the Lever Check card's number; the big figure shows only when it can't (costs not entered yet). */}
         {lever?.big && !v.del && <BigFig value={lever.big.value} label={lever.big.label} claim={lever.big.claim} />}
         {v.groups.length > 0 && <>
-          <span className={s.faint}>Tap one to see where its money goes <Claim k="mod" /></span>
+          <span className={s.faint}>Tap one to see where its money goes <Claim k="mod" label="Worked out" /></span>
           <KeepBars v={v} sel={selG?.k} onSel={setSel} />
           {selG && <Bridge g={selG} />}
         </>}
@@ -441,7 +505,7 @@ function CvChannels() {
       {tab === 'cents' && <details className={s.more}><summary>Sales by channel, month by month</summary><DenseChannels /></details>}
       <details className={s.more}><summary>How these numbers are worked out</summary><Notes>
         {v.del && <li>Delivery is {(C.deliveryShare * 100).toFixed(0)}% of sales. Refunds for missing or wrong items cost {cvMoney(Math.round(C.deliveryRefunds))} this week; a bag check against the packing spec catches most of them.</li>}
-        {fix && <li>The markup is a range because no delivery price here has ever moved. A 6-week test, with takeout as the comparison, narrows it. Only the low end of what it measures is ever counted as saved.</li>}
+        {fix && <li>The markup is a range because no delivery price here has ever moved. Coversight can’t run a test on a delivery price yet, so nothing from a markup is ever counted as saved: it stays Estimated.</li>}
         <li>Unmarked numbers come from the restaurant’s own data. An average order is the week’s sales ÷ orders; food is this week’s food cost rate. What’s left is before staff pay.</li>
         <li>Packaging prices: {v.priced.invoice ? `${v.priced.invoice} from your invoices, ` : ''}{v.priced.standard ? `${v.priced.standard} typical case prices until your invoice or entry replaces them` : 'all from your invoices'}. Dine-in has no packaging counted; boxes for leftovers aren’t tracked yet.</li>
         {CV_D.room.fromToast && <li>Sales, orders and refunds are from your Toast data through {CV_D.room.fromToast.end}. App and card fees are standard rates until you enter your statements.</li>}

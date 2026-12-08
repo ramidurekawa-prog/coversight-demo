@@ -187,8 +187,10 @@ export function LeverPage({ name, lever, title, call, picTitle, picSub, picture,
       <div className={`cv-page wide ${s.page}`}>
         <h2 className={s.title}>Add {miss} to switch {name.toLowerCase()} on</h2>
         <div className={s.call}>
-          <p className={s.body}>This page reads {miss.toLowerCase()}. Until it arrives there is nothing honest to show.</p>
-          <div className={s.row}><Button icon="Plus" onClick={() => cv.go(lever.next?.go || 'inputs')}>{lever.next?.label || `Add ${miss}`}</Button></div>
+          {/* The missing data is named as Lever Check names it (its case kept: "Toast", "DoorDash"). */}
+          <p className={s.body}>This page reads {miss}. Until it arrives there is nothing honest to show.</p>
+          {/* next: false — the page takes this data itself, right below (Sales channels' fee rates and packaging price). */}
+          {lever.next !== false && <div className={s.row}><Button icon="Plus" onClick={() => cv.go(lever.next?.go || 'inputs')}>{lever.next?.label || `Add ${miss}`}</Button></div>}
         </div>
         {after}
       </div>
