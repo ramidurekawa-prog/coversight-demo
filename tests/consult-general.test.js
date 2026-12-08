@@ -107,7 +107,7 @@ describe('diagnose: the whole room first, where the money is', () => {
   it('says every move in plain words, never a POS term (graded: "post-send voids")', () => {
     const texts = [...dx.findings.flatMap((f) => [f.title, f.say, f.detail]), ...general.options(oak, ctx, {}).flatMap((o) => [o.title, o.say, o.proves, o.risk.why]), ...general.facts(oak, { facts: oakFacts }).flatMap((f) => [f.text, f.say, f.todo])].filter(Boolean).join(' ');
     expect(texts).not.toMatch(/\bvoids?\b|post-send|reason code|\bPIN\b/i);
-    expect(dx.findings.find((f) => f.id === 'lever:controls').say).toBe('Giveaways: a reason and a manager OK on every cancelled cooked order, about $128 a week, from your records.');
+    expect(dx.findings.find((f) => f.id === 'lever:controls').say).toBe('Giveaways: a reason and a manager OK on every cancelled cooked order, about $128 a week, estimated.');
     expect(general.options(oak, ctx, {}).find((o) => o.id === 'area:controls').proves).toBe('Cancelled orders after the change, against the weeks before.');
   });
   it('never adds figures from different areas together', () => {
@@ -317,7 +317,7 @@ describe('a conversation about the whole restaurant, start to finish, with no AI
     expect(c.say('I did it').stage).toBe('follow');
     const waiting = c.say('Did it work?');
     expect(waiting.check.status).toBe('waiting');
-    expect(waiting.stake).toEqual({ value: cand(oak, 'voids').value, unit: 'a week', claim: 'obs' });
+    expect(waiting.stake).toEqual({ value: cand(oak, 'voids').value, unit: 'a week', claim: 'est' });
   });
 
   it('short on time and worried about staffing: the staffing move, not a menu price (graded F)', () => {
