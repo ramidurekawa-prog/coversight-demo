@@ -240,7 +240,8 @@ function answerFor({ meal, plan, L, manual, isToday, nowMin, day, fences, own, m
     // The call's words are the ones Today's tonight tile shows (callTitle), so the two pages name it alike.
     const over = callOver(L);
     const title = callTitle({ mode: L.mode, at: L.at, serversNow: L.serversNow, checkAt: L.checkAt, why: L.why, over });
-    if (L.mode === 'cut') return { tone: 'act', kicker: `${NAMES.call} · decide by ${clockLabel(L.at)}`, title, why: `${vs}. ${L.serversNow - 1} servers can handle up to ${L.so + L.range[1]} guests, the top of the likely range.`, next: `Approving puts the 7shifts step here and on Today. Nothing changes in 7shifts until someone does it${L.source === 'toast' ? ', and Toast clock-ins confirm it' : ''}.`, cut: { at: L.at, servers: L.serversNow, source: 'live' } };
+    // One short sentence: the pace is on the meal card and the vitals; this says why one fewer is safe.
+    if (L.mode === 'cut') return { tone: 'act', kicker: `${NAMES.call} · decide by ${clockLabel(L.at)}`, title, why: `${L.serversNow - 1} servers still cover the busiest likely finish (${L.so + L.range[1]} guests).`, next: `Approving puts the 7shifts step here and on Today. Nothing changes in 7shifts until someone does it${L.source === 'toast' ? ', and Toast clock-ins confirm it' : ''}.`, cut: { at: L.at, servers: L.serversNow, source: 'live' } };
     if (L.mode === 'stale') return { tone: 'warn', kicker: 'Toast is late', title, why: `No new orders since ${L.dataThrough != null ? clockLabel(L.dataThrough) : 'service started'}. Check the room yourself.` };
     if (over) return { tone: 'warn', kicker: L.engine ? 'Busier than forecast' : 'Busier than usual', title, why: `${vs}, above its likely range. Keep everyone on until the pace settles.` };
     if (L.mode === 'wait') return { tone: 'wait', kicker: 'Watching', title, why: L.why === 'history' ? `Needs ${MIN_CALIBRATED} recent ${Day}s to be sure; has ${L.nights}. Keep everyone on.` : `${vs}, but the likely range is still too wide to send anyone home.` };
@@ -668,7 +669,7 @@ function CvService() {
   const busier = L && !ended && L.so > Math.round(L.cmp * (1 + L.spread));
   const pf = cut ? {
     problem: { head: `Overstaffed after ${clockLabel(cut.at)}`, big: '1 idle server', foot: `for about ${hl} hour${hoursLeft === 1 ? '' : 's'}${impact != null ? ` · ${cvMoney(impact)} of labor` : ''}`, est: impact != null },
-    fix: { label: NAMES.call, head: `Send ${(seesNames && L?.who) || '1 server'} home at ${clockLabel(cut.at)}`, ba: [before.on, before.need], foot: `${L ? `Handles up to ${L.so + L.range[1]} guests · ` : ''}${NAMES.guard}: ${okChecks} checks pass${yourChecks ? `, ${yourChecks} for you to look at` : ''}` },
+    fix: { label: NAMES.call, head: `Send ${(seesNames && L?.who) || '1 server'} home at ${clockLabel(cut.at)}`, ba: [before.on, before.need], foot: `${NAMES.guard}: ${okChecks} of ${checks.length} checks pass` },
   } : recap?.idleHours ? {
     problem: { head: `${M.label} ran overstaffed`, big: `${recap.idleHours} idle server-hour${recap.idleHours === 1 ? '' : 's'}`, foot: `${recap.hours[0].on} on all ${M.label.toLowerCase()} for ${recap.guests} guests${recap.idleCost != null ? ` · about ${cvMoney(recap.idleCost)} of labor` : ''}`, est: recap.idleCost != null },
     fix: { label: NAMES.brief, head: `Next ${dayOf(day)}: staff to the ${clockLabel(recap.busiest * 60)} peak`, big: `${recap.peakNeed} server${recap.peakNeed === 1 ? '' : 's'}`, foot: `instead of ${recap.hours[0].on}${recap.peakByRule ? ', your own minimum' : `, at your own ${Math.round(plan.rate)} guests per server an hour`}` },
@@ -759,7 +760,8 @@ function CvService() {
       <section className={`${s.hero} ${s[`h_${answer.tone}`] || ''} ${pf ? s.heroPf : ''}`} aria-labelledby="svc-hero" data-agent-here="today" data-agent-label="Go to the decision">
         <div className={s.heroMain}>
           <span className={s.heroKicker}><Icon name={TONE_ICON[answer.tone] || 'Activity'} size={16} />{view.meal === 'day' ? `Full day · ${M.label} now · ` : ''}{answer.kicker}</span>
-          {promise && <p className={s.heroOutcome}><Icon name={role === 'floor' ? 'Users' : role === 'owner' ? 'TrendingUp' : 'Gauge'} size={18} /><span>{promise.text}</span>{promise.money && <Claim k="est" />}</p>}
+          {/* The outcome line, unless the problem and the fix beside it already say it (fewer words on the first screen). */}
+          {promise && !pf && <p className={s.heroOutcome}><Icon name={role === 'floor' ? 'Users' : role === 'owner' ? 'TrendingUp' : 'Gauge'} size={18} /><span>{promise.text}</span>{promise.money && <Claim k="est" />}</p>}
           <h2 id="svc-hero" className={s.heroTitle} role="status" aria-live="polite">{(() => {
             const m = cut ? clockLabel(cut.at) : null;
             const i = m ? answer.title.lastIndexOf(m) : -1;
