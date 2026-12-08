@@ -316,6 +316,8 @@ export const STATE_MARKS = {
     { kind: 'setter', re: /setErr\(/ },
     { kind: 'setter', re: /setError\(/ },
     { kind: 'setter', re: /setOffline\(/ },
+    // The shared failed state (components/screens/states.jsx): "Couldn't load …" with Try again.
+    { kind: 'component', re: /<Failed\b/ },
   ],
   held: [
     { kind: 'text', re: /On hold\b/ },
