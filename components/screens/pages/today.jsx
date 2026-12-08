@@ -189,7 +189,7 @@ function actLabel(q, fix) {
   return q.primary;
 }
 /** In the review panel, the primary says the decision itself. */
-const panelLabel = (q, fix, canApprove = true) => (q.staffing?.state === 'act' ? (canApprove ? 'Approve this change' : 'Ask the GM to approve') : q.approval ? 'Approve…' : actLabel(q, fix));
+const panelLabel = (q, fix, canApprove = true) => (q.staffing?.state === 'act' ? (canApprove ? 'Approve this change' : 'Ask the GM to approve') : q.approval && !q.blocked ? (canApprove ? 'Approve…' : 'Ask the GM to approve') : actLabel(q, fix));
 
 /** Before acting on a card whose data is behind: what to check, in one sentence. */
 function cautionFor(q, d, now) {
@@ -346,9 +346,11 @@ function CvToday() {
       const fx = q.staffing.blocker?.fix;
       return setFixing({ kind: fx?.kind || q.input, date: q.staffing.date, meal: q.staffing.meal });
     }
-    if (q.staffing?.state === 'act' && !q.blocked && !canApprove) {
+    // A change the owner or GM approves (staffing, a menu price): a floor manager asks the GM instead (server/tasks.ts refuses them).
+    if ((q.staffing?.state === 'act' || q.approval) && !q.blocked && !canApprove) {
+      const short = q.staffing?.short || q.title.replace(/^Approve:\s*/i, '');
       return decide('assign', q, { to: 'gm', summary: `${q.title}: asked the GM to approve` }, 'Asked the GM to approve. It waits on them, under “Waiting on something else”.',
-        rcpt(`Asked the GM to approve: ${q.staffing.short}`, ['Asked', 'Waiting on the GM', 'Approved changes go to Being handled'], { icon: 'UserCheck', undo: q.id }));
+        rcpt(`Asked the GM to approve: ${short}`, ['Asked', 'Waiting on the GM', 'Approved changes go to Being handled'], { icon: 'UserCheck', undo: q.id }));
     }
     if (q.staffing?.state === 'act' && !q.blocked) return approveShift(q);
     if (q.blocked) {

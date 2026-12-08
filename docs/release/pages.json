@@ -527,7 +527,7 @@
         "tests/today-own.test.js"
       ],
       "acceptance": {
-        "score": 90,
+        "score": 91,
         "before": 80,
         "checks": [
           {
@@ -568,11 +568,10 @@
           {
             "check": 5,
             "name": "Right people only",
-            "score": 8,
+            "score": 9,
             "by": "finish-today",
             "date": "2026-12-08",
-            "evidence": "room.write checked with can() on Today: a role without it (accountant) reads the to-do with 'See why' and a view-only note, no Approve/Assign/Not now, no Getting started link; the server already refuses its writes (server/tasks.ts). tests/today-page.test.jsx; walked as accountant.",
-            "open": "A floor manager can approve a menu price change (server allows room.write) while the card says the owner or GM approves: founder question."
+            "evidence": "room.write checked with can() on Today: a role without it (accountant) reads the to-do with 'See why' and a view-only note, no Approve/Assign/Not now, no Getting started link; the server already refuses its writes (server/tasks.ts). tests/today-page.test.jsx; walked as accountant. A menu price change is approved by the owner or a GM only (Ramidu's direction to go with the recommendation, 2026-12-08): server/tasks.ts refuses price: for a role without staffing.approve (tests/tasks.test.ts), and Today offers a floor manager 'Ask the GM to approve' instead."
           },
           {
             "check": 6,
