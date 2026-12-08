@@ -136,9 +136,9 @@ describe('the sample group', () => {
     // The sample's last week, Mon Oct 19 to Sun Oct 25 2026.
     await commitChecked(db, v, { roomId: 'oakland', kind: 'days', rows: week('2026-10-19') });
     expect(all(await room(), false)).toEqual(before);
-    // Pinned: the sample's baselines, as they were before lever figures could be typed in (e8dcd61).
-    expect(await startWindow(db, v, { roomId: 'oakland', lever: 'overtime' })).toMatchObject({ metric: 'otMinutes', baseline: 358.75 });
-    expect(await startWindow(db, v, { roomId: 'oakland', lever: 'void_comp' })).toMatchObject({ metric: 'exceptionDollars', baseline: 719.91 });
+    // Pinned: the sample's baselines, as they were before lever figures could be typed in (e8dcd61), at the sample's volume (VOLUME in seed.js).
+    expect(await startWindow(db, v, { roomId: 'oakland', lever: 'overtime' })).toMatchObject({ metric: 'otMinutes', baseline: 1076.25 });
+    expect(await startWindow(db, v, { roomId: 'oakland', lever: 'void_comp' })).toMatchObject({ metric: 'exceptionDollars', baseline: 1418.28 });
     expect(await startWindow(db, v, { roomId: 'oakland', lever: 'turns' })).toMatchObject({ metric: 'turnMinutes', baseline: 81.93 });
   });
 

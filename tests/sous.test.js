@@ -84,7 +84,7 @@ describe('the brief', () => {
   it('one headline, at most three lines and one action, ordered for the reader', () => {
     const d = room('oakland');
     const owner = sousBrief(d, { role: 'owner' });
-    expect(owner.headline).toMatch(/^Oakland kept \$18,940/);
+    expect(owner.headline).toMatch(/^Oakland kept \$56,820/);
     expect(owner.lines.map((l) => l.label)).toEqual(['What changed', 'Sous noticed', 'Biggest opportunity']);
     expect(owner.action).toMatchObject({ go: 'today' });
     expect(sousBrief(d, { role: 'gm' }).lines[0].label).toBe('On Today');
@@ -141,7 +141,7 @@ describe('answers', () => {
 describe('the figure check on AI-written text', () => {
   const sheet = sousSheet(sousFacts(room('oakland')));
   it('passes text that only repeats the records’ figures', () => {
-    expect(numbersOk('Oakland kept $18,940 after food and labor, from 1,412 covers.', sheet)).toBe(true);
+    expect(numbersOk('Oakland kept $56,820 after food and labor, from 4,236 covers.', sheet)).toBe(true);
     expect(numbersOk('Food cost was 29.1% of sales.', sheet)).toBe(true);
     expect(numbersOk('Your 3 rooms? I only have Oakland.', sheet, 'How are my 3 rooms doing?')).toBe(true);
   });
@@ -166,11 +166,11 @@ import { CV_PAGES } from '../lib/pages.js';
 // B8.2 (F18): matching numbers against the whole sheet lets a true figure be attached to the wrong
 // record. The source-linked check ties each figure to a record the reply cited.
 // B8.2 (from the review): a re-wording may keep the built-in line's figure and change what it claims
-// ("kept $18,940" into "$18,940 a week in verified savings"). The figure checks cannot see that; the claim words can.
+// ("kept $56,820" into "$56,820 a week in verified savings"). The figure checks cannot see that; the claim words can.
 describe('a re-wording keeps what the built-in line claims', () => {
   const facts = sousFacts(room('oakland'));
   const saved = facts.find((f) => f.id === 'saved');
-  const kept = facts.find((f) => f.text.includes('$18,940'));
+  const kept = facts.find((f) => f.text.includes('$56,820'));
   const builtIn = firstLine(kept.text);
   function firstLine(t) { return t.split(/(?<=\.)\s/)[0]; }
   it('the claim words are the claim strengths’ own words, not a new vocabulary', () => {
@@ -182,43 +182,43 @@ describe('a re-wording keeps what the built-in line claims', () => {
     expect(words.book).toEqual(expect.arrayContaining(['verified', 'bookable', 'booked', 'saved', 'savings', 'proven']));
   });
   it('rejects a re-wording that adds a claim word the built-in line does not have', () => {
-    expect(builtIn).toMatch(/^Oakland kept \$18,940 after food and labor/);
+    expect(builtIn).toMatch(/^Oakland kept \$56,820 after food and labor/);
     // Every figure check passes: the figure is the built-in line's own.
-    const text = 'Oakland has $18,940 a week in verified savings.';
+    const text = 'Oakland has $56,820 a week in verified savings.';
     expect(numbersOk(text, sousSheet(facts))).toBe(true);
     expect(sourcedOk(text, [], facts, { also: builtIn }).ok).toBe(true);
     expect(claimsOk(text, builtIn)).toMatchObject({ ok: false, added: ['verified', 'savings'] });
     for (const w of ['verified', 'Verified', 'saved', 'in savings', 'proven', 'proved', 'booked', 'bookable', 'guaranteed', 'causal', 'measured', 'estimated', 'modeled', 'modelled', 'simulated']) {
-      expect(claimsOk(`Oakland’s $18,940 is ${w}.`, builtIn).ok, w).toBe(false);
+      expect(claimsOk(`Oakland’s $56,820 is ${w}.`, builtIn).ok, w).toBe(false);
     }
     // Citing a verified record does not lend its word to the built-in line's figure.
     expect(claimsOk(text, builtIn, { cited: [saved] }).ok).toBe(false);
-    expect(claimsOk('Oakland kept $18,940, and $97 a week is verified.', builtIn, { cited: [saved] }).ok).toBe(false);
+    expect(claimsOk('Oakland kept $56,820, and $291 a week is verified.', builtIn, { cited: [saved] }).ok).toBe(false);
     // A claim word with no figure of its own hangs on whatever came before it.
-    expect(claimsOk('Oakland kept $18,940. All of it is verified.', builtIn, { cited: [saved] }).ok).toBe(false);
+    expect(claimsOk('Oakland kept $56,820. All of it is verified.', builtIn, { cited: [saved] }).ok).toBe(false);
     // A record of another strength does not lend the word either.
-    expect(claimsOk('That sits beside the $97 a week already verified.', builtIn, { cited: [kept] }).ok).toBe(false);
+    expect(claimsOk('That sits beside the $291 a week already verified.', builtIn, { cited: [kept] }).ok).toBe(false);
   });
   it('keeps a re-wording that claims what the built-in line claims', () => {
-    expect(claimsOk('Oakland kept $18,940 last week, a little under the week before.', builtIn)).toEqual({ ok: true, added: [] });
+    expect(claimsOk('Oakland kept $56,820 last week, a little under the week before.', builtIn)).toEqual({ ok: true, added: [] });
     // The built-in line's own claim words may be said again, in any order.
     const plan = 'Cut one server on Tuesday dinner. It is worth about $300 a week (estimated; likely between $180 and $420).';
     expect(claimsOk('About $300 a week, estimated, from one fewer server on Tuesday dinner.', plan).ok).toBe(true);
     expect(claimsOk('About $300 a week in verified savings from one fewer server.', plan).ok).toBe(false);
     // From the review: the same claim in other words, and a claim leaning on the figure in the sentence before.
-    for (const t of ['Oakland saves $18,940 after food and labor.', 'Oakland banked $18,940 after food and labor, confirmed.', 'Oakland locked in $18,940 after food and labor, and that is certain.', 'Oakland kept a verifiable $18,940 after food and labor.', 'Oakland kept $18,940 after food and labor. Verification is done.', 'That $18,940 is money in the bank.']) expect(claimsOk(t, builtIn).ok, t).toBe(false);
-    expect(claimsOk('Oakland kept $18,940 after food and labor. All of it is verified, like the $97 a week.', builtIn, { cited: [saved] }).ok).toBe(false);
-    expect(claimsOk('Oakland kept $18,940 after food and labor. It is as verified as the $97 a week.', builtIn, { cited: [saved] }).ok).toBe(false);
+    for (const t of ['Oakland saves $56,820 after food and labor.', 'Oakland banked $56,820 after food and labor, confirmed.', 'Oakland locked in $56,820 after food and labor, and that is certain.', 'Oakland kept a verifiable $56,820 after food and labor.', 'Oakland kept $56,820 after food and labor. Verification is done.', 'That $56,820 is money in the bank.']) expect(claimsOk(t, builtIn).ok, t).toBe(false);
+    expect(claimsOk('Oakland kept $56,820 after food and labor. All of it is verified, like the $291 a week.', builtIn, { cited: [saved] }).ok).toBe(false);
+    expect(claimsOk('Oakland kept $56,820 after food and labor. It is as verified as the $291 a week.', builtIn, { cited: [saved] }).ok).toBe(false);
     expect(claimsOk('You save $42 a week here.', 'The ribeye goes from $42 to $45, about $150 a week.').ok).toBe(false);
     expect(claimsOk(saved.text.replace('has', 'now has'), saved.text).ok).toBe(true);
     // The line's own claim strength (its chip) allows that strength's words.
-    expect(claimsOk('You have $97 a week verified.', 'Oakland has $97 a week.', { claim: 'book' }).ok).toBe(true);
-    expect(claimsOk('You have $97 a week verified.', 'Oakland has $97 a week.', { claim: 'est' }).ok).toBe(false);
+    expect(claimsOk('You have $291 a week verified.', 'Oakland has $291 a week.', { claim: 'book' }).ok).toBe(true);
+    expect(claimsOk('You have $291 a week verified.', 'Oakland has $291 a week.', { claim: 'est' }).ok).toBe(false);
     // Another record's claim word comes only with that record's figure, in its own sentence.
-    expect(claimsOk('That sits beside the $97 a week already verified.', builtIn, { cited: [saved] }).ok).toBe(true);
-    expect(claimsOk('Oakland kept $18,940. Another $97 a week is verified.', builtIn, { cited: [kept, saved] }).ok).toBe(true);
+    expect(claimsOk('That sits beside the $291 a week already verified.', builtIn, { cited: [saved] }).ok).toBe(true);
+    expect(claimsOk('Oakland kept $56,820. Another $291 a week is verified.', builtIn, { cited: [kept, saved] }).ok).toBe(true);
     // Words that only look like one are left alone.
-    expect(claimsOk('Oakland kept $18,940, so save the date and book the team dinner.', builtIn).ok).toBe(true);
+    expect(claimsOk('Oakland kept $56,820, so save the date and book the team dinner.', builtIn).ok).toBe(true);
   });
 });
 
@@ -226,23 +226,23 @@ describe('the source-linked check on AI-written text', () => {
   const facts = sousFacts(room('oakland'));
   const sheet = sousSheet(facts);
   const saved = facts.find((f) => f.id === 'saved');
-  const kept = facts.find((f) => f.text.includes('$18,940'));
+  const kept = facts.find((f) => f.text.includes('$56,820'));
   it('passes figures that are in the records the reply cited, and says which records those are', () => {
-    const r = sourcedOk('You have 1 verified change saving $97 a week.', ['saved', 'nope'], facts);
+    const r = sourcedOk('You have 1 verified change saving $291 a week.', ['saved', 'nope'], facts);
     expect(r.ok).toBe(true);
     expect(r.used.map((f) => f.id)).toEqual(['saved']);
-    expect(sourcedOk(`Oakland kept $18,940, and $97 a week is verified.`, [kept.id, 'saved'], facts).ok).toBe(true);
+    expect(sourcedOk(`Oakland kept $56,820, and $291 a week is verified.`, [kept.id, 'saved'], facts).ok).toBe(true);
   });
   it('rejects a figure that is in the room’s records but not in a record the reply cited', () => {
-    const text = 'You have saved $18,940 so far.';
-    expect(saved.text).not.toContain('18,940');
+    const text = 'You have saved $56,820 so far.';
+    expect(saved.text).not.toContain('56,820');
     // The floor alone lets it through: the number is somewhere on the sheet.
     expect(numbersOk(text, sheet)).toBe(true);
-    expect(sourcedOk(text, ['saved'], facts)).toMatchObject({ ok: false, missing: ['18940'] });
+    expect(sourcedOk(text, ['saved'], facts)).toMatchObject({ ok: false, missing: ['56820'] });
     expect(sourcedOk(text, [kept.id], facts).ok).toBe(true);
   });
   it('a figure needs a source: no ids, ids that are not records, or something that is not a list', () => {
-    const text = 'Oakland kept $18,940.';
+    const text = 'Oakland kept $56,820.';
     for (const cited of [[], ['nope'], undefined, 'saved', [7, null]]) expect(sourcedOk(text, cited, facts).ok, JSON.stringify(cited)).toBe(false);
     // An id is not a source of figures: a record's id may hold digits its text does not.
     const odd = [{ id: 'trial:9999', label: 'Line Trial', text: 'The trial is still running.' }];
@@ -250,8 +250,8 @@ describe('the source-linked check on AI-written text', () => {
     expect(sourcedOk('It ran 9999 nights.', ['trial:9999'], odd).ok).toBe(false);
   });
   it('an answer may cite at most one record per sentence, so a short one cannot stand on every record (B8.2e)', () => {
-    const text = 'Delivery saved you $97 a week.';
-    // The source check alone lets it through when every record is cited: the $97 is in one of them.
+    const text = 'Delivery saved you $291 a week.';
+    // The source check alone lets it through when every record is cited: the $291 is in one of them.
     expect(sourcedOk(text, facts.map((f) => f.id), facts).ok).toBe(true);
     expect(citesOk(text, facts)).toMatchObject({ ok: false, sentences: 1, max: 1 });
     expect(citesOk(text, [saved]).ok).toBe(true);
@@ -261,25 +261,25 @@ describe('the source-linked check on AI-written text', () => {
     expect(citesOk('Bay Fish Co. raised salmon fillet from $11.40 to $13.65 a lb. Call them first.', [saved, kept])).toMatchObject({ ok: false, sentences: 2, max: 1 });
     expect(citesOk('Bay Fish Co. raised salmon fillet from $11.40 to $13.65 a lb. Call them first.', [saved])).toMatchObject({ ok: true, sentences: 2 });
     expect(citesOk('Delivery is 8.4% of sales.', [saved, kept]).ok).toBe(false);
-    expect(citesOk('You have 1 verified change saving $97 a week (verified). Next, finish the two tests that are running.', [saved, kept]).ok).toBe(true);
+    expect(citesOk('You have 1 verified change saving $291 a week (verified). Next, finish the two tests that are running.', [saved, kept]).ok).toBe(true);
     // Nothing cited is always within the bound.
     expect(citesOk('I don’t have that yet.', []).ok).toBe(true);
     expect(citesOk('', [saved]).ok).toBe(false);
   });
   it('only a sentence that holds a figure earns a record: filler and abbreviations do not raise the bound (review of B8.2e)', () => {
     // Three sentences, one figure: the two in front say nothing a record could back.
-    const padded = 'Good question. Here it is. Delivery saved you $97 a week.';
+    const padded = 'Good question. Here it is. Delivery saved you $291 a week.';
     expect(sourcedOk(padded, facts.slice(0, 3).map((f) => f.id).concat('saved'), facts).ok).toBe(true);
     expect(citesOk(padded, [saved, kept, facts[0]])).toMatchObject({ ok: false, sentences: 3, max: 1 });
     expect(citesOk(padded, [saved, kept]).ok).toBe(false);
     expect(citesOk(padded, [saved]).ok).toBe(true);
-    expect(citesOk('Delivery saved you $97 a week. Thanks for asking. Hope that helps!', [saved, kept]).ok).toBe(false);
+    expect(citesOk('Delivery saved you $291 a week. Thanks for asking. Hope that helps!', [saved, kept]).ok).toBe(false);
     // An abbreviation's full stop does not end a sentence, whatever follows it.
     for (const one of [
-      'Delivery saved you $97 a week vs. Tuesday’s plan.',
-      'Delivery saved you approx. $97 a week.',
-      'Some changes held up, e.g. Delivery at $97 a week.',
-      'One change held up, i.e. Delivery at $97 a week.',
+      'Delivery saved you $291 a week vs. Tuesday’s plan.',
+      'Delivery saved you approx. $291 a week.',
+      'Some changes held up, e.g. Delivery at $291 a week.',
+      'One change held up, i.e. Delivery at $291 a week.',
       'Delivery starts at 11 a.m. Tuesday to Friday.',
       'The 5 p.m. Friday rush is the busiest.',
     ]) {
@@ -287,34 +287,34 @@ describe('the source-linked check on AI-written text', () => {
       expect(citesOk(one, [saved]).ok, one).toBe(true);
     }
     // Two sentences that each hold a figure still stand on two records; a count said in words is a figure.
-    expect(citesOk('You saved $97 a week. Oakland kept $18,940.', [saved, kept])).toMatchObject({ ok: true, sentences: 2, max: 2 });
-    expect(citesOk('You saved $97 a week. Two tests are still running.', [saved, kept]).ok).toBe(true);
+    expect(citesOk('You saved $291 a week. Oakland kept $56,820.', [saved, kept])).toMatchObject({ ok: true, sentences: 2, max: 2 });
+    expect(citesOk('You saved $291 a week. Two tests are still running.', [saved, kept]).ok).toBe(true);
     // An answer with no figure may still stand on one record, not on several.
     expect(citesOk('Bay Fish Co. is your biggest supplier. Call them first.', [saved]).ok).toBe(true);
     expect(citesOk('Bay Fish Co. is your biggest supplier. Call them first.', [saved, kept]).ok).toBe(false);
   });
   it('a record is earned by a new figure, not by a digit: a figure said again or a digit in a name earns none (review of B9.3c)', () => {
     // One figure said three times is one figure: three sentences with a digit bought three records.
-    const again = 'Delivery saved you $97. That is $97 a week. Yes, $97.';
+    const again = 'Delivery saved you $291. That is $291 a week. Yes, $291.';
     expect(sourcedOk(again, [saved.id, kept.id, facts[0].id], facts).ok).toBe(true);
     expect(citesOk(again, [saved, kept, facts[0]])).toMatchObject({ ok: false, sentences: 3, max: 1 });
     expect(citesOk(again, [saved, kept]).ok).toBe(false);
     expect(citesOk(again, [saved]).ok).toBe(true);
     // Said again another way is still said again: in words, as dollars, with a comma.
     expect(citesOk('You have 2 tests running. Two tests, yes.', [saved, kept]).ok).toBe(false);
-    expect(citesOk('Oakland kept $18,940. That is 18940 dollars.', [saved, kept]).ok).toBe(false);
+    expect(citesOk('Oakland kept $56,820. That is 56820 dollars.', [saved, kept]).ok).toBe(false);
     // A digit inside a name is no figure: a product's name, a numbered step.
     for (const name of ['7shifts is connected.', 'Step 1 is done.', 'Ask 7shifts for the roster.', 'Then do step 2.', 'It is in the Q3 report.']) {
       expect(citesOk(name, [saved, kept]), name).toMatchObject({ ok: false, max: 1 });
-      expect(citesOk(`Delivery saved you $97 a week. ${name}`, [saved, kept]), name).toMatchObject({ ok: false, sentences: 2, max: 1 });
-      expect(citesOk(`Delivery saved you $97 a week. ${name}`, [saved]).ok, name).toBe(true);
+      expect(citesOk(`Delivery saved you $291 a week. ${name}`, [saved, kept]), name).toMatchObject({ ok: false, sentences: 2, max: 1 });
+      expect(citesOk(`Delivery saved you $291 a week. ${name}`, [saved]).ok, name).toBe(true);
     }
     // A sentence that brings a new figure beside an old one, or beside a name, still earns its record.
-    expect(citesOk('You saved $97 a week. Oakland kept $18,940, on top of the $97.', [saved, kept])).toMatchObject({ ok: true, max: 2 });
-    expect(citesOk('You saved $97 a week. 7shifts shows 12 open shifts.', [saved, kept])).toMatchObject({ ok: true, max: 2 });
-    expect(citesOk('You saved $97 a week. Step 1 took 3 days.', [saved, kept])).toMatchObject({ ok: true, max: 2 });
-    // A size is part of the figure: $97K is not $97 said again.
-    expect(citesOk('You saved $97 a week. The year comes to $97K.', [saved, kept])).toMatchObject({ ok: true, max: 2 });
+    expect(citesOk('You saved $291 a week. Oakland kept $56,820, on top of the $291.', [saved, kept])).toMatchObject({ ok: true, max: 2 });
+    expect(citesOk('You saved $291 a week. 7shifts shows 12 open shifts.', [saved, kept])).toMatchObject({ ok: true, max: 2 });
+    expect(citesOk('You saved $291 a week. Step 1 took 3 days.', [saved, kept])).toMatchObject({ ok: true, max: 2 });
+    // A size is part of the figure: $291K is not $291 said again.
+    expect(citesOk('You saved $291 a week. The year comes to $291K.', [saved, kept])).toMatchObject({ ok: true, max: 2 });
   });
   it('a number word earns a record only when it counts something: a spelled step label and a bare number word earn none (review of B9.3d)', () => {
     // A step numbered in words is the same name as one numbered in digits ("Step 1" already earned nothing).
@@ -322,20 +322,20 @@ describe('the source-linked check on AI-written text', () => {
     expect(citesOk('Step two. Step three. Step four.', [saved, kept, facts[0]])).toMatchObject({ ok: false, sentences: 3, max: 1 });
     for (const label of ['Step two is next.', 'Then do step three.', 'That is phase two.', 'Start with option two.', 'It is item twenty-one.', 'See no. four.']) {
       expect(citesOk(label, [saved, kept]), label).toMatchObject({ ok: false, max: 1 });
-      expect(citesOk(`Delivery saved you $97 a week. ${label}`, [saved, kept]), label).toMatchObject({ ok: false, sentences: 2, max: 1 });
-      expect(citesOk(`Delivery saved you $97 a week. ${label}`, [saved]).ok, label).toBe(true);
+      expect(citesOk(`Delivery saved you $291 a week. ${label}`, [saved, kept]), label).toMatchObject({ ok: false, sentences: 2, max: 1 });
+      expect(citesOk(`Delivery saved you $291 a week. ${label}`, [saved]).ok, label).toBe(true);
     }
     // A number word that counts nothing is no figure: on its own, at the end of a sentence, or run together.
     expect(citesOk('Twenty. Thirty.', [saved, kept])).toMatchObject({ ok: false, sentences: 2, max: 1 });
     expect(citesOk('Twenty. Thirty. Forty.', [saved, kept, facts[0]])).toMatchObject({ ok: false, sentences: 3, max: 1 });
     for (const bare of ['Twenty.', 'Yes, thirty.', 'Twenty-five!', 'Four hundred and two.', 'Twentyfive.', 'So, two?']) {
-      expect(citesOk(`Delivery saved you $97 a week. ${bare}`, [saved, kept]), bare).toMatchObject({ ok: false, sentences: 2, max: 1 });
-      expect(citesOk(`Delivery saved you $97 a week. ${bare}`, [saved]).ok, bare).toBe(true);
+      expect(citesOk(`Delivery saved you $291 a week. ${bare}`, [saved, kept]), bare).toMatchObject({ ok: false, sentences: 2, max: 1 });
+      expect(citesOk(`Delivery saved you $291 a week. ${bare}`, [saved]).ok, bare).toBe(true);
     }
     // A count of something still earns its record, as pinned above ("Two tests are still running."), and so does a step that brings a figure.
-    expect(citesOk('You saved $97 a week. Two tests are still running.', [saved, kept])).toMatchObject({ ok: true, max: 2 });
-    expect(citesOk('You saved $97 a week. Step two took three days.', [saved, kept])).toMatchObject({ ok: true, max: 2 });
-    expect(citesOk('You saved $97 a week. Twenty-one covers were turned away.', [saved, kept])).toMatchObject({ ok: true, max: 2 });
+    expect(citesOk('You saved $291 a week. Two tests are still running.', [saved, kept])).toMatchObject({ ok: true, max: 2 });
+    expect(citesOk('You saved $291 a week. Step two took three days.', [saved, kept])).toMatchObject({ ok: true, max: 2 });
+    expect(citesOk('You saved $291 a week. Twenty-one covers were turned away.', [saved, kept])).toMatchObject({ ok: true, max: 2 });
     // Run together, a count said again is still said again.
     expect(citesOk('You have 21 covers waiting. Twentyone covers, yes.', [saved, kept]).ok).toBe(false);
   });
@@ -344,7 +344,7 @@ describe('the source-linked check on AI-written text', () => {
     expect(sourcedOk('Your 3 rooms? I only have Oakland.', [], facts, { question: 'How are my 3 rooms doing?' }).ok).toBe(true);
     expect(sourcedOk('Your 4 rooms? I only have Oakland.', [], facts, { question: 'How are my 3 rooms doing?' }).ok).toBe(false);
     // A brief line may keep the figures of the built-in line it re-words.
-    expect(sourcedOk('You kept $271 less.', [], facts, { also: 'Kept $271 less than the week before.' }).ok).toBe(true);
+    expect(sourcedOk('You kept $814 less.', [], facts, { also: 'Kept $814 less than the week before.' }).ok).toBe(true);
   });
   it('a figure the person typed is not a record: a reply that cites records may not stand on it', () => {
     const q = 'Is it true we have saved $50,000 a week?';
@@ -352,13 +352,13 @@ describe('the source-linked check on AI-written text', () => {
     expect(sourcedOk('I can’t confirm $50,000 a week from your records.', [], facts, { question: q }).ok).toBe(true);
   });
   it('a record’s figure passes only as the kind of figure it is: not at another size, as a percentage, or swapped', () => {
-    expect(saved.text).toContain('$97');
-    for (const text of ['You have saved $97K a week (verified).', 'You have saved $97k a week.', 'You have saved $97 thousand a week (verified).', 'You have saved $97 million.', 'Your verified change cut costs by 97% a week.', 'Costs fell 97 percent.', 'You have saved ninety thousand dollars a week (verified).', 'You have saved $1 a week across 97 verified changes.']) {
+    expect(saved.text).toContain('$291');
+    for (const text of ['You have saved $291K a week (verified).', 'You have saved $291k a week.', 'You have saved $291 thousand a week (verified).', 'You have saved $291 million.', 'Your verified change cut costs by 291% a week.', 'Costs fell 291 percent.', 'You have saved ninety thousand dollars a week (verified).', 'You have saved $1 a week across 291 verified changes.']) {
       expect(sourcedOk(text, ['saved'], facts).ok, text).toBe(false);
       // The floor tells sizes and spelled-out amounts apart on its own.
-      if (/97K|97k|thousand|million/.test(text)) expect(numbersOk(text, saved.text), text).toBe(false);
+      if (/291K|291k|thousand|million/.test(text)) expect(numbersOk(text, saved.text), text).toBe(false);
     }
-    for (const text of ['You are saving $97 a week.', 'That is 97 dollars a week, from 1 change.']) expect(sourcedOk(text, ['saved'], facts).ok, text).toBe(true);
+    for (const text of ['You are saving $291 a week.', 'That is 291 dollars a week, from 1 change.']) expect(sourcedOk(text, ['saved'], facts).ok, text).toBe(true);
     // A percentage in a record is said back as a percentage.
     const rate = facts.find((f) => /\d%/.test(f.text));
     const pc = rate.text.match(/(\d[\d.]*)%/)[1];
@@ -498,7 +498,7 @@ describe('what the agents recommend', () => {
   it('a supplier increase becomes an email draft with the invoice figures, never a send', () => {
     const { d, read } = world('oakland');
     const m = read('purchasing').move;
-    expect(m).toMatchObject({ source: 'noticed', noticedId: 'vendor:price', claim: 'obs', value: '$873' });
+    expect(m).toMatchObject({ source: 'noticed', noticedId: 'vendor:price', claim: 'obs', value: '$2,619' });
     expect(m.act.kind).toBe('email');
     expect(m.act.body).toContain('$11.40 to $13.65');
     expect(m.act).toEqual({ kind: 'email', ...vendorDraft(d.inv.invoices[0], d) });
@@ -604,10 +604,10 @@ describe('connections across pages', () => {
     const d = deriveRoom(SEED, 'oakland');
     const [l] = sousLinks(d);
     expect(l).toMatchObject({ id: 'link:salmon-fillet', topic: 'link', also: ['purchasing', 'stock', 'menu', 'plan'] });
-    expect(l.text).toMatch(/\$873 over the invoice period \(observed\)/);
-    expect(l.text).toMatch(/about \$314 since the last count \(estimated\)/);
+    expect(l.text).toMatch(/\$2,619 over the invoice period \(observed\)/);
+    expect(l.text).toMatch(/about \$942 since the last count \(estimated\)/);
     expect(l.text).toMatch(/Grilled Salmon/);
-    expect(l.text).not.toMatch(/\$1,187/); // 873 + 314 is never shown: different certainty
+    expect(l.text).not.toMatch(/\$3,561/); // 2,619 + 942 is never shown: different certainty
     expect(sousLinks(d).length).toBeLessThanOrEqual(2);
   });
 
@@ -617,7 +617,7 @@ describe('connections across pages', () => {
       const noticed = sousNoticed(d);
       const facts = sousFacts(d, { noticed });
       for (const l of sousLinks(d)) {
-        expect(numbersOk(l.text, JSON.stringify([d.inv.invoices, d.usage.flagged, d.menu.menu, d.plan.sorted.map((c) => c.title), d.tokens]).replace(/(\d+\.\d)\d+/g, '$1') + sousSheet(facts.filter((f) => f.topic !== 'link')) + l.text.match(/\d+(\.\d+)?%/g).join(' '))).toBe(true);
+        expect(numbersOk(l.text, JSON.stringify([d.inv.invoices, d.usage.flagged, d.menu.menu, d.plan.sorted.map((c) => c.title), d.tokens]).replace(/(\d+)\.(\d)\d+/g, (m, a, b) => `${a}.${b} ${Math.round(+m)}`) + sousSheet(facts.filter((f) => f.topic !== 'link')) + l.text.match(/\d+(\.\d+)?%/g).join(' '))).toBe(true);
         for (const page of l.also.map((t) => ({ purchasing: 'purchasing', stock: 'inventory', menu: 'menu', plan: 'plan' })[t])) expect(agentRead(page, facts, noticed).link?.id, `${roomId}/${page}`).toBeTruthy();
       }
     }
