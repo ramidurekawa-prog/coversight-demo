@@ -117,7 +117,7 @@ describe('what a brand-new restaurant is told while entering data', () => {
 
   it('the top bar does not say "Data up to date" before a first week is in', () => {
     const src = readFileSync(new URL('../components/shell.jsx', import.meta.url), 'utf8');
-    expect(src).toMatch(/staleCount === 0 && !CV_D\.room\?\.blank && !\(CV_D\.room\?\.ownBase && !CV_D\.week\?\.netKnown\) && \(/);
+    expect(src).toMatch(/stale === 0 && !CV_D\.room\?\.blank && !\(CV_D\.room\?\.ownBase && !CV_D\.week\?\.netKnown\) && \(/);
     expect(ownRoom({ days: DAYS.slice(0, 1) }).week.netKnown).toBe(false);
     expect(ownRoom({ days: DAYS }).week.netKnown).toBe(true);
   });
