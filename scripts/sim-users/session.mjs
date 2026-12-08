@@ -26,6 +26,15 @@ export function pageOf(url) {
   return parts[0];
 }
 
+/** Time until the page shows its content: not pending, a real amount of text in <main>, nothing marked busy. */
+async function readyIn(page, since) {
+  await page.waitForFunction(() => {
+    const m = document.querySelector('#cv-main, main');
+    return !document.documentElement.classList.contains('cv-pending') && m && m.innerText.length > 200 && !m.querySelector('[aria-busy="true"]');
+  }, null, { timeout: 15000, polling: 50 }).catch(() => {});
+  return Date.now() - since;
+}
+
 async function settle(page, ms = 350) {
   await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});
   await page.waitForFunction(() => !document.documentElement.classList.contains('cv-pending'), null, { timeout: 5000 }).catch(() => {});
@@ -64,7 +73,7 @@ export async function runSession({ browser, base, persona, device, task, seed, o
     success: false, gaveUp: false, outOfPatience: false, answerBelowFold: false, arrivedHidden: false,
     actions: 0, clicks: 0, scrolls: 0, deadClicks: 0, deadEnds: 0, backs: 0, searched: false, menuOpened: false,
     thumbMisses: 0, blockedClicks: 0, wrongTurns: 0,
-    path: [], steps: [], confusing: [], humanSeconds: 0, loadMs: [], errors: [], stuckShot: null,
+    path: [], steps: [], confusing: [], humanSeconds: 0, ready: [], errors: [], stuckShot: null,
   };
   const memory = { clicked: new Set(), closedDialog: false, navScrolled: false, scrolls: 0, searched: false, menuOpened: false, wentBack: false, path: r.path, onDonePage: false, desperate: false };
   const tap = dev.hasTouch ? 2 : 1.5;
@@ -83,10 +92,10 @@ export async function runSession({ browser, base, persona, device, task, seed, o
       await page.addStyleTag({ content: HIDE_TOOLS });
       if (task.from !== 'home') { await page.evaluate((p) => window.next.router.push(p), `/${task.from}`); await settle(page); }
     } else {
-      await page.goto(`${base}/${task.from === 'home' ? '' : task.from}`, { waitUntil: 'domcontentloaded' });
+      await page.goto(`${base}/${task.from === 'home' ? '' : task.from}`, { waitUntil: 'commit' });
+      r.ready.push({ page: pageOf(page.url()), ms: await readyIn(page, t0), first: true });
       await settle(page);
     }
-    r.loadMs.push(Date.now() - t0);
 
     let stateBefore = null;
     for (let step = 0; step <= persona.patience + 2; step++) {
@@ -103,7 +112,7 @@ export async function runSession({ browser, base, persona, device, task, seed, o
         const a = await page.evaluate(auditPage, dev.hasTouch);
         const shot = join('screens', `${pid}-${device}-${persona.role}.png`);
         await page.screenshot({ path: join(out, shot) });
-        audits.set(key, { page: pid, device, role: persona.role, shot, loadMs: r.loadMs[r.loadMs.length - 1], ...a });
+        audits.set(key, { page: pid, device, role: persona.role, shot, ...a });
       }
       // Reading this screen costs time: the words they take in, at their speed.
       r.humanSeconds += (Math.min(persona.readWords, state.wordsInView) / persona.wpm) * 60;
@@ -147,8 +156,14 @@ export async function runSession({ browser, base, persona, device, task, seed, o
         memory.closedDialog = false;
         if (move.kind === 'menu') memory.menuOpened = true;
         const t1 = Date.now();
+        const fromPath = new URL(page.url()).pathname;
         try {
           await page.click(`[data-sim="${c.id}"]`, { timeout: 2500 });
+          if (c.tag === 'a') await page.waitForURL((u) => u.pathname !== fromPath, { timeout: 1500 }).catch(() => {});
+          if (new URL(page.url()).pathname !== fromPath) {
+            const ms = await readyIn(page, t1);
+            if (new URL(page.url()).pathname !== fromPath) r.ready.push({ page: pageOf(page.url()), ms });
+          }
         } catch (e) {
           r.blockedClicks++; if (process.env.SIM_DEBUG) console.log(String(e.message).split("\n").filter((l) => /intercept|not visible|outside|detached|stable/.test(l)).slice(0, 3).join(" | "));
           const by = /<([a-z]+)[^>]*?(?:class="([^"]*)")?[^>]*> (?:from <[^>]+> subtree )?intercepts pointer events/.exec(String(e.message));

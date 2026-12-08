@@ -128,6 +128,18 @@ export function findingsFrom({ sessions, pages, judgments }) {
   // 5. Page checks: reading load, buttons, accessibility.
   const byPage = new Map();
   for (const a of pages) { if (!byPage.has(a.page)) byPage.set(a.page, []); byPage.get(a.page).push(a); }
+  // Things on most pages belong to the app's frame (top bar, menu, money-label legend): one app-wide finding, not one per page.
+  const often = (lists) => { const n = {}; for (const l of lists) for (const x of new Set(l)) n[x] = (n[x] || 0) + 1; return new Set(Object.keys(n).filter((k) => n[k] >= Math.max(3, lists.length * 0.5))); };
+  const label = (t) => t.replace(/ \(\d+x\d+\)$/, '');
+  const shellTargets = often([...byPage.values()].map((l) => l.filter((a) => touch(a.device)).flatMap((a) => a.smallTargets.map(label))));
+  const shellJargon = often([...byPage.values()].map((l) => l.flatMap((a) => jargonIn(a.text))));
+  if (shellTargets.size) add({ kind: 'targets', category: 'accessibility', severity: 'major', source: 'measured', title: `On every page, ${shellTargets.size} controls in the frame are too small to tap with a thumb`, detail: `Under 44 px on phones, on most pages: ${[...shellTargets].slice(0, 8).join('; ')}.`, fix: 'Give the top bar and menu controls at least a 44 px touch area on phones (padding, not bigger text).', pages: ['all pages'], affected: sessions.filter((x) => touch(x.device)).length });
+  if (shellJargon.size) add({ kind: 'jargon', category: 'wording', severity: 'minor', source: 'measured', title: `On most pages: words a restaurant person would not use: ${[...shellJargon].join(', ')}`, detail: 'They come from parts shared by every page (for example the money-label legend or menu). Low-reading personas skip labels with words they do not know.', fix: 'Swap for everyday words, or show the plain word first with the term behind a tap.', pages: ['all pages'], affected: sessions.length });
+  // How long a page takes to show its content, from the sessions.
+  const ready = {};
+  for (const r of sessions) for (const x of r.ready || []) (ready[x.page] = ready[x.page] || []).push(x.ms);
+  const slow = Object.entries(ready).map(([p, ms]) => [p, median(ms), ms.length]).filter(([, m, n]) => m > 2500 && n >= 2).sort((a, b) => b[1] - a[1]);
+  if (slow.length) add({ kind: 'slow', category: 'performance', severity: slow.some(([p]) => EVERY_DAY.has(p)) ? 'major' : 'minor', source: 'measured', title: `${slow.length} page${slow.length > 1 ? 's take' : ' takes'} over 2.5 s to show their content`, detail: `Median time to content on a local production build: ${slow.slice(0, 8).map(([p, m]) => `${p} ${(m / 1000).toFixed(1)} s`).join(', ')}. A phone on restaurant Wi-Fi is slower.`, fix: 'Draw the answer first and compute the rest after (Covercast work off the main thread).', pages: slow.map(([p]) => p), affected: slow.reduce((a, [, , n]) => a + n, 0) });
   for (const [page, list] of byPage) {
     const reach = visits.get(page) || 1;
     const ph = list.filter((a) => touch(a.device));
@@ -145,7 +157,8 @@ export function findingsFrom({ sessions, pages, judgments }) {
     const ox = list.filter((a) => a.overflowX);
     if (ox.length) add({ kind: 'overflow', category: 'layout', severity: ox.some((a) => touch(a.device)) ? 'major' : 'minor', source: 'measured', title: `${page}: the page scrolls sideways`, detail: `On ${ox.map((a) => DEVICES[a.device].label).join(', ')}.`, fix: 'Find the element wider than the screen (often a table or chart) and let it wrap or scroll inside its own box.', pages: [page], affected: reach });
     const st = worst(ph, 'smallTargetCount');
-    if (st && st.smallTargetCount >= 5) add({ kind: 'targets', category: 'accessibility', severity: EVERY_DAY.has(page) && st.smallTargetCount >= 10 ? 'major' : 'minor', source: 'measured', title: `${page}: ${st.smallTargetCount} things too small to tap with a thumb`, detail: `Under 44 px on ${DEVICES[st.device].label}: ${st.smallTargets.slice(0, 6).join('; ')}.`, fix: 'Give tappable things at least a 44 px touch area on phones (padding, not bigger text).', pages: [page], affected: reach });
+    const own = st ? st.smallTargets.filter((t) => !shellTargets.has(label(t))) : [];
+    if (own.length >= 4) add({ kind: 'targets', category: 'accessibility', severity: EVERY_DAY.has(page) && own.length >= 10 ? 'major' : 'minor', source: 'measured', title: `${page}: ${own.length}${st.smallTargets.length >= 40 ? '+' : ''} things on the page too small to tap with a thumb`, detail: `Under 44 px on ${DEVICES[st.device].label}: ${own.slice(0, 6).join('; ')}.`, fix: 'Give tappable things at least a 44 px touch area on phones (padding, not bigger text).', pages: [page], affected: reach });
     const lc = worst(list, 'lowContrastCount');
     if (lc && lc.lowContrastCount >= 3) add({ kind: 'contrast', category: 'accessibility', severity: lc.lowContrastCount >= 10 ? 'major' : 'minor', source: 'measured', title: `${page}: ${lc.lowContrastCount} pieces of text are hard to read (low contrast)`, detail: `Below WCAG AA: ${lc.lowContrast.slice(0, 5).join('; ')}.`, fix: 'Use the text-safe colour tokens from DESIGN.md for small text.', pages: [page], affected: reach });
     const un = list.reduce((m, a) => (a.unnamed.length > (m?.unnamed.length ?? -1) ? a : m), null);
@@ -159,11 +172,9 @@ export function findingsFrom({ sessions, pages, judgments }) {
     if (tiny >= 5) add({ kind: 'tiny', category: 'accessibility', severity: 'minor', source: 'measured', title: `${page}: ${tiny} pieces of text smaller than 12 px`, detail: 'Hard to read for older owners and on phones.', fix: 'Use the smallest size in app/system.css, nothing below it.', pages: [page], affected: reach });
     // Jargon anywhere on the page.
     const jw = {};
-    for (const a of list) for (const w of jargonIn(a.text)) jw[w] = (jw[w] || 0) + 1;
+    for (const a of list) for (const w of jargonIn(a.text)) if (!shellJargon.has(w)) jw[w] = (jw[w] || 0) + 1;
     const jl = Object.keys(jw);
     if (jl.length) add({ kind: 'jargon', category: 'wording', severity: jl.length >= 4 && EVERY_DAY.has(page) ? 'major' : 'minor', source: 'measured', title: `${page}: words a restaurant person would not use: ${jl.slice(0, 6).join(', ')}`, detail: 'Low-reading personas skip labels with words they do not know, even when the label was the right way to go.', fix: 'Swap for everyday words (the 8-year-old test), or put the plain word first and the term behind a tap.', pages: [page], affected: reach });
-    const slow = list.filter((a) => a.loadMs > 3500);
-    if (slow.length) add({ kind: 'slow', category: 'performance', severity: 'minor', source: 'measured', title: `${page}: slow to be ready (${Math.max(...slow.map((a) => a.loadMs))} ms)`, detail: 'Measured on a local production build to network idle; a phone on restaurant Wi-Fi is slower.', fix: 'Show the answer first and compute the rest after (see the Service ~2.6 s note in ux-pass).', pages: [page], affected: reach });
   }
 
   // 6. Errors in the browser console.

@@ -15,7 +15,7 @@ export function collectState() {
     return r;
   };
   const inView = (r) => r.bottom > 0 && r.top < vh && r.right > 0 && r.left < vw;
-  const nameOf = (el) => (el.getAttribute('aria-label') || el.innerText || el.getAttribute('title') || el.value || '').replace(/\s+/g, ' ').trim();
+  const nameOf = (el) => (el.getAttribute('aria-label') || el.innerText || el.textContent || el.getAttribute('title') || el.value || '').replace(/\s+/g, ' ').trim();
   const inNav = (el) => !!el.closest('nav, aside, [class*="sidebar"], [class*="cv-nav"]');
   const primary = (() => {
     const probe = document.createElement('span');
@@ -104,15 +104,22 @@ export function auditPage(touch) {
     if (cs.visibility === 'hidden' || cs.display === 'none' || Number(cs.opacity) === 0) return null;
     return r;
   };
-  const nameOf = (el) => (el.getAttribute('aria-label') || el.innerText || el.getAttribute('title') || el.value || '').replace(/\s+/g, ' ').trim();
-  const parse = (c) => { const m = c.match(/[\d.]+/g); return m ? m.map(Number) : [0, 0, 0, 0]; };
+  const nameOf = (el) => (el.getAttribute('aria-label') || el.innerText || el.textContent || el.getAttribute('title') || el.value || '').replace(/\s+/g, ' ').trim();
+  // rgb()/rgba() and color(srgb …) (what color-mix() computes to); anything else can't be judged here.
+  const parse = (c) => {
+    const m = (c.match(/[\d.]+/g) || []).map(Number);
+    if (/^rgba?\(/.test(c)) return m.length >= 3 ? [m[0], m[1], m[2], m[3] ?? 1] : null;
+    if (/^color\(srgb/.test(c)) return m.length >= 3 ? [m[0] * 255, m[1] * 255, m[2] * 255, c.includes('/') ? m[3] : 1] : null;
+    return null;
+  };
   const lum = ([r, g, b]) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
   const bgOf = (el) => {
     for (let e = el; e; e = e.parentElement) {
       const cs = getComputedStyle(e);
       if (cs.backgroundImage && cs.backgroundImage !== 'none') return null; // can't tell over an image or gradient
       const c = parse(cs.backgroundColor);
-      if (c.length < 4 || c[3] > 0.95) return c;
+      if (!c) return null;
+      if (c[3] > 0.95) return c;
     }
     return [255, 255, 255, 1];
   };
@@ -126,7 +133,9 @@ export function auditPage(touch) {
     if (!n) unnamed.push(`${el.tagName.toLowerCase()}${el.className && typeof el.className === 'string' ? '.' + el.className.split(' ')[0] : ''}`);
     const min = touch ? 44 : 24;
     const inline = el.tagName === 'A' && getComputedStyle(el).display === 'inline';
-    if (!inline && (r.width < min || r.height < min) && r.top < vh * 3) small.push(`${(nameOf(el) || el.tagName).slice(0, 40)} (${Math.round(r.width)}x${Math.round(r.height)})`);
+    // An off-canvas menu is not something to tap, nor is a skip link that only shows on keyboard focus.
+    const onScreen = r.right > 0 && r.left < vw && !(el.tagName === 'A' && /^skip to/i.test(nameOf(el)));
+    if (!inline && onScreen && (r.width < min || r.height < min) && r.top < vh * 3) small.push(`${(nameOf(el) || el.tagName).slice(0, 40)} (${Math.round(r.width)}x${Math.round(r.height)})`);
   }
   const imgs = [...document.querySelectorAll('img')].filter((i) => visible(i) && !i.hasAttribute('alt')).length;
   const svgsUnlabeled = [...main.querySelectorAll('svg')].filter((s) => visible(s) && s.getBoundingClientRect().width > 120 && !s.getAttribute('aria-label') && !s.getAttribute('aria-hidden') && !s.querySelector('title') && s.getAttribute('role') !== 'presentation').length;
@@ -148,7 +157,7 @@ export function auditPage(touch) {
     if (px < 12) tiny++;
     const fg = parse(cs.color);
     const bg = bgOf(el);
-    if (!bg) continue;
+    if (!bg || !fg) continue;
     const a = fg[3] ?? 1;
     const mix = [0, 1, 2].map((i) => fg[i] * a + bg[i] * (1 - a));
     const L1 = lum(mix); const L2 = lum(bg);
