@@ -6,6 +6,7 @@ import { useCv, CV_DS, Claim, Callout, PageHead, cvMoney } from '../core';
 import * as M from '../../../lib/data/model';
 import { useEngine } from '../../engine';
 import { ShadowSaved } from '../brain-ui';
+import { onOwnData } from '../../../lib/data/own';
 import { Failed, fetchJson, useList, useLoad } from '../states';
 
 /* ================================================================ First six weeks */
@@ -20,7 +21,8 @@ function StartReal() {
   const team = teamRead.data, mail = mailRead.data;
   const unknown = (r) => (r.loading ? 'checking' : r.failed && r.data === undefined ? 'unknown' : null);
   const rooms = Object.values(CV_DS.rooms);
-  const own = rooms.filter((r) => r.fromToast).length;
+  // A room has its own data from Toast or from days typed in on Data; a blank room has neither yet.
+  const own = rooms.filter((r) => r.fromToast || (onOwnData(r) && !r.blank)).length;
   const estimated = rooms.reduce((t, r) => t + r.menu.filter((m) => m.costEstimated).length, 0);
   const ws = eng.windows || [];
   const acts = eng.actions || {};
@@ -28,7 +30,7 @@ function StartReal() {
   const approved = acts['']?.billing?.status === 'approved';
   const steps = [
     { k: 'Created the group', s: 'done', go: 'team' },
-    { k: `Loaded Toast data for every room (${own} of ${rooms.length})`, s: own === rooms.length ? 'done' : own ? 'now' : 'next', go: 'inputs' },
+    { k: `Added sales for every room, from Toast or typed in (${own} of ${rooms.length})`, s: own === rooms.length ? 'done' : own ? 'now' : 'next', go: 'inputs' },
     { k: estimated ? `Entered plate costs (${estimated} dishes still estimated)` : 'Entered plate costs for every dish', s: own && !estimated ? 'done' : own ? 'now' : 'next', go: 'inputs' },
     { k: 'Invited your GMs and accountant', s: unknown(teamRead) ?? (team?.people?.length > 1 ? 'done' : 'now'), go: 'team' },
     { k: 'Set your fences and alerts', s: fences ? 'done' : 'next', go: 'fences' },

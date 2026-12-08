@@ -276,6 +276,7 @@ type Handed = { roomId: string; approvalId: string; title: string; steps: unknow
 
 /** Only these roles approve a change to who works when (lib/auth/roles.js `staffing.approve`). */
 export const STAFFING_APPROVAL_REFUSAL = 'A floor manager can review this and record what happened. The GM or the owner approves a schedule change.';
+export const PRICE_APPROVAL_REFUSAL = 'A floor manager can review this and ask the GM. The GM or the owner approves a menu price change.';
 
 /**
  * Task rows as one role is given them. Every path that hands a task to a person comes here: the list,
@@ -398,6 +399,8 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
   if (people && !people.offered(roomId, approvalId)) throw gone();
   // A staffing change is approved by a GM or above: asked before the task already there is read back, so a floor manager is not handed it.
   if (/^shift:/.test(approvalId) && !can(v.role, 'staffing.approve')) throw new AuthError(403, STAFFING_APPROVAL_REFUSAL);
+  // So is a menu price change (Ramidu's call, 2026-12-08: owner or GM only, as the card says): the same managers who approve staffing.
+  if (/^price:/.test(approvalId) && !can(v.role, 'staffing.approve')) throw new AuthError(403, PRICE_APPROVAL_REFUSAL);
   // Whatever comes back, new or already there, is the row as this role is given it (tasksFor).
   const hand = async (row: typeof tasks.$inferSelect) => (await tasksFor(db, v.orgId, v.role, [row], people))[0] ?? null;
   // menu:<id> is handed another screen's task only for a finding the Menu page files: asked for any other finding it is
