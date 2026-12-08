@@ -2584,10 +2584,10 @@
           "own": true
         },
         "error": {
-          "file": "components/screens/states.jsx",
-          "mark": "setError(",
-          "kind": "setter",
-          "own": false
+          "file": "components/screens/pages/throughput.jsx",
+          "mark": "<Failed",
+          "kind": "component",
+          "own": true
         },
         "held": {
           "file": "components/screens/pages/throughput.jsx",
