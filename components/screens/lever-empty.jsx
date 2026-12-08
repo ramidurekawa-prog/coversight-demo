@@ -20,7 +20,7 @@ export const LEVER_GATES = {
   menu: { levers: ['menu'], kind: 'recipes', shows: 'what each dish leaves you after its food cost, and which prices are worth changing' },
   purchasing: { levers: ['purchasing'], kind: 'invoices', shows: 'whether a rise in food cost came from vendor prices or from what you bought' },
   inventory: { levers: ['inventory', 'bar'], kind: 'counts', shows: 'what was used beyond what you sold, in the kitchen and at the bar' },
-  controls: { levers: ['controls'], kind: 'exceptions', shows: 'comps, voids and discounts by person, against what is normal for their sales' },
+  controls: { levers: ['controls'], kind: 'exceptions', shows: 'free food, discounts and cancelled orders by person, against what is normal for their sales' },
   /* Once any sales by channel are in, Sales channels draws its own list of what is left (fees and a packaging price taken on the page). */
   channels: { levers: ['channels'], kind: 'channels', shows: 'what each sales channel leaves you after commissions and packaging', ownSetup: (d) => channelsNeeds(d).some((x) => x.done) },
 };
