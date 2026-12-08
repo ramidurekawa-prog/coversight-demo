@@ -85,9 +85,9 @@ describe('diagnose: the whole room first, where the money is', () => {
   const dx = general.diagnose(oak, ctx);
   it('opens with the state of the business, then the most money it can win back, with its own figure and claim', () => {
     expect(dx.lead.id).toBe('money');
-    expect(dx.lead.say).toBe('Last week you kept $271 less, mostly because sales fell. The most money I can win back is in supplier prices, about $172 a week, from your records.');
+    expect(dx.lead.say).toBe('Last week you kept $814 less, mostly because sales fell. The most money I can win back is in supplier prices, about $515 a week, from your records.');
     expect(dx.lead.detail).toMatch(/^Food and labor took 54\.5% of sales last week/);
-    expect(dx.lead.detail).toMatch(/Next is menu prices, about \$150 a week, modeled\./);
+    expect(dx.lead.detail).toMatch(/Next is menu prices, about \$446 a week, modeled\./);
     expect(dx.lead.stake).toEqual({ value: cand(oak, 'vendor').value, unit: 'a week', claim: 'obs' });
     expect(dx.clear).toBe(false);
     // Prime cost comes right after, before any other lever; the week is not said twice.
@@ -99,16 +99,16 @@ describe('diagnose: the whole room first, where the money is', () => {
     const own = purchasing.diagnose(oak, { facts: oakFacts }).lead.stake.value;
     expect(own).toBeCloseTo(oak.inv.priceLeg / 4, 6);
     expect(Math.round(own)).not.toBe(Math.round(cand(oak, 'vendor').value));
-    expect(dx.lead.detail).toContain(`Altogether, supplier prices added about $${Math.round(own)} a week. About $172 of that is what I think you can win back.`);
+    expect(dx.lead.detail).toContain(`Altogether, supplier prices added about $${Math.round(own).toLocaleString('en-US')} a week. About $515 of that is what I think you can win back.`);
     const opt = general.options(oak, ctx, {}).find((o) => o.id === 'area:purchasing');
-    expect(opt.say).toContain(`about $${Math.round(own)} a week. About $172 of that is what I think you can win back.`);
-    expect(ctx.facts.find((f) => f.id === 'restaurant:gaps').text).toMatch(/supplier prices: supplier prices added about \$\d+ a week in all \(from your records\), and the move I think you can win back is about \$172 a week/);
+    expect(opt.say).toContain(`about $${Math.round(own).toLocaleString('en-US')} a week. About $515 of that is what I think you can win back.`);
+    expect(ctx.facts.find((f) => f.id === 'restaurant:gaps').text).toMatch(/supplier prices: supplier prices added about \$[\d,]+ a week in all \(from your records\), and the move I think you can win back is about \$515 a week/);
   });
   it('says every move in plain words, never a POS term (graded: "post-send voids")', () => {
     const texts = [...dx.findings.flatMap((f) => [f.title, f.say, f.detail]), ...general.options(oak, ctx, {}).flatMap((o) => [o.title, o.say, o.proves, o.risk.why]), ...general.facts(oak, { facts: oakFacts }).flatMap((f) => [f.text, f.say, f.todo])].filter(Boolean).join(' ');
     expect(texts).not.toMatch(/\bvoids?\b|post-send|reason code|\bPIN\b/i);
-    expect(dx.findings.find((f) => f.id === 'lever:controls').say).toBe('Giveaways: a reason and a manager OK on every cancelled cooked order, about $128 a week, from your records.');
-    expect(general.options(oak, ctx, {}).find((o) => o.id === 'area:controls').proves).toBe('Cancelled orders after the change, against the weeks before.');
+    // At the sample's volume the register move is sixth by money, so it is read from the whole-room list rather than the top findings.
+    expect(ctx.facts.map((f) => f.text).join(' ')).toContain('giveaways: a reason and a manager OK on every cancelled cooked order, about $117 a week (from your records)');
   });
   it('never adds figures from different areas together', () => {
     const stakes = dx.findings.filter((f) => f.stake).map((f) => f.stake.value);
@@ -152,9 +152,9 @@ describe('questions only the person can answer', () => {
     const oneKind = { ...oak, candidates: oak.candidates.filter((c) => c.lever === 'Purchasing') };
     expect(general.questions(oneKind, {}, {}).map((q) => q.id)).toEqual(['goal', 'worry']);
     expect(general.questions(oak, {}, {}).find((q) => q.id === 'worry').answers[0].id).toBe('sales');
-    // Walnut Creek's quickest move is also its biggest: no time question.
+    // At the sample's volume Walnut Creek's quickest move is no longer its biggest, so time can change its pick and is asked.
     const wc = deriveRoom(SEED, 'walnut');
-    expect(general.questions(wc, ctxOf(wc), {}).map((q) => q.id)).toEqual(['goal', 'worry']);
+    expect(general.questions(wc, ctxOf(wc), {}).map((q) => q.id)).toEqual(['goal', 'worry', 'hours']);
     // Nothing priced yet: no question at all, straight to what to add.
     expect(general.questions(blank, {}, {})).toEqual([]);
     expect(general.questions(salesOnly, {}, {})).toEqual([]);
@@ -202,8 +202,8 @@ describe('options with honest tradeoffs, and a pick that follows the answers', (
     expect(pick({ goal: 'growth' })).toBe('area:menu');
     expect(general.recommend(general.options(oak, {}, { goal: 'growth' }), { goal: 'growth' }).why).toMatch(/more from each guest.*does not bring new guests in/);
     // Short of time: the quickest, safest change, never a menu price.
-    expect(pick({ goal: 'time' })).toBe('area:controls');
-    expect(pick({ goal: 'cash', hours: 'one' })).toBe('area:controls');
+    expect(pick({ goal: 'time' })).toBe('area:inventory');
+    expect(pick({ goal: 'cash', hours: 'one' })).toBe('area:inventory');
     // Staffing is not in the top three by money, but the worry brings it in and leads with it.
     expect(general.options(oak, {}, { worry: 'staff' }).map((o) => o.id)).toContain('area:labor');
     expect(pick({ goal: 'cash', worry: 'staff' })).toBe('area:labor');
@@ -254,7 +254,7 @@ describe('a conversation about the whole restaurant, start to finish, with no AI
     expect(t1.stage).toBe('ask');
     expect(t1.stake.claim).toBe('obs');
     expect(t1.ask.id).toBe('goal');
-    expect(t1.say).toMatch(/^Last week you kept \$271 less, mostly because sales fell\./);
+    expect(t1.say).toMatch(/^Last week you kept \$814 less, mostly because sales fell\./);
     // What else: the scorecard before any other lever (graded G).
     expect(c.say('What else?').say).toMatch(/^Food and labor took 54\.5% of sales last week/);
     const t2 = c.say({ answer: 'cash' });
@@ -274,15 +274,16 @@ describe('a conversation about the whole restaurant, start to finish, with no AI
     expect(c.thread.asked).toEqual(['goal', 'worry', 'hours']);
     // Before the handoff, both figures are named for what they measure (graded A).
     const own = Math.round(purchasing.diagnose(oak, { facts: oakFacts }).lead.stake.value);
+    const ownSaid = own.toLocaleString('en-US');
     // The whole is the Supplier prices page's own figure, by the week; the part is the model's move.
     expect(own).toBe(Math.round(oak.inv.priceLeg / 4));
-    expect(t4.detail).toContain(`Altogether, supplier prices added about $${own} a week. About $172 of that is what I think you can win back.`);
+    expect(t4.detail).toContain(`Altogether, supplier prices added about $${ownSaid} a week. About $515 of that is what I think you can win back.`);
     // Picking it hands over to the purchasing consultant, keeping what was said.
     const t5 = c.say('your pick');
     expect(t5.handoff).toEqual({ from: 'restaurant', area: 'purchasing', name: 'supplier prices', option: 'area:purchasing' });
     expect(t5.area).toBe('purchasing');
     // Straight to the choices, the spoken line is the sentence with the stake's figure; the rest of the lead opens the detail.
-    expect(t5.say).toMatch(new RegExp(`^Altogether, supplier prices added about \\$${own} a week\\. I would `));
+    expect(t5.say).toMatch(new RegExp(`^Altogether, supplier prices added about \\$${ownSaid} a week\\. I would `));
     // The figure the purchasing consultant opens with is the one the triage already named.
     expect(Math.round(t5.stake.value)).toBe(own);
     expect(t5.stake.claim).toBe('obs');
@@ -309,15 +310,15 @@ describe('a conversation about the whole restaurant, start to finish, with no AI
     expect(t.ask.id).toBe('worry');
     const opts = c.say({ answer: 'costs' });
     expect(c.thread.asked).toEqual(['goal', 'worry']);
-    expect(opts.recommend.id).toBe('area:controls');
+    expect(opts.recommend.id).toBe('area:inventory');
     expect(opts.options.some((o) => o.act?.kind === 'approve')).toBe(false);
     const p = c.say('your pick');
     expect(p.stage).toBe('plan');
-    expect(p.act).toEqual({ kind: 'go', page: 'finding', goId: 'voids' });
+    expect(p.act).toEqual({ kind: 'go', page: 'finding', goId: 'spotcount' });
     expect(c.say('I did it').stage).toBe('follow');
     const waiting = c.say('Did it work?');
     expect(waiting.check.status).toBe('waiting');
-    expect(waiting.stake).toEqual({ value: cand(oak, 'voids').value, unit: 'a week', claim: 'obs' });
+    expect(waiting.stake).toEqual({ value: cand(oak, 'spotcount').value, unit: 'a week', claim: 'est' });
   });
 
   it('short on time and worried about staffing: the staffing move, not a menu price (graded F)', () => {
@@ -423,7 +424,7 @@ describe('a stale feed holding a move back', () => {
 
 it('every figure in its records comes from the model (one source)', () => {
   const lv = general.facts(oak, { facts: oakFacts }).find((f) => f.id === 'restaurant:levers');
-  expect(lv.text).toContain('about $172 a week (from your records)');
-  expect(lv.text).toContain('about $150 a week (modeled)');
+  expect(lv.text).toContain('about $515 a week (from your records)');
+  expect(lv.text).toContain('about $446 a week (modeled)');
   expect(lv.text).toMatch(/never added up/);
 });
