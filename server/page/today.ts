@@ -16,7 +16,7 @@ import { z } from 'zod';
 
 import { deriveRoom } from '../../lib/data/model.js';
 import { dataEnd } from '../../lib/data/readers.js';
-import { localNow } from '../../lib/data/page/service.js';
+import { roomNow } from '../../lib/data/room-clock.js';
 import { queueMarks, queueSeen, queueUnmarked } from '../../lib/data/people.js';
 import { isStaffingCardId, staffingCards } from '../../lib/data/page/staffing.js';
 import { applyOp, ASSIGNEES, assigneeLabel, cardState, DECLINE, DEFAULT_TZ, localDay, OPS, queueChanges, queueHistory, queueSummary, queueView, PERSON, todayCards } from '../../lib/data/page/today.js';
@@ -73,7 +73,9 @@ async function context(db: Db, v: V, room: string, now: Date) {
   const r = d.room as { fromToast?: boolean; serviceOwn?: unknown; shifts?: unknown[] };
   const wantsCast = !r.serviceOwn && (r.fromToast || (r.shifts ?? []).length > 0);
   const cc = wantsCast ? await covercastFor(db, v, room, today, now, fetch) : null;
-  const staffing = staffingCards(d.room, { today, nowMin: localNow(now, tz).minutes, fences, cc, tasks: roomTasks, entries: loaded.ds.inputs?.[room] ?? {} });
+  // The staffing call reads the room's clock, or the sample's moment, as the browser and the approval check do.
+  const at = roomNow(d.room, now, tz);
+  const staffing = staffingCards(d.room, { today: at.date, nowMin: at.minutes, fences, cc, tasks: roomTasks, entries: loaded.ds.inputs?.[room] ?? {} });
   const built = { today, testing: running.map((w) => w.lever), dismissed: dismissed ?? {}, tasks: roomTasks };
   const cards: Card[] = todayCards(d, { ...built, staffing });
   const full = can(v.role, 'staff.names');

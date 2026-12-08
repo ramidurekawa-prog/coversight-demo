@@ -312,7 +312,8 @@ function PageAgentLine({ page, role: shellRole = 'owner', onOpen }) {
 
   // Today's own page already leads with its first card, so its agent stays a line there instead of saying it twice.
   // Full size only when there is something to do and it is news. With nothing to do, the agent is a quiet line.
-  if (!move || !fresh || (move.source === 'today' && page === 'today')) {
+  // Data leads with its own first step (enter today's sales and labor), so its agent is always the one line there.
+  if (!move || !fresh || (move.source === 'today' && page === 'today') || page === 'inputs') {
     return (
       <div className="cv-agent-wrap">
         <button type="button" className={`cv-agent slim${warn ? ' warn' : ''}`} onClick={why} aria-label={`${voiceOf(read.agent)}: ${title}`}>

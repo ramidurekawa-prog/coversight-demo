@@ -137,9 +137,9 @@
 @media (max-width: 720px) { .cv-crumbs h1 { font-size: 17px; } }
 .cv-pagetabs a.back { gap: 6px; }
 
-/* Phones: every control in the top bar and the menu has a 44px touch area (simulated user test #9, 2026-12-08).
-   Padding and height only: the text and icons stay their size. */
-@media (max-width: 640px) {
+/* Phones and other touch screens: every control in the top bar and the menu has a 44px touch area (simulated user
+   test #9, 2026-12-08). Padding and height only: the text and icons stay their size. */
+@media (max-width: 640px), (pointer: coarse) {
   .cv-top .iconbtn { min-width: 44px; min-height: 44px; }
   .cv-top .cv-sous-btn, .cv-top .cv-health, .cv-top .locpick, .cv-top .cv-theme button { min-height: 44px; }
   .cv-top .cv-theme button, .cv-top .cv-health { min-width: 44px; }

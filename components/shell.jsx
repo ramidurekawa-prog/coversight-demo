@@ -11,8 +11,9 @@ import { ApprovalModal, Claim, cvApproval, CV_CLAIM, CV_D, CV_LOCS, CvCtx, Deriv
 import { engine, useEngine } from './engine';
 import { AccountMenu } from './account-menu';
 import { useClock } from './clock';
-import { onOwnData, provenance } from '../lib/data/own';
+import { provenance } from '../lib/data/own';
 import { agedFeeds, feedHealth } from '../lib/data/model';
+import { onRealClock } from '../lib/data/room-clock';
 import { CV_PAGE_DEPS } from './screens/extra';
 import { PageAgent, SousButton, SousPanel } from './sous';
 import { formatProfile, hiddenPagesFor, pagesFor } from '../lib/ai/formats';
@@ -288,7 +289,8 @@ function OwnNote() {
 
 function TopClock() {
   /* A room on its own data runs on the real clock, in its own time zone; only the sample has its own moment. */
-  const clock = useClock({ own: onOwnData(CV_D.room), tz: CV_D.room?.tz });
+  // The same clock the staffing call runs on (lib/data/room-clock.js): the sample's moment until real dates are typed in.
+  const clock = useClock({ own: onRealClock(CV_D.room), tz: CV_D.room?.tz });
   return (
     <span className="sub cv-clock">
       <span>{clock.label}</span><span className="cv-clock-dot" aria-hidden="true">·</span><time className="cv-clock-time" aria-live="off">{clock.time}</time><SampleTag />
