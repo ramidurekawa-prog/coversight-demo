@@ -83,7 +83,7 @@ function whoDecides(q) {
  *   people?: { id: string, name: string, roleLabel: string }[], held?: any, meId?: string|null,
  *   act: { primary: (chosen?: any) => void, snooze: () => void, decline: (r: string) => void, assign: (to: string, name?: string) => void, ack: () => void, done: () => void, open?: () => void } }} p
  */
-export function ReviewPanel({ q, cards, history, fix, busy, label, onClose, act, caution, people = [], held = null, meId = null, onService, onFixData }) {
+export function ReviewPanel({ q, cards, history, fix, busy, label, onClose, act, caution, people = [], held = null, meId = null, onService, onFixData, readOnly = false }) {
   const cv = useCv();
   // A staffing change's time stays editable before approval: the pick is re-worked here and re-checked by the server.
   const [choose, setChoose] = React.useState(null);
@@ -197,7 +197,9 @@ export function ReviewPanel({ q, cards, history, fix, busy, label, onClose, act,
             <button type="button" className={s.textBtn} onClick={() => setAsking(null)}>Cancel</button>
           </div>
         )}
-        {!asking && (
+        {/* A role that may not act on the room (the accountant) reads the card; the server refuses its decisions anyway. */}
+        {readOnly && <p className={s.blockText}>View only. The people who run the restaurant decide this.</p>}
+        {!asking && !readOnly && (
           <>
             <Button size="lg" className={s.panelPrimary} disabled={busy} onClick={() => act.primary(choose && st?.approvalId ? st : null)}>{label}</Button>
             <div className={s.panelMore}>

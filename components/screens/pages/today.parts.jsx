@@ -505,7 +505,7 @@ export function ActionCard({ q, cards, frame, trust, label, busy, due, onPrimary
       <div className={s.actionSide}>
         <Worth q={q} cards={cards} big />
         <Button size="lg" className={s.actionBtn} iconRight="ArrowRight" disabled={busy} aria-busy={busy || undefined} onClick={onPrimary}>{label}</Button>
-        <button type="button" className={s.seeWhy} onClick={onDetails} aria-haspopup="dialog">See why<Icon name="ChevronRight" size={14} /></button>
+        {onDetails && <button type="button" className={s.seeWhy} onClick={onDetails} aria-haspopup="dialog">See why<Icon name="ChevronRight" size={14} /></button>}
       </div>
     </section>
   );

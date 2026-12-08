@@ -16,7 +16,7 @@ import { reportTodayView } from './today.badge';
 import { useClock } from '../../clock';
 import { onOwnData } from '../../../lib/data/own';
 import { useCovercastState } from '../covercast';
-import { Failed, Waiting, useCan, useList } from '../states';
+import { Failed, Waiting, useList, useRole } from '../states';
 import { RefreshNote, approveStaffing, useCanApprove, useCoveredCalls, useStaffingCards, useSticky } from '../staffing';
 import { Yesterday } from './today.last';
 import { applyScenario, useLayout } from './today.layout';
@@ -31,7 +31,7 @@ import { handledBoard, TRACK } from '../../../lib/ai/handled';
 import { useTodayFont, useTodayTheme } from './today.themes';
 import s from './today.module.css';
 import { groupFetch } from '../../../lib/client/backend.js';
-import { pageVoice } from '../../../lib/auth/roles.js';
+import { can, pageVoice } from '../../../lib/auth/roles.js';
 
 /* ================================================================ Today
  * The room's daily command center: how it's doing (briefing and quick
@@ -286,7 +286,8 @@ function CvToday() {
   const { view, history, run, busy, remote, offline, syncedAt, refresh, pending, unread, people } = useQueue({ cards, today, own, tz });
   const taskList = useList('tasks');
   const canApprove = useCanApprove();
-  const canEnter = useCan('room.write');
+  const viewRole = useRole();
+  const canEnter = viewRole != null && can(viewRole, 'room.write');
   const covered = useCoveredCalls();
   const meId = eng.viewer?.userId ? `user:${eng.viewer.userId}` : null;
   // A link from a "For you" alert opens that card.
@@ -449,22 +450,22 @@ function CvToday() {
       <Status brief={brief} explain={lead ? null : explain} period={period} now={now} sum={sum} todo={todoCount} onFeeds={() => setFeedsOpen(true)} onCustomize={() => setCustomizing(true)}
         trial={tools ? <><ThemePicker theme={theme} onPick={pickTheme} onCompare={() => setComparing(true)} /><FontPicker font={font} onPick={pickFont} /></> : null} />
       {/* A new group's setup checklist opens from here until its first test is verified. */}
-      {eng.mode === 'server' && eng.org && !eng.org.sample && !(eng.windows || []).some((w) => w.status === 'verified') && (
+      {eng.mode === 'server' && eng.org && !eng.org.sample && canEnter && !(eng.windows || []).some((w) => w.status === 'verified') && (
         <button type="button" className={s.textLink} onClick={() => cv.go('start')}><Icon name="ListChecks" size={15} />Getting started: see what is left to set up<Icon name="ArrowRight" size={14} /></button>
       )}
 
       {receipt && <Receipt key={receipt.at} r={receipt} onClose={() => setReceipt(null)} onUndo={receipt.undo ? () => undo(receipt.undo) : undefined} />}
 
       {/* Today reads as three numbered parts: 1 what you do, 2 how it's going, 3 what Coversight is handling. */}
-      <Part n={1} title="Your to-do" count={todoCount || null} sub={todoCount ? 'Start at the top. Each one is a tap or two.' : pending || unread || CV_D.room?.blank ? undefined : 'Nothing needs you right now.'}>
+      <Part n={1} title="Your to-do" count={todoCount || null} sub={todoCount ? (canEnter ? 'Start at the top. Each one is a tap or two.' : 'The team decides these. Tap one to see why.') : pending || unread || CV_D.room?.blank ? undefined : 'Nothing needs you right now.'}>
         {pending || (taskList.loading && !lead) ? (
           <Waiting what="your to-do" lines={2} />
         ) : unread && !lead ? (
           <Failed what="your to-do" error="The list didn’t arrive, so this is not a clear day" onRetry={refresh} />
         ) : lead ? (
           <ActionCard n={1} q={lead} cards={cards} frame={leadFrame} trust={leadTrust} busy={busy === lead.id}
-            label={leadTrust?.delayed && lead.approval ? 'Check who’s on, then decide' : actLabel(lead, null)}
-            due={dueFor(lead, leadTrust)} onPrimary={primaryOf(lead)} onDetails={() => setReview(lead.id)} />
+            label={!canEnter ? 'See why' : leadTrust?.delayed && lead.approval ? 'Check who’s on, then decide' : actLabel(lead, null)}
+            due={dueFor(lead, leadTrust)} onPrimary={canEnter ? primaryOf(lead) : () => setReview(lead.id)} onDetails={canEnter ? () => setReview(lead.id) : null} />
         ) : (
           <div className={s.allClear} role="status">
             {/* A room with nothing entered is not "caught up": there is nothing to be caught up with yet. */}
@@ -513,7 +514,7 @@ function CvToday() {
         <ReviewPanel q={reviewing} cards={cards} history={history} fix={reviewing.blockedBy ? byId(reviewing.blockedBy) : null} busy={busy === reviewing.id}
           label={panelLabel(reviewing, reviewing.blockedBy ? byId(reviewing.blockedBy) : null, canApprove)} onClose={close} act={panelActs(reviewing)}
           people={people} held={view.assigned?.[reviewing.id] || null} meId={meId}
-          caution={cautionFor(reviewing, d, now)}
+          caution={cautionFor(reviewing, d, now)} readOnly={!canEnter}
           onService={reviewing.staffing ? () => { close(); cv.go('service', { date: reviewing.staffing.date, meal: reviewing.staffing.meal, back: 'today' }); } : undefined}
           onFixData={reviewing.staffing ? (f) => setFixing({ kind: f.kind, date: f.date, meal: f.meal }) : undefined} />
       )}
