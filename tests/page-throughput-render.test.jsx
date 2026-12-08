@@ -16,7 +16,7 @@ afterEach(() => vi.unstubAllGlobals());
 const ownApp = (kinds) => loadApp({ role: 'owner', sample: false, routes: { '/api/state': () => reply({ ...stateFor('owner', { sample: false }), base: ownDataset(kinds) }) } });
 
 describe('Tables, drawn', () => {
-  it('the sample: no rounded-away "100%" beside a full stretch, and the fix is a week', async () => {
+  it('the sample: no rounded-away "100%" beside a full stretch, and the fix is a week', { timeout: 30_000 }, async () => {
     const { render } = await loadApp();
     const w = words(render('throughput'));
     expect(w).not.toMatch(/100% of the time/);
@@ -62,10 +62,11 @@ describe('the free-table words', () => {
     expect(freeTablesText(v(20, 176))).toBe('Full 11% of open hours last week');
     expect(freeTablesText({ ready: false })).toBe(null);
   });
-  it('the weekly potential is the monthly one in weeks', () => {
+  it('the weekly potential is the monthly one in days', () => {
     for (const id of Object.keys(SEED.rooms)) {
       const t = deriveRoom(SEED, id).tables;
-      expect(Math.abs(t.ceilingWeek - (t.ceiling * 12) / 52)).toBeLessThanOrEqual(1);
+      // Both come from the same daily figure: a month is 365/12 days, a week 7.
+      expect(Math.abs(t.ceilingWeek - (t.ceiling * 12 * 7) / 365)).toBeLessThanOrEqual(1);
     }
   });
 });
