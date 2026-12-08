@@ -172,5 +172,11 @@ button.cv-money { min-height: 24px; }
   .cv-top::after { content: ''; order: 1; flex-basis: 100%; height: 0; }
 }
 
-/* Touch screens: every control on a page marked data-touch is at least 44 px tall (Accountant, Billing; simulated-user test 2026-12-08). */
-@media (pointer: coarse) { [data-touch] .btn, [data-touch] .iconbtn, [data-touch] select.input { min-height: 44px; } [data-touch] .iconbtn { min-width: 44px; } }
+/* Touch screens (phones and tablets): every button and tab is at least a thumb, 44px, the one touch size in the app
+   (simulated user tests, 2026-12-08). Height only; type and padding stay on the scale. Pages need no rule of their own. */
+@media (pointer: coarse) {
+  /* :root lifts it above a page's own one-class button rules (a page module's 40px CTA). */
+  :root :is(.btn, .tab, .cv-agent-why), :root .cv-agent-acts .btn { min-height: 44px; }
+}
+/* Accountant and Billing also lift icon buttons and selects (data-touch). */
+@media (pointer: coarse) { [data-touch] .iconbtn, [data-touch] select.input { min-height: 44px; } [data-touch] .iconbtn { min-width: 44px; } }
