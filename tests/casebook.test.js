@@ -27,7 +27,7 @@ describe('the casebook: every call, as an outcome record', () => {
       expect(c.lesson, c.id).not.toMatch(/undefined|NaN|null/);
     }
     // A test that never gave a clear read has no measured figure to learn from.
-    expect(cases.find((c) => c.id === 'oak-brunch')).toMatchObject({ outcome: 'inconclusive', point: 35 });
+    expect(cases.find((c) => c.id === 'oak-brunch')).toMatchObject({ outcome: 'inconclusive', point: 105 });
     expect(cases.find((c) => c.id === 'bk-friday')).toMatchObject({ outcome: 'reversed', ended: '2026-08-24' });
     expect(cases.find((c) => c.id === 'thu-prep')).toMatchObject({ heldWeeks: 18, since: '2026-06-22' });
   });
@@ -56,7 +56,7 @@ describe('the record: counts first, rates only with enough results', () => {
   it('counts the group’s calls by how they ended', () => {
     const r = book().record;
     expect(r).toMatchObject({ calls: 16, held: 3, reversed: 2, noRead: 2, open: 6, blocked: 2, results: 10, reads: 8 });
-    expect(r.week).toBe(479); // Thursday prep (97) and Walnut Creek's Tuesday close (382); the paused comp policy accrues nothing
+    expect(r.week).toBe(1437); // Thursday prep (291) and Walnut Creek's Tuesday close (1,146); the paused comp policy accrues nothing
   });
 
   it('shows no rate below the minimum, only the counts behind it', () => {
@@ -87,7 +87,7 @@ describe('the record: counts first, rates only with enough results', () => {
 
   it('talks plainly about each consultant', () => {
     const b = book();
-    expect(consultantSay(k(b, 'Labour'))).toBe('2 of 3 clear results held up, 1 broke a guardrail. $479 a week verified across your rooms.');
+    expect(consultantSay(k(b, 'Labour'))).toBe('2 of 3 clear results held up, 1 broke a guardrail. $1,437 a week verified across your rooms.');
     expect(consultantSay(k(b, 'Throughput'))).toBe('2 tests closed, all too small to tell. No clear result yet.');
     expect(consultantSay(k(b, 'Inventory'))).toBe('2 calls being tested. No results yet.');
     expect(consultantSay(k(b, 'Channels'))).toBe('No calls tested yet.');
@@ -104,7 +104,7 @@ describe('authority is earned from evidence, and a breach takes it back', () => 
 
   it('drops back to Recommends for 90 days after a guardrail breaks in that room, and says until when', () => {
     const e = k(book('berkeley'), 'Labour').earned;
-    expect(e.capped).toEqual({ why: '“Cut one Friday dinner server” broke a guardrail here on Aug 24', until: '2026-11-22' });
+    expect(e.capped).toEqual({ why: '“Cut 3 Friday dinner servers” broke a guardrail here on Aug 24', until: '2026-11-22' });
     expect(e.next.needs[0]).toBe('No guardrail broken here until Nov 22');
     // After the 90 days the evidence counts again.
     const later = earnedLevel(casesFrom(oak, { rooms }).filter((c) => c.lever === 'Labour'), 'berkeley', '2026-11-23');
