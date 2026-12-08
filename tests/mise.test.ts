@@ -40,7 +40,7 @@ describe('Mise, the restaurant’s brain', () => {
     const { f, calls } = fakeClaude({
       levels: [
         // B8.2: a read's figures now need the record they come from (`used`); this reply cited none before the source-linked check.
-        { id: 'location', read: 'Oakland does about $41,620 a week, and Tuesdays drag.', used: ['know:location'] },
+        { id: 'location', read: 'Oakland does about $124,860 a week, and Tuesdays drag.', used: ['know:location'] },
         { id: 'team', read: 'Your team brings in $999,999 a night.' }, // not in the records
       ],
       consultants: [{ page: 'labour', read: 'Roster Coach has the most results here.' }],
@@ -49,7 +49,7 @@ describe('Mise, the restaurant’s brain', () => {
     expect(calls).toHaveLength(1);
     expect(calls[0].body.model).toBe(BRAIN_MODEL);
     expect(m).toMatchObject({ ai: true, engine: 'ai', model: BRAIN_MODEL });
-    expect(m.reads.levels.location).toMatch(/\$41,620/);
+    expect(m.reads.levels.location).toMatch(/\$124,860/);
     expect(m.reads.levels.team).toBeUndefined(); // failed the figure check, discarded
     expect(m.reads.consultants.labour).toMatch(/Roster Coach/);
     expect(await logged()).toHaveLength(1);
@@ -62,26 +62,26 @@ describe('Mise, the restaurant’s brain', () => {
 
   it('keeps a read only when each figure is in a record the read cited (B8.2)', async () => {
     process.env.ANTHROPIC_API_KEY = 'test-key';
-    // $479 a week verified is the group's and the labor consultant's record; $41,620 is this location's weekly sales.
+    // $1,437 a week verified is the group's and the labor consultant's record; $124,860 is this location's weekly sales.
     const { f, calls } = fakeClaude({
       levels: [
-        { id: 'location', read: 'Oakland has $479 a week in verified savings.', used: ['know:location'] }, // a true figure, from a record it did not cite
-        { id: 'group', read: 'Your group has $479 a week verified saved.', used: ['know:group'] },
-        { id: 'team', read: 'Your team sells $41,620 a week.' }, // cites nothing
+        { id: 'location', read: 'Oakland has $1,437 a week in verified savings.', used: ['know:location'] }, // a true figure, from a record it did not cite
+        { id: 'group', read: 'Your group has $1,437 a week verified saved.', used: ['know:group'] },
+        { id: 'team', read: 'Your team sells $124,860 a week.' }, // cites nothing
         { id: 'management', read: 'Marcus runs Oakland day to day.', used: [] }, // no figure, nothing to cite
       ],
       consultants: [
-        { page: 'menu', read: 'I have $479 a week verified.', used: ['track:menu'] }, // the labor consultant's figure
-        { page: 'labour', read: 'I have $479 a week verified across your rooms.', used: ['track:labour', 'not-a-record'] },
+        { page: 'menu', read: 'I have $1,437 a week verified.', used: ['track:menu'] }, // the labor consultant's figure
+        { page: 'labour', read: 'I have $1,437 a week verified across your rooms.', used: ['track:labour', 'not-a-record'] },
       ],
     });
     const m = await loadMise(db, owner(), 'oakland', { fetchImpl: f, now: NOW });
     expect(m.reads.levels.location).toBeUndefined();
     expect(m.reads.levels.team).toBeUndefined();
     expect(m.reads.consultants.menu).toBeUndefined();
-    expect(m.reads.levels.group).toBe('Your group has $479 a week verified saved.');
+    expect(m.reads.levels.group).toBe('Your group has $1,437 a week verified saved.');
     expect(m.reads.levels.management).toBe('Marcus runs Oakland day to day.');
-    expect(m.reads.consultants.labour).toBe('I have $479 a week verified across your rooms.');
+    expect(m.reads.consultants.labour).toBe('I have $1,437 a week verified across your rooms.');
     // The model is told to cite, and the reply's shape carries the ids.
     const body = calls[0]!.body;
     expect(body.system[0].text).toMatch(/record you list/);
@@ -91,33 +91,33 @@ describe('Mise, the restaurant’s brain', () => {
 
   it('a dollar figure must be in the read’s own record: its level’s, or the consultant’s own track record (B8.2e)', async () => {
     process.env.ANTHROPIC_API_KEY = 'test-key';
-    // From the review: "Oakland has $479 a week in verified savings" passed by also citing the group's record.
+    // From the review: "Oakland has $1,437 a week in verified savings" passed by also citing the group's record.
     const { f } = fakeClaude({
       levels: [
-        { id: 'location', read: 'Oakland has $479 a week in verified savings.', used: ['know:location', 'know:group'] }, // the group's figure, said of the location
-        { id: 'group', read: 'Your group has $479 a week verified saved.', used: ['know:group', 'know:location'] }, // its own figure; citing more is fine
+        { id: 'location', read: 'Oakland has $1,437 a week in verified savings.', used: ['know:location', 'know:group'] }, // the group's figure, said of the location
+        { id: 'group', read: 'Your group has $1,437 a week verified saved.', used: ['know:group', 'know:location'] }, // its own figure; citing more is fine
       ],
       consultants: [
-        { page: 'menu', read: 'I have $479 a week verified.', used: ['track:menu', 'track:labour'] }, // the labor consultant's figure, said by another
-        { page: 'labour', read: 'I have $479 a week verified across your rooms.', used: ['track', 'track:labour'] },
+        { page: 'menu', read: 'I have $1,437 a week verified.', used: ['track:menu', 'track:labour'] }, // the labor consultant's figure, said by another
+        { page: 'labour', read: 'I have $1,437 a week verified across your rooms.', used: ['track', 'track:labour'] },
       ],
     });
     const m = await loadMise(db, owner(), 'oakland', { fetchImpl: f, now: NOW });
     expect(m.reads.levels.location).toBeUndefined();
     expect(m.reads.consultants.menu).toBeUndefined();
-    expect(m.reads.levels.group).toBe('Your group has $479 a week verified saved.');
-    expect(m.reads.consultants.labour).toBe('I have $479 a week verified across your rooms.');
+    expect(m.reads.levels.group).toBe('Your group has $1,437 a week verified saved.');
+    expect(m.reads.consultants.labour).toBe('I have $1,437 a week verified across your rooms.');
   });
 
   it('money written without a dollar sign must be the read’s own too: a bare number, “bucks”, “USD” (review of B8.2e)', async () => {
     process.env.ANTHROPIC_API_KEY = 'test-key';
-    // $479 a week is the group's and the labor consultant's figure. Each line says it of something else, written so
+    // $1,437 a week is the group's and the labor consultant's figure. Each line says it of something else, written so
     // that nothing marks it as dollars, and cites the record that does hold it beside its own.
     const said = [
-      ['Oakland has 479 a week in verified savings.', 'I have 479 a week verified.'],
-      ['Oakland saves 479 bucks a week.', 'I have 479 bucks a week verified.'],
-      ['Oakland has USD 479 a week in verified savings.', 'I have USD 479 a week verified.'],
-      ['Oakland has verified savings of 479 a week.', 'I have verified savings of 479 a week.'],
+      ['Oakland has 1437 a week in verified savings.', 'I have 1437 a week verified.'],
+      ['Oakland saves 1437 bucks a week.', 'I have 1437 bucks a week verified.'],
+      ['Oakland has USD 1437 a week in verified savings.', 'I have USD 1437 a week verified.'],
+      ['Oakland has verified savings of 1437 a week.', 'I have verified savings of 1437 a week.'],
     ];
     const kept: string[] = [];
     for (const [level, consultant] of said) {
@@ -134,23 +134,23 @@ describe('Mise, the restaurant’s brain', () => {
     expect(kept).toEqual([]);
     // Said of the one whose record holds it, the same words are kept.
     const { f } = fakeClaude({
-      levels: [{ id: 'group', read: 'Your group has verified savings of 479 a week.', used: ['know:group', 'know:location'] }],
-      consultants: [{ page: 'labour', read: 'I have 479 bucks a week verified across your rooms.', used: ['track', 'track:labour'] }],
+      levels: [{ id: 'group', read: 'Your group has verified savings of 1437 a week.', used: ['know:group', 'know:location'] }],
+      consultants: [{ page: 'labour', read: 'I have 1437 bucks a week verified across your rooms.', used: ['track', 'track:labour'] }],
     });
     const m = await loadMise(db, owner(), 'oakland', { fetchImpl: f, now: NOW });
-    expect(m.reads.levels.group).toBe('Your group has verified savings of 479 a week.');
-    expect(m.reads.consultants.labour).toBe('I have 479 bucks a week verified across your rooms.');
+    expect(m.reads.levels.group).toBe('Your group has verified savings of 1437 a week.');
+    expect(m.reads.consultants.labour).toBe('I have 1437 bucks a week verified across your rooms.');
   // Several reads of the room in one test: past vitest's 5 s default on a plain `vitest run`.
   }, 60_000);
 
-  it('money spelled out in words must be the read’s own too: “four hundred seventy-nine a week”, “four seventy-nine” (review of B9.3c)', async () => {
+  it('money spelled out in words must be the read’s own too: “one thousand four hundred thirty-seven a week”, “fourteen thirty-seven” (review of B9.3c)', async () => {
     process.env.ANTHROPIC_API_KEY = 'test-key';
-    // $479 a week is the group's and the labor consultant's figure. Spelled out with no unit, no check read it as a
+    // $1,437 a week is the group's and the labor consultant's figure. Spelled out with no unit, no check read it as a
     // number at all: said of the location (or by another consultant) beside a citation of the record that holds it, it was kept.
     const said = [
-      ['Oakland has four hundred seventy-nine a week in verified savings.', 'I have four hundred seventy-nine a week verified.'],
-      ['Oakland has four seventy-nine a week in verified savings.', 'I have four seventy-nine a week verified.'],
-      ['Oakland has four hundred and seventy-nine a week in verified savings.', 'I have four seven nine a week verified.'],
+      ['Oakland has one thousand four hundred thirty-seven a week in verified savings.', 'I have one thousand four hundred thirty-seven a week verified.'],
+      ['Oakland has fourteen thirty-seven a week in verified savings.', 'I have fourteen thirty-seven a week verified.'],
+      ['Oakland has one thousand four hundred and thirty-seven a week in verified savings.', 'I have one four three seven a week verified.'],
     ];
     const kept: string[] = [];
     for (const [level, consultant] of said) {
@@ -167,22 +167,22 @@ describe('Mise, the restaurant’s brain', () => {
     // Said of the one whose record holds it, the same words are kept; and a word that is no number ("the one thing") is not read as one.
     await db.delete(snapshots).where(and(eq(snapshots.orgId, orgId), eq(snapshots.kind, 'mise')));
     const { f } = fakeClaude({
-      levels: [{ id: 'group', read: 'Your group has four hundred seventy-nine a week in verified savings.', used: ['know:group', 'know:location'] }],
-      consultants: [{ page: 'labour', read: 'The one thing I have verified is four seventy-nine a week.', used: ['track', 'track:labour'] }],
+      levels: [{ id: 'group', read: 'Your group has one thousand four hundred thirty-seven a week in verified savings.', used: ['know:group', 'know:location'] }],
+      consultants: [{ page: 'labour', read: 'The one thing I have verified is fourteen thirty-seven a week.', used: ['track', 'track:labour'] }],
     });
     const m = await loadMise(db, owner(), 'oakland', { fetchImpl: f, now: NOW });
-    expect(m.reads.levels.group).toBe('Your group has four hundred seventy-nine a week in verified savings.');
-    expect(m.reads.consultants.labour).toBe('The one thing I have verified is four seventy-nine a week.');
+    expect(m.reads.levels.group).toBe('Your group has one thousand four hundred thirty-seven a week in verified savings.');
+    expect(m.reads.consultants.labour).toBe('The one thing I have verified is fourteen thirty-seven a week.');
   // Several reads of the room in one test: past vitest's 5 s default on a plain `vitest run`.
   }, 60_000);
 
-  it('a number run together or said in slang is held to the read’s own record too: “fourhundred seventynine”, “half a grand” (review of B9.3d)', async () => {
+  it('a number run together or said in slang is held to the read’s own record too: “onethousand fourhundred thirtyseven”, “half a grand” (review of B9.3d)', async () => {
     process.env.ANTHROPIC_API_KEY = 'test-key';
-    // The spelled-number rule read whole number words only, so the group's $479 written "fourhundred seventynine" was
+    // The spelled-number rule read whole number words only, so the group's $1,437 written "onethousand fourhundred thirtyseven" was
     // no number to it; and an amount in slang ("half a grand") is in no record at all, so nothing could hold it to one.
     const said = [
-      ['Oakland has fourhundred seventynine a week in verified savings.', 'I have fourhundredseventynine a week verified.'],
-      ['Oakland has four hundred seventynine a week in verified savings.', 'I have Fourhundred and Seventynine a week verified.'],
+      ['Oakland has onethousand fourhundred thirtyseven a week in verified savings.', 'I have onethousandfourhundredthirtyseven a week verified.'],
+      ['Oakland has one thousand four hundred thirtyseven a week in verified savings.', 'I have Onethousand fourhundred and Thirtyseven a week verified.'],
       ['Oakland has half a grand a week in verified savings.', 'I have about half a grand a week verified.'],
       ['Oakland has a couple hundred a week in verified savings.', 'I have a few hundred bucks a week verified.'],
       ['Oakland has a grand a week in verified savings.', 'I have 5 grand a year verified.'],
@@ -206,21 +206,21 @@ describe('Mise, the restaurant’s brain', () => {
     // The pinned positives stand: the same number, in whole words or run together, said of the one whose record holds it.
     await db.delete(snapshots).where(and(eq(snapshots.orgId, orgId), eq(snapshots.kind, 'mise')));
     const { f } = fakeClaude({
-      levels: [{ id: 'group', read: 'Your group has fourhundred seventynine a week in verified savings.', used: ['know:group', 'know:location'] }],
-      consultants: [{ page: 'labour', read: 'The one thing I have verified is four seventy-nine a week.', used: ['track', 'track:labour'] }],
+      levels: [{ id: 'group', read: 'Your group has onethousand fourhundred thirtyseven a week in verified savings.', used: ['know:group', 'know:location'] }],
+      consultants: [{ page: 'labour', read: 'The one thing I have verified is fourteen thirty-seven a week.', used: ['track', 'track:labour'] }],
     });
     const m = await loadMise(db, owner(), 'oakland', { fetchImpl: f, now: NOW });
-    expect(m.reads.levels.group).toBe('Your group has fourhundred seventynine a week in verified savings.');
-    expect(m.reads.consultants.labour).toBe('The one thing I have verified is four seventy-nine a week.');
+    expect(m.reads.levels.group).toBe('Your group has onethousand fourhundred thirtyseven a week in verified savings.');
+    expect(m.reads.consultants.labour).toBe('The one thing I have verified is fourteen thirty-seven a week.');
   // Several reads of the room in one test: past vitest's 5 s default on a plain `vitest run`.
   }, 60_000);
 
-  it('number words joined by “and”, and slang written with hyphens, are held too: “fourhundredandseventynine”, “half-a-grand” (review of B9.3e)', async () => {
+  it('number words joined by “and”, and slang written with hyphens, are held too: “onethousandfourhundredandthirtyseven”, “half-a-grand” (review of B9.3e)', async () => {
     process.env.ANTHROPIC_API_KEY = 'test-key';
     // The run-together rule read number words only, so an "and" inside the one word made it no number again; and the
     // slang list wanted spaces between its words, so "half-a-grand" was not on it.
     const said = [
-      ['Oakland has fourhundredandseventynine a week in verified savings.', 'I have Fourhundredandseventynine a week verified.'],
+      ['Oakland has onethousandfourhundredandthirtyseven a week in verified savings.', 'I have Onethousandfourhundredandthirtyseven a week verified.'],
       ['Oakland has half-a-grand a week in verified savings.', 'I have about half-a-grand a week verified.'],
       ['Oakland has a couple-hundred a week in verified savings.', 'I have 5-grand a year verified.'],
     ];
@@ -240,15 +240,15 @@ describe('Mise, the restaurant’s brain', () => {
     // "and" between other letters ("thousands", "grandstand") is not read as a number or as slang.
     await db.delete(snapshots).where(and(eq(snapshots.orgId, orgId), eq(snapshots.kind, 'mise')));
     const { f } = fakeClaude({
-      levels: [{ id: 'group', read: 'Your group has fourhundredandseventynine a week in verified savings.', used: ['know:group', 'know:location'] }],
-      consultants: [{ page: 'labour', read: 'No grandstand here: I have 479 a week verified.', used: ['track', 'track:labour'] }],
+      levels: [{ id: 'group', read: 'Your group has onethousandfourhundredandthirtyseven a week in verified savings.', used: ['know:group', 'know:location'] }],
+      consultants: [{ page: 'labour', read: 'No grandstand here: I have 1437 a week verified.', used: ['track', 'track:labour'] }],
     });
     const m = await loadMise(db, owner(), 'oakland', { fetchImpl: f, now: NOW });
-    expect(m.reads.levels.group).toBe('Your group has fourhundredandseventynine a week in verified savings.');
-    expect(m.reads.consultants.labour).toBe('No grandstand here: I have 479 a week verified.');
+    expect(m.reads.levels.group).toBe('Your group has onethousandfourhundredandthirtyseven a week in verified savings.');
+    expect(m.reads.consultants.labour).toBe('No grandstand here: I have 1437 a week verified.');
   }, 60_000);
 
-  it('a dash that is not the keyboard’s hyphen, “and” twice inside the word, and slang with no gap are held too: “half\u2011a\u2011grand”, “fourhundredandandseventynine”, “halfagrand” (review of B9.3f)', async () => {
+  it('a dash that is not the keyboard’s hyphen, “and” twice inside the word, and slang with no gap are held too: “half\u2011a\u2011grand”, “onethousandfourhundredandandthirtyseven”, “halfagrand” (review of B9.3f)', async () => {
     process.env.ANTHROPIC_API_KEY = 'test-key';
     // The number-word checks split on a space or the ASCII hyphen only, so the same words joined by a non-breaking
     // hyphen, an en dash or a figure dash were not read; the run-together rule took one "and" between number words,
@@ -256,10 +256,10 @@ describe('Mise, the restaurant’s brain', () => {
     const said = [
       ['Oakland has half\u2011a\u2011grand a week in verified savings.', 'I have about half\u2013a\u2013grand a week verified.'],
       ['Oakland has a couple\u2010hundred a week in verified savings.', 'I have 5\u2012grand a year verified.'],
-      ['Oakland has fourhundredandandseventynine a week in verified savings.', 'I have Fourhundredandandseventynine a week verified.'],
+      ['Oakland has onethousandfourhundredandandthirtyseven a week in verified savings.', 'I have Onethousandfourhundredandandthirtyseven a week verified.'],
       ['Oakland has halfagrand a week in verified savings.', 'I have about halfagrand a week verified.'],
       ['Oakland has a couplehundred a week in verified savings.', 'I have a fewthousand a year verified.'],
-      ['Oakland has four hundred seventy\u2011nine a week in verified savings.', 'I have four hundred and seventy\u2013nine a week verified.'],
+      ['Oakland has one thousand four hundred thirty\u2011seven a week in verified savings.', 'I have one thousand four hundred and thirty\u2013seven a week verified.'],
       // From the review of B9.3h: dashes outside the first list, characters that show nothing, and "of a".
       ['Oakland has half\u2043a\u2043grand a week in verified savings.', 'I have about half\u2E3Aa\u2E3Agrand a week verified.'],
       ['Oakland has half\u200Ba\u200Bgrand a week in verified savings.', 'I have about half\u2060a\uFE31grand a week verified.'],
@@ -281,22 +281,22 @@ describe('Mise, the restaurant’s brain', () => {
     // kept as written; and a word that only begins like slang ("halfback", "quarterback", "fewer", "several") is not slang.
     await db.delete(snapshots).where(and(eq(snapshots.orgId, orgId), eq(snapshots.kind, 'mise')));
     const dash = fakeClaude({
-      levels: [{ id: 'group', read: 'Your group has four hundred seventy\u2011nine a week in verified savings.', used: ['know:group', 'know:location'] }],
-      consultants: [{ page: 'labour', read: 'No halfback or quarterback here, and fewer guesses: I have 479 a week verified.', used: ['track', 'track:labour'] }],
+      levels: [{ id: 'group', read: 'Your group has one thousand four hundred thirty\u2011seven a week in verified savings.', used: ['know:group', 'know:location'] }],
+      consultants: [{ page: 'labour', read: 'No halfback or quarterback here, and fewer guesses: I have 1437 a week verified.', used: ['track', 'track:labour'] }],
     });
     const m = await loadMise(db, owner(), 'oakland', { fetchImpl: dash.f, now: NOW });
-    expect(m.reads.levels.group).toBe('Your group has four hundred seventy\u2011nine a week in verified savings.');
-    expect(m.reads.consultants.labour).toBe('No halfback or quarterback here, and fewer guesses: I have 479 a week verified.');
+    expect(m.reads.levels.group).toBe('Your group has one thousand four hundred thirty\u2011seven a week in verified savings.');
+    expect(m.reads.consultants.labour).toBe('No halfback or quarterback here, and fewer guesses: I have 1437 a week verified.');
     // "and" twice is still the same number when it is said of the record that holds it; a dash between two plain
     // words, or in a range of days, makes no number of them.
     await db.delete(snapshots).where(and(eq(snapshots.orgId, orgId), eq(snapshots.kind, 'mise')));
     const twice = fakeClaude({
-      levels: [{ id: 'group', read: 'Your group has fourhundredandandseventynine a week in verified savings.', used: ['know:group', 'know:location'] }],
-      consultants: [{ page: 'labour', read: 'A well\u2011run week, Tuesday\u2013Thursday: I have 479 a week verified.', used: ['track', 'track:labour'] }],
+      levels: [{ id: 'group', read: 'Your group has onethousandfourhundredandandthirtyseven a week in verified savings.', used: ['know:group', 'know:location'] }],
+      consultants: [{ page: 'labour', read: 'A well\u2011run week, Tuesday\u2013Thursday: I have 1437 a week verified.', used: ['track', 'track:labour'] }],
     });
     const m2 = await loadMise(db, owner(), 'oakland', { fetchImpl: twice.f, now: NOW });
-    expect(m2.reads.levels.group).toBe('Your group has fourhundredandandseventynine a week in verified savings.');
-    expect(m2.reads.consultants.labour).toBe('A well\u2011run week, Tuesday\u2013Thursday: I have 479 a week verified.');
+    expect(m2.reads.levels.group).toBe('Your group has onethousandfourhundredandandthirtyseven a week in verified savings.');
+    expect(m2.reads.consultants.labour).toBe('A well\u2011run week, Tuesday\u2013Thursday: I have 1437 a week verified.');
   }, 60_000);
 
   it('does not reuse a read kept from before the source-linked check (B8.2)', async () => {
@@ -309,7 +309,7 @@ describe('Mise, the restaurant’s brain', () => {
     for (const ch of sheet) { h ^= ch.codePointAt(0)!; h = Math.imul(h, 16777619); }
     const before = (h >>> 0).toString(36);
     // A read stored under that hash was written under the figure match alone: it is not shown again.
-    await db.update(snapshots).set({ data: { hash: before, reads: { levels: { team: 'Your team sells $41,620 a week.' }, consultants: {} } } }).where(and(eq(snapshots.orgId, orgId), eq(snapshots.roomId, 'oakland'), eq(snapshots.kind, 'mise')));
+    await db.update(snapshots).set({ data: { hash: before, reads: { levels: { team: 'Your team sells $124,860 a week.' }, consultants: {} } } }).where(and(eq(snapshots.orgId, orgId), eq(snapshots.roomId, 'oakland'), eq(snapshots.kind, 'mise')));
     const again = await loadMise(db, owner(), 'oakland', { fetchImpl: first.f, now: NOW });
     expect(again.reads.levels.team).toBeUndefined();
     expect(again.reads.levels.management).toBe('Marcus runs Oakland day to day.');

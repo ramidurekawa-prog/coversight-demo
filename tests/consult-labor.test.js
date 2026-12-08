@@ -61,7 +61,7 @@ function talk(d = oak, ctx = {}) {
 }
 
 describe('the labor consultant keeps the contract', () => {
-  it('passes the validator on every room, with saved fences, with no state on file, and on rooms with data missing', () => {
+  it('passes the validator on every room, with saved fences, with no state on file, and on rooms with data missing', { timeout: 30000 }, () => {
     for (const id of rooms) {
       const d = room(id);
       expect(validateConsultant(labor, d, { facts: factsOf(d) }), id).toEqual([]);
@@ -168,14 +168,16 @@ describe('options with honest tradeoffs, never under the minimum', () => {
   it('a higher minimum takes fewer spare hours out, and the figure shrinks with it', () => {
     const spare = dollars(check(oak, 'spare').value);
     const at = (floor) => labor.options(oak, {}, { floor }).find((o) => o.id === 'stagger');
-    // Floor four: 10 of the 28 spare hours come off a shift's start or end on days with no test running
+    // Floor four: 78 of the 126 spare hours come off a shift's start or end on days with no test running
     // (Tuesday's dinner test keeps Tuesday out; worked out from the week's services in the facts).
-    expect(at('f4').say).toMatch(/so 10 of the 28 spare server-hours come out/);
-    expect(at('f4').stake.value).toBeCloseTo((spare * 10) / 28);
+    expect(at('f4').say).toMatch(/so 78 of the 126 spare server-hours come out/);
+    expect(at('f4').stake.value).toBeCloseTo((spare * 78) / 126);
     expect(at('f5').stake.value).toBeLessThanOrEqual(at('f4').stake.value);
-    expect(at('f2').stake.value).toBeGreaterThan(at('f4').stake.value);
+    // At the sample's volume dinner runs a dozen servers or more, so the two-to-five minimums never bind; nine does.
+    expect(at('f2').stake.value).toBeGreaterThanOrEqual(at('f4').stake.value);
+    expect(labor.options(oak, {}, { floor: '9' }).find((o) => o.id === 'stagger').stake.value).toBeLessThan(at('f2').stake.value);
     // The same figures are in the records the guard reads.
-    expect(labor.facts(oak, {}).find((f) => f.id === 'labor:floor:4').text).toMatch(/10 of the 28 spare server-hours/);
+    expect(labor.facts(oak, {}).find((f) => f.id === 'labor:floor:4').text).toMatch(/78 of the 126 spare server-hours/);
   });
   it('promised shifts take the trim off the table and make shorter shifts high risk', () => {
     const p = labor.options(oak, {}, { promised: 'yes' });
@@ -266,8 +268,8 @@ describe('a labor conversation on the Oakland sample, start to finish, with no A
     expect(plan.act).toEqual({ kind: 'go', page: 'labour' });
     c.say('I did it');
     const f = c.say('did it work?');
-    expect(f.check).toMatchObject({ status: 'waiting', before: 5, now: 5 });
-    expect(f.say).toBe('No change yet. Your schedule still has 5 server-hours short at the rush.');
+    expect(f.check).toMatchObject({ status: 'waiting', before: 7, now: 7 });
+    expect(f.say).toBe('No change yet. Your schedule still has 7 server-hours short at the rush.');
   });
 
   it('the approval sheet waits on the approval, then on the clock-ins', () => {
@@ -297,7 +299,7 @@ describe('a labor conversation on the Oakland sample, start to finish, with no A
     const c = talk();
     c.say('How can I save money on labor?');
     const more = c.say('what else?');
-    expect(more.say).toMatch(/^You are paying for 28 server-hours a week with nobody to serve/);
+    expect(more.say).toMatch(/^You are paying for 126 server-hours a week with nobody to serve/);
     expect(more.ask.id).toBe('aim');
     const moved = c.say('Can you scan for better supplier options?');
     expect(moved.area).toBe('purchasing');
@@ -401,16 +403,18 @@ describe('graded conversations that went wrong, now scripted', () => {
 
   it('shorter shifts come only off a shift\'s start or end; a spare hour mid-shift is never counted', () => {
     // Wednesday with one spare server at 7 PM only, between two hours that need everyone.
-    const wed = { ...oak.room.labour.wed, sched: [4, 5, 6, 6, 6, 4], need: [4, 5, 6, 5, 6, 4] };
+    const wed = { ...oak.room.labour.wed, sched: [12, 15, 18, 18, 18, 12], need: [12, 15, 18, 17, 18, 12] };
     const mid = { ...oak, room: { ...oak.room, labour: { ...oak.room.labour, wed } } };
     const base = labor.options(oak, {}, { floor: 'f4' }).find((o) => o.id === 'stagger');
     const st = labor.options(mid, {}, { floor: 'f4' }).find((o) => o.id === 'stagger');
     // Wednesday's 4 PM start-later hour is gone and the 7 PM hour is not added: one fewer.
     expect(st.stake.value).toBeLessThan(base.stake.value);
     expect(st.tradeoff).toMatch(/Spare hours in the middle of a shift stay in: taking them out would split the shift\./);
-    expect(labor.facts(mid, {}).find((f) => f.id === 'labor:floor:4').text).toMatch(/1 more sit in the middle of a shift/);
+    // At the sample's volume other days already hold spare hours mid-shift: Wednesday's 7 PM adds one more.
+    const midCount = (d) => +(/(\d+) more sits? in the middle of a shift/.exec(labor.facts(d, {}).find((f) => f.id === 'labor:floor:4').text)?.[1] ?? 0);
+    expect(midCount(mid)).toBe(midCount(oak) + 1);
     // The option names what it does: later starts and earlier ends, by day.
-    expect(base.say).toBe('Start a server later on Monday, Wednesday, Thursday and Saturday and send one home earlier on Saturday, so 10 of the 28 spare server-hours come out. Never under your minimum.');
+    expect(base.say).toBe('Start a server later on Monday, Wednesday, Thursday, Saturday and Sunday and send one home earlier on Monday, Wednesday, Thursday, Friday, Saturday and Sunday, so 78 of the 126 spare server-hours come out. Never under your minimum.');
   });
 
   it('owner A: a day with a labor test running is left alone, by every option', () => {
@@ -432,13 +436,13 @@ describe('graded conversations that went wrong, now scripted', () => {
   it('owner D: "are we overstaffed?" is answered first, from the week', () => {
     const c = talk();
     const t = c.say('are we overstaffed?');
-    expect(t.say).toBe('Yes, on quiet nights: you are 5 server-hours short at the rush and 28 over on quiet nights. Take out the quiet hours first.');
+    expect(t.say).toBe('Yes, on quiet nights: you are 7 server-hours short at the rush and 126 over on quiet nights. Take out the quiet hours first.');
     const u = talk().say('am I understaffed?');
-    expect(u.say).toMatch(/^Not overall: you are 5 server-hours short/);
+    expect(u.say).toMatch(/^Not overall: you are 7 server-hours short/);
     // Wanting a smaller bill while short at the rush: move first, never the cut.
-    // A week that is shorter at the rush than it is over on quiet nights (Friday needs six more every hour).
+    // A week that is shorter at the rush than it is over on quiet nights (Friday needs twenty-four more every hour).
     const fri = oak.room.labour.fri;
-    const s = talk({ ...oak, room: { ...oak.room, labour: { ...oak.room.labour, fri: { ...fri, need: fri.need.map((n) => n + 6) } } } });
+    const s = talk({ ...oak, room: { ...oak.room, labour: { ...oak.room.labour, fri: { ...fri, need: fri.need.map((n) => n + 24) } } } });
     expect(s.say('are we overstaffed?').say).toMatch(/^Not overall: you are \d+ server-hours short at the rush/);
     s.say('a smaller labor bill'); s.say({ answer: 'no' });
     const o = s.say('three');
@@ -455,7 +459,8 @@ describe('graded conversations that went wrong, now scripted', () => {
     // A higher weekend minimum takes out no more than the weeknight one on every night, and says no count the records lack.
     const split = labor.options(oak, {}, { floor: '2 on weeknights, 7 on fri and sat' }).find((o) => o.id === 'stagger');
     const two = labor.options(oak, {}, { floor: 'f2' }).find((o) => o.id === 'stagger');
-    expect(split.stake.value).toBeLessThan(two.stake.value);
+    // At the sample's volume a weekend minimum of seven never binds, so it takes out no more, and never less.
+    expect(split.stake.value).toBeLessThanOrEqual(two.stake.value);
     expect(split.say).not.toMatch(/\d/);
     // Two numbers with no weekend word: the higher one, to be safe.
     expect(labor.options(oak, {}, { floor: '4 or 5' }).find((o) => o.id === 'stagger').stake.value).toBe(labor.options(oak, {}, { floor: 'f5' }).find((o) => o.id === 'stagger').stake.value);
