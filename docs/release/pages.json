@@ -1838,7 +1838,12 @@
       "leverGate": true,
       "permissions": {
         "page": null,
-        "checks": []
+        "checks": [
+          {
+            "permission": "policy.write",
+            "file": "components/screens/pages/menu.jsx"
+          }
+        ]
       },
       "reads": [
         {
@@ -2042,11 +2047,11 @@
           {
             "check": 5,
             "name": "Right people only",
-            "status": "open question",
+            "status": "pass for Menu pricing",
             "by": "finish-menu",
             "date": "2026-12-08",
-            "evidence": "menu.lab (the Balanced menu's order floor) and menu.deals are pricing decisions any room.write role can save (floor manager included).",
-            "open": "Asked Ramidu whether they should need a pricing permission."
+            "evidence": "Decided 2026-12-08 under Ramidu's 'keep fixing everything' instruction (recommended option): menu.lab and menu.deals take POLICY_WRITERS (owner, admin, regional, GM), like fences. The server refuses a floor manager (403, tested in tests/action-classes.test.ts and docs/release/actions.json); the page hides Set it up, the deal builder, Go live, the weekly count and End, and disables the Balanced menu's setting, with one sentence saying who can. Walked as a floor manager on a local PostgreSQL: Deals shows the sentence, no Set it up, and a direct save is refused.",
+            "open": "A floor manager can no longer type a live deal's weekly redemption count; a manager does."
           },
           {
             "check": 9,

@@ -316,10 +316,11 @@ export const ACTION_KEYS = {
   /** Daily detail: this room's day parts, whole hours on the service clock (4 = 4 am … 28 = 4 am next day), no overlaps. */
   'daily.dayparts': { scope: 'room', class: 'room-data', schema: z.array(z.object({ name: z.string().trim().min(1).max(30), from: z.number().int().min(4).max(27), to: z.number().int().min(5).max(28) })).min(1).max(8).refine((a) => a.every((p) => p.to > p.from) && [...a].sort((x, y) => x.from - y.from).every((p, i, s) => !i || s[i - 1]!.to <= p.from), 'day parts must run forward and not overlap') },
   /** Menu prices: the Balanced menu's limit, the least share of a dish's orders a price move may keep. */
-  'menu.lab': { scope: 'room', class: 'pricing', schema: z.object({ keepOrders: z.number().min(0.5).max(1) }) },
+  /** Pricing decisions set what guests pay: like a room's price limit (fences), only its policy writers save them, never a floor manager (founder decision, 2026-12-08). */
+  'menu.lab': { scope: 'room', class: 'pricing', writers: POLICY_WRITERS, schema: z.object({ keepOrders: z.number().min(0.5).max(1) }) },
   /** Menu prices: each approved price change's rollout steps, ticked with the time (toast, apps, print, staff, check). */
   /** Menu prices: specials and deals (draft, live, ended) with the weekly redemption counts entered by hand. */
-  'menu.deals': { scope: 'room', class: 'pricing', schema: z.array(z.object({
+  'menu.deals': { scope: 'room', class: 'pricing', writers: POLICY_WRITERS, schema: z.array(z.object({
     id: id, kind: z.enum(['bundle', 'threshold', 'comeback']), status: z.enum(['draft', 'live', 'ended']),
     dish: z.string().max(80).optional(), buy: z.number().int().min(1).max(12).optional(), free: z.string().max(80).optional(),
     threshold: z.number().min(1).max(2000).optional(), checks: z.number().min(0).max(100_000).optional(), takeUp: z.number().min(0).max(1).optional(),
@@ -371,7 +372,7 @@ const writersFor = (key: string): readonly string[] | null => {
   const spec = ACTION_KEYS[key as ActionKey] as { writers?: readonly string[] } | undefined;
   return spec?.writers ?? null;
 };
-const WRITER_SAYS: Record<string, string> = { 'sous.thread': 'A conversation is saved by Sous as you talk.', 'network.share': 'Only an owner can choose whether to share.', 'industry.entries': 'Only an owner or admin can enter industry figures.', fences: 'Only an owner, admin, regional manager or GM can change limits and alerts.', autonomy: 'Only an owner, admin, regional manager or GM can change what an agent may do.', pricing: 'Only an owner can change pricing.', 'brain.format': 'Only an owner, admin, regional manager or GM can say what kind of place this is.', 'brain.bonus': 'Only an owner can set the suggested bonus.', 'brain.switchback': 'Only an owner, admin, regional manager or GM can plan a test.' };
+const WRITER_SAYS: Record<string, string> = { 'sous.thread': 'A conversation is saved by Sous as you talk.', 'network.share': 'Only an owner can choose whether to share.', 'industry.entries': 'Only an owner or admin can enter industry figures.', fences: 'Only an owner, admin, regional manager or GM can change limits and alerts.', autonomy: 'Only an owner, admin, regional manager or GM can change what an agent may do.', pricing: 'Only an owner can change pricing.', 'brain.format': 'Only an owner, admin, regional manager or GM can say what kind of place this is.', 'brain.bonus': 'Only an owner can set the suggested bonus.', 'brain.switchback': 'Only an owner, admin, regional manager or GM can plan a test.', 'menu.lab': 'Only an owner, admin, regional manager or GM can change the Balanced menu.', 'menu.deals': 'Only an owner, admin, regional manager or GM can change deals.' };
 
 /** Keys anyone allowed may write but only some roles are sent back (the suggested bonus: a pay setting, for those who read the books). */
 const readersFor = (key: string): readonly string[] | null => {

@@ -19,10 +19,15 @@ import { explain, predict, reactionWord } from '../../../lib/data/page/menu-lab'
 import { DEAL_KINDS, costTrend, dealChecks, dealEconomics, dealPicks, dealResults, keptPerGuest, supplierMoves, visitLadder } from '../../../lib/data/page/menu-deals';
 import { analyze, checkRows } from '../../../lib/data/page/inputs';
 import { saveList } from './inputs-data';
+import { can } from '../../../lib/auth/roles.js';
 import { Held, ListState, SaveState, feedHold, useHold } from '../states';
 import s from './menu.module.css';
 
 const money = (n, o) => cvMoney(Math.round(n), o);
+/* Deals and the Balanced menu's order floor set what guests pay: like a room's price limit, only an owner, admin,
+   regional manager or GM changes them (policy.write; the server refuses the rest). The browser-only demo is the owner's. */
+const usePricing = () => { const eng = useEngine(); return eng.mode !== 'server' || can(eng.viewer?.role, 'policy.write'); };
+const PRICING_NOTE = 'Only an owner, admin, regional manager or GM can change deals and price settings.';
 const cents = (n) => cvMoney(n, { cents: true });
 const pct = (n, dp = 0) => `${(n * 100).toFixed(dp)}%`;
 const r1 = (n) => Math.round(n * 10) / 10;
@@ -1175,6 +1180,7 @@ const sameDeal = (a, b) => a.kind === b.kind && (a.kind === 'bundle' ? a.dish ==
 const capFirst = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 
 function DealsTab({ v }) {
+  const canPrice = usePricing();
   const [deals] = useSaved('menu.deals', []);
   const [draft, setDraft] = React.useState(null);
   const builderRef = React.useRef(null);
@@ -1217,7 +1223,7 @@ function DealsTab({ v }) {
                   </ul>
                   <div className={s.pickActs}>
                     {saved ? <span className={s.doneMark}><Icon name="CircleCheck" size={16} />{saved.status === 'live' ? 'Live' : 'Saved as a draft'}</span>
-                      : <Button variant="secondary" size="sm" iconRight="ArrowRight" onClick={() => build(p.draft)}>Set it up</Button>}
+                      : canPrice && <Button variant="secondary" size="sm" iconRight="ArrowRight" onClick={() => build(p.draft)}>Set it up</Button>}
                   </div>
                 </article>
               );
@@ -1252,6 +1258,7 @@ function defaultsFor(kind) {
 
 function Deals({ v, draft, setDraft }) {
   const cv = useCv();
+  const canPrice = usePricing();
   const [deals, setDeals] = useSaved('menu.deals', []);
   const list = Array.isArray(deals) ? deals : [];
   const e = draft ? dealEconomics(CV_D, v.lab, draft) : null;
@@ -1281,12 +1288,12 @@ function Deals({ v, draft, setDraft }) {
         const econ = dealEconomics(CV_D, v.lab, dl);
         if (!econ) return null;
         const res = dealResults(CV_D, dl);
-        return <DealRow key={dl.id} dl={dl} econ={econ} res={res} onLive={() => { update(dl.id, { status: 'live', liveAt: new Date().toISOString() }, `${econ.title}: live`); goLive(dl, econ); }}
+        return <DealRow key={dl.id} dl={dl} econ={econ} res={res} canPrice={canPrice} onLive={() => { update(dl.id, { status: 'live', liveAt: new Date().toISOString() }, `${econ.title}: live`); goLive(dl, econ); }}
           onEnd={() => update(dl.id, { status: 'ended' }, `${econ.title}: ended`)}
           onCount={(c) => update(dl.id, { counts: [...(dl.counts || []).filter((x) => x.week !== c.week), c].slice(-104) }, `${econ.title}: ${c.redeemed} redeemed this week`)} />;
       })}
 
-      {!draft ? (
+      {!canPrice ? <p className={s.cardSub}>{PRICING_NOTE}</p> : !draft ? (
         <div className={s.kinds}>
           {Object.entries(DEAL_KINDS).map(([k, kd]) => (
             <button key={k} type="button" className={s.kind} onClick={() => setDraft(defaultsFor(k))}>
@@ -1361,7 +1368,7 @@ function DealMath({ e }) {
 }
 
 /* A live deal is "Awaiting Toast setup" until its Toast task is done, then "Live in Toast". */
-function DealRow({ dl, econ, res, onLive, onEnd, onCount }) {
+function DealRow({ dl, econ, res, canPrice, onLive, onEnd, onCount }) {
   const eng = useEngine();
   const [n, setN] = React.useState('');
   const [g, setG] = React.useState('');
@@ -1382,9 +1389,9 @@ function DealRow({ dl, econ, res, onLive, onEnd, onCount }) {
         {res && <span className={s.dealLine}><Icon name="Scale" size={14} />Money: <b>{money(res.food)}</b> in food given away{res.kept != null ? <> · up to <b className={res.kept >= 0 ? s.green : s.red}>{money(res.kept, { sign: true })}</b> kept, if those visits wouldn’t have happened</> : ' · what it added shows once it is measured against similar weeks'}</span>}
       </div>
       <div className={s.dealActs}>
-        {dl.status === 'draft' && <Button variant="secondary" size="sm" onClick={onLive}>Go live</Button>}
+        {dl.status === 'draft' && canPrice && <Button variant="secondary" size="sm" onClick={onLive}>Go live</Button>}
         {dl.status === 'live' && !inToast && task && <Button variant="secondary" size="sm" icon="Check" onClick={() => engine.taskAction(task.id, 'done')}>Set up in Toast</Button>}
-        {dl.status === 'live' && (
+        {dl.status === 'live' && canPrice && (
           <>
             <label className={s.countField}><span className="sr-only">Used this week</span><input inputMode="numeric" placeholder="Used" value={n} onChange={(x) => setN(x.target.value)} /></label>
             {dl.kind === 'comeback' && <label className={s.countField}><span className="sr-only">Cards handed out this week</span><input inputMode="numeric" placeholder="Handed out" value={g} onChange={(x) => setG(x.target.value)} /></label>}
@@ -1414,6 +1421,7 @@ function TrackRecord({ t }) {
 }
 
 function Balanced({ v, keepOrders, setKeep, onTry }) {
+  const canPrice = usePricing();
   const rows = v.all.filter((m) => m.kind === 'price');
   const round = new Set(v.moves.map((m) => m.id));
   const total = rows.filter((m) => m.ready && !m.done).reduce((t, m) => t + m.value, 0);
@@ -1422,7 +1430,7 @@ function Balanced({ v, keepOrders, setKeep, onTry }) {
       <div className={s.balHead}>
         <p className={s.balLine}>Every ready price change together: <b className={s.green}>{money(total, { sign: true })} a week</b>, most likely <Claim k="mod" /></p>
         <label className={s.balKeep}>Keep at least
-          <select value={keepOrders} onChange={(e) => setKeep(+e.target.value)}>
+          <select value={keepOrders} disabled={!canPrice} title={canPrice ? undefined : PRICING_NOTE} onChange={(e) => setKeep(+e.target.value)}>
             {[0.8, 0.85, 0.9, 0.95].map((k) => <option key={k} value={k}>{Math.round(k * 100)}%</option>)}
           </select>
           of each dish’s orders
