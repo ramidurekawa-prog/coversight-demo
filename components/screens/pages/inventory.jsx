@@ -48,7 +48,9 @@ function CvInventory() {
   const lever = food?.status === 'nodata' && bar && bar.status !== 'nodata' ? bar : food;
   /* The figures rest on the last refresh: when it failed, say so even where there is no button to hold. */
   const stale = useHold(null);
-  const title = food?.bad?.text || bar?.bad?.text || 'What you used matches what you sold';
+  /* The answer names the worst item's side first, so the headline and the side the page opens on agree. */
+  const lead = top && sideOf(top) === 'Bar' ? [bar, food] : [food, bar];
+  const title = lead[0]?.bad?.text || lead[1]?.bad?.text || 'What you used matches what you sold';
 
   // A count still saving can change the gap: the action waits for it to land (#41).
   const eng = useEngine();

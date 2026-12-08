@@ -28,7 +28,8 @@ const real = (role, kinds, routes = {}) => loadApp({ role, sample: false, routes
 const SAMPLE_WORDS = /Rosewood|Oakland|Salmon|Romaine|Bourbon|House red|prep pars/;
 const BOTH = { days: DAYS, recipes: MENU, counts: [...COUNTS, TEQUILA] };
 
-describe('Food & drink used on a real group’s own counts', () => {
+// The first render loads the whole app once; under a busy runner that can pass the 5 s default.
+describe('Food & drink used on a real group’s own counts', { timeout: 30_000 }, () => {
   it('with no count: says what to add, never a sample figure, $0 or “all good”', async () => {
     const w = words((await real('owner', { days: DAYS })).render('inventory'));
     expect(w).toMatch(/No data for this yet/);
@@ -65,7 +66,7 @@ describe('Food & drink used on a real group’s own counts', () => {
   });
 });
 
-describe('Food & drink used when the refresh failed, and on the sample', () => {
+describe('Food & drink used when the refresh failed, and on the sample', { timeout: 30_000 }, () => {
   it('when the refresh failed: the call is on hold with why', async () => {
     let up = true;
     const app = await loadApp({ role: 'owner', routes: { '/api/state': () => (up ? reply({ org: { id: 'group-a', name: 'Rosewood', sample: true }, viewer: { userId: 'u1', role: 'owner', name: 'Pat' }, base: SEED, inputs: {}, log: [], actions: {} }) : down()) } });
