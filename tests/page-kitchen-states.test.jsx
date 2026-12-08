@@ -12,7 +12,8 @@ afterEach(() => vi.unstubAllGlobals());
 /** The trial's start button, as rendered: its attributes and its words. */
 const startButton = (html) => html.match(/<button[^>]*>(?:(?!<\/button>).)*Try it this weekend(?:(?!<\/button>).)*<\/button>/s)?.[0] || '';
 
-describe('Kitchen speed, each state', () => {
+// The first render loads the whole app (cold imports): as long as the other page renders allow.
+describe('Kitchen speed, each state', { timeout: 60_000 }, () => {
   it('loaded: the slowest hour, one trial to try, and an honest word on money', async () => {
     const app = await loadApp({ role: 'owner' });
     const html = app.render('kitchen');
