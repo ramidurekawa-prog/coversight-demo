@@ -109,7 +109,7 @@ describe('diagnose: the whole room first, where the money is', () => {
     const texts = [...dx.findings.flatMap((f) => [f.title, f.say, f.detail]), ...general.options(oak, ctx, {}).flatMap((o) => [o.title, o.say, o.proves, o.risk.why]), ...general.facts(oak, { facts: oakFacts }).flatMap((f) => [f.text, f.say, f.todo])].filter(Boolean).join(' ');
     expect(texts).not.toMatch(/\bvoids?\b|post-send|reason code|\bPIN\b/i);
     // At the sample's volume the register move is sixth by money, so it is read from the whole-room list rather than the top findings.
-    expect(ctx.facts.map((f) => f.text).join(' ')).toContain('giveaways: a reason and a manager OK on every cancelled cooked order, about $117 a week (from your records)');
+    expect(ctx.facts.map((f) => f.text).join(' ')).toContain('giveaways: a reason and a manager OK on every cancelled cooked order, about $117 a week (estimated)');
   });
   it('never adds figures from different areas together', () => {
     const stakes = dx.findings.filter((f) => f.stake).map((f) => f.stake.value);
