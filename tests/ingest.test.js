@@ -46,7 +46,7 @@ describe('validation', () => {
   });
 
   test('counts: negative implied usage is an error', () => {
-    const res = validate('counts', [{ item: 'Salmon fillet', close: '999' }], oak, null);
+    const res = validate('counts', [{ item: 'Salmon fillet', close: '2999' }], oak, null);
     expect(res.errors).toBe(1);
   });
 
@@ -62,20 +62,20 @@ describe('apply and preview', () => {
     const pv = preview(SEED, {}, 'oakland', 'recipes', rows);
     const food = pv.moves.find((m) => m.label.startsWith('Food cost'));
     expect(food.changed).toBe(true);
-    expect(food.after).toBe('$12,315');
+    expect(food.after).toBe('$36,944');
     expect(pv.frozen.every((f) => f.same)).toBe(true);
     const after = deriveRoom(applyInputs(SEED, { oakland: { recipes: { rows, date: 'Oct 27', label: 'Recipe costs', n: 1 } } }), 'oakland');
-    expect(Math.round(after.week.earned)).toBe(18755);
-    expect(after.banked.week).toBe(97);
+    expect(Math.round(after.week.earned)).toBe(56266);
+    expect(after.banked.week).toBe(291);
     expect(after.feeds.find((f) => f.name === 'Recipe costs').state).toBe('healthy');
     expect(after.proofs.find((p) => p.id === 'salmon-plate').outcome).toBe('testing');
   });
 
   test('logged waste explains part of a gap', () => {
-    const rows = [{ item: 'Salmon fillet', qty: 15, reason: 'trim' }];
+    const rows = [{ item: 'Salmon fillet', qty: 45, reason: 'trim' }];
     const after = deriveRoom(applyInputs(SEED, { oakland: { waste: { rows, date: 'Oct 27', label: 'Waste log', n: 1 } } }), 'oakland');
     const salmon = after.usage.rows.find((r) => r.item === 'Salmon fillet');
-    expect(salmon.waste).toBe(15);
+    expect(salmon.waste).toBe(45);
     expect(salmon.flag).toBe(false);
     expect(after.usage.wasteWeek).toBeGreaterThan(0);
   });

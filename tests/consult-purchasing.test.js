@@ -51,26 +51,26 @@ describe('diagnose: the records first', () => {
     // One figure for what supplier prices cost: the page's own (the invoices' price change over 28 days), by the week.
     expect(dx.lead.stake.value).toBeCloseTo(oak.inv.priceLeg / 4);
     expect(riseTotal(oak)).toEqual({ period: oak.inv.priceLeg, weekly: oak.inv.priceLeg / 4, claim: 'obs' });
-    expect(dx.lead.say).toContain(`Altogether, supplier prices added about $${Math.round(oak.inv.priceLeg / 4)} a week.`);
+    expect(dx.lead.say).toContain(`Altogether, supplier prices added about $${Math.round(oak.inv.priceLeg / 4).toLocaleString('en-US')} a week.`);
     expect(dx.lead.detail).toMatch(/^The weekly figure counts every price change on your invoices, the same as Supplier prices shows for 28 days\./);
     expect(dx.clear).toBe(false);
   });
   it('when prices that came down leave the whole below the rise it names, it says so', () => {
-    // Salmon is still up 20% (about $218 a week); chicken and chuck come down hard, so the net is smaller than salmon alone.
+    // Salmon is still up 20% (about $655 a week); chicken and chuck come down hard, so the net is smaller than salmon alone.
     const d = deriveRoom(applyInputs(SEED, { oakland: { invoices: { rows: [
-      { item: 'Chicken, whole', vendor: 'Golden Gate Poultry', unit: 'lb', unit_price: 2, qty: 660 },
-      { item: 'Ground chuck', vendor: 'Golden Gate Poultry', unit: 'lb', unit_price: 3.6, qty: 334 },
+      { item: 'Chicken, whole', vendor: 'Golden Gate Poultry', unit: 'lb', unit_price: 2, qty: 1980 },
+      { item: 'Ground chuck', vendor: 'Golden Gate Poultry', unit: 'lb', unit_price: 3.6, qty: 1002 },
     ] } } }), 'oakland');
     const lead = purchasing.diagnose(d, { facts: factsOf(d) }).lead;
     const top = d.inv.invoices.find((r) => r.item === 'Salmon fillet');
     expect(riseTotal(d).weekly).toBeLessThan(top.priceLeg / 4);
-    expect(lead.say).toContain(`Other prices came down, so altogether supplier prices added about $${Math.round(d.inv.priceLeg / 4)} a week.`);
+    expect(lead.say).toContain(`Other prices came down, so altogether supplier prices added about $${Math.round(d.inv.priceLeg / 4).toLocaleString('en-US')} a week.`);
     expect(lead.say).not.toMatch(/Altogether, supplier/);
     expect(lead.stake.value).toBeCloseTo(d.inv.priceLeg / 4);
   });
   it('the whole-prices fact has its one thing to do', () => {
     const f = purchasing.facts(oak, { facts: factsOf(oak) }).find((x) => x.id === 'purchasing:total');
-    expect(f.say).toBe(`Altogether, supplier prices added about $${Math.round(oak.inv.priceLeg / 4)} a week.`);
+    expect(f.say).toBe(`Altogether, supplier prices added about $${Math.round(oak.inv.priceLeg / 4).toLocaleString('en-US')} a week.`);
     expect(f.todo).toBe('Start with salmon fillet from Bay Fish Co., the biggest rise.');
   });
   it('says what it cannot see instead of guessing a second price', () => {
@@ -132,7 +132,7 @@ describe('options with honest tradeoffs', () => {
     // The rise is observed; getting it back is not. The cost stays on the finding, and in words.
     expect(ask.stake).toBeUndefined();
     expect(ask.title).toBe('Ask Bay Fish Co. why salmon fillet went up 20%');
-    expect(ask.say).toMatch(/^The rise costs about \$218 a week\./);
+    expect(ask.say).toMatch(/^The rise costs about \$655 a week\./);
     expect(ask.tradeoff).toMatch(/follow the market/);
   });
   it('a quote is never a saving until an invoice shows it', () => {
