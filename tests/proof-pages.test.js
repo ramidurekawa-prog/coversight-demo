@@ -49,8 +49,8 @@ describe('a result with no comparison (decision D3)', () => {
   it('Proof counts it as proven but not as bookable, and says why', async () => {
     const html = (await real([win({ method: 'before_after' })])).render('proof');
     expect(html).toContain('$42 a week proven');
-    expect(html).toContain('shown, not billed');
-    expect(html).toMatch(/Bookable now<\/span><span class="cv-fig md cv-up">\$0/);
+    expect(html).toContain('not counted on your bill');
+    expect(html).toMatch(/Proven and counted, a week<\/span><span class="cv-fig md cv-up">\$0/);
   });
 });
 
@@ -124,4 +124,13 @@ describe('a real group whose room has no data of its own', () => {
     expect(app.render('windows')).toContain('this room’s own data');
     expect(app.render('packet', { id: WID })).toContain('measured against the room');
   }, 30_000);
+});
+
+describe('Proof in plain words (simulated-user test #8, #37, #87, #88, #90, #93)', () => {
+  it('the sample says what saved money in everyday words, with one bar and no statistics words', async () => {
+    const html = (await loadApp({ role: null })).render('proof');
+    expect(html).toContain('Here’s what really saved you money, and what didn’t work.');
+    expect(html).toContain('aria-label="Your results at a glance"');
+    for (const w of ['Directional', 'Inconclusive', 'Measured interval', 'Bookable now', 'ledger', 'throughput', 'gates']) expect(html, w).not.toContain(w);
+  });
 });

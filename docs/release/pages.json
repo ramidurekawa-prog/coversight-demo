@@ -3322,6 +3322,7 @@
       "source": {
         "room": [
           "CV_LOCS",
+          "CV_OUTCOME",
           "CV_PROOF"
         ],
         "client": [],
