@@ -199,3 +199,17 @@ describe('the save review for a few typed days', () => {
     expect(notes).not.toMatch(/\d{4}-\d{2}-\d{2}/);
   });
 });
+
+describe('a change held by one of its own checks', () => {
+  // Found on the finish-service walk (2026-12-08): servers scheduled to 10:30 pm on a dinner typed to 11 pm broke the
+  // room's minimum late, so the add was held, and the call read "No change needed" over "Add 1 server".
+  it('says which check holds it, never “no change needed”', () => {
+    const late = [['17:00', 40, 5], ['18:00', 80, 5], ['19:00', 95, 5], ['20:00', 50, 5], ['21:00', 15, 5], ['22:00', 8, 5]];
+    const svc = tuesdays(8).flatMap((date) => late.map(([hour, covers, servers]) => ({ date, hour, covers, servers })));
+    const sh = ['Ana', 'Ben', 'Cara', 'Dev', 'Eli'].map((name) => ({ date: TODAY, role: 'Server', start: '16:30', end: '22:30', name }));
+    const d = staffingDecision(room({ services: svc, shifts: sh }), { date: TODAY, meal: 'dinner', today: TODAY, nowMin: 9 * 60 });
+    expect(d).toMatchObject({ state: 'hold', kind: 'add' });
+    expect(d.heldBy?.key).toBeTruthy();
+    expect(d.why).toMatch(/^Held until this holds: /);
+  });
+});
