@@ -152,7 +152,7 @@ export function AgeBar({ days, fresh = 7 }) {
 
 /**
  * Staffing as one bar of equal segments, one per person: covered by the
- * forecast (solid), scheduled beyond it (hatched, potential excess) or needed
+ * forecast (solid), scheduled beyond it (hatched, "extra") or needed
  * but not scheduled (outlined, short). The numbers are written beside it.
  */
 export function StaffBar({ on, need, unit = 'servers' }) {
@@ -161,18 +161,21 @@ export function StaffBar({ on, need, unit = 'servers' }) {
   const short = Math.max(0, need - on);
   return (
     <span className={s.staff}>
-      <span className={s.staffBar} aria-hidden="true">
-        {Array.from({ length: n }, (_, i) => (
-          <span key={i} className={i < Math.min(on, need) ? s.segOn : i < on ? s.segExtra : s.segShort} />
-        ))}
+      {/* The striped (or outlined) boxes say what they are right beside them, so nobody needs the key to read them. */}
+      <span className={s.staffRow} aria-hidden="true">
+        <span className={s.staffBar}>
+          {Array.from({ length: n }, (_, i) => (
+            <span key={i} className={i < Math.min(on, need) ? s.segOn : i < on ? s.segExtra : s.segShort} />
+          ))}
+        </span>
+        {extra > 0 && <span className={s.staffTagExtra}>{extra} extra</span>}
+        {short > 0 && <span className={s.staffTagShort}>{short} short</span>}
       </span>
-      <span className={s.staffKey}>
+      <span className={s.staffKey} aria-hidden="true">
         <span><b>{on}</b> scheduled</span>
         <span><b>{need}</b> forecast need</span>
-        {extra > 0 && <span className={s.staffExtra}><i aria-hidden="true" /><b>{extra}</b> potential excess</span>}
-        {short > 0 && <span className={s.staffShort}><i aria-hidden="true" /><b>{short}</b> short</span>}
       </span>
-      <span className={s.srOnly}>{`${on} ${unit} scheduled, ${need} needed by the forecast.`}</span>
+      <span className={s.srOnly}>{`${on} ${unit} scheduled, ${need} needed by the forecast${extra ? `, ${extra} extra` : short ? `, ${short} short` : ''}.`}</span>
     </span>
   );
 }
