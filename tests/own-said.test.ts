@@ -195,7 +195,7 @@ describe('the agent crew on a room on its own data', () => {
   it('with two weeks typed in: ranks the room’s own findings and briefs from its own last day', async () => {
     await typeIn();
     const s = await cycle();
-    expect(s.proposals.filter((p) => p.kind === 'ranking').map((p) => p.body)).toEqual(['1 fit in 2 manager-hours: Raise the burger from $20 to $21.'] /* a new room starts with 2 manager-hours (lib/data/empty.js) */);
+    expect(s.proposals.filter((p) => p.kind === 'ranking').map((p) => p.body)).toEqual(['2 fit in 2 manager-hours: Raise the burger from $20 to $21; Raise the salad from $12 to $12.75.'] /* a new room starts with 2 manager-hours (lib/data/empty.js) */);
     const brief = (await db.select().from(notifications).where(eq(notifications.orgId, owner.orgId))).find((n) => n.kind === 'agent.briefing');
     expect(brief?.body).toMatch(/^Data: fresh to 2026-11-29\./);
   });
