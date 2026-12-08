@@ -3289,8 +3289,8 @@
       ],
       "acceptance": {
         "score": {
-          "before": 55,
-          "after": 85
+          "before": 62,
+          "after": 95
         },
         "checks": [
           {
