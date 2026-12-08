@@ -26,7 +26,7 @@ export function entries() {
   for (const g of CV_NAV) {
     for (const id of g.items) {
       const p = CV_PAGES[id];
-      out.push({ key: `page:${id}`, kind: 'page', id, label: p.navTitle || p.title, hint: g.label, icon: p.icon, ...pageAbout(id) });
+      out.push({ key: `page:${id}`, kind: 'page', id, label: p.navTitle || p.title, hint: g.label, icon: p.icon, words: p.words || '', ...pageAbout(id) });
       for (const [tab, label] of CV_TABS[id] || []) {
         if (tab !== id) out.push({ key: `page:${tab}`, kind: 'page', id: tab, label: `${p.navTitle || p.title}: ${label}`, hint: g.label, icon: CV_PAGES[tab]?.icon || p.icon, ...pageAbout(tab) });
       }
@@ -43,7 +43,8 @@ export function entries() {
  * @param {any[]} all @param {string[]} words lower-case
  */
 export function searchEntries(all, words) {
-  const named = (e) => words.every((w) => `${e.label} ${e.hint}`.toLowerCase().includes(w));
+  // A page's own search words (lib/pages.js `words`) count as its name.
+  const named = (e) => words.every((w) => `${e.label} ${e.hint} ${e.words || ''}`.toLowerCase().includes(w));
   const byName = all.filter(named);
   // What a page leads with counts most, then its other topics, then its agent's job line.
   const hits = (text) => words.filter((w) => (text || '').toLowerCase().includes(w)).length;

@@ -137,11 +137,11 @@ export function DenseControls() {
   const ms = monthsVsLy(dense, 13);
   const rate = (m) => ((m.voids + m.comps + m.discounts) / m.net) * 100;
   return (
-    <DenseCard title="Voids, comps and discounts by month" sub="Share of sales, with the same month last year">
+    <DenseCard title="Giveaways by month" sub="Share of sales, with the same month last year">
       <Bars vals={ms.map(rate)} labels={ms.map((m) => monthName(m.month))} fmt={(v) => `${v.toFixed(1)}%`} compare={ms.map((m) => (m.ly ? rate(m.ly) : null))} height={120} color="var(--cat-3)" />
-      <div className="cv-tablewrap" tabIndex={0} role="group" aria-label="Exceptions by month">
+      <div className="cv-tablewrap" tabIndex={0} role="group" aria-label="Giveaways by month">
         <table className="cv-table">
-          <thead><tr><th>Month</th><th className="r">Voids</th><th className="r">Comps</th><th className="r">Discounts</th><th className="r">% of sales</th><th className="r">Last year</th></tr></thead>
+          <thead><tr><th>Month</th><th className="r">Cancelled orders</th><th className="r">Free food</th><th className="r">Discounts</th><th className="r">% of sales</th><th className="r">Last year</th></tr></thead>
           <tbody>{[...ms].reverse().map((m) => (
             <tr key={m.month}><td>{monthName(m.month)}{m.days < 28 ? <span className="cv-xs cv-faint"> · {m.days} days</span> : null}</td><td className="r cv-num">{money(m.voids)}</td><td className="r cv-num">{money(m.comps)}</td><td className="r cv-num">{money(m.discounts)}</td><td className="r cv-num">{rate(m).toFixed(2)}%</td><td className={`r cv-num ${m.ly ? cls(rate(m), rate(m.ly), false) : ''}`}>{m.ly ? `${rate(m.ly).toFixed(2)}%` : '—'}</td></tr>
           ))}</tbody>

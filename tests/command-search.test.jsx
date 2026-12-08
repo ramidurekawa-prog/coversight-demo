@@ -23,6 +23,9 @@ describe('search or jump to', () => {
     expect(hit.found).toBe(true);
     expect(hit.hint).toMatch(/savings/);
   });
+  it('a page\'s own search words count as its name (Giveaways by "comps")', () => {
+    expect(ids('comps')[0]).toBe('controls');
+  });
   it('nonsense finds nothing', () => {
     expect(ids('zzqx')).toEqual([]);
   });
