@@ -1,0 +1,61 @@
+# Simulated users (scripts/sim-users): hundreds of restaurant personas use a
+# local production build of the app in headless Chromium, then a ranked
+# findings report. Long runs go here, not in a cloud session (Ramidu,
+# 2026-12-02). Runs against the browser-only demo built on the runner (no
+# DATABASE_URL): it never touches the live site, a preview link or any data.
+#
+# Start it: Actions > sim-users > Run workflow (choose repeats, and whether
+# claude-opus-5-5 judges the screenshots; that needs the repository secret
+# ANTHROPIC_API_KEY). It also runs on a push that changes the tester itself.
+# Results: the run's summary (top findings) and the "sim-users-report"
+# artifact (report.html, findings.json, screenshots).
+name: sim-users
+on:
+  workflow_dispatch:
+    inputs:
+      repeats:
+        description: Passes over every persona x task (each pass moves people to another device)
+        default: '3'
+      judge:
+        description: Let claude-opus-5-5 judge the screenshots (needs the ANTHROPIC_API_KEY secret)
+        type: boolean
+        default: false
+  push:
+    paths:
+      - 'scripts/sim-users/**'
+      - '.github/workflows/sim-users.yml'
+concurrency:
+  group: sim-users-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  simulate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The browser-only demo: no database, no accounts.
+      - run: pnpm build
+      # Playwright is not a project dependency; install it for this run only.
+      - run: |
+          npm install -g playwright@1.63.0
+          npx -y playwright@1.63.0 install --with-deps chromium
+          echo "NODE_PATH=$(npm root -g)" >> "$GITHUB_ENV"
+      - name: Simulated users
+        env:
+          ANTHROPIC_API_KEY: ${{ inputs.judge && secrets.ANTHROPIC_API_KEY || '' }}
+        run: node scripts/sim-users/run.mjs --serve --workers 3 --repeats ${{ inputs.repeats || '3' }} --out sim-results/ci ${{ inputs.judge && '--judge' || '' }}
+      - name: Summary
+        if: always()
+        run: test -f sim-results/ci/report.md && head -c 60000 sim-results/ci/report.md >> "$GITHUB_STEP_SUMMARY" || echo "No report." >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sim-users-report
+          path: sim-results/ci
+          retention-days: 30

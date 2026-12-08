@@ -8,3 +8,6 @@ next-env.d.ts
 
 # Covercast benchmark scratch output
 scripts/.covercast-bench*.json
+
+# Simulated-user runs (scripts/sim-users): screenshots and reports stay local or in the GitHub run artifacts
+sim-results/
