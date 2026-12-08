@@ -239,7 +239,7 @@ describe('the AI may only re-word a turn', () => {
     expect(brief.rules.join(' ')).not.toMatch(/\d/);
   });
   it('keeps a re-wording only when its figures are in the records', () => {
-    const ok = aiReword(turn, { say: 'Bay Fish Co. put salmon up 20%. All told that is about $426 a week.', detail: '' }, brief);
+    const ok = aiReword(turn, { say: 'Bay Fish Co. put salmon up 20%. All told that is about $1,279 a week.', detail: '' }, brief);
     expect(ok.say).toMatch(/^Bay Fish Co\. put salmon up/);
     expect(ok.engine).toBe('ai');
     const bad = aiReword(turn, { say: 'You are losing $5,044 a week on salmon.', detail: 'Trust me, 37% of it.' }, brief);
@@ -248,17 +248,17 @@ describe('the AI may only re-word a turn', () => {
     expect(bad.engine).toBeUndefined();
   });
   it('keeps a figure from a record only when the re-wording cited that record (B8.2)', () => {
-    // $9,508 is what Hollis Meats got (record scan:share); $7,151 is what Bay Fish Co. got (the same record). Neither is in the turn's own words.
-    for (const n of ['9,508', '7,151']) expect(`${turn.say} ${turn.detail} ${turn.ask?.text}`).not.toContain(n);
-    const wrong = 'Bay Fish Co. got $9,508 of what you spent.';
+    // $28,524 is what Hollis Meats got (record scan:share); $21,454 is what Bay Fish Co. got (the same record). Neither is in the turn's own words.
+    for (const n of ['28,524', '21,454']) expect(`${turn.say} ${turn.detail} ${turn.ask?.text}`).not.toContain(n);
+    const wrong = 'Bay Fish Co. got $28,524 of what you spent.';
     for (const used of [undefined, [], ['scan:creep'], ['nope'], 'scan:share']) expect(aiReword(turn, { say: wrong, detail: '', ask: '', used }, brief).say, JSON.stringify(used)).toBe(turn.say);
-    const right = 'Salmon from Bay Fish Co. went up 20%. They got $7,151 of what you spent in the last 28 days.';
+    const right = 'Salmon from Bay Fish Co. went up 20%. They got $21,454 of what you spent in the last 28 days.';
     expect(aiReword(turn, { say: right, detail: '', ask: '' }, brief).say).toBe(turn.say);
     expect(aiReword(turn, { say: right, detail: '', ask: '', used: ['scan:share'] }, brief)).toMatchObject({ say: right, engine: 'ai' });
-    // The same kind of figure: the record's $7,151 is not a percentage.
-    expect(aiReword(turn, { say: 'Salmon went up 20%. That is 7,151% of it.', detail: '', ask: '', used: ['scan:share'] }, brief).say).toBe(turn.say);
+    // The same kind of figure: the record's $21,454 is not a percentage.
+    expect(aiReword(turn, { say: 'Salmon went up 20%. That is 21,454% of it.', detail: '', ask: '', used: ['scan:share'] }, brief).say).toBe(turn.say);
     // The turn's own figures and its stake need no citation: they are the built-in words being re-worded.
-    expect(aiReword(turn, { say: 'Bay Fish Co. put salmon up 20%. All told that is about $426 a week.', detail: '', ask: '' }, brief).engine).toBe('ai');
+    expect(aiReword(turn, { say: 'Bay Fish Co. put salmon up 20%. All told that is about $1,279 a week.', detail: '', ask: '' }, brief).engine).toBe('ai');
     // What the person typed or pasted is never a source, cited or not.
     const told = aiBrief({ ...c.thread, slots: { ...(c.thread.slots || {}) } }, turn, [...facts, ...scanFacts(oak), { id: 'told:x', topic: 'notes', label: 'You told me', text: 'Pacific Seafood quoted $9.99 a lb.' }]);
     expect(aiReword(turn, { say: 'Salmon went up 20%. A quote came in at $9.99 a lb.', detail: '', ask: '', used: ['told:x'] }, told).say).toBe(turn.say);
