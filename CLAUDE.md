@@ -14,6 +14,10 @@ here ships to customers.
   via `CV_D` from `components/screens/core.jsx`. `tests/figures.test.js` and
   `tests/data.test.js` pin the headline figures and check every room's totals
   close. If a pinned figure moves, change it deliberately.
+  The sample's findings are written in the seed (`room.candidates`); a real
+  room finds its own in `lib/data/findings-own.js` (one detector per lever,
+  Estimated or Modeled, `needs` holds it on a feed that is not current, never
+  a person's name). `tests/findings-own.test.js` grades it per stage.
 - **Verified rates are frozen.** Inputs (`lib/data/apply.js`) may move
   estimates, observed figures and detectors, never a packet's bookable rate.
 - **Room content** (queues, meetings, narrative) is per room in the seed and
