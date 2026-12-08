@@ -60,4 +60,14 @@ describe('the weekly meeting screen', () => {
     expect(r.w).toMatch(/No manager hours are set for this week’s plan yet/);
     expect((await ready({ agenda: base })).html).not.toMatch(/data-nohours/);
   });
+
+  it('a real restaurant whose newest data is weeks old is not told it is last week', async () => {
+    const { CV_D } = await import('../components/screens/core.jsx');
+    const base = buildAgenda(CV_D, { sample: true, now: new Date('2026-11-10T17:00:00Z') });
+    const old = await ready({ sample: false, agenda: { ...base, dataThrough: '2026-01-04' } });
+    expect(old.w).toMatch(/Latest week on file/);
+    expect(old.w).toMatch(/Your data runs to/);
+    const sampleRoom = await ready({ sample: true, agenda: { ...base, dataThrough: '2026-01-04' } });
+    expect(sampleRoom.w).not.toMatch(/Latest week on file/);
+  });
 });

@@ -326,19 +326,22 @@ function AgendaList({ items, compact }) {
 }
 
 /** Last week, as a chart. */
-function LastWeek({ fin }) {
+function LastWeek({ fin, dataThrough = null, sample = true }) {
   const cv = useCv();
   if (!fin || fin.missing) {
     return (
       <section className="cv-card">
         <span className="cv-over">Last week</span>
-        <div className={s.empty}><Icon name="Unplug" size={22} /><span>No sales data yet, so nothing is estimated.</span><Button size="sm" icon="Plug" onClick={() => cv.go(fin?.go || 'connect')}>Connect Toast</Button></div>
+        <div className={s.empty}><Icon name="Unplug" size={22} /><span>No sales data yet, so nothing is estimated.</span><Button size="sm" onClick={() => cv.go('inputs')}>Add your sales</Button></div>
       </section>
     );
   }
+  /* A real restaurant whose newest data is more than a week old: the latest week on file is not "last week". */
+  const old = !sample && dataThrough && (Date.now() - new Date(`${dataThrough}T12:00:00`).getTime()) / 864e5 > 8;
   return (
-    <section className="cv-card" aria-label="Last week">
-      <span className="cv-over">Last week</span>
+    <section className="cv-card" aria-label={old ? 'Latest week on file' : 'Last week'}>
+      <span className="cv-over">{old ? 'Latest week on file' : 'Last week'}</span>
+      {old && <p className="cv-xs cv-faint" data-old-data="true">Your data runs to {dayLabel(dataThrough)}. Bring in newer sales to talk about last week.</p>}
       <ItemVisual item={fin} />
       {fin.risks?.length > 0 && <ul className={s.risks}>{fin.risks.map((r) => <li key={r}><Icon name="TriangleAlert" size={13} />{r}</li>)}</ul>}
     </section>
@@ -404,7 +407,7 @@ function Ready({ agenda, actions, history, schedule, setSchedule, attendees, onS
       </div>
 
       <div className={s.hero}>
-        <LastWeek fin={fin} />
+        <LastWeek fin={fin} dataThrough={agenda.dataThrough} sample={sample} />
         <section className="cv-card" aria-label="Agenda">
           <div className="cv-card-head"><span className="cv-over">Agenda · {minsLabel(r.mins)}</span>{seg && <button className="cv-link cv-xs" onClick={() => setSeg(null)}>Show all</button>}</div>
           <TimeBar items={agenda.items} segments={SEGMENTS} active={seg} onPick={setSeg} />
