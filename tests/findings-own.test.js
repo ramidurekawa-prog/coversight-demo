@@ -161,3 +161,22 @@ describe('the sample keeps its written findings', () => {
     expect(allFindingIds(buildSeed())).toEqual(expect.arrayContaining(OWN_FINDING_IDS));
   });
 });
+
+describe('a dish price move on a room’s own data', () => {
+  test('stays inside the default price fence, and says no jargon', async () => {
+    const { ownPriceStep, OWN_PRICE_FENCE } = await import('../lib/data/model.js');
+    for (const p of [5, 9.5, 12, 14, 18, 22.5, 31, 48]) {
+      const to = ownPriceStep(p);
+      expect(to).toBeGreaterThan(p);
+      expect(((to - p) / p) * 100).toBeLessThanOrEqual(OWN_PRICE_FENCE + 1e-9);
+    }
+    expect(ownPriceStep(12)).toBe(12.75); // $13 would be 8.3%, past the 8% fence
+    expect(ownPriceStep(20)).toBe(21);
+    const d = ownRoom(OWN_SETS['menu only']);
+    for (const c of d.candidates.filter((x) => x.kind === 'price')) {
+      const dish = d.menu.menu.find((m) => m.key === c.item);
+      expect(((c.to - dish.price) / dish.price) * 100).toBeLessThanOrEqual(OWN_PRICE_FENCE + 1e-9);
+      expect(c.why).not.toMatch(/elasticity/i);
+    }
+  });
+});
