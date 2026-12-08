@@ -2511,7 +2511,70 @@
         "tests/staffing-feedback.test.js",
         "tests/staffing-feedback.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "by": "finish-staff",
+        "at": "2026-12-08",
+        "before": 81,
+        "after": 93,
+        "checks": {
+          "ownNumbers": {
+            "score": 10,
+            "evidence": "lib/data/page/staff.js reads Toast exports only (tests/page-staff.test.js \"on a room’s own Toast data\"); a real group with no POS rows gets the Connect Toast start, never a sample figure (tests/page-staff-states.test.jsx)."
+          },
+          "findsWhatToFix": {
+            "score": 10,
+            "evidence": "team.action is built from the room’s own rows (closer look, coaching habit, team habit, schedule); none says why (\"Nothing urgent this month\")."
+          },
+          "savedOnServer": {
+            "score": 10,
+            "evidence": "staff.notes through useSaved with its ACTION_KEYS entry (roles with staff.names); walked signed in: saved, kept after reload."
+          },
+          "actsOnce": {
+            "score": 10,
+            "evidence": "Add the talk/coaching to Today makes one task through useTaskAdd/createTask (walked: POST /api/tasks 200, On Today); held while Toast is stale or the refresh failed."
+          },
+          "rightPeople": {
+            "score": 10,
+            "evidence": "PAGE_ACCESS staff = staff.names; floor and accountant refused (tests/page-staff-states.test.jsx, tests/people-by-role.test.ts)."
+          },
+          "everyState": {
+            "score": 10,
+            "evidence": "loading (Waiting), empty (NoPos/NoPeople), failed (Team Coach Failed with Try again), held (On hold with the period the numbers are from), denied (PageGuard); rendered in tests/page-staff-states.test.jsx."
+          },
+          "proofHonest": {
+            "score": 8,
+            "evidence": "Every dollar is Estimated and says potential; coaching is not a testable lever and nothing on the page reads as saved. Missing: no sentence that says a coaching change cannot be tested yet."
+          },
+          "tested": {
+            "score": 10,
+            "evidence": "tests/page-staff.test.js (reader), tests/page-staff.test.ts (routes on PGlite), tests/page-staff-states.test.jsx (each state rendered)."
+          },
+          "walkedSignedIn": {
+            "score": 5,
+            "evidence": "Owner walked signed in on the container PostgreSQL 16 (private sample copy), desktop 1280 and phone 390: board, tonight call, add the talk, note saved and reloaded. Not walked: GM signed in, a real own-data group signed in (covered by render tests only). Screens: /mnt/project-files/finish-staff/."
+          },
+          "sameNumber": {
+            "score": 10,
+            "evidence": "Tonight’s call on Staff reads the same call as Service and Today (lib/data/page/service-call.js, staffingDecision); walked: both say \"Send 1 server home at 8 pm\". Register limits are the Giveaways page’s."
+          }
+        },
+        "simUsers": {
+          "fixed": [
+            "#31",
+            "#52",
+            "#53",
+            "#54",
+            "#55",
+            "#56",
+            "#94",
+            "#99",
+            "#30 (from finish-labour)"
+          ],
+          "open": [
+            "#41 sidebar words (shell, finish-shared)"
+          ]
+        }
+      }
     },
     {
       "id": "throughput",
