@@ -736,7 +736,8 @@
           "lib/data/forecast/index.js",
           "lib/data/model.js",
           "lib/data/page/service-call.js",
-          "lib/data/page/service.js"
+          "lib/data/page/service.js",
+          "lib/data/page/staffing.js"
         ],
         "server": [
           "server/actions.ts",
@@ -786,6 +787,7 @@
         "tests/consistency.test.js",
         "tests/covercast-for.test.ts",
         "tests/day-loop.test.js",
+        "tests/edited-start.test.js",
         "tests/held-back-pages.test.ts",
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
@@ -799,6 +801,7 @@
         "tests/page-inputs.test.ts",
         "tests/page-service.test.js",
         "tests/page-service.test.ts",
+        "tests/page-staffing.test.js",
         "tests/page-staffing.test.ts",
         "tests/page-today.test.ts",
         "tests/people-by-role.test.ts",
@@ -811,6 +814,7 @@
         "tests/sample-coherence.test.js",
         "tests/service-call.test.js",
         "tests/service-decision.test.ts",
+        "tests/staffing-feedback.test.js",
         "tests/staffing-feedback.test.ts"
       ],
       "acceptance": {

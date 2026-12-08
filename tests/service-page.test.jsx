@@ -59,6 +59,18 @@ describe('Service on a real group’s own typed data', () => {
     expect(w).not.toMatch(SAMPLE_WORDS);
   });
 
+  it('with tonight’s schedule typed: the plan and the before-the-shift call read one schedule and agree', async () => {
+    // Five servers 4:30 to 10:30 pm: the 10 pm hour is thin (a 10:30 finish doesn't cover 10:30 to 11).
+    const shifts = ['Ana', 'Ben', 'Cara', 'Dev', 'Eli'].map((name) => ({ date: TUE, role: 'Server', start: '16:30', end: '22:30', name }));
+    const app = await real('owner', { days: DAYS, services: services(8), shifts });
+    const w = words(app.render('service'));
+    // Both calls point the same way at the same hour: one more server at 10 pm, never "too many" or a send-home.
+    expect(w).toMatch(/Add 1 server from 10 pm to 11 pm/);
+    expect(w).toMatch(/Add 1 server for the 10 pm rush/);
+    expect(w).not.toMatch(/server too many|can go home|Approve 8 pm send-home/);
+    expect(w).toMatch(/0 scheduled tonight/);
+  });
+
   it('a floor manager types counts and hands the call to the GM, never approves it', async () => {
     const app = await real('floor', { days: DAYS, services: services(8) });
     const w = words(app.render('service'));
