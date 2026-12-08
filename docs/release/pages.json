@@ -550,7 +550,15 @@
         "checks": [
           {
             "permission": "room.write",
+            "file": "components/screens/pages/service.jsx"
+          },
+          {
+            "permission": "room.write",
             "file": "components/screens/staffing.jsx"
+          },
+          {
+            "permission": "schedule.names",
+            "file": "components/screens/pages/service.jsx"
           },
           {
             "permission": "staffing.approve",
@@ -761,7 +769,12 @@
           "kind": "text",
           "own": true
         },
-        "error": null,
+        "error": {
+          "file": "components/screens/pages/service.jsx",
+          "mark": "<Failed",
+          "kind": "component",
+          "own": true
+        },
         "held": {
           "file": "components/screens/pages/service.jsx",
           "mark": "useSaved('fences'",
@@ -800,7 +813,65 @@
         "tests/service-decision.test.ts",
         "tests/staffing-feedback.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "by": "finish-service",
+        "date": "2026-12-08",
+        "base": "main 538d8a9",
+        "score": 94,
+        "before": 76,
+        "checks": {
+          "1-own-numbers": {
+            "points": 10,
+            "before": 10,
+            "evidence": "A real group (OWN_DATA_GROUPS=1, emptyRoom) with 8 Tuesday dinners typed by hour plans from its own rows; with nothing typed it waits for the forecast and shows no sample figure, $0 or all clear (tests/service-page.test.jsx; walk)."
+          },
+          "2-finds-what-to-fix": {
+            "points": 10,
+            "before": 10,
+            "evidence": "The send-home plan and the before-the-shift call come from the room's own typed services and schedule (tests/own-staffing.test.js, tests/service-page.test.jsx)."
+          },
+          "3-saved-on-server": {
+            "points": 10,
+            "before": 10,
+            "evidence": "service.night, service.manual and fences through useSaved with ACTION_KEYS entries; whole saves carry their version under server/action-lock.ts."
+          },
+          "4-acts-once": {
+            "points": 10,
+            "before": 10,
+            "evidence": "Approve makes one cut:<date>:<hh:mm> task through createTask after refuseCut re-checks on fresh data; held while the live count failed, the kept call is stale or 7shifts is behind."
+          },
+          "5-right-people": {
+            "points": 10,
+            "before": 4,
+            "evidence": "Before: no can() on Service's controls and a floor manager could approve a send-home on the server. After: approveCut and createTask refuse cut: approvals without staffing.approve; Approve, Not tonight, Undo need staffing.approve, the count, hand-off and fixes need room.write, names need schedule.names (tests/page-service.test.ts, tests/route-writes.test.ts, tests/service-page.test.jsx; walked as floor and accountant)."
+          },
+          "6-every-state": {
+            "points": 10,
+            "before": 7,
+            "evidence": "Loading (skeleton and Waiting), empty, failed with Try again (live count and forecast), held (stale kept call, failed poll, stale 7shifts); the matrix did not see <Failed and listed an error gap, now detected. No PAGE_ACCESS: every role may open Service."
+          },
+          "7-proof-honest": {
+            "points": 8,
+            "before": 8,
+            "evidence": "Every dollar is Estimated with its icon; a send-home is confirmed by clock-ins, never booked as savings. Not done: a test can't start from Service and the page does not say so."
+          },
+          "8-tested": {
+            "points": 9,
+            "before": 6,
+            "evidence": "New tests/service-page.test.jsx renders the page for a real group in loading, empty, planned, and as owner, floor manager and accountant. The failed state is drawn from an effect, so it is covered by the matrix mark, not a render."
+          },
+          "9-walked-signed-in": {
+            "points": 9,
+            "before": 3,
+            "evidence": "Walked on local PostgreSQL 16 (scratch, not production) as owner, floor manager and accountant of a real group with typed days, services and schedule, at 1440x900 and 390x844: no page errors, no sideways scroll after the fix. Not walked: a Toast-connected room (live, stale and missing call states)."
+          },
+          "10-same-number-everywhere": {
+            "points": 8,
+            "before": 8,
+            "evidence": "tests/consistency.test.js passes. Open: on a room with a typed schedule the headline plan (from usual servers) and the before-the-shift call (from tonight's schedule) can point different ways on the same page."
+          }
+        }
+      }
     },
     {
       "id": "week",
@@ -1283,7 +1354,12 @@
           "kind": "text",
           "own": true
         },
-        "error": null,
+        "error": {
+          "file": "components/screens/pages/portfolio.jsx",
+          "mark": "<Failed",
+          "kind": "component",
+          "own": true
+        },
         "held": null
       },
       "tests": [
@@ -1612,7 +1688,12 @@
           "kind": "blank-room",
           "own": true
         },
-        "error": null,
+        "error": {
+          "file": "components/screens/states.jsx",
+          "mark": "<Failed",
+          "kind": "component",
+          "own": false
+        },
         "held": {
           "file": "components/screens/pages/plan.jsx",
           "mark": "useSaved('plan'",
@@ -2179,10 +2260,10 @@
           "own": true
         },
         "error": {
-          "file": "components/screens/states.jsx",
-          "mark": "setError(",
-          "kind": "setter",
-          "own": false
+          "file": "components/screens/pages/staff.jsx",
+          "mark": "<Failed",
+          "kind": "component",
+          "own": true
         },
         "held": null
       },
@@ -2459,10 +2540,10 @@
           "own": true
         },
         "error": {
-          "file": "components/screens/states.jsx",
-          "mark": "setError(",
-          "kind": "setter",
-          "own": false
+          "file": "components/screens/pages/summary.jsx",
+          "mark": "<Failed",
+          "kind": "component",
+          "own": true
         },
         "held": {
           "file": "components/screens/pages/summary.jsx",
@@ -2633,10 +2714,10 @@
           "own": false
         },
         "error": {
-          "file": "components/screens/states.jsx",
-          "mark": "setError(",
-          "kind": "setter",
-          "own": false
+          "file": "components/screens/pages/purchasing.jsx",
+          "mark": "<Failed",
+          "kind": "component",
+          "own": true
         },
         "held": {
           "file": "components/screens/receiving.jsx",
@@ -3013,10 +3094,10 @@
           "own": false
         },
         "error": {
-          "file": "components/screens/states.jsx",
-          "mark": "setError(",
-          "kind": "setter",
-          "own": false
+          "file": "components/screens/pages/controls.jsx",
+          "mark": "<Failed",
+          "kind": "component",
+          "own": true
         },
         "held": null
       },
@@ -3304,7 +3385,12 @@
           "kind": "text",
           "own": true
         },
-        "error": null,
+        "error": {
+          "file": "components/screens/states.jsx",
+          "mark": "<Failed",
+          "kind": "component",
+          "own": false
+        },
         "held": {
           "file": "components/screens/brain-ui.jsx",
           "mark": "engine.act('brain.switchback'",
@@ -3404,7 +3490,12 @@
           "kind": "text",
           "own": true
         },
-        "error": null,
+        "error": {
+          "file": "components/screens/pages/windows.jsx",
+          "mark": "<Failed",
+          "kind": "component",
+          "own": true
+        },
         "held": null
       },
       "tests": [],
@@ -3566,7 +3657,12 @@
           "kind": "text",
           "own": true
         },
-        "error": null,
+        "error": {
+          "file": "components/screens/pages/consultants.jsx",
+          "mark": "<Failed",
+          "kind": "component",
+          "own": true
+        },
         "held": {
           "file": "components/screens/brain.jsx",
           "mark": "useSaved('autonomy'",
@@ -3674,7 +3770,12 @@
           "kind": "component",
           "own": true
         },
-        "error": null,
+        "error": {
+          "file": "components/screens/pages/levers.jsx",
+          "mark": "<Failed",
+          "kind": "component",
+          "own": true
+        },
         "held": null
       },
       "tests": [],
@@ -3842,7 +3943,12 @@
           "kind": "text",
           "own": true
         },
-        "error": null,
+        "error": {
+          "file": "components/screens/pages/ledger.jsx",
+          "mark": "<Failed",
+          "kind": "component",
+          "own": true
+        },
         "held": null
       },
       "tests": [],
@@ -4012,10 +4118,10 @@
           "own": true
         },
         "error": {
-          "file": "components/screens/brain-ui.jsx",
-          "mark": "setErr(",
-          "kind": "setter",
-          "own": false
+          "file": "components/screens/pages/accountant.jsx",
+          "mark": "<Failed",
+          "kind": "component",
+          "own": true
         },
         "held": {
           "file": "components/screens/pages/accountant.jsx",
@@ -4187,7 +4293,12 @@
           "kind": "text",
           "own": true
         },
-        "error": null,
+        "error": {
+          "file": "components/screens/pages/how.jsx",
+          "mark": "<Failed",
+          "kind": "component",
+          "own": true
+        },
         "held": null
       },
       "tests": [
@@ -4374,10 +4485,10 @@
           "own": true
         },
         "error": {
-          "file": "components/screens/brain-ui.jsx",
-          "mark": "setErr(",
-          "kind": "setter",
-          "own": false
+          "file": "components/screens/pages/billing.jsx",
+          "mark": "<Failed",
+          "kind": "component",
+          "own": true
         },
         "held": {
           "file": "components/screens/pages/billing.jsx",
@@ -4516,7 +4627,12 @@
       "states": {
         "loading": null,
         "empty": null,
-        "error": null,
+        "error": {
+          "file": "components/screens/pages/start.jsx",
+          "mark": "<Failed",
+          "kind": "component",
+          "own": true
+        },
         "held": null
       },
       "tests": [],
@@ -4607,7 +4723,12 @@
           "kind": "component",
           "own": true
         },
-        "error": null,
+        "error": {
+          "file": "components/screens/pages/comparison.jsx",
+          "mark": "<Failed",
+          "kind": "component",
+          "own": true
+        },
         "held": null
       },
       "tests": [
@@ -4710,7 +4831,12 @@
       "states": {
         "loading": null,
         "empty": null,
-        "error": null,
+        "error": {
+          "file": "components/screens/pages/sources.jsx",
+          "mark": "<Failed",
+          "kind": "component",
+          "own": true
+        },
         "held": null
       },
       "tests": [
@@ -5364,7 +5490,12 @@
       "states": {
         "loading": null,
         "empty": null,
-        "error": null,
+        "error": {
+          "file": "components/screens/states.jsx",
+          "mark": "<Failed",
+          "kind": "component",
+          "own": false
+        },
         "held": {
           "file": "components/screens/pages/fences.jsx",
           "mark": "useSaved(\"fences\"",
@@ -5850,10 +5981,10 @@
           "own": true
         },
         "error": {
-          "file": "components/screens/crew.jsx",
-          "mark": "setErr(",
-          "kind": "setter",
-          "own": false
+          "file": "components/screens/pages/system.jsx",
+          "mark": "<Failed",
+          "kind": "component",
+          "own": true
         },
         "held": {
           "file": "components/screens/pages/system.jsx",
@@ -6184,11 +6315,6 @@
       "why": "No page is refused by role: the door asks only for a session (lib/auth/gate.js) and the shell draws any page for any signed-in role. What a role may read or do is decided by each route (docs/release/routes.json) and by the can() checks listed per page."
     },
     {
-      "page": "service",
-      "field": "states.error",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
       "page": "week",
       "field": "saved",
       "why": "week.plan (components/screens/pages/week.jsx) is not a saved key in docs/release/actions.json: whether it is only ever written in the browser-only demo was not established here"
@@ -6210,17 +6336,7 @@
     },
     {
       "page": "portfolio",
-      "field": "states.error",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "portfolio",
       "field": "states.held",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "plan",
-      "field": "states.error",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
     {
@@ -6280,18 +6396,8 @@
     },
     {
       "page": "proof",
-      "field": "states.error",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "proof",
       "field": "tests",
       "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
-    },
-    {
-      "page": "windows",
-      "field": "states.error",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
     {
       "page": "windows",
@@ -6302,16 +6408,6 @@
       "page": "windows",
       "field": "tests",
       "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
-    },
-    {
-      "page": "consultants",
-      "field": "states.error",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "levers",
-      "field": "states.error",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
     {
       "page": "levers",
@@ -6330,11 +6426,6 @@
     },
     {
       "page": "ledger",
-      "field": "states.error",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "ledger",
       "field": "states.held",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
@@ -6342,11 +6433,6 @@
       "page": "ledger",
       "field": "tests",
       "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
-    },
-    {
-      "page": "how",
-      "field": "states.error",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
     {
       "page": "how",
@@ -6361,11 +6447,6 @@
     {
       "page": "start",
       "field": "states.empty",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "start",
-      "field": "states.error",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
     {
@@ -6385,11 +6466,6 @@
     },
     {
       "page": "comparison",
-      "field": "states.error",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "comparison",
       "field": "states.held",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
@@ -6401,11 +6477,6 @@
     {
       "page": "sources",
       "field": "states.empty",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "sources",
-      "field": "states.error",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
     {
@@ -6451,11 +6522,6 @@
     {
       "page": "fences",
       "field": "states.empty",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "fences",
-      "field": "states.error",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
     {

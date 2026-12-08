@@ -316,6 +316,7 @@ export const STATE_MARKS = {
     { kind: 'setter', re: /setErr\(/ },
     { kind: 'setter', re: /setError\(/ },
     { kind: 'setter', re: /setOffline\(/ },
+    { kind: 'component', re: /<Failed\b/ },
   ],
   held: [
     { kind: 'text', re: /On hold\b/ },

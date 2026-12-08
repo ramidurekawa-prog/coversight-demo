@@ -396,8 +396,8 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
   const people = !seesStaffTasks(v.role) && FINDING_FAMILY.test(approvalId) ? await personRule(db, v.orgId, v.role) : null;
   const gone = () => new InputError(approvalId.startsWith('today:') ? GONE : FINDING_GONE);
   if (people && !people.offered(roomId, approvalId)) throw gone();
-  // A staffing change is approved by a GM or above: asked before the task already there is read back, so a floor manager is not handed it.
-  if (/^shift:/.test(approvalId) && !can(v.role, 'staffing.approve')) throw new AuthError(403, STAFFING_APPROVAL_REFUSAL);
+  // A staffing change (a shift change or a same-night send-home) is approved by a GM or above: asked before the task already there is read back, so a floor manager is not handed it.
+  if (/^(shift|cut):/.test(approvalId) && !can(v.role, 'staffing.approve')) throw new AuthError(403, STAFFING_APPROVAL_REFUSAL);
   // Whatever comes back, new or already there, is the row as this role is given it (tasksFor).
   const hand = async (row: typeof tasks.$inferSelect) => (await tasksFor(db, v.orgId, v.role, [row], people))[0] ?? null;
   // menu:<id> is handed another screen's task only for a finding the Menu page files: asked for any other finding it is

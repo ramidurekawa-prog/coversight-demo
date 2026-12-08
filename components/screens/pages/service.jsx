@@ -12,7 +12,8 @@ import { serviceCut } from '../../../lib/data/model.js';
 import { callOver, callTitle, sampleCall, samplePace, staleCall } from '../../../lib/data/page/service-call.js';
 import { useCovercastState } from '../covercast';
 import { Failed, Held, Waiting, useHold } from '../states';
-import { ShiftCall } from '../staffing';
+import { ShiftCall, useCanApprove } from '../staffing';
+import { can } from '../../../lib/auth/roles.js';
 import {
   addDays, clockLabel, clockMinutes, cutApprovalId, dayOfDate, dayOutlook, fencesOf, hhmm, hourRows, isCutFor, localNow,
   manualNight, MEALS, mealOf, MIN_CALIBRATED, needsFrom, pacing, planTotals, serviceRecap, servicePlan, slotRows, SLOT_MIN, toCsv, tonightRows, typedServiceDays,
@@ -358,6 +359,11 @@ function CvService() {
     setView0({ ...kept, ...patch });
   };
   const tools = useDemoTools();
+  // What the person looking may do (the server refuses the rest): a GM or above decides a send-home; a floor manager
+  // types counts and hands the call up; a role without room writes (the accountant) only reads.
+  const mayDecide = useCanApprove();
+  const mayWrite = !server || can(eng.viewer?.role, 'room.write');
+  const seesNames = !server || can(eng.viewer?.role, 'schedule.names');
   const [more, setMore] = React.useState(false);
   const [showDetail, setShowDetail] = React.useState(false);
   const { live, fail: liveFail, retry: retryLive } = useLive(CV_D.id, server && own);
@@ -535,12 +541,12 @@ function CvService() {
       {ex?.text && <span className="cv-xs cv-muted">{ex.text}</span>}
       <div className={s.actions}>
         {yes && <Button size="sm" variant="ghost" iconRight="ArrowRight" onClick={() => cv.go('today')}>Open Today</Button>}
-        <Button size="sm" variant="ghost" icon="Undo2" onClick={reopen}>{later ? 'Decide now' : task?.status === 'open' ? 'Undo' : 'Change'}</Button>
+        {mayDecide && <Button size="sm" variant="ghost" icon="Undo2" onClick={reopen}>{later ? 'Decide now' : task?.status === 'open' ? 'Undo' : 'Change'}</Button>}
       </div>
     </div>
   ) : null;
 
-  const showManual = isToday && (own || handOwn) && !L;
+  const showManual = isToday && (own || handOwn) && !L && mayWrite;
   // A send-home rests on tonight's live count: while the latest poll failed it waits, so nobody is sent home on a stale count.
   const liveHold = useHold(answer?.cut && L?.source === 'toast' && callStale && !liveFail ? callStale.hold : answer?.cut && L?.source === 'toast' && liveFail ? `The live count from Toast failed at ${new Date(liveFail.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).toLowerCase()}. Try again, or type your count, before sending anyone home.` : null);
   const before = cut ? { on: cut.servers, need: cut.servers - 1 } : null;
@@ -656,7 +662,7 @@ function CvService() {
   const busier = L && !ended && L.so > Math.round(L.cmp * (1 + L.spread));
   const pf = cut ? {
     problem: { head: `Overstaffed after ${clockLabel(cut.at)}`, big: '1 idle server', foot: `for about ${hl} hour${hoursLeft === 1 ? '' : 's'}${impact != null ? ` · ${cvMoney(impact)} of labor` : ''}`, est: impact != null },
-    fix: { label: NAMES.call, head: `Send ${L?.who ?? '1 server'} home at ${clockLabel(cut.at)}`, ba: [before.on, before.need], foot: `${L ? `Handles up to ${L.so + L.range[1]} guests · ` : ''}${NAMES.guard}: ${okChecks} checks pass${yourChecks ? `, ${yourChecks} for you to look at` : ''}` },
+    fix: { label: NAMES.call, head: `Send ${(seesNames && L?.who) || '1 server'} home at ${clockLabel(cut.at)}`, ba: [before.on, before.need], foot: `${L ? `Handles up to ${L.so + L.range[1]} guests · ` : ''}${NAMES.guard}: ${okChecks} checks pass${yourChecks ? `, ${yourChecks} for you to look at` : ''}` },
   } : recap?.idleHours ? {
     problem: { head: `${M.label} ran overstaffed`, big: `${recap.idleHours} idle server-hour${recap.idleHours === 1 ? '' : 's'}`, foot: `${recap.hours[0].on} on all ${M.label.toLowerCase()} for ${recap.guests} guests${recap.idleCost != null ? ` · about ${cvMoney(recap.idleCost)} of labor` : ''}`, est: recap.idleCost != null },
     fix: { label: NAMES.brief, head: `Next ${dayOf(day)}: staff to the ${clockLabel(recap.busiest * 60)} peak`, big: `${recap.peakNeed} server${recap.peakNeed === 1 ? '' : 's'}`, foot: `instead of ${recap.hours[0].on}${recap.peakByRule ? ', your own minimum' : `, at your own ${Math.round(plan.rate)} guests per server an hour`}` },
@@ -759,7 +765,14 @@ function CvService() {
           {showManual && manual && <span className={s.typedNote}><Icon name="PenLine" size={14} />Typed by you for {clockLabel(clockMinutes(manual.at))}. One count can’t check sections or breaks. Change a number and save to fix it.</span>}
           {cut && !state && schedLate && <span className={s.typedNote} role="status"><Icon name="TriangleAlert" size={14} />7shifts last updated {schedLate.last}. Check who is on the floor before you approve.</span>}
           {cut && !state && <Held reason={liveHold} />}
-          {cut && (state ?? (
+          {cut && !state && !mayDecide && (
+            <div className={s.heroActions}>
+              <span className={s.typedNote} role="note"><Icon name="UserPlus" size={14} />A GM or the owner approves a send-home.</span>
+              {mayWrite && !night?.to && <Button variant="secondary" onClick={() => handoff('gm')} disabled={busy}>Hand to GM</Button>}
+            </div>
+          )}
+          {cut && !mayDecide && state}
+          {cut && mayDecide && (state ?? (
             <div className={s.heroActions}>
               <Button className={s.cta} icon="Check" onClick={approve} disabled={busy || !!liveHold}>{busy ? 'Checking…' : schedLate ? 'Verify staffing first' : `Approve ${clockLabel(cut.at)} send-home`}</Button>
               <Button variant="secondary" onClick={decline} disabled={busy}>Not tonight</Button>
@@ -772,7 +785,7 @@ function CvService() {
               )}
             </div>
           ))}
-          {answer.empty && !showManual && <div className={s.heroActions}><Button className={s.cta} iconRight="ArrowRight" onClick={() => cv.go('inputs')}>{own ? 'Add Toast data' : 'Add past services'}</Button></div>}
+          {answer.empty && !showManual && mayWrite && <div className={s.heroActions}><Button className={s.cta} iconRight="ArrowRight" onClick={() => cv.go('inputs')}>{own ? 'Add Toast data' : 'Add past services'}</Button></div>}
         </div>
         {pf ? (
           <aside className={`${s.heroSide} ${s.pf}`} aria-label="The problem and the fix">
