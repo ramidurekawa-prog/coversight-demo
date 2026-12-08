@@ -8,7 +8,7 @@
 import * as React from 'react';
 
 import { Button, Icon, RowMark } from '../kit';
-import { localNow } from '../../lib/data/page/service.js';
+import { roomNow } from '../../lib/data/room-clock.js';
 import { ADJUST_REASONS, coveredNote, shortDate, staffingCardId, staffingCards, staffingDecision, staffingOutcome } from '../../lib/data/page/staffing.js';
 import { applyOp, cardState, queueView } from '../../lib/data/page/today.js';
 import { engine, useEngine, useSaved } from '../engine';
@@ -36,10 +36,11 @@ export function useSticky(key, initial = null) {
 const usd = (c) => `$${(c / 100).toFixed(2).replace(/\.00$/, '')}`;
 
 /** The room's local date and minutes, ticking each minute, so a deadline passes on screen. */
-function useLocalNow(tz) {
+/* The room's own clock, or the sample's moment (lib/data/room-clock.js), as the server re-checks an approval with. */
+function useRoomNow(room) {
   const [t, setT] = React.useState(() => Date.now());
   React.useEffect(() => { const i = setInterval(() => setT(Date.now()), 60_000); return () => clearInterval(i); }, []);
-  return localNow(new Date(t), tz);
+  return roomNow(room, new Date(t));
 }
 
 /**
@@ -56,7 +57,7 @@ export function useStaffingInputs() {
   const [fences] = useSaved('fences', null);
   const wantsCast = !room.serviceOwn && (!!room.fromToast || (room.shifts || []).length > 0);
   const cc = useCovercast(room, CV_D.id, eng.mode === 'server', wantsCast);
-  const clock = useLocalNow(room.tz);
+  const clock = useRoomNow(room);
   const tasks = (eng.tasks || []).filter((t) => t.roomId === CV_D.id);
   const entries = eng.inputs?.[CV_D.id] || NO_ENTRIES;
   // The manager's own changes to the guests expected (a large party, an event): the call is worked out on them.

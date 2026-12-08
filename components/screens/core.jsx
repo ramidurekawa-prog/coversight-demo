@@ -201,6 +201,7 @@ const CV_CLAIM = {
   cau: { label: "Causal", icon: "GitCompareArrows", tip: "Measured against matched controls after the change." },
   book: { label: "Bookable", icon: "BadgeCheck", tip: "The lower bound of a measured interval. The only figure a fee can touch." },
   obs: { label: "Observed", icon: "Eye", tip: "Read directly from your systems. No model involved." },
+  calc: { label: "Calculated", icon: "Calculator", tip: "Plain arithmetic on your own records, such as a total or an average. No model or guess involved." },
   sim: { label: "Simulated", icon: "History", tip: "Worked out on your past days. Nothing was changed, saved or billed." },
   none: { label: "No claim", icon: "Ban", tip: "Nothing is claimed for this." },
 };
