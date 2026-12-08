@@ -14,7 +14,7 @@ milliseconds, job names, room ids and yes/no values: never an error message,
 an email address, a subject, an amount, a Stripe id, what a job found, or a
 key. The `alerts` list holds the ids below.
 
-It is shown at the top of System (Settings, Autonomy) to an owner or admin:
+It is shown at the top of System (Settings, On its own) to an owner or admin:
 one status line, each alert that is on with its safe action in one line, and
 the job queue by plain name (`lib/ops/health.js` holds the words;
 `tests/system-health.test.jsx` keeps them level with this runbook). A Run now

@@ -39,7 +39,7 @@ function CvSystem() {
       {cv.tools && <button type="button" className="cv-link cv-small" style={{ alignSelf: 'flex-start' }} onClick={() => cv.go('levers')}>Lever pilots (demo tools)</button>}
       <Callout icon="Info">Autonomy is saved per room, but in practice every lever is at most <b>Recommends</b> today: Coversight can&apos;t write to Toast or 7shifts yet, so an approval becomes a guided task (Today) rather than a change made for you.</Callout>
       <section className="cv-card">
-        <div className="cv-card-head"><span className="cv-h4">Autonomy at {CV_ROOM.name}</span><span className="cv-small cv-faint">{LEVELS.map((l) => `A${l.n} ${l.name.toLowerCase()}`).join(' · ')}</span></div>
+        <div className="cv-card-head"><span className="cv-h4">What Coversight does on its own at {CV_ROOM.name}</span><span className="cv-small cv-faint">{LEVELS.map((l) => `A${l.n} ${l.name.toLowerCase()}`).join(' · ')}</span></div>
         <div className="cv-col" style={{ gap: 14 }}>
           {CV_LEVERS.map((l) => (
             <div key={l.k} style={{ display: "grid", gridTemplateColumns: "minmax(0, 140px) minmax(0, 320px) minmax(0, 1fr)", gap: 16, alignItems: "center" }} className="cv-lever-row">

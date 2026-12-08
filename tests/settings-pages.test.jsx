@@ -176,7 +176,7 @@ describe('Autonomy (System)', () => {
   it('lists every consultant’s lever at A0 for a real group’s new room, in the shared level names', async () => {
     const app = await realApp('owner', { '/api/activity': hang, '/api/system/health': hang, '/api/agents': hang });
     const html = words(app.render('system'));
-    expect(html).toContain('Autonomy at Harbor Grill');
+    expect(html).toContain('What Coversight does on its own at Harbor Grill');
     for (const area of ['Labor', 'Menu prices', 'Supplier prices']) expect(html).toContain(area);
     expect(html).toContain(LEVELS.map((l) => `A${l.n} ${l.name.toLowerCase()}`).join(' · '));
     expect(html).not.toContain('Executes within a fence');

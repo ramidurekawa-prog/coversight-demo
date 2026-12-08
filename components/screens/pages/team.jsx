@@ -209,8 +209,8 @@ function CvTeam() {
   const eng = useEngine();
   return (
     <div className="cv-page">
-      <PageHead over="Team & groups" q="Who can see what?"
-        sub="Owners and admins see every room and can change settings. A GM, regional manager or floor manager sees only their rooms. An accountant sees the books for every room, never people’s names. Invite by link; change anyone's role or rooms here." />
+      {/* Short on purpose (simulated user test #91): what each role sees is said where it is chosen, in the invite list. */}
+      <PageHead over="Team & groups" q="Who can see what?" sub="Invite people and choose what each one sees." />
       {eng.mode !== 'server' ? (
         <>
           <section className="cv-card" aria-labelledby="sample-people">

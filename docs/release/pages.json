@@ -3692,7 +3692,7 @@
         "group": null,
         "parent": "team",
         "tab": "system",
-        "tabLabel": "Autonomy",
+        "tabLabel": "On its own",
         "foldedInto": "system",
         "hidden": false
       },
@@ -5955,7 +5955,7 @@
         "group": null,
         "parent": "team",
         "tab": "system",
-        "tabLabel": "Autonomy",
+        "tabLabel": "On its own",
         "foldedInto": null,
         "hidden": false
       },
