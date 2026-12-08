@@ -130,6 +130,19 @@
 .cv-cmd-list li.on { background: var(--surface-hover, rgba(0,0,0,.05)); color: var(--fg-1); }
 .cv-cmd-list li .l { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cv-cmd-list li .h { font-size: 13px; color: var(--fg-3); }
+/* Found by what the page is about: the page's name first, the line about it underneath, never squeezed beside it. */
+.cv-cmd-list li.about { flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; padding: 6px 10px; }
+.cv-cmd-list li.about .l { flex: none; width: 100%; }
 .cv-cmd-list li.cv-cmd-none { cursor: default; color: var(--fg-3); padding: 12px 10px; }
 @media (max-width: 720px) { .cv-crumbs h1 { font-size: 17px; } }
 .cv-pagetabs a.back { gap: 6px; }
+
+/* Phones: every control in the top bar and the menu has a 44px touch area (simulated user test #9, 2026-12-08).
+   Padding and height only: the text and icons stay their size. */
+@media (max-width: 640px) {
+  .cv-top .iconbtn { min-width: 44px; min-height: 44px; }
+  .cv-top .cv-sous-btn, .cv-top .cv-health, .cv-top .locpick, .cv-top .cv-theme button { min-height: 44px; }
+  .cv-top .cv-theme button, .cv-top .cv-health { min-width: 44px; }
+  /* Beats the pages' own sidebar rules (Today and Data restyle .navitem at 36px). */
+  html aside.sidebar .cv-navitems .navitem, html aside.sidebar .foot .navitem, aside.sidebar .cv-navtoggle, aside.sidebar .cv-search { min-height: 44px; }
+}

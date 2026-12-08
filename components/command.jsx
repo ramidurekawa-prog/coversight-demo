@@ -7,26 +7,52 @@ import { useDialogFocus } from './dialog';
 import { Icon } from './kit';
 import { CV_LOCS } from './screens/core';
 import { useRole } from './screens/states';
+import { agentFor } from '../lib/ai/agents.js';
 
 /**
  * Search or jump to (⌘K / Ctrl+K): every page, every tab and every location,
  * filtered as you type, picked with the arrow keys. It only moves you around;
- * it never changes anything.
+ * it never changes anything. A page is also found by what its own agent strip
+ * already says on it (the agent's job and the questions it offers), so
+ * "saved" finds Proof, not only a word in a page's name.
  */
-function entries() {
+const pageAbout = (id) => {
+  const a = agentFor(id);
+  // What the page is about (its agent's lead and topics) ranks a match above a question it merely offers.
+  return { about: [a?.job, ...(a?.ask || [])].filter(Boolean).join(' '), job: a?.job, main: [a?.lead, a?.topics?.[0]].filter(Boolean).join(' '), topics: (a?.topics || []).join(' ') };
+};
+export function entries() {
   const out = [];
   for (const g of CV_NAV) {
     for (const id of g.items) {
       const p = CV_PAGES[id];
-      out.push({ key: `page:${id}`, kind: 'page', id, label: p.navTitle || p.title, hint: g.label, icon: p.icon });
+      out.push({ key: `page:${id}`, kind: 'page', id, label: p.navTitle || p.title, hint: g.label, icon: p.icon, ...pageAbout(id) });
       for (const [tab, label] of CV_TABS[id] || []) {
-        if (tab !== id) out.push({ key: `page:${tab}`, kind: 'page', id: tab, label: `${p.navTitle || p.title}: ${label}`, hint: g.label, icon: CV_PAGES[tab]?.icon || p.icon });
+        if (tab !== id) out.push({ key: `page:${tab}`, kind: 'page', id: tab, label: `${p.navTitle || p.title}: ${label}`, hint: g.label, icon: CV_PAGES[tab]?.icon || p.icon, ...pageAbout(tab) });
       }
     }
   }
   out.push({ key: `page:${CV_SETTINGS}`, kind: 'page', id: CV_SETTINGS, label: 'Settings', hint: 'Account', icon: 'Settings' });
   for (const l of CV_LOCS) out.push({ key: `loc:${l.id}`, kind: 'loc', id: l.id, label: `Switch to ${l.short || l.name}`, hint: 'Location', icon: 'MapPin' });
   return out;
+}
+
+/**
+ * The entries every typed word is found in: by name first, then those found
+ * only by what the page says about itself, which show that line as the hint.
+ * @param {any[]} all @param {string[]} words lower-case
+ */
+export function searchEntries(all, words) {
+  const named = (e) => words.every((w) => `${e.label} ${e.hint}`.toLowerCase().includes(w));
+  const byName = all.filter(named);
+  // What a page leads with counts most, then its other topics, then its agent's job line.
+  const hits = (text) => words.filter((w) => (text || '').toLowerCase().includes(w)).length;
+  const weight = (e) => hits(e.main) * 3 + hits(e.topics) + hits(e.job);
+  const byWhat = words.length
+    ? all.filter((e) => !named(e) && e.about && words.every((w) => `${e.label} ${e.hint} ${e.about}`.toLowerCase().includes(w)))
+      .map((e, i) => ({ e, i, w: weight(e) })).sort((a, b) => b.w - a.w || a.i - b.i).map(({ e }) => ({ ...e, hint: e.job || e.hint, found: true }))
+    : [];
+  return [...byName, ...byWhat].slice(0, 12);
 }
 
 export function CommandPalette({ onClose, onGo, onLoc }) {
@@ -38,7 +64,7 @@ export function CommandPalette({ onClose, onGo, onLoc }) {
   // Only the pages this role may open (lib/pages.js PAGE_ACCESS).
   const all = React.useMemo(() => entries().filter((e) => e.kind !== 'page' || canOpen(role, e.id)), [role]);
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const list = all.filter((e) => words.every((w) => `${e.label} ${e.hint}`.toLowerCase().includes(w))).slice(0, 12);
+  const list = searchEntries(all, words);
   const pick = (e) => {
     onClose();
     if (e.kind === 'loc') onLoc(e.id);
@@ -61,7 +87,7 @@ export function CommandPalette({ onClose, onGo, onLoc }) {
         </div>
         <ul id="cv-cmd-list" role="listbox" className="cv-cmd-list">
           {list.map((e, i) => (
-            <li key={e.key} id={`cmd-${e.key}`} role="option" aria-selected={i === at} className={i === at ? 'on' : undefined}
+            <li key={e.key} id={`cmd-${e.key}`} role="option" aria-selected={i === at} className={[i === at && 'on', e.found && 'about'].filter(Boolean).join(' ') || undefined}
               onMouseEnter={() => setAt(i)} onClick={() => pick(e)}>
               <Icon name={e.icon} size={16} />
               <span className="l">{e.label}</span>

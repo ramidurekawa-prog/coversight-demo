@@ -604,6 +604,7 @@ button { font-family: inherit; }
 /* ---- Tabs ---- */
 .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); }
 .tab { position: relative; height: 38px; padding: 0 13px; display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-sm); font-weight: 600; color: var(--fg-2); background: none; border: none; border-bottom: 2px solid transparent; margin-bottom: -1px; cursor: pointer; }
+@media (max-width: 640px) { .tab { height: 44px; } } /* a thumb-sized tab on phones (simulated user test, 2026-12-08) */
 .tab:hover { color: var(--fg-1); }
 .tab.active { color: var(--fg-1); border-bottom-color: var(--accent); }
 .tab .tcount { font-family: var(--font-mono); font-size: 12px; background: var(--surface-sunken); color: var(--fg-3); border-radius: 99px; padding: 0 6px; }
