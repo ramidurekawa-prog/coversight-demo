@@ -66,6 +66,7 @@
 @media (max-width: 640px) {
   .ready li { grid-template-columns: 20px 1fr; }
   .ready .fix { grid-column: 2; justify-self: start; }
+  .fix { white-space: normal; text-align: left; } /* a long link ("Something different tonight? …") wraps instead of widening a phone */
   .facts { grid-template-columns: 1fr; gap: 2px; }
   .facts dd { margin-bottom: 6px; }
 }
