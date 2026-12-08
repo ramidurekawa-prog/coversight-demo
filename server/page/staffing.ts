@@ -6,7 +6,8 @@
 import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 
-import { addDays, DEFAULT_TZ, localNow } from '../../lib/data/page/service.js';
+import { addDays, DEFAULT_TZ } from '../../lib/data/page/service.js';
+import { roomNow } from '../../lib/data/room-clock.js';
 import { evidenceOf, parseShiftId, staffingDecision, staffingOutcome } from '../../lib/data/page/staffing.js';
 import { seenSaved } from '../actions';
 import type { Db } from '../db/client';
@@ -60,7 +61,8 @@ export async function staffingContext(db: Db, v: V, roomId: string, { now = new 
   const room = loaded?.ds.rooms[roomId];
   if (!room) throw new InputError(`no room '${roomId}' in this group`);
   const tz = await tzFor(db, v.orgId, roomId, room);
-  const clock = localNow(now, tz);
+  // The room's own clock, or the sample's moment: the day and minute the screen showed (lib/data/room-clock.js).
+  const clock = roomNow(room, now, tz);
   const fences = await fencesFor(db, v.orgId, roomId);
   // The room's tasks as this viewer is given them (server/tasks.ts tasksFor): an approved change comes back in the call
   // below, so a floor manager gets it without the person's pay and an accountant without their name too.
