@@ -267,9 +267,15 @@ function PageAgentLine({ page, role: shellRole = 'owner', onOpen }) {
   const target = read.move?.act?.kind === 'go' ? read.move.act.page : null;
   const [here, setHere] = React.useState(/** @type {string | null} */ (null));
   React.useEffect(() => {
-    if (!target) { setHere(null); return; }
-    const el = document.querySelector(`[data-agent-here="${target}"]`);
-    setHere(el ? el.getAttribute('data-agent-label') || 'Show me here' : null);
+    if (!target) { setHere(null); return undefined; }
+    // A page can draw that place after the strip (Service waits on its forecast): keep looking while the page fills in.
+    const look = () => { const el = document.querySelector(`[data-agent-here="${target}"]`); setHere(el ? el.getAttribute('data-agent-label') || 'Show me here' : null); return !!el; };
+    if (look() || typeof MutationObserver === 'undefined') return undefined;
+    const main = document.querySelector('main') || document.body;
+    const mo = new MutationObserver(() => { if (look()) mo.disconnect(); });
+    mo.observe(main, { childList: true, subtree: true });
+    const stop = setTimeout(() => mo.disconnect(), 15_000);
+    return () => { mo.disconnect(); clearTimeout(stop); };
   }, [target, page]);
 
   // A move on screen is noted as shown, once per call per day; it is written with the person's next tap.
