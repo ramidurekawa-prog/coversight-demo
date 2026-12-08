@@ -187,17 +187,20 @@ describe('one action per outcome', () => {
     expect((await roomTasks()).map((t) => [t.id, t.status])).toEqual([[lever.id, 'mismatch']]);
   });
 
-  it('what a person may do with a mismatch is as before: approving the change again on its own screen starts it again', async () => {
-    // Unchanged on purpose (createTask's rule for a person's own approval: only an open or done task is "already there").
+  it('a person approving a finding the data did not show is handed that task, never a second (founder decision (j))', async () => {
+    // Changed on purpose (2026-12-08): before, approving a mismatch again on its own screen started a new task.
     const c = deriveRoom(SEED, 'oakland').candidates.find((x: { id: string }) => x.id === 'vendor') as { title: string };
     const lever = await createTask(db, owner(), { roomId: 'oakland', approvalId: 'lever:vendor', title: c.title, system: 'Vendor', diff: [] });
     await db.update(tasks).set({ status: 'mismatch', doneAt: new Date(), checkedAt: new Date() }).where(eq(tasks.id, lever.id));
     const again = await createTask(db, owner(), { roomId: 'oakland', approvalId: 'lever:vendor', title: c.title, system: 'Vendor', diff: [] });
-    expect(again.id).not.toBe(lever.id);
-    // The plan then points at the one under way, and makes no third.
+    expect(again.id).toBe(lever.id);
+    expect(again.status).toBe('mismatch');
+    // Confirmed by the data: approving it again hands back the confirmed task.
+    await db.update(tasks).set({ status: 'verified' }).where(eq(tasks.id, lever.id));
+    expect((await createTask(db, owner(), { roomId: 'oakland', approvalId: 'agent:vendor', title: c.title, system: 'Vendor', diff: [] })).id).toBe(lever.id);
     const res = await plan(owner(), ['vendor']);
-    expect(await roomTasks()).toHaveLength(2);
-    expect((res.plan.items.find((i: { id: string }) => i.id === 'vendor') as { task: { id: string } | null }).task?.id).toBe(again.id);
+    expect(await roomTasks()).toHaveLength(1);
+    expect((res.plan.items.find((i: { id: string }) => i.id === 'vendor') as { task: { id: string } | null }).task?.id).toBe(lever.id);
   });
 
   // Review of B4.4e: a finding could still be two open tasks through an id outside agent:/lever:/menu:. Lever Check

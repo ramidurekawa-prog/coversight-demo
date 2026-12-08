@@ -379,11 +379,11 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
   // `lever:`, `menu:`), so its task is looked for under all three: the one asked for first, then the newest.
   // So is the id outside those families that is the same work (`void-reason`, `delivery-markup`, `today:ot`): workOf.
   const { finding, ids: sameWork, menuOk } = await workOf(db, v.orgId, roomId, approvalId);
-  // An outcome (the meeting agreeing a finding, the plan committing it: `from`) is not a person approving the change
-  // again, so there a task the data has since confirmed, or has not shown, is still the finding's task: the one under
-  // way first, else the newest of those. A person's own approval is as before: only an open or done task is "already
-  // there", and approving a mismatch again starts it again.
-  const settled = finding && opts.from ? (['verified', 'mismatch'] as const) : [];
+  // A finding's task the data has since confirmed, or has not shown, is still the finding's task, whoever asks: the
+  // meeting agreeing it, the plan committing it, or a person approving it again on a screen. The one under way first,
+  // else the newest of those. A confirmed fix is not approved twice, and one the data did not show is reopened or
+  // redone from its own task on Today, never started over as a second (founder decision (j), 2026-12-08).
+  const settled = finding ? (['verified', 'mismatch'] as const) : [];
   const live = async (t: Db = db) => {
     const rows = await t.select().from(tasks).where(and(eq(tasks.orgId, v.orgId), eq(tasks.roomId, roomId), inArray(tasks.approvalId, sameWork), inArray(tasks.status, ['open', 'done', ...settled]))).orderBy(desc(tasks.createdAt));
     const under = rows.filter((r) => r.status === 'open' || r.status === 'done');

@@ -46,10 +46,17 @@ const ALL_ROOMS_KINDS = ['portfolio.weekly'];
 /** Sent with no room before escalations carried one. */
 const ROOMLESS_ROLLUP = 'portfolio.escalation';
 const rollUp = (kind: string, roomId: string | null | undefined) => ALL_ROOMS_KINDS.includes(kind) || (kind === ROOMLESS_ROLLUP && !roomId);
+/**
+ * Open work left with no owner in a room (server/handover.ts) is also for the managers of that room who are given
+ * names: its GM and regional manager. Never a floor manager or the accountant (founder decision (c), 2026-12-08).
+ */
+const UNOWNED_KIND = 'team.unowned';
+const roomManager = (who: { role: string; rooms: string[] | null }, roomId: string | null) =>
+  !!roomId && can(who.role, 'staff.names') && (who.rooms == null || who.rooms.includes(roomId));
 export const seesKind = (kind: string, who: { role: string; rooms: string[] | null }, roomId: string | null = null) =>
   (!kind.startsWith(BOOKS_KIND) || can(who.role, 'books.view'))
   && (!rollUp(kind, roomId) || who.rooms == null)
-  && (!kind.startsWith(TEAM_KIND) || can(who.role, 'group.manage'));
+  && (!kind.startsWith(TEAM_KIND) || can(who.role, 'group.manage') || (kind === UNOWNED_KIND && roomManager(who, roomId)));
 
 /** Members who can see this room and this kind of note, with a real (non-guest) email. */
 async function recipients(db: Db, orgId: string, roomId: string | null, kind: string) {
@@ -156,7 +163,10 @@ function scopeFor(v: Reader) {
   const rooms = !v.rooms ? undefined : v.rooms.length ? or(isNull(notifications.roomId), inArray(notifications.roomId, v.rooms)) : isNull(notifications.roomId);
   const books = can(v.role, 'books.view') ? undefined : sql`${notifications.kind} not like ${`${BOOKS_KIND}%`}`;
   const rollup = v.rooms == null ? undefined : and(notInArray(notifications.kind, ALL_ROOMS_KINDS), or(ne(notifications.kind, ROOMLESS_ROLLUP), isNotNull(notifications.roomId)));
-  const team = can(v.role, 'group.manage') ? undefined : sql`${notifications.kind} not like ${`${TEAM_KIND}%`}`;
+  // A room's GM or regional manager also reads the work-left-without-an-owner note of their own rooms (seesKind; rooms above).
+  const team = can(v.role, 'group.manage') ? undefined
+    : can(v.role, 'staff.names') ? and(or(sql`${notifications.kind} not like ${`${TEAM_KIND}%`}`, and(eq(notifications.kind, UNOWNED_KIND), isNotNull(notifications.roomId))))
+      : sql`${notifications.kind} not like ${`${TEAM_KIND}%`}`;
   return and(eq(notifications.orgId, v.orgId), mine, rooms, books, rollup, team);
 }
 const unreadBy = (db: Db, userId: string) => notExists(db.select().from(notificationReads).where(and(eq(notificationReads.notificationId, notifications.id), eq(notificationReads.userId, userId))));
