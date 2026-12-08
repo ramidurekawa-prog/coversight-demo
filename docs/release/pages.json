@@ -2434,7 +2434,12 @@
       "leverGate": false,
       "permissions": {
         "page": null,
-        "checks": []
+        "checks": [
+          {
+            "permission": "room.write",
+            "file": "components/screens/pages/summary.jsx"
+          }
+        ]
       },
       "reads": [
         {
@@ -2559,21 +2564,110 @@
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
         "tests/staffing-feedback.test.ts",
+        "tests/summary-own.test.js",
         "tests/tasks.test.ts"
       ],
       "acceptance": {
-        "score": null,
+        "score": 95,
         "checks": [
+          {
+            "check": 1,
+            "name": "Own numbers",
+            "status": "pass",
+            "by": "finish-summary",
+            "date": "2026-12-08",
+            "evidence": "lib/data/page/summary.js reads only d (model.js). A week with no sales on file is never divided by $1 (shareOf): Food used was red on $7 and Giveaways read 32875% of sales before. tests/summary-own.test.js on tests/helpers/own-rooms.js sets; tests/own-levers.test.js, own-partial, own-readers green.",
+            "open": null
+          },
           {
             "check": 2,
             "name": "Finds what to fix",
-            "status": "pass on Toast export files and typed-in data, detector by detector",
-            "by": "finish-findings",
+            "status": "pass",
+            "by": "finish-summary",
             "date": "2026-12-08",
-            "evidence": "lib/data/findings-own.js: one detector per lever feeds d.candidates on a real room (emptyRoom). tests/findings-own.test.js: OWN_SETS x lever table; a Toast-export room goes from 0 findings to 5 (trim, overtime, kitchen, fill, shift), typed-in rooms get vendor, usage, voids, comps, delivery markup and the menu workhorse when their rows show them; the sample's findings byte for byte unchanged.",
+            "evidence": "On a real room each lever's fix comes from its own findings: Tables now shows own-fill, Labor own-ot-worked/own-trim (amber when the fix is over 0.5% of sales), Food used and Bar split own-usage by the items' count category, and the best move falls back to the best estimate when no stronger move is ready. A $0 finding (kitchen, shift) is never offered as a fix. Built on finish-findings' detectors.",
             "open": "A new room has managerHours 0 (lib/data/empty.js), so the plan chooses nothing until hours are set on This week (finish-week). The other nine checks are not graded here."
+          },
+          {
+            "check": 3,
+            "name": "Saved on the server",
+            "status": "pass",
+            "by": "finish-summary",
+            "date": "2026-12-08",
+            "evidence": "The page's one decision is approving a fix: useTaskAdd -> POST /api/tasks -> createTask (server/tasks.ts), finding lock and dedupe there. Undo is POST /api/tasks/[id]. Walked: approve survives a reload (fix-approved-phone.png).",
+            "open": null
+          },
+          {
+            "check": 4,
+            "name": "Acts once",
+            "status": "pass",
+            "by": "finish-summary",
+            "date": "2026-12-08",
+            "evidence": "B4.4e page side: fixTaskOnToday() looks for the fix's task under every id the meeting, plan, crew and lever pages use (findingTaskIds), so a finding already on Today shows 'On Today' with no Approve and no Undo here. tests/summary-fix-render.test.jsx, tests/summary-own.test.js; walked with an agent:own-fill task (fix-already-on-today-phone.png).",
+            "open": null
+          },
+          {
+            "check": 5,
+            "name": "Right people only",
+            "status": "pass",
+            "by": "finish-summary",
+            "date": "2026-12-08",
+            "evidence": "Approve and Undo need can(role,'room.write'); the accountant sees 'View only: an owner or manager approves this.' (tests/summary-fix-render.test.jsx, accountant-view-only-phone.png). Overtime for a role without staff.names is carried from everyone's rows only when 3+ people went over (people.js reduceRoom, overtimeOver), never read from job-group rows.",
+            "open": null
+          },
+          {
+            "check": 6,
+            "name": "Every state drawn",
+            "status": "pass",
+            "by": "finish-summary",
+            "date": "2026-12-08",
+            "evidence": "Matrix lists loading, empty, error, held for the page; the fix panel holds while Today's list loads (rendered in tests/summary-fix-render.test.jsx); every role draws without crash in tests/page-states.test.jsx.",
+            "open": null
+          },
+          {
+            "check": 7,
+            "name": "Proof is honest",
+            "status": "pass",
+            "by": "finish-summary",
+            "date": "2026-12-08",
+            "evidence": "Saved figures come only from verified windows on a real group (bankedByLever, outcomeOf; tests/page-summary.test.js). Every fix carries its claim mark; a real room's own findings show as Estimated. Tests start from each lever page, not here.",
+            "open": null
+          },
+          {
+            "check": 8,
+            "name": "Tested",
+            "status": "pass",
+            "by": "finish-summary",
+            "date": "2026-12-08",
+            "evidence": "Reader: tests/page-summary.test.js, tests/summary-own.test.js (9). Fix panel server render in four states: tests/summary-fix-render.test.jsx (5). Route: /api/tasks in tests/route-matrix and route-writes. page-matrix green.",
+            "open": null
+          },
+          {
+            "check": 9,
+            "name": "Walked signed in",
+            "status": "pass for owner and accountant",
+            "by": "finish-summary",
+            "date": "2026-12-08",
+            "evidence": "Built app on local PostgreSQL 16, OWN_DATA_GROUPS=1, a new group with Toast export files and an inventory count: owner at 1440 and 390 (no page error, no sideways scroll), approve then reload, a meeting task already on Today; accountant at 1440 and 390. Screenshots in project files finish-summary/.",
+            "open": "GM, regional and floor manager not walked one by one (same role check as the accountant's)."
+          },
+          {
+            "check": 10,
+            "name": "Same number everywhere",
+            "status": "pass",
+            "by": "finish-summary",
+            "date": "2026-12-08",
+            "evidence": "Overtime finding was $515 for the owner and $2,532 for the accountant on the same room; now the same (tests/summary-own.test.js). tests/consistency.test.js, figures, data green; the sample's lever figures unchanged except two wording fixes ('1 time', no '0 of 2 drinks are right on').",
+            "open": null
           }
-        ]
+        ],
+        "before": {
+          "score": 50,
+          "by": "finish-summary",
+          "date": "2026-12-08",
+          "note": "Before this PR: 1 fail (divided by $1), 2 half (no Tables fix, estimates never led), 4 fail (B4.4e), 5 fail (Approve shown to the accountant), 9 fail (not walked), 10 fail (overtime by role); 3, 6, 7, 8 pass."
+        },
+        "scoreNote": "95: check 9 walked for owner and accountant only; check 2 still depends on This week's manager hours for the plan (finish-week)."
       }
     },
     {
@@ -2746,6 +2840,7 @@
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
         "tests/staffing-feedback.test.ts",
+        "tests/summary-own.test.js",
         "tests/tasks.test.ts"
       ],
       "acceptance": null
