@@ -3850,7 +3850,7 @@
     },
     {
       "id": "accountant",
-      "title": "Accountant",
+      "title": "Month-end books",
       "path": "/accountant",
       "appRoute": "app/[screen]/page.tsx",
       "file": "components/screens/pages/accountant.jsx",

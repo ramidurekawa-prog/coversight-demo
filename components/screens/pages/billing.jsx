@@ -223,7 +223,7 @@ function CvBilling() {
   /* A real group's invoices are for the roles that read the books (lib/auth/roles.js); anyone else gets the sample's story, as the server would refuse them. */
   if (eng.mode === 'server' && eng.org && !eng.org.sample && can(eng.viewer?.role, 'books.view')) {
     return (
-      <div className="cv-page">
+      <div className="cv-page" data-touch>
         <PageHead over={`Billing · ${eng.org.name}`} q="What did we charge, and on what?"
           sub="The subscription, plus a fee on reconciled savings only: tests that passed, at their cautious lower bound. Never on an estimate." />
         <BillingReal />
@@ -246,7 +246,7 @@ function CvBillingSample() {
   const back = pk.reversed[0];
   const behind = inv.filter((m) => m.kept < 0).map((m) => monthName(m.period).split(' ')[0]);
   return (
-    <div className="cv-page">
+    <div className="cv-page" data-touch>
       <PageHead over="Billing · Rosewood Restaurant Group" q={sept - total >= 0 ? <>September: you came out <span className="cv-up">{cvMoney(sept - total, { cents: true })} ahead</span></> : "What did we charge, and on what?"}
         sub="The fee is charged on reconciled savings: the lesser of our measured lower bound and what your books show. Never on an estimate, never on a point estimate." />
       <Callout tone="warn" icon="FlaskConical">The sample group&apos;s billing story: {cvMoney(cur.perRoom)} per room per month, plus {cur.feePct}% of reconciled savings. Your own group&apos;s invoices are computed from its own verified tests.</Callout>
