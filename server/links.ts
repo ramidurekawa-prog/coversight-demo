@@ -158,7 +158,7 @@ export async function pullLinks(db: Db, orgId: string, { fetchImpl = fetch, only
         const room = loaded?.ds.rooms[l.roomId];
         // The one set of checks every lane uses (typed, pasted, CSV, Excel, photo): the schema's rules and bounds, the
         // extra checks (dates in the future, look-alike names, changed units) and no row dropped without a word.
-        const v = checkRows(pick.kind, t.rows, room, null, { mapping: mi.map }) as { ok: boolean; rows: unknown[]; issues: { row: number; level: string; msg: string; confirm?: boolean }[]; errors: number; error: string | null };
+        const v = checkRows(pick.kind, t.rows, room, null, { mapping: mi.map as Record<string, string> }) as { ok: boolean; rows: unknown[]; issues: { row: number; level: string; msg: string; confirm?: boolean }[]; errors: number; error: string | null };
         if (!v.ok) {
           const first = v.issues.find((i) => i.level === 'error');
           res.failed.push({ source: pick.source, why: first ? `${v.errors} row${v.errors === 1 ? ' has an error' : 's have errors'}, e.g. row ${first.row}: ${first.msg}` : (v.error ?? 'Not accepted.') });
