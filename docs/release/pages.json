@@ -2888,6 +2888,7 @@
       },
       "tests": [
         "tests/consistency.test.js",
+        "tests/controls-page.test.js",
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
         "tests/lever-lanes.test.ts",
@@ -3075,6 +3076,7 @@
       },
       "tests": [
         "tests/consistency.test.js",
+        "tests/controls-page.test.js",
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
         "tests/lever-lanes.test.ts",
@@ -3421,7 +3423,7 @@
         ],
         "client": [
           "lib/data/model.js",
-          "lib/data/readers.js"
+          "lib/data/page/controls.js"
         ],
         "server": [
           "server/db/client.ts",
@@ -3452,16 +3454,105 @@
           "own": true
         },
         "held": {
-          "file": "components/screens/lever.jsx",
+          "file": "components/screens/pages/controls.jsx",
           "mark": "<Held",
           "kind": "component",
-          "own": false
+          "own": true
         }
       },
       "tests": [
+        "tests/controls-page.test.js",
         "tests/own-levers.test.js"
       ],
-      "acceptance": null
+      "acceptance": {
+        "score": 90,
+        "scoreBefore": 60,
+        "checks": [
+          {
+            "check": 1,
+            "name": "Own numbers",
+            "status": "pass",
+            "by": "finish-controls",
+            "date": "2026-12-08",
+            "evidence": "Every figure on the page is read by lib/data/page/controls.js from the derived room. tests/controls-page.test.js: typed-in team (only those people, no sample name, no chart until two weeks hold both figures), Toast export files (people and weekly shares from the files, dated like readers.js weeklySeries, a missing week keeps the others' dates), nothing yet (no people, nothing counted). Walked: a blank group shows \"No data for this yet\" with no figure."
+          },
+          {
+            "check": 2,
+            "name": "Finds what to fix",
+            "status": "pass",
+            "by": "finish-controls",
+            "date": "2026-12-08",
+            "evidence": "own-voids and own-comps (lib/data/findings-own.js, finish-findings) drive the call on a real group. Walked: a typed-in team with one person far past their limit got \"Ask for a manager code to cancel a cooked order\", Estimated $43 to $118 a week."
+          },
+          {
+            "check": 3,
+            "name": "Saved on the server",
+            "status": "pass",
+            "by": "finish-controls",
+            "date": "2026-12-08",
+            "evidence": "The page's one decision is the approval (approvals key through engine.act, refused while the last refresh failed) and the task it writes; the talking-points email keeps a copy through POST /api/outbox and says when that copy failed."
+          },
+          {
+            "check": 4,
+            "name": "Acts once",
+            "status": "pass",
+            "by": "finish-controls",
+            "date": "2026-12-08",
+            "evidence": "Approving writes one task through createTask; server/tasks.ts refuseVoidRule re-checks the room's own data and writes the canonical text (VOID_TASK). Walked: approved once on a real group, GET /api/tasks shows one open void-reason task, the card shows Approved with Undo. Held while Toast is stale (tests/controls-render.test.jsx)."
+          },
+          {
+            "check": 5,
+            "name": "Right people only",
+            "status": "pass",
+            "by": "finish-controls",
+            "date": "2026-12-08",
+            "evidence": "A floor manager or accountant gets the group without person rows (lib/data/people.js reducePeople); the page then shows totals and how many are past their limit, never a name (tests/controls-render.test.jsx, tests/people-by-role.test.ts).",
+            "open": "Walked in the browser as owner only; other roles by server render."
+          },
+          {
+            "check": 6,
+            "name": "Every state drawn",
+            "status": "pass",
+            "by": "finish-controls",
+            "date": "2026-12-08",
+            "evidence": "loading/failed from states.jsx; empty from the lever gate; held now drawn by the page (<Held>): with Toast stale the call is on hold and its button off, and an all-clear is never said on stale numbers. Matrix lists no state gap."
+          },
+          {
+            "check": 7,
+            "name": "Proof is honest",
+            "status": "partial",
+            "by": "finish-controls",
+            "date": "2026-12-08",
+            "evidence": "What a rule could bring back is Estimated, shown as a range (was Observed, a single figure); nothing reads as saved; the notes now say the real test length (4 weeks, server/proof.ts WINDOW_DAYS) instead of 6.",
+            "open": "A void_comp test cannot be started from this page; it starts from the plan and Proof. Starting it here would be a new capability (not now)."
+          },
+          {
+            "check": 8,
+            "name": "Tested",
+            "status": "pass",
+            "by": "finish-controls",
+            "date": "2026-12-08",
+            "evidence": "tests/controls-page.test.js (reader, 10) and tests/controls-render.test.jsx (six states, 6); tests/tasks.test.ts covers the approval route."
+          },
+          {
+            "check": 9,
+            "name": "Walked signed in",
+            "status": "partial",
+            "by": "finish-controls",
+            "date": "2026-12-08",
+            "evidence": "Local PostgreSQL 16 scratch database, OWN_DATA_GROUPS=1, owner signed up and made a blank group: empty page, a team uploaded as CSV on Data (validation caught bad hours), the all-clear, a person past their limit, the approval sheet, Approve, the Approved card, the detail; 1440x900 and 390x844.",
+            "open": "Not walked in the browser: other roles, a Toast export upload, a stale feed (each covered by tests instead)."
+          },
+          {
+            "check": 10,
+            "name": "Same number everywhere",
+            "status": "pass",
+            "by": "finish-controls",
+            "date": "2026-12-08",
+            "evidence": "Headline, big figure and the fix come from the Lever Check card (lib/data/page/summary.js); the void and comps candidates are Estimated in model.js so Lever Check, Sous and this page say the same claim. tests/consistency.test.js passes."
+          }
+        ]
+      }
     },
     {
       "id": "channels",

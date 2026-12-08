@@ -9,6 +9,7 @@ import * as M from '../../lib/data/model';
 import { findingBlocked } from '../../lib/data/findings';
 import { payRuleCheck } from '../../lib/ai/playbook';
 import { FENCE_DEFAULTS } from '../../lib/data/page/service';
+import { VOID_TASK } from '../../lib/data/writebacks';
 
 /* Coversight demo core: the current room's data (loaded from lib/data),
    money helpers, claim chips, derivation drawer, approval modal and shared
@@ -307,9 +308,23 @@ function DerivDrawer({ id, onClose }) {
 /* ---------------------------------------------------------------- approval modal
    One approval, a preview of exactly what will change, the fence, the
    counter-metrics that would kill it, and the revert. */
+/* The reason rule for cancelled cooked orders names no person and no shift, so a room on its own data gets it too, once
+   its own figures put someone past their limit (the server checks the same thing again: server/tasks.ts). */
+function voidReason(room) {
+  return {
+    title: VOID_TASK.title, where: `${room.name} · Toast permissions`, level: "A1 · Recommends", system: "Toast",
+    diff: [[VOID_TASK.diff[0][0], "Server can cancel", "Manager PIN + reason"], ["Cancelling before it's sent", "Server can cancel", "No change"]],
+    fence: "Only orders already sent to the kitchen. It never stops a cancel; it only asks who and why.",
+    kill: ["Ticket time at the pass goes past 16 minutes (managers pulled off the floor)", "A manager takes over 2 minutes to OK a cancel"],
+    window: "Each person's limit keeps being checked against their own sales, at about 1 false alarm a quarter.",
+    revert: "Turn the permission back off in Toast. Nothing else changes.",
+    value: "No claim until it verifies", claim: "none",
+  };
+}
+
 function buildApprovals(d) {
-  /* These are the sample's written approvals (its people, its shifts). A room on its own data has none of them. */
-  if (d.room.ownBase) return {};
+  /* The rest are the sample's written approvals (its people, its shifts). A room on its own data has only the reason rule, when its figures call for it. */
+  if (d.room.ownBase) return d.staff?.types?.postVoid?.over ? { "void-reason": voidReason(d.profile) } : {};
   const room = d.profile;
   /* A drafted schedule's rows and figures come from its own changes (lib/data/model.js draftPlan). */
   const dr = d.draft?.changes ? d.draft : null;
@@ -355,15 +370,7 @@ function buildApprovals(d) {
       window: "Opens a 6-week window against Sundays before the change.", revert: "One tap restores the old start times.",
       value: cand("wc-brunch")?.value >= 1 ? `about ${cvMoney(Math.round(cand("wc-brunch").value))}/wk expected, ${draftValue.toLowerCase()}` : draftValue, claim: cand("wc-brunch")?.value >= 1 ? "mod" : "est",
     },
-    "void-reason": {
-      title: "Require a reason code on post-send voids", where: `${room.name} · Toast permissions`, level: "A1 · Recommends", system: "Toast",
-      diff: [["Void after the order is sent", "Server can void", "Manager PIN + reason code"], ["Void before send", "Server can void", "No change"]],
-      fence: "Applies to post-send voids only. Never blocks a void; it only asks who and why.",
-      kill: ["Ticket time at the pass goes past 16 minutes (managers pulled off the floor)", "Average void approval takes over 2 minutes"],
-      window: "The control chart keeps running against the 13-week baseline, at 1 false alarm per quarter.",
-      revert: "Turn the permission back off in Toast. Nothing else changes.",
-      value: "No claim until it verifies", claim: "none",
-    },
+    "void-reason": voidReason(room),
     "delivery-markup": {
       title: "Raise delivery prices 10%", where: `${room.name} · DoorDash and Uber Eats menus`, level: "A1 · Recommends", system: "Toast delivery menus",
       diff: [["DoorDash prices", "Dine-in prices", "+10%, rounded to $0.50"], ["Uber Eats prices", "Dine-in prices", "+10%, rounded to $0.50"], ["Dine-in and takeout", "—", "No change"]],
