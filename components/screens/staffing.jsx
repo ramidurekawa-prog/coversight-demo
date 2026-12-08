@@ -8,7 +8,7 @@
 import * as React from 'react';
 
 import { Button, Icon, RowMark } from '../kit';
-import { localNow } from '../../lib/data/page/service.js';
+import { roomNow } from '../../lib/data/room-clock.js';
 import { ADJUST_REASONS, coveredNote, shortDate, staffingCardId, staffingCards, staffingDecision, staffingOutcome } from '../../lib/data/page/staffing.js';
 import { applyOp, cardState, queueView } from '../../lib/data/page/today.js';
 import { engine, useEngine, useSaved } from '../engine';
@@ -36,10 +36,11 @@ export function useSticky(key, initial = null) {
 const usd = (c) => `$${(c / 100).toFixed(2).replace(/\.00$/, '')}`;
 
 /** The room's local date and minutes, ticking each minute, so a deadline passes on screen. */
-function useLocalNow(tz) {
+/* The room's own clock, or the sample's moment (lib/data/room-clock.js), as the server re-checks an approval with. */
+function useRoomNow(room) {
   const [t, setT] = React.useState(() => Date.now());
   React.useEffect(() => { const i = setInterval(() => setT(Date.now()), 60_000); return () => clearInterval(i); }, []);
-  return localNow(new Date(t), tz);
+  return roomNow(room, new Date(t));
 }
 
 /**
@@ -56,7 +57,7 @@ export function useStaffingInputs() {
   const [fences] = useSaved('fences', null);
   const wantsCast = !room.serviceOwn && (!!room.fromToast || (room.shifts || []).length > 0);
   const cc = useCovercast(room, CV_D.id, eng.mode === 'server', wantsCast);
-  const clock = useLocalNow(room.tz);
+  const clock = useRoomNow(room);
   const tasks = (eng.tasks || []).filter((t) => t.roomId === CV_D.id);
   const entries = eng.inputs?.[CV_D.id] || NO_ENTRIES;
   // The manager's own changes to the guests expected (a large party, an event): the call is worked out on them.
@@ -255,11 +256,12 @@ export function StaffingHours({ dec, compact = false }) {
         {!compact && <span className={s.covKey}>Under each hour: guests, then servers spare (+) or short (−)</span>}
       </figcaption>
       {win && <p className={s.riskNote}><Icon name="TriangleAlert" size={14} /><b>Watch {win.label}.</b> {win.why}.</p>}
-      <table className={s.srOnly}>
+      {/* A table sizes to its cells whatever its own width says: the hidden box is a div, so the table can't widen a phone. */}
+      <div className={s.srOnly}><table>
         <caption>Guests and servers by hour</caption>
         <thead><tr><th>Hour</th><th>Guests likely</th><th>Guests top</th><th>Before your change</th><th>Guests who came</th><th>Servers needed</th><th>Scheduled</th><th>After the change</th><th>On the clock</th></tr></thead>
         <tbody>{rows.map((r) => <tr key={r.hour}><td>{r.label}</td><td>{r.covers}</td><td>{r.high}</td><td>{r.adjusted ? r.orig.covers : ''}</td><td>{r.guests ?? ''}</td><td>{r.need}</td><td>{(r.halves || []).map((h) => h.scheduled).join(' then ') || r.scheduled}</td><td>{(r.halves || []).map((h) => h.after).join(' then ') || r.after}</td><td>{r.actual ?? ''}</td></tr>)}</tbody>
-      </table>
+      </table></div>
     </figure>
   );
 }
@@ -604,6 +606,8 @@ export function ShiftCall({ date, meal, back = null }) {
   const covered = dec ? coveredNote(seen?.[dec.id], dec) : null;
   const q = useStaffingQueue(x);
   const canApprove = useCanApprove();
+  // A role that keeps the books (no room writes) reads the call: nothing to approve, keep, ask, fix or adjust.
+  const canWrite = eng.mode !== 'server' || can(eng.viewer?.role, 'room.write');
   const [busy, setBusy] = React.useState(false);
   const [why, setWhy] = React.useState(false);
   const [adjusting, setAdjusting] = useSticky(`service-adjust:${CV_D.id}:${date}:${meal}`, false);
@@ -621,7 +625,8 @@ export function ShiftCall({ date, meal, back = null }) {
   const chip = kept ? { icon: 'CircleMinus', label: 'You kept the schedule', cls: 'chipMuted' }
     : covered ? { icon: 'CircleCheck', label: 'Covered', cls: 'chipOk' }
       : held && dec.state === 'act' ? { icon: 'Hourglass', label: 'Waiting on approval', cls: 'chipWarn' }
-        : STATE_CHIP[dec.state] || STATE_CHIP.hold;
+        : dec.state === 'hold' && dec.heldBy ? { icon: 'CircleAlert', label: 'Check first', cls: 'chipWarn' }
+          : STATE_CHIP[dec.state] || STATE_CHIP.hold;
   const fix = (f) => setFixing(f);
   const approve = async () => {
     if (busy) return;
@@ -665,14 +670,14 @@ export function ShiftCall({ date, meal, back = null }) {
       {covered ? <p className={s.callWhy}>{covered.text}</p> : dec.why && dec.state !== 'decided' && <p className={s.callWhy}>{dec.why}</p>}
       {['act', 'decided'].includes(dec.state) && <ApprovalLine dec={dec} held={dec.state === 'act' ? heldLine : null} people={q.people} />}
 
-      {dec.state === 'blocked' && <StaffingReadiness readiness={dec.readiness} onFix={fix} />}
+      {dec.state === 'blocked' && <StaffingReadiness readiness={dec.readiness} onFix={canWrite ? fix : null} />}
       {showChart && <StaffingHours dec={dec} />}
       {dec.state === 'decided' && <StaffingOutcome task={dec.task} />}
       {dec.state === 'act' && !kept && <TimeChoice dec={dec} choose={choose} onChoose={setChoose} />}
       {dec.state === 'act' && !kept && <EditedStart dec={dec} choose={choose} onChoose={setChoose} />}
       {dec.state === 'act' && !kept && <EditReason dec={dec} choose={choose} />}
 
-      {dec.state === 'act' && !kept && (
+      {dec.state === 'act' && !kept && canWrite && (
         <div className={s.callActs}>
           {canApprove
             ? <Button icon="Check" disabled={busy} onClick={approve}>{busy ? 'Checking…' : `Approve: ${dec.short}`}</Button>
@@ -684,12 +689,12 @@ export function ShiftCall({ date, meal, back = null }) {
       {dec.state === 'act' && dec.estimate && !why && (
         <p className={s.callMoney}><b>{usd(dec.estimate.cents)}</b> {dec.estimate.cost ? 'more labor' : 'less labor this shift'} <Claim k="est" label={dec.estimate.cost ? 'Estimated cost' : 'Estimated, before offsets'} /></p>
       )}
-      {kept && <div className={s.callActs}><Button size="sm" variant="ghost" icon="Undo2" disabled={busy} onClick={undo}>Put it back</Button></div>}
+      {kept && canWrite && <div className={s.callActs}><Button size="sm" variant="ghost" icon="Undo2" disabled={busy} onClick={undo}>Put it back</Button></div>}
       {(why || dec.state === 'hold') && dec.forecast && <><StaffingCompare dec={dec} /><StaffingEvidence dec={dec} /></>}
       {dec.state === 'hold' && dec.readiness?.items?.some((i) => i.state !== 'ready' && i.fix) && (
-        <StaffingReadiness readiness={{ ...dec.readiness, items: dec.readiness.items.filter((i) => i.state !== 'ready') }} onFix={fix} />
+        <StaffingReadiness readiness={{ ...dec.readiness, items: dec.readiness.items.filter((i) => i.state !== 'ready') }} onFix={canWrite ? fix : null} />
       )}
-      {['act', 'hold', 'late'].includes(dec.state) && dec.hoursRows && (
+      {['act', 'hold', 'late'].includes(dec.state) && dec.hoursRows && canWrite && (
         adjusting
           ? <><AdjustGuests dec={dec} /><button type="button" className={s.fix} onClick={() => setAdjusting(false)}>Done</button></>
           : <button type="button" className={s.fix} onClick={() => setAdjusting(true)}><Icon name="PencilLine" size={13} />Something different tonight? Update the guests expected</button>
