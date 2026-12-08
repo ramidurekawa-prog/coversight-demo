@@ -35,6 +35,14 @@ describe('the sidebar follows the signed-in role', () => {
     expect(w).not.toContain('Proof');
     expect(w).toContain('Settings'); // Team and their own sign-in security are open to every member
   });
+  it('names the person\'s real role under the group, in a real group and in a signed-in copy of the sample', async () => {
+    for (const sample of [false, true]) {
+      const w = await sidebar('accountant', { demoRole: 'owner', sample });
+      expect(w, String(sample)).toMatch(/locations? · Accountant/);
+      expect(w, String(sample)).not.toMatch(/locations? · Owner/);
+      expect(await sidebar('admin', { demoRole: 'owner', sample }), String(sample)).toMatch(/locations? · Admin/);
+    }
+  });
   it('an owner gets every group', async () => {
     const w = await sidebar('owner', { demoRole: 'gm' });
     for (const g of ['Every day', 'Every week', 'Levers', 'Proof', 'Settings']) expect(w, g).toContain(g);
