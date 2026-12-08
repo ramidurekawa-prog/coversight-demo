@@ -266,6 +266,10 @@
         "checks": [
           {
             "permission": "room.write",
+            "file": "components/screens/pages/today.jsx"
+          },
+          {
+            "permission": "room.write",
             "file": "components/screens/staffing.jsx"
           },
           {
@@ -520,9 +524,102 @@
         "tests/service-decision.test.ts",
         "tests/staffing-feedback.test.js",
         "tests/staffing-feedback.test.ts",
-        "tests/today-covercast.test.js"
+        "tests/today-covercast.test.js",
+        "tests/today-own.test.js"
       ],
-      "acceptance": null
+      "acceptance": {
+        "score": 91,
+        "before": 80,
+        "checks": [
+          {
+            "check": 1,
+            "name": "Own numbers",
+            "score": 10,
+            "by": "finish-today",
+            "date": "2026-12-08",
+            "evidence": "Real rooms build their cards with buildOwnQueue from their own findings; tests/today-own.test.js runs every OWN_SETS stage plus Toast export files: no sample card id, no broken text, no tonight pace without a live feed. Days typed in are labelled 'Your entries on Data' and the stale card asks for the missing days, never a Toast export (was 'Your Toast data' for a room with no Toast)."
+          },
+          {
+            "check": 2,
+            "name": "Finds what to fix",
+            "score": 10,
+            "by": "finish-today",
+            "date": "2026-12-08",
+            "evidence": "lib/data/findings-own.js: one detector per lever feeds d.candidates on a real room (emptyRoom). tests/findings-own.test.js: OWN_SETS x lever table; a Toast-export room goes from 0 findings to 5 (trim, overtime, kitchen, fill, shift), typed-in rooms get vendor, usage, voids, comps, delivery markup and the menu workhorse when their rows show them; the sample's findings byte for byte unchanged. On Today: menu price moves and spot counts on typed data, five own findings on a Toast-export room held behind its stale-data card (tests/today-own.test.js).",
+            "open": "A dish-price finding can propose a step past the room's 8% price fence (salad $12 to $13), which the approval sheet then refuses: told to finish-findings."
+          },
+          {
+            "check": 3,
+            "name": "Saved on the server",
+            "score": 9,
+            "by": "finish-today",
+            "date": "2026-12-08",
+            "evidence": "Queue decisions go through /api/page/today (server/page/today.ts, applyOp shared with the browser); walked: approve on a real group made one task row.",
+            "open": "Queue ops are merged per card rather than refused on a stale version; not changed here."
+          },
+          {
+            "check": 4,
+            "name": "Acts once",
+            "score": 8,
+            "by": "finish-today",
+            "date": "2026-12-08",
+            "evidence": "Walked signed in: approving a price change made exactly one open task (price:own-burger:21) with its creator; the receipt names the next steps.",
+            "open": "Not now (new feature, B4.3): re-checking a non-staffing approval on fresh data and holding it with 'what to enter' when its feed is stale."
+          },
+          {
+            "check": 5,
+            "name": "Right people only",
+            "score": 9,
+            "by": "finish-today",
+            "date": "2026-12-08",
+            "evidence": "room.write checked with can() on Today: a role without it (accountant) reads the to-do with 'See why' and a view-only note, no Approve/Assign/Not now, no Getting started link; the server already refuses its writes (server/tasks.ts). tests/today-page.test.jsx; walked as accountant. A menu price change is approved by the owner or a GM only (Ramidu's direction to go with the recommendation, 2026-12-08): server/tasks.ts refuses price: for a role without staffing.approve (tests/tasks.test.ts), and Today offers a floor manager 'Ask the GM to approve' instead."
+          },
+          {
+            "check": 6,
+            "name": "Every state drawn",
+            "score": 9,
+            "by": "finish-today",
+            "date": "2026-12-08",
+            "evidence": "Loading (Waiting), failed (Failed + Try again), held (RefreshNote), empty (blank room: one 'Add a day of sales' button opening the day editor in place), and the 'No data yet' chip no longer repeats the headline. Walked at 1440 and 390.",
+            "open": "A short flash of read-only wording is possible while the signed-in role loads."
+          },
+          {
+            "check": 7,
+            "name": "Proof is honest",
+            "score": 9,
+            "by": "finish-today",
+            "date": "2026-12-08",
+            "evidence": "Every dollar keeps its claim (Estimated/Modeled/Prevented); unrealized money says Potential; tests start only through engine.startWindow and are held while data is stale.",
+            "open": "The approval sheet still says 'Toast' and 'difference-in-differences' for a room with no Toast (shared approval sheet, not Today's file)."
+          },
+          {
+            "check": 8,
+            "name": "Tested",
+            "score": 9,
+            "by": "finish-today",
+            "date": "2026-12-08",
+            "evidence": "tests/page-today.test.ts (+1: the cut headline agrees with the first card), tests/today-own.test.js (16, new), tests/today-page.test.jsx (2, new), plus today-call, today-covercast, live, page-state-flows."
+          },
+          {
+            "check": 9,
+            "name": "Walked signed in",
+            "score": 9,
+            "by": "finish-today",
+            "date": "2026-12-08",
+            "evidence": "Local PostgreSQL 16, OWN_DATA_GROUPS=1, sign-in by emailed code: owner on an empty group, after a day typed in through Today's own editor, after 14 days and recipe costs; approved a price change; floor manager and accountant joined by invite. 1440x900 and 390x844, no page errors, no sideways scroll. Screenshots: /mnt/project-files/finish-today/.",
+            "open": "Toast-connected live tonight tile not walked (no Toast locally)."
+          },
+          {
+            "check": 10,
+            "name": "Same number everywhere",
+            "score": 9,
+            "by": "finish-today",
+            "date": "2026-12-08",
+            "evidence": "tests/consistency.test.js passes; the tonight tile reads Service's call (B4.2, today-call.test.jsx); the to-do count is shown on the section and sidebar only (status chip dropped).",
+            "open": "On the sample lead card the bar shows 2 extra while the call cuts one (the cut is sized at the top of the forecast range): wording question."
+          }
+        ]
+      }
     },
     {
       "id": "service",
@@ -959,7 +1056,20 @@
         "tests/postgres-race.test.ts",
         "tests/tasks.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "score": null,
+        "checks": [
+          {
+            "check": 2,
+            "name": "Finds what to fix",
+            "status": "pass on Toast export files and typed-in data, detector by detector",
+            "by": "finish-findings",
+            "date": "2026-12-08",
+            "evidence": "lib/data/findings-own.js: one detector per lever feeds d.candidates on a real room (emptyRoom). tests/findings-own.test.js: OWN_SETS x lever table; a Toast-export room goes from 0 findings to 5 (trim, overtime, kitchen, fill, shift), typed-in rooms get vendor, usage, voids, comps, delivery markup and the menu workhorse when their rows show them; the sample's findings byte for byte unchanged.",
+            "open": "A new room has managerHours 0 (lib/data/empty.js), so the plan chooses nothing until hours are set on This week (finish-week). The other nine checks are not graded here."
+          }
+        ]
+      }
     },
     {
       "id": "trends",
@@ -1506,7 +1616,20 @@
         "tests/staffing-feedback.test.ts",
         "tests/task-history.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "score": null,
+        "checks": [
+          {
+            "check": 2,
+            "name": "Finds what to fix",
+            "status": "pass on Toast export files and typed-in data, detector by detector",
+            "by": "finish-findings",
+            "date": "2026-12-08",
+            "evidence": "lib/data/findings-own.js: one detector per lever feeds d.candidates on a real room (emptyRoom). tests/findings-own.test.js: OWN_SETS x lever table; a Toast-export room goes from 0 findings to 5 (trim, overtime, kitchen, fill, shift), typed-in rooms get vendor, usage, voids, comps, delivery markup and the menu workhorse when their rows show them; the sample's findings byte for byte unchanged.",
+            "open": "A new room has managerHours 0 (lib/data/empty.js), so the plan chooses nothing until hours are set on This week (finish-week). The other nine checks are not graded here."
+          }
+        ]
+      }
     },
     {
       "id": "plan",
@@ -1653,7 +1776,20 @@
         "tests/route-writes.test.ts",
         "tests/staffing-feedback.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "score": null,
+        "checks": [
+          {
+            "check": 2,
+            "name": "Finds what to fix",
+            "status": "pass on Toast export files and typed-in data, detector by detector",
+            "by": "finish-findings",
+            "date": "2026-12-08",
+            "evidence": "lib/data/findings-own.js: one detector per lever feeds d.candidates on a real room (emptyRoom). tests/findings-own.test.js: OWN_SETS x lever table; a Toast-export room goes from 0 findings to 5 (trim, overtime, kitchen, fill, shift), typed-in rooms get vendor, usage, voids, comps, delivery markup and the menu workhorse when their rows show them; the sample's findings byte for byte unchanged.",
+            "open": "A new room has managerHours 0 (lib/data/empty.js), so the plan chooses nothing until hours are set on This week (finish-week). The other nine checks are not graded here."
+          }
+        ]
+      }
     },
     {
       "id": "finding",
@@ -1769,7 +1905,20 @@
       "tests": [
         "tests/id-routes.test.js"
       ],
-      "acceptance": null
+      "acceptance": {
+        "score": null,
+        "checks": [
+          {
+            "check": 2,
+            "name": "Finds what to fix",
+            "status": "pass on Toast export files and typed-in data, detector by detector",
+            "by": "finish-findings",
+            "date": "2026-12-08",
+            "evidence": "lib/data/findings-own.js: one detector per lever feeds d.candidates on a real room (emptyRoom). tests/findings-own.test.js: OWN_SETS x lever table; a Toast-export room goes from 0 findings to 5 (trim, overtime, kitchen, fill, shift), typed-in rooms get vendor, usage, voids, comps, delivery markup and the menu workhorse when their rows show them; the sample's findings byte for byte unchanged.",
+            "open": "A new room has managerHours 0 (lib/data/empty.js), so the plan chooses nothing until hours are set on This week (finish-week). The other nine checks are not graded here."
+          }
+        ]
+      }
     },
     {
       "id": "menu",
@@ -2527,7 +2676,20 @@
         "tests/staffing-feedback.test.ts",
         "tests/tasks.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "score": null,
+        "checks": [
+          {
+            "check": 2,
+            "name": "Finds what to fix",
+            "status": "pass on Toast export files and typed-in data, detector by detector",
+            "by": "finish-findings",
+            "date": "2026-12-08",
+            "evidence": "lib/data/findings-own.js: one detector per lever feeds d.candidates on a real room (emptyRoom). tests/findings-own.test.js: OWN_SETS x lever table; a Toast-export room goes from 0 findings to 5 (trim, overtime, kitchen, fill, shift), typed-in rooms get vendor, usage, voids, comps, delivery markup and the menu workhorse when their rows show them; the sample's findings byte for byte unchanged.",
+            "open": "A new room has managerHours 0 (lib/data/empty.js), so the plan chooses nothing until hours are set on This week (finish-week). The other nine checks are not graded here."
+          }
+        ]
+      }
     },
     {
       "id": "purchasing",
@@ -4688,7 +4850,8 @@
           "CV_DS"
         ],
         "client": [
-          "lib/data/model.js"
+          "lib/data/model.js",
+          "lib/data/own.js"
         ],
         "server": [
           "server/actions.ts",
@@ -4716,7 +4879,47 @@
         "held": null
       },
       "tests": [],
-      "acceptance": null
+      "acceptance": {
+        "score": null,
+        "before": null,
+        "checks": [
+          {
+            "check": 1,
+            "name": "Own numbers",
+            "score": 9,
+            "by": "finish-today",
+            "date": "2026-12-08",
+            "evidence": "The 'sales for every room' step counts rooms with their own data from Toast or typed in (was Toast only, so a typed-in room never got past step 2). Walked: 4 of 9 done on a typed-in group."
+          },
+          {
+            "check": 6,
+            "name": "Every state drawn",
+            "score": 8,
+            "by": "finish-today",
+            "date": "2026-12-08",
+            "evidence": "Checking… and Couldn't check per step (useLoad, useList), Failed with Try again (tests/page-state-flows.test.jsx).",
+            "open": "The sample half keeps the sample's written story (\"Data problems fixed: 2\", KDS export): sample content, not changed."
+          },
+          {
+            "check": 8,
+            "name": "Tested",
+            "score": 6,
+            "by": "finish-today",
+            "date": "2026-12-08",
+            "evidence": "Covered by tests/page-state-flows.test.jsx only.",
+            "open": "Not now: Getting started as Today's checklist (needs Ramidu)."
+          },
+          {
+            "check": 9,
+            "name": "Walked signed in",
+            "score": 8,
+            "by": "finish-today",
+            "date": "2026-12-08",
+            "evidence": "Walked as owner of a typed-in real group at 1440. Screenshot start-real.png."
+          }
+        ],
+        "note": "Partial grade: checks 1, 6, 8, 9 only."
+      }
     },
     {
       "id": "comparison",

@@ -16,7 +16,7 @@ import { reportTodayView } from './today.badge';
 import { useClock } from '../../clock';
 import { onOwnData } from '../../../lib/data/own';
 import { useCovercastState } from '../covercast';
-import { Failed, Waiting, useList } from '../states';
+import { Failed, Waiting, useList, useRole } from '../states';
 import { RefreshNote, approveStaffing, useCanApprove, useCoveredCalls, useStaffingCards, useSticky } from '../staffing';
 import { Yesterday } from './today.last';
 import { applyScenario, useLayout } from './today.layout';
@@ -31,7 +31,7 @@ import { handledBoard, TRACK } from '../../../lib/ai/handled';
 import { useTodayFont, useTodayTheme } from './today.themes';
 import s from './today.module.css';
 import { groupFetch } from '../../../lib/client/backend.js';
-import { pageVoice } from '../../../lib/auth/roles.js';
+import { can, pageVoice } from '../../../lib/auth/roles.js';
 
 /* ================================================================ Today
  * The room's daily command center: how it's doing (briefing and quick
@@ -189,7 +189,7 @@ function actLabel(q, fix) {
   return q.primary;
 }
 /** In the review panel, the primary says the decision itself. */
-const panelLabel = (q, fix, canApprove = true) => (q.staffing?.state === 'act' ? (canApprove ? 'Approve this change' : 'Ask the GM to approve') : q.approval ? 'Approve…' : actLabel(q, fix));
+const panelLabel = (q, fix, canApprove = true) => (q.staffing?.state === 'act' ? (canApprove ? 'Approve this change' : 'Ask the GM to approve') : q.approval && !q.blocked ? (canApprove ? 'Approve…' : 'Ask the GM to approve') : actLabel(q, fix));
 
 /** Before acting on a card whose data is behind: what to check, in one sentence. */
 function cautionFor(q, d, now) {
@@ -232,7 +232,6 @@ function Decided({ cards, view, history, tz, busy, onUndo, onReset, own }) {
           <ul className={s.decidedList}>
             {rows.map((r) => (
               <li key={`${r.state}-${r.id}`}>
-                <Icon name={STATE[r.state].icon} size={14} className={s[`st_${STATE[r.state].tone}`]} />
                 <span className={s.decidedTitle}>{titleOf(r.id)}</span>
                 <span className={s.decidedNote}>{STATE[r.state].label} · {r.note}</span>
                 {r.undo ? <button type="button" className={s.textBtn} disabled={busy === r.id} onClick={() => onUndo(r.id)}>Undo</button> : <span />}
@@ -287,6 +286,8 @@ function CvToday() {
   const { view, history, run, busy, remote, offline, syncedAt, refresh, pending, unread, people } = useQueue({ cards, today, own, tz });
   const taskList = useList('tasks');
   const canApprove = useCanApprove();
+  const viewRole = useRole();
+  const canEnter = viewRole != null && can(viewRole, 'room.write');
   const covered = useCoveredCalls();
   const meId = eng.viewer?.userId ? `user:${eng.viewer.userId}` : null;
   // A link from a "For you" alert opens that card.
@@ -345,9 +346,11 @@ function CvToday() {
       const fx = q.staffing.blocker?.fix;
       return setFixing({ kind: fx?.kind || q.input, date: q.staffing.date, meal: q.staffing.meal });
     }
-    if (q.staffing?.state === 'act' && !q.blocked && !canApprove) {
+    // A change the owner or GM approves (staffing, a menu price): a floor manager asks the GM instead (server/tasks.ts refuses them).
+    if ((q.staffing?.state === 'act' || q.approval) && !q.blocked && !canApprove) {
+      const short = q.staffing?.short || q.title.replace(/^Approve:\s*/i, '');
       return decide('assign', q, { to: 'gm', summary: `${q.title}: asked the GM to approve` }, 'Asked the GM to approve. It waits on them, under “Waiting on something else”.',
-        rcpt(`Asked the GM to approve: ${q.staffing.short}`, ['Asked', 'Waiting on the GM', 'Approved changes go to Being handled'], { icon: 'UserCheck', undo: q.id }));
+        rcpt(`Asked the GM to approve: ${short}`, ['Asked', 'Waiting on the GM', 'Approved changes go to Being handled'], { icon: 'UserCheck', undo: q.id }));
     }
     if (q.staffing?.state === 'act' && !q.blocked) return approveShift(q);
     if (q.blocked) {
@@ -449,30 +452,32 @@ function CvToday() {
       <Status brief={brief} explain={lead ? null : explain} period={period} now={now} sum={sum} todo={todoCount} onFeeds={() => setFeedsOpen(true)} onCustomize={() => setCustomizing(true)}
         trial={tools ? <><ThemePicker theme={theme} onPick={pickTheme} onCompare={() => setComparing(true)} /><FontPicker font={font} onPick={pickFont} /></> : null} />
       {/* A new group's setup checklist opens from here until its first test is verified. */}
-      {eng.mode === 'server' && eng.org && !eng.org.sample && !(eng.windows || []).some((w) => w.status === 'verified') && (
+      {eng.mode === 'server' && eng.org && !eng.org.sample && canEnter && !(eng.windows || []).some((w) => w.status === 'verified') && (
         <button type="button" className={s.textLink} onClick={() => cv.go('start')}><Icon name="ListChecks" size={15} />Getting started: see what is left to set up<Icon name="ArrowRight" size={14} /></button>
       )}
 
       {receipt && <Receipt key={receipt.at} r={receipt} onClose={() => setReceipt(null)} onUndo={receipt.undo ? () => undo(receipt.undo) : undefined} />}
 
       {/* Today reads as three numbered parts: 1 what you do, 2 how it's going, 3 what Coversight is handling. */}
-      <Part n={1} title="Your to-do" count={todoCount || null} sub={todoCount ? 'Start at the top. Each one is a tap or two.' : pending || unread ? undefined : CV_D.room?.blank ? 'Your to-do list starts once your numbers are in.' : 'Nothing needs you right now.'}>
+      <Part n={1} title="Your to-do" count={todoCount || null} sub={todoCount ? (canEnter ? 'Start at the top. Each one is a tap or two.' : 'The team decides these. Tap one to see why.') : pending || unread || CV_D.room?.blank ? undefined : 'Nothing needs you right now.'}>
         {pending || (taskList.loading && !lead) ? (
           <Waiting what="your to-do" lines={2} />
         ) : unread && !lead ? (
           <Failed what="your to-do" error="The list didn’t arrive, so this is not a clear day" onRetry={refresh} />
         ) : lead ? (
           <ActionCard n={1} q={lead} cards={cards} frame={leadFrame} trust={leadTrust} busy={busy === lead.id}
-            label={leadTrust?.delayed && lead.approval ? 'Check who’s on, then decide' : actLabel(lead, null)}
-            due={dueFor(lead, leadTrust)} onPrimary={primaryOf(lead)} onDetails={() => setReview(lead.id)} />
+            label={!canEnter ? 'See why' : leadTrust?.delayed && lead.approval ? 'Check who’s on, then decide' : actLabel(lead, null)}
+            due={dueFor(lead, leadTrust)} onPrimary={canEnter ? primaryOf(lead) : () => setReview(lead.id)} onDetails={canEnter ? () => setReview(lead.id) : null} />
         ) : (
           <div className={s.allClear} role="status">
             {/* A room with nothing entered is not "caught up": there is nothing to be caught up with yet. */}
             <Icon name={CV_D.room?.blank ? 'Inbox' : 'CircleCheck'} size={22} className={CV_D.room?.blank ? undefined : s.allClearIcon} />
             <span className={s.allClearText}>
-              <b>{CV_D.room?.blank ? 'No data yet.' : waiting.length ? 'Nothing to act on yet.' : 'You’re caught up.'}</b>
-              <span>{CV_D.room?.blank ? 'Add your first day of sales under Data, and what needs you shows up here.' : waiting.length ? `${waiting.length} ${waiting.length === 1 ? 'decision is' : 'decisions are'} waiting on data.` : 'Nothing needs your decision right now.'}</span>
+              {/* The headline above already says "No data yet": here, the one thing to do about it, right on this page. */}
+              <b>{CV_D.room?.blank ? 'Start with one day of sales.' : waiting.length ? 'Nothing to act on yet.' : 'You’re caught up.'}</b>
+              <span>{CV_D.room?.blank ? 'What needs you shows up here once your days are in.' : waiting.length ? `${waiting.length} ${waiting.length === 1 ? 'decision is' : 'decisions are'} waiting on data.` : 'Nothing needs your decision right now.'}</span>
             </span>
+            {CV_D.room?.blank && canEnter && <Button size="lg" className={`${s.actionBtn} ${s.allClearBtn}`} onClick={() => setFixing({ kind: 'days', date: today, meal: null })}>Add a day of sales</Button>}
           </div>
         )}
         {/* The rest of the list, numbered on from the lead card: at most five asks in all (lib/ai/handled.js). */}
@@ -511,17 +516,17 @@ function CvToday() {
         <ReviewPanel q={reviewing} cards={cards} history={history} fix={reviewing.blockedBy ? byId(reviewing.blockedBy) : null} busy={busy === reviewing.id}
           label={panelLabel(reviewing, reviewing.blockedBy ? byId(reviewing.blockedBy) : null, canApprove)} onClose={close} act={panelActs(reviewing)}
           people={people} held={view.assigned?.[reviewing.id] || null} meId={meId}
-          caution={cautionFor(reviewing, d, now)}
+          caution={cautionFor(reviewing, d, now)} readOnly={!canEnter}
           onService={reviewing.staffing ? () => { close(); cv.go('service', { date: reviewing.staffing.date, meal: reviewing.staffing.meal, back: 'today' }); } : undefined}
           onFixData={reviewing.staffing ? (f) => setFixing({ kind: f.kind, date: f.date, meal: f.meal }) : undefined} />
       )}
       {fixing && (
-        <Panel label="Add the data the staffing check needs" wide onClose={() => setFixing(null)}>
+        <Panel label={fixing.kind === 'days' && !fixing.meal ? 'Add a day of sales' : 'Add the data the staffing check needs'} wide onClose={() => setFixing(null)}>
           <div className={s.fixPanel}>
             <button type="button" className={s.iconBtn} aria-label="Close" onClick={() => setFixing(null)}><Icon name="X" size={18} keep /></button>
-            <Editor key={`${CV_D.id}-${fixing.kind}-${fixing.date}`} kind={fixing.kind} seed={null} startMode="grid"
+            <Editor key={`${CV_D.id}-${fixing.kind}-${fixing.date}`} kind={fixing.kind} seed={null} startMode="grid" quick={fixing.kind === 'days' && !fixing.meal}
               context={{ date: fixing.date, meal: fixing.meal, back: null, today }}
-              onBack={() => { const id = `staff:${fixing.date}:${fixing.meal}`; setFixing(null); setReview(id); }} />
+              onBack={fixing.meal ? () => { const id = `staff:${fixing.date}:${fixing.meal}`; setFixing(null); setReview(id); } : null} />
           </div>
         </Panel>
       )}
