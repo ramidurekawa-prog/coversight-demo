@@ -83,7 +83,7 @@ function whoDecides(q) {
  *   people?: { id: string, name: string, roleLabel: string }[], held?: any, meId?: string|null,
  *   act: { primary: (chosen?: any) => void, snooze: () => void, decline: (r: string) => void, assign: (to: string, name?: string) => void, ack: () => void, done: () => void, open?: () => void } }} p
  */
-export function ReviewPanel({ q, cards, history, fix, busy, label, onClose, act, caution, people = [], held = null, meId = null, onService, onFixData }) {
+export function ReviewPanel({ q, cards, history, fix, busy, label, onClose, act, caution, people = [], held = null, meId = null, onService, onFixData, readOnly = false }) {
   const cv = useCv();
   // A staffing change's time stays editable before approval: the pick is re-worked here and re-checked by the server.
   const [choose, setChoose] = React.useState(null);
@@ -153,7 +153,7 @@ export function ReviewPanel({ q, cards, history, fix, busy, label, onClose, act,
         <Block title="Evidence">
           <dl className={s.facts}>
             <dt>Why it’s here</dt><dd>{q.why}</dd>
-            <dt>Data</dt><dd>{st ? ({ hand: 'Your entries on Data', toast: 'Your Toast data', sample: 'Sample restaurant data' }[st.readiness?.source] || 'Your data') : q.source?.kind === 'toast' ? 'Your Toast data' : 'Sample restaurant data'}{through && !st ? `, through ${through}` : ''}</dd>
+            <dt>Data</dt><dd>{st ? ({ hand: 'Your entries on Data', toast: 'Your Toast data', sample: 'Sample restaurant data' }[st.readiness?.source] || 'Your data') : ({ toast: 'Your Toast data', hand: 'Your entries on Data' }[q.source?.kind] || 'Sample restaurant data')}{through && !st ? `, through ${through}` : ''}</dd>
             {q.blocked && <><dt>Waiting on</dt><dd>{fix ? `${fix.title}. ` : ''}{q.blocked}</dd></>}
           </dl>
           {act.open && <button type="button" className={s.textLink} onClick={act.open}>See the full numbers<Icon name="ArrowRight" size={13} /></button>}
@@ -197,7 +197,9 @@ export function ReviewPanel({ q, cards, history, fix, busy, label, onClose, act,
             <button type="button" className={s.textBtn} onClick={() => setAsking(null)}>Cancel</button>
           </div>
         )}
-        {!asking && (
+        {/* A role that may not act on the room (the accountant) reads the card; the server refuses its decisions anyway. */}
+        {readOnly && <p className={s.blockText}>View only. The people who run the restaurant decide this.</p>}
+        {!asking && !readOnly && (
           <>
             <Button size="lg" className={s.panelPrimary} disabled={busy} onClick={() => act.primary(choose && st?.approvalId ? st : null)}>{label}</Button>
             <div className={s.panelMore}>
