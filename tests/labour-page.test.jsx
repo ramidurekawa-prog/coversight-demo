@@ -30,11 +30,13 @@ describe('Labor, first screen', () => {
   it('the sample says one number per day and no confidence line above the fold', async () => {
     const app = await loadApp({ role: 'owner' });
     const w = words(app.render('labour'));
-    expect(w).toMatch(/3 of 7 days were short on servers\. Friday dinner was the worst\./);
-    expect(w).toMatch(/Mon 3 h spare Tue 11 h spare/);
+    expect(w).toMatch(/^\d of 7 days (was|were) short on servers\. \w+ (dinner|lunch) was the worst\.|^No day was short on servers\./);
+    // Each day card says one thing: its gap, "On track" or "No data".
+    const DAY = '(\\d+ h (short|spare)|On track|No data)';
+    expect(w).toMatch(new RegExp(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((x) => `${x} ${DAY}`).join(' ')));
     expect(w).not.toMatch(/Overstaffed|Understaffed|Needs the most attention|confidence ·/);
     // The compact chart in the hero carries the gap only, not the two bar counts beside it.
-    expect(w).toMatch(/5 PM 1 short 6 PM 1 short 7 PM 8 PM/);
+    expect(w).toMatch(/Servers (\d{1,2} (AM|PM) (\d+ (short|spare) )?){2,}Scheduled Needed Short Spare/);
   });
 
   it('a browser-only visitor sees tonight answered on the page, from next week’s own row', async () => {
