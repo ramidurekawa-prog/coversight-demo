@@ -80,8 +80,8 @@ describe('the inventory consultant keeps the contract', () => {
     const f = inventory.facts(oak);
     const salmon = f.find((x) => x.text.startsWith('Salmon fillet:'));
     expect(salmon.text).toContain('8.1% over');
-    expect(salmon.text).toContain('$314 since the count');
-    expect(f.find((x) => x.id === 'inv:split').text).toContain(`${'$'}167 a week in all`);
+    expect(salmon.text).toContain('$942 since the count');
+    expect(f.find((x) => x.id === 'inv:split').text).toContain(`${'$'}500 a week in all`);
     expect(f.find((x) => x.id === 'inv:waste').text).toMatch(/none in the records yet/);
   });
 });
@@ -91,7 +91,7 @@ describe('diagnose: the count first', () => {
   it('leads with what runs over and what it is worth a week, estimated', () => {
     expect(dx.lead.id).toBe('over');
     // The count is from Oct 1 (the feed's own words), so the lead says so, in the past tense.
-    expect(dx.lead.say).toBe('On your Oct 1 count, salmon fillet ran 8.1% over what recipes and sales explain. With house red, romaine hearts and bourbon, that is about $167 a week.');
+    expect(dx.lead.say).toBe('On your Oct 1 count, salmon fillet ran 8.1% over what recipes and sales explain. With house red, romaine hearts and bourbon, that is about $500 a week.');
     expect(dx.lead.detail).toMatch(/That count is from Oct 1, so first we check the gap is still there\./);
     // The running prep test is up front, not four "what else?" taps away.
     expect(dx.lead.detail).toMatch(/A test is already running here: cut Monday prep pars by 15%\. Changing prep or pars now would muddy it\./);
@@ -276,8 +276,8 @@ describe('an inventory conversation on Oakland, start to finish, with no AI', ()
     expect(wait.check.status).toBe('waiting');
     expect(wait.say).toBe('No new count yet. Salmon fillet still shows 8.1% over on the last one.');
 
-    // The next count: 290 lb used against 284 explained, inside the allowance.
-    const after = recount('Salmon fillet', 138);
+    // The next count: about 870 lb used against 852 explained, inside the allowance.
+    const after = recount('Salmon fillet', 414);
     const later = talk(after);
     later.thread = c.thread;
     const done = later.say('any news on the salmon?');

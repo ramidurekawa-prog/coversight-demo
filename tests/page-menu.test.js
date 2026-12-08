@@ -33,7 +33,7 @@ describe('Menu page figures come from the model', () => {
 
   it('pins the sample Oakland page', () => {
     const v = menuView(deriveRoom(SEED, 'oakland'));
-    expect(v.headline).toBe('Five changes could add $418 a week.');
+    expect(v.headline).toBe('Five changes could add $1,246 a week.');
     expect(v.status).toBe('watch');
     expect(v.pick.id).toBe('price-ribeye');
     expect(v.pick.to).toBe(45);
