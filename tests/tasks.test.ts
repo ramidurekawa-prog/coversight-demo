@@ -301,12 +301,12 @@ describe('guided write-back tasks', () => {
     expect(stepsFor(fix.system, fix.diff)[1]).toBe(markup.steps[1]);
     // The void rule stands only where someone is past their limit on voids after send: Oakland on the sample, not Berkeley.
     const rule = await createTask(db, owner(), { ...sent, roomId: 'oakland', approvalId: 'void-reason' });
-    expect(rule.title).toBe('Require a reason code on post-send voids');
+    expect(rule.title).toBe('Ask for a manager code to cancel a cooked order');
     // Lever Check's task for the same rule carries the same title and step.
     const voidFix = fixTask({ kind: 'voids', title: 'anything' }) as unknown as { title: string; system: string; diff: [string, string, string][] };
     expect([voidFix.title, stepsFor(voidFix.system, voidFix.diff)[1]]).toEqual([rule.title, rule.steps[1]]);
     expect(rule.system).toBe('Toast');
-    expect(rule.steps).toContain('Voids after an order is sent: change “Anyone can void” to “Manager PIN and a reason”');
+    expect(rule.steps).toContain('Cancelling a sent order (a void in Toast): change “Anyone can cancel” to “Manager PIN and a reason”');
     expect(JSON.stringify(rule.steps)).not.toMatch(/40%|9,999|Cancel after cooking/);
     await expect(createTask(db, owner(), { ...sent, roomId: 'berkeley', approvalId: 'void-reason' })).rejects.toThrow(/Nobody in this room is past their limit/);
     // A menu finding that is not a price goes by menu:<id>; a price, another room's finding and a made-up id are refused.
