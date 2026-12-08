@@ -320,6 +320,8 @@ export const STATE_MARKS = {
   ],
   held: [
     { kind: 'text', re: /On hold\b/ },
+    // The shared held note (components/screens/states.jsx Held): a paused action said beside the control it holds.
+    { kind: 'component', re: /<Held\b/ },
     { kind: 'text', re: /Held back:/ },
     { kind: 'refusal', re: /staleRefusal\(/ },
   ],
