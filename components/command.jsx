@@ -18,7 +18,7 @@ function entries() {
   for (const g of CV_NAV) {
     for (const id of g.items) {
       const p = CV_PAGES[id];
-      out.push({ key: `page:${id}`, kind: 'page', id, label: p.navTitle || p.title, hint: g.label, icon: p.icon });
+      out.push({ key: `page:${id}`, kind: 'page', id, label: p.navTitle || p.title, hint: g.label, icon: p.icon, find: p.find || '' });
       for (const [tab, label] of CV_TABS[id] || []) {
         if (tab !== id) out.push({ key: `page:${tab}`, kind: 'page', id: tab, label: `${p.navTitle || p.title}: ${label}`, hint: g.label, icon: CV_PAGES[tab]?.icon || p.icon });
       }
@@ -38,7 +38,7 @@ export function CommandPalette({ onClose, onGo, onLoc }) {
   // Only the pages this role may open (lib/pages.js PAGE_ACCESS).
   const all = React.useMemo(() => entries().filter((e) => e.kind !== 'page' || canOpen(role, e.id)), [role]);
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const list = all.filter((e) => words.every((w) => `${e.label} ${e.hint}`.toLowerCase().includes(w))).slice(0, 12);
+  const list = all.filter((e) => words.every((w) => `${e.label} ${e.hint} ${e.find || ''}`.toLowerCase().includes(w))).slice(0, 12);
   const pick = (e) => {
     onClose();
     if (e.kind === 'loc') onLoc(e.id);

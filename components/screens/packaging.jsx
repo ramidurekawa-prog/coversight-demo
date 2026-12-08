@@ -71,6 +71,7 @@ export function PackPrices() {
         </>
       )}
       {unplaced.length > 0 && <p className={s.small}>Couldn’t tell which supply {unplaced.length === 1 ? 'this line is' : 'these lines are'}: {unplaced.join(', ')}. Add the size (like 9x9 or 32 oz) to the line and it’s priced too.</p>}
+      {!read.length ? <p className={s.small}>No to-go packaging on your invoice lines yet. Add a line like “Clamshell 9x9, case of 200” and its price is read here.</p> : (
       <details className={s.draft}><summary>{read.length} packaging {read.length === 1 ? 'line' : 'lines'} read off {sample ? 'the sample’s' : 'your'} invoices</summary>
       <div className="cv-tablewrap" tabIndex={0} role="group" aria-label="Packaging invoice lines">
         <table className="cv-table">
@@ -87,6 +88,7 @@ export function PackPrices() {
           </tbody>
         </table>
       </div></details>
+      )}
     </div>
   );
 }
