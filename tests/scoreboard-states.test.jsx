@@ -10,6 +10,9 @@ import { scoreboardDays } from './helpers/scoreboard-days.js';
 import { ownRoom } from './helpers/own-rooms.js';
 import { leaksOf, trendsCtx, trendsFor, trendsMoveId } from '../lib/data/page/trends.js';
 
+// Each test renders whole pages over SSR (about a second each alone); a busy runner can take several times that.
+vi.setConfig({ testTimeout: 30000 });
+
 vi.mock('../lib/client/auth', () => ({ authClient: { signOut: async () => {} } }));
 vi.mock('next/navigation', () => ({ usePathname: () => '/', useRouter: () => ({ push() {} }) }));
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });

@@ -175,8 +175,7 @@ button.pill { cursor: pointer; }
 .hoursTick { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--fg-1); }
 
 /* ---------------------------------------------------------------- what just happened */
-.receipt { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: var(--s3) var(--s4); padding: 14px 16px 14px 18px; border-radius: var(--card-r); background: color-mix(in srgb, var(--success-600) 7%, var(--surface)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--success-600) 22%, transparent); animation: rise 260ms var(--ease-out, ease-out); }
-.receiptIcon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--success-600); color: #fff; }
+.receipt { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s3) var(--s4); padding: 14px 16px 14px 18px; border-radius: var(--card-r); background: color-mix(in srgb, var(--success-600) 7%, var(--surface)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--success-600) 22%, transparent); animation: rise 260ms var(--ease-out, ease-out); }
 .receiptMain { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .receiptTitle { font-size: 17px; font-weight: 600; color: var(--fg-1); }
 .track { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; font-size: 15px; color: var(--fg-2); }
@@ -233,10 +232,12 @@ button.pill { cursor: pointer; }
 .worthBig .worthFig { font-size: 36px; font-variant-numeric: tabular-nums; line-height: 1.05; letter-spacing: -0.03em; }
 .worthPre, .worthUnit { font-size: 13px; font-weight: 500; letter-spacing: 0; color: var(--fg-2); }
 .worthBig .worthUnit, .worthBig .worthPre { font-size: 17px; }
-.allClear { display: flex; align-items: center; gap: var(--s4); padding: 22px 26px; border-radius: var(--hero-r); background: var(--surface); box-shadow: 0 0 0 1px var(--border); }
+.allClear { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4); padding: 22px 26px; border-radius: var(--hero-r); background: var(--surface); box-shadow: 0 0 0 1px var(--border); }
 .allClearText { display: flex; flex-direction: column; gap: 2px; font-size: 17px; color: var(--fg-2); }
 .allClearText b { font-size: 20px; font-weight: 600; letter-spacing: -0.015em; color: var(--fg-1); }
 .allClearIcon { color: var(--success-600); }
+.allClearBtn { width: auto; margin: 0 0 0 auto; padding: 0 22px; }
+@media (max-width: 640px) { .allClearBtn { width: 100%; margin: 0; } }
 
 /* staffing: one segment per person */
 .staff { display: flex; flex-direction: column; gap: 10px; }
@@ -247,21 +248,19 @@ button.pill { cursor: pointer; }
 .segShort { box-shadow: inset 0 0 0 1.5px var(--error-600); }
 .staffKey { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 15px; color: var(--fg-2); }
 .staffKey b { font-size: 17px; font-weight: 600; color: var(--fg-1); font-variant-numeric: tabular-nums; margin-right: 3px; }
-.staffExtra, .staffShort { display: inline-flex; align-items: center; gap: 5px; }
-.staffExtra i, .staffShort i { width: 12px; height: 8px; border-radius: 2px; }
-.staffExtra i { box-shadow: inset 0 0 0 1.5px var(--accent); background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--accent) 45%, transparent) 0 2px, transparent 2px 5px); }
-.staffShort i { box-shadow: inset 0 0 0 1.5px var(--error-600); }
+.staffRow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.staffTagExtra, .staffTagShort { font-size: 15px; font-weight: 600; }
+.staffTagExtra { color: var(--fg-1); }
+.staffTagShort { color: var(--error-600); }
 
 /* ---------------------------------------------------------------- the next two, as soft cards */
 .rows { display: flex; flex-direction: column; gap: var(--s2); }
 .rowList { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); }
-.row { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: var(--s3); width: 100%; height: 100%; min-height: 64px; padding: 12px 14px; border: none; border-radius: var(--card-r); background: var(--surface); box-shadow: 0 0 0 1px var(--border); text-align: left; font: inherit; color: inherit; cursor: pointer; transition: box-shadow var(--dur-base, 160ms); }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s3); width: 100%; height: 100%; min-height: 64px; padding: 12px 14px; border: none; border-radius: var(--card-r); background: var(--surface); box-shadow: 0 0 0 1px var(--border); text-align: left; font: inherit; color: inherit; cursor: pointer; transition: box-shadow var(--dur-base, 160ms); }
 .row:hover { box-shadow: var(--shadow-box); }
-.rowIcon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--r-ctl); background: var(--surface-sunken); color: var(--fg-1); }
 .rowText { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
 .rowTitle { font-size: 17px; font-weight: 500; line-height: 1.35; color: var(--fg-1); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .rowBlocked .rowTitle { color: var(--fg-2); }
-.rowBlocked .rowIcon { color: var(--fg-2); }
 .rowEnd { display: inline-flex; align-items: center; gap: var(--s2); }
 .rowDue { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; color: var(--fg-1); }
 .rowDue svg { color: var(--warning-600); }
@@ -286,9 +285,8 @@ button.pill { cursor: pointer; }
 
 /* lists inside the Being handled panel */
 .handled { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.handled li { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: var(--s3); align-items: start; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.handled li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s3); align-items: start; padding: 10px 0; border-bottom: 1px solid var(--border); }
 .handled li:last-child { border-bottom: none; }
-.hIcon { margin-top: 2px; color: var(--fg-2); }
 .hText { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .hTitle { font-size: 15px; font-weight: 500; line-height: 1.4; color: var(--fg-1); }
 .hSub { font-size: 13px; line-height: 1.4; color: var(--fg-2); }
@@ -427,8 +425,7 @@ button.pill { cursor: pointer; }
 .decidedHead:hover { background: var(--surface-sunken); }
 .decidedHead svg:first-child { color: var(--success-600); }
 .decidedList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.decidedList li { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; grid-template-areas: 'i t u' 'i n u'; column-gap: var(--s3); row-gap: 2px; align-items: center; padding: 10px 0; border-top: 1px solid var(--border); }
-.decidedList li > :first-child { grid-area: i; }
+.decidedList li { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 't u' 'n u'; column-gap: var(--s3); row-gap: 2px; align-items: center; padding: 10px 0; border-top: 1px solid var(--border); }
 .decidedTitle { grid-area: t; font-size: 15px; font-weight: 500; color: var(--fg-1); }
 .decidedNote { grid-area: n; font-size: 13px; color: var(--fg-2); }
 .decidedList li > :last-child { grid-area: u; }
@@ -502,8 +499,7 @@ button.pill { cursor: pointer; }
   .actionBtn { min-height: 48px; }
   .seeWhy { min-height: 44px; }
   .row { min-height: 60px; }
-  .receipt { grid-template-columns: 32px minmax(0, 1fr); }
-  .receiptIcon { width: 32px; height: 32px; }
+  .receipt { grid-template-columns: minmax(0, 1fr); }
   .receiptActs { grid-column: 1 / -1; justify-content: flex-end; }
   .track li + li::before { width: 12px; margin: 0 6px; }
   .panel, .panelWide { width: 100vw; border-left: none; }
@@ -605,3 +601,9 @@ button.pill { cursor: pointer; }
 .issueDoing, .issueHeld { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: var(--text-base); color: var(--fg-1); }
 .issueHeld { color: var(--fg-2); }
 .sectionHead:has(.sectionNum) { align-items: center; margin-top: 16px; }
+
+/* A thumb needs 44 px: on phones and touch screens every small control on Today gets that tap area (padding, not bigger text). */
+@media (max-width: 640px), (pointer: coarse) {
+  .contextWarn, .seeWhy, .filter, .textLink, .textBtn, .decidedHead { min-height: 44px; }
+  .customize { height: auto; min-height: 44px; }
+}
