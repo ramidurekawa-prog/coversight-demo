@@ -35,6 +35,8 @@ function CvControls() {
   const wcComps = CV_D.allProof.find((p) => p.id === 'wc-comps');
   /* The register's figures stopped coming in: what is on screen is the last good read, and an all-clear on it is not said. */
   const stale = feedHold(['Toast']);
+  const hand = people.filter((p) => p.added).length;
+  const source = S.hidden ? 'Figures come from the register or from what was entered by hand' : hand && hand === people.length ? 'Figures come from what was entered by hand' : hand ? 'Figures come from the register and from what was entered by hand' : 'Figures come from the register';
   const often = times == null ? 'more often than everyone else' : times > 1 ? `${times} times as often as everyone else` : 'more often than their limit allows';
 
   const title = S.signalCount ? (lever?.bad?.text ?? 'Someone gives away too much') : 'No one gives away too much';
@@ -65,7 +67,7 @@ function CvControls() {
       </>}
       detailHint="Week by week, everyone, how limits work">
       <div>
-        <h4 className={s.whyH}>All giveaways as a share of sales, {W.series.length} weeks{W.fromToast ? ' (your Toast data)' : ''}</h4>
+        <h4 className={s.whyH}>All giveaways as a share of sales, {W.charted ? `${W.series.length} weeks` : 'week by week'}{W.fromToast ? ' (your Toast data)' : ''}</h4>
         {!W.charted && <span className={s.small}>The week-by-week share shows once two weeks hold both your sales and your giveaways. The per-person limits use what you entered.</span>}
         {W.charted && <ControlChart series={W.series} mean={W.lim.mean} ucl={W.lim.ucl} lcl={W.lim.lcl} labels={W.labels} />}
         {W.charted && <span className={s.small}>{W.above ? <>The room is above its usual range at {W.last.toFixed(1)}% last week.</> : <>The room is inside its usual range: {W.last.toFixed(1)}% last week, {cvMoney(Math.round(S.weekTotal))} of {cvMoney(Math.round(CV_D.week.net))}.</>}</span>}
@@ -97,7 +99,7 @@ function CvControls() {
         {k && <li>{k.name}: {pc2(k[`${lead}Rate`])} of their sales went to {PLAIN[lead][1]}, against everyone else’s {pc2(LT.base)}. That’s {cvMoney(Math.round(LT.excess))} over the last 4 weeks.</li>}
         <li>Each person’s limit depends on how much they sell: a busy server has a tighter limit than someone with a few checks. About one false alarm a quarter is expected.</li>
         <li>A change is tested for 4 weeks against the weeks before it. Only what holds counts as saved, and if giveaways creep back, counting pauses on its own.</li>
-        <li>{S.hidden || people.some((p) => p.added) ? 'Figures come from the register or from what was entered by hand' : 'Figures come from the register'} ({PLAIN[type][1]}). None of this is counted as saved until a change holds.</li>
+        <li>{source}. None of this is counted as saved until a change holds.</li>
       </Notes>
     </LeverPage>
   );
