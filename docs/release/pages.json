@@ -461,6 +461,7 @@
           "server/page/today.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -745,6 +746,7 @@
           "server/page/today.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -906,6 +908,7 @@
           "server/http.ts",
           "server/page/week.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -1026,7 +1029,8 @@
           "server/forecast-issued.ts",
           "server/forecast.ts",
           "server/http.ts",
-          "server/session.ts"
+          "server/session.ts",
+          "server/step-up.ts"
         ]
       },
       "states": {
@@ -1158,7 +1162,8 @@
           "server/db/client.ts",
           "server/http.ts",
           "server/page/daily.ts",
-          "server/session.ts"
+          "server/session.ts",
+          "server/step-up.ts"
         ]
       },
       "states": {
@@ -1440,6 +1445,7 @@
           "server/page/meeting.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -1596,6 +1602,7 @@
           "server/page/inputs.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -1721,6 +1728,7 @@
           "server/http.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -1888,6 +1896,7 @@
           "server/page/inputs.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -2049,6 +2058,7 @@
           "server/forecast.ts",
           "server/http.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -2167,6 +2177,7 @@
           "server/http.ts",
           "server/page/staff.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -2311,6 +2322,7 @@
           "server/page/inputs.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -2616,6 +2628,7 @@
           "server/page/inputs.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -2869,6 +2882,7 @@
           "server/page/inputs.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -3288,6 +3302,7 @@
           "server/network-view.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -3550,6 +3565,7 @@
           "server/page/inputs.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -3994,6 +4010,7 @@
           "server/page/inputs.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts",
           "server/team.ts"
         ]
@@ -4171,6 +4188,7 @@
           "server/page/inputs.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -4357,6 +4375,7 @@
           "server/page/inputs.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -4509,6 +4528,7 @@
           "server/notify.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts",
           "server/team.ts"
         ]
@@ -4883,6 +4903,7 @@
           "server/proof.ts",
           "server/session.ts",
           "server/sevenshifts.ts",
+          "server/step-up.ts",
           "server/tasks.ts",
           "server/toast-conn.ts"
         ]
@@ -4981,6 +5002,7 @@
           "server/db/client.ts",
           "server/http.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/team.ts"
         ]
       },
@@ -5210,6 +5232,7 @@
           "server/page/inputs.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -5358,6 +5381,7 @@
           "server/page/inputs.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -5493,6 +5517,7 @@
           "server/http.ts",
           "server/notify.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/team.ts"
         ]
       },
@@ -5625,7 +5650,8 @@
           "server/org.ts",
           "server/scim.ts",
           "server/security.ts",
-          "server/session.ts"
+          "server/session.ts",
+          "server/step-up.ts"
         ]
       },
       "states": {
@@ -5833,6 +5859,7 @@
           "server/page/inputs.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -6120,6 +6147,14 @@
     }
   ],
   "routesNotCalled": [
+    {
+      "route": "/api/account/confirm",
+      "method": "GET"
+    },
+    {
+      "route": "/api/account/confirm",
+      "method": "POST"
+    },
     {
       "route": "/api/cron/[job]",
       "method": "GET"

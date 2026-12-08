@@ -114,6 +114,7 @@ const OWN_TEST: Record<string, string> = {
  * `group-only`: the list gives it only to roles that run the group, which tests/route-matrix.test.ts holds (403 for anyone else).
  */
 const NOT_ROOM: Record<string, string> = {
+  'POST /api/account/confirm': 'own: confirms the person’s own session with their password',
   'POST /api/account/security': 'own: signs out one of the person’s own devices',
   'POST /api/account/setup': 'own: before the person has a group',
   'POST /api/agents/run': 'group-only',

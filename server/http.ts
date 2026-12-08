@@ -108,6 +108,8 @@ export const RATE = {
   billing: { window: 60, max: 12 },
   /** Sign-in rules, company sign-in, provisioning, devices. */
   admin: { window: 60, max: 20 },
+  /** "Confirm it's you" with a password before a sensitive change (server/step-up.ts): slows guessing it. */
+  confirm: { window: 60, max: 5 },
   /** Deleting a group. */
   remove: { window: 60, max: 5 },
   /** Creating a group. */

@@ -321,7 +321,10 @@ here ships to customers.
   (`org_security`) and the `security_events` log. `gateFor()` in
   `server/security.ts` is the one place that decides what a session still
   owes; `viewerFor` runs it on every request, so a new route gets it for free.
-  Never add a way in that skips it. A group's identity provider adds and
+  Never add a way in that skips it. A sensitive change (billing, approvals,
+  team, exports, deleting data, Toast, sign-in rules) calls `stepUp()` from
+  `server/step-up.ts` (a sign-in or confirm in the last 30 minutes, logged);
+  writes from another site are refused by `proxy.ts` (`lib/auth/origin.js`). A group's identity provider adds and
   removes people through `/api/scim/v2` with the group's own secret
   (`server/scim.ts` holds every rule on what it may do: its proved domain only,
   never an owner, never an unproved account). `tests/enterprise-sign-in.test.ts`,
