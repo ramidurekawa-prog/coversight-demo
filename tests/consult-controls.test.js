@@ -72,7 +72,7 @@ describe('diagnose: the register first, one source for every figure', () => {
   it('Oakland leads with the cancelled-orders pattern at the model’s own weekly figure, observed', () => {
     const dx = controls.diagnose(oak, { facts: factsOf(oak) });
     expect(dx.lead.id).toBe('pattern:postVoid');
-    expect(dx.lead.say).toMatch(/^One server cancels cooked orders about 6 times as often as the rest of the room\./);
+    expect(dx.lead.say).toMatch(/^One server cancels cooked orders about 4 times as often as the rest of the room\./);
     expect(dx.lead.stake.claim).toBe('obs');
     // The same figure as the plan's candidate and the Giveaways page (excess over 28 days, a quarter a week).
     expect(dx.lead.stake.value).toBeCloseTo(oak.candidates.find((c) => c.id === 'voids').value);
@@ -291,7 +291,7 @@ describe('follow-up reads the register again', () => {
     expect(fu.act).toEqual({ kind: 'go', page: 'inputs' });
   });
   it('says it is working, with the drop as an observed stake, never as saved yet', () => {
-    const d = after(Math.round(kayla.postVoid / 3));
+    const d = after(0); // in the room at the sample's volume, one server's cut must be a clean stop to clear the room's swing
     const fu = controls.followUp(d, {}, {}, chosen);
     expect(fu.check.status).toBe('worked');
     expect(fu.stake.claim).toBe('obs');

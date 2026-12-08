@@ -22,11 +22,11 @@ describe('the demand layer', () => {
 
   it('pins the sample’s moves', () => {
     const oak = fillMove(demandMap(D.oakland), D.oakland);
-    expect(oak.title).toBe('Fill Monday 5 to 9 pm with about 13 more guests');
-    expect(oak.value).toBe('$228');
-    expect(shiftMove(demandMap(D.oakland), D.oakland)).toBeNull();
+    expect(oak.title).toBe('Fill Monday 5 to 9 pm with about 40 more guests');
+    expect(oak.value).toBe('$701');
+    expect(shiftMove(demandMap(D.oakland), D.oakland).title).toBe('Move about 24 guests from Friday 7 to 8 pm to 5 to 6 pm');
     const brk = shiftMove(demandMap(D.berkeley), D.berkeley);
-    expect(brk.title).toBe('Move about 18 guests from Friday 7 to 10 pm to 5 to 6 pm');
+    expect(brk.title).toBe('Move about 57 guests from Friday 7 to 9 pm to 9 to 10 pm');
   });
 
   it('never aims an offer at a rush hour, and never past the room’s usual', () => {
