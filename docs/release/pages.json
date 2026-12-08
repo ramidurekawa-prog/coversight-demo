@@ -2870,7 +2870,12 @@
       "leverGate": false,
       "permissions": {
         "page": null,
-        "checks": []
+        "checks": [
+          {
+            "permission": "room.write",
+            "file": "components/screens/pages/kitchen.jsx"
+          }
+        ]
       },
       "reads": [
         {
@@ -2951,7 +2956,12 @@
         ]
       },
       "states": {
-        "loading": null,
+        "loading": {
+          "file": "components/screens/states.jsx",
+          "mark": "<Waiting",
+          "kind": "component",
+          "own": false
+        },
         "empty": {
           "file": "components/screens/pages/kitchen.jsx",
           "mark": "No kitchen times yet",
@@ -2991,7 +3001,100 @@
         "tests/route-writes.test.ts",
         "tests/staffing-feedback.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "score": 97,
+        "before": 73,
+        "checks": [
+          {
+            "check": 1,
+            "name": "Own numbers",
+            "status": "pass",
+            "by": "finish-kitchen",
+            "date": "2026-12-08",
+            "evidence": "Every figure from lib/data/page/kitchen.js over room.tickets. Toast lane: KitchenTimings.csv through lib/data/toast.js (tests/page-kitchen.test.js 'from a Toast export'); a real group with no kitchen display is locked and shows no sample figure (walked: own-locked-d.png). No typed-in lane by Ramidu's KDS-only rule (2026-11-19)."
+          },
+          {
+            "check": 2,
+            "name": "Finds what to fix",
+            "status": "pass",
+            "by": "finish-kitchen",
+            "date": "2026-12-08",
+            "evidence": "The trial, Sous's line check (lib/ai/playbook.js kitchenChecks) and the findings engine (lib/data/findings-own.js kitchenSpec) now share one rule, kitchenStatus(): a change only when Saturday's rush runs past goal + 3. Before, an on-time real kitchen got 'Nothing to change' on the page and 'Take load off grill' from Sous. tests/findings-own.test.js (drifting and on-time Toast rooms), tests/page-kitchen.test.js 'one answer everywhere'."
+          },
+          {
+            "check": 3,
+            "name": "Saved on the server",
+            "status": "pass",
+            "by": "finish-kitchen",
+            "date": "2026-12-08",
+            "evidence": "kitchen.trials through useSaved, ACTION_KEYS class proof, heldWhenStale, bounded by server/page/kitchen.ts. Walked: trial started, reloaded, still running."
+          },
+          {
+            "check": 4,
+            "name": "Acts once",
+            "status": "pass",
+            "by": "finish-kitchen",
+            "date": "2026-12-08",
+            "evidence": "Starting a trial makes one task through createTask (server/tasks.ts re-reads kitchenPage on fresh data and refuses a locked room); the start is held while the work list loads or failed, so it can't be added twice, and held while the kitchen display is stale. Walked: one kitchen task after start and reload."
+          },
+          {
+            "check": 5,
+            "name": "Right people only",
+            "status": "pass",
+            "by": "finish-kitchen",
+            "date": "2026-12-08",
+            "evidence": "Start and Stop check can(role, 'room.write'); a view-only role sees the trial, not the buttons (tests/page-kitchen-states.test.jsx, accountant). No per-person data on the page.",
+            "open": "Floor and accountant checked by server render, not walked signed in."
+          },
+          {
+            "check": 6,
+            "name": "Every state drawn",
+            "status": "pass",
+            "by": "finish-kitchen",
+            "date": "2026-12-08",
+            "evidence": "Loading and failed for the work list (ListState) with Try again; held for a stale kitchen display (Held) with the last good weeks; locked/empty with Connect; denied by PageGuard. tests/page-kitchen-states.test.jsx renders each."
+          },
+          {
+            "check": 7,
+            "name": "Proof is honest",
+            "status": "pass",
+            "by": "finish-kitchen",
+            "date": "2026-12-08",
+            "evidence": "Line Trials are measured in minutes on matched nights; the page says 'Not counted as savings: a kitchen change can't be proven in dollars yet' beside the start (no kitchen lever in lib/data/levers.js, so server/proof.ts can't start one)."
+          },
+          {
+            "check": 8,
+            "name": "Tested",
+            "status": "pass",
+            "by": "finish-kitchen",
+            "date": "2026-12-08",
+            "evidence": "tests/page-kitchen.test.js (reader, Toast lane, bounds, one answer everywhere), tests/page-kitchen-states.test.jsx (server render of loaded, loading, failed, view-only, held), tests/consult-kitchen.test.js, tests/own-readers.test.js."
+          },
+          {
+            "check": 9,
+            "name": "Walked signed in",
+            "status": "pass",
+            "by": "finish-kitchen",
+            "date": "2026-12-08",
+            "evidence": "Owner signed in on a local PostgreSQL 16 with OWN_DATA_GROUPS=1: real group locked, Toast exports loaded through the Data page, page unlocked on its own data; sample group: trial started, reloaded, stopped. Desktop 1440 and iPhone 13. Screenshots in project files finish-kitchen/.",
+            "open": "Other roles not walked signed in."
+          },
+          {
+            "check": 10,
+            "name": "Same number everywhere",
+            "status": "pass",
+            "by": "finish-kitchen",
+            "date": "2026-12-08",
+            "evidence": "Headline 19.6 min and status match Lever Check (tests/page-kitchen.test.js 'leads with the Lever Check card'); the drift rule is now one function used by the page, Sous and findings."
+          }
+        ],
+        "simUsers": {
+          "#44": "Partly fixed: 'Search or jump to' finds Kitchen speed by slow, food, tickets, ticket times; the headline says kitchen. Opening the Levers group and the sidebar's scroll are the shell's (finish-shared).",
+          "#81": "Fixed: the chef's steps and the trial's aim sit behind 'What the chef does'; first screen 220 -> 169 words on desktop (65 on a phone), including the shell's Sous strip.",
+          "#82": "Fixed: 51 -> 26 numbers on the desktop first screen (orders row and repeated worst-hour figure moved to See why and tooltips, fewer axis ticks).",
+          "#83": "Fixed for the page's own controls (tabs, days, See why, What the chef does are 44 px). Still under 44: the shell's Sous strip and its See the fix button (finish-shared)."
+        }
+      }
     },
     {
       "id": "controls",
@@ -6340,11 +6443,6 @@
       "page": "inventory",
       "field": "tests",
       "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
-    },
-    {
-      "page": "kitchen",
-      "field": "states.loading",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
     {
       "page": "controls",

@@ -23,7 +23,15 @@ const SETS = {
   'team with one outlier': { exceptions: TEAM_OUTLIER },
   'channels with fees, and menu': { channels: CHANNELS_COSTED, recipes: OWN_SETS.everything.recipes, packaging: [{ for: 'Every delivery order', supply: 'Large to-go box', qty: 1 }] },
   'Toast export files': { toast: [toastSummary()] },
+  'Toast export files, Saturday rush drifting': { toast: [slowSaturday()] },
 };
+
+/** The fixture's kitchen is on time (Saturday's worst hour 13.6 against 14). Here Saturday at 8 pm runs 19.2 minutes. */
+function slowSaturday() {
+  const s = toastSummary();
+  const t = s.toast.tickets;
+  return { ...s, toast: { ...s.toast, tickets: { ...t, sat: t.sat.map((v, i) => (i === 3 ? 19.2 : v)) } } };
+}
 
 /* Which own-data findings appear at each stage (own-price-* are the older dish price moves). */
 const EXPECT = {
@@ -42,7 +50,9 @@ const EXPECT = {
   'invoices twice': ['own-vendor'],
   'team with one outlier': ['own-voids', 'own-comps'],
   'channels with fees, and menu': ['own-delivery', 'own-workhorse'],
-  'Toast export files': ['own-trim', 'own-ot-worked', 'own-kitchen', 'own-fill', 'own-shift'],
+  // An on-time kitchen gets no kitchen finding (the Kitchen speed page's own rule: kitchenStatus).
+  'Toast export files': ['own-trim', 'own-ot-worked', 'own-fill', 'own-shift'],
+  'Toast export files, Saturday rush drifting': ['own-trim', 'own-ot-worked', 'own-kitchen', 'own-fill', 'own-shift'],
 };
 
 const own = (d) => d.candidates.filter((c) => OWN_FINDING_IDS.includes(c.id));
@@ -81,7 +91,9 @@ describe('findings from a room’s own data', () => {
     expect(findingTest(by['own-trim'])).toEqual({ lever: 'labour' });
     expect(findingTest(by['own-ot-worked'])).toEqual({ lever: 'overtime' });
     expect(findingTest(by['own-fill'])).toEqual({ lever: 'turns' });
-    expect(findingTest(by['own-kitchen'])).toBeNull();
+    expect(by['own-kitchen']).toBeUndefined();
+    const slow = ownRoom(SETS['Toast export files, Saturday rush drifting']);
+    expect(findingTest(slow.candidates.find((c) => c.id === 'own-kitchen'))).toBeNull();
     const t = ownRoom(SETS['team with one outlier']);
     expect(findingTest(t.candidates.find((c) => c.id === 'own-voids'))).toEqual({ lever: 'void_comp' });
   });
