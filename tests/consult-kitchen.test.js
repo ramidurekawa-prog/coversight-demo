@@ -261,7 +261,7 @@ describe('a kitchen conversation on Oakland, start to finish, with no AI', () =>
     expect(why.ask.id).toBe('cooks');
 
     const more = c.say('what else?');
-    expect(more.say).toMatch(/up to about 8 orders an hour/);
+    expect(more.say).toMatch(/up to about 24 orders an hour/);
 
     const t2 = c.say('Just one, Hana usually');
     expect(t2.ask.id).toBe('prep');
