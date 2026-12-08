@@ -19,6 +19,7 @@ import { MODELS_KIND } from './network';
 import { notify } from './notify';
 import { InputError } from './org';
 import { AuthError, can, allRooms, roleName, type Viewer } from './session';
+import { realNow } from '../lib/data/real-now.js';
 
 type V = Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>;
 const manage = (v: V) => { if (!can(v.role, 'group.manage')) throw new AuthError(403, 'Only an owner or admin can manage the team.'); };
@@ -60,7 +61,8 @@ export async function createOwnOrg(db: Db, userId: string, input: unknown, { bla
   if (blank) {
     return db.transaction(async (tx) => {
       /* Nothing of the sample's is kept: no matched weeks, vendors, recipe map or original menu. */
-      const own = { version: meta.version, now: meta.now, own: true, ownBase: true, proof: [], matchedWeeks: [], vendors: [], recipes: {}, weeks: [], ledgerWeeks: [], originals: { menu: [] } };
+      // The real clock, never the sample's pinned Oct 27 (loadBase reads it again on every load).
+      const own = { version: meta.version, now: realNow(), own: true, ownBase: true, proof: [], matchedWeeks: [], vendors: [], recipes: {}, weeks: [], ledgerWeeks: [], originals: { menu: [] } };
       const [org] = await tx.insert(orgs).values({ name: p.data.name, sample: false, meta: own }).returning();
       await tx.insert(memberships).values({ orgId: org!.id, userId, role: 'owner', rooms: null });
       const locRows = [
