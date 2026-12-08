@@ -3972,7 +3972,7 @@
           "key": "billing.books",
           "file": "components/screens/pages/accountant.jsx",
           "mark": "useSaved('billing.books'",
-          "serverKey": false,
+          "serverKey": true,
           "heldWhenStale": false
         },
         {
@@ -4391,7 +4391,7 @@
           "key": "billing.paid",
           "file": "components/screens/pages/billing.jsx",
           "mark": "useSaved('billing.paid'",
-          "serverKey": false,
+          "serverKey": true,
           "heldWhenStale": false
         },
         {
@@ -6465,11 +6465,6 @@
       "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
     },
     {
-      "page": "accountant",
-      "field": "saved",
-      "why": "billing.books (components/screens/pages/accountant.jsx) is not a saved key in docs/release/actions.json: whether it is only ever written in the browser-only demo was not established here"
-    },
-    {
       "page": "how",
       "field": "states.error",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
@@ -6478,11 +6473,6 @@
       "page": "how",
       "field": "states.held",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "billing",
-      "field": "saved",
-      "why": "billing.paid (components/screens/pages/billing.jsx) is not a saved key in docs/release/actions.json: whether it is only ever written in the browser-only demo was not established here"
     },
     {
       "page": "start",
