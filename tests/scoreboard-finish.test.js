@@ -39,6 +39,13 @@ describe('food cost typed by the day reaches the weeks', () => {
     expect(last.earned).toBe(sum(days, (r) => r.sales - r.food_cost - r.labor_cost));
   });
 
+  test('the room’s week (Today, This week, Sous) reads the same food cost and what was kept', () => {
+    const d = ownRoom({ days: DAYS });
+    const days = weekOf(DAYS, d.hist.rows.at(-1).iso);
+    expect(d.week.food).toBe(sum(days, (r) => r.food_cost));
+    expect(d.week.earned).toBe(d.hist.rows.at(-1).earned);
+  });
+
   test('without typed food cost a room with no costed menu still has no food figure (nothing typical stands in)', () => {
     const d = ownRoom({ days: DAYS.map(({ food_cost, ...r }) => r) });
     expect(d.hist.rows.at(-1).food).toBeNull();
