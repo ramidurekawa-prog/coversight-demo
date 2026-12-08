@@ -3002,7 +3002,7 @@
         "tests/staffing-feedback.test.ts"
       ],
       "acceptance": {
-        "score": 97,
+        "score": 100,
         "before": 73,
         "checks": [
           {
@@ -3043,8 +3043,7 @@
             "status": "pass",
             "by": "finish-kitchen",
             "date": "2026-12-08",
-            "evidence": "Start and Stop check can(role, 'room.write'); a view-only role sees the trial, not the buttons (tests/page-kitchen-states.test.jsx, accountant). No per-person data on the page.",
-            "open": "Floor and accountant checked by server render, not walked signed in."
+            "evidence": "Start and Stop check can(role, 'room.write'); a view-only role sees the trial, not the buttons (tests/page-kitchen-states.test.jsx, accountant). No per-person data on the page. Walked signed in (local PostgreSQL, invites accepted): GM and floor manager can start a trial (floor keeps kitchen.trials by the founder's B1.6b call); the accountant sees 'View only', a disabled start, and the server refuses a direct kitchen.trials save with 403."
           },
           {
             "check": 6,
@@ -3076,8 +3075,7 @@
             "status": "pass",
             "by": "finish-kitchen",
             "date": "2026-12-08",
-            "evidence": "Owner signed in on a local PostgreSQL 16 with OWN_DATA_GROUPS=1: real group locked, Toast exports loaded through the Data page, page unlocked on its own data; sample group: trial started, reloaded, stopped. Desktop 1440 and iPhone 13. Screenshots in project files finish-kitchen/.",
-            "open": "Other roles not walked signed in."
+            "evidence": "Owner signed in on a local PostgreSQL 16 with OWN_DATA_GROUPS=1: real group locked, Toast exports loaded through the Data page, page unlocked on its own data; sample group: trial started, reloaded, stopped. Desktop 1440 and iPhone 13. Screenshots in project files finish-kitchen/. Then GM, floor manager and accountant, each invited, signed up and accepted, on desktop 1440 and iPhone 13 (finish-kitchen/role-*.png)."
           },
           {
             "check": 10,
