@@ -97,7 +97,7 @@ function CvControls() {
       <DenseControls />
       <Notes>
         {k && <li>{k.name}: {pc2(k[`${lead}Rate`])} of their sales went to {PLAIN[lead][1]}, against everyone else’s {pc2(LT.base)}. That’s {cvMoney(Math.round(LT.excess))} over the last 4 weeks.</li>}
-        <li>Each person’s limit depends on how much they sell: a busy server has a tighter limit than someone with a few checks. About one false alarm a quarter is expected.</li>
+        <li>Each person’s limit is set by everyone else’s rate and by how much they sell: a busy server has a tighter limit than someone with a few checks, and nobody’s own figures widen their limit. About one false alarm a quarter is expected.</li>
         <li>A change is tested for 4 weeks against the weeks before it. Only what holds counts as saved, and if giveaways creep back, counting pauses on its own.</li>
         <li>{source}. None of this is counted as saved until a change holds.</li>
       </Notes>

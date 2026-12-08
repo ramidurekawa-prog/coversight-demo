@@ -86,6 +86,28 @@ describe('the reader', () => {
     expect(gap.labels).toEqual(all.labels.filter((_, i) => i !== all.labels.length - 1 - (11 - 5)));
   });
 
+  it('on a small team, one person far out is past their limit: their own figures never widen it', () => {
+    /* Five people; Priya cancels cooked orders at about 10 times everyone else's rate. Held against a rate that
+       included her own, her limit came out at 2.6% and she read as inside it. */
+    const team = [
+      { employee: 'Lena', role: 'Server', sales: 14200, post_send_voids: 40, comps: 120, discounts: 90, hours: 32, rate: 18 },
+      { employee: 'Marco', role: 'Server', sales: 12800, post_send_voids: 35, comps: 110, discounts: 80, hours: 30, rate: 18 },
+      { employee: 'Priya', role: 'Server', sales: 11900, post_send_voids: 310, comps: 95, discounts: 70, hours: 28, rate: 18 },
+      { employee: 'Dev', role: 'Bartender', sales: 9800, post_send_voids: 20, comps: 140, discounts: 60, hours: 26, rate: 19 },
+      { employee: 'Rosa', role: 'Server', sales: 8700, post_send_voids: 25, comps: 70, discounts: 55, hours: 24, rate: 18 },
+    ];
+    const d = ownRoom({ exceptions: team });
+    const v = controlsView(d);
+    expect(v.call).toBe('rule');
+    expect(v.who.name).toBe('Priya');
+    expect(d.staff.types.postVoid.signals.map((p) => p.name)).toEqual(['Priya']);
+    const others = team.filter((p) => p.employee !== 'Priya');
+    const q = others.reduce((t, p) => t + p.post_send_voids, 0) / others.reduce((t, p) => t + p.sales, 0);
+    expect(v.who.postVoidUcl).toBeCloseTo(q + 3 * Math.sqrt((q * (1 - q)) / Math.round(11900 / 64)), 12);
+    /* Nobody else is flagged on anything. */
+    expect(d.staff.signalCount).toBe(1);
+  });
+
   it('on a room with nothing yet: nobody, nothing counted, no chart', () => {
     const v = controlsView(ownRoom({}));
     expect(v.people).toEqual([]);

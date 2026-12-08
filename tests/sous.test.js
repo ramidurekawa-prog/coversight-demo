@@ -57,7 +57,7 @@ describe('Sous noticed', () => {
     const n = sousNoticed(room('oakland'));
     expect(n.map((x) => x.id)).toEqual(expect.arrayContaining(['vendor:price', 'stock:usage', 'data:stale']));
     const reg = n.find((x) => x.topic === 'comps');
-    expect(reg.text).toMatch(/2\.9% of their sales.*2\.2% is normal/);
+    expect(reg.text).toMatch(/2\.9% of their sales.*1\.6% is normal/);
     // A pattern, not a person: nobody is named.
     for (const p of room('oakland').staff.people) expect(reg.text).not.toContain(p.name);
   });
