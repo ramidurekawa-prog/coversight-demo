@@ -338,7 +338,7 @@ describe('a conversation about the whole restaurant, start to finish, with no AI
     const w = c.say({ answer: 'sales' });
     const o = w.stage === 'ask' ? c.say({ answer: 'more' }) : w;
     expect([w.say, o.say].join(' ')).toMatch(/Slow nights need more guests, and I can't put a price on that yet\./);
-    expect(o.recommend.id).toBe('area:controls');
+    expect(o.recommend.id).toBe('area:purchasing');
     expect(o.options.map((x) => x.id)).not.toContain('area:menu');
     expect(o.options.map((x) => x.id)).toContain('traffic');
     const p = c.say({ pick: 'traffic' });
