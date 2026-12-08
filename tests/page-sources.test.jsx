@@ -48,6 +48,15 @@ describe('Connections, drawn', () => {
     expect(w).toMatch(/2 feeds are out of date\. \$[\d,]+ a week is on hold\./);
     expect(w).not.toMatch(/Every feed is up to date/);
     expect(w).toMatch(/Waste log/);
+    // What a simulated owner tripped on (2026-12-08): a typed-in time guess, a bookkeeping word, the page name said twice.
+    expect(w).not.toMatch(/about \d+ minutes|Ledger|Sources · /);
+  });
+
+  it('Add today says its name once, says what the sample button does, and leads with one line', async () => {
+    const app = await loadApp({ role: 'owner' });
+    const w = words(app.render('inputs'));
+    expect(w).toMatch(/About the sample/);
+    expect(w).not.toMatch(/Add & Manage Data · |Add it any way that’s easy/);
   });
 
   it('a real group with nothing yet: the empty state and one way in, no feed list and no sample line', async () => {

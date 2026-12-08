@@ -7,6 +7,7 @@ import { feedHealth } from '../../../lib/data/model';
 import { useEngine, engine } from '../../engine';
 import { AsOf, Empty, Failed } from '../states';
 import { sourcesState } from '../../../lib/data/page/inputs';
+import s from './inputs.module.css';
 
 /* What waits when a feed goes stale: the decisions the pages hold on it (states.jsx feedHold callers, lib/client/backend.js HELD_WHEN_STALE). */
 const HOLDS = {
@@ -34,8 +35,8 @@ function CvSources() {
   const view = sourcesState({ health, refreshFailed, blank: !!CV_D.blank, ownBase: !!CV_D.room?.ownBase, typedDays: (CV_D.room?.days || []).length, total });
   if (view.state === 'nothing') {
     return (
-      <div className="cv-page">
-        <PageHead over={`Sources · ${CV_ROOM.name}`} q={view.q} sub={view.sub} />
+      <div className={`cv-page ${s.touch}`}>
+        <PageHead over={CV_ROOM.name} q={view.q} sub={view.sub} />
         <Empty title="No feed is connected for this restaurant" action={{ label: 'Add today’s numbers', onClick: () => cv.go('inputs') }}>
           Type in a day&apos;s sales, guests and labor, drop a file, or <button className="cv-link" onClick={() => cv.go('connect')}>connect your POS</button>. Each feed shows up here, with when it last brought in data, as soon as it starts.
         </Empty>
@@ -43,8 +44,8 @@ function CvSources() {
     );
   }
   return (
-    <div className="cv-page">
-      <PageHead over={`Sources · ${CV_ROOM.name}`} q={view.q} sub={view.sub} />
+    <div className={`cv-page ${s.touch}`}>
+      <PageHead over={CV_ROOM.name} q={view.q} sub={view.sub} />
       {refreshFailed && <Failed what="the latest feed status" kept={`What’s below is from ${eng.refresh.syncedAt ? 'the last good check' : 'before the refresh'}, so a feed may have stopped since. Decisions that need current data wait until this loads.`} onRetry={() => engine.hydrate()} />}
       <AsOf at={eng.refresh?.syncedAt ?? undefined} label="Feeds checked" />
       {!CV_D.room?.ownBase && <ToastConnectionLine />}
@@ -53,7 +54,7 @@ function CvSources() {
         <div className="cv-card" style={{ gap: 6 }}><span className="cv-xs cv-faint">Need updating</span><span className="cv-fig md">{health.stale} of {health.total}</span><span className="cv-xs cv-faint">{[`${health.healthy} healthy`, health.partial && `${health.partial} partial`, health.off && `${health.off} not connected`].filter(Boolean).join(" · ")}</span></div>
         {/* A room on its own data has no findings priced on a feed yet: its risk is not measured, so it is not shown as $0. */}
         {!CV_D.room?.ownBase && <div className="cv-card" style={{ gap: 6 }}><span className="cv-xs cv-faint">Weekly value at risk</span><span className="cv-fig md cv-exp">{cvMoney(total)}</span><span className="cv-xs cv-faint">counted once across feeds</span></div>}
-        {!CV_D.room?.ownBase && <div className="cv-card" style={{ gap: 6 }}><span className="cv-xs cv-faint">Fixes that clear it</span><span className="cv-fig md">{fixes.length}</span><span className="cv-xs cv-faint">{fixes.length ? `about ${fixes.length * 3} minutes` : "nothing at risk"}</span></div>}
+        {!CV_D.room?.ownBase && <div className="cv-card" style={{ gap: 6 }}><span className="cv-xs cv-faint">Fixes that clear it</span><span className="cv-fig md">{fixes.length}</span><span className="cv-xs cv-faint">{fixes.length ? "each one below" : "nothing at risk"}</span></div>}
       </div>}
       <section className="cv-card flush" data-agent-here="sources" data-agent-label="Show me which" aria-label="Your feeds">
         {CV_FEEDS.map((f, i) => {
