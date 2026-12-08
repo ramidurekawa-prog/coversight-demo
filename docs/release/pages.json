@@ -821,7 +821,7 @@
         "by": "finish-service",
         "date": "2026-12-08",
         "base": "main 538d8a9",
-        "score": 94,
+        "score": 96,
         "before": 76,
         "checks": {
           "1-own-numbers": {
@@ -870,9 +870,9 @@
             "evidence": "Walked on local PostgreSQL 16 (scratch, not production) as owner, floor manager and accountant of a real group with typed days, services and schedule, at 1440x900 and 390x844: no page errors, no sideways scroll after the fix. Not walked: a Toast-connected room (live, stale and missing call states)."
           },
           "10-same-number-everywhere": {
-            "points": 8,
+            "points": 10,
             "before": 8,
-            "evidence": "tests/consistency.test.js passes. Open: on a room with a typed schedule the headline plan (from usual servers) and the before-the-shift call (from tonight's schedule) can point different ways on the same page."
+            "evidence": "tests/consistency.test.js passes. With tonight's schedule typed, the plan counts the scheduled servers the way the before-the-shift call does (onIn), so the headline and that call agree (tests/service-page.test.jsx; walked)."
           }
         }
       }
