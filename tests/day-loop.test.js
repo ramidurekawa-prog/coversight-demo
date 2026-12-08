@@ -105,7 +105,8 @@ describe('trust first', () => {
   it('holds back staffing advice while the schedule feed is behind, and never makes it a move', () => {
     const oak = room('oakland');
     expect(oak.feeds.find((f) => f.name === '7shifts').state).toBe('stale');
-    const found = serviceChecks(oak, { now: NOW }).filter((c) => c.status === 'found');
+    // Read before dinner starts (3 pm): at the sample's volume tonight's spare server shows from the first hour, which the 7:15 pm scene has passed.
+    const found = serviceChecks(oak, { now: NOW, clock: 15 * 60 }).filter((c) => c.status === 'found');
     expect(found.length).toBeGreaterThan(0);
     for (const c of found) {
       expect(c.held).toBe(true);

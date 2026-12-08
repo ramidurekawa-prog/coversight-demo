@@ -79,7 +79,7 @@ describe('a quote the person added', () => {
   it('compares line by line at what you buy now, as an estimate', () => {
     const salmon = c.lines.find((l) => l.item === 'Salmon fillet');
     expect(salmon.now.price).toBe(13.65);
-    expect(salmon.weekly).toBeCloseTo(((13.65 - 12.2) * 388) / 4);
+    expect(salmon.weekly).toBeCloseTo(((13.65 - 12.2) * 1164) / 4);
     expect(c.cheaper.map((l) => l.item)).toEqual(['Salmon fillet']);
     expect(c.dearer.map((l) => l.item)).toEqual(['Romaine hearts']);
     expect(c.claim).toBe('est');
@@ -102,7 +102,7 @@ describe('the quote request and the records', () => {
   it('asks for a price from the invoices, never sharing what you pay', () => {
     const q = quoteRequest(oak, ['Salmon fillet', 'Romaine hearts'], 'Pacific Seafood');
     expect(q.to).toBe('Pacific Seafood');
-    expect(q.body).toContain('Salmon fillet: about 388 lb every four weeks');
+    expect(q.body).toContain('Salmon fillet: about 1164 lb every four weeks');
     expect(q.body).not.toContain('13.65');
     expect(q.body).toContain(oak.profile.gm);
     expect(quoteRequest(oak, ['Salmon fillet']).to).toBe('A second supplier');

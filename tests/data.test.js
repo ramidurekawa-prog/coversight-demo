@@ -46,10 +46,10 @@ describe('the dataset', () => {
 });
 
 describe('per-room stories hold', () => {
-  test('Oakland: one post-send void signal (Kayla P., $512 over)', () => {
+  test('Oakland: one post-send void signal (Kayla P., $467 over)', () => {
     const t = d.oakland.staff.types.postVoid;
     expect(t.signals.map((p) => p.name)).toEqual(['Kayla P.']);
-    expect(Math.round(t.excess)).toBe(512);
+    expect(Math.round(t.excess)).toBe(467);
     expect(d.oakland.staff.signalCount).toBe(1);
   });
 
@@ -60,25 +60,25 @@ describe('per-room stories hold', () => {
 
   test('usage flags', () => {
     expect(d.oakland.usage.flagged.map((r) => r.item)).toEqual(['Salmon fillet', 'Romaine hearts', 'House red (oz)', 'Bourbon (oz)']);
-    expect(Math.round(d.oakland.usage.week)).toBe(167);
+    expect(Math.round(d.oakland.usage.week)).toBe(500);
     expect(d.berkeley.usage.flagged.map((r) => r.item)).toEqual(['Ground chuck', 'Mozzarella, fresh']);
     expect(d.walnut.usage.flagged.map((r) => r.item)).toEqual(['Turkey breast', 'Bourbon (oz)']);
   });
 
   test('delivery markup ranges are honest (low end can lose money)', () => {
-    // -11 (was -7) since packaging is costed supply by supply: a delivery order's box, bag and seal, to the cent.
-    expect(Math.round(d.oakland.chan.markupLo)).toBe(-11);
-    expect(Math.round(d.oakland.chan.markupHi)).toBe(258);
+    // -32 at VOLUME 3 (-11 at the base volume, was -7) since packaging is costed supply by supply: a delivery order's box, bag and seal, to the cent.
+    expect(Math.round(d.oakland.chan.markupLo)).toBe(-32);
+    expect(Math.round(d.oakland.chan.markupHi)).toBe(774);
     for (const id of ROOMS) expect(d[id].chan.markupLo).toBeLessThan(d[id].chan.markupHi);
   });
 
-  test('banked by room; group bookable $479 with $88 paused', () => {
+  test('banked by room; group bookable $1,437 with $264 paused', () => {
     expect(d.berkeley.banked.week).toBe(0);
-    expect(d.walnut.banked.week).toBe(382);
-    expect(d.walnut.banked.paused).toBe(88);
+    expect(d.walnut.banked.week).toBe(1146);
+    expect(d.walnut.banked.paused).toBe(264);
     const g = deriveGroup(SEED);
-    expect(g.banked).toBe(479);
-    expect(g.paused).toBe(88);
+    expect(g.banked).toBe(1437);
+    expect(g.paused).toBe(264);
     expect(g.stale).toBe(3);
   });
 
@@ -96,7 +96,7 @@ describe('per-room stories hold', () => {
       expect(d[id].areas).toHaveLength(12);
       for (const a of d[id].areas) expect(a.screen === 'build' || CV_PAGES[a.screen], a.id).toBeTruthy();
     }
-    expect(d.oakland.areas.find((a) => a.id === 'menu').fig).toBe('$368/wk in 3 moves');
+    expect(d.oakland.areas.find((a) => a.id === 'menu').fig).toBe('$1,093/wk in 3 moves');
   });
 
   test('content tokens all resolve', () => {
