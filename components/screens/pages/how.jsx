@@ -7,11 +7,11 @@ import { Failed, ListState, SaveState, Waiting, fetchJson, useList, useLoad } fr
 import { Button } from '../../kit';
 import { CV_CLAIM, CV_D, CV_GROUP, CV_NOW, CV_ROOM, Claim, PageHead } from '../core';
 import { CONSULTANTS } from '../../../lib/ai/casebook';
-import { backtestRecord } from '../covercast';
+import { backtestRecord, dayAheadRecord } from '../covercast';
 import { LiveRecord } from '../issued';
 import { ISSUED_SAMPLE } from '../../../lib/data/forecast/issued.js';
 import { CV_PAGES } from '../../../lib/pages';
-import { forgetNetwork, roomBook, useNetwork } from '../../mise';
+import { forgetNetwork, roomBook } from '../../mise';
 import { networkSay } from '../../../lib/ai/network';
 import { readinessSay } from '../../../lib/ai/training';
 import { can } from '../../../lib/auth/roles.js';
@@ -82,13 +82,17 @@ const NEVER_SHARED = ['Your name, address or city', 'Your people, dishes or menu
 function Network({ sample }) {
   const eng = useEngine();
   const own = eng.mode === 'server' && !!eng.org && !eng.org.sample;
-  const net = useNetwork(eng, CV_D.id);
+  // The group's sharing and the network's state (GET /api/network), read here with its own loading and failed
+  // states: a read that fails says so with Try again, never waits for ever with the owner's choice locked.
+  const read = useLoad(own ? () => fetchJson(`/api/network?room=${encodeURIComponent(CV_D.id)}`) : null, [own, CV_D.id]);
+  const net = read.data ?? null;
   const [choice, setChoice] = useSaved('network.share', null, { group: true });
   // Before the network read arrives, the group's choice is unknown: never shown as "does not share".
   const known = !own || !!choice || !!net;
   const on = own ? (choice ? !!choice.on : !!net?.sharing) : false;
-  const owner = eng.viewer?.role === 'owner';
-  const choose = (yes) => { setChoice({ on: yes, at: new Date().toISOString() }, yes ? 'Shared what worked with restaurants like ours' : 'Stopped sharing with restaurants like ours'); forgetNetwork(); };
+  // The one roles list: the same permission the server checks before it saves `network.share`.
+  const owner = can(eng.viewer?.role, 'group.own');
+  const choose = (yes) => { setChoice({ on: yes, at: new Date().toISOString() }, yes ? 'Shared what worked with restaurants like ours' : 'Stopped sharing with restaurants like ours'); forgetNetwork(); read.retry(); };
   return (
     <section className="cv-card" aria-labelledby="how-net">
       <h3 id="how-net" className={s.h3}>Restaurants like yours</h3>
@@ -97,8 +101,9 @@ function Network({ sample }) {
         <div><p className={s.p}><b>What is shared</b></p><ul className={s.promises}>{SHARED.map((x) => <li key={x}><Icon name="CircleCheck" size={16} /><span>{x}</span></li>)}</ul></div>
         <div><p className={s.p}><b>Never shared</b></p><ul className={s.promises}>{NEVER_SHARED.map((x) => <li key={x}><Icon name="ShieldCheck" size={16} /><span>{x}</span></li>)}</ul></div>
       </div>
-      <p className={s.small}>{own ? networkSay(net?.playbook) : sample ? 'This is sample data, so it never joins.' : 'Sharing starts once you are signed in to your own group.'} Results from other restaurants say what happened there, not what will happen here, and never count as saved. Menu and delivery prices are never pooled.</p>
-      {own && !known && <Waiting what="whether your group shares" inline />}
+      <p className={s.small}>{own ? (net ? networkSay(net.playbook) : '') : sample ? 'This is sample data, so it never joins.' : 'Sharing starts once you are signed in to your own group.'} Results from other restaurants say what happened there, not what will happen here, and never count as saved. Menu and delivery prices are never pooled.</p>
+      {own && read.failed ? <Failed what={known ? 'how many restaurants share' : 'whether your group shares'} error={read.error} kept="Nothing has changed: sharing stays as your owner last set it." onRetry={read.retry} />
+        : own && !known && <Waiting what="whether your group shares" inline />}
       {own && known && (owner ? (
         <p className={s.small}>
           <Button variant="secondary" size="sm" icon={on ? 'CircleX' : 'Network'} onClick={() => choose(!on)}>{on ? 'Stop sharing' : 'Share what worked'}</Button>
@@ -159,16 +164,20 @@ function CvHow() {
   const book = React.useMemo(() => roomBook(CV_D, { own, windows: eng.windows, group: CV_GROUP, today: CV_NOW.iso, levels: eng.actions?.[CV_D.id]?.autonomy }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [own, eng.windows, eng.version, eng.room]);
-  // The backtest is the slow part (a fraction of a second), so it waits for the page to paint.
-  const [cc, setCc] = React.useState(/** @type {ReturnType<typeof backtestRecord> | undefined} */ (undefined));
-  React.useEffect(() => {
-    setCc(undefined);
-    const t = setTimeout(() => setCc(backtestRecord(CV_D.room)), 50);
-    return () => clearTimeout(t);
-  }, [eng.version, eng.room]);
-  // Covercast's live record: forecasts kept each night and scored (GET /api/forecast `issued`). With no server, the sample's sentence.
+  // Covercast's record comes from one place. Signed in, the server's forecast for the room in view (its backtest,
+  // `forecast.accuracy`, the figure Labor reads, and its live record, `issued`); with no server, the same call worked
+  // out here after the page has painted (the slow part, a fraction of a second).
   const served = eng.mode === 'server';
-  const live = useLoad(served ? () => fetchJson(`/api/forecast?room=${encodeURIComponent(CV_D.id)}&days=14`).then((b) => b?.issued ?? null) : null, [CV_D.id, served]);
+  const live = useLoad(served ? () => fetchJson(`/api/forecast?room=${encodeURIComponent(CV_D.id)}&days=14`).then((b) => ({ issued: b?.issued ?? null, rec: b?.forecast?.ready ? dayAheadRecord(b.forecast.accuracy?.covers?.days) : null })) : null, [CV_D.id, served]);
+  const [local, setLocal] = React.useState(/** @type {ReturnType<typeof backtestRecord> | undefined} */ (undefined));
+  React.useEffect(() => {
+    if (served) return undefined;
+    setLocal(undefined);
+    const t = setTimeout(() => setLocal(backtestRecord(CV_D.room)), 50);
+    return () => clearTimeout(t);
+  }, [served, eng.version, eng.room]);
+  // undefined while it is being worked out or fetched; null when there are not enough days for a record.
+  const cc = served ? (live.loading || live.failed ? undefined : live.data?.rec ?? null) : local;
   const pct = (x) => `${x.toFixed(1)}%`;
   return (
     <div className="cv-page wide">
@@ -232,20 +241,21 @@ function CvHow() {
           <div><h3 id="how-cc" className={s.h3}>Why we forecast with Covercast</h3>
             <p className={s.lead}>Staffing and prep are only as good as the number they start from. Covercast forecasts each day from your own history, the day of the week, the season, holidays and what you tell it, and gives a range, not just one number.</p></div>
         </div>
-        {cc === undefined ? <Waiting what={`Covercast’s record at ${room}`} inline /> : cc ? (
+        {served && live.failed ? <Failed what={`Covercast’s record at ${room}`} error={live.error} kept="The rest of this page is unaffected." onRetry={live.retry} />
+          : cc === undefined ? <Waiting what={`Covercast’s record at ${room}`} inline /> : cc ? (
           <div className={s.acc}>
-            <p className={s.accLead}>How accurate it has been at {room}: the day-before covers forecast for each of the last {cc.n} ordinary days, made without seeing the answer.</p>
+            <p className={s.accLead}>How accurate it has been at {room}: the day-before covers forecast for each of the last {cc.n} days, made without seeing the answer.</p>
             <div className={s.bars} role="img" aria-label={`Average miss: Covercast ${pct(cc.cc)}, the usual-night method ${pct(cc.usual)}`}>
               <div className={s.barRow}><span>Covercast</span><span className={s.barTrack}><i className={`${s.barCc} ${cc.cc < cc.usual ? s.good : ''}`} style={{ width: `${Math.min(100, (cc.cc / Math.max(cc.cc, cc.usual)) * 100)}%` }} /></span><b className={cc.cc < cc.usual ? s.good : ''}>{pct(cc.cc)}</b></div>
               <div className={s.barRow}><span>Usual night</span><span className={s.barTrack}><i className={s.barUsual} style={{ width: `${Math.min(100, (cc.usual / Math.max(cc.cc, cc.usual)) * 100)}%` }} /></span><b>{pct(cc.usual)}</b></div>
             </div>
-            <p className={s.small}>Average miss, as a share of covers. Lower is better. “Usual night” is the average of the last 8 of the same weekday, the way most restaurants plan.{cc.inside != null ? ` The actual count landed inside Covercast’s likely range on ${pct(cc.inside)} of those days.` : ''} Past accuracy is not a guarantee of future accuracy.</p>
+            <p className={s.small}>Average miss, as a share of covers. Lower is better. “Usual night” is the average of the last 8 of the same weekday, the way most restaurants plan.{cc.inside != null ? ` The actual count landed inside Covercast’s likely range on ${pct(cc.inside)} of the ordinary days, leaving out holidays and events.` : ''} Past accuracy is not a guarantee of future accuracy.</p>
           </div>
-        ) : <p className={s.small}>Covercast shows its accuracy on your own data on the Service page once it has enough days of sales.</p>}
+        ) : <p className={s.small}>Covercast shows how accurate it has been here once it has enough days of sales to check itself on.</p>}
         {!served ? <LiveRecord issued={ISSUED_SAMPLE} className={s.small} detail />
           : live.loading ? <p className={s.small}><Waiting what="Covercast’s live record" inline /></p>
-            : live.failed ? <Failed what="Covercast’s live record" error={live.error} kept="The rest of this page is unaffected." onRetry={live.retry} />
-              : <LiveRecord issued={live.data} className={s.small} detail />}
+            : live.failed ? null
+              : <LiveRecord issued={live.data?.issued ?? null} className={s.small} detail />}
       </section>
 
       <div className={s.two}>
