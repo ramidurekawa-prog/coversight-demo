@@ -316,10 +316,14 @@ export const STATE_MARKS = {
     { kind: 'setter', re: /setErr\(/ },
     { kind: 'setter', re: /setError\(/ },
     { kind: 'setter', re: /setOffline\(/ },
+    // The shared failed state (components/screens/states.jsx): names what failed, with Try again.
+    { kind: 'component', re: /<Failed\b/ },
   ],
   held: [
     { kind: 'text', re: /On hold\b/ },
     { kind: 'text', re: /Held back:/ },
+    { kind: 'text', re: /from the last good load/ },
+    { kind: 'component', re: /<Held\b/ },
     { kind: 'refusal', re: /staleRefusal\(/ },
   ],
 };

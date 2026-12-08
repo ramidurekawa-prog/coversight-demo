@@ -1,0 +1,127 @@
+// The Proof pages for a real group, drawn as the shell draws them against a stubbed server:
+// components/screens/pages/proof.jsx, components/screens/pages/windows.jsx, components/screens/pages/ledger.jsx
+// and components/screens/pages/packet.jsx. Each state is checked: results, loading, a failed first load (never $0),
+// a failed refresh (last good load, said so), and a real group whose room has no data.
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { loadApp, reply } from './helpers/page-render.jsx';
+
+vi.mock('../lib/client/auth', () => ({ authClient: { signOut: async () => {} } }));
+vi.mock('next/navigation', () => ({ usePathname: () => '/', useRouter: () => ({ push() {} }) }));
+afterEach(() => vi.unstubAllGlobals());
+
+/** The page files these tests draw (named so the page matrix, docs/release/pages.json, attributes the tests to them). */
+export const PAGE_FILES = ['components/screens/pages/proof.jsx', 'components/screens/pages/windows.jsx', 'components/screens/pages/ledger.jsx', 'components/screens/pages/packet.jsx'];
+
+const WID = '0b9f6c1e-2f43-4c1a-9d1e-6a7b8c9d0e1f';
+const closedAt = '2026-12-01T12:00:00.000Z';
+const win = (over = {}) => ({
+  id: WID, orgId: 'group-a', roomId: 'oakland', lever: 'menu_margin', metric: 'dishMargin', dish: 'ribeye', title: 'Ribeye price: Oakland', direction: 'up',
+  baseline: 1400, centsPerUnitWeek: 100, startedAt: '2026-11-01', guard: {}, status: 'verified', verdict: 'verified', bookedCents: 4200, lowCents: 4200, pointCents: 6100,
+  method: 'diff_in_diff', day: 28, closedAt, updatedAt: closedAt, calcVersion: 'pilot-1/std-1',
+  checkpoints: [7, 14, 21, 28].map((day) => ({ day, observed: 1500, controlDelta: 20, services: 7 })), series: [], unit: '$/wk', staleDays: 2,
+  ...over,
+});
+const real = (windows) => loadApp({ sample: false, routes: { '/api/windows': () => (windows instanceof Error ? reply({ error: windows.message }, 500) : reply({ windows })) } });
+
+describe('Proof, for a real group', () => {
+  it('shows a verified result at its lower bound', async () => {
+    const html = (await real([win()])).render('proof');
+    expect(html).toContain('Ribeye price: Oakland');
+    expect(html).toContain('$42');
+    expect(html).not.toMatch(/data-crashed=/);
+  });
+
+  it('a first load that failed says so, with Try again, and shows no total', async () => {
+    const html = (await real(new Error('server down'))).render('proof');
+    expect(html).toContain('Couldn’t load your results');
+    expect(html).toContain('Try again');
+    expect(html).not.toMatch(/a week proven/);
+  });
+
+  it('with no tests, says how the first result arrives instead of a $0 claim', async () => {
+    const html = (await real([])).render('proof');
+    expect(html).toContain('No tests yet');
+  });
+});
+
+describe('a result with no comparison (decision D3)', () => {
+  it('Proof counts it as proven but not as bookable, and says why', async () => {
+    const html = (await real([win({ method: 'before_after' })])).render('proof');
+    expect(html).toContain('$42 a week proven');
+    expect(html).toContain('shown, not billed');
+    expect(html).toMatch(/Bookable now<\/span><span class="cv-fig md cv-up">\$0/);
+  });
+});
+
+describe('Tests running, for a real group', () => {
+  it('a failed load is drawn as failed, never as no tests', async () => {
+    const html = (await real(new Error('server down'))).render('windows');
+    expect(html).toContain('Couldn’t load');
+    expect(html).not.toContain('No tests here yet');
+  });
+});
+
+describe('the verification packet of a real test', () => {
+  it('says a result measured against a comparison was, and names the metric in words', async () => {
+    const html = (await real([win()])).render('packet', { id: WID });
+    expect(html).toContain('measured against the room');
+    expect(html).toContain('Weekly margin on the repriced dish');
+    expect(html).not.toContain('dishMargin ·');
+  });
+
+  it('a before/after result says it has no comparison, and a failed guardrail is not drawn as held', async () => {
+    const html = (await real([win({ status: 'rejected', verdict: 'guardrail_failed', method: 'before_after', bookedCents: 0 })])).render('packet', { id: WID });
+    expect(html).toContain('no comparison: before/after');
+    expect(html).toContain('a guardrail was outside its limit during the test');
+  });
+});
+
+describe('the savings ledger of a real group', () => {
+  it('counts a verified result', async () => {
+    const html = (await real([win()])).render('ledger');
+    expect(html).toContain('Ribeye price: Oakland');
+    expect(html).not.toContain('Nothing is verified and holding yet');
+  });
+
+  it('a failed first load shows no total, so it never reads as $0', async () => {
+    const html = (await real(new Error('server down'))).render('ledger');
+    expect(html).toContain('Couldn’t load the verified tests behind the ledger');
+    expect(html).not.toMatch(/cv-fig xl/);
+  });
+});
+
+describe('lever pages no test can prove yet', () => {
+  it('the list matches the proof loop: every tested lever exists, and no page is both tested and untested', async () => {
+    const { NOT_TESTABLE, TESTED_BY, testedLevers } = await import('../lib/data/testable.js');
+    const { LEVER_METRIC } = await import('../lib/data/readers.js');
+    expect(testedLevers().sort()).toEqual(Object.keys(LEVER_METRIC).sort());
+    for (const id of Object.keys(NOT_TESTABLE)) expect(TESTED_BY).not.toHaveProperty(id);
+  });
+
+  it('Supplier prices, Food & drink used, Sales channels and Kitchen speed each say so', async () => {
+    const app = await loadApp({ role: null });
+    for (const page of ['purchasing', 'inventory', 'channels', 'kitchen']) {
+      const html = app.render(page);
+      expect(html, page).toMatch(/can’t be proven with a 28-day test yet/);
+    }
+  });
+});
+
+describe('a real group whose room has no data of its own', () => {
+  it('every Proof page draws (Tests running used to fail on a room with no sample walk-through)', async () => {
+    const { SEED } = await import('../lib/data/seed.js');
+    const { emptyRoom } = await import('../lib/data/empty.js');
+    const base = { ...SEED, rooms: { ...SEED.rooms, oakland: emptyRoom({ id: 'oakland', name: 'Harbor Grill', short: 'Harbor', seats: 90 }) } };
+    const app = await loadApp({ sample: false, routes: {
+      '/api/state': () => reply({ org: { id: 'group-a', name: 'Harbor', sample: false }, viewer: { userId: 'u1', role: 'owner', name: 'Pat' }, base, inputs: {}, log: [], actions: {} }),
+      '/api/windows': () => reply({ windows: [win()] }),
+    } });
+    for (const page of ['proof', 'windows', 'ledger']) {
+      const html = app.render(page);
+      expect(html, page).not.toMatch(/data-crashed=/);
+    }
+    expect(app.render('windows')).toContain('this room’s own data');
+    expect(app.render('packet', { id: WID })).toContain('measured against the room');
+  }, 30_000);
+});

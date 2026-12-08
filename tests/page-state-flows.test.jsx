@@ -38,7 +38,7 @@ describe('a list that is loading or failed never reads as empty or $0', () => {
   it('Proof says its results didn’t load instead of “no results yet”', async () => {
     const app = await loadApp({ role: 'owner', sample: false, routes: { '/api/windows': down } });
     const w = words(app.render('proof'));
-    expect(w).toMatch(/didn’t load/);
+    expect(w).toMatch(/Couldn’t load your results/);
     expect(w).not.toMatch(/No verified results yet/);
   });
 

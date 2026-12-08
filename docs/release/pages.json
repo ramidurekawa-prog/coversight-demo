@@ -223,6 +223,7 @@
       "tests/ops-health.test.ts",
       "tests/page-matrix.test.js",
       "tests/page-scoreboard.test.js",
+      "tests/proof-pages.test.js",
       "tests/roles.test.ts",
       "tests/route-matrix.test.ts",
       "tests/route-writes.test.ts",
@@ -484,10 +485,10 @@
           "own": true
         },
         "held": {
-          "file": "components/screens/staffing.jsx",
-          "mark": "useSaved('fences'",
-          "kind": "saved-key",
-          "own": false
+          "file": "components/screens/pages/today.parts.jsx",
+          "mark": "<Held",
+          "kind": "component",
+          "own": true
         }
       },
       "tests": [
@@ -761,11 +762,16 @@
           "kind": "text",
           "own": true
         },
-        "error": null,
+        "error": {
+          "file": "components/screens/pages/service.jsx",
+          "mark": "<Failed",
+          "kind": "component",
+          "own": true
+        },
         "held": {
           "file": "components/screens/pages/service.jsx",
-          "mark": "useSaved('fences'",
-          "kind": "saved-key",
+          "mark": "<Held",
+          "kind": "component",
           "own": true
         }
       },
@@ -930,8 +936,8 @@
         },
         "held": {
           "file": "components/screens/pages/week.jsx",
-          "mark": "useSaved('plan'",
-          "kind": "saved-key",
+          "mark": "<Held",
+          "kind": "component",
           "own": true
         }
       },
@@ -1283,7 +1289,12 @@
           "kind": "text",
           "own": true
         },
-        "error": null,
+        "error": {
+          "file": "components/screens/pages/portfolio.jsx",
+          "mark": "<Failed",
+          "kind": "component",
+          "own": true
+        },
         "held": null
       },
       "tests": [
@@ -1464,8 +1475,8 @@
         },
         "held": {
           "file": "components/screens/pages/meeting.jsx",
-          "mark": "useSaved('plan'",
-          "kind": "saved-key",
+          "mark": "<Held",
+          "kind": "component",
           "own": true
         }
       },
@@ -1612,7 +1623,12 @@
           "kind": "blank-room",
           "own": true
         },
-        "error": null,
+        "error": {
+          "file": "components/screens/states.jsx",
+          "mark": "<Failed",
+          "kind": "component",
+          "own": false
+        },
         "held": {
           "file": "components/screens/pages/plan.jsx",
           "mark": "useSaved('plan'",
@@ -1743,7 +1759,12 @@
           "kind": "text",
           "own": true
         },
-        "held": null
+        "held": {
+          "file": "components/screens/pages/finding.jsx",
+          "mark": "<Held",
+          "kind": "component",
+          "own": true
+        }
       },
       "tests": [
         "tests/id-routes.test.js"
@@ -1912,8 +1933,8 @@
         },
         "held": {
           "file": "components/screens/pages/menu.jsx",
-          "mark": "useSaved('menu.deals'",
-          "kind": "saved-key",
+          "mark": "<Held",
+          "kind": "component",
           "own": true
         }
       },
@@ -2179,12 +2200,17 @@
           "own": true
         },
         "error": {
-          "file": "components/screens/states.jsx",
-          "mark": "setError(",
-          "kind": "setter",
-          "own": false
+          "file": "components/screens/pages/staff.jsx",
+          "mark": "<Failed",
+          "kind": "component",
+          "own": true
         },
-        "held": null
+        "held": {
+          "file": "components/screens/pages/staff.jsx",
+          "mark": "<Held",
+          "kind": "component",
+          "own": true
+        }
       },
       "tests": [
         "tests/own-org.test.ts",
@@ -2323,7 +2349,12 @@
           "kind": "setter",
           "own": false
         },
-        "held": null
+        "held": {
+          "file": "components/screens/pages/throughput.jsx",
+          "mark": "<Held",
+          "kind": "component",
+          "own": true
+        }
       },
       "tests": [
         "tests/consult-throughput.test.js",
@@ -2459,10 +2490,10 @@
           "own": true
         },
         "error": {
-          "file": "components/screens/states.jsx",
-          "mark": "setError(",
-          "kind": "setter",
-          "own": false
+          "file": "components/screens/pages/summary.jsx",
+          "mark": "<Failed",
+          "kind": "component",
+          "own": true
         },
         "held": {
           "file": "components/screens/pages/summary.jsx",
@@ -2633,15 +2664,15 @@
           "own": false
         },
         "error": {
-          "file": "components/screens/states.jsx",
-          "mark": "setError(",
-          "kind": "setter",
-          "own": false
+          "file": "components/screens/pages/purchasing.jsx",
+          "mark": "<Failed",
+          "kind": "component",
+          "own": true
         },
         "held": {
           "file": "components/screens/receiving.jsx",
-          "mark": "useSaved('receiving.credits'",
-          "kind": "saved-key",
+          "mark": "<Held",
+          "kind": "component",
           "own": false
         }
       },
@@ -2764,7 +2795,12 @@
           "kind": "setter",
           "own": false
         },
-        "held": null
+        "held": {
+          "file": "components/screens/lever.jsx",
+          "mark": "<Held",
+          "kind": "component",
+          "own": false
+        }
       },
       "tests": [],
       "acceptance": null
@@ -2857,7 +2893,8 @@
         "client": [
           "lib/data/model.js",
           "lib/data/page/kitchen.js",
-          "lib/data/seed.js"
+          "lib/data/seed.js",
+          "lib/data/testable.js"
         ],
         "server": [
           "server/actions.ts",
@@ -2888,8 +2925,8 @@
         },
         "held": {
           "file": "components/screens/pages/kitchen.jsx",
-          "mark": "useSaved('kitchen.trials'",
-          "kind": "saved-key",
+          "mark": "<Held",
+          "kind": "component",
           "own": true
         }
       },
@@ -3013,12 +3050,17 @@
           "own": false
         },
         "error": {
-          "file": "components/screens/states.jsx",
-          "mark": "setError(",
-          "kind": "setter",
-          "own": false
+          "file": "components/screens/pages/controls.jsx",
+          "mark": "<Failed",
+          "kind": "component",
+          "own": true
         },
-        "held": null
+        "held": {
+          "file": "components/screens/lever.jsx",
+          "mark": "<Held",
+          "kind": "component",
+          "own": false
+        }
       },
       "tests": [
         "tests/own-levers.test.js"
@@ -3151,7 +3193,12 @@
           "kind": "setter",
           "own": false
         },
-        "held": null
+        "held": {
+          "file": "components/screens/lever.jsx",
+          "mark": "<Held",
+          "kind": "component",
+          "own": false
+        }
       },
       "tests": [
         "tests/consult-channels.test.js",
@@ -3304,16 +3351,44 @@
           "kind": "text",
           "own": true
         },
-        "error": null,
+        "error": {
+          "file": "components/screens/pages/proof.jsx",
+          "mark": "Couldn’t load your results",
+          "kind": "text",
+          "own": true
+        },
         "held": {
-          "file": "components/screens/brain-ui.jsx",
-          "mark": "engine.act('brain.switchback'",
-          "kind": "saved-key",
-          "own": false
+          "file": "components/screens/pages/proof.jsx",
+          "mark": "from the last good load",
+          "kind": "text",
+          "own": true
         }
       },
-      "tests": [],
-      "acceptance": null
+      "tests": [
+        "tests/proof-pages.test.js"
+      ],
+      "acceptance": {
+        "date": "2026-12-08",
+        "by": "finish-proof",
+        "group": "real group (OWN_DATA_GROUPS=1, blank room) on local PostgreSQL 16, plus the sample",
+        "before": 60,
+        "after": 80,
+        "checks": {
+          "ownNumbers": 10,
+          "findsWhatToFix": 10,
+          "savedOnServer": 10,
+          "actsOnce": 10,
+          "rightPeople": 10,
+          "everyState": 10,
+          "proofHonest": 0,
+          "tested": 10,
+          "walkedSignedIn": 0,
+          "sameNumberEverywhere": 10
+        },
+        "before_gaps": "no failed-refresh text of its own; a before/after result was counted as Bookable (D3); no page tests",
+        "evidence": "tests/proof-pages.test.js, tests/page-state-flows.test.jsx, tests/consistency.test.js. Walked signed in as the owner on next start at 1440x900 and 390x844; other roles not walked, so check 9 stays 0. Check 7 stays 0 until a billed result can be replayed (B5.1, Not now under the feature freeze).",
+        "score": 80
+      }
     },
     {
       "id": "windows",
@@ -3404,11 +3479,44 @@
           "kind": "text",
           "own": true
         },
-        "error": null,
-        "held": null
+        "error": {
+          "file": "components/screens/pages/windows.jsx",
+          "mark": "<Failed",
+          "kind": "component",
+          "own": true
+        },
+        "held": {
+          "file": "components/screens/pages/windows.jsx",
+          "mark": "<Held",
+          "kind": "component",
+          "own": true
+        }
       },
-      "tests": [],
-      "acceptance": null
+      "tests": [
+        "tests/proof-pages.test.js"
+      ],
+      "acceptance": {
+        "date": "2026-12-08",
+        "by": "finish-proof",
+        "group": "real group (OWN_DATA_GROUPS=1, blank room) on local PostgreSQL 16, plus the sample",
+        "before": 50,
+        "after": 80,
+        "checks": {
+          "ownNumbers": 10,
+          "findsWhatToFix": 10,
+          "savedOnServer": 10,
+          "actsOnce": 10,
+          "rightPeople": 10,
+          "everyState": 10,
+          "proofHonest": 0,
+          "tested": 10,
+          "walkedSignedIn": 0,
+          "sameNumberEverywhere": 10
+        },
+        "before_gaps": "crashed for every real group (the sample walk-through read a null pilot); no failed or held marks; no tests; called a real room's data \"sample\"; a before/after result read as Bookable",
+        "evidence": "tests/proof-pages.test.js (blank-room render). Walked signed in as the owner on next start at 1440x900 and 390x844; other roles not walked, so check 9 stays 0. Check 7: B5.1 Not now.",
+        "score": 80
+      }
     },
     {
       "id": "consultants",
@@ -3566,7 +3674,12 @@
           "kind": "text",
           "own": true
         },
-        "error": null,
+        "error": {
+          "file": "components/screens/pages/consultants.jsx",
+          "mark": "<Failed",
+          "kind": "component",
+          "own": true
+        },
         "held": {
           "file": "components/screens/brain.jsx",
           "mark": "useSaved('autonomy'",
@@ -3674,8 +3787,18 @@
           "kind": "component",
           "own": true
         },
-        "error": null,
-        "held": null
+        "error": {
+          "file": "components/screens/pages/levers.jsx",
+          "mark": "<Failed",
+          "kind": "component",
+          "own": true
+        },
+        "held": {
+          "file": "components/screens/pages/levers.jsx",
+          "mark": "<Held",
+          "kind": "component",
+          "own": true
+        }
       },
       "tests": [],
       "acceptance": null
@@ -3731,7 +3854,9 @@
           "CV_OUTCOME",
           "CV_PROOF"
         ],
-        "client": [],
+        "client": [
+          "lib/data/readers.js"
+        ],
         "server": [
           "server/db/client.ts",
           "server/http.ts",
@@ -3759,12 +3884,39 @@
           "kind": "text",
           "own": true
         },
-        "held": null
+        "held": {
+          "file": "components/screens/pages/packet.jsx",
+          "mark": "from the last good load",
+          "kind": "text",
+          "own": true
+        }
       },
       "tests": [
-        "tests/id-routes.test.js"
+        "tests/id-routes.test.js",
+        "tests/proof-pages.test.js"
       ],
-      "acceptance": null
+      "acceptance": {
+        "date": "2026-12-08",
+        "by": "finish-proof",
+        "group": "real group (OWN_DATA_GROUPS=1, blank room) on local PostgreSQL 16, plus the sample",
+        "before": 60,
+        "after": 80,
+        "checks": {
+          "ownNumbers": 10,
+          "findsWhatToFix": 10,
+          "savedOnServer": 10,
+          "actsOnce": 10,
+          "rightPeople": 10,
+          "everyState": 10,
+          "proofHonest": 0,
+          "tested": 10,
+          "walkedSignedIn": 0,
+          "sameNumberEverywhere": 10
+        },
+        "before_gaps": "\"Matched controls\" always said not yet and \"Guardrails held\" always passed, whatever the result; raw metric id; no held state",
+        "evidence": "tests/proof-pages.test.js, tests/id-routes.test.js. Walked signed in as the owner on next start at 1440x900 and 390x844; other roles not walked, so check 9 stays 0. Check 7: B5.1 Not now.",
+        "score": 80
+      }
     },
     {
       "id": "ledger",
@@ -3842,11 +3994,44 @@
           "kind": "text",
           "own": true
         },
-        "error": null,
-        "held": null
+        "error": {
+          "file": "components/screens/pages/ledger.jsx",
+          "mark": "<Failed",
+          "kind": "component",
+          "own": true
+        },
+        "held": {
+          "file": "components/screens/pages/ledger.jsx",
+          "mark": "from the last good load",
+          "kind": "text",
+          "own": true
+        }
       },
-      "tests": [],
-      "acceptance": null
+      "tests": [
+        "tests/proof-pages.test.js"
+      ],
+      "acceptance": {
+        "date": "2026-12-08",
+        "by": "finish-proof",
+        "group": "real group (OWN_DATA_GROUPS=1, blank room) on local PostgreSQL 16, plus the sample",
+        "before": 70,
+        "after": 80,
+        "checks": {
+          "ownNumbers": 10,
+          "findsWhatToFix": 10,
+          "savedOnServer": 10,
+          "actsOnce": 10,
+          "rightPeople": 10,
+          "everyState": 10,
+          "proofHonest": 0,
+          "tested": 10,
+          "walkedSignedIn": 0,
+          "sameNumberEverywhere": 10
+        },
+        "before_gaps": "no tests of its own",
+        "evidence": "tests/proof-pages.test.js. Walked signed in as the owner on next start at 1440x900 and 390x844; other roles not walked, so check 9 stays 0. Check 7: B5.1 and B5.4 (pause accrual when a re-check cannot read a guardrail) are Not now.",
+        "score": 80
+      }
     },
     {
       "id": "accountant",
@@ -4012,15 +4197,15 @@
           "own": true
         },
         "error": {
-          "file": "components/screens/brain-ui.jsx",
-          "mark": "setErr(",
-          "kind": "setter",
-          "own": false
+          "file": "components/screens/pages/accountant.jsx",
+          "mark": "<Failed",
+          "kind": "component",
+          "own": true
         },
         "held": {
           "file": "components/screens/pages/accountant.jsx",
-          "mark": "useSaved('billing'",
-          "kind": "saved-key",
+          "mark": "from the last good load",
+          "kind": "text",
           "own": true
         }
       },
@@ -4187,7 +4372,12 @@
           "kind": "text",
           "own": true
         },
-        "error": null,
+        "error": {
+          "file": "components/screens/pages/how.jsx",
+          "mark": "<Failed",
+          "kind": "component",
+          "own": true
+        },
         "held": null
       },
       "tests": [
@@ -4374,15 +4564,15 @@
           "own": true
         },
         "error": {
-          "file": "components/screens/brain-ui.jsx",
-          "mark": "setErr(",
-          "kind": "setter",
-          "own": false
+          "file": "components/screens/pages/billing.jsx",
+          "mark": "<Failed",
+          "kind": "component",
+          "own": true
         },
         "held": {
           "file": "components/screens/pages/billing.jsx",
-          "mark": "useSaved('pricing'",
-          "kind": "saved-key",
+          "mark": "from the last good load",
+          "kind": "text",
           "own": true
         }
       },
@@ -4516,7 +4706,12 @@
       "states": {
         "loading": null,
         "empty": null,
-        "error": null,
+        "error": {
+          "file": "components/screens/pages/start.jsx",
+          "mark": "<Failed",
+          "kind": "component",
+          "own": true
+        },
         "held": null
       },
       "tests": [],
@@ -4607,7 +4802,12 @@
           "kind": "component",
           "own": true
         },
-        "error": null,
+        "error": {
+          "file": "components/screens/pages/comparison.jsx",
+          "mark": "<Failed",
+          "kind": "component",
+          "own": true
+        },
         "held": null
       },
       "tests": [
@@ -4710,7 +4910,12 @@
       "states": {
         "loading": null,
         "empty": null,
-        "error": null,
+        "error": {
+          "file": "components/screens/pages/sources.jsx",
+          "mark": "<Failed",
+          "kind": "component",
+          "own": true
+        },
         "held": null
       },
       "tests": [
@@ -5364,7 +5569,12 @@
       "states": {
         "loading": null,
         "empty": null,
-        "error": null,
+        "error": {
+          "file": "components/screens/states.jsx",
+          "mark": "<Failed",
+          "kind": "component",
+          "own": false
+        },
         "held": {
           "file": "components/screens/pages/fences.jsx",
           "mark": "useSaved(\"fences\"",
@@ -5850,15 +6060,15 @@
           "own": true
         },
         "error": {
-          "file": "components/screens/crew.jsx",
-          "mark": "setErr(",
-          "kind": "setter",
-          "own": false
+          "file": "components/screens/pages/system.jsx",
+          "mark": "<Failed",
+          "kind": "component",
+          "own": true
         },
         "held": {
           "file": "components/screens/pages/system.jsx",
-          "mark": "useSaved('autonomy'",
-          "kind": "saved-key",
+          "mark": "from the last good load",
+          "kind": "text",
           "own": true
         }
       },
@@ -6184,11 +6394,6 @@
       "why": "No page is refused by role: the door asks only for a session (lib/auth/gate.js) and the shell draws any page for any signed-in role. What a role may read or do is decided by each route (docs/release/routes.json) and by the can() checks listed per page."
     },
     {
-      "page": "service",
-      "field": "states.error",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
       "page": "week",
       "field": "saved",
       "why": "week.plan (components/screens/pages/week.jsx) is not a saved key in docs/release/actions.json: whether it is only ever written in the browser-only demo was not established here"
@@ -6210,32 +6415,12 @@
     },
     {
       "page": "portfolio",
-      "field": "states.error",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "portfolio",
-      "field": "states.held",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "plan",
-      "field": "states.error",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "finding",
       "field": "states.held",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
     {
       "page": "staff",
       "field": "states.loading",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "staff",
-      "field": "states.held",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
     {
@@ -6246,16 +6431,6 @@
     {
       "page": "throughput",
       "field": "states.empty",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "throughput",
-      "field": "states.held",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "inventory",
-      "field": "states.held",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
     {
@@ -6269,84 +6444,9 @@
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
     {
-      "page": "controls",
-      "field": "states.held",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "channels",
-      "field": "states.held",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "proof",
-      "field": "states.error",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "proof",
-      "field": "tests",
-      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
-    },
-    {
-      "page": "windows",
-      "field": "states.error",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "windows",
-      "field": "states.held",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "windows",
-      "field": "tests",
-      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
-    },
-    {
-      "page": "consultants",
-      "field": "states.error",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "levers",
-      "field": "states.error",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "levers",
-      "field": "states.held",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
       "page": "levers",
       "field": "tests",
       "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
-    },
-    {
-      "page": "packet",
-      "field": "states.held",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "ledger",
-      "field": "states.error",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "ledger",
-      "field": "states.held",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "ledger",
-      "field": "tests",
-      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
-    },
-    {
-      "page": "how",
-      "field": "states.error",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
     {
       "page": "how",
@@ -6365,11 +6465,6 @@
     },
     {
       "page": "start",
-      "field": "states.error",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "start",
       "field": "states.held",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
@@ -6385,11 +6480,6 @@
     },
     {
       "page": "comparison",
-      "field": "states.error",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "comparison",
       "field": "states.held",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
@@ -6401,11 +6491,6 @@
     {
       "page": "sources",
       "field": "states.empty",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "sources",
-      "field": "states.error",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
     {
@@ -6451,11 +6536,6 @@
     {
       "page": "fences",
       "field": "states.empty",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "fences",
-      "field": "states.error",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
     {
