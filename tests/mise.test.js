@@ -88,7 +88,7 @@ describe('every decision, before, during and after', () => {
     expect(vendor.measure).toMatch(/Nothing counts as saved until that test verifies it/);
     const labor = loop.before.find((b) => b.topic === 'labor');
     expect(labor.who).toBe('Roster Coach');
-    expect(labor.how[0]).toMatch(/^Stagger the start times/); // the consultant's own fix, not a generic step
+    expect(labor.how[0]).toMatch(/^Move the extra/); // the consultant's own fix, not a generic step
     // A feed to fix is not a lever change: no test, no saving.
     expect(loop.before.find((b) => b.topic === 'data')?.measure).toBe('');
     for (const b of loop.before) for (const t of [b.what, b.why, ...b.how]) expect(t).not.toMatch(/undefined|NaN/);
