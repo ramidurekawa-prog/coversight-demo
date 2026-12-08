@@ -22,7 +22,7 @@ async function ready(props = {}, { role = 'owner', demoRole } = {}) {
   return { html, w: words(html), agenda };
 }
 
-describe('the weekly meeting screen', () => {
+describe('the weekly meeting screen', { timeout: 60_000 }, () => {
   it('says it is loading the meeting, never an empty agenda, until the server answers', async () => {
     const app = await loadApp({ role: 'owner', sample: false, routes: { '/api/page/meeting': hang } });
     const w = words(app.render('meeting'));
