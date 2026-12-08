@@ -1361,7 +1361,12 @@
       "leverGate": false,
       "permissions": {
         "page": null,
-        "checks": []
+        "checks": [
+          {
+            "permission": "room.write",
+            "file": "components/screens/pages/meeting.jsx"
+          }
+        ]
       },
       "reads": [
         {

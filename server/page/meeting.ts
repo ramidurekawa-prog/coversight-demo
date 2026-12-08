@@ -22,7 +22,7 @@ import { notify } from '../notify';
 import { ConflictError as StaleError, InputError } from '../org';
 import { addAction, historyOf, moveAction, ownerCleared, refuseStaleVersion, sameValue, sentVersion } from '../task-events';
 import { tasksForOutcomes } from '../outcome-task';
-import { AuthError, can, type Viewer } from '../session';
+import { AuthError, can, ROOM_WRITE_REFUSAL, type Viewer } from '../session';
 
 /** How long an editor holds the meeting without saving before someone else may pick it up. */
 export const LEASE_MS = 3 * 60_000;
@@ -58,6 +58,8 @@ export const agendaSchema = z.object({
   version: z.string().max(40), roomId: z.string().min(1).max(120), week: day, dataThrough: day.nullable(), sample: z.boolean(),
   items: z.array(agendaItem).max(ML.items),
   more: z.object({ issues: z.number().int().min(0).max(999), follow: z.number().int().min(0).max(999) }),
+  /* The decisions are the top findings because no manager hours are set for the plan (lib/data/page/meeting.js). */
+  noHours: z.boolean().optional(),
 });
 const actionEdit = z.object({ title: text(ML.title).optional(), owner: text(ML.owner).optional(), due: day.optional(), priority: priority.optional(), doneWhen: text(ML.doneWhen).optional(), approval: text(ML.approval).optional() });
 export const stateSchema = z.object({
@@ -110,6 +112,15 @@ const nameOf = async (db: Db, userId: string | null) => {
   const [u] = await db.select({ name: users.name, anon: users.isAnonymous }).from(users).where(eq(users.id, userId));
   return u ? (u.anon ? 'A guest' : u.name) : null;
 };
+
+/**
+ * Running a meeting, finishing it and changing its actions is acting on the room's work ('room.write'): never the
+ * accountant, who keeps the books and is shown the page as view only (components/screens/states.jsx). Reading stays
+ * open to every role given the room.
+ */
+function mayWrite(v: Pick<Viewer, 'role'>) {
+  if (!can(v.role, 'room.write')) throw new AuthError(403, ROOM_WRITE_REFUSAL);
+}
 
 /** Who may write: the editor holding the lease, anyone once it lapses, or an owner/admin taking over. */
 function mayEdit(s: typeof meetingSessions.$inferSelect, v: Who, now: Date, takeover = false) {
@@ -341,7 +352,7 @@ function shapeSession(s: typeof meetingSessions.$inferSelect, editor: string | n
   return {
     id: s.id, roomId: s.roomId, week: s.week, status: s.status, version: s.version, agenda: withoutRead(seen ? seen.agenda : s.agenda), state: seen ? seen.state : s.state,
     startedAt: s.startedAt.toISOString(), editor, editorIsMe: !s.editorId || s.editorId === v.userId,
-    lockedUntil: s.lockedUntil?.toISOString() ?? null, canEdit: mayEdit(s, v, now).ok, canTakeOver: can(v.role, 'group.manage'),
+    lockedUntil: s.lockedUntil?.toISOString() ?? null, canEdit: mayEdit(s, v, now).ok && can(v.role, 'room.write'), canTakeOver: can(v.role, 'group.manage'),
   };
 }
 
@@ -361,7 +372,11 @@ export async function loadMeeting(db: Db, v: Who, roomId: unknown, now = new Dat
   const r = await meetingReader(db, v, room.id, findingIdsOf(live?.agenda, stored, rows));
   const { acts, held } = seenActions(rows, r);
   const history = stored.map((rec) => seenRecord(rec, r, held));
-  return { live: live ? shapeSession(live, await nameOf(db, live.editorId), v, now, r ? seenLive(live.agenda, live.state, r, held, rows) : null) : null, history, actions: acts };
+  return {
+    live: live ? shapeSession(live, await nameOf(db, live.editorId), v, now, r ? seenLive(live.agenda, live.state, r, held, rows) : null) : null, history, actions: acts,
+    /* Whether email goes out at all (server/notify.ts delivers the outbox only with both set): the page says plainly when it does not. */
+    mail: !!(process.env.RESEND_API_KEY && process.env.MAIL_FROM),
+  };
 }
 
 /** The room's actions as the reader is given them, and the ids of the ones held back. */
@@ -474,6 +489,7 @@ function readAfter(read: ActionsRead, state: State): { read: ActionsRead; moved:
 /* ------------------------------------------------------------------ the meeting */
 /** Start this week's meeting, or pick up the one already running (nothing is duplicated by starting twice). */
 export async function startMeeting(db: Db, v: Who, body: { roomId?: unknown; agenda?: unknown; attendees?: unknown }, now = new Date()) {
+  mayWrite(v);
   const room = await roomFor(db, v, body.roomId);
   const sentAgenda = parse(agendaSchema, body.agenda, 'agenda');
   if (sentAgenda.roomId !== room.id) throw new InputError('the agenda is for another room');
@@ -495,6 +511,7 @@ export async function startMeeting(db: Db, v: Who, body: { roomId?: unknown; age
 
 /** Save progress. Version-checked, so two people can't overwrite each other. */
 export async function saveMeeting(db: Db, v: Who, body: { id?: unknown; version?: unknown; state?: unknown; takeover?: unknown }, now = new Date()) {
+  mayWrite(v);
   const s = await sessionFor(db, v, body.id);
   const takeover = body.takeover === true;
   const may = mayEdit(s, v, now, takeover);
@@ -516,6 +533,7 @@ export async function saveMeeting(db: Db, v: Who, body: { id?: unknown; version?
 }
 
 export async function discardMeeting(db: Db, v: Who, body: { id?: unknown }, now = new Date()) {
+  mayWrite(v);
   const s = await sessionFor(db, v, body.id);
   const may = mayEdit(s, v, now, true);
   if (!may.ok) throw new ConflictError(may.why!);
@@ -534,6 +552,7 @@ const event = (h: unknown, e: History[number]) => [...((h as History) ?? []), e]
 
 /** Finalize: the record, the actions (created or updated by source, never duplicated), last week's actions updated, findings held or dismissed. */
 export async function finalizeMeeting(db: Db, v: Who, body: { id?: unknown; version?: unknown; state?: unknown }, now = new Date()) {
+  mayWrite(v);
   const s = await sessionFor(db, v, body.id);
   const may = mayEdit(s, v, now);
   if (!may.ok) throw new ConflictError(may.why!);
@@ -660,6 +679,7 @@ const actionPatch = z.object({ status: z.enum(['open', 'done', 'cancelled']).opt
 
 /** Done, cancelled, reopened, or a new owner or date, from the follow-through list. */
 export async function updateAction(outer: Db, v: Who, body: { id?: unknown; patch?: unknown; /** The action's version as the person was shown it. */ version?: unknown }, now = new Date()) {
+  mayWrite(v);
   if (typeof body.id !== 'string' || !/^[0-9a-f-]{36}$/.test(body.id)) throw new InputError('action id is required');
   const patch = parse(actionPatch, body.patch, 'action');
   const expected = sentVersion(body.version);

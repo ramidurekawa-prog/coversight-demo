@@ -228,6 +228,11 @@ describe('the weekly meeting is shaped for the person reading it', () => {
       expect(state.events.map((e: Any) => e.item), role).toEqual(['dec:wc-comps', other.id]);
       // The follow-through list: the one-person actions are not on it, and a team member who owns one is not named.
       expect(m.actions.map((a) => [a.id, a.owner]).sort(), role).toEqual([[ids.owned, OWNER_SAYS], [ids.plain, 'GM']].sort());
+      // Changed on purpose (finish-meeting, 2026-12-08): the accountant keeps the books and may not change the room's work.
+      if (role === 'accountant') {
+        await expect(updateAction(db, viewer(role), { id: ids.plain, patch: { due: '2026-11-13' } }, NOW), role).rejects.toThrow(/Only an owner, admin, regional manager, GM or floor manager/);
+        continue;
+      }
       await expect(updateAction(db, viewer(role), { id: ids.named, patch: { status: 'done' } }, NOW), role).rejects.toThrow(/no such action/);
       await expect(updateAction(db, viewer(role), { id: ids.finding, patch: { status: 'done' } }, NOW), role).rejects.toThrow(/no such action/);
       const patched = await updateAction(db, viewer(role), { id: ids.plain, patch: { due: '2026-11-13' } }, NOW);
