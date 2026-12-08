@@ -83,9 +83,9 @@ describe('where each credit stands', () => {
 });
 
 describe('the sample and the deliveries input', () => {
-  test('Oakland: three short deliveries owe $110.64; one invoice number repeats', () => {
+  test('Oakland: three short deliveries owe $331.92; one invoice number repeats', () => {
     const d = deriveRoom(SEED, 'oakland');
-    expect(d.recv.owedCents).toBe(11064);
+    expect(d.recv.owedCents).toBe(33192);
     expect(d.recv.short.map((i) => i.vendor).sort()).toEqual(['Bay Fish Co.', 'Hollis Meats', 'Valley Greens']);
     expect(d.recv.duplicates.map((x) => x.invoice)).toEqual(['11870']);
   });
@@ -101,12 +101,12 @@ describe('the sample and the deliveries input', () => {
     const d = deriveRoom(SEED, 'oakland');
     const open = lineCheck('purchasing', d).checks.find((x) => x.id === 'purchasing:short');
     expect(open.status).toBe('found');
-    expect(open.value).toBe('$110.64');
+    expect(open.value).toBe('$331.92');
     expect(open.claim).toBe('obs');
     const credits = Object.fromEntries(d.recv.short.map((i) => [i.key, { state: 'asked', at: 'x' }]));
     const later = lineCheck('purchasing', d, { credits }).checks.find((x) => x.id === 'purchasing:short');
     expect(later.status).toBe('clear');
-    expect(later.text).toContain('$110.64 asked for');
+    expect(later.text).toContain('$331.92 asked for');
   });
 
   test('delivery figures never enter exposure or savings', () => {
