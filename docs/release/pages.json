@@ -3879,6 +3879,10 @@
           {
             "permission": "books.view",
             "file": "components/screens/pages/accountant.jsx"
+          },
+          {
+            "permission": "books.write",
+            "file": "components/screens/pages/accountant.jsx"
           }
         ]
       },
@@ -3965,6 +3969,13 @@
           "heldWhenStale": true
         },
         {
+          "key": "billing.books",
+          "file": "components/screens/pages/accountant.jsx",
+          "mark": "useSaved('billing.books'",
+          "serverKey": false,
+          "heldWhenStale": false
+        },
+        {
           "key": "glmap",
           "file": "components/screens/pages/accountant.jsx",
           "mark": "useSaved('glmap'",
@@ -4041,7 +4052,56 @@
         "tests/route-writes.test.ts",
         "tests/staffing-feedback.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "at": "2026-12-08",
+        "by": "finish-accountant",
+        "score": {
+          "before": 70,
+          "after": 88
+        },
+        "checks": {
+          "1 own numbers": [
+            10,
+            "Package lines are the real group's verified tests (server/billing.ts computeInvoice); P&L by period reads own rows only. No sample figure for a real group."
+          ],
+          "2 finds what to fix": [
+            10,
+            "Not a fix page; empty state says a package appears once a test verifies."
+          ],
+          "3 saved on the server": [
+            10,
+            "billing, billing.books, glmap, accountant.calendar are ACTION_KEYS (finance class); the approval is stamped on the server with who, version and the frozen package (stampApproval)."
+          ],
+          "4 acts once": [
+            7,
+            "Approval is one action row with audit; finalize is one audit entry under a per-group lock. Not a task through createTask."
+          ],
+          "5 right people": [
+            10,
+            "books.view to open, books.write for every control (can()); approval refused for roles without it (tests/server.test.ts)."
+          ],
+          "6 every state": [
+            9,
+            "Waiting, Empty, Failed with Try again, AsOf, SaveState; denied by PageGuard. Held is the engine hold on saves."
+          ],
+          "7 proof honest": [
+            8,
+            "Only verified diff-in-diff windows; each line is the lesser of the lower bound and the books. Claim icon not drawn on package lines."
+          ],
+          "8 tested": [
+            7,
+            "tests/accountant-close.test.ts (books cap, named and versioned approval, frozen package, books required), billing tests. No server render test of the books column yet."
+          ],
+          "9 walked signed in": [
+            8,
+            "Walked 2026-12-08 signed in on a local PostgreSQL 16 group made with OWN_DATA_GROUPS=1 (two verified diff-in-diff tests inserted locally): accountant entered books, approved; owner finalized, viewed, printed and marked sent. Desktop 1440 and phone 390. Not walked: GM, floor (denied by PAGE_ACCESS, not opened)."
+          ],
+          "10 same number": [
+            9,
+            "Billing and Accountant read the same /api/billing answer; not yet in tests/consistency.test.js."
+          ]
+        }
+      }
     },
     {
       "id": "how",
@@ -4242,6 +4302,10 @@
             "file": "components/screens/pages/billing.jsx"
           },
           {
+            "permission": "books.write",
+            "file": "components/screens/pages/billing.jsx"
+          },
+          {
             "permission": "group.own",
             "file": "components/screens/pages/billing.jsx"
           }
@@ -4324,6 +4388,13 @@
       ],
       "saved": [
         {
+          "key": "billing.paid",
+          "file": "components/screens/pages/billing.jsx",
+          "mark": "useSaved('billing.paid'",
+          "serverKey": false,
+          "heldWhenStale": false
+        },
+        {
           "key": "brain.bonus",
           "file": "components/screens/brain-ui.jsx",
           "mark": "useSaved('brain.bonus'",
@@ -4343,6 +4414,7 @@
           "CV_DS"
         ],
         "client": [
+          "lib/data/billing.js",
           "lib/data/sample-close.js"
         ],
         "server": [
@@ -4403,7 +4475,56 @@
         "tests/route-writes.test.ts",
         "tests/staffing-feedback.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "at": "2026-12-08",
+        "by": "finish-accountant",
+        "score": {
+          "before": 72,
+          "after": 90
+        },
+        "checks": {
+          "1 own numbers": [
+            10,
+            "Invoices from the group's own verified tests; subscription starts with its first data (firstDataDay); this month counted to today only."
+          ],
+          "2 finds what to fix": [
+            10,
+            "Not a fix page."
+          ],
+          "3 saved on the server": [
+            10,
+            "pricing, billing.paid are ACTION_KEYS; finalize, draft, retry are routes."
+          ],
+          "4 acts once": [
+            8,
+            "Finalize once under an advisory lock with audit; marking sent or paid is one action row, not a task."
+          ],
+          "5 right people": [
+            10,
+            "books.view to read, group.own to finalize/retry/price, books.write to mark sent/paid."
+          ],
+          "6 every state": [
+            9,
+            "Waiting, Failed, Held (finalize blocked when the read failed), AsOf; an unanswered Stripe call has its own pill (deliveryUncertain)."
+          ],
+          "7 proof honest": [
+            9,
+            "Fee only on reconciled savings; drafts marked Draft, not for payment, on screen and on the printed page."
+          ],
+          "8 tested": [
+            8,
+            "tests/billing.test.ts, tests/billing-credits.test.ts, tests/accountant-close.test.ts (proration, hand invoice CSV and number, uncertain state, Stripe ids kept on the server)."
+          ],
+          "9 walked signed in": [
+            8,
+            "Walked 2026-12-08 signed in on a local PostgreSQL 16 group made with OWN_DATA_GROUPS=1 (two verified diff-in-diff tests inserted locally): accountant entered books, approved; owner finalized, viewed, printed and marked sent. Desktop 1440 and phone 390. Not walked: GM, floor (denied by PAGE_ACCESS, not opened)."
+          ],
+          "10 same number": [
+            8,
+            "Totals come from one server function; not yet in tests/consistency.test.js."
+          ]
+        }
+      }
     },
     {
       "id": "start",
@@ -6344,6 +6465,11 @@
       "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
     },
     {
+      "page": "accountant",
+      "field": "saved",
+      "why": "billing.books (components/screens/pages/accountant.jsx) is not a saved key in docs/release/actions.json: whether it is only ever written in the browser-only demo was not established here"
+    },
+    {
       "page": "how",
       "field": "states.error",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
@@ -6352,6 +6478,11 @@
       "page": "how",
       "field": "states.held",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "billing",
+      "field": "saved",
+      "why": "billing.paid (components/screens/pages/billing.jsx) is not a saved key in docs/release/actions.json: whether it is only ever written in the browser-only demo was not established here"
     },
     {
       "page": "start",

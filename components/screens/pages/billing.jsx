@@ -2,18 +2,107 @@
 
 import * as React from 'react';
 import { Icon, Button } from '../../kit';
+import { useDialogFocus } from '../../dialog';
 import { useCv, cvMoney, Pill, Callout, PageHead } from '../core';
 import { useEngine, useSaved } from '../../engine';
 import { GmBonus } from '../brain-ui';
 import { CV_DS } from '../core';
 import { samplePackage, sampleInvoices } from '../../../lib/data/sample-close.js';
 import { can } from '../../../lib/auth/roles.js';
+import { invoiceCsv, invoiceNumber } from '../../../lib/data/billing.js';
 import { groupFetch } from '../../../lib/client/backend.js';
 import { AsOf, Failed, Held, SaveState, Waiting, fetchJson, useHold, useLoad } from '../states';
 
 /* ================================================================ Billing */
 const $c = (c) => cvMoney(c / 100, { cents: true });
 const monthName = (p) => new Date(`${p}-01T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+
+const shortDay = (d) => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+/** The invoice as a page of its own, for the browser's Print (or Save as PDF). Plain HTML: it carries no app styles. */
+function invoicePage(inv, { group, number }) {
+  const draft = inv.status !== 'final';
+  const rows = inv.lines.map((l) => `<tr><td>${esc(l.label)}</td><td class="r">${esc($c(l.cents))}</td></tr>`).join('');
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${esc(number)} · ${esc(monthName(inv.period))}</title>
+<style>body{font:15px/1.5 system-ui,sans-serif;color:#1c2230;max-width:720px;margin:40px auto;padding:0 24px}h1{font-size:28px;margin:0 0 4px}
+table{width:100%;border-collapse:collapse;margin:24px 0}td,th{padding:10px 0;border-bottom:1px solid #d9dce3;text-align:left}.r{text-align:right}
+tfoot td{font-weight:700;border-bottom:0}.muted{color:#5b6475}.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:24px}.draft{border:2px solid #b45309;color:#b45309;padding:8px 12px;font-weight:700;margin-bottom:16px}</style></head>
+<body>${draft ? '<div class="draft">Draft. Not for payment: this month is not final yet.</div>' : ''}
+<h1>Invoice</h1><div class="muted">${esc(number)}</div>
+<div class="grid"><div><div class="muted">Bill to</div><div>${esc(group)}</div></div>
+<div><div class="muted">For</div><div>${esc(monthName(inv.period))}</div>${inv.finalizedAt ? `<div class="muted">Issued ${esc(shortDay(inv.finalizedAt))}, due in 15 days</div>` : ''}</div></div>
+<table><thead><tr><th>Line</th><th class="r">Amount (USD)</th></tr></thead><tbody>${rows}</tbody>
+<tfoot><tr><td>Total due</td><td class="r">${esc($c(inv.totalCents))}</td></tr></tfoot></table>
+<p class="muted">From Coversight. The fee is charged on reconciled savings only: tests that passed, at the cautious end of what they proved, and no more than your books show.</p>
+</body></html>`;
+}
+
+/** One invoice, to look at, print, download, and (with Stripe off) mark as sent and paid by hand. */
+function InvoiceSheet({ inv, group, orgId, stripe, onClose }) {
+  const cv = useCv();
+  const eng = useEngine();
+  const ref = React.useRef(null);
+  useDialogFocus(ref, onClose);
+  const [paid, setPaid] = useSaved('billing.paid', {}, { group: true });
+  const number = invoiceNumber(orgId, inv.period);
+  const mine = paid[inv.period] || {};
+  const final = inv.status === 'final';
+  const canMark = final && !stripe && can(eng.viewer?.role, 'books.write');
+  const print = () => {
+    const url = URL.createObjectURL(new Blob([invoicePage(inv, { group, number })], { type: 'text/html' }));
+    const win = window.open(url, '_blank');
+    if (!win) { cv.toast('Your browser blocked the new tab. Allow pop-ups for this site, then try again.'); return; }
+    win.addEventListener('load', () => win.print(), { once: true });
+  };
+  const download = () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([invoiceCsv(inv, { group, number })], { type: 'text/csv' }));
+    a.download = `${number}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+  const mark = (field, label) => {
+    const at = new Date().toISOString();
+    if (setPaid((m) => ({ ...m, [inv.period]: { ...(m[inv.period] || {}), [field]: at } }), `${monthName(inv.period)} invoice ${label}`) === false) return;
+    cv.toast(`${monthName(inv.period)} marked ${label}.`);
+  };
+  return (
+    <>
+      <div className="cv-scrim" style={{ zIndex: 'var(--z-modal)' }} onClick={onClose} />
+      <div ref={ref} className="cv-modal" role="dialog" aria-modal="true" aria-labelledby="cv-invoice-title" data-invoice-sheet>
+        <div className="hd">
+          <div className="cv-col" style={{ gap: 4 }}>
+            <span className="cv-h3" id="cv-invoice-title" tabIndex={-1} data-autofocus>{monthName(inv.period)} invoice</span>
+            <span className="cv-small cv-muted">{number} · {group}</span>
+          </div>
+          <button className="iconbtn" onClick={onClose} aria-label="Close"><Icon name="X" size={18} keep /></button>
+        </div>
+        <div className="bd">
+          {!final && <Callout tone="warn">Draft. It can change until the accountant approves the month and you finalize it, so don’t send it yet.</Callout>}
+          <div className="cv-diff">
+            <div className="r h" style={{ gridTemplateColumns: 'minmax(0, 1fr) 140px' }}><span>Line</span><span style={{ textAlign: 'right' }}>Amount</span></div>
+            {inv.lines.map((l) => <div key={l.label} className="r" style={{ gridTemplateColumns: 'minmax(0, 1fr) 140px' }}><span>{l.label}</span><span className="now" style={{ textAlign: 'right' }}>{$c(l.cents)}</span></div>)}
+            <div className="r" style={{ gridTemplateColumns: 'minmax(0, 1fr) 140px', background: 'var(--surface-sunken)' }}><span style={{ fontWeight: 700 }}>Total due</span><span className="now" style={{ textAlign: 'right' }}>{$c(inv.totalCents)}</span></div>
+          </div>
+          {final && !stripe && (
+            <div className="cv-col" style={{ gap: 6 }} data-by-hand>
+              <span className="cv-small" style={{ fontWeight: 600 }}>Sending it yourself</span>
+              <span className="cv-small cv-muted">{mine.paidAt ? `Paid, marked ${shortDay(mine.paidAt)}.` : mine.sentAt ? `Sent ${shortDay(mine.sentAt)}. Mark it paid when the money arrives.` : 'Print it or save it as a PDF, email it to the group, then mark it sent.'}</span>
+              <SaveState k="billing.paid" what="what was sent and paid" group />
+            </div>
+          )}
+        </div>
+        <div className="ft">
+          <Button variant="ghost" onClick={download}>Download CSV</Button>
+          <Button variant={canMark && !mine.sentAt ? 'secondary' : 'primary'} onClick={print}>Print or save as PDF</Button>
+          {canMark && !mine.sentAt && <Button onClick={() => mark('sentAt', 'sent')}>Mark sent</Button>}
+          {canMark && mine.sentAt && !mine.paidAt && <Button onClick={() => mark('paidAt', 'paid')}>Mark paid</Button>}
+        </div>
+      </div>
+    </>
+  );
+}
 
 /* A real group's invoices: this month so far, past months, finalize, pricing. */
 function BillingReal() {
@@ -23,12 +112,15 @@ function BillingReal() {
   const read = useLoad(() => fetchJson('/api/billing'), [eng.org?.id]);
   const [invoices, setInvoices] = React.useState(null); // the server's answer to the last action, newer than the read
   React.useEffect(() => { setInvoices(null); }, [read.data]);
-  const b = read.data ? { ...read.data, invoices: invoices ?? read.data.invoices } : null;
+  // An action's answer lists stored invoices only: this month so far (worked out on the read, stored by none) is kept from the read.
+  const b = read.data ? { ...read.data, invoices: invoices ? [...read.data.invoices.filter((i) => i.period === read.data.current && !invoices.some((x) => x.period === i.period)), ...invoices] : read.data.invoices } : null;
   const [fail, setFail] = React.useState(/** @type {{ what: string, error: string, again: () => void } | null} */ (null));
   const [busy, setBusy] = React.useState(null);
   const [price, setPrice] = React.useState(null);
   React.useEffect(() => { if (read.data) setPrice({ room: read.data.pricing.perRoomMonthlyCents / 100, fee: read.data.pricing.feePct }); }, [read.data]);
   const [, savePricing] = useSaved('pricing', null, { group: true });
+  const [paid] = useSaved('billing.paid', {}, { group: true });
+  const [sheet, setSheet] = React.useState(/** @type {string | null} */ (null));
   // Finalizing bills a month for good: never on figures the page couldn't refresh.
   const hold = useHold(read.failed ? 'The invoices couldn’t be refreshed, so these may be out of date. Try again first.' : read.refreshing ? 'Refreshing the invoices.' : null);
   const post = async (path, period, label, what) => {
@@ -65,7 +157,7 @@ function BillingReal() {
       <div className="cv-grid g-hero">
         {cur && (
           <section className="cv-card">
-            <div className="cv-card-head"><span className="cv-h4">{monthName(cur.period)} so far</span><Pill icon="Hourglass">Draft · recalculated live</Pill></div>
+            <div className="cv-card-head"><span className="cv-h4">{monthName(cur.period)} so far</span><span className="cv-row nowrap" style={{ gap: 8 }}><Pill icon="Hourglass">Draft · recalculated live</Pill><Button size="sm" variant="ghost" onClick={() => setSheet(cur.period)}>View</Button></span></div>
             <Lines inv={cur} />
             <span className="cv-small cv-muted">Reconciled savings so far {$c(cur.reconciledCents)}: only tests that passed their 28 days, at the cautious end of what they proved, for the days they stayed proven.</span>
             {cur.accruals.length > 0 && <ul className="cv-ul">{cur.accruals.map((a) => <li key={a.windowId}><Icon name="BadgeCheck" size={14} />{a.title}: {a.days} days, {$c(a.cents)}</li>)}</ul>}
@@ -82,7 +174,7 @@ function BillingReal() {
               <span className="cv-xs cv-faint">Set at onboarding. Finalized invoices keep the pricing they were issued with.</span>
             </div>
           )}
-          {b.stripe ? <Callout icon="CreditCard">Finalized invoices go to Stripe, which emails a pay link. If Stripe is slow or down, the invoice stays final and sending retries on its own.</Callout> : <Callout icon="Info">Stripe isn&apos;t connected, so invoices live here. Add STRIPE_SECRET_KEY in Vercel to send them with a pay link.</Callout>}
+          {b.stripe ? <Callout icon="CreditCard">Finalized invoices go to Stripe, which emails a pay link. If Stripe is slow or down, the invoice stays final and sending retries on its own.</Callout> : <Callout icon="Info">Online payment isn&apos;t switched on yet. Open a final invoice to print it or save it as a PDF, send it yourself, then mark it sent and paid here.</Callout>}
         </section>
       </div>
       <section className="cv-card flush">
@@ -99,22 +191,27 @@ function BillingReal() {
                   <td className={`r ${i.reconciledCents - i.totalCents >= 0 ? 'cv-up' : 'cv-down'}`}>{cvMoney((i.reconciledCents - i.totalCents) / 100, { cents: true, sign: true })}</td>
                   <td>{i.status !== 'final' ? <Pill icon="Hourglass">Draft</Pill>
                     : i.stripeUrl ? <Pill tone="good" icon="BadgeCheck"><a href={i.stripeUrl} target="_blank" rel="noreferrer">Final · pay link</a></Pill>
+                    : i.deliveryUncertain ? <span title={i.deliveryError ?? ''}><Pill tone="warn" icon="Clock">Final · checking Stripe before sending again</Pill></span>
+                    : paid[i.period]?.paidAt ? <Pill tone="good" icon="BadgeCheck">Final · paid {shortDay(paid[i.period].paidAt)}</Pill>
+                    : paid[i.period]?.sentAt ? <Pill icon="Clock">Final · sent {shortDay(paid[i.period].sentAt)}, not paid yet</Pill>
                     : i.delivery === 'pending' ? <span title={i.deliveryError ?? 'Sending to Stripe'}><Pill icon="Clock">Final · sending{i.deliveryAttempts ? `, try ${i.deliveryAttempts + 1}` : ''}</Pill></span>
                     : i.delivery === 'failed' ? <span title={i.deliveryError ?? ''}><Pill tone="bad" icon="TriangleAlert">Final · Stripe stopped</Pill></span>
                     : <Pill tone="good" icon="BadgeCheck">Final</Pill>}</td>
-                  <td>{i.status === 'final' && i.delivery === 'failed' && isOwner && <Button size="sm" variant="secondary" disabled={!!busy} onClick={() => post('/api/billing/retry', i.period, 'Sent to Stripe again.', `the resend for ${monthName(i.period)}`)}>Retry</Button>}
+                  <td><span className="cv-row nowrap" style={{ gap: 6 }}><Button size="sm" variant="ghost" onClick={() => setSheet(i.period)}>View</Button>
+                  {i.status === 'final' && i.delivery === 'failed' && isOwner && <Button size="sm" variant="secondary" disabled={!!busy} onClick={() => post('/api/billing/retry', i.period, 'Sent to Stripe again.', `the resend for ${monthName(i.period)}`)}>Retry</Button>}
                   {i.status !== 'final' && isOwner && (
                     <span className="cv-row nowrap" style={{ gap: 6 }}>
                       <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => post('/api/billing/draft', i.period, 'Recalculated.', `the recalculation for ${monthName(i.period)}`)}>Recalculate</Button>
                       <Button size="sm" disabled={!!busy || !!hold} onClick={() => post('/api/billing/finalize', i.period, `${monthName(i.period)} finalized.`, `the finalized ${monthName(i.period)} invoice`)}>{busy === i.period ? 'Working…' : 'Finalize'}</Button>
                     </span>
-                  )}</td>
+                  )}</span></td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       </section>
+      {sheet && b.invoices.find((i) => i.period === sheet) && <InvoiceSheet inv={b.invoices.find((i) => i.period === sheet)} group={eng.org?.name ?? ''} orgId={eng.org?.id ?? ''} stripe={b.stripe} onClose={() => setSheet(null)} />}
       <GmBonus />
       <Callout icon="Info">A month finalizes only after your accountant approves its package on the Accountant screen; an open dispute holds it. If a verified saving is later reversed, the fee on any days billed after the reversal comes back as a credit on the next invoice.</Callout>
     </>

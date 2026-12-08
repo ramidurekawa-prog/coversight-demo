@@ -6,11 +6,12 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { buildInvoice, creditDue, creditSource } from '../lib/data/billing.js';
 import { saveAction } from '../server/actions';
-import { draftInvoice, finalizeInvoice, previewInvoices } from '../server/billing';
+import { draftInvoice, finalizeInvoice, previewInvoices, shown } from '../server/billing';
 import type { Db } from '../server/db/client';
 import { auditLog, invoices, testWindows, users } from '../server/db/schema';
 import { createOwnOrg } from '../server/team';
 import { freshDb } from './helpers/db';
+import { approveMonth, booksAgree, dataSince } from './helpers/billing';
 
 const DAY = 864e5;
 const reversed = { id: 'w1', title: 'Overtime: kitchen', roomId: 'a', status: 'reversed', bookedCents: 0, bookedCentsBeforeReversal: 700, closedAt: '2026-09-10T12:00:00Z', reversedAt: '2026-10-21T00:00:00Z' };
@@ -63,13 +64,14 @@ describe('credits and approvals in the database', () => {
   let db: Db;
   let orgId: string;
   const owner = () => ({ orgId, userId: 'u1', role: 'owner' as const, rooms: null });
-  const approve = (period: string) => saveAction(db, owner(), { roomId: '', key: 'billing', value: { status: 'approved', period } });
+  const approve = (period: string) => approveMonth(db, owner(), period);
   const final = async (period: string) => { await approve(period); return finalizeInvoice(db, owner(), period); };
   const creditsOf = (inv: { lines: unknown }) => (inv.lines as { kind: string; cents: number }[]).filter((l) => l.kind === 'credit');
   beforeEach(async () => {
     db = await freshDb();
     await db.insert(users).values({ id: 'u1', name: 'Owner', email: 'owner@example.com' });
     orgId = (await createOwnOrg(db, 'u1', { name: 'Harbor Hospitality', rooms: [{ name: 'Harbor Grill', seats: 90 }] })).id;
+    await dataSince(db, orgId);
     await db.insert(testWindows).values({
       orgId, roomId: 'harbor-grill', lever: 'overtime', metric: 'otMinutes', title: 'Overtime: Kitchen overtime', direction: 'down', baseline: 240, centsPerUnitWeek: 15,
       startedAt: '2026-08-08', guard: { avgCheckBase: 30, turnBase: 70 }, status: 'verified', method: 'diff_in_diff', bookedCents: 2800, lowCents: 2800, closedAt: new Date('2026-09-05T12:00:00Z'),
@@ -117,7 +119,7 @@ describe('credits and approvals in the database', () => {
     expect(again[0]!.id).toBe(stored.id);
     // A final invoice is shown exactly as finalized.
     const oct = await final('2026-10');
-    expect((await previewInvoices(db, orgId, '2026-10'))[0]).toEqual(oct);
+    expect((await previewInvoices(db, orgId, '2026-10'))[0]).toEqual(shown(oct));
   });
 
   it('the Billing read route never drafts', async () => {
@@ -178,6 +180,7 @@ describe('credits and approvals in the database', () => {
   });
 
   it('a correction after the approval needs a fresh approval; totals come from the server, not the browser', async () => {
+    await booksAgree(db, owner(), '2026-10');
     const saved = await saveAction(db, owner(), { roomId: '', key: 'billing', value: { status: 'approved', period: '2026-10', totalCents: 1, reconciledCents: 1 } });
     expect(saved.value).toMatchObject({ totalCents: 34900 + 1860, reconciledCents: 12400 });
     // The result is reversed mid-October after the accountant approved: the package is different now.
