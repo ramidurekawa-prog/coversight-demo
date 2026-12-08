@@ -28,7 +28,8 @@ const cvRound = (n) => Math.round(n);
    cvLoad(ds, roomId): the room switcher and the data inputs call it again and
    every screen re-renders from the new values. The exports are live bindings,
    so importers always read the current room. */
-const CV_NOW = NOW;
+/* The moment on screen: the sample's pinned one, or a real group's real clock as the server loaded it (server/org.ts loadBase). */
+let CV_NOW = NOW;
 const CV_ACCRUAL_START = M.ACCRUAL_START;
 const CV_DAYS_TO_DATE = M.DAYS_TO_DATE;
 const CV_SUB = M.SUBSCRIPTION;
@@ -49,6 +50,7 @@ function cvPlanCandidates() { return CV_D.candidates; }
 
 function cvLoad(ds, roomId) {
   CV_DS = ds;
+  CV_NOW = ds?.own && ds?.now?.iso ? ds.now : NOW;
   CV_D = M.deriveRoom(ds, roomId);
   CV_GROUP = M.deriveGroup(ds);
   CV_ROOM = CV_D.profile;
@@ -199,6 +201,7 @@ const CV_CLAIM = {
   cau: { label: "Causal", icon: "GitCompareArrows", tip: "Measured against matched controls after the change." },
   book: { label: "Bookable", icon: "BadgeCheck", tip: "The lower bound of a measured interval. The only figure a fee can touch." },
   obs: { label: "Observed", icon: "Eye", tip: "Read directly from your systems. No model involved." },
+  calc: { label: "Calculated", icon: "Calculator", tip: "Plain arithmetic on your own records, such as a total or an average. No model or guess involved." },
   sim: { label: "Simulated", icon: "History", tip: "Worked out on your past days. Nothing was changed, saved or billed." },
   none: { label: "No claim", icon: "Ban", tip: "Nothing is claimed for this." },
 };
