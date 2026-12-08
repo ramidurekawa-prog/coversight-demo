@@ -24,6 +24,14 @@ instead of the sample's text, counts as a fix. Anything an agent file lists
 that would be new (marked **Not now** below each agent's gaps) goes on a list
 in the PR for Ramidu, unbuilt. When unsure, ask, don't build.
 
+## Simulated-user findings
+
+A simulated user test (2026-12-08) left 99 ranked findings, routed per agent in
+`/mnt/project-files/sim-users/runs/2026-12-08-full/by-agent.md` (full report
+`report.md` beside it). They are fixes, so they are in scope: each agent fixes
+the findings under its own name, and a page does not reach 100 while one of
+its major findings is open.
+
 ## What 100% means
 
 A page is at 100 when all ten checks below pass, for a **real group** (one
