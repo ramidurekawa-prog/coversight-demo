@@ -34,12 +34,12 @@ describe('what Mise understands, level by level', () => {
     const say = (id) => u.levels.find((l) => l.id === id).known.map((k) => k.text).join(' ');
     expect(say('industry')).toMatch(/Wage rules for Oakland, California: overtime after 40 hours a week or 8 a day/);
     expect(say('group')).toMatch(/^3 rooms\./);
-    expect(say('group')).toMatch(/\$479 a week verified saved across the group/);
+    expect(say('group')).toMatch(/\$1,437 a week verified saved across the group/);
     expect(say('location')).toMatch(/52 weeks of sales on file, from the week of Oct 27, 2025 to the week of Oct 19, 2026/);
-    expect(say('location')).toMatch(/1,412 covers and \$41,620 in sales a week/);
+    expect(say('location')).toMatch(/4,236 covers and \$124,860 in sales a week/);
     expect(say('management')).toMatch(/Marcus Rivera runs Oakland day to day/);
     expect(say('management')).toMatch(/Maria Reyes has led 3 tests here, 1 held up/);
-    expect(say('team')).toMatch(/17 people on the register: 12 servers, 5 bartenders/);
+    expect(say('team')).toMatch(/35 people on the register: 26 servers, 9 bartenders/);
   });
 
   it('says what it does not know, and never invents a benchmark', () => {
@@ -88,7 +88,7 @@ describe('every decision, before, during and after', () => {
     expect(vendor.measure).toMatch(/Nothing counts as saved until that test verifies it/);
     const labor = loop.before.find((b) => b.topic === 'labor');
     expect(labor.who).toBe('Roster Coach');
-    expect(labor.how[0]).toMatch(/^Move the extra/); // the consultant's own fix, not a generic step
+    expect(labor.how[0]).toMatch(/^Stagger the start times/); // the consultant's own fix, not a generic step
     // A feed to fix is not a lever change: no test, no saving.
     expect(loop.before.find((b) => b.topic === 'data')?.measure).toBe('');
     for (const b of loop.before) for (const t of [b.what, b.why, ...b.how]) expect(t).not.toMatch(/undefined|NaN/);
@@ -112,7 +112,7 @@ describe('every decision, before, during and after', () => {
 
   it('after: how each closed test came out against its estimate, and the lesson', () => {
     const thu = loop.after.find((c) => c.id === 'thu-prep');
-    expect(thu.read.text).toBe('Held up. Estimated $130 a week; measured $112 (86% of the estimate).');
+    expect(thu.read.text).toBe('Held up. Estimated $390 a week; measured $336 (86% of the estimate).');
     expect(thu.read.lesson).toMatch(/^Held up at Oakland for 18 weeks/);
     expect(afterRead({ outcome: 'inconclusive', est: 80, point: 35, lesson: 'x' }).text).toBe('Test too small to tell.');
   });

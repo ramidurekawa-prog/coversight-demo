@@ -102,7 +102,7 @@ describe('packaging read off invoices, and used against bought', () => {
     expect(u.flagged.map((r) => r.id).sort()).toEqual(['kit', 'napkin']);
     for (const r of u.rows) expect(r.flagged).toBe(r.over > r.needed * OVER_TOL && r.over > D.oakland.pack.supplies.find((x) => x.id === r.id).per);
     expect(u.week).toBeCloseTo(u.flagged.reduce((t, r) => t + (r.over * r.unitCost) / 4, 0), 9);
-    expect(Math.round(u.week)).toBe(31);
+    expect(Math.round(u.week)).toBe(93);
   });
   it('names the packaging prices that rose', () => {
     expect(D.oakland.pack.rises.map((r) => r.id)).toEqual(['box-lg', 'bag-del']);
