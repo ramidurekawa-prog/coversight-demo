@@ -2284,7 +2284,12 @@
       "leverGate": false,
       "permissions": {
         "page": null,
-        "checks": []
+        "checks": [
+          {
+            "permission": "room.write",
+            "file": "components/screens/pages/throughput.jsx"
+          }
+        ]
       },
       "reads": [
         {
@@ -2420,7 +2425,7 @@
         "tests/staffing-feedback.test.ts"
       ],
       "acceptance": {
-        "score": 88,
+        "score": 93,
         "before": 70,
         "checks": [
           {
@@ -2463,12 +2468,11 @@
           {
             "check": 5,
             "name": "Right people only",
-            "points": 7,
-            "status": "partly",
+            "points": 10,
+            "status": "pass",
             "by": "finish-throughput",
             "date": "2026-12-08",
-            "evidence": "No page permission (every role may read Tables); task creation is checked on the server.",
-            "open": "Not walked as gm, floor or accountant."
+            "evidence": "No page permission (every role may read Tables). Add to Today (both cards) and Your floor and waits draw only for roles with room.write (useCan), the same permission server/tasks.ts and the room-data action class check. Walked signed in as gm, floor and accountant on the real group: the accountant sees the call and the View only note, no button. tests/page-throughput-render.test.jsx: Tables by role."
           },
           {
             "check": 6,
@@ -2502,12 +2506,11 @@
           {
             "check": 9,
             "name": "Walked signed in",
-            "points": 8,
-            "status": "pass for owner",
+            "points": 10,
+            "status": "pass",
             "by": "finish-throughput",
             "date": "2026-12-08",
-            "evidence": "Owner on a local Postgres 16 with OWN_DATA_GROUPS=1: empty, days only, Toast export, and the sample copy, at 1440 and 390 wide.",
-            "open": "Other roles not walked."
+            "evidence": "Signed in on a local Postgres 16 with OWN_DATA_GROUPS=1: the owner at every stage (empty, days only, Toast export) and on the sample copy, and gm, floor and accountant on the Toast-export group, at 1440 and 390 wide (project files finish-throughput/role-*.png)."
           },
           {
             "check": 10,
@@ -2516,7 +2519,7 @@
             "status": "pass",
             "by": "finish-throughput",
             "date": "2026-12-08",
-            "evidence": "Lever Check now shows the same weekly potential and the same free-table words (freeTablesText) as the page; tests/consistency.test.js passes.",
+            "evidence": "Lever Check now shows the same weekly potential and the same free-table words (freeTablesText) as the page; tests/consistency.test.js passes. On a room nobody counted waits for, Lever Check says \"Needs a count of who waited\" instead of $0/wk, like the page.",
             "open": "The seed's stage note still says Ceiling {ceiling}/mo (sample text, not changed under the seed freeze)."
           }
         ]

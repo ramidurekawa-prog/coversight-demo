@@ -70,3 +70,31 @@ describe('the free-table words', () => {
     }
   });
 });
+
+describe('Lever Check’s Tables card on a room nobody counted waits for', () => {
+  it('says what it needs instead of $0', async () => {
+    const { leverSummary } = await import('../lib/data/page/summary.js');
+    const { ownDataset: own } = await import('./helpers/own-rooms.js');
+    const d = deriveRoom(own({ toast: [toastSummary()] }), 'oakland');
+    expect(d.tables.ready).toBe(true);
+    const card = leverSummary(d).levers.find((l) => l.id === 'throughput');
+    const fact = (card?.facts || []).find(([k]) => k === 'Most faster tables could add');
+    expect(fact[1]).toBe('Needs a count of who waited');
+  });
+});
+
+describe('Tables by role', () => {
+  it('an accountant sees the call but no button that changes the room', { timeout: 30_000 }, async () => {
+    const { render } = await loadApp({ role: 'accountant' });
+    const w = words(render('throughput'));
+    expect(w).toMatch(/The one thing to do/);
+    expect(w).not.toMatch(/Add to Today/);
+    expect(w).not.toMatch(/Your floor and waits/);
+  });
+  it('a floor manager may add the fix and keep the floor', { timeout: 30_000 }, async () => {
+    const { render } = await loadApp({ role: 'floor' });
+    const w = words(render('throughput'));
+    expect(w).toMatch(/Add to Today/);
+    expect(w).toMatch(/Your floor and waits/);
+  });
+});

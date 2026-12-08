@@ -1,6 +1,7 @@
 'use client';
 
-import { Empty, Failed, Held, SaveState, Waiting, TaskFailed, feedHold, useHold, useTaskAdd } from '../states';
+import { Empty, Failed, Held, SaveState, Waiting, TaskFailed, feedHold, useHold, useRole, useTaskAdd } from '../states';
+import { can } from '../../../lib/auth/roles';
 import React from 'react';
 
 import { Button, Icon } from '../../kit';
@@ -191,6 +192,8 @@ function MoveCard({ v, move, preview }) {
   const eng = useEngine();
   const adding = useTaskAdd();
   const busy = adding.busy;
+  // Putting work on Today is a change to the room: roles without room.write (the accountant) see the call, not the button.
+  const canWrite = can(useRole(), 'room.write');
   // A turn-time call rests on recent table times: it waits while Toast's orders have stopped coming in (#33).
   const hold = useHold(feedHold(['Toast', 'Waitlist']));
   if (!move) {
@@ -224,15 +227,16 @@ function MoveCard({ v, move, preview }) {
         </div>
       ) : (
         /* A room on its own checks with nobody counted waiting: no dollar to show, and never a big "$0". */
-        <span className={s.body}>No dollar figure yet: nobody has counted guests who waited and left. Count them under “Your floor and waits” below.</span>
+        <span className={s.body}>No dollar figure yet: nobody has counted guests who waited and left.{canWrite ? ' Count them under “Your floor and waits” below.' : ''}</span>
       )}
       <span className={s.small}>{move.week > 0 ? '$0 until a count shows guests leaving. ' : ''}Quiet hours are never rushed.</span>
       <div className={s.row}>
         {task ? <Chip tone="good" icon="ListChecks">On Today’s plan</Chip>
           : preview ? <Button variant="secondary" icon="Lock" disabled>Add to Today</Button>
+          : !canWrite ? null
           : <Button icon="Plus" onClick={add} disabled={busy || !!hold}>{busy ? 'Adding…' : 'Add to Today'}</Button>}
       </div>
-      {!task && !preview && <Held reason={hold} />}
+      {!task && !preview && canWrite && <Held reason={hold} />}
       <TaskFailed t={adding} what="this to Today" />
     </section>
   );
@@ -276,6 +280,7 @@ function DemandMove({ move, source }) {
   const adding = useTaskAdd();
   const hold = useHold(feedHold(['Toast']));
   const id = `demand:${move.id}`;
+  const canWrite = can(useRole(), 'room.write');
   const task = eng.tasks.find((t) => t.roomId === CV_D.id && t.approvalId === id && t.status !== 'cancelled');
   const add = async () => {
     if (hold) return;
@@ -300,9 +305,9 @@ function DemandMove({ move, source }) {
           </div>
         )}
         <div className={s.row}>
-          {task ? <Chip tone="good">On Today’s plan</Chip> : <Button variant="secondary" onClick={add} disabled={adding.busy || !!hold}>{adding.busy ? 'Adding…' : 'Add to Today'}</Button>}
+          {task ? <Chip tone="good">On Today’s plan</Chip> : canWrite ? <Button variant="secondary" onClick={add} disabled={adding.busy || !!hold}>{adding.busy ? 'Adding…' : 'Add to Today'}</Button> : null}
         </div>
-        {!task && <Held reason={hold} />}
+        {!task && canWrite && <Held reason={hold} />}
         <TaskFailed t={adding} what="this to Today" />
       </div>
       <div className={s.demandPic}>
@@ -567,6 +572,8 @@ function WaitsEntry({ waits, setWaits }) {
 
 function YourData({ v, floor, setFloor, waits, setWaits }) {
   const [open, setOpen] = React.useState(false);
+  // The floor and the wait counts are the room's data: the server refuses them from a role without room.write.
+  if (!can(useRole(), 'room.write')) return null;
   return (
     <section className={s.card}>
       <button type="button" className={s.seeWhy} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
