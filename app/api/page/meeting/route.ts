@@ -5,7 +5,7 @@ import { handingJson } from '../../../../server/actions';
 import { getDb } from '../../../../server/db/client';
 import { actionHistory, ConflictError, discardMeeting, finalizeMeeting, loadMeeting, saveMeeting, startMeeting, updateAction } from '../../../../server/page/meeting';
 import { BODY, readJson } from '../../../../server/http';
-import { errorResponse, saverFor, viewerFor } from '../../../../server/session';
+import { AuthError, can, errorResponse, ROOM_WRITE_REFUSAL, saverFor, viewerFor } from '../../../../server/session';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,6 +33,8 @@ export async function POST(req: Request) {
   try {
     const db = getDb();
     const v = await saverFor(req.headers, db);
+    // Every op is the room's work: refused by role before the body is read (server/page/meeting.ts mayWrite says the same).
+    if (!can(v.role, 'room.write')) throw new AuthError(403, ROOM_WRITE_REFUSAL);
     const body = (await readJson(req, BODY.meeting)) as ({ op?: string } & Record<string, unknown>) | null;
     if (!body || typeof body.op !== 'string' || !(body.op in OPS)) return Response.json({ error: 'Unknown meeting operation.' }, { status: 400 });
     // A finalized meeting sets findings aside: their new version goes back with the reply (server/actions.ts handing).

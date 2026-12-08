@@ -120,7 +120,8 @@ describe('every role against each owner-or-admin check', () => {
         // The chair takes it back, so the next role meets the same held meeting.
         const mine = (await loadMeeting(db, chair, 'berkeley', now)).live!;
         await saveMeeting(db, chair, { id, version: mine.version, takeover: true }, now);
-      } catch (e) { expect((e as Error).message, role).toMatch(/Someone else/); }
+      // Changed on purpose (finish-meeting, 2026-12-08): the accountant may not run a meeting at all, so it is refused by role.
+      } catch (e) { expect((e as Error).message, role).toMatch(role === 'accountant' ? /Only an owner, admin, regional manager, GM or floor manager/ : /Someone else/); }
     }
     expect(offered).toEqual(BEFORE);
     expect(took).toEqual(BEFORE);
