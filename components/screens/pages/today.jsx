@@ -16,7 +16,7 @@ import { reportTodayView } from './today.badge';
 import { useClock } from '../../clock';
 import { onOwnData } from '../../../lib/data/own';
 import { useCovercastState } from '../covercast';
-import { Failed, Waiting, useList } from '../states';
+import { Failed, Waiting, useCan, useList } from '../states';
 import { RefreshNote, approveStaffing, useCanApprove, useCoveredCalls, useStaffingCards, useSticky } from '../staffing';
 import { Yesterday } from './today.last';
 import { applyScenario, useLayout } from './today.layout';
@@ -232,7 +232,6 @@ function Decided({ cards, view, history, tz, busy, onUndo, onReset, own }) {
           <ul className={s.decidedList}>
             {rows.map((r) => (
               <li key={`${r.state}-${r.id}`}>
-                <Icon name={STATE[r.state].icon} size={14} className={s[`st_${STATE[r.state].tone}`]} />
                 <span className={s.decidedTitle}>{titleOf(r.id)}</span>
                 <span className={s.decidedNote}>{STATE[r.state].label} · {r.note}</span>
                 {r.undo ? <button type="button" className={s.textBtn} disabled={busy === r.id} onClick={() => onUndo(r.id)}>Undo</button> : <span />}
@@ -287,6 +286,7 @@ function CvToday() {
   const { view, history, run, busy, remote, offline, syncedAt, refresh, pending, unread, people } = useQueue({ cards, today, own, tz });
   const taskList = useList('tasks');
   const canApprove = useCanApprove();
+  const canEnter = useCan('room.write');
   const covered = useCoveredCalls();
   const meId = eng.viewer?.userId ? `user:${eng.viewer.userId}` : null;
   // A link from a "For you" alert opens that card.
@@ -456,7 +456,7 @@ function CvToday() {
       {receipt && <Receipt key={receipt.at} r={receipt} onClose={() => setReceipt(null)} onUndo={receipt.undo ? () => undo(receipt.undo) : undefined} />}
 
       {/* Today reads as three numbered parts: 1 what you do, 2 how it's going, 3 what Coversight is handling. */}
-      <Part n={1} title="Your to-do" count={todoCount || null} sub={todoCount ? 'Start at the top. Each one is a tap or two.' : pending || unread ? undefined : CV_D.room?.blank ? 'Your to-do list starts once your numbers are in.' : 'Nothing needs you right now.'}>
+      <Part n={1} title="Your to-do" count={todoCount || null} sub={todoCount ? 'Start at the top. Each one is a tap or two.' : pending || unread || CV_D.room?.blank ? undefined : 'Nothing needs you right now.'}>
         {pending || (taskList.loading && !lead) ? (
           <Waiting what="your to-do" lines={2} />
         ) : unread && !lead ? (
@@ -470,9 +470,11 @@ function CvToday() {
             {/* A room with nothing entered is not "caught up": there is nothing to be caught up with yet. */}
             <Icon name={CV_D.room?.blank ? 'Inbox' : 'CircleCheck'} size={22} className={CV_D.room?.blank ? undefined : s.allClearIcon} />
             <span className={s.allClearText}>
-              <b>{CV_D.room?.blank ? 'No data yet.' : waiting.length ? 'Nothing to act on yet.' : 'You’re caught up.'}</b>
-              <span>{CV_D.room?.blank ? 'Add your first day of sales under Data, and what needs you shows up here.' : waiting.length ? `${waiting.length} ${waiting.length === 1 ? 'decision is' : 'decisions are'} waiting on data.` : 'Nothing needs your decision right now.'}</span>
+              {/* The headline above already says "No data yet": here, the one thing to do about it, right on this page. */}
+              <b>{CV_D.room?.blank ? 'Start with one day of sales.' : waiting.length ? 'Nothing to act on yet.' : 'You’re caught up.'}</b>
+              <span>{CV_D.room?.blank ? 'What needs you shows up here once your days are in.' : waiting.length ? `${waiting.length} ${waiting.length === 1 ? 'decision is' : 'decisions are'} waiting on data.` : 'Nothing needs your decision right now.'}</span>
             </span>
+            {CV_D.room?.blank && canEnter && <Button size="lg" className={`${s.actionBtn} ${s.allClearBtn}`} onClick={() => setFixing({ kind: 'days', date: today, meal: null })}>Add a day of sales</Button>}
           </div>
         )}
         {/* The rest of the list, numbered on from the lead card: at most five asks in all (lib/ai/handled.js). */}
@@ -516,12 +518,12 @@ function CvToday() {
           onFixData={reviewing.staffing ? (f) => setFixing({ kind: f.kind, date: f.date, meal: f.meal }) : undefined} />
       )}
       {fixing && (
-        <Panel label="Add the data the staffing check needs" wide onClose={() => setFixing(null)}>
+        <Panel label={fixing.kind === 'days' && !fixing.meal ? 'Add a day of sales' : 'Add the data the staffing check needs'} wide onClose={() => setFixing(null)}>
           <div className={s.fixPanel}>
             <button type="button" className={s.iconBtn} aria-label="Close" onClick={() => setFixing(null)}><Icon name="X" size={18} keep /></button>
-            <Editor key={`${CV_D.id}-${fixing.kind}-${fixing.date}`} kind={fixing.kind} seed={null} startMode="grid"
+            <Editor key={`${CV_D.id}-${fixing.kind}-${fixing.date}`} kind={fixing.kind} seed={null} startMode="grid" quick={fixing.kind === 'days' && !fixing.meal}
               context={{ date: fixing.date, meal: fixing.meal, back: null, today }}
-              onBack={() => { const id = `staff:${fixing.date}:${fixing.meal}`; setFixing(null); setReview(id); }} />
+              onBack={fixing.meal ? () => { const id = `staff:${fixing.date}:${fixing.meal}`; setFixing(null); setReview(id); } : null} />
           </div>
         </Panel>
       )}

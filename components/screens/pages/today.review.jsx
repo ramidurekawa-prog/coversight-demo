@@ -153,7 +153,7 @@ export function ReviewPanel({ q, cards, history, fix, busy, label, onClose, act,
         <Block title="Evidence">
           <dl className={s.facts}>
             <dt>Why it’s here</dt><dd>{q.why}</dd>
-            <dt>Data</dt><dd>{st ? ({ hand: 'Your entries on Data', toast: 'Your Toast data', sample: 'Sample restaurant data' }[st.readiness?.source] || 'Your data') : q.source?.kind === 'toast' ? 'Your Toast data' : 'Sample restaurant data'}{through && !st ? `, through ${through}` : ''}</dd>
+            <dt>Data</dt><dd>{st ? ({ hand: 'Your entries on Data', toast: 'Your Toast data', sample: 'Sample restaurant data' }[st.readiness?.source] || 'Your data') : ({ toast: 'Your Toast data', hand: 'Your entries on Data' }[q.source?.kind] || 'Sample restaurant data')}{through && !st ? `, through ${through}` : ''}</dd>
             {q.blocked && <><dt>Waiting on</dt><dd>{fix ? `${fix.title}. ` : ''}{q.blocked}</dd></>}
           </dl>
           {act.open && <button type="button" className={s.textLink} onClick={act.open}>See the full numbers<Icon name="ArrowRight" size={13} /></button>}

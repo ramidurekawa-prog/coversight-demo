@@ -78,7 +78,9 @@ export function Status({ brief, explain, period, now, sum, onFeeds, onCustomize,
   return (
     <header className={s.status}>
       <div className={s.statusRow}>
-        <StateChip k={k} label={k === 'delayed' ? 'Waiting on data' : k === 'attention' && todo ? `${todo} for you to do` : undefined} />
+        {/* With a to-do, its count is on "Your to-do" and the sidebar already: no third copy here. */}
+        {/* The headline says "No data yet" or how many days are in; the chip would only repeat it. */}
+        {!(k === 'attention' && todo) && !brief.nodata && <StateChip k={k} label={k === 'delayed' ? 'Waiting on data' : undefined} />}
         {period.label && <span className={s.context}>{period.label} · {now.time}</span>}
         {brief.warn.length > 0 && (
           <button type="button" className={s.contextWarn} onClick={onFeeds} aria-haspopup="dialog" title={brief.warn.map((f) => `${f.name}: ${f.what}`).join('. ')}>
@@ -101,7 +103,6 @@ export function Status({ brief, explain, period, now, sum, onFeeds, onCustomize,
 export function Receipt({ r, onUndo, onClose }) {
   return (
     <section className={s.receipt} role="status" aria-live="polite" aria-label="What just happened">
-      <span className={s.receiptIcon} aria-hidden="true"><Icon name={r.icon || 'CircleCheck'} size={18} /></span>
       <div className={s.receiptMain}>
         <span className={s.receiptTitle}>{r.title}</span>
         <ol className={s.track}>
@@ -526,7 +527,6 @@ export function IssueRow({ q, cards, onOpen, waitingOn = null }) {
   return (
     <li>
       <button type="button" className={`${s.row} ${q.blocked ? s.rowBlocked : ''}`} onClick={onOpen} aria-haspopup="dialog">
-        <span className={s.rowIcon} aria-hidden="true"><Icon name={q.blocked ? 'Lock' : q.icon || 'CircleDot'} size={16} /></span>
         <span className={s.rowText}>
           <span className={s.rowTitle}>{q.title}</span>
           {q.affects && !q.blocked && <span className={s.rowSub}>{q.affects}</span>}
@@ -633,13 +633,11 @@ export function HandledPanel({ h, view, d, busy, onUndo, onDone, onAck, meId, st
           <ul className={s.handled}>
             {h.live.map((t) => (
               <li key={t.id}>
-                <Icon name={TASK_STATE[t.status].icon} size={15} className={s.hIcon} />
                 <span className={s.hText}><span className={s.hTitle}>{t.title}</span><span className={s.hSub}>{t.system} · {TASK_STATE[t.status].label}</span></span>
               </li>
             ))}
             {h.assigned.map((c) => (
               <li key={c.id}>
-                <Icon name="UserCheck" size={15} className={s.hIcon} />
                 <span className={s.hText}><span className={s.hTitle}>{c.title}</span><span className={s.hSub}>{(() => { const a = view.assigned[c.id]; const mine = meId && a.to === meId; return `${mine ? 'You' : assigneeLabel(a.to, d.profile, a.name)} · ${a.ack ? 'seen' : a.to.startsWith('user:') ? 'not seen yet' : 'not done yet'}`; })()}</span></span>
                 <span className={s.hActs}>
                   {meId && view.assigned[c.id].to === meId && !view.assigned[c.id].ack && onAck && <button type="button" className={s.textBtn} disabled={busy === c.id} onClick={() => onAck(c)}>Got it</button>}
@@ -650,14 +648,12 @@ export function HandledPanel({ h, view, d, busy, onUndo, onDone, onAck, meId, st
             ))}
             {h.tests.map((p) => (
               <li key={p.id}>
-                <Icon name="FlaskConical" size={15} className={s.hIcon} />
                 <span className={s.hText}><span className={s.hTitle}>{p.title}</span><span className={s.hSub}>{p.checkpoint || 'Measuring'} · result {p.closes}</span></span>
                 {typeof p.progress === 'number' && <span className={s.hMeter} aria-label={`${p.progress}% of the test window`}><span style={{ width: `${p.progress}%` }} /></span>}
               </li>
             ))}
             {h.extra.map((w) => (
               <li key={w.id || w.lever}>
-                <Icon name="FlaskConical" size={15} className={s.hIcon} />
                 <span className={s.hText}><span className={s.hTitle}>{w.title || w.lever}</span><span className={s.hSub}>{w.status === 'waiting' ? 'Waiting to start' : 'Measuring'}</span></span>
               </li>
             ))}
