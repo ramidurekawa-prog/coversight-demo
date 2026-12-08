@@ -163,6 +163,7 @@
 .targetTick { stroke: var(--fg-1); stroke-width: 2.5; }
 .barVal { font: 700 13px var(--font-sans); fill: var(--fg-1); }
 .footVal { font: 600 13px var(--font-sans); fill: var(--fg-2); }
+.callText { font: 700 13px var(--font-sans); fill: var(--primary-text); }
 .legend b { color: var(--fg-1); font-weight: 700; }
 .legend i.swGood { background: color-mix(in srgb, var(--success-600) 62%, var(--surface)); }
 .legend i.swBad { background: color-mix(in srgb, var(--error-600) 75%, var(--surface)); }
@@ -245,3 +246,9 @@
 .demandTitle { margin: 0; font-size: var(--text-lg); font-weight: 700; color: var(--fg-1); }
 .demandPic { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 @media (max-width: 860px) { .demandMove { grid-template-columns: 1fr; } }
+
+/* Touch: every control on the page is at least 44 px to a thumb (tablets included), by padding, not bigger type. */
+@media (max-width: 1024px), (pointer: coarse) {
+  .page button { min-height: 44px; min-width: 44px; }
+  .more, .link { display: inline-flex; align-items: center; }
+}
