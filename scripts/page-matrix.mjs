@@ -316,7 +316,6 @@ export const STATE_MARKS = {
     { kind: 'setter', re: /setErr\(/ },
     { kind: 'setter', re: /setError\(/ },
     { kind: 'setter', re: /setOffline\(/ },
-    // The shared failed state (components/screens/states.jsx): names what failed, with Try again.
     { kind: 'component', re: /<Failed\b/ },
   ],
   held: [
@@ -324,7 +323,6 @@ export const STATE_MARKS = {
     // The shared held note (components/screens/states.jsx Held): a paused action said beside the control it holds.
     { kind: 'component', re: /<Held\b/ },
     { kind: 'text', re: /Held back:/ },
-    { kind: 'text', re: /from the last good load/ },
     { kind: 'refusal', re: /staleRefusal\(/ },
   ],
 };

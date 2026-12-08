@@ -73,7 +73,7 @@ const PROMISES = [
   'When a feed is out of date, advice that depends on it waits, and we tell you.',
 ];
 
-const CLAIMS = ['obs', 'est', 'mod', 'cau', 'book'];
+const CLAIMS = ['obs', 'calc', 'est', 'mod', 'cau', 'book'];
 
 const SHARED = ['The kind of place, a size range and your state', 'Each tested change: its lever, the month, how it ended', 'Each result as a share of your sales', 'Your weekly rhythm as shares of your own average (busy days, busy hours)', 'Labor, comps and drinks as a share of your sales'];
 const NEVER_SHARED = ['Your name, address or city', 'Your people, dishes or menu prices', 'Any dollar figure', 'Dish names, prices or check averages', 'Exact dates'];
