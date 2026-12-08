@@ -13,6 +13,17 @@ https://claude.ai/artifact/9Ru2vacvWtLU23VqHoTfWf. Each agent file lists the
 gaps that check found for its page; verify them against the code first, since
 other work may have closed some.
 
+## Scope: no new features
+
+Ramidu, 2026-12-08 1:40 AM PT: "Ok no more features let's just perfect what we
+have rn". A finishing agent fixes, makes accurate, draws missing states, adds
+tests and walks pages signed in, on what already exists. It does not add a
+capability, a page, a table, an integration or a kind of test. Making a figure
+or finding the page already shows come from a real restaurant's own data,
+instead of the sample's text, counts as a fix. Anything an agent file lists
+that would be new (marked **Not now** below each agent's gaps) goes on a list
+in the PR for Ramidu, unbuilt. When unsure, ask, don't build.
+
 ## What 100% means
 
 A page is at 100 when all ten checks below pass, for a **real group** (one
@@ -71,7 +82,7 @@ bigger goes to Ramidu as a question with a preview.
 
 ## The agents and the order they run
 
-Shared engines first, because most page gaps come from them.
+Shared fixes first, because most page gaps come from them. Every agent works inside the scope rule above.
 
 | Wave | Agent | Covers |
 |---|---|---|

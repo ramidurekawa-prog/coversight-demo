@@ -24,7 +24,7 @@ Verify each against the code first; another agent may have closed it.
 
 - Locations has no loading, failed or held state; Day by day and Over time have no held state (`pages.json` gaps).
 - Single site for now (Ramidu, 2026-11-30): a one-room group must read well; no new multi-location views.
-- Trends: validated changes as findings, "create action" through `server/tasks.ts` (shared fixes list).
+- **Not now** (new feature, list it for Ramidu): Trends: validated changes as findings, "create action" through `server/tasks.ts` (shared fixes list).
 
 ## When done
 

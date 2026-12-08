@@ -20,11 +20,11 @@ Also owns for this run: `server/billing.ts`, `lib/data/billing.js`, `app/api/bil
 
 Verify each against the code first; another agent may have closed it.
 
-- Blocks a paid pilot today. B6.1: versioned ledger events, a credit application table with a unique constraint, balances from one function (schema change: ask Ramidu once).
-- B6.2: monthly reconciliation with entered P&L totals, frozen package versions, named accountant approval.
-- B6.4: an explicit "uncertain" delivery state and reconcile before retry. Stripe stays off: never send, never set a key.
+- **Not now** (new feature, list it for Ramidu): Blocks a paid pilot today. B6.1: versioned ledger events, a credit application table with a unique constraint, balances from one function (schema change: ask Ramidu once).
+- **Not now** (new feature, list it for Ramidu): B6.2: monthly reconciliation with entered P&L totals, frozen package versions, named accountant approval.
+- **Not now** (new feature, list it for Ramidu): B6.4: an explicit "uncertain" delivery state and reconcile before retry. Stripe stays off: never send, never set a key.
 - Founder question: the billing job drafts a subscription for a month before the group had data. Ask Ramidu with a recommendation.
-- Until Stripe is on, the page should let the owner print or download an invoice to send by hand.
+- **Not now** (new feature, list it for Ramidu): Until Stripe is on, the page should let the owner print or download an invoice to send by hand.
 
 ## When done
 

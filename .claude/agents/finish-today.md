@@ -21,8 +21,8 @@ Also owns for this run: `components/screens/tasks.jsx`, `server/tasks.ts`, `app/
 Verify each against the code first; another agent may have closed it.
 
 - Apart from staffing and dish prices, a real room gets almost no "fix this" cards (its `room.queue` is empty and findings were sample-only). Read the findings `finish-findings` now produces.
-- Getting started (`start`) has no tests of its own; make it the checklist on Today (page-grades LEFT item) only if Ramidu agrees.
-- B4.3: approvals re-checked on server truth and held with "what to enter" when data is stale.
+- **Not now** (new feature, list it for Ramidu): Getting started (`start`) has no tests of its own; make it the checklist on Today (page-grades LEFT item) only if Ramidu agrees.
+- **Not now** (new feature, list it for Ramidu): B4.3: approvals re-checked on server truth and held with "what to enter" when data is stale.
 - Today's tonight tile and Service's call must stay one read (B4.2).
 
 ## When done

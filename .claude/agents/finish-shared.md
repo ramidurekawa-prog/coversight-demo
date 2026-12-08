@@ -21,7 +21,7 @@ Verify each against the code first; another agent may have closed it.
 
 - Sidebar groups follow the demo role picker (`CV_ROLES[role].nav`) instead of the signed-in person's real role in a real group; page access already follows the real role. Make the groups follow `eng.viewer.role` for a real group.
 - `lib/data/queue.js`: a card's minutes are `hours × 10`; a half-hour task reads 5 min. It should be `× 60`; check every caller and test.
-- No `calc` claim kind in `CV_CLAIM` (`core.jsx`) for figures that are plain arithmetic on the room's own rows.
+- **Not now** (new feature, list it for Ramidu): No `calc` claim kind in `CV_CLAIM` (`core.jsx`) for figures that are plain arithmetic on the room's own rows.
 - The Levers math page (`levers`, `lib/data/levers.js`) reads `levers.serviceHours`, a separate synthetic hourly set that disagrees with the Labor schedule. One schedule only (`numbers-accuracy`).
 - Re-check the rest of MEMORY.md's "Shared fixes queued" list and close what is still open.
 

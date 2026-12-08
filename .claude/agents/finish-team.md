@@ -27,8 +27,8 @@ Verify each against the code first; another agent may have closed it.
 
 - B1.8: last-owner protection inside the membership transaction, session revocation and offboarding, tenant switch clears browser state.
 - Team, Security and Your data have no tests of their own; Consultants and Levers have no failed state.
-- B9.7: alerts are never pushed to a person; who is told and how is Ramidu's call (ask once).
-- Restore from backup never rehearsed (Ramidu's step on Neon; write the runbook part only).
+- **Not now** (new feature, list it for Ramidu): B9.7: alerts are never pushed to a person; who is told and how is Ramidu's call (ask once).
+- **Not now** (new feature, list it for Ramidu): Restore from backup never rehearsed (Ramidu's step on Neon; write the runbook part only).
 - Company sign-in (B1.9) stays blocked on a test identity provider; not needed for one restaurant.
 
 ## When done

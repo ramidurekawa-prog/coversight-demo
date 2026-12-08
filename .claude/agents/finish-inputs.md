@@ -21,10 +21,10 @@ Also owns for this run: `components/screens/bring-in.jsx`, `components/screens/t
 
 Verify each against the code first; another agent may have closed it.
 
-- B3.4: each day's close (net sales, guests, hours, labor cost, optional food cost) carries its source and status per field, the location's time zone and business day, and zero vs missing.
+- **Not now** (new feature, list it for Ramidu): B3.4: each day's close (net sales, guests, hours, labor cost, optional food cost) carries its source and status per field, the location's time zone and business day, and zero vs missing.
 - B3.6: one set of checks and bounds for paste, CSV, Excel and photo rows; exports safe from formula injection.
-- B3.3b: on a 409 show the colleague's change beside yours.
-- Uploads should land in the standard layer on the server (`server/storage.ts`, `lib/data/standard.js`).
+- **Not now** (new feature, list it for Ramidu): B3.3b: on a 409 show the colleague's change beside yours.
+- **Not now** (new feature, list it for Ramidu): Uploads should land in the standard layer on the server (`server/storage.ts`, `lib/data/standard.js`).
 - Sources has no failed-load state of its own; Connect your POS has no tests of its own.
 
 ## When done

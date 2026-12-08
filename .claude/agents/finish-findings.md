@@ -15,6 +15,10 @@ is specific to this agent.
 
 Also owns for this run: `lib/data/model.js` (`valueCandidates`, `ownPriceSpecs`) for this run, new `lib/data/findings-own.js`, `lib/ai/playbook.js` checks it reads, `tests/findings-own.test.js`.
 
+## Scope
+
+Only the finding kinds the pages already show (the shapes `valueCandidates` already values). Computing those from a real room's own rows is a fix under the no-new-features rule; a new kind of finding is not.
+
 ## Gaps found on 2026-12-08
 
 Verify each against the code first; another agent may have closed it.

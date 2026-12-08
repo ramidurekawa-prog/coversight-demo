@@ -21,7 +21,7 @@ Verify each against the code first; another agent may have closed it.
 
 - Pilot lane: typed-in labor by day or Toast time entries, pay rules by state.
 - Schedule trim findings were sample-only (`trim` specs); they come from `finish-findings` now.
-- B3.2c: a room with no register cannot run a labor test; decide with Ramidu which hand-typed figures should open it.
+- **Not now** (new feature, list it for Ramidu): B3.2c: a room with no register cannot run a labor test; decide with Ramidu which hand-typed figures should open it.
 - The Levers math page reads a different hourly set (fixed by `finish-shared`; check the two agree).
 
 ## When done
