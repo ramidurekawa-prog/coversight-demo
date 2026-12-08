@@ -84,7 +84,7 @@ describe('diagnose: the channel week first, one source for every figure', () => 
   const v = channelsView(oak);
   it('leads with what delivery keeps against dine-in and what the apps took, from the model', () => {
     expect(dx.lead.id).toBe('gap');
-    expect(dx.lead.say).toBe(`Delivery keeps ${keptOf(v.del)} of every $1, and dine-in keeps ${keptOf(v.dine)}. The apps took about $920 in fees last week.`);
+    expect(dx.lead.say).toBe(`Delivery keeps ${keptOf(v.del)} of every $1, and dine-in keeps ${keptOf(v.dine)}. The apps took about $2,759 in fees last week.`);
     // App fees are the price of those orders, not a saving: the stake is the largest thing the room can act on (refunds, from its records).
     expect(dx.lead.stake).toEqual({ value: oak.chan.deliveryRefunds, unit: 'a week', claim: 'obs' });
     expect(dx.lead.stake.value).not.toBe(oak.chan.delivery.reduce((s, c) => s + c.fees, 0));
@@ -244,7 +244,7 @@ describe('follow-up reads the next week’s sales by channel', () => {
   it('a delivery menu shows in what a delivery order leaves', () => {
     const chosen = { kind: 'markup', item: 'What it left', price: Math.round(v.del.left * 100) / 100, unit: 'delivery order' };
     expect(channels.followUp(oak, {}, {}, chosen).check.status).toBe('waiting');
-    const after = oakWith({ DoorDash: { sales: 2871 }, 'Uber Eats': { sales: 979 } });
+    const after = oakWith({ DoorDash: { sales: 8613 }, 'Uber Eats': { sales: 2937 } });
     const fu = channels.followUp(after, {}, {}, chosen);
     expect(fu.check.status).toBe('worked');
     expect(fu.stake.claim).toBe('mod');
@@ -256,12 +256,12 @@ describe('follow-up reads the next week’s sales by channel', () => {
     expect(channels.followUp(oak, {}, {}, chosen).check.status).toBe('waiting');
     const fu = channels.followUp(oakWith({ 'Uber Eats': { fee_pct: 25 } }), {}, {}, chosen);
     expect(fu.check.status).toBe('worked');
-    expect(fu.stake).toEqual({ value: expect.closeTo(0.05 * 890, 6), unit: 'a week', claim: 'obs' });
+    expect(fu.stake).toEqual({ value: expect.closeTo(0.05 * 2670, 6), unit: 'a week', claim: 'obs' });
   });
   it('refunds that went down worked; ones that went up are worse', () => {
     const chosen = { kind: 'refunds', item: 'App refunds', price: Math.round(oak.chan.deliveryRefunds), unit: 'week' };
-    expect(channels.followUp(oakWith({ DoorDash: { refunds: 40 } }), {}, {}, chosen).check.status).toBe('worked');
-    expect(channels.followUp(oakWith({ DoorDash: { refunds: 200 } }), {}, {}, chosen).check.status).toBe('worse');
+    expect(channels.followUp(oakWith({ DoorDash: { refunds: 120 } }), {}, {}, chosen).check.status).toBe('worked');
+    expect(channels.followUp(oakWith({ DoorDash: { refunds: 600 } }), {}, {}, chosen).check.status).toBe('worse');
   });
   it('once the app costs are in, it goes back to the choices', () => {
     const fu = channels.followUp(oak, {}, {}, { kind: 'fees', item: 'What each app charges' });
@@ -301,7 +301,7 @@ describe('graded: a channels consultant’s answers, turn by turn', () => {
     const last = turns.at(-1).turn;
     expect(last.options.map((o) => o.id).slice(0, 2)).toEqual(['check-prices', 'markup']);
     expect(last.recommend.id).toBe('check-prices');
-    expect(last.recommend.why).toMatch(/If they match, a delivery menu could be worth about \$124 a week/);
+    expect(last.recommend.why).toMatch(/If they match, a delivery menu could be worth about \$371 a week/);
     const check = last.options[0];
     expect(check).toMatchObject({ effort: 'a few minutes', act: { kind: 'go', page: 'channels' } });
     // A reply that answers nothing is read as not knowing, and gets the same first step.

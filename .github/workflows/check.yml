@@ -1,4 +1,4 @@
-# Runs `pnpm check` (typecheck + tests + build) on every pull request and on main.
+# Runs what `pnpm check` runs (typecheck + tests + build) on every pull request and on main.
 # Added in the UX and reliability pass (2026-11-23): main stopped compiling after
 # three PRs merged on top of each other (a duplicate icon import in kit.jsx), and
 # nothing ran the tests before the merge.
@@ -11,9 +11,17 @@ concurrency:
   group: check-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  check:
+  # The test suite outgrew one 2-core runner (cut off at 35 minutes on main, 2026-12-08), so it runs in
+  # four shards side by side. Each shard gets its own throwaway PostgreSQL; only the shard holding
+  # tests/postgres-race.test.ts uses it, the rest use the in-memory database.
+  test:
+    name: test (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     # A throwaway PostgreSQL for this run only. The other tests use an in-memory database with a
     # single connection, where two requests never truly overlap; the save path's locks are also
     # checked here with real concurrent connections (tests/postgres-race.test.ts).
@@ -35,15 +43,39 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
-      # The Covercast and Sous tests fit forecast models and are CPU-bound: on the 2-core
-      # runner several run past vitest's 5 s default (live, sous, covercast-v2 on 2026-11-23).
-      # Same tests, more time; locally the default still applies.
       # Every migration, in order, on a clean PostgreSQL: a migration that only works on the in-memory database fails here.
       - run: pnpm db:migrate
         env:
           DATABASE_URL: postgres://ci:ci@127.0.0.1:5432/ci
-      - run: pnpm exec vitest run --testTimeout=60000
+      # The Covercast and Sous tests fit forecast models and are CPU-bound: on the 2-core
+      # runner several run past vitest's 5 s default (live, sous, covercast-v2 on 2026-11-23).
+      # Same tests, more time; locally the default still applies.
+      - run: pnpm exec vitest run --testTimeout=60000 --shard=${{ matrix.shard }}/4
         env:
           PG_TEST_URL: postgres://ci:ci@127.0.0.1:5432/ci
+
+  typecheck-build:
+    name: typecheck and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
       - run: pnpm build
+
+  # One result under the old name, so anything that waits on "check" still does: green only when
+  # every shard, the typecheck and the build passed.
+  check:
+    runs-on: ubuntu-latest
+    needs: [test, typecheck-build]
+    if: always()
+    steps:
+      - run: |
+          echo "test: ${{ needs.test.result }}, typecheck and build: ${{ needs['typecheck-build'].result }}"
+          test "${{ needs.test.result }}" = success && test "${{ needs['typecheck-build'].result }}" = success
