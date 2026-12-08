@@ -15,12 +15,14 @@ import { deriveRoom } from '../lib/data/model.js';
 import type { Db } from './db/client';
 import { actions, invoices, orgs, posDays, tasks, testWindows } from './db/schema';
 import { loadBase, loadInputs } from './org';
+import { realNow } from '../lib/data/real-now.js';
 
 type Json = Record<string, unknown>;
 type Loc = { id: string; name?: string; short?: string; seats?: number };
 
 /** What an org's own metadata is when nothing of the sample's is kept (the same as a group created blank). */
-export const ownMeta = (meta: Json) => ({ version: meta.version, now: meta.now, own: true, ownBase: true, proof: [], matchedWeeks: [], vendors: [], recipes: {}, weeks: [], ledgerWeeks: [], originals: { menu: [] } });
+// A real group never carries the sample's pinned moment: its `now` is the real clock (and is read again on every load, server/org.ts loadBase).
+export const ownMeta = (meta: Json) => ({ version: meta.version, now: realNow(), own: true, ownBase: true, proof: [], matchedWeeks: [], vendors: [], recipes: {}, weeks: [], ledgerWeeks: [], originals: { menu: [] } });
 
 /** The room rebuilt on nothing: its own name and seats, and no address, manager or data of the sample's. */
 export function ownBaseFor(base: Json) {
