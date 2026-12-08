@@ -9,7 +9,7 @@
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 
 import { deriveRoom } from '../../lib/data/model.js';
-import { awaitingData, buildCommit, PLAN_KEY, PLAN_MAX, planState, REVIEW_KEY, setItemStatus, weekDigest, weekView } from '../../lib/data/page/week.js';
+import { awaitingData, buildCommit, DEFAULT_PRICE_FENCE, PLAN_KEY, PLAN_MAX, planState, REVIEW_KEY, setItemStatus, weekDigest, weekView } from '../../lib/data/page/week.js';
 import type { Db } from '../db/client';
 import { actions, auditLog, orgs, users } from '../db/schema';
 import { changeAction, writeAction } from '../action-lock';
@@ -22,6 +22,12 @@ import { listWindows } from '../proof';
 import { listTasks } from '../tasks';
 import { meetingReader, OWNER_SAYS, type MeetingReader } from './meeting';
 import { AuthError, type Viewer } from '../session';
+
+/** The room's own limit on one price change, as Menu prices reads it (`fences.f.maxPrice`). */
+function priceFence(acts: Record<string, unknown>): number {
+  const n = (acts.fences as { f?: { maxPrice?: unknown } } | undefined)?.f?.maxPrice;
+  return typeof n === 'number' && Number.isFinite(n) ? n : DEFAULT_PRICE_FENCE;
+}
 
 type Review = { week: string; at: string; note: string | null; by: string | null };
 type Plan = { week: string; committedAt: string; revision: number; items: ReturnType<typeof buildCommit> };
@@ -74,6 +80,7 @@ async function roomContext(db: Db, v: V, roomId: unknown, now: Date) {
     matchedWeeks: loaded.ds.matchedWeeks ?? [],
     tasks,
     now,
+    fence: priceFence(acts),
   });
   return { view, tasks, sample, d };
 }
@@ -218,7 +225,7 @@ export async function runWeekDigest(db: Db, orgId: string, now = new Date()) {
     if (awaitingData(room)) { waiting.push(id); continue; }
     const d = deriveRoom(loaded.ds, id);
     const mine = acts[id] ?? {};
-    const view = weekView(d, { windows: windows as never, hours: (mine.plan as { hours?: number } | undefined)?.hours, dismissed: (mine.findings as Record<string, string> | undefined) ?? {}, matchedWeeks: loaded.ds.matchedWeeks ?? [], tasks, now });
+    const view = weekView(d, { windows: windows as never, hours: (mine.plan as { hours?: number } | undefined)?.hours, dismissed: (mine.findings as Record<string, string> | undefined) ?? {}, matchedWeeks: loaded.ds.matchedWeeks ?? [], tasks, now, fence: priceFence(mine) });
     if (!view.period) continue;
     const g = weekDigest(view);
     const row = await notify(db, { orgId, roomId: id, kind: 'week', severity: g.severity as 'info' | 'warn', title: g.title, body: g.body, link: '/', dedupe: `week:${id}:${view.period.start}` });

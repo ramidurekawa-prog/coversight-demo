@@ -495,3 +495,14 @@ button.cv-ticket-h:focus-visible { outline: none; box-shadow: var(--ring); borde
   .cv-talk > .cv-ticket-h .q { display: none; }
   .cv-talk-q .cv-sous-chips.big button { flex: 1 1 100%; }
 }
+
+/* Under a page's own headline on a phone (AFTER_HEADLINE in sous.jsx): one line, inside the page's padding. */
+[data-agent-slot] > .cv-agent-wrap { padding: 0; }
+[data-agent-slot] .cv-agent.slim { min-height: 44px; border: 1px solid var(--border); background: var(--surface); }
+@media (max-width: 640px) {
+  .scroll:has([data-agent-slot]) > .cv-agent-wrap.cv-agent-defer { display: none; }
+}
+/* Thumb-sized on touch screens (sim-user test 2026-12-08). */
+@media (pointer: coarse), (max-width: 860px) {
+  .cv-agent-acts .btn, .cv-agent-why { min-height: 44px; }
+}

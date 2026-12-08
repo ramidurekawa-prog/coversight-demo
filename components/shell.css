@@ -29,6 +29,8 @@
   .cv-ownnote b { font-weight: 600; color: var(--fg-1); }
   .cv-warnchip .cv-wl, .topbar .cv-sampletag { display: none; }
   .cv-warnchip .cv-ws { display: inline; }
+  /* A bare number beside a dot said nothing (sim-user test 2026-12-08): on a phone it reads "2 late". */
+  .cv-warnchip .cv-ws::after { content: ' late'; }
 }
 @media (max-width: 640px) {
   .iconbtn.cv-quiet.cv-hide-sm { display: none; }

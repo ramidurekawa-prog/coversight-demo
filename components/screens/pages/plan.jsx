@@ -4,7 +4,8 @@ import * as React from 'react';
 import { Icon, Button } from '../../kit';
 import { useEngine, useSaved } from '../../engine';
 import { dataEnd as roomDataEnd } from '../../../lib/data/readers';
-import { Empty, ListState, SaveState } from '../states';
+import { DEFAULT_PRICE_FENCE, withFence } from '../../../lib/data/page/week';
+import { Empty, ListState, RefreshHeld, SaveState } from '../states';
 import { useCv, cvMoney, CV_D, CV_ROOM, CV_PERSIST, cvPlanCandidates, cvChoosePlan, Claim, Pill, Callout, PageHead } from '../core';
 
 /* ================================================================ The plan */
@@ -30,7 +31,9 @@ function CvPlan() {
   const hours = plan.hours;
   const setHours = (h) => setPlan({ hours: h }, `Manager hours set to ${h} h`);
   const [dismissed] = useSaved('findings', {});
-  const cands = cvPlanCandidates().filter((c) => !(dismissed[c.id] && dismissed[c.id] > new Date().toISOString()));
+  // Price moves past the room's own limit are held, as on This week and Menu prices.
+  const fence = eng.actions?.[CV_D.id]?.fences?.f?.maxPrice ?? DEFAULT_PRICE_FENCE;
+  const cands = withFence(cvPlanCandidates().filter((c) => !(dismissed[c.id] && dismissed[c.id] > new Date().toISOString())), CV_D.room.menu, fence);
   const [open, setOpen] = React.useState(cands[0]?.id);
   const { sorted, chosen, used } = cvChoosePlan(cands, hours);
   const edv = sorted.filter((c) => chosen.has(c.id) && !c.prevent).reduce((s, c) => s + c.edv, 0);
@@ -42,6 +45,7 @@ function CvPlan() {
       <PageHead over={`${CV_ROOM.name} · this week`} q="What do I do this week?"
         sub={`Not a ranked list of everything. A chosen set that fits the hours you have, ordered by expected value that lasts, per hour of effort.${CV_D.room.fromToast ? ` Valued from your Toast data through ${roomDataEnd(CV_D.room)}.` : ''}`} />
 
+      <RefreshHeld />
       <section className="cv-card">
         <div className="cv-grid g3" style={{ alignItems: 'end' }}>
           <div className="cv-col" style={{ gap: 8 }}>
@@ -92,7 +96,7 @@ function CvPlan() {
                 <span className="cv-rank">{isIn ? <Icon name="Check" size={14} /> : i + 1}</span>
                 <div className="cv-col" style={{ gap: 3 }}>
                   <span className="t" style={{ fontWeight: 600 }}>{c.title}</span>
-                  <div className="cv-row" style={{ gap: 6 }}><span className="cv-xs cv-faint">{c.lever} · {CV_PERSIST[c.persist].label}</span>{c.prevent && <Pill icon="ShieldCheck">Prevented, not saved</Pill>}{planStatus(c, eng).map((p) => <Pill key={p.label} tone={p.tone} icon={p.icon}>{p.label}</Pill>)}</div>
+                  <div className="cv-row" style={{ gap: 6 }}><span className="cv-xs cv-faint">{c.lever} · {CV_PERSIST[c.persist].label}</span>{c.prevent && <Pill icon="ShieldCheck">Prevented, not saved</Pill>}{planStatus(c, eng).map((p) => <Pill key={p.label} tone={p.tone} icon={p.icon}>{p.label}</Pill>)}{c.overFence && <Pill tone="warn" icon="Fence">Past your {fence}% price limit</Pill>}</div>
                 </div>
                 <div className="cv-col" style={{ alignItems: 'flex-end', gap: 3 }}>
                   <span className="cv-num" style={{ fontWeight: 600 }}>{cvMoney(Math.round(c.value))}</span>
@@ -114,7 +118,8 @@ function CvPlan() {
                   <div className="cv-row">
                     <Claim k={c.claim} />
                     <Button size="sm" variant="ghost" onClick={() => cv.go('finding', { id: c.id })}>See the finding</Button>
-                    {c.kind === 'price' && <Button size="sm" onClick={() => cv.approve(`price:${c.item}:${c.to}`)}>Review the price change</Button>}
+                    {c.overFence && <span className="cv-xs cv-muted">{c.overFence}</span>}
+                    {c.kind === 'price' && !c.overFence && <Button size="sm" onClick={() => cv.approve(`price:${c.item}:${c.to}`)}>Review the price change</Button>}
                     {c.kind === 'markup' && <Button size="sm" onClick={() => cv.approve('delivery-markup')}>Review the markup</Button>}
                     {go[c.lever] && <Button size="sm" variant="secondary" onClick={() => cv.go(go[c.lever])}>Open {c.lever.toLowerCase()}</Button>}
                   </div>

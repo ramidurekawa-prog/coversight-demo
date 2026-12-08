@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { createPortal } from 'react-dom';
 
 import { agentAnswer, agentFor, agentRead, agentTeam } from '../lib/ai/agents';
 import { orderMoves } from '../lib/ai/room-moves';
@@ -235,15 +236,45 @@ export function PageAgent(props) {
     const raf = requestAnimationFrame(() => setTimeout(() => setReady(true), 0));
     return () => cancelAnimationFrame(raf);
   }, [ready]);
-  if (!ready) return <div className="cv-agent-wrap" aria-hidden="true"><div className="cv-agent cv-agent-wait"><span className="cv-skel" /><span className="cv-skel" /></div></div>;
+  if (!ready) return <div className={`cv-agent-wrap${AFTER_HEADLINE.has(props.page) ? ' cv-agent-defer' : ''}`} aria-hidden="true"><div className="cv-agent cv-agent-wait"><span className="cv-skel" /><span className="cv-skel" /></div></div>;
   return <PageAgentLine {...props} />;
+}
+
+/**
+ * Pages that open on their own answer headline. On a phone the strip goes under that headline, as one line, into the
+ * page's `[data-agent-slot]` (sim-user test 2026-12-08: on a phone a price suggestion came before how the week went).
+ * Wider screens keep the strip where every page has it.
+ */
+const AFTER_HEADLINE = new Set(['week']);
+const PHONE = '(max-width: 640px)';
+function useAgentSlot(page) {
+  const [el, setEl] = React.useState(/** @type {Element | null} */ (null));
+  React.useEffect(() => {
+    if (!AFTER_HEADLINE.has(page) || typeof window === 'undefined' || !window.matchMedia) return undefined;
+    const mq = window.matchMedia(PHONE);
+    const find = () => setEl(mq.matches ? document.querySelector(`[data-agent-slot="${page}"]`) : null);
+    find();
+    mq.addEventListener?.('change', find);
+    // The page remounts when its data changes: follow its slot.
+    const obs = new MutationObserver(find);
+    obs.observe(document.getElementById('cv-main') || document.body, { childList: true, subtree: true });
+    return () => { mq.removeEventListener?.('change', find); obs.disconnect(); };
+  }, [page]);
+  return el;
 }
 
 /** Pages whose first part is already Coversight's call. */
 const LEADS_WITH_CALL = new Set(['channels', 'controls', 'purchasing', 'inventory', 'labour']);
 
-function PageAgentLine({ page, role: shellRole = 'owner', onOpen }) {
+function PageAgentLine(props) {
+  const slot = useAgentSlot(props.page);
+  const line = <PageAgentBody {...props} slim={!!slot} defer={AFTER_HEADLINE.has(props.page) && !slot} />;
+  return slot ? createPortal(line, slot) : line;
+}
+
+function PageAgentBody({ page, role: shellRole = 'owner', onOpen, slim = false, defer = false }) {
   const eng = useEngine();
+  const wrap = `cv-agent-wrap${defer ? ' cv-agent-defer' : ''}`;
   const role = sousRole(eng.mode === 'server' ? eng.viewer?.role : shellRole);
   const { agent: read } = useLocalSous(role, page);
   const [seen, setSeen] = useSaved('sous.seen', {}, { person: true });
@@ -294,7 +325,7 @@ function PageAgentLine({ page, role: shellRole = 'owner', onOpen }) {
   if (quiet) {
     if (page === 'summary' || page === 'today' || !read.talk) return null;
     return (
-      <div className="cv-agent-wrap">
+      <div className={wrap}>
         <button type="button" className="cv-agent slim" onClick={() => onOpen(read.talk)} aria-label={`Talk it through with ${SOUS.name}: ${read.talk}`}>
           <span className="cv-agent-mark" aria-hidden="true"><Icon name="MessageSquare" size={14} /></span>
           <span className="cv-agent-name">Talk it through with {SOUS.name}</span>
@@ -312,9 +343,9 @@ function PageAgentLine({ page, role: shellRole = 'owner', onOpen }) {
 
   // Today's own page already leads with its first card, so its agent stays a line there instead of saying it twice.
   // Full size only when there is something to do and it is news. With nothing to do, the agent is a quiet line.
-  if (!move || !fresh || (move.source === 'today' && page === 'today')) {
+  if (slim || !move || !fresh || (move.source === 'today' && page === 'today')) {
     return (
-      <div className="cv-agent-wrap">
+      <div className={wrap}>
         <button type="button" className={`cv-agent slim${warn ? ' warn' : ''}`} onClick={why} aria-label={`${voiceOf(read.agent)}: ${title}`}>
           <span className="cv-agent-mark" aria-hidden="true"><Icon name={icon} size={14} /></span>
           <span className="cv-agent-name">{voiceOf(read.agent)}</span>
@@ -326,7 +357,7 @@ function PageAgentLine({ page, role: shellRole = 'owner', onOpen }) {
     );
   }
   return (
-    <div className="cv-agent-wrap">
+    <div className={wrap}>
       <section className={`cv-agent${warn ? ' warn' : ''}`} aria-label={voiceOf(read.agent)}>
         <span className="cv-agent-mark" aria-hidden="true"><Icon name={icon} size={18} /></span>
         <button type="button" className="cv-agent-main" onClick={why} title={read.agent.job}>
