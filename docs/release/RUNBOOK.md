@@ -395,6 +395,62 @@ Each job, read from its code on 2026-12-05:
 | `recompute` | Yes | Reports only and never changes a booked result; a second run checks the days checked longest ago | 3 |
 | `train` | Not shown to be | A second pass the same night is a second training step on the same records, not a repeat of the first; on a real pool that step now also counts as one more quiet run of a new model beside the one in use. Kept at one try; it runs again the next night | 1 |
 
+## Restoring from a backup
+
+Not rehearsed yet (release record B9.5: it needs a staging database). This is
+the written part; the rehearsal is Ramidu's step on Neon. Neon's own pages,
+read 2026-12-08: [Instant restore](https://neon.com/docs/introduction/branch-restore),
+[History window](https://neon.com/docs/postgres/backup-restore/history-window).
+
+**What a restore is.** Neon restores a whole *branch* to a moment in its
+history window: every table of every group on that branch, not one group or
+one table. Before it does, Neon keeps the branch as it was under a new name
+(`<branch>_old_<time>`), so a restore can itself be undone. Connections are
+interrupted for a few seconds; the connection string does not change, so
+`DATABASE_URL` in Vercel stays as it is.
+
+**How far back.** Only as far as the project's history window: 6 hours on
+Neon's Free plan (and at most 1 GB of history), a day by default on Launch and
+Scale (up to 7 and 30 days). Past that there is nothing to restore from unless
+a dump was taken. Read the window on the project's settings before promising
+anyone a restore.
+
+**Coversight keeps every group in one database.** So restoring production
+rewinds every group, not only the one that lost something. For one group's
+mistake, do not restore production. Instead:
+
+1. In Neon, create a branch from production *at the moment before the
+   mistake* (a branch from history; production is not touched).
+2. From that branch, read the group's rows (every table that carries a group,
+   listed in `lib/data/storage-policy.js` and `docs/STORAGE.md`, the same list
+   the export in `server/team.ts` reads)
+   and compare them with production.
+3. Writing any row back into production is a change to the production
+   database: it needs Ramidu's go-ahead, and is done by hand, table by table,
+   children after parents.
+4. Delete the branch when done; it holds customers' data.
+
+A whole-production restore is only for damage across groups (a bad migration,
+a bad job run everywhere). Then:
+
+1. Stop new writes first: pause the Vercel crons and tell owners, because
+   anything written between the restore point and now is lost from
+   production (it stays readable on the `_old_` branch).
+2. Note the time to restore to, from the security log, the job runs or the
+   deploy history.
+3. Restore in the Neon console (Backup & Restore, Restore from history) or
+   `neon branches restore <branch> ^self@<timestamp>`.
+4. If the restore point is before a migration, the code now running expects
+   tables the database no longer has: redeploy the commit that matches, or
+   run `pnpm db:migrate` again (Drizzle's journal skips the migrations the
+   restored database already has).
+5. Check `GET /api/health`, then the health summary on System for each group
+   you can open, then resume the crons.
+
+**Every step here needs Ramidu's go-ahead** (it changes the production
+database). A Vercel Preview shares production's database, so a restore
+"to test a preview" is a production restore.
+
 ## What this does not watch yet
 
 - No one is paged: the summary is read, not pushed. Sending these alerts to a
