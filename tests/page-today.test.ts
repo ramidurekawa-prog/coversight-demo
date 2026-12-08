@@ -420,6 +420,15 @@ describe('the briefing, coming up and results (pure)', () => {
     expect(briefing({ ...q.d, room: { ...q.d.room, service: null } }, { cards: [], view, now: NOW })).toMatchObject({ tone: 'calm', headline: 'Everything looks on track.' });
   });
 
+  it('on pace with a server to cut, the headline names the cut so it agrees with the first card', () => {
+    const { d, cards } = for_('oakland');
+    const sv = d.room.service;
+    const onPace = { ...d, room: { ...d.room, service: { ...sv, actual: sv.comp.slice(0, sv.now) } } };
+    const b = briefing(onPace, { cards, view, now: NOW });
+    expect(b.headline).toBe('Dinner is on track, with more servers than it needs.');
+    expect(b.headline).not.toBe('Dinner demand is on track.');
+  });
+
   it('coming up shows the rest of tonight and results due, never a card already on the list', () => {
     const { d, cards } = for_('oakland');
     const items = comingUp(d, { cards, view, now: NOW });
