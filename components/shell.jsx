@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import * as React from 'react';
 
-import { CV_FOLDED, CV_NAV, CV_PAGES, CV_ROLES, CV_SETTINGS, canOpen, familyOf, GROUP_PAGES, pageFromPath, pathFor } from '../lib/pages';
+import { CV_FOLDED, CV_NAV, CV_PAGES, CV_ROLES, CV_SETTINGS, canOpen, familyOf, GROUP_PAGES, navRoleFor, pageFromPath, pathFor } from '../lib/pages';
 import { useRole } from './screens/states';
 import { Button, Icon } from './kit';
 import { ApprovalModal, Claim, cvApproval, CV_CLAIM, CV_D, CV_LOCS, CvCtx, DerivDrawer, Pill } from './screens/core';
@@ -95,10 +95,12 @@ function leverNav(g, fmt, here) {
   return { ...g, items, sections };
 }
 
-function Sidebar({ page, role, onNavigate, onSearch }) {
+export function Sidebar({ page, role: demoRole, onNavigate, onSearch }) {
+  const eng = useEngine();
+  // Signed in, the groups follow the person's real role in the group; the "view as" picker only drives the browser-only demo.
+  const role = eng.mode === 'server' && eng.viewer?.role ? navRoleFor(eng.viewer.role) : demoRole;
   const base = CV_ROLES[role];
   const gm = CV_D.profile.gm;
-  const eng = useEngine();
   const sampleRole = role === 'gm' ? { ...base, person: gm, sub: `GM · ${CV_D.profile.short}`, initials: gm.split(' ').map((w) => w[0]).join('') } : base;
   /* The sample's people (its owner, its GM) belong to the sample. In a real group the chip names the person's own role there. */
   const mine = eng.org && !eng.org.sample && eng.viewer ? { person: 'You', sub: `${ROLE_NAME[eng.viewer.role] || 'Member'} · ${eng.org.name}`, initials: String(eng.org.name || '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') } : null;
@@ -160,7 +162,7 @@ function Sidebar({ page, role, onNavigate, onSearch }) {
         })}
       </div>
       <div className="foot navsec">
-        {r.settings && (
+        {(eng.mode === 'server' && eng.viewer?.role ? canOpen(viewRole, CV_SETTINGS) : r.settings) && (
           <Link href={pathFor(CV_SETTINGS)} className={`navitem ${here === CV_SETTINGS ? 'active' : ''}`} aria-current={here === CV_SETTINGS ? 'page' : undefined} onClick={onNavigate}>
             Settings
           </Link>
@@ -208,7 +210,7 @@ function LegendPop({ onClose }) {
     <div className="cv-pop" style={{ width: 320, padding: 14 }} role="dialog" aria-label="Claim strength">
       <div className="cv-col" style={{ gap: 10 }}>
         <span className="cv-over">How sure each dollar figure is</span>
-        {['est', 'mod', 'cau', 'book', 'obs'].map((k) => (
+        {['est', 'mod', 'cau', 'book', 'obs', 'calc'].map((k) => (
           <div key={k} className="cv-col" style={{ gap: 4 }}>
             <Claim k={k} />
             <span className="cv-xs cv-muted" style={{ lineHeight: 1.45 }}>

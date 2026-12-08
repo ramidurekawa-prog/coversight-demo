@@ -20,7 +20,8 @@ here ships to customers.
   uses `{tokens}` filled by the model; `tests/data.test.js` fails on any
   unresolved token.
 - **Every dollar carries a claim strength** (Estimated, Modelled, Causal,
-  Bookable, Observed) with its icon, never colour alone.
+  Bookable, Observed, Calculated for plain arithmetic on the room's own rows)
+  with its icon, never colour alone.
 - **Design system:** tokens and kit classes in `app/globals.css` come from the
   monorepo's design system. Use existing classes before adding new ones. The
   app's one scale (type sizes, two radii `--r-ctl`/`--r-box`, `--shadow-box`/
