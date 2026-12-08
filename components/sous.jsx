@@ -240,7 +240,7 @@ export function PageAgent(props) {
 }
 
 /** Pages whose first part is already Coversight's call. */
-const LEADS_WITH_CALL = new Set(['channels', 'controls', 'purchasing', 'inventory', 'labour']);
+const LEADS_WITH_CALL = new Set(['channels', 'controls', 'purchasing', 'inventory', 'labour', 'menu']);
 
 function PageAgentLine({ page, role: shellRole = 'owner', onOpen }) {
   const eng = useEngine();

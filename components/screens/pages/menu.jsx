@@ -463,7 +463,8 @@ function Tester({ v, sel, setSel, onAll }) {
   /* A change that isn't a price: a placement test, added to the plan as a task. */
   if (move && move.kind !== 'price') {
     const mid = move.taskId;
-    const added = eng.tasks?.some((t) => t.roomId === CV_D.id && t.approvalId === mid && t.status !== 'cancelled');
+    // Already added under any of the finding's ids (the meeting's, This Week's or Lever Check's): menuView reads them all.
+    const added = move.done || eng.tasks?.some((t) => t.roomId === CV_D.id && t.approvalId === mid && t.status !== 'cancelled');
     return (
       <section className={s.action} aria-label="Recommended change">
         {nav}
@@ -599,17 +600,27 @@ const FRESH_FEEDS = ['Toast', 'Recipe costs', 'Invoices'];
 function Freshness() {
   const feeds = FRESH_FEEDS.map((n) => (CV_D.feeds || []).find((f) => f.name === n)).filter(Boolean);
   if (!feeds.length) return null;
+  /* Feeds that are fine share one line (their times are behind it, on hover); a feed that needs attention keeps its age. */
+  const ok = feeds.filter((f) => f.state === 'healthy');
+  const late = feeds.filter((f) => f.state !== 'healthy' && f.state !== 'off');
+  /* A feed the room has never sent is not late: it is named once, quietly, so the owner knows it isn't checked. */
+  const off = feeds.filter((f) => f.state === 'off');
+  const names = (list) => list.map((f) => f.name).join(list.length === 2 ? ' and ' : ', ');
   return (
     <ul className={s.fresh} aria-label="How fresh the data is">
-      {feeds.map((f) => {
-        const ok = f.state === 'healthy';
-        return (
-          <li key={f.name} className={ok ? s.freshOk : s.freshWarn}>
-            <Icon name={ok ? 'CircleCheck' : 'Clock'} size={14} />
-            <b>{f.name}</b> {f.last}{f.state === 'stale' ? ', needs updating' : ''}
-          </li>
-        );
-      })}
+      {ok.length > 0 && (
+        <li className={s.freshOk} title={ok.map((f) => `${f.name}: ${f.last}`).join(' · ')}>
+          <Icon name="CircleCheck" size={14} />
+          <b>{names(ok)}</b> up to date
+        </li>
+      )}
+      {off.length > 0 && <li className={s.freshOff}><b>{names(off)}</b> not added yet</li>}
+      {late.map((f) => (
+        <li key={f.name} className={s.freshWarn}>
+          <Icon name="Clock" size={14} />
+          <b>{f.name}</b> {f.last}{f.state === 'stale' ? ', needs updating' : ''}
+        </li>
+      ))}
     </ul>
   );
 }
@@ -617,25 +628,29 @@ function Freshness() {
 function MenuNumbers({ v }) {
   const c = v.contribution;
   const open = v.progress.of - v.progress.done;
+  /* Nothing to suggest because no dish has sold at more than one price yet: say so, never "nothing to change". */
+  const noHistory = Object.values(v.lab?.dishes || {}).every((x) => x.e == null);
   return (
     <div className={s.kpis}>
       <div className={s.kpi}>
         <span className={s.kpiLbl}>Your dishes earned after food</span>
         <span className={s.kpiBig}>{money(c.week)}<small> a week</small></span>
-        <span className={s.kpiSub}>{cents(c.perPlate)} a plate · {c.plates.toLocaleString('en-US')} plates</span>
+        <span className={s.kpiSub} title={`${c.plates.toLocaleString('en-US')} plates`}>{cents(c.perPlate)} a plate</span>
       </div>
       <div className={s.kpi}>
         <span className={s.kpiLbl}>Food cost</span>
         <span className={s.kpiBig}>{v.food ? pct(v.food.now, 1) : '—'}</span>
-        {v.food && <span className={v.food.now <= v.food.then ? s.kpiGood : v.food.status === 'good' ? s.kpiSub : s.kpiWarn}>
-          <Icon name={v.food.now <= v.food.then ? 'TrendingDown' : 'TrendingUp'} size={15} />{v.food.now <= v.food.then ? 'Lower' : 'Higher'} than {v.food.vs.toLowerCase()}
-        </span>}
+        {v.food && (pct(v.food.now, 1) === pct(v.food.then, 1)
+          ? <span className={s.kpiSub}>Same as {v.food.vs.toLowerCase()}</span>
+          : <span className={v.food.now < v.food.then ? s.kpiGood : v.food.status === 'good' ? s.kpiSub : s.kpiWarn}>
+            <Icon name={v.food.now < v.food.then ? 'TrendingDown' : 'TrendingUp'} size={15} />{v.food.now < v.food.then ? 'Lower' : 'Higher'} than {v.food.vs.toLowerCase()}
+          </span>)}
       </div>
       <div className={s.kpi}>
         <span className={s.kpiLbl}>Changes ready for review</span>
         <span className={s.kpiBig}>{open}</span>
         {v.openSum > 0 ? <span className={s.kpiGood}>{money(v.openSum, { sign: true })} a week <Claim k="mod" /></span>
-          : <span className={s.kpiSub}>{v.progress.of ? 'All approved. The steps are on Today.' : 'Nothing to change right now'}</span>}
+          : <span className={s.kpiSub}>{v.progress.of ? 'All approved. The steps are on Today.' : noHistory ? 'Needs a few weeks of dish sales first' : 'No price is worth changing now'}</span>}
       </div>
     </div>
   );
@@ -650,7 +665,7 @@ function NextStep({ v, onWhy }) {
   const item = pick?.item ? CV_MENU.find((m) => m.key === pick.item) : null;
   const waiting = v.waiting.find((m) => m.needsCost);
   const waitDish = waiting ? CV_MENU.find((m) => m.key === waiting.item) : null;
-  const approved = pick && eng.tasks?.some((t) => t.roomId === CV_D.id && t.approvalId === pick.taskId && t.status !== 'cancelled');
+  const approved = pick && (pick.done || eng.tasks?.some((t) => t.roomId === CV_D.id && t.approvalId === pick.taskId && t.status !== 'cancelled'));
   const hold = useHold(feedHold(['Toast']));
 
   /* Nothing ready: the step is the plate cost that unlocks one. */
@@ -681,8 +696,8 @@ function NextStep({ v, onWhy }) {
         About <b className={s.green}>{money(pick.value, { sign: true })}/week</b> <Claim k={pick.claim} />
         <span aria-hidden="true"> · </span>
         {plates > 0 ? <>About <b>{plates} fewer {plates === 1 ? 'plate' : 'plates'}</b> sold a week</> : 'Plates sold should hold'}
-        <span aria-hidden="true"> · </span>
-        Bad week {money(pick.lo, { sign: true })}
+        {/* A bad week that still earns sits behind "Why this price?"; one that could lose money stays in front. */}
+        {pick.lo < 0 && <><span aria-hidden="true"> · </span>A bad week could lose <b>{money(-pick.lo)}</b></>}
       </p>
       <div className={s.ctaRow}>
         {approved ? <span className={s.doneMark}><Icon name="CircleCheck" size={18} />Approved. The steps are on Today.</span>
@@ -716,11 +731,13 @@ const VIEW_KEY = 'cv.menu.dishView';
 
 function CvMenu() {
   const eng = useEngine();
-  const windows = eng.mode === 'server' ? eng.windows || [] : null;
+  /* Real windows only for a real group, as Lever Check reads them: the sample signed in is still the sample, so its
+     food cost compares with its matched weeks instead of showing a dash (needs "own" weeks). */
+  const windows = eng.mode === 'server' && eng.org && !eng.org.sample ? eng.windows || [] : null;
   const fence = eng.actions?.[CV_D.id]?.fences?.f?.maxPrice ?? 8;
   const [labSet, setLabSet] = useSaved('menu.lab', { keepOrders: 0.9 });
   const keepOrders = labSet?.keepOrders ?? 0.9;
-  const v = React.useMemo(() => menuView(CV_D, { tasks: eng.tasks || [], windows, fence, keepOrders }), [eng.tasks, windows, eng.version, fence, keepOrders]); // eslint-disable-line react-hooks/exhaustive-deps
+  const v = React.useMemo(() => menuView(CV_D, { tasks: eng.tasks || [], windows, matchedWeeks: CV_DS.matchedWeeks || [], fence, keepOrders }), [eng.tasks, windows, eng.version, fence, keepOrders]); // eslint-disable-line react-hooks/exhaustive-deps
   const moves = React.useMemo(() => supplierMoves(CV_D), [eng.version]); // eslint-disable-line react-hooks/exhaustive-deps
   const first = v.pick || v.moves[0] || null;
   const fallback = v.best || CV_MENU[0];
@@ -1041,7 +1058,7 @@ function DishList({ rows, v, onTry }) {
           );
         })}
       </ul>
-      <p className={s.listNote}><Icon name="Sigma" size={14} />Green money in Coversight’s call is Modeled: potential until a 6-week test proves it. Earnings and plates are your own data.</p>
+      <p className={s.listNote}><Icon name="Sigma" size={14} />Green money in Coversight’s call is a forecast from your own sales (Modeled): potential until a 6-week test proves it. Earnings and plates are your own data.</p>
     </section>
   );
 }

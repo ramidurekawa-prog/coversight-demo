@@ -5,9 +5,10 @@ import { findingBlocked } from '../lib/data/findings.js';
 import { deriveRoom, money, priceMove } from '../lib/data/model.js';
 import { CORNERS, ROUND_SIZE, WAIT_WEEKS, menuView, plateCostRows } from '../lib/data/page/menu.js';
 import { balance, explain, learn, predict, trackRecord } from '../lib/data/page/menu-lab.js';
-import { blockedReason } from '../lib/data/page/week.js';
+import { blockedReason, costVsNormal } from '../lib/data/page/week.js';
 import { checkRows } from '../lib/data/page/inputs.js';
 import { SEED } from '../lib/data/seed.js';
+import { lineCheck } from '../lib/ai/playbook.js';
 
 const rooms = Object.keys(SEED.rooms);
 
@@ -220,5 +221,48 @@ describe('specials and deals', () => {
     expect(sch.safeParse([{ id: 'deal-1', kind: 'bundle', status: 'live', dish: 'tacos', buy: 3, at: '2026-11-19T18:00:00Z' }]).success).toBe(true);
     expect(sch.safeParse([{ id: 'deal-1', kind: 'coupon', status: 'live', at: 'x' }]).success).toBe(false);
     expect(sch.safeParse([{ id: 'deal-1', kind: 'bundle', status: 'live', buy: 99, at: 'x' }]).success).toBe(false);
+  });
+});
+
+/* B4.4e: a Menu finding the meeting, This Week or Lever Check already made a task for (under agent: or lever:)
+   shows as added on the Menu page, so its add button is not offered again. */
+describe('Menu reads a finding as added under any of its ids', () => {
+  const d = deriveRoom(SEED, rooms[0]);
+  const finding = { id: 'menu-spot', lever: 'Menu', kind: 'placement', title: 'Move the salmon to the top of the mains', why: 'Test', value: 40, lo: 10, hi: 60, claim: 'mod' };
+  const room = { ...d, candidates: [...d.candidates, finding] };
+  const doneWith = (approvalId, status = 'open') => menuView(room, { tasks: [{ roomId: d.id, approvalId, status }] }).all.find((m) => m.id === 'menu-spot')?.done;
+  it.each(['menu:menu-spot', 'agent:menu-spot', 'lever:menu-spot'])('%s counts as added', (id) => {
+    expect(doneWith(id)).toBe(true);
+  });
+  it('a cancelled task, another room or another finding does not', () => {
+    expect(doneWith('agent:menu-spot', 'cancelled')).toBe(false);
+    expect(doneWith('agent:other')).toBe(false);
+    expect(menuView(room, { tasks: [{ roomId: 'elsewhere', approvalId: 'agent:menu-spot', status: 'open' }] }).all.find((m) => m.id === 'menu-spot').done).toBe(false);
+  });
+});
+
+/* Sim-user finding #77: Sous's "$150 a week" beside the page's "$418 a week" read as a contradiction. The figure is
+   one dish's, so it names the dish. */
+describe('the Menu specialist names the dish its figure is for', () => {
+  it.each(rooms)('%s', (id) => {
+    const d = deriveRoom(SEED, id);
+    const c = lineCheck('menu', d)?.checks.find((x) => x.id === 'menu:price-room');
+    if (!c || c.status !== 'found') return;
+    expect(c.unit).toMatch(/^potential a week, from (the [a-z]|one dish)/);
+    expect(c.unit).not.toMatch(/first one/);
+  });
+});
+
+/* Menu's food cost compares with the same normal week as This week and Lever Check (matched weeks on the sample),
+   signed in or not: the sample signed in once showed a dash because it was read as a real group with no own weeks. */
+describe('Menu food cost uses the shared normal week', () => {
+  it.each(rooms)('%s', (id) => {
+    const d = deriveRoom(SEED, id);
+    const matchedWeeks = SEED.matchedWeeks || [];
+    const v = menuView(d, { matchedWeeks });
+    const c = costVsNormal(d, 'food', { matchedWeeks });
+    expect(v.food).toBeTruthy();
+    expect(v.food.then).toBeCloseTo(c.then, 10);
+    expect(v.food.vs).toBe(c.vs);
   });
 });
