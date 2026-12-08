@@ -30,13 +30,13 @@ describe('Sous with the AI engine off', () => {
   it('still briefs and answers, from the room’s own figures', async () => {
     const s = await loadSous(db, owner(), 'oakland', { now: NOW });
     expect(s).toMatchObject({ roomId: 'oakland', role: 'owner', engine: 'builtin', ai: false });
-    expect(s.brief.headline).toMatch(/^Oakland kept \$18,940/);
+    expect(s.brief.headline).toMatch(/^Oakland kept \$56,820/);
     expect(s.brief.lines.length).toBeLessThanOrEqual(3);
     expect(s.brief.action?.go).toBe('today');
     expect(s.suggest.length).toBeGreaterThan(1);
     const a = await askSous(db, owner(), { roomId: 'oakland', question: 'What have we actually saved?' }, { now: NOW });
     expect(a).toMatchObject({ engine: 'builtin', grounded: true, claim: 'book' });
-    expect(a.text).toMatch(/\$97 a week/);
+    expect(a.text).toMatch(/\$291 a week/);
     expect(a.cites).toEqual([{ label: 'Proof', go: 'proof' }]);
     // No call was made and nothing was spent.
     expect(await logged('sous.brief')).toHaveLength(0);
@@ -47,7 +47,7 @@ describe('Sous with the AI engine off', () => {
     await expect(loadSous(db, gm(), 'oakland', { now: NOW })).rejects.toThrow(/not one of yours/);
     await expect(askSous(db, gm(), { roomId: 'oakland', question: 'How did last week go?' }, { now: NOW })).rejects.toThrow(/not one of yours/);
     const f = await askSous(db, floor(), { roomId: 'oakland', question: 'How much did we make last week in sales?' }, { now: NOW });
-    expect(f.text).not.toMatch(/\$41,620|\$18,940/);
+    expect(f.text).not.toMatch(/\$124,860|\$56,820/);
     await expect(askSous(db, owner(), { roomId: 'oakland', question: '   ' })).rejects.toThrow(/Ask Sous a question/);
   });
 
@@ -65,7 +65,7 @@ describe('Sous with the AI engine on', () => {
   beforeEach(() => { process.env.ANTHROPIC_API_KEY = 'sk-test-key'; });
 
   it('asks Opus 5.5 with the records, and shows the answer with the screens it drew on', async () => {
-    const c = fakeClaude({ answer: 'You have 1 verified change saving $97 a week (verified). Next, finish the two tests that are running.', answered: true, used: ['saved', 'tests', 'nope'], follow_up: 'What is being tested?' });
+    const c = fakeClaude({ answer: 'You have 1 verified change saving $291 a week (verified). Next, finish the two tests that are running.', answered: true, used: ['saved', 'tests', 'nope'], follow_up: 'What is being tested?' });
     const a = await askSous(db, owner(), { roomId: 'oakland', question: 'What have we actually saved?', history: [{ q: 'hi', a: 'Hello.' }] }, { fetchImpl: c.f, now: NOW });
     expect(a).toMatchObject({ engine: 'ai', grounded: true, used: ['saved', 'tests'], claim: 'book', suggest: ['What is being tested?'] });
     expect(a.cites).toEqual([{ label: 'Proof', go: 'proof' }]);
@@ -90,27 +90,27 @@ describe('Sous with the AI engine on', () => {
     const a = await askSous(db, owner(), { roomId: 'oakland', question: 'What have we actually saved?' }, { fetchImpl: c.f, now: NOW });
     expect(a.engine).toBe('builtin');
     expect(a.text).not.toContain('5,044');
-    expect(a.text).toMatch(/\$97 a week/);
+    expect(a.text).toMatch(/\$291 a week/);
   });
 
   // B8.2 (F18): the answer names the records it used, and each figure must be in one of them.
   it('throws away an answer whose figure is in the records but not in a record it cited', async () => {
-    // $18,940 is what Oakland kept last week (on the sheet, so the number match alone passes it); the reply says it was saved.
-    const c = fakeClaude({ answer: 'You have saved $18,940 so far (verified).', answered: true, used: ['saved'], follow_up: '' });
+    // $56,820 is what Oakland kept last week (on the sheet, so the number match alone passes it); the reply says it was saved.
+    const c = fakeClaude({ answer: 'You have saved $56,820 so far (verified).', answered: true, used: ['saved'], follow_up: '' });
     const a = await askSous(db, owner(), { roomId: 'oakland', question: 'What have we actually saved?' }, { fetchImpl: c.f, now: NOW });
     expect(c.calls).toHaveLength(1);
     expect(a.engine).toBe('builtin');
-    expect(a.text).not.toContain('18,940');
-    expect(a.text).toMatch(/\$97 a week/);
+    expect(a.text).not.toContain('56,820');
+    expect(a.text).toMatch(/\$291 a week/);
     expect((await logged('sous.ask')).at(-1)!.detail).toMatchObject({ engine: 'builtin', discarded: 'sources' });
   });
 
   it('throws away an answer with a figure and no record cited, or only an id that is not a record', async () => {
     for (const used of [[], ['nope']]) {
-      const c = fakeClaude({ answer: 'Oakland kept $18,940 last week.', answered: true, used, follow_up: '' });
+      const c = fakeClaude({ answer: 'Oakland kept $56,820 last week.', answered: true, used, follow_up: '' });
       const a = await askSous(db, owner(), { roomId: 'oakland', question: 'What have we actually saved?' }, { fetchImpl: c.f, now: NOW });
       expect(a.engine, JSON.stringify(used)).toBe('builtin');
-      expect(a.text).toMatch(/\$97 a week/);
+      expect(a.text).toMatch(/\$291 a week/);
     }
   });
 
@@ -122,21 +122,21 @@ describe('Sous with the AI engine on', () => {
   });
 
   it('a short answer that cites every record is not shown: at most one record per sentence (B8.2e)', async () => {
-    // From the review: one sentence, every record cited, so the verified $97 a week passes said of delivery.
+    // From the review: one sentence, every record cited, so the verified $291 a week passes said of delivery.
     const all = (body: Record<string, any>) => [...String(body.messages[0].content[0].text).matchAll(/^\[([^\]\s]+)\]/gm)].map((m) => m[1]!);
-    const c = fakeClaude((body: Record<string, any>) => ({ answer: 'Delivery saved you $97 a week.', answered: true, used: all(body), follow_up: '' }));
+    const c = fakeClaude((body: Record<string, any>) => ({ answer: 'Delivery saved you $291 a week.', answered: true, used: all(body), follow_up: '' }));
     const a = await askSous(db, owner(), { roomId: 'oakland', question: 'What did delivery save us?' }, { fetchImpl: c.f, now: NOW });
     expect(all(c.calls[0]!.body).length).toBeGreaterThan(3);
     expect(a.engine).toBe('builtin');
     expect(a.text).not.toMatch(/Delivery saved you/);
     expect((await logged('sous.ask')).at(-1)!.detail).toMatchObject({ discarded: 'sources' });
     // Two records in one sentence is over the bound too; the same two in two sentences is the answer the first test here keeps.
-    const two = fakeClaude({ answer: 'You have 1 verified change saving $97 a week (verified) and two tests running.', answered: true, used: ['saved', 'tests'], follow_up: '' });
+    const two = fakeClaude({ answer: 'You have 1 verified change saving $291 a week (verified) and two tests running.', answered: true, used: ['saved', 'tests'], follow_up: '' });
     expect((await askSous(db, owner(), { roomId: 'oakland', question: 'What have we actually saved?' }, { fetchImpl: two.f, now: NOW })).engine).toBe('builtin');
   });
 
   it('keeps an answer whose figures are all in the records it cited, and tells the model to cite them', async () => {
-    const c = fakeClaude({ answer: 'You have 1 verified change saving $97 a week (verified).', answered: true, used: ['saved'], follow_up: '' });
+    const c = fakeClaude({ answer: 'You have 1 verified change saving $291 a week (verified).', answered: true, used: ['saved'], follow_up: '' });
     const a = await askSous(db, owner(), { roomId: 'oakland', question: 'What have we actually saved?' }, { fetchImpl: c.f, now: NOW });
     expect(a).toMatchObject({ engine: 'ai', grounded: true, used: ['saved'], claim: 'book' });
     expect((await logged('sous.ask')).at(-1)!.detail).not.toHaveProperty('discarded');
@@ -147,15 +147,15 @@ describe('Sous with the AI engine on', () => {
 
   it('a brief line may use another record’s figure only when it cites that record', async () => {
     const built = await (async () => { delete process.env.ANTHROPIC_API_KEY; const s = await loadSous(db, owner(), 'oakland', { now: NOW }); process.env.ANTHROPIC_API_KEY = 'sk-test-key'; return s.brief; })();
-    // $97 a week is the verified saving (record `saved`); neither built-in line says it.
-    for (const l of built.lines.slice(0, 2)) expect(l.text).not.toContain('97');
+    // $291 a week is the verified saving (record `saved`); neither built-in line says it.
+    for (const l of built.lines.slice(0, 2)) expect(l.text).not.toContain('291');
     const c = fakeClaude((body: Record<string, any>) => {
       const ids = [...String(body.messages[0].content.at(-1).text).matchAll(/^Line (\S+) \(/gm)].map((m) => m[1]!);
-      return { headline: 'You have $97 a week verified.', headline_used: [], lines: ids.map((id, i) => ({ id, text: 'That sits beside the $97 a week already verified.', used: i === 0 ? ['saved'] : [] })) };
+      return { headline: 'You have $291 a week verified.', headline_used: [], lines: ids.map((id, i) => ({ id, text: 'That sits beside the $291 a week already verified.', used: i === 0 ? ['saved'] : [] })) };
     });
     const s = await loadSous(db, owner(), 'oakland', { fetchImpl: c.f, now: NOW });
     expect(c.calls).toHaveLength(1);
-    expect(s.brief.lines[0]!.text).toBe('That sits beside the $97 a week already verified.');
+    expect(s.brief.lines[0]!.text).toBe('That sits beside the $291 a week already verified.');
     expect(s.brief.lines[1]!.text).toBe(built.lines[1]!.text);
     expect(s.brief.headline).toBe(built.headline);
     const schema = c.calls[0]!.body.output_config.format.schema;
@@ -178,13 +178,13 @@ describe('Sous with the AI engine on', () => {
     const down = (async () => { throw new TypeError('fetch failed'); }) as unknown as typeof fetch;
     expect((await loadSous(db, owner(), 'oakland', { fetchImpl: down, now: NOW })).engine).toBe('builtin');
     expect((await askSous(db, owner(), { roomId: 'oakland', question: 'How did last week go?' }, { fetchImpl: fakeClaude('not json').f, now: NOW })).engine).toBe('builtin');
-  });
+  }, 30000); // six full asks of a room at the sample's volume
 
   it('a re-worded headline or line that adds a claim word the built-in one does not have is not shown (B8.2)', async () => {
     const built = await (async () => { delete process.env.ANTHROPIC_API_KEY; const s = await loadSous(db, owner(), 'oakland', { now: NOW }); process.env.ANTHROPIC_API_KEY = 'sk-test-key'; return s.brief; })();
-    expect(built.headline).toMatch(/^Oakland kept \$18,940 after food and labor/);
+    expect(built.headline).toMatch(/^Oakland kept \$56,820 after food and labor/);
     expect(built.headline).not.toMatch(/verified|saving/i);
-    expect(built.lines[0]!.text).toMatch(/\$271/);
+    expect(built.lines[0]!.text).toMatch(/\$814/);
     expect(built.lines[0]!.text).not.toMatch(/saved/i);
     // The opportunity line says how sure it is; a re-wording may say that again.
     const sure = (built.lines[2]!.text.match(/\b(estimated|modeled)\b/) ?? [])[1]!;
@@ -194,10 +194,10 @@ describe('Sous with the AI engine on', () => {
       const ids = [...String(body.messages[0].content.at(-1).text).matchAll(/^Line (\S+) \(/gm)].map((m) => m[1]!);
       return {
         // The built-in headline's own figure, claimed as something else: every figure check passes.
-        headline: 'Oakland has $18,940 a week in verified savings.', headline_used: [],
+        headline: 'Oakland has $56,820 a week in verified savings.', headline_used: [],
         lines: [
-          { id: ids[0], text: 'You saved $271 less than the week before.', used: [] },
-          { id: ids[1], text: 'That sits beside the $97 a week already verified.', used: ['saved'] },
+          { id: ids[0], text: 'You saved $814 less than the week before.', used: [] },
+          { id: ids[1], text: 'That sits beside the $291 a week already verified.', used: ['saved'] },
           { id: ids[2], text: `The next move is worth about ${worth} a week, ${sure}.`, used: [] },
         ],
       };
@@ -206,7 +206,7 @@ describe('Sous with the AI engine on', () => {
     expect(s.brief.headline).toBe(built.headline);
     expect(s.brief.lines[0]!.text).toBe(built.lines[0]!.text);
     // The other direction: a claim word that comes with its own cited record's figure, and the line's own claim word, are kept.
-    expect(s.brief.lines[1]!.text).toBe('That sits beside the $97 a week already verified.');
+    expect(s.brief.lines[1]!.text).toBe('That sits beside the $291 a week already verified.');
     expect(s.brief.lines[2]!.text).toBe(`The next move is worth about ${worth} a week, ${sure}.`);
     expect(s.engine).toBe('ai');
     expect(String(c.calls[0]!.body.messages[0].content.at(-1).text)).toMatch(/does not already say/);
@@ -231,12 +231,12 @@ describe('Sous with the AI engine on', () => {
     const c = fakeClaude((body: Record<string, any>) => {
       const ask = String(body.messages[0].content.at(-1).text);
       const ids = [...ask.matchAll(/^Line (\S+) \(/gm)].map((m) => m[1]!);
-      return { headline: 'Oakland kept $18,940 last week, a little under the week before.', lines: ids.map((id, i) => ({ id, text: i === 0 ? 'You kept $271 less than the week before, mostly on softer sales.' : i === 1 ? 'Voids could be costing you $12,345 a year.' : `Rewritten ${id}.` })) };
+      return { headline: 'Oakland kept $56,820 last week, a little under the week before.', lines: ids.map((id, i) => ({ id, text: i === 0 ? 'You kept $814 less than the week before, mostly on softer sales.' : i === 1 ? 'Voids could be costing you $12,345 a year.' : `Rewritten ${id}.` })) };
     });
     const s = await loadSous(db, owner(), 'oakland', { fetchImpl: c.f, now: NOW });
     expect(s.engine).toBe('ai');
-    expect(s.brief.headline).toBe('Oakland kept $18,940 last week, a little under the week before.');
-    expect(s.brief.lines[0]!.text).toBe('You kept $271 less than the week before, mostly on softer sales.');
+    expect(s.brief.headline).toBe('Oakland kept $56,820 last week, a little under the week before.');
+    expect(s.brief.lines[0]!.text).toBe('You kept $814 less than the week before, mostly on softer sales.');
     // The line with an invented figure keeps its built-in wording; labels and links never come from the model.
     expect(s.brief.lines[1]!.text).not.toContain('12,345');
     expect(s.brief.lines.map((l) => l.label)).toEqual(['What changed', 'Sous noticed', 'Biggest opportunity']);

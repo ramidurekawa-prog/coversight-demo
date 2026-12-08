@@ -179,7 +179,7 @@ describe('the weekly meeting is shaped for the person reading it', () => {
     const before = await loadMeeting(db, viewer('gm'), 'walnut', NOW);
     expect(before.actions).toHaveLength(4);
     // The overtime move (one person's week) and the comps decision (which names who is past their limit) are both on it.
-    agenda = buildAgenda(d, { sample: true, now: NOW, actions: before.actions.filter((a) => a.id !== ids.finding), hours: 5, dismissed: { 'wc-vendor': far, 'wc-benedict': far } });
+    agenda = buildAgenda(d, { sample: true, now: NOW, actions: before.actions.filter((a) => a.id !== ids.finding), hours: 5, dismissed: { 'wc-vendor': far, 'wc-benedict': far, 'wc-pours': far, 'wc-club': far } });
     const item = (id: string) => agenda.items.find((x: Any) => x.id === id);
     expect(item('dec:wc-ot').title).toMatch(/Iris/);
     expect(item('dec:wc-comps').body).toMatch(/Dani K\./);

@@ -54,7 +54,7 @@ describe('Staff page on the sample', () => {
   test('ranks within a job, on the same kind of shifts, and says so', () => {
     const P = staffPage(SEED, 'berkeley');
     const bar = P.sellers.filter((p) => p.job === 'Bartender');
-    expect(bar.length > 0 && bar.every((p) => p.peers.scope === 'group')).toBe(true); // two bartenders: compared with every room's
+    expect(bar.length > 0 && bar.every((p) => p.peers.scope === 'room')).toBe(true); // six bartenders at the sample's volume: enough to compare within the room
     expect(P.sellers.filter((p) => p.job === 'Server').every((p) => p.peers.scope === 'room')).toBe(true);
     // A team habit, not a person: Berkeley's servers are light on desserts against the other rooms.
     expect(P.team.habits.map((h) => h.k)).toContain('desserts');
