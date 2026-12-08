@@ -12,6 +12,7 @@ import { engine, useEngine } from './engine';
 import { AccountMenu } from './account-menu';
 import { useClock } from './clock';
 import { onOwnData, provenance } from '../lib/data/own';
+import { agedFeeds, feedHealth } from '../lib/data/model';
 import { CV_PAGE_DEPS } from './screens/extra';
 import { PageAgent, SousButton, SousPanel } from './sous';
 import { formatProfile, hiddenPagesFor, pagesFor } from '../lib/ai/formats';
@@ -296,6 +297,8 @@ function TopClock() {
 }
 
 function TopBar({ page, loc, onLoc, role, onRole, go, onMenu, onAsk, tools }) {
+  // The one freshness count Connections shows too: the room's feeds, with an old Toast export aged to stale.
+  const stale = feedHealth(agedFeeds(CV_D.feeds)).stale;
   const [pop, setPop] = React.useState(null);
   const ref = React.useRef(null);
   React.useEffect(() => {
@@ -332,13 +335,13 @@ function TopBar({ page, loc, onLoc, role, onRole, go, onMenu, onAsk, tools }) {
           Needs {deps.length} platform gap{deps.length === 1 ? '' : 's'}
         </Link>
       )}
-      {CV_D.staleCount > 0 && (
-        <button className="cv-health cv-warnchip" onClick={() => go('sources')} aria-label={`${CV_D.staleCount} source${CV_D.staleCount === 1 ? ' needs' : 's need'} updating`} title="Some figures use data that is out of date. Open Sources to update it.">
-          <i /><span className="cv-wl">{CV_D.staleCount} source{CV_D.staleCount === 1 ? ' needs' : 's need'} updating</span><span className="cv-ws" aria-hidden="true">{CV_D.staleCount}</span>
+      {stale > 0 && (
+        <button className="cv-health cv-warnchip" onClick={() => go('sources')} aria-label={`${stale} source${stale === 1 ? ' needs' : 's need'} updating`} title="Some figures use data that is out of date. Open Sources to update it.">
+          <i /><span className="cv-wl">{stale} source{stale === 1 ? ' needs' : 's need'} updating</span><span className="cv-ws" aria-hidden="true">{stale}</span>
         </button>
       )}
       {/* Not for a restaurant still filling in its first week: one typed day is not "data up to date". */}
-      {CV_D.staleCount === 0 && !CV_D.room?.blank && !(CV_D.room?.ownBase && !CV_D.week?.netKnown) && (
+      {stale === 0 && !CV_D.room?.blank && !(CV_D.room?.ownBase && !CV_D.week?.netKnown) && (
         <span className="cv-fresh cv-hide-sm" title="Every connected source has reported on time.">
           <i aria-hidden="true" />Data up to date
         </span>
