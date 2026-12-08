@@ -63,7 +63,7 @@ describe('Connections, drawn', () => {
     const app = await loadApp({ role: 'owner', sample: false, routes: { '/api/state': realGroup({ days: entry(DAYS) }) } });
     const w = words(app.render('sources'));
     expect(w).toMatch(/Your days are typed in by hand: 14 so far/);
-    expect(w).not.toMatch(/You can trust these numbers|on sample data/);
+    expect(w).not.toMatch(/You can trust these numbers|on sample data|Weekly value at risk|\$0/);
   });
 
   it('a stale feed: on hold until it updates, with what waits on it', async () => {
@@ -73,5 +73,18 @@ describe('Connections, drawn', () => {
     const w = words(app.render('sources'));
     expect(w).toMatch(/3 feeds are out of date/);
     expect(w).toMatch(/On hold until it updates: Supplier price and food-used moves/);
+  });
+});
+
+describe('a real room with Toast exports', () => {
+  it('lists its feeds, and shows no money at risk it never measured', async () => {
+    const { toastSummary } = await import('./helpers/own-rooms.js');
+    const s = toastSummary();
+    const { unknown, ...summary } = s;
+    const app = await loadApp({ role: 'owner', sample: false, routes: { '/api/state': realGroup({ toast: entry([summary]) }) } });
+    const w = words(app.render('sources'));
+    expect(w).toMatch(/Toast/);
+    expect(w).toMatch(/Need updating/);
+    expect(w).not.toMatch(/Weekly value at risk|Fixes that clear it|on sample data/);
   });
 });

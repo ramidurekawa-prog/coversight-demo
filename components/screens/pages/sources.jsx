@@ -48,11 +48,13 @@ function CvSources() {
       {refreshFailed && <Failed what="the latest feed status" kept={`What’s below is from ${eng.refresh.syncedAt ? 'the last good check' : 'before the refresh'}, so a feed may have stopped since. Decisions that need current data wait until this loads.`} onRetry={() => engine.hydrate()} />}
       <AsOf at={eng.refresh?.syncedAt ?? undefined} label="Feeds checked" />
       {!CV_D.room?.ownBase && <ToastConnectionLine />}
-      <div className="cv-grid g3">
+      {/* With nothing connected there is no money at risk to count: no tiles, never a $0. */}
+      {view.state !== 'typed' && <div className="cv-grid g3">
         <div className="cv-card" style={{ gap: 6 }}><span className="cv-xs cv-faint">Need updating</span><span className="cv-fig md">{health.stale} of {health.total}</span><span className="cv-xs cv-faint">{[`${health.healthy} healthy`, health.partial && `${health.partial} partial`, health.off && `${health.off} not connected`].filter(Boolean).join(" · ")}</span></div>
-        <div className="cv-card" style={{ gap: 6 }}><span className="cv-xs cv-faint">Weekly value at risk</span><span className="cv-fig md cv-exp">{cvMoney(total)}</span><span className="cv-xs cv-faint">counted once across feeds</span></div>
-        <div className="cv-card" style={{ gap: 6 }}><span className="cv-xs cv-faint">Fixes that clear it</span><span className="cv-fig md">{fixes.length}</span><span className="cv-xs cv-faint">{fixes.length ? `about ${fixes.length * 3} minutes` : "nothing at risk"}</span></div>
-      </div>
+        {/* A room on its own data has no findings priced on a feed yet: its risk is not measured, so it is not shown as $0. */}
+        {!CV_D.room?.ownBase && <div className="cv-card" style={{ gap: 6 }}><span className="cv-xs cv-faint">Weekly value at risk</span><span className="cv-fig md cv-exp">{cvMoney(total)}</span><span className="cv-xs cv-faint">counted once across feeds</span></div>}
+        {!CV_D.room?.ownBase && <div className="cv-card" style={{ gap: 6 }}><span className="cv-xs cv-faint">Fixes that clear it</span><span className="cv-fig md">{fixes.length}</span><span className="cv-xs cv-faint">{fixes.length ? `about ${fixes.length * 3} minutes` : "nothing at risk"}</span></div>}
+      </div>}
       <section className="cv-card flush" data-agent-here="sources" data-agent-label="Show me which" aria-label="Your feeds">
         {CV_FEEDS.map((f, i) => {
           const [t, ic, lb] = tone[f.state];
