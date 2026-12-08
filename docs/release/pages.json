@@ -521,7 +521,20 @@
         "tests/staffing-feedback.test.ts",
         "tests/today-covercast.test.js"
       ],
-      "acceptance": null
+      "acceptance": {
+        "score": null,
+        "checks": [
+          {
+            "check": 2,
+            "name": "Finds what to fix",
+            "status": "pass on Toast export files and typed-in data, detector by detector",
+            "by": "finish-findings",
+            "date": "2026-12-08",
+            "evidence": "lib/data/findings-own.js: one detector per lever feeds d.candidates on a real room (emptyRoom). tests/findings-own.test.js: OWN_SETS x lever table; a Toast-export room goes from 0 findings to 5 (trim, overtime, kitchen, fill, shift), typed-in rooms get vendor, usage, voids, comps, delivery markup and the menu workhorse when their rows show them; the sample's findings byte for byte unchanged.",
+            "open": "A new room has managerHours 0 (lib/data/empty.js), so the plan chooses nothing until hours are set on This week (finish-week). The other nine checks are not graded here."
+          }
+        ]
+      }
     },
     {
       "id": "service",
@@ -953,7 +966,20 @@
         "tests/postgres-race.test.ts",
         "tests/tasks.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "score": null,
+        "checks": [
+          {
+            "check": 2,
+            "name": "Finds what to fix",
+            "status": "pass on Toast export files and typed-in data, detector by detector",
+            "by": "finish-findings",
+            "date": "2026-12-08",
+            "evidence": "lib/data/findings-own.js: one detector per lever feeds d.candidates on a real room (emptyRoom). tests/findings-own.test.js: OWN_SETS x lever table; a Toast-export room goes from 0 findings to 5 (trim, overtime, kitchen, fill, shift), typed-in rooms get vendor, usage, voids, comps, delivery markup and the menu workhorse when their rows show them; the sample's findings byte for byte unchanged.",
+            "open": "A new room has managerHours 0 (lib/data/empty.js), so the plan chooses nothing until hours are set on This week (finish-week). The other nine checks are not graded here."
+          }
+        ]
+      }
     },
     {
       "id": "trends",
@@ -1495,7 +1521,20 @@
         "tests/staffing-feedback.test.ts",
         "tests/task-history.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "score": null,
+        "checks": [
+          {
+            "check": 2,
+            "name": "Finds what to fix",
+            "status": "pass on Toast export files and typed-in data, detector by detector",
+            "by": "finish-findings",
+            "date": "2026-12-08",
+            "evidence": "lib/data/findings-own.js: one detector per lever feeds d.candidates on a real room (emptyRoom). tests/findings-own.test.js: OWN_SETS x lever table; a Toast-export room goes from 0 findings to 5 (trim, overtime, kitchen, fill, shift), typed-in rooms get vendor, usage, voids, comps, delivery markup and the menu workhorse when their rows show them; the sample's findings byte for byte unchanged.",
+            "open": "A new room has managerHours 0 (lib/data/empty.js), so the plan chooses nothing until hours are set on This week (finish-week). The other nine checks are not graded here."
+          }
+        ]
+      }
     },
     {
       "id": "plan",
@@ -1637,7 +1676,20 @@
         "tests/route-writes.test.ts",
         "tests/staffing-feedback.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "score": null,
+        "checks": [
+          {
+            "check": 2,
+            "name": "Finds what to fix",
+            "status": "pass on Toast export files and typed-in data, detector by detector",
+            "by": "finish-findings",
+            "date": "2026-12-08",
+            "evidence": "lib/data/findings-own.js: one detector per lever feeds d.candidates on a real room (emptyRoom). tests/findings-own.test.js: OWN_SETS x lever table; a Toast-export room goes from 0 findings to 5 (trim, overtime, kitchen, fill, shift), typed-in rooms get vendor, usage, voids, comps, delivery markup and the menu workhorse when their rows show them; the sample's findings byte for byte unchanged.",
+            "open": "A new room has managerHours 0 (lib/data/empty.js), so the plan chooses nothing until hours are set on This week (finish-week). The other nine checks are not graded here."
+          }
+        ]
+      }
     },
     {
       "id": "finding",
@@ -1748,7 +1800,20 @@
       "tests": [
         "tests/id-routes.test.js"
       ],
-      "acceptance": null
+      "acceptance": {
+        "score": null,
+        "checks": [
+          {
+            "check": 2,
+            "name": "Finds what to fix",
+            "status": "pass on Toast export files and typed-in data, detector by detector",
+            "by": "finish-findings",
+            "date": "2026-12-08",
+            "evidence": "lib/data/findings-own.js: one detector per lever feeds d.candidates on a real room (emptyRoom). tests/findings-own.test.js: OWN_SETS x lever table; a Toast-export room goes from 0 findings to 5 (trim, overtime, kitchen, fill, shift), typed-in rooms get vendor, usage, voids, comps, delivery markup and the menu workhorse when their rows show them; the sample's findings byte for byte unchanged.",
+            "open": "A new room has managerHours 0 (lib/data/empty.js), so the plan chooses nothing until hours are set on This week (finish-week). The other nine checks are not graded here."
+          }
+        ]
+      }
     },
     {
       "id": "menu",
@@ -2496,7 +2561,20 @@
         "tests/staffing-feedback.test.ts",
         "tests/tasks.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "score": null,
+        "checks": [
+          {
+            "check": 2,
+            "name": "Finds what to fix",
+            "status": "pass on Toast export files and typed-in data, detector by detector",
+            "by": "finish-findings",
+            "date": "2026-12-08",
+            "evidence": "lib/data/findings-own.js: one detector per lever feeds d.candidates on a real room (emptyRoom). tests/findings-own.test.js: OWN_SETS x lever table; a Toast-export room goes from 0 findings to 5 (trim, overtime, kitchen, fill, shift), typed-in rooms get vendor, usage, voids, comps, delivery markup and the menu workhorse when their rows show them; the sample's findings byte for byte unchanged.",
+            "open": "A new room has managerHours 0 (lib/data/empty.js), so the plan chooses nothing until hours are set on This week (finish-week). The other nine checks are not graded here."
+          }
+        ]
+      }
     },
     {
       "id": "purchasing",
