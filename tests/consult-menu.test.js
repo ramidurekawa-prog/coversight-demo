@@ -108,7 +108,7 @@ describe('diagnose: the room’s own menu first', () => {
   });
   it('says the price move and what it brings in, from the price and Price Lab, modeled', () => {
     const price = dx.findings.find((f) => f.id === 'price');
-    expect(price.say).toBe('Raising the ribeye steak from $42 to $45 should bring in about $150 more a week after food cost. Guests here barely changed orders after past rises.');
+    expect(price.say).toBe('Raising the ribeye steak from $42 to $45 should bring in about $446 more a week after food cost. Guests here barely changed orders after past rises.');
     expect(price.stake).toEqual({ value: v.ready[0].value, unit: 'a week', claim: 'mod' });
     expect(price.stake.value).toBeCloseTo(oak.candidates.find((c) => c.id === 'ribeye').value);
   });
@@ -131,11 +131,11 @@ describe('diagnose: the room’s own menu first', () => {
   });
   it('a healthy busy plate is not "thin": the caesar (26% food cost, just under the average) gets an add-on, not a trim', () => {
     expect(ids(dx)).not.toContain('thin');
-    expect(dx.findings.find((f) => f.id === 'addon').say).toBe('The caesar salad sells 120 a week and costs little to make. A paid add-on could earn more from it.');
+    expect(dx.findings.find((f) => f.id === 'addon').say).toBe('The caesar salad sells 360 a week and costs little to make. A paid add-on could earn more from it.');
     expect(menu.options(oak, {}, {}).map((o) => o.id)).not.toContain('plate');
   });
   it('judges a dish against its own kind: a main to drop, never a dessert because steaks set the average', () => {
-    expect(dx.findings.find((f) => f.id === 'rethink').say).toBe('The turkey club sold 12 last week and earns $11.80 a plate, less than most of your dishes.');
+    expect(dx.findings.find((f) => f.id === 'rethink').say).toBe('The turkey club sold 36 last week and earns $11.80 a plate, less than most of your dishes.');
     expect(menu.options(oak, {}, {}).find((o) => o.id === 'drop').title).toBe('Fix or drop the turkey club');
   });
   it('with no menu, it says what it needs and how to add it', () => {
@@ -225,7 +225,7 @@ describe('options with honest tradeoffs', () => {
     for (const id of ['addon', 'place', 'drop', 'recost']) expect(opts.find((o) => o.id === id).stake, id).toBeUndefined();
     const recost = opts.find((o) => o.id === 'recost');
     expect(recost.testable).toBe(false);
-    expect(recost.tradeoff).toBe('It earns nothing by itself, but it frees the grilled salmon move, worth about $168 a week, modeled, once tested.');
+    expect(recost.tradeoff).toBe('It earns nothing by itself, but it frees the grilled salmon move, worth about $500 a week, modeled, once tested.');
   });
   it('featuring a dish says how to list it and warns about running out', () => {
     const place = opts.find((o) => o.id === 'place');
@@ -301,7 +301,7 @@ describe('a menu conversation on Oakland, start to finish, with no AI', () => {
     const t1 = c.say('How can I make more money on my menu?');
     expect(t1.area).toBe('menu');
     expect(t1.say).toMatch(/^Check the ribeye steak's plate cost first\./);
-    expect(t1.detail).toMatch(/Raising the ribeye steak from \$42 to \$45 should bring in about \$150 more a week/);
+    expect(t1.detail).toMatch(/Raising the ribeye steak from \$42 to \$45 should bring in about \$446 more a week/);
     expect(t1.ask.id).toBe('untouchable');
 
     const why = c.say('why?');
@@ -332,7 +332,7 @@ describe('a menu conversation on Oakland, start to finish, with no AI', () => {
     expect(t5.stage).toBe('plan');
     expect(t5.act).toEqual({ kind: 'approve', id: 'price:ribeye:45' });
     expect(t5.say).toMatch(/Nothing changes until you approve it/);
-    expect(c.thread.chosen).toMatchObject({ id: 'price', item: 'Ribeye Steak', to: 45, units: 64, kind: 'price' });
+    expect(c.thread.chosen).toMatchObject({ id: 'price', item: 'Ribeye Steak', to: 45, units: 192, kind: 'price' });
 
     expect(c.say('I did it').stage).toBe('follow');
     const wait = c.say('did it work?');
@@ -384,7 +384,7 @@ describe('a menu conversation on Oakland, start to finish, with no AI', () => {
     expect(fu.check.status).toBe('worked');
     expect(fu.say).toBe('It worked on paper. The caesar salad now costs $3.40 to make, less than when we chose this.');
     expect(fu.stake.claim).toBe('est');
-    expect(fu.stake.value).toBeCloseTo((3.9 - 3.4) * 120);
+    expect(fu.stake.value).toBeCloseTo((3.9 - 3.4) * 360);
   });
 
   it('an add-on waits for its own sales', () => {
