@@ -579,7 +579,8 @@
           "method": "GET",
           "via": [
             "components/screens/pages/inputs-editor.jsx",
-            "components/screens/staffing.jsx"
+            "components/screens/staffing.jsx",
+            "components/screens/states.jsx"
           ]
         },
         {
@@ -601,7 +602,8 @@
           "method": "GET",
           "via": [
             "components/screens/pages/inputs-editor.jsx",
-            "components/screens/staffing.jsx"
+            "components/screens/staffing.jsx",
+            "components/screens/states.jsx"
           ]
         },
         {
@@ -610,7 +612,9 @@
           "via": [
             "components/screens/pages/inputs-editor.jsx",
             "components/screens/pages/service.jsx",
-            "components/screens/staffing.jsx"
+            "components/screens/staffing.jsx",
+            "components/screens/states.jsx",
+            "components/screens/tasks.jsx"
           ]
         },
         {
@@ -618,7 +622,8 @@
           "method": "GET",
           "via": [
             "components/screens/pages/inputs-editor.jsx",
-            "components/screens/staffing.jsx"
+            "components/screens/staffing.jsx",
+            "components/screens/states.jsx"
           ]
         }
       ],
@@ -664,7 +669,8 @@
           "route": "/api/tasks/[id]",
           "method": "POST",
           "via": [
-            "components/screens/pages/service.jsx"
+            "components/screens/pages/service.jsx",
+            "components/screens/tasks.jsx"
           ]
         }
       ],
