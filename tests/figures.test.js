@@ -2,33 +2,33 @@ import { describe, expect, test } from 'vitest';
 
 import * as C from '../components/screens/core.jsx';
 
-/* Oakland's headline numbers, read through the screens' own module. These
+/* Oakland's headline numbers at the sample's VOLUME (3× the base room), read through the screens' own module. These
  * are the figures a VC has already seen; a data edit that moves one fails
  * here first. */
 describe('Oakland headline figures', () => {
-  test('banked: $97 this week, $1,760 to date, 1.2× September', () => {
-    expect(C.CV_D.banked.week).toBe(97);
-    expect(Math.round(C.CV_D.banked.toDate)).toBe(1760);
-    expect(Math.round(C.CV_D.banked.sept)).toBe(416);
-    expect(C.CV_D.banked.coverage.toFixed(1)).toBe('1.2');
+  test('banked: $291 this week, $5,280 to date, 3.6× September', () => {
+    expect(C.CV_D.banked.week).toBe(291);
+    expect(Math.round(C.CV_D.banked.toDate)).toBe(5280);
+    expect(Math.round(C.CV_D.banked.sept)).toBe(1247);
+    expect(C.CV_D.banked.coverage.toFixed(1)).toBe('3.6');
   });
 
-  test('earned is net − food − labour, all sums of rows: $18,940', () => {
+  test('earned is net − food − labour, all sums of rows: $56,820', () => {
     const w = C.CV_D.week;
-    expect(Math.round(w.net)).toBe(41620);
-    expect(Math.round(w.food)).toBe(12130);
-    expect(Math.round(w.labour)).toBe(10550);
-    expect(Math.round(w.earned)).toBe(18940);
+    expect(Math.round(w.net)).toBe(124860);
+    expect(Math.round(w.food)).toBe(36390);
+    expect(Math.round(w.labour)).toBe(31650);
+    expect(Math.round(w.earned)).toBe(56820);
   });
 
-  test('margin vs matched weeks: +$410, $97 of it claimed', () => {
-    expect(Math.round(C.CV_D.hist.marginMove)).toBe(410);
-    expect(C.CV_D.claimable).toBe(97);
+  test('margin vs matched weeks: +$1,230, $291 of it claimed', () => {
+    expect(Math.round(C.CV_D.hist.marginMove)).toBe(1230);
+    expect(C.CV_D.claimable).toBe(291);
   });
 
-  test('salmon $28 → $30 is about +$168/wk for about 6 fewer plates (Price Lab, the one engine every page reads)', () => {
-    expect(C.CV_SALMON_WK).toBe(168);
-    expect(C.CV_SALMON_LOST).toBe(6);
+  test('salmon $28 → $30 is about +$500/wk for about 19 fewer plates (Price Lab, the one engine every page reads)', () => {
+    expect(C.CV_SALMON_WK).toBe(500);
+    expect(C.CV_SALMON_LOST).toBe(19);
   });
 
   test('a 2-hour plan picks ribeye, vendor and delivery; the held salmon move is never chosen', () => {
@@ -37,18 +37,18 @@ describe('Oakland headline figures', () => {
     expect(used).toBeLessThanOrEqual(2);
   });
 
-  // $924: the sample's past weeks read from the schedule Labor shows (the Wednesday trim on its spare 4–6 pm, $29), and packaging costed supply by supply (Sales channels: the delivery markup's midpoint moved $2).
-  test('exposure sums non-prevented candidates (12 candidates, $924/wk)', () => {
+  // $2,437 (the sample at VOLUME 3; $924 at the base volume): the sample's past weeks read from the schedule Labor shows (the Wednesday trim on its spare 4–6 pm, $29), and packaging costed supply by supply (Sales channels: the delivery markup's midpoint moved $2).
+  test('exposure sums non-prevented candidates (12 candidates, $2,437/wk)', () => {
     expect(C.cvPlanCandidates()).toHaveLength(12);
-    expect(Math.round(C.CV_EXPOSURE)).toBe(924);
+    expect(Math.round(C.CV_EXPOSURE)).toBe(2437);
     const prevented = C.cvPlanCandidates().filter((c) => c.prevent);
     const all = C.cvPlanCandidates().reduce((s, c) => s + c.value, 0);
     expect(all - C.CV_EXPOSURE).toBeCloseTo(prevented.reduce((s, c) => s + c.value, 0));
   });
 
-  test('vendor price leg over 28 invoice lines is $1,706', () => {
+  test('vendor price leg over 28 invoice lines is $5,117', () => {
     expect(C.CV_INVOICES).toHaveLength(28);
-    expect(Math.round(C.CV_PRICE_LEG)).toBe(1706);
+    expect(Math.round(C.CV_PRICE_LEG)).toBe(5117);
   });
 
   test('money formatting', () => {

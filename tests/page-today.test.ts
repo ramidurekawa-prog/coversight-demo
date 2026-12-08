@@ -349,7 +349,7 @@ describe('up next, by the money at stake', () => {
   const cards = todayCards(deriveRoom(SEED, 'oakland'), { today });
   it('the recipe upload shows the salmon price it unlocks', () => {
     const recipes = cards.find((c) => c.id === 'recipes')!;
-    expect(unlocksOf(recipes, cards)).toMatchObject({ figure: '$168', unit: '/wk', claim: 'mod' });
+    expect(unlocksOf(recipes, cards)).toMatchObject({ figure: '$500', unit: '/wk', claim: 'mod' });
   });
   it('orders by money times urgency, then the least time', () => {
     const [, ...rest] = cards.filter((c) => !c.blocked);
@@ -433,7 +433,7 @@ describe('the briefing, coming up and results (pure)', () => {
     const { d, cards } = for_('oakland');
     const items = comingUp(d, { cards, view, now: NOW });
     expect(items.map((x: { when: string }) => x.when)).toEqual(['8 pm', '9 pm', 'Nov 3', 'Nov 30']);
-    expect(items[0]).toMatchObject({ title: 'Up to 18 covers', detail: '5 scheduled, 3 needed' });
+    expect(items[0]).toMatchObject({ title: 'Up to 54 covers', detail: '15 scheduled, 8 needed' });
     for (const x of items) expect(cards.some((c: C) => c.title === x.title)).toBe(false);
   });
 
@@ -462,7 +462,7 @@ describe('tonight’s pace', () => {
   it('is counted from the live covers, never typed, so every screen agrees', () => {
     const got = Object.fromEntries(Object.entries(SEED.rooms).map(([id, r]) => [id, servicePace((r as { service: object }).service)]));
     const byPace = Object.values(got).map((p) => p && [p.so, p.usual, p.pace]);
-    expect(byPace).toContainEqual([46, 59, -22]);
+    expect(byPace).toContainEqual([138, 177, -22]);
     for (const p of Object.values(got)) {
       if (!p) continue;
       expect(p.pace).toBe(Math.round((p.so / p.usual - 1) * 100));
