@@ -551,6 +551,12 @@ function AppShell({ children }) {
   const [approval, setApproval] = React.useState(null);
   const [toast, setToast] = React.useState(null);
   const [navOpen, setNavOpen] = React.useState(false);
+  // The phone menu opens with the page in view (and its group open), so a lever page is never below the fold.
+  React.useEffect(() => {
+    if (!navOpen) return;
+    const el = document.querySelector('aside.sidebar .navitem[aria-current="page"]') || document.querySelector('aside.sidebar .cv-navtoggle.here');
+    el?.scrollIntoView?.({ block: 'center' });
+  }, [navOpen]);
   // Sous: open or not (with a question handed over from the page's agent), and one conversation that follows the person across pages.
   const [ask, setAsk] = React.useState(null);
   const [sousTurns, setSousTurns] = React.useState([]);
