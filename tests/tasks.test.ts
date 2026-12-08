@@ -29,6 +29,14 @@ const load = (opts: Parameters<typeof toastFixture>[0]) => {
 const priceTask = { roomId: 'oakland', approvalId: 'price:ribeye:44', title: 'Change the ribeye steak from $42.00 to $44.00', system: 'Toast menu', diff: [['Ribeye Steak', '$42.00', '$44.00'], ['Menu reprint', '—', 'Table cards only']] };
 
 describe('guided write-back tasks', () => {
+  it('a menu price change is approved by the owner or a GM, never a floor manager or the accountant (Ramidu, 2026-12-08)', async () => {
+    await expect(createTask(db, { orgId, userId: 'u3', role: 'floor' as const, rooms: ['oakland'] }, priceTask)).rejects.toThrow(/GM or the owner approves a menu price change/);
+    await expect(createTask(db, { orgId, userId: 'u4', role: 'accountant' as const, rooms: null }, priceTask)).rejects.toThrow();
+    expect(await db.select().from(tasks)).toHaveLength(0);
+    const t = await createTask(db, { orgId, userId: 'u1', role: 'gm' as const, rooms: ['oakland'] }, priceTask);
+    expect(t.approvalId).toBe('price:ribeye:44');
+  });
+
   it('builds the steps on the server from the system and the diff', () => {
     expect(stepsFor('Toast menu', priceTask.diff as [string, string, string][])).toEqual([
       'Open Toast Web → Menus → Menu manager → find the item → Price',
@@ -261,7 +269,9 @@ describe('guided write-back tasks', () => {
       made.push((await createTask(db, as(role), { ...priceTask, approvalId: `price:ribeye:${43 + made.length * 0.25}` }).catch((e: Error) => ({ id: e.message }))).id);
     }
     expect(made[0]).toMatch(/^[0-9a-f-]{36}$/);
-    for (const id of made.slice(1)) expect(id).toMatch(/^[0-9a-f-]{36}$|fence allows one move/);
+    for (const id of made.slice(1, 4)) expect(id).toMatch(/^[0-9a-f-]{36}$|fence allows one move/);
+    // A floor manager acts on the room but does not approve a menu price change (Ramidu, 2026-12-08): the owner or a GM does.
+    expect(made[4]).toMatch(/GM or the owner approves a menu price change/);
     // The system's own start (a verified price change opens its test) passes no role and is not refused.
     expect((await startWindow(db, { orgId, userId: null, rooms: null }, { roomId: 'oakland', lever: 'labour' })).status).toBe('running');
     // Left as it was, an open question for the founder: an accountant can still tick off a task that is not about a person.
@@ -301,12 +311,12 @@ describe('guided write-back tasks', () => {
     expect(stepsFor(fix.system, fix.diff)[1]).toBe(markup.steps[1]);
     // The void rule stands only where someone is past their limit on voids after send: Oakland on the sample, not Berkeley.
     const rule = await createTask(db, owner(), { ...sent, roomId: 'oakland', approvalId: 'void-reason' });
-    expect(rule.title).toBe('Require a reason code on post-send voids');
+    expect(rule.title).toBe('Ask for a manager code to cancel a cooked order');
     // Lever Check's task for the same rule carries the same title and step.
     const voidFix = fixTask({ kind: 'voids', title: 'anything' }) as unknown as { title: string; system: string; diff: [string, string, string][] };
     expect([voidFix.title, stepsFor(voidFix.system, voidFix.diff)[1]]).toEqual([rule.title, rule.steps[1]]);
     expect(rule.system).toBe('Toast');
-    expect(rule.steps).toContain('Voids after an order is sent: change “Anyone can void” to “Manager PIN and a reason”');
+    expect(rule.steps).toContain('Cancelling a sent order (a void in Toast): change “Anyone can cancel” to “Manager PIN and a reason”');
     expect(JSON.stringify(rule.steps)).not.toMatch(/40%|9,999|Cancel after cooking/);
     await expect(createTask(db, owner(), { ...sent, roomId: 'berkeley', approvalId: 'void-reason' })).rejects.toThrow(/Nobody in this room is past their limit/);
     // A menu finding that is not a price goes by menu:<id>; a price, another room's finding and a made-up id are refused.
