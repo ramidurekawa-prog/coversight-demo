@@ -211,7 +211,8 @@ describe('jobs', () => {
         expect(o.lastRunAgeMs).toBe(at.getTime() - ran.getTime());
       }
     }
-  });
+    // 72 full health reads on PGlite: about 40 s on a laptop and past the suite's 60 s on a shared CI runner, so this one test gets its own limit.
+  }, 180_000);
 
   it('judges the Toast sync and linked sheets only for a group that has them, from the slot after they were added', async () => {
     await ranOnTime(real, ['sync', 'links']);
