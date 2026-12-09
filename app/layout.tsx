@@ -31,6 +31,7 @@ import './theme.css';
 import './page-style.css';
 import './system.css';
 
+import { ConfirmIdentity } from '../components/confirm-identity';
 import { Shell } from '../components/shell';
 
 export const metadata: Metadata = {
@@ -56,6 +57,8 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       </head>
       <body>
         <Shell>{children}</Shell>
+        {/* "Confirm it's you" before a sensitive change (server/step-up.ts): asks, then sends the same request again. */}
+        <ConfirmIdentity />
       </body>
     </html>
   );

@@ -123,6 +123,23 @@ export async function coolingDown(db: Db, what: string, id: string, seconds: num
   });
 }
 
+/* ------------------------------------------------------ confirm it's you */
+
+/**
+ * "Confirm it's you" for one session (server/step-up.ts): kept for `ms` by the
+ * session's hashed token, never the token itself. Signing out or ending the
+ * session leaves nothing usable: a new session has a new token.
+ */
+export async function markConfirmed(db: Db, token: string, ms: number, now = Date.now()) {
+  await write(db, `confirm:${sha256(token)}`, { at: now }, new Date(now + ms));
+}
+
+/** When this session last confirmed it was its person, if that still counts. */
+export async function confirmedAt(db: Db, token: string, now = Date.now()) {
+  const row = await read(db, `confirm:${sha256(token)}`);
+  return row && row.expiresAt.getTime() > now ? (JSON.parse(row.value) as { at: number }).at : null;
+}
+
 /* ---------------------------------------------------------- shared devices */
 
 /** A shared device's session ends this long after sign-in, whatever happens. */
@@ -181,7 +198,9 @@ export type SecurityAction =
   | 'recovery.sent' | 'recovery.held' | 'password.reset' | 'email.verified' | 'google.linked' | 'shared.ended' | 'invite.refused'
   | 'two-step.on' | 'two-step.off' | 'two-step.passed' | 'two-step.failed' | 'backup-codes.new' | 'passkey.added' | 'passkey.removed'
   | 'sso.added' | 'sso.verified' | 'sso.removed' | 'sso.joined' | 'policy.changed' | 'session.policy-ended'
-  | 'two-step.reset' | 'scim.on' | 'scim.off' | 'scim.added' | 'scim.removed' | 'scim.refused';
+  | 'two-step.reset' | 'scim.on' | 'scim.off' | 'scim.added' | 'scim.removed' | 'scim.refused'
+  /** Step-up (server/step-up.ts): a confirm, and each sensitive change it let through (lib/auth/step-up.js STEP_UP). */
+  | 'identity.confirmed' | 'identity.failed' | `sensitive.${string}`;
 
 /** How long the security log keeps an entry. */
 export const SECURITY_DAYS = 180;
@@ -230,7 +249,7 @@ export async function securityLog(db: Db, userId: string, limit = 50) {
 /** Expired rate, cooldown and shared rows, and security events past their keep time (the nightly cleanup). */
 export async function pruneAuthStore(db: Db, now = new Date()) {
   const { securityEvents } = await import('./db/schema');
-  const gone = await db.delete(verifications).where(and(lt(verifications.expiresAt, now), sql`split_part(${verifications.identifier}, ':', 1) in ('rate','cooldown','shared','security')`)).returning({ id: verifications.id });
+  const gone = await db.delete(verifications).where(and(lt(verifications.expiresAt, now), sql`split_part(${verifications.identifier}, ':', 1) in ('rate','cooldown','shared','security','confirm')`)).returning({ id: verifications.id });
   const old = await db.delete(securityEvents).where(lt(securityEvents.createdAt, new Date(now.getTime() - SECURITY_DAYS * 864e5))).returning({ id: securityEvents.id });
   return gone.length + old.length;
 }

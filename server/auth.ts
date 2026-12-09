@@ -162,6 +162,8 @@ function makeAuth() {
         '/passkey/verify-authentication': { window: 60, max: 10 },
         '/sign-in/sso': { window: 60, max: 10 },
         '/sign-in/route': { window: 60, max: 20 },
+        // Each visit to the sample makes a private copy of the whole sample group.
+        '/sign-in/anonymous': { window: 60, max: 10 },
       },
     },
     // Codes reset nothing here: a password reset is the emailed link only.

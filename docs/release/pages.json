@@ -467,6 +467,7 @@
           "server/page/today.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -860,6 +861,7 @@
           "server/page/today.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -1116,6 +1118,7 @@
           "server/page/week.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -1370,6 +1373,7 @@
           "server/http.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -1573,7 +1577,8 @@
           "server/db/client.ts",
           "server/http.ts",
           "server/page/daily.ts",
-          "server/session.ts"
+          "server/session.ts",
+          "server/step-up.ts"
         ]
       },
       "states": {
@@ -2008,6 +2013,7 @@
           "server/page/meeting.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -2267,6 +2273,7 @@
           "server/page/inputs.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -2478,6 +2485,7 @@
           "server/page/inputs.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -2715,6 +2723,7 @@
           "server/page/inputs.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -2948,6 +2957,7 @@
           "server/forecast.ts",
           "server/http.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -3253,6 +3263,7 @@
           "server/page/today.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -3503,6 +3514,7 @@
           "server/page/inputs.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -3788,6 +3800,7 @@
         "tests/controls-page.test.js",
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
+        "tests/inventory-page.test.js",
         "tests/lever-lanes.test.ts",
         "tests/manual-tests.test.ts",
         "tests/own-data-plan.test.ts",
@@ -4032,6 +4045,7 @@
           "server/page/inputs.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -4066,6 +4080,7 @@
         "tests/controls-page.test.js",
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
+        "tests/inventory-page.test.js",
         "tests/lever-lanes.test.ts",
         "tests/manual-tests.test.ts",
         "tests/own-data-plan.test.ts",
@@ -4164,7 +4179,12 @@
       "leverGate": true,
       "permissions": {
         "page": null,
-        "checks": []
+        "checks": [
+          {
+            "permission": "room.write",
+            "file": "components/screens/pages/inventory.jsx"
+          }
+        ]
       },
       "reads": [
         {
@@ -4205,7 +4225,9 @@
           "CV_D",
           "CV_ROOM"
         ],
-        "client": [],
+        "client": [
+          "lib/data/page/inventory.js"
+        ],
         "server": [
           "server/db/client.ts",
           "server/http.ts",
@@ -4234,14 +4256,105 @@
           "own": false
         },
         "held": {
-          "file": "components/screens/lever.jsx",
+          "file": "components/screens/pages/inventory.jsx",
           "mark": "<Held",
           "kind": "component",
-          "own": false
+          "own": true
         }
       },
-      "tests": [],
-      "acceptance": null
+      "tests": [
+        "tests/inventory-page.test.js"
+      ],
+      "acceptance": {
+        "score": 100,
+        "before": 55,
+        "checks": [
+          {
+            "check": 1,
+            "name": "Own numbers",
+            "status": "pass",
+            "by": "finish-inventory",
+            "date": "2026-12-08",
+            "evidence": "Every figure is usageStats over the room's own counts (lib/data/page/inventory.js reads it). Typed lane: counts with expected use, and now a Kitchen-or-bar column, so a real room can fill the Bar side (before, every typed item was kitchen and Bar & drinks stayed \"add a bar count\" forever). Toast exports carry no stock counts, so that lane opens on the LeverGate empty state. Allowance comes from the rows (5% on an item a restaurant adds), not a typed 3%/4%. tests/inventory-page.test.js.",
+            "open": "No POS sends counts; a Toast room needs a typed or uploaded count."
+          },
+          {
+            "check": 2,
+            "name": "Finds what to fix",
+            "status": "pass",
+            "by": "finish-inventory",
+            "date": "2026-12-08",
+            "evidence": "own-usage detector (finish-findings) produces the Approve the count call on a real room; tests/inventory-page.test.jsx renders it on typed counts."
+          },
+          {
+            "check": 3,
+            "name": "Saved on the server",
+            "status": "pass",
+            "by": "finish-inventory",
+            "date": "2026-12-08",
+            "evidence": "The page's one decision is the approval, a task through POST /api/tasks (createTask); Undo through POST /api/tasks/[id] with its version. No useSaved keys on this page."
+          },
+          {
+            "check": 4,
+            "name": "Acts once",
+            "status": "pass",
+            "by": "finish-inventory",
+            "date": "2026-12-08",
+            "evidence": "Call makes one task (fixTask approvalId), is held on a stale counts/invoices/Toast feed, a count still saving, a failed refresh, or while the task list loads. Walked: approved once, reload shows Approved with Undo."
+          },
+          {
+            "check": 5,
+            "name": "Right people only",
+            "status": "pass",
+            "by": "finish-inventory",
+            "date": "2026-12-08",
+            "evidence": "Approve, Enter a count and Log waste only for can(role, room.write) (the same roles POST /api/tasks takes); the accountant gets the call as text with who does it. Render tests for owner, floor, accountant; walked as owner and accountant."
+          },
+          {
+            "check": 6,
+            "name": "Every state drawn",
+            "status": "pass",
+            "by": "finish-inventory",
+            "date": "2026-12-08",
+            "evidence": "Empty: LeverGate (no data, never $0 or all good). Held: Call's Held, and now a Held under the read-only and all-good calls when the refresh failed. Loading and failed: shell (states.jsx). pages.json lists no state gap.",
+            "open": "Loading is the shell's, not rendered in this page's own tests (a hung first load never resolves loadApp)."
+          },
+          {
+            "check": 7,
+            "name": "Proof is honest",
+            "status": "pass",
+            "by": "finish-inventory",
+            "date": "2026-12-08",
+            "evidence": "No LEVER_METRIC measures usage (tested), so with no test shown the page says \"No test can prove a usage fix yet... nothing here counts as saved\"; removed the old line that the low end counts as saved after 6 weeks. The call's stake stays Estimated with its icon.",
+            "open": "A real usage test would be new (Not now)."
+          },
+          {
+            "check": 8,
+            "name": "Tested",
+            "status": "pass",
+            "by": "finish-inventory",
+            "date": "2026-12-08",
+            "evidence": "tests/inventory-page.test.js (reader, count sheet column, Lever Check agreement, sample) and tests/inventory-page.test.jsx (real empty, both sides, bar-only, owner/floor/accountant, refresh failed, sample): 16 tests."
+          },
+          {
+            "check": 9,
+            "name": "Walked signed in",
+            "status": "pass",
+            "by": "finish-inventory",
+            "date": "2026-12-08",
+            "evidence": "Local PostgreSQL 16 scratch database, next build + start, OWN_DATA_GROUPS=1, blank group with 14 days, 3 dishes and 4 counts (2 bar) saved through /api/inputs. Owner and accountant at 1440x900 and 390x844: no page error, no 5xx, no sideways scroll; owner approved the count; Enter a count opens the count sheet with the new column. Screenshots in project files finish-inventory/.",
+            "open": "Floor manager not walked in a browser (render test only)."
+          },
+          {
+            "check": 10,
+            "name": "Same number everywhere",
+            "status": "pass",
+            "by": "finish-inventory",
+            "date": "2026-12-08",
+            "evidence": "The side's headline is the Lever Check card (useLevers); tested equal to usage.kitchenWeek/barWeek on a real room. Pinned figures unchanged."
+          }
+        ]
+      }
     },
     {
       "id": "kitchen",
@@ -4349,6 +4462,7 @@
           "server/page/inputs.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -5057,6 +5171,7 @@
           "server/network-view.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -5380,6 +5495,7 @@
           "server/page/inputs.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -5918,6 +6034,7 @@
           "CV_LOCS"
         ],
         "client": [
+          "lib/data/billing.js",
           "lib/data/periods.js",
           "lib/data/sample-close.js"
         ],
@@ -5933,6 +6050,7 @@
           "server/page/inputs.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts",
           "server/team.ts"
         ]
@@ -6163,6 +6281,7 @@
           "server/page/inputs.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -6423,6 +6542,7 @@
           "server/page/inputs.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -6625,6 +6745,7 @@
           "server/notify.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts",
           "server/team.ts"
         ]
@@ -7192,6 +7313,7 @@
           "server/proof.ts",
           "server/session.ts",
           "server/sevenshifts.ts",
+          "server/step-up.ts",
           "server/tasks.ts",
           "server/toast-conn.ts"
         ]
@@ -7341,6 +7463,7 @@
           "server/db/client.ts",
           "server/http.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/team.ts"
         ]
       },
@@ -7604,6 +7727,7 @@
           "server/page/inputs.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -7814,6 +7938,7 @@
           "server/page/inputs.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -7985,6 +8110,7 @@
           "server/http.ts",
           "server/notify.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/team.ts"
         ]
       },
@@ -8151,7 +8277,8 @@
           "server/org.ts",
           "server/scim.ts",
           "server/security.ts",
-          "server/session.ts"
+          "server/session.ts",
+          "server/step-up.ts"
         ]
       },
       "states": {
@@ -8393,6 +8520,7 @@
           "server/page/inputs.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -8703,6 +8831,14 @@
   ],
   "routesNotCalled": [
     {
+      "route": "/api/account/confirm",
+      "method": "GET"
+    },
+    {
+      "route": "/api/account/confirm",
+      "method": "POST"
+    },
+    {
       "route": "/api/cron/[job]",
       "method": "GET"
     },
@@ -8769,11 +8905,6 @@
       "page": "week",
       "field": "saved",
       "why": "week.plan (components/screens/pages/week.jsx) is not a saved key in docs/release/actions.json: whether it is only ever written in the browser-only demo was not established here"
-    },
-    {
-      "page": "inventory",
-      "field": "tests",
-      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
     },
     {
       "page": "packet",
