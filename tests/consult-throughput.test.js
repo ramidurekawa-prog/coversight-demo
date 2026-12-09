@@ -131,7 +131,7 @@ describe('diagnose: the scale first, then the kitchen, then the tables', () => {
     const dx = throughput.diagnose(wal, {});
     expect(dx.lead.id).toBe('slow');
     expect(dx.lead.say).toBe(`Your room fills up mostly on ${tablesMove(v).when}. Then tables stay ${v.kpis.turnAtBusy} minutes, ${v.kpis.turnAtBusy - v.kpis.turn} longer than your usual ${v.kpis.turn}.`);
-    expect(dx.lead.stake).toEqual({ value: v.ceiling, unit: 'a month', claim: 'est' });
+    expect(dx.lead.stake).toEqual({ value: v.ceilingWeek, unit: 'a week', claim: 'est' });
     expect(dx.clear).toBe(false);
   });
   it('empty minutes between guests are never called a slow reset', () => {
@@ -156,7 +156,7 @@ describe('diagnose: the scale first, then the kitchen, then the tables', () => {
     expect(f['tables:turn']).toContain(`${v.kpis.turnAtBusy} minutes, ${v.kpis.turnAtBusy - v.kpis.turn} minutes longer than your usual ${v.kpis.turn}`);
     expect(f['tables:reset']).toContain(`${v.kpis.reset} minutes`);
     expect(f['tables:use']).toContain(`${v.kpis.seatUse}%`);
-    expect(f['tables:worth']).toContain(`$${v.ceiling} a month`);
+    expect(f['tables:worth']).toContain(`$${v.ceilingWeek} a week`);
     expect(f['tables:floor']).toContain(`${v.nTables} tables and ${v.seats} seats`);
     expect(f['tables:floor']).toContain('sample layout');
     const late = kitchenLate(oak, v);
@@ -324,7 +324,7 @@ describe('options with honest tradeoffs', () => {
   it('only the service steps carry the money, the page’s own figure, and the reset never adds to it', () => {
     const staked = all.filter((o) => o.stake);
     expect(ids(staked)).toEqual(['hold-turn']);
-    expect(staked[0].stake).toEqual({ value: wal.tables.ceiling, unit: 'a month', claim: 'est' });
+    expect(staked[0].stake).toEqual({ value: wal.tables.ceilingWeek, unit: 'a week', claim: 'est' });
     expect(all.find((o) => o.id === 'hold-turn').act).toEqual({ kind: 'go', page: 'throughput', goId: tablesMove(wal.tables).id });
     expect(all.find((o) => o.id === 'reset').tradeoff).toMatch(/not on top of it/);
     expect(all.find((o) => o.id === 'reset').tradeoff).toMatch(/some of that was nobody waiting/);

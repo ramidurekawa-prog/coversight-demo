@@ -119,7 +119,7 @@ describe('the list of roles', () => {
     // (GET /api/billing needs books.view), so they now get the sample's story like a GM instead of an error.
     expect(ROLES.filter((r: string) => !['gm', 'floor'].includes(r) && !can(r, 'books.view'))).toEqual(['regional']);
     expect(ROLES.filter((r: string) => ['gm', 'floor'].includes(r) && can(r, 'books.view'))).toEqual([]);
-    const pages = ['staff', 'today', 'service', 'billing', 'accountant'].map((p) => `components/screens/pages/${p}.jsx`);
+    const pages = ['staff', 'today', 'service', 'billing', 'accountant', 'how'].map((p) => `components/screens/pages/${p}.jsx`);
     // No line asks who the signed-in person is by a role's name, and none hides something from "the accountant" by name.
     const byHand = pages.flatMap((f) => readFileSync(f, 'utf8').split('\n')
       .filter((line) => /viewer\??\.role\s*[!=]==?\s*['"]|['"]\s*[!=]==?\s*[\w.?]*viewer\??\.role\b|\]\.includes\([\w.?]*role\)|\bcv\.role\s*[!=]==?\s*['"](accountant|owner|admin|floor|regional)['"]/.test(line))
