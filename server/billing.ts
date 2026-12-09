@@ -11,9 +11,9 @@
 // and the next run reads Stripe before it sends anything again.
 import { and, desc, eq, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
 
-import { buildInvoice, creditSource, DEFAULT_PRICING, isPeriod } from '../lib/data/billing.js';
+import { buildInvoice, creditSource, DEFAULT_PRICING, isPeriod, utcDay } from '../lib/data/billing.js';
 import type { Db } from './db/client';
-import { actions, auditLog, invoices, memberships, orgs, rooms, testWindows, users } from './db/schema';
+import { actions, auditLog, dailyDays, inputs, invoices, memberships, orgs, posDays, rooms, testWindows, users } from './db/schema';
 import { notify } from './notify';
 import { InputError } from './org';
 import { AuthError, can, type Viewer } from './session';
@@ -33,12 +33,30 @@ export async function pricingFor(db: Db, orgId: string): Promise<Pricing> {
 type Line = { kind: string; label: string; cents: number; windowId?: string; sourcePeriod?: string };
 
 /**
+ * The UTC day the group's first data arrived: the earliest entry saved on
+ * Data, Toast day synced or daily day built. Null while there is none. The
+ * subscription starts here (SUBSCRIPTION_FROM in lib/data/billing.js).
+ */
+export async function firstDataDay(db: Db, orgId: string): Promise<number | null> {
+  const [a] = await db.select({ at: sql<Date | string | null>`min(${inputs.createdAt})` }).from(inputs).where(and(eq(inputs.orgId, orgId), eq(inputs.undone, false)));
+  const [b] = await db.select({ at: sql<Date | string | null>`min(${posDays.fetchedAt})` }).from(posDays).where(eq(posDays.orgId, orgId));
+  const [c] = await db.select({ at: sql<Date | string | null>`min(${dailyDays.builtAt})` }).from(dailyDays).where(eq(dailyDays.orgId, orgId));
+  const days = [a?.at, b?.at, c?.at].filter((x) => x != null).map((x) => utcDay(x as Date));
+  return days.length ? Math.min(...days) : null;
+}
+
+/** What the accountant entered from the books for one month: { [windowId]: cents } (the `billing.books` key). */
+export async function booksFor(db: Db, orgId: string, period: string): Promise<Record<string, number>> {
+  return (await latestGroupAction<Record<string, Record<string, number>>>(db, orgId, 'billing.books'))?.[period] ?? {};
+}
+
+/**
  * Recalculate a month's draft (a final invoice never changes). Credits are
  * worked out against what earlier final invoices billed, at the rate each one
  * charged, less what later final invoices already returned.
  */
 /** What one month's invoice comes to right now. Reads only: nothing is stored. A final invoice is returned as it was finalized. */
-async function computeInvoice(db: Db, orgId: string, period: string) {
+async function computeInvoice(db: Db, orgId: string, period: string, untilDay = Infinity) {
   if (!isPeriod(period)) throw new InputError('period must be YYYY-MM');
   const [existing] = await db.select().from(invoices).where(and(eq(invoices.orgId, orgId), eq(invoices.period, period)));
   if (existing?.status === 'final') return { existing, values: null };
@@ -48,7 +66,7 @@ async function computeInvoice(db: Db, orgId: string, period: string) {
     .where(and(eq(invoices.orgId, orgId), eq(invoices.status, 'final'), ne(invoices.period, period)));
   const pricing = await pricingFor(db, orgId);
   const inv = buildInvoice({
-    period, rooms: roomCount, pricing,
+    period, rooms: roomCount, pricing, books: await booksFor(db, orgId, period), dataFrom: await firstDataDay(db, orgId), untilDay,
     windows: ws.map((w) => ({ id: w.id, title: w.title, roomId: w.roomId, status: w.status, method: w.method, bookedCents: w.bookedCents, bookedCentsBeforeReversal: Math.max(0, w.lowCents ?? 0), closedAt: w.closedAt ?? undefined, reversedAt: w.reversedAt })),
     // Each billed accrual keeps the fee rate its own invoice charged.
     billed: finals.flatMap((f) => (f.accruals as Accrual[]).map((a) => ({ ...a, feePct: (a as Accrual & { feePct?: number }).feePct ?? (f.pricing as Pricing).feePct }))),
@@ -62,9 +80,10 @@ async function computeInvoice(db: Db, orgId: string, period: string) {
  * Billing stores nothing: the month's draft row is written by the monthly
  * job, by "Recalculate" and by finalizing, never by a read.
  */
-export async function previewInvoices(db: Db, orgId: string, period: string) {
+export async function previewInvoices(db: Db, orgId: string, period: string, now = new Date()) {
   const list = await listInvoices(db, orgId);
-  const { existing, values } = await computeInvoice(db, orgId, period);
+  // A month still under way is worked out to today (savings accrue by day), never ahead of it.
+  const { existing, values } = await computeInvoice(db, orgId, period, utcDay(now) + 1);
   if (!values) return list; // already final
   if (existing) return list.map((i) => (i.id === existing.id ? { ...i, ...values } : i));
   // Not stored yet: shown as a draft that exists only in this reply.
@@ -92,20 +111,49 @@ export async function draftInvoice(db: Db, orgId: string, period: string) {
  * carries the totals the server calculated when it was given, so it can't be
  * used for another month or for an invoice that changed afterwards.
  */
-export type PackageApproval = { status: string; period?: string; totalCents?: number; reconciledCents?: number };
+export type FrozenLine = { windowId: string; title: string; roomId: string; days: number; opCents: number; booksCents: number | null; cents: number };
+export type PackageApproval = {
+  status: string; period?: string; totalCents?: number; reconciledCents?: number;
+  /** Set by the server: who decided, which approval of this month it is, and the package exactly as approved. */
+  by?: { userId: string; name: string }; version?: number; lines?: { label: string; cents: number }[]; accruals?: FrozenLine[];
+};
 
-/** Stamp an approval with the month's draft totals as they stand now (called when the approval is saved; never trusted from the browser). */
-export async function stampApproval(db: Db, orgId: string, value: PackageApproval): Promise<PackageApproval> {
-  const { totalCents: _t, reconciledCents: _r, ...clean } = value;
-  if (clean.status !== 'approved') return clean;
+/**
+ * Stamp a package decision on the server (never trusted from the browser):
+ * every decision names the signed-in person who made it; an approval also
+ * carries the month's draft as it stands now (totals, lines and each test's
+ * lower bound against the books), and its version, the count of approvals of
+ * that month so far. Every test on it needs a figure from the books first.
+ */
+export async function stampApproval(db: Db, v: Pick<Viewer, 'orgId' | 'userId'>, value: PackageApproval): Promise<PackageApproval> {
+  const { totalCents: _t, reconciledCents: _r, by: _b, version: _v, lines: _l, accruals: _a, ...clean } = value;
+  const [who] = await db.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, v.userId));
+  const by = { userId: v.userId, name: (who?.name || who?.email || 'Signed-in user').slice(0, 80) };
+  if (clean.status !== 'approved') return { ...clean, by };
   if (!isPeriod(clean.period)) throw new InputError('An approval must name the month it approves.');
-  const draft = await draftInvoice(db, orgId, clean.period);
+  const draft = await draftInvoice(db, v.orgId, clean.period);
   if (draft.status === 'final') throw new InputError(`The ${clean.period} invoice is already final.`);
-  return { ...clean, totalCents: draft.totalCents, reconciledCents: draft.reconciledCents };
+  const acc = draft.accruals as (Accrual & { title: string; roomId: string; opCents?: number; booksCents?: number | null })[];
+  const missing = acc.filter((a) => a.booksCents == null).length;
+  if (missing) throw new InputError(`Enter what your books show for ${missing === 1 ? 'the 1 saving' : `all ${missing} savings`} in ${clean.period} before approving.`);
+  const earlier = await db.select({ value: actions.value }).from(actions).where(and(eq(actions.orgId, v.orgId), eq(actions.roomId, ''), eq(actions.key, 'billing')));
+  const version = earlier.filter((r) => { const x = r.value as PackageApproval | null; return x?.status === 'approved' && x.period === clean.period; }).length + 1;
+  return {
+    ...clean, by, version, totalCents: draft.totalCents, reconciledCents: draft.reconciledCents,
+    lines: (draft.lines as Line[]).map((l) => ({ label: l.label, cents: l.cents })),
+    accruals: acc.map((a) => ({ windowId: a.windowId, title: a.title, roomId: a.roomId, days: a.days, opCents: a.opCents ?? a.cents, booksCents: a.booksCents ?? null, cents: a.cents })),
+  };
 }
 
+/**
+ * The invoices as a screen sees them. `deliveryProgress` (Stripe ids and
+ * step marks) stays on the server; what it says a person needs is
+ * `deliveryUncertain`: a call to Stripe went unanswered and the next run
+ * checks Stripe before it sends anything again (B6.4).
+ */
+export const shown = ({ deliveryProgress, ...r }: InvoiceRow) => ({ ...r, deliveryUncertain: !!(deliveryProgress as Progress | null)?.uncertain });
 export async function listInvoices(db: Db, orgId: string) {
-  return db.select().from(invoices).where(eq(invoices.orgId, orgId)).orderBy(desc(invoices.period)).limit(36);
+  return (await db.select().from(invoices).where(eq(invoices.orgId, orgId)).orderBy(desc(invoices.period)).limit(36)).map(shown);
 }
 
 const form = (o: Record<string, string | number | undefined>) => new URLSearchParams(Object.entries(o).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)])).toString();
@@ -405,6 +453,10 @@ export async function finalizeInvoice(db: Db, v: Pick<Viewer, 'orgId' | 'userId'
 export async function runBilling(db: Db, orgId: string, period: string) {
   const [org] = await db.select({ sample: orgs.sample }).from(orgs).where(eq(orgs.id, orgId));
   if (!org || org.sample) return { skipped: 'sample group' };
+  // No invoice for a month that ended before the group's first data (SUBSCRIPTION_FROM).
+  const first = await firstDataDay(db, orgId);
+  const [y, m] = period.split('-').map(Number);
+  if (first === null || first >= Date.UTC(y!, m!, 1) / 864e5) return { skipped: 'no data that month' };
   const inv = await draftInvoice(db, orgId, period);
   await notify(db, { orgId, kind: 'invoice.draft', title: `${period} invoice drafted: $${(inv.totalCents / 100).toFixed(2)}`, body: 'It finalizes once the accountant approves the month’s package.', link: '/billing/', dedupe: `invoice.draft:${period}` });
   return { period, totalCents: inv.totalCents, reconciledCents: inv.reconciledCents };

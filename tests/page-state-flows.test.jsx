@@ -108,7 +108,8 @@ describe('a failed save says what failed and what still holds', () => {
     await settle(400);
     const w = words(app.render('fences'));
     expect(w).toMatch(/Couldn’t save your limits/);
-    expect(w).toMatch(/Version 3 is still the one in effect/);
+    // Changed on purpose (finish-team, 2026-12-08): a room that never saved limits works to the starting ones, and says so instead of a typed "Version 3".
+    expect(w).toMatch(/The starting limits are still in effect/);
     expect(app.engine.get().actions[app.engine.get().room]?.fences).toEqual(before);
     fail = false;
     const posts = app.calls.filter((c) => c.path === '/api/actions').length;
