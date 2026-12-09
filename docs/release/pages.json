@@ -649,7 +649,15 @@
         "checks": [
           {
             "permission": "room.write",
+            "file": "components/screens/pages/service.jsx"
+          },
+          {
+            "permission": "room.write",
             "file": "components/screens/staffing.jsx"
+          },
+          {
+            "permission": "schedule.names",
+            "file": "components/screens/pages/service.jsx"
           },
           {
             "permission": "staffing.approve",
@@ -670,7 +678,8 @@
           "method": "GET",
           "via": [
             "components/screens/pages/inputs-editor.jsx",
-            "components/screens/staffing.jsx"
+            "components/screens/staffing.jsx",
+            "components/screens/states.jsx"
           ]
         },
         {
@@ -692,7 +701,8 @@
           "method": "GET",
           "via": [
             "components/screens/pages/inputs-editor.jsx",
-            "components/screens/staffing.jsx"
+            "components/screens/staffing.jsx",
+            "components/screens/states.jsx"
           ]
         },
         {
@@ -701,7 +711,9 @@
           "via": [
             "components/screens/pages/inputs-editor.jsx",
             "components/screens/pages/service.jsx",
-            "components/screens/staffing.jsx"
+            "components/screens/staffing.jsx",
+            "components/screens/states.jsx",
+            "components/screens/tasks.jsx"
           ]
         },
         {
@@ -709,7 +721,8 @@
           "method": "GET",
           "via": [
             "components/screens/pages/inputs-editor.jsx",
-            "components/screens/staffing.jsx"
+            "components/screens/staffing.jsx",
+            "components/screens/states.jsx"
           ]
         }
       ],
@@ -755,7 +768,8 @@
           "route": "/api/tasks/[id]",
           "method": "POST",
           "via": [
-            "components/screens/pages/service.jsx"
+            "components/screens/pages/service.jsx",
+            "components/screens/tasks.jsx"
           ]
         }
       ],
@@ -827,7 +841,8 @@
           "lib/data/forecast/index.js",
           "lib/data/model.js",
           "lib/data/page/service-call.js",
-          "lib/data/page/service.js"
+          "lib/data/page/service.js",
+          "lib/data/page/staffing.js"
         ],
         "server": [
           "server/actions.ts",
@@ -877,10 +892,12 @@
         "tests/consistency.test.js",
         "tests/covercast-for.test.ts",
         "tests/day-loop.test.js",
+        "tests/edited-start.test.js",
         "tests/held-back-pages.test.ts",
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
         "tests/lever-lanes.test.ts",
+        "tests/levers-one-schedule.test.js",
         "tests/manual-tests.test.ts",
         "tests/own-data-plan.test.ts",
         "tests/own-org.test.ts",
@@ -890,6 +907,7 @@
         "tests/page-inputs.test.ts",
         "tests/page-service.test.js",
         "tests/page-service.test.ts",
+        "tests/page-staffing.test.js",
         "tests/page-staffing.test.ts",
         "tests/page-today.test.ts",
         "tests/people-by-role.test.ts",
@@ -902,10 +920,69 @@
         "tests/sample-coherence.test.js",
         "tests/service-call.test.js",
         "tests/service-decision.test.ts",
+        "tests/staffing-feedback.test.js",
         "tests/staffing-feedback.test.ts",
         "tests/today-call.test.jsx"
       ],
-      "acceptance": null
+      "acceptance": {
+        "by": "finish-service",
+        "date": "2026-12-08",
+        "base": "main 538d8a9",
+        "score": 96,
+        "before": 76,
+        "checks": {
+          "1-own-numbers": {
+            "points": 10,
+            "before": 10,
+            "evidence": "A real group (OWN_DATA_GROUPS=1, emptyRoom) with 8 Tuesday dinners typed by hour plans from its own rows; with nothing typed it waits for the forecast and shows no sample figure, $0 or all clear (tests/service-page.test.jsx; walk)."
+          },
+          "2-finds-what-to-fix": {
+            "points": 10,
+            "before": 10,
+            "evidence": "The send-home plan and the before-the-shift call come from the room's own typed services and schedule (tests/own-staffing.test.js, tests/service-page.test.jsx)."
+          },
+          "3-saved-on-server": {
+            "points": 10,
+            "before": 10,
+            "evidence": "service.night, service.manual and fences through useSaved with ACTION_KEYS entries; whole saves carry their version under server/action-lock.ts."
+          },
+          "4-acts-once": {
+            "points": 10,
+            "before": 10,
+            "evidence": "Approve makes one cut:<date>:<hh:mm> task through createTask after refuseCut re-checks on fresh data; held while the live count failed, the kept call is stale or 7shifts is behind."
+          },
+          "5-right-people": {
+            "points": 10,
+            "before": 4,
+            "evidence": "Before: no can() on Service's controls and a floor manager could approve a send-home on the server. After: approveCut and createTask refuse cut: approvals without staffing.approve; Approve, Not tonight, Undo need staffing.approve, the count, hand-off and fixes need room.write, names need schedule.names (tests/page-service.test.ts, tests/route-writes.test.ts, tests/service-page.test.jsx; walked as floor and accountant)."
+          },
+          "6-every-state": {
+            "points": 10,
+            "before": 7,
+            "evidence": "Loading (skeleton and Waiting), empty, failed with Try again (live count and forecast), held (stale kept call, failed poll, stale 7shifts); the matrix did not see <Failed and listed an error gap, now detected. No PAGE_ACCESS: every role may open Service."
+          },
+          "7-proof-honest": {
+            "points": 8,
+            "before": 8,
+            "evidence": "Every dollar is Estimated with its icon; a send-home is confirmed by clock-ins, never booked as savings. Not done: a test can't start from Service and the page does not say so."
+          },
+          "8-tested": {
+            "points": 9,
+            "before": 6,
+            "evidence": "New tests/service-page.test.jsx renders the page for a real group in loading, empty, planned, and as owner, floor manager and accountant. The failed state is drawn from an effect, so it is covered by the matrix mark, not a render."
+          },
+          "9-walked-signed-in": {
+            "points": 9,
+            "before": 3,
+            "evidence": "Walked on local PostgreSQL 16 (scratch, not production) as owner, floor manager and accountant of a real group with typed days, services and schedule, at 1440x900 and 390x844: no page errors, no sideways scroll after the fix. Not walked: a Toast-connected room (live, stale and missing call states)."
+          },
+          "10-same-number-everywhere": {
+            "points": 10,
+            "before": 8,
+            "evidence": "tests/consistency.test.js passes. With tonight's schedule typed, the plan counts the scheduled servers the way the before-the-shift call does (onIn), so the headline and that call agree (tests/service-page.test.jsx; walked)."
+          }
+        }
+      }
     },
     {
       "id": "week",
@@ -5150,55 +5227,7 @@
         "tests/staffing-feedback.test.js",
         "tests/staffing-feedback.test.ts"
       ],
-      "acceptance": {
-        "by": "finish-inputs",
-        "date": "2026-12-08",
-        "before": 60,
-        "after": 88,
-        "checks": {
-          "own_numbers": [
-            10,
-            "Nothing coming in, typed days only and own-data rooms each say what they are (sourcesState); no sample line or $0 tile on a room on its own data."
-          ],
-          "finds_fixes": [
-            10,
-            "Each feed's own fix button, from the room's feeds."
-          ],
-          "saved": [
-            10,
-            "No decisions on this page."
-          ],
-          "acts_once": [
-            10,
-            "Buttons open the page that fixes the feed in place."
-          ],
-          "right_people": [
-            10,
-            "No permission needed; reads only /api/state and shared lists."
-          ],
-          "states": [
-            8,
-            "Empty, failed (Failed with Try again) and held (On hold until it updates) drawn; loading is the shell's (the page is not drawn until the first load)."
-          ],
-          "proof": [
-            10,
-            "Says tests pause on a stale export; nothing reads as saved."
-          ],
-          "tested": [
-            10,
-            "tests/page-sources.test.jsx (9), tests/page-state-flows.test.jsx."
-          ],
-          "walked": [
-            7,
-            "Walked 2026-12-08 by finish-inputs on a local PostgreSQL 16 database (next build + next start, OWN_DATA_GROUPS=1): a real owner, blank group, then 14 typed days, then the Toast export fixture uploaded through Connect your POS; 1440x900 and 390x844, no page errors, no sideways scroll. Screenshots: /mnt/project-files/data-page/walk/. Other roles not walked in a browser (covered by server renders)."
-          ],
-          "same_number": [
-            3,
-            "Open: the top bar ('Data up to date') and the Sous strip ('Every connected data source is up to date') read CV_D.feedHealth, which has no age rule, while this page marks a Toast export over 8 days old as stale. Seen on the walk with a 44-day-old export. A shared fix (lib/data/model.js feedsFor), listed in the PR."
-          ]
-        },
-        "score": 88
-      }
+      "acceptance": null
     },
     {
       "id": "connect",
@@ -5389,55 +5418,7 @@
         "tests/route-writes.test.ts",
         "tests/staffing-feedback.test.ts"
       ],
-      "acceptance": {
-        "by": "finish-inputs",
-        "date": "2026-12-08",
-        "before": 68,
-        "after": 92,
-        "checks": {
-          "own_numbers": [
-            10,
-            "A room on its own data with no Toast data says so, not 'on sample data'."
-          ],
-          "finds_fixes": [
-            10,
-            "Nothing to suggest; says how data gets in."
-          ],
-          "saved": [
-            10,
-            "Credentials and tokens through their own routes (/api/toast/*, /api/staff)."
-          ],
-          "acts_once": [
-            10,
-            "Sync now runs the sync job once; nothing is sent by an agent."
-          ],
-          "right_people": [
-            10,
-            "Form for group.own only, Sync now for group.manage only (tested for owner, admin, gm, floor); routes in routes.json."
-          ],
-          "states": [
-            9,
-            "Loading, failed with Try again, not connected, connected, failing, no CREDENTIALS_KEY; no held state applies."
-          ],
-          "proof": [
-            10,
-            "No lever here."
-          ],
-          "tested": [
-            10,
-            "tests/page-connect.test.jsx (8) plus tests/toast-conn.test.ts."
-          ],
-          "walked": [
-            7,
-            "Walked 2026-12-08 by finish-inputs on a local PostgreSQL 16 database (next build + next start, OWN_DATA_GROUPS=1): a real owner, blank group, then 14 typed days, then the Toast export fixture uploaded through Connect your POS; 1440x900 and 390x844, no page errors, no sideways scroll. Screenshots: /mnt/project-files/data-page/walk/. Other roles not walked in a browser (covered by server renders). Real Toast credentials not tried (none in this environment)."
-          ],
-          "same_number": [
-            6,
-            "Shares the feed-age disagreement described on Sources."
-          ]
-        },
-        "score": 92
-      }
+      "acceptance": null
     },
     {
       "id": "data",
@@ -5762,6 +5743,7 @@
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
         "tests/lever-lanes.test.ts",
+        "tests/levers-one-schedule.test.js",
         "tests/manual-tests.test.ts",
         "tests/menu-save.test.jsx",
         "tests/own-data-plan.test.ts",
@@ -5787,55 +5769,7 @@
         "tests/staffing-feedback.test.js",
         "tests/staffing-feedback.test.ts"
       ],
-      "acceptance": {
-        "by": "finish-inputs",
-        "date": "2026-12-08",
-        "before": 84,
-        "after": 90,
-        "checks": {
-          "own_numbers": [
-            10,
-            "Typed, pasted, CSV, Excel, photo and linked rows all go through checkRows; a linked tab now does too (server/links.ts)."
-          ],
-          "finds_fixes": [
-            10,
-            "Says what each kind of data unlocks."
-          ],
-          "saved": [
-            10,
-            "POST /api/inputs with a version and a request key; a never-saved list is now sent as such (expectedEmpty), so a colleague's first save is refused, not replaced. On a 409 it says so and reloads their rows (their rows beside yours is listed as Not now)."
-          ],
-          "acts_once": [
-            10,
-            "One save per attempt key."
-          ],
-          "right_people": [
-            10,
-            "Role rules in server/page/inputs.ts; routes in routes.json."
-          ],
-          "states": [
-            10,
-            "Loading, empty, failed, held drawn."
-          ],
-          "proof": [
-            10,
-            "Tests on a lever a kind feeds are told when its data changes."
-          ],
-          "tested": [
-            10,
-            "tests/page-inputs.test.ts, tests/input-save.test.ts, tests/lanes.test.ts (linked tab refused on a future date, held on a changed unit)."
-          ],
-          "walked": [
-            7,
-            "Walked 2026-12-08 by finish-inputs on a local PostgreSQL 16 database (next build + next start, OWN_DATA_GROUPS=1): a real owner, blank group, then 14 typed days, then the Toast export fixture uploaded through Connect your POS; 1440x900 and 390x844, no page errors, no sideways scroll. Screenshots: /mnt/project-files/data-page/walk/. Other roles not walked in a browser (covered by server renders)."
-          ],
-          "same_number": [
-            3,
-            "The feed-age disagreement shows on this page's strip too."
-          ]
-        },
-        "score": 90
-      }
+      "acceptance": null
     },
     {
       "id": "fences",
