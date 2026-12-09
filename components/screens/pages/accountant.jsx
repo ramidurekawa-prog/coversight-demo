@@ -5,6 +5,7 @@ import { Button } from '../../kit';
 import { useEngine, useSaved } from '../../engine';
 import { useCv, cvMoney, CV_D, CV_DS, CV_LOCS, Claim, Pill, Callout, PageHead } from '../core';
 import { samplePackage } from '../../../lib/data/sample-close.js';
+import { packageCsv } from '../../../lib/data/billing.js';
 import { can } from '../../../lib/auth/roles.js';
 import { CALENDARS, periodPnl, pnlCsv } from '../../../lib/data/periods';
 import { ClientList, VerifiedRecordCard } from '../brain-ui';
@@ -68,8 +69,7 @@ function AccountantReal() {
   };
   const csv = () => {
     const by = forThis && pkg.status === 'approved' && pkg.by ? `Approved by ${pkg.by.name}${pkg.version ? `, version ${pkg.version}` : ''}${pkg.at ? `, ${pkg.at.slice(0, 10)}` : ''}` : 'Not approved';
-    const rows = [['Period', 'Test', 'Room', 'Account', 'Days', 'Our lower bound', 'Your books', 'Reconciled'], ...accr.map((a) => [period, a.title, a.roomId, gl[winOf(a.windowId)?.lever]?.account ?? '', a.days, ((a.opCents ?? a.cents) / 100).toFixed(2), a.booksCents != null ? (a.booksCents / 100).toFixed(2) : '', (a.cents / 100).toFixed(2)]), ...(inv?.lines || []).map((l) => [period, l.label, '', '', '', '', '', (l.cents / 100).toFixed(2)]), [period, by, '', '', '', '', '', '']];
-    const text = rows.map((r) => r.map((c) => (/[",\n]/.test(String(c)) ? `"${String(c).replace(/"/g, '""')}"` : c)).join(',')).join('\n');
+    const text = packageCsv({ period, accruals: accr, lines: inv?.lines || [], approvedBy: by, accountOf: (a) => gl[winOf(a.windowId)?.lever]?.account });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
     a.download = `coversight-package-${period}.csv`;

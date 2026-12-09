@@ -19,6 +19,23 @@
       "note": "Signs out one of your own devices by id."
     },
     {
+      "route": "/api/account/confirm",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "own",
+      "note": "How this person confirms it's them before a sensitive change (authenticator, password or signing in again) and whether this session is still fresh (server/step-up.ts). Never says anything about another account."
+    },
+    {
+      "route": "/api/account/confirm",
+      "method": "POST",
+      "auth": "session",
+      "roles": "any",
+      "scope": "own",
+      "limit": "confirm",
+      "note": "Confirm with your own password; the session counts as fresh for 30 minutes. A miss is in the security log. Refused for an account with two-step on (it confirms with its authenticator code)."
+    },
+    {
       "route": "/api/account/setup",
       "method": "POST",
       "auth": "session-no-group",
