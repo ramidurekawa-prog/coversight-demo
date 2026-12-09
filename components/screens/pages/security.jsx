@@ -9,7 +9,7 @@ import { engine, useEngine } from '../../engine';
 import { Button, Icon } from '../../kit';
 import { Callout, PageHead, Pill, useCv } from '../core';
 import { can, ROLE_LABEL } from '../../../lib/auth/roles.js';
-import { Failed, Waiting } from '../states';
+import { Failed, Held, Waiting, useHold } from '../states';
 import { groupFetch } from '../../../lib/client/backend.js';
 
 /* Sign-in security (a Settings tab). Left: your own sign-in, two-step,
@@ -401,6 +401,8 @@ function AutoPeople({ live }) {
 
 function Group({ org, me, reload }) {
   const cv = useCv();
+  /* The group's rules are not changed from a page that is offline or whose last refresh failed. */
+  const hold = useHold();
   const [draft, setDraft] = React.useState(org.policy);
   const [err, setErr] = React.useState(null);
   const [busy, setBusy] = React.useState(false);
@@ -408,6 +410,7 @@ function Group({ org, me, reload }) {
   const dirty = JSON.stringify(draft) !== JSON.stringify(org.policy);
   const live = org.providers.some((p) => p.verified);
   const save = async () => {
+    if (hold) return;
     setBusy(true); setErr(null);
     try { await call('/api/org/security', draft, 'PUT'); cv.toast('Sign-in rules saved.'); reload(); } catch (x) { setErr(x.message); }
     setBusy(false);
@@ -450,10 +453,11 @@ function Group({ org, me, reload }) {
         {err && <Failed save what="the sign-in rules" error={err} kept="The rules already in effect still apply. Your edits are still here." onRetry={save} busy={busy} />}
         {!ro && dirty && (
           <span className="cv-row" style={{ gap: 8 }}>
-            <Button variant={me.twoStep ? 'primary' : 'secondary'} icon="Check" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save rules'}</Button>
+            <Button variant={me.twoStep ? 'primary' : 'secondary'} icon="Check" disabled={busy || !!hold} onClick={save}>{busy ? 'Saving…' : 'Save rules'}</Button>
             <Button variant="ghost" onClick={() => { setDraft(org.policy); setErr(null); }}>Undo</Button>
           </span>
         )}
+        {!ro && dirty && <Held reason={hold} />}
       </Card>
 
       <CompanySignIn org={org} reload={reload} />
@@ -466,11 +470,18 @@ function Group({ org, me, reload }) {
 /* Who meets the rules, and the log: wide tables, so they sit under the two columns. */
 function GroupPeople({ org, reload }) {
   const cv = useCv();
+  const hold = useHold();
   const [log, setLog] = React.useState(null);
+  const [logState, setLogState] = React.useState(/** @type {null | 'loading' | { error: string }} */ (null));
   const [err, setErr] = React.useState(null);
   const [asking, setAsking] = React.useState(null);
   const [busy, setBusy] = React.useState(false);
+  const showLog = () => {
+    setLogState('loading');
+    call('/api/org/security?log=1').then((r) => { setLog(r.events); setLogState(null); }).catch((x) => setLogState({ error: x.message }));
+  };
   const reset = async (p) => {
+    if (hold) return;
     setBusy(true); setErr(null);
     try { await call('/api/org/security', { action: 'reset-two-step', userId: p.userId }); cv.toast(`${p.name} was signed out and can set up two-step again.`); setAsking(null); reload(); } catch (x) { setErr(x.message); }
     setBusy(false);
@@ -495,7 +506,7 @@ function GroupPeople({ org, reload }) {
                       <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                         {p.twoStep && !p.you && (asking === p.userId ? (
                           <span className="cv-row nowrap" style={{ gap: 6, justifyContent: 'flex-end' }}>
-                            <Button size="sm" variant="secondary" icon="Check" disabled={busy} onClick={() => reset(p)}>{busy ? 'Resetting…' : 'Reset and sign them out'}</Button>
+                            <Button size="sm" variant="secondary" icon="Check" disabled={busy || !!hold} onClick={() => reset(p)}>{busy ? 'Resetting…' : 'Reset and sign them out'}</Button>
                             <Button size="sm" variant="ghost" disabled={busy} onClick={() => setAsking(null)}>Cancel</Button>
                           </span>
                         ) : <Button size="sm" variant="ghost" icon="KeyRound" onClick={() => { setErr(null); setAsking(p.userId); }} aria-label={`Lost phone: reset two-step for ${p.name}`}>Lost phone?</Button>)}
@@ -507,16 +518,21 @@ function GroupPeople({ org, reload }) {
             </tbody>
           </table>
         </div>
+        <Held reason={asking ? hold : null} />
       </Card>
 
       <Card id="sec-log" title="Security log" right={<a className="btn btn-secondary btn-sm" style={{ textDecoration: 'none' }} href="/api/org/security?log=csv" download><Icon name="Download" size={14} />Download CSV</a>}>
         <span className="cv-small cv-muted">Sign-ins, failures, devices and rule changes for everyone in this group, kept 180 days.</span>
-        {log === null ? <span><Button size="sm" variant="secondary" icon="History" onClick={() => call('/api/org/security?log=1').then((r) => setLog(r.events)).catch((x) => setErr(x.message))}>Show the last 200 events</Button></span> : (
+        {log === null ? (
+          logState === 'loading' ? <Waiting what="the security log" lines={3} />
+            : logState ? <Failed what="the security log" error={logState.error} kept="Nothing in it was lost; it just didn’t load." onRetry={showLog} />
+              : <span><Button size="sm" variant="secondary" icon="History" onClick={showLog}>Show the last 200 events</Button></span>
+        ) : (
           <div className="cv-tablewrap" tabIndex={0} role="region" aria-label="Security log" style={{ maxHeight: 360, overflowY: 'auto' }}>
             <table className="cv-table">
               <thead><tr><th>When</th><th>Who</th><th>What</th><th>Device</th></tr></thead>
               <tbody>
-                {log.length === 0 && <tr><td colSpan={4} className="cv-muted">Nothing yet.</td></tr>}
+                {log.length === 0 && <tr><td colSpan={4} className="cv-muted">No sign-in events yet. Sign-ins, failures and rule changes show up here as they happen.</td></tr>}
                 {log.map((e) => (
                   <tr key={e.id}>
                     <td className="cv-muted" style={{ whiteSpace: 'nowrap' }}>{stamp(e.at)}</td>
@@ -578,4 +594,4 @@ function CvSecurity() {
   );
 }
 
-export { CvSecurity };
+export { CvSecurity, Group as SecurityGroup, GroupPeople as SecurityPeople };

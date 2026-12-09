@@ -373,3 +373,12 @@ describe('linked sheets', () => {
     await expect(addLink(db, owner(), { url: 'https://www.dropbox.com/scl/fi/abc/w.xlsx?dl=0', roomId: 'oakland', picks: [{ source: 'w', kind: 'waste' }] })).rejects.toThrow(/already feeds waste log/);
   });
 });
+
+describe('the Data editor names what it saw (B3.3e)', () => {
+  it('a list nobody had saved goes up as never saved, so a colleague’s first save is not replaced unseen', async () => {
+    const { readFileSync } = await import('node:fs');
+    const editor = readFileSync('components/screens/pages/inputs-editor.jsx', 'utf8');
+    expect(editor).toContain('expectedVersion: engine.get().inputs[CV_D.id]?.[kind]?.version ?? undefined,');
+    expect(editor).toContain('expectedEmpty: engine.get().inputs[CV_D.id]?.[kind] ? undefined : true,');
+  });
+});

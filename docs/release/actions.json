@@ -56,6 +56,18 @@
       "writers": ["owner", "admin", "accountant"]
     },
     {
+      "key": "billing.books",
+      "scope": "group",
+      "class": "finance",
+      "writers": ["owner", "admin", "accountant"]
+    },
+    {
+      "key": "billing.paid",
+      "scope": "group",
+      "class": "finance",
+      "writers": ["owner", "admin", "accountant"]
+    },
+    {
       "key": "accountant.calendar",
       "scope": "group",
       "class": "finance",
@@ -306,13 +318,13 @@
       "key": "menu.lab",
       "scope": "room",
       "class": "pricing",
-      "writers": ["owner", "admin", "regional", "gm", "floor"]
+      "writers": ["owner", "admin", "regional", "gm"]
     },
     {
       "key": "menu.deals",
       "scope": "room",
       "class": "pricing",
-      "writers": ["owner", "admin", "regional", "gm", "floor"]
+      "writers": ["owner", "admin", "regional", "gm"]
     },
     {
       "key": "menu.rollout",
