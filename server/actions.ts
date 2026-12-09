@@ -1123,6 +1123,8 @@ async function save(
     return { id: row.id, at: row.at.toISOString(), value: back };
   };
   const saved = await changeAction(outer, v.orgId, room, key, write);
+  // A send-home call handed to the GM reaches the people who may approve it (loop audit, stage 3).
+  if (key === 'service.night') await (await import('./page/staffing')).askApprovers(outer, v, room, parsed.data as never).catch(() => 0);
   // Once the row is committed, so nothing kept for the room is rebuilt from the value before it.
   // Signals, the host's counts, staffing changes and the kind of place feed what is kept per room: what was kept for the room is dropped.
   if (key.startsWith('forecast.') || key.startsWith('staffing.') || key === 'fences' || key === 'brain.format') dataChanged(v.orgId, spec.scope === 'room' ? room : undefined);

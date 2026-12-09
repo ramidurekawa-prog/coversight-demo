@@ -11,7 +11,7 @@ import { roomNow } from '../../lib/data/room-clock.js';
 import { evidenceOf, parseShiftId, staffingDecision, staffingOutcome } from '../../lib/data/page/staffing.js';
 import { seenSaved } from '../actions';
 import type { Db } from '../db/client';
-import { actions, rooms, tasks, toastConnections, users } from '../db/schema';
+import { actions, memberships, rooms, tasks, toastConnections, users } from '../db/schema';
 import { loadDataset } from '../dataset';
 import { InputError } from '../org';
 import { rolesWith } from '../../lib/auth/roles.js';
@@ -119,4 +119,32 @@ export async function refuseShift(db: Db, v: V, input: { roomId: string; approva
   const now = opts.now ?? new Date();
   const evidence = { ...evidenceOf(d, { at: now.toISOString(), by: v.userId, roomId: input.roomId }), approvedByName: me?.name ?? null, approvedRole: v.role };
   return { decision: d, evidence, title: d.title as string, system: d.system as string, diff: d.diff as [string, string, string][] };
+}
+
+type Night = { date?: string; meal?: 'lunch' | 'dinner'; answer?: string; at?: string | null; to?: 'gm' | 'floor' };
+const label12 = (hhmm: string) => { const [h, m] = hhmm.split(':').map(Number) as [number, number]; return `${((h + 11) % 12) + 1}${m ? `:${String(m).padStart(2, '0')}` : ''} ${h < 12 ? 'am' : 'pm'}`; };
+
+/**
+ * A floor manager's "Request approval" (loop audit, stage 3): the send-home call handed to a GM reaches each person
+ * who may approve it in that room, once per service, with the call, the time to decide by and why it is asked.
+ * The GM approves on Service with one tap, and the server re-checks it there (refuseCut: access, the fences, the
+ * call as it stands now, and the time to decide). Nothing here approves anything.
+ */
+export async function askApprovers(db: Db, v: V, roomId: string, night: Night) {
+  if (night?.answer !== 'ask' || night.to !== 'gm' || !night.date) return 0;
+  const [asker] = await db.select({ name: users.name }).from(users).where(eq(users.id, v.userId));
+  const members = await db.select({ userId: memberships.userId, role: memberships.role, rooms: memberships.rooms }).from(memberships).where(eq(memberships.orgId, v.orgId));
+  const approvers = members.filter((m) => m.userId !== v.userId && STAFFING_APPROVERS.includes(m.role) && (!m.rooms || m.rooms.includes(roomId)));
+  const meal = night.meal === 'lunch' ? 'Lunch' : 'Dinner';
+  const at = night.at ? label12(night.at) : null;
+  const { notify } = await import('../notify');
+  for (const m of approvers) {
+    await notify(db, {
+      orgId: v.orgId, roomId, userId: m.userId, kind: 'service.ask', severity: 'warn', link: '/service',
+      dedupe: `service-ask:${roomId}:${night.date}:${night.meal ?? 'dinner'}:${night.at ?? ''}:${m.userId}`,
+      title: at ? `Approval requested: one server home at ${at}` : `${meal}: a send-home call needs your approval`,
+      body: `${asker?.name || 'The floor manager'} asked you to decide ${meal.toLowerCase()}'s send-home${at ? `, before ${at}` : ''}. Open Service to approve it: Coversight checks tonight's numbers and your floor again when you tap.`,
+    }).catch(() => null);
+  }
+  return approvers.length;
 }

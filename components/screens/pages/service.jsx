@@ -474,7 +474,7 @@ function CvService() {
   };
   const handoff = (to) => {
     record({ answer: 'ask', at: cut ? hhmm(cut.at) : null, to }, `${M.label}: send-home call handed to the ${HANDOFF[to]}`);
-    cv.toast(`Saved: handed to the ${HANDOFF[to]}.`);
+    cv.toast(to === 'gm' && !mayDecide ? 'Approval requested. Your GM is told, with the call and the time to decide by.' : `Saved: handed to the ${HANDOFF[to]}.`);
   };
   const reopen = async () => {
     if (task?.status === 'open') await engine.taskAction(task.id, 'cancel');
@@ -768,7 +768,7 @@ function CvService() {
             return i < 0 ? answer.title : <>{answer.title.slice(0, i)}<span className={s.mark}>{m}</span>{answer.title.slice(i + m.length)}</>;
           })()}</h2>
           {answer.why && <p className={s.heroSub}>{answer.why}</p>}
-          {night?.to && !yes && <span className={s.typedNote}><Icon name="UserPlus" size={14} />Handed to the {HANDOFF[night.to]}.</span>}
+          {night?.to && !yes && <span className={s.typedNote}><Icon name="UserPlus" size={14} />{night.to === 'gm' && !mayDecide ? `Approval requested. Your GM is told, with the call${cut ? ` and the time to decide by (${clockLabel(cut.at)})` : ''}.` : `Handed to the ${HANDOFF[night.to]}.`}</span>}
           {showManual && <ManualForm key={`${meal}:${manual?.saved ?? 'new'}`} meal={meal} entry={latest(meal)} nowMin={nowMin} onSave={saveManual} primary={!cut || !!state} />}
           {showManual && manual && <span className={s.typedNote}><Icon name="PenLine" size={14} />Typed by you for {clockLabel(clockMinutes(manual.at))}. One count can’t check sections or breaks. Change a number and save to fix it.</span>}
           {cut && !state && schedLate && <span className={s.typedNote} role="status"><Icon name="TriangleAlert" size={14} />7shifts last updated {schedLate.last}. Check who is on the floor before you approve.</span>}
@@ -776,7 +776,7 @@ function CvService() {
           {cut && !state && !mayDecide && (
             <div className={s.heroActions}>
               <span className={s.typedNote} role="note"><Icon name="UserPlus" size={14} />A GM or the owner approves a send-home.</span>
-              {mayWrite && !night?.to && <Button variant="secondary" onClick={() => handoff('gm')} disabled={busy}>Hand to GM</Button>}
+              {mayWrite && !night?.to && <Button variant="secondary" onClick={() => handoff('gm')} disabled={busy}>Request approval</Button>}
             </div>
           )}
           {cut && !mayDecide && state}
