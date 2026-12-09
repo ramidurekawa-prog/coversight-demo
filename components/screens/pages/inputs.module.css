@@ -601,3 +601,10 @@ button.mRow.on { background: var(--accent-subtle); }
 /* A ready row opens on a tap anywhere; a quiet arrow says so in place of a button. */
 .dataGo { display: flex; justify-content: flex-end; padding-right: 6px; color: var(--fg-3); pointer-events: none; }
 @media (max-width: 720px) { .dataGo { display: none; } }
+/* The staffing check's quieter parts, one tap away. */
+.staffMore > summary { cursor: pointer; gap: 6px; list-style: none; color: var(--fg-2); font-weight: 600; padding: 10px 0; min-height: 44px; display: flex; align-items: center; }
+/* Thumb-sized: on a touch screen every control on these pages is at least 44 px tall (padding, never bigger text). */
+@media (pointer: coarse) {
+  .touch :is(button, a[href], [role=button], select, summary) { min-height: 44px; }
+  .touch :is(button, a[href], [role=button]) { min-width: 44px; }
+}

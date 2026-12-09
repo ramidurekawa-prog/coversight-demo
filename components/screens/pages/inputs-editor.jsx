@@ -423,6 +423,8 @@ export function Editor({ kind, seed, startMode, lastEntry = null, onUndo, onHist
           roomId: CV_D.id, kind, rows: result.rows, opts, confirm: a.confirm.length ? yes : undefined, attempt: attemptRef.current.id,
           // The version of this list on screen: if a colleague saved since, the server says so instead of replacing their rows.
           expectedVersion: engine.get().inputs[CV_D.id]?.[kind]?.version ?? undefined,
+          // Nobody had saved this list when it was opened here: a colleague's first save since is not replaced unseen (B3.3e).
+          expectedEmpty: engine.get().inputs[CV_D.id]?.[kind] ? undefined : true,
           mappingConfirmed: review?.needsConfirm ? mapOk : undefined,
           provenance: { source, ...(file?.name ? { file: file.name.slice(0, 300) } : {}), ...(mode === 'csv' ? { filePrint: fingerprint(csv), mapping: curMap } : {}), rejected: result.rejected },
         }) });
