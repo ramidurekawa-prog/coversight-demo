@@ -223,6 +223,7 @@
       "tests/ops-health.test.ts",
       "tests/page-matrix.test.js",
       "tests/page-scoreboard.test.js",
+      "tests/page-states.test.jsx",
       "tests/roles.test.ts",
       "tests/route-matrix.test.ts",
       "tests/route-writes.test.ts",
@@ -523,6 +524,7 @@
         "tests/service-decision.test.ts",
         "tests/staffing-feedback.test.js",
         "tests/staffing-feedback.test.ts",
+        "tests/today-call.test.jsx",
         "tests/today-covercast.test.js",
         "tests/today-own.test.js"
       ],
@@ -919,7 +921,8 @@
         "tests/service-call.test.js",
         "tests/service-decision.test.ts",
         "tests/staffing-feedback.test.js",
-        "tests/staffing-feedback.test.ts"
+        "tests/staffing-feedback.test.ts",
+        "tests/today-call.test.jsx"
       ],
       "acceptance": {
         "by": "finish-service",
@@ -1130,6 +1133,7 @@
         "tests/page-week.test.ts",
         "tests/people-by-role.test.ts",
         "tests/postgres-race.test.ts",
+        "tests/task-screens.test.jsx",
         "tests/tasks.test.ts"
       ],
       "acceptance": {
@@ -1690,7 +1694,8 @@
         "tests/route-writes.test.ts",
         "tests/saved-versions.test.ts",
         "tests/staffing-feedback.test.ts",
-        "tests/task-history.test.ts"
+        "tests/task-history.test.ts",
+        "tests/task-screens.test.jsx"
       ],
       "acceptance": {
         "score": null,
@@ -2171,6 +2176,7 @@
         "tests/input-save.test.ts",
         "tests/lever-lanes.test.ts",
         "tests/manual-tests.test.ts",
+        "tests/menu-save.test.jsx",
         "tests/own-data-plan.test.ts",
         "tests/own-org.test.ts",
         "tests/own-readers.test.js",
@@ -2179,6 +2185,7 @@
         "tests/page-inputs.test.ts",
         "tests/page-menu-deals.test.js",
         "tests/page-menu.test.js",
+        "tests/page-sources.test.jsx",
         "tests/page-staffing.test.js",
         "tests/people-by-role.test.ts",
         "tests/postgres-race.test.ts",
@@ -3542,6 +3549,7 @@
         "tests/page-channels.test.js",
         "tests/page-inputs.test.ts",
         "tests/page-menu.test.js",
+        "tests/page-sources.test.jsx",
         "tests/page-staffing.test.js",
         "tests/people-by-role.test.ts",
         "tests/postgres-race.test.ts",
@@ -5207,6 +5215,7 @@
         "tests/own-staffing.test.js",
         "tests/page-inputs.test.ts",
         "tests/page-menu.test.js",
+        "tests/page-sources.test.jsx",
         "tests/page-staffing.test.js",
         "tests/people-by-role.test.ts",
         "tests/postgres-race.test.ts",
@@ -5447,6 +5456,7 @@
         "tests/own-data-plan.test.ts",
         "tests/own-org.test.ts",
         "tests/own-said.test.ts",
+        "tests/page-connect.test.jsx",
         "tests/page-inputs.test.ts",
         "tests/people-by-role.test.ts",
         "tests/postgres-race.test.ts",
@@ -5829,6 +5839,7 @@
         "tests/input-save.test.ts",
         "tests/lever-lanes.test.ts",
         "tests/manual-tests.test.ts",
+        "tests/menu-save.test.jsx",
         "tests/own-data-plan.test.ts",
         "tests/own-org.test.ts",
         "tests/own-readers.test.js",
@@ -5836,6 +5847,7 @@
         "tests/own-staffing.test.js",
         "tests/page-inputs.test.ts",
         "tests/page-menu.test.js",
+        "tests/page-sources.test.jsx",
         "tests/page-staffing.test.js",
         "tests/people-by-role.test.ts",
         "tests/postgres-race.test.ts",
