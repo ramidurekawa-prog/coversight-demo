@@ -10,7 +10,8 @@ export async function GET(req: Request) {
   try {
     const db = getDb();
     const v = await viewerFor(req.headers, db);
-    return Response.json({ current: v.orgId, orgs: await listOrgs(db, v.userId) });
+    /* `blank`: a group made here starts with nothing in it (OWN_DATA_GROUPS=1, as POST below), so the form says what a new room starts on. */
+    return Response.json({ current: v.orgId, orgs: await listOrgs(db, v.userId), blank: process.env.OWN_DATA_GROUPS === '1' });
   } catch (err) {
     return errorResponse(err);
   }
