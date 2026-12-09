@@ -6,7 +6,8 @@ import { TASK_MOVES, taskMove } from '../lib/data/task-state.js';
 import { fixTask } from '../lib/data/page/summary.js';
 import { stepChanges, stepsFor } from '../lib/data/writebacks.js';
 import type { Db } from '../server/db/client';
-import { actions, auditLog, rooms, tasks, testWindows, users } from '../server/db/schema';
+import { actions, auditLog, notifications, rooms, tasks, testWindows, users } from '../server/db/schema';
+import { startWindow } from '../server/proof';
 import { commitInput, createSampleOrg } from '../server/org';
 import { createOwnOrg } from '../server/team';
 import { createTask, listTasks, updateTask, verifyTasks } from '../server/tasks';
@@ -395,6 +396,25 @@ describe('guided write-back tasks', () => {
     const [w] = await db.select().from(testWindows).where(eq(testWindows.orgId, orgId));
     expect(w!.lever).toBe('menu_margin');
     expect(w!.dish).toBe('ribeye');
+    // The measurement step is on the task, with the test's id: "started" only once it is stored (loop audit, stage 4).
+    expect((r!.outcome as { measure: unknown }).measure).toMatchObject({ status: 'started', windowId: w!.id });
+    const [note] = await db.select().from(notifications).where(eq(notifications.dedupe, `task.verified:${t.id}`));
+    expect(note!.body).toMatch(/28-day test has started/);
+  });
+
+  it('a verified price change whose test cannot start says so, and never says it started', async () => {
+    await load({});
+    // A test on the lever is already running in the room: the new one cannot start.
+    await startWindow(db, owner(), { roomId: 'oakland', lever: 'menu_margin', dish: 'ribeye' });
+    const t = await createTask(db, owner(), priceTask);
+    await updateTask(db, owner(), t.id, 'done');
+    await load({ weeks: 14, end: Date.UTC(2026, 10, 1), priceChange: { dish: 'Ribeye Steak', price: 44, from: Date.UTC(2026, 9, 25) } });
+    expect((await verifyTasks(db, orgId)).verified).toEqual([t.id]);
+    const [r] = await db.select().from(tasks).where(eq(tasks.id, t.id));
+    expect((r!.outcome as { measure: unknown }).measure).toMatchObject({ status: 'failed', who: 'person', reason: expect.stringMatching(/already running/) });
+    const [note] = await db.select().from(notifications).where(eq(notifications.dedupe, `task.verified:${t.id}`));
+    expect(note!.body).toMatch(/has not started: .*already running.*A person needs to fix this/);
+    expect(note!.body).not.toMatch(/has started/);
   });
 
   it('a week of data after Done that still shows the old price is a Mismatch; nightly detection checks it', async () => {
@@ -429,9 +449,9 @@ describe('the moves a task can make (lib/data/task-state.js)', () => {
 
   it('the table is the whole truth: verified and cancelled are final, and a person never sets verified or mismatch', () => {
     expect(TASK_MOVES).toEqual({
-      open: { done: 'done', cancel: 'cancelled' },
-      done: { reopen: 'open', cancel: 'cancelled' },
-      mismatch: { done: 'done', reopen: 'open', cancel: 'cancelled' },
+      open: { done: 'done', partly: 'done', cancel: 'cancelled', decline: 'cancelled', supersede: 'cancelled' },
+      done: { reopen: 'open', cancel: 'cancelled', decline: 'cancelled', supersede: 'cancelled' },
+      mismatch: { done: 'done', partly: 'done', reopen: 'open', cancel: 'cancelled', decline: 'cancelled', supersede: 'cancelled' },
       verified: {},
       cancelled: {},
     });
@@ -439,7 +459,21 @@ describe('the moves a task can make (lib/data/task-state.js)', () => {
     expect(reachable).not.toContain('verified');
     expect(reachable).not.toContain('mismatch');
     expect(taskMove('open', 'reopen')).toMatchObject({ ok: false });
-    expect(taskMove('open', 'explode')).toEqual({ ok: false, why: 'action must be done, reopen or cancel' });
+    expect(taskMove('open', 'explode')).toEqual({ ok: false, why: 'action must be done, partly, reopen, cancel, decline or supersede' });
+  });
+
+  it('partly made, declined and replaced are kept apart from what the data shows (loop audit, stage 4)', async () => {
+    const a = await createTask(db, owner(), manual);
+    const r1 = await updateTask(db, owner(), a.id, 'partly');
+    expect(r1.status).toBe('done');
+    expect((r1.outcome as { reported: { how: string } }).reported).toMatchObject({ how: 'partly', by: 'u1' });
+    const b = await createTask(db, owner(), { ...manual, approvalId: 'delivery-markup', title: 'Raise delivery prices' });
+    const r2 = await updateTask(db, owner(), b.id, 'decline');
+    expect(r2.status).toBe('cancelled');
+    expect((r2.outcome as { reported: { how: string } }).reported.how).toBe('decline');
+    // Reopened: what was said is cleared, the history keeps it.
+    const r3 = await updateTask(db, owner(), a.id, 'reopen');
+    expect((r3.outcome as { reported: unknown }).reported).toBeNull();
   });
 
   it('a verified task stays on the record: it cannot be reopened or cancelled', async () => {

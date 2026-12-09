@@ -531,7 +531,7 @@ export const engine = {
   },
 
   /**
-   * done | reopen | cancel. On the server the change carries what this screen showed: the status (`was`) and the
+   * done | partly | reopen | cancel | decline | supersede. On the server the change carries what this screen showed: the status (`was`) and the
    * version the task was read at. A task someone else changed since is refused (409): nothing is merged and nothing
    * is sent again; the list is read again so their version shows, and the refusal is kept in the server's own words
    * for SaveState beside the task (`refuse`).
@@ -556,7 +556,8 @@ export const engine = {
     const move = now ? taskMove(now.status, action) : { ok: false, why: 'That task is gone.' };
     if (!move.ok) { state = { ...state, notice: `Couldn’t update the task: ${move.why}` }; emit(); return Promise.resolve(null); }
     const status = move.to;
-    state = { ...state, tasks: state.tasks.map((t) => (t.id === id ? { ...t, status, ...(action === 'done' ? { doneAt: new Date().toISOString() } : {}) } : t)) };
+    const reported = action === 'reopen' ? null : { how: action, at: new Date().toISOString() };
+    state = { ...state, tasks: state.tasks.map((t) => (t.id === id ? { ...t, status, outcome: { ...(t.outcome || {}), reported }, ...(action === 'done' || action === 'partly' ? { doneAt: new Date().toISOString() } : {}) } : t)) };
     persist(); emit();
     return Promise.resolve(state.tasks.find((t) => t.id === id));
   },

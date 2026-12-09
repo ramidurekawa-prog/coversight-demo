@@ -20,7 +20,7 @@ import { shiftCheck, staffingOutcome } from '../lib/data/page/staffing.js';
 import type { Db } from './db/client';
 import { actions, auditLog, rooms, tasks } from './db/schema';
 import { loadDataset } from './dataset';
-import { taskMove } from '../lib/data/task-state.js';
+import { TASK_ACTIONS, taskMove } from '../lib/data/task-state.js';
 import { ConflictError, InputError } from './org';
 import { startWindow } from './proof';
 import { notify } from './notify';
@@ -514,7 +514,7 @@ async function ownerSayer(db: Db, orgId: string, role: string | null | undefined
  * the change is refused with a conflict (409) instead of being applied to something they did not see.
  */
 export async function updateTask(db: Db, v: V, id: string, action: unknown, { was, version, browser }: { was?: unknown; /** The task's version as the person was shown it. */ version?: unknown; /** Sent by a browser (the route): one with no version is marked `unversioned`. */ browser?: boolean } = {}) {
-  if (action !== 'done' && action !== 'reopen' && action !== 'cancel') throw new InputError('action must be done, reopen or cancel');
+  if (typeof action !== 'string' || !TASK_ACTIONS.includes(action)) throw new InputError('action must be done, partly, reopen, cancel, decline or supersede');
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw new InputError('no such task');
   const expected = sentVersion(version);
   const unversioned = !!browser && expected === null;
@@ -529,17 +529,20 @@ export async function updateTask(db: Db, v: V, id: string, action: unknown, { wa
     // saved decision is, with the task as their role is given it now (server/task-events.ts). No version sent: accepted, and marked.
     refuseStaleVersion(`task:${t.id}`, expected, t.version, handed);
     const move = taskMove(t.status, action);
-    if (!move.ok) throw new InputError(action === 'done' ? 'Only an open task can be marked done.' : move.why);
+    if (!move.ok) throw new InputError(action === 'done' || action === 'partly' ? 'Only an open task can be marked done.' : move.why);
+    // What the person said happened, kept apart from what the data shows (REPORTED in lib/data/task-state.js).
+    const reported = action === 'reopen' ? null : { how: action, by: v.userId, at: new Date().toISOString() };
+    const outcome = { ...outcomeOf(t), reported };
     const set =
-      action === 'done' ? { status: 'done' as const, doneAt: new Date(), doneBy: v.userId } :
-      action === 'reopen' ? { status: 'open' as const, doneAt: null, doneBy: null, note: null } :
-      { status: 'cancelled' as const };
+      action === 'done' || action === 'partly' ? { status: 'done' as const, doneAt: new Date(), doneBy: v.userId, outcome } :
+      action === 'reopen' ? { status: 'open' as const, doneAt: null, doneBy: null, note: null, outcome } :
+      { status: 'cancelled' as const, outcome };
     const [now] = await tx.update(tasks).set({ ...set, version: bump(tasks.version) }).where(eq(tasks.id, id)).returning({ version: tasks.version });
     await recordEvents(tx as unknown as Db, { orgId: v.orgId, roomId: t.roomId, taskId: id }, now!.version, [{ event: 'status', from: t.status, to: move.to }], { userId: v.userId, unversioned });
     await tx.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: `task.${action}`, detail: { id, roomId: t.roomId, from: t.status, to: move.to, version: now!.version, ...(unversioned ? { unversioned: true } : {}) } });
   });
   // A price confirmed by the data already, the moment it's ticked off.
-  if (action === 'done') await verifyTasks(db, v.orgId);
+  if (action === 'done' || action === 'partly') await verifyTasks(db, v.orgId);
   const [row] = await db.select().from(tasks).where(eq(tasks.id, id));
   const [mine] = await tasksFor(db, v.orgId, v.role, [row!]);
   if (!mine) throw new InputError('no such task');
@@ -584,6 +587,27 @@ export async function taskNotesFor(db: Db, orgId: string, role: string | null | 
 }
 
 const GRACE_DAYS = 7;
+
+const outcomeOf = (t: { outcome?: unknown }) => (t.outcome && typeof t.outcome === 'object' ? (t.outcome as Record<string, unknown>) : {});
+/** Whose move it is when a test could not start: the system's (it tries again) or a person's (data to add, a test to stop). */
+const PERSON_FIXES = /already running|needs at least|Enter |Pick a dish|reads zero|hourly pay/;
+export type MeasureStep = { status: 'started'; windowId: string; at: string } | { status: 'failed'; reason: string; who: 'system' | 'person'; at: string };
+/**
+ * Start the test a verified change leads to, and say what happened as the task's measurement step. A test already
+ * stored on the task is never started again (a retry or a second night returns it). Only a stored test id is "started".
+ */
+async function measureStep(db: Db, orgId: string, t: typeof tasks.$inferSelect, dish: string): Promise<MeasureStep> {
+  const had = outcomeOf(t).measure as MeasureStep | undefined;
+  if (had?.status === 'started') return had;
+  const at = new Date().toISOString();
+  try {
+    const w = await startWindow(db, { orgId, userId: t.doneBy ?? t.createdBy ?? null, rooms: null }, { roomId: t.roomId, lever: 'menu_margin', dish });
+    return { status: 'started', windowId: w.id, at };
+  } catch (err) {
+    const reason = (err instanceof Error ? err.message : String(err)).slice(0, 300);
+    return { status: 'failed', reason, who: err instanceof InputError && PERSON_FIXES.test(reason) ? 'person' : 'system', at };
+  }
+}
 
 /** What the data showed, without the time it was read: the nightly check reads it again every night, and the same reading is not a change. */
 const shown = (t: { note?: string | null; outcome?: unknown }) => {
@@ -637,6 +661,15 @@ export async function verifyTasks(db: Db, orgId: string) {
   // Open staffing changes are read too: clock-ins can show a change was made before anyone ticks it off.
   // Picked in SQL: a group's open price and menu tasks are never loaded here.
   const open = await db.select().from(tasks).where(and(eq(tasks.orgId, orgId), or(inArray(tasks.status, ['done', 'mismatch']), and(eq(tasks.status, 'open'), sql`${tasks.expect}->>'type' = 'shift'`))));
+  // A verified price change whose test could not start on the system's side is tried again each night.
+  const retry = await db.select().from(tasks).where(and(eq(tasks.orgId, orgId), eq(tasks.status, 'verified'), sql`${tasks.outcome}->'measure'->>'status' = 'failed'`, sql`${tasks.outcome}->'measure'->>'who' = 'system'`));
+  for (const t of retry) {
+    const e = t.expect as { type: string; dish?: string };
+    if (e.type !== 'price' || !e.dish) continue;
+    const measure = await measureStep(db, orgId, t, e.dish);
+    await checked(db, t, { outcome: { ...outcomeOf(t), measure } });
+    if (measure.status === 'started') await notify(db, { orgId, roomId: t.roomId, kind: 'task.measured', severity: 'good', link: '/windows/', dedupe: `task.measured:${t.id}`, title: `Test started: ${t.title}`, body: 'Its 28-day test has started.' });
+  }
   if (!open.length) return { checked: 0, verified: [], mismatched: [] };
   const loaded = await loadDataset(db, orgId);
   const verified: string[] = [], mismatched: string[] = [];
@@ -646,7 +679,9 @@ export async function verifyTasks(db: Db, orgId: string) {
       // A staffing change is confirmed from the clock-ins entered for that shift, as soon as they're in.
       const outcome = staffingOutcome(t, room);
       const chk = shiftCheck(t, room);
-      const brief = outcome ? { result: outcome.result, clock: outcome.clock, observed: outcome.observed, guard: outcome.guard, qualified: outcome.qualified, at: new Date().toISOString() } : null;
+      // What the person said (reported) stays beside what the clock-ins showed.
+      const said = outcomeOf(t).reported ? { reported: outcomeOf(t).reported } : {};
+      const brief = outcome ? { ...said, result: outcome.result, clock: outcome.clock, observed: outcome.observed, guard: outcome.guard, qualified: outcome.qualified, at: new Date().toISOString() } : null;
       if (!chk) { if (brief) await checked(db, t, { outcome: brief }); continue; }
       const status = chk.ok ? 'verified' as const : 'mismatch' as const;
       if (status === t.status) { await checked(db, t, { outcome: brief, note: chk.note }); continue; }
@@ -662,13 +697,13 @@ export async function verifyTasks(db: Db, orgId: string) {
     const dataEnd = room?.fromToast?.end ? Date.parse(`${room.fromToast.end}T23:59:59Z`) : 0;
     if (ok) {
       verified.push(t.id);
-      await checked(db, t, { status: 'verified', checkedAt: new Date(), note: `Toast data to ${room.fromToast.end} shows the new price.` });
-      await db.insert(auditLog).values({ orgId, userId: null, action: 'task.verified', detail: { id: t.id, roomId: t.roomId } });
-      await notify(db, { orgId, roomId: t.roomId, kind: 'task.verified', severity: 'good', link: '/windows/', dedupe: `task.verified:${t.id}`, title: `Confirmed in Toast: ${t.title}`, body: 'Guests are paying the new price. Its 28-day test has started.' });
       const e = t.expect as { type: string; dish?: string };
-      if (e.type === 'price' && e.dish) {
-        await startWindow(db, { orgId, userId: t.doneBy ?? t.createdBy ?? null, rooms: null }, { roomId: t.roomId, lever: 'menu_margin', dish: e.dish }).catch(() => null);
-      }
+      // The measurement step is durable: "Test started" is said only once the test's id is stored on the task.
+      const measure = e.type === 'price' && e.dish ? await measureStep(db, orgId, t, e.dish) : null;
+      await checked(db, t, { status: 'verified', checkedAt: new Date(), note: `Toast data to ${room.fromToast.end} shows the new price.`, ...(measure ? { outcome: { ...outcomeOf(t), measure } } : {}) });
+      await db.insert(auditLog).values({ orgId, userId: null, action: 'task.verified', detail: { id: t.id, roomId: t.roomId, measure } });
+      await notify(db, { orgId, roomId: t.roomId, kind: 'task.verified', severity: 'good', link: '/windows/', dedupe: `task.verified:${t.id}`, title: `Confirmed in Toast: ${t.title}`,
+        body: !measure ? 'Guests are paying the new price.' : measure.status === 'started' ? 'Guests are paying the new price. Its 28-day test has started.' : `Guests are paying the new price. Its 28-day test has not started: ${measure.reason} ${measure.who === 'person' ? 'A person needs to fix this.' : 'Coversight tries again tonight.'}` });
     } else if (t.doneAt && dataEnd >= t.doneAt.getTime() + GRACE_DAYS * 864e5 && t.status !== 'mismatch') {
       mismatched.push(t.id);
       await checked(db, t, { status: 'mismatch', checkedAt: new Date(), note: `Toast data to ${room.fromToast.end} still shows the old price. Check it was published.` });
