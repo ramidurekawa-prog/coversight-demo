@@ -11,6 +11,7 @@ import type { Db } from './db/client';
 import { dataChanged } from './invalidate';
 import { auditLog, inputHeads, inputs, memberships, orgs, roomData, rooms } from './db/schema';
 import { emitEvent } from './events';
+import { realNow } from '../lib/data/real-now.js';
 
 type Json = Record<string, unknown>;
 const ROOM_SKIP = new Set(['id']);
@@ -53,7 +54,11 @@ export async function loadBase(db: Db, orgId: string, roomScope: string[] | null
   // Rooms in the group's own order (the first one is where a new viewer lands).
   const ordered: Record<string, Json> = {};
   for (const r of locRows) if (byRoom[r.id]) ordered[r.id] = byRoom[r.id]!;
-  return { org: { id: org.id, name: org.name, sample: org.sample }, base: { ...(org.meta as Json), locs: locRows.map((r) => r.loc), rooms: ordered } };
+  const meta = org.meta as Json;
+  // A real group on its own data runs on the real clock, in its first room's time zone; only the sample keeps its pinned moment.
+  const firstTz = (locRows.find((r) => r.id !== 'all')?.loc as { tz?: string } | undefined)?.tz;
+  const now = !org.sample && (meta.ownBase || meta.own) ? realNow(new Date(), (ordered[Object.keys(ordered)[0] ?? ''] as { tz?: string } | undefined)?.tz || firstTz) : meta.now;
+  return { org: { id: org.id, name: org.name, sample: org.sample }, base: { ...meta, now, locs: locRows.map((r) => r.loc), rooms: ordered } };
 }
 
 /** Hand-entered inputs in the engine's shape: the latest live entry per room and kind (with its version), plus the log. */
