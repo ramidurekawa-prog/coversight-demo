@@ -64,8 +64,9 @@ describe('the agenda is built from the room’s own data', () => {
   it('a real restaurant on its own data brings its own findings, even before plan hours are set (finish-meeting)', () => {
     const at = new Date('2026-12-01T17:00:00Z');
     const toast = ownRoom({ toast: [toastSummary()] });
-    expect(toast.room.managerHours).toBe(0);
-    const a = buildAgenda(toast, { sample: false, now: at }) as unknown as Omit<Agenda, 'items'> & { noHours?: boolean; items: (Item & { figures: { claim?: string }[] })[] };
+    // A new room starts at 2 manager-hours (finish-week, lib/data/empty.js); a person can still set 0, which is the case here.
+    expect(toast.room.managerHours).toBe(2);
+    const a = buildAgenda(toast, { sample: false, now: at, hours: 0 }) as unknown as Omit<Agenda, 'items'> & { noHours?: boolean; items: (Item & { figures: { claim?: string }[] })[] };
     const dec = a.items.filter((x) => x.seg === 'D');
     // Before: no hours set meant no plan and no decisions at all on a Toast-export room that has five findings.
     expect(dec.length).toBeGreaterThan(0);
@@ -82,9 +83,12 @@ describe('the agenda is built from the room’s own data', () => {
     // In the plan's own order (value per manager-hour), the same order This week ranks them in.
     const order = [...toast.candidates].filter((c: { blocked?: unknown; perHour: number }) => !c.blocked && c.perHour > 0).sort((p: { perHour: number }, q: { perHour: number }) => q.perHour - p.perHour).map((c: { id: string }) => c.id);
     expect(dec.map((x) => x.findingId)).toEqual(order.slice(0, dec.length));
-    // With hours set, the plan sizes it as before and the note goes.
+    // With hours set, the plan sizes it as before and the note goes: so does a new room on its default hours.
     const sized = buildAgenda(toast, { sample: false, now: at, hours: 2 }) as unknown as Agenda & { noHours?: boolean };
     expect(sized.noHours).toBeUndefined();
+    const fresh = buildAgenda(toast, { sample: false, now: at }) as unknown as Agenda & { noHours?: boolean };
+    expect(fresh.noHours).toBeUndefined();
+    expect(fresh.items.filter((x) => x.seg === 'D').length).toBeGreaterThan(0);
     // Every stage of a real room: no broken text, nothing a sample figure, and the agenda still fits the bounds.
     for (const [name, kinds] of Object.entries(OWN_SETS)) {
       const r = buildAgenda(ownRoom(kinds), { sample: false, now: at }) as unknown as Agenda;

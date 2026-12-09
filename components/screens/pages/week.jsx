@@ -4,7 +4,7 @@ import * as React from 'react';
 
 import { Icon, Button } from '../../kit';
 import { engine, useEngine, useSaved } from '../../engine';
-import { PLAN_KEY, PLAN_TOP, REVIEW_KEY, buildCommit, planState, setItemStatus, trimReviews, weekView } from '../../../lib/data/page/week';
+import { DEFAULT_PRICE_FENCE, PLAN_KEY, PLAN_TOP, REVIEW_KEY, buildCommit, planState, setItemStatus, trimReviews, vsPhrase, weekAnswer, weekView } from '../../../lib/data/page/week';
 import { useCv, cvMoney, CV_D, CV_DS, CV_ROOM, Claim, Money, Interval, PageHead } from '../core';
 import { DenseWeek } from '../dense-sections';
 import { TestTrack, WeekBars } from './week-charts';
@@ -13,7 +13,7 @@ import './today.module.css';
 import { HowWeKnow } from '../touches';
 import s from './week.module.css';
 import { groupFetch } from '../../../lib/client/backend.js';
-import { Failed, Held, Waiting, fetchJson, useHold } from '../states';
+import { Failed, Held, RefreshHeld, Waiting, fetchJson, useHold } from '../states';
 import { ItemHistory } from '../history';
 import { ownerDueWords } from '../../../lib/data/page/task-history.js';
 
@@ -192,6 +192,7 @@ function Assign({ id, r, set, v }) {
 
 function PlanDraft({ v, rec, defaults, onCancel }) {
   const cv = useCv();
+  const eng = useEngine();
   const pool = v.plan.proposal;
   const extra = v.plan.ranked.filter((c) => !pool.some((p) => p.id === c.id));
   const [showMore, setShowMore] = React.useState(false);
@@ -243,7 +244,8 @@ function PlanDraft({ v, rec, defaults, onCancel }) {
       {rec.error && <Failed what="the plan" save error={rec.error} kept={rec.conflict ? 'Your picks are still ticked here.' : 'Your picks are kept here.'} onRetry={rec.conflict ? null : commit} busy={rec.busy}>
         {rec.conflict && <Button size="sm" variant="secondary" onClick={() => rec.reload()}>Reload the plan</Button>}
       </Failed>}
-      <Held reason={hold} />
+      {/* The page says a failed refresh once, at the top (RefreshHeld); here only the plan's own reasons. */}
+      <Held reason={eng.refresh?.failedAt ? null : hold} />
       <div className={s.commitBar}>
         <div className={s.total}>
           <span className={s.totalLbl}>{picked.length} action{picked.length === 1 ? '' : 's'} picked</span>
@@ -301,7 +303,7 @@ function PlanCommitted({ v, rec, plan, onRevise }) {
         {plan.items.map((i) => (
           <PlanRow key={i.id} item={i}>
             <div className={s.assign}>
-              <span className={s.who}><Icon name="User" size={13} />{i.owner}</span>
+              <span className={s.who}><Icon name="User" size={13} />{i.owner || 'No owner'}</span>
               <span className={s.who}><Icon name="CalendarRange" size={13} />Due {day(i.due)}</span>
               <div className={s.seg} role="radiogroup" aria-label={`Status of ${i.title}`}>
                 {Object.entries(STATUS_LABEL).map(([k, l]) => (
@@ -322,21 +324,6 @@ function PlanCommitted({ v, rec, plan, onRevise }) {
    Each step opens with a plain answer, then one picture or list, then one thing to do.
    Charts that support the answer sit behind a click. */
 const VS = { last: 'last week', avg4: 'your 4-week average', matched: 'similar weeks', prior: 'the same week last year', budget: 'budget' };
-const vsPhrase = (c) => (c ? VS[c.id] || c.label.toLowerCase() : 'before');
-
-/** The page's answer, in one line. */
-function answerOf(v) {
-  const dec = v.decomposition;
-  if (!dec) return 'Your week in review';
-  const ch = dec.contribution.change;
-  /* Without food and labor there is no "kept": the answer is what is known, sales. */
-  if (ch == null) {
-    const n = dec.lines.find((l) => l.key === 'net').change;
-    return Math.abs(n) < 50 ? `Sales in line with ${vsPhrase(v.comparator)}` : `Sales ${n > 0 ? 'up' : 'down'} ${usd(Math.abs(n))} on ${vsPhrase(v.comparator)}`;
-  }
-  if (Math.abs(ch) < Math.max(50, Math.abs(dec.contribution.then) * 0.005)) return `A steady week, in line with ${vsPhrase(v.comparator)}`;
-  return ch > 0 ? `A green week: you kept ${usd(ch)} more than ${vsPhrase(v.comparator)}` : `A red week: you kept ${usd(-ch)} less than ${vsPhrase(v.comparator)}`;
-}
 
 function Step({ n, id, kicker, title, sub, right, fold, icon, done, children }) {
   if (fold) {
@@ -399,16 +386,20 @@ function Scorecard({ score, vs }) {
           <span className={s.scoreNone}>{f.need}</span>
         </div>
       ) : (
-        <div key={f.key} className={`${s.scoreTile} ${f.good ? s.scoreGood : f.even ? s.scoreEven : s.scoreBad}`}>
+        /* A cost that rose only with sales is fine, and green (Ramidu: anything positive is green). It shows its share
+           of sales, not a bare minus that reads as a loss (sim-user test 2026-12-08). Rates sit in the tile's title. */
+        <div key={f.key} className={`${s.scoreTile} ${f.good || f.even ? s.scoreGood : s.scoreBad}`} title={f.rate ? `${(f.rate.now * 100).toFixed(1)}% of sales this week, ${(f.rate.then * 100).toFixed(1)}% in ${vs}` : undefined}>
           <span className={s.scoreHead}>
             <span className={s.scoreName}>{f.name}</span>
-            <span className={s.scoreState}><Icon name={f.good ? 'CircleCheck' : f.even ? 'Minus' : 'TriangleAlert'} size={15} />{f.good ? 'Working for you' : f.even ? 'Rose with sales' : 'Costing you'}</span>
+            <span className={s.scoreState}><Icon name={f.good || f.even ? 'CircleCheck' : 'TriangleAlert'} size={15} />{f.good ? 'Working for you' : f.even ? (f.effect < -0.5 ? 'Fine: rose with sales' : 'Fine: held steady') : 'Costing you'}</span>
           </span>
-          <span className={s.scoreNum}>{usd(f.effect, true)}</span>
-          <span className={s.scoreSub}>{f.sub} than {vs}{f.rate ? `: ${(f.rate.now * 100).toFixed(1)}% of sales, ${(f.rate.then * 100).toFixed(1)}% then` : ''}</span>
+          {f.even
+            ? <span className={s.scoreNum}>{(f.rate.now * 100).toFixed(1)}%<span className={s.unit}> of sales</span></span>
+            : <span className={s.scoreNum}>{usd(f.effect, true)}</span>}
+          <span className={s.scoreSub}>{f.even ? `${f.rate.now < f.rate.then - 5e-4 ? 'A smaller share than' : 'The same share as'} ${vs}${f.effect < -0.5 ? `, though ${usd(-f.effect)} more in dollars` : ''}` : `${f.sub} than ${vs}`}</span>
           {f.fix ? (
             <button type="button" className={s.scoreFix} onClick={() => open(f.fix)}>
-              <span className={s.scoreFixLbl}>{f.good ? 'Grow it' : f.fix.prevent ? 'Avoid it' : 'Win it back'}: <b>{usd(f.fix.worth)}/wk</b></span>
+              <span className={s.scoreFixLbl}>{f.good ? 'Grow it' : f.even ? 'Save more' : f.fix.prevent ? 'Avoid it' : 'Win it back'}: <b>{usd(f.fix.worth)}/wk</b></span>
               <span className={s.scoreFixTitle}>{f.fix.title}</span>
               <Icon name="ArrowRight" size={15} />
             </button>
@@ -427,18 +418,18 @@ function StepWhy({ v, comparator, setComparator }) {
   const line = (k) => dec?.lines.find((l) => l.key === k);
   const c = v.contribution;
   const ch = dec?.contribution.change;
-  const red = (v.score || []).filter((f) => !f.missing && !f.good);
+  const red = (v.score || []).filter((f) => !f.missing && !f.good && !f.even);
   const unknown = (v.score || []).filter((f) => f.missing);
   const back = red.reduce((t, f) => t + (f.fix?.worth || 0), 0);
   const names = red.map((f) => f.name.toLowerCase()).join(' and ');
   const title = !dec ? 'No earlier week to compare with yet'
     : red.length && back >= 1 ? `Win back ${usd(back)} a week on ${names}`
-      : red.length ? `${names.charAt(0).toUpperCase()}${names.slice(1)} cost you this week`
+      : red.length ? `${names.charAt(0).toUpperCase()}${names.slice(1)} ran over this week`
         : unknown.length ? `What your data shows so far: ${(v.score || []).filter((f) => !f.missing).map((f) => f.name.toLowerCase()).join(' and ') || 'nothing yet'}`
-          : 'Sales, food and labor all worked for you';
+          : 'Sales, food and labor are all on track';
   return (
     <Step n={1} id="week-why" kicker="How the week went" title={title}
-      sub={dec ? `Your three numbers against ${vsPhrase(v.comparator)}. Tap a fix to add it to your plan; amounts are potential until tested.` : 'This fills in once there’s an earlier week of your own data.'}>
+      sub={dec ? `Against ${vsPhrase(v.comparator)}. Tap a fix to add it to your plan. Potential until tested.` : 'This fills in once there’s an earlier week of your own data.'}>
       {v.prime && (
         <div className={`${s.prime} ${v.prime.good ? s.primeGood : s.primeBad}`}>
           <span className={s.primeLbl}>Prime cost<small>food plus labor, out of every sales dollar</small></span>
@@ -447,7 +438,6 @@ function StepWhy({ v, comparator, setComparator }) {
             <Icon name={v.prime.good ? 'TrendingDown' : 'TrendingUp'} size={16} />
             {Math.abs(v.prime.points) < 0.05 ? `Same as ${vsPhrase(v.comparator)}` : `${Math.abs(v.prime.points).toFixed(1)} points ${v.prime.good ? 'better' : 'worse'} than ${vsPhrase(v.comparator)}`}
           </span>
-          <span className={s.primeEq}>{usd(v.prime.food)} food + {usd(v.prime.labour)} labor, of {usd(v.prime.net)} in sales</span>
           <Claim k={v.contribution.claim} />
         </div>
       )}
@@ -493,6 +483,7 @@ function StepWhy({ v, comparator, setComparator }) {
         {v.history.length > 1 && <button type="button" className={s.linkBtn} aria-expanded={weeks} onClick={() => setWeeks((x) => !x)}><Icon name="ChartColumn" size={15} />{weeks ? 'Hide' : 'See'} the last {v.history.length} weeks<Icon name={weeks ? 'ChevronUp' : 'ChevronDown'} size={14} /></button>}
         <More>
           “Kept” is net sales minus food cost minus hourly labor. It isn’t profit: rent and other costs aren’t taken off. Sales, food and labor add up exactly to the change. That describes the week; it doesn’t prove what caused it, and none of it is a saving we claim. Each fix is the plan’s best ready action for that number, at the same expected amount every page shows for it. Food and labor are judged by their share of sales, so a cost that rose only because sales rose isn’t marked as a problem. Food cost is plates sold × recipe cost{c.status === 'estimated' ? '; labor isn’t measured yet, so it’s estimated' : ''}.
+          {v.prime ? ` Prime cost is ${usd(v.prime.food)} food plus ${usd(v.prime.labour)} labor, out of ${usd(v.prime.net)} in sales.` : ''}
           {dec ? ` Sales ${usd(line('net').now)} from ${Math.round(line('covers').now).toLocaleString('en-US')} covers at ${cvMoney(line('check').now, { cents: true })} each. ${v.comparator.desc}.` : ''}
           {missing.length ? ` Not available yet: ${missing.map((x) => `${x.label.toLowerCase()} (${x.reason.replace(/\.$/, '').toLowerCase()})`).join('; ')}.` : ''}
           {avail.length > 1 && <span className={s.moreToggle}><Toggle label="Compare with" options={avail.map((x) => ({ value: x.id, label: VS[x.id] ? VS[x.id].replace(/^your /, '') : x.label }))} value={comparator || v.comparator?.id} onChange={setComparator} /></span>}
@@ -759,7 +750,9 @@ function CvThisWeek() {
   const [reviews] = useSaved(REVIEW_KEY, {});
   const [comparator, setComparator] = React.useState(null);
   const tasks = eng.tasks || [];
-  const v = weekView(CV_D, { windows: real ? eng.windows || [] : null, hours: plan.hours, dismissed, matchedWeeks: CV_DS?.matchedWeeks || [], comparator, tasks });
+  // The room's own limit on one price change, as Menu prices reads it: the plan never proposes a move past it.
+  const fence = eng.actions?.[CV_D.id]?.fences?.f?.maxPrice ?? DEFAULT_PRICE_FENCE;
+  const v = weekView(CV_D, { windows: real ? eng.windows || [] : null, hours: plan.hours, dismissed, matchedWeeks: CV_DS?.matchedWeeks || [], comparator, tasks, fence });
   const rec = useWeekRecord(v, tasks);
   const q = 'Your week in review';
   if (v.awaiting) {
@@ -774,7 +767,7 @@ function CvThisWeek() {
   return (
     <div className={`cv-page ${s.page}`} data-page="week">
       <header className={s.head}>
-        <h2 className={s.headline}>{answerOf(v)}</h2>
+        <h2 className={s.headline}>{weekAnswer(v)}</h2>
         <span className={s.context}>
           <span>{CV_ROOM.name} · Week of {v.period.label}{v.status === 'complete' ? '' : ' (in progress)'}</span>
           <span className={s.contextMute}>Data through {day(v.dataThrough)}</span>
@@ -782,6 +775,9 @@ function CvThisWeek() {
           {reviewed && <StateChip tone="good" icon="ClipboardCheck">Week reviewed</StateChip>}
         </span>
       </header>
+      {/* On a phone, Sous's line for this page sits here, under the answer (components/sous.jsx AFTER_HEADLINE). */}
+      <div data-agent-slot="week" style={{ display: 'contents' }} />
+      <RefreshHeld />
       <StepWhy v={v} comparator={comparator} setComparator={setComparator} />
       <StepPlan v={v} rec={rec} />
       <StepResults v={v} />

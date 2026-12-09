@@ -45,7 +45,7 @@ export const forgetNetwork = () => NET.clear();
 export function MiseLine({ b }) {
   const l = miseLine(b);
   if (!l) return null;
-  return <span className={`${s.line} ${l.tone === 'warn' ? s.warn : ''}`} title={l.text}><Icon name={l.tone === 'warn' ? 'History' : 'Target'} size={13} /><span className={s.lineText}>{l.text}</span></span>;
+  return <span className={`${s.line} ${l.tone === 'warn' ? s.warn : ''}`} title={l.full || l.text}><Icon name={l.tone === 'warn' ? 'History' : 'Target'} size={13} /><span className={s.lineText}>{l.text}</span></span>;
 }
 
 const pct1 = (x) => `${(Math.round(x * 1000) / 10).toFixed(1)}%`;

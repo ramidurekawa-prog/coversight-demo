@@ -233,6 +233,19 @@ export function Held({ reason, children }) {
   return <p className="cv-held" role="note"><b>On hold.</b> {reason}{children ? <> {children}</> : null}</p>;
 }
 
+/**
+ * The last refresh failed, for a page that otherwise draws its last good numbers as if current: says so with the
+ * time and a Try again. Pages keep acting through useHold, which refuses a decision while this shows.
+ */
+export function RefreshHeld() {
+  const eng = useEngine();
+  const reason = useHold();
+  const [busy, setBusy] = React.useState(false);
+  if (eng.mode !== 'server' || !eng.refresh?.failedAt) return null;
+  const retry = () => { setBusy(true); void Promise.resolve(engine.hydrate()).finally(() => setBusy(false)); };
+  return <Held reason={reason}><Button size="sm" variant="secondary" disabled={busy} onClick={retry}>{busy ? 'Trying…' : 'Try again'}</Button></Held>;
+}
+
 /** When the figures in view were current: "Figures as of 3:10 pm". Plain text beside a total or a recommendation. */
 export function AsOf({ at, label = 'As of', children }) {
   const w = typeof at === 'number' ? ageWords(at) : at;

@@ -443,3 +443,11 @@
 @media (prefers-reduced-motion: reduce) { .foldChev { transition: none; } }
 .hours { display: flex; flex-direction: column; gap: 8px; max-width: 420px; }
 .hours label { font-size: 15px; font-weight: 600; color: var(--fg-1); }
+
+/* Thumb-sized on touch screens (sim-user test 2026-12-08: 26 targets under 44 px on a tablet). Padding, not bigger text. */
+@media (pointer: coarse), (max-width: 860px) {
+  .linkBtn, .toggle button, .seg button { min-height: 44px; }
+  .inlineLink { min-height: 44px; padding: 0 4px; }
+  .page :global(.cv-link), .page :global(.btn), .page :global(.cv-money) { min-height: 44px; }
+  .page summary { min-height: 44px; display: flex; align-items: center; }
+}

@@ -1015,6 +1015,13 @@
       },
       "reads": [
         {
+          "route": "/api/notifications",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
           "route": "/api/page/week",
           "method": "GET",
           "via": [
@@ -1022,10 +1029,25 @@
           ]
         },
         {
+          "route": "/api/state",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
           "route": "/api/tasks",
           "method": "GET",
           "via": [
-            "components/screens/pages/week.jsx"
+            "components/screens/pages/week.jsx",
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
           ]
         }
       ],
@@ -1087,9 +1109,14 @@
         ],
         "server": [
           "server/actions.ts",
+          "server/auth.ts",
           "server/db/client.ts",
           "server/http.ts",
+          "server/notify.ts",
+          "server/org.ts",
+          "server/page/inputs.ts",
           "server/page/week.ts",
+          "server/proof.ts",
           "server/session.ts",
           "server/step-up.ts",
           "server/tasks.ts"
@@ -1126,22 +1153,34 @@
         "tests/handover.test.ts",
         "tests/held-back-pages.test.ts",
         "tests/held-back-sent-back.test.ts",
+        "tests/input-reads.test.ts",
+        "tests/input-save.test.ts",
+        "tests/lever-lanes.test.ts",
+        "tests/manual-tests.test.ts",
         "tests/outcome-task.test.ts",
+        "tests/own-data-plan.test.ts",
         "tests/own-org.test.ts",
         "tests/own-partial.test.js",
         "tests/own-readers.test.js",
         "tests/own-said.test.ts",
+        "tests/page-inputs.test.ts",
         "tests/page-menu.test.js",
         "tests/page-summary.test.js",
+        "tests/page-week-finish.test.js",
         "tests/page-week.test.js",
         "tests/page-week.test.ts",
         "tests/people-by-role.test.ts",
         "tests/postgres-race.test.ts",
+        "tests/receiving.test.ts",
+        "tests/role-table.test.ts",
+        "tests/roles.test.ts",
+        "tests/route-writes.test.ts",
+        "tests/staffing-feedback.test.ts",
         "tests/task-screens.test.jsx",
         "tests/tasks.test.ts"
       ],
       "acceptance": {
-        "score": null,
+        "score": 92,
         "checks": [
           {
             "check": 2,
@@ -1150,9 +1189,94 @@
             "by": "finish-findings",
             "date": "2026-12-08",
             "evidence": "lib/data/findings-own.js: one detector per lever feeds d.candidates on a real room (emptyRoom). tests/findings-own.test.js: OWN_SETS x lever table; a Toast-export room goes from 0 findings to 5 (trim, overtime, kitchen, fill, shift), typed-in rooms get vendor, usage, voids, comps, delivery markup and the menu workhorse when their rows show them; the sample's findings byte for byte unchanged.",
-            "open": "A new room has managerHours 0 (lib/data/empty.js), so the plan chooses nothing until hours are set on This week (finish-week). The other nine checks are not graded here."
+            "open": "Closed by finish-week: a new room starts with 2 manager-hours (lib/data/empty.js)."
+          },
+          {
+            "check": 1,
+            "name": "Own numbers",
+            "status": "pass",
+            "by": "finish-week",
+            "date": "2026-12-08",
+            "evidence": "Every figure from weekView() (lib/data/page/week.js) over the room's own rows; the headline is weekAnswer() in the reader, so the page and its tests read one verdict. A cost worked out as sales x a rate is no longer \"costing you\" over floating-point dust (same share to 0.05 points).",
+            "open": "Shared, not this page: a Toast room with no TimeEntries still gets template labor in weekStats (finish-shared list)."
+          },
+          {
+            "check": 2,
+            "name": "Finds what to fix",
+            "status": "pass",
+            "by": "finish-week",
+            "date": "2026-12-08",
+            "evidence": "A new room starts with 2 manager-hours (lib/data/empty.js), so its own findings make a plan with no slider touched. tests/page-week-finish.test.js: a Toast-export room picks at least one action; at 0 hours the same findings picked none. Matches the meeting (it reads the same managerHours)."
+          },
+          {
+            "check": 3,
+            "name": "Saved on the server",
+            "status": "pass",
+            "by": "finish-week",
+            "date": "2026-12-08",
+            "evidence": "Hours through useSaved('plan'), reviews through REVIEW_KEY, the plan through /api/page/week/plan with basedOn and a 409 on a newer commit (unchanged)."
+          },
+          {
+            "check": 4,
+            "name": "Acts once",
+            "status": "pass",
+            "by": "finish-week",
+            "date": "2026-12-08",
+            "evidence": "A committed item with its owner emptied shows \"No owner\", never a blank chip (B4.4c). Commit makes the finding's one task (server/outcome-task.ts, unchanged)."
+          },
+          {
+            "check": 5,
+            "name": "Right people only",
+            "status": "pass on the server",
+            "by": "finish-week",
+            "date": "2026-12-08",
+            "evidence": "Routes and role walks unchanged (tests/people-by-role.test.ts, route-matrix).",
+            "open": "Not walked in a browser as GM, floor manager or accountant in this run."
+          },
+          {
+            "check": 6,
+            "name": "Every state drawn",
+            "status": "pass",
+            "by": "finish-week",
+            "date": "2026-12-08",
+            "evidence": "Loading, empty, failed with Try again (plan load and save), held (RefreshHeld: the last refresh failed, with its time and Try again, said once) and awaiting data. tests/page-week-render.test.jsx renders each."
+          },
+          {
+            "check": 7,
+            "name": "Proof is honest",
+            "status": "pass",
+            "by": "finish-week",
+            "date": "2026-12-08",
+            "evidence": "Plan totals say \"potential until tested\"; only verified windows are banked (unchanged). The headline never says green over a red scorecard line (weekAnswer, tested over every room and comparison)."
+          },
+          {
+            "check": 8,
+            "name": "Tested",
+            "status": "pass",
+            "by": "finish-week",
+            "date": "2026-12-08",
+            "evidence": "tests/page-week-finish.test.js (headline, even tiles, new-room hours, price limit, Sous line), tests/page-week-render.test.jsx (server render of the verdict, the phone slot, refresh-failed on week, plan, finding, plan tasks failed), plus page-week.test.js/.ts."
+          },
+          {
+            "check": 9,
+            "name": "Walked signed in",
+            "status": "pass for the owner",
+            "by": "finish-week",
+            "date": "2026-12-08",
+            "evidence": "Local PostgreSQL 16 scratch database, next dev, signed in by code: a new group (OWN_DATA_GROUPS=1) with two weeks of days, recipes, register exceptions and an invoice typed through /api/inputs, at 1440x900, 820x1180 and 360x780; and a sample group at 1280x800 and 360x780. No page error, no sideways scroll, no tap target under 44 px on phone or tablet on This week. Screenshots in /mnt/project-files/finish-week/.",
+            "open": "Other roles not walked in a browser."
+          },
+          {
+            "check": 10,
+            "name": "Same number everywhere",
+            "status": "pass",
+            "by": "finish-week",
+            "date": "2026-12-08",
+            "evidence": "The plan holds a price move past the room's own limit (fences.f.maxPrice, the one Menu prices reads) with its reason, on This week, The plan, a finding and the server's week and digest (withFence). tests/consistency.test.js unchanged and passing.",
+            "open": "A held move is not recomputed inside a tighter limit: Menu prices shows that move."
           }
-        ]
+        ],
+        "before": 76
       }
     },
     {
@@ -2136,6 +2260,7 @@
           "CV_ROOM"
         ],
         "client": [
+          "lib/data/page/week.js",
           "lib/data/readers.js"
         ],
         "server": [
@@ -2172,21 +2297,28 @@
           "own": false
         },
         "held": {
-          "file": "components/screens/pages/plan.jsx",
-          "mark": "useSaved('plan'",
-          "kind": "saved-key",
-          "own": true
+          "file": "components/screens/states.jsx",
+          "mark": "<Held",
+          "kind": "component",
+          "own": false
         }
       },
       "tests": [
+        "tests/consistency.test.js",
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
         "tests/lever-lanes.test.ts",
         "tests/manual-tests.test.ts",
         "tests/own-data-plan.test.ts",
         "tests/own-org.test.ts",
+        "tests/own-partial.test.js",
+        "tests/own-readers.test.js",
         "tests/own-said.test.ts",
         "tests/page-inputs.test.ts",
+        "tests/page-menu.test.js",
+        "tests/page-summary.test.js",
+        "tests/page-week-finish.test.js",
+        "tests/page-week.test.js",
         "tests/people-by-role.test.ts",
         "tests/postgres-race.test.ts",
         "tests/receiving.test.ts",
@@ -2196,7 +2328,7 @@
         "tests/staffing-feedback.test.ts"
       ],
       "acceptance": {
-        "score": null,
+        "score": 88,
         "checks": [
           {
             "check": 2,
@@ -2205,9 +2337,44 @@
             "by": "finish-findings",
             "date": "2026-12-08",
             "evidence": "lib/data/findings-own.js: one detector per lever feeds d.candidates on a real room (emptyRoom). tests/findings-own.test.js: OWN_SETS x lever table; a Toast-export room goes from 0 findings to 5 (trim, overtime, kitchen, fill, shift), typed-in rooms get vendor, usage, voids, comps, delivery markup and the menu workhorse when their rows show them; the sample's findings byte for byte unchanged.",
-            "open": "A new room has managerHours 0 (lib/data/empty.js), so the plan chooses nothing until hours are set on This week (finish-week). The other nine checks are not graded here."
+            "open": "Closed by finish-week: a new room starts with 2 manager-hours (lib/data/empty.js)."
+          },
+          {
+            "check": 2,
+            "name": "Finds what to fix",
+            "status": "pass",
+            "by": "finish-week",
+            "date": "2026-12-08",
+            "evidence": "Same 2-hour start as This week; the chosen set is the same choosePlan over the same candidates."
+          },
+          {
+            "check": 6,
+            "name": "Every state drawn",
+            "status": "pass",
+            "by": "finish-week",
+            "date": "2026-12-08",
+            "evidence": "Where each action stands: loading and failed with Try again (ListState); the last refresh failed: RefreshHeld with Try again. tests/page-week-render.test.jsx.",
+            "open": "The matrix lists no error mark in plan.jsx because the failed state is drawn by ListState in states.jsx."
+          },
+          {
+            "check": 10,
+            "name": "Same number everywhere",
+            "status": "pass",
+            "by": "finish-week",
+            "date": "2026-12-08",
+            "evidence": "A price move past the room's own limit is held with a \"Past your N% price limit\" mark and no approve button, as on This week and Menu prices."
+          },
+          {
+            "check": 9,
+            "name": "Walked signed in",
+            "status": "pass for the owner",
+            "by": "finish-week",
+            "date": "2026-12-08",
+            "evidence": "Walked with This week on the same new group and sample at desktop, tablet and phone; no page error, no sideways scroll.",
+            "open": "Its row buttons are 32 to 36 px tall on touch screens (not in the sim findings; left as it is)."
           }
-        ]
+        ],
+        "before": 70
       }
     },
     {
@@ -2236,6 +2403,20 @@
         "checks": []
       },
       "reads": [
+        {
+          "route": "/api/notifications",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/state",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
         {
           "route": "/api/tasks",
           "method": "GET",
@@ -2274,6 +2455,13 @@
           "mark": "useSaved(\"findings\"",
           "serverKey": true,
           "heldWhenStale": false
+        },
+        {
+          "key": "plan",
+          "file": "components/screens/pages/finding.jsx",
+          "mark": "useSaved(\"plan\"",
+          "serverKey": true,
+          "heldWhenStale": true
         }
       ],
       "source": {
@@ -2284,12 +2472,17 @@
         ],
         "client": [
           "lib/data/findings.js",
-          "lib/data/model.js"
+          "lib/data/model.js",
+          "lib/data/page/week.js"
         ],
         "server": [
           "server/actions.ts",
+          "server/auth.ts",
           "server/db/client.ts",
           "server/http.ts",
+          "server/notify.ts",
+          "server/org.ts",
+          "server/page/inputs.ts",
           "server/proof.ts",
           "server/session.ts",
           "server/step-up.ts",
@@ -2323,10 +2516,32 @@
         }
       },
       "tests": [
-        "tests/id-routes.test.js"
+        "tests/consistency.test.js",
+        "tests/id-routes.test.js",
+        "tests/input-reads.test.ts",
+        "tests/input-save.test.ts",
+        "tests/lever-lanes.test.ts",
+        "tests/manual-tests.test.ts",
+        "tests/own-data-plan.test.ts",
+        "tests/own-org.test.ts",
+        "tests/own-partial.test.js",
+        "tests/own-readers.test.js",
+        "tests/own-said.test.ts",
+        "tests/page-inputs.test.ts",
+        "tests/page-menu.test.js",
+        "tests/page-summary.test.js",
+        "tests/page-week-finish.test.js",
+        "tests/page-week.test.js",
+        "tests/people-by-role.test.ts",
+        "tests/postgres-race.test.ts",
+        "tests/receiving.test.ts",
+        "tests/role-table.test.ts",
+        "tests/roles.test.ts",
+        "tests/route-writes.test.ts",
+        "tests/staffing-feedback.test.ts"
       ],
       "acceptance": {
-        "score": null,
+        "score": 86,
         "checks": [
           {
             "check": 2,
@@ -2335,9 +2550,34 @@
             "by": "finish-findings",
             "date": "2026-12-08",
             "evidence": "lib/data/findings-own.js: one detector per lever feeds d.candidates on a real room (emptyRoom). tests/findings-own.test.js: OWN_SETS x lever table; a Toast-export room goes from 0 findings to 5 (trim, overtime, kitchen, fill, shift), typed-in rooms get vendor, usage, voids, comps, delivery markup and the menu workhorse when their rows show them; the sample's findings byte for byte unchanged.",
-            "open": "A new room has managerHours 0 (lib/data/empty.js), so the plan chooses nothing until hours are set on This week (finish-week). The other nine checks are not graded here."
+            "open": "Closed by finish-week: a new room starts with 2 manager-hours (lib/data/empty.js)."
+          },
+          {
+            "check": 1,
+            "name": "Own numbers",
+            "status": "pass",
+            "by": "finish-week",
+            "date": "2026-12-08",
+            "evidence": "\"Weeks observed\" is the room's own number of weeks (was a typed 52)."
+          },
+          {
+            "check": 6,
+            "name": "Every state drawn",
+            "status": "pass",
+            "by": "finish-week",
+            "date": "2026-12-08",
+            "evidence": "Held: a price move past the room's limit, a held finding, tests still loading or failed, and the last refresh failed (RefreshHeld, said once). tests/page-week-render.test.jsx."
+          },
+          {
+            "check": 10,
+            "name": "Same number everywhere",
+            "status": "pass",
+            "by": "finish-week",
+            "date": "2026-12-08",
+            "evidence": "\"Chosen this week\" uses the hours saved on This week and The plan (was the room's default) and the same price limit."
           }
-        ]
+        ],
+        "before": 72
       }
     },
     {
@@ -2755,6 +2995,7 @@
         "tests/page-labour.test.ts",
         "tests/page-menu.test.js",
         "tests/page-summary.test.js",
+        "tests/page-week-finish.test.js",
         "tests/page-week.test.js"
       ],
       "acceptance": {

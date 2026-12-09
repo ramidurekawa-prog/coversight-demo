@@ -4,7 +4,8 @@ import * as React from 'react';
 import { Icon, Button } from '../../kit';
 import { useCv, cvMoney, CV_D, CV_GROUP, CV_PERSIST, cvChoosePlan, Claim, Pill, Callout, Interval, PageHead } from '../core';
 import { engine, useEngine, useSaved } from '../../engine';
-import { Held, Waiting, useHold, useList } from '../states';
+import { Held, RefreshHeld, Waiting, useHold, useList } from '../states';
+import { DEFAULT_PRICE_FENCE, withFence } from '../../../lib/data/page/week';
 import { LoopStrip } from '../areas';
 import { VENDOR_WIN_BACK } from '../../../lib/data/model';
 import { findingBlocked, findingStatus, findingTest } from '../../../lib/data/findings';
@@ -21,7 +22,7 @@ function priceResponse(d, m) {
 function cvEvidence(c, d) {
   if (c.kind === "price") {
     const m = d.menu.menu.find((x) => x.key === c.item);
-    return { detector: "Menu margin + price response", evidence: [["Weeks observed", "52"], ["Price now", cvMoney(m.price, { cents: true })], ["Plate cost", `${cvMoney(m.cost, { cents: true })} (${Math.round((m.cost / m.price) * 100)}% food cost)`], ["Sold per week", String(m.units)], ["Price response", priceResponse(d, m)], ["Plates lost at the new price", `about ${Math.round(c.move.lost)} a week`]],
+    return { detector: "Menu margin + price response", evidence: [["Weeks observed", String(d.hist?.rows?.length ?? 0)], ["Price now", cvMoney(m.price, { cents: true })], ["Plate cost", `${cvMoney(m.cost, { cents: true })} (${Math.round((m.cost / m.price) * 100)}% food cost)`], ["Sold per week", String(m.units)], ["Price response", priceResponse(d, m)], ["Plates lost at the new price", `about ${Math.round(c.move.lost)} a week`]],
       overlap: c.item === "salmon" ? "The vendor price rise on salmon is counted first. This price move is valued after it, so one dollar can't be claimed by both findings." : `No other finding touches the ${m.name.toLowerCase()}.` };
   }
   if (c.kind === "vendor") {
@@ -73,11 +74,17 @@ function FindingView({ c, d, cands }) {
   const ev = cvEvidence(c, d);
   const [dismissed, setDismissed] = useSaved("findings", {});
   const until = dismissed[c.id] && dismissed[c.id] > new Date().toISOString() ? dismissed[c.id] : null;
-  const { chosen } = cvChoosePlan(cands, d.room.managerHours);
   const eng = useEngine();
+  /* Chosen the way This week and The plan choose: the hours saved there, and price moves inside the room's own limit. */
+  const [plan] = useSaved("plan", { hours: d.room.managerHours });
+  const hours = plan.hours;
+  const fence = eng.actions?.[d.id]?.fences?.f?.maxPrice ?? DEFAULT_PRICE_FENCE;
+  const fenced = withFence(cands, d.room.menu, fence);
+  const { chosen } = cvChoosePlan(fenced, hours);
+  const overFence = fenced.find((x) => x.id === c.id)?.overFence || null;
   const test = findingTest(c);
   const st = findingStatus(c, eng.windows, d.id);
-  const blocked = findingBlocked(c, d.room);
+  const blocked = overFence || findingBlocked(c, d.room);
   const [starting, setStarting] = React.useState(false);
   const tests = useList("windows");
   /* Work starts only from a finding that is current: not one held on old data, not while the tests are still
@@ -101,6 +108,7 @@ function FindingView({ c, d, cands }) {
     <div className="cv-page">
       <button className="cv-link" onClick={() => cv.go("plan")}><Icon name="ArrowLeft" size={14} />The plan</button>
       <PageHead over={`Finding · ${c.lever} · ${d.profile.name}`} q={c.title} right={STATE ? STATE.pill : chosen.has(c.id) ? <Pill tone="good" icon="Check">Chosen this week</Pill> : <Pill icon="Clock">Not chosen this week</Pill>} />
+      <RefreshHeld />
       <LoopStrip stage={STATE ? "verify" : chosen.has(c.id) ? "act" : "understand"} notes={{ detect: ev ? ev.detector : "Found in your data", understand: c.claim === "obs" ? "Read straight from your systems" : "Modeled from your own history", act: STATE ? "Done" : chosen.has(c.id) ? "In this week's plan" : "Waiting for manager time", verify: verifyNote }} />
       {blocked && <Callout tone="warn" icon="TriangleAlert">{blocked} Until then this figure is shown for context only, and Coversight won't put it in front of you as a change to make.</Callout>}
       <div className="cv-grid g-hero">
@@ -118,7 +126,7 @@ function FindingView({ c, d, cands }) {
             <dt>Manager time</dt><dd>{c.hours * 60} min</dd>
             <dt>Value per manager-hour</dt><dd>{cvMoney(Math.round(c.perHour))}</dd>
           </dl>
-          <span className="cv-xs cv-faint">{chosen.has(c.id) ? `It fits inside this week's ${d.room.managerHours} manager-hours.` : `Higher-value-per-hour actions filled this week's ${d.room.managerHours} manager-hours first.`}</span>
+          <span className="cv-xs cv-faint">{chosen.has(c.id) ? `It fits inside this week's ${hours} manager-hours.` : overFence ? "It is past your limit for one price change, so it is held." : `Higher-value-per-hour actions filled this week's ${hours} manager-hours first.`}</span>
         </section>
       </div>
       {ev ? (
@@ -134,9 +142,9 @@ function FindingView({ c, d, cands }) {
           </section>
         </div>
       ) : <Callout icon="Info">{c.claim === "obs" && c.value === 0 ? "Worth $0 on purpose: the data that would make it measurable isn't connected yet." : "Evidence for this finding comes from the schedule and the matched services behind it."}</Callout>}
-      {hold && hold !== blocked && <Held reason={hold} />}
+      {hold && hold !== blocked && !eng.refresh?.failedAt && <Held reason={hold} />}
       <div className="cv-row">
-        {blocked ? <Button onClick={() => cv.go("inputs", { kind: "recipes" })}>Enter recipe costs</Button> : <>
+        {overFence ? <Button onClick={() => cv.go("menu")}>Open Menu prices</Button> : blocked ? <Button onClick={() => cv.go("inputs", { kind: "recipes" })}>Enter recipe costs</Button> : <>
           {c.kind === "price" && <Button disabled={!!hold} onClick={() => cv.approve(`price:${c.item}:${c.to}`)}>Review the price change</Button>}
           {c.kind === "markup" && <Button disabled={!!hold} onClick={() => cv.approve("delivery-markup")}>Review the markup</Button>}
         </>}
