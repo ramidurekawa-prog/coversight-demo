@@ -1,5 +1,6 @@
 'use client';
 
+import { MissingDays } from '../freshness';
 import * as React from 'react';
 
 import { Button, Icon } from '../../kit';
@@ -451,6 +452,8 @@ function CvToday() {
 
       <Status brief={brief} explain={lead ? null : explain} period={period} now={now} sum={sum} todo={todoCount} onFeeds={() => setFeedsOpen(true)} onCustomize={() => setCustomizing(true)}
         trial={tools ? <><ThemePicker theme={theme} onPick={pickTheme} onCompare={() => setComparing(true)} /><FontPicker font={font} onPick={pickFont} /></> : null} />
+      {/* Missing days on a figure say so before anything is read from it (lib/data/freshness.js, the same answer as Service, Connections and Sous). */}
+      <MissingDays />
       {/* A new group's setup checklist opens from here until its first test is verified. */}
       {eng.mode === 'server' && eng.org && !eng.org.sample && canEnter && !(eng.windows || []).some((w) => w.status === 'verified') && (
         <button type="button" className={s.textLink} onClick={() => cv.go('start')}><Icon name="ListChecks" size={15} />Getting started: see what is left to set up<Icon name="ArrowRight" size={14} /></button>

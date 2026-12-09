@@ -1,5 +1,6 @@
 'use client';
 
+import { MissingDays } from '../freshness';
 import * as React from 'react';
 
 import { Icon, Button } from '../../kit';
@@ -729,6 +730,7 @@ function CvService() {
 
   return (
     <div className={`cv-page ${s.touch}`}>
+      <MissingDays />
       <div className={s.lead}>
         <PageHead over={`${NAMES.page} · ${CV_ROOM.name} · ${dayOf(day)}${isToday ? ` · ${clockLabel(nowMin)}` : ` · ${niceDate(date)}`}`} q={cut ? `1 server too many after ${clockLabel(cut.at)}` : pf?.problem?.head ?? PROMISE[role]} />
         <div className={s.when}>

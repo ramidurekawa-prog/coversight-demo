@@ -6,6 +6,7 @@ import { useCv, cvMoney, CV_D, CV_ROOM, Pill, Callout, PageHead } from '../core'
 import { agedFeeds, feedHealth } from '../../../lib/data/model';
 import { useEngine, engine } from '../../engine';
 import { AsOf, Empty, Failed } from '../states';
+import { CompleteThrough } from '../freshness';
 import { sourcesState } from '../../../lib/data/page/inputs';
 import s from './inputs.module.css';
 
@@ -48,6 +49,7 @@ function CvSources() {
       {refreshFailed && <Failed what="the latest feed status" kept={`What’s below is from ${eng.refresh.syncedAt ? 'the last good check' : 'before the refresh'}, so a feed may have stopped since. Decisions that need current data wait until this loads.`} onRetry={() => engine.hydrate()} />}
       <AsOf at={eng.refresh?.syncedAt ?? undefined} label="Feeds checked" />
       {!CV_D.room?.ownBase && <ToastConnectionLine />}
+      <CompleteThrough />
       {/* With nothing connected there is no money at risk to count: no tiles, never a $0. */}
       {view.state !== 'typed' && <div className="cv-grid g3">
         <div className="cv-card" style={{ gap: 6 }}><span className="cv-xs cv-faint">Need updating</span><span className="cv-fig md">{health.stale} of {health.total}</span><span className="cv-xs cv-faint">{[`${health.healthy} healthy`, health.partial && `${health.partial} partial`, health.off && `${health.off} not connected`].filter(Boolean).join(" · ")}</span></div>

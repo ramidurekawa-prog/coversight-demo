@@ -81,6 +81,14 @@ describe('Service on a real group’s own typed data', () => {
     expect(w).toMatch(/Save count/);
   });
 
+  it('says which figures are missing days before anything is read from them', async () => {
+    // Days are typed through Sun Nov 29; on Tue Dec 1 last night (Mon Nov 30) is missing.
+    const app = await real('gm', { days: DAYS, services: services(8) });
+    const w = words(app.render('service'));
+    expect(w).toMatch(/Sales complete through Sun, Nov 29: 1 day missing/);
+    expect(w).toMatch(/Add the missing days/);
+  });
+
   it('an accountant reads the page and is offered nothing to change', async () => {
     const app = await real('accountant', { days: DAYS, services: services(8) });
     const w = words(app.render('service'));
