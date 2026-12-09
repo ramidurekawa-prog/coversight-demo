@@ -4,7 +4,7 @@ import * as React from 'react';
 
 import { Icon, RowMark } from '../../kit';
 import { useCv, cvMoney, CV_GROUP, CV_NOW, Claim, Pill, PageHead } from '../core';
-import { Failed } from '../states';
+import { AsOf, Failed, ListState, Waiting, useList } from '../states';
 import { engine, useEngine } from '../../engine';
 import { COMPARISONS, dayLabel, HANDLED_KEY, PERIODS, portfolioView } from '../../../lib/data/page/portfolio';
 import { MarginLines, RoomBars, roomColor, Spark } from './portfolio-charts';
@@ -97,6 +97,9 @@ function CvPortfolio() {
   const [prefs, setPref] = usePrefs();
   const [sort, setSort] = React.useState({ key: 'rank', dir: 'asc' });
   const real = eng.mode === 'server' && !!eng.org && !eng.org.sample;
+  /* Verified savings come from the test windows, a list that loads after the page: until it is in (or when it failed) there is no figure, never $0. */
+  const tests = useList('windows');
+  const testsIn = !real || tests.ready;
   /* One clock for the render: the sample group lives on its own date. */
   const now = real ? Date.now() : Date.parse(`${CV_NOW.iso}T19:15:00Z`);
   const handled = Object.fromEntries(CV_GROUP.rows.map((r) => [r.id, eng.actions[r.id]?.[HANDLED_KEY] || {}]));
@@ -123,7 +126,9 @@ function CvPortfolio() {
   return (
     <div className={`cv-page wide ${s.viz}`}>
       <ScoreTabs tab="portfolio" />
-      <PageHead over={over} q={roomsHeadline(ranked, { period: prefs.period === 'week' ? 'this week' : 'over 4 weeks', kept: con.value, top })} />
+      {/* One restaurant whose numbers aren't complete: say what is missing under the headline, so it reads as a next step, not a verdict. */}
+      <PageHead over={over} q={roomsHeadline(ranked, { period: prefs.period === 'week' ? 'this week' : 'over 4 weeks', kept: con.value, top })}
+        sub={one && real && con.value == null ? rooms[0]?.money?.limitations?.[0] : undefined} />
 
       <div className={s.controls}>
         <Seg label="Reporting period" value={prefs.period} options={Object.entries(PERIODS).map(([k, p]) => [k, p.label])} onChange={(x) => setPref('period', x)} />
@@ -138,6 +143,11 @@ function CvPortfolio() {
       {/* A location whose data couldn't be read is named, so the totals below are never taken for the whole group's. */}
       {(CV_GROUP.failed || []).length > 0 && (
         <Failed what={`${CV_GROUP.failed.map((f) => f.name).join(' and ')}’s data`} kept={`The totals below cover ${n} of ${n + CV_GROUP.failed.length} locations, so they are not the group’s total.`} onRetry={() => engine.hydrate()} />
+      )}
+
+      {/* Held: a room whose data stopped coming in shows its last good week with its date, never today's numbers. */}
+      {real && rooms.some((r) => r.state === 'stale' || r.state === 'offline') && (
+        <p className="cv-held" role="note"><b>Held back:</b> {rooms.filter((r) => r.state === 'stale' || r.state === 'offline').map((r) => `${one ? 'Your restaurant’s' : `${r.short}’s`} data stops at ${dayLabel(r.dataThrough)} (${r.dataAge} days ago)`).join('; ')}. {one ? 'Its figures' : 'Those figures'} are as of that day{one ? '' : ', and a room more than a week behind is left out of the group total'}. Bring the data up to date on Data.</p>
       )}
 
       {/* ---- Every restaurant */}
@@ -204,14 +214,14 @@ function CvPortfolio() {
                       <td className="r cv-num">{pct(margin(r))}</td>
                       <td className="r cv-num">{pct(r.money.foodPct)}</td>
                       <td className="r cv-num">{pct(r.money.labourPct)}</td>
-                      <td className="r cv-num">{cvMoney(Math.round(r.savings.runRate))}</td>
+                      <td className="r cv-num">{testsIn ? cvMoney(Math.round(r.savings.runRate)) : '—'}</td>
                       <td className="cv-xs">{r.state === 'sample-group' ? 'Sample' : r.dataThrough ? dayLabel(r.dataThrough) : 'None'}</td>
                       <td className="cv-small">{r.mainIssue || '—'}</td>
                     </tr>
                   ))}
                 </tbody>
                 {!one && (
-                  <tfoot><tr className={s.total}><td /><th scope="row" colSpan={2}>Group · {t.counted} of {n}</th><td className="r cv-num">{t.revenue == null ? '—' : cvMoney(Math.round(t.revenue))}</td><td className="r cv-num">{con.value == null ? '—' : cvMoney(Math.round(con.value))}</td><td className="r cv-num">{pct(con.value != null && t.revenue ? con.value / t.revenue : null)}</td><td className="r cv-num">{pct(t.foodPct)}</td><td className="r cv-num">{pct(t.labourPct)}</td><td className="r cv-num">{cvMoney(Math.round(sv.runRate))}</td><td colSpan={2} /></tr></tfoot>
+                  <tfoot><tr className={s.total}><td /><th scope="row" colSpan={2}>Group · {t.counted} of {n}</th><td className="r cv-num">{t.revenue == null ? '—' : cvMoney(Math.round(t.revenue))}</td><td className="r cv-num">{con.value == null ? '—' : cvMoney(Math.round(con.value))}</td><td className="r cv-num">{pct(con.value != null && t.revenue ? con.value / t.revenue : null)}</td><td className="r cv-num">{pct(t.foodPct)}</td><td className="r cv-num">{pct(t.labourPct)}</td><td className="r cv-num">{testsIn ? cvMoney(Math.round(sv.runRate)) : '—'}</td><td colSpan={2} /></tr></tfoot>
                 )}
               </table>
             </div>
@@ -232,15 +242,30 @@ function CvPortfolio() {
           </div>
           {t.series.some(Boolean) && <Spark values={t.series.map((p) => p?.contribution ?? null)} label="Group contribution, last 12 weeks" />}
         </div>}
-        <button type="button" className={`${s.kpi} ${s.kpiBtn}`} onClick={() => cv.go(real ? 'windows' : 'ledger')} aria-label={`Verified savings ${cvMoney(Math.round(sv.runRate))} a week. Open the proof.`}>
-          <div className={s.kpiHead}><span>Verified savings</span><Claim k="book" /></div>
-          <span className={`${s.big} ${sv.runRate ? 'cv-up' : ''}`}>{cvMoney(Math.round(sv.runRate))}<small>/wk</small></span>
-          <div className={s.kpiFoot}>
-            <span className={s.kpiNote}>{cvMoney(Math.round(sv.toDate))} to date</span>
-            {sv.reversed.length > 0 && <span className={`${s.delta} ${s.down}`}><Icon name="Undo2" size={13} />{sv.reversed.length} reversed</span>}
-            {sv.suspended > 0 && <span className={`${s.delta} ${s.warnChip}`}><Icon name="CirclePause" size={13} />{cvMoney(Math.round(sv.suspended))} paused</span>}
+        {!testsIn ? (
+          <div className={s.kpi}>
+            <div className={s.kpiHead}><span>Verified savings</span><Claim k="book" /></div>
+            {tests.failed ? <ListState name="windows" what="the verified tests" lines={0} /> : <Waiting what="the verified tests" lines={1} />}
           </div>
-        </button>
+        ) : real && !sv.toDate && !sv.runRate && !sv.reversed.length && !sv.suspended ? (
+          /* No test has been verified here yet: say so, never a $0 that reads like a result. */
+          <button type="button" className={`${s.kpi} ${s.kpiBtn}`} onClick={() => cv.go('windows')} aria-label="Verified savings: none yet. Open the tests.">
+            <div className={s.kpiHead}><span>Verified savings</span><Claim k="book" /></div>
+            <span className={s.big}>None yet</span>
+            <div className={s.kpiFoot}><span className={s.kpiNote}>Counted only once a change passes its test</span></div>
+          </button>
+        ) : (
+          <button type="button" className={`${s.kpi} ${s.kpiBtn}`} onClick={() => cv.go(real ? 'windows' : 'ledger')} aria-label={`Verified savings ${cvMoney(Math.round(sv.runRate))} a week. Open the proof.`}>
+            <div className={s.kpiHead}><span>Verified savings</span><Claim k="book" /></div>
+            <span className={`${s.big} ${sv.runRate ? 'cv-up' : ''}`}>{cvMoney(Math.round(sv.runRate))}<small>/wk</small></span>
+            <div className={s.kpiFoot}>
+              <span className={s.kpiNote}>{cvMoney(Math.round(sv.toDate))} to date</span>
+              {sv.reversed.length > 0 && <span className={`${s.delta} ${s.down}`}><Icon name="Undo2" size={13} />{sv.reversed.length} reversed</span>}
+              {sv.suspended > 0 && <span className={`${s.delta} ${s.warnChip}`}><Icon name="CirclePause" size={13} />{cvMoney(Math.round(sv.suspended))} paused</span>}
+            </div>
+            {real && tests.at && <AsOf at={tests.at} label="Tests as of" />}
+          </button>
+        )}
         {one && <div className={s.kpi}>
           <div className={s.kpiHead}><span>Open items</span></div>
           <span className={s.big}>{one ? open.length : t.attention}{!one && <small> of {n}</small>}</span>
