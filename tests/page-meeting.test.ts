@@ -12,6 +12,7 @@ import { createSampleOrg } from '../server/org';
 import { loadActions, saveAction } from '../server/actions';
 import { discardMeeting, finalizeMeeting, loadMeeting, runMeetingReminders, saveMeeting, startMeeting, updateAction } from '../server/page/meeting';
 import { freshDb } from './helpers/db';
+import { OWN_SETS, brokenText, notFinite, ownRoom, toastSummary } from './helpers/own-rooms.js';
 
 type Item = { id: string; seg: string; title: string; mins: number; follow?: string; findingId?: string; recommend: string; options: string[]; action?: { sourceKey: string; title: string } };
 type Agenda = { roomId: string; week: string; dataThrough: string | null; items: Item[]; more: { issues: number; follow: number } };
@@ -58,6 +59,48 @@ describe('the agenda is built from the room’s own data', () => {
     expect(real.items[0]!.missing).toBe(true);
     expect(real.dataThrough).toBeNull();
     expect(real.items.reduce((s, x) => s + x.mins, 0)).toBeLessThan(15);
+  });
+
+  it('a real restaurant on its own data brings its own findings, even before plan hours are set (finish-meeting)', () => {
+    const at = new Date('2026-12-01T17:00:00Z');
+    const toast = ownRoom({ toast: [toastSummary()] });
+    expect(toast.room.managerHours).toBe(0);
+    const a = buildAgenda(toast, { sample: false, now: at }) as unknown as Omit<Agenda, 'items'> & { noHours?: boolean; items: (Item & { figures: { claim?: string }[] })[] };
+    const dec = a.items.filter((x) => x.seg === 'D');
+    // Before: no hours set meant no plan and no decisions at all on a Toast-export room that has five findings.
+    expect(dec.length).toBeGreaterThan(0);
+    expect(dec.length).toBeLessThanOrEqual(3);
+    expect(a.noHours).toBe(true);
+    for (const x of dec) {
+      const c = toast.candidates.find((y: { id: string }) => y.id === x.findingId);
+      expect(c, x.id).toBeTruthy();
+      expect(c.own, x.id).toBe(true);
+      expect(c.blocked, x.id).toBeFalsy();
+      // Own-data findings are estimates: never booked or observed money in the meeting.
+      expect(['est', 'model'], x.id).toContain(x.figures[0]!.claim);
+    }
+    // In the plan's own order (value per manager-hour), the same order This week ranks them in.
+    const order = [...toast.candidates].filter((c: { blocked?: unknown; perHour: number }) => !c.blocked && c.perHour > 0).sort((p: { perHour: number }, q: { perHour: number }) => q.perHour - p.perHour).map((c: { id: string }) => c.id);
+    expect(dec.map((x) => x.findingId)).toEqual(order.slice(0, dec.length));
+    // With hours set, the plan sizes it as before and the note goes.
+    const sized = buildAgenda(toast, { sample: false, now: at, hours: 2 }) as unknown as Agenda & { noHours?: boolean };
+    expect(sized.noHours).toBeUndefined();
+    // Every stage of a real room: no broken text, nothing a sample figure, and the agenda still fits the bounds.
+    for (const [name, kinds] of Object.entries(OWN_SETS)) {
+      const r = buildAgenda(ownRoom(kinds), { sample: false, now: at }) as unknown as Agenda;
+      expect(brokenText(r), name).toEqual([]);
+      expect(notFinite(r), name).toEqual([]);
+      for (const x of r.items.filter((y) => y.seg === 'D')) expect(x.findingId, name).toMatch(/^own-/);
+    }
+    // The sample with its own hours is unchanged: no note.
+    expect((agendaFor('oakland') as unknown as { noHours?: boolean }).noHours).toBeUndefined();
+  });
+
+  it('a room with no sales yet is offered every way in, not only Toast', () => {
+    const r = buildAgenda(ownRoom({}), { sample: false, now: NOW }) as unknown as { items: (Item & { body: string; action?: { title: string; approval: string } })[] };
+    const feed = r.items.find((x) => x.id === 'issue:feed:toast')!;
+    expect(feed.body).toMatch(/Connect Toast, upload its export files, or type each day’s sales/);
+    expect(feed.action!.approval).toBe('None');
   });
 
   it('shows an unresolved action once, in follow-up, and never as a new decision', () => {
@@ -217,6 +260,37 @@ describe('meetings on the server', () => {
     await expect(saveMeeting(db, gm(), { id: s.live!.id, version: s.live!.version, takeover: true }, NOW)).rejects.toThrow(/Someone else/);
     const r1 = await run(accept('dec:ribeye'));
     await expect(updateAction(db, gm(), { id: r1.actions[0]!.id, patch: { status: 'done' } }, NOW)).rejects.toThrow(/not one of yours/);
+  });
+
+  it('the accountant reads the meeting but cannot run it or change its actions (finish-meeting)', async () => {
+    const acct = { orgId, userId: 'u3', role: 'accountant' as const, rooms: null };
+    const r1 = await run(accept('dec:ribeye'));
+    const seen = await loadMeeting(db, acct, 'oakland', NOW);
+    expect(seen.actions.length).toBe(r1.actions.length);
+    await expect(startMeeting(db, acct, { roomId: 'oakland', agenda: agendaFor('oakland', { actions: seen.actions }), attendees: [] }, NOW)).rejects.toThrow(/Only an owner, admin, regional manager, GM or floor manager/);
+    await expect(updateAction(db, acct, { id: r1.actions[0]!.id, patch: { status: 'done' } }, NOW)).rejects.toThrow(/Only an owner/);
+    const s = await startMeeting(db, owner(), { roomId: 'berkeley', agenda: agendaFor('berkeley'), attendees: [] }, NOW);
+    // A live meeting with nobody holding it is still not theirs to edit.
+    const later = new Date(NOW.getTime() + 10 * 60_000);
+    expect((await loadMeeting(db, acct, 'berkeley', later)).live!.canEdit).toBe(false);
+    await expect(saveMeeting(db, acct, { id: s.live!.id, version: s.live!.version, state: s.live!.state }, later)).rejects.toThrow(/Only an owner/);
+    await expect(finalizeMeeting(db, acct, { id: s.live!.id, version: s.live!.version, state: s.live!.state }, later)).rejects.toThrow(/Only an owner/);
+    await expect(discardMeeting(db, acct, { id: s.live!.id }, later)).rejects.toThrow(/Only an owner/);
+    // Nothing they tried was written.
+    expect((await loadMeeting(db, owner(), 'oakland', NOW)).actions.map((a) => a.status)).toEqual(r1.actions.map((a) => a.status));
+  });
+
+  it('says whether email goes out at all, so the page can say plainly when it does not', async () => {
+    const keep = { k: process.env.RESEND_API_KEY, f: process.env.MAIL_FROM };
+    try {
+      delete process.env.RESEND_API_KEY; delete process.env.MAIL_FROM;
+      expect((await loadMeeting(db, owner(), 'oakland', NOW)).mail).toBe(false);
+      process.env.RESEND_API_KEY = 're_test'; process.env.MAIL_FROM = 'm@x.co';
+      expect((await loadMeeting(db, owner(), 'oakland', NOW)).mail).toBe(true);
+    } finally {
+      if (keep.k === undefined) delete process.env.RESEND_API_KEY; else process.env.RESEND_API_KEY = keep.k;
+      if (keep.f === undefined) delete process.env.MAIL_FROM; else process.env.MAIL_FROM = keep.f;
+    }
   });
 
   it('refuses an agenda or state that breaks the bounds', async () => {

@@ -68,10 +68,10 @@ describe('the call log is marked where it is logged and read by the mark', () =>
       // The overtime call names whose week it is; every room has one.
       expect(about.some((c) => /^Move \d+ hours off \p{Lu}\p{L}+’s week/u.test(c.title)), r).toBe(true);
     }
-    // A call that names nobody and is still about one person (their register pattern): only the two rooms say it.
-    const unnamed = Object.values(nightly).flat().filter((c) => c.person && /^do:register:/.test(c.id));
-    expect(unnamed.length).toBeGreaterThan(0);
-    expect(unnamed.every((c) => c.title === 'Look at one person’s register pattern before talking to them')).toBe(true);
+    // A register pattern is about one person and names them and the pattern (sim-user #56): only the two rooms say it.
+    const register = Object.values(nightly).flat().filter((c) => /^do:register:/.test(c.id));
+    expect(register.length).toBeGreaterThan(0);
+    expect(register.every((c) => c.person === true && /^Look at \p{Lu}[\p{L}. ]+’s (cancelled orders|comps|discounts) before talking to them$/u.test(c.title))).toBe(true);
     expect('person' in (ACTION_KEYS['sous.calls'].schema.parse(nightly.walnut) as Any[])[0]).toBe(true);
   });
 
@@ -142,7 +142,7 @@ describe('the call log is marked where it is logged and read by the mark', () =>
       for (const r of ROOMS) {
         const got = await given(role, r);
         // Every call that names someone is held back; a call that names nobody is read as not about a person until it is marked.
-        const named = nightly[r]!.filter((c) => /^Move \d+ hours off/.test(c.title));
+        const named = nightly[r]!.filter((c) => /^(Move \d+ hours off|Look at \p{Lu}[\p{L}. ]+’s )/u.test(c.title));
         expect(named.length, r).toBeGreaterThan(0);
         expect(got, `${role} ${r}`).toEqual(unmark(nightly[r]!).filter((c) => !named.some((n) => n.id === c.id)));
       }
