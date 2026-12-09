@@ -2423,6 +2423,7 @@
         "tests/page-inputs.test.ts",
         "tests/page-menu-deals.test.js",
         "tests/page-menu.test.js",
+        "tests/page-sources.test.jsx",
         "tests/page-staffing.test.js",
         "tests/people-by-role.test.ts",
         "tests/postgres-race.test.ts",
@@ -3791,6 +3792,7 @@
         "tests/page-channels.test.js",
         "tests/page-inputs.test.ts",
         "tests/page-menu.test.js",
+        "tests/page-sources.test.jsx",
         "tests/page-staffing.test.js",
         "tests/people-by-role.test.ts",
         "tests/postgres-race.test.ts",
@@ -5815,7 +5817,8 @@
           "CV_ROOM"
         ],
         "client": [
-          "lib/data/model.js"
+          "lib/data/model.js",
+          "lib/data/page/inputs.js"
         ],
         "server": [
           "server/actions.ts",
@@ -5832,14 +5835,24 @@
       },
       "states": {
         "loading": null,
-        "empty": null,
+        "empty": {
+          "file": "components/screens/pages/sources.jsx",
+          "mark": "<Empty",
+          "kind": "component",
+          "own": true
+        },
         "error": {
           "file": "components/screens/pages/sources.jsx",
           "mark": "<Failed",
           "kind": "component",
           "own": true
         },
-        "held": null
+        "held": {
+          "file": "components/screens/pages/sources.jsx",
+          "mark": "On hold",
+          "kind": "text",
+          "own": true
+        }
       },
       "tests": [
         "tests/input-reads.test.ts",
@@ -5848,17 +5861,72 @@
         "tests/manual-tests.test.ts",
         "tests/own-data-plan.test.ts",
         "tests/own-org.test.ts",
+        "tests/own-readers.test.js",
         "tests/own-said.test.ts",
+        "tests/own-staffing.test.js",
         "tests/page-inputs.test.ts",
+        "tests/page-menu.test.js",
+        "tests/page-sources.test.jsx",
+        "tests/page-staffing.test.js",
         "tests/people-by-role.test.ts",
         "tests/postgres-race.test.ts",
+        "tests/receiving.test.js",
         "tests/receiving.test.ts",
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
+        "tests/staffing-feedback.test.js",
         "tests/staffing-feedback.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "by": "finish-inputs",
+        "date": "2026-12-08",
+        "before": 60,
+        "after": 88,
+        "checks": {
+          "own_numbers": [
+            10,
+            "Nothing coming in, typed days only and own-data rooms each say what they are (sourcesState); no sample line or $0 tile on a room on its own data."
+          ],
+          "finds_fixes": [
+            10,
+            "Each feed's own fix button, from the room's feeds."
+          ],
+          "saved": [
+            10,
+            "No decisions on this page."
+          ],
+          "acts_once": [
+            10,
+            "Buttons open the page that fixes the feed in place."
+          ],
+          "right_people": [
+            10,
+            "No permission needed; reads only /api/state and shared lists."
+          ],
+          "states": [
+            8,
+            "Empty, failed (Failed with Try again) and held (On hold until it updates) drawn; loading is the shell's (the page is not drawn until the first load)."
+          ],
+          "proof": [
+            10,
+            "Says tests pause on a stale export; nothing reads as saved."
+          ],
+          "tested": [
+            10,
+            "tests/page-sources.test.jsx (9), tests/page-state-flows.test.jsx."
+          ],
+          "walked": [
+            7,
+            "Walked 2026-12-08 by finish-inputs on a local PostgreSQL 16 database (next build + next start, OWN_DATA_GROUPS=1): a real owner, blank group, then 14 typed days, then the Toast export fixture uploaded through Connect your POS; 1440x900 and 390x844, no page errors, no sideways scroll. Screenshots: /mnt/project-files/data-page/walk/. Other roles not walked in a browser (covered by server renders)."
+          ],
+          "same_number": [
+            3,
+            "Open: the top bar ('Data up to date') and the Sous strip ('Every connected data source is up to date') read CV_D.feedHealth, which has no age rule, while this page marks a Toast export over 8 days old as stale. Seen on the walk with a 44-day-old export. A shared fix (lib/data/model.js feedsFor), listed in the PR."
+          ]
+        },
+        "score": 88
+      }
     },
     {
       "id": "connect",
@@ -6039,6 +6107,7 @@
         "tests/own-data-plan.test.ts",
         "tests/own-org.test.ts",
         "tests/own-said.test.ts",
+        "tests/page-connect.test.jsx",
         "tests/page-inputs.test.ts",
         "tests/people-by-role.test.ts",
         "tests/postgres-race.test.ts",
@@ -6048,7 +6117,55 @@
         "tests/route-writes.test.ts",
         "tests/staffing-feedback.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "by": "finish-inputs",
+        "date": "2026-12-08",
+        "before": 68,
+        "after": 92,
+        "checks": {
+          "own_numbers": [
+            10,
+            "A room on its own data with no Toast data says so, not 'on sample data'."
+          ],
+          "finds_fixes": [
+            10,
+            "Nothing to suggest; says how data gets in."
+          ],
+          "saved": [
+            10,
+            "Credentials and tokens through their own routes (/api/toast/*, /api/staff)."
+          ],
+          "acts_once": [
+            10,
+            "Sync now runs the sync job once; nothing is sent by an agent."
+          ],
+          "right_people": [
+            10,
+            "Form for group.own only, Sync now for group.manage only (tested for owner, admin, gm, floor); routes in routes.json."
+          ],
+          "states": [
+            9,
+            "Loading, failed with Try again, not connected, connected, failing, no CREDENTIALS_KEY; no held state applies."
+          ],
+          "proof": [
+            10,
+            "No lever here."
+          ],
+          "tested": [
+            10,
+            "tests/page-connect.test.jsx (8) plus tests/toast-conn.test.ts."
+          ],
+          "walked": [
+            7,
+            "Walked 2026-12-08 by finish-inputs on a local PostgreSQL 16 database (next build + next start, OWN_DATA_GROUPS=1): a real owner, blank group, then 14 typed days, then the Toast export fixture uploaded through Connect your POS; 1440x900 and 390x844, no page errors, no sideways scroll. Screenshots: /mnt/project-files/data-page/walk/. Other roles not walked in a browser (covered by server renders). Real Toast credentials not tried (none in this environment)."
+          ],
+          "same_number": [
+            6,
+            "Shares the feed-age disagreement described on Sources."
+          ]
+        },
+        "score": 92
+      }
     },
     {
       "id": "data",
@@ -6356,8 +6473,8 @@
         "client": [
           "lib/data/ingest.js",
           "lib/data/page/inputs.js",
-          "lib/data/page/service.js",
-          "lib/data/page/staffing.js"
+          "lib/data/page/staffing.js",
+          "lib/data/room-clock.js"
         ],
         "server": [
           "server/actions.ts",
@@ -6404,12 +6521,10 @@
         }
       },
       "tests": [
-        "tests/day-loop.test.js",
         "tests/edited-start.test.js",
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
         "tests/lever-lanes.test.ts",
-        "tests/levers-one-schedule.test.js",
         "tests/manual-tests.test.ts",
         "tests/menu-save.test.jsx",
         "tests/own-data-plan.test.ts",
@@ -6419,8 +6534,7 @@
         "tests/own-staffing.test.js",
         "tests/page-inputs.test.ts",
         "tests/page-menu.test.js",
-        "tests/page-service.test.js",
-        "tests/page-service.test.ts",
+        "tests/page-sources.test.jsx",
         "tests/page-staffing.test.js",
         "tests/people-by-role.test.ts",
         "tests/postgres-race.test.ts",
@@ -6430,11 +6544,58 @@
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
-        "tests/sample-coherence.test.js",
         "tests/staffing-feedback.test.js",
         "tests/staffing-feedback.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "by": "finish-inputs",
+        "date": "2026-12-08",
+        "before": 84,
+        "after": 90,
+        "checks": {
+          "own_numbers": [
+            10,
+            "Typed, pasted, CSV, Excel, photo and linked rows all go through checkRows; a linked tab now does too (server/links.ts)."
+          ],
+          "finds_fixes": [
+            10,
+            "Says what each kind of data unlocks."
+          ],
+          "saved": [
+            10,
+            "POST /api/inputs with a version and a request key; a never-saved list is now sent as such (expectedEmpty), so a colleague's first save is refused, not replaced. On a 409 it says so and reloads their rows (their rows beside yours is listed as Not now)."
+          ],
+          "acts_once": [
+            10,
+            "One save per attempt key."
+          ],
+          "right_people": [
+            10,
+            "Role rules in server/page/inputs.ts; routes in routes.json."
+          ],
+          "states": [
+            10,
+            "Loading, empty, failed, held drawn."
+          ],
+          "proof": [
+            10,
+            "Tests on a lever a kind feeds are told when its data changes."
+          ],
+          "tested": [
+            10,
+            "tests/page-inputs.test.ts, tests/input-save.test.ts, tests/lanes.test.ts (linked tab refused on a future date, held on a changed unit)."
+          ],
+          "walked": [
+            7,
+            "Walked 2026-12-08 by finish-inputs on a local PostgreSQL 16 database (next build + next start, OWN_DATA_GROUPS=1): a real owner, blank group, then 14 typed days, then the Toast export fixture uploaded through Connect your POS; 1440x900 and 390x844, no page errors, no sideways scroll. Screenshots: /mnt/project-files/data-page/walk/. Other roles not walked in a browser (covered by server renders)."
+          ],
+          "same_number": [
+            3,
+            "The feed-age disagreement shows on this page's strip too."
+          ]
+        },
+        "score": 90
+      }
     },
     {
       "id": "fences",
@@ -7559,16 +7720,6 @@
     {
       "page": "sources",
       "field": "states.loading",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "sources",
-      "field": "states.empty",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "sources",
-      "field": "states.held",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
     {
