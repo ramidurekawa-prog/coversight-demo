@@ -1774,7 +1774,12 @@
       "leverGate": false,
       "permissions": {
         "page": null,
-        "checks": []
+        "checks": [
+          {
+            "permission": "room.write",
+            "file": "components/screens/pages/meeting.jsx"
+          }
+        ]
       },
       "reads": [
         {
@@ -1916,6 +1921,7 @@
         "tests/input-save.test.ts",
         "tests/lever-lanes.test.ts",
         "tests/manual-tests.test.ts",
+        "tests/meeting-screen.test.jsx",
         "tests/outcome-task.test.ts",
         "tests/own-data-plan.test.ts",
         "tests/own-org.test.ts",
@@ -1936,16 +1942,103 @@
         "tests/task-screens.test.jsx"
       ],
       "acceptance": {
-        "score": null,
+        "score": 95,
+        "before": 66,
         "checks": [
+          {
+            "check": 1,
+            "name": "Own numbers",
+            "score": 10,
+            "status": "pass",
+            "by": "finish-meeting",
+            "date": "2026-12-08",
+            "evidence": "\"How last week went\" reads the room's own weeks (sales only, then contribution once costs are in; never $0 for an unknown cost). Walked on a blank group loaded from Toast export files: net sales and the 4-week comparison are its own. A real room whose newest data is over a week old is labelled \"Latest week on file\", not \"Last week\" (tests/meeting-screen.test.jsx)."
+          },
           {
             "check": 2,
             "name": "Finds what to fix",
-            "status": "pass on Toast export files and typed-in data, detector by detector",
-            "by": "finish-findings",
+            "score": 10,
+            "status": "pass",
+            "by": "finish-meeting",
             "date": "2026-12-08",
-            "evidence": "lib/data/findings-own.js: one detector per lever feeds d.candidates on a real room (emptyRoom). tests/findings-own.test.js: OWN_SETS x lever table; a Toast-export room goes from 0 findings to 5 (trim, overtime, kitchen, fill, shift), typed-in rooms get vendor, usage, voids, comps, delivery markup and the menu workhorse when their rows show them; the sample's findings byte for byte unchanged.",
-            "open": "A new room has managerHours 0 (lib/data/empty.js), so the plan chooses nothing until hours are set on This week (finish-week). The other nine checks are not graded here."
+            "evidence": "Decisions are the room's own findings (finish-findings). A new group has managerHours 0, which made the plan and the meeting empty; the meeting now brings the top findings in the plan's order and says no hours are set (agenda.noHours). Toast-export room: 0 decisions before, 3 after (tests/page-meeting.test.ts, every OWN_SETS stage)."
+          },
+          {
+            "check": 3,
+            "name": "Saved on the server",
+            "score": 10,
+            "status": "pass",
+            "by": "finish-meeting",
+            "date": "2026-12-08",
+            "evidence": "Meeting sessions are version-checked with one editor at a time; actions carry versions and a stale change is refused (B4.1f); the slot is useSaved(meeting.schedule)."
+          },
+          {
+            "check": 4,
+            "name": "Acts once",
+            "score": 8,
+            "status": "pass with a founder question",
+            "by": "finish-meeting",
+            "date": "2026-12-08",
+            "evidence": "An accepted finding becomes one task through createTask (server/outcome-task.ts); walked: accepting three own findings made three actions and one task (own-fill). Labor and price items get no task because they wait on an approval.",
+            "open": "Founder question (a), asked 2026-12-08: should agreeing a price or schedule change in the meeting count as its approval?"
+          },
+          {
+            "check": 5,
+            "name": "Right people only",
+            "score": 10,
+            "status": "pass",
+            "by": "finish-meeting",
+            "date": "2026-12-08",
+            "evidence": "Every write (start, save, finalize, discard, action) needs room.write (server/page/meeting.ts mayWrite); routes.json POST roles updated. Walked: the accountant sees View only, no Start, Reschedule, Attendees or action controls, and a direct POST is refused 403. Held-back reading for floor and accountant unchanged.",
+            "open": "Founder question (d) asked 2026-12-08; built as recommended."
+          },
+          {
+            "check": 6,
+            "name": "Every state drawn",
+            "score": 9,
+            "status": "pass",
+            "by": "finish-meeting",
+            "date": "2026-12-08",
+            "evidence": "Loading (Waiting, render-tested), failed with Try again (Failed), no sales (empty with Add your sales), held (shell stale bar; plan key held), view only, email off said plainly when RESEND/MAIL_FROM are not set (loadMeeting.mail).",
+            "open": "The failed state is set from an effect, so it is not server-rendered in a test."
+          },
+          {
+            "check": 7,
+            "name": "Proof is honest",
+            "score": 10,
+            "status": "pass",
+            "by": "finish-meeting",
+            "date": "2026-12-08",
+            "evidence": "Every decision shows Potential, not saved with its claim (own findings Estimated or Modeled); items with no test say they can be done but not verified."
+          },
+          {
+            "check": 8,
+            "name": "Tested",
+            "score": 10,
+            "status": "pass",
+            "by": "finish-meeting",
+            "date": "2026-12-08",
+            "evidence": "tests/page-meeting.test.ts (reader on every own-data stage, accountant refused, mail flag), tests/meeting-screen.test.jsx (5 renders), held-back tests updated on purpose for the accountant."
+          },
+          {
+            "check": 9,
+            "name": "Walked signed in",
+            "score": 9,
+            "status": "pass",
+            "by": "finish-meeting",
+            "date": "2026-12-08",
+            "evidence": "Local PostgreSQL 16, OWN_DATA_GROUPS=1 group loaded from Toast export files; owner ran a full meeting end to end; owner, GM and accountant at 1440x900 and 390x844, no page errors, no sideways scroll. Screenshots: /mnt/project-files/finish-meeting/.",
+            "open": "A floor manager was not walked (covered by the held-back tests)."
+          },
+          {
+            "check": 10,
+            "name": "Same number everywhere",
+            "score": 9,
+            "status": "pass",
+            "by": "finish-meeting",
+            "date": "2026-12-08",
+            "evidence": "Decision values are the same candidates This week ranks (same choosePlan order).",
+            "open": "With no plan hours set, This week shows no plan while the meeting shows the top findings, until a default for new groups is decided (finish-week)."
           }
         ]
       }

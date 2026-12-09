@@ -11,7 +11,8 @@ import {
 import { BigNum, Drivers, MeetingWeeks, Ring, TimeBar, ValueBars, WeekBars } from './meeting.charts';
 import { finishRefusal, localApi, serverApi, staleAction, withTheirs } from './meeting.api';
 import s from './meeting.module.css';
-import { Failed, Held, SaveState, Waiting, useHold } from '../states';
+import { Failed, Held, SaveState, Waiting, useHold, useRole } from '../states';
+import { can } from '../../../lib/auth/roles.js';
 import { ItemHistory } from '../history';
 
 /* ================================================================ Weekly meeting
@@ -107,7 +108,7 @@ function More({ label = 'Why?', children, open: init = false }) {
 }
 
 /* ------------------------------------------------------------------ the summary */
-function SummaryActions({ rec }) {
+function SummaryActions({ rec, mail = null }) {
   const cv = useCv();
   const eng = useEngine();
   const [draft, setDraft] = React.useState(null);
@@ -135,7 +136,7 @@ function SummaryActions({ rec }) {
         <Button size="sm" variant="ghost" icon="Copy" onClick={copy}>Copy</Button>
         <Button size="sm" variant="ghost" icon="Download" onClick={download}>Download</Button>
       </div>
-      {draft && <span className="cv-xs cv-faint" role="status">{draft === 'saved' ? 'Saved to the outbox as a draft. Nothing has been sent.' : 'The draft wasn’t saved. Try again, or use Copy.'}</span>}
+      {draft && <span className="cv-xs cv-faint" role="status">{draft === 'saved' ? `Saved to the outbox as a draft. Nothing has been sent.${mail === false ? ' Email isn’t switched on yet, so send it from your own email with Open in email or Copy.' : ''}` : 'The draft wasn’t saved. Try again, or use Copy.'}</span>}
     </div>
   );
 }
@@ -178,7 +179,7 @@ function MeetingDetail({ rec }) {
 const STATE_COLOR = { done: 'var(--signal-good)', verified: 'var(--signal-good)', monitoring: 'var(--accent)', assigned: 'var(--accent)', overdue: 'var(--signal-warn)', deferred: 'var(--border-strong)' };
 const STATE_GROUP = { done: 'Done', verified: 'Done', monitoring: 'On track', assigned: 'On track', overdue: 'Overdue', deferred: 'Deferred' };
 
-function ActionRow({ a, onPatch, busy, history = null, onReload }) {
+function ActionRow({ a, onPatch, busy, history = null, onReload, canAct = true }) {
   const cv = useCv();
   const eng = useEngine();
   const [edit, setEdit] = React.useState(null);
@@ -209,20 +210,20 @@ function ActionRow({ a, onPatch, busy, history = null, onReload }) {
         )}
       </div>
       <div className={s.actSide}>
-        {live && !edit && (
+        {canAct && live && !edit && (
           <>
             <Button size="sm" variant="secondary" icon="Check" disabled={busy} onClick={() => onPatch(a.id, { status: 'done' })} aria-label={`Mark done: ${a.title}`}>Done</Button>
             <Button size="sm" variant="ghost" icon="PencilLine" disabled={busy} onClick={() => setEdit({ owner: a.owner || '', due: a.due })} aria-label={`Change owner or date: ${a.title}`} />
             <Button size="sm" variant="ghost" icon="Trash2" disabled={busy} onClick={() => onPatch(a.id, { status: 'cancelled' })} aria-label={`Cancel: ${a.title}`} />
           </>
         )}
-        {(a.status === 'done' || a.status === 'cancelled') && <Button size="sm" variant="ghost" icon="Undo2" disabled={busy} onClick={() => onPatch(a.id, { status: 'open' })}>Reopen</Button>}
+        {canAct && (a.status === 'done' || a.status === 'cancelled') && <Button size="sm" variant="ghost" icon="Undo2" disabled={busy} onClick={() => onPatch(a.id, { status: 'open' })}>Reopen</Button>}
       </div>
     </li>
   );
 }
 
-function FollowThrough({ actions, onPatch, busy, history, onReload }) {
+function FollowThrough({ actions, onPatch, busy, history, onReload, canAct = true }) {
   const eng = useEngine();
   const [filter, setFilter] = React.useState(null);
   const now = new Date();
@@ -248,7 +249,7 @@ function FollowThrough({ actions, onPatch, busy, history, onReload }) {
               ))}
             </div>
           </div>
-          <ul className={s.acts}>{shown.map(({ a }) => <ActionRow key={a.id} a={a} onPatch={onPatch} busy={busy} history={history} onReload={onReload} />)}</ul>
+          <ul className={s.acts}>{shown.map(({ a }) => <ActionRow key={a.id} a={a} onPatch={onPatch} busy={busy} history={history} onReload={onReload} canAct={canAct} />)}</ul>
         </>
       ) : <div className={s.empty}><Icon name="ListChecks" size={22} /><span>Accepted decisions land here with an owner and a due date.</span></div>}
     </section>
@@ -325,26 +326,29 @@ function AgendaList({ items, compact }) {
 }
 
 /** Last week, as a chart. */
-function LastWeek({ fin }) {
+function LastWeek({ fin, dataThrough = null, sample = true }) {
   const cv = useCv();
   if (!fin || fin.missing) {
     return (
       <section className="cv-card">
         <span className="cv-over">Last week</span>
-        <div className={s.empty}><Icon name="Unplug" size={22} /><span>No sales data yet, so nothing is estimated.</span><Button size="sm" icon="Plug" onClick={() => cv.go(fin?.go || 'connect')}>Connect Toast</Button></div>
+        <div className={s.empty}><Icon name="Unplug" size={22} /><span>No sales data yet, so nothing is estimated.</span><Button size="sm" onClick={() => cv.go('inputs')}>Add your sales</Button></div>
       </section>
     );
   }
+  /* A real restaurant whose newest data is more than a week old: the latest week on file is not "last week". */
+  const old = !sample && dataThrough && (Date.now() - new Date(`${dataThrough}T12:00:00`).getTime()) / 864e5 > 8;
   return (
-    <section className="cv-card" aria-label="Last week">
-      <span className="cv-over">Last week</span>
+    <section className="cv-card" aria-label={old ? 'Latest week on file' : 'Last week'}>
+      <span className="cv-over">{old ? 'Latest week on file' : 'Last week'}</span>
+      {old && <p className="cv-xs cv-faint" data-old-data="true">Your data runs to {dayLabel(dataThrough)}. Bring in newer sales to talk about last week.</p>}
       <ItemVisual item={fin} />
       {fin.risks?.length > 0 && <ul className={s.risks}>{fin.risks.map((r) => <li key={r}><Icon name="TriangleAlert" size={13} />{r}</li>)}</ul>}
     </section>
   );
 }
 
-function Ready({ agenda, actions, history, schedule, setSchedule, attendees, onStart, starting, finished, onCloseFinished, onPatch, busy, sample, onResetSample, actionHistory, onReload }) {
+function Ready({ agenda, actions, history, schedule, setSchedule, attendees, onStart, starting, finished, onCloseFinished, onPatch, busy, sample, onResetSample, actionHistory, onReload, canAct = true, mail = null }) {
   const cv = useCv();
   const [panel, setPanel] = React.useState(null);
   const [seg, setSeg] = React.useState(null);
@@ -368,18 +372,19 @@ function Ready({ agenda, actions, history, schedule, setSchedule, attendees, onS
   return (
     <>
       <PageHead over={`${CV_ROOM.name} · ${today ? 'Today' : shortDate(next.toISOString())} · ${slotLabel(schedule)}`} q="Ready for this week’s meeting"
-        right={<Button icon="Play" onClick={onStart} disabled={starting || !agenda.items.length}>{starting ? 'Starting…' : 'Start meeting'}</Button>} />
+        right={canAct ? <Button icon="Play" onClick={onStart} disabled={starting || !agenda.items.length}>{starting ? 'Starting…' : 'Start meeting'}</Button> : null} />
 
       <div className={s.context}>
         <span><Icon name="Users" size={14} />{attendees.length ? attendees.join(', ') : `Owner + ${CV_ROOM.gm || 'GM'}`}</span>
         <span><Icon name="Database" size={14} />{agenda.dataThrough ? `Data to ${dayLabel(agenda.dataThrough)}` : 'No sales data'}</span>
         {sample && <Pill icon="FlaskConical">Sample data</Pill>}
         <span className={s.ctxBtns}>
-          <Button size="sm" variant="ghost" icon="Users" aria-expanded={panel === 'people'} onClick={() => toggle('people')}>Attendees</Button>
-          <Button size="sm" variant="ghost" icon="CalendarClock" aria-expanded={panel === 'slot'} onClick={() => toggle('slot')}>Reschedule</Button>
+          {canAct && <Button size="sm" variant="ghost" icon="Users" aria-expanded={panel === 'people'} onClick={() => toggle('people')}>Attendees</Button>}
+          {canAct && <Button size="sm" variant="ghost" icon="CalendarClock" aria-expanded={panel === 'slot'} onClick={() => toggle('slot')}>Reschedule</Button>}
           <Button size="sm" variant="ghost" icon="Clock" disabled={!last} onClick={() => { setPick(last?.id || null); document.getElementById('cv-meeting-history')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}>Last meeting</Button>
         </span>
       </div>
+      {mail === false && <p className="cv-xs cv-faint" role="note" data-mail="off">Email isn’t switched on for Coversight yet, so reminders about this meeting and its actions show in the bell only.</p>}
       {panel === 'people' && <AttendeesEditor attendees={attendees} onCancel={() => setPanel(null)} onSave={(list) => { setSchedule({ ...schedule, attendees: list }, `Weekly meeting attendees: ${list.join(', ') || 'none'}`); setPanel(null); }} />}
       {panel === 'slot' && <SlotEditor schedule={schedule} onCancel={() => setPanel(null)} onSave={(v) => { setSchedule(v, `Weekly meeting moved to ${slotLabel(v)}`); setPanel(null); }} />}
 
@@ -387,7 +392,7 @@ function Ready({ agenda, actions, history, schedule, setSchedule, attendees, onS
         <section className={`cv-card ${s.finished}`} aria-live="polite">
           <div className="cv-card-head"><span className="cv-h4"><Icon name="CircleCheck" size={16} /> Meeting saved · {shortDate(finished.at)}</span><Button size="sm" variant="ghost" onClick={onCloseFinished}>Close</Button></div>
           <MeetingDetail rec={finished} />
-          <SummaryActions rec={finished} />
+          <SummaryActions rec={finished} mail={mail} />
         </section>
       )}
 
@@ -402,7 +407,7 @@ function Ready({ agenda, actions, history, schedule, setSchedule, attendees, onS
       </div>
 
       <div className={s.hero}>
-        <LastWeek fin={fin} />
+        <LastWeek fin={fin} dataThrough={agenda.dataThrough} sample={sample} />
         <section className="cv-card" aria-label="Agenda">
           <div className="cv-card-head"><span className="cv-over">Agenda · {minsLabel(r.mins)}</span>{seg && <button className="cv-link cv-xs" onClick={() => setSeg(null)}>Show all</button>}</div>
           <TimeBar items={agenda.items} segments={SEGMENTS} active={seg} onPick={setSeg} />
@@ -413,6 +418,7 @@ function Ready({ agenda, actions, history, schedule, setSchedule, attendees, onS
       {decisions.length > 0 && (
         <section className="cv-card" aria-labelledby="cv-meeting-dec">
           <div className="cv-card-head"><span className="cv-h4" id="cv-meeting-dec">Decisions on the table</span><span className="cv-xs cv-faint">Potential, not saved</span></div>
+          {agenda.noHours && <p className="cv-xs cv-faint" data-nohours="true">No manager hours are set for this week’s plan yet, so these are your top findings by value for the time they take. Set your hours on This week to size the plan.</p>}
           <ValueBars rows={decisions.map(({ x, c }) => ({ ...c, id: x.id, title: x.title }))} active={dec} onPick={setDec} />
           {dec && (() => {
             const d = decisions.find((y) => y.x.id === dec);
@@ -428,10 +434,10 @@ function Ready({ agenda, actions, history, schedule, setSchedule, attendees, onS
       )}
 
       <div className={s.cols}>
-        <FollowThrough actions={actions} onPatch={onPatch} busy={busy} history={actionHistory} onReload={onReload} />
+        <FollowThrough actions={actions} onPatch={onPatch} busy={busy} history={actionHistory} onReload={onReload} canAct={canAct} />
         <History history={history} pick={pick} setPick={setPick} />
       </div>
-      {sample && history?.length > 0 && onResetSample && <div><Button size="sm" variant="ghost" icon="Undo2" onClick={onResetSample}>Clear the sample meeting record</Button></div>}
+      {canAct && sample && history?.length > 0 && onResetSample && <div><Button size="sm" variant="ghost" icon="Undo2" onClick={onResetSample}>Clear the sample meeting record</Button></div>}
     </>
   );
 }
@@ -742,6 +748,9 @@ function CvMeeting() {
   const eng = useEngine();
   const server = eng.mode === 'server';
   const sample = !(server && eng.org && !eng.org.sample);
+  const role = useRole();
+  /* Running the meeting and changing its actions is the room's work: the accountant reads it (the shell says view only). */
+  const canAct = role == null || can(role, 'room.write');
   const [schedule, setSchedule] = useSaved('meeting.schedule', DEFAULT_SCHEDULE);
   const [dismissed, setFindings] = useSaved('findings', {});
   const [plan] = useSaved('plan', { hours: CV_D.room.managerHours });
@@ -811,20 +820,21 @@ function CvMeeting() {
     <div className="cv-page wide">
       {startErr && <Failed save what="the new meeting" error={startErr} kept="No meeting was started." onRetry={start} busy={starting} />}
       <datalist id="cv-meeting-owners">{owners.map((o) => <option key={o} value={o} />)}</datalist>
-      {live && live.canEdit ? (
+      {live && live.canEdit && canAct ? (
         <Runner key={live.id} session={live} api={api} owners={owners} actions={data.actions}
           onTheirs={(a) => setData((d) => ({ ...d, actions: withTheirs(d.actions, a) }))}
-          onFinalized={(r) => { setData({ live: r.live, history: r.history, actions: r.actions }); setFinished(r.record); }}
+          onFinalized={(r) => { setData((d) => ({ ...d, live: r.live, history: r.history, actions: r.actions })); setFinished(r.record); }}
           onDiscarded={(r) => setData(r)} />
       ) : live ? (
         <Watching session={live} onReload={load} onTakeOver={() => api.save(live.id, live.version, undefined, true).then(load).catch((e) => cv.toast(e.message))} />
       ) : (
         <Ready agenda={agenda} actions={data.actions} history={data.history} schedule={sched} setSchedule={setSchedule} attendees={attendees} owners={owners}
           onStart={start} starting={starting} finished={finished} onCloseFinished={() => setFinished(null)} onPatch={patch} busy={busy}
-          sample={sample} onResetSample={api.reset ? () => api.reset(room).then(setData) : null} actionHistory={api.history || null} onReload={load} />
+          sample={sample} onResetSample={api.reset ? () => api.reset(room).then(setData) : null} actionHistory={api.history || null} onReload={load}
+          canAct={canAct} mail={server ? data.mail ?? null : null} />
       )}
     </div>
   );
 }
 
-export { CvMeeting, ActionRow, Runner };
+export { CvMeeting, ActionRow, Runner, Ready };
