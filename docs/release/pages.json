@@ -3941,7 +3941,28 @@
       "tests": [
         "tests/proof-pages.test.js"
       ],
-      "acceptance": null
+      "acceptance": {
+        "date": "2026-12-08",
+        "by": "finish-proof",
+        "group": "real group (OWN_DATA_GROUPS=1, blank room) on local PostgreSQL 16, plus the sample",
+        "before": 60,
+        "after": 80,
+        "checks": {
+          "ownNumbers": 10,
+          "findsWhatToFix": 10,
+          "savedOnServer": 10,
+          "actsOnce": 10,
+          "rightPeople": 10,
+          "everyState": 10,
+          "proofHonest": 0,
+          "tested": 10,
+          "walkedSignedIn": 0,
+          "sameNumberEverywhere": 10
+        },
+        "before_gaps": "no failed-refresh text of its own; a before/after result was counted as Bookable (D3); no page tests",
+        "evidence": "tests/proof-pages.test.js, tests/page-state-flows.test.jsx, tests/consistency.test.js. Walked signed in as the owner on next start at 1440x900 and 390x844; other roles not walked, so check 9 stays 0. Check 7 stays 0 until a billed result can be replayed (B5.1, Not now under the feature freeze).",
+        "score": 80
+      }
     },
     {
       "id": "windows",
@@ -4048,7 +4069,28 @@
       "tests": [
         "tests/proof-pages.test.js"
       ],
-      "acceptance": null
+      "acceptance": {
+        "date": "2026-12-08",
+        "by": "finish-proof",
+        "group": "real group (OWN_DATA_GROUPS=1, blank room) on local PostgreSQL 16, plus the sample",
+        "before": 50,
+        "after": 80,
+        "checks": {
+          "ownNumbers": 10,
+          "findsWhatToFix": 10,
+          "savedOnServer": 10,
+          "actsOnce": 10,
+          "rightPeople": 10,
+          "everyState": 10,
+          "proofHonest": 0,
+          "tested": 10,
+          "walkedSignedIn": 0,
+          "sameNumberEverywhere": 10
+        },
+        "before_gaps": "crashed for every real group (the sample walk-through read a null pilot); no failed or held marks; no tests; called a real room's data \"sample\"; a before/after result read as Bookable",
+        "evidence": "tests/proof-pages.test.js (blank-room render). Walked signed in as the owner on next start at 1440x900 and 390x844; other roles not walked, so check 9 stays 0. Check 7: B5.1 Not now.",
+        "score": 80
+      }
     },
     {
       "id": "consultants",
@@ -4453,7 +4495,28 @@
         "tests/id-routes.test.js",
         "tests/proof-pages.test.js"
       ],
-      "acceptance": null
+      "acceptance": {
+        "date": "2026-12-08",
+        "by": "finish-proof",
+        "group": "real group (OWN_DATA_GROUPS=1, blank room) on local PostgreSQL 16, plus the sample",
+        "before": 60,
+        "after": 80,
+        "checks": {
+          "ownNumbers": 10,
+          "findsWhatToFix": 10,
+          "savedOnServer": 10,
+          "actsOnce": 10,
+          "rightPeople": 10,
+          "everyState": 10,
+          "proofHonest": 0,
+          "tested": 10,
+          "walkedSignedIn": 0,
+          "sameNumberEverywhere": 10
+        },
+        "before_gaps": "\"Matched controls\" always said not yet and \"Guardrails held\" always passed, whatever the result; raw metric id; no held state",
+        "evidence": "tests/proof-pages.test.js, tests/id-routes.test.js. Walked signed in as the owner on next start at 1440x900 and 390x844; other roles not walked, so check 9 stays 0. Check 7: B5.1 Not now.",
+        "score": 80
+      }
     },
     {
       "id": "ledger",
@@ -4542,7 +4605,28 @@
       "tests": [
         "tests/proof-pages.test.js"
       ],
-      "acceptance": null
+      "acceptance": {
+        "date": "2026-12-08",
+        "by": "finish-proof",
+        "group": "real group (OWN_DATA_GROUPS=1, blank room) on local PostgreSQL 16, plus the sample",
+        "before": 70,
+        "after": 80,
+        "checks": {
+          "ownNumbers": 10,
+          "findsWhatToFix": 10,
+          "savedOnServer": 10,
+          "actsOnce": 10,
+          "rightPeople": 10,
+          "everyState": 10,
+          "proofHonest": 0,
+          "tested": 10,
+          "walkedSignedIn": 0,
+          "sameNumberEverywhere": 10
+        },
+        "before_gaps": "no tests of its own",
+        "evidence": "tests/proof-pages.test.js. Walked signed in as the owner on next start at 1440x900 and 390x844; other roles not walked, so check 9 stays 0. Check 7: B5.1 and B5.4 (pause accrual when a re-check cannot read a guardrail) are Not now.",
+        "score": 80
+      }
     },
     {
       "id": "accountant",
