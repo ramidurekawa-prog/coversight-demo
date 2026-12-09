@@ -56,6 +56,18 @@
       "writers": ["owner", "admin", "accountant"]
     },
     {
+      "key": "billing.books",
+      "scope": "group",
+      "class": "finance",
+      "writers": ["owner", "admin", "accountant"]
+    },
+    {
+      "key": "billing.paid",
+      "scope": "group",
+      "class": "finance",
+      "writers": ["owner", "admin", "accountant"]
+    },
+    {
       "key": "accountant.calendar",
       "scope": "group",
       "class": "finance",

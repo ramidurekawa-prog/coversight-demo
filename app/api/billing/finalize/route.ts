@@ -1,5 +1,5 @@
 import { getDb } from '../../../../server/db/client';
-import { finalizeInvoice, listInvoices } from '../../../../server/billing';
+import { finalizeInvoice, listInvoices, shown } from '../../../../server/billing';
 import { limit, RATE, readJson } from '../../../../server/http';
 import { errorResponse, viewerFor } from '../../../../server/session';
 import { stepUp } from '../../../../server/step-up';
@@ -13,7 +13,7 @@ export async function POST(req: Request) {
     const { period } = ((await readJson(req)) ?? {}) as { period?: unknown };
     const invoice = await finalizeInvoice(db, v, period);
     await done({ period: typeof period === 'string' ? period : null });
-    return Response.json({ invoice, invoices: await listInvoices(db, v.orgId) });
+    return Response.json({ invoice: shown(invoice), invoices: await listInvoices(db, v.orgId) });
   } catch (err) {
     return errorResponse(err);
   }

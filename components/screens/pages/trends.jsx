@@ -5,12 +5,13 @@ import * as React from 'react';
 import { Button, Icon } from '../../kit';
 import { engine, useEngine, useSaved } from '../../engine';
 import { CV_D, CV_GROUP, CV_ROOM, Callout, Claim, PageHead, Pill, useCv } from '../core';
-import { AsOf, Failed, Waiting, fetchJson, useLoad } from '../states';
+import { AsOf, Empty, Failed, Held, ListState, TaskFailed, Waiting, feedHold, fetchJson, useHold, useList, useLoad, useTaskAdd } from '../states';
 import { dataEnd } from '../../../lib/data/readers';
 import {
   CAUSES, JUDGE_WEEKS, METHOD, METRIC, METRICS, METRIC_GROUPS, MIN_BASELINE, RUN,
   availableMetrics, cleanNotes, explainSignal, fmtChange, fmtMetric,
-  directionOf, driversOf, isExplained, lastYearIndex, leaksOf, noteKey, rangesFor, resultsOf, signalKey, trendsCsv, trendsFor,
+  directionOf, driversOf, isClosed, isExplained, lastYearIndex, leaksOf, noteKey, rangesFor, resultsOf, signalKey, trendsCsv, trendsFor,
+  TREND_TODO, trendsCtx, trendsMove, trendsMoveId,
 } from '../../../lib/data/page/trends';
 import { driftClockOf, outlookOf, weekShapeOf } from '../../../lib/data/page/trends-outlook';
 import { covercastRoom, seriesFromSample } from '../../../lib/data/forecast/index.js';
@@ -51,20 +52,11 @@ const rangeNear = (key, e, v) => {
 };
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
-/** One thing to do for a change in the wrong direction, and where to do it. */
-const TODO = {
-  net: { label: 'Check daily sales', page: 'daily' },
-  covers: { label: 'Check daily covers', page: 'daily' },
-  check: { label: 'Review menu prices', page: 'menu' },
-  earned: { label: 'See which cost moved', page: 'week' },
-  prime: { label: 'Check labor and food', page: 'labour' },
-  food: { label: 'Check food buying', page: 'purchasing' },
-  labour: { label: 'Check the schedule', page: 'labour' },
-  ot: { label: 'Check overtime', page: 'labour' },
-  turn: { label: 'Check the kitchen', page: 'kitchen' },
-  exc: { label: 'Check voids and comps', page: 'controls' },
-  wcm: { label: 'Review dish margins', page: 'menu' },
-};
+/** Where to look for a change in the wrong direction: the page, beside the words the task uses (TREND_TODO). */
+const TODO_PAGE = { net: 'daily', covers: 'daily', check: 'menu', earned: 'week', prime: 'labour', food: 'purchasing', labour: 'labour', ot: 'labour', turn: 'kitchen', exc: 'controls', wcm: 'menu' };
+const TODO = Object.fromEntries(Object.keys(TODO_PAGE).map((k) => [k, { label: TREND_TODO[k], page: TODO_PAGE[k] }]));
+
+const ctxOf = trendsCtx;
 
 function Delta({ metric, a, b, suffix, neutral, big }) {
   const c = fmtChange(metric, a, b);
@@ -142,12 +134,6 @@ const signedUsd = (v) => `${v < 0 ? '−' : '+'}${usd(v)}`;
 /** A forecast or a rough figure: to the nearest $100, so it never reads more exact than it is. */
 const about = (v) => `$${(Math.round(Math.abs(v) / 100) * 100).toLocaleString('en-US')}`;
 /** What the dollar figures on each change need from the room: dishes sold a week and the average wage. */
-function ctxOf(d) {
-  const staff = d?.room?.staff ?? [];
-  const hours = staff.reduce((a, p) => a + (p.hours || 0), 0);
-  return { dishes: d?.menu?.units || null, wage: hours ? staff.reduce((a, p) => a + (p.hours || 0) * (p.rate || 0), 0) / hours : null };
-}
-
 const KPIS = ['earned', 'net', 'covers', 'prime'];
 /** Four headline numbers: the last 13 weeks' average against the room's usual, with a 26-week line. */
 function KpiStrip({ t, onPick }) {
@@ -190,7 +176,8 @@ function Results({ t, R, name }) {
       <div className={s.resultsHead}>
         <div className={s.resultsFig}>
           <span className={s.kpiLabel}>Verified so far</span>
-          <span className={`${s.big} ${R.toDate > 0 ? s.gain : ''}`}>{usd(R.toDate)}</span>
+          {/* Nothing verified yet is said in words: a $0 would read like a result. */}
+          <span className={`${s.big} ${R.toDate > 0 ? s.gain : ''}`}>{R.toDate > 0 || R.week > 0 ? usd(R.toDate) : 'None yet'}</span>
           <span className="cv-xs cv-faint">{R.week > 0 ? `${signedUsd(R.week)} a week now, from ${plural(R.series.length, 'change')}` : `No change in ${name} is verified yet`}</span>
         </div>
         <div className={s.resultsChips}>
@@ -550,6 +537,37 @@ function plainOf(sig, rows) {
   };
 }
 
+/**
+ * A change still costing money becomes one piece of work on Today (createTask, `trends:<week>:<metric>`): the server
+ * rebuilds it from the room's weeks and refuses one the data no longer shows. Held while the screen's numbers are old,
+ * while Toast has stopped sending, and until the work list is in (so it is never added twice).
+ */
+function AddToToday({ e, t, primary }) {
+  const cv = useCv();
+  const eng = useEngine();
+  const id = trendsMoveId(e.s, t.rows);
+  const tasks = useList('tasks');
+  const adding = useTaskAdd();
+  const task = (eng.tasks || []).find((x) => x.roomId === CV_D.id && x.approvalId === id && x.status !== 'cancelled');
+  const hold = useHold(feedHold(['Toast']) || (tasks.loading ? 'Checking whether this is already on Today.' : null));
+  if (task) return <Pill tone="good" icon="ListChecks">{task.status === 'open' ? 'On Today' : 'Done'}</Pill>;
+  const move = trendsMove(t, id, ctxOf(CV_D));
+  if (!move) return null;
+  const add = async () => {
+    if (hold) return;
+    const made = await adding.add(id, { title: move.title, system: move.system, diff: move.diff });
+    if (made) cv.toast?.('Added to Today. Coversight checks the weeks after it.');
+  };
+  return (
+    <>
+      <Button size="sm" variant={primary ? 'primary' : 'secondary'} className={primary ? s.ctaSm : undefined} onClick={add} disabled={adding.busy || !!hold}>{adding.busy ? 'Adding…' : 'Add to Today'}</Button>
+      {hold && <Held reason={hold} />}
+      {tasks.failed && <ListState name="tasks" what="whether this is already on Today" lines={0} />}
+      <TaskFailed t={adding} what="this to Today" />
+    </>
+  );
+}
+
 function ChangeRow({ e, t, note, primary, open, editing, onToggle, onEdit, onSave, onRemove, onCancel }) {
   const cv = useCv();
   const sig = e.s;
@@ -581,7 +599,7 @@ function ChangeRow({ e, t, note, primary, open, editing, onToggle, onEdit, onSav
           <div className={s.changeDo}>
             {sig.good ? <span className={s.doGood}><Icon name="CircleCheck" size={16} />Find out what went right and keep doing it.</span>
               : cause ? <Pill tone={explained ? 'neutral' : 'warn'} icon={explained ? 'CircleCheck' : 'Hourglass'}>{cause.label}</Pill>
-                : todo && <><span className={s.doLabel}>What to do</span><Button size="sm" variant={primary ? 'primary' : 'secondary'} className={primary ? s.ctaSm : undefined} iconRight="ArrowRight" onClick={() => cv.go(todo.page)}>{todo.label}</Button></>}
+                : todo && <><span className={s.doLabel}>What to do</span>{sig.ongoing && <AddToToday e={e} t={t} primary={primary} />}<Button size="sm" variant={primary && !sig.ongoing ? 'primary' : 'secondary'} className={primary && !sig.ongoing ? s.ctaSm : undefined} iconRight="ArrowRight" onClick={() => cv.go(todo.page)}>{todo.label}</Button></>}
             <span className={s.cardLinks}>
               <button type="button" className={s.linkBtn} onClick={onToggle} aria-expanded={open}>{open ? 'Hide the weeks' : 'Show the weeks'}<Icon name={open ? 'ChevronUp' : 'ChevronDown'} size={15} /></button>
               {!editing && <button type="button" className={s.linkBtn} onClick={onEdit}>{note ? 'Edit note' : 'I know why'}</button>}
@@ -885,7 +903,7 @@ function RoomView({ t, notes, setNotes, server }) {
             <dt>Method</dt><dd>{METHOD}</dd>
           </dl>
           <span className="cv-xs cv-muted">{t.w.own
-            ? <>The sample&apos;s weeks are never shown or used. Food is net sales × this room&apos;s food rate until supplier invoices are in, so food, prime cost and what&apos;s kept are <b>Modeled</b>. What&apos;s kept after food and labor is before rent and overheads: it is not profit.</>
+            ? <>The sample&apos;s weeks are never shown or used. {t.foodTyped ? <>Food is the food cost typed in by the day, so food, prime cost and what&apos;s kept are <b>Observed</b>.</> : <>Food is net sales × this room&apos;s food rate until supplier invoices are in, so food, prime cost and what&apos;s kept are <b>Modeled</b>.</>} What&apos;s kept after food and labor is before rent and overheads: it is not profit.</>
             : <>Sample history. Connect Toast and this page judges your own weeks, once {MIN_BASELINE + 1} are in. What&apos;s kept after food and labor is before rent and overheads: it is not profit.</>}</span>
         </div>
       </details>
@@ -898,12 +916,17 @@ function RoomView({ t, notes, setNotes, server }) {
 function CvTrends() {
   useTodayTheme(false); // the app's chosen palette, same as Today
   const eng = useEngine();
+  const cv = useCv();
   const [rawNotes, setNotes] = useSaved('trends.notes', {});
   const notes = React.useMemo(() => cleanNotes(rawNotes), [rawNotes]);
   const rows = CV_D.hist.rows;
   const t = React.useMemo(() => trendsFor(rows), [rows]);
   const own = CV_D.room.fromToast;
   const last = t.rows[t.rows.length - 1];
+  /* The last day the weeks hold, never a week's first day: a room's own data says it; the sample's week runs to its Sunday. */
+  const through = dataEnd(CV_D.room) || (last?.iso ? new Date(Date.parse(`${last.iso}T00:00:00Z`) + 6 * 864e5).toISOString().slice(0, 10) : null);
+  /* A room on its own data with no week of sales yet: say so and where to add them, never a chart of zeros. */
+  const noWeeks = !!CV_D.room.ownBase && !t.rows.some((r) => !isClosed(r));
   const multi = (CV_GROUP.rooms?.length ?? 0) > 1;
   const [allView, setAllView] = React.useState(false);
   const exportCsv = () => {
@@ -916,12 +939,14 @@ function CvTrends() {
   };
   return (
     <div className={`cv-page wide ${s.page}`}>
-      <PageHead over={`Trends · ${own ? 'your Toast data' : CV_D.room.ownBase ? 'your data' : 'sample data'} through ${shortDate(last?.iso)}`}
+      <PageHead over={noWeeks ? `Trends · ${CV_ROOM.name}` : `Trends · ${own ? 'your Toast data' : CV_D.room.ownBase ? 'your data' : 'sample data'} through ${shortDate(through)}`}
         q="How your business is trending, and why"
         sub="What Coversight has added, what's driving your numbers, and what Covercast sees coming."
-        right={<Button variant="secondary" size="sm" icon="Download" onClick={exportCsv}>CSV</Button>} />
+        right={noWeeks ? null : <Button variant="secondary" size="sm" icon="Download" onClick={exportCsv}>CSV</Button>} />
       <LocationSwitch current={allView && multi ? 'all' : eng.room} onPick={(id) => { if (id === 'all') setAllView(true); else { setAllView(false); engine.setRoom(id); } }} />
-      {allView && multi
+      {noWeeks && !(allView && multi)
+        ? <Empty title={`No weeks for ${CV_ROOM.name} yet`} action={{ label: 'Add sales on Data', onClick: () => cv.go('inputs') }}>Trends judges each week against this room’s own usual, so it starts once a week of sales is in: typed by the day on Data, or from Toast. Coversight never fills in weeks it wasn’t given.</Empty>
+        : allView && multi
         ? <GroupView server={eng.mode === 'server'} onOpen={(id) => { setAllView(false); engine.setRoom(id); }} />
         : <RoomView key={eng.room} t={t} notes={notes} setNotes={setNotes} server={eng.mode === 'server'} />}
     </div>
