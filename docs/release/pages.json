@@ -5776,8 +5776,8 @@
         "client": [
           "lib/data/ingest.js",
           "lib/data/page/inputs.js",
-          "lib/data/page/service.js",
-          "lib/data/page/staffing.js"
+          "lib/data/page/staffing.js",
+          "lib/data/room-clock.js"
         ],
         "server": [
           "server/actions.ts",
@@ -5824,12 +5824,10 @@
         }
       },
       "tests": [
-        "tests/day-loop.test.js",
         "tests/edited-start.test.js",
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
         "tests/lever-lanes.test.ts",
-        "tests/levers-one-schedule.test.js",
         "tests/manual-tests.test.ts",
         "tests/own-data-plan.test.ts",
         "tests/own-org.test.ts",
@@ -5838,8 +5836,6 @@
         "tests/own-staffing.test.js",
         "tests/page-inputs.test.ts",
         "tests/page-menu.test.js",
-        "tests/page-service.test.js",
-        "tests/page-service.test.ts",
         "tests/page-staffing.test.js",
         "tests/people-by-role.test.ts",
         "tests/postgres-race.test.ts",
@@ -5849,7 +5845,6 @@
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
-        "tests/sample-coherence.test.js",
         "tests/staffing-feedback.test.js",
         "tests/staffing-feedback.test.ts"
       ],

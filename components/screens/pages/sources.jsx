@@ -3,7 +3,7 @@
 import { Button } from '../../kit';
 import { ToastConnectionLine } from '../live';
 import { useCv, cvMoney, CV_D, CV_ROOM, Pill, Callout, PageHead } from '../core';
-import { feedHealth } from '../../../lib/data/model';
+import { agedFeeds, feedHealth } from '../../../lib/data/model';
 import { useEngine, engine } from '../../engine';
 import { AsOf, Empty, Failed } from '../states';
 import { sourcesState } from '../../../lib/data/page/inputs';
@@ -24,9 +24,8 @@ function CvSources() {
   const cv = useCv();
   const eng = useEngine();
   const refreshFailed = !!eng.refresh?.failedAt;
-  /* A Toast export more than 8 days old is stale, whatever else is true. */
-  const age = (end) => Math.round((Date.now() - Date.parse(`${end}T23:59:59Z`)) / 864e5);
-  const CV_FEEDS = CV_D.feeds.map((f) => (f.dataEnd && age(f.dataEnd) > 8 ? { ...f, state: 'stale', note: `The newest week is ${age(f.dataEnd)} days old. Tests pause until the next export is uploaded.` } : f));
+  // One rule for how old a Toast export may be, the same one the top bar reads (lib/data/model.js agedFeeds).
+  const CV_FEEDS = agedFeeds(CV_D.feeds);
   const health = feedHealth(CV_FEEDS);
   const fixes = CV_FEEDS.filter((f) => f.risk > 0);
   const total = CV_FEEDS.reduce((s, f) => s + f.risk, 0);

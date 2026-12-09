@@ -23,7 +23,7 @@ import { useTodayTheme } from './today.themes';
 import { StaffingReadiness, useStaffingInputs } from '../staffing';
 import { shortDate, staffingDecision, staffingSources } from '../../../lib/data/page/staffing';
 import { readAttempts } from '../attempts';
-import { localNow } from '../../../lib/data/page/service';
+import { roomNow } from '../../../lib/data/room-clock';
 import s from './inputs.module.css';
 
 /* Add & Manage Data. Outcome and action first: is the data working, what
@@ -54,7 +54,7 @@ function CvInputs() {
 
   // A staffing link (?date=&meal=&back=) opens the schedule or history editor for that service, and shows the way back.
   const [ctx, setCtx] = React.useState(/** @type {{ date: string, meal: 'lunch'|'dinner', back: string|null, today: string }|null} */ (null));
-  const staffToday = () => localNow(new Date(), CV_D.room.tz).date;
+  const staffToday = () => roomNow(CV_D.room).date; // the room's own clock, the same one the top bar shows
   React.useEffect(() => {
     const p = new URLSearchParams(window.location.search);
     const d = p.get('date'); const m = p.get('meal'); const b = p.get('back');
