@@ -1281,7 +1281,8 @@
         "tests/page-trends.test.ts",
         "tests/regime.test.js",
         "tests/scoreboard-finish.test.js",
-        "tests/scoreboard-finish.test.ts"
+        "tests/scoreboard-finish.test.ts",
+        "tests/scoreboard-states.test.jsx"
       ],
       "acceptance": {
         "date": "2026-12-08",
@@ -2982,6 +2983,7 @@
         "tests/own-partial.test.js",
         "tests/own-readers.test.js",
         "tests/own-said.test.ts",
+        "tests/page-channels-own.test.jsx",
         "tests/page-channels.test.js",
         "tests/page-inputs.test.ts",
         "tests/page-summary.test.js",
@@ -3170,6 +3172,7 @@
         "tests/own-partial.test.js",
         "tests/own-readers.test.js",
         "tests/own-said.test.ts",
+        "tests/page-channels-own.test.jsx",
         "tests/page-channels.test.js",
         "tests/page-inputs.test.ts",
         "tests/page-summary.test.js",
@@ -3782,6 +3785,7 @@
         "tests/own-readers.test.js",
         "tests/own-said.test.ts",
         "tests/own-staffing.test.js",
+        "tests/page-channels-own.test.jsx",
         "tests/page-channels.test.js",
         "tests/page-inputs.test.ts",
         "tests/page-menu.test.js",
