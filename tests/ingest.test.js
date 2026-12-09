@@ -92,3 +92,35 @@ describe('apply and preview', () => {
     expect(JSON.stringify(deriveRoom(applyInputs(SEED, {}), 'walnut').week)).toBe(JSON.stringify(deriveRoom(SEED, 'walnut').week));
   });
 });
+
+describe('closed days', () => {
+  const now = new Date('2026-11-20T12:00:00Z');
+  test('a day marked closed is stored as closed, never as zero sales', () => {
+    const v = validate('days', [{ date: '2026-11-16', sales: '0', closed: 'yes', covers: '' }], oak, null, { now });
+    expect(v.errors).toBe(0);
+    expect(v.rows[0]).toMatchObject({ date: '2026-11-16', sales: 0, closed: true });
+    expect(v.issues).toEqual([]);
+  });
+  test('a 0 without the mark is kept but warned about', () => {
+    const v = validate('days', [{ date: '2026-11-16', sales: '0' }], oak, null, { now });
+    expect(v.errors).toBe(0);
+    expect(v.rows[0].closed).toBeUndefined();
+    expect(v.issues.some((i) => i.level === 'warn' && /mark it Closed/.test(i.msg))).toBe(true);
+  });
+  test('closed with sales is refused', () => {
+    const v = validate('days', [{ date: '2026-11-16', sales: '900', closed: 'yes' }], oak, null, { now });
+    expect(v.errors).toBe(1);
+  });
+  test('a week with a closed day fills without dragging the averages', async () => {
+    const { dayWeeks } = await import('../lib/data/apply.js');
+    const { emptyRoom } = await import('../lib/data/empty.js');
+    const room = emptyRoom({ name: 'Test', seats: 60 });
+    const rows = ['2026-11-09', '2026-11-10', '2026-11-11', '2026-11-12', '2026-11-13', '2026-11-14'].map((date) => ({ date, sales: 1000, covers: 40 }));
+    rows.push({ date: '2026-11-15', sales: 0, closed: true });
+    const [w] = dayWeeks(room, rows);
+    expect(w.days).toBe(6);
+    expect(w.closed).toBe(1);
+    expect(w.net).toBe(6000);
+    expect(w.covers).toBe(240);
+  });
+});
