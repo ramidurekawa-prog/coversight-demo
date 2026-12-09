@@ -17,6 +17,7 @@ let db: Db;
 let orgId: string;
 const owner = () => ({ orgId, userId: 'u1', role: 'owner' as const, rooms: null });
 const gm = () => ({ orgId, userId: 'u1', role: 'gm' as const, rooms: ['berkeley'] });
+const floor = () => ({ orgId, userId: 'u1', role: 'floor' as const, rooms: null });
 // Thursday Oct 29, 7:10 pm Pacific.
 const NOW = new Date('2026-10-30T02:10:00Z');
 const FENCES = (minDinner: number, cutBy = '9:00 pm') => ({ version: 2, f: { minDinner, minAny: 2, cutBy, lockHours: 24, maxPrice: 8, priceGap: 6, maxPar: 15 }, al: { push: true, sms: true, email: false, onePerService: true, quiet: true } });
@@ -121,6 +122,10 @@ describe('Service: approving tonight’s cut', () => {
     await expect(approveCut(db, owner(), { roomId: 'oakland', date: '2026-10-29', at: '23:45' }, { now: NOW })).rejects.toThrow(/moved since/);
     await expect(approveCut(db, owner(), { roomId: 'oakland', date: 'tonight', at }, { now: NOW })).rejects.toThrow(/invalid cut/);
     await expect(approveCut(db, gm(), { roomId: 'oakland', date: '2026-10-29', at }, { now: NOW })).rejects.toThrow(/not one of yours/);
+    // A floor manager records and hands up; a GM or the owner approves a send-home, on the route and in createTask.
+    await expect(approveCut(db, floor(), { roomId: 'oakland', date: '2026-10-29', at }, { now: NOW })).rejects.toThrow(/GM or the owner approves/);
+    const { createTask } = await import('../server/tasks');
+    await expect(createTask(db, floor(), { roomId: 'oakland', approvalId: `cut:2026-10-29:${at}`, title: 'x', system: '7shifts', diff: [] }, { now: NOW })).rejects.toThrow(/GM or the owner approves/);
 
     const { task, approval } = await approveCut(db, owner(), { roomId: 'oakland', date: '2026-10-29', at }, { now: NOW });
     expect(task).toMatchObject({ roomId: 'oakland', approvalId: `cut:2026-10-29:${at}`, system: '7shifts', status: 'open' });

@@ -14,7 +14,7 @@
 
 /* ---- segmented controls ------------------------------------------------------ */
 .seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: var(--r-box); background: var(--surface-sunken); }
-.segBtn { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 14px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--fg-2); font: 600 15px/1 var(--font-sans); cursor: pointer; transition: background var(--dur-fast, 120ms), color var(--dur-fast, 120ms), box-shadow var(--dur-fast, 120ms); }
+.segBtn { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--fg-2); font: 600 15px/1 var(--font-sans); cursor: pointer; transition: background var(--dur-fast, 120ms), color var(--dur-fast, 120ms), box-shadow var(--dur-fast, 120ms); }
 .segBtn:hover { color: var(--fg-1); }
 .segBtn:focus-visible { outline: none; box-shadow: var(--ring); }
 .segOn { background: var(--surface); color: var(--fg-1); box-shadow: 0 0 0 1px var(--border), 0 1px 2px rgba(23, 37, 54, 0.08), inset 0 -2px 0 var(--cv-selected); }
@@ -79,6 +79,9 @@
 .ba { display: flex; align-items: center; gap: 10px; font-size: 44px; line-height: 1; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 .ba svg { color: var(--fg-3); }
 .baAfter { color: var(--success-700); }
+/* Written out, not a drawn arrow: "5 → 4 servers" reads at a glance (the arrow icon is not one Ramidu keeps). */
+.baTo { color: var(--fg-3); font-size: 0.6em; }
+.baUnit { align-self: flex-end; font-size: 15px; font-weight: 600; letter-spacing: 0; color: var(--fg-2); padding-bottom: 4px; }
 .stateBox { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; margin-top: 4px; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
@@ -209,7 +212,9 @@
   .lead { align-items: flex-start; }
 }
 @media (max-width: 760px) {
-  .mealTop { align-items: flex-start; }
+  .meal { min-width: 0; }
+  /* A state like "Overstaffed" drops under the service's name on a narrow card instead of running off its edge. */
+  .mealTop { align-items: flex-start; flex-wrap: wrap; row-gap: 4px; }
   .mealName { flex-wrap: wrap; row-gap: 2px; }
   .mealHours { flex-basis: 100%; font-size: 13px; }
   .segWide { display: flex; width: 100%; }
@@ -310,4 +315,13 @@
   .stat { flex-direction: row; align-items: baseline; justify-content: space-between; gap: 12px; }
   .stat b { display: inline-flex; flex: none; align-items: center; gap: 6px; font-size: 20px; white-space: nowrap; }
   .stat > span { min-width: 0; }
+}
+
+/* Thumbs: on a tablet or phone every control on the decision path is at least 44 px tall (padding, never bigger text). */
+@media (max-width: 1080px) {
+  .touch .heroActions button, .touch .stateBox button, .touch .handoff button { min-height: 44px; }
+  /* The small pill keeps its look; its tap area grows to 44 px. */
+  .touch button.cv-pill { position: relative; }
+  .touch button.cv-pill::after { content: ''; position: absolute; inset: -10px -4px; }
+  .touch .datePick input { min-height: 44px; }
 }
