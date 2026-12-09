@@ -159,7 +159,7 @@ describe.skipIf(!url)('real PostgreSQL, many connections at once', () => {
     }
   });
 
-  it('a new owner on a meeting action and Done on its task at the same moment: no deadlock, every change is one version and one line, and the task ends with the owner', async () => {
+  it('a new owner on a meeting action and Done on its task at the same moment: no deadlock, every change is one version and one line, and whichever lands second is refused as stale', async () => {
     const solo = `solo-${randomUUID()}`;
     await db.insert(users).values({ id: solo, name: `Solo ${solo.slice(5, 13)}`, email: `${solo}@example.com` });
     await db.insert(memberships).values({ orgId, userId: solo, role: 'gm', rooms: ['oakland'] });
@@ -168,12 +168,23 @@ describe.skipIf(!url)('real PostgreSQL, many connections at once', () => {
       expect([t.version, t.ownerId]).toEqual([1, null]);
       const [a] = await db.insert(meetingActions).values({ orgId, roomId: 'oakland', sourceKey: 'finding:vendor', findingId: 'vendor', title: 'Call the vendor', owner: '', due: '2026-11-13' }).returning();
       const res = await Promise.allSettled([updateAction(db, who(people[0]!), { id: a!.id, version: 1, patch: { owner: `Solo ${solo.slice(5, 13)}` } }), updateTask(db, who(people[1]!), t.id, 'done', { version: 1 })]);
-      // The owner change always lands. Done lands when it got the row first; behind the owner change it is stale.
-      expect(res[0]!.status).toBe('fulfilled');
+      // Done on the task also closes its meeting action (one state for the work, loop audit stage 4). So the owner
+      // change lands when it got the action first; behind a Done that already closed the action it is refused as
+      // stale, and the person reloads to a closed action. Done is refused as stale behind an owner change that moved
+      // the task. Never both refused, never one written over the other.
+      expect(res.some((r) => r.status === 'fulfilled')).toBe(true);
+      for (const r of res) if (r.status === 'rejected') expect((r as PromiseRejectedResult).reason.detail).toMatchObject({ reason: 'stale_version', currentVersion: 2 });
       const [row] = await db.select().from(tasks).where(eq(tasks.id, t.id));
-      expect(row!.ownerId).toBe(solo);
-      if (res[1]!.status === 'rejected') expect((res[1] as PromiseRejectedResult).reason.detail).toMatchObject({ reason: 'stale_version', currentVersion: 2 });
-      expect([row!.status, row!.version]).toEqual(res[1]!.status === 'fulfilled' ? ['done', 3] : ['open', 2]);
+      const [after] = await db.select().from(meetingActions).where(eq(meetingActions.id, a!.id));
+      if (res[0]!.status === 'fulfilled') {
+        expect(row!.ownerId).toBe(solo);
+        expect([row!.status, row!.version]).toEqual(res[1]!.status === 'fulfilled' ? ['done', 3] : ['open', 2]);
+      } else {
+        expect([row!.status, row!.version, row!.ownerId]).toEqual(['done', 2, null]);
+        expect(after!.status).toBe('done');
+      }
+      // A task that ended done closed its action too.
+      if (row!.status === 'done') expect(after!.status).toBe('done');
       const lines = await db.select().from(taskEvents).where(eq(taskEvents.taskId, t.id));
       expect([...new Set(lines.map((e) => e.version))].sort()).toEqual(Array.from({ length: row!.version }, (_, n) => n + 1));
       // Clear the way for the next round: one live action per source, one task under way per finding.
