@@ -655,3 +655,15 @@ button.mRow.on { background: var(--accent-subtle); }
 .todayMic:hover { box-shadow: 0 0 0 1.5px var(--fg-1); }
 .todayMic:focus-visible { box-shadow: var(--ring); }
 .todayMicWord { font-size: var(--text-sm); font-weight: 600; }
+/* Say it asking back: one question at a time, answers to tap, or say or type one. */
+.askTop { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.askCount { font-size: var(--text-sm); font-weight: 600; color: var(--fg-2); }
+.askAloud { all: unset; box-sizing: border-box; cursor: pointer; min-height: 36px; padding: 6px 12px; border-radius: var(--r-ctl); font-size: var(--text-sm); font-weight: 600; color: var(--fg-2); box-shadow: 0 0 0 1px var(--border-strong); }
+.askAloud[aria-pressed="true"] { color: var(--fg-1); box-shadow: 0 0 0 1px var(--fg-1); }
+.askAloud:focus-visible { box-shadow: var(--ring); }
+.askQ { margin: 0; font-size: var(--text-h2); font-weight: 700; line-height: 1.3; color: var(--fg-1); }
+.askReply { display: flex; flex-direction: column; gap: 10px; }
+.askRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.askMic { all: unset; box-sizing: border-box; cursor: pointer; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: var(--surface); color: var(--fg-1); box-shadow: 0 0 0 1px var(--border-strong); }
+.askMic:hover { box-shadow: 0 0 0 1px var(--fg-1); }
+.askMic:focus-visible { box-shadow: var(--ring); }

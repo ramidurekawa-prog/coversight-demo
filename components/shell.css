@@ -155,3 +155,9 @@
   .cv-app .sidebar .sb-scroll { flex: none; overflow: visible; mask-image: none; -webkit-mask-image: none; }
   .cv-app .sidebar .foot { margin-top: 12px; }
 }
+/* Say it: the mic on pages that take figures (components/screens/say-here.jsx). */
+.cv-say-btn { all: unset; box-sizing: border-box; flex-shrink: 0; cursor: pointer; display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--r-ctl); box-shadow: 0 0 0 1px var(--border-strong); background: var(--surface); color: var(--fg-1); }
+.cv-say-btn:hover { background: var(--surface-hover); }
+.cv-say-btn:focus-visible { box-shadow: var(--ring); }
+@media (pointer: coarse) { .cv-top .cv-say-btn { width: 44px; height: 44px; } }
+@media (max-width: 560px) { .cv-top > .cv-say-btn { order: 2; } }

@@ -10,6 +10,13 @@
       "file": "components/shell.jsx",
       "reads": [
         {
+          "route": "/api/inputs/speak",
+          "method": "GET",
+          "via": [
+            "components/screens/say-it.jsx"
+          ]
+        },
+        {
           "route": "/api/network",
           "method": "GET",
           "via": [
@@ -20,6 +27,7 @@
           "route": "/api/notifications",
           "method": "GET",
           "via": [
+            "components/screens/pages/inputs-editor.jsx",
             "components/shell.jsx"
           ]
         },
@@ -41,6 +49,7 @@
           "route": "/api/state",
           "method": "GET",
           "via": [
+            "components/screens/pages/inputs-editor.jsx",
             "components/shell.jsx"
           ]
         },
@@ -48,6 +57,7 @@
           "route": "/api/tasks",
           "method": "GET",
           "via": [
+            "components/screens/pages/inputs-editor.jsx",
             "components/shell.jsx"
           ]
         },
@@ -55,6 +65,7 @@
           "route": "/api/windows",
           "method": "GET",
           "via": [
+            "components/screens/pages/inputs-editor.jsx",
             "components/shell.jsx"
           ]
         }
@@ -74,6 +85,20 @@
           "method": "*",
           "via": [
             "lib/client/auth.ts authClient"
+          ]
+        },
+        {
+          "route": "/api/inputs",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/inputs-editor.jsx"
+          ]
+        },
+        {
+          "route": "/api/inputs/speak",
+          "method": "POST",
+          "via": [
+            "components/screens/say-it.jsx"
           ]
         },
         {
@@ -178,6 +203,10 @@
         }
       ],
       "checks": [
+        {
+          "permission": "room.write",
+          "file": "components/screens/say-here.jsx"
+        },
         {
           "permission": "room.write",
           "file": "components/sous.jsx"

@@ -16,6 +16,7 @@ import { agedFeeds, feedHealth } from '../lib/data/model';
 import { onRealClock } from '../lib/data/room-clock';
 import { CV_PAGE_DEPS } from './screens/extra';
 import { PageAgent, SousButton, SousPanel } from './sous';
+import { SayHere } from './screens/say-here';
 import { formatProfile, hiddenPagesFor, pagesFor } from '../lib/ai/formats';
 import { CommandPalette, SearchButton } from './command';
 import { GROUP_NAME } from './screens/live';
@@ -350,6 +351,7 @@ function TopBar({ page, loc, onLoc, role, onRole, go, onMenu, onAsk, tools }) {
           <i aria-hidden="true" />Data up to date
         </span>
       )}
+      <SayHere page={page} />
       <SousButton onClick={onAsk} />
       <div className="cv-pop-wrap">
         <button className="locpick" onClick={() => setPop(pop === 'loc' ? null : 'loc')} aria-expanded={pop === 'loc'}>
