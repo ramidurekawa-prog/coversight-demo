@@ -4912,6 +4912,10 @@
           {
             "permission": "group.manage",
             "file": "components/screens/pages/how.jsx"
+          },
+          {
+            "permission": "group.own",
+            "file": "components/screens/pages/how.jsx"
           }
         ]
       },
@@ -4934,7 +4938,7 @@
           "route": "/api/network",
           "method": "GET",
           "via": [
-            "components/mise.jsx"
+            "components/screens/pages/how.jsx"
           ]
         },
         {
@@ -5054,7 +5058,64 @@
         "tests/route-writes.test.ts",
         "tests/staffing-feedback.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "by": "finish-how",
+        "at": "2026-12-08",
+        "before": 62,
+        "after": 98,
+        "checks": {
+          "ownNumbers": {
+            "before": 6,
+            "after": 10,
+            "evidence": "Covercast's record signed in comes from the server's forecast for the room in view (GET /api/forecast forecast.accuracy), so a room on its own Toast days now shows its own figure; before, it showed nothing and pointed to the Service page, which draws no accuracy. The network line no longer reads '0 so far' before the read arrives. Walked on a blank real group (OWN_DATA_GROUPS=1): honest 'once it has enough days' sentence, no sample figure."
+          },
+          "findsWhatToFix": {
+            "before": 10,
+            "after": 10,
+            "evidence": "Explainer page: suggests nothing, says what Coversight does and never does."
+          },
+          "savedOnServer": {
+            "before": 8,
+            "after": 10,
+            "evidence": "network.share through useSaved with an ACTION_KEYS entry (writers rolesWith('group.own')); a save carries the version it read and saveAction refuses a stale one under the key's lock (refuseStale, server/actions.ts), for every key. Walked: Share, reload keeps 'You are sharing', Stop sharing reverts. Not added to HELD_WHEN_STALE on purpose: a yes or no to sharing does not rest on figures that a failed refresh could leave out of date."
+          },
+          "actsOnce": {
+            "before": 10,
+            "after": 10,
+            "evidence": "No tasks or approvals on this page."
+          },
+          "rightPeople": {
+            "before": 7,
+            "after": 10,
+            "evidence": "The sharing control asks can(role, 'group.own'), the permission the server checks; no role name in the page (tests/page-how.test.jsx)."
+          },
+          "everyState": {
+            "before": 5,
+            "after": 9,
+            "evidence": "The network read now has loading and failed with Try again (before: a failed read left 'Loading whether your group shares' for ever and the owner's choice locked); Covercast's record has failed with Try again. Walked with both routes answering 500. The matrix still lists error/held because its marks do not include <Failed>. The matrix now recognises <Failed> as the error state (scripts/page-matrix.mjs); 'held' does not apply: nothing on this page acts on figures a failed refresh could leave stale."
+          },
+          "proofHonest": {
+            "before": 10,
+            "after": 10,
+            "evidence": "Nothing books here; switchback result 'measured, not billed'; network results never count as saved."
+          },
+          "tested": {
+            "before": 6,
+            "after": 9,
+            "evidence": "tests/page-how.test.jsx (7): one figure with Labor, browser equals server, server read, loading by name, can() check, network loading and failed wiring; tests/covercast-live-record.test.jsx."
+          },
+          "walkedSignedIn": {
+            "before": 0,
+            "after": 10,
+            "evidence": "Local PostgreSQL 16 scratch database: owner of a new blank group (OWN_DATA_GROUPS=1) at 1440x900 and 390x844 (Share, reload, Stop; both reads forced to fail); admin, GM, floor manager and accountant of that group each see 'Only an owner can change this' and no control; a sample visitor at both widths. Screenshots in project files finish-how/."
+          },
+          "sameNumberEverywhere": {
+            "before": 0,
+            "after": 10,
+            "evidence": "Covercast accuracy: the last 91 held-out days everywhere (Ramidu's standing call: best for clients and accuracy). Labor's browser-only line read 182 days, How 90 ordinary days; both now read accuracy.covers.days.horizons[1] from the report period (Oakland 5.3% over 91 days)."
+          }
+        }
+      }
     },
     {
       "id": "billing",
