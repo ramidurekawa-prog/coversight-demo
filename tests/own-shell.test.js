@@ -126,7 +126,7 @@ describe('what a brand-new restaurant is told while entering data', () => {
     const src = readFileSync(new URL('../components/screens/pages/service.jsx', import.meta.url), 'utf8');
     expect(src).toMatch(/const mine = own \|\| !!CV_D\.room\.ownBase;/);
     /* Nor runs it on the sample's fixed 7:15 pm: its clock is the real one. */
-    expect(src).toMatch(/: mine \? localNow\(new Date\(\), CV_D\.room\.tz\) : \{ date: CV_NOW\.iso,/);
+    expect(src).toMatch(/: mine \? localNow\(new Date\(\), CV_D\.room\.tz, CV_D\.room\.dayStartsAt\) : \{ date: CV_NOW\.iso,/);
     /* Every sentence that says "sample" is chosen by `mine` (or by the reading's own source), never by "no Toast". */
     const lines = src.split('\n').filter((l) => /['`( ]Sample[: ]|\(sample\)|sample group only|the sample has it/.test(l) && !/^\s*(\/\/|\*|\/\*)/.test(l) && !/source === 'sample'/.test(l)
       /* The sample's fixed scene (fromSample) is only built from the seed's own `room.service`, which a restaurant's room never has. */
