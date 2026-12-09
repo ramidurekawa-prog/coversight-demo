@@ -324,6 +324,7 @@ export const STATE_MARKS = {
     { kind: 'component', re: /<Held\b/ },
     { kind: 'text', re: /Held back:/ },
     { kind: 'refusal', re: /staleRefusal\(/ },
+    { kind: 'component', re: /<Held\b/ },
   ],
 };
 
@@ -364,7 +365,7 @@ function appPageFiles(dir = 'app') {
 function testIndex() {
   const out = [];
   for (const name of readdirSync(join(ROOT, 'tests')).sort()) {
-    if (!/\.test\.(js|ts)$/.test(name)) continue;
+    if (!/\.test\.(js|jsx|ts)$/.test(name)) continue;
     const file = `tests/${name}`;
     const text = rd(file);
     const touches = new Set();

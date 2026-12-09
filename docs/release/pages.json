@@ -223,6 +223,7 @@
       "tests/ops-health.test.ts",
       "tests/page-matrix.test.js",
       "tests/page-scoreboard.test.js",
+      "tests/page-states.test.jsx",
       "tests/roles.test.ts",
       "tests/route-matrix.test.ts",
       "tests/route-writes.test.ts",
@@ -523,6 +524,7 @@
         "tests/service-decision.test.ts",
         "tests/staffing-feedback.test.js",
         "tests/staffing-feedback.test.ts",
+        "tests/today-call.test.jsx",
         "tests/today-covercast.test.js",
         "tests/today-own.test.js"
       ],
@@ -919,7 +921,8 @@
         "tests/service-call.test.js",
         "tests/service-decision.test.ts",
         "tests/staffing-feedback.test.js",
-        "tests/staffing-feedback.test.ts"
+        "tests/staffing-feedback.test.ts",
+        "tests/today-call.test.jsx"
       ],
       "acceptance": {
         "by": "finish-service",
@@ -1130,6 +1133,7 @@
         "tests/page-week.test.ts",
         "tests/people-by-role.test.ts",
         "tests/postgres-race.test.ts",
+        "tests/task-screens.test.jsx",
         "tests/tasks.test.ts"
       ],
       "acceptance": {
@@ -1690,7 +1694,8 @@
         "tests/route-writes.test.ts",
         "tests/saved-versions.test.ts",
         "tests/staffing-feedback.test.ts",
-        "tests/task-history.test.ts"
+        "tests/task-history.test.ts",
+        "tests/task-screens.test.jsx"
       ],
       "acceptance": {
         "score": null,
@@ -2171,6 +2176,7 @@
         "tests/input-save.test.ts",
         "tests/lever-lanes.test.ts",
         "tests/manual-tests.test.ts",
+        "tests/menu-save.test.jsx",
         "tests/own-data-plan.test.ts",
         "tests/own-org.test.ts",
         "tests/own-readers.test.js",
@@ -3986,7 +3992,21 @@
         "tests/route-writes.test.ts",
         "tests/staffing-feedback.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "by": "finish-team",
+        "date": "2026-12-08",
+        "before": 85,
+        "after": 95,
+        "scale": "ten checks x 10 (docs/PAGE_COMPLETION.md); before estimated from the matrix gaps and a read of the code, not walked",
+        "evidence": {
+          "6": "Mise's read: Waiting and Failed with Try again (now seen by the matrix, which counts the shared Failed component).",
+          "8": "tests/settings-pages.test.jsx (SSR render of each state, real group and sample); tests/consult-route.test.js, tests/sous.test.js.",
+          "9": "Walked signed in on a local PostgreSQL 16 (built app, OWN_DATA_GROUPS=1): owner of a new real group at 1440x900 and 390x844; a GM who joined by invite link at 1440x900. No page error, no sideways scroll. Screenshots in project files finish-team/. A real group shows zero calls, never a sample record."
+        },
+        "open": [
+          "Not walked as an accountant."
+        ]
+      }
     },
     {
       "id": "levers",
@@ -4002,7 +4022,7 @@
         "group": null,
         "parent": "team",
         "tab": "system",
-        "tabLabel": "Autonomy",
+        "tabLabel": "On its own",
         "foldedInto": "system",
         "hidden": false
       },
@@ -4082,8 +4102,25 @@
           "own": true
         }
       },
-      "tests": [],
-      "acceptance": null
+      "tests": [
+        "tests/settings-pages.test.jsx"
+      ],
+      "acceptance": {
+        "by": "finish-team",
+        "date": "2026-12-08",
+        "before": 70,
+        "after": 85,
+        "scale": "ten checks x 10 (docs/PAGE_COMPLETION.md); before estimated from the matrix gaps and a read of the code, not walked",
+        "evidence": {
+          "1": "leverReport over the room's own data; a real room shows \"No lever has a dollar figure yet\".",
+          "6": "Tests list loading and failed (ListState); starting a test held (Held, now seen by the matrix).",
+          "8": "tests/settings-pages.test.jsx (SSR render of each state, real group and sample)"
+        },
+        "open": [
+          "Folded page reached with demo tools only; not walked in a browser.",
+          "Matched controls are not subtracted in real tests yet (the page says so)."
+        ]
+      }
     },
     {
       "id": "packet",
@@ -5447,7 +5484,9 @@
           "CV_DS",
           "CV_PROOF"
         ],
-        "client": [],
+        "client": [
+          "lib/data/empty.js"
+        ],
         "server": [
           "server/db/client.ts",
           "server/http.ts",
@@ -5456,18 +5495,52 @@
         ]
       },
       "states": {
-        "loading": null,
-        "empty": null,
+        "loading": {
+          "file": "components/screens/pages/data.jsx",
+          "mark": "<Waiting",
+          "kind": "component",
+          "own": true
+        },
+        "empty": {
+          "file": "components/screens/pages/data.jsx",
+          "mark": "<Empty",
+          "kind": "component",
+          "own": true
+        },
         "error": {
           "file": "components/screens/pages/data.jsx",
           "mark": "setErr(",
           "kind": "setter",
           "own": true
         },
-        "held": null
+        "held": {
+          "file": "components/screens/pages/data.jsx",
+          "mark": "<Held",
+          "kind": "component",
+          "own": true
+        }
       },
-      "tests": [],
-      "acceptance": null
+      "tests": [
+        "tests/settings-pages.test.jsx"
+      ],
+      "acceptance": {
+        "by": "finish-team",
+        "date": "2026-12-08",
+        "before": 60,
+        "after": 90,
+        "scale": "ten checks x 10 (docs/PAGE_COMPLETION.md); before estimated from the matrix gaps and a read of the code, not walked",
+        "evidence": {
+          "1": "Export and delete are the server's; a real group with nothing entered is told what the export holds (\"Nothing entered yet\"). Empty rooms are found from the dataset, not the sample's room ids.",
+          "3": "POST /api/org/delete needs the typed name; GET /api/export.",
+          "5": "group.own (PAGE_ACCESS and can()).",
+          "6": "Export loading and failed with Try again; empty; delete held while stale or offline; denied for every role but owner.",
+          "8": "tests/settings-pages.test.jsx (SSR render of each state, real group and sample); tests/storage-policy.test.ts and tests/group-guard.test.js for the routes.",
+          "9": "Walked signed in on a local PostgreSQL 16 (built app, OWN_DATA_GROUPS=1): owner of a new real group at 1440x900 and 390x844; a GM who joined by invite link at 1440x900. No page error, no sideways scroll. Screenshots in project files finish-team/."
+        },
+        "open": [
+          "Export not downloaded and delete not clicked in the walk (covered by route tests)."
+        ]
+      }
     },
     {
       "id": "inputs",
@@ -5718,6 +5791,7 @@
         "tests/lever-lanes.test.ts",
         "tests/levers-one-schedule.test.js",
         "tests/manual-tests.test.ts",
+        "tests/menu-save.test.jsx",
         "tests/own-data-plan.test.ts",
         "tests/own-org.test.ts",
         "tests/own-readers.test.js",
@@ -5765,7 +5839,12 @@
       "leverGate": false,
       "permissions": {
         "page": null,
-        "checks": []
+        "checks": [
+          {
+            "permission": "policy.write",
+            "file": "components/screens/pages/fences.jsx"
+          }
+        ]
       },
       "reads": [
         {
@@ -5808,6 +5887,13 @@
       ],
       "saved": [
         {
+          "key": "autonomy",
+          "file": "components/screens/pages/fences.jsx",
+          "mark": "useSaved('autonomy'",
+          "serverKey": true,
+          "heldWhenStale": true
+        },
+        {
           "key": "fences",
           "file": "components/screens/pages/fences.jsx",
           "mark": "useSaved(\"fences\"",
@@ -5817,9 +5903,13 @@
       ],
       "source": {
         "room": [
+          "CV_D",
+          "CV_NOW",
           "CV_ROOM"
         ],
-        "client": [],
+        "client": [
+          "lib/ai/casebook.js"
+        ],
         "server": [
           "server/actions.ts",
           "server/auth.ts",
@@ -5834,8 +5924,18 @@
         ]
       },
       "states": {
-        "loading": null,
-        "empty": null,
+        "loading": {
+          "file": "components/screens/pages/fences.jsx",
+          "mark": "<Waiting",
+          "kind": "component",
+          "own": true
+        },
+        "empty": {
+          "file": "components/screens/pages/fences.jsx",
+          "mark": "<Empty",
+          "kind": "component",
+          "own": true
+        },
         "error": {
           "file": "components/screens/states.jsx",
           "mark": "<Failed",
@@ -5844,8 +5944,8 @@
         },
         "held": {
           "file": "components/screens/pages/fences.jsx",
-          "mark": "useSaved(\"fences\"",
-          "kind": "saved-key",
+          "mark": "<Held",
+          "kind": "component",
           "own": true
         }
       },
@@ -5866,7 +5966,28 @@
         "tests/route-writes.test.ts",
         "tests/staffing-feedback.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "by": "finish-team",
+        "date": "2026-12-08",
+        "before": 60,
+        "after": 95,
+        "scale": "ten checks x 10 (docs/PAGE_COMPLETION.md); before estimated from the matrix gaps and a read of the code, not walked",
+        "evidence": {
+          "1": "Limits are the room's saved fences, or the starting limits the server also uses (FENCE_DEFAULTS, server/tasks.ts), now said as such instead of a typed \"v3\".",
+          "2": "Suggests no fixes.",
+          "3": "useSaved(\"fences\"), ACTION_KEYS policy class, POLICY_WRITERS; a refused or stale save is said by SaveState.",
+          "4": "Makes no tasks.",
+          "5": "PAGE_ACCESS policy.write (floor and accountant denied); controls also check can(role, \"policy.write\").",
+          "6": "Empty (\"No limits saved yet\"); a real group's level waits for its tests list; held while stale; denied; save failure.",
+          "7": "No test from here; the lever level pills now come from the casebook (granted, never above earned), the same as Autonomy and Consultants, not typed A2/A1.",
+          "8": "tests/settings-pages.test.jsx (SSR render of each state, real group and sample); tests/page-state-flows.test.jsx (failed save), tests/notify.test.ts (the alert switches).",
+          "9": "Walked signed in on a local PostgreSQL 16 (built app, OWN_DATA_GROUPS=1): owner of a new real group at 1440x900 and 390x844; a GM who joined by invite link at 1440x900. No page error, no sideways scroll. Screenshots in project files finish-team/. Saved a change on the new group: reload shows \"In effect: v1\" and the new value.",
+          "10": "Level names and numbers match Autonomy (lib/ai/casebook.js LEVELS); who-hears-what sentence follows server/notify.ts seesKind."
+        },
+        "open": [
+          "Alerts that something broke are not pushed to a person (B9.7); Ramidu's card is open."
+        ]
+      }
     },
     {
       "id": "team",
@@ -5980,17 +6101,51 @@
           "kind": "component",
           "own": true
         },
-        "empty": null,
+        "empty": {
+          "file": "components/screens/pages/team.jsx",
+          "mark": "<Empty",
+          "kind": "component",
+          "own": true
+        },
         "error": {
           "file": "components/screens/pages/team.jsx",
           "mark": "setErr(",
           "kind": "setter",
           "own": true
         },
-        "held": null
+        "held": {
+          "file": "components/screens/pages/team.jsx",
+          "mark": "<Held",
+          "kind": "component",
+          "own": true
+        }
       },
-      "tests": [],
-      "acceptance": null
+      "tests": [
+        "tests/settings-pages.test.jsx"
+      ],
+      "acceptance": {
+        "by": "finish-team",
+        "date": "2026-12-08",
+        "before": 70,
+        "after": 95,
+        "scale": "ten checks x 10 (docs/PAGE_COMPLETION.md); before estimated from the matrix gaps and a read of the code, not walked",
+        "evidence": {
+          "1": "No figures; rooms listed are the group's own (CV_LOCS from the derived dataset). The new-group form now says rooms start empty when the server makes them empty (GET /api/orgs blank).",
+          "2": "Suggests no fixes; it is a settings page.",
+          "3": "Every change is its own route; membership changes run in one transaction behind a per-group lock (B1.8a).",
+          "4": "Makes no tasks.",
+          "5": "group.manage via can() for invites and role changes; routes in routes.json, covered by route-matrix and route-writes.",
+          "6": "Loading and failed with Try again for both lists; empty (\"No one else is in this group yet\"); held (useHold) on invite, change, remove, leave, revoke, switch and create; denied by PAGE_ACCESS.",
+          "7": "No lever.",
+          "8": "tests/settings-pages.test.jsx (SSR render of each state, real group and sample); tests/team.test.ts and tests/postgres-race.test.ts for the routes.",
+          "9": "Walked signed in on a local PostgreSQL 16 (built app, OWN_DATA_GROUPS=1): owner of a new real group at 1440x900 and 390x844; a GM who joined by invite link at 1440x900. No page error, no sideways scroll. Screenshots in project files finish-team/. Owner saw the empty state, then two people after the GM joined.",
+          "10": "No shared figure."
+        },
+        "open": [
+          "B1.8b: link-only invites (GM, floor, regional with no email) can be used by any signed-in account; waits on Ramidu.",
+          "Not walked as admin, regional, floor or accountant, and the GM not at phone width."
+        ]
+      }
     },
     {
       "id": "security",
@@ -6112,17 +6267,51 @@
           "kind": "component",
           "own": true
         },
-        "empty": null,
+        "empty": {
+          "file": "components/screens/pages/security.jsx",
+          "mark": "No sign-in events yet",
+          "kind": "text",
+          "own": true
+        },
         "error": {
           "file": "components/screens/pages/security.jsx",
           "mark": "setErr(",
           "kind": "setter",
           "own": true
         },
-        "held": null
+        "held": {
+          "file": "components/screens/pages/security.jsx",
+          "mark": "<Held",
+          "kind": "component",
+          "own": true
+        }
       },
-      "tests": [],
-      "acceptance": null
+      "tests": [
+        "tests/settings-pages.test.jsx"
+      ],
+      "acceptance": {
+        "by": "finish-team",
+        "date": "2026-12-08",
+        "before": 70,
+        "after": 90,
+        "scale": "ten checks x 10 (docs/PAGE_COMPLETION.md); before estimated from the matrix gaps and a read of the code, not walked",
+        "evidence": {
+          "1": "No figures.",
+          "2": "Suggests no fixes.",
+          "3": "Own routes; rules saved with PUT /api/org/security.",
+          "4": "Makes no tasks.",
+          "5": "group.manage gates the group's rules; owners only edit (canEdit from the server); routes in routes.json.",
+          "6": "Loading and failed for own settings, group rules and automatic sign-up; the security log now has loading, failed with Try again and an empty line; saving rules and resetting two-step are held while stale or offline; guests and the browser-only demo are told why.",
+          "7": "No lever.",
+          "8": "tests/settings-pages.test.jsx (SSR render of each state, real group and sample); tests/enterprise-sign-in.test.ts, tests/provisioning.test.ts, tests/sign-in.test.ts for the routes.",
+          "9": "Walked signed in on a local PostgreSQL 16 (built app, OWN_DATA_GROUPS=1): owner of a new real group at 1440x900 and 390x844; a GM who joined by invite link at 1440x900. No page error, no sideways scroll. Screenshots in project files finish-team/.",
+          "10": "No shared figure."
+        },
+        "open": [
+          "B1.9 company sign-in not tried against a real identity provider (blocked on a test provider; not needed for one restaurant).",
+          "Two-step and passkey set-up not clicked through in the walk."
+        ]
+      }
     },
     {
       "id": "system",
@@ -6138,7 +6327,7 @@
         "group": null,
         "parent": "team",
         "tab": "system",
-        "tabLabel": "Autonomy",
+        "tabLabel": "On its own",
         "foldedInto": null,
         "hidden": false
       },
@@ -6356,7 +6545,29 @@
         "tests/route-writes.test.ts",
         "tests/staffing-feedback.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "by": "finish-team",
+        "date": "2026-12-08",
+        "before": 80,
+        "after": 95,
+        "scale": "ten checks x 10 (docs/PAGE_COMPLETION.md); before estimated from the matrix gaps and a read of the code, not walked",
+        "evidence": {
+          "1": "Levels from the casebook; a real group's new room now lists every consultant's lever at A0 instead of an empty card.",
+          "2": "Health alerts say what to do (B9.7b).",
+          "3": "useSaved(\"autonomy\"); the server refuses a raise above earned.",
+          "4": "Run now is the existing job route.",
+          "5": "group.manage for the health card and crew controls.",
+          "6": "Health and audit log loading and failed; held Run now.",
+          "7": "Levels never above earned.",
+          "8": "tests/settings-pages.test.jsx (SSR render of each state, real group and sample); tests/system-health.test.jsx.",
+          "9": "Walked signed in on a local PostgreSQL 16 (built app, OWN_DATA_GROUPS=1): owner of a new real group at 1440x900 and 390x844; a GM who joined by invite link at 1440x900. No page error, no sideways scroll. Screenshots in project files finish-team/.",
+          "10": "Level names shared with Consultants and Limits & alerts."
+        },
+        "open": [
+          "B9.7: pushing alerts to a person (Ramidu's card).",
+          "Older jobs list (demo tools) still shows a run's own error text."
+        ]
+      }
     }
   ],
   "app": [
@@ -6721,11 +6932,6 @@
       "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
     },
     {
-      "page": "levers",
-      "field": "tests",
-      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
-    },
-    {
       "page": "packet",
       "field": "states.held",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
@@ -6799,66 +7005,6 @@
       "page": "connect",
       "field": "states.held",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "data",
-      "field": "states.loading",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "data",
-      "field": "states.empty",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "data",
-      "field": "states.held",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "data",
-      "field": "tests",
-      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
-    },
-    {
-      "page": "fences",
-      "field": "states.loading",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "fences",
-      "field": "states.empty",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "team",
-      "field": "states.empty",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "team",
-      "field": "states.held",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "team",
-      "field": "tests",
-      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
-    },
-    {
-      "page": "security",
-      "field": "states.empty",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "security",
-      "field": "states.held",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "security",
-      "field": "tests",
-      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
     },
     {
       "page": "build",
