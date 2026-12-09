@@ -2987,6 +2987,7 @@
         "tests/own-said.test.ts",
         "tests/page-channels.test.js",
         "tests/page-inputs.test.ts",
+        "tests/page-purchasing.test.js",
         "tests/page-summary.test.js",
         "tests/page-throughput.test.js",
         "tests/people-by-role.test.ts",
@@ -3111,14 +3112,11 @@
       ],
       "source": {
         "room": [
-          "CV_D",
-          "CV_INVOICES",
-          "CV_MIX_LEG",
-          "CV_PRICE_LEG",
-          "CV_ROOM"
+          "CV_D"
         ],
         "client": [
           "lib/data/model.js",
+          "lib/data/page/purchasing.js",
           "lib/data/page/summary.js"
         ],
         "server": [
@@ -3175,6 +3173,7 @@
         "tests/own-said.test.ts",
         "tests/page-channels.test.js",
         "tests/page-inputs.test.ts",
+        "tests/page-purchasing.test.js",
         "tests/page-summary.test.js",
         "tests/page-throughput.test.js",
         "tests/people-by-role.test.ts",
@@ -3186,7 +3185,54 @@
         "tests/staffing-feedback.test.ts",
         "tests/tasks.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "date": "2026-12-08",
+        "by": "finish-purchasing",
+        "before": 62,
+        "after": 92,
+        "checks": {
+          "ownNumbers": [
+            10,
+            "Reads lib/data/page/purchasing.js over d.inv; a room on its own data compares only items with two dated lines (typed or uploaded), single lines are prices on file; empty room shows the lever gate. tests/page-purchasing.test.js"
+          ],
+          "findsFixes": [
+            10,
+            "own-vendor (lib/data/findings-own.js) now reachable from the Data page: walked signed in, 2 rises produced the call and the task"
+          ],
+          "savedOnServer": [
+            10,
+            "receiving.credits through useSaved + ACTION_KEYS; follow-up task through POST /api/tasks"
+          ],
+          "actsOnce": [
+            8,
+            "Write the emails drafts to the outbox and adds one task via createTask; the task came back with no owner on the walk (createTask, shared)"
+          ],
+          "rightPeople": [
+            9,
+            "No page permission; read-only roles get the shell read-only guard; every role draws without failing (tests/page-purchasing-render.test.jsx). Only the owner was walked signed in"
+          ],
+          "everyState": [
+            10,
+            "Lever gate (empty), loading/failed/held from states.jsx and receiving; no \"0 packaging lines\" on an empty list any more"
+          ],
+          "proofHonest": [
+            10,
+            "Says on the page that a supplier price cannot be tested and nothing counts as saved before a later invoice shows the lower price; Could add is Estimated"
+          ],
+          "tested": [
+            9,
+            "Reader, ingest and render tests; no PGlite route test of its own (routes are shared: /api/inputs, /api/tasks, /api/outbox)"
+          ],
+          "walked": [
+            7,
+            "Owner on a real group (OWN_DATA_GROUPS=1) on local PostgreSQL 16, desktop 1440 and phone 390, screenshots in /mnt/project-files/finish-purchasing/; GM, floor, accountant not signed in"
+          ],
+          "sameNumber": [
+            10,
+            "Extra paid equals the Lever Check card in every sample room (test)"
+          ]
+        }
+      }
     },
     {
       "id": "inventory",
