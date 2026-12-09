@@ -48,4 +48,25 @@ describe('what each figure is complete through', () => {
     expect(f.say).toMatch(/3 days missing/);
     expect(f.todo).toBe('Add the missing days on the Data page.');
   });
+
+  test('a weekday the room never opens is not a missing day', () => {
+    // Four weeks of days, never a Monday (Dec 7 2026 is a Monday); the last one in is Sun Dec 6.
+    const rows = days('2026-11-09', 28, { covers: 40 }).filter((r) => new Date(`${r.date}T12:00:00Z`).getUTCDay() !== 1);
+    const t = dataThrough({ days: rows });
+    expect(t.closedWeekdays).toEqual([1]);
+    // On Tuesday Dec 8, last night was the Monday it is always shut: nothing is missing.
+    expect(freshness(t, '2026-12-08').find((r) => r.k === 'sales')).toMatchObject({ state: 'current', missing: 0 });
+    // On Wednesday Dec 9, Tuesday is missing: one day, not two.
+    expect(freshness(t, '2026-12-09').find((r) => r.k === 'sales')).toMatchObject({ state: 'behind', missing: 1 });
+  });
+
+  test('under three weeks of days, no weekday is assumed closed', () => {
+    const t = dataThrough({ days: days('2026-12-01', 6) });
+    expect(t.closedWeekdays).toBeUndefined();
+  });
+
+  test('a Toast export brings its own open weekdays', () => {
+    const t = dataThrough({ fromToast: { end: '2026-12-06', files: ['orders'], openWeekdays: [0, 2, 3, 4, 5, 6] } });
+    expect(freshness(t, '2026-12-08').find((r) => r.k === 'sales').state).toBe('current');
+  });
 });

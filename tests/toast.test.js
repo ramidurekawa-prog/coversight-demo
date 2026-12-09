@@ -188,6 +188,14 @@ describe('missing guest counts', () => {
     expect(out.toast.covers).toBeUndefined();
     expect(out.notes.join(' ')).toMatch(/no guest count in OrderDetails\.csv.*missing, not as zero guests.*# of Guests/);
   });
+  it('the server takes a summary with missing guest counts (it once refused a null week)', async () => {
+    const { toastSummary } = await import('../server/toast-schema');
+    const out = readToastExports(Object.keys(FILES).map((name) => ({ name, text: name === orders ? blankGuests(FILES[name]) : FILES[name] })));
+    const parsed = toastSummary.safeParse(out);
+    expect(parsed.success ? null : parsed.error.issues.slice(0, 3)).toBeNull();
+    expect(parsed.data.toast.history[0].covers).toBeNull();
+    expect(parsed.data.toast.history[0].coversMissing).toBeGreaterThan(0);
+  });
   it('a week with some blank counts is partial: no guest figure or check is read from it', async () => {
     const out = readToastExports(Object.keys(FILES).map((name) => ({ name, text: name === orders ? blankGuests(FILES[name], (_r, i) => i % 2 === 0) : FILES[name] })));
     const h = out.toast.history.find((x) => x.coversMissing);

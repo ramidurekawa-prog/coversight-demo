@@ -47,7 +47,9 @@ export const toastSummary = z.object({
       tables: z.array(z.string().trim().min(1).max(40)).min(1).max(300),
       rows: z.array(z.tuple([z.string().regex(/^\d{4}-\d{2}-\d{2}$/), z.number().int().min(0).max(1439), n(360), z.number().int().min(1).max(60), n(50_000), z.number().int().min(0).max(299)])).max(8000),
     }).optional(),
-    history: z.array(z.object({ ago: z.number().int().min(0).max(51), net: n(20_000_000), covers: n(1_000_000), labour: n(10_000_000).nullable(), turn: n(360).nullable().optional(), otMin: n(1_000_000).nullable().optional(), days: z.number().int().min(0).max(7).optional() })).max(52).optional(),
+    history: z.array(z.object({ ago: z.number().int().min(0).max(51), net: n(20_000_000), covers: n(1_000_000).nullable(), coversMissing: z.number().int().min(1).max(1_000_000).optional(), labour: n(10_000_000).nullable(), turn: n(360).nullable().optional(), otMin: n(1_000_000).nullable().optional(), days: z.number().int().min(0).max(7).optional() })).max(52).optional(),
+    /** Weekdays (0 Sunday … 6 Saturday) the room traded in its last 4 weeks: a weekday it never opens is not a missing day. */
+    openWeekdays: z.array(z.number().int().min(0).max(6)).max(7).optional(),
     tickets: z.object({
       stations: z.array(z.tuple([z.string().max(60), n(100)])).max(8),
       fri: z.array(n(120).nullable()).length(6), sat: z.array(n(120).nullable()).length(6),
