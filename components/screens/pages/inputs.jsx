@@ -23,7 +23,7 @@ import { useTodayTheme } from './today.themes';
 import { StaffingReadiness, useStaffingInputs } from '../staffing';
 import { shortDate, staffingDecision, staffingSources } from '../../../lib/data/page/staffing';
 import { readAttempts } from '../attempts';
-import { localNow } from '../../../lib/data/page/service';
+import { roomNow } from '../../../lib/data/room-clock';
 import s from './inputs.module.css';
 
 /* Add & Manage Data. Outcome and action first: is the data working, what
@@ -54,7 +54,7 @@ function CvInputs() {
 
   // A staffing link (?date=&meal=&back=) opens the schedule or history editor for that service, and shows the way back.
   const [ctx, setCtx] = React.useState(/** @type {{ date: string, meal: 'lunch'|'dinner', back: string|null, today: string }|null} */ (null));
-  const staffToday = () => localNow(new Date(), CV_D.room.tz).date;
+  const staffToday = () => roomNow(CV_D.room).date; // the room's own clock, the same one the top bar shows
   React.useEffect(() => {
     const p = new URLSearchParams(window.location.search);
     const d = p.get('date'); const m = p.get('meal'); const b = p.get('back');
@@ -126,15 +126,14 @@ function CvInputs() {
   const headline = needs ? `${needs} of ${rows.length} need${needs === 1 ? 's' : ''} your data` : 'Your data is up to date';
 
   return (
-    <div className={`cv-page ${s.page} ${s.narrow}`} data-page="inputs" data-state={head.state} {...dropHandlers}>
-      <PageHead over={`Add & Manage Data · ${CV_ROOM.name}`} q={headline}
-        sub="Add it any way that’s easy, then keep it right. Use this when a connection is missing or gets something wrong."
+    <div className={`cv-page ${s.page} ${s.narrow} ${s.touch}`} data-page="inputs" data-state={head.state} {...dropHandlers}>
+      <PageHead over={CV_ROOM.name} q={headline}
         right={sample
-          ? <Button size="sm" variant="secondary" icon="FlaskConical" onClick={() => setPanel({ type: 'sample' })}>Sample data</Button>
+          ? <Button size="sm" variant="secondary" icon="FlaskConical" onClick={() => setPanel({ type: 'sample' })}>About the sample</Button>
           : <Pill tone="good" icon="Cloud">Saved to your account</Pill>} />
 
       <button type="button" className={s.todayBar} onClick={() => open('days', 'grid', true)}>
-        <span><b>Enter today’s sales and labor</b><span className={s.todaySub}>{daysIn ? `${daysIn} day${daysIn === 1 ? '' : 's'} entered so far. ` : ''}Net sales, guests and labor for one day. About 30 seconds.</span></span>
+        <span><b>Enter today’s sales and labor</b><span className={s.todaySub}>{daysIn ? `${daysIn} day${daysIn === 1 ? '' : 's'} entered so far. ` : ''}About 30 seconds.</span></span>
         <span className={s.todayGo}>Enter<Icon name="ChevronRight" size={16} /></span>
       </button>
 
@@ -225,36 +224,49 @@ function StaffingCheck({ ctx, onFix }) {
   const sources = staffingSources(x.room, { date: next.date, meal: next.meal, entries: x.entries, readiness: r, attempts });
   const need = r.items.filter((i) => i.need === 'required' && i.state !== 'ready').length;
   const label = `${next.meal === 'lunch' ? 'lunch' : 'dinner'} · ${shortDate(next.date)}`;
+  const urgent = sources.filter((src) => src.fix || src.failed || src.state === 'missing' || src.state === 'stale');
+  const calm = sources.filter((src) => !urgent.includes(src));
   return (
     <section className={`cv-card ${s.staffCheck}`} aria-labelledby="staff-check-h">
       <div className={s.staffCheckHead}>
         <span className="cv-q-ico"><Icon name="CalendarClock" size={20} /></span>
         <span className={s.staffCheckText}>
           <b id="staff-check-h">{need ? `${need} thing${need === 1 ? '' : 's'} before the staffing check for ${label}` : `Ready for the staffing check: ${label}`}</b>
-          <span>{need ? 'Coversight compares the schedule with what each hour needs. It holds back until these are in.' : dec.state === 'act' ? `There’s a change to look at: ${dec.short}.` : dec.state === 'hold' ? 'No change needed. The schedule fits the forecast.' : dec.title}</span>
+          <span>{need ? 'The check waits until these are in.' : dec.state === 'act' ? `There’s a change to look at: ${dec.short}.` : dec.state === 'hold' ? 'No change needed. The schedule fits the forecast.' : dec.title}</span>
         </span>
         {ctx?.back && !need && <Button size="sm" icon="ArrowLeft" onClick={() => cv.go(ctx.back, { date: next.date, meal: next.meal, ...(ctx.back === 'today' ? { card: dec.id } : {}) })}>Back to the decision</Button>}
         {!ctx?.back && !need && dec.state === 'act' && <Button size="sm" variant="secondary" iconRight="ArrowRight" onClick={() => cv.go('service', { date: next.date, meal: next.meal, back: 'inputs' })}>Open in Service</Button>}
       </div>
-      <ul className={s.sources} aria-label="The data this check runs on">
-        {sources.map((src) => (
-          <li key={src.kind} className={`${s.source} ${src.failed ? s.sourceFailed : ''}`}>
-            <span className={s.sourceHead}>
-              <b>{src.title}</b>
-              <span className={`${s.sourceState} ${s[`ss_${src.failed ? 'failed' : src.state}`] || ''}`}>{src.failed ? 'Last save failed' : STATE_WORD[src.state] || src.state}</span>
-            </span>
-            <span className={s.sourceMeta}>
-              {src.source}{src.room ? ` · ${src.room}` : ''}{src.period ? ` · ${src.period}` : ''}
-              {src.lastGood ? ` · last good ${src.lastGood.when}, ${src.lastGood.rows} row${src.lastGood.rows === 1 ? '' : 's'}` : ''}
-            </span>
-            {src.attempt && <span className={s.sourceMeta}>Latest attempt {src.attempt.when}: {src.attempt.ok ? 'saved' : `didn’t save${src.attempt.error ? ` (${src.attempt.error})` : ''}. ${src.lastGood ? 'The last good data is still the one in use.' : 'Nothing was changed.'}`}</span>}
-            {src.blocks && <span className={s.sourceBlocks}><Icon name="Lock" size={12} />{src.blocks}</span>}
-            {src.fix && <button type="button" className={s.sourceFix} onClick={() => onFix(src.fix)}>{src.fix.label}<Icon name="ArrowRight" size={13} /></button>}
-          </li>
-        ))}
-      </ul>
-      <StaffingReadiness readiness={{ ...r, items: r.items.filter((i) => i.key !== 'schedule' && i.key !== 'history') }} onFix={onFix} />
+      {/* What needs a hand shows; the rest (ready sources, the extras) waits behind one tap, so the card is one line and its fix. */}
+      {urgent.length > 0 && <SourceList list={urgent} onFix={onFix} />}
+      <details className={s.staffMore}>
+        <summary>{urgent.length ? 'The rest of what it reads' : 'What it reads'}<Icon name="ChevronDown" size={15} /></summary>
+        {calm.length > 0 && <SourceList list={calm} onFix={onFix} />}
+        <StaffingReadiness readiness={{ ...r, items: r.items.filter((i) => i.key !== 'schedule' && i.key !== 'history') }} onFix={onFix} />
+      </details>
     </section>
+  );
+}
+
+function SourceList({ list, onFix }) {
+  return (
+    <ul className={s.sources} aria-label="The data this check runs on">
+      {list.map((src) => (
+        <li key={src.kind} className={`${s.source} ${src.failed ? s.sourceFailed : ''}`}>
+          <span className={s.sourceHead}>
+            <b>{src.title}</b>
+            <span className={`${s.sourceState} ${s[`ss_${src.failed ? 'failed' : src.state}`] || ''}`}>{src.failed ? 'Last save failed' : STATE_WORD[src.state] || src.state}</span>
+          </span>
+          <span className={s.sourceMeta}>
+            {src.source}{src.room ? ` · ${src.room}` : ''}{src.period ? ` · ${src.period}` : ''}
+            {src.lastGood ? ` · last good ${src.lastGood.when}, ${src.lastGood.rows} row${src.lastGood.rows === 1 ? '' : 's'}` : ''}
+          </span>
+          {src.attempt && <span className={s.sourceMeta}>Latest attempt {src.attempt.when}: {src.attempt.ok ? 'saved' : `didn’t save${src.attempt.error ? ` (${src.attempt.error})` : ''}. ${src.lastGood ? 'The last good data is still the one in use.' : 'Nothing was changed.'}`}</span>}
+          {src.blocks && <span className={s.sourceBlocks}><Icon name="Lock" size={12} />{src.blocks}</span>}
+          {src.fix && <button type="button" className={s.sourceFix} onClick={() => onFix(src.fix)}>{src.fix.label}<Icon name="ArrowRight" size={13} /></button>}
+        </li>
+      ))}
+    </ul>
   );
 }
 const STATE_WORD = { ready: 'Ready', limited: 'Limited', stale: 'Out of date', missing: 'Missing', later: 'After the shift' };

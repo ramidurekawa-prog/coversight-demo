@@ -74,7 +74,8 @@ describe('links', () => {
     let onHand = 14;
     const g = fakeGoogle(() => book([
       { name: 'Counts', rows: [['Walk-in count'], ['Item', 'On hand', 'Unit'], ['Salmon fillet', onHand, 'lb'], ['Ribeye, choice', 48, 'lb']] },
-      { name: 'Invoices', rows: [['Product', 'Supplier', 'Unit price', 'Cases'], ['Salmon', 'Pacific Seafood', 11.25, 40]] },
+      // The item's own name: a look-alike ("Salmon") would wait for a person's yes, as on the Data page.
+      { name: 'Invoices', rows: [['Product', 'Supplier', 'Unit price', 'Cases'], ['Salmon fillet', 'Pacific Seafood', 11.25, 40]] },
     ]));
     const row = await addLink(db, owner(), { url: SHEET, roomId: 'oakland', picks: [{ source: 'Google Sheet.xlsx · Counts', kind: 'counts' }, { source: 'Google Sheet.xlsx · Invoices', kind: 'invoices' }] });
     const r1 = await pullLinks(db, orgId, { fetchImpl: g.f });
@@ -100,6 +101,26 @@ describe('links', () => {
     const [link] = await db.select().from(linkedSources).where(eq(linkedSources.id, row.id));
     expect(link!.lastError).toMatch(/Counts/);
     expect((await db.select().from(notifications).where(eq(notifications.orgId, orgId))).some((n) => n.title === 'A linked sheet couldn’t be read')).toBe(true);
+  });
+
+  it('a linked tab is checked like any other upload: a future date is refused, and a changed unit waits for a person', async () => {
+    const future = new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 10);
+    let unit = 'lb';
+    const g = fakeGoogle(() => book([
+      { name: 'Waste', rows: [['Item', 'Qty', 'Reason', 'Date'], ['Salmon fillet', 2, 'Spoiled', future]] },
+      { name: 'Invoices', rows: [['Item', 'Vendor', 'Unit', 'Unit price', 'Qty'], ['Salmon fillet', 'Pacific Seafood', unit, 11.25, 40]] },
+    ]));
+    const row = await addLink(db, owner(), { url: SHEET, roomId: 'oakland', picks: [{ source: 'Google Sheet.xlsx · Waste', kind: 'waste' }, { source: 'Google Sheet.xlsx · Invoices', kind: 'invoices' }] });
+    const r1 = await pullLinks(db, orgId, { fetchImpl: g.f });
+    // The schema alone took a future date; the shared checks do not.
+    expect(r1.results![row.id]!.failed).toEqual([{ source: 'Google Sheet.xlsx · Waste', why: expect.stringMatching(/row 1: Dated in the future/) }]);
+    expect(r1.results![row.id]!.committed).toEqual(['Google Sheet.xlsx · Invoices']);
+    // Salmon now comes by the case: on the Data page that needs a yes, so overnight it is held, not saved.
+    unit = 'case';
+    const before = (await db.select().from(inputs).where(and(eq(inputs.orgId, orgId), eq(inputs.kind, 'invoices')))).length;
+    const r2 = await pullLinks(db, orgId, { fetchImpl: g.f });
+    expect(r2.results![row.id]!.failed.find((f) => /Invoices/.test(f.source))!.why).toMatch(/needs a yes first, e\.g\. row 1: Unit changed from lb to case/);
+    expect((await db.select().from(inputs).where(and(eq(inputs.orgId, orgId), eq(inputs.kind, 'invoices'))))).toHaveLength(before);
   });
 
   it('only rooms you can see; Toast never comes in as a linked sheet; unlinking stops it', async () => {
