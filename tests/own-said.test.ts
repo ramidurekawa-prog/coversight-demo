@@ -5,7 +5,7 @@
 // clear", a "usual night", a "steady week" or the sample's own wording.
 // (docs/release/RELEASE_RECORD.md, B3.1e6.)
 import { eq } from 'drizzle-orm';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { dataChecks, LOOP, openingChecks } from '../lib/ai/loop.js';
 import { deriveRoom } from '../lib/data/model.js';
@@ -212,10 +212,15 @@ describe('the operator copilot asked whether the data is fresh, on a room on its
 
   it('with two weeks typed in: says where the data came from, and it is not Toast', async () => {
     await typeIn();
+    // How old the data is depends on today's date, so the day is pinned to the day after the typed weeks end
+    // (from 2026-12-09 it also said "10 days old"). Only Date is faked: the database's own timers keep running.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(now);
     const t = await fresh();
     expect(t).toMatch(/^Harbor Grill: data to 2026-11-29 \(entered by hand\)\./);
     expect(t).not.toMatch(/your Toast data|sample data/);
   });
+  afterEach(() => { vi.useRealTimers(); });
 });
 
 // From the review of B3.1e6: a group of two rooms, and the line a person reads first.

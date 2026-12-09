@@ -1,13 +1,14 @@
 'use client';
 
-import { Held, SaveState, TaskFailed, feedHold, useHold, useTaskAdd } from '../states';
+import { Empty, Failed, Held, SaveState, Waiting, TaskFailed, feedHold, useHold, useRole, useTaskAdd } from '../states';
+import { can } from '../../../lib/auth/roles';
 import React from 'react';
 
 import { Button, Icon } from '../../kit';
 import { CV_D, CV_ROOM, Claim, cvMoney, useCv } from '../core';
 import { engine, useEngine, useSaved } from '../../engine';
 import { useCovercastState } from '../covercast';
-import { BUSY_TABLES, DAY_NAME, DOWS, PLAN_RESET_MIN, busiestDay, hourLabel, hourRange, tablesModel, tablesMove } from '../../../lib/data/page/throughput.js';
+import { BUSY_TABLES, DAY_NAME, DOWS, PLAN_RESET_MIN, busiestDay, freeTablesText, hourLabel, hourRange, tablesModel, tablesMove } from '../../../lib/data/page/throughput.js';
 import { demandMap, fillMove, shiftMove } from '../../../lib/data/demand.js';
 import s from './throughput.module.css';
 
@@ -77,6 +78,8 @@ function HourChart({ rows, mode, v }) {
   const ticks = []; for (let t = 0; t <= top; t += step) ticks.push(t);
   const footName = { full: 'guests', wait: 'tables free', turn: 'parties', rev: 'guests' }[mode];
   const barCls = mode === 'wait' ? s.barBad : mode === 'turn' ? s.barMute : s.barGood;
+  // The dashed boxes are the plan's result: the first one is labelled "after the fix" under its hour (the wait chart uses that row for its count).
+  const firstCall = mode === 'wait' ? -1 : rows.findIndex((r) => r.call != null);
   return (
     <svg className={s.chart} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${MODES[mode].label} by hour. ${rows.map((r) => `${hourLabel(r.hour)} ${r.now != null ? fmt(r.now) : 'none'}`).join(', ')}`}>
       {ticks.map((t) => <g key={t}><line className={s.grid} x1={P.l} x2={W - P.r} y1={y(t)} y2={y(t)} /><text className={s.axis} x={P.l - 8} y={y(t) + 4} textAnchor="end">{mode === 'rev' ? `$${t}` : mode === 'wait' ? t.toFixed(t % 1 ? 1 : 0) : t}</text></g>)}
@@ -91,12 +94,13 @@ function HourChart({ rows, mode, v }) {
             {mode === 'rev' && r.target > 0 && <line className={s.targetTick} x1={x - 4} x2={x + w + 4} y1={y(r.target)} y2={y(r.target)}><title>{`Your best week at ${hourLabel(r.hour)}: ${fmt(r.target)} a seat`}</title></line>}
             {r.now != null && (r.hot || rows.length <= 8) && <text className={s.barVal} x={cx} y={Math.min(y(r.now), r.call != null ? y(r.call) : Infinity) - 6} textAnchor="middle">{r.call != null && mode !== 'rev' ? `${fmt(r.now)}→${fmt(r.call)}` : fmt(r.now)}</text>}
             <text className={s.axisX} x={cx} y={H - P.b + 17} textAnchor="middle">{short(r.hour)}</text>
-            <text className={s.footVal} x={cx} y={H - P.b + 35} textAnchor="middle">{r.foot}</text>
+            {mode === 'wait' && <text className={s.footVal} x={cx} y={H - P.b + 35} textAnchor="middle">{r.foot}</text>}
           </g>
         );
       })}
       {tgt != null && <><line className={s.target} x1={P.l} x2={W - P.r} y1={y(tgt)} y2={y(tgt)} /><text className={s.targetText} x={P.l + 4} y={y(tgt) - 6}>{mode === 'wait' ? 'Target: nobody waits' : mode === 'full' ? `Target: ${Math.round(tgt)}%` : `Target: ${Math.round(tgt)} min`}</text></>}
-      <text className={s.axis} x={2} y={H - P.b + 35}>{footName}</text>
+      {mode === 'wait' && <text className={s.axis} x={2} y={H - P.b + 35}>{footName}</text>}
+      {firstCall >= 0 && mode !== 'rev' && <text className={s.callText} x={P.l + firstCall * bw + bw / 2} y={H - P.b + 35} textAnchor="middle">after the fix</text>}
     </svg>
   );
 }
@@ -107,7 +111,7 @@ function Legend({ mode, v, dow, hasCall, move }) {
     full: hasCall ? 'seats freed by the plan' : 'no change needed',
     wait: hasCall ? 'waiting with the plan' : 'no change needed',
     turn: hasCall ? `${Math.round(v.kpis.goal)} min, busy hours only` : 'no rush on quiet hours',
-    rev: hasCall ? `Covercast, next ${day}` : 'Covercast is still working',
+    rev: hasCall ? `Covercast, next ${day}` : 'not shown',
   }[mode];
   const target = {
     full: 'fullest you ran with nobody waiting',
@@ -118,10 +122,10 @@ function Legend({ mode, v, dow, hasCall, move }) {
   return (
     <div className={s.legend}>
       <span><i className={mode === 'wait' ? s.swBad : mode === 'turn' ? s.swMute : s.swGood} /><b>Now</b> usual {day}</span>
-      <span><i className={mode === 'rev' ? s.swCallDot : s.swCall} /><b>Coversight’s call</b> {call}</span>
+      <span><i className={mode === 'rev' ? s.swCallDot : s.swCall} /><b>Coversight’s call</b> {mode !== 'rev' && hasCall ? 'dashed: after the fix' : call}</span>
       <span><i className={mode === 'rev' ? s.swTick : s.swTarget} /><b>Target</b> {target}</span>
       {mode === 'turn' && <span><i className={s.swWarn} />Over goal at a busy hour</span>}
-      {move && mode !== 'rev' && <Claim k="mod" label="Call is modeled" />}
+      {move && hasCall && mode !== 'rev' && <Claim k="mod" label="Worked out, not yet seen" />}
     </div>
   );
 }
@@ -144,10 +148,12 @@ function Lead({ rows, mode, dow, v }) {
   return <>Each seat earns most at <b>{hourLabel(top.hour)}</b> on {day}s: {usd(top.now, true)} an hour.</>;
 }
 
-function Picture({ v, cc, move }) {
+function Picture({ v, cc, ccState, move }) {
   const [mode, setMode] = React.useState('full');
-  const [dow, setDow] = React.useState(() => busiestDay(v));
-  React.useEffect(() => { setDow(busiestDay(v)); }, [v]);
+  // Open on the day the one thing to do is about, so the chart shows that stretch; else the busiest day.
+  const startDay = move?.dow ?? busiestDay(v);
+  const [dow, setDow] = React.useState(startDay);
+  React.useEffect(() => { setDow(startDay); }, [v, startDay]);
   const rows = rowsFor(v, mode, dow, cc);
   const hasCall = rows.some((r) => r.call != null);
   return (
@@ -163,6 +169,9 @@ function Picture({ v, cc, move }) {
       <p className={s.picLead}><Lead rows={rows} mode={mode} dow={dow} v={v} /></p>
       {mode === 'wait' && v.waitsSource == null ? <WaitsEmpty /> : <div className={s.chartScroll} tabIndex={0} role="group" aria-label="Chart, scrolls sideways on small screens"><HourChart rows={rows} mode={mode} v={v} /></div>}
       <Legend mode={mode} v={v} dow={dow} hasCall={hasCall} move={move} />
+      {/* Sales per seat draws Covercast's call: while it loads, or if it failed, say so (never read as "no call"). */}
+      {mode === 'rev' && ccState?.pending && <Waiting inline what="Covercast’s forecast" />}
+      {mode === 'rev' && ccState?.failed && <Failed what="Covercast’s forecast" kept="The bars are your own past weeks; only the forecast dots are missing." onRetry={ccState.retry} />}
     </section>
   );
 }
@@ -183,6 +192,8 @@ function MoveCard({ v, move, preview }) {
   const eng = useEngine();
   const adding = useTaskAdd();
   const busy = adding.busy;
+  // Putting work on Today is a change to the room: roles without room.write (the accountant) see the call, not the button.
+  const canWrite = can(useRole(), 'room.write');
   // A turn-time call rests on recent table times: it waits while Toast's orders have stopped coming in (#33).
   const hold = useHold(feedHold(['Toast', 'Waitlist']));
   if (!move) {
@@ -209,17 +220,23 @@ function MoveCard({ v, move, preview }) {
       <ul className={s.steps}>
         {move.steps.map(([icon, text]) => <li key={text}><Icon name={icon} size={16} />{text}</li>)}
       </ul>
-      <div className={s.stake}>
-        <b className={s.stakeFig}>{cvMoney(move.worth)}<small>/mo</small></b>
-        <span className={s.stakeText}>potential, from guests who waited on the full stretch <Claim k="est" /></span>
-      </div>
-      <span className={s.small}>Counted as $0 until a waitlist shows guests leaving. Quiet hours are never rushed.</span>
+      {move.week > 0 ? (
+        <div className={s.stake}>
+          <b className={s.stakeFig}>{cvMoney(move.week)}<small>/wk</small></b>
+          <span className={s.stakeText}>potential, from guests who waited <Claim k="est" /></span>
+        </div>
+      ) : (
+        /* A room on its own checks with nobody counted waiting: no dollar to show, and never a big "$0". */
+        <span className={s.body}>No dollar figure yet: nobody has counted guests who waited and left.{canWrite ? ' Count them under “Your floor and waits” below.' : ''}</span>
+      )}
+      <span className={s.small}>{move.week > 0 ? '$0 until a count shows guests leaving. ' : ''}Quiet hours are never rushed.</span>
       <div className={s.row}>
         {task ? <Chip tone="good" icon="ListChecks">On Today’s plan</Chip>
           : preview ? <Button variant="secondary" icon="Lock" disabled>Add to Today</Button>
+          : !canWrite ? null
           : <Button icon="Plus" onClick={add} disabled={busy || !!hold}>{busy ? 'Adding…' : 'Add to Today'}</Button>}
       </div>
-      {!task && !preview && <Held reason={hold} />}
+      {!task && !preview && canWrite && <Held reason={hold} />}
       <TaskFailed t={adding} what="this to Today" />
     </section>
   );
@@ -263,6 +280,7 @@ function DemandMove({ move, source }) {
   const adding = useTaskAdd();
   const hold = useHold(feedHold(['Toast']));
   const id = `demand:${move.id}`;
+  const canWrite = can(useRole(), 'room.write');
   const task = eng.tasks.find((t) => t.roomId === CV_D.id && t.approvalId === id && t.status !== 'cancelled');
   const add = async () => {
     if (hold) return;
@@ -287,9 +305,9 @@ function DemandMove({ move, source }) {
           </div>
         )}
         <div className={s.row}>
-          {task ? <Chip tone="good">On Today’s plan</Chip> : <Button variant="secondary" onClick={add} disabled={adding.busy || !!hold}>{adding.busy ? 'Adding…' : 'Add to Today'}</Button>}
+          {task ? <Chip tone="good">On Today’s plan</Chip> : canWrite ? <Button variant="secondary" onClick={add} disabled={adding.busy || !!hold}>{adding.busy ? 'Adding…' : 'Add to Today'}</Button> : null}
         </div>
-        {!task && <Held reason={hold} />}
+        {!task && canWrite && <Held reason={hold} />}
         <TaskFailed t={adding} what="this to Today" />
       </div>
       <div className={s.demandPic}>
@@ -298,7 +316,7 @@ function DemandMove({ move, source }) {
           <span><i className={s.swGood} /><b>Now</b> usual {DAY_NAME[move.dow]}</span>
           <span><i className={s.swCall} /><b>Coversight’s call</b> with the move</span>
           <span><i className={s.swTick} /><b>Target</b> {target}</span>
-          <Claim k="mod" label={source === 'sample' ? 'Modeled from the sample floor' : 'Call is modeled'} />
+          <Claim k="mod" label={source === 'sample' ? 'Worked out on the sample floor' : 'Worked out, not yet seen'} />
         </div>
       </div>
     </div>
@@ -340,7 +358,7 @@ function Tiles({ v }) {
         <div key={label} className={s.tile}>
           <span className={s.tileLabel}><Icon name={icon} size={15} />{label}</span>
           <b className={s.tileFig}>{fig}</b>
-          <span className={s.tileSub}>{sub}{i === 7 && modeled && <> <Claim k="mod" /></>}</span>
+          <span className={s.tileSub}>{sub}{i === 7 && modeled && <> <Claim k="mod" label="Worked out" /></>}</span>
         </div>
       ))}
     </section>
@@ -466,7 +484,7 @@ function SeeWhy({ v }) {
                 <dt>Guests at a table</dt><dd>{k.party} on average</dd>
                 <dt>Time at the table, full stretches</dt><dd>{k.turnAtFull != null ? `${k.turnAtFull} min` : 'never full'}</dd>
                 <dt>Busiest vs quietest meal</dt><dd>{k.bestWorst != null ? `${k.bestWorst}×` : '—'}</dd>
-                {k.waitedOpen != null && <><dt>Waited while a table was free</dt><dd>{k.waitedOpen} parties, the free table was too small <Claim k="mod" /></dd></>}
+                {k.waitedOpen != null && <><dt>Waited while a table was free</dt><dd>{k.waitedOpen} parties, the free table was too small <Claim k="mod" label="Worked out" /></dd></>}
                 <dt>Full, last 4 weeks</dt><dd>{plural(v.full.window, 'fifteen-minute stretch', 'fifteen-minute stretches')}</dd>
               </dl>
             </div>
@@ -476,7 +494,7 @@ function SeeWhy({ v }) {
             <li>{src} Unmarked numbers come from the restaurant’s own data.</li>
             <li>The room is full when 9 of every 10 tables are seated. Busy is 3 of every 4, or anyone waiting. Coversight only asks for a quicker turn at busy times.</li>
             <li>Spent per guest counts dine-in only, so it reads lower than This week’s average check, which includes takeout and delivery.</li>
-            <li>The potential is the guests who waited on a full stretch that a {Math.round(k.goal ?? 0)}-minute turn could have seated, times what a table spends ({usd(k.checkParty, true)}) and what’s left after food cost ({pct(v.cmRate * 100)}). It stays Estimated until a waitlist shows guests leaving.</li>
+            <li>The potential is the guests who waited on a full stretch that a {Math.round(k.goal ?? 0)}-minute turn could have seated, times what a table spends ({usd(k.checkParty, true)}) and what’s left after food cost ({pct(v.cmRate * 100)}). It is a week of that, and stays Estimated until a waitlist shows guests leaving.</li>
           </ul>
         </div>
       )}
@@ -554,6 +572,8 @@ function WaitsEntry({ waits, setWaits }) {
 
 function YourData({ v, floor, setFloor, waits, setWaits }) {
   const [open, setOpen] = React.useState(false);
+  // The floor and the wait counts are the room's data: the server refuses them from a role without room.write.
+  if (!can(useRole(), 'room.write')) return null;
   return (
     <section className={s.card}>
       <button type="button" className={s.seeWhy} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
@@ -584,45 +604,48 @@ function CvThroughput() {
   const v = React.useMemo(() => (floor.length || waits.length ? tablesModel(CV_D.room, { floor, waits }) : CV_D.tables),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [CV_D.id, CV_D.room, floor, waits]);
-  const { cc } = useCovercastState(CV_D.room, CV_D.id, eng.mode === 'server', !!v?.ready);
+  const ccState = useCovercastState(CV_D.room, CV_D.id, eng.mode === 'server', !!v?.ready);
   if (!v?.ready) {
+    // A room that typed in daily totals has sales and guests, but not when each table sat down and got up.
+    const hasDays = (CV_D.room?.history || []).some((h) => h?.net > 0);
     return (
       <div className={`cv-page wide ${s.page}`}>
         <header className={s.head}>
           <h2 className={s.title}>Add your table times to see how hard every seat works</h2>
           <span className={s.overHead}>Tables · {CV_ROOM.name}</span>
-          <p className={s.body}>{v?.why || 'Tables needs dine-in checks with a table number.'}</p>
         </header>
-        <section className={s.card}><div className={s.row}><Button icon="Plug" onClick={() => cv.go('sources')}>Connect Toast</Button><span className={s.small}>Or drop Toast’s OrderDetails export on Data.</span></div></section>
+        <section className={s.card}>
+          <Empty title="No table times yet" action={<Button onClick={() => cv.go('inputs')}>Add Toast’s order export on Data</Button>}>
+            {hasDays ? 'Your daily totals show how much you sold, not when each table sat down and got up. ' : ''}
+            Tables needs each dine-in check with its table number and the time it opened and closed. Toast’s Order Details export has them, or connect Toast on Data. Nothing here is filled in from a sample.
+          </Empty>
+        </section>
       </div>
     );
   }
   const move = tablesMove(v);
   const full = v.full.lastWeek;
   const st = v.full.stretch;
+  const freeShare = v.full.lastWeekSlots ? full / v.full.lastWeekSlots : 0;
   const title = full
-    ? `You ran out of tables ${plural(full, 'time')} last week${st ? `. It happens most on ${DAY_NAME[st.dow]} ${hourRange(st.from, st.to)}` : ''}`
+    ? `You ran out of tables ${full === 1 ? "once" : plural(full, "time")} last week${st ? `. It happens most on ${DAY_NAME[st.dow]} ${hourRange(st.from, st.to)}` : ''}`
     : 'You had a free table all of last week';
   return (
     <div className={`cv-page wide ${s.page}`}>
       <header className={s.head}>
         <h2 className={s.title}>{title}</h2>
         <span className={s.overHead}>Tables · {CV_ROOM.name}</span>
+        {/* The title already says how often it ran full; the chip says how much of the week had a free table, in words that never round a full stretch away. */}
         <div className={s.headline}>
-          <div className={s.big}>
-            <b className={s.fig}>{full}</b>
-            <span className={s.figLabel}>times the room was full last week <small>(15 minutes each)</small></span>
-          </div>
           <div className={s.chips}>
-            <Chip tone="good" icon="Armchair">Free tables {pct(100 - (v.full.lastWeekSlots ? (full / v.full.lastWeekSlots) * 100 : 0))} of the time</Chip>
-            {move && <Chip tone="good" icon="TrendingUp">{cvMoney(move.worth)}/mo potential</Chip>}
+            <Chip tone={freeShare <= 0.03 ? 'good' : 'mute'}>{freeTablesText(v)}</Chip>
           </div>
         </div>
       </header>
 
       <div className={s.hero}>
         <MoveCard v={v} move={move} preview={false} />
-        <Picture v={v} cc={cc} move={move} />
+        <Picture v={v} cc={ccState.cc} ccState={ccState} move={move} />
       </div>
 
       {v === CV_D.tables && <DemandCard d={CV_D} />}

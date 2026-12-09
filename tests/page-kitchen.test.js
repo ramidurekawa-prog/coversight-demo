@@ -38,7 +38,7 @@ describe('Kitchen speed on the sample', () => {
 
   it('Oakland: Saturday 8 pm at 19.6 minutes, the grill, and one trial', () => {
     const { p } = page('oakland');
-    expect(p.headline).toBe('Saturday 8 pm is your slowest hour');
+    expect(p.headline).toBe('Saturday 8 pm is your kitchen’s slowest hour');
     expect(p.peak).toBe(19.6);
     expect(p.onTime).toBe(7);
     expect(p.jam).toMatchObject({ name: 'Grill', share: 58 });
@@ -184,5 +184,23 @@ describe('helpers', () => {
     const h = [0, 0, 0, 0, 0, 0, 5, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     expect(histQuantile(h, 0.9)).toBe(15);
     expect(histOver(h, 14)).toBe(0.5);
+  });
+});
+
+describe('one answer everywhere: the page, Sous’s line check and the findings engine', () => {
+  it('a kitchen the page says needs nothing gets no Sous move; a drifting one gets the page’s change', async () => {
+    const { lineCheck } = await import('../lib/ai/playbook.js');
+    const { kitchenStatus } = await import('../lib/data/page/kitchen.js');
+    const seen = new Set();
+    for (const id of Object.keys(SEED.rooms)) {
+      const d = deriveRoom(SEED, id);
+      const check = lineCheck('kitchen', d)?.checks.find((c) => c.id === 'kitchen:bottleneck');
+      if (!check) continue;
+      const watch = kitchenStatus(d.room.tickets).status === 'watch';
+      expect(check.status, id).toBe(watch ? 'found' : 'clear');
+      seen.add(check.status);
+    }
+    // The sample has a drifting room (Oakland) and an on-time one, so both answers are checked.
+    expect([...seen].sort()).toEqual(['clear', 'found']);
   });
 });
