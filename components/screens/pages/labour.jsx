@@ -15,6 +15,7 @@ import {
   checkCrew, lunchPace, checkEntry, costByRole, DAYS, dayName, dayOfTitle, deptSplit, entryTotals, followUps, forecastWeek, gapGrid, groupShare, kitchenLoad, lineCheck, listOf, loadGridFromPlans, loadGridFromServices,
   mathChecks, moves as movesOf, planServices, sampleServices, serverWage, shortPhrase, splitMoves, STAGES, stageOf, STATUS, trustOf, weekDays, weekSummary, weekTotals, withEntry,
 } from '../../../lib/data/page/labour';
+import { can } from '../../../lib/auth/roles.js';
 import { useCv, cvMoney, cvApproval, CV_D, CV_DS, CV_GROUP, CV_NOW, CV_ROOM, Claim } from '../core';
 import { costVsNormal } from '../../../lib/data/page/week';
 import { useDense } from '../dense-ui';
@@ -111,9 +112,9 @@ function CoverageChart({ svc, sel, onSel, compact = false }) {
             <span className={s.barPair}>
               <span className={s.barSched} style={{ height: `${(h.sched / max) * 100}%` }}>
                 {gap > 0 && <i className={s.barSpare} style={{ height: `${(gap / h.sched) * 100}%` }} />}
-                <b>{h.sched}</b>
+                {!compact && <b>{h.sched}</b>}
               </span>
-              <span className={`${s.barNeed} ${gap < 0 ? s.barNeedShort : ''}`} style={{ height: `${(h.need / max) * 100}%` }}><b>{h.need}</b></span>
+              <span className={`${s.barNeed} ${gap < 0 ? s.barNeedShort : ''}`} style={{ height: `${(h.need / max) * 100}%` }}>{!compact && <b>{h.need}</b>}</span>
             </span>
             <span className={s.barLbl}>{h.label}</span>
           </Tag>
@@ -200,11 +201,13 @@ function impactText(m) {
   return m.cost >= 0 ? `${signed(m.cost)} estimated labor cost a week` : `Up to ${cvMoney(-m.cost)} a week, projected`;
 }
 
-function MovePanel({ m, svc, trust, state, own, plan, task, onPlan, onSkip, onUndo, onClose, cv }) {
+function MovePanel({ m, svc, trust, state, own, plan, task, onPlan, onSkip, onUndo, onClose, cv, write = true, approve = true }) {
   const ap = m.kind === 'draft' ? cvApproval(m.approval) : null;
-  const canCut = own && m.kind === 'spare' && plan?.cutFrom != null;
+  const canCut = own && approve && m.kind === 'spare' && plan?.cutFrom != null;
   let primary = null;
-  if (m.kind === 'draft') primary = <Button className={s.panelPrimary} iconRight="ArrowRight" onClick={() => { onClose(); cv.approve(m.approval); }}>Review and publish</Button>;
+  /* A role that can't change this location's work reads the move with nothing to press (lib/auth/roles.js, room.write). */
+  if (!write) primary = <Chip tone="mute">{state === 'planned' ? 'Plan recorded.' : 'Read only.'} A manager records plans here.</Chip>;
+  else if (m.kind === 'draft') primary = <Button className={s.panelPrimary} iconRight="ArrowRight" onClick={() => { onClose(); cv.approve(m.approval); }}>Review and publish</Button>;
   else if (canCut) primary = task ? <Chip tone="good" icon="CircleCheck">Approved. The steps are on Today.</Chip> : <Button className={s.panelPrimary} onClick={() => onPlan(m, { cut: true })}>Approve for next {dayName(svc.day)}</Button>;
   else if (state === 'planned') primary = <Chip tone="good" icon="CircleCheck">Plan recorded. Your live schedule is unchanged.</Chip>;
   else primary = <Button className={s.panelPrimary} onClick={() => onPlan(m)}>Record plan</Button>;
@@ -213,7 +216,7 @@ function MovePanel({ m, svc, trust, state, own, plan, task, onPlan, onSkip, onUn
       <>
         {primary}
         <div className={s.panelMore}>
-          {state ? <button type="button" className={s.textBtn} onClick={() => onUndo(m)}><Icon name="Undo2" size={15} />Undo</button> : <button type="button" className={s.textBtn} onClick={() => onSkip(m)}>Not for us</button>}
+          {!write ? null : state ? <button type="button" className={s.textBtn} onClick={() => onUndo(m)}><Icon name="Undo2" size={15} />Undo</button> : <button type="button" className={s.textBtn} onClick={() => onSkip(m)}>Not for us</button>}
           {m.finding && <button type="button" className={s.textBtn} onClick={() => cv.go('finding', { id: m.finding })}>Open the full finding<Icon name="ChevronRight" size={15} /></button>}
         </div>
       </>
@@ -258,7 +261,7 @@ function MovePanel({ m, svc, trust, state, own, plan, task, onPlan, onSkip, onUn
   );
 }
 
-function CostPanel({ d, target, group, onClose }) {
+function CostPanel({ d, target, group, onClose, names = true }) {
   const lab = weeklySeries(d.room, 'labour').slice(-8);
   const net = weeklySeries(d.room, 'net').slice(-8);
   const share = lab.map((w, i) => ({ weekEnd: w.weekEnd, value: net[i]?.value ? w.value / net[i].value : 0 }));
@@ -271,7 +274,7 @@ function CostPanel({ d, target, group, onClose }) {
         <span className={s.panelFig}>{cvMoney(Math.round(d.week.labour))}</span>
         <span className={s.panelClaim}><Claim k="obs" />{pct1(d.week.labourRate)} of {cvMoney(Math.round(d.week.net))} net sales.{target ? ` Your target is ${pct1(target)}.` : group != null ? ` Your locations together run ${pct1(group)}.` : ''}</span>
       </div>
-      {roles.roles.length > 0 && (
+      {names && roles.roles.length > 0 && (
         <Block title="By role, this week">
           <ul className={s.roles}>
             {roles.roles.map((r) => (
@@ -289,7 +292,7 @@ function CostPanel({ d, target, group, onClose }) {
   );
 }
 
-function DataPanel({ feed, own, byHand = false, entries, today, weekFrom, weekTo, onSave, onRemove, onClose, cv }) {
+function DataPanel({ feed, own, byHand = false, entries, today, weekFrom, weekTo, onSave, onRemove, onClose, cv, write = true }) {
   const [f, setF] = React.useState({ date: today, cost: '', hours: '', sched: '' });
   const [err, setErr] = React.useState(null);
   const tot = entryTotals(entries, weekFrom, weekTo);
@@ -308,12 +311,12 @@ function DataPanel({ feed, own, byHand = false, entries, today, weekFrom, weekTo
         <div className={s.feed}>
           <Chip tone={live ? 'good' : off ? 'mute' : 'warn'} icon={live ? 'CircleCheck' : off ? 'Plug' : 'TriangleAlert'}>{live ? 'Connected' : off ? 'Not connected' : 'Needs attention'}</Chip>
           <span className={s.feedText}><b>7shifts</b>{feed?.last ? ` · ${feed.last}` : ''}</span>
-          <button type="button" className={s.outBtn} onClick={() => cv.go('connect')}>{live ? 'Manage' : 'Connect'}<Icon name="ChevronRight" size={15} /></button>
+          {write && <button type="button" className={s.outBtn} onClick={() => cv.go('connect')}>{live ? 'Manage' : 'Connect'}<Icon name="ChevronRight" size={15} /></button>}
         </div>
         {feed?.note && <p className={s.blockNote}>{feed.note}</p>}
-        <p className={s.blockNote}>{byHand ? 'Sales and covers come from what you entered on the Data page.' : own ? 'Sales and covers come from your Toast data.' : 'This is the sample restaurant group, so its schedule is sample data.'} When a feed is missing or down, enter the day by hand below.</p>
+        <p className={s.blockNote}>{byHand ? 'Sales and covers come from what you entered on the Data page.' : own ? 'Sales and covers come from your Toast data.' : 'This is the sample restaurant group, so its schedule is sample data.'}{write ? ' When a feed is missing or down, enter the day by hand below.' : ''}</p>
       </Block>
-      <Block title="Enter a day by hand">
+      {write && <Block title="Enter a day by hand">
         <form className={s.entry} onSubmit={submit}>
           <label className={s.field}><span>Date</span><input type="date" value={f.date} max={today} onChange={set('date')} required /></label>
           <label className={s.field}><span>Labor cost ($)</span><input type="number" inputMode="decimal" min="0" step="0.01" value={f.cost} onChange={set('cost')} placeholder="1,290" /></label>
@@ -322,7 +325,7 @@ function DataPanel({ feed, own, byHand = false, entries, today, weekFrom, weekTo
           <button type="submit" className={s.outBtn}><Icon name="Plus" size={15} />Save this day</button>
           {err && <p className={s.entryErr} role="alert">{err}</p>}
         </form>
-      </Block>
+      </Block>}
       <Block title={`Entered by hand, ${fmtDay(weekFrom)} to ${fmtDay(weekTo)}`}>
         {tot.days === 0 ? <p className={s.blockNote}>Nothing entered for this week.</p> : (
           <p className={s.blockText}><b>{tot.days} of 7 days.</b>{tot.cost != null ? ` Labor cost ${cvMoney(Math.round(tot.cost))}.` : ''}{tot.hours != null ? ` ${tot.hours} hours worked.` : ''}{tot.sched != null ? ` ${tot.sched} hours scheduled.` : ''}</p>
@@ -332,7 +335,7 @@ function DataPanel({ feed, own, byHand = false, entries, today, weekFrom, weekTo
             {entries.slice(0, 14).map((e) => (
               <li key={e.date}><span className={s.entryDate}>{fmtDay(e.date)}</span>
                 <span className={s.entryVals}>{[e.cost != null && cvMoney(Math.round(e.cost)), e.hours != null && `${e.hours} h worked`, e.sched != null && `${e.sched} h scheduled`].filter(Boolean).join(' · ')}</span>
-                <button type="button" className={s.iconBtn} aria-label={`Remove ${fmtDay(e.date)}`} onClick={() => onRemove(e.date)}><Icon name="Trash2" size={15} keep /></button></li>
+                {write && <button type="button" className={s.iconBtn} aria-label={`Remove ${fmtDay(e.date)}`} onClick={() => onRemove(e.date)}><Icon name="Trash2" size={15} keep /></button>}</li>
             ))}
           </ul>
         )}
@@ -362,7 +365,7 @@ function KitchenChart({ cells, target }) {
   );
 }
 
-function KitchenPanel({ day, cells, target, crew, weeks, onSave, onClear, onClose }) {
+function KitchenPanel({ day, cells, target, crew, weeks, onSave, onClear, onClose, write = true }) {
   const [f, setF] = React.useState(() => Object.fromEntries(Object.entries(crew || {}).map(([k, v]) => [k, String(v)])));
   const [err, setErr] = React.useState(null);
   const line = lineCheck(cells, crew);
@@ -375,15 +378,15 @@ function KitchenPanel({ day, cells, target, crew, weeks, onSave, onClear, onClos
           <thead><tr><th>Hour</th><th className={s.r}>Tickets</th><th className={s.r}>Ticket time</th><th className={s.r}>Cooks</th><th className={s.r}>Per cook</th><th>Reads as</th></tr></thead>
           <tbody>{line.rows.map((c) => (
             <tr key={c.hour}><td>{c.label}</td><td className={s.r}>{c.tickets}</td><td className={`${s.r} ${c.over ? s.tShort : ''}`}>{c.min} min</td>
-              <td className={s.r}><input className={s.cookIn} type="number" inputMode="decimal" min="0" max="40" step="0.5" aria-label={`Cooks on the line at ${c.label}`} value={f[c.hour] ?? ''} onChange={(e) => setF((x) => ({ ...x, [c.hour]: e.target.value }))} /></td>
+              <td className={s.r}><input className={s.cookIn} type="number" inputMode="decimal" min="0" max="40" step="0.5" aria-label={`Cooks on the line at ${c.label}`} disabled={!write} value={f[c.hour] ?? ''} onChange={(e) => setF((x) => ({ ...x, [c.hour]: e.target.value }))} /></td>
               <td className={s.r}>{c.perCook ?? '—'}</td>
               <td>{c.read === 'stretched' ? <Chip tone="bad">People</Chip> : c.read === 'station' ? <Chip tone="warn">Station</Chip> : c.over ? <span className={s.tMute}>Add cooks</span> : '—'}</td></tr>
           ))}</tbody>
         </table>
-        <div className={s.crewActs}>
+        {write && <div className={s.crewActs}>
           <button type="submit" className={s.outBtn}><Icon name="Check" size={15} />Save {dayName(day)}’s line</button>
           {crew && <button type="button" className={s.textBtn} onClick={() => { setF({}); onClear(); }}>Clear this day</button>}
-        </div>
+        </div>}
         {err && <p className={s.entryErr} role="alert">{err}</p>}
       </form>
       {line.usual != null && <p className={s.blockNote}>Usual load on {dayName(day)}: {line.usual} tickets per cook an hour (the middle of the hours you entered).</p>}
@@ -459,6 +462,12 @@ function CvLabour() {
   /* Typed on the Data page, with no Toast: never described as Toast data or as the sample. */
   const byHand = own && !room.fromToast;
   const dense = useDense();
+  /* What this role may do here (lib/auth/roles.js): change the room's work, approve a staffing change, see pay by role. */
+  /* Signed in, the viewer's own role decides; the demo's role picker only in the browser-only demo. */
+  const role = eng.mode === 'server' ? eng.viewer?.role : cv.role || 'owner';
+  const write = can(role, 'room.write');
+  const approve = can(role, 'staffing.approve');
+  const names = can(role, 'staff.names');
 
   const plans = own ? Object.fromEntries(DAYS.map((x) => [x, tonightPlan(room, x)])) : null;
   const services = servicesOf(room);
@@ -467,7 +476,7 @@ function CvLabour() {
   const summary = weekSummary(week);
   const worst = summary.shortage || summary.excess || null;
 
-  const [view] = useSaved('labour.view', cv.role === 'gm' ? 'gm' : 'owner', { person: true });
+  const [view] = useSaved('labour.view', role === 'gm' ? 'gm' : 'owner', { person: true });
   const [dayPick, setDayPick] = React.useState(null);
   const sel = week.find((x) => x.day === dayPick) || worst || week[0];
   const svc = sel.svc;
@@ -501,7 +510,7 @@ function CvLabour() {
   const lunchP = rate ? lunchPace(rate, services.flatMap((x) => x.hours)) : null;
   const paceSay = rate ? `${rate.toFixed(2)} covers per server-hour${lunchP ? ` (${lunchP.toFixed(2)} at lunch)` : ''}` : '';
   const weeksFor = (m) => (own ? Math.min(...(plans?.[m.svc]?.hours || []).map((h) => h.weeks || 0), Infinity) : dense ? HOURLY_WEEKS : null);
-  const trust = (m) => { const w = weeksFor(m); return trustOf(m, { weeks: Number.isFinite(w) ? w : null, feed, rate, own }); };
+  const trust = (m) => { const w = weeksFor(m); return trustOf(m, { weeks: Number.isFinite(w) ? w : null, feed, rate, own, byHand }); };
 
   const target = d.profile?.laborTarget > 0 ? d.profile.laborTarget : null;
   const rows = CV_GROUP?.rows || [];
@@ -510,6 +519,8 @@ function CvLabour() {
   const weekTo = labWeeks.at(-1)?.weekEnd || CV_NOW.iso;
   const weekFrom = addDays(weekTo, -6);
   const period = `Week of ${fmtDay(weekFrom)} to ${fmtDay(weekTo)}`;
+  /* No labor weeks yet: no week to name (never the sample's dates). */
+  const hasWeek = labWeeks.length > 0;
   const roles = costByRole(room.staff);
 
   const proofs = own ? [] : d.proofs.filter((p) => p.lever === 'Labour');
@@ -530,6 +541,8 @@ function CvLabour() {
   const cast = castLoad.cast;
   const ahead = cast && services.length ? forecastWeek(cast.covers.days.slice(0, 7).map((x) => { const sp = shiftPulseDay(cast, x.iso); return { iso: x.iso, weekday: x.weekday, hours: [...(sp?.lunch?.hours || []), ...(sp?.dinner?.hours || [])] }; }), services) : null;
   const miss = cast?.accuracy?.covers?.days?.horizons?.[1]?.covercast || null;
+  /* "Too many people tonight?" answered here, from the next-week card's own row: today's if the forecast has it, else its first day. */
+  const tonight = ahead ? (ahead.days.find((x) => x.iso === CV_NOW.iso && x.hours.length) || (ahead.days[0]?.hours.length ? ahead.days[0] : null)) : null;
 
   const depts = deptSplit(room.staff, { net: d.week.net, covers: d.week.covers }, room.levers?.ot);
   const kit = kitchenLoad(dense?.hours, room.tickets?.target);
@@ -548,6 +561,7 @@ function CvLabour() {
   const weak = week.filter((x) => x.cov?.short).sort((a, b) => b.cov.short - a.cov.short).slice(0, 2);
 
   const pickDay = (day) => { setDayPick(day); setHourSel(null); setCell(null); };
+  const toAhead = () => { setDetail(true); setTimeout(() => document.getElementById('labor-ahead')?.scrollIntoView({ behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }), 60); };
   const toChart = () => { setDetail(true); setTimeout(() => document.getElementById('labor-hours')?.scrollIntoView({ behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }), 60); };
   const mark = (m, st) => setSaved((cur) => { const next = { ...(cur || {}) }; if (st) next[m.id] = { s: st, at: new Date().toISOString(), t: String(m.title).slice(0, 160) }; else delete next[m.id]; return next; }, `Labor: ${st ? (st === 'planned' ? 'recorded a plan for' : 'not for us:') : 'reopened'} "${m.title}"`);
   const cutTask = (m) => { const p = plans?.[m.svc]; const id = p?.cutFrom != null ? `cut:${m.svc}:${p.cutFrom}` : null; return id ? { id, task: (eng.tasks || []).find((t) => t.roomId === d.id && t.approvalId === id && t.status !== 'cancelled') } : { id: null, task: null }; };
@@ -566,25 +580,27 @@ function CvLabour() {
   /* The hero follows the picked day and switches between five states. */
   const dayMove = (kind) => all.find((m) => m.svc === svc?.key && m.kind === kind);
   const lead = svc ? svc.label : dayName(sel.day);
+  /* A room on its own data names a service by its weekday ("Tuesday"): "on Tuesday", never "at Tuesday". */
+  const atLead = svc && svc.label === dayName(svc.day) ? `on ${lead}` : `at ${lead}`;
+  const review = write ? 'Review and record plan' : 'See why';
   let hero;
   if (!services.length) {
-    hero = { state: 'Missing data', tone: 'mute', icon: 'CircleDashed', title: 'Add staff hours to see where staffing missed demand.', text: byHand ? 'This needs guests and servers on the floor for each hour of your past services. Add them under Guests by hour on the Data page, about two weeks of services.' : 'This needs servers on the floor and covers by the hour. Connect 7shifts, add time entries to your Toast upload, or enter the day by hand.', cta: byHand ? 'Add guests by hour' : 'Add labor data', onCta: byHand ? () => cv.go('inputs', { kind: 'services' }) : () => setOpen({ kind: 'data' }) };
+    hero = { state: 'Missing data', tone: 'mute', icon: 'CircleDashed', title: 'Add staff hours to see where staffing missed demand.', nostrip: true, text: byHand ? 'This needs guests and servers on the floor for each hour of your past services. Add them under Guests by hour on the Data page, about two weeks of services.' : 'This needs servers on the floor and covers by the hour. Connect 7shifts, add time entries to your Toast upload, or enter the day by hand.', cta: !write ? null : byHand ? 'Add guests by hour' : 'Add labor data', onCta: byHand ? () => cv.go('inputs', { kind: 'services' }) : () => setOpen({ kind: 'data' }) };
   } else if (held) {
-    hero = { state: 'Check the schedule first', tone: 'warn', icon: 'TriangleAlert', title: `Confirm the schedule before changing ${lead}.`, text: `7shifts last updated ${feed.last}, so staffing suggestions are on hold. Reconnect it, or enter the hours by hand.`, cta: 'Update schedule data', onCta: () => setOpen({ kind: 'data' }), alt: svc ? 'See the hours' : null, onAlt: toChart };
+    hero = { state: 'Check the schedule first', tone: 'warn', icon: 'TriangleAlert', title: `Confirm the schedule before changing ${lead}.`, text: `7shifts last updated ${feed.last}. Suggestions wait until it’s current.`, cta: write ? 'Update schedule data' : null, onCta: () => setOpen({ kind: 'data' }), alt: svc ? 'See the hours' : null, onAlt: toChart };
   } else if (sel.status === 'missing') {
-    hero = { state: 'Missing data', tone: 'mute', icon: 'CircleDashed', title: `No hour-by-hour staffing for ${dayName(sel.day)} yet.`, text: 'Other days are ready. Add servers and covers by the hour for this day to see whether it’s short or overstaffed.', cta: 'Add labor data', onCta: () => setOpen({ kind: 'data' }) };
+    hero = { state: 'Missing data', tone: 'mute', icon: 'CircleDashed', title: `No hour-by-hour staffing for ${dayName(sel.day)} yet.`, text: 'Other days are ready. Add servers and covers by the hour for this day to see whether it’s short or overstaffed.', cta: write ? 'Add labor data' : null, onCta: () => setOpen({ kind: 'data' }) };
   } else if (sel.status === 'short') {
     const m = dayMove('cover');
-    hero = { state: 'Urgent staffing issue', tone: 'bad', icon: 'TriangleAlert', title: `You’re short ${sel.cov.shortAt.every((x) => x.by === sel.cov.shortAt[0].by) ? '' : 'up to '}${Math.max(...sel.cov.shortAt.map((x) => x.by))} ${Math.max(...sel.cov.shortAt.map((x) => x.by)) === 1 ? 'server' : 'servers'} at ${lead}.`, text: <>{lead} runs <b>{shortPhrase(sel.cov.shortAt)}</b>.</>, change: m.title, impact: impactText(m), cta: 'Review and record plan', onCta: () => setOpen({ kind: 'move', id: m.id }), alt: 'See the hours', onAlt: toChart, move: m };
+    hero = { state: 'Urgent staffing issue', tone: 'bad', icon: 'TriangleAlert', title: `You’re short ${sel.cov.shortAt.every((x) => x.by === sel.cov.shortAt[0].by) ? '' : 'up to '}${Math.max(...sel.cov.shortAt.map((x) => x.by))} ${Math.max(...sel.cov.shortAt.map((x) => x.by)) === 1 ? 'server' : 'servers'} ${atLead}.`, change: m.title, impact: impactText(m), cta: review, onCta: () => setOpen({ kind: 'move', id: m.id }), alt: 'See the hours', onAlt: toChart, move: m };
   } else if (sel.status === 'spare') {
     const m = dayMove('spare');
-    hero = { state: 'Savings opportunity', tone: 'warn', icon: 'CircleAlert', title: `${lead} has ${hrs(sel.cov.spare)} more than it needed.`, text: <>No hour is short. <b>{sel.cov.spare} server-{sel.cov.spare === 1 ? 'hour looks' : 'hours look'} spare</b> at {listOf(sel.cov.spareAt.map((x) => x.label))}.</>, change: m.title, impact: impactText(m), cta: 'Review and record plan', onCta: () => setOpen({ kind: 'move', id: m.id }), alt: 'See the hours', onAlt: toChart, move: m };
+    hero = { state: 'Savings opportunity', tone: 'warn', icon: 'CircleAlert', title: `${lead} had ${sel.cov.spare} more server-${sel.cov.spare === 1 ? 'hour' : 'hours'} than guests needed.`, change: m.title, impact: impactText(m), cta: review, onCta: () => setOpen({ kind: 'move', id: m.id }), alt: 'See the hours', onAlt: toChart, move: m };
   } else if (banked) {
     hero = { state: 'Result worth a look', tone: 'good', icon: 'BadgeCheck', title: `${lead} is on track, and a change is paying off.`, text: <>Every hour has the servers it needs. <b>{banked.title}</b> is verified at {cvMoney(banked.fig)} a week.</>, cta: 'See the evidence', onCta: () => cv.go('packet', { id: banked.id }), alt: 'See the hours', onAlt: toChart };
   } else {
     hero = { state: 'On track', tone: 'good', icon: 'CircleCheck', title: `${lead} is on track.`, text: 'Every hour has the servers it needs, and none look spare. Nothing to change.', alt: 'See the hours', onAlt: toChart };
   }
-  const heroTrust = hero.move ? trust(hero.move) : null;
   const peak = svc && (sel.cov.short || sel.cov.spare) ? (() => { const i = svc.hours.findIndex((h) => (sel.cov.short ? h.sched < h.need : h.sched > h.need)); const a = Math.max(0, Math.min(i - 1, svc.hours.length - 4)); return { ...svc, hours: svc.hours.slice(a, a + 4) }; })() : svc;
 
   // The same comparison This week makes, so Labor and This week never disagree on whether labor ran high.
@@ -605,16 +621,16 @@ function CvLabour() {
   /* ---- blocks, ordered by view below */
   const stripBlock = (
     <section key="strip" className={s.week} aria-label="This week, day by day">
-      <div className={s.weekHead}><h2 className={s.sectionTitle}>This week</h2><span className={s.sectionSub}>Servers on the schedule against what guests needed · Tap a day</span></div>
+      <div className={s.weekHead}><h2 className={s.sectionTitle}>Servers, day by day</h2><span className={s.sectionSub}>Tap a day</span></div>
       <div className={s.strip} role="tablist" aria-label="Day">
         {week.map((x) => { const st = STATUS[x.status];
           // Red only for the worst day: when every short day is red, red stops meaning anything.
           const tone = x.status === 'short' && summary.shortage && summary.shortage.day !== x.day ? 'mute' : st.tone;
           return (
-          <button key={x.day} type="button" role="tab" aria-selected={x.day === sel.day} className={`${s.dayCard} ${x.day === sel.day ? s.dayOn : ''}`} onClick={() => pickDay(x.day)}>
+          <button key={x.day} type="button" role="tab" aria-selected={x.day === sel.day} aria-label={`${dayName(x.day)}: ${st.label}`} className={`${s.dayCard} ${x.day === sel.day ? s.dayOn : ''}`} onClick={() => pickDay(x.day)}>
             <span className={s.dayName}>{x.day}</span>
-            <span className={`${s.dayStatus} ${s[`st_${tone}`]}`}><Icon name={st.icon} size={15} />{st.label}</span>
-            <span className={s.dayNote}>{x.status === 'missing' ? 'No hourly data' : x.cov.short ? `${x.cov.short} h short` : x.cov.spare ? `${x.cov.spare} h spare` : 'Matches demand'}</span>
+            {/* One number per day; the colour and its icon carry the status, which is said in full to a screen reader. */}
+            <span className={`${s.dayStatus} ${s[`st_${tone}`]}`}><Icon name={st.icon} size={15} />{x.status === 'missing' ? 'No data' : x.cov.short ? `${x.cov.short} h short` : x.cov.spare ? `${x.cov.spare} h spare` : 'On track'}</span>
           </button>
         ); })}
       </div>
@@ -624,9 +640,9 @@ function CvLabour() {
   const heroBlock = (
     <section key="hero" className={`${s.hero} ${s[`hero_${hero.tone}`]}`} aria-label={`${dayName(sel.day)}: what matters most`}>
       <div className={s.heroMain}>
-        <div className={s.heroTop}><Chip tone={hero.tone} icon={hero.icon}>{hero.state}</Chip><span className={s.heroDay}>{dayName(sel.day)}{worst?.day === sel.day ? ' · Needs the most attention this week' : ''}</span></div>
+        <div className={s.heroTop}><Chip tone={hero.tone} icon={hero.icon}>{hero.state}</Chip><span className={s.heroDay}>{dayName(sel.day)}</span></div>
         <h2 className={s.heroTitle}>{hero.title}</h2>
-        <p className={s.heroText}>{hero.text}</p>
+        {hero.text && <p className={s.heroText}>{hero.text}</p>}
         {hero.change && <p className={s.heroChange}><Icon name="ArrowRight" size={17} /><span><b>{hero.change}</b>{hero.impact ? ` · ${hero.impact}` : ''}</span></p>}
         {(hero.cta || hero.alt) && (
           <div className={s.heroActs}>
@@ -634,11 +650,10 @@ function CvLabour() {
             {hero.alt && <button type="button" className={s.seeWhy} onClick={hero.onAlt}>{hero.alt}<Icon name="ChevronRight" size={16} /></button>}
           </div>
         )}
-        {heroTrust && <span className={s.heroProof}><b>{heroTrust.confidence} confidence</b> · Based on {heroTrust.basis} · Data: {heroTrust.quality.toLowerCase()}</span>}
       </div>
       {peak && (
         <div className={s.signal} aria-label={`${svc.label} staffing`}>
-          <div className={s.signalHead}><span className={s.signalTitle}>{svc.label} · Servers</span><span className={s.signalSub}>Scheduled against needed</span></div>
+          <div className={s.signalHead}><span className={s.signalTitle}>{svc.label} · Servers</span></div>
           <CoverageChart svc={peak} compact />
           <ChartKey />
         </div>
@@ -682,7 +697,7 @@ function CvLabour() {
           <div><h2 className={s.cardTitle}>{svc ? svc.label : dayName(sel.day)}: where staffing missed demand</h2><p className={s.cardSub}>Servers scheduled against what the covers needed. Pick an hour.</p></div>
           <Chip tone="mute" icon="Users">Servers</Chip>
         </div>
-        {!svc ? <Empty title={`No hour-by-hour staffing for ${dayName(sel.day)}`} text="Daily totals can’t show how many servers each hour needs. Add servers on the floor and covers by the hour." cta="Add labor data" on={() => setOpen({ kind: 'data' })} /> : (
+        {!svc ? <Empty title={`No hour-by-hour staffing for ${dayName(sel.day)}`} text="Daily totals can’t show how many servers each hour needs. Add servers on the floor and covers by the hour." cta={write ? 'Add labor data' : null} on={() => setOpen({ kind: 'data' })} /> : (
           <>
             <ScheduleGrade day={{ sched: svc.hours.map((h) => h.sched), need: svc.hours.map((h) => h.need) }} />
             <CoverageChart svc={svc} sel={hourSel} onSel={setHourSel} />
@@ -703,7 +718,7 @@ function CvLabour() {
           <Chip tone="mute">{split.open.length} open</Chip>
         </div>
         {held && <p className={s.caution}><Icon name="TriangleAlert" size={16} /><span>On hold until the schedule feed is current. You can still read each one.</span></p>}
-        {all.length === 0 ? <Empty title="No recommendation right now" text={services.length ? 'Staffing matched demand this week. New suggestions appear here when an hour runs short or spare.' : 'Suggestions need servers and covers by the hour.'} cta={services.length ? null : 'Add labor data'} on={() => setOpen({ kind: 'data' })} /> : (
+        {all.length === 0 ? <Empty title="No recommendation right now" text={services.length ? 'Staffing matched demand this week. New suggestions appear here when an hour runs short or spare.' : 'Suggestions need servers and covers by the hour.'} cta={services.length || !write ? null : 'Add labor data'} on={() => setOpen({ kind: 'data' })} /> : (
           <>
             <h3 className={s.listHead}>{dayName(sel.day)}</h3>
             {forDay.length ? <ul className={s.moves}>{forDay.map(moveRow)}</ul> : <p className={s.none}>{sel.status === 'missing' ? 'No hourly data for this day yet.' : 'Nothing to change on this day.'}</p>}
@@ -754,7 +769,7 @@ function CvLabour() {
   );
 
   const aheadBlock = ahead && ahead.days.some((x) => x.hours.length) ? (
-    <section key="ahead" className={s.card} aria-label="Next week, forecast">
+    <section key="ahead" className={s.card} id="labor-ahead" aria-label="Next week, forecast">
       <div className={s.cardHead}>
         <div><h2 className={s.cardTitle}>Next week: will this schedule hold?</h2><p className={s.cardSub}>{fmtDay(ahead.days[0].iso)} to {fmtDay(ahead.days.at(-1).iso)} · Forecast guests against the schedule you run now · Servers</p></div>
         <Claim k="mod" />
@@ -800,17 +815,17 @@ function CvLabour() {
             <span className={s.deptLine}>{dp.ofSales != null ? `${pct1(dp.ofSales)} of sales · ` : ''}{Math.round(dp.share * 100)}% of hourly labor</span>
             <dl className={s.deptStats}>
               <div><dt>Hours</dt><dd>{Math.round(dp.hours)} h<small>{dp.people} people</small></dd></div>
-              <div><dt>Average wage</dt><dd>${dp.wage.toFixed(2)}<small>an hour</small></dd></div>
+              {(names || dp.people > 1) && <div><dt>Average wage</dt><dd>${dp.wage.toFixed(2)}<small>an hour</small></dd></div>}
               {dp.perGuest != null && <div><dt>Cost per guest</dt><dd>${dp.perGuest.toFixed(2)}</dd></div>}
               {dp.guestsPerHour != null && <div><dt>Guests per labor hour</dt><dd>{dp.guestsPerHour.toFixed(1)}</dd></div>}
               {dp.otHours != null && <div><dt>Overtime</dt><dd className={dp.otHours >= 4 ? s.tSpare : undefined}>{dp.otHours} h<small>latest week</small></dd></div>}
             </dl>
-            <ul className={s.roles}>
+            {names && <ul className={s.roles}>
               {dp.roles.map((r) => (
                 <li key={r.role}><span className={s.roleName}>{r.role}<small>{Math.round(r.hours)} h · ${r.wage.toFixed(2)}/h · {r.people} {r.people === 1 ? 'person' : 'people'}</small></span>
                   <span className={s.roleTrack}><i style={{ width: `${(r.cost / top) * 100}%` }} /></span><b>{cvMoney(Math.round(r.cost))}</b></li>
               ))}
-            </ul>
+            </ul>}
           </div>
         ); })}
       </div>
@@ -824,7 +839,7 @@ function CvLabour() {
         <div><h2 className={s.cardTitle}>Kitchen: is the line keeping up?</h2><p className={s.cardSub}>{dayName(sel.day)} · Average ticket time by hour{kit ? `, last ${HOURLY_WEEKS} weeks · Target ${kit.target} min` : ''}</p></div>
         <Chip tone="mute" icon="ChefHat">Kitchen</Chip>
       </div>
-      {!kit || !kitDay ? <Empty title="No kitchen ticket times yet" text="This needs tickets and ticket times by the hour from your kitchen display. Once they arrive, slow hours show here." cta="Add labor data" on={() => setOpen({ kind: 'data' })} /> : (
+      {!kit || !kitDay ? <Empty title="No kitchen ticket times yet" text="This needs tickets and ticket times by the hour from your kitchen display. Once they arrive, slow hours show here." /> : (
         <>
           <div className={s.kitGrid}>
             <KitchenChart cells={kitDay.cells} target={kit.target} />
@@ -846,7 +861,7 @@ function CvLabour() {
                 : `${dayName(sel.day)}: no slow hours with cooks entered.`)
                 : 'Add the cooks on the line by hour to see whether a slow hour is a people problem or a station problem.'}</span>
             </div>
-            <button type="button" className={s.outBtn} onClick={() => setOpen({ kind: 'kitchen' })}><Icon name={dayCrew ? 'ChevronRight' : 'Plus'} size={15} />{dayCrew ? 'Hour by hour' : 'Add cooks by hour'}</button>
+            <button type="button" className={s.outBtn} onClick={() => setOpen({ kind: 'kitchen' })}><Icon name={dayCrew || !write ? 'ChevronRight' : 'Plus'} size={15} />{dayCrew || !write ? 'Hour by hour' : 'Add cooks by hour'}</button>
           </div>
         </>
       )}
@@ -861,7 +876,7 @@ function CvLabour() {
           <span className={s.cardSub}>{weak.length ? `${listOf(weak.map((x) => x.svc.label))} ${weak.length === 1 ? 'is' : 'are'} where staffing most often falls short.` : services.length ? 'No window is short this week.' : 'Needs servers and covers by the hour.'}</span></span>
         <span className={s.foldEnd}>{patterns ? 'Hide' : 'Show the grid'}<Icon name={patterns ? 'ChevronUp' : 'ChevronDown'} size={16} /></span>
       </button>
-      {patterns && (!grid ? <Empty title="No hourly pattern yet" text="Add covers and servers by the hour for this location." cta="Add labor data" on={() => setOpen({ kind: 'data' })} /> : (
+      {patterns && (!grid ? <Empty title="No hourly pattern yet" text="Add covers and servers by the hour for this location." cta={write ? 'Add labor data' : null} on={() => setOpen({ kind: 'data' })} /> : (
         <>
           <div className={s.seg} role="radiogroup" aria-label="What the grid shows">
             {modes.map((k) => <button key={k} type="button" role="radio" aria-checked={k === gmode} className={s.segBtn} onClick={() => { setMode(k); setCell(null); }}>{MODES[k]}</button>)}
@@ -884,29 +899,35 @@ function CvLabour() {
   const order = { gm: [workBlock, aheadBlock, kitchenBlock, tilesBlock, deptBlock, resultsBlock], owner: [tilesBlock, deptBlock, resultsBlock, workBlock, aheadBlock, kitchenBlock], ops: [tilesBlock, deptBlock, workBlock, aheadBlock, kitchenBlock, resultsBlock] }[view] || [];
   const handDays = entryTotals(entries, weekFrom, weekTo).days;
   const shortDays = week.filter((x) => x.status === 'short').length;
-  const answer = !services.length ? 'Add staff hours to see where staffing missed demand.'
-    : summary.shortage ? `${shortDays} of ${week.length} days are short on servers. ${summary.shortage.svc.label} is the worst.`
-    : summary.excess ? `No day is short on servers. ${summary.excess.svc.label} has hours to spare.`
-    : 'Every day has the servers it needs.';
+  const answer = !services.length ? 'Labor can’t check your staffing yet.'
+    : summary.shortage ? `${shortDays} of ${week.length} days ${shortDays === 1 ? 'was' : 'were'} short on servers. ${summary.shortage.svc.label} was the worst.`
+    : summary.excess ? `No day was short on servers. ${summary.excess.svc.label} had hours to spare.`
+    : 'Every day had the servers it needed.';
 
   return (
     <div className={`cv-page ${s.page}`}>
       <header className={s.head}>
         <div className={s.headText}>
           <h2 className={s.headline}>{answer}</h2>
-          <span className={s.context}>{CV_ROOM.name} · {period}</span>
+          <span className={s.context}>{CV_ROOM.name}{hasWeek ? ` · ${period}` : ''}</span>
         </div>
-        <div className={s.headEnd}>
+        {write && <div className={s.headEnd}>
           <button type="button" className={s.outBtn} onClick={() => setOpen({ kind: 'data' })}><Icon name="Plus" size={16} />Update data</button>
-        </div>
+        </div>}
       </header>
 
-      {stripBlock}
+      {tonight && (
+        <button type="button" className={s.tonight} onClick={toAhead}>
+          <span><b>{tonight.iso === CV_NOW.iso ? 'Tonight' : `${dayName(tonight.day)}, ${fmtDay(tonight.iso)}`}</b> on your usual {dayName(tonight.day)} schedule: <b className={tonight.short ? s.tShort : tonight.spare ? s.tSpare : undefined}>{tonight.short ? `${hrs(tonight.short)} short` : tonight.spare ? `${hrs(tonight.spare)} spare` : 'enough servers'}</b></span>
+          <Icon name="ChevronRight" size={16} />
+        </button>
+      )}
+      {!hero.nostrip && stripBlock}
       {heroBlock}
       <section className={`${lv.detail} ${s.detailFold}`} aria-label="The detail">
         <button type="button" className={lv.seeWhy} aria-expanded={detail} onClick={() => setDetail((o) => !o)}>
           <Icon name={detail ? 'ChevronUp' : 'ChevronDown'} size={18} />{detail ? 'Hide the detail' : 'See the detail'}
-          <span className={lv.small}>Costs, hour by hour, results, next week, the kitchen</span>
+          <span className={lv.small}>Costs, hours, next week, kitchen</span>
         </button>
       </section>
       {detail && order}
@@ -919,14 +940,14 @@ function CvLabour() {
         <button type="button" className={s.textLink} onClick={() => setOpen({ kind: 'data' })}>Where the numbers come from<Icon name="ChevronRight" size={15} /></button>
       </p>}
 
-      {openMove && <MovePanel m={openMove} svc={moveSvc(openMove)} trust={trust(openMove)} state={saved?.[openMove.id]?.s} own={own && !byHand} plan={plans?.[openMove.svc]} task={cutTask(openMove).task} cv={cv}
+      {openMove && <MovePanel m={openMove} svc={moveSvc(openMove)} trust={trust(openMove)} state={saved?.[openMove.id]?.s} own={own && !byHand} plan={plans?.[openMove.svc]} task={cutTask(openMove).task} cv={cv} write={write} approve={approve}
         onPlan={onPlan} onSkip={(m) => { mark(m, 'skipped'); setOpen(null); }} onUndo={(m) => mark(m, null)} onClose={() => setOpen(null)} />}
       {open?.kind === 'checks' && <ChecksPanel checks={checks} own={own} weeks={HOURLY_WEEKS} onClose={() => setOpen(null)} />}
-      {open?.kind === 'kitchen' && kitDay && <KitchenPanel key={sel.day} day={sel.day} cells={kitDay.cells} target={kit.target} crew={dayCrew} weeks={HOURLY_WEEKS} onClose={() => setOpen(null)}
+      {open?.kind === 'kitchen' && kitDay && <KitchenPanel key={sel.day} day={sel.day} cells={kitDay.cells} target={kit.target} crew={dayCrew} weeks={HOURLY_WEEKS} write={write} onClose={() => setOpen(null)}
         onSave={(c) => { setCrew((cur) => ({ ...(cur || {}), [sel.day]: c }), `Labor: entered the kitchen line for ${dayName(sel.day)}`); cv.toast(`Saved ${dayName(sel.day)}’s line.`); }}
         onClear={() => setCrew((cur) => { const n = { ...(cur || {}) }; delete n[sel.day]; return n; }, `Labor: cleared the kitchen line for ${dayName(sel.day)}`)} />}
-      {open?.kind === 'cost' && <CostPanel d={d} target={target} group={group} onClose={() => setOpen(null)} />}
-      {open?.kind === 'data' && <DataPanel feed={feed} own={own} byHand={byHand} entries={entries || []} today={CV_NOW.iso} weekFrom={weekFrom} weekTo={weekTo} cv={cv} onClose={() => setOpen(null)}
+      {open?.kind === 'cost' && <CostPanel d={d} target={target} group={group} names={names} onClose={() => setOpen(null)} />}
+      {open?.kind === 'data' && <DataPanel feed={feed} own={own} byHand={byHand} entries={entries || []} today={CV_NOW.iso} weekFrom={weekFrom} weekTo={weekTo} cv={cv} write={write} onClose={() => setOpen(null)}
         onSave={(e) => { setEntries((cur) => withEntry(cur, e), `Labor: entered ${e.date} by hand`); cv.toast(`Saved ${fmtDay(e.date)}, entered by hand.`); }}
         onRemove={(date) => setEntries((cur) => (cur || []).filter((x) => x.date !== date), `Labor: removed hand entry for ${date}`)} />}
     </div>

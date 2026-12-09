@@ -2522,7 +2522,20 @@
       "leverGate": false,
       "permissions": {
         "page": null,
-        "checks": []
+        "checks": [
+          {
+            "permission": "room.write",
+            "file": "components/screens/pages/labour.jsx"
+          },
+          {
+            "permission": "staff.names",
+            "file": "components/screens/pages/labour.jsx"
+          },
+          {
+            "permission": "staffing.approve",
+            "file": "components/screens/pages/labour.jsx"
+          }
+        ]
       },
       "reads": [
         {
@@ -2633,6 +2646,7 @@
       },
       "tests": [
         "tests/consistency.test.js",
+        "tests/labour-page.test.jsx",
         "tests/own-partial.test.js",
         "tests/own-readers.test.js",
         "tests/page-labour.test.ts",
@@ -2640,7 +2654,65 @@
         "tests/page-summary.test.js",
         "tests/page-week.test.js"
       ],
-      "acceptance": null
+      "acceptance": {
+        "by": "finish-labour",
+        "date": "2026-12-08",
+        "base": "PR 137 head 73f1643 (main 538d8a9 + finish-findings)",
+        "score": 93,
+        "before": 73,
+        "checks": {
+          "1-own-numbers": {
+            "points": 10,
+            "before": 8,
+            "evidence": "Before: a real group with no labor weeks was labelled with the sample's week dates, and typed guests by hour were described as clock-ins. After: no week named without labor weeks, no day strip with no hourly data, typed hours said as typed (trustOf byHand). Real group with nothing, days only, and typed dinners rendered in tests/labour-page.test.jsx and walked on local PostgreSQL 16."
+          },
+          "2-finds-what-to-fix": {
+            "points": 10,
+            "before": 10,
+            "evidence": "Short and spare hours come from the room's own typed or Toast hours (tonightPlan, the same plan Service reads); own-trim and own-ot-worked candidates come from lib/data/findings-own.js (PR 137)."
+          },
+          "3-saved-on-server": {
+            "points": 10,
+            "before": 10,
+            "evidence": "labour.moves, labour.entries, labour.crew, labour.view through useSaved with ACTION_KEYS entries; labour.moves held while the last refresh failed."
+          },
+          "4-acts-once": {
+            "points": 8,
+            "before": 8,
+            "evidence": "Approve for next <day> makes one cut:<day>:<hour> task through createTask (owner, admin, regional, GM only after this change). Record plan saves a mark, not a task: it never changes a schedule."
+          },
+          "5-right-people": {
+            "points": 10,
+            "before": 3,
+            "evidence": "Before: no can() anywhere on Labor; an accountant saw Update data, Record plan, the hand-entry form and the cooks form, and pay by role. After: room.write gates every control (accountant reads with nothing to press), staffing.approve gates the send-home approval, staff.names gates per-role pay rows (an average wage only shows for a department of two or more). Signed in it reads the viewer's own role, not the demo picker. tests/labour-page.test.jsx; walked as accountant and floor manager."
+          },
+          "6-every-state": {
+            "points": 9,
+            "before": 8,
+            "evidence": "Loading and failed with Try again for the forecast card, empty per card and for the page, held while 7shifts is stale. Empty page no longer shows seven 'Missing data' cards above a hero that repeats the headline. No page-level failed state of its own (the page reads the loaded room)."
+          },
+          "7-proof-honest": {
+            "points": 8,
+            "before": 8,
+            "evidence": "Results list shows only verified dollars as savings; everything else is Opportunity or In test with its icon. A test can't start from Labor (B3.2c, Not now) and the page says nothing counts until a test verifies it."
+          },
+          "8-tested": {
+            "points": 9,
+            "before": 6,
+            "evidence": "New tests/labour-page.test.jsx renders the page for the sample, a browser-only visitor, a real group (nothing, typed dinners, overstaffed) and as accountant, floor manager and GM. The matrix does not list it yet: scripts/page-matrix.mjs indexes .js/.ts tests only (PR 139 widens it)."
+          },
+          "9-walked-signed-in": {
+            "points": 9,
+            "before": 3,
+            "evidence": "next build + start on local PostgreSQL 16, OWN_DATA_GROUPS=1: owner on a real group with 3 weeks of days and 6 weeks of dinners typed (recorded a plan), accountant and floor manager, and an anonymous sample visitor, at 1440x900 and 390x844. No page errors, no sideways scroll. Screens in /mnt/project-files/finish-labour/. Not walked: a Toast room."
+          },
+          "10-same-number": {
+            "points": 10,
+            "before": 9,
+            "evidence": "The new tonight line reads the next-week card's own row, so the two can't disagree; tests/consistency.test.js passes."
+          }
+        }
+      }
     },
     {
       "id": "staff",

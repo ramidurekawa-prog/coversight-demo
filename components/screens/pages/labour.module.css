@@ -26,7 +26,7 @@
 .iconBtn:hover { background: var(--surface-sunken); color: var(--fg-1); }
 .outBtn { display: inline-flex; align-items: center; gap: 6px; flex: none; min-height: 36px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: var(--r-ctl); background: var(--surface); font: inherit; font-size: 15px; font-weight: 600; color: var(--fg-1); cursor: pointer; white-space: nowrap; }
 .outBtn:hover { background: var(--surface-sunken); }
-:is(.textLink, .textBtn, .iconBtn, .outBtn, .tile, .dayCard, .sumCell, .segBtn, .fold, .loc, .barCol, .cell, .move, .result, .seeWhy):focus-visible { outline: none; box-shadow: var(--ring); }
+:is(.textLink, .textBtn, .iconBtn, .outBtn, .tile, .dayCard, .tonight, .sumCell, .segBtn, .fold, .loc, .barCol, .cell, .move, .result, .seeWhy):focus-visible { outline: none; box-shadow: var(--ring); }
 .up { color: var(--success-600); }
 .down { color: var(--error-600); }
 .icWarn { color: var(--warning-600); }
@@ -55,7 +55,6 @@
 .cta:hover svg { transform: translateX(2px); }
 .seeWhy { display: inline-flex; align-items: center; gap: 2px; min-height: 40px; padding: 0 8px; border: none; background: none; border-radius: var(--r-ctl); font: inherit; font-size: 15px; font-weight: 600; color: var(--fg-1); cursor: pointer; }
 .seeWhy:hover { background: var(--surface-sunken); }
-.heroProof { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 2px; font-size: 15px; line-height: 1.4; color: var(--fg-2); }
 .signal { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 16px 18px; border-radius: var(--card-r); background: var(--background); }
 .signalHead { display: flex; flex-direction: column; gap: 1px; }
 .signalTitle { font-size: 17px; font-weight: 600; color: var(--fg-1); }
@@ -78,6 +77,10 @@
 
 .status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0; padding: 10px 16px; border-radius: var(--r-box); background: var(--surface-sunken); font-size: 15px; line-height: 1.45; color: var(--fg-2); }
 .status > span { flex: 1; min-width: 200px; }
+/* Tonight, answered on the page: one line that opens next week's card in place. */
+.tonight { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); width: 100%; min-height: 44px; padding: 10px 16px; border: none; border-radius: var(--r-box); background: var(--surface-sunken); font: inherit; font-size: 15px; line-height: 1.4; color: var(--fg-1); text-align: left; cursor: pointer; }
+.tonight:hover { background: var(--surface-hover, var(--surface-sunken)); }
+.tonight svg { flex: none; color: var(--fg-2); }
 
 /* ---------------------------------------------------------------- numbered cards */
 .gridMain { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--s4); align-items: start; }
@@ -292,14 +295,13 @@ button.barCol:hover { background: var(--surface-sunken); }
 .sectionTitle { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; color: var(--fg-1); }
 .sectionSub { font-size: 15px; color: var(--fg-2); }
 .strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--s2); }
-.dayCard { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; min-height: 96px; padding: 12px 12px 10px; border: none; border-radius: var(--card-r); background: var(--surface); box-shadow: var(--soft); text-align: left; font: inherit; color: inherit; cursor: pointer; transition: box-shadow 160ms; }
+.dayCard { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; min-height: 72px; padding: 12px 12px 10px; border: none; border-radius: var(--card-r); background: var(--surface); box-shadow: var(--soft); text-align: left; font: inherit; color: inherit; cursor: pointer; transition: box-shadow 160ms; }
 .dayCard:hover { box-shadow: var(--shadow-box); }
 .dayOn, .dayOn:hover { background: var(--accent-subtle); box-shadow: 0 0 0 2px var(--accent); }
 .dayName { display: flex; align-items: baseline; gap: 6px; font-size: 17px; font-weight: 700; color: var(--fg-1); }
 .dayName small { font-size: 13px; font-weight: 600; color: var(--fg-2); }
 .dayStatus { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 700; line-height: 1.2; }
 .dayStatus svg { flex: none; }
-.dayNote { font-size: 13px; color: var(--fg-2); }
 .st_bad { color: var(--error-600); }
 .st_warn { color: var(--warning-700); }
 .st_good { color: var(--success-600); }
@@ -319,7 +321,6 @@ button.sumCell:disabled { cursor: default; }
 .heroChange { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 10px 14px; border-radius: var(--r-box); background: var(--background); font-size: 17px; line-height: 1.45; color: var(--fg-2); }
 .heroChange svg { flex: none; margin-top: 3px; color: var(--fg-1); }
 .heroChange b { font-weight: 600; color: var(--fg-1); }
-.heroProof b { font-weight: 600; color: var(--fg-1); }
 .facts { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 8px var(--s3, 12px); margin: 0; font-size: 17px; line-height: 1.45; }
 .facts dt { padding-top: 1px; font-size: 15px; font-weight: 600; color: var(--fg-2); }
 .facts dd { margin: 0; color: var(--fg-1); }
