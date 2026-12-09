@@ -35,7 +35,7 @@ export const TASK_EVENTS = ['created', 'owner', 'due', 'status', 'steps', 'evide
 export type TaskEvent = (typeof TASK_EVENTS)[number];
 export type Change = { event: TaskEvent; from?: unknown; to?: unknown };
 /** Who made the change. `system`: nobody pressed anything (the nightly check, a hand-over, a meeting moving a task's owner). */
-export type Actor = { userId: string | null; system?: boolean; unversioned?: boolean };
+export type Actor = { userId: string | null; system?: boolean; unversioned?: boolean; /** The change came from the task itself (server/tasks.ts updateTask): its task is already moved. */ fromTask?: boolean };
 type Subject = { orgId: string; roomId: string } & ({ taskId: string } | { meetingActionId: string });
 
 /** The same words a stale saved decision is refused with (server/actions.ts STALE_SAYS; tests/task-history.test.ts holds them equal). */
@@ -107,9 +107,9 @@ const idsOfFinding = (findingId: string) => ['agent', 'lever', 'menu'].map((f) =
  * under `void-reason`, `delivery-markup` or `today:ot` has it too). A task with none stored (made before the column,
  * or by code from before it; nothing is backfilled) is read as it was before: by its id's family.
  */
-const findingOfTask = (t: { approvalId: string; findingId?: string | null }) => t.findingId ?? findingOfApproval(t.approvalId);
+export const findingOfTask = (t: { approvalId: string; findingId?: string | null }) => t.findingId ?? findingOfApproval(t.approvalId);
 /** The tasks of a finding, by the same rule as `findingOfTask`, for a query. */
-const tasksOfFinding = (findingId: string) => or(eq(tasks.findingId, findingId), and(isNull(tasks.findingId), inArray(tasks.approvalId, idsOfFinding(findingId))));
+export const tasksOfFinding = (findingId: string) => or(eq(tasks.findingId, findingId), and(isNull(tasks.findingId), inArray(tasks.approvalId, idsOfFinding(findingId))));
 
 type ActionOwner = { owner: string; ownerId: string | null; due: string; dueOn: string | null };
 /**
@@ -183,7 +183,7 @@ const findingOfSource = (sourceKey: string) => (sourceKey.startsWith('finding:')
  * with no version and no line. Only an action made for a finding has a task to find, and it finds them by the
  * finding stored on the task, under whatever id the task was filed (`tasksOfFinding`).
  */
-export async function tasksFollow(tx: Db, a: { orgId: string; roomId: string; sourceKey: string }, before: ActionOwner | null, actor: Actor) {
+export async function tasksFollow(tx: Db, a: { orgId: string; roomId: string; sourceKey: string }, before: ActionOwner | null, actor: Actor, closedAs: 'done' | 'cancelled' | null = null) {
   const findingId = findingOfSource(a.sourceKey);
   if (!findingId) return 0;
   const now = await actionForFinding(tx, a.orgId, a.roomId, findingId);
@@ -191,6 +191,19 @@ export async function tasksFollow(tx: Db, a: { orgId: string; roomId: string; so
   const rows = await tx.select({ id: tasks.id, ownerId: tasks.ownerId, dueOn: tasks.dueOn, version: tasks.version }).from(tasks)
     .where(and(eq(tasks.orgId, a.orgId), eq(tasks.roomId, a.roomId), tasksOfFinding(findingId), inArray(tasks.status, ['open', 'done', 'mismatch']))).orderBy(asc(tasks.id)).for('update');
   let moved = 0;
+  // One state for the work (loop audit, stage 4): the action closed as done or cancelled moves its open task the same way.
+  if (closedAs) {
+    for (const t of rows) {
+      const full = (await tx.select().from(tasks).where(eq(tasks.id, t.id)))[0]!;
+      const to = closedAs === 'done' ? (full.status === 'open' ? 'done' : null) : 'cancelled';
+      if (!to || to === full.status) continue;
+      const outcome = { ...((full.outcome && typeof full.outcome === 'object' ? full.outcome : {}) as Record<string, unknown>), reported: { how: closedAs === 'done' ? 'done' : 'decline', by: actor.userId, at: new Date().toISOString(), from: 'meeting' } };
+      const [v] = await tx.update(tasks).set({ status: to, outcome, version: bump(tasks.version), ...(to === 'done' ? { doneAt: new Date(), doneBy: actor.userId } : {}) }).where(eq(tasks.id, t.id)).returning({ version: tasks.version });
+      await recordEvents(tx, { orgId: a.orgId, roomId: a.roomId, taskId: t.id }, v!.version, [{ event: 'status', from: full.status, to }], { ...actor, unversioned: false });
+      moved++;
+    }
+    return moved;
+  }
   for (const t of rows) {
     // What the task was read with: its own column, else the action the finding read from before this write.
     const was = { ownerId: t.ownerId ?? before?.ownerId ?? null, dueOn: t.dueOn ?? before?.dueOn ?? null };
@@ -251,6 +264,9 @@ export async function moveAction(tx: Db, stored: ActionRow, set: ActionSet, acto
   await recordEvents(tx, { orgId: cur.orgId, roomId: cur.roomId, meetingActionId: cur.id }, now.version, changes, actor);
   // The status too: closing or reopening an action can change which one the finding reads from.
   if (changes.some((c) => c.event === 'owner' || c.event === 'due' || c.event === 'status')) await tasksFollow(tx, cur, before, actor);
+  // Closed as done or cancelled by a person: the finding's open task takes the same step (never by the system's own hand-over).
+  const closed = cur.status === 'open' && (next.status === 'done' || next.status === 'cancelled') ? next.status : null;
+  if (closed && !actor.system && !actor.fromTask) await tasksFollow(tx, cur, before, actor, closed);
   return now.version;
 }
 

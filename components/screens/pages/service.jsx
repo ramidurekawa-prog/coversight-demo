@@ -455,7 +455,7 @@ function CvService() {
     setBusy(true);
     try {
       let a;
-      if (server) a = (await call('/api/page/service/cut', { method: 'POST', body: JSON.stringify({ roomId: CV_D.id, date: clock.date, at: hhmm(cut.at) }) })).approval;
+      if (server) a = (await call('/api/page/service/cut', { method: 'POST', body: JSON.stringify({ roomId: CV_D.id, date: clock.date, at: hhmm(cut.at), kind: cut.source === 'live' ? 'live' : 'plan' }) })).approval;
       else a = { approvalId: cutApprovalId(clock.date, cut.at), title: `${day} ${clock.date}: one fewer server from ${clockLabel(cut.at)} to close`, system: '7shifts', diff: [[`${day} ${clockLabel(cut.at)} to close`, `${cut.servers} servers`, `${cut.servers - 1} servers`]] };
       await engine.createTask(a.approvalId, a);
       record({ answer: 'yes', at: hhmm(cut.at), approvalId: a.approvalId }, `${M.label}: send 1 server home at ${clockLabel(cut.at)} approved`);

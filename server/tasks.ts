@@ -18,14 +18,14 @@ import { lockMeetingActions } from './action-lock';
 import { DEFAULT_TZ, localDay, todayCards } from '../lib/data/page/today.js';
 import { shiftCheck, staffingOutcome } from '../lib/data/page/staffing.js';
 import type { Db } from './db/client';
-import { actions, auditLog, rooms, tasks } from './db/schema';
+import { actions, auditLog, meetingActions, rooms, tasks } from './db/schema';
 import { loadDataset } from './dataset';
 import { TASK_ACTIONS, taskMove } from '../lib/data/task-state.js';
 import { ConflictError, InputError } from './org';
 import { startWindow } from './proof';
 import { notify } from './notify';
 import { AuthError, can, ROOM_WRITE_REFUSAL, type Viewer } from './session';
-import { bump, historyOf, ownerDue, ownerDueAtStart, ownersDue, recordEvents, refuseStaleVersion, sameValue, sentVersion, TEAM_MEMBER_SAYS, type Change } from './task-events';
+import { bump, findingOfTask, historyOf, moveAction, ownerDue, ownerDueAtStart, ownersDue, recordEvents, refuseStaleVersion, sameValue, sentVersion, TEAM_MEMBER_SAYS, type Change } from './task-events';
 
 type V = Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>;
 
@@ -345,7 +345,7 @@ function priceText(p: { name: string; from: number; to: number }, diff: [string,
   return { title: `Change the ${p.name.toLowerCase()} from ${usd(p.from)} to ${usd(p.to)}`, system: 'Toast menu', diff: [[p.name, usd(p.from), usd(p.to)] as [string, string, string], ...notes] };
 }
 
-type CreateOpts = { now?: Date; fetchImpl?: typeof fetch; checked?: boolean; /** Where the approval came from when it was not a screen's own button (server/outcome-task.ts): kept on the log line. */ from?: 'meeting' | 'week' };
+type CreateOpts = { now?: Date; fetchImpl?: typeof fetch; checked?: boolean; /** What a caller that ran the check itself kept (approveCut: which kind of call was approved, live or plan). */ evidence?: unknown; /** Where the approval came from when it was not a screen's own button (server/outcome-task.ts): kept on the log line. */ from?: 'meeting' | 'week' };
 
 /**
  * One approval becomes one task. Every path that creates one comes here, so
@@ -417,7 +417,7 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
     if (!mine) throw gone();
     return mine;
   }
-  let evidence: unknown = null;
+  let evidence: unknown = opts.checked ? opts.evidence ?? null : null;
   if (/^shift:/.test(approvalId)) {
     const { refuseShift } = await import('./page/staffing');
     const ok = await refuseShift(db, v, { roomId, approvalId }, opts);
@@ -427,7 +427,8 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
     const m = /^cut:(\d{4}-\d{2}-\d{2}):(\d{2}:\d{2})$/.exec(approvalId);
     if (!m) throw new InputError('That isn’t a send-home approval.');
     const { refuseCut } = await import('./page/service');
-    await refuseCut(db, v, { roomId, date: m[1]!, at: m[2]! }, opts);
+    const ok = await refuseCut(db, v, { roomId, date: m[1]!, at: m[2]! }, opts);
+    evidence = ok.evidence;
   }
   // One open task per approval per room: approving twice, or from two screens at once
   // (the approval sheet and Today both ask), doesn't duplicate the work.
@@ -541,6 +542,8 @@ export async function updateTask(db: Db, v: V, id: string, action: unknown, { wa
     await recordEvents(tx as unknown as Db, { orgId: v.orgId, roomId: t.roomId, taskId: id }, now!.version, [{ event: 'status', from: t.status, to: move.to }], { userId: v.userId, unversioned });
     await tx.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: `task.${action}`, detail: { id, roomId: t.roomId, from: t.status, to: move.to, version: now!.version, ...(unversioned ? { unversioned: true } : {}) } });
   });
+  // One state for the work (loop audit, stage 4): the meeting action for the same finding takes the same step.
+  await actionFollowsTask(db, v, id, action);
   // A price confirmed by the data already, the moment it's ticked off.
   if (action === 'done' || action === 'partly') await verifyTasks(db, v.orgId);
   const [row] = await db.select().from(tasks).where(eq(tasks.id, id));
@@ -587,6 +590,28 @@ export async function taskNotesFor(db: Db, orgId: string, role: string | null | 
 }
 
 const GRACE_DAYS = 7;
+
+/**
+ * A task ticked off, declined or replaced closes the open meeting action for the same finding, under the room's
+ * meeting-actions lock and after the task's own write (the lock order createTask keeps). Reopening the task leaves
+ * the action as it is: a meeting action is reopened on its own list. Its history says it came from the task.
+ */
+async function actionFollowsTask(db: Db, v: V, taskId: string, action: string) {
+  const status = action === 'done' || action === 'partly' ? 'done' : action === 'reopen' ? null : 'cancelled';
+  if (!status) return;
+  const [t] = await db.select().from(tasks).where(and(eq(tasks.orgId, v.orgId), eq(tasks.id, taskId)));
+  const findingId = t ? findingOfTask(t) : null;
+  if (!t || !findingId) return;
+  await db.transaction(async (tx) => {
+    const x = tx as unknown as Db;
+    await lockMeetingActions(x, v.orgId, t.roomId);
+    const [a] = await x.select().from(meetingActions).where(and(eq(meetingActions.orgId, v.orgId), eq(meetingActions.roomId, t.roomId), eq(meetingActions.sourceKey, `finding:${findingId}`), eq(meetingActions.status, 'open')));
+    if (!a) return;
+    const at = new Date();
+    const history = [...((a.history as unknown[]) ?? []), { at: at.toISOString(), by: 'Coversight', event: status === 'done' ? 'done (ticked off on Today)' : 'cancelled (on Today)', detail: action === 'partly' ? 'partly made' : action === 'decline' ? 'declined' : action === 'supersede' ? 'replaced by another change' : undefined }];
+    await moveAction(x, a, { status, closedAt: at, updatedAt: at, history }, { userId: v.userId, fromTask: true });
+  });
+}
 
 const outcomeOf = (t: { outcome?: unknown }) => (t.outcome && typeof t.outcome === 'object' ? (t.outcome as Record<string, unknown>) : {});
 /** Whose move it is when a test could not start: the system's (it tries again) or a person's (data to add, a test to stop). */

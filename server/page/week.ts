@@ -11,7 +11,7 @@ import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import { deriveRoom } from '../../lib/data/model.js';
 import { awaitingData, buildCommit, DEFAULT_PRICE_FENCE, PLAN_KEY, PLAN_MAX, planState, REVIEW_KEY, setItemStatus, weekDigest, weekView } from '../../lib/data/page/week.js';
 import type { Db } from '../db/client';
-import { actions, auditLog, orgs, users } from '../db/schema';
+import { actions, auditLog, orgs, tasks as tasksTable, users } from '../db/schema';
 import { changeAction, writeAction } from '../action-lock';
 import { loadActions, seenSaved } from '../actions';
 import { loadDataset } from '../dataset';
@@ -19,7 +19,8 @@ import { notify } from '../notify';
 import { ConflictError, InputError } from '../org';
 import { tasksForOutcomes } from '../outcome-task';
 import { listWindows } from '../proof';
-import { listTasks } from '../tasks';
+import { listTasks, updateTask } from '../tasks';
+import { tasksOfFinding } from '../task-events';
 import { meetingReader, OWNER_SAYS, type MeetingReader } from './meeting';
 import { AuthError, type Viewer } from '../session';
 
@@ -175,7 +176,9 @@ export async function commitWeekPlan(outer: Db, v: V & { userId: string }, body:
 
 /** Move one committed action along: planned, doing, done, dropped. One step under the key's lock, as a commit is. */
 export async function updateWeekPlanItem(outer: Db, v: V & { userId: string }, body: { roomId?: unknown; week?: unknown; id?: unknown; status?: unknown }, now = new Date()) {
-  const { view, tasks, d } = await roomContext(outer, v, body.roomId, now);
+  const ctx = await roomContext(outer, v, body.roomId, now);
+  const { view, d } = ctx;
+  let tasks: unknown[] = ctx.tasks;
   await changeAction(outer, v.orgId, body.roomId as string, PLAN_KEY, async (db) => {
     const prev = (await loadWeekPlan(db, v.orgId, body.roomId as string)).plan;
     if (!prev || prev.week !== body.week) throw new InputError('There is no committed plan for that week.');
@@ -187,6 +190,13 @@ export async function updateWeekPlanItem(outer: Db, v: V & { userId: string }, b
     const item = next.items.find((i: { id: string; title: string; status: string }) => i.id === body.id)!;
     await save(db, v, body.roomId as string, next, `status: ${item.title} → ${item.status}`);
   });
+  // One state for the work (loop audit, stage 4): an item dropped from the plan ends its task on Today, as declined,
+  // and the task's own step closes the meeting action for the finding (server/tasks.ts updateTask).
+  if (body.status === 'dropped') {
+    const live = await outer.select({ id: tasksTable.id }).from(tasksTable).where(and(eq(tasksTable.orgId, v.orgId), eq(tasksTable.roomId, body.roomId as string), tasksOfFinding(String(body.id)), inArray(tasksTable.status, ['open', 'done', 'mismatch'])));
+    for (const t of live) await updateTask(outer, v as Parameters<typeof updateTask>[1], t.id, 'decline').catch(() => null);
+    if (live.length) tasks = (await listTasks(outer, v.orgId, [body.roomId as string], v.role ?? null)).map((t) => ({ ...t, createdAt: t.createdAt.toISOString() }));
+  }
   return weekSummaryFrom(outer, v, body.roomId as string, view, tasks, d);
 }
 

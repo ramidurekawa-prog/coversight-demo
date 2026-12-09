@@ -371,7 +371,16 @@ const cutBody = z.object({
   roomId: z.string().min(1).max(60),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   at: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+  /** Which call the manager was shown: tonight's live read, or the plan from recent weeks. A screen from before this sends none. */
+  kind: z.enum(['live', 'plan']).optional(),
 });
+
+/**
+ * A live call is approved only on a fresh read (loop audit, stage 3). When the re-check cannot reach Toast, the
+ * approval is held with the reason, never quietly checked against the plan instead; the plan is its own decision.
+ */
+export const HELD_LIVE = 'Held: Toast could not be reached to re-check tonight’s numbers, so this live call can’t be approved right now. Try again in a minute, or approve the plan from your recent weeks instead.';
+export const LIVE_NOW = 'Tonight’s live numbers are in now, so the plan from recent weeks is no longer the call. Look at the live call before approving.';
 
 /**
  * Throws unless a cut task for this approval id is one the rules allow tonight:
@@ -379,7 +388,7 @@ const cutBody = z.object({
  * page shows (live call, or the plan when Toast isn't live), inside the fences.
  * Exported so any other path that creates a `cut:<date>:` task can call it.
  */
-export async function refuseCut(db: Db, v: V, input: { roomId: string; date: string; at: string }, opts: { now?: Date; fetchImpl?: Fetch } = {}) {
+export async function refuseCut(db: Db, v: V, input: { roomId: string; date: string; at: string; kind?: 'live' | 'plan' }, opts: { now?: Date; fetchImpl?: Fetch } = {}) {
   // Revalidate on fresh data: the page may be up to two minutes old. The time says which service.
   const [hh, mi] = input.at.split(':').map(Number) as [number, number];
   const meal = mealOf(hh) as Meal;
@@ -389,13 +398,16 @@ export async function refuseCut(db: Db, v: V, input: { roomId: string; date: str
     .where(and(eq(tasks.orgId, v.orgId), eq(tasks.roomId, input.roomId), inArray(tasks.status, ['open', 'done', 'verified', 'mismatch'])));
   const tonight = done.find((t) => isCutFor(t.approvalId, live.date));
   if (tonight && tonight.approvalId !== `cut:${input.date}:${input.at}`) throw new InputError('Today already has an approved send-home. One change a day.');
+  if (input.kind === 'live' && !live.live) throw new InputError(HELD_LIVE);
+  if (input.kind === 'plan' && live.live) throw new InputError(LIVE_NOW);
+  const evidence = (kind: 'live' | 'plan', servers: number, extra: Record<string, unknown> = {}) => ({ version: 'cut-1', kind, at: (opts.now ?? new Date()).toISOString(), by: v.userId, date: input.date, cutAt: input.at, servers, ...extra });
 
   if (live.live) {
     const call = live.night.call;
     const want = hh * 60 + mi;
     // A later release than the call's is at least as safe (fewer hours short); an earlier one isn't checked.
     if (call.mode !== 'cut' || want < call.at! || want % SLOT_MIN !== 0 || want > call.fences.cutBy) throw new InputError('Tonight’s numbers moved since this was shown. Look again before approving.');
-    return { live, title: `${live.day} ${live.date}: release one server from ${clockLabel(want)} to close`, servers: call.serversNow! };
+    return { live, kind: 'live' as const, title: `${live.day} ${live.date}: release one server from ${clockLabel(want)} to close`, servers: call.serversNow!, evidence: evidence('live', call.serversNow!, { pace: call.pace, range: call.range, so: call.so, floor: input.at >= '15:00' ? call.fences?.minDinner ?? null : call.fences?.minAny ?? null, fetchedAt: live.fetchedAt }) };
   }
   const { fences } = await callInputs(db, v.orgId, input.roomId, live.date);
   const cc = await covercastFor(db, v, input.roomId, live.date, opts.now ?? new Date(), opts.fetchImpl ?? (fetch as Fetch));
@@ -404,7 +416,7 @@ export async function refuseCut(db: Db, v: V, input: { roomId: string; date: str
   if (plan.cutFrom == null) throw new InputError(plan.blocked?.text ?? `Every hour to close has used its servers on recent ${live.day}s.`);
   if (hhmm(plan.cutFrom * 60) !== input.at) throw new InputError('Tonight’s plan moved since this was shown. Look again before approving.');
   const top = Math.round(plan.hours.find((h) => h.hour === plan.cutFrom)!.servers);
-  return { live, title: `${live.day} ${live.date}: one fewer server from ${clockLabel(plan.cutFrom * 60)} to close`, servers: top };
+  return { live, kind: 'plan' as const, title: `${live.day} ${live.date}: one fewer server from ${clockLabel(plan.cutFrom * 60)} to close`, servers: top, evidence: evidence('plan', top, { weeks: plan.weeks ?? null, liveWhy: live.why ?? null }) };
 }
 
 /** Both services today for one room: lunch and dinner from one Toast pull. */
@@ -418,15 +430,15 @@ export async function liveDay(db: Db, v: V, roomId: unknown, opts: { now?: Date;
 export async function approveCut(db: Db, v: V, raw: unknown, opts: { now?: Date; fetchImpl?: Fetch } = {}) {
   const p = cutBody.safeParse(raw);
   if (!p.success) throw new InputError(`invalid cut: ${p.error.issues[0]?.path.join('.')} ${p.error.issues[0]?.message}`);
-  const { roomId, date, at } = p.data;
+  const { roomId, date, at, kind } = p.data;
   // A send-home changes who works tonight: a GM or above approves it (createTask asks again), before Toast is asked anything.
   if (!can(v.role, 'staffing.approve')) throw new AuthError(403, STAFFING_APPROVAL_REFUSAL);
-  const ok = await refuseCut(db, v, { roomId, date, at }, opts);
+  const ok = await refuseCut(db, v, { roomId, date, at, kind }, opts);
   const [h, m] = at.split(':').map(Number) as [number, number];
   const approvalId = cutApprovalId(date, h * 60 + m);
   const label = `${ok.live.day} ${clockLabel(h * 60 + m)} to close`;
   const a = { roomId, approvalId, title: ok.title, system: '7shifts', diff: [[label, `${ok.servers} servers`, `${ok.servers - 1} servers`]] as [string, string, string][] };
-  const task = await createTask(db, v, a, { ...opts, checked: true });
+  const task = await createTask(db, v, a, { ...opts, checked: true, evidence: ok.evidence });
   await dropCalls(db, v.orgId, roomId);
   pulls.delete(`${v.orgId}:${roomId}`);
   return { task, approval: a };

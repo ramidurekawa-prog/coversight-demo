@@ -180,8 +180,15 @@ describe('Service: approving tonight’s cut', () => {
     // Earlier than the call, or off the quarter hour, is refused; the call's own time goes through.
     await expect(approveCut(db, owner(), { roomId: 'oakland', date: '2026-10-29', at: '19:00' }, { now: NOW, fetchImpl: f })).rejects.toThrow(/moved since/);
     await expect(approveCut(db, owner(), { roomId: 'oakland', date: '2026-10-29', at: '19:20' }, { now: NOW, fetchImpl: f })).rejects.toThrow(/moved since/);
-    const { task, approval } = await approveCut(db, owner(), { roomId: 'oakland', date: '2026-10-29', at: '19:15' }, { now: NOW, fetchImpl: f });
+    // Loop audit, stage 3: a live call is approved only on a fresh read. Toast down at the re-check: held, never checked against the plan instead.
+    await expect(approveCut(db, owner(), { roomId: 'oakland', date: '2026-10-29', at: '19:15', kind: 'live' }, { now: NOW, fetchImpl: fakeToastApi({ auth: 401 }).f })).rejects.toThrow(/^Held: Toast could not be reached/);
+    expect(await db.select().from(tasks).where(eq(tasks.orgId, orgId))).toHaveLength(0);
+    // And the plan's call is not the one to approve while tonight's live numbers are in.
+    await expect(approveCut(db, owner(), { roomId: 'oakland', date: '2026-10-29', at: '19:15', kind: 'plan' }, { now: NOW, fetchImpl: f })).rejects.toThrow(/live numbers are in now/);
+    const { task, approval } = await approveCut(db, owner(), { roomId: 'oakland', date: '2026-10-29', at: '19:15', kind: 'live' }, { now: NOW, fetchImpl: f });
     expect(task.approvalId).toBe('cut:2026-10-29:19:15');
+    // The task keeps which call was approved, and what it rested on.
+    expect((await db.select().from(tasks).where(eq(tasks.id, task.id)))[0]!.evidence).toMatchObject({ kind: 'live', servers: 8, cutAt: '19:15' });
     expect(approval.diff[0]).toEqual(['Thu 7:15 pm to close', '8 servers', '7 servers']);
     expect(await db.select().from(tasks).where(eq(tasks.orgId, orgId))).toHaveLength(1);
 

@@ -272,7 +272,8 @@ describe('a task’s typed owner and date are always the ones of the action its 
     await meet(accept('dec:vendor'));
     const a = await vendorAction();
     const [old] = await db.insert(meetingActions).values({ orgId, roomId: 'oakland', sourceKey: 'finding:vendor', findingId: 'vendor', title: 'Call the vendor', owner: 'Devon', ownerId: 'u3', due: '2026-10-01', dueOn: '2026-10-01', status: 'done', closedAt: new Date('2026-10-02T00:00:00Z'), updatedAt: new Date('2026-10-02T00:00:00Z') }).returning();
-    await updateAction(db, owner(), { id: a.id, version: 1, patch: { status: 'cancelled' } }, MEETING);
+    // Closed as done (changed on purpose, loop audit stage 4: closed as cancelled now ends the task too, so it no longer follows).
+    await updateAction(db, owner(), { id: a.id, version: 1, patch: { status: 'done' } }, MEETING);
     let [task, action] = await inStep();
     expect(task).toEqual(action);
     expect(task).toEqual(['u2', '2026-11-13']);
@@ -281,8 +282,10 @@ describe('a task’s typed owner and date are always the ones of the action its 
     [task, action] = await inStep();
     expect(task).toEqual(action);
     expect(task).toEqual(['u3', '2026-10-05']);
-    const h = (await taskHistory(db, owner(), (await vendorTask()).id)).history.filter((e) => e.version === 2);
-    expect(h.map((e) => [e.event, e.from, e.to])).toEqual([['owner', { owner: 'Gina' }, { owner: 'Devon' }], ['due', '2026-11-13', '2026-10-05']]);
+    const all = (await taskHistory(db, owner(), (await vendorTask()).id)).history;
+    // Version 2: the task took the action's step (done); version 3: it followed the older action.
+    expect(all.filter((e) => e.version === 2).map((e) => [e.event, e.from, e.to])).toEqual([['status', 'open', 'done']]);
+    expect(all.filter((e) => e.version === 3).map((e) => [e.event, e.from, e.to])).toEqual([['owner', { owner: 'Gina' }, { owner: 'Devon' }], ['due', '2026-11-13', '2026-10-05']]);
   });
 
   it('an action from before the typed columns: a new date keeps the task’s owner, fills the action’s account, and writes no owner line', async () => {
