@@ -325,6 +325,7 @@ export const STATE_MARKS = {
     { kind: 'component', re: /<Held\b/ },
     { kind: 'text', re: /Held back:/ },
     { kind: 'refusal', re: /staleRefusal\(/ },
+    { kind: 'component', re: /<Held\b/ },
   ],
 };
 

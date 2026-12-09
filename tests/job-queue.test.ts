@@ -14,6 +14,7 @@ import { RUN_MAX_MS } from '../server/ops-health';
 import { createSampleOrg } from '../server/org';
 import { createOwnOrg } from '../server/team';
 import { freshDb } from './helpers/db';
+import { dataSince } from './helpers/billing';
 
 const MIN = 60_000;
 const now = new Date('2026-12-03T12:05:00Z');
@@ -197,6 +198,7 @@ describe('a failing job', () => {
 
   it('billing is drafted for the month it was queued in, even when it only works on a later try in the next month', async () => {
     const queuedAt = new Date('2026-12-02T14:00:00Z');
+    await dataSince(db, real); // a month before the group's first data drafts nothing (SUBSCRIPTION_FROM)
     await enqueueJob(db, 'billing', { now: queuedAt });
     const out = await drainJobs(db, { now: new Date('2027-01-01T00:30:00Z') });
     expect(out.done).toBe(2);

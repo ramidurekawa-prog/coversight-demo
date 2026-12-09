@@ -8,6 +8,7 @@ import { CV_D, CV_ROOM, useCv } from '../core';
 import { engine, useEngine, useSaved } from '../../engine';
 import { deriveRoom } from '../../../lib/data/model.js';
 import { SEED } from '../../../lib/data/seed.js';
+import { NOT_TESTABLE } from '../../../lib/data/testable.js';
 import { kitchenPage, BUSY_HOURS, DAY_NAME, DOWS, OPEN_HOURS, TRIAL_NIGHTS, hourLabel } from '../../../lib/data/page/kitchen.js';
 import s from './kitchen.module.css';
 
@@ -368,6 +369,8 @@ function KitchenView({ p, trials, setTrials, preview = false, onClose }) {
       <header className={s.head}>
         <h2 className={s.title}>{p.headline}</h2>
         <span className={s.overHead}>Kitchen speed · {preview ? 'Sample kitchen' : CV_ROOM.name}</span>
+        {/* No 28-day test can prove a kitchen change yet: said here so a trial that worked never reads as booked savings. */}
+        <span className={s.figLabel} data-untested="kitchen">{NOT_TESTABLE.kitchen.say}</span>
         <div className={s.headline}>
           {p.peak != null && (
             <div className={s.big}>
