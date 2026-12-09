@@ -498,6 +498,7 @@
         }
       },
       "tests": [
+        "tests/business-day.test.js",
         "tests/consistency.test.js",
         "tests/handled.test.js",
         "tests/input-reads.test.ts",
@@ -892,6 +893,7 @@
         }
       },
       "tests": [
+        "tests/business-day.test.js",
         "tests/consistency.test.js",
         "tests/covercast-for.test.ts",
         "tests/day-loop.test.js",
@@ -3294,6 +3296,7 @@
         }
       },
       "tests": [
+        "tests/business-day.test.js",
         "tests/consistency.test.js",
         "tests/day-loop.test.js",
         "tests/edited-start.test.js",
@@ -5805,9 +5808,21 @@
       "leverGate": false,
       "permissions": {
         "page": null,
-        "checks": []
+        "checks": [
+          {
+            "permission": "books.view",
+            "file": "components/screens/pages/ledger.jsx"
+          }
+        ]
       },
       "reads": [
+        {
+          "route": "/api/billing",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/ledger.jsx"
+          ]
+        },
         {
           "route": "/api/tasks",
           "method": "GET",
@@ -5838,6 +5853,7 @@
           "lib/data/billing.js"
         ],
         "server": [
+          "server/billing.ts",
           "server/db/client.ts",
           "server/http.ts",
           "server/proof.ts",
@@ -5852,12 +5868,7 @@
           "kind": "component",
           "own": true
         },
-        "empty": {
-          "file": "components/screens/pages/ledger.jsx",
-          "mark": "Nothing is verified and holding yet",
-          "kind": "text",
-          "own": true
-        },
+        "empty": null,
         "error": {
           "file": "components/screens/pages/ledger.jsx",
           "mark": "<Failed",
@@ -8909,6 +8920,11 @@
     {
       "page": "packet",
       "field": "states.held",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "ledger",
+      "field": "states.empty",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
     {
