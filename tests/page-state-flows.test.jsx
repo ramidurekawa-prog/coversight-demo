@@ -38,7 +38,7 @@ describe('a list that is loading or failed never reads as empty or $0', () => {
   it('Proof says its results didn’t load instead of “no results yet”', async () => {
     const app = await loadApp({ role: 'owner', sample: false, routes: { '/api/windows': down } });
     const w = words(app.render('proof'));
-    expect(w).toMatch(/didn’t load/);
+    expect(w).toMatch(/Couldn’t load your results/);
     expect(w).not.toMatch(/No verified results yet/);
   });
 
@@ -108,7 +108,8 @@ describe('a failed save says what failed and what still holds', () => {
     await settle(400);
     const w = words(app.render('fences'));
     expect(w).toMatch(/Couldn’t save your limits/);
-    expect(w).toMatch(/Version 3 is still the one in effect/);
+    // Changed on purpose (finish-team, 2026-12-08): a room that never saved limits works to the starting ones, and says so instead of a typed "Version 3".
+    expect(w).toMatch(/The starting limits are still in effect/);
     expect(app.engine.get().actions[app.engine.get().room]?.fences).toEqual(before);
     fail = false;
     const posts = app.calls.filter((c) => c.path === '/api/actions').length;
@@ -141,13 +142,13 @@ describe('a failed save says what failed and what still holds', () => {
 });
 
 describe('numbers that couldn’t refresh hold what rests on them', () => {
-  it('every page but Today says the refresh failed; Sources says it couldn’t check the feeds', async () => {
+  it('every page but Today says the refresh failed; Sources says it couldn’t load the feeds’ status', async () => {
     let up = true;
     const app = await loadApp({ role: 'owner', routes: { '/api/state': () => (up ? reply((({ org, viewer }) => ({ org, viewer, base: SEED, inputs: {}, log: [], actions: {} }))({ org: { id: 'group-a', name: 'Rosewood', sample: true }, viewer: { userId: 'u1', role: 'owner', name: 'Pat' } })) : down()) } });
     up = false;
     await app.engine.hydrate();
     expect(app.engine.get().refresh?.failedAt).toBeTruthy();
-    expect(words(app.render('sources'))).toMatch(/Couldn’t check your feeds just now/);
+    expect(words(app.render('sources'))).toMatch(/Couldn’t load the latest status of your feeds/);
     expect(words(app.render('week'))).toMatch(/Couldn’t refresh/);
     // A held decision is refused, not recorded.
     expect(app.engine.act('plan', { hours: 3 }, { summary: 'x' })).toBe(false);

@@ -56,7 +56,7 @@ export function ToastImport({ compact = false }) {
           <span className="cv-h4" id="toast-import">Load your Toast data exports</span>
           <span className="cv-small cv-muted">No API keys needed. In Toast Web go to Reports → Data exports (or turn on the nightly export), download 13 weeks, and drop the CSVs here. Files are read in your browser; only the summary is saved.</span>
         </div>
-        {t ? <Pill tone="good" icon="CircleCheck">{`${CV_ROOM.short}: Toast data to ${t.end} · ${t.weeksCovered} wk`}</Pill> : <Pill icon="CircleDashed">{`${CV_ROOM.short} is on sample data`}</Pill>}
+        {t ? <Pill tone="good" icon="CircleCheck">{`${CV_ROOM.short}: Toast data to ${t.end} · ${t.weeksCovered} wk`}</Pill> : <Pill icon="CircleDashed">{CV_D.room?.ownBase ? `${CV_ROOM.short}: no Toast data yet` : `${CV_ROOM.short} is on sample data`}</Pill>}
       </div>
       {!compact && (
         <div className="cv-tablewrap">

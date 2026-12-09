@@ -36,7 +36,7 @@ describe('every action key is classified', () => {
     // PR 121's keys, classified when main was merged in: what kind of place, a planned test, industry figures and the owner's yes to sharing are policy.
     expect(ofClass('policy')).toEqual(['autonomy', 'brain.format', 'brain.switchback', 'fences', 'industry.entries', 'network.share']);
     expect(ofClass('staffing-approval')).toEqual(['approvals', 'service.night']);
-    expect(ofClass('finance')).toEqual(['accountant.calendar', 'billing', 'glmap']);
+    expect(ofClass('finance')).toEqual(['accountant.calendar', 'billing', 'billing.books', 'billing.paid', 'glmap']);
     expect(ofClass('pricing')).toEqual(['brain.bonus', 'menu.deals', 'menu.lab', 'pricing']);
     expect(ofClass('proof')).toEqual(['forecast.decisions', 'kitchen.trials', 'sous.calls']);
   });
@@ -127,11 +127,23 @@ describe('who may write each class', () => {
     await save('accountant', 'sous', { 'books:1': { at, how: 'dismissed', sig: 's', title: 'A ticket' } });
   });
 
-  it('every role that works in a room writes its records, work, approvals, trials and menu settings as before', async () => {
+  it('every role that works in a room writes its records, work, approvals and trials as before', async () => {
     for (const role of ROLES.filter((r) => can(r, 'room.write'))) {
-      for (const c of ['room-data', 'work', 'staffing-approval', 'proof', 'pricing']) {
+      for (const c of ['room-data', 'work', 'staffing-approval', 'proof']) {
         const [key, value] = sample[c]!;
         await expect(save(role, key, value, can(role, 'rooms.all') ? null : ['oakland']), `${role} ${key}`).resolves.toMatchObject({ value });
+      }
+    }
+  });
+
+  /* Changed on purpose (founder decision, 2026-12-08): the Menu's pricing settings and deals set what guests pay, so
+     like a room's price limit only its policy writers save them. A floor manager used to; now refused. */
+  it('menu settings and deals are saved by the policy writers only', async () => {
+    for (const role of ROLES.filter((r) => can(r, 'room.write'))) {
+      for (const [key, value] of [sample.pricing!, ['menu.deals', []] as const]) {
+        const rooms = can(role, 'rooms.all') ? null : ['oakland'];
+        if (can(role, 'policy.write')) await expect(save(role, key, value, rooms), `${role} ${key}`).resolves.toMatchObject({ value });
+        else await expect(save(role, key, value, rooms), `${role} ${key}`).rejects.toMatchObject({ status: 403 });
       }
     }
   });

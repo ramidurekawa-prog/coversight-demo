@@ -620,3 +620,13 @@
   .dChev { position: absolute; top: 14px; right: 10px; }
 }
 .nextAlso .textBtn { text-align: left; }
+
+/* A thumb needs 44 px: on touch screens and narrow windows the page's own controls get the height from padding,
+   never bigger text (sim-user finding #75). */
+@media (pointer: coarse), (max-width: 900px) {
+  .cta, .whyBtn, .segBtn, .filter, .sortField select { min-height: 44px; }
+  .filter { min-width: 44px; }
+  .textBtn { min-height: 44px; padding-block: 8px; text-align: left; }
+}
+.freshOff { color: var(--fg-2); }
+.freshOff b { font-weight: 600; color: var(--fg-2); }
