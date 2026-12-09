@@ -28,7 +28,7 @@ describe('response headers', () => {
     // No `preload`: that list is hard to leave, so it stays a founder's decision.
     expect(all?.headers).toContainEqual({ key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains' });
     // The camera stays on for the site itself: Data inputs photographs an invoice with it.
-    expect(all?.headers).toContainEqual({ key: 'Permissions-Policy', value: 'camera=(self), microphone=(), geolocation=(), payment=()' });
+    expect(all?.headers).toContainEqual({ key: 'Permissions-Policy', value: 'camera=(self), microphone=(self), geolocation=(), payment=()' });
   });
 
   it('lets pages load only this site’s files and never be framed by another site', async () => {

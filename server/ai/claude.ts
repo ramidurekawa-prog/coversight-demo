@@ -81,6 +81,8 @@ export const AI_DAILY = {
   ask: { sample: 20, real: 500, actions: ['sous.ask', 'agents.ask', 'sous.talk'] },
   brief: { sample: 12, real: 200, actions: ['sous.brief'] },
   mise: { sample: 6, real: 60, actions: ['mise.read'] },
+  /** Reading what someone said into rows (server/speak.ts). The built-in reader takes over once it's used up. */
+  speak: { sample: 20, real: 400, actions: ['input.spoken'] },
 } as const;
 
 /** True while this group still has allowance for the feature today. Counted from the audit log, so it needs no table of its own. */
