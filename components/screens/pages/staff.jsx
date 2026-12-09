@@ -4,11 +4,17 @@ import * as React from 'react';
 
 import { Button, Icon, RowMark, Tabs } from '../../kit';
 import { engine, useEngine, useSaved } from '../../engine';
-import { CV_D, CV_DS, CV_ROOM, Callout, Claim, PageHead, Pill, cvMoney, useCv } from '../core';
+import { CV_D, CV_DS, CV_NOW, CV_ROOM, Callout, Claim, PageHead, Pill, cvMoney, useCv } from '../core';
 import { METRICS, MIN_SHIFTS, SLOT_LABEL, SLOT_SHORT, fmtMetric, staffPage } from '../../../lib/data/page/staff';
 import s from './staff.module.css';
 import { can } from '../../../lib/auth/roles.js';
-import { Empty, Failed, Held, TaskFailed, feedHold, useHold, useTaskAdd } from '../states';
+import { Empty, Failed, Held, TaskFailed, Waiting, feedHold, useHold, useTaskAdd } from '../states';
+import { ShiftCall, useStaffingInputs } from '../staffing';
+import { addDays } from '../../../lib/data/page/service.js';
+import { shortDate, staffingDecision } from '../../../lib/data/page/staffing.js';
+import { callView, sampleDecisionWhen } from '../../../lib/data/page/service-call.js';
+import { onOwnData } from '../../../lib/data/own';
+import { useCovercastState } from '../covercast';
 import { groupFetch } from '../../../lib/client/backend.js';
 
 /* Staff: every person on the team, ranked against people in the same job on
@@ -47,6 +53,8 @@ function CvStaff() {
   const eng = useEngine();
   const canSee = useCanSeeNames();
   const page = React.useMemo(() => staffPage(CV_DS, CV_D.id), [eng.version, eng.room]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Signed in, the room's own rows are still arriving: never drawn as an empty team.
+  if (eng.mode === 'pending') return <div className="cv-page wide"><Waiting what="your team’s numbers" lines={4} /></div>;
   if (!page?.source) return <NoPos />;
   if (!canSee) return <TeamOnly page={page} />;
   if (!page.people?.length) return <NoPeople />;
@@ -60,6 +68,7 @@ function StaffBoard({ page }) {
   const [open, setOpen] = React.useState(null);
   const [showMatrix, setShowMatrix] = React.useState(false);
   const [job, setJob] = React.useState(null);
+  const matrixRef = React.useRef(/** @type {HTMLElement | null} */ (null));
   const { team, sellers, period } = page;
   const c = team.counts;
   const jobs = [...new Set(sellers.map((p) => p.job))];
@@ -81,9 +90,11 @@ function StaffBoard({ page }) {
   };
 
   return (
-    <div className="cv-page wide">
-      <PageHead over={`Staff · ${CV_ROOM.name} · ${sellers.length} people who sell · ${period.label}`} q={`${headline}.`}
-        sub={stars.length ? `Your ${stars.length} star${stars.length === 1 ? '' : 's'} sold ${starShare}% of everything. Everyone is ranked against people in the same job on the same kind of shifts, from your own POS.` : 'Everyone is ranked against people in the same job on the same kind of shifts, from your own POS.'} />
+    <div className={`cv-page wide ${s.page}`}>
+      <PageHead over={`Staff · ${CV_ROOM.name} · ${period.label}`} q={`${headline}.`}
+        sub={stars.length ? `Your ${stars.length} star${stars.length === 1 ? '' : 's'} sold ${starShare}% of everything.` : null} />
+      {hold && <p className="cv-held" role="note"><b>On hold.</b> {hold} The numbers below are the last good ones: {period.label.toLowerCase()}.</p>}
+      <Tonight />
 
       <div className={s.top}>
         {a ? (
@@ -96,9 +107,9 @@ function StaffBoard({ page }) {
             )}
             <div className={s.btns}>
               {task ? <Pill tone="good" icon="ListChecks">On Today</Pill> : <Button icon="ListChecks" disabled={!!hold || adding.busy} onClick={addTask}>{adding.busy ? 'Adding…' : a.cta}</Button>}
-              {a.person && <Button variant="secondary" onClick={() => setOpen(a.person)}>See {first(page.people.find((p) => p.id === a.person)?.name || '')}’s numbers</Button>}
+              {/* A register pattern is what Sous's strip would open on Giveaways: it opens this person right here (fix in place). */}
+              {a.person && <Button variant="secondary" onClick={() => setOpen(a.person)} {...(a.kind === 'closer' ? { 'data-agent-here': 'controls', 'data-agent-label': `See ${first(page.people.find((p) => p.id === a.person)?.name || '')}’s numbers` } : {})}>See {first(page.people.find((p) => p.id === a.person)?.name || '')}’s numbers</Button>}
             </div>
-            {!task && <Held reason={hold} />}
             <TaskFailed t={adding} what="the coaching to Today" />
           </section>
         ) : (
@@ -110,10 +121,11 @@ function StaffBoard({ page }) {
         )}
         <div className={s.tiles}>
           {TILES.map((k) => (
-            <button key={k} type="button" className={`${s.tile} ${filter === k ? s.on : ''}`} aria-pressed={filter === k} onClick={() => { setFilter(filter === k ? null : k); setShowMatrix(true); }}>
+            <button key={k} type="button" className={`${s.tile} ${filter === k ? s.on : ''}`} aria-pressed={filter === k} title={VERDICT[k].sub} aria-label={`${c[k] || 0} ${VERDICT[k].plural.toLowerCase()}: ${VERDICT[k].sub}. Show them in the full list.`}
+              onClick={() => { setFilter(filter === k ? null : k); setShowMatrix(true); requestAnimationFrame(() => matrixRef.current?.scrollIntoView({ behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' })); }}
+              {...(k === 'closer' && c.closer && a?.kind !== 'closer' ? { 'data-agent-here': 'controls', 'data-agent-label': 'Show me who' } : {})}>
               <span className={`${s.tileNum} ${VERDICT[k].cls}`}><Icon name={VERDICT[k].icon} size={24} />{c[k] || 0}</span>
               <span className={s.tileLbl}>{VERDICT[k].plural}</span>
-              <span className={s.tileSub}>{VERDICT[k].sub}</span>
             </button>
           ))}
         </div>
@@ -121,11 +133,11 @@ function StaffBoard({ page }) {
 
       <section className="cv-card">
         <div className="cv-card-head">
-          <span className="cv-h4">Who sells the most per hour, on the same kind of shifts</span>
-          {jobs.length > 1 && <Tabs value={curJob} onChange={setJob} tabs={jobs.map((j) => ({ value: j, label: `${j}s` }))} />}
+          <span className="cv-h4">Which {String(curJob).toLowerCase()}s sell the most per hour</span>
+          {jobs.length > 1 && <div className={s.jobTabs}><Tabs value={curJob} onChange={setJob} tabs={jobs.map((j) => ({ value: j, label: `${j}s`, count: sellers.filter((p) => p.job === j).length }))} /></div>}
         </div>
         <SalesBars people={sellers.filter((p) => p.job === curJob)} onOpen={setOpen} />
-        <span className="cv-xs cv-faint">The line is your middle {String(curJob).toLowerCase()} on the same mix of shifts. Tap anyone for their profile. {sellers.find((p) => p.job === curJob)?.peers?.scope === 'group' ? `Too few ${String(curJob).toLowerCase()}s here to compare, so it’s every room’s ${String(curJob).toLowerCase()}s.` : ''}</span>
+        <span className="cv-xs cv-faint">The line is your middle {String(curJob).toLowerCase()} on the same kind of shifts, from your own POS. Tap anyone for their profile. {sellers.find((p) => p.job === curJob)?.peers?.scope === 'group' ? `Too few ${String(curJob).toLowerCase()}s here to compare, so it’s every room’s ${String(curJob).toLowerCase()}s.` : ''}</span>
       </section>
 
       <div className={s.two}>
@@ -141,7 +153,7 @@ function StaffBoard({ page }) {
 
       <TeamCoach person={null} />
 
-      <section className="cv-card flush">
+      <section className="cv-card flush" ref={matrixRef}>
         <div className={s.matrixHead}>
           <span className="cv-h4">The full matrix{filter ? `: ${VERDICT[filter].plural.toLowerCase()}` : ''}</span>
           <div className="cv-row" style={{ gap: 8 }}>
@@ -153,7 +165,7 @@ function StaffBoard({ page }) {
         {showMatrix && !filter && <Others people={page.others} onOpen={setOpen} />}
       </section>
 
-      <Callout icon="Info">Every number comes from {page.source === 'toast' ? `your Toast data through ${page.reconcile && CV_D.room.fromToast?.end}` : 'the sample group’s POS'}, {period.label.toLowerCase()}, and adds up to the same sales, giveaways and hours as Labor and Giveaways. Unmarked numbers are observed. Green is ahead of peers, red behind.</Callout>
+      <Callout icon="Info">Every number comes from {page.source === 'toast' ? `your Toast data through ${page.reconcile && CV_D.room.fromToast?.end}` : 'the sample group’s POS'}, {period.label.toLowerCase()}, and adds up to the same sales, giveaways and hours as Labor and Giveaways. Numbers with no mark are counted straight from your POS. Green is ahead of peers, red behind.</Callout>
       <Callout icon="ShieldCheck">This is coaching evidence, not an HR verdict. It never says to let anyone go: decisions about discipline stay with you and your own records, and employment rules (California’s included) apply. It ranks only what the POS sees about the job.</Callout>
 
       {person && <Profile p={person} page={page} onClose={() => setOpen(null)} />}
@@ -477,12 +489,70 @@ function Trend({ p, labels }) {
   );
 }
 
+/* ---------------------------------------------------------------- the next shift
+ * "Do I have too many people on tonight?" is asked here more than anywhere (sim-users #30, #94). It is answered
+ * here, by the same pre-shift call Today and Service show (components/screens/staffing.jsx ShiftCall: one
+ * decision, one card id, one task), for the next service not yet under way. One line until it is opened. */
+const SHIFT_CHIP = { act: ['warn', 'Needs your decision'], hold: ['good', 'No change needed'], blocked: ['warn', 'Needs data first'], decided: ['good', 'Approved'], late: ['neutral', 'Past the time to change it'] };
+function Tonight() {
+  const cv = useCv();
+  const eng = useEngine();
+  const x = useStaffingInputs();
+  const [open, setOpen] = React.useState(false);
+  // While a service is under way the call is Service's live one: on the sample, its fixed evening, read the way
+  // Today's tonight tile reads it (lib/data/page/service-call.js), so the three pages say the same thing.
+  const sample = !onOwnData(CV_D.room) && !!CV_D.room.service;
+  const ccState = useCovercastState(CV_D.room, CV_D.id, eng.mode === 'server', sample);
+  const next = React.useMemo(() => {
+    const room = x.room;
+    if (!x.today || !(room.fromToast || room.serviceOwn || (room.shifts || []).length)) return null;
+    for (const date of [x.today, addDays(x.today, 1)]) {
+      for (const meal of ['lunch', 'dinner']) {
+        const dec = staffingDecision(room, { ...x, date, meal });
+        if (dec && !['closed', 'live', 'over'].includes(dec.state)) return { date, meal, dec };
+      }
+    }
+    return null;
+  }, [x.room, x.fences, x.cc, x.tasks, x.entries, x.adjust, x.today, x.nowMin]); // eslint-disable-line react-hooks/exhaustive-deps
+  const live = !next && sample ? callView(sampleDecisionWhen(CV_D.room, ccState, CV_NOW)) : null;
+
+  if (live?.title) {
+    const cut = /^Send/.test(live.title);
+    return (
+      <section className={`cv-card ${s.shiftRow} ${s.shiftLive}`} aria-label="Tonight: who’s on">
+        <span className={s.shiftWhen}>Tonight: who’s on</span>
+        <span className={s.shiftTitle}>{live.title}{live.asOf ? `, as of ${live.asOf}` : ''}</span>
+        <Pill tone={cut ? 'warn' : 'good'}>{cut ? 'One too many later' : 'Right for now'}</Pill>
+        {/* The live call is approved where its guardrails are (Service records it with tonight's count). */}
+        <Button variant="secondary" onClick={() => cv.go('service')}>{cut ? 'Decide on Service' : 'Watch it on Service'}</Button>
+      </section>
+    );
+  }
+  if (!next) return null;
+  const { dec, date, meal } = next;
+  const [tone, label] = SHIFT_CHIP[dec.state] || SHIFT_CHIP.hold;
+  const when = date === x.today ? (meal === 'dinner' ? 'Tonight' : 'Today’s lunch') : `${shortDate(date)} ${dec.label.toLowerCase()}`;
+  const title = dec.state === 'decided' ? dec.task?.title : dec.title;
+  return (
+    <div className="cv-col" style={{ gap: 10 }}>
+      <button type="button" className={`cv-card ${s.shiftRow}`} aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className={s.shiftWhen}>{when}: who’s on</span>
+        <span className={s.shiftTitle}>{title}</span>
+        <Pill tone={tone}>{label}</Pill>
+        <Icon name={open ? 'ChevronUp' : 'ChevronDown'} size={18} />
+      </button>
+      {open && <ShiftCall date={date} meal={meal} />}
+    </div>
+  );
+}
+
 /* ---------------------------------------------------------------- other views */
 function TeamOnly({ page }) {
   const c = page.team.counts || {};
   return (
     <div className="cv-page wide">
       <PageHead over={`Staff · ${CV_ROOM.name} · ${page.period.label}`} q="How the team is doing" sub="Names and rankings are for owners and GMs. Here is the team as a whole." />
+      <Tonight />
       <div className={s.tiles} style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
         {TILES.map((k) => <div key={k} className={s.tile} style={{ cursor: 'default' }}><span className={`${s.tileNum} ${VERDICT[k].cls}`}><Icon name={VERDICT[k].icon} size={24} />{c[k] || 0}</span><span className={s.tileLbl}>{VERDICT[k].plural}</span></div>)}
       </div>
@@ -510,6 +580,7 @@ function NoPos() {
   return (
     <div className="cv-page wide">
       <PageHead over={`Staff · ${CV_ROOM.name}`} q="See who your best people are, from your own POS" sub="Once Toast is connected, every server and bartender is ranked against people in the same job on the same kind of shifts: sales per hour, desserts, starters, drinks, giveaways and cancellations, with a coaching read for each." />
+      <Tonight />
       <section className={`cv-card ${s.action}`}>
         <span className={s.eyebrow}>To start</span>
         <span className={s.actTitle}>Connect Toast, or add its exports</span>

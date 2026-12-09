@@ -2667,18 +2667,81 @@
         "page": null,
         "checks": [
           {
+            "permission": "room.write",
+            "file": "components/screens/staffing.jsx"
+          },
+          {
             "permission": "staff.names",
             "file": "components/screens/pages/staff.jsx"
+          },
+          {
+            "permission": "staffing.approve",
+            "file": "components/screens/staffing.jsx"
           }
         ]
       },
-      "reads": [],
+      "reads": [
+        {
+          "route": "/api/forecast",
+          "method": "GET",
+          "via": [
+            "components/screens/covercast.js"
+          ]
+        },
+        {
+          "route": "/api/notifications",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/inputs-editor.jsx",
+            "components/screens/staffing.jsx"
+          ]
+        },
+        {
+          "route": "/api/page/today",
+          "method": "GET",
+          "via": [
+            "components/screens/staffing.jsx"
+          ]
+        },
+        {
+          "route": "/api/state",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/inputs-editor.jsx",
+            "components/screens/staffing.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/inputs-editor.jsx",
+            "components/screens/staffing.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/inputs-editor.jsx",
+            "components/screens/staffing.jsx"
+          ]
+        }
+      ],
       "writes": [
         {
           "route": "/api/actions",
           "method": "POST",
           "via": [
-            "components/screens/pages/staff.jsx"
+            "components/screens/pages/staff.jsx",
+            "components/screens/staffing.jsx"
+          ]
+        },
+        {
+          "route": "/api/inputs",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/inputs-editor.jsx"
           ]
         },
         {
@@ -2689,18 +2752,68 @@
           ]
         },
         {
+          "route": "/api/page/today",
+          "method": "POST",
+          "via": [
+            "components/screens/staffing.jsx"
+          ]
+        },
+        {
           "route": "/api/tasks",
           "method": "POST",
           "via": [
+            "components/screens/staffing.jsx",
             "components/screens/states.jsx"
           ]
         }
       ],
       "saved": [
         {
+          "key": "brain.edits",
+          "file": "components/screens/staffing.jsx",
+          "mark": "useSaved('brain.edits'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "brain.signals",
+          "file": "components/screens/staffing.jsx",
+          "mark": "useSaved('brain.signals'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "fences",
+          "file": "components/screens/staffing.jsx",
+          "mark": "useSaved('fences'",
+          "serverKey": true,
+          "heldWhenStale": true
+        },
+        {
+          "key": "queue",
+          "file": "components/screens/staffing.jsx",
+          "mark": "useSaved('queue'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
           "key": "staff.notes",
           "file": "components/screens/pages/staff.jsx",
           "mark": "useSaved('staff.notes'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "staffing.adjust",
+          "file": "components/screens/staffing.jsx",
+          "mark": "useSaved('staffing.adjust'",
+          "serverKey": true,
+          "heldWhenStale": true
+        },
+        {
+          "key": "staffing.seen",
+          "file": "components/screens/staffing.jsx",
+          "mark": "useSaved('staffing.seen'",
           "serverKey": true,
           "heldWhenStale": false
         }
@@ -2709,22 +2822,41 @@
         "room": [
           "CV_D",
           "CV_DS",
+          "CV_NOW",
           "CV_ROOM"
         ],
         "client": [
-          "lib/data/page/staff.js"
+          "lib/data/own.js",
+          "lib/data/page/service-call.js",
+          "lib/data/page/service.js",
+          "lib/data/page/staff.js",
+          "lib/data/page/staffing.js"
         ],
         "server": [
           "server/actions.ts",
+          "server/auth.ts",
           "server/db/client.ts",
+          "server/events.ts",
+          "server/forecast-issued.ts",
+          "server/forecast.ts",
           "server/http.ts",
+          "server/notify.ts",
+          "server/org.ts",
+          "server/page/inputs.ts",
           "server/page/staff.ts",
+          "server/page/today.ts",
+          "server/proof.ts",
           "server/session.ts",
           "server/tasks.ts"
         ]
       },
       "states": {
-        "loading": null,
+        "loading": {
+          "file": "components/screens/pages/staff.jsx",
+          "mark": "<Waiting",
+          "kind": "component",
+          "own": true
+        },
         "empty": {
           "file": "components/screens/pages/staff.jsx",
           "mark": "<Empty",
@@ -2739,20 +2871,111 @@
         },
         "held": {
           "file": "components/screens/pages/staff.jsx",
-          "mark": "<Held",
-          "kind": "component",
+          "mark": "On hold",
+          "kind": "text",
           "own": true
         }
       },
       "tests": [
+        "tests/consistency.test.js",
+        "tests/day-loop.test.js",
+        "tests/edited-start.test.js",
+        "tests/input-reads.test.ts",
+        "tests/input-save.test.ts",
+        "tests/lever-lanes.test.ts",
+        "tests/levers-one-schedule.test.js",
+        "tests/manual-tests.test.ts",
+        "tests/own-data-plan.test.ts",
         "tests/own-org.test.ts",
         "tests/own-readers.test.js",
+        "tests/own-said.test.ts",
+        "tests/own-staffing.test.js",
+        "tests/page-inputs.test.ts",
+        "tests/page-service.test.js",
+        "tests/page-service.test.ts",
         "tests/page-staff.test.js",
         "tests/page-staff.test.ts",
+        "tests/page-staffing.test.js",
+        "tests/page-staffing.test.ts",
+        "tests/page-today.test.ts",
         "tests/people-by-role.test.ts",
-        "tests/roles.test.ts"
+        "tests/postgres-race.test.ts",
+        "tests/queue-people.test.ts",
+        "tests/receiving.test.ts",
+        "tests/role-table.test.ts",
+        "tests/roles.test.ts",
+        "tests/route-writes.test.ts",
+        "tests/sample-coherence.test.js",
+        "tests/service-call.test.js",
+        "tests/service-decision.test.ts",
+        "tests/staffing-feedback.test.js",
+        "tests/staffing-feedback.test.ts",
+        "tests/today-call.test.jsx"
       ],
-      "acceptance": null
+      "acceptance": {
+        "by": "finish-staff",
+        "at": "2026-12-08",
+        "before": 81,
+        "after": 93,
+        "checks": {
+          "ownNumbers": {
+            "score": 10,
+            "evidence": "lib/data/page/staff.js reads Toast exports only (tests/page-staff.test.js \"on a room’s own Toast data\"); a real group with no POS rows gets the Connect Toast start, never a sample figure (tests/page-staff-states.test.jsx)."
+          },
+          "findsWhatToFix": {
+            "score": 10,
+            "evidence": "team.action is built from the room’s own rows (closer look, coaching habit, team habit, schedule); none says why (\"Nothing urgent this month\")."
+          },
+          "savedOnServer": {
+            "score": 10,
+            "evidence": "staff.notes through useSaved with its ACTION_KEYS entry (roles with staff.names); walked signed in: saved, kept after reload."
+          },
+          "actsOnce": {
+            "score": 10,
+            "evidence": "Add the talk/coaching to Today makes one task through useTaskAdd/createTask (walked: POST /api/tasks 200, On Today); held while Toast is stale or the refresh failed."
+          },
+          "rightPeople": {
+            "score": 10,
+            "evidence": "PAGE_ACCESS staff = staff.names; floor and accountant refused (tests/page-staff-states.test.jsx, tests/people-by-role.test.ts)."
+          },
+          "everyState": {
+            "score": 10,
+            "evidence": "loading (Waiting), empty (NoPos/NoPeople), failed (Team Coach Failed with Try again), held (On hold with the period the numbers are from), denied (PageGuard); rendered in tests/page-staff-states.test.jsx."
+          },
+          "proofHonest": {
+            "score": 8,
+            "evidence": "Every dollar is Estimated and says potential; coaching is not a testable lever and nothing on the page reads as saved. Missing: no sentence that says a coaching change cannot be tested yet."
+          },
+          "tested": {
+            "score": 10,
+            "evidence": "tests/page-staff.test.js (reader), tests/page-staff.test.ts (routes on PGlite), tests/page-staff-states.test.jsx (each state rendered)."
+          },
+          "walkedSignedIn": {
+            "score": 5,
+            "evidence": "Owner walked signed in on the container PostgreSQL 16 (private sample copy), desktop 1280 and phone 390: board, tonight call, add the talk, note saved and reloaded. Not walked: GM signed in, a real own-data group signed in (covered by render tests only). Screens: /mnt/project-files/finish-staff/."
+          },
+          "sameNumber": {
+            "score": 10,
+            "evidence": "Tonight’s call on Staff reads the same call as Service and Today (lib/data/page/service-call.js, staffingDecision); walked: both say \"Send 1 server home at 8 pm\". Register limits are the Giveaways page’s."
+          }
+        },
+        "simUsers": {
+          "fixed": [
+            "#31",
+            "#52",
+            "#53",
+            "#54",
+            "#55",
+            "#56",
+            "#94",
+            "#99",
+            "#30 (from finish-labour)"
+          ],
+          "open": [
+            "#41 sidebar words (shell, finish-shared)"
+          ]
+        }
+      }
     },
     {
       "id": "throughput",
@@ -8046,11 +8269,6 @@
       "page": "week",
       "field": "saved",
       "why": "week.plan (components/screens/pages/week.jsx) is not a saved key in docs/release/actions.json: whether it is only ever written in the browser-only demo was not established here"
-    },
-    {
-      "page": "staff",
-      "field": "states.loading",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
     {
       "page": "inventory",
