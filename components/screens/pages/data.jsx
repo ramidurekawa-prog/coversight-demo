@@ -7,7 +7,8 @@ import { useEngine } from '../../engine';
 import { ROOM_IDS, GROUP_NAME, SAMPLE_CLIENT } from '../live';
 import { can, ROLE_WITH_ARTICLE } from '../../../lib/auth/roles.js';
 import { changingGroup, groupFetch, leaveFor } from '../../../lib/client/backend.js';
-import { Failed } from '../states';
+import { isBlank } from '../../../lib/data/empty.js';
+import { Empty, Failed, Held, Waiting, useHold } from '../states';
 
 /* ================================================================ Your data */
 function exportBundle() {
@@ -46,6 +47,11 @@ function CvDataReal() {
   const [busy, setBusy] = React.useState(null);
   const [err, setErr] = React.useState(null);
   const [exportErr, setExportErr] = React.useState(null);
+  /* Deleting waits while the page is offline or its last refresh failed: the group being deleted must be the one on screen. */
+  const hold = useHold();
+  /* A real group whose rooms hold nothing of their own yet: the export is still everything it has, and says what that is. */
+  const rooms = Object.values(CV_DS.rooms || {});
+  const blank = !!eng.org && !eng.org.sample && rooms.length > 0 && rooms.every((r) => isBlank(r));
   // Fetched, not linked: a failed export says so here instead of saving an error page as the file.
   const download = async () => {
     if (busy) return;
@@ -65,6 +71,7 @@ function CvDataReal() {
     } finally { setBusy(null); }
   };
   const del = async () => {
+    if (hold) return;
     setBusy('delete'); setErr(null);
     /* Deleting the group moves this browser to another one. Until this answers, "you are in another group" on some other request is expected and must not send the tab anywhere. */
     const failed = changingGroup();
@@ -83,7 +90,9 @@ function CvDataReal() {
           <ul className="cv-ul">
             {['Rooms and their data (menus, team, history, your Toast summaries)', 'Every day pulled from Toast, each day’s summary and your notes on it', 'Meetings, live service counts and what the agents proposed', 'Everything entered by hand, including undone entries', 'Decisions, approvals, tasks and test windows with every checkpoint', 'Notifications, emails sent or drafted, and the full audit log', 'People in the group and their roles'].map((t) => <li key={t}><Icon name="Check" size={14} />{t}</li>)}
           </ul>
+          {blank && <Empty title="Nothing entered yet">Your rooms hold no sales, invoices or counts of their own yet, so the export has your rooms, people, settings and decisions only.</Empty>}
           <Button icon="Download" disabled={!isOwner || !!busy} onClick={download}>{busy === 'export' ? 'Preparing the export…' : 'Download all your data'}</Button>
+          {busy === 'export' && <Waiting what="the export" inline />}
           {exportErr && <Failed what="the export" error={exportErr} kept="Nothing was downloaded." onRetry={download} busy={busy === 'export'} />}
           <span className="cv-xs cv-faint">Never included: passwords, sessions, invite links, connection secrets, or anyone else&apos;s groups.</span>
         </section>
@@ -94,7 +103,8 @@ function CvDataReal() {
             <span className="cv-small">Type <b>{name}</b> to confirm</span>
             <input className="input" value={typed} onChange={(e) => setTyped(e.target.value)} disabled={!isOwner} aria-label="Group name to confirm" />
           </label>
-          <Button variant="secondary" icon="Trash2" disabled={!isOwner || typed !== name || busy === 'delete'} onClick={del}>{busy === 'delete' ? 'Deleting…' : 'Delete the group'}</Button>
+          <Held reason={isOwner && typed === name ? hold : null} />
+          <Button variant="secondary" icon="Trash2" disabled={!isOwner || typed !== name || busy === 'delete' || !!hold} onClick={del}>{busy === 'delete' ? 'Deleting…' : 'Delete the group'}</Button>
           {err && <Failed save what="the deletion" error={err} kept="Nothing was deleted. Your data is all still here." />}
         </section>
       </div>
@@ -162,4 +172,4 @@ function CvDataDemo() {
   );
 }
 
-export { CvData };
+export { CvData, exportBundle };
