@@ -2262,7 +2262,12 @@
       "leverGate": true,
       "permissions": {
         "page": null,
-        "checks": []
+        "checks": [
+          {
+            "permission": "policy.write",
+            "file": "components/screens/pages/menu.jsx"
+          }
+        ]
       },
       "reads": [
         {
@@ -2435,7 +2440,64 @@
         "tests/staffing-feedback.test.js",
         "tests/staffing-feedback.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "score": null,
+        "checks": [
+          {
+            "check": 1,
+            "name": "Own numbers",
+            "status": "pass on typed-in recipe costs and daily sales; Toast exports carry no plate costs, so a Toast-only room gets the honest LeverGate empty state",
+            "by": "finish-menu",
+            "date": "2026-12-08",
+            "evidence": "Walked signed in on a local PostgreSQL 16 with OWN_DATA_GROUPS=1: a new group shows 'Add your menu to see this'; after typing 3 recipes and 14 days the page shows $2,480 a week, $11.81 a plate, 32.6% food cost from those rows (screens in /mnt/project-files/finish-menu/). Fixed: the sample signed in read as a real group (windows passed whenever the server was on), so food cost showed a dash; Menu now passes real windows only for a real group, as Lever Check does.",
+            "open": "Before: partial (sample signed in showed a dash for food cost)."
+          },
+          {
+            "check": 2,
+            "name": "Finds what to fix",
+            "status": "pass",
+            "by": "finish-menu",
+            "date": "2026-12-08",
+            "evidence": "With no dish sold at more than one price yet, 'Changes ready for review 0' now says 'Needs a few weeks of dish sales first' instead of 'Nothing to change right now'. Price moves on a real room come from Price Lab on its own weeks; the workhorse finding comes from finish-findings.",
+            "open": "Before: partial (zero changes gave no reason)."
+          },
+          {
+            "check": 4,
+            "name": "Acts once",
+            "status": "pass for the add button (B4.4e)",
+            "by": "finish-menu",
+            "date": "2026-12-08",
+            "evidence": "menuView reads a non-price Menu finding as added under any of its ids (menu:, agent:, lever:, findingBehind) through findingTaskIds; the Tester and Next step use it. tests/page-menu.test.js 'Menu reads a finding as added under any of its ids'.",
+            "open": "Approvals already go through cv.approve and createTask; not re-graded here."
+          },
+          {
+            "check": 5,
+            "name": "Right people only",
+            "status": "pass for Menu pricing",
+            "by": "finish-menu",
+            "date": "2026-12-08",
+            "evidence": "Decided 2026-12-08 under Ramidu's 'keep fixing everything' instruction (recommended option): menu.lab and menu.deals take POLICY_WRITERS (owner, admin, regional, GM), like fences. The server refuses a floor manager (403, tested in tests/action-classes.test.ts and docs/release/actions.json); the page hides Set it up, the deal builder, Go live, the weekly count and End, and disables the Balanced menu's setting, with one sentence saying who can. Walked as a floor manager on a local PostgreSQL: Deals shows the sentence, no Set it up, and a direct save is refused.",
+            "open": "A floor manager can no longer type a live deal's weekly redemption count; a manager does."
+          },
+          {
+            "check": 9,
+            "name": "Walked signed in",
+            "status": "partial",
+            "by": "finish-menu",
+            "date": "2026-12-08",
+            "evidence": "Owner on a real group (desktop 1280, phone 390) and the sample guest (1280, iPad 820 touch, phone 360). First screen on iPad 820: 198 to 176 words, 27 to 22 numbers, 13 to 0 targets under 44 px; phone 360: 94 to 72 words, 1 to 0 small targets.",
+            "open": "GM, floor manager and accountant not walked on this page."
+          },
+          {
+            "check": 10,
+            "name": "Same number everywhere",
+            "status": "pass",
+            "by": "finish-menu",
+            "date": "2026-12-08",
+            "evidence": "Menu's food cost now uses the same normal week as This week and Lever Check (matched weeks on the sample): tests/page-menu.test.js 'Menu food cost uses the shared normal week'. The top strip no longer repeats the ribeye's $150 beside the page's $418 (Menu joins the lever pages that lead with their own call), and Sous's own line names the dish its figure is for."
+          }
+        ]
+      }
     },
     {
       "id": "labour",
