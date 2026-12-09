@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { readSpoken } from '../lib/data/speak.js';
-import { applyAnswer, dayWords, questionsFor, questionWords } from '../lib/data/speak-ask.js';
+import { applyAnswer, dayWords, questionsFor, questionWords, sharpen } from '../lib/data/speak-ask.js';
 
 const today = '2026-12-09';
 const known = { items: ['Salmon fillet', 'Salmon side', 'Romaine'], invoiceItems: ['Salmon fillet', 'Salmon side', 'Romaine hearts'], vendors: ['Sysco'] };
@@ -21,10 +21,10 @@ describe('questionsFor', () => {
     expect(qs.some((q) => q.type === 'labor')).toBe(true);
   });
 
-  it('asks which figure was right after a correction', () => {
-    const qs = ask(read('yesterday sales 9,800, labor was 2100 no wait 2150'));
-    const fix = qs.find((q) => q.id.startsWith('fix-'));
-    expect(fix.answers.map((a) => a.id)).toEqual(['2100', '2150']);
+  it('keeps a corrected figure without asking again, marked for the table', () => {
+    const r = read('yesterday sales 9,800, labor was 2100 no wait 2150');
+    expect(ask(r).some((q) => q.k === 'labor_cost' && q.type === 'pick')).toBe(false);
+    expect(r.unsure.some((u) => u.k === 'labor_cost')).toBe(true);
   });
 
   it('asks what a stray number was, offering only empty columns', () => {
@@ -43,15 +43,17 @@ describe('questionsFor', () => {
   it('asks for a price, a unit and a reason when they were not said', () => {
     const inv = ask(read('Sysco invoice: 20 salmon fillet'));
     expect(inv.map((q) => q.k)).toEqual(expect.arrayContaining(['unit_price', 'unit']));
-    const waste = ask(read('dropped nothing, tossed 3 romaine', 'waste'));
+    const waste = ask(read('tossed 3 romaine', 'waste'));
     expect(waste.length).toBeGreaterThan(0);
   });
 
-  it('asks the day once for every line that has none, and never more than five', () => {
-    const r = read('threw out 4 pounds of salmon fillet, 2 romaine, 3 salmon side', 'waste');
+  it('asks the day once for every day line that has none, and never more than three', () => {
+    const r = read('sales 9,800 and 77 and 41');
     const qs = ask(r);
-    expect(qs.filter((q) => q.type === 'day')).toHaveLength(1);
-    expect(qs.length).toBeLessThanOrEqual(5);
+    expect(qs.filter((q) => q.type === 'day').length).toBeLessThanOrEqual(1);
+    expect(qs.length).toBeLessThanOrEqual(3);
+    // Waste with no day is today, marked, not asked.
+    expect(ask(read('threw out 2 romaine, it spoiled', 'waste')).some((q) => q.type === 'day')).toBe(false);
   });
 
   it('asks nothing about a clear reading', () => {
@@ -91,11 +93,11 @@ describe('applyAnswer', () => {
     expect(answer(r, q, { text: 'the fillet' }).read.rows[0].item).toBe('Salmon fillet');
   });
 
-  it('sets the day on every line it covers', () => {
-    const r = read('threw out 2 romaine and 3 salmon side', 'waste');
+  it('sets the day when told', () => {
+    const r = read('sales 9,800, 300 covers');
     const q = ask(r).find((x) => x.type === 'day');
     const out = answer(r, q, { text: 'last monday' }).read;
-    expect(out.rows.every((x) => x.date === '2026-12-07')).toBe(true);
+    expect(out.rows[0].date).toBe('2026-12-07');
     expect(out.unsure.some((u) => u.k === 'date')).toBe(false);
   });
 
@@ -110,11 +112,10 @@ describe('applyAnswer', () => {
     expect(dropped.unused).toEqual([]);
   });
 
-  it('keeps a rough figure when confirmed and marks a new rough one', () => {
+  it('does not ask whether a rough figure is exact: it stays marked for the table', () => {
     const r = read('yesterday sales 9800, about 300 covers');
-    const q = ask(r).find((x) => x.id.startsWith('about-'));
-    expect(answer(r, q, { text: 'yes' }).read.unsure.some((u) => u.k === 'covers')).toBe(false);
-    expect(answer(r, q, { text: 'about 310' }).read.unsure.some((u) => u.k === 'covers')).toBe(true);
+    expect(ask(r).some((q) => q.k === 'covers')).toBe(false);
+    expect(r.unsure.some((u) => u.k === 'covers')).toBe(true);
   });
 });
 
@@ -124,5 +125,38 @@ describe('waste reasons in other words', () => {
     const q = ask(r).find((x) => x.k === 'reason');
     expect(answer(r, q, { text: 'it went bad' }).read.rows[0].reason).toBe('spoiled');
     expect(answer(r, q, { text: 'somebody burnt it' }).read.rows[0].reason).toBe('overcooked');
+  });
+});
+
+describe('checked against the room’s own usual', () => {
+  const usual = { sales: 17800, covers: 600, labor_cost: 4500, labor_hours: 210 };
+  const askU = (r, extra = {}) => questionsFor(r, { today, known, usual, ...extra });
+
+  it('asks about a figure far off a usual day, offering the slipped point', () => {
+    const r = read('yesterday sales 178,000 dollars, 600 covers');
+    const q = askU(r).find((x) => x.type === 'check');
+    expect(q.text).toBe('Net sales of 178,000 is far above a usual day here (about 17,800). Did you mean 17,800?');
+    expect(q.answers.map((a) => a.id)).toEqual(['17800', 'keep']);
+    expect(answer(r, q, { id: '17800' }).read.rows[0].sales).toBe('17800');
+    expect(answer(r, q, { text: 'yes that is right' }).read.rows[0].sales).toBe('178000');
+  });
+
+  it('asks nothing about figures near the usual', () => {
+    expect(askU(read('yesterday sales 18,200 dollars, 610 covers, labor cost 4,400 dollars'))).toEqual([]);
+  });
+
+  it('settles dollars or hours from the usual, without asking', () => {
+    const cost = sharpen(read('yesterday sales 18,000, labor 4,300'), { usual });
+    expect(cost.rows[0]).toMatchObject({ labor_cost: '4300' });
+    expect(askU(cost).some((q) => q.type === 'labor')).toBe(false);
+    const hours = sharpen(read('yesterday sales 18,000, labor 205'), { usual });
+    expect(hours.rows[0]).toMatchObject({ labor_hours: '205', labor_cost: '' });
+  });
+
+  it('checks an invoice price against the last price paid', () => {
+    const r = read('Sysco invoice: 20 pounds of salmon fillet at 118 a pound');
+    const q = askU(r, { lastPrices: { 'salmon fillet': { price: 11.8, unit: 'lb' } } }).find((x) => x.type === 'check');
+    expect(q.text).toBe('Salmon fillet was 11.8 a lb last time. You said 118. Did you mean 11.8?');
+    expect(answer(r, q, { text: 'eleven eighty' }).read.rows[0].unit_price).toBe('11.8');
   });
 });

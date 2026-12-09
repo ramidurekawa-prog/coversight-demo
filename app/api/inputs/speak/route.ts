@@ -3,6 +3,7 @@ import { getDb } from '../../../../server/db/client';
 import { BODY, limit, RATE, readJson } from '../../../../server/http';
 import { errorResponse, viewerFor } from '../../../../server/session';
 import { readSpeech, speakConfigured } from '../../../../server/speak';
+import { hearConfigured } from '../../../../server/hear';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -10,7 +11,7 @@ export const maxDuration = 60;
 export async function GET(req: Request) {
   try {
     await viewerFor(req.headers, getDb());
-    return Response.json({ ai: speakConfigured() });
+    return Response.json({ ai: speakConfigured(), hear: hearConfigured() });
   } catch (err) {
     return errorResponse(err);
   }

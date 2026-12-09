@@ -95,6 +95,13 @@
           ]
         },
         {
+          "route": "/api/inputs/hear",
+          "method": "POST",
+          "via": [
+            "components/screens/say-it.jsx"
+          ]
+        },
+        {
           "route": "/api/inputs/speak",
           "method": "POST",
           "via": [
@@ -7720,6 +7727,13 @@
           ]
         },
         {
+          "route": "/api/inputs/hear",
+          "method": "POST",
+          "via": [
+            "components/screens/say-it.jsx"
+          ]
+        },
+        {
           "route": "/api/inputs/link",
           "method": "POST",
           "via": [
@@ -7798,6 +7812,7 @@
           "server/extract.ts",
           "server/forecast-issued.ts",
           "server/forecast.ts",
+          "server/hear.ts",
           "server/http.ts",
           "server/links.ts",
           "server/notify.ts",

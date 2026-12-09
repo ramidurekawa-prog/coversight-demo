@@ -123,6 +123,7 @@ const NOT_ROOM: Record<string, string> = {
   'POST /api/billing/finalize': 'group-only',
   'POST /api/billing/retry': 'group-only',
   'POST /api/inputs/extract': 'saves nothing: rows read from a photo go back for review, and are saved through POST /api/inputs',
+  'POST /api/inputs/hear': 'saves nothing: a recording becomes words for Say it to read, and the recording is not stored',
   'POST /api/inputs/speak': 'saves nothing: rows read from what was said go back for review, and are saved through POST /api/inputs',
   'POST /api/inputs/link': 'saves nothing: reads a link once, and its rows are saved through POST /api/inputs',
   'POST /api/inputs/reset': 'group-only',

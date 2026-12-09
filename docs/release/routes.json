@@ -263,7 +263,7 @@
       "auth": "session",
       "roles": "any",
       "scope": "none",
-      "note": "Says only whether the AI reads what was said; the built-in reader always works."
+      "note": "Says only whether the AI reads, and the server hears, what was said; the built-in reader and the browser's listening always work."
     },
     {
       "route": "/api/inputs/speak",
@@ -273,6 +273,15 @@
       "scope": "group",
       "limit": "extract",
       "note": "Reads what was said into rows for review; AI allowance per group; nothing is saved and the words are not stored."
+    },
+    {
+      "route": "/api/inputs/hear",
+      "method": "POST",
+      "auth": "session",
+      "roles": "any",
+      "scope": "group",
+      "limit": "extract",
+      "note": "Turns a recording into words with the room's own names; daily allowance per group; the recording is not stored and nothing is saved."
     },
     {
       "route": "/api/inputs/history",
