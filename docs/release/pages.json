@@ -2789,6 +2789,7 @@
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
+        "tests/speak.test.js",
         "tests/staffing-feedback.test.js",
         "tests/staffing-feedback.test.ts"
       ],
@@ -4984,6 +4985,7 @@
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
+        "tests/speak.test.js",
         "tests/staffing-feedback.test.js",
         "tests/staffing-feedback.test.ts"
       ],
@@ -7140,6 +7142,7 @@
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
+        "tests/speak.test.js",
         "tests/staffing-feedback.test.js",
         "tests/staffing-feedback.test.ts"
       ],
@@ -7609,6 +7612,13 @@
           ]
         },
         {
+          "route": "/api/inputs/speak",
+          "method": "GET",
+          "via": [
+            "components/screens/say-it.jsx"
+          ]
+        },
+        {
           "route": "/api/notifications",
           "method": "GET",
           "via": [
@@ -7714,6 +7724,13 @@
           "via": [
             "components/screens/pages/inputs-history.jsx"
           ]
+        },
+        {
+          "route": "/api/inputs/speak",
+          "method": "POST",
+          "via": [
+            "components/screens/say-it.jsx"
+          ]
         }
       ],
       "saved": [
@@ -7759,6 +7776,7 @@
           "server/page/inputs.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/speak.ts",
           "server/step-up.ts",
           "server/tasks.ts"
         ]
@@ -7814,6 +7832,7 @@
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
+        "tests/speak.test.js",
         "tests/staffing-feedback.test.js",
         "tests/staffing-feedback.test.ts"
       ],
