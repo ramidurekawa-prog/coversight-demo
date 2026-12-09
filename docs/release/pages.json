@@ -224,6 +224,7 @@
       "tests/page-matrix.test.js",
       "tests/page-scoreboard.test.js",
       "tests/page-states.test.jsx",
+      "tests/proof-pages.test.js",
       "tests/roles.test.ts",
       "tests/route-matrix.test.ts",
       "tests/route-writes.test.ts",
@@ -1281,7 +1282,8 @@
         "tests/page-trends.test.ts",
         "tests/regime.test.js",
         "tests/scoreboard-finish.test.js",
-        "tests/scoreboard-finish.test.ts"
+        "tests/scoreboard-finish.test.ts",
+        "tests/scoreboard-states.test.jsx"
       ],
       "acceptance": {
         "date": "2026-12-08",
@@ -3375,7 +3377,8 @@
         "client": [
           "lib/data/model.js",
           "lib/data/page/kitchen.js",
-          "lib/data/seed.js"
+          "lib/data/seed.js",
+          "lib/data/testable.js"
         ],
         "server": [
           "server/actions.ts",
@@ -3892,6 +3895,7 @@
       "source": {
         "room": [
           "CV_LOCS",
+          "CV_OUTCOME",
           "CV_PROOF"
         ],
         "client": [],
@@ -3922,10 +3926,10 @@
           "own": true
         },
         "error": {
-          "file": "components/screens/states.jsx",
-          "mark": "<Failed",
-          "kind": "component",
-          "own": false
+          "file": "components/screens/pages/proof.jsx",
+          "mark": "Couldn’t load your results",
+          "kind": "text",
+          "own": true
         },
         "held": {
           "file": "components/screens/brain-ui.jsx",
@@ -3934,8 +3938,31 @@
           "own": false
         }
       },
-      "tests": [],
-      "acceptance": null
+      "tests": [
+        "tests/proof-pages.test.js"
+      ],
+      "acceptance": {
+        "date": "2026-12-08",
+        "by": "finish-proof",
+        "group": "real group (OWN_DATA_GROUPS=1, blank room) on local PostgreSQL 16, plus the sample",
+        "before": 60,
+        "after": 80,
+        "checks": {
+          "ownNumbers": 10,
+          "findsWhatToFix": 10,
+          "savedOnServer": 10,
+          "actsOnce": 10,
+          "rightPeople": 10,
+          "everyState": 10,
+          "proofHonest": 0,
+          "tested": 10,
+          "walkedSignedIn": 0,
+          "sameNumberEverywhere": 10
+        },
+        "before_gaps": "no failed-refresh text of its own; a before/after result was counted as Bookable (D3); no page tests",
+        "evidence": "tests/proof-pages.test.js, tests/page-state-flows.test.jsx, tests/consistency.test.js. Walked signed in as the owner on next start at 1440x900 and 390x844; other roles not walked, so check 9 stays 0. Check 7 stays 0 until a billed result can be replayed (B5.1, Not now under the feature freeze).",
+        "score": 80
+      }
     },
     {
       "id": "windows",
@@ -4039,8 +4066,31 @@
           "own": true
         }
       },
-      "tests": [],
-      "acceptance": null
+      "tests": [
+        "tests/proof-pages.test.js"
+      ],
+      "acceptance": {
+        "date": "2026-12-08",
+        "by": "finish-proof",
+        "group": "real group (OWN_DATA_GROUPS=1, blank room) on local PostgreSQL 16, plus the sample",
+        "before": 50,
+        "after": 80,
+        "checks": {
+          "ownNumbers": 10,
+          "findsWhatToFix": 10,
+          "savedOnServer": 10,
+          "actsOnce": 10,
+          "rightPeople": 10,
+          "everyState": 10,
+          "proofHonest": 0,
+          "tested": 10,
+          "walkedSignedIn": 0,
+          "sameNumberEverywhere": 10
+        },
+        "before_gaps": "crashed for every real group (the sample walk-through read a null pilot); no failed or held marks; no tests; called a real room's data \"sample\"; a before/after result read as Bookable",
+        "evidence": "tests/proof-pages.test.js (blank-room render). Walked signed in as the owner on next start at 1440x900 and 390x844; other roles not walked, so check 9 stays 0. Check 7: B5.1 Not now.",
+        "score": 80
+      }
     },
     {
       "id": "consultants",
@@ -4409,7 +4459,9 @@
           "CV_OUTCOME",
           "CV_PROOF"
         ],
-        "client": [],
+        "client": [
+          "lib/data/readers.js"
+        ],
         "server": [
           "server/db/client.ts",
           "server/http.ts",
@@ -4440,9 +4492,31 @@
         "held": null
       },
       "tests": [
-        "tests/id-routes.test.js"
+        "tests/id-routes.test.js",
+        "tests/proof-pages.test.js"
       ],
-      "acceptance": null
+      "acceptance": {
+        "date": "2026-12-08",
+        "by": "finish-proof",
+        "group": "real group (OWN_DATA_GROUPS=1, blank room) on local PostgreSQL 16, plus the sample",
+        "before": 60,
+        "after": 80,
+        "checks": {
+          "ownNumbers": 10,
+          "findsWhatToFix": 10,
+          "savedOnServer": 10,
+          "actsOnce": 10,
+          "rightPeople": 10,
+          "everyState": 10,
+          "proofHonest": 0,
+          "tested": 10,
+          "walkedSignedIn": 0,
+          "sameNumberEverywhere": 10
+        },
+        "before_gaps": "\"Matched controls\" always said not yet and \"Guardrails held\" always passed, whatever the result; raw metric id; no held state",
+        "evidence": "tests/proof-pages.test.js, tests/id-routes.test.js. Walked signed in as the owner on next start at 1440x900 and 390x844; other roles not walked, so check 9 stays 0. Check 7: B5.1 Not now.",
+        "score": 80
+      }
     },
     {
       "id": "ledger",
@@ -4528,8 +4602,31 @@
         },
         "held": null
       },
-      "tests": [],
-      "acceptance": null
+      "tests": [
+        "tests/proof-pages.test.js"
+      ],
+      "acceptance": {
+        "date": "2026-12-08",
+        "by": "finish-proof",
+        "group": "real group (OWN_DATA_GROUPS=1, blank room) on local PostgreSQL 16, plus the sample",
+        "before": 70,
+        "after": 80,
+        "checks": {
+          "ownNumbers": 10,
+          "findsWhatToFix": 10,
+          "savedOnServer": 10,
+          "actsOnce": 10,
+          "rightPeople": 10,
+          "everyState": 10,
+          "proofHonest": 0,
+          "tested": 10,
+          "walkedSignedIn": 0,
+          "sameNumberEverywhere": 10
+        },
+        "before_gaps": "no tests of its own",
+        "evidence": "tests/proof-pages.test.js. Walked signed in as the owner on next start at 1440x900 and 390x844; other roles not walked, so check 9 stays 0. Check 7: B5.1 and B5.4 (pause accrual when a re-check cannot read a guardrail) are Not now.",
+        "score": 80
+      }
     },
     {
       "id": "accountant",
@@ -7331,16 +7428,6 @@
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
     {
-      "page": "proof",
-      "field": "tests",
-      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
-    },
-    {
-      "page": "windows",
-      "field": "tests",
-      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
-    },
-    {
       "page": "packet",
       "field": "states.held",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
@@ -7349,11 +7436,6 @@
       "page": "ledger",
       "field": "states.held",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "ledger",
-      "field": "tests",
-      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
     },
     {
       "page": "how",
