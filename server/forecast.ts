@@ -45,8 +45,8 @@ function hoursFromSlots(slots: number[]) {
 }
 
 /** A room's days for reading back (last night, missing days): its Toast pull when it has one, else the sample's. */
-export async function loadSeries(db: Db, orgId: string, roomId: string, room: { fromToast?: unknown; ownBase?: unknown; tz?: string }, now = new Date()) {
-  const local = localDay(now, room.tz || DEFAULT_TZ);
+export async function loadSeries(db: Db, orgId: string, roomId: string, room: { fromToast?: unknown; ownBase?: unknown; tz?: string; dayStartsAt?: number }, now = new Date()) {
+  const local = localDay(now, room.tz || DEFAULT_TZ, room.dayStartsAt);
   const stored = await db.select({ day: posDays.day, orders: posDays.orders }).from(posDays)
     .where(and(eq(posDays.orgId, orgId), eq(posDays.roomId, roomId), gte(posDays.day, addDays(local, -HISTORY_DAYS))));
   const fromPos = stored.length ? seriesFromOrders(stored) : null;

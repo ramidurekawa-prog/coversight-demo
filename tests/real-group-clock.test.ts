@@ -6,7 +6,7 @@ import { eq } from 'drizzle-orm';
 import { validate } from '../lib/data/ingest.js';
 import { realNow } from '../lib/data/real-now.js';
 import { NOW } from '../lib/data/seed.js';
-import { orgs, users } from '../server/db/schema';
+import { orgs, toastConnections, users } from '../server/db/schema';
 import { loadDataset } from '../server/dataset';
 import { loadForecast } from '../server/forecast';
 import { commitInput, createSampleOrg } from '../server/org';
@@ -36,6 +36,21 @@ describe('a real group’s clock', () => {
     const sample = await createSampleOrg(db, { ownerId: 'u1' });
     const s = await loadDataset(db, sample.id);
     expect((s!.ds as { now: { iso: string } }).now).toMatchObject({ iso: NOW.iso, time: NOW.time });
+  });
+
+  it("a room connected to Toast reads its restaurant's own time zone and closeout hour", async () => {
+    const db = await freshDb();
+    await db.insert(users).values({ id: 'u1', name: 'Pat', email: 'p@example.com' });
+    const org = await createOwnOrg(db, 'u1', { name: 'Harbor', rooms: [{ name: 'Harbor Grill', seats: 80 }] }, { blank: true });
+    const before = await loadDataset(db, org.id);
+    const roomId = Object.keys((before!.ds as { rooms: Record<string, unknown> }).rooms)[0]!;
+    await db.insert(toastConnections).values({ orgId: org.id, host: 'ws-api.toasttab.com', clientId: 'c', secretSealed: 'x', restaurants: [{ guid: 'g1', roomId, name: 'Harbor', tz: 'America/New_York', closeoutHour: 3 }] });
+    const after = await loadDataset(db, org.id);
+    expect((after!.ds as { rooms: Record<string, { tz?: string; dayStartsAt?: number }> }).rooms[roomId]).toMatchObject({ tz: 'America/New_York', dayStartsAt: 3 });
+    // A failing sync reaches the room, so Today, Service, Connections and Sous say so (lib/data/freshness.js).
+    await db.update(toastConnections).set({ syncState: 'failing', syncedAt: new Date('2026-12-09T09:00:00Z') }).where(eq(toastConnections.orgId, org.id));
+    const failing = await loadDataset(db, org.id);
+    expect((failing!.ds as { rooms: Record<string, { toastSync?: unknown }> }).rooms[roomId]!.toastSync).toEqual({ failing: true, at: '2026-12-09T09:00:00.000Z' });
   });
 
   it('Covercast for a real room with December data starts on its own today', async () => {

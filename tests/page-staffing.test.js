@@ -201,6 +201,14 @@ describe('Staffing: what happened after', () => {
     expect(shiftCheck(approved(), roomWith({ shifts }))).toMatchObject({ ok: true });
   });
 
+  it('an offset is priced at that person’s own rate (loop audit, stage 5: a $28 server staying late is not $24)', () => {
+    const shifts = SHIFTS.map((s) => (s.name === 'Diana' ? { ...s, clock_in: '17:00', clock_out: '22:00' } : s.name === 'Ana' ? { ...s, rate: 28, clock_in: s.start, clock_out: '22:30' } : { ...s, clock_in: s.start, clock_out: s.end }));
+    const o = staffingOutcome(approved(), roomWith({ shifts }));
+    // 30 minutes not worked at $24 = $12; Ana's 30 minutes late at $28 = $14: nothing left over, never below zero.
+    expect(o.observed).toMatchObject({ minutes: 30, cents: 1200, offsetMinutes: 30, offsetCents: 1400, netCents: 0 });
+    expect(o.observed.offsetsBy).toEqual([{ who: 'Ana', early: 0, late: 30 }]);
+  });
+
   it('flags a night busier than the range it was sized for', () => {
     const shifts = SHIFTS.map((s) => ({ ...s, clock_in: s.name === 'Diana' ? '17:00' : s.start, clock_out: s.end }));
     const busy = [...SERVICES, ...HOURS.map(([h]) => ({ date: TUE, hour: `${h}:00`, covers: 60, servers: 4 }))];

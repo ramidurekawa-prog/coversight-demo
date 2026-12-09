@@ -13,6 +13,7 @@ import type { Db } from '../server/db/client';
 import { auditLog, dailyDays, posDays, toastConnections, users } from '../server/db/schema';
 import { commitInput, createSampleOrg } from '../server/org';
 import { createOwnOrg } from '../server/team';
+import { commitChecked } from '../server/page/inputs';
 import { buildFromSync, businessDayEnd, DAILY, loadDaily, loadDay, removeUploadedDays, saveNote, saveUploadedDays } from '../server/page/daily';
 import { freshDb } from './helpers/db';
 import { ordersFor, timeFor } from './helpers/fake-toast';
@@ -509,6 +510,10 @@ describe('days typed on the Data page', () => {
     const r = await loadDaily(db, v, 'harbor-grill');
     // No register has told us this room's zone: it is the default, and says so.
     expect(r.provenance).toMatchObject({ tz: 'America/Los_Angeles', tzSource: 'default', dayStartsAt: DAY_STARTS_AT });
+    // The zone picked on the restaurant's profile (Data page) is the room's, and no longer assumed (B3.4b).
+    await commitChecked(db, v, { roomId: 'harbor-grill', kind: 'profile', rows: [{ name: 'Harbor Grill', seats: 90, covers: 700, timeZone: 'eastern' }] });
+    expect((await loadDaily(db, v, 'harbor-grill')).provenance).toMatchObject({ tz: 'America/New_York', tzSource: 'profile' });
+    expect(tzNote({ tz: 'America/New_York', tzSource: 'profile' })).toBe('America/New_York wall clock');
     expect(r.view!.days.map((d: any) => [d.food, d.earned])).toEqual([[1500, 5000 - 1500 - 1400], [null, null]]);
     const day = await loadDay(db, v, 'harbor-grill', '2026-11-24');
     expect(day).toMatchObject({ held: true, source: 'typed', fields: { net: { value: 5000, source: 'typed', status: 'entered' }, covers: { value: 120, status: 'entered' }, labour: { value: 1400, status: 'entered' }, labourHours: { value: null, status: 'missing' }, food: { value: 1500, status: 'entered' } } });

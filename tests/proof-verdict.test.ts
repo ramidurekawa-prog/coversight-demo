@@ -192,10 +192,20 @@ describe('proof on the server', () => {
     expect(g.required).toEqual(['avgCheck']);
     expect(g.watched).toEqual(['turn']);
     await db.update(testWindows).set({ guard: { ...g, avgCheckBase: null } }).where(eq(testWindows.id, w.id));
-    const res = await runReverify(db, org.id);
+    const res = await runReverify(db, org.id, new Date('2026-11-24T12:00:00Z'));
     expect(res.reversed).toEqual([]);
     expect(res.unchecked).toEqual([w.id]);
     expect((await listWindows(db, org.id))[0]!.status).toBe('verified');
+    // The result stands, but new savings stop accruing from that day until the reading is back (loop audit, stage 5).
+    const day = (s: string) => Math.floor(Date.parse(s) / 864e5);
+    const pausedGuard = (await db.select().from(testWindows).where(eq(testWindows.id, w.id)))[0]!.guard as { accrualPauses?: unknown };
+    expect(pausedGuard.accrualPauses).toEqual([{ from: day('2026-11-24T12:00:00Z'), to: null }]);
+    await runReverify(db, org.id, new Date('2026-11-25T12:00:00Z'));
+    expect(((await db.select().from(testWindows).where(eq(testWindows.id, w.id)))[0]!.guard as { accrualPauses?: unknown[] }).accrualPauses).toHaveLength(1);
+    // The reading is back: the pause closes that day.
+    await db.update(testWindows).set({ guard: { ...pausedGuard, avgCheckBase: g.avgCheckBase } }).where(eq(testWindows.id, w.id));
+    await runReverify(db, org.id, new Date('2026-11-27T12:00:00Z'));
+    expect(((await db.select().from(testWindows).where(eq(testWindows.id, w.id)))[0]!.guard as { accrualPauses?: unknown[] }).accrualPauses).toEqual([{ from: day('2026-11-24T12:00:00Z'), to: day('2026-11-27T12:00:00Z') }]);
   });
 
   it('a test started before the per-lever list (no list stored) still needs every guardrail', async () => {

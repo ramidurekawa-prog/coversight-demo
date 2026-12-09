@@ -11,6 +11,7 @@ import { Editor } from './pages/inputs-editor';
 import { ItemHistory } from './history';
 import { SaveState, fetchJson } from './states';
 import { ownerDueWords } from '../../lib/data/page/task-history.js';
+import { REPORTED } from '../../lib/data/task-state.js';
 
 /* Approved changes waiting to be made in another system. Each one: the exact
  * steps, Done when it's made, and, for a price, a check against the next Toast
@@ -41,6 +42,11 @@ export function TaskRow({ t }) {
   const act = (action, msg) => engine.taskAction(t.id, action).then((r) => r && cv.toast(msg));
   const id = `task-${t.id}`;
   const done = Object.values(ticked).filter(Boolean).length;
+  // What the manager said happened (made, partly, declined, replaced), apart from what the data shows.
+  const how = t.outcome?.reported?.how;
+  const said = how && how !== 'done' && how !== 'cancel' ? REPORTED[how] : null;
+  // The measurement step a verified change leads to: "started" only with a stored test (server/tasks.ts measureStep).
+  const measure = t.outcome?.measure;
   return (
     <li className={`${s.task} ${open ? s.open : ''}`}>
       <button type="button" className={s.head} aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
@@ -48,7 +54,7 @@ export function TaskRow({ t }) {
         <span className={s.text}>
           <span className={s.title}>{t.title}</span>
           {/* Owner and date as the server reads them from the typed fields (server/tasks.ts listTasks); none typed, none drawn. */}
-          <span className={s.sub}>{[t.system, `${st.label}${t.note ? ` · ${t.note}` : ''}`, ...ownerDueWords(t)].join(' · ')}</span>
+          <span className={s.sub}>{[t.system, `${said ? `${said.label}, ` : ''}${st.label}${t.note ? ` · ${t.note}` : ''}`, ...ownerDueWords(t)].join(' · ')}</span>
         </span>
         {live && <span className={s.steps}>{done}/{t.steps.length} steps</span>}
         <Icon name={open ? 'ChevronUp' : 'ChevronDown'} size={15} className={s.chev} />
@@ -68,6 +74,9 @@ export function TaskRow({ t }) {
             ))}
           </ol>
           {shift && <StaffingOutcome task={t} />}
+          {measure && (measure.status === 'started'
+            ? <p className={s.measure} data-measure="started">Its 28-day test has started. Follow it on Tests running.</p>
+            : <p className={s.measure} data-measure="failed">Its test has not started: {measure.reason} {measure.who === 'person' ? 'This needs a person to fix it.' : 'Coversight tries again tonight.'}</p>)}
           {/* Clock-ins entered right here, on that shift's rows: no trip to another page. */}
           {clocking && t.expect?.date && (
             <div className={s.clockIn}>
@@ -79,7 +88,10 @@ export function TaskRow({ t }) {
             {live && <Button size="sm" icon="Check" onClick={() => act('done', shift ? 'Marked made, with your name and the time. Clock-ins entered after the shift confirm it.' : manual ? 'Marked done. Logged with your name and the time.' : 'Marked done. The next Toast upload confirms the new price.')}>Done, it’s made</Button>}
             {shift && t.status !== 'verified' && !clocking && <Button size="sm" variant="secondary" icon="Clock" onClick={() => setClocking(true)}>Add clock-ins</Button>}
             {t.status === 'done' && <Button size="sm" variant="secondary" icon="Undo2" onClick={() => act('reopen', 'Reopened.')}>Not done after all</Button>}
-            {live && <Button size="sm" variant="ghost" onClick={() => act('cancel', 'Cancelled. Nothing was changed.')}>Cancel</Button>}
+            {live && <Button size="sm" variant="secondary" onClick={() => act('partly', REPORTED.partly.say)}>Partly made</Button>}
+            {(live || t.status === 'done') && <Button size="sm" variant="ghost" onClick={() => act('decline', REPORTED.decline.say)}>We decided not to</Button>}
+            {(live || t.status === 'done') && <Button size="sm" variant="ghost" onClick={() => act('supersede', REPORTED.supersede.say)}>Replaced by another change</Button>}
+            {live && <Button size="sm" variant="ghost" onClick={() => act('cancel', REPORTED.cancel.say)}>Cancel</Button>}
           </div>
           {eng.mode === 'server' && <ItemHistory load={() => fetchJson(`/api/tasks?history=${encodeURIComponent(t.id)}`)} title={t.title} rev={t.version} />}
         </div>

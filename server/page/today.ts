@@ -54,7 +54,7 @@ async function context(db: Db, v: V, room: string, now: Date) {
   if (!loaded?.ds.rooms[room]) throw new InputError(`no room '${room}' in this group`);
   const d = deriveRoom(loaded.ds, room);
   const tz: string = d.room.tz || DEFAULT_TZ;
-  const today = localDay(now, tz);
+  const today = localDay(now, tz, d.room.dayStartsAt);
   const latest = async (key: string) => {
     const [r] = await db.select({ value: actions.value }).from(actions)
       .where(and(eq(actions.orgId, v.orgId), eq(actions.roomId, room), eq(actions.key, key))).orderBy(desc(actions.at), desc(actions.id)).limit(1);

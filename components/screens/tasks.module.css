@@ -33,3 +33,4 @@
 @media (max-width: 640px) { .body { padding-left: 8px; } }
 
 .clockIn { margin: 8px 0; }
+.measure { margin: 8px 0 0; font-size: var(--text-sm); color: var(--fg-2); }

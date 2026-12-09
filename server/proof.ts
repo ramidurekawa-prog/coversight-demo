@@ -72,11 +72,12 @@ function missingFigure(metric: string) {
 }
 
 const last = <T>(a: T[]) => a[a.length - 1];
+const utcDayNum = (d: Date) => Math.floor(d.getTime() / 864e5);
 
 /** Frozen at the start of a test. controlBase: the comparison's own baseline (null when the lever has no measured comparison, so the result is before/after). */
 /* required / watched: the lever's guardrail list (LEVER_GUARDS), frozen with the test. Absent on a test started before the list existed: every guardrail is then required. */
 /* pace: for server-hours above need, the guests a server-hour the baseline was read at, frozen with it. Every later read of the test's weeks uses it (seriesOpts). */
-type Guard = { avgCheckBase: number | null; turnBase: number | null; controlBase?: number | null; required?: string[]; watched?: string[]; minServices?: number; pace?: number | null };
+type Guard = { accrualPauses?: { from: number; to: number | null }[]; avgCheckBase: number | null; turnBase: number | null; controlBase?: number | null; required?: string[]; watched?: string[]; minServices?: number; pace?: number | null };
 /**
  * How a group's data is read for proof. A real group reads only weeks and
  * lever data it supplied itself, with the days behind each week counted from
@@ -280,7 +281,7 @@ export async function runProofLoop(db: Db, orgId: string, now = new Date()) {
 }
 
 /** Weekly reverification: a verified result whose guardrail has since broken is reversed. A guardrail with no reading is flagged, never passed and never called a breach. */
-export async function runReverify(db: Db, orgId: string) {
+export async function runReverify(db: Db, orgId: string, now = new Date()) {
   const loaded = await loadDataset(db, orgId);
   if (!loaded) return { checked: 0, reversed: [], unchecked: [] };
   const sample = !!loaded.org.sample;
@@ -310,12 +311,21 @@ export async function runReverify(db: Db, orgId: string) {
       await db.insert(auditLog).values({ orgId, userId: null, action: 'window.reversed', detail: { id: w.id, roomId: w.roomId, rows: bad } });
     } else if (res.missing) {
       unchecked.push(w.id);
+      // The result stands, but no new savings accrue while a required check has no reading (lib/data/billing.js pausedDays).
+      const open = (g.accrualPauses ?? []).some((p) => p.to == null);
+      if (!open) await db.update(testWindows).set({ guard: { ...g, accrualPauses: [...(g.accrualPauses ?? []), { from: utcDayNum(now), to: null }] }, updatedAt: new Date() })
+        .where(and(eq(testWindows.orgId, orgId), eq(testWindows.id, w.id), eq(testWindows.status, 'verified')));
       const what = res.rows.filter((r) => r.required && r.missing).map((r) => String(r.label).toLowerCase()).join(' and ');
       await notify(db, {
         orgId, roomId: w.roomId, kind: 'window.unchecked', severity: 'warn', link: '/inputs/', dedupe: `window.unchecked:${w.id}:${dataEnd(room)}`,
         title: `Couldn\u2019t re-check: ${w.title}`,
-        body: `This week\u2019s guardrail check has no reading for ${what}. The result stands for now, and it needs that data to stay verified. Add it on the Data page.`,
+        body: `This week\u2019s guardrail check has no reading for ${what}. The result stands, but no new savings accrue until that reading is back. Add it on the Data page.`,
       });
+    } else if ((g.accrualPauses ?? []).some((p) => p.to == null)) {
+      // The evidence is back: the open pause closes today and accrual picks up again.
+      const closedPauses = (g.accrualPauses ?? []).map((p) => (p.to == null ? { ...p, to: Math.max(p.from, utcDayNum(now)) } : p));
+      await db.update(testWindows).set({ guard: { ...g, accrualPauses: closedPauses }, updatedAt: new Date() })
+        .where(and(eq(testWindows.orgId, orgId), eq(testWindows.id, w.id), eq(testWindows.status, 'verified')));
     }
   }
   return { checked: ws.length, reversed, unchecked };

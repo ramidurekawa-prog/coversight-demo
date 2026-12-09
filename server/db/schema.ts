@@ -638,7 +638,8 @@ export const toastConnections = pgTable('toast_connections', {
   host: text('host').notNull(),
   clientId: text('client_id').notNull(),
   secretSealed: text('secret_sealed').notNull(),
-  restaurants: jsonb('restaurants').$type<{ guid: string; roomId: string; name: string; tz?: string }[]>().notNull(),
+  /** tz and closeoutHour come from Toast's restaurant record (general.timeZone, general.closeoutHour); jsonb, so no migration. */
+  restaurants: jsonb('restaurants').$type<{ guid: string; roomId: string; name: string; tz?: string; closeoutHour?: number }[]>().notNull(),
   status: text('status').notNull().default('connected'),
   lastError: text('last_error'),
   checkedAt: at('checked_at').notNull().defaultNow(),

@@ -1,5 +1,6 @@
 'use client';
 
+import { MissingDays } from '../freshness';
 import * as React from 'react';
 
 import { Icon, Button } from '../../kit';
@@ -378,7 +379,7 @@ function CvService() {
   // The clock: the room's own when Toast answered; this device's for a restaurant's own room; the sample's fixed evening only for the sample.
   const clock = own
     ? (live?.dinner?.date ? { date: live.dinner.date, day: live.dinner.day, minutes: live.dinner.nowMin } : localNow(new Date()))
-    : mine ? localNow(new Date(), CV_D.room.tz) : { date: CV_NOW.iso, day: dayOfDate(CV_NOW.iso), minutes: clockMinutes(CV_NOW.time) ?? 19 * 60 + 15 };
+    : mine ? localNow(new Date(), CV_D.room.tz, CV_D.room.dayStartsAt) : { date: CV_NOW.iso, day: dayOfDate(CV_NOW.iso), minutes: clockMinutes(CV_NOW.time) ?? 19 * 60 + 15 };
   const date = view.when === 'today' ? clock.date : view.when === 'tomorrow' ? addDays(clock.date, 1) : /^\d{4}-\d{2}-\d{2}$/.test(view.when) ? view.when : clock.date;
   const isToday = date === clock.date;
   const day = dayOfDate(date);
@@ -455,7 +456,7 @@ function CvService() {
     setBusy(true);
     try {
       let a;
-      if (server) a = (await call('/api/page/service/cut', { method: 'POST', body: JSON.stringify({ roomId: CV_D.id, date: clock.date, at: hhmm(cut.at) }) })).approval;
+      if (server) a = (await call('/api/page/service/cut', { method: 'POST', body: JSON.stringify({ roomId: CV_D.id, date: clock.date, at: hhmm(cut.at), kind: cut.source === 'live' ? 'live' : 'plan' }) })).approval;
       else a = { approvalId: cutApprovalId(clock.date, cut.at), title: `${day} ${clock.date}: one fewer server from ${clockLabel(cut.at)} to close`, system: '7shifts', diff: [[`${day} ${clockLabel(cut.at)} to close`, `${cut.servers} servers`, `${cut.servers - 1} servers`]] };
       await engine.createTask(a.approvalId, a);
       record({ answer: 'yes', at: hhmm(cut.at), approvalId: a.approvalId }, `${M.label}: send 1 server home at ${clockLabel(cut.at)} approved`);
@@ -474,7 +475,7 @@ function CvService() {
   };
   const handoff = (to) => {
     record({ answer: 'ask', at: cut ? hhmm(cut.at) : null, to }, `${M.label}: send-home call handed to the ${HANDOFF[to]}`);
-    cv.toast(`Saved: handed to the ${HANDOFF[to]}.`);
+    cv.toast(to === 'gm' && !mayDecide ? 'Approval requested. Your GM is told, with the call and the time to decide by.' : `Saved: handed to the ${HANDOFF[to]}.`);
   };
   const reopen = async () => {
     if (task?.status === 'open') await engine.taskAction(task.id, 'cancel');
@@ -729,6 +730,7 @@ function CvService() {
 
   return (
     <div className={`cv-page ${s.touch}`}>
+      <MissingDays />
       <div className={s.lead}>
         <PageHead over={`${NAMES.page} · ${CV_ROOM.name} · ${dayOf(day)}${isToday ? ` · ${clockLabel(nowMin)}` : ` · ${niceDate(date)}`}`} q={cut ? `1 server too many after ${clockLabel(cut.at)}` : pf?.problem?.head ?? PROMISE[role]} />
         <div className={s.when}>
@@ -768,7 +770,7 @@ function CvService() {
             return i < 0 ? answer.title : <>{answer.title.slice(0, i)}<span className={s.mark}>{m}</span>{answer.title.slice(i + m.length)}</>;
           })()}</h2>
           {answer.why && <p className={s.heroSub}>{answer.why}</p>}
-          {night?.to && !yes && <span className={s.typedNote}><Icon name="UserPlus" size={14} />Handed to the {HANDOFF[night.to]}.</span>}
+          {night?.to && !yes && <span className={s.typedNote}><Icon name="UserPlus" size={14} />{night.to === 'gm' && !mayDecide ? `Approval requested. Your GM is told, with the call${cut ? ` and the time to decide by (${clockLabel(cut.at)})` : ''}.` : `Handed to the ${HANDOFF[night.to]}.`}</span>}
           {showManual && <ManualForm key={`${meal}:${manual?.saved ?? 'new'}`} meal={meal} entry={latest(meal)} nowMin={nowMin} onSave={saveManual} primary={!cut || !!state} />}
           {showManual && manual && <span className={s.typedNote}><Icon name="PenLine" size={14} />Typed by you for {clockLabel(clockMinutes(manual.at))}. One count can’t check sections or breaks. Change a number and save to fix it.</span>}
           {cut && !state && schedLate && <span className={s.typedNote} role="status"><Icon name="TriangleAlert" size={14} />7shifts last updated {schedLate.last}. Check who is on the floor before you approve.</span>}
@@ -776,7 +778,7 @@ function CvService() {
           {cut && !state && !mayDecide && (
             <div className={s.heroActions}>
               <span className={s.typedNote} role="note"><Icon name="UserPlus" size={14} />A GM or the owner approves a send-home.</span>
-              {mayWrite && !night?.to && <Button variant="secondary" onClick={() => handoff('gm')} disabled={busy}>Hand to GM</Button>}
+              {mayWrite && !night?.to && <Button variant="secondary" onClick={() => handoff('gm')} disabled={busy}>Request approval</Button>}
             </div>
           )}
           {cut && !mayDecide && state}

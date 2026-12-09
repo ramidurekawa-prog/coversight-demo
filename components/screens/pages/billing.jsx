@@ -161,6 +161,7 @@ function BillingReal() {
             <Lines inv={cur} />
             <span className="cv-small cv-muted">Reconciled savings so far {$c(cur.reconciledCents)}: only tests that passed their 28 days, at the cautious end of what they proved, for the days they stayed proven.</span>
             {cur.accruals.length > 0 && <ul className="cv-ul">{cur.accruals.map((a) => <li key={a.windowId}><Icon name="BadgeCheck" size={14} />{a.title}: {a.days} days, {$c(a.cents)}</li>)}</ul>}
+            {cur.ledger && cur.ledger.operationalCents !== cur.ledger.reconciledCents && <span className="cv-small cv-muted" data-testid="billing-excluded">Verified tests accrued {$c(cur.ledger.operationalCents)} this month. Excluded from the fee: {$c(cur.ledger.excludedCents)} measured before and after only{cur.ledger.overBooksCents ? `, and ${$c(cur.ledger.overBooksCents)} above what your books show` : ''}.</span>}
           </section>
         )}
         <section className="cv-card">

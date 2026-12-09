@@ -171,3 +171,38 @@ describe('channels on own data', () => {
     expect(d.chan.channels.every((c) => Number.isFinite(c.per100))).toBe(true);
   });
 });
+
+// Loop audit, stage 1: a blank guest count is missing, never zero guests.
+describe('missing guest counts', () => {
+  // The fixture's OrderDetails has no quoted fields, so a plain split by comma is exact here.
+  const blankGuests = (text, keep = () => false) => {
+    const [head, ...rows] = text.split('\n');
+    const k = head.split(',').indexOf('# of Guests');
+    return [head, ...rows.map((line, i) => { if (!line || keep(line, i)) return line; const f = line.split(','); f[k] = ''; return f.join(','); })].join('\n');
+  };
+  const orders = Object.keys(FILES).find((n) => /OrderDetails/.test(n));
+  it('weeks with no guest counts read as missing, with a note saying which input completes them', () => {
+    const out = readToastExports(Object.keys(FILES).map((name) => ({ name, text: name === orders ? blankGuests(FILES[name]) : FILES[name] })));
+    expect(out.toast.history.length).toBeGreaterThan(0);
+    for (const h of out.toast.history) { expect(h.covers).toBeNull(); expect(h.coversMissing).toBeGreaterThan(0); }
+    expect(out.toast.covers).toBeUndefined();
+    expect(out.notes.join(' ')).toMatch(/no guest count in OrderDetails\.csv.*missing, not as zero guests.*# of Guests/);
+  });
+  it('the server takes a summary with missing guest counts (it once refused a null week)', async () => {
+    const { toastSummary } = await import('../server/toast-schema');
+    const out = readToastExports(Object.keys(FILES).map((name) => ({ name, text: name === orders ? blankGuests(FILES[name]) : FILES[name] })));
+    const parsed = toastSummary.safeParse(out);
+    expect(parsed.success ? null : parsed.error.issues.slice(0, 3)).toBeNull();
+    expect(parsed.data.toast.history[0].covers).toBeNull();
+    expect(parsed.data.toast.history[0].coversMissing).toBeGreaterThan(0);
+  });
+  it('a week with some blank counts is partial: no guest figure or check is read from it', async () => {
+    const out = readToastExports(Object.keys(FILES).map((name) => ({ name, text: name === orders ? blankGuests(FILES[name], (_r, i) => i % 2 === 0) : FILES[name] })));
+    const h = out.toast.history.find((x) => x.coversMissing);
+    expect(h.covers).toBeGreaterThan(0);
+    const { weeklySeries } = await import('../lib/data/readers.js');
+    const room = { ...SEED.rooms.oakland, ownBase: true, history: [{ iso: '2026-10-19', own: true, net: 1000, covers: h.covers, coversMissing: h.coversMissing, days: 7 }] };
+    expect(weeklySeries(room, 'avgCheck', { own: true })).toEqual([]);
+    expect(weeklySeries(room, 'covers', { own: true })).toEqual([]);
+  });
+});

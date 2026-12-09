@@ -9,7 +9,7 @@ import { INPUT_KINDS as KINDS } from '../lib/data/apply.js';
 import { toastSummary } from './toast-schema';
 import type { Db } from './db/client';
 import { dataChanged } from './invalidate';
-import { auditLog, inputHeads, inputs, memberships, orgs, roomData, rooms } from './db/schema';
+import { auditLog, inputHeads, inputs, memberships, orgs, roomData, rooms, toastConnections } from './db/schema';
 import { emitEvent } from './events';
 import { realNow } from '../lib/data/real-now.js';
 
@@ -53,11 +53,23 @@ export async function loadBase(db: Db, orgId: string, roomScope: string[] | null
   }
   // Rooms in the group's own order (the first one is where a new viewer lands).
   const ordered: Record<string, Json> = {};
-  for (const r of locRows) if (byRoom[r.id]) ordered[r.id] = byRoom[r.id]!;
+  // Each room's own clock: its Toast restaurant's time zone and business-day cutoff (closeoutHour), else its location's zone
+  // (lib/data/business-day.js). Every page that reads room.tz / room.dayStartsAt then agrees with Toast's business dates.
+  const [conn] = none ? [] : await db.select({ restaurants: toastConnections.restaurants, syncState: toastConnections.syncState, syncedAt: toastConnections.syncedAt, status: toastConnections.status }).from(toastConnections).where(eq(toastConnections.orgId, orgId));
+  for (const r of locRows) {
+    const data = byRoom[r.id];
+    if (!data) continue;
+    const toast = conn?.restaurants?.find((x) => x.roomId === r.id);
+    const tz = toast?.tz || (r.loc as { tz?: string } | undefined)?.tz;
+    // The live sync's last run for a connected room: a failing sync shows beside what the data is complete through (lib/data/freshness.js).
+    const sync = toast && conn && conn.syncState !== 'off' ? { toastSync: { failing: conn.syncState === 'failing' || conn.status === 'failing', at: conn.syncedAt ? conn.syncedAt.toISOString() : null } } : {};
+    ordered[r.id] = { ...data, ...(tz ? { tz } : {}), ...(toast?.tz ? { tzSource: 'toast' } : {}), ...(Number.isInteger(toast?.closeoutHour) ? { dayStartsAt: toast!.closeoutHour } : {}), ...sync };
+  }
   const meta = org.meta as Json;
-  // A real group on its own data runs on the real clock, in its first room's time zone; only the sample keeps its pinned moment.
+  // A real group on its own data runs on the real clock, in its first room's time zone and cutoff; only the sample keeps its pinned moment.
+  const first = ordered[Object.keys(ordered)[0] ?? ''] as { tz?: string; dayStartsAt?: number } | undefined;
   const firstTz = (locRows.find((r) => r.id !== 'all')?.loc as { tz?: string } | undefined)?.tz;
-  const now = !org.sample && (meta.ownBase || meta.own) ? realNow(new Date(), (ordered[Object.keys(ordered)[0] ?? ''] as { tz?: string } | undefined)?.tz || firstTz) : meta.now;
+  const now = !org.sample && (meta.ownBase || meta.own) ? realNow(new Date(), first?.tz || firstTz, first?.dayStartsAt) : meta.now;
   return { org: { id: org.id, name: org.name, sample: org.sample }, base: { ...meta, now, locs: locRows.map((r) => r.loc), rooms: ordered } };
 }
 

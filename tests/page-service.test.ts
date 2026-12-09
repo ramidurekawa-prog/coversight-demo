@@ -139,6 +139,23 @@ describe('Service: approving tonight’s cut', () => {
     await expect(approveCut(db, owner(), { roomId: 'oakland', date: '2026-10-29', at }, { now: NOW })).rejects.toThrow(/One change a day/);
   });
 
+  it('a floor manager’s request for approval reaches the GM with the call and the time to decide by (loop audit, stage 3)', async () => {
+    const { memberships } = await import('../server/db/schema');
+    await db.insert(users).values([{ id: 'u2', name: 'Gina', email: 'g@example.com' }, { id: 'u3', name: 'Flo', email: 'f@example.com' }]);
+    await db.insert(memberships).values([{ orgId, userId: 'u2', role: 'gm', rooms: ['oakland'] }, { orgId, userId: 'u3', role: 'floor', rooms: ['oakland'] }]);
+    const flo = { orgId, userId: 'u3', role: 'floor' as const, rooms: ['oakland'] };
+    const ask = { date: '2026-10-29', meal: 'dinner' as const, answer: 'ask', at: '19:15', to: 'gm' };
+    await saveAction(db, flo, { roomId: 'oakland', key: 'service.night', value: ask });
+    await saveAction(db, flo, { roomId: 'oakland', key: 'service.night', value: ask });
+    const told = await db.select().from(notifications).where(and(eq(notifications.orgId, orgId), eq(notifications.kind, 'service.ask')));
+    // The GM and the owner, once each; never the floor manager who asked.
+    expect(told.map((n) => n.userId).sort()).toEqual(['u1', 'u2']);
+    expect(told[0]!.title).toBe('Approval requested: one server home at 7:15 pm');
+    expect(told[0]!.body).toMatch(/Flo asked you to decide dinner's send-home, before 7:15 pm/);
+    // Asking approves nothing: there is no task until a GM taps Approve, which is checked again then.
+    expect(await db.select().from(tasks).where(eq(tasks.orgId, orgId))).toHaveLength(0);
+  });
+
   it('refuses a cut the fences don’t allow, whatever the page sent', async () => {
     await fences(5);
     await expect(approveCut(db, owner(), { roomId: 'oakland', date: '2026-10-29', at: '20:00' }, { now: NOW })).rejects.toThrow(/minimum|fence|used its servers/);
@@ -180,8 +197,15 @@ describe('Service: approving tonight’s cut', () => {
     // Earlier than the call, or off the quarter hour, is refused; the call's own time goes through.
     await expect(approveCut(db, owner(), { roomId: 'oakland', date: '2026-10-29', at: '19:00' }, { now: NOW, fetchImpl: f })).rejects.toThrow(/moved since/);
     await expect(approveCut(db, owner(), { roomId: 'oakland', date: '2026-10-29', at: '19:20' }, { now: NOW, fetchImpl: f })).rejects.toThrow(/moved since/);
-    const { task, approval } = await approveCut(db, owner(), { roomId: 'oakland', date: '2026-10-29', at: '19:15' }, { now: NOW, fetchImpl: f });
+    // Loop audit, stage 3: a live call is approved only on a fresh read. Toast down at the re-check: held, never checked against the plan instead.
+    await expect(approveCut(db, owner(), { roomId: 'oakland', date: '2026-10-29', at: '19:15', kind: 'live' }, { now: NOW, fetchImpl: fakeToastApi({ auth: 401 }).f })).rejects.toThrow(/^Held: Toast could not be reached/);
+    expect(await db.select().from(tasks).where(eq(tasks.orgId, orgId))).toHaveLength(0);
+    // And the plan's call is not the one to approve while tonight's live numbers are in.
+    await expect(approveCut(db, owner(), { roomId: 'oakland', date: '2026-10-29', at: '19:15', kind: 'plan' }, { now: NOW, fetchImpl: f })).rejects.toThrow(/live numbers are in now/);
+    const { task, approval } = await approveCut(db, owner(), { roomId: 'oakland', date: '2026-10-29', at: '19:15', kind: 'live' }, { now: NOW, fetchImpl: f });
     expect(task.approvalId).toBe('cut:2026-10-29:19:15');
+    // The task keeps which call was approved, and what it rested on.
+    expect((await db.select().from(tasks).where(eq(tasks.id, task.id)))[0]!.evidence).toMatchObject({ kind: 'live', servers: 8, cutAt: '19:15' });
     expect(approval.diff[0]).toEqual(['Thu 7:15 pm to close', '8 servers', '7 servers']);
     expect(await db.select().from(tasks).where(eq(tasks.orgId, orgId))).toHaveLength(1);
 

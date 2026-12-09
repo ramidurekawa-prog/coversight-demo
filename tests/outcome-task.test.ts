@@ -276,3 +276,43 @@ describe('one action per outcome', () => {
     expect((await ask('berkeley', 'menu:bk-mix')).id).toBe(mix.id);
   });
 });
+
+// Loop audit, stage 4: the meeting action, the plan item and the task are one piece of work with one state.
+describe('one state for the work', () => {
+  const action = async () => (await db.select().from(meetingActions).where(and(eq(meetingActions.orgId, orgId), eq(meetingActions.sourceKey, 'finding:vendor'))))[0]!;
+  it('ticking the task off on Today closes the meeting action, with where it came from in its history', async () => {
+    await meet(owner(), accept('dec:vendor'));
+    const [t] = await roomTasks();
+    const { updateTask } = await import('../server/tasks');
+    await updateTask(db, owner(), t!.id, 'done');
+    const a = await action();
+    expect(a.status).toBe('done');
+    expect(JSON.stringify(a.history)).toMatch(/ticked off on Today/);
+    // The plan item reads the same task.
+    const res = await plan(owner(), ['vendor']);
+    expect((res.plan.items.find((i: { id: string }) => i.id === 'vendor') as { task: { status: string } }).task.status).toBe('done');
+  });
+
+  it('closing the meeting action as cancelled ends its task as declined', async () => {
+    await meet(owner(), accept('dec:vendor'));
+    const { updateAction } = await import('../server/page/meeting');
+    const a = await action();
+    await updateAction(db, owner(), { id: a.id, patch: { status: 'cancelled' }, version: a.version }, MEETING);
+    const [t] = await roomTasks();
+    expect(t!.status).toBe('cancelled');
+    expect((t!.outcome as { reported: { how: string; from: string } }).reported).toMatchObject({ how: 'decline', from: 'meeting' });
+  });
+
+  it('dropping the plan item ends its task and the meeting action, and the plan says why', async () => {
+    await meet(owner(), accept('dec:vendor'));
+    await plan(owner(), ['vendor']);
+    const { updateWeekPlanItem } = await import('../server/page/week');
+    const res = await updateWeekPlanItem(db, owner(), { roomId: 'oakland', week: '2026-10-19', id: 'vendor', status: 'dropped' }, WEEK);
+    const [t] = await roomTasks();
+    expect(t!.status).toBe('cancelled');
+    expect((await action()).status).toBe('cancelled');
+    const item = res.plan.items.find((i: { id: string }) => i.id === 'vendor') as { status: string; progress: string | null };
+    expect(item.status).toBe('dropped');
+    expect(item.progress).toBe('Declined');
+  });
+});
