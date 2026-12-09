@@ -5693,6 +5693,7 @@
           "CV_LOCS"
         ],
         "client": [
+          "lib/data/billing.js",
           "lib/data/periods.js",
           "lib/data/sample-close.js"
         ],
