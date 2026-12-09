@@ -2,23 +2,31 @@
 
 import * as React from 'react';
 
-import { backtestDays, covercastRoom, reportStart, seriesFromSample } from '../../lib/data/forecast/index.js';
+import { covercastRoom } from '../../lib/data/forecast/index.js';
 
 /**
- * Covercast's day-ahead backtest on a room's own past days, against the usual-night method, worked out in the
- * browser (How We Work on a sample room), on the report period only. Null for a room on its own Toast days (the server holds those) or
- * with too little history.
+ * The day-ahead covers record out of a Covercast accuracy report (`accuracy.covers.days`, the server's or the
+ * browser's): Covercast against the usual-night method over the same scored days, and how often the day landed in
+ * the range. The one reading of that report, so How We Work shows the figure Labor's next-week card shows.
+ * @param {any} days
+ */
+export function dayAheadRecord(days) {
+  const h = days?.horizons?.[1];
+  if (!h?.covercast?.n || !Number.isFinite(h.covercast.wape) || !Number.isFinite(h.current?.wape)) return null;
+  return { days: days.days, from: days.from, through: days.through, cc: h.covercast.wape, usual: h.current.wape, n: h.covercast.n, inside: h.coverage ?? null };
+}
+
+/**
+ * Covercast's day-ahead backtest on a room's own past days, worked out in the browser (How We Work with no
+ * server) by the same call Labor makes, so both read one figure: the report period only, the days no pick was
+ * made or confirmed on (B8.1). Null for a room on its own Toast days (the server holds those) or with too little history.
  * @param {any} room
  */
 export function backtestRecord(room) {
   if (!room || room.fromToast) return null;
   try {
-    const days = seriesFromSample(room).days;
-    // The report period only: the server's pick for this room is made and confirmed on the days before it (B8.1).
-    const r = backtestDays(days, 'covers', { from: reportStart(days) });
-    const h = r?.horizons?.[1];
-    if (!h?.normalDays?.covercast?.n) return null;
-    return { days: r.days, from: r.from, through: r.through, cc: h.normalDays.covercast.wape, usual: h.normalDays.current.wape, n: h.normalDays.covercast.n, inside: h.coverage };
+    const f = covercastRoom(room, { days: 1 });
+    return f.ready ? dayAheadRecord(f.accuracy?.covers?.days) : null;
   } catch { return null; }
 }
 

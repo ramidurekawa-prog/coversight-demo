@@ -8,6 +8,7 @@ import { engine, useEngine } from '../engine';
 import { Held, ListState, TaskFailed, feedHold, useHold, useList, useTaskAdd } from './states';
 import { deriveRoom } from '../../lib/data/model.js';
 import { fixTask, leverSummary } from '../../lib/data/page/summary.js';
+import { NOT_TESTABLE } from '../../lib/data/testable.js';
 import { Part } from './handled';
 import s from './lever.module.css';
 
@@ -209,6 +210,8 @@ export function LeverPage({ name, lever, title, call, picTitle, picSub, picture,
         {/* The breadcrumb already names the page and room; the numbered layout drops the repeat above the headline. */}
         {!handling && <span className={s.overHead}>{name} · {CV_ROOM.short || CV_ROOM.name}</span>}
         <h2 className={s.title}>{title}</h2>
+        {/* A lever no 28-day test can prove yet says so, so nothing on it reads as saved (lib/data/testable.js). */}
+        {NOT_TESTABLE[lever?.id] && <p className={s.small} data-untested={lever.id}><Claim k="est" /> {NOT_TESTABLE[lever.id].say}</p>}
       </header>
       {handling ? (
         <>

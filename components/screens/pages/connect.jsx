@@ -79,7 +79,11 @@ function SyncPanel({ st, rooms, canRun, busy, onRun }) {
   );
 }
 
-function CvConnectReal() {
+/**
+ * `preload` (tests only): the answers of GET /api/toast and GET /api/staff as useLoad would hold them
+ * ({ status, data, error, loading, failed, retry }), so each state can be drawn without a browser.
+ */
+function CvConnectReal({ preload = null } = {}) {
   const cv = useCv();
   const eng = useEngine();
   const isOwner = can(eng.viewer?.role, 'group.own');
@@ -91,9 +95,13 @@ function CvConnectReal() {
   const [busy, setBusy] = React.useState(null);
   const [err, setErr] = React.useState(null);
   // A connection that hasn't loaded, or failed to, is never shown as "Not connected" with a form to connect again.
-  const read = useLoad(() => fetchJson('/api/toast'), [eng.org?.id]);
+  const loaded = useLoad(preload ? null : () => fetchJson('/api/toast'), [eng.org?.id]);
+  const read = preload?.toast ?? loaded;
   React.useEffect(() => { if (read.data) { setSt(read.data.connection ?? null); setCanStore(read.data.canStore); } }, [read.data]);
-  const unknown = st === undefined;
+  /* Until the effect runs (and in a server render) what was read is what shows. */
+  const seen = st !== undefined ? st : read.data ? (read.data.connection ?? null) : undefined;
+  const storeOk = read.data && st === undefined ? read.data.canStore !== false : canStore;
+  const unknown = seen === undefined;
   const set = (k, v) => { setForm((f) => ({ ...f, [k]: v })); setCheck(null); };
   const setR = (i, k, v) => set('restaurants', form.restaurants.map((x, j) => (j === i ? { ...x, [k]: v.trim ? v.trim() : v } : x)));
   const act = async (name, fn) => { setBusy(name); setErr(null); try { await fn(); } catch (e) { setErr(e.message); } finally { setBusy(null); } };
@@ -105,22 +113,22 @@ function CvConnectReal() {
       <section className="cv-card" aria-labelledby="toast-api">
         <div className="cv-card-head">
           <div className="cv-col" style={{ gap: 2 }}><span className="cv-h4" id="toast-api">Toast API credentials</span><span className="cv-xs cv-faint">Checked against Toast for real and stored sealed. The secret never leaves the server and is never exported.</span></div>
-          {unknown ? null : st ? <Pill tone={st.status === 'connected' ? 'good' : 'bad'} icon={st.status === 'connected' ? 'CircleCheck' : 'CircleX'}>{st.status === 'connected' ? 'Credentials work' : 'Failing'}</Pill> : <Pill icon="CircleMinus">Not connected</Pill>}
+          {unknown ? null : seen ? <Pill tone={seen.status === 'connected' ? 'good' : 'bad'} icon={seen.status === 'connected' ? 'CircleCheck' : 'CircleX'}>{seen.status === 'connected' ? 'Credentials work' : 'Failing'}</Pill> : <Pill icon="CircleMinus">Not connected</Pill>}
         </div>
         {unknown && (read.failed ? <Failed what="the Toast connection" error={read.error} kept="Nothing was changed. Check it again before connecting, so a working connection isn’t replaced." onRetry={read.retry} /> : <Waiting what="the Toast connection" lines={2} />)}
         {!unknown && <>
-        {!canStore && <Callout tone="warn" icon="Lock">The server has no CREDENTIALS_KEY yet, so it won&apos;t store credentials. Add a random 32+ character CREDENTIALS_KEY in Vercel first.</Callout>}
+        {!storeOk && <Callout tone="warn" icon="Lock">The server has no CREDENTIALS_KEY yet, so it won&apos;t store credentials. Add a random 32+ character CREDENTIALS_KEY in Vercel first.</Callout>}
         {err && <Callout tone="bad" icon="CircleX">{err}</Callout>}
-        {st ? (
+        {seen ? (
           <>
             <dl className="cv-kv">
-              <dt>API host</dt><dd>{st.host}</dd>
-              <dt>Client ID</dt><dd>{st.clientId}</dd>
-              <dt>Restaurants</dt><dd style={{ fontFamily: 'var(--font-sans)' }}>{st.restaurants.map((r) => `${r.name} → ${rooms.find((x) => x.id === r.roomId)?.short ?? r.roomId}`).join(' · ')}</dd>
-              <dt>Last checked</dt><dd>{new Date(st.checkedAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</dd>
+              <dt>API host</dt><dd>{seen.host}</dd>
+              <dt>Client ID</dt><dd>{seen.clientId}</dd>
+              <dt>Restaurants</dt><dd style={{ fontFamily: 'var(--font-sans)' }}>{seen.restaurants.map((r) => `${r.name} → ${rooms.find((x) => x.id === r.roomId)?.short ?? r.roomId}`).join(' · ')}</dd>
+              <dt>Last checked</dt><dd>{new Date(seen.checkedAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</dd>
             </dl>
-            {st.lastError && <Callout tone="bad" icon="CircleX">{st.lastError}</Callout>}
-            <SyncPanel st={st} rooms={rooms} canRun={can(eng.viewer?.role, 'group.manage')} busy={busy} onRun={() => act('sync', async () => {
+            {seen.lastError && <Callout tone="bad" icon="CircleX">{seen.lastError}</Callout>}
+            <SyncPanel st={seen} rooms={rooms} canRun={can(eng.viewer?.role, 'group.manage')} busy={busy} onRun={() => act('sync', async () => {
               const j = await jpost('/api/jobs', { job: 'sync' });
               const t = await fetch('/api/toast', { credentials: 'same-origin' }).then((r) => r.json());
               setSt(t.connection);
@@ -132,7 +140,7 @@ function CvConnectReal() {
               {isOwner && <Button size="sm" variant="ghost" icon="CircleMinus" disabled={!!busy} onClick={() => act('off', async () => { await jpost('/api/toast/disconnect'); setSt(null); cv.toast('Disconnected. The stored credentials were deleted.'); })}>Disconnect</Button>}
             </div>
           </>
-        ) : st === null && (
+        ) : seen === null && (
           <>
             <ol className="cv-col" style={{ gap: 4, margin: 0, paddingLeft: 18 }}>{HOW_TO.map((h) => <li key={h} className="cv-small">{h}</li>)}</ol>
             <div className="cv-col" style={{ gap: 8 }}>
@@ -153,7 +161,7 @@ function CvConnectReal() {
               {isOwner ? (
                 <div className="cv-row" style={{ gap: 8 }}>
                   <Button variant="secondary" disabled={!!busy || !form.clientId || !form.secret} onClick={() => act('check', async () => setCheck(await jpost('/api/toast/check', form)))}>{busy === 'check' ? 'Checking with Toast…' : 'Check'}</Button>
-                  <Button disabled={!!busy || !check?.ok || !canStore} onClick={() => act('connect', async () => { const j = await jpost('/api/toast/connect', form); if (j.connected) { setSt(j.status); setForm((f) => ({ ...f, secret: '' })); cv.toast('Stored, sealed. Toast accepted the credentials.'); } else setCheck(j.check); })}>{busy === 'connect' ? 'Storing…' : 'Store the credentials'}</Button>
+                  <Button disabled={!!busy || !check?.ok || !storeOk} onClick={() => act('connect', async () => { const j = await jpost('/api/toast/connect', form); if (j.connected) { setSt(j.status); setForm((f) => ({ ...f, secret: '' })); cv.toast('Stored, sealed. Toast accepted the credentials.'); } else setCheck(j.check); })}>{busy === 'connect' ? 'Storing…' : 'Store the credentials'}</Button>
                 </div>
               ) : <Callout icon="Lock">Only an owner can connect Toast.</Callout>}
             </div>
@@ -161,7 +169,7 @@ function CvConnectReal() {
         )}
         </>}
       </section>
-      <StaffConnect rooms={rooms} isOwner={isOwner} canStore={canStore} />
+      <StaffConnect rooms={rooms} isOwner={isOwner} canStore={storeOk} preload={preload?.staff ?? null} />
     </div>
   );
 }
@@ -174,7 +182,7 @@ function CvConnectReal() {
  * 7shifts and stored sealed. Until it's connected (or while it's down) the
  * floor enters "servers on" by hand on Today.
  */
-function StaffConnect({ rooms, isOwner, canStore }) {
+function StaffConnect({ rooms, isOwner, canStore, preload = null }) {
   const cv = useCv();
   const [st, setSt] = React.useState(undefined);
   const [token, setToken] = React.useState('');
@@ -183,30 +191,32 @@ function StaffConnect({ rooms, isOwner, canStore }) {
   const [roles, setRoles] = React.useState([]);
   const [busy, setBusy] = React.useState(null);
   const [err, setErr] = React.useState(null);
-  const read = useLoad(() => fetchJson('/api/staff'), []);
+  const loaded = useLoad(preload ? null : () => fetchJson('/api/staff'), []);
+  const read = preload ?? loaded;
   React.useEffect(() => { if (read.data) setSt(read.data.connection ?? null); }, [read.data]);
-  const unknown = st === undefined;
+  const shown = st !== undefined ? st : read.data ? (read.data.connection ?? null) : undefined;
+  const unknown = shown === undefined;
   const act = async (name, fn) => { setBusy(name); setErr(null); try { await fn(); } catch (e) { setErr(e.message); } finally { setBusy(null); } };
   const locations = Object.entries(map).filter(([, l]) => l).map(([roomId, locationId]) => ({ roomId, locationId }));
   return (
     <section className="cv-card" aria-labelledby="staff-api">
       <div className="cv-card-head">
         <div className="cv-col" style={{ gap: 2 }}><span className="cv-h4" id="staff-api">7shifts schedule</span><span className="cv-xs cv-faint">Who&apos;s on tonight, so Today can check staffing against covers. Read-only, checked against 7shifts and stored sealed. Without it, managers enter servers on by hand on Today.</span></div>
-        {unknown ? null : st ? <Pill tone={st.status === 'connected' ? 'good' : 'bad'} icon={st.status === 'connected' ? 'CircleCheck' : 'CircleX'}>{st.status === 'connected' ? 'Connected' : 'Failing'}</Pill> : <Pill icon="CircleMinus">Not connected</Pill>}
+        {unknown ? null : shown ? <Pill tone={shown.status === 'connected' ? 'good' : 'bad'} icon={shown.status === 'connected' ? 'CircleCheck' : 'CircleX'}>{shown.status === 'connected' ? 'Connected' : 'Failing'}</Pill> : <Pill icon="CircleMinus">Not connected</Pill>}
       </div>
       {unknown && (read.failed ? <Failed what="the 7shifts connection" error={read.error} kept="Nothing was changed. Check it again before connecting." onRetry={read.retry} /> : <Waiting what="the 7shifts connection" lines={2} />)}
       {err && <Callout tone="bad" icon="CircleX">{err}</Callout>}
-      {st ? (
+      {shown ? (
         <>
           <dl className="cv-kv">
-            <dt>Locations</dt><dd style={{ fontFamily: 'var(--font-sans)' }}>{st.locations.map((l) => `${l.name} → ${rooms.find((x) => x.id === l.roomId)?.short ?? l.roomId}`).join(' · ')}</dd>
-            <dt>Counts as servers</dt><dd style={{ fontFamily: 'var(--font-sans)' }}>{st.serverRoles.length ? `${st.serverRoles.length} role${st.serverRoles.length === 1 ? '' : 's'}` : 'Every role'}</dd>
-            <dt>Last checked</dt><dd>{new Date(st.checkedAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</dd>
+            <dt>Locations</dt><dd style={{ fontFamily: 'var(--font-sans)' }}>{shown.locations.map((l) => `${l.name} → ${rooms.find((x) => x.id === l.roomId)?.short ?? l.roomId}`).join(' · ')}</dd>
+            <dt>Counts as servers</dt><dd style={{ fontFamily: 'var(--font-sans)' }}>{shown.serverRoles.length ? `${shown.serverRoles.length} role${shown.serverRoles.length === 1 ? '' : 's'}` : 'Every role'}</dd>
+            <dt>Last checked</dt><dd>{new Date(shown.checkedAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</dd>
           </dl>
-          {st.lastError && <Callout tone="bad" icon="CircleX">{st.lastError} Managers can enter servers on by hand on Today meanwhile.</Callout>}
+          {shown.lastError && <Callout tone="bad" icon="CircleX">{shown.lastError} Managers can enter servers on by hand on Today meanwhile.</Callout>}
           {isOwner && <span><Button size="sm" variant="ghost" icon="CircleMinus" disabled={!!busy} onClick={() => act('off', async () => { await jpost('/api/staff', { action: 'disconnect' }); setSt(null); cv.toast('Disconnected. The stored token was deleted.'); })}>Disconnect</Button></span>}
         </>
-      ) : st === null && (isOwner ? (
+      ) : shown === null && (isOwner ? (
         <div className="cv-col" style={{ gap: 8 }}>
           <ol className="cv-col" style={{ gap: 4, margin: 0, paddingLeft: 18 }}>
             <li className="cv-small">In 7shifts, open Settings → Developer tools → Access tokens and create a token (read access is enough).</li>
@@ -420,4 +430,4 @@ function CvConnectDemo() {
   );
 }
 
-export { CvConnect };
+export { CvConnect, CvConnectReal };

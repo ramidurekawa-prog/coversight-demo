@@ -81,10 +81,10 @@ export function useDailyData(roomId, mode) {
 
   const load = React.useCallback(async () => {
     if (mode === 'pending' || !roomId) return;
-    if (mode !== 'server') { setState({ status: 'ready', error: null, ...localPayload(roomId) }); return; }
+    if (mode !== 'server') { setState({ status: 'ready', error: null, at: Date.now(), ...localPayload(roomId) }); return; }
     try {
       const b = await api(`/api/page/daily?room=${encodeURIComponent(roomId)}`);
-      setState({ status: 'ready', error: null, ...b });
+      setState({ status: 'ready', error: null, at: Date.now(), ...b });
       if (b.pending > 0 && tries.current++ < 40) setTimeout(() => load(), 600);
     } catch (e) {
       setState((s) => ({ ...s, status: 'error', roomId, error: e.message }));
