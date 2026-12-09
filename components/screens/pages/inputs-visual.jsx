@@ -159,6 +159,7 @@ export function DataRows({ rows, items, sample, server, quiet, onOpen, onLink, o
 }
 
 const ADD_WAYS = [
+  { id: 'say', icon: 'Mic', title: 'Say it', sub: 'Talk or type it loosely. Sales, labor, invoices, counts, waste' },
   { id: 'file', icon: 'Upload', title: 'Upload a file', sub: 'Excel, CSV or a Toast export' },
   { id: 'photo', icon: 'Camera', title: 'Photo or PDF of a document', sub: 'Invoice, count sheet or statement' },
   { id: 'paste', icon: 'ClipboardPaste', title: 'Paste from a spreadsheet', sub: 'Copy the cells, paste them in' },
@@ -180,7 +181,7 @@ export function AddWays({ over, onFiles, onPhoto, onWay }) {
       </div>
       <div className={s.wayGrid}>
         {ADD_WAYS.map((w) => (
-          <button key={w.id} type="button" className={s.wayTile} onClick={() => go(w.id)}>
+          <button key={w.id} type="button" className={`${s.wayTile} ${w.id === 'say' ? s.waySay : ''}`} onClick={() => go(w.id)}>
             <span className={s.dataText}><b>{w.title}</b><span>{w.sub}</span></span>
           </button>
         ))}

@@ -51,6 +51,15 @@ const baseURL = () => {
 /** Extra origins an identity provider may live on (a local or private one in development); public ones need no entry. */
 const ssoTrusted = () => (process.env.SSO_TRUSTED_ORIGINS ?? '').split(',').map((x) => x.trim()).filter(Boolean);
 
+/**
+ * A Vercel preview is served on its own address (the branch's and the deploy's), not the production one
+ * baseURL names, so sign-in there was refused as coming from another origin. Only on a preview deploy,
+ * only the two addresses Vercel itself gives this deploy.
+ */
+export const previewOrigins = (env: Record<string, string | undefined> = process.env) => (env.VERCEL_ENV === 'preview'
+  ? [env.VERCEL_BRANCH_URL, env.VERCEL_URL].filter((x): x is string => !!x).map((x) => (/^https?:\/\//.test(x) ? x : `https://${x}`))
+  : []);
+
 type SessionRow = { token: string; createdAt: Date | string; authMethod?: string | null; authProvider?: string | null; twoStepAt?: Date | string | null };
 
 /** How a session being created got in, from the endpoint that is creating it. */
@@ -107,7 +116,7 @@ function makeAuth() {
     secret: process.env.BETTER_AUTH_SECRET ?? (process.env.NODE_ENV === 'production' ? undefined : 'dev-only-secret-change-me-0123456789'),
     baseURL: baseURL(),
     appName: 'Coversight',
-    trustedOrigins: ssoTrusted(),
+    trustedOrigins: [...ssoTrusted(), ...previewOrigins()],
     basePath: '/api/auth',
     database: drizzleAdapter(getDb(), {
       provider: 'pg',

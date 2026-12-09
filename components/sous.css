@@ -513,3 +513,8 @@ button.cv-ticket-h:focus-visible { outline: none; box-shadow: var(--ring); borde
   .cv-sous-btn { height: 44px; }
   .cv-pass-top .iconbtn, .cv-sous .hd .iconbtn, .cv-sous-send { width: 44px; height: 44px; }
 }
+/* Talk mode: Sous says each answer out loud and listens for the reply. On is said in words and shown filled. */
+.cv-sous-talk { flex: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border: 1px solid rgba(255, 255, 255, 0.35); border-radius: var(--r-ctl); background: none; color: #F6F1E7; font: 600 15px/1 var(--font-sans); cursor: pointer; }
+.cv-sous-talk:hover { background: rgba(255, 255, 255, 0.12); }
+.cv-sous-talk:focus-visible { outline: none; box-shadow: var(--ring); }
+.cv-sous-talk.on { background: var(--primary); border-color: var(--primary); color: #172536; }

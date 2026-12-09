@@ -24,6 +24,7 @@ import { Claim, CV_D, CV_DS, CV_GROUP, CV_NOW, useCv } from './screens/core';
 import { MiseBrief, MiseLine, MiseTest, roomBook, useNetwork } from './mise';
 import { TalkLaneTicket, TalkTicket, talkTapMove, useTalk } from './talk';
 import { useDialogFocus } from './dialog';
+import { canListen, canSpeak, listenOnce, sayAloud, stopSpeaking } from './screens/voice';
 import { route } from '../lib/ai/converse';
 import { cvApproval } from './screens/core';
 import './sous.css';
@@ -760,6 +761,62 @@ export function SousPanel({ onClose, go, role: shellRole = 'owner', tools = fals
 
   askRef.current = ask;
 
+  /* Talk mode: Sous says each answer out loud, then listens for the reply, so
+   * a manager with full hands can go back and forth without touching the
+   * screen. Typing still works the whole time. Kept on this device. */
+  const [talking, setTalking] = React.useState(() => { try { return canSpeak() && canListen() && window.localStorage.getItem('cv-sous-talk') === '1'; } catch { return false; } });
+  const [hearing, setHearing] = React.useState(false);
+  const talkingRef = React.useRef(talking);
+  talkingRef.current = talking;
+  const stopHear = React.useRef(/** @type {null|(() => void)} */ (null));
+  const quiet = React.useRef(/** @type {null|(() => void)} */ (null));
+  const hearNext = () => {
+    stopHear.current?.();
+    const s = listenOnce({
+      onLive: setText,
+      onError: (m) => cv.toast(m),
+      onDone: (w) => {
+        setHearing(false); stopHear.current = null;
+        if (!w) { setText(''); return; }
+        if (/^(stop|stop talking|that'?s (all|it)|thanks|thank you|bye|never ?mind)\b/i.test(w)) { setText(''); quiet.current = sayAloud('Okay.'); return; }
+        askRef.current?.(w);
+      },
+    });
+    if (s) { stopHear.current = s; setHearing(true); }
+  };
+  const speakThen = (words) => {
+    quiet.current?.(); stopHear.current?.();
+    quiet.current = sayAloud(words, () => { if (talkingRef.current) hearNext(); });
+  };
+  const hush = () => { quiet.current?.(); stopHear.current?.(); stopSpeaking(); setHearing(false); };
+  const toggleTalk = () => {
+    const on = !talking;
+    setTalking(on);
+    try { window.localStorage.setItem('cv-sous-talk', on ? '1' : '0'); } catch { /* private mode: just this time */ }
+    if (on) speakThen('Go ahead.'); else hush();
+  };
+  React.useEffect(() => () => hush(), []); // eslint-disable-line react-hooks/exhaustive-deps
+  // A new answer, said out loud (not one already on screen when the Pass opened).
+  const lastTurn = turns[turns.length - 1];
+  const answerSig = lastTurn && !lastTurn.pending ? `${turns.length}:${lastTurn.short || ''}` : '';
+  const seenSig = React.useRef(answerSig);
+  React.useEffect(() => {
+    if (!answerSig || answerSig === seenSig.current) return;
+    seenSig.current = answerSig;
+    const said = lastTurn.short || firstSentence(lastTurn.a || '');
+    if (talking && front === 'answer') speakThen([said, lastTurn.todo && !said.includes(lastTurn.todo) ? lastTurn.todo : null].filter(Boolean).join(' '));
+  }, [answerSig]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A new turn in a working session, with its question and the answers to choose from.
+  const seenSeq = React.useRef(talk.seq);
+  React.useEffect(() => {
+    if (talk.seq === seenSeq.current) return;
+    seenSeq.current = talk.seq;
+    const t = talk.turn;
+    if (!talking || !t) return;
+    const q = t.ask ? `${t.ask.text}${t.ask.answers?.length > 1 && t.ask.answers.length <= 4 ? ` ${t.ask.answers.map((a) => a.label).join(', or ')}?` : ''}` : '';
+    speakThen([t.say, t.todo, q].filter(Boolean).join(' '));
+  }, [talk.seq]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Every ticket in "Do now" is on screen while the Pass is open: shown, once per call per day.
   const nowIds = board.now.map((m) => m.id).join('|');
   React.useEffect(() => {
@@ -783,10 +840,17 @@ export function SousPanel({ onClose, go, role: shellRole = 'owner', tools = fals
         <header className="cv-pass-top">
           <span className="cv-sous-mark" aria-hidden="true"><Icon name="MessageSquare" size={20} /></span>
           <form className="cv-pass-ask" onSubmit={(e) => { e.preventDefault(); ask(text); }}>
-            <input id="cv-sous-q" ref={inputRef} data-autofocus value={text} onChange={(e) => setText(e.target.value)} placeholder={listen?.on ? 'Listening…' : showTalk && talk.turn?.ask ? 'Type your answer' : 'Ask me anything'} maxLength={500} autoComplete="off" aria-label={`Ask ${SOUS.name} about ${brief.room}`} />
-            {listen && <button type="button" className={`cv-sous-mic${listen.on ? ' on' : ''}`} onClick={listen.start} aria-pressed={listen.on} aria-label={listen.on ? 'Stop listening' : 'Ask out loud'} title="Ask out loud"><Icon name="Mic" size={18} keep /></button>}
+            <input id="cv-sous-q" ref={inputRef} data-autofocus value={text} onChange={(e) => setText(e.target.value)} placeholder={listen?.on || hearing ? 'Listening…' : showTalk && talk.turn?.ask ? 'Type your answer' : 'Ask me anything'} maxLength={500} autoComplete="off" aria-label={`Ask ${SOUS.name} about ${brief.room}`} />
+            {listen && (talking
+              ? <button type="button" className={`cv-sous-mic${hearing ? ' on' : ''}`} onClick={() => (hearing ? hush() : hearNext())} aria-pressed={hearing} aria-label={hearing ? 'Stop listening' : 'Say something'} title="Say something"><Icon name="Mic" size={18} keep /></button>
+              : <button type="button" className={`cv-sous-mic${listen.on ? ' on' : ''}`} onClick={listen.start} aria-pressed={listen.on} aria-label={listen.on ? 'Stop listening' : 'Ask out loud'} title="Ask out loud"><Icon name="Mic" size={18} keep /></button>)}
             <button type="submit" className="cv-sous-send" disabled={!text.trim() || busy || talk.busy} aria-label="Ask"><Icon name="ArrowUp" size={18} keep /></button>
           </form>
+          {listen && canSpeak() && (
+            <button type="button" className={`cv-sous-talk${talking ? ' on' : ''}`} onClick={toggleTalk} aria-pressed={talking} title={talking ? 'I say each answer out loud and listen for your reply. Press to stop.' : 'Talk it through: I say each answer out loud and listen for your reply.'}>
+              {talking ? 'Talking' : 'Talk'}
+            </button>
+          )}
           <button className="iconbtn" onClick={onClose} aria-label="Close the Pass"><Icon name="X" size={18} keep /></button>
         </header>
 

@@ -9,6 +9,7 @@ import { KINDS, SCHEMAS, gridToTable, toCSV } from '../../lib/data/ingest';
 import { route } from '../../lib/data/sniff';
 import { summarizeToast, TOAST_FILES } from '../../lib/data/toast';
 import { jfetch } from './pages/inputs-data';
+import { readWords, wordsSeed } from './say-it';
 import st from './pages/inputs.module.css';
 
 /* Lane 2: the easiest ways in. Drop anything (CSV, Excel with several tabs,
@@ -105,7 +106,14 @@ export function BringIn({ onReview, setLinks = () => {}, files = null, startPast
       return r;
     } catch (e) { setErr(`Couldn’t read those files: ${e.message}`); } finally { setBusy(null); if (fileRef.current) fileRef.current.value = ''; if (camRef.current) camRef.current.value = ''; }
   };
-  const onPasteText = (text) => { if (text && text.trim()) take(route([{ name: 'Pasted rows', text }]), 'your paste'); };
+  // A paste that isn't a table (a text from the chef, an email) can be read as words instead.
+  const [pastedWords, setPastedWords] = React.useState('');
+  const onPasteText = (text) => { if (text && text.trim()) { setPastedWords(text); take(route([{ name: 'Pasted rows', text }]), 'your paste'); } };
+  const readPastedWords = () => run('words', async () => {
+    const r = await readWords({ server, text: pastedWords });
+    if (!r.kind || !r.rows.length) throw new Error('No figures I could place were found in that. Try Say it, or type the rows in.');
+    onReview(wordsSeed(r, 'paste'));
+  });
   const fetchLink = () => run('link', async () => { const j = await jfetch('/api/inputs/link', { method: 'POST', body: JSON.stringify({ url: link }) }); take({ ...j, viaLink: true }, j.name); });
   const run = async (name, fn) => { setBusy(name); setErr(null); try { await fn(); } catch (e) { setErr(e.message); } finally { setBusy(null); } };
 
@@ -213,7 +221,9 @@ export function BringIn({ onReview, setLinks = () => {}, files = null, startPast
       {found && (
         <div className="cv-col" style={{ gap: 8 }} data-found="1">
           <span className="cv-small" style={{ fontWeight: 600 }}>What&apos;s in {found.from}</span>
-          {nothing && !found.errors.length && <Callout icon="Info">Nothing with a header row and data was found.</Callout>}
+          {found.from === 'your paste' && pastedWords.trim() && !found.manual.length && !found.toast.length
+            ? <Callout icon="Info"><span className="cv-col" style={{ gap: 8 }}><span>That doesn’t look like a table. If it has figures in words, like a text or an email, I can read them out for you to check.</span><span><Button size="sm" variant="secondary" icon="ScanText" disabled={!!busy} onClick={readPastedWords}>{busy === 'words' ? 'Reading…' : 'Read the words'}</Button></span></span></Callout>
+            : nothing && !found.errors.length && <Callout icon="Info">Nothing with a header row and data was found.</Callout>}
           <div className="cv-tablewrap" tabIndex={0} role="group" aria-label="What was found">
             <table className="cv-table">
               <thead><tr><th>File or tab</th><th>Recognised as</th><th className="r">Rows</th><th /></tr></thead>

@@ -258,6 +258,23 @@
       "note": "Daily allowance per group; rows go back for review, nothing is saved."
     },
     {
+      "route": "/api/inputs/speak",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "none",
+      "note": "Says only whether the AI reads what was said; the built-in reader always works."
+    },
+    {
+      "route": "/api/inputs/speak",
+      "method": "POST",
+      "auth": "session",
+      "roles": "any",
+      "scope": "group",
+      "limit": "extract",
+      "note": "Reads what was said into rows for review; AI allowance per group; nothing is saved and the words are not stored."
+    },
+    {
       "route": "/api/inputs/history",
       "method": "GET",
       "auth": "session",

@@ -12,6 +12,7 @@ import { SCHEMAS, attention, blockedWhy, dependsOn, pageState, safeCSV, stakes }
 import { AddWays, Connections, DataRows } from './inputs-visual';
 import { ToastImport } from '../toast-import';
 import { BringIn } from '../bring-in';
+import { SayIt } from '../say-it';
 import { boardRows } from './inputs-board';
 import { Editor } from './inputs-editor';
 import { History } from './inputs-history';
@@ -132,15 +133,21 @@ function CvInputs() {
           ? <Button size="sm" variant="secondary" icon="FlaskConical" onClick={() => setPanel({ type: 'sample' })}>About the sample</Button>
           : <Pill tone="good" icon="Cloud">Saved to your account</Pill>} />
 
-      <button type="button" className={s.todayBar} onClick={() => open('days', 'grid', true)}>
-        <span><b>Enter today’s sales and labor</b><span className={s.todaySub}>{daysIn ? `${daysIn} day${daysIn === 1 ? '' : 's'} entered so far. ` : ''}About 30 seconds.</span></span>
-        <span className={s.todayGo}>Enter<Icon name="ChevronRight" size={16} /></span>
-      </button>
+      <div className={s.todayRow}>
+        <button type="button" className={s.todayBar} onClick={() => open('days', 'grid', true)}>
+          <span><b>Enter today’s sales and labor</b><span className={s.todaySub}>{daysIn ? `${daysIn} day${daysIn === 1 ? '' : 's'} entered so far. ` : ''}About 30 seconds.</span></span>
+          <span className={s.todayGo}>Enter<Icon name="ChevronRight" size={16} /></span>
+        </button>
+        {/* Hands full: say it instead of typing. */}
+        <button type="button" className={s.todayMic} onClick={() => setPanel({ type: 'say' })} aria-label="Say it instead" title="Say it instead">
+          <Icon name="Mic" size={22} keep /><span className={s.todayMicWord}>Say it</span>
+        </button>
+      </div>
 
       <StaffingCheck ctx={ctx} onFix={(f) => { setCtx((c) => ({ date: f.date, meal: f.meal, back: c?.back ?? null, today: staffToday() })); open(f.kind, 'grid'); }} />
 
       <AddWays over={dragging} onFiles={(f) => add('file', f)} onPhoto={(f) => add('scan', f)}
-        onWay={(id) => (id === 'connect' ? router.push('/connect') : add(id === 'link' ? 'connect' : id === 'type' ? 'manual' : 'paste'))} />
+        onWay={(id) => (id === 'connect' ? router.push('/connect') : id === 'say' ? setPanel({ type: 'say' }) : add(id === 'link' ? 'connect' : id === 'type' ? 'manual' : 'paste'))} />
 
       <section className="cv-card" aria-label={`Data for ${CV_ROOM.short}`} id="inputs-next">
         <DataRows rows={rows} items={items} sample={sample} server={server} quiet={editing}
@@ -173,7 +180,7 @@ function CvInputs() {
         </SidePanel>
       )}
       {editing && !quick && (
-        <SidePanel workspace over={CV_ROOM.short} title={seed ? 'Import a file' : 'Manage data'} onClose={closeEditor}>
+        <SidePanel workspace over={CV_ROOM.short} title={seed?.rows ? (seed.via === 'paste' ? 'Check your paste' : 'Check what you said') : seed ? 'Import a file' : 'Manage data'} onClose={closeEditor}>
           <Editor key={`${CV_D.id}-${kind}-${seed?.id ?? ''}-${startMode ?? ''}-${ctx?.date ?? ''}`} kind={kind} seed={seed?.kind === kind ? seed : null} startMode={startMode}
             context={ctx && (kind === 'shifts' || kind === 'services') ? ctx : null}
             lastEntry={lastFor(kind)} onUndo={undoLast} onHistory={(k) => { closeEditor(); setHistKind(k); setPanel({ type: 'hist' }); }} />
@@ -188,6 +195,7 @@ function CvInputs() {
       {!editing && panel?.type === 'cap' && <CapabilityPanel kind={panel.kind} stake={stake.find((x) => x.kind === panel.kind)} findings={findingsFor(panel.kind)} sample={sample} onEdit={open} onClose={close} />}
       {!editing && panel?.type === 'sample' && <SamplePanel server={server} onAdd={() => add()} onClose={close} />}
       {!editing && panel?.type === 'link' && <LinkPanel link={links.find((l) => l.id === panel.link.id) || panel.link} busy={linkBusy} onReadNow={readNow} onUnlink={(l) => unlink(l, close)} onClose={close} />}
+      {!editing && panel?.type === 'say' && <SidePanel over={CV_ROOM.short} title="Say it" onClose={close} wide><SayIt server={server} onReview={review} /></SidePanel>}
       {!editing && panel?.type === 'toast' && <SidePanel workspace over="Toast" title="Upload Toast data exports" onClose={close}><ToastImport /></SidePanel>}
       {!editing && panel?.type === 'add' && (
         <AddPanel key={panel.start || 'menu'} server={server} start={panel.start} onManual={(k) => open(k, 'grid')} onToastExports={() => setPanel({ type: 'toast' })} onClose={close}>

@@ -10,6 +10,13 @@
       "file": "components/shell.jsx",
       "reads": [
         {
+          "route": "/api/inputs/speak",
+          "method": "GET",
+          "via": [
+            "components/screens/say-it.jsx"
+          ]
+        },
+        {
           "route": "/api/network",
           "method": "GET",
           "via": [
@@ -20,6 +27,7 @@
           "route": "/api/notifications",
           "method": "GET",
           "via": [
+            "components/screens/pages/inputs-editor.jsx",
             "components/shell.jsx"
           ]
         },
@@ -41,6 +49,7 @@
           "route": "/api/state",
           "method": "GET",
           "via": [
+            "components/screens/pages/inputs-editor.jsx",
             "components/shell.jsx"
           ]
         },
@@ -48,6 +57,7 @@
           "route": "/api/tasks",
           "method": "GET",
           "via": [
+            "components/screens/pages/inputs-editor.jsx",
             "components/shell.jsx"
           ]
         },
@@ -55,6 +65,7 @@
           "route": "/api/windows",
           "method": "GET",
           "via": [
+            "components/screens/pages/inputs-editor.jsx",
             "components/shell.jsx"
           ]
         }
@@ -74,6 +85,20 @@
           "method": "*",
           "via": [
             "lib/client/auth.ts authClient"
+          ]
+        },
+        {
+          "route": "/api/inputs",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/inputs-editor.jsx"
+          ]
+        },
+        {
+          "route": "/api/inputs/speak",
+          "method": "POST",
+          "via": [
+            "components/screens/say-it.jsx"
           ]
         },
         {
@@ -178,6 +203,10 @@
         }
       ],
       "checks": [
+        {
+          "permission": "room.write",
+          "file": "components/screens/say-here.jsx"
+        },
         {
           "permission": "room.write",
           "file": "components/sous.jsx"
@@ -2789,6 +2818,7 @@
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
+        "tests/speak.test.js",
         "tests/staffing-feedback.test.js",
         "tests/staffing-feedback.test.ts"
       ],
@@ -4984,6 +5014,7 @@
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
+        "tests/speak.test.js",
         "tests/staffing-feedback.test.js",
         "tests/staffing-feedback.test.ts"
       ],
@@ -7140,6 +7171,7 @@
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
+        "tests/speak.test.js",
         "tests/staffing-feedback.test.js",
         "tests/staffing-feedback.test.ts"
       ],
@@ -7609,6 +7641,13 @@
           ]
         },
         {
+          "route": "/api/inputs/speak",
+          "method": "GET",
+          "via": [
+            "components/screens/say-it.jsx"
+          ]
+        },
+        {
           "route": "/api/notifications",
           "method": "GET",
           "via": [
@@ -7714,6 +7753,13 @@
           "via": [
             "components/screens/pages/inputs-history.jsx"
           ]
+        },
+        {
+          "route": "/api/inputs/speak",
+          "method": "POST",
+          "via": [
+            "components/screens/say-it.jsx"
+          ]
         }
       ],
       "saved": [
@@ -7759,6 +7805,7 @@
           "server/page/inputs.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/speak.ts",
           "server/step-up.ts",
           "server/tasks.ts"
         ]
@@ -7814,6 +7861,7 @@
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
+        "tests/speak.test.js",
         "tests/staffing-feedback.test.js",
         "tests/staffing-feedback.test.ts"
       ],

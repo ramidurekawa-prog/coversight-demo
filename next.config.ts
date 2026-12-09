@@ -56,7 +56,7 @@ const nextConfig: NextConfig = {
           { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains' },
           // Device features no screen uses are off for the page and anything it embeds. The camera stays on for the
           // site itself: Data inputs opens it to photograph an invoice (components/screens/bring-in.jsx).
-          { key: 'Permissions-Policy', value: 'camera=(self), microphone=(), geolocation=(), payment=()' },
+          { key: 'Permissions-Policy', value: 'camera=(self), microphone=(self), geolocation=(), payment=()' },
           { key: 'Content-Security-Policy', value: CSP },
           // The same "never in a frame" for browsers that predate frame-ancestors.
           { key: 'X-Frame-Options', value: 'DENY' },

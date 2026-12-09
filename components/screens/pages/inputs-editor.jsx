@@ -43,13 +43,29 @@ const STARTERS = {
   role: ['Server', 'Bartender', 'Host', 'Busser', 'Food runner', 'Line cook', 'Prep cook', 'Dishwasher', 'Shift lead', 'Manager'],
 };
 
+/** A row as the checks see it: without the editor's own "check this" marks. */
+const plain = (r) => { if (!r._unsure) return r; const { _unsure, ...rest } = r; return rest; };
+
+/** What was said, tidied, and any figure heard that went nowhere. */
+function Heard({ seed }) {
+  return (
+    <div className={s.heard} role="note">
+      <span className={s.heardLabel}>{seed.via === 'paste' ? 'What you pasted' : 'What you said'}</span>
+      <q>{seed.heard}</q>
+      {seed.unused?.length > 0 && <span className={s.heardMiss}>Heard but not used: {seed.unused.join(', ')}. I couldn’t tell what {seed.unused.length === 1 ? 'it was' : 'they were'}, so {seed.unused.length === 1 ? 'it’s' : 'they’re'} left out. Add {seed.unused.length === 1 ? 'it' : 'them'} in the table if they belong.</span>}
+      {seed.engine === 'ai' && <span className={s.heardMiss}>Read with Coversight’s AI. Every figure is one you said.</span>}
+    </div>
+  );
+}
+
 function Grid({ kind, rows, setRows, issues, find = '', onRemove, only = null, cards = false, picks = {}, unitOf = null, fixOnly = false }) {
   const cols = SCHEMAS[kind].columns;
   const bad = (i, k) => issues.find((x) => x.row === i + 1 && (x.col === k || x.col == null) && x.level === 'error') || issues.find((x) => x.row === i + 1 && x.col === k);
   const q = find.trim().toLowerCase();
   const needsFix = (i) => issues.some((x) => x.row === i + 1 && x.level === 'error');
   const shows = (r, i) => (only != null ? i === only : true) && (!fixOnly || needsFix(i)) && (!q || Object.values(r).some((v) => String(v ?? '').toLowerCase().includes(q)));
-  const set = (i, k, v) => setRows(rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
+  // A changed value is the person's own: its "check this" mark goes.
+  const set = (i, k, v) => setRows(rows.map((r, j) => (j === i ? { ...r, [k]: v, ...(r._unsure?.[k] ? { _unsure: Object.fromEntries(Object.entries(r._unsure).filter(([c]) => c !== k)) } : {}) } : r)));
   return (
     <div className="cv-tablewrap" tabIndex={0} role="group" aria-label={`${SCHEMAS[kind].title} rows`} style={cards ? undefined : { maxHeight: 460, overflowY: 'auto' }}>
       <table className={`cv-table cv-grid-edit ${s.gridTable} ${cards ? s.gridCards : ''}`}>
@@ -60,8 +76,9 @@ function Grid({ kind, rows, setRows, issues, find = '', onRemove, only = null, c
               <td className="cv-xs cv-faint cv-num">{i + 1}</td>
               {cols.map((c) => {
                 const b = bad(i, c.k);
+                const doubt = r._unsure?.[c.k];
                 const num = c.type === 'money' || c.type === 'number';
-                const cls = `${s.cell} ${num ? s.num : ''} ${b ? (b.level === 'error' ? s.err : s.warn) : ''}`;
+                const cls = `${s.cell} ${num ? s.num : ''} ${b ? (b.level === 'error' ? s.err : s.warn) : doubt ? s.warn : ''}`;
                 const label = `${c.label}, row ${i + 1}`;
                 return (
                   <td key={c.k} data-label={c.label} data-unit={c.unit || undefined}>
@@ -71,12 +88,13 @@ function Grid({ kind, rows, setRows, issues, find = '', onRemove, only = null, c
                         {c.options.map((o) => <option key={o} value={o}>{o}</option>)}
                       </select>
                     ) : (
-                      <input id={cellId(kind, i, c.k)} aria-label={label} aria-invalid={b?.level === 'error' || undefined} title={b?.msg} value={r[c.k] ?? ''} inputMode={num ? 'decimal' : 'text'}
+                      <input id={cellId(kind, i, c.k)} aria-label={label} aria-invalid={b?.level === 'error' || undefined} title={b?.msg || doubt} aria-describedby={doubt ? `${cellId(kind, i, c.k)}-doubt` : undefined} value={r[c.k] ?? ''} inputMode={num ? 'decimal' : 'text'}
                         type={c.k === 'date' ? 'date' : 'text'} list={picks[c.k]?.length ? `pick-${kind}-${c.k}` : undefined} autoComplete="off"
                         placeholder={c.type === 'money' ? '$' : undefined}
                         onChange={(e) => set(i, c.k, e.target.value)} className={cls} />
                     )}
                     {c.rowUnit && unitOf?.(r) && <span className={s.rowUnit}>{unitOf(r)}</span>}
+                    {doubt && <span className={s.doubt} id={`${cellId(kind, i, c.k)}-doubt`} title={doubt}>Check this</span>}
                   </td>
                 );
               })}
@@ -298,11 +316,17 @@ export function Editor({ kind, seed, startMode, lastEntry = null, onUndo, onHist
   const backTo = context?.back === 'today' || context?.back === 'service' ? context.back : null;
   const doneKey = `${CV_D.id}/${kind}`;
   const [last, setLast] = React.useState(done.key === doneKey ? done.result : null);
-  const [mode, setMode] = React.useState(seed ? 'csv' : startMode || 'grid');
+  // Rows read from what someone said come as rows, each figure read with doubt marked to check.
+  const spoken = !!seed?.rows;
+  const seedRows = () => seed.rows.map((r, i) => {
+    const marks = Object.fromEntries((seed.unsure || []).filter((u) => u.row === i + 1).map((u) => [u.k, u.why]));
+    return { ...blankRow(), ...r, ...(Object.keys(marks).length ? { _unsure: marks } : {}) };
+  });
+  const [mode, setMode] = React.useState(spoken ? 'grid' : seed ? 'csv' : startMode || 'grid');
   const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   // Quick add: the rows that are there, plus one new one (the waste log only ever adds).
   const quickRows = () => { const blank = { ...blankRow(), ...(schema.columns.some((c) => c.k === 'date') ? { date: today() } : {}) }; return kind === 'waste' || kind === 'days' || kind === 'deliveries' ? [blank] : [...initialRows(), blank]; };
-  const [rows, setRowsState] = React.useState(quick ? quickRows : () => { const r = initialRows(); return (kind === 'days' && !r.length) || kind === 'deliveries' ? quickRows() : r; });
+  const [rows, setRowsState] = React.useState(spoken ? seedRows : quick ? quickRows : () => { const r = initialRows(); return (kind === 'days' && !r.length) || kind === 'deliveries' ? quickRows() : r; });
   // Pick-lists: what's already in this room's data, per text column, so a name is chosen instead of retyped.
   const picks = React.useMemo(() => {
     const base = templateRows(kind, room);
@@ -382,7 +406,7 @@ export function Editor({ kind, seed, startMode, lastEntry = null, onUndo, onHist
       res = checkRows(kind, parsed.rows, room, opts, { mapping: curMap });
       res.rejected = new Set(res.issues.filter((x) => x.level === 'error' && x.row).map((x) => x.row)).size;
     } else {
-      res = checkRows(kind, rows, room, opts);
+      res = checkRows(kind, rows.map(plain), room, opts);
       res.rejected = new Set(res.issues.filter((x) => x.level === 'error' && x.row).map((x) => x.row)).size;
     }
     setResult(res);
@@ -456,10 +480,13 @@ export function Editor({ kind, seed, startMode, lastEntry = null, onUndo, onHist
     reader.readAsText(f);
   };
 
-  const discard = () => { saveDraft(draftKey, kind, null); setSaveError(null); setRowsState(quick ? quickRows() : initialRows()); if (seed) setMode('csv'); setCsvState(seed?.csv ?? ''); setMapState(null); setMapOk(false); setResult(null); setA(null); setDirty(false); setYes(false); };
+  const discard = () => { saveDraft(draftKey, kind, null); setSaveError(null); setRowsState(spoken ? seedRows() : quick ? quickRows() : initialRows()); if (seed && !spoken) setMode('csv'); setCsvState(seed?.csv ?? ''); setMapState(null); setMapOk(false); setResult(null); setA(null); setDirty(false); setYes(false); };
   const needYes = !!a?.confirm.length;
   const mapBlocked = mode === 'csv' && (!parsed || missingCols.length > 0 || (review?.needsConfirm && !mapOk));
-  const canCommit = result && !result.errors && a && (!needYes || yes) && !busy && !eng.saving;
+  // Figures read from speech with doubt: still marked ones need a yes before saving.
+  const doubts = mode === 'grid' ? rows.flatMap((r, i) => Object.entries(r._unsure || {}).map(([k, why]) => ({ row: i + 1, k, why }))) : [];
+  const [doubtsOk, setDoubtsOk] = React.useState(false);
+  const canCommit = result && !result.errors && a && (!needYes || yes) && (!doubts.length || doubtsOk) && !busy && !eng.saving;
 
   return (
     <section className="cv-card" id="inputs-editor" aria-labelledby="inputs-editor-title" style={{ scrollMarginTop: 16 }}>
@@ -468,7 +495,9 @@ export function Editor({ kind, seed, startMode, lastEntry = null, onUndo, onHist
           <span className="cv-q-ico accent"><Icon name={schema.icon} size={18} /></span>
           <div className="cv-col" style={{ gap: 4 }}>
             <span className="cv-h4" id="inputs-editor-title">{quick ? `Add to ${schema.title.toLowerCase()}` : `${schema.title} · ${CV_ROOM.name}`}</span>
-            {seed
+            {spoken
+              ? <span className="cv-small cv-muted">Check the figures, fix any that are wrong, then save.</span>
+              : seed
               ? <span className="cv-xs cv-row" style={{ gap: 4 }}><Icon name="FileInput" size={12} /> From {seed.source}{seed.notes ? ` · ${seed.notes}` : ''}</span>
               : quick ? <span className="cv-small cv-muted">Fill in one row and save. Pick from the lists where you can.</span>
               : <span className="cv-small cv-muted">{plural(rows.length, 'row')}{eng.inputs[CV_D.id]?.[kind] ? ` · last changed ${eng.inputs[CV_D.id][kind].date}` : ' · sample data until you save your own'}</span>}
@@ -514,9 +543,10 @@ export function Editor({ kind, seed, startMode, lastEntry = null, onUndo, onHist
           {onHistory && <Button size="sm" variant="ghost" icon="History" onClick={() => onHistory(kind)}>History</Button>}
         </div>
       )}
+      {spoken && <Heard seed={seed} />}
       {mode === 'grid' ? (
         <>
-          {!quick && <span className="cv-xs cv-faint">{kind === 'waste' ? `Each row adds to the log${eng.inputs[CV_D.id]?.waste?.rows?.length ? ` (${plural(eng.inputs[CV_D.id].waste.rows.length, 'entry', 'entries')} logged so far)` : ''}. A row already logged isn’t added twice.` : kind === 'deliveries' ? 'One row per invoice line: what was billed and what arrived. Rows add to the deliveries already checked; the same line typed again replaces it.' : 'Click any value to change it. Nothing is saved until you press Save.'}</span>}
+          {!quick && !spoken && <span className="cv-xs cv-faint">{kind === 'waste' ? `Each row adds to the log${eng.inputs[CV_D.id]?.waste?.rows?.length ? ` (${plural(eng.inputs[CV_D.id].waste.rows.length, 'entry', 'entries')} logged so far)` : ''}. A row already logged isn’t added twice.` : kind === 'deliveries' ? 'One row per invoice line: what was billed and what arrived. Rows add to the deliveries already checked; the same line typed again replaces it.' : 'Click any value to change it. Nothing is saved until you press Save.'}</span>}
           {mode === 'grid' && result?.rejected > 0 && (
             <label className={s.fixOnly}><input type="checkbox" checked={fixOnly} onChange={(e) => setFixOnly(e.target.checked)} /> Show only the {plural(result.rejected, 'row')} to fix</label>
           )}
@@ -567,6 +597,16 @@ export function Editor({ kind, seed, startMode, lastEntry = null, onUndo, onHist
           </label>
         </div>
       )}
+      {doubts.length > 0 && result && !result.errors && (
+        <div className={s.confirmBox}>
+          <b>{doubts.length === 1 ? '1 figure to check' : `${doubts.length} figures to check`}</b>
+          <ul>{doubts.map((d) => <li key={`${d.row}-${d.k}`}><button type="button" className={s.doubtLink} onClick={() => document.getElementById(cellId(kind, d.row - 1, d.k))?.focus()}>{rows.length > 1 ? `Row ${d.row}, ` : ''}{schema.columns.find((c) => c.k === d.k)?.label}</button>: {d.why}</li>)}</ul>
+          <label className="cv-row" style={{ gap: 8, cursor: 'pointer', flexWrap: 'nowrap' }}>
+            <input type="checkbox" checked={doubtsOk} onChange={(e) => setDoubtsOk(e.target.checked)} />
+            <span>I’ve checked these. They’re right.</span>
+          </label>
+        </div>
+      )}
       {saveError && !busy && (
         <div className={s.saveFail} role="alert">
           <Icon name="CircleX" size={16} />
@@ -578,6 +618,7 @@ export function Editor({ kind, seed, startMode, lastEntry = null, onUndo, onHist
         <span className={s.barNote}>
           {busy ? <span className={s.progress}><Icon name="RefreshCw" size={14} /> {phase === 'checking' ? 'Saved. Double-checking what was stored…' : `Saving ${plural(result?.rows?.length ?? 0, 'row')}…`}{elapsed >= 2 ? ` ${elapsed} s` : ''}</span>
             : canCommit ? <><Icon name="CircleCheck" size={14} color="var(--success-600)" /> {a.unchanged ? 'Same as what’s already there.' : 'Ready to save.'}</>
+              : a && doubts.length && !doubtsOk && result && !result.errors ? <><Icon name="TriangleAlert" size={14} color="var(--warning-600)" /> Check the marked figures, then tick the box.</>
               : a && needYes && !yes ? <><Icon name="TriangleAlert" size={14} color="var(--warning-600)" /> Tick the box above to save.</>
                 : result?.errors ? <><Icon name="CircleX" size={14} color="var(--error-600)" /> {result.rejected ? `${plural(result.rejected, 'row')} need${result.rejected === 1 ? 's' : ''} a fix before you can save.` : 'Something needs a fix before you can save.'}</>
                   : mapBlocked && parsed ? <><Icon name="Columns3" size={14} /> {missingCols.length ? 'Pick the missing columns.' : 'Confirm the columns first.'}</>
