@@ -69,4 +69,17 @@ describe('what each figure is complete through', () => {
     const t = dataThrough({ fromToast: { end: '2026-12-06', files: ['orders'], openWeekdays: [0, 2, 3, 4, 5, 6] } });
     expect(freshness(t, '2026-12-08').find((r) => r.k === 'sales').state).toBe('current');
   });
+
+  test('a failed Toast sync is said even before a day goes missing', () => {
+    const t = dataThrough({ fromToast: { end: '2026-12-08', files: ['orders', 'time'] }, toastSync: { failing: true, at: '2026-12-09T09:00:00Z' } });
+    const rows = freshness(t, '2026-12-09');
+    const sales = rows.find((r) => r.k === 'sales');
+    expect(sales).toMatchObject({ state: 'failing', missing: 0 });
+    expect(sales.say).toMatch(/complete through Tue, Dec 8\. The last Toast sync failed/);
+    expect(behind(rows).map((r) => r.k)).toEqual(['sales', 'guests', 'labor']);
+    // A figure from typed days is not tied to the Toast sync.
+    const typed = freshness(dataThrough({ days: days('2026-12-01', 8), toastSync: { failing: true } }), '2026-12-09');
+    expect(typed.find((r) => r.k === 'sales').state).toBe('current');
+  });
 });
+

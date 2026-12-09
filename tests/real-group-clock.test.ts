@@ -47,6 +47,10 @@ describe('a real group’s clock', () => {
     await db.insert(toastConnections).values({ orgId: org.id, host: 'ws-api.toasttab.com', clientId: 'c', secretSealed: 'x', restaurants: [{ guid: 'g1', roomId, name: 'Harbor', tz: 'America/New_York', closeoutHour: 3 }] });
     const after = await loadDataset(db, org.id);
     expect((after!.ds as { rooms: Record<string, { tz?: string; dayStartsAt?: number }> }).rooms[roomId]).toMatchObject({ tz: 'America/New_York', dayStartsAt: 3 });
+    // A failing sync reaches the room, so Today, Service, Connections and Sous say so (lib/data/freshness.js).
+    await db.update(toastConnections).set({ syncState: 'failing', syncedAt: new Date('2026-12-09T09:00:00Z') }).where(eq(toastConnections.orgId, org.id));
+    const failing = await loadDataset(db, org.id);
+    expect((failing!.ds as { rooms: Record<string, { toastSync?: unknown }> }).rooms[roomId]!.toastSync).toEqual({ failing: true, at: '2026-12-09T09:00:00.000Z' });
   });
 
   it('Covercast for a real room with December data starts on its own today', async () => {

@@ -55,13 +55,15 @@ export async function loadBase(db: Db, orgId: string, roomScope: string[] | null
   const ordered: Record<string, Json> = {};
   // Each room's own clock: its Toast restaurant's time zone and business-day cutoff (closeoutHour), else its location's zone
   // (lib/data/business-day.js). Every page that reads room.tz / room.dayStartsAt then agrees with Toast's business dates.
-  const [conn] = none ? [] : await db.select({ restaurants: toastConnections.restaurants }).from(toastConnections).where(eq(toastConnections.orgId, orgId));
+  const [conn] = none ? [] : await db.select({ restaurants: toastConnections.restaurants, syncState: toastConnections.syncState, syncedAt: toastConnections.syncedAt, status: toastConnections.status }).from(toastConnections).where(eq(toastConnections.orgId, orgId));
   for (const r of locRows) {
     const data = byRoom[r.id];
     if (!data) continue;
     const toast = conn?.restaurants?.find((x) => x.roomId === r.id);
     const tz = toast?.tz || (r.loc as { tz?: string } | undefined)?.tz;
-    ordered[r.id] = { ...data, ...(tz ? { tz } : {}), ...(Number.isInteger(toast?.closeoutHour) ? { dayStartsAt: toast!.closeoutHour } : {}) };
+    // The live sync's last run for a connected room: a failing sync shows beside what the data is complete through (lib/data/freshness.js).
+    const sync = toast && conn && conn.syncState !== 'off' ? { toastSync: { failing: conn.syncState === 'failing' || conn.status === 'failing', at: conn.syncedAt ? conn.syncedAt.toISOString() : null } } : {};
+    ordered[r.id] = { ...data, ...(tz ? { tz } : {}), ...(Number.isInteger(toast?.closeoutHour) ? { dayStartsAt: toast!.closeoutHour } : {}), ...sync };
   }
   const meta = org.meta as Json;
   // A real group on its own data runs on the real clock, in its first room's time zone and cutoff; only the sample keeps its pinned moment.

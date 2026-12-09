@@ -25,8 +25,10 @@ export function MissingDays() {
   return (
     <div data-testid="missing-days">
       <Callout tone="warn" icon="Clock">
-        {late.map((r) => r.say).join(' ')} Figures that read {late.length === 1 ? 'it' : 'them'} stop at that day.{' '}
-        <Button size="sm" variant="secondary" onClick={() => cv.go('inputs', late[0].source === 'Toast' ? undefined : { kind: 'days' })}>{late[0].source === 'Toast' ? 'Upload the latest export' : 'Add the missing days'}</Button>
+        {late.map((r) => r.say).join(' ')}{late.some((r) => r.missing) ? ` Figures that read ${late.length === 1 ? 'it' : 'them'} stop at that day.` : ''}{' '}
+        {late[0].state === 'failing'
+          ? <Button size="sm" variant="secondary" onClick={() => cv.go('connect')}>Check the Toast connection</Button>
+          : <Button size="sm" variant="secondary" onClick={() => cv.go('inputs', late[0].source === 'Toast' ? undefined : { kind: 'days' })}>{late[0].source === 'Toast' ? 'Upload the latest export' : 'Add the missing days'}</Button>}
       </Callout>
     </div>
   );
@@ -36,7 +38,7 @@ export function MissingDays() {
 export function CompleteThrough() {
   const rows = useFreshness();
   if (!rows.length) return null;
-  const tone = { current: ['good', 'Complete'], behind: ['warn', 'Days missing'], none: ['neutral', 'No source'] };
+  const tone = { current: ['good', 'Complete'], behind: ['warn', 'Days missing'], failing: ['warn', 'Sync failed'], none: ['neutral', 'No source'] };
   return (
     <section className="cv-card flush" aria-label="What each figure is complete through" data-testid="complete-through">
       {rows.map((r, i) => (
