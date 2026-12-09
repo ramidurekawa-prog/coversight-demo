@@ -2715,7 +2715,12 @@
       "leverGate": false,
       "permissions": {
         "page": null,
-        "checks": []
+        "checks": [
+          {
+            "permission": "room.write",
+            "file": "components/screens/pages/throughput.jsx"
+          }
+        ]
       },
       "reads": [
         {
@@ -2811,13 +2816,23 @@
         ]
       },
       "states": {
-        "loading": null,
-        "empty": null,
+        "loading": {
+          "file": "components/screens/pages/throughput.jsx",
+          "mark": "<Waiting",
+          "kind": "component",
+          "own": true
+        },
+        "empty": {
+          "file": "components/screens/pages/throughput.jsx",
+          "mark": "<Empty",
+          "kind": "component",
+          "own": true
+        },
         "error": {
-          "file": "components/screens/states.jsx",
-          "mark": "setError(",
-          "kind": "setter",
-          "own": false
+          "file": "components/screens/pages/throughput.jsx",
+          "mark": "<Failed",
+          "kind": "component",
+          "own": true
         },
         "held": {
           "file": "components/screens/pages/throughput.jsx",
@@ -2845,7 +2860,106 @@
         "tests/route-writes.test.ts",
         "tests/staffing-feedback.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "score": 93,
+        "before": 70,
+        "checks": [
+          {
+            "check": 1,
+            "name": "Own numbers",
+            "points": 10,
+            "status": "pass",
+            "by": "finish-throughput",
+            "date": "2026-12-08",
+            "evidence": "Toast export lane: a real group on local Postgres 16 with the Toast fixture export reads its own seatings (screens in project files finish-throughput/toast-*.png). Typed-in daily totals and an empty room show the shared Empty state naming what to add, never a sample figure or $0 (tests/page-throughput-render.test.jsx)."
+          },
+          {
+            "check": 2,
+            "name": "Finds what to fix",
+            "points": 10,
+            "status": "pass",
+            "by": "finish-throughput",
+            "date": "2026-12-08",
+            "evidence": "tablesMove() runs on the room's own seatings; on the Toast room it found Saturday 7 to 8 pm. The fill and shift moves come from lib/data/demand.js on the same seatings."
+          },
+          {
+            "check": 3,
+            "name": "Saved on the server",
+            "points": 8,
+            "status": "pass with a note",
+            "by": "finish-throughput",
+            "date": "2026-12-08",
+            "evidence": "throughput.floor and throughput.waits are useSaved keys with ACTION_KEYS schemas; the walk saved a floor and it came back after a reload. SaveState shows a failed or refused save with Try again.",
+            "open": "Neither key is in HELD_WHEN_STALE: they are counts, not commitments on the figures in view."
+          },
+          {
+            "check": 4,
+            "name": "Acts once",
+            "points": 10,
+            "status": "pass",
+            "by": "finish-throughput",
+            "date": "2026-12-08",
+            "evidence": "Add to Today goes through useTaskAdd/createTask; the walk added it and after a reload it read On Today's plan once. Held while Toast or the waitlist feed is stale (feedHold)."
+          },
+          {
+            "check": 5,
+            "name": "Right people only",
+            "points": 10,
+            "status": "pass",
+            "by": "finish-throughput",
+            "date": "2026-12-08",
+            "evidence": "No page permission (every role may read Tables). Add to Today (both cards) and Your floor and waits draw only for roles with room.write (useCan), the same permission server/tasks.ts and the room-data action class check. Walked signed in as gm, floor and accountant on the real group: the accountant sees the call and the View only note, no button. tests/page-throughput-render.test.jsx: Tables by role."
+          },
+          {
+            "check": 6,
+            "name": "Every state drawn",
+            "points": 9,
+            "status": "pass with a note",
+            "by": "finish-throughput",
+            "date": "2026-12-08",
+            "evidence": "Empty (Empty), loading and failed for Covercast's forecast (Waiting, Failed with Try again), save and task failures (SaveState, TaskFailed), held (Held beside Add to Today), denied and page loading from the shell.",
+            "open": "The matrix does not see Held because its words live in states.jsx."
+          },
+          {
+            "check": 7,
+            "name": "Proof is honest",
+            "points": 8,
+            "status": "pass with a note",
+            "by": "finish-throughput",
+            "date": "2026-12-08",
+            "evidence": "The fix shows one figure a week, Estimated with its icon, and no figure at all on a room where nobody counted waits (was a big $0). Calls are marked Modeled as 'Worked out'.",
+            "open": "A test starts from the Sous move (testable), not from a button on this page."
+          },
+          {
+            "check": 8,
+            "name": "Tested",
+            "points": 9,
+            "status": "pass",
+            "by": "finish-throughput",
+            "date": "2026-12-08",
+            "evidence": "tests/page-throughput.test.js (reader), tests/page-throughput-render.test.jsx (sample, Toast room, days-only, empty; free-table words; weekly figure), tests/consult-throughput.test.js."
+          },
+          {
+            "check": 9,
+            "name": "Walked signed in",
+            "points": 10,
+            "status": "pass",
+            "by": "finish-throughput",
+            "date": "2026-12-08",
+            "evidence": "Signed in on a local Postgres 16 with OWN_DATA_GROUPS=1: the owner at every stage (empty, days only, Toast export) and on the sample copy, and gm, floor and accountant on the Toast-export group, at 1440 and 390 wide (project files finish-throughput/role-*.png)."
+          },
+          {
+            "check": 10,
+            "name": "Same number everywhere",
+            "points": 9,
+            "status": "pass",
+            "by": "finish-throughput",
+            "date": "2026-12-08",
+            "evidence": "Lever Check now shows the same weekly potential and the same free-table words (freeTablesText) as the page; tests/consistency.test.js passes. On a room nobody counted waits for, Lever Check says \"Needs a count of who waited\" instead of $0/wk, like the page.",
+            "open": "The seed's stage note still says Ceiling {ceiling}/mo (sample text, not changed under the seed freeze)."
+          }
+        ]
+      }
     },
     {
       "id": "summary",
@@ -7673,16 +7787,6 @@
     {
       "page": "staff",
       "field": "states.loading",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "throughput",
-      "field": "states.loading",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "throughput",
-      "field": "states.empty",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
     {
