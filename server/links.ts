@@ -5,7 +5,8 @@
 import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 
-import { validate, mapColumns, parseRows, gridToTable, KINDS, SCHEMAS } from '../lib/data/ingest.js';
+import { mapColumns, parseRows, gridToTable, KINDS, SCHEMAS } from '../lib/data/ingest.js';
+import { checkRows } from '../lib/data/page/inputs.js';
 import { route } from '../lib/data/sniff.js';
 import type { Db } from './db/client';
 import { auditLog, inputs, linkedSources, rooms } from './db/schema';
@@ -155,8 +156,17 @@ export async function pullLinks(db: Db, orgId: string, { fetchImpl = fetch, only
         const mi = mapColumns(t.headers, pick.kind);
         if (mi.missing.length) { res.failed.push({ source: pick.source, why: `Missing column${mi.missing.length === 1 ? '' : 's'}: ${mi.missing.join(', ')}` }); continue; }
         const room = loaded?.ds.rooms[l.roomId];
-        const v = validate(pick.kind, t.rows, room, mi.map);
-        if (v.errors) { res.failed.push({ source: pick.source, why: `${v.errors} row${v.errors === 1 ? ' has an error' : 's have errors'}, e.g. row ${v.issues.find((i: { level: string }) => i.level === 'error')?.row}: ${v.issues.find((i: { level: string }) => i.level === 'error')?.msg}` }); continue; }
+        // The one set of checks every lane uses (typed, pasted, CSV, Excel, photo): the schema's rules and bounds, the
+        // extra checks (dates in the future, look-alike names, changed units) and no row dropped without a word.
+        const v = checkRows(pick.kind, t.rows, room, null, { mapping: mi.map as Record<string, string> }) as { ok: boolean; rows: unknown[]; issues: { row: number; level: string; msg: string; confirm?: boolean }[]; errors: number; error: string | null };
+        if (!v.ok) {
+          const first = v.issues.find((i) => i.level === 'error');
+          res.failed.push({ source: pick.source, why: first ? `${v.errors} row${v.errors === 1 ? ' has an error' : 's have errors'}, e.g. row ${first.row}: ${first.msg}` : (v.error ?? 'Not accepted.') });
+          continue;
+        }
+        // Nobody is there to say yes overnight: a row that needs a second look (a look-alike name, a changed unit) holds the tab.
+        const ask = v.issues.filter((i) => i.confirm);
+        if (ask.length) { res.failed.push({ source: pick.source, why: `${ask.length} row${ask.length === 1 ? ' needs' : 's need'} a yes first, e.g. row ${ask[0]!.row}: ${ask[0]!.msg}. Open the link on the Data page to check it.` }); continue; }
         const [last] = await db.select().from(inputs).where(and(eq(inputs.orgId, orgId), eq(inputs.roomId, l.roomId), eq(inputs.kind, pick.kind), eq(inputs.undone, false))).orderBy(desc(inputs.createdAt)).limit(1);
         if (last && stable(last.rows) === stable(v.rows)) { res.unchanged.push(pick.source); continue; }
         // Through the one save path: locked, versioned, audited, with its outbox event.

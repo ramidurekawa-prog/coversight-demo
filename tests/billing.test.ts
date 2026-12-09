@@ -9,6 +9,7 @@ import { auditLog, invoices, notifications, orgs, testWindows, users } from '../
 import { createOwnOrg } from '../server/team';
 import { createSampleOrg } from '../server/org';
 import { freshDb } from './helpers/db';
+import { approveMonth, booksAgree, dataSince } from './helpers/billing';
 
 const w = (o: Partial<{ id: string; status: string; bookedCents: number; bookedCentsBeforeReversal: number; closedAt: string; reversedAt: string | null }>) =>
   ({ id: 'w1', title: 'Overtime: kitchen', roomId: 'a', status: 'verified', method: 'diff_in_diff', bookedCents: 700, closedAt: '2026-09-10T12:00:00Z', reversedAt: null, ...o });
@@ -68,6 +69,7 @@ describe('invoices in the database', () => {
     db = await freshDb();
     await db.insert(users).values({ id: 'u1', name: 'Owner', email: 'owner@example.com' });
     orgId = (await createOwnOrg(db, 'u1', { name: 'Harbor Hospitality', rooms: [{ name: 'Harbor Grill', seats: 90 }, { name: 'Pier Nine', seats: 40 }] })).id;
+    await dataSince(db, orgId);
     await db.insert(testWindows).values({
       orgId, roomId: 'harbor-grill', lever: 'overtime', metric: 'otMinutes', title: 'Overtime: Kitchen overtime', direction: 'down', baseline: 240, centsPerUnitWeek: 15,
       startedAt: '2026-08-08', guard: { avgCheckBase: 30, turnBase: 70 }, status: 'verified', method: 'diff_in_diff', bookedCents: 2800, lowCents: 2800, closedAt: new Date('2026-09-05T12:00:00Z'),
@@ -86,7 +88,7 @@ describe('invoices in the database', () => {
     await expect(finalizeInvoice(db, owner(), '2026-10')).rejects.toThrow(/hasn’t approved the 2026-10 package/);
     await saveAction(db, owner(), { roomId: '', key: 'billing', value: { status: 'disputed', note: 'line 6020' } });
     await expect(finalizeInvoice(db, owner(), '2026-10')).rejects.toThrow(/dispute open/);
-    await saveAction(db, owner(), { roomId: '', key: 'billing', value: { status: 'approved', period: '2026-10' } });
+    await approveMonth(db, owner(), '2026-10');
     await expect(finalizeInvoice(db, { ...owner(), role: 'admin' }, '2026-10')).rejects.toThrow(/Only an owner/);
     const fin = await finalizeInvoice(db, owner(), '2026-10');
     expect(fin.status).toBe('final');
@@ -96,7 +98,7 @@ describe('invoices in the database', () => {
   });
 
   it('a reversal after a month was finalized credits it on the next one', async () => {
-    await saveAction(db, owner(), { roomId: '', key: 'billing', value: { status: 'approved', period: '2026-10' } });
+    await approveMonth(db, owner(), '2026-10');
     await finalizeInvoice(db, owner(), '2026-10');
     await db.update(testWindows).set({ status: 'reversed', bookedCents: 0, reversedAt: new Date('2026-10-22T00:00:00Z') }).where(eq(testWindows.orgId, orgId));
     const nov = await draftInvoice(db, orgId, '2026-11');
@@ -168,7 +170,7 @@ describe('invoices in the database', () => {
     }) as unknown as typeof fetch;
     return { calls, reads, made, fetchImpl, created: () => ids, forget: () => seen.clear() };
   }
-  const approve = () => saveAction(db, owner(), { roomId: '', key: 'billing', value: { status: 'approved', period: '2026-10' } });
+  const approve = () => approveMonth(db, owner(), '2026-10');
   const oct = async () => (await db.select().from(invoices).where(eq(invoices.period, '2026-10')))[0]!;
   const T = new Date('2026-11-03T15:00:00Z');
   const hours = (h: number) => new Date(T.getTime() + h * 3_600_000);
