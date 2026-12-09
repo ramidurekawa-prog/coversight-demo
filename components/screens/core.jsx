@@ -375,13 +375,15 @@ function buildApprovals(d) {
     },
     "void-reason": voidReason(room),
     "delivery-markup": {
-      title: "Raise delivery prices 10%", where: `${room.name} · DoorDash and Uber Eats menus`, level: "A1 · Recommends", system: "Toast delivery menus",
-      diff: [["DoorDash prices", "Dine-in prices", "+10%, rounded to $0.50"], ["Uber Eats prices", "Dine-in prices", "+10%, rounded to $0.50"], ["Dine-in and takeout", "—", "No change"]],
+      /* The delivery apps this room sells on, from its own channels (a real room may have others than the sample's two). */
+      title: "Raise delivery prices 10%", where: `${room.name} · ${(d.chan.delivery.length ? d.chan.delivery.map((c) => c.name) : ["Delivery app"]).join(" and ")} menus`, level: "A1 · Recommends", system: "Toast delivery menus",
+      diff: [...(d.chan.delivery.length ? d.chan.delivery : [{ name: "Delivery app" }]).map((c) => [`${c.name} prices`, "Dine-in prices", "+10%, rounded to $0.50"]), ["Dine-in and takeout", "—", "No change"]],
       fence: "Delivery prices at most 12% above dine-in. One delivery price change per 6 weeks.",
       kill: ["Delivery orders fall more than 20% against takeout", "App rating drops below 4.5", "Refund rate rises"],
-      window: "Opens a 6-week test with takeout as the control channel.",
-      revert: "Restore dine-in prices on both apps from Toast. The test closes as no claim.",
-      value: `${cvMoney(Math.round(d.chan.markupLo))} to ${cvMoney(Math.round(d.chan.markupHi))}/wk estimated`, claim: "est",
+      window: "A delivery price can’t be tested here yet, so nothing is counted as saved: the figure stays Estimated. Sales channels keeps showing what each delivery order leaves.",
+      revert: "Restore dine-in prices on the apps from Toast.",
+      /* Same range as the call on Sales channels and Lever Check (winText: the low end never below $0); none until every delivery channel is costed. */
+      value: d.chan.markupHi == null ? "Not sized until every delivery app's fees and packaging are in" : `${cvMoney(Math.max(0, Math.round(d.chan.markupLo)))} to ${cvMoney(Math.round(d.chan.markupHi))}/wk estimated`, claim: d.chan.markupHi == null ? "none" : "est",
     },
   };
   return out;

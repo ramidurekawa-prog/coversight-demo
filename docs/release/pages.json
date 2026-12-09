@@ -3462,6 +3462,7 @@
         "tests/own-partial.test.js",
         "tests/own-readers.test.js",
         "tests/own-said.test.ts",
+        "tests/page-channels-own.test.jsx",
         "tests/page-channels.test.js",
         "tests/page-inputs.test.ts",
         "tests/page-purchasing.test.js",
@@ -3739,6 +3740,7 @@
         "tests/own-partial.test.js",
         "tests/own-readers.test.js",
         "tests/own-said.test.ts",
+        "tests/page-channels-own.test.jsx",
         "tests/page-channels.test.js",
         "tests/page-inputs.test.ts",
         "tests/page-purchasing.test.js",
@@ -4389,14 +4391,14 @@
           "route": "/api/notifications",
           "method": "GET",
           "via": [
-            "components/screens/pages/channels.jsx"
+            "components/screens/pages/inputs-data.js"
           ]
         },
         {
           "route": "/api/state",
           "method": "GET",
           "via": [
-            "components/screens/pages/channels.jsx"
+            "components/screens/pages/inputs-data.js"
           ]
         },
         {
@@ -4404,7 +4406,7 @@
           "method": "GET",
           "via": [
             "components/screens/lever.jsx",
-            "components/screens/pages/channels.jsx",
+            "components/screens/pages/inputs-data.js",
             "components/screens/states.jsx"
           ]
         },
@@ -4412,7 +4414,7 @@
           "route": "/api/windows",
           "method": "GET",
           "via": [
-            "components/screens/pages/channels.jsx",
+            "components/screens/pages/inputs-data.js",
             "components/screens/states.jsx"
           ]
         }
@@ -4422,7 +4424,8 @@
           "route": "/api/inputs",
           "method": "POST",
           "via": [
-            "components/screens/pages/channels.jsx"
+            "components/screens/pages/channels.jsx",
+            "components/screens/pages/inputs-data.js"
           ]
         },
         {
@@ -4475,7 +4478,7 @@
         },
         "empty": {
           "file": "components/screens/pages/channels.jsx",
-          "mark": "Nothing to do here yet",
+          "mark": "Nothing sold to go yet",
           "kind": "text",
           "own": true
         },
@@ -4503,6 +4506,7 @@
         "tests/own-readers.test.js",
         "tests/own-said.test.ts",
         "tests/own-staffing.test.js",
+        "tests/page-channels-own.test.jsx",
         "tests/page-channels.test.js",
         "tests/page-inputs.test.ts",
         "tests/page-menu.test.js",
@@ -4518,7 +4522,97 @@
         "tests/staffing-feedback.test.js",
         "tests/staffing-feedback.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "score": {
+          "before": 62,
+          "after": 95
+        },
+        "checks": [
+          {
+            "check": 1,
+            "name": "Own numbers",
+            "status": "pass on typed-in data; Toast export files reach the page and say what is left",
+            "by": "finish-channels",
+            "date": "2026-12-08",
+            "evidence": "lib/data/page/channels.js channelsNeeds/channelsMissing: one list of what a real room still needs (sales by channel, each channel fee rate, one packaging price or spec, plate costs), used by Lever Check (leverNeeds) and the page. The shell gate (lever-empty.jsx) stands only until any sales by channel are in; then the page lists the steps and takes fee rates and a packaging price in place. tests/page-channels-own.test.jsx (typed and Toast lanes, render on a real group), tests/own-readers.test.js, tests/own-levers.test.js.",
+            "open": "Toast export files do not carry fee rates or plate costs, so a Toast-only room always needs those two typed in."
+          },
+          {
+            "check": 2,
+            "name": "Finds what to fix",
+            "status": "pass",
+            "by": "finish-channels",
+            "date": "2026-12-08",
+            "evidence": "The delivery markup on a real room comes from lib/data/findings-own.js markupSpec (finish-findings); the page shows it once every delivery channel is costed (walk: $0 to $105 a week, Estimated, on typed-in data)."
+          },
+          {
+            "check": 3,
+            "name": "Saved on the server",
+            "status": "pass",
+            "by": "finish-channels",
+            "date": "2026-12-08",
+            "evidence": "Fee rate, case price and packing spec saves go through saveList (components/screens/pages/inputs-data.js): version on screen or expectedEmpty, one key per save; a colleague first is a 409, said beside the form with their rows read in. Closes caller (4) of RELEASE_RECORD B3.3e.",
+            "open": "The error shows in the form line, not a SaveState slot."
+          },
+          {
+            "check": 4,
+            "name": "Acts once",
+            "status": "pass",
+            "by": "finish-channels",
+            "date": "2026-12-08",
+            "evidence": "The call opens the delivery-markup approval sheet; the task is made by server/tasks.ts (refuseMarkup re-checks the room on fresh data)."
+          },
+          {
+            "check": 5,
+            "name": "Right people only",
+            "status": "not changed here",
+            "by": "finish-channels",
+            "date": "2026-12-08",
+            "evidence": "No page permission; saves go through /api/inputs (routes.json, route-writes)."
+          },
+          {
+            "check": 6,
+            "name": "Every state drawn",
+            "status": "pass",
+            "by": "finish-channels",
+            "date": "2026-12-08",
+            "evidence": "Empty: shell gate, then the setup list; held: the Call waits through useHold (stale feed, failed refresh, offline) and the shell StaleBar keeps the last good figures with their time; failed saves say so in the form. scripts/page-matrix.mjs now reads useHold as a held state."
+          },
+          {
+            "check": 7,
+            "name": "Proof is honest",
+            "status": "pass",
+            "by": "finish-channels",
+            "date": "2026-12-08",
+            "evidence": "No test can start on a delivery price (no channels lever in LEVER_METRIC). The call, the notes and the approval sheet now say it cannot be tested yet and stays Estimated; the sheet no longer promises a 6-week test, names the room own delivery apps, and its range matches the call."
+          },
+          {
+            "check": 8,
+            "name": "Tested",
+            "status": "pass",
+            "by": "finish-channels",
+            "date": "2026-12-08",
+            "evidence": "tests/page-channels.test.js, tests/page-channels-own.test.jsx (new, 8), tests/own-readers.test.js, tests/own-levers.test.js."
+          },
+          {
+            "check": 9,
+            "name": "Walked signed in",
+            "status": "pass for owner",
+            "by": "finish-channels",
+            "date": "2026-12-08",
+            "evidence": "next start on a local PostgreSQL 16 scratch database with OWN_DATA_GROUPS=1: a new owner, a real group, days and sales by channel saved, then three fee rates and a delivery bag case price entered on the page, plate costs added, costed page; the sample at 1440x900 and 390x844. Screenshots in project files finish-channels/.",
+            "open": "Other roles not walked."
+          },
+          {
+            "check": 10,
+            "name": "Same number everywhere",
+            "status": "pass",
+            "by": "finish-channels",
+            "date": "2026-12-08",
+            "evidence": "Headline and Lever Check card share keptOf; tests/consistency.test.js and tests/page-channels.test.js pass."
+          }
+        ]
+      }
     },
     {
       "id": "proof",

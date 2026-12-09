@@ -48,8 +48,11 @@ describe('lever pages on a room with only sales and labor', () => {
     const status = (id) => leverSummary(full).levers.find((l) => l.id === id)?.status;
     for (const page of pages) {
       const allMissing = LEVER_GATES[page].levers.every((id) => status(id) === 'nodata');
-      expect(!!leverGate(page, full), page).toBe(allMissing);
+      // A page with its own list of what is left (Sales channels, once any sales by channel are in) draws it itself.
+      expect(!!leverGate(page, full), page).toBe(allMissing && !LEVER_GATES[page].ownSetup?.(full));
     }
+    expect(leverGate('channels', full)).toBeNull();
+    expect(leverGate('channels', ownRoom({ days: DAYS }))).toBeTruthy();
   });
 });
 
