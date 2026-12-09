@@ -271,7 +271,7 @@
       "auth": "session",
       "roles": "any",
       "scope": "group",
-      "limit": "speak",
+      "limit": "extract",
       "note": "Reads what was said into rows for review; AI allowance per group; nothing is saved and the words are not stored."
     },
     {
