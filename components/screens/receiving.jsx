@@ -54,7 +54,7 @@ function ShortInvoice({ inv, mark, clear, hold }) {
           <li key={l.item}>{l.item}: billed {qty(l.billed)} {l.unit}, arrived {qty(l.received)} {l.unit}. Short {qty(l.short)} {l.unit} × {dollars(Math.round(l.price * 100))} = <b>{dollars(l.owedCents)}</b></li>
         ))}
       </ul>
-      <div className={s.row}>
+      <div className={`${s.row} ${r.acts}`}>
         <Chip tone={tone}>{word}</Chip>
         {inv.state === 'open' && (
           <>
@@ -83,7 +83,7 @@ function ShortInvoice({ inv, mark, clear, hold }) {
       )}
       {kept && <Failed what="the request to your outbox" save error={kept} kept="It’s written below: send it from your own email, then mark it asked." onRetry={write} />}
       {draft && (
-        <details className={s.draft} open>
+        <details className={`${s.draft} ${r.tap}`} open>
           <summary>To {draft.vendor}: {draft.subject}</summary>
           <pre>{draft.body}</pre>
           <a className="btn btn-secondary btn-sm" href={`mailto:?subject=${encodeURIComponent(draft.subject)}&body=${encodeURIComponent(draft.body)}`}>Open in your email</a>
@@ -106,7 +106,7 @@ export function DeliveryCheck() {
       <section className={r.box} aria-labelledby="deliveries-h">
         <h3 id="deliveries-h" className={s.picTitle}>Short deliveries</h3>
         <p className={s.body}>Nobody is checking deliveries in yet. Tick each invoice line against what arrived, and anything short becomes a credit to ask for, to the cent.</p>
-        <div className={s.row}><button type="button" className="btn btn-secondary btn-sm" onClick={add}>Check in a delivery</button></div>
+        <div className={`${s.row} ${r.acts}`}><button type="button" className="btn btn-secondary btn-sm" onClick={add}>Check in a delivery</button></div>
       </section>
     );
   }
@@ -148,7 +148,7 @@ export function DeliveryCheck() {
             : <button type="button" className="cv-link" onClick={() => unset(x.key, `Invoice ${x.invoice} from ${x.vendor}: back to check`)}>Undo</button>}
         </div>
       ))}
-      <p className={s.small}>
+      <p className={`${s.small} ${r.tap}`}>
         {recv.matched} of {many(recv.invoices.length, 'delivery', 'deliveries')} matched {recv.invoices.length === 1 ? 'its' : 'their'} invoice exactly. Short is billed minus what arrived, at the invoice’s own price. <button type="button" className="cv-link" onClick={add}>Check in a delivery</button>
       </p>
     </section>

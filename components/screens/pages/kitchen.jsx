@@ -1,11 +1,12 @@
 'use client';
 
-import { Held, SaveState, TaskFailed, useHold, useTaskAdd } from '../states';
+import { Held, ListState, SaveState, TaskFailed, useHold, useList, useRole, useTaskAdd } from '../states';
 import React from 'react';
 
 import { Button, Icon } from '../../kit';
 import { CV_D, CV_ROOM, useCv } from '../core';
 import { engine, useEngine, useSaved } from '../../engine';
+import { can } from '../../../lib/auth/roles.js';
 import { deriveRoom } from '../../../lib/data/model.js';
 import { SEED } from '../../../lib/data/seed.js';
 import { NOT_TESTABLE } from '../../../lib/data/testable.js';
@@ -32,13 +33,13 @@ function Chip({ tone = 'mute', icon, children }) {
 
 /* ---------------------------------------------------------------- picture 1: when (the rush curve) */
 
-function DayChart({ hours, target, rush }) {
-  const W = 640, H = 230, P = { l: 52, r: 8, t: 16, b: 44 };
+function DayChart({ hours, target }) {
+  const W = 640, H = 212, P = { l: 52, r: 8, t: 16, b: 26 };
   const vals = hours.map((h) => h.min).filter((v) => v != null);
   const top = Math.max(target + 4, ...vals) * 1.08;
   const bw = (W - P.l - P.r) / hours.length;
   const y = (v) => H - P.b - (v / top) * (H - P.b - P.t);
-  const ticks = [0, 5, 10, 15, 20, 25, 30].filter((v) => v <= top);
+  const ticks = [0, 10, 20, 30].filter((v) => v <= top);
   return (
     <svg className={s.chart} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Minutes for food by hour against a ${target}-minute goal. ${hours.filter((h) => h.late).map((h) => h.label).join(', ') || 'No hour'} ran late.`}>
       {ticks.map((v) => <g key={v}><line className={s.grid} x1={P.l} x2={W - P.r} y1={y(v)} y2={y(v)} /><text className={s.axis} x={P.l - 8} y={y(v) + 4} textAnchor="end">{v}</text></g>)}
@@ -49,13 +50,11 @@ function DayChart({ hours, target, rush }) {
           <g key={h.hour}>
             {h.min != null && <rect className={h.late ? s.barLate : s.barOk} x={x} y={y(h.min)} width={w} height={Math.max(1, y(0) - y(h.min))} rx="4"><title>{`${h.label}: ${fmtMin(h.min)}${h.orders != null ? `, about ${Math.round(h.orders)} orders` : ''}`}</title></rect>}
             {h.late && <text className={s.barVal} x={x + w / 2} y={y(h.min) - 6} textAnchor="middle">{h.min.toFixed(0)}</text>}
-            <text className={s.axisX} x={x + w / 2} y={H - P.b + 18} textAnchor="middle">{h.label.replace(' ', '')}</text>
-            {h.orders != null && <text className={s.orders} x={x + w / 2} y={H - P.b + 36} textAnchor="middle">{Math.round(h.orders)}</text>}
+            {i % 2 === 0 && <text className={s.axisX} x={x + w / 2} y={H - P.b + 18} textAnchor="middle">{h.label.replace(' ', '')}</text>}
           </g>
         );
       })}
       <line className={s.goal} x1={P.l} x2={W - P.r} y1={y(target)} y2={y(target)} />
-      {rush && <text className={s.axis} x={P.l - 8} y={H - P.b + 36} textAnchor="end">orders</text>}
     </svg>
   );
 }
@@ -65,8 +64,7 @@ function DayLead({ hours, name, target }) {
   const late = hours.filter((h) => h.late);
   if (!hours.some((h) => h.min != null)) return <>No kitchen times for {name} yet.</>;
   if (!late.length) return <><b className={s.okWord}>{name} is on time</b> every hour, under {target} minutes.</>;
-  const worst = late.reduce((a, b) => (b.min > a.min ? b : a));
-  return <>{name}: food runs late in <b>{plural(late.length, 'hour')}</b>, worst at {worst.label} ({fmtMin(worst.min)}).</>;
+  return <>{name}: food runs late in <b>{plural(late.length, 'hour')}</b>.</>;
 }
 
 /* ---------------------------------------------------------------- picture 2: where (the Line Map) */
@@ -121,6 +119,12 @@ function TrialCard({ p, trials, setTrials, preview = false }) {
   const eng = useEngine();
   const adding = useTaskAdd();
   const busy = adding.busy;
+  // Starting or stopping a trial changes the room: a view-only role sees the card, not the buttons (lib/auth/roles.js).
+  const role = useRole();
+  const canWrite = role != null && can(role, 'room.write');
+  // Whether this trial's steps are already on Today comes from the work list: until it is in, starting could add them twice.
+  const tasks = useList('tasks');
+  const [showHow, setShowHow] = React.useState(false);
   const task = p.move ? eng.tasks.find((t) => t.roomId === CV_D.id && t.approvalId === p.move.id && t.status !== 'cancelled') : null;
   // A trial starts only from current ticket times: never from a kitchen screen that stopped sending (#45).
   const hold = useHold(p.feed?.state === 'stale' ? `The kitchen screen stopped sending ticket times on ${p.feed.last}. Start a trial once it’s sending again, so it’s measured against today’s line.` : null);
@@ -136,7 +140,7 @@ function TrialCard({ p, trials, setTrials, preview = false }) {
         </div>
         <p className={s.body}>{r.nightsIn ? `${plural(r.nightsIn, 'night')} measured.` : 'Measuring starts on the next matching night.'} We compare it with the same nights and hours before{r.before != null ? ` (${fmtMin(r.before)})` : ''}.</p>
         <div className={s.row}>
-          <Button variant="secondary" size="sm" onClick={() => setTrials((list) => list.map((x) => (x.id === p.active.id ? { ...x, status: 'stopped', end: todayIso() } : x)), `Line Trial stopped: ${p.active.title}`)}>Stop the trial</Button>
+          {canWrite && <Button variant="secondary" onClick={() => setTrials((list) => list.map((x) => (x.id === p.active.id ? { ...x, status: 'stopped', end: todayIso() } : x)), `Line Trial stopped: ${p.active.title}`)}>Stop the trial</Button>}
           {task && <Chip tone="info" icon="ListChecks">Steps for the chef are on Today</Chip>}
         </div>
       </section>
@@ -156,7 +160,7 @@ function TrialCard({ p, trials, setTrials, preview = false }) {
   }
 
   const start = async () => {
-    if (hold) return;
+    if (hold || !canWrite || !tasks.ready) return;
     const m = p.move;
     // The server can refuse (the page then shows why, with Try again): only a task that was made starts a trial.
     const made = await adding.add(m.id, { title: m.title, system: m.task.system, diff: m.task.diff });
@@ -168,17 +172,28 @@ function TrialCard({ p, trials, setTrials, preview = false }) {
     <section className={`${s.card} ${s.trial}`}>
       <span className={s.over}><Icon name="FlaskConical" size={15} />This weekend’s Line Trial</span>
       <h3 className={s.trialTitle}>{p.move.title}</h3>
-      <p className={s.body}>{p.move.how}</p>
-      <div className={s.aims}><Icon name="Target" size={16} /><span>{p.move.aims}</span></div>
+      <button type="button" className={s.howBtn} aria-expanded={showHow} onClick={() => setShowHow((o) => !o)}>
+        <Icon name={showHow ? 'ChevronUp' : 'ChevronDown'} size={18} />{showHow ? 'Hide the steps' : 'What the chef does'}
+      </button>
+      {showHow && (
+        <div className={s.how}>
+          <p className={s.body}>{p.move.how}</p>
+          <div className={s.aims}><Icon name="Target" size={16} /><span>{p.move.aims}</span></div>
+        </div>
+      )}
       {!preview && <Held reason={hold} />}
+      {!preview && canWrite && <ListState name="tasks" what="whether this trial is already on Today" lines={0} />}
       <div className={s.row}>
-        {preview ? <Button variant="secondary" icon="Lock" disabled>Try it this weekend</Button> : <Button icon="Play" onClick={start} disabled={busy || !!hold}>{busy ? 'Starting…' : 'Try it this weekend'}</Button>}
-        <span className={s.small}>Measured on {plural(TRIAL_NIGHTS, 'matching night')}. No dollar claimed.</span>
+        {preview || !canWrite ? <Button variant="secondary" icon="Lock" disabled>Try it this weekend</Button> : <Button icon="Play" onClick={start} disabled={busy || !!hold || !tasks.ready}>{busy ? 'Starting…' : 'Try it this weekend'}</Button>}
+        <span className={s.small}>{PROOF_NOTE}</span>
       </div>
       <TaskFailed t={adding} what="the trial’s steps to Today" onRetry={start} />
     </section>
   );
 }
+
+/** Kitchen changes are measured in minutes; none can be booked as money yet. */
+const PROOF_NOTE = `Measured in minutes on ${TRIAL_NIGHTS} matching nights. Not counted as savings: a kitchen change can’t be proven in dollars yet.`;
 
 /* ---------------------------------------------------------------- Line Trials record */
 
@@ -406,8 +421,8 @@ function KitchenView({ p, trials, setTrials, preview = false, onClose }) {
           {view === 'when' ? (
             <>
               <p className={s.picLead}><DayLead hours={p.days[dow]} name={DAY_NAME[dow]} target={p.target} /></p>
-              <DayChart hours={p.days[dow]} target={p.target} rush={p.rush} />
-              <div className={s.legend}><span><i className={s.lgOk} />On time</span><span><i className={s.lgLate} />Late</span><span><i className={s.lgGoal} />Goal ({p.target} min)</span>{p.rush && <span>Bottom row: orders that hour</span>}</div>
+              <DayChart hours={p.days[dow]} target={p.target} />
+              <div className={s.legend}><span><i className={s.lgOk} />On time</span><span><i className={s.lgLate} />Late</span><span><i className={s.lgGoal} />Goal</span></div>
             </>
           ) : p.stations.length ? (
             <>
