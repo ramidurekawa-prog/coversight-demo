@@ -11,7 +11,7 @@
 // and the next run reads Stripe before it sends anything again.
 import { and, desc, eq, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
 
-import { buildInvoice, creditSource, DEFAULT_PRICING, isPeriod, utcDay } from '../lib/data/billing.js';
+import { buildInvoice, creditSource, DEFAULT_PRICING, isPeriod, packageKey, utcDay } from '../lib/data/billing.js';
 import type { Db } from './db/client';
 import { actions, auditLog, dailyDays, inputs, invoices, memberships, orgs, posDays, rooms, testWindows, users } from './db/schema';
 import { notify } from './notify';
@@ -59,7 +59,7 @@ export async function booksFor(db: Db, orgId: string, period: string): Promise<R
 async function computeInvoice(db: Db, orgId: string, period: string, untilDay = Infinity) {
   if (!isPeriod(period)) throw new InputError('period must be YYYY-MM');
   const [existing] = await db.select().from(invoices).where(and(eq(invoices.orgId, orgId), eq(invoices.period, period)));
-  if (existing?.status === 'final') return { existing, values: null };
+  if (existing?.status === 'final') return { existing, values: null, extra: null };
   const roomCount = (await db.select({ id: rooms.id }).from(rooms).where(eq(rooms.orgId, orgId))).filter((r) => r.id !== 'all').length;
   const ws = await db.select().from(testWindows).where(and(eq(testWindows.orgId, orgId), inArray(testWindows.status, ['verified', 'reversed'])));
   const finals = await db.select({ period: invoices.period, accruals: invoices.accruals, lines: invoices.lines, pricing: invoices.pricing }).from(invoices)
@@ -67,12 +67,14 @@ async function computeInvoice(db: Db, orgId: string, period: string, untilDay = 
   const pricing = await pricingFor(db, orgId);
   const inv = buildInvoice({
     period, rooms: roomCount, pricing, books: await booksFor(db, orgId, period), dataFrom: await firstDataDay(db, orgId), untilDay,
-    windows: ws.map((w) => ({ id: w.id, title: w.title, roomId: w.roomId, status: w.status, method: w.method, bookedCents: w.bookedCents, bookedCentsBeforeReversal: Math.max(0, w.lowCents ?? 0), closedAt: w.closedAt ?? undefined, reversedAt: w.reversedAt })),
+    windows: ws.map((w) => ({ id: w.id, title: w.title, roomId: w.roomId, status: w.status, method: w.method, bookedCents: w.bookedCents, bookedCentsBeforeReversal: Math.max(0, w.lowCents ?? 0), closedAt: w.closedAt ?? undefined, reversedAt: w.reversedAt, accrualPauses: (w.guard as { accrualPauses?: unknown } | null)?.accrualPauses ?? [] })),
     // Each billed accrual keeps the fee rate its own invoice charged.
     billed: finals.flatMap((f) => (f.accruals as Accrual[]).map((a) => ({ ...a, feePct: (a as Accrual & { feePct?: number }).feePct ?? (f.pricing as Pricing).feePct }))),
     credited: finals.flatMap((f) => (f.lines as Line[]).filter((l) => l.kind === 'credit' && l.windowId).map((l) => ({ windowId: l.windowId!, sourcePeriod: creditSource(l), cents: -l.cents }))),
   });
-  return { existing: existing ?? null, values: { lines: inv.lines, accruals: inv.accruals, pricing, reconciledCents: inv.reconciledCents, totalCents: inv.totalCents } };
+  // Shown beside the invoice, never stored on it: what accrued, what can't reach a fee, and what the books cut (lib/data/billing.js ledgerSplit).
+  const extra = { ledger: inv.ledger, shownOnly: inv.shownOnly };
+  return { existing: existing ?? null, values: { lines: inv.lines, accruals: inv.accruals, pricing, reconciledCents: inv.reconciledCents, totalCents: inv.totalCents }, extra };
 }
 
 /**
@@ -83,11 +85,11 @@ async function computeInvoice(db: Db, orgId: string, period: string, untilDay = 
 export async function previewInvoices(db: Db, orgId: string, period: string, now = new Date()) {
   const list = await listInvoices(db, orgId);
   // A month still under way is worked out to today (savings accrue by day), never ahead of it.
-  const { existing, values } = await computeInvoice(db, orgId, period, utcDay(now) + 1);
+  const { existing, values, extra } = await computeInvoice(db, orgId, period, utcDay(now) + 1);
   if (!values) return list; // already final
-  if (existing) return list.map((i) => (i.id === existing.id ? { ...i, ...values } : i));
+  if (existing) return list.map((i) => (i.id === existing.id ? { ...i, ...values, ...extra } : i));
   // Not stored yet: shown as a draft that exists only in this reply.
-  return [{ id: `preview:${period}`, orgId, period, status: 'draft' as const, ...values, unsaved: true }, ...list].sort((a, b) => (a.period < b.period ? 1 : -1));
+  return [{ id: `preview:${period}`, orgId, period, status: 'draft' as const, ...values, ...extra, unsaved: true }, ...list].sort((a, b) => (a.period < b.period ? 1 : -1));
 }
 
 export async function draftInvoice(db: Db, orgId: string, period: string) {
@@ -437,6 +439,10 @@ export async function finalizeInvoice(db: Db, v: Pick<Viewer, 'orgId' | 'userId'
     // And for these numbers: a correction after the approval needs a fresh look before it can be invoiced.
     if (pkg.totalCents !== draft.totalCents || pkg.reconciledCents !== draft.reconciledCents) {
       throw new InputError(`The ${period} package changed after it was approved. Ask the accountant to review and approve it again.`);
+    }
+    // And for these lines: the same total can hide a correction that moved one saving up and another down.
+    if (pkg.lines && pkg.accruals && packageKey({ lines: pkg.lines, accruals: pkg.accruals }) !== packageKey({ lines: draft.lines as Line[], accruals: draft.accruals as FrozenLine[] })) {
+      throw new InputError(`A line in the ${period} package changed after it was approved, though the total did not. Ask the accountant to review and approve it again.`);
     }
     // Only a draft finalizes, so two owners clicking at once finalize it once.
     const [r] = await tx.update(invoices).set({ status: 'final', finalizedAt: now, finalizedBy: v.userId, delivery: deliver ? 'pending' : 'none', nextDeliveryAt: null, updatedAt: now })

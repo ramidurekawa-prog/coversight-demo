@@ -3,8 +3,9 @@
 import * as React from 'react';
 import { Icon, Tabs } from '../../kit';
 import { useEngine } from '../../engine';
-import { AsOf, Failed, Waiting, useList } from '../states';
-import { bookedBetween, utcDay, DEFAULT_PRICING } from '../../../lib/data/billing';
+import { AsOf, Failed, Waiting, fetchJson, useList, useLoad } from '../states';
+import { can } from '../../../lib/auth/roles.js';
+import { ledgerSplit, utcDay, DEFAULT_PRICING } from '../../../lib/data/billing';
 import { useCv, cvMoney, CV_D, CV_DS, CV_GROUP, CV_ROOM, CV_LOCS, CV_PROOF, Claim, Pill, Callout, PageHead, cvScale } from '../core';
 
 /* ================================================================ Savings ledger */
@@ -53,68 +54,93 @@ function LedgerChart({ series }) {
     </svg>
   );
 }
-/* A real group's ledger: every figure is the same daily accrual of verified
-   lower bounds (lib/data/billing.js bookedBetween), over a different span. */
+/* A real group's ledger. Three amounts that are never added into one "savings" figure (lib/data/billing.js
+   ledgerSplit, the same split the invoice is built from): what verified tests accrued day by day, the part that
+   can never reach a fee (measured before/after only, decision D3), and what is left to bill, which the month's
+   invoice then caps at what the books show. */
 function LedgerReal() {
   const cv = useCv();
   const eng = useEngine();
-  const [cad, setCad] = React.useState('week');
+  const [cad, setCad] = React.useState('month');
   const tests = useList('windows');
   const scope = cv.loc;
+  const books = can(eng.viewer?.role, 'books.view');
+  const bill = useLoad(books && scope === 'all' ? () => fetchJson('/api/billing') : null, [eng.org?.id, books, scope]);
   const ws = (eng.windows || []).filter((w) => (w.status === 'verified' || w.status === 'reversed') && (scope === 'all' || w.roomId === scope))
-    .map((w) => ({ ...w, bookedCentsBeforeReversal: Math.max(0, w.lowCents ?? 0) }));
+    .map((w) => ({ ...w, bookedCentsBeforeReversal: Math.max(0, w.lowCents ?? 0), accrualPauses: w.guard?.accrualPauses ?? [] }));
   const now = new Date();
   const today = utcDay(now) + 1; // through today
   const y = now.getUTCFullYear(), m = now.getUTCMonth();
   const dayN = (yy, mm, dd) => Date.UTC(yy, mm, dd) / 864e5;
-  const span = (from) => ws.reduce((t, w) => t + bookedBetween(w, from, today).cents, 0) / 100;
   const live = ws.filter((w) => w.status === 'verified');
-  const perDay = live.reduce((t, w) => t + w.bookedCents / 7, 0) / 100;
-  const qStart = dayN(y, Math.floor(m / 3) * 3, 1);
-  const name = scope === 'all' ? eng.org?.name : CV_ROOM.name;
+  const paused = live.filter((w) => (w.accrualPauses || []).some((p) => p.to == null));
   const monthName = now.toLocaleDateString('en-US', { month: 'long', timeZone: 'UTC' });
-  const CAD = {
-    day: { fig: cvMoney(perDay, { cents: true }), say: live.length ? `Today ${live.length === 1 ? 'one verified change is' : `${live.length} verified changes are`} holding: ${cvMoney(perDay, { cents: true })}.` : 'Nothing is verified and holding yet.', math: 'Σ (weekly lower bound ÷ 7) for every verified change', note: 'An accrual of a rate already proven, not a new measurement.' },
-    week: { fig: cvMoney(span(today - 7), { cents: true }), say: `The last 7 days: ${cvMoney(span(today - 7), { cents: true })}.`, math: 'Σ of the last seven daily accruals', note: 'A new rate is only born when a 28-day test closes.' },
-    month: { fig: cvMoney(span(dayN(y, m, 1)), { cents: true }), say: `${monthName} so far: ${cvMoney(span(dayN(y, m, 1)), { cents: true })}.`, math: 'Σ of the month’s daily accruals, never weekly × 4.33', note: 'This is the reconciled savings the month’s invoice is built on.' },
-    quarter: { fig: cvMoney(span(qStart), { cents: true }), say: `This quarter: ${cvMoney(span(qStart), { cents: true })}, counted day by day from each change's verification.`, math: 'Σ of each day this quarter a change was accruing', note: 'Reversed changes stop accruing the day they were reversed.' },
-    year: { fig: cvMoney(span(dayN(y, 0, 1)), { cents: true }), say: `${y} to date: ${cvMoney(span(dayN(y, 0, 1)), { cents: true })}.`, math: 'Σ of every day this year a verified change held', note: 'Checked monthly against your books by your accountant.' },
+  const SPAN = {
+    day: { from: today - 1, label: 'Today' },
+    week: { from: today - 7, label: 'The last 7 days' },
+    month: { from: dayN(y, m, 1), label: `${monthName} so far` },
+    quarter: { from: dayN(y, Math.floor(m / 3) * 3, 1), label: 'This quarter' },
+    year: { from: dayN(y, 0, 1), label: `${y} to date` },
   };
-  const c = CAD[cad];
-  const head = <PageHead over={`Savings ledger · ${name}`} q="What has this been worth, at every zoom level?"
-    sub="Measured once, over 28 days. Everything after that is bookkeeping on that one measurement: the day is the week spread out, the month is its days added up." />;
+  const span = SPAN[cad];
+  const split = ledgerSplit(ws, span.from, today);
+  // This month's invoice, when it loaded: its reconciled figure is the one the fee is charged on (capped at the books).
+  const cur = cad === 'month' && bill.data ? (bill.data.invoices || []).find((i) => i.period === bill.data.current && i.ledger) : null;
+  const reconciled = cur ? cur.ledger.reconciledCents : null;
+  const overBooks = cur ? cur.ledger.overBooksCents : 0;
+  const $ = (c) => cvMoney(c / 100, { cents: true });
+  const name = scope === 'all' ? eng.org?.name : CV_ROOM.name;
+  const head = <PageHead over={`Savings ledger · ${name}`} q="What has this been worth, and what of it is billed?"
+    sub="Three amounts, kept apart: what verified tests accrued, the part that never reaches a fee, and what is billed after your books check it." />;
   // A ledger that hasn't loaded is not a $0 ledger: say which it is before drawing any total.
   if (tests.loading && !tests.ready) return <div className="cv-page wide">{head}<Waiting what="the verified tests behind the ledger" lines={4} /></div>;
   if (tests.failed && !tests.at) return <div className="cv-page wide">{head}<Failed what="the verified tests behind the ledger" error={tests.error} kept="No total is shown until they load, so a missing answer never reads as $0." onRetry={tests.retry} /></div>;
+  const rows = [
+    { k: 'op', label: 'Accrued from verified tests', claim: 'calc', cents: split.operationalCents, tone: 'cv-up',
+      note: 'Every verified change, day by day from the day after its 28-day test closed. Operational: not all of it is billed.' },
+    { k: 'ex', label: 'Excluded from fees', claim: 'calc', cents: split.excludedCents + overBooks, tone: '',
+      note: overBooks ? `Measured before and after only (${$(split.excludedCents)}), plus ${$(overBooks)} above what your books show.` : 'Measured before and after only, with nothing to compare against. Shown here, never billed.' },
+    reconciled != null
+      ? { k: 'bill', label: 'Reconciled and billable', claim: 'book', cents: reconciled, tone: 'cv-up', note: `What ${monthName}'s invoice charges its fee on: the cautious lower bound, never more than your books show.` }
+      : { k: 'bill', label: 'Billable, before your books check', claim: 'book', cents: split.billableCents, tone: 'cv-up', note: cad === 'month' ? 'The month’s invoice caps this at what your accountant’s books show.' : 'Only a month is checked against your books, so this span is not yet reconciled.' },
+  ];
   return (
     <div className="cv-page wide">
       {tests.failed && <Failed what="the latest tests" error={tests.error} kept="The totals below are from the last good load." onRetry={tests.retry} />}
-      <PageHead over={`Savings ledger · ${name}`} q="What has this been worth, at every zoom level?"
-        sub="Measured once, over 28 days. Everything after that is bookkeeping on that one measurement: the day is the week spread out, the month is its days added up." />
-      <div className="cv-grid g-hero">
-        <section className="cv-card">
-          <div className="cv-card-head">
-            <Tabs value={cad} onChange={setCad} tabs={['day', 'week', 'month', 'quarter', 'year'].map((k) => ({ value: k, label: k[0].toUpperCase() + k.slice(1) }))} />
-            <Claim k="book" />
-          </div>
-          <span className="cv-fig xl cv-up">{c.fig}</span>
-          <p className="cv-h4" style={{ fontWeight: 600 }}>{c.say}</p>
-          <div className="cv-formula" style={{ fontSize: 'var(--text-xs)' }}>{c.math}</div>
-          <span className="cv-small cv-muted">{c.note}</span>
-          <AsOf at={tests.at ?? undefined} label="Verified tests as of" />
-        </section>
-        <section className="cv-card">
-          <span className="cv-h4">What&apos;s accruing</span>
-          {ws.length === 0 ? <span className="cv-small cv-muted">Nothing yet. The ledger starts when a test verifies.</span> : ws.map((w) => (
-            <div key={w.id} className="cv-row nowrap" style={{ gap: 8 }}>
-              <Pill tone={w.status === 'verified' ? 'good' : 'bad'} icon={w.status === 'verified' ? 'BadgeCheck' : 'Undo2'}>{w.status === 'verified' ? 'Holding' : 'Reversed'}</Pill>
-              <span className="cv-small" style={{ flex: 1 }}>{w.title}</span>
-              <span className="cv-small cv-num">{w.status === 'verified' ? `${cvMoney(w.bookedCents / 100, { cents: true })}/wk` : 'stopped accruing'}</span>
+      {head}
+      <section className="cv-card">
+        <div className="cv-card-head">
+          <Tabs value={cad} onChange={setCad} tabs={['day', 'week', 'month', 'quarter', 'year'].map((k) => ({ value: k, label: k[0].toUpperCase() + k.slice(1) }))} />
+          <span className="cv-small cv-muted">{span.label}</span>
+        </div>
+        <div className="cv-grid g3" data-testid="ledger-split">
+          {rows.map((r) => (
+            <div key={r.k} className="cv-col" style={{ gap: 4 }} data-ledger={r.k}>
+              <div className="cv-row nowrap" style={{ gap: 6 }}><Claim k={r.claim} /><span style={{ fontWeight: 600 }}>{r.label}</span></div>
+              <span className={`cv-fig lg ${r.tone}`}>{$(r.cents)}</span>
+              <span className="cv-small cv-muted">{r.note}</span>
             </div>
           ))}
-          <button className="cv-link" onClick={() => cv.go('billing')}>See the invoices <Icon name="ArrowRight" size={14} /></button>
-        </section>
-      </div>
+        </div>
+        {paused.length > 0 && <Callout tone="warn" icon="PauseCircle">{paused.length === 1 ? `${paused[0].title} is` : `${paused.length} results are`} not accruing: a guardrail it needs has no reading this week. The result stands, and new savings start again when the reading is back.</Callout>}
+        <AsOf at={tests.at ?? undefined} label="Verified tests as of" />
+      </section>
+      <section className="cv-card">
+        <span className="cv-h4">What&apos;s accruing</span>
+        {ws.length === 0 ? <span className="cv-small cv-muted">Nothing yet. The ledger starts when a test verifies.</span> : ws.map((w) => {
+          const r = split.rows.find((x) => x.id === w.id);
+          const held = w.status === 'verified' && (w.accrualPauses || []).some((p) => p.to == null);
+          return (
+            <div key={w.id} className="cv-row nowrap" style={{ gap: 8 }}>
+              <Pill tone={w.status !== 'verified' ? 'bad' : held ? 'warn' : 'good'}>{w.status !== 'verified' ? 'Reversed' : held ? 'Paused' : 'Holding'}</Pill>
+              <span className="cv-small" style={{ flex: 1 }}>{w.title}</span>
+              <span className="cv-small cv-muted">{w.method === 'diff_in_diff' ? 'Billable' : 'Not billed: before/after only'}</span>
+              <span className="cv-small cv-num">{r ? $(r.cents) : w.status === 'verified' ? `${$(w.bookedCents)}/wk` : 'stopped accruing'}</span>
+            </div>
+          );
+        })}
+        <button className="cv-link" onClick={() => cv.go('billing')}>See the invoices <Icon name="ArrowRight" size={14} /></button>
+      </section>
     </div>
   );
 }

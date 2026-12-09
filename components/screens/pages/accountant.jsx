@@ -5,7 +5,7 @@ import { Button } from '../../kit';
 import { useEngine, useSaved } from '../../engine';
 import { useCv, cvMoney, CV_D, CV_DS, CV_LOCS, Claim, Pill, Callout, PageHead } from '../core';
 import { samplePackage } from '../../../lib/data/sample-close.js';
-import { packageCsv } from '../../../lib/data/billing.js';
+import { packageCsv, packageKey } from '../../../lib/data/billing.js';
 import { can } from '../../../lib/auth/roles.js';
 import { CALENDARS, periodPnl, pnlCsv } from '../../../lib/data/periods';
 import { ClientList, VerifiedRecordCard } from '../brain-ui';
@@ -93,6 +93,7 @@ function AccountantReal() {
       <SaveState k="billing" what="the package decision" group />
       {state === 'open' && open && canWrite && missing > 0 && <span className="cv-small cv-muted" data-books-needed>To approve, type what your books show for {missing === 1 ? 'the 1 saving' : `all ${missing} savings`} below. We bill on whichever is lower.</span>}
       {state === 'approved' && open && inv && pkg.reconciledCents != null && (pkg.reconciledCents !== inv.reconciledCents || pkg.totalCents !== inv.totalCents) && <Callout tone="warn">The figures changed after this approval ({c$(pkg.reconciledCents)} then, {c$(inv.reconciledCents)} now). Approve again before the invoice can be finalized.</Callout>}
+      {state === 'approved' && open && inv && pkg.reconciledCents === inv.reconciledCents && pkg.totalCents === inv.totalCents && pkg.lines && pkg.accruals && packageKey(pkg) !== packageKey(inv) && <Callout tone="warn">A line changed after this approval, though the total is the same. Approve again before the invoice can be finalized.</Callout>}
       <AsOf at={load.at ?? undefined} label="Figures as of" />
       {state === 'disputed' && pkg.note && <Callout tone="warn" icon="MessageSquareWarning">Dispute{pkg.by?.name ? ` from ${pkg.by.name}` : ''}: {pkg.note}</Callout>}
       {state === 'dispute' && (
