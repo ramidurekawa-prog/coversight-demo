@@ -10,12 +10,12 @@ import { freshDb } from './helpers/db';
 
 const GUID = '6b2f5e3a-1c4d-4e8f-9a0b-2c3d4e5f6a7b';
 const creds = { host: 'ws-api.toasttab.com', clientId: 'client-abcdef', secret: 'super-secret-value', restaurants: [{ guid: GUID, roomId: 'oakland' }] };
-const fakeToast = ({ auth = 200, rest = 200 } = {}) => {
+const fakeToast = ({ auth = 200, rest = 200, general = {} as Record<string, unknown> } = {}) => {
   const calls: string[] = [];
   const f = (async (url: string, init?: { body?: string; headers?: Record<string, string> }) => {
     calls.push(url);
     if (url.endsWith('/authentication/login')) return new Response(JSON.stringify(auth === 200 ? { token: { accessToken: 'tok' } } : {}), { status: auth });
-    return new Response(JSON.stringify({ general: { locationName: 'Fixture Bistro' } }), { status: rest });
+    return new Response(JSON.stringify({ general: { locationName: 'Fixture Bistro', ...general } }), { status: rest });
   }) as unknown as typeof fetch;
   return { f, calls };
 };
@@ -50,6 +50,13 @@ describe('Toast credentials', () => {
     expect(r.restaurants![0]!.error).toMatch(/Can’t access this restaurant/);
     await expect(checkToast({ ...creds, host: 'evil.example.com' }, ok.f)).rejects.toThrow(/ends in toasttab.com/);
     await expect(checkToast({ ...creds, restaurants: [{ guid: 'nope', roomId: 'oakland' }] }, ok.f)).rejects.toThrow(/GUID/);
+  });
+
+  it("keeps the restaurant's time zone and closeout hour, and ignores an hour Toast never sends", async () => {
+    const r = await checkToast(creds, fakeToast({ general: { timeZone: 'America/Chicago', closeoutHour: 5 } }).f);
+    expect(r.restaurants![0]).toMatchObject({ tz: 'America/Chicago', closeoutHour: 5 });
+    const odd = await checkToast(creds, fakeToast({ general: { closeoutHour: 30 } }).f);
+    expect(odd.restaurants![0]!.closeoutHour).toBeUndefined();
   });
 
   it('stores only after a passing check, sealed; status and export never show the secret', async () => {

@@ -61,12 +61,13 @@ export async function checkToast(raw: unknown, fetchImpl: typeof fetch = fetch) 
   } catch {
     return { ok: false as const, error: TOAST_MSG.host, data: p.data };
   }
-  const checked: { guid: string; roomId: string; ok: boolean; name?: string; tz?: string; error?: string }[] = [];
+  const checked: { guid: string; roomId: string; ok: boolean; name?: string; tz?: string; closeoutHour?: number; error?: string }[] = [];
   for (const r of list) {
     try {
       const res = await fetchImpl(`https://${host}/restaurants/v1/restaurants/${r.guid}`, { headers: { authorization: `Bearer ${token}`, 'Toast-Restaurant-External-ID': r.guid } });
-      const b = (await res.json().catch(() => ({}))) as { general?: { name?: string; locationName?: string; timeZone?: string } };
-      checked.push(res.ok ? { ...r, ok: true, name: b.general?.locationName || b.general?.name || r.guid, ...(b.general?.timeZone ? { tz: b.general.timeZone } : {}) } : { ...r, ok: false, error: TOAST_MSG.guid });
+      const b = (await res.json().catch(() => ({}))) as { general?: { name?: string; locationName?: string; timeZone?: string; closeoutHour?: number } };
+      const co = b.general?.closeoutHour;
+      checked.push(res.ok ? { ...r, ok: true, name: b.general?.locationName || b.general?.name || r.guid, ...(b.general?.timeZone ? { tz: b.general.timeZone } : {}), ...(Number.isInteger(co) && co! >= 0 && co! <= 12 ? { closeoutHour: co } : {}) } : { ...r, ok: false, error: TOAST_MSG.guid });
     } catch {
       checked.push({ ...r, ok: false, error: TOAST_MSG.host });
     }
@@ -84,7 +85,7 @@ export async function connectToast(db: Db, v: Pick<Viewer, 'orgId' | 'userId' | 
   if (bad) throw new InputError(`no room '${bad.roomId}' in this group`);
   const row = {
     orgId: v.orgId, host: res.data.host, clientId: res.data.clientId, secretSealed: seal(res.data.secret),
-    restaurants: res.restaurants!.map(({ guid, roomId, name, tz }) => ({ guid, roomId, name: name ?? guid, ...(tz ? { tz } : {}) })), status: 'connected', lastError: null, checkedAt: new Date(), createdBy: v.userId,
+    restaurants: res.restaurants!.map(({ guid, roomId, name, tz, closeoutHour }) => ({ guid, roomId, name: name ?? guid, ...(tz ? { tz } : {}), ...(closeoutHour != null ? { closeoutHour } : {}) })), status: 'connected', lastError: null, checkedAt: new Date(), createdBy: v.userId,
     syncState: 'off', syncedAt: null, syncDetail: null,
   };
   await db.insert(toastConnections).values(row).onConflictDoUpdate({ target: toastConnections.orgId, set: { ...row } });

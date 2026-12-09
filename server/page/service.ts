@@ -30,6 +30,7 @@ import { and, desc, eq, gt, gte, inArray, like, lt, or, sql } from 'drizzle-orm'
 import { z } from 'zod';
 
 import { LIVE } from '../../lib/data/live.js';
+import { businessNow } from '../../lib/data/business-day.js';
 import { cutApprovalId, clockLabel, DAYS, DEFAULT_TZ, hhmm, isCutFor, LIVE_CADENCE_MIN, liveNight, localNow, MEALS, mealOf, servicePlan, SLOT_MIN } from '../../lib/data/page/service.js';
 import { liveTuning, shiftPulseDay } from '../../lib/data/forecast/index.js';
 import { mapToastDay } from '../../lib/data/toast-api.js';
@@ -237,7 +238,8 @@ async function dropCalls(db: Db, orgId: string, roomId: string) {
   await db.delete(snapshots).where(and(eq(snapshots.orgId, orgId), eq(snapshots.roomId, roomId), inArray(snapshots.kind, Object.keys(MEALS).map((m) => decisionKind(m as Meal)))));
 }
 
-const clockOf = (iso: string, tz: string) => hhmm(localNow(new Date(iso), tz).minutes);
+/* The wall clock of a stamp (12:30 am stays 00:30), not minutes into the business day. */
+const clockOf = (iso: string, tz: string) => hhmm(businessNow(new Date(iso), tz).clock);
 
 /** The kept call as the pages are told it. The one place that says fresh, stale or missing. */
 function decisionOf(k: Kept | null, p: { connected: boolean; meal: Meal; date: string; tz: string; now: Date; print: string | null }): ServiceDecision {
@@ -272,7 +274,7 @@ export async function serviceDecision(db: Db, orgId: string, roomId: string, { n
   const r = c?.restaurants.find((x) => x.roomId === roomId);
   const tz = r?.tz || DEFAULT_TZ;
   const connected = !!c && !!r && c.status !== 'disconnected';
-  const date = localNow(now, tz).date;
+  const date = localNow(now, tz, r?.closeoutHour).date;
   const k = connected ? await keptCall(db, orgId, roomId, meal) : null;
   // Read after the call, so a change that landed in between is seen.
   const print = k && k.date === date ? (await callInputs(db, orgId, roomId, date)).print : null;
@@ -286,7 +288,8 @@ export async function liveService(db: Db, v: V, roomIdRaw: unknown, { now = new 
   const [c] = await db.select().from(toastConnections).where(eq(toastConnections.orgId, v.orgId));
   const r = c?.restaurants.find((x) => x.roomId === roomId);
   const tz = r?.tz || DEFAULT_TZ;
-  const { date, day, minutes: nowMin } = localNow(now, tz);
+  // Toast's own cutoff (closeoutHour), so tonight is the same business date Toast files the orders under.
+  const { date, day, minutes: nowMin } = localNow(now, tz, r?.closeoutHour);
   const head = { tz, date, day, nowMin, meal };
   if (!c || !r || c.status === 'disconnected') return { live: false, ...head, why: 'not-connected', decision: decisionOf(null, { connected: false, meal, date, tz, now, print: null }) };
 

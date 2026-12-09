@@ -25,7 +25,7 @@ export function useTodayCounts() {
   const [, bump] = React.useReducer((n) => n + 1, 0);
   React.useEffect(() => { subs.add(bump); return () => { subs.delete(bump); }; }, []);
   const tz = CV_D.room.tz || DEFAULT_TZ;
-  const today = localDay(Date.now(), tz);
+  const today = localDay(Date.now(), tz, CV_D.room.dayStartsAt);
   const own = !!CV_D.room.fromToast;
   const saved = eng.actions?.[CV_D.id] || {};
   const testing = (eng.windows || []).filter((w) => w.roomId === CV_D.id && (w.status === 'running' || w.status === 'waiting')).map((w) => w.lever);

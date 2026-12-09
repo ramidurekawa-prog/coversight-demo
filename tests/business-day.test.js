@@ -50,4 +50,17 @@ describe('one business day, read the same everywhere', () => {
     expect(zoneOf('Not/AZone')).toBe(LA);
     expect(businessDate(new Date('2026-12-09T20:00:00Z'), 'Not/AZone')).toBe('2026-12-09');
   });
+
+  test("Toast's closeout hour moves the cutoff; an hour Toast never sends falls back to 4 am", async () => {
+    const { cutoffOf } = await import('../lib/data/business-day.js');
+    const at = new Date('2026-12-09T10:30:00Z'); // 2:30 am Los Angeles
+    expect(businessDate(at, LA, 2)).toBe('2026-12-09');
+    expect(businessDate(at, LA, 4)).toBe('2026-12-08');
+    expect(localNow(at, LA, 2)).toEqual({ date: '2026-12-09', day: 'Wed', minutes: 150 });
+    expect(realNow(at, LA, 2).iso).toBe('2026-12-09');
+    expect(cutoffOf(13)).toBe(4);
+    expect(cutoffOf(undefined)).toBe(4);
+    expect(cutoffOf(0)).toBe(0);
+  });
 });
+

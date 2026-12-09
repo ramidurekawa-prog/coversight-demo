@@ -186,9 +186,12 @@ export async function syncToast(db: Db, orgId: string, { fetchImpl = fetch, now 
   let openRun: string | null = null;
   try {
     for (const r of restaurants) {
-      if (!r.tz) {
+      if (!r.tz || r.closeoutHour == null) {
         const { body } = await api.get(`/restaurants/v1/restaurants/${r.guid}`, r.guid);
-        r.tz = (body as { general?: { timeZone?: string } } | null)?.general?.timeZone || DEFAULT_TZ;
+        const g = (body as { general?: { timeZone?: string; closeoutHour?: number } } | null)?.general;
+        r.tz = r.tz || g?.timeZone || DEFAULT_TZ;
+        // Toast's business-day cutoff (0 to 12): pages read "now" by it (lib/data/business-day.js).
+        if (Number.isInteger(g?.closeoutHour) && g!.closeoutHour! >= 0 && g!.closeoutHour! <= 12) r.closeoutHour = g!.closeoutHour;
       }
       const tz = r.tz;
       const today = localStamp(now.toISOString(), tz).slice(0, 10);

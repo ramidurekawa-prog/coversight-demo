@@ -180,7 +180,7 @@ async function refusePageMove(db: Db, orgId: string, roomId: string, approvalId:
     if (m?.id === approvalId) move = { title: m.title, system: 'The floor', diff: m.diff };
   } else {
     const dismissed = ((await latest('findings')) ?? {}) as Record<string, string>;
-    const cards = todayCards(d, { today: localDay(now, d.room.tz || DEFAULT_TZ), dismissed }) as { id: string; title: string; blocked?: string | null; task?: { system: string; diff: [string, string, string][] } }[];
+    const cards = todayCards(d, { today: localDay(now, d.room.tz || DEFAULT_TZ, d.room.dayStartsAt), dismissed }) as { id: string; title: string; blocked?: string | null; task?: { system: string; diff: [string, string, string][] } }[];
     const c = cards.find((x) => `today:${x.id}` === approvalId && x.task);
     if (c?.blocked) throw new InputError(c.blocked);
     if (c) move = { title: c.title, system: c.task!.system, diff: c.task!.diff };
@@ -204,7 +204,7 @@ function builtIds(ds: any, roomId: string, now: Date) {
   if (!ds?.rooms?.[roomId]) return ids;
   const d = deriveRoom(ds, roomId);
   for (const c of (d.candidates ?? []) as { id: string; title?: string }[]) for (const family of ['agent', 'lever', 'menu']) ids.set(`${family}:${c.id}`, String(c.title ?? ''));
-  for (const c of todayCards(d, { today: localDay(now, d.room.tz || DEFAULT_TZ) }) as { id: string; title?: string; task?: unknown }[]) if (c.task) ids.set(`today:${c.id}`, String(c.title ?? ''));
+  for (const c of todayCards(d, { today: localDay(now, d.room.tz || DEFAULT_TZ, d.room.dayStartsAt) }) as { id: string; title?: string; task?: unknown }[]) if (c.task) ids.set(`today:${c.id}`, String(c.title ?? ''));
   return ids;
 }
 

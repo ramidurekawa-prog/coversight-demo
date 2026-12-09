@@ -254,7 +254,7 @@ function CvToday() {
   const eng = useEngine();
   const tools = !!cv.tools;
   const tz = CV_D.room.tz || DEFAULT_TZ;
-  const today = localDay(Date.now(), tz);
+  const today = localDay(Date.now(), tz, CV_D.room.dayStartsAt);
   /* The room's own data, from Toast or typed in: real clock, live reads, never the sample's evening. */
   const own = onOwnData(CV_D.room);
   const role = pageVoice(eng.viewer?.role) ?? (cv.role === 'gm' ? 'gm' : 'owner');
