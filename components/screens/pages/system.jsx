@@ -5,16 +5,17 @@ import { PlatformHealth, SystemHealth } from '../live';
 import { Crew } from '../crew';
 import { useEngine, useSaved } from '../../engine';
 import { useCv, CV_D, CV_NOW, CV_ROOM, Pill, Callout, PageHead } from '../core';
-import { casebook } from '../../../lib/ai/casebook';
+import { casebook, LEVELS } from '../../../lib/ai/casebook';
 import { AsOf, Failed, SaveState, Waiting, fetchJson, useLoad } from '../states';
 
 /* ================================================================ System (autonomy and the crew) */
 /** Each lever's level and what it has earned: computed from its consultant's casebook (lib/ai/casebook.js), never typed. */
-const cvLevers = (book) => Object.entries(CV_D.room.autonomy).map(([k, [now]]) => {
+/* A room with no levels of its own yet (a real group's new room) lists every consultant's lever at A0, not an empty card. */
+const cvLevers = (book) => (Object.keys(CV_D.room.autonomy || {}).length ? Object.entries(CV_D.room.autonomy) : book.consultants.map((c) => [c.lever, [0]])).map(([k, [now]]) => {
   const c = book.consultants.find((x) => x.lever === k);
   const earned = c?.earned.level ?? 0;
   const need = c?.earned.capped ? `Dropped back: ${c.earned.capped.why}` : c?.earned.next ? `A${c.earned.next.level} needs: ${c.earned.next.needs.join('; ').toLowerCase()}` : '';
-  return { k, now: Math.min(now, earned), earned, need, name: c?.name };
+  return { k, now: Math.min(now, earned), earned, need, name: c?.area ? c.area[0].toUpperCase() + c.area.slice(1) : null };
 });
 function CvSystem() {
   const eng = useEngine();
@@ -27,7 +28,8 @@ function CvSystem() {
   const log = useLoad(eng.mode === 'server' ? () => fetchJson('/api/activity') : null, [eng.mode, eng.org?.id]);
   const real = eng.mode === 'server' ? log.data?.activity ?? null : null;
   const when = (d) => new Date(d).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-  const LV = ["Observes", "Recommends", "Drafts", "Executes within a fence", "Holds the line"];
+  /* The same level names as Consultants and Limits & alerts (lib/ai/casebook.js LEVELS). */
+  const LV = LEVELS.map((l) => l.name);
   return (
     <div className="cv-page wide">
       <PageHead over="System" q="How much Coversight may do on its own"
@@ -37,12 +39,12 @@ function CvSystem() {
       {cv.tools && <button type="button" className="cv-link cv-small" style={{ alignSelf: 'flex-start' }} onClick={() => cv.go('levers')}>Lever pilots (demo tools)</button>}
       <Callout icon="Info">Autonomy is saved per room, but in practice every lever is at most <b>Recommends</b> today: Coversight can&apos;t write to Toast or 7shifts yet, so an approval becomes a guided task (Today) rather than a change made for you.</Callout>
       <section className="cv-card">
-        <div className="cv-card-head"><span className="cv-h4">Autonomy at {CV_ROOM.name}</span><span className="cv-small cv-faint">A0 observes · A1 recommends · A2 drafts · A3 executes within a fence · A4 holds the line</span></div>
+        <div className="cv-card-head"><span className="cv-h4">What Coversight does on its own at {CV_ROOM.name}</span><span className="cv-small cv-faint">{LEVELS.map((l) => `A${l.n} ${l.name.toLowerCase()}`).join(' · ')}</span></div>
         <div className="cv-col" style={{ gap: 14 }}>
           {CV_LEVERS.map((l) => (
             <div key={l.k} style={{ display: "grid", gridTemplateColumns: "minmax(0, 140px) minmax(0, 320px) minmax(0, 1fr)", gap: 16, alignItems: "center" }} className="cv-lever-row">
-              <span style={{ fontWeight: 600 }}>{l.k}</span>
-              <div className="cv-dial" role="radiogroup" aria-label={`${l.k} autonomy`}>
+              <span style={{ fontWeight: 600 }}>{l.name || l.k}</span>
+              <div className="cv-dial" role="radiogroup" aria-label={`${l.name || l.k} autonomy`}>
                 {[0, 1, 2, 3, 4].map((i) => (
                   <button key={i} role="radio" aria-checked={Math.min(levels[l.k] ?? l.now, l.earned) === i} className={`${Math.min(levels[l.k] ?? l.now, l.earned) === i ? "on" : ""} ${i <= l.earned ? "earned" : ""}`} disabled={i > l.earned}
                     title={i > l.earned ? l.need : LV[i]} onClick={() => setLevels((s) => ({ ...s, [l.k]: i }))}>A{i}</button>
