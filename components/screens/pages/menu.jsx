@@ -19,10 +19,15 @@ import { explain, predict, reactionWord } from '../../../lib/data/page/menu-lab'
 import { DEAL_KINDS, costTrend, dealChecks, dealEconomics, dealPicks, dealResults, keptPerGuest, supplierMoves, visitLadder } from '../../../lib/data/page/menu-deals';
 import { analyze, checkRows } from '../../../lib/data/page/inputs';
 import { saveList } from './inputs-data';
+import { can } from '../../../lib/auth/roles.js';
 import { Held, ListState, SaveState, feedHold, useHold } from '../states';
 import s from './menu.module.css';
 
 const money = (n, o) => cvMoney(Math.round(n), o);
+/* Deals and the Balanced menu's order floor set what guests pay: like a room's price limit, only an owner, admin,
+   regional manager or GM changes them (policy.write; the server refuses the rest). The browser-only demo is the owner's. */
+const usePricing = () => { const eng = useEngine(); return eng.mode !== 'server' || can(eng.viewer?.role, 'policy.write'); };
+const PRICING_NOTE = 'Only an owner, admin, regional manager or GM can change deals and price settings.';
 const cents = (n) => cvMoney(n, { cents: true });
 const pct = (n, dp = 0) => `${(n * 100).toFixed(dp)}%`;
 const r1 = (n) => Math.round(n * 10) / 10;
@@ -463,7 +468,8 @@ function Tester({ v, sel, setSel, onAll }) {
   /* A change that isn't a price: a placement test, added to the plan as a task. */
   if (move && move.kind !== 'price') {
     const mid = move.taskId;
-    const added = eng.tasks?.some((t) => t.roomId === CV_D.id && t.approvalId === mid && t.status !== 'cancelled');
+    // Already added under any of the finding's ids (the meeting's, This Week's or Lever Check's): menuView reads them all.
+    const added = move.done || eng.tasks?.some((t) => t.roomId === CV_D.id && t.approvalId === mid && t.status !== 'cancelled');
     return (
       <section className={s.action} aria-label="Recommended change">
         {nav}
@@ -599,17 +605,27 @@ const FRESH_FEEDS = ['Toast', 'Recipe costs', 'Invoices'];
 function Freshness() {
   const feeds = FRESH_FEEDS.map((n) => (CV_D.feeds || []).find((f) => f.name === n)).filter(Boolean);
   if (!feeds.length) return null;
+  /* Feeds that are fine share one line (their times are behind it, on hover); a feed that needs attention keeps its age. */
+  const ok = feeds.filter((f) => f.state === 'healthy');
+  const late = feeds.filter((f) => f.state !== 'healthy' && f.state !== 'off');
+  /* A feed the room has never sent is not late: it is named once, quietly, so the owner knows it isn't checked. */
+  const off = feeds.filter((f) => f.state === 'off');
+  const names = (list) => list.map((f) => f.name).join(list.length === 2 ? ' and ' : ', ');
   return (
     <ul className={s.fresh} aria-label="How fresh the data is">
-      {feeds.map((f) => {
-        const ok = f.state === 'healthy';
-        return (
-          <li key={f.name} className={ok ? s.freshOk : s.freshWarn}>
-            <Icon name={ok ? 'CircleCheck' : 'Clock'} size={14} />
-            <b>{f.name}</b> {f.last}{f.state === 'stale' ? ', needs updating' : ''}
-          </li>
-        );
-      })}
+      {ok.length > 0 && (
+        <li className={s.freshOk} title={ok.map((f) => `${f.name}: ${f.last}`).join(' · ')}>
+          <Icon name="CircleCheck" size={14} />
+          <b>{names(ok)}</b> up to date
+        </li>
+      )}
+      {off.length > 0 && <li className={s.freshOff}><b>{names(off)}</b> not added yet</li>}
+      {late.map((f) => (
+        <li key={f.name} className={s.freshWarn}>
+          <Icon name="Clock" size={14} />
+          <b>{f.name}</b> {f.last}{f.state === 'stale' ? ', needs updating' : ''}
+        </li>
+      ))}
     </ul>
   );
 }
@@ -617,25 +633,29 @@ function Freshness() {
 function MenuNumbers({ v }) {
   const c = v.contribution;
   const open = v.progress.of - v.progress.done;
+  /* Nothing to suggest because no dish has sold at more than one price yet: say so, never "nothing to change". */
+  const noHistory = Object.values(v.lab?.dishes || {}).every((x) => x.e == null);
   return (
     <div className={s.kpis}>
       <div className={s.kpi}>
         <span className={s.kpiLbl}>Your dishes earned after food</span>
         <span className={s.kpiBig}>{money(c.week)}<small> a week</small></span>
-        <span className={s.kpiSub}>{cents(c.perPlate)} a plate · {c.plates.toLocaleString('en-US')} plates</span>
+        <span className={s.kpiSub} title={`${c.plates.toLocaleString('en-US')} plates`}>{cents(c.perPlate)} a plate</span>
       </div>
       <div className={s.kpi}>
         <span className={s.kpiLbl}>Food cost</span>
         <span className={s.kpiBig}>{v.food ? pct(v.food.now, 1) : '—'}</span>
-        {v.food && <span className={v.food.now <= v.food.then ? s.kpiGood : v.food.status === 'good' ? s.kpiSub : s.kpiWarn}>
-          <Icon name={v.food.now <= v.food.then ? 'TrendingDown' : 'TrendingUp'} size={15} />{v.food.now <= v.food.then ? 'Lower' : 'Higher'} than {v.food.vs.toLowerCase()}
-        </span>}
+        {v.food && (pct(v.food.now, 1) === pct(v.food.then, 1)
+          ? <span className={s.kpiSub}>Same as {v.food.vs.toLowerCase()}</span>
+          : <span className={v.food.now < v.food.then ? s.kpiGood : v.food.status === 'good' ? s.kpiSub : s.kpiWarn}>
+            <Icon name={v.food.now < v.food.then ? 'TrendingDown' : 'TrendingUp'} size={15} />{v.food.now < v.food.then ? 'Lower' : 'Higher'} than {v.food.vs.toLowerCase()}
+          </span>)}
       </div>
       <div className={s.kpi}>
         <span className={s.kpiLbl}>Changes ready for review</span>
         <span className={s.kpiBig}>{open}</span>
         {v.openSum > 0 ? <span className={s.kpiGood}>{money(v.openSum, { sign: true })} a week <Claim k="mod" /></span>
-          : <span className={s.kpiSub}>{v.progress.of ? 'All approved. The steps are on Today.' : 'Nothing to change right now'}</span>}
+          : <span className={s.kpiSub}>{v.progress.of ? 'All approved. The steps are on Today.' : noHistory ? 'Needs a few weeks of dish sales first' : 'No price is worth changing now'}</span>}
       </div>
     </div>
   );
@@ -650,7 +670,7 @@ function NextStep({ v, onWhy }) {
   const item = pick?.item ? CV_MENU.find((m) => m.key === pick.item) : null;
   const waiting = v.waiting.find((m) => m.needsCost);
   const waitDish = waiting ? CV_MENU.find((m) => m.key === waiting.item) : null;
-  const approved = pick && eng.tasks?.some((t) => t.roomId === CV_D.id && t.approvalId === pick.taskId && t.status !== 'cancelled');
+  const approved = pick && (pick.done || eng.tasks?.some((t) => t.roomId === CV_D.id && t.approvalId === pick.taskId && t.status !== 'cancelled'));
   const hold = useHold(feedHold(['Toast']));
 
   /* Nothing ready: the step is the plate cost that unlocks one. */
@@ -681,8 +701,8 @@ function NextStep({ v, onWhy }) {
         About <b className={s.green}>{money(pick.value, { sign: true })}/week</b> <Claim k={pick.claim} />
         <span aria-hidden="true"> · </span>
         {plates > 0 ? <>About <b>{plates} fewer {plates === 1 ? 'plate' : 'plates'}</b> sold a week</> : 'Plates sold should hold'}
-        <span aria-hidden="true"> · </span>
-        Bad week {money(pick.lo, { sign: true })}
+        {/* A bad week that still earns sits behind "Why this price?"; one that could lose money stays in front. */}
+        {pick.lo < 0 && <><span aria-hidden="true"> · </span>A bad week could lose <b>{money(-pick.lo)}</b></>}
       </p>
       <div className={s.ctaRow}>
         {approved ? <span className={s.doneMark}><Icon name="CircleCheck" size={18} />Approved. The steps are on Today.</span>
@@ -716,11 +736,13 @@ const VIEW_KEY = 'cv.menu.dishView';
 
 function CvMenu() {
   const eng = useEngine();
-  const windows = eng.mode === 'server' ? eng.windows || [] : null;
+  /* Real windows only for a real group, as Lever Check reads them: the sample signed in is still the sample, so its
+     food cost compares with its matched weeks instead of showing a dash (needs "own" weeks). */
+  const windows = eng.mode === 'server' && eng.org && !eng.org.sample ? eng.windows || [] : null;
   const fence = eng.actions?.[CV_D.id]?.fences?.f?.maxPrice ?? 8;
   const [labSet, setLabSet] = useSaved('menu.lab', { keepOrders: 0.9 });
   const keepOrders = labSet?.keepOrders ?? 0.9;
-  const v = React.useMemo(() => menuView(CV_D, { tasks: eng.tasks || [], windows, fence, keepOrders }), [eng.tasks, windows, eng.version, fence, keepOrders]); // eslint-disable-line react-hooks/exhaustive-deps
+  const v = React.useMemo(() => menuView(CV_D, { tasks: eng.tasks || [], windows, matchedWeeks: CV_DS.matchedWeeks || [], fence, keepOrders }), [eng.tasks, windows, eng.version, fence, keepOrders]); // eslint-disable-line react-hooks/exhaustive-deps
   const moves = React.useMemo(() => supplierMoves(CV_D), [eng.version]); // eslint-disable-line react-hooks/exhaustive-deps
   const first = v.pick || v.moves[0] || null;
   const fallback = v.best || CV_MENU[0];
@@ -1041,7 +1063,7 @@ function DishList({ rows, v, onTry }) {
           );
         })}
       </ul>
-      <p className={s.listNote}><Icon name="Sigma" size={14} />Green money in Coversight’s call is Modeled: potential until a 6-week test proves it. Earnings and plates are your own data.</p>
+      <p className={s.listNote}><Icon name="Sigma" size={14} />Green money in Coversight’s call is a forecast from your own sales (Modeled): potential until a 6-week test proves it. Earnings and plates are your own data.</p>
     </section>
   );
 }
@@ -1158,6 +1180,7 @@ const sameDeal = (a, b) => a.kind === b.kind && (a.kind === 'bundle' ? a.dish ==
 const capFirst = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 
 function DealsTab({ v }) {
+  const canPrice = usePricing();
   const [deals] = useSaved('menu.deals', []);
   const [draft, setDraft] = React.useState(null);
   const builderRef = React.useRef(null);
@@ -1200,7 +1223,7 @@ function DealsTab({ v }) {
                   </ul>
                   <div className={s.pickActs}>
                     {saved ? <span className={s.doneMark}><Icon name="CircleCheck" size={16} />{saved.status === 'live' ? 'Live' : 'Saved as a draft'}</span>
-                      : <Button variant="secondary" size="sm" iconRight="ArrowRight" onClick={() => build(p.draft)}>Set it up</Button>}
+                      : canPrice && <Button variant="secondary" size="sm" iconRight="ArrowRight" onClick={() => build(p.draft)}>Set it up</Button>}
                   </div>
                 </article>
               );
@@ -1235,6 +1258,7 @@ function defaultsFor(kind) {
 
 function Deals({ v, draft, setDraft }) {
   const cv = useCv();
+  const canPrice = usePricing();
   const [deals, setDeals] = useSaved('menu.deals', []);
   const list = Array.isArray(deals) ? deals : [];
   const e = draft ? dealEconomics(CV_D, v.lab, draft) : null;
@@ -1264,12 +1288,12 @@ function Deals({ v, draft, setDraft }) {
         const econ = dealEconomics(CV_D, v.lab, dl);
         if (!econ) return null;
         const res = dealResults(CV_D, dl);
-        return <DealRow key={dl.id} dl={dl} econ={econ} res={res} onLive={() => { update(dl.id, { status: 'live', liveAt: new Date().toISOString() }, `${econ.title}: live`); goLive(dl, econ); }}
+        return <DealRow key={dl.id} dl={dl} econ={econ} res={res} canPrice={canPrice} onLive={() => { update(dl.id, { status: 'live', liveAt: new Date().toISOString() }, `${econ.title}: live`); goLive(dl, econ); }}
           onEnd={() => update(dl.id, { status: 'ended' }, `${econ.title}: ended`)}
           onCount={(c) => update(dl.id, { counts: [...(dl.counts || []).filter((x) => x.week !== c.week), c].slice(-104) }, `${econ.title}: ${c.redeemed} redeemed this week`)} />;
       })}
 
-      {!draft ? (
+      {!canPrice ? <p className={s.cardSub}>{PRICING_NOTE}</p> : !draft ? (
         <div className={s.kinds}>
           {Object.entries(DEAL_KINDS).map(([k, kd]) => (
             <button key={k} type="button" className={s.kind} onClick={() => setDraft(defaultsFor(k))}>
@@ -1344,7 +1368,7 @@ function DealMath({ e }) {
 }
 
 /* A live deal is "Awaiting Toast setup" until its Toast task is done, then "Live in Toast". */
-function DealRow({ dl, econ, res, onLive, onEnd, onCount }) {
+function DealRow({ dl, econ, res, canPrice, onLive, onEnd, onCount }) {
   const eng = useEngine();
   const [n, setN] = React.useState('');
   const [g, setG] = React.useState('');
@@ -1365,9 +1389,9 @@ function DealRow({ dl, econ, res, onLive, onEnd, onCount }) {
         {res && <span className={s.dealLine}><Icon name="Scale" size={14} />Money: <b>{money(res.food)}</b> in food given away{res.kept != null ? <> · up to <b className={res.kept >= 0 ? s.green : s.red}>{money(res.kept, { sign: true })}</b> kept, if those visits wouldn’t have happened</> : ' · what it added shows once it is measured against similar weeks'}</span>}
       </div>
       <div className={s.dealActs}>
-        {dl.status === 'draft' && <Button variant="secondary" size="sm" onClick={onLive}>Go live</Button>}
+        {dl.status === 'draft' && canPrice && <Button variant="secondary" size="sm" onClick={onLive}>Go live</Button>}
         {dl.status === 'live' && !inToast && task && <Button variant="secondary" size="sm" icon="Check" onClick={() => engine.taskAction(task.id, 'done')}>Set up in Toast</Button>}
-        {dl.status === 'live' && (
+        {dl.status === 'live' && canPrice && (
           <>
             <label className={s.countField}><span className="sr-only">Used this week</span><input inputMode="numeric" placeholder="Used" value={n} onChange={(x) => setN(x.target.value)} /></label>
             {dl.kind === 'comeback' && <label className={s.countField}><span className="sr-only">Cards handed out this week</span><input inputMode="numeric" placeholder="Handed out" value={g} onChange={(x) => setG(x.target.value)} /></label>}
@@ -1397,6 +1421,7 @@ function TrackRecord({ t }) {
 }
 
 function Balanced({ v, keepOrders, setKeep, onTry }) {
+  const canPrice = usePricing();
   const rows = v.all.filter((m) => m.kind === 'price');
   const round = new Set(v.moves.map((m) => m.id));
   const total = rows.filter((m) => m.ready && !m.done).reduce((t, m) => t + m.value, 0);
@@ -1405,7 +1430,7 @@ function Balanced({ v, keepOrders, setKeep, onTry }) {
       <div className={s.balHead}>
         <p className={s.balLine}>Every ready price change together: <b className={s.green}>{money(total, { sign: true })} a week</b>, most likely <Claim k="mod" /></p>
         <label className={s.balKeep}>Keep at least
-          <select value={keepOrders} onChange={(e) => setKeep(+e.target.value)}>
+          <select value={keepOrders} disabled={!canPrice} title={canPrice ? undefined : PRICING_NOTE} onChange={(e) => setKeep(+e.target.value)}>
             {[0.8, 0.85, 0.9, 0.95].map((k) => <option key={k} value={k}>{Math.round(k * 100)}%</option>)}
           </select>
           of each dish’s orders

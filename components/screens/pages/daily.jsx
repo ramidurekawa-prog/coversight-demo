@@ -10,7 +10,7 @@ import { COMPARISONS, DEFAULT_DAYPARTS, addDays, calendar, change, closeFields, 
 import { DayChart } from './daily-chart';
 import { Checks, DayItems, DayNote, DayParts, Delta, Fold, Hours, MoneyBreakdown } from './daily-day';
 import { useDailyData } from './daily-store';
-import { Failed, Waiting } from '../states';
+import { Failed, Waiting, ageWords } from '../states';
 import { Mark, ScoreTabs, SortTh } from './portfolio.tabs';
 import { MARKS, dayBoard, dayHeadline, sortRows, tally } from '../../../lib/data/page/scoreboard';
 import pf from './portfolio.module.css';
@@ -401,6 +401,9 @@ function CvDaily() {
     ? <Pill tone="warn" icon="Clock">Partial day</Pill>
     : sampleView ? <Pill icon="FlaskConical">Sample day</Pill> : <Pill tone="good" icon="CircleCheck">Final</Pill>;
   const synced = prov?.lastSyncAt ? new Date(prov.lastSyncAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : null;
+  /* Held: the room's Toast feed stopped coming in, so the newest days may be missing. Said with how far the days go. */
+  const toastFeed = own && !typedOnly ? (CV_D.feeds || []).find((f) => f.name === 'Toast' && f.state === 'stale') : null;
+  const through = prov?.dataThrough ? dayName(prov.dataThrough) : 'the last full day';
 
   return (
     <div className="cv-page wide" ref={top}>
@@ -417,6 +420,10 @@ function CvDaily() {
         </Fold>}
       </div>
 
+
+      {/* The page's own read failed after it had days: what is on screen is the last good read, with its time. */}
+      {own && data.status === 'error' && <Failed what="this room’s newest days" error={data.error} kept={`Showing the days held as of ${data.at ? ageWords(data.at) : 'the last read'}, complete through ${through}.`} onRetry={data.reload} />}
+      {toastFeed && data.status !== 'error' && <p className="cv-held" role="note"><b>Held back:</b> Toast hasn’t sent new days since {toastFeed.last}. These are the days held, complete through {through}; newer days show here once it sends again.</p>}
 
       <section className={`cv-card ${s.dateBar}`} aria-label="Choose a day">
         <div className="cv-row nowrap" style={{ gap: 2 }}>
@@ -527,14 +534,14 @@ function CvDaily() {
 
       {typedDay && <Callout icon="Info"><span>You typed this day’s totals on the Data page. The hour-by-hour view, checks and dishes for a day come from Toast, so they are not shown for it.</span></Callout>}
       <div id="daily-hours"><Hours day={day} base={base} has={has} hour={hour} onHour={own && detail?.checksKept ? (h) => { setHour(h); if (h != null) { setChecksOpen(true); setTimeout(() => document.getElementById('daily-checks')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); } } : null} /></div>
-      {own && <Checks key={`${eng.room}:${iso}`} detail={detail} hour={hour} setHour={setHour} open={checksOpen} setOpen={setChecksOpen} onRetry={() => setDayTry((n) => n + 1)} iso={iso} />}
+      {own && <Checks key={`checks:${eng.room}:${iso}`} detail={detail} hour={hour} setHour={setHour} open={checksOpen} setOpen={setChecksOpen} onRetry={() => setDayTry((n) => n + 1)} iso={iso} />}
 
       <div className="cv-grid g2">
         <div id="daily-money"><MoneyBreakdown day={day} base={base} has={has} own={own} /></div>
         <DayParts day={day} base={base} parts={parts} setParts={(p) => setParts(p, `Day parts: ${p.map((x) => x.name).join(', ')}`)} canEdit={false} />
       </div>
       {own && <div id="daily-sold"><DayItems detail={detail} /></div>}
-      <DayNote key={`${eng.room}:${iso}`} iso={iso} note={notes[iso]} canNote={false} onNote={(d, text) => data.saveNote(d, text, eng.viewer?.name ?? '')} />
+      <DayNote key={`note:${eng.room}:${iso}`} iso={iso} note={notes[iso]} canNote={false} onNote={(d, text) => data.saveNote(d, text, eng.viewer?.name ?? '')} />
 
       <div className={s.sectionHead} id="daily-history"><span className="cv-h3">Over time</span><span className="cv-small cv-muted">Tap any day to open it above.</span></div>
 

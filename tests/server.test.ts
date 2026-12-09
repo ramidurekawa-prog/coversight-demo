@@ -139,7 +139,8 @@ describe('operator decisions', () => {
     expect(acts).toEqual({
       oakland: { plan: { hours: 3.5 } },
       berkeley: { service: 'no' },
-      '': { billing: { status: 'open', at: '2026-10-27T00:00:00.000Z' } },
+      // The server names who decided (stampApproval).
+      '': { billing: { status: 'open', at: '2026-10-27T00:00:00.000Z', by: expect.objectContaining({ userId: v.userId }) } },
     });
     const audit = await db.select().from(auditLog).where(eq(auditLog.orgId, v.orgId));
     expect(audit.filter((a) => a.action.startsWith('action.')).map((a) => a.action)).toEqual(['action.plan', 'action.plan', 'action.service', 'action.billing']);

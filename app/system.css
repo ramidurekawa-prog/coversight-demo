@@ -178,3 +178,5 @@ button.cv-money { min-height: 24px; }
   /* :root lifts it above a page's own one-class button rules (a page module's 40px CTA). */
   :root :is(.btn, .tab, .cv-agent-why), :root .cv-agent-acts .btn { min-height: 44px; }
 }
+/* Accountant and Billing also lift icon buttons and selects (data-touch). */
+@media (pointer: coarse) { [data-touch] .iconbtn, [data-touch] select.input { min-height: 44px; } [data-touch] .iconbtn { min-width: 44px; } }

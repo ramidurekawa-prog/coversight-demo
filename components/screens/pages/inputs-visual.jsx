@@ -160,7 +160,7 @@ export function DataRows({ rows, items, sample, server, quiet, onOpen, onLink, o
 
 const ADD_WAYS = [
   { id: 'file', icon: 'Upload', title: 'Upload a file', sub: 'Excel, CSV or a Toast export' },
-  { id: 'photo', icon: 'Camera', title: 'Photo or PDF of a document', sub: 'Invoice, count sheet or statement. You check the rows before they save' },
+  { id: 'photo', icon: 'Camera', title: 'Photo or PDF of a document', sub: 'Invoice, count sheet or statement' },
   { id: 'paste', icon: 'ClipboardPaste', title: 'Paste from a spreadsheet', sub: 'Copy the cells, paste them in' },
   { id: 'link', icon: 'Link2', title: 'Link a Google Sheet', sub: 'Stays up to date every morning' },
   { id: 'type', icon: 'PencilLine', title: 'Type it in', sub: 'A short form, a few rows' },

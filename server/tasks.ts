@@ -12,6 +12,7 @@ import { MARKUP, markupOffered } from '../lib/data/page/channels.js';
 import { kitchenPage } from '../lib/data/page/kitchen.js';
 import { staffPage } from '../lib/data/page/staff.js';
 import { tablesModel, tablesMove } from '../lib/data/page/throughput.js';
+import { trendsCtx, trendsFor, trendsMove } from '../lib/data/page/trends.js';
 import { findingBehind, findingTaskIds } from '../lib/data/page/week.js';
 import { lockMeetingActions } from './action-lock';
 import { DEFAULT_TZ, localDay, todayCards } from '../lib/data/page/today.js';
@@ -151,7 +152,7 @@ const GONE = 'That is no longer what this room’s data calls for. Reload for th
  * server's, and of what the browser sent only a figure-free note is kept.
  */
 async function refusePageMove(db: Db, orgId: string, roomId: string, approvalId: string, diff: [string, string, string][], now = new Date()): Promise<Move | null> {
-  const family = /^(kitchen|throughput:hold|today):/.exec(approvalId)?.[1];
+  const family = /^(kitchen|throughput:hold|today|trends):/.exec(approvalId)?.[1];
   if (!family) return null;
   const loaded = await loadDataset(db, orgId);
   const room = loaded?.ds.rooms[roomId];
@@ -168,6 +169,10 @@ async function refusePageMove(db: Db, orgId: string, roomId: string, approvalId:
     const p = kitchenPage(d.room, { proofs: d.proofs, feed, roomId }) as { locked: boolean; move?: { id: string; title: string; task: { system: string; diff: [string, string, string][] } } | null };
     if (p.locked) throw new InputError('Kitchen times aren’t connected for this room, so there is no trial to add yet.');
     if (p.move?.id === approvalId) move = { title: p.move.title, system: p.move.task.system, diff: p.move.task.diff };
+  } else if (family === 'trends') {
+    /* A change on Over time that is still costing money: rebuilt from the room's weeks as they are now. */
+    const m = trendsMove(trendsFor(d.hist.rows), approvalId, trendsCtx(d)) as Move | null;
+    if (m) move = { title: m.title, system: m.system, diff: m.diff };
   } else if (family === 'throughput:hold') {
     const [floor, waits] = (await Promise.all([latest('throughput.floor'), latest('throughput.waits')])) as [any[] | null, any[] | null];
     const v = floor?.length || waits?.length ? tablesModel(d.room, { floor: floor ?? [], waits: waits ?? [] }) : d.tables;
@@ -355,7 +360,7 @@ type CreateOpts = { now?: Date; fetchImpl?: typeof fetch; checked?: boolean; /**
  *    data); one server text each, shared with Lever Check.
  *  - agent:<id>, lever:<id>, menu:<id>  refuseFinding (the finding still stands in the room's data and is not
  *    held); the title and first step are the server's finding.
- *  - kitchen:…, throughput:hold:…, today:<card>  refusePageMove (the page's own move, rebuilt on the
+ *  - kitchen:…, throughput:hold:…, today:<card>, trends:<week>:<metric>  refusePageMove (the page's own move, rebuilt on the
  *    server's data; the id must be the one the server would build now).
  *  - staff:…  refuseStaff (a role that may see names; the Staff page's own read of that person).
  * A finding accepted in the weekly meeting or committed to This Week's plan comes here too, as `agent:<id>`
