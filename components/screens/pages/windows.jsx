@@ -149,7 +149,7 @@ function YourTests() {
       <div className="cv-card-head">
         <div className="cv-col" style={{ gap: 2 }}>
           <span className="cv-h4" id="your-tests">Tests at {CV_ROOM.short}</span>
-          <span className="cv-xs cv-faint">Measured in weeks of {room.fromToast ? `your Toast data (through ${room.fromToast.end})` : 'this room’s data (sample until you load your Toast exports)'}. The daily proof loop records checkpoints and closes each one at day 28.</span>
+          <span className="cv-xs cv-faint">Measured in weeks of {room.fromToast ? `your Toast data (through ${room.fromToast.end})` : eng.org && !eng.org.sample ? 'this room’s own data' : 'this room’s data (sample until you load your Toast exports)'}. The daily proof loop records checkpoints and closes each one at day 28.</span>
         </div>
         <Pill icon="Timer">{mine.filter((w) => w.status === 'running' || w.status === 'waiting').length} running</Pill>
       </div>
@@ -174,7 +174,7 @@ function YourTests() {
               <dt>Checkpoints</dt><dd>{w.checkpoints.length ? w.checkpoints.map((c) => `day ${c.day}: ${fmtM(w.unit, c.observed)}`).join(' · ') : 'none yet'}</dd>
               {w.method && <><dt>Method</dt><dd style={{ fontFamily: 'var(--font-sans)' }}>{METHOD_LABEL[w.method]}</dd></>}
               {w.pointCents != null && w.checkpoints.length >= 2 && <><dt>Measured, a week</dt><dd>${(w.pointCents / 100).toFixed(2)} point · ${(Math.max(0, w.lowCents) / 100).toFixed(2)} lower bound</dd></>}
-              <dt>Booked</dt><dd><Claim k={w.status === 'verified' ? 'book' : 'none'} /> {w.status === 'verified' ? `$${(w.bookedCents / 100).toFixed(2)} a week` : '$0 until it verifies'}</dd>
+              <dt>Booked</dt><dd><Claim k={w.status === 'verified' ? 'book' : 'none'} /> {w.status === 'verified' ? `$${(w.bookedCents / 100).toFixed(2)} a week${w.method === 'diff_in_diff' ? '' : ' · shown, not billed: measured with no comparison'}` : '$0 until it verifies'}</dd>
             </dl>
           </div>
         );
@@ -201,7 +201,26 @@ function YourTests() {
 function CvWindows() {
   const cv = useCv();
   const roomId = cv.loc === 'all' ? CV_D.id : cv.loc;
+  // A real group's room has no sample walk-through (its pilot is null): the page is its own tests only.
   const p = pilotOf(roomId);
+  return (
+    <div className="cv-page wide">
+      <PageHead over={`Test windows · ${locOf(roomId)?.name ?? CV_ROOM.name}`} q="Is each change working yet?"
+        sub="A window opens when you press Start, a checkpoint lands with every new week of data, and at day 28 it closes Verified at the lower bound of its interval, or Rejected. Nothing is booked before then."
+        right={cv.loc === 'all' && <Pill icon="Building2">{`Showing ${CV_ROOM.short}; pick a room in the top bar`}</Pill>} />
+
+      <YourTests />
+
+      {p && <SampleWalk p={p} roomId={roomId} />}
+{cv.tools && <Callout tone="warn" icon="TriangleAlert">
+        Still to come: a window opens when you press Start (or when Toast confirms a price change), not on other evidence the change happened; no matched control rooms are subtracted yet, so every real window is a before/after; and "couldn't tell" and "didn't work" both close as Rejected. <button className="cv-link" onClick={() => cv.go('proof')}>See the Proof screen</button>
+      </Callout>}
+    </div>
+  );
+}
+
+/** The sample room's window, run forward with the same estimator: how a test works, for a room that has the sample's pilot. */
+function SampleWalk({ p, roomId }) {
   const TODAY = 21;
   const [day, setDay] = React.useState(TODAY);
   const [controls, setControls] = React.useState(false);
@@ -214,13 +233,6 @@ function CvWindows() {
   const d = w.recorded.map((c) => p.sign * (c.observed - p.baseline) - (controls ? p.sign * c.controlDelta : 0));
   const showInterval = e.n >= 2;
   return (
-    <div className="cv-page wide">
-      <PageHead over={`Test windows · ${locOf(roomId)?.name ?? CV_ROOM.name}`} q="Is each change working yet?"
-        sub="A window opens when you press Start, a checkpoint lands with every new week of data, and at day 28 it closes Verified at the lower bound of its interval, or Rejected. Nothing is booked before then."
-        right={cv.loc === 'all' && <Pill icon="Building2">{`Showing ${CV_ROOM.short}; pick a room in the top bar`}</Pill>} />
-
-      <YourTests />
-
       <details className="cv-details">
         <summary className="cv-h4" style={{ cursor: 'pointer', minHeight: 40, display: 'flex', alignItems: 'center', gap: 8 }}><Icon name="ChevronRight" size={16} />How a test runs: the sample walk-through</summary>
         <div className="cv-col" style={{ gap: 16, marginTop: 12 }}>
@@ -340,10 +352,6 @@ function CvWindows() {
 
         </div>
       </details>
-{cv.tools && <Callout tone="warn" icon="TriangleAlert">
-        Still to come: a window opens when you press Start (or when Toast confirms a price change), not on other evidence the change happened; no matched control rooms are subtracted yet, so every real window is a before/after; and "couldn't tell" and "didn't work" both close as Rejected. <button className="cv-link" onClick={() => cv.go('proof')}>See the Proof screen</button>
-      </Callout>}
-    </div>
   );
 }
 

@@ -47,6 +47,8 @@
 .body { margin: 0; font-size: 17px; line-height: 1.5; color: var(--fg-1); }
 .aims { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border-radius: var(--r-box); background: var(--surface-sunken); font-size: 15px; line-height: 1.45; color: var(--fg-1); }
 .aims svg { flex: none; margin-top: 2px; color: var(--late); }
+.howBtn { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; min-height: 44px; padding: 0; border: 0; background: none; color: var(--fg-1); font: 600 15px/1.2 var(--font-sans); cursor: pointer; border-radius: var(--r-ctl); }
+.how { display: flex; flex-direction: column; gap: 10px; }
 .row { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; margin-top: auto; }
 .small { font-size: 15px; line-height: 1.4; color: var(--fg-2); }
 .progress { display: flex; gap: 6px; }
@@ -70,14 +72,14 @@
 .picture { gap: 10px; }
 .picHead { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: var(--r-box); background: var(--surface-sunken); }
-.segBtn { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 14px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--fg-2); font: 600 15px/1 var(--font-sans); cursor: pointer; }
+.segBtn { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--fg-2); font: 600 15px/1 var(--font-sans); cursor: pointer; }
 .segBtn:hover { color: var(--fg-1); }
 .segOn { background: var(--surface); color: var(--fg-1); box-shadow: 0 0 0 1px var(--border), 0 1px 2px rgba(23, 37, 54, 0.08), inset 0 -2px 0 var(--cv-selected); }
 .days { display: inline-flex; gap: 2px; flex-wrap: wrap; }
-.dayBtn { min-width: 40px; min-height: 34px; padding: 0 8px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--fg-2); font: 600 15px/1 var(--font-sans); cursor: pointer; }
+.dayBtn { min-width: 44px; min-height: 44px; padding: 0 8px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--fg-2); font: 600 15px/1 var(--font-sans); cursor: pointer; }
 .dayBtn:hover { background: var(--surface-sunken); color: var(--fg-1); }
 .dayOn { background: var(--cv-selected-bg); color: var(--primary-text); }
-:is(.segBtn, .dayBtn, .seeWhy):focus-visible { outline: none; box-shadow: var(--ring); }
+:is(.segBtn, .dayBtn, .seeWhy, .howBtn):focus-visible { outline: none; box-shadow: var(--ring); }
 .okWord { color: var(--success-700); }
 .picLead { margin: 0; font-size: 17px; line-height: 1.45; }
 
@@ -123,7 +125,7 @@
 .trialName { font-size: 17px; font-weight: 600; }
 
 /* ---- see why ----------------------------------------------------------------- */
-.seeWhy { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; width: 100%; min-height: 40px; padding: 0; border: 0; background: none; color: var(--fg-1); font: 700 17px/1.2 var(--font-sans); text-align: left; cursor: pointer; border-radius: var(--r-ctl); }
+.seeWhy { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; width: 100%; min-height: 44px; padding: 0; border: 0; background: none; color: var(--fg-1); font: 700 17px/1.2 var(--font-sans); text-align: left; cursor: pointer; border-radius: var(--r-ctl); }
 .seeWhy .small { font-weight: 500; }
 .why { display: flex; flex-direction: column; gap: 16px; }
 .whyGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }

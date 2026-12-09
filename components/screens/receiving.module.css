@@ -14,3 +14,7 @@
 .field input:focus-visible { outline: none; box-shadow: var(--ring); }
 .dup { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; }
 .dupText { flex: 1; min-width: 220px; font-size: 15px; line-height: 1.45; color: var(--fg-1); }
+/* Touch targets: on a tablet or phone every button and link a thumb taps here is at least 44px tall (padding, not bigger text). */
+@media (max-width: 900px) {
+  .acts :global(.btn), .acts :global(.cv-link), .credit :global(.btn), .credit :global(.cv-link), .dup :global(.cv-link), .tap :global(.btn), .tap :global(.cv-link) { min-height: 44px; display: inline-flex; align-items: center; }
+}

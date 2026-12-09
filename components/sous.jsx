@@ -264,7 +264,7 @@ function useAgentSlot(page) {
 }
 
 /** Pages whose first part is already Coversight's call. */
-const LEADS_WITH_CALL = new Set(['channels', 'controls', 'purchasing', 'inventory', 'labour']);
+const LEADS_WITH_CALL = new Set(['channels', 'controls', 'purchasing', 'inventory', 'labour', 'menu']);
 
 function PageAgentLine(props) {
   const slot = useAgentSlot(props.page);

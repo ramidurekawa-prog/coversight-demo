@@ -4,9 +4,10 @@ import { Failed, TaskFailed, useTaskAdd } from '../states';
 import * as React from 'react';
 import { Icon } from '../../kit';
 import { engine, useEngine } from '../../engine';
-import { useCv, cvMoney, CV_D, CV_ROOM, CV_INVOICES, CV_PRICE_LEG, CV_MIX_LEG, Money, cvScale } from '../core';
+import { useCv, cvMoney, CV_D, Money, cvScale } from '../core';
 import { fixTask } from '../../../lib/data/page/summary.js';
 import { VENDOR_WIN_BACK } from '../../../lib/data/model';
+import { purchasingPage } from '../../../lib/data/page/purchasing.js';
 import { AllGood, Bars, BigFig, Call, Key, LeverPage, Notes, leverStyles as s, useLevers } from '../lever';
 import { PackPrices } from '../packaging';
 import { DeliveryCheck } from '../receiving';
@@ -14,33 +15,24 @@ import { DeliveryCheck } from '../receiving';
 /* ================================================================ Supplier prices
  * Every invoice line split into the part the supplier did (the price) and the
  * part you did (how much you bought). The two add up to the total by
- * construction, so this needs no model. The headline is the Lever Check
- * card's; the one move is the email asking for the old price back. */
-
-/** The email for one supplier's increase: the numbers from the invoices, ready to send. */
-function vendorEmail(r) {
-  const room = CV_ROOM.name;
-  return {
-    vendor: r.vendor,
-    subject: `${r.item}: price increase on our last invoices`,
-    body: `Hi ${r.vendor} team,\n\nOn our recent invoices for ${room}, ${r.item} went from $${r.p0.toFixed(2)} to $${r.p1.toFixed(2)} per ${r.unit} (up ${r.pct.toFixed(1)}%). We buy about ${Math.round(r.q1)} ${r.unit} a month.\n\nCan you take us back toward the earlier price, or tell us what changed and what volume would get it there? We'd like to keep ordering from you.\n\nThanks,\n${CV_ROOM.gm || 'Purchasing'}, ${room}`,
-  };
-}
+ * construction, so this needs no model (lib/data/page/purchasing.js reads it).
+ * The headline is the Lever Check card's; the one move is the email asking for
+ * the old price back. */
 
 /** Before, the suppliers' part, your part, after: the four bars always add up. */
-function Bridge({ before, after }) {
+function Bridge({ before, after, priceLeg, mixLeg }) {
   const W = 620, H = 220, P = { l: 12, r: 12, t: 24, b: 36 };
-  const hi = Math.max(before + Math.max(0, CV_PRICE_LEG), after) * 1.1;
+  const hi = Math.max(before + Math.max(0, priceLeg), after) * 1.1;
   const y = cvScale(0, hi, H - P.b, P.t);
   const steps = [
     { k: 'The 4 weeks before', a: 0, b: before, c: 'var(--fg-3)' },
-    { k: 'Supplier prices', a: before, b: before + CV_PRICE_LEG, c: CV_PRICE_LEG > 0 ? 'var(--error-600)' : 'var(--success-600)' },
-    { k: 'What you bought', a: before + CV_PRICE_LEG, b: after, c: CV_MIX_LEG > 0 ? 'var(--error-600)' : 'var(--success-600)' },
+    { k: 'Supplier prices', a: before, b: before + priceLeg, c: priceLeg > 0 ? 'var(--error-600)' : 'var(--success-600)' },
+    { k: 'What you bought', a: before + priceLeg, b: after, c: mixLeg > 0 ? 'var(--error-600)' : 'var(--success-600)' },
     { k: 'The last 4 weeks', a: 0, b: after, c: 'var(--fg-3)' },
   ];
   const bw = (W - P.l - P.r) / steps.length;
   return (
-    <svg className="cv-chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Spend went from ${cvMoney(Math.round(before))} to ${cvMoney(Math.round(after))}: supplier prices ${cvMoney(Math.round(CV_PRICE_LEG), { sign: true })}, what you bought ${cvMoney(Math.round(CV_MIX_LEG), { sign: true })}.`}>
+    <svg className="cv-chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Spend went from ${cvMoney(Math.round(before))} to ${cvMoney(Math.round(after))}: supplier prices ${cvMoney(Math.round(priceLeg), { sign: true })}, what you bought ${cvMoney(Math.round(mixLeg), { sign: true })}.`}>
       {steps.map((st, i) => {
         const top = Math.max(st.a, st.b), bot = Math.min(st.a, st.b);
         const x0 = P.l + i * bw + bw * 0.2, w = bw * 0.6;
@@ -63,16 +55,9 @@ function CvPurchasing() {
   const lever = useLevers()('purchasing');
   const [open, setOpen] = React.useState(false);
   React.useEffect(() => { setOpen(false); }, [CV_D.id]);
-  const before = CV_INVOICES.reduce((t, r) => t + r.p0 * r.q0, 0);
-  const after = CV_INVOICES.reduce((t, r) => t + r.p1 * r.q1, 0);
-  const rows = [...CV_INVOICES].sort((a, b) => b.priceLeg - a.priceLeg);
-  const risers = rows.filter((r) => r.priceLeg > 0.5);
-  const calls = risers.slice(0, 2);
-  const drafts = calls.map(vendorEmail);
-  const max = Math.max(1, ...risers.map((r) => r.priceLeg));
+  const p = purchasingPage(CV_D);
+  const { before, after, rows, risers, calls, drafts, sampleLines } = p;
   const fix = lever?.fix;
-  const names = [...new Set(calls.map((r) => r.vendor))];
-  const sampleLines = CV_D.room.fromToast && !CV_D.inputs.invoices;
 
   const adding = useTaskAdd();
   const [outboxErr, setOutboxErr] = React.useState(/** @type {string | null} */ (null));
@@ -89,11 +74,7 @@ function CvPurchasing() {
     cv.toast(`Written. Open ${drafts.length === 1 ? 'it' : 'each one'} below to send from your own email.`);
   };
 
-  const raised = CV_D.inv.byVendor.filter((v) => v.leg > 0.5);
-  const title = !raised.length ? 'Supplier prices held steady these 4 weeks'
-    : raised.length === 1 ? `${raised[0].vendor} raised their prices`
-    : `${raised.length} suppliers raised their prices`;
-  const items = calls.map((r) => r.item.split(',')[0].toLowerCase());
+  const { title, items } = p;
   return (
     <LeverPage name="Supplier prices" lever={lever} title={title} after={<DeliveryCheck />}
       call={calls.length
@@ -114,17 +95,17 @@ function CvPurchasing() {
               </div>
             )} />
         : <AllGood title="No supplier raised a price" line="The same check runs on every new invoice." />}
-      picTitle="What went up" picSub="Extra paid in the last 4 weeks because the price rose"
+      picTitle="What went up" picSub="Because the price rose"
       picture={<>
-        {lever?.big && <BigFig value={lever.big.value} label="extra paid to suppliers in 4 weeks" claim={lever.big.claim} tone={CV_PRICE_LEG > 0.5 ? 'bad' : 'good'} />}
-        {risers.length > 0 && <Bars label="Extra paid because the price went up, by item" rows={risers.slice(0, 5).map((r) => ({ key: r.item, label: r.item.split(',')[0], frac: r.priceLeg / max, text: cvMoney(Math.round(r.priceLeg), { sign: true }), tone: 'bad' }))} />}
-        {risers.length > 0 && <Key items={[['bad', `Price went up (${Math.min(5, risers.length)} biggest of ${risers.length})`]]} />}
+        {lever?.big && <BigFig value={lever.big.value} label="extra paid to suppliers in 4 weeks" claim={lever.big.claim} tone={p.priceLeg > 0.5 ? 'bad' : 'good'} />}
+        {risers.length > 0 && <Bars label="Extra paid because the price went up, by item" rows={p.bars.map((b) => ({ ...b, text: cvMoney(Math.round(b.value), { sign: true }), tone: 'bad' }))} />}
+        {risers.length > 0 && <Key items={[['bad', risers.length > p.bars.length ? `Price went up (${p.bars.length} biggest of ${risers.length})` : 'Price went up']]} />}
       </>}
-      detailHint={`Where the money went, all ${CV_INVOICES.length} invoice lines`}>
+      detailHint={`Where the money went, all ${rows.length} items`}>
       <div>
         <h4 className={s.whyH}>Where the money went</h4>
-        <p className={s.small}>Suppliers added <Money id="price-leg"><b>{cvMoney(Math.round(CV_PRICE_LEG))}</b></Money>. {CV_MIX_LEG < 0 ? `You bought a little less, which took off ${cvMoney(Math.round(-CV_MIX_LEG))}.` : `You bought a little more, which added ${cvMoney(Math.round(CV_MIX_LEG))}.`}</p>
-        <Bridge before={before} after={after} />
+        <p className={s.small}>Suppliers added <Money id="price-leg"><b>{cvMoney(Math.round(p.priceLeg))}</b></Money>. {p.mixLeg < 0 ? `You bought a little less, which took off ${cvMoney(Math.round(-p.mixLeg))}.` : `You bought a little more, which added ${cvMoney(Math.round(p.mixLeg))}.`}</p>
+        <Bridge before={before} after={after} priceLeg={p.priceLeg} mixLeg={p.mixLeg} />
       </div>
       <div className="cv-tablewrap" tabIndex={0} role="group" aria-label="Scrollable table" style={{ maxHeight: 460, overflowY: 'auto' }}>
         <table className="cv-table">
@@ -148,8 +129,9 @@ function CvPurchasing() {
       <Notes>
         {calls.map((r) => <li key={r.item}>{r.vendor}: {r.item} went from {cvMoney(r.p0, { cents: true })} to {cvMoney(r.p1, { cents: true })} per {r.unit} (up {r.pct.toFixed(1)}%).</li>)}
         {fix && <li>What it could add assumes about {Math.round(VENDOR_WIN_BACK * 100)}% of an increase comes back. It only counts once the next invoices show the lower price.</li>}
+        <li>A supplier price can’t be tested like a menu price or a schedule: nothing here counts as saved until a later invoice shows the lower price.</li>
         <li>The supplier’s part is the price change on what you bought. Your part is buying more or less at the old price. The two always add up to the total.</li>
-        <li>{sampleLines ? 'Your POS doesn’t carry invoices, so these lines are the sample’s, scaled to your sales. ' : `${CV_INVOICES.length} invoice lines from ${new Set(CV_INVOICES.map((r) => r.vendor)).size} suppliers. `}<button className="cv-link" onClick={() => cv.go('inputs', { kind: 'invoices' })}>Add invoice lines</button></li>
+        <li>{sampleLines ? 'Your POS doesn’t carry invoices, so these lines are the sample’s, scaled to your sales. ' : `${rows.length} ${rows.length === 1 ? 'item' : 'items'} from ${p.vendors} ${p.vendors === 1 ? 'supplier' : 'suppliers'}. `}{p.onFile > 0 && `${p.onFile} more ${p.onFile === 1 ? 'has' : 'have'} one price on file so far: add it again with a later date to see if it moved. `}<button className="cv-link" onClick={() => cv.go('inputs', { kind: 'invoices' })}>Add invoice lines</button></li>
       </Notes>
     </LeverPage>
   );
