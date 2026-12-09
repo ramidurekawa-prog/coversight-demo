@@ -36,7 +36,7 @@ describe('every action key is classified', () => {
     // PR 121's keys, classified when main was merged in: what kind of place, a planned test, industry figures and the owner's yes to sharing are policy.
     expect(ofClass('policy')).toEqual(['autonomy', 'brain.format', 'brain.switchback', 'fences', 'industry.entries', 'network.share']);
     expect(ofClass('staffing-approval')).toEqual(['approvals', 'service.night']);
-    expect(ofClass('finance')).toEqual(['accountant.calendar', 'billing', 'glmap']);
+    expect(ofClass('finance')).toEqual(['accountant.calendar', 'billing', 'billing.books', 'billing.paid', 'glmap']);
     expect(ofClass('pricing')).toEqual(['brain.bonus', 'menu.deals', 'menu.lab', 'pricing']);
     expect(ofClass('proof')).toEqual(['forecast.decisions', 'kitchen.trials', 'sous.calls']);
   });

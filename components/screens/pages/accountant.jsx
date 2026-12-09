@@ -15,10 +15,10 @@ import { AsOf, Empty, Failed, SaveState, Waiting, fetchJson, useLoad } from '../
 function sampleRecon(pk) {
   const rows = pk.rows.map((r) => ({
     claim: r.claim, room: r.room, acct: r.gl || 'Unmapped', op: Math.round(r.op), rec: Math.round(r.rec),
-    ...(!r.eligible ? { status: 'Not yet eligible', tone: 'neutral', icon: 'Hourglass' } : r.timing ? { status: 'Reconciled, with a timing note', tone: 'good', icon: 'BadgeCheck' } : { status: 'Reconciled', tone: 'good', icon: 'BadgeCheck' }),
+    ...(!r.eligible ? { status: 'Not ready yet', tone: 'neutral', icon: 'Hourglass' } : r.timing ? { status: 'Matches your books, part lands next month', tone: 'good', icon: 'BadgeCheck' } : { status: 'Matches your books', tone: 'good', icon: 'BadgeCheck' }),
   }));
-  rows.push({ claim: 'Purchasing lever mapping', room: 'Oakland', acct: '5010 or 5020?', op: 0, rec: 0, status: 'Mapping exception', tone: 'warn', icon: 'TriangleAlert' });
-  for (const r of pk.reversed) rows.push({ claim: `${r.claim} (${r.since.split(' ')[0] === 'Aug' ? 'August' : r.since.split(' ')[0]})`, room: r.room, acct: r.gl || 'Unmapped', op: -r.removed, rec: -r.removed, status: 'Restated, credit issued', tone: 'bad', icon: 'Undo2' });
+  rows.push({ claim: 'Supplier prices: which account?', room: 'Oakland', acct: '5010 or 5020?', op: 0, rec: 0, status: 'Needs an account', tone: 'warn', icon: 'TriangleAlert' });
+  for (const r of pk.reversed) rows.push({ claim: `${r.claim} (${r.since.split(' ')[0] === 'Aug' ? 'August' : r.since.split(' ')[0]})`, room: r.room, acct: r.gl || 'Unmapped', op: -r.removed, rec: -r.removed, status: 'Taken back, credit given', tone: 'bad', icon: 'Undo2' });
   return rows;
 }
 const LEVER_NAMES = { overtime: 'Overtime', labour: 'Labor overstaff', void_comp: 'Voids & comps', menu_margin: 'Menu margin', mix: 'Mix shift', turns: 'Table turns' };
@@ -35,6 +35,9 @@ function AccountantReal() {
   const [picked, setPeriod] = React.useState(null);
   const [pkg, setPkg] = useSaved('billing', { status: 'open' }, { group: true });
   const [gl, setGl] = useSaved('glmap', {}, { group: true });
+  const [books, setBooks] = useSaved('billing.books', {}, { group: true });
+  const [draftBooks, setDraftBooks] = React.useState(/** @type {Record<string, string>} */ ({}));
+  const canWrite = can(eng.viewer?.role, 'books.write');
   const [draftGl, setDraftGl] = React.useState({});
   const [disputing, setDisputing] = React.useState(false);
   const [note, setNote] = React.useState('');
@@ -48,8 +51,24 @@ function AccountantReal() {
   const state = disputing ? 'dispute' : forThis ? pkg.status : 'open';
   const levers = [...new Set((eng.windows || []).filter((w) => w.status === 'verified' || w.status === 'reversed').map((w) => w.lever))];
   const winOf = (id) => (eng.windows || []).find((w) => w.id === id);
+  const accr = inv?.accruals || [];
+  const month = books[period] || {};
+  const open = inv?.status !== 'final';
+  // What the books show for each saving: typed here and not saved yet, else saved, else nothing.
+  const typed = (id) => draftBooks[id] ?? (month[id] != null ? (month[id] / 100).toFixed(2) : '');
+  const missing = accr.filter((a) => a.booksCents == null && month[a.windowId] == null).length;
+  const dirty = Object.keys(draftBooks).length > 0;
+  const saveBooks = (values) => {
+    const next = { ...month };
+    for (const [id, v] of Object.entries(values)) { const n = Number(String(v).replace(/[$,\s]/g, '')); if (String(v).trim() !== '' && Number.isFinite(n) && n >= 0) next[id] = Math.round(n * 100); }
+    if (setBooks((m) => ({ ...m, [period]: next }), `Books figures for ${mName(period)}`) === false) return;
+    setDraftBooks({});
+    setTimeout(load.retry, 700);
+    cv.toast('Saved. We bill on whichever is lower: our figure or your books.');
+  };
   const csv = () => {
-    const rows = [['Period', 'Test', 'Room', 'Account', 'Days', 'Reconciled'], ...(inv?.accruals || []).map((a) => [period, a.title, a.roomId, gl[winOf(a.windowId)?.lever]?.account ?? '', a.days, (a.cents / 100).toFixed(2)]), ...(inv?.lines || []).map((l) => [period, l.label, '', '', '', (l.cents / 100).toFixed(2)])];
+    const by = forThis && pkg.status === 'approved' && pkg.by ? `Approved by ${pkg.by.name}${pkg.version ? `, version ${pkg.version}` : ''}${pkg.at ? `, ${pkg.at.slice(0, 10)}` : ''}` : 'Not approved';
+    const rows = [['Period', 'Test', 'Room', 'Account', 'Days', 'Our lower bound', 'Your books', 'Reconciled'], ...accr.map((a) => [period, a.title, a.roomId, gl[winOf(a.windowId)?.lever]?.account ?? '', a.days, ((a.opCents ?? a.cents) / 100).toFixed(2), a.booksCents != null ? (a.booksCents / 100).toFixed(2) : '', (a.cents / 100).toFixed(2)]), ...(inv?.lines || []).map((l) => [period, l.label, '', '', '', '', '', (l.cents / 100).toFixed(2)]), [period, by, '', '', '', '', '', '']];
     const text = rows.map((r) => r.map((c) => (/[",\n]/.test(String(c)) ? `"${String(c).replace(/"/g, '""')}"` : c)).join(',')).join('\n');
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
@@ -65,15 +84,17 @@ function AccountantReal() {
           {b.invoices.map((i) => <option key={i.period} value={i.period}>{mName(i.period)}{i.status === 'final' ? ' · invoiced' : ''}</option>)}
         </select>
         <span style={{ flex: 1 }} />
-        {state === 'open' && inv?.status !== 'final' && <><Button variant="secondary" onClick={() => { setNote(''); setDisputing(true); }}>Dispute a line</Button><Button icon="Check" onClick={() => { /* false: the decision was held (the last refresh failed) or refused, and the engine says so; nothing is called approved. */ if (setPkg({ status: 'approved', period, at: new Date().toISOString() }, `${mName(period)} package approved`) === false) return; cv.toast(`${mName(period)} approved. The owner can now finalize the invoice.`); }}>Approve package</Button></>}
-        {state === 'approved' && <Pill tone="good" icon="BadgeCheck">Approved {pkg.at ? new Date(pkg.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''}</Pill>}
+        {state === 'open' && inv?.status !== 'final' && canWrite && <><Button variant="secondary" onClick={() => { setNote(''); setDisputing(true); }}>Dispute a line</Button><Button disabled={missing > 0 || dirty} title={missing ? `Enter what your books show for ${missing === 1 ? 'the 1 saving' : `all ${missing} savings`} first` : dirty ? 'Save the books figures first' : undefined} onClick={() => { /* false: the decision was held (the last refresh failed) or refused, and the engine says so; nothing is called approved. */ if (setPkg({ status: 'approved', period, at: new Date().toISOString() }, `${mName(period)} package approved`) === false) return; setTimeout(load.retry, 700); cv.toast(`${mName(period)} approved. The owner can now finalize the invoice.`); }}>Approve the month</Button></>}
+        {state === 'approved' && <Pill tone="good" icon="BadgeCheck">Approved{pkg.by?.name ? ` by ${pkg.by.name}` : ''} {pkg.at ? new Date(pkg.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''}{pkg.version ? ` · version ${pkg.version}` : ''}</Pill>}
         {state === 'disputed' && <Pill tone="warn" icon="MessageSquareWarning">Dispute open</Pill>}
-        {(state === 'approved' || state === 'disputed') && inv?.status !== 'final' && <Button size="sm" variant="ghost" icon="Undo2" onClick={() => setPkg({ status: 'open', period }, `${mName(period)} package reopened`)}>Reopen</Button>}
+        {(state === 'approved' || state === 'disputed') && inv?.status !== 'final' && canWrite && <Button size="sm" variant="ghost" icon="Undo2" onClick={() => setPkg({ status: 'open', period }, `${mName(period)} package reopened`)}>Reopen</Button>}
         <Button size="sm" variant="secondary" icon="Download" onClick={csv}>CSV</Button>
       </div>
       <SaveState k="billing" what="the package decision" group />
+      {state === 'open' && open && canWrite && missing > 0 && <span className="cv-small cv-muted" data-books-needed>To approve, type what your books show for {missing === 1 ? 'the 1 saving' : `all ${missing} savings`} below. We bill on whichever is lower.</span>}
+      {state === 'approved' && open && inv && pkg.reconciledCents != null && (pkg.reconciledCents !== inv.reconciledCents || pkg.totalCents !== inv.totalCents) && <Callout tone="warn">The figures changed after this approval ({c$(pkg.reconciledCents)} then, {c$(inv.reconciledCents)} now). Approve again before the invoice can be finalized.</Callout>}
       <AsOf at={load.at ?? undefined} label="Figures as of" />
-      {state === 'disputed' && pkg.note && <Callout tone="warn" icon="MessageSquareWarning">Your dispute: {pkg.note}</Callout>}
+      {state === 'disputed' && pkg.note && <Callout tone="warn" icon="MessageSquareWarning">Dispute{pkg.by?.name ? ` from ${pkg.by.name}` : ''}: {pkg.note}</Callout>}
       {state === 'dispute' && (
         <section className="cv-card">
           <label htmlFor="cv-dispute" className="cv-small" style={{ fontWeight: 600 }}>What doesn&apos;t match your books?</label>
@@ -84,16 +105,38 @@ function AccountantReal() {
       <section className="cv-card flush">
         <div className="cv-tablewrap" tabIndex={0} role="group" aria-label="Package lines">
           <table className="cv-table">
-            <thead><tr><th>Verified saving</th><th>Room</th><th>Account</th><th className="r">Days</th><th className="r">Reconciled</th></tr></thead>
+            <thead><tr><th>Verified saving</th><th>Room</th><th>Account</th><th className="r">Days</th><th className="r">We&apos;re sure we saved</th><th className="r">Your books show</th><th className="r">We bill on</th></tr></thead>
             <tbody>
-              {!inv?.accruals?.length && <tr><td colSpan={5} className="cv-small cv-muted">No verified savings accrued in {mName(period)}. Only tests that passed their 28 days count, at their cautious lower bound.</td></tr>}
-              {(inv?.accruals || []).map((a) => (
-                <tr key={a.windowId}><td style={{ fontWeight: 600 }}>{a.title}</td><td>{CV_LOCS.find((l) => l.id === a.roomId)?.short ?? a.roomId}</td><td className="cv-small">{gl[winOf(a.windowId)?.lever]?.account ?? <span className="cv-faint">not mapped</span>}</td><td className="r">{a.days}</td><td className="r">{c$(a.cents)}</td></tr>
-              ))}
-              {inv && <tr><td colSpan={4} style={{ fontWeight: 700 }}>Reconciled for {mName(period)}</td><td className="r" style={{ fontWeight: 700 }}>{c$(inv.reconciledCents)}</td></tr>}
+              {!accr.length && <tr><td colSpan={7} className="cv-small cv-muted">No proven savings in {mName(period)}. Only changes that passed their 28-day test count.</td></tr>}
+              {accr.map((a) => {
+                const op = a.opCents ?? a.cents;
+                const edit = open && canWrite && state !== 'approved';
+                return (
+                  <tr key={a.windowId} data-books-row>
+                    <td style={{ fontWeight: 600 }}>{a.title}</td><td>{CV_LOCS.find((l) => l.id === a.roomId)?.short ?? a.roomId}</td><td className="cv-small">{gl[winOf(a.windowId)?.lever]?.account ?? <span className="cv-faint">not mapped</span>}</td><td className="r">{a.days}</td>
+                    <td className="r">{c$(op)}</td>
+                    <td className="r">{edit ? (
+                      <span className="cv-row nowrap" style={{ gap: 6, justifyContent: 'flex-end' }}>
+                        $<input className="input" inputMode="decimal" style={{ width: 110, textAlign: 'right' }} value={typed(a.windowId)} placeholder="0.00" onChange={(e) => setDraftBooks({ ...draftBooks, [a.windowId]: e.target.value })} aria-label={`What your books show for ${a.title}`} />
+                        {typed(a.windowId) === '' && <Button size="sm" variant="ghost" onClick={() => setDraftBooks({ ...draftBooks, [a.windowId]: (op / 100).toFixed(2) })}>Same</Button>}
+                      </span>
+                    ) : (a.booksCents ?? month[a.windowId]) != null ? c$(a.booksCents ?? month[a.windowId]) : <span className="cv-faint">not entered</span>}</td>
+                    <td className="r" style={{ fontWeight: 600 }}>{c$(a.cents)}{a.booksCents != null && a.booksCents < op && <div className="cv-xs cv-muted">capped at your books</div>}</td>
+                  </tr>
+                );
+              })}
+              {inv && <tr><td colSpan={6} style={{ fontWeight: 700 }}>We bill on, {mName(period)}</td><td className="r" style={{ fontWeight: 700 }}>{c$(inv.reconciledCents)}</td></tr>}
             </tbody>
           </table>
         </div>
+        {open && canWrite && state !== 'approved' && accr.length > 0 && (
+          <div className="cv-row" style={{ gap: 8, padding: '12px 16px', flexWrap: 'wrap' }}>
+            <Button size="sm" disabled={!dirty} onClick={() => saveBooks(draftBooks)}>Save books figures</Button>
+            {missing > 0 && <Button size="sm" variant="ghost" onClick={() => saveBooks(Object.fromEntries(accr.filter((a) => month[a.windowId] == null && draftBooks[a.windowId] == null).map((a) => [a.windowId, ((a.opCents ?? a.cents) / 100).toFixed(2)]).concat(Object.entries(draftBooks))))}>My books agree with every line</Button>}
+            {dirty && <Button size="sm" variant="ghost" onClick={() => setDraftBooks({})}>Undo typing</Button>}
+            <SaveState k="billing.books" what="the books figures" group />
+          </div>
+        )}
       </section>
       <section className="cv-card">
         <div className="cv-card-head"><span className="cv-h4">Where savings land in your books</span><span className="cv-xs cv-faint">Only a named person confirms a mapping</span></div>
@@ -116,6 +159,7 @@ function AccountantReal() {
  * group picks how it closes its books; the CSV drops into a P&L workbook.
  */
 function PeriodPnl() {
+  const cv = useCv();
   const eng = useEngine();
   const [cal, setCal] = useSaved('accountant.calendar', { calendar: 'month' }, { group: true });
   const real = eng.mode === 'server' && !!eng.org && !eng.org.sample;
@@ -135,11 +179,11 @@ function PeriodPnl() {
       <div className="cv-row" style={{ flexWrap: 'wrap', gap: 10 }}>
         <div className="cv-col" style={{ gap: 2, flex: 1, minWidth: 220 }}>
           <span className="cv-h3">Sales, food and labor by period · {CV_D.profile.short}</span>
-          <span className="cv-small cv-muted">The same weekly figures as This week, grouped the way you close your books. {cal.calendar === 'month' ? 'A week belongs to the month it ends in.' : 'Week 1 is the week that holds January 1.'}</span>
+          <span className="cv-small cv-muted">The same weeks as This week, grouped the way you close your books.</span>
         </div>
         <label className="cv-row" style={{ gap: 8 }}>
           <span className="cv-small" style={{ fontWeight: 600 }}>We close by</span>
-          <select className="input" style={{ width: 'auto' }} value={cal.calendar} onChange={(e) => setCal({ calendar: e.target.value }, `Books close by ${CALENDARS[e.target.value].label.toLowerCase()}`)}>
+          <select className="input" style={{ width: 'auto' }} value={cal.calendar} onChange={(e) => { if (setCal({ calendar: e.target.value }, `Books close by ${CALENDARS[e.target.value].label.toLowerCase()}`) === false) return; cv.toast(`Table regrouped by ${CALENDARS[e.target.value].label.toLowerCase()}.`); }}>
             {Object.entries(CALENDARS).map(([k, c]) => <option key={k} value={k}>{c.label}</option>)}
           </select>
         </label>
@@ -176,9 +220,9 @@ function CvAccountant() {
   /* A real group's package is for the roles that read the books (lib/auth/roles.js); anyone else gets the sample's story, as the server would refuse them the books. */
   if (eng.mode === 'server' && eng.org && !eng.org.sample && can(eng.viewer?.role, 'books.view')) {
     return (
-      <div className="cv-page wide">
-        <PageHead over={`For the group controller · ${eng.org.name}`} q="The period package"
-          sub="Every verified saving in the month, at its cautious lower bound, where it lands in your books, and the approval the invoice waits on. Download it as CSV for your close." />
+      <div className="cv-page wide" data-touch>
+        <PageHead over={`For the group controller · ${eng.org.name}`} q="Check the month against your books"
+          sub="Type what your books show for each saving, then approve or dispute." />
         <ClientList />
         <AccountantReal />
         <VerifiedRecordCard />
@@ -199,19 +243,21 @@ function CvAccountantSample() {
   const [note, setNote] = React.useState("");
   const state = disputing ? "dispute" : pkg.status;
   const [mapping, setMapping] = React.useState(null);
-  const boxes = lead ? [
-    { k: "Operational point estimate", v: Math.round(lead.point), rule: "context only" },
-    { k: "Operational lower bound", v: Math.round(lead.op), rule: "the claim" },
-    { k: `Ledger movement, ${String(lead.gl || '').split(' ')[0]}, September`, v: lead.books, rule: "observed in your books" },
-    ...(lead.timing ? [{ k: "Timing: lands in October", v: -lead.timing, rule: "identified, not netted", minus: true }] : []),
-    ...(lead.variance ? [{ k: `Variance: ${lead.varianceNote}`, v: -lead.variance, rule: "explained, not absorbed", minus: true }] : []),
-    { k: "Reconciled for September", v: Math.round(lead.rec), rule: "lesser of the two", final: true },
+  const steps = lead ? [
+    { k: "Our first guess", v: Math.round(lead.point), note: "not billed" },
+    { k: "What we're sure we saved", v: Math.round(lead.op), note: "our careful figure" },
+    { k: "What your books show", v: lead.books, note: `account ${String(lead.gl || '').split(' ')[0]}, September` },
+    ...(lead.timing ? [{ k: "Lands in October instead", v: -lead.timing, note: "moved, not dropped", minus: true }] : []),
+    ...(lead.variance ? [{ k: lead.varianceNote ? `Explained gap: ${lead.varianceNote}` : "Explained gap", v: -lead.variance, note: "taken off", minus: true }] : []),
+    { k: "We bill on", v: Math.round(lead.rec), note: "the lower of the two", final: true },
   ] : [];
+  const [showSteps, setShowSteps] = React.useState(false);
+  const top = Math.max(1, ...steps.map((b) => Math.abs(b.v || 0)));
   return (
-    <div className="cv-page wide">
-      <PageHead over="For the group controller · Rosewood Restaurant Group" q="September period package"
-        sub="A package, not a dashboard login. Every claim with its source lineage, the evidence that the change happened, the method and interval, the bridge to your ledger, and every reversal in the period."
-        right={state === "open" ? <><Button variant="secondary" onClick={() => setDisputing(true)}>Dispute a line</Button><Button icon="Check" onClick={() => { if (setPkg({ status: "approved", period: "2026-09", at: new Date().toISOString() }, "September package approved") === false) return; cv.toast(`September package approved. Fee basis locked at ${cvMoney(Math.round(pk.reconciled))}.`); }}>Approve package</Button></> : state === "dispute" ? null : <><Pill tone={state === "approved" ? "good" : "warn"} icon={state === "approved" ? "BadgeCheck" : "MessageSquareWarning"}>{state === "approved" ? `Approved ${pkg.at ? new Date(pkg.at).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}` : "Dispute open"}</Pill><Button size="sm" variant="ghost" icon="Undo2" onClick={() => setPkg({ status: "open" }, "September package reopened")}>Reopen</Button></>} />
+    <div className="cv-page wide" data-touch>
+      <PageHead over="For the group controller · Rosewood Restaurant Group" q="September, checked against your books"
+        sub="Approve it, or dispute a line."
+        right={state === "open" ? <><Button variant="secondary" onClick={() => setDisputing(true)}>Dispute a line</Button><Button icon="Check" onClick={() => { if (setPkg({ status: "approved", period: "2026-09", at: new Date().toISOString() }, "September package approved") === false) return; cv.toast(`September package approved. Fee basis locked at ${cvMoney(Math.round(pk.reconciled))}.`); }}>Approve the month</Button></> : state === "dispute" ? null : <><Pill tone={state === "approved" ? "good" : "warn"} icon={state === "approved" ? "BadgeCheck" : "MessageSquareWarning"}>{state === "approved" ? `Approved ${pkg.at ? new Date(pkg.at).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}` : "Dispute open"}</Pill><Button size="sm" variant="ghost" icon="Undo2" onClick={() => setPkg({ status: "open" }, "September package reopened")}>Reopen</Button></>} />
       {state === "dispute" && (
         <section className="cv-card">
           <label htmlFor="cv-dispute" className="cv-small" style={{ fontWeight: 600 }}>What doesn't match your books?</label>
@@ -219,26 +265,32 @@ function CvAccountantSample() {
           <div className="cv-row"><Button size="sm" disabled={!note.trim()} onClick={() => { if (setPkg({ status: "disputed", note, period: "2026-09", at: new Date().toISOString() }, "Dispute sent on the September package") === false) return; setDisputing(false); cv.toast("Dispute sent. The line is frozen until it's resolved."); }}>Send dispute</Button><Button size="sm" variant="ghost" onClick={() => setDisputing(false)}>Cancel</Button></div>
         </section>
       )}
-      <section className="cv-card">
+      <section className="cv-card" data-bridge>
         <div className="cv-card-head">
-          <div className="cv-col" style={{ gap: 2 }}><span className="cv-h4">The bridge, for one claim</span><span className="cv-small cv-faint">{lead ? `${lead.room} · ${lead.claim} · September, ${lead.days} days` : 'No claim with a ledger figure this month'}</span></div>
-          <span className="cv-small cv-muted">Every step subtracts. None may add.</span>
+          <div className="cv-col" style={{ gap: 2 }}><span className="cv-h4">How one saving is checked</span><span className="cv-small cv-faint">{lead ? `${lead.room} · ${lead.claim} · September` : 'No saving with a books figure this month'}</span></div>
+          {lead && <Button size="sm" variant="secondary" aria-expanded={showSteps} onClick={() => setShowSteps(!showSteps)}>{showSteps ? 'Hide the steps' : 'Show the steps'}</Button>}
         </div>
-        <div className="cv-bridge">
-          {boxes.map((b) => (
-            <div key={b.k} className={`cv-bbox ${b.minus ? "minus" : ""} ${b.final ? "final" : ""}`}>
-              <span className="k">{b.k}</span>
-              <span className="v">{cvMoney(b.v)}</span>
-              <span className="rule">{b.rule}</span>
-            </div>
-          ))}
-        </div>
-        <span className="cv-small cv-muted">Fee basis for this claim: <b className="cv-num">≤ {lead ? cvMoney(Math.round(lead.rec)) : '$0'}</b>. If your books support less than our lower bound, the claim is capped at your figure and the gap is shown. We never argue with the books.</span>
+        {lead && <span className="cv-small">We bill on <b className="cv-num">{cvMoney(Math.round(lead.rec))}</b>: the lower of what we&apos;re sure we saved and what your books show.</span>}
+        {showSteps && (
+          <div className="cv-col" style={{ gap: 8 }} role="list" aria-label="Each step can only lower the number">
+            {steps.map((b) => (
+              <div key={b.k} role="listitem" className="cv-row nowrap" style={{ gap: 10 }}>
+                <span className="cv-small" style={{ width: 200, flexShrink: 0, fontWeight: b.final ? 700 : 400 }}>{b.k}</span>
+                <span style={{ flex: 1, minWidth: 40, height: 14, borderRadius: 'var(--r-ctl)', background: 'var(--surface-sunken)' }}>
+                  <span style={{ display: 'block', height: '100%', width: `${Math.round((Math.abs(b.v || 0) / top) * 100)}%`, borderRadius: 'var(--r-ctl)', background: b.minus ? 'var(--money-down)' : b.final ? 'var(--claim-book)' : 'var(--fg-3)' }} />
+                </span>
+                <span className="cv-num" style={{ width: 90, textAlign: 'right', fontWeight: 600 }}>{cvMoney(b.v)}</span>
+                <span className="cv-xs cv-muted" style={{ width: 150 }}>{b.note}</span>
+              </div>
+            ))}
+            <span className="cv-xs cv-muted">Each step can only lower the number, never raise it. If your books show less than we do, we bill on your books.</span>
+          </div>
+        )}
       </section>
       <section className="cv-card flush">
         <div className="cv-tablewrap" tabIndex={0} role="group" aria-label="Scrollable table">
           <table className="cv-table">
-            <thead><tr><th>Claim</th><th>Room</th><th>Account</th><th className="r">Operational</th><th className="r">Reconciled</th><th>Status</th></tr></thead>
+            <thead><tr><th>Saving</th><th>Room</th><th>Account</th><th className="r">We&apos;re sure we saved</th><th className="r">We bill on</th><th>Status</th></tr></thead>
             <tbody>
               {CV_RECON.map((r) => (
                 <tr key={r.claim}>
@@ -255,10 +307,10 @@ function CvAccountantSample() {
         </div>
       </section>
       <section className="cv-card">
-        <div className="cv-card-head"><span className="cv-h4">One mapping needs you</span><Pill tone="warn" icon="TriangleAlert">Blocks reconciliation for 5010</Pill></div>
-        <p className="cv-small cv-muted" style={{ lineHeight: 1.55, maxWidth: "75ch" }}>The new purchasing lever needs to know where vendor price changes land. The reconciliation agent proposes <b>5010 Food cost, proteins</b> for salmon and <b>5020 Food cost, produce</b> for romaine from your invoice history. An agent can propose a mapping. Only a named person can confirm it, once per mapping.</p>
-        {mapping ? <Callout tone={mapping === "ok" ? "good" : ""} icon={mapping === "ok" ? "CircleCheck" : "Pencil"}>{mapping === "ok" ? "Mapping confirmed by you, version 3, effective Oct 1." : "Opened in the mapping editor."}</Callout> :
-          <div className="cv-row"><Button size="sm" variant="secondary" icon="Check" onClick={() => setMapping("ok")}>Confirm mapping</Button><Button size="sm" variant="secondary" onClick={() => setMapping("edit")}>Change it</Button></div>}
+        <div className="cv-card-head"><span className="cv-h4">One account to confirm</span><Pill tone="warn" icon="TriangleAlert">Holds 5010</Pill></div>
+        <p className="cv-small cv-muted" style={{ lineHeight: 1.55, maxWidth: "75ch" }}>Supplier price changes: salmon to <b>5010 Food cost, proteins</b>, romaine to <b>5020 Food cost, produce</b>? Only a person can confirm.</p>
+        {mapping ? <Callout tone={mapping === "ok" ? "good" : ""} icon={mapping === "ok" ? "CircleCheck" : "Pencil"}>{mapping === "ok" ? "Confirmed by you, from Oct 1." : "Type the account you want in its place."}</Callout> :
+          <div className="cv-row"><Button variant="secondary" onClick={() => setMapping("ok")}>Confirm</Button><Button variant="secondary" onClick={() => setMapping("edit")}>Change it</Button></div>}
       </section>
       <VerifiedRecordCard />
       <PeriodPnl />

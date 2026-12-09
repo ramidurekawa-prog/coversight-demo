@@ -42,6 +42,7 @@ import { loadLive } from '../server/live';
 import { mapToastDay } from '../lib/data/toast-api.js';
 import { fakeToastApi, GUID, ordersFor, timeFor } from './helpers/fake-toast';
 import { toastFixture } from './helpers/toast-fixture.js';
+import { approveMonth, booksAgree, dataSince } from './helpers/billing';
 
 const url = process.env.PG_TEST_URL;
 const ITEMS = ['Salmon fillet', 'Romaine hearts', 'Ribeye, choice', 'Chicken, whole'];
@@ -356,9 +357,10 @@ describe.skipIf(!url)('real PostgreSQL, many connections at once', () => {
   describe('money', () => {
     let real: string;
     const owner = () => ({ orgId: real, userId: people[0]!, role: 'owner' as const, rooms: null });
-    const approve = (period: string) => saveAction(db, owner(), { roomId: '', key: 'billing', value: { status: 'approved', period } });
+    const approve = (period: string) => approveMonth(db, owner(), period);
     beforeEach(async () => {
       real = (await createOwnOrg(db, people[0]!, { name: 'Harbor Hospitality', rooms: [{ name: 'Harbor Grill', seats: 90 }] })).id;
+      await dataSince(db, real);
       await db.insert(testWindows).values({
         orgId: real, roomId: 'harbor-grill', lever: 'overtime', metric: 'otMinutes', title: 'Overtime: Kitchen overtime', direction: 'down', baseline: 240, centsPerUnitWeek: 15,
         startedAt: '2026-08-08', guard: { avgCheckBase: 30, turnBase: 70 }, status: 'verified', method: 'diff_in_diff', bookedCents: 2800, lowCents: 2800, closedAt: new Date('2026-09-05T12:00:00Z'),
