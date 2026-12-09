@@ -97,21 +97,26 @@ describe('1: a stand-in handed to a reduced role is never stored when their save
     for (const role of REDUCED) {
       const m = await loadMeeting(db, viewer(role), 'walnut', NOW);
       expect(m.actions.find((x) => x.id === owned)!.owner, role).toBe(OWNER_SAYS);
+      // Changed on purpose (finish-meeting, 2026-12-08): the accountant reads the meeting but may not change its actions.
+      if (role === 'accountant') {
+        await expect(updateAction(db, viewer(role), { id: owned, patch: { owner: OWNER_SAYS, due: '2026-11-15' } }, NOW), role).rejects.toThrow(/Only an owner/);
+        continue;
+      }
       // The follow-through form sent with the owner as given and a new date: the date moves, the owner stands.
-      const back = await updateAction(db, viewer(role), { id: owned, patch: { owner: OWNER_SAYS, due: role === 'floor' ? '2026-11-14' : '2026-11-15' } }, NOW);
+      const back = await updateAction(db, viewer(role), { id: owned, patch: { owner: OWNER_SAYS, due: '2026-11-14' } }, NOW);
       expect(json(back), role).not.toContain(first);
-      expect(await ownerOf(owned), role).toMatchObject({ owner: who, due: role === 'floor' ? '2026-11-14' : '2026-11-15' });
+      expect(await ownerOf(owned), role).toMatchObject({ owner: who, due: '2026-11-14' });
     }
     // A floor manager starts the meeting from the room as they are given it: the follow-up line reads "A team member · due …".
     const seen = (await loadDataset(db, orgId, ROOMS, 'floor'))!.ds;
     const mine = await loadMeeting(db, viewer('floor'), 'walnut', NOW);
     const agenda = buildAgenda(deriveRoom(seen, 'walnut'), { sample: true, now: NOW, actions: mine.actions, hours: 5 }) as Any;
     const follow = agenda.items.find((x: Any) => x.follow === owned);
-    expect(follow.body).toMatch(new RegExp(`^${OWNER_SAYS} · due 2026-11-15`));
+    expect(follow.body).toMatch(new RegExp(`^${OWNER_SAYS} · due 2026-11-14`));
     const started = await startMeeting(db, viewer('floor'), { roomId: 'walnut', agenda, attendees: ['Floor'] }, NOW);
     expect((started.live!.agenda as Any).items.find((x: Any) => x.follow === owned).body).toMatch(new RegExp(`^${OWNER_SAYS} · due`));
     const full = (await loadMeeting(db, viewer('gm'), 'walnut', NOW)).live!;
-    expect((full.agenda as Any).items.find((x: Any) => x.follow === owned).body).toMatch(new RegExp(`^${who} · due 2026-11-15`));
+    expect((full.agenda as Any).items.find((x: Any) => x.follow === owned).body).toMatch(new RegExp(`^${who} · due 2026-11-14`));
     expect(json(full)).not.toContain(OWNER_SAYS);
     // The floor manager hands the action on with the owner box as given, types the note stand-in on an item, and finishes.
     const other = agenda.items.find((x: Any) => !x.follow)!;

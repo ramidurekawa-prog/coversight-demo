@@ -575,10 +575,10 @@
       "route": "/api/page/meeting",
       "method": "POST",
       "auth": "session",
-      "roles": "any",
+      "roles": ["owner", "admin", "regional", "gm", "floor"],
       "scope": "rooms",
       "limit": "save",
-      "note": "op `action` takes `version`, the action's version as the person read it: a stale one is refused with 409 stale_version; none is accepted and marked unversioned (B4.1b)."
+      "note": "Every op needs room.write (server/page/meeting.ts mayWrite): the accountant reads the meeting and is refused 403 on start, save, finalize, discard and action (finish-meeting, 2026-12-08). op `action` takes `version`, the action's version as the person read it: a stale one is refused with 409 stale_version; none is accepted and marked unversioned (B4.1b)."
     },
     {
       "route": "/api/page/portfolio",

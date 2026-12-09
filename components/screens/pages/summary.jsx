@@ -1,6 +1,7 @@
 'use client';
 
-import { Failed, Held, ListState, TaskFailed, useHold, useList, useTaskAdd } from '../states';
+import { Failed, Held, ListState, TaskFailed, useHold, useList, useRole, useTaskAdd } from '../states';
+import { can } from '../../../lib/auth/roles.js';
 import * as React from 'react';
 
 import { Button, Icon } from '../../kit';
@@ -8,7 +9,7 @@ import { CV_CLAIM, CV_D, CV_DS, CV_ROOM, cvMoney, useCv } from '../core';
 import { deriveRoom } from '../../../lib/data/model';
 import { engine, useEngine } from '../../engine';
 import { stepsFor } from '../../../lib/data/writebacks';
-import { GROUPS, LEVERS, NOT_TRACKED, STATUS, STATUS_ORDER, fixTask, leverSummary } from '../../../lib/data/page/summary';
+import { GROUPS, LEVERS, NOT_TRACKED, STATUS, STATUS_ORDER, fixTask, fixTaskOnToday, leverSummary } from '../../../lib/data/page/summary';
 import s from './summary.module.css';
 
 /* ================================================================ Lever Check
@@ -127,7 +128,12 @@ function FixPanel({ f, onClose }) {
   const ref = React.useRef(null);
   React.useEffect(() => { ref.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }); }, [f.id]);
   const t = fixTask(f);
-  const task = (eng.tasks || []).find((x) => x.roomId === CV_D.id && x.approvalId === t.approvalId && x.status !== 'cancelled');
+  // The same finding may already be on Today from the weekly meeting or the plan, under their own id.
+  const onToday = fixTaskOnToday(f, eng.tasks, CV_D.id, CV_D.candidates);
+  const task = onToday?.task ?? null;
+  // Approving is acting on the room: a role that may not (the accountant) reads the fix and leaves it to a manager.
+  const role = useRole();
+  const mayAct = role == null || can(role, 'room.write');
   const steps = t.system ? stepsFor(t.system, t.diff).slice(0, -1) : null;
   const adding = useTaskAdd();
   const tasks = useList('tasks');
@@ -141,7 +147,7 @@ function FixPanel({ f, onClose }) {
   return (
     <section ref={ref} className={`${s.fix} ${task ? s.fixDone : ''}`} aria-label={`Fix: ${f.title}`}>
       <div className={s.fixMain}>
-        <span className={s.fixLabel}>{task ? 'Approved' : 'Fix it here'}</span>
+        <span className={s.fixLabel}>{task ? (onToday.mine ? 'Approved' : 'On Today') : mayAct ? 'Fix it here' : 'Suggested fix'}</span>
         <span className={s.fixTitle}>{f.title}</span>
         <span className={s.fixWin}>Could add {winText(f)} <ClaimDot k={f.claim} /></span>
         {f.why && <p className={s.fixWhy}>{f.why}</p>}
@@ -150,15 +156,20 @@ function FixPanel({ f, onClose }) {
             {steps.map((x) => <li key={x}>{x}</li>)}
           </ol>
         )}
-        {task && <p className={s.fixWhy}>The steps are on Today. Tap Done there when it’s made, and we’ll check that it worked.</p>}
+        {task && <p className={s.fixWhy}>{onToday.mine ? 'The steps are on Today.' : 'Already on Today from your weekly meeting or plan.'} Tap Done there when it’s made, and we’ll check that it worked.</p>}
         {!task && <Held reason={hold} />}
         <TaskFailed t={adding} what="this fix to Today" />
       </div>
       <div className={s.fixSide}>
         {task ? (
           <>
-            <span className={s.fixOk}><Icon name="CircleCheck" size={16} />Approved</span>
-            <button type="button" className={s.link} onClick={() => engine.taskAction(task.id, 'cancel')}>Undo</button>
+            <span className={s.fixOk}><Icon name="CircleCheck" size={16} />{onToday.mine ? 'Approved' : 'On Today'}</span>
+            {onToday.mine && mayAct && <button type="button" className={s.link} onClick={() => engine.taskAction(task.id, 'cancel')}>Undo</button>}
+          </>
+        ) : !mayAct ? (
+          <>
+            <span className={s.fixWhy}>View only: an owner or manager approves this.</span>
+            <button type="button" className={s.link} onClick={onClose}>Close</button>
           </>
         ) : (
           <>
@@ -248,6 +259,8 @@ function Detail({ l, go, onClose, onFix }) {
   React.useEffect(() => { ref.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }); }, [l.id]);
   const facts = (l.facts || []).filter(Boolean);
   const on = l.handled && ON_IT[l.handled.kind];
+  const eng = useEngine();
+  const fixOnToday = l.fix ? fixTaskOnToday(l.fix, eng.tasks, CV_D.id, CV_D.candidates) : null;
   return (
     <section ref={ref} className={`${s.detail} ${s[`detail_${l.status}`]}`} aria-label={`${l.name} in detail`}>
       <header className={s.detailHead}>
@@ -268,7 +281,7 @@ function Detail({ l, go, onClose, onFix }) {
             <li><Icon name="CircleCheck" size={15} className={s.icoGood} /><span><b>Going well:</b> {l.good ? <>{l.good.text} <ClaimDot k={l.good.claim} /></> : 'Nothing to celebrate yet'}</span></li>
             <li><Icon name={l.bad ? 'CircleAlert' : 'Minus'} size={15} className={l.bad ? s.icoBad : s.icoMuted} /><span><b>Not going well:</b> {l.bad ? <>{l.bad.text} <ClaimDot k={l.bad.claim} /></> : 'Nothing wrong found'}</span></li>
             {l.handled && <li><Icon name={on[0]} size={15} className={s.icoInk} /><span><b>{ON_IT_LONG[l.handled.kind]}:</b> {l.handled.text} <span className={s.faint}>· {l.handled.sub}</span></span></li>}
-            {l.fix && <li><Icon name="Lightbulb" size={15} className={s.icoGood} /><span><b>Easy win:</b> {l.fix.title}, <span className={s.win}>{l.fix.range ? winText(l.fix) : `about ${cvMoney(Math.round(l.fix.value))}/wk`}</span> <ClaimDot k={l.fix.claim} /> <button type="button" className={s.fixInline} onClick={() => onFix(l.fix)}>Fix it here</button></span></li>}
+            {l.fix && <li><Icon name="Lightbulb" size={15} className={s.icoGood} /><span><b>Easy win:</b> {l.fix.title}, <span className={s.win}>{l.fix.range ? winText(l.fix) : `about ${cvMoney(Math.round(l.fix.value))}/wk`}</span> <ClaimDot k={l.fix.claim} /> <button type="button" className={s.fixInline} onClick={() => onFix(l.fix)}>{fixOnToday ? 'On Today' : 'Fix it here'}</button></span></li>}
           </ul>
           <div className={s.detailSide}>
             {l.trend && <span className={s.ctxTrend}><Spark trend={l.trend} label={l.name} w={160} h={40} /><span className={s.faint}>the last 12 weeks</span></span>}
@@ -368,4 +381,4 @@ function CvSummary() {
   );
 }
 
-export { CvSummary };
+export { CvSummary, FixPanel };

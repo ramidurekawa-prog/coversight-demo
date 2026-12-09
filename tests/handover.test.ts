@@ -76,6 +76,11 @@ describe('open work owned by someone who can no longer act', () => {
     expect((await listNotifications(db, owner())).items.filter((n) => n.kind === 'team.unowned')).toHaveLength(2);
     await db.insert(memberships).values({ orgId, userId: 'u3', role: 'floor', rooms: ['oakland'] });
     expect((await listNotifications(db, { orgId, userId: 'u3', role: 'floor', rooms: ['oakland'] })).items.filter((n) => n.kind === 'team.unowned')).toHaveLength(0);
+    // Founder decision (c), 2026-12-08: the room's GM is told too, for their own room only; never the accountant.
+    await db.insert(users).values({ id: 'u4', name: 'Gale', email: 'gale@x.co' });
+    await db.insert(memberships).values({ orgId, userId: 'u4', role: 'gm', rooms: ['oakland'] });
+    expect((await listNotifications(db, { orgId, userId: 'u4', role: 'gm', rooms: ['oakland'] })).items.filter((n) => n.kind === 'team.unowned').map((n) => n.roomId)).toEqual(['oakland']);
+    expect((await listNotifications(db, { orgId, userId: 'u1', role: 'accountant', rooms: null })).items.filter((n) => n.kind === 'team.unowned')).toHaveLength(0);
     const [log] = await db.select().from(auditLog).where(and(eq(auditLog.orgId, orgId), eq(auditLog.action, 'member.items_unowned')));
     expect(log).toMatchObject({ userId: 'u1', detail: { userId: 'u2', rooms: { oakland: { actions: 2, plan: 1 }, berkeley: { actions: 1, plan: 0 } } } });
   });
