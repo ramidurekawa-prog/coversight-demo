@@ -29,8 +29,8 @@ import { expectFor, stepsFor } from '../lib/data/writebacks';
 
 const KEY = 'coversight-demo:v2';
 const OLD_KEYS = ['coversight-demo:v1'];
-/** Saved lists the server settles before storing (server/actions.ts settleNotes): the reply's value is shown when it differs from what was sent. */
-const SETTLED_KEYS = ['sous.notes'];
+/** Values the server settles before storing: the reply's value is shown when it differs from what was sent (sous.notes: settleNotes; billing: stampApproval names who decided and freezes the package). */
+const SETTLED_KEYS = ['sous.notes', 'billing'];
 /** What a person is told when a saved list they changed was changed by someone else first (the server's 409, server/actions.ts STALE_SAYS). */
 export const STALE_NOTICE = 'Someone else changed this while you had it open, so your change was not saved. Their version is showing now: check it, then make your change again.';
 const INITIAL = { mode: 'pending', base: SEED, org: null, viewer: null, room: 'oakland', inputs: {}, log: [], actions: {}, versions: null, tasks: [], windows: [], notes: { items: [], unread: 0 }, version: 0, notice: null, saving: false, lists: { tasks: 'idle', windows: 'idle' }, listErrors: {}, saveErrors: {}, inflight: {} };
@@ -448,7 +448,7 @@ export const engine = {
             emit();
             return;
           }
-          const settled = (adds || SETTLED_KEYS.includes(key)) && r && Array.isArray(r.value) && state.actions[room]?.[key] === value && JSON.stringify(r.value) !== JSON.stringify(value);
+          const settled = (adds || SETTLED_KEYS.includes(key)) && r && (Array.isArray(r.value) || (!adds && SETTLED_KEYS.includes(key) && !!r.value && typeof r.value === 'object')) && state.actions[room]?.[key] === value && JSON.stringify(r.value) !== JSON.stringify(value);
           p.confirmed = settled ? r.value : value;
           state = { ...state, saving: false, inflight: p.next ? state.inflight : without(state.inflight, slot), saveErrors: without(state.saveErrors, slot), ...withSaved(room, key, settled ? r.value : state.actions[room]?.[key], typeof r?.id === 'string' ? r.id : undefined) };
           const at = timeOf(r?.at);

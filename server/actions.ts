@@ -126,7 +126,18 @@ export const ACTION_KEYS = {
   /** The plan: manager hours available this week. */
   plan: { scope: 'room', class: 'work', schema: z.object({ hours: z.number().min(0.5).max(5) }) },
   /** The accountant's period package. */
-  billing: { scope: 'group', class: 'finance', schema: z.object({ status: z.enum(['open', 'approved', 'disputed']), note: z.string().max(2000).optional(), at: isoDate.optional(), period: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional(), /** Set by the server when an approval is saved: the month's totals as approved. */ totalCents: z.number().int().optional(), reconciledCents: z.number().int().optional() }) },
+  billing: { scope: 'group', class: 'finance', schema: z.object({
+    status: z.enum(['open', 'approved', 'disputed']), note: z.string().max(2000).optional(), at: isoDate.optional(), period: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional(),
+    /** Set by the server when a decision is saved (stampApproval): the month's totals and package as approved, who decided, and which approval of the month it is. Anything the browser sends here is dropped. */
+    totalCents: z.number().int().optional(), reconciledCents: z.number().int().optional(),
+    by: z.object({ userId: z.string().max(80), name: z.string().max(80) }).optional(), version: z.number().int().min(1).max(10_000).optional(),
+    lines: z.array(z.object({ label: z.string().max(300), cents: z.number().int() })).max(200).optional(),
+    accruals: z.array(z.object({ windowId: z.string().max(80), title: z.string().max(300), roomId: z.string().max(80), days: z.number().int(), opCents: z.number().int(), booksCents: z.number().int().nullable(), cents: z.number().int() })).max(200).optional(),
+  }) },
+  /** What the group's books show for each verified saving, by month then test id, in cents: a saving is billed at the lesser of its lower bound and this (B6.2). */
+  'billing.books': { scope: 'group', class: 'finance', schema: z.record(z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/), z.record(z.string().min(1).max(80), z.number().int().min(0).max(1e9))).refine((m) => Object.keys(m).length <= 36, 'too many months') },
+  /** Invoices sent and paid by hand while online payment is off: when each month was marked sent, then paid. Marks only; never changes an invoice. */
+  'billing.paid': { scope: 'group', class: 'finance', schema: z.record(z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/), z.object({ sentAt: isoDate.optional(), paidAt: isoDate.optional() })).refine((m) => Object.keys(m).length <= 36, 'too many months') },
   /** How the group closes its books: calendar months or a 52-week retail calendar. Only groups weeks into periods; never changes a figure. */
   'accountant.calendar': { scope: 'group', class: 'finance', schema: z.object({ calendar: z.enum(['month', '445', '454', '544']) }) },
   /** Where each lever's savings land in the group's chart of accounts, confirmed by a named person. */
@@ -316,10 +327,11 @@ export const ACTION_KEYS = {
   /** Daily detail: this room's day parts, whole hours on the service clock (4 = 4 am … 28 = 4 am next day), no overlaps. */
   'daily.dayparts': { scope: 'room', class: 'room-data', schema: z.array(z.object({ name: z.string().trim().min(1).max(30), from: z.number().int().min(4).max(27), to: z.number().int().min(5).max(28) })).min(1).max(8).refine((a) => a.every((p) => p.to > p.from) && [...a].sort((x, y) => x.from - y.from).every((p, i, s) => !i || s[i - 1]!.to <= p.from), 'day parts must run forward and not overlap') },
   /** Menu prices: the Balanced menu's limit, the least share of a dish's orders a price move may keep. */
-  'menu.lab': { scope: 'room', class: 'pricing', schema: z.object({ keepOrders: z.number().min(0.5).max(1) }) },
+  /** Pricing decisions set what guests pay: like a room's price limit (fences), only its policy writers save them, never a floor manager (founder decision, 2026-12-08). */
+  'menu.lab': { scope: 'room', class: 'pricing', writers: POLICY_WRITERS, schema: z.object({ keepOrders: z.number().min(0.5).max(1) }) },
   /** Menu prices: each approved price change's rollout steps, ticked with the time (toast, apps, print, staff, check). */
   /** Menu prices: specials and deals (draft, live, ended) with the weekly redemption counts entered by hand. */
-  'menu.deals': { scope: 'room', class: 'pricing', schema: z.array(z.object({
+  'menu.deals': { scope: 'room', class: 'pricing', writers: POLICY_WRITERS, schema: z.array(z.object({
     id: id, kind: z.enum(['bundle', 'threshold', 'comeback']), status: z.enum(['draft', 'live', 'ended']),
     dish: z.string().max(80).optional(), buy: z.number().int().min(1).max(12).optional(), free: z.string().max(80).optional(),
     threshold: z.number().min(1).max(2000).optional(), checks: z.number().min(0).max(100_000).optional(), takeUp: z.number().min(0).max(1).optional(),
@@ -371,7 +383,7 @@ const writersFor = (key: string): readonly string[] | null => {
   const spec = ACTION_KEYS[key as ActionKey] as { writers?: readonly string[] } | undefined;
   return spec?.writers ?? null;
 };
-const WRITER_SAYS: Record<string, string> = { 'sous.thread': 'A conversation is saved by Sous as you talk.', 'network.share': 'Only an owner can choose whether to share.', 'industry.entries': 'Only an owner or admin can enter industry figures.', fences: 'Only an owner, admin, regional manager or GM can change limits and alerts.', autonomy: 'Only an owner, admin, regional manager or GM can change what an agent may do.', pricing: 'Only an owner can change pricing.', 'brain.format': 'Only an owner, admin, regional manager or GM can say what kind of place this is.', 'brain.bonus': 'Only an owner can set the suggested bonus.', 'brain.switchback': 'Only an owner, admin, regional manager or GM can plan a test.' };
+const WRITER_SAYS: Record<string, string> = { 'sous.thread': 'A conversation is saved by Sous as you talk.', 'network.share': 'Only an owner can choose whether to share.', 'industry.entries': 'Only an owner or admin can enter industry figures.', fences: 'Only an owner, admin, regional manager or GM can change limits and alerts.', autonomy: 'Only an owner, admin, regional manager or GM can change what an agent may do.', pricing: 'Only an owner can change pricing.', 'brain.format': 'Only an owner, admin, regional manager or GM can say what kind of place this is.', 'brain.bonus': 'Only an owner can set the suggested bonus.', 'brain.switchback': 'Only an owner, admin, regional manager or GM can plan a test.', 'menu.lab': 'Only an owner, admin, regional manager or GM can change the Balanced menu.', 'menu.deals': 'Only an owner, admin, regional manager or GM can change deals.' };
 
 /** Keys anyone allowed may write but only some roles are sent back (the suggested bonus: a pay setting, for those who read the books). */
 const readersFor = (key: string): readonly string[] | null => {
@@ -672,6 +684,8 @@ export const KEY_PEOPLE: Record<ActionKey, readonly ['held' | 'own' | 'open', st
   fences: ['open', 'Limits and alert switches: numbers and yes/no.'],
   plan: ['open', 'Manager hours this week: one number.'],
   billing: ['open', 'The period package: a status, totals and the dispute note typed on the Accountant page by those who keep the books. A group key, read only by roles with books.view; its note is not read against names (founder question, release record).'],
+  'billing.paid': ['open', 'Dates an invoice was marked sent and paid: dates only, no names.'],
+  'billing.books': ['open', 'Amounts from the group’s books by month and test id: numbers only, no names. A group key, read only by roles with books.view.'],
   'accountant.calendar': ['open', 'One of four fixed calendars.'],
   glmap: ['open', 'Account names from the chart of accounts and the signed-in person who confirmed each. A group key, read only by roles with books.view; not read against names (founder question, release record).'],
   sous: ['held', 'A notice’s title is written from the room: one that names someone is shown without its title, and kept on a save.'],
@@ -1090,7 +1104,7 @@ async function save(
     }
     if (key === 'brain.switchback') (parsed as { data: unknown }).data = await guardSwitchback(db, v, room, parsed.data as SwitchPlan[]);
     // An approval of the month's package is bound to that month and to the totals the server has for it now.
-    if (key === 'billing') (parsed as { data: unknown }).data = await stampApproval(db, v.orgId, parsed.data as PackageApproval);
+    if (key === 'billing') (parsed as { data: unknown }).data = await stampApproval(db, v, parsed.data as PackageApproval);
     const note = String(summary ?? '').slice(0, 400);
     // A line whose summary carries a call's title is tied to that call by id, here, before the row is written.
     const tied: Partial<About> = note && spec.scope === 'room' && TITLED_KEYS.includes(key) ? about ?? (await aboutCall(db, v.orgId, room, key, parsed.data)) : {};

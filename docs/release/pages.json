@@ -223,6 +223,8 @@
       "tests/ops-health.test.ts",
       "tests/page-matrix.test.js",
       "tests/page-scoreboard.test.js",
+      "tests/page-states.test.jsx",
+      "tests/proof-pages.test.js",
       "tests/roles.test.ts",
       "tests/route-matrix.test.ts",
       "tests/route-writes.test.ts",
@@ -523,6 +525,7 @@
         "tests/service-decision.test.ts",
         "tests/staffing-feedback.test.js",
         "tests/staffing-feedback.test.ts",
+        "tests/today-call.test.jsx",
         "tests/today-covercast.test.js",
         "tests/today-own.test.js"
       ],
@@ -919,7 +922,8 @@
         "tests/service-call.test.js",
         "tests/service-decision.test.ts",
         "tests/staffing-feedback.test.js",
-        "tests/staffing-feedback.test.ts"
+        "tests/staffing-feedback.test.ts",
+        "tests/today-call.test.jsx"
       ],
       "acceptance": {
         "by": "finish-service",
@@ -1130,6 +1134,7 @@
         "tests/page-week.test.ts",
         "tests/people-by-role.test.ts",
         "tests/postgres-race.test.ts",
+        "tests/task-screens.test.jsx",
         "tests/tasks.test.ts"
       ],
       "acceptance": {
@@ -1180,6 +1185,20 @@
           "via": [
             "components/screens/pages/trends.jsx"
           ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
         }
       ],
       "writes": [
@@ -1188,6 +1207,13 @@
           "method": "POST",
           "via": [
             "components/screens/pages/trends.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "POST",
+          "via": [
+            "components/screens/states.jsx"
           ]
         }
       ],
@@ -1218,7 +1244,9 @@
           "server/forecast-issued.ts",
           "server/forecast.ts",
           "server/http.ts",
-          "server/session.ts"
+          "server/proof.ts",
+          "server/session.ts",
+          "server/tasks.ts"
         ]
       },
       "states": {
@@ -1230,8 +1258,8 @@
         },
         "empty": {
           "file": "components/screens/pages/trends.jsx",
-          "mark": "No comparison yet",
-          "kind": "text",
+          "mark": "<Empty",
+          "kind": "component",
           "own": true
         },
         "error": {
@@ -1240,16 +1268,87 @@
           "kind": "text",
           "own": true
         },
-        "held": null
+        "held": {
+          "file": "components/screens/pages/trends.jsx",
+          "mark": "<Held",
+          "kind": "component",
+          "own": true
+        }
       },
       "tests": [
         "tests/page-inputs.test.ts",
         "tests/page-trends-outlook.test.js",
         "tests/page-trends.test.js",
         "tests/page-trends.test.ts",
-        "tests/regime.test.js"
+        "tests/regime.test.js",
+        "tests/scoreboard-finish.test.js",
+        "tests/scoreboard-finish.test.ts",
+        "tests/scoreboard-states.test.jsx"
       ],
-      "acceptance": null
+      "acceptance": {
+        "date": "2026-12-08",
+        "by": "finish-portfolio",
+        "before": 64,
+        "score": 96,
+        "checks": [
+          {
+            "check": "Own numbers",
+            "before": 4,
+            "points": 10,
+            "evidence": "Blank room: Empty with Add sales on Data, never a chart of zeros; header says the last day held (was the week start); typed food cost is Observed."
+          },
+          {
+            "check": "Finds what to fix",
+            "before": 9,
+            "points": 10
+          },
+          {
+            "check": "Saved on the server",
+            "before": 10,
+            "points": 10
+          },
+          {
+            "check": "Acts once",
+            "before": 3,
+            "points": 10,
+            "evidence": "A change still costing money: Add to Today (createTask trends:<week>:<metric>), rebuilt and refused on the server (server/tasks.ts refusePageMove), held while the work list loads or Toast is stale. tests/scoreboard-finish.test.ts"
+          },
+          {
+            "check": "Right people only",
+            "before": 9,
+            "points": 9
+          },
+          {
+            "check": "Every state drawn",
+            "before": 6,
+            "points": 10
+          },
+          {
+            "check": "Proof is honest",
+            "before": 7,
+            "points": 10,
+            "evidence": "Proof Ledger reads None yet with nothing verified."
+          },
+          {
+            "check": "Tested",
+            "before": 8,
+            "points": 10
+          },
+          {
+            "check": "Walked signed in",
+            "before": 0,
+            "points": 8,
+            "evidence": "Owner of a fresh blank group (OWN_DATA_GROUPS=1) on a local PostgreSQL 16 scratch database, nothing typed and 13-20 weeks of days typed on Data, Chromium at 1440x900 and 390x844: no page error, no sideways scroll. Other roles by render tests only. Add to Today clicked: one task, steps written by the server."
+          },
+          {
+            "check": "Same number everywhere",
+            "before": 8,
+            "points": 9,
+            "evidence": "KPI strip is a recent-weeks average labeled \"a week\"; Locations is the latest week: labeled apart, not the same figure."
+          }
+        ],
+        "notReached": "Walked as owner only; findings for Locations come from finish-findings; Today shows a task from Over time only under Being handled."
+      }
     },
     {
       "id": "daily",
@@ -1372,7 +1471,12 @@
           "kind": "setter",
           "own": true
         },
-        "held": null
+        "held": {
+          "file": "components/screens/pages/daily.jsx",
+          "mark": "Held back:",
+          "kind": "text",
+          "own": true
+        }
       },
       "tests": [
         "tests/held-back-pages.test.ts",
@@ -1384,7 +1488,68 @@
         "tests/people-by-role.test.ts",
         "tests/storage-policy.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "date": "2026-12-08",
+        "by": "finish-portfolio",
+        "before": 84,
+        "score": 95,
+        "checks": [
+          {
+            "check": "Own numbers",
+            "before": 10,
+            "points": 10
+          },
+          {
+            "check": "Finds what to fix",
+            "before": 8,
+            "points": 8
+          },
+          {
+            "check": "Saved on the server",
+            "before": 10,
+            "points": 10
+          },
+          {
+            "check": "Acts once",
+            "before": 10,
+            "points": 10
+          },
+          {
+            "check": "Right people only",
+            "before": 9,
+            "points": 9
+          },
+          {
+            "check": "Every state drawn",
+            "before": 7,
+            "points": 10,
+            "evidence": "Failed with the last good read kept, Held back when Toast stops sending; duplicate React key fixed."
+          },
+          {
+            "check": "Proof is honest",
+            "before": 10,
+            "points": 10
+          },
+          {
+            "check": "Tested",
+            "before": 9,
+            "points": 10
+          },
+          {
+            "check": "Walked signed in",
+            "before": 3,
+            "points": 8,
+            "evidence": "Owner of a fresh blank group (OWN_DATA_GROUPS=1) on a local PostgreSQL 16 scratch database, nothing typed and 13-20 weeks of days typed on Data, Chromium at 1440x900 and 390x844: no page error, no sideways scroll. Other roles by render tests only."
+          },
+          {
+            "check": "Same number everywhere",
+            "before": 8,
+            "points": 10,
+            "evidence": "Week contribution from typed days matches Locations and Over time."
+          }
+        ],
+        "notReached": "Walked as owner only; findings for Locations come from finish-findings; Today shows a task from Over time only under Being handled."
+      }
     },
     {
       "id": "portfolio",
@@ -1432,14 +1597,16 @@
           "route": "/api/tasks",
           "method": "GET",
           "via": [
-            "components/screens/pages/portfolio.jsx"
+            "components/screens/pages/portfolio.jsx",
+            "components/screens/states.jsx"
           ]
         },
         {
           "route": "/api/windows",
           "method": "GET",
           "via": [
-            "components/screens/pages/portfolio.jsx"
+            "components/screens/pages/portfolio.jsx",
+            "components/screens/states.jsx"
           ]
         }
       ],
@@ -1468,7 +1635,12 @@
         ]
       },
       "states": {
-        "loading": null,
+        "loading": {
+          "file": "components/screens/pages/portfolio.jsx",
+          "mark": "<Waiting",
+          "kind": "component",
+          "own": true
+        },
         "empty": {
           "file": "components/screens/pages/portfolio.jsx",
           "mark": "No data yet",
@@ -1481,7 +1653,12 @@
           "kind": "component",
           "own": true
         },
-        "held": null
+        "held": {
+          "file": "components/screens/pages/portfolio.jsx",
+          "mark": "Held back:",
+          "kind": "text",
+          "own": true
+        }
       },
       "tests": [
         "tests/input-reads.test.ts",
@@ -1503,9 +1680,74 @@
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
+        "tests/scoreboard-finish.test.js",
         "tests/staffing-feedback.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "date": "2026-12-08",
+        "by": "finish-portfolio",
+        "before": 65,
+        "score": 95,
+        "checks": [
+          {
+            "check": "Own numbers",
+            "before": 5,
+            "points": 10,
+            "evidence": "Typed food cost reaches the week (lib/data/apply.js, model.js ownWeek); contribution is calculated from the days typed. tests/scoreboard-finish.test.js"
+          },
+          {
+            "check": "Finds what to fix",
+            "before": 8,
+            "points": 8,
+            "evidence": "Report card only (Ramidu 2026-11-19: not a place to fix inputs); its Not going well list is data checks, not the findings engine (finish-findings)."
+          },
+          {
+            "check": "Saved on the server",
+            "before": 10,
+            "points": 10
+          },
+          {
+            "check": "Acts once",
+            "before": 10,
+            "points": 10
+          },
+          {
+            "check": "Right people only",
+            "before": 9,
+            "points": 9
+          },
+          {
+            "check": "Every state drawn",
+            "before": 4,
+            "points": 10,
+            "evidence": "Waiting/Failed for the verified tests, Held back for days that stopped, shell StaleBar for a failed refresh. tests/scoreboard-states.test.jsx"
+          },
+          {
+            "check": "Proof is honest",
+            "before": 7,
+            "points": 10,
+            "evidence": "No verified test reads None yet, never $0/wk."
+          },
+          {
+            "check": "Tested",
+            "before": 7,
+            "points": 10
+          },
+          {
+            "check": "Walked signed in",
+            "before": 0,
+            "points": 8,
+            "evidence": "Owner of a fresh blank group (OWN_DATA_GROUPS=1) on a local PostgreSQL 16 scratch database, nothing typed and 13-20 weeks of days typed on Data, Chromium at 1440x900 and 390x844: no page error, no sideways scroll. Other roles by render tests only."
+          },
+          {
+            "check": "Same number everywhere",
+            "before": 5,
+            "points": 10,
+            "evidence": "Locations latest-week contribution equals Day by day and Sous for the same week (walked: $3,952 on both)."
+          }
+        ],
+        "notReached": "Walked as owner only; findings for Locations come from finish-findings; Today shows a task from Over time only under Being handled."
+      }
     },
     {
       "id": "meeting",
@@ -1690,7 +1932,8 @@
         "tests/route-writes.test.ts",
         "tests/saved-versions.test.ts",
         "tests/staffing-feedback.test.ts",
-        "tests/task-history.test.ts"
+        "tests/task-history.test.ts",
+        "tests/task-screens.test.jsx"
       ],
       "acceptance": {
         "score": null,
@@ -2019,7 +2262,12 @@
       "leverGate": true,
       "permissions": {
         "page": null,
-        "checks": []
+        "checks": [
+          {
+            "permission": "policy.write",
+            "file": "components/screens/pages/menu.jsx"
+          }
+        ]
       },
       "reads": [
         {
@@ -2171,6 +2419,7 @@
         "tests/input-save.test.ts",
         "tests/lever-lanes.test.ts",
         "tests/manual-tests.test.ts",
+        "tests/menu-save.test.jsx",
         "tests/own-data-plan.test.ts",
         "tests/own-org.test.ts",
         "tests/own-readers.test.js",
@@ -2179,6 +2428,7 @@
         "tests/page-inputs.test.ts",
         "tests/page-menu-deals.test.js",
         "tests/page-menu.test.js",
+        "tests/page-sources.test.jsx",
         "tests/page-staffing.test.js",
         "tests/people-by-role.test.ts",
         "tests/postgres-race.test.ts",
@@ -2190,7 +2440,64 @@
         "tests/staffing-feedback.test.js",
         "tests/staffing-feedback.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "score": null,
+        "checks": [
+          {
+            "check": 1,
+            "name": "Own numbers",
+            "status": "pass on typed-in recipe costs and daily sales; Toast exports carry no plate costs, so a Toast-only room gets the honest LeverGate empty state",
+            "by": "finish-menu",
+            "date": "2026-12-08",
+            "evidence": "Walked signed in on a local PostgreSQL 16 with OWN_DATA_GROUPS=1: a new group shows 'Add your menu to see this'; after typing 3 recipes and 14 days the page shows $2,480 a week, $11.81 a plate, 32.6% food cost from those rows (screens in /mnt/project-files/finish-menu/). Fixed: the sample signed in read as a real group (windows passed whenever the server was on), so food cost showed a dash; Menu now passes real windows only for a real group, as Lever Check does.",
+            "open": "Before: partial (sample signed in showed a dash for food cost)."
+          },
+          {
+            "check": 2,
+            "name": "Finds what to fix",
+            "status": "pass",
+            "by": "finish-menu",
+            "date": "2026-12-08",
+            "evidence": "With no dish sold at more than one price yet, 'Changes ready for review 0' now says 'Needs a few weeks of dish sales first' instead of 'Nothing to change right now'. Price moves on a real room come from Price Lab on its own weeks; the workhorse finding comes from finish-findings.",
+            "open": "Before: partial (zero changes gave no reason)."
+          },
+          {
+            "check": 4,
+            "name": "Acts once",
+            "status": "pass for the add button (B4.4e)",
+            "by": "finish-menu",
+            "date": "2026-12-08",
+            "evidence": "menuView reads a non-price Menu finding as added under any of its ids (menu:, agent:, lever:, findingBehind) through findingTaskIds; the Tester and Next step use it. tests/page-menu.test.js 'Menu reads a finding as added under any of its ids'.",
+            "open": "Approvals already go through cv.approve and createTask; not re-graded here."
+          },
+          {
+            "check": 5,
+            "name": "Right people only",
+            "status": "pass for Menu pricing",
+            "by": "finish-menu",
+            "date": "2026-12-08",
+            "evidence": "Decided 2026-12-08 under Ramidu's 'keep fixing everything' instruction (recommended option): menu.lab and menu.deals take POLICY_WRITERS (owner, admin, regional, GM), like fences. The server refuses a floor manager (403, tested in tests/action-classes.test.ts and docs/release/actions.json); the page hides Set it up, the deal builder, Go live, the weekly count and End, and disables the Balanced menu's setting, with one sentence saying who can. Walked as a floor manager on a local PostgreSQL: Deals shows the sentence, no Set it up, and a direct save is refused.",
+            "open": "A floor manager can no longer type a live deal's weekly redemption count; a manager does."
+          },
+          {
+            "check": 9,
+            "name": "Walked signed in",
+            "status": "partial",
+            "by": "finish-menu",
+            "date": "2026-12-08",
+            "evidence": "Owner on a real group (desktop 1280, phone 390) and the sample guest (1280, iPad 820 touch, phone 360). First screen on iPad 820: 198 to 176 words, 27 to 22 numbers, 13 to 0 targets under 44 px; phone 360: 94 to 72 words, 1 to 0 small targets.",
+            "open": "GM, floor manager and accountant not walked on this page."
+          },
+          {
+            "check": 10,
+            "name": "Same number everywhere",
+            "status": "pass",
+            "by": "finish-menu",
+            "date": "2026-12-08",
+            "evidence": "Menu's food cost now uses the same normal week as This week and Lever Check (matched weeks on the sample): tests/page-menu.test.js 'Menu food cost uses the shared normal week'. The top strip no longer repeats the ribeye's $150 beside the page's $418 (Menu joins the lever pages that lead with their own call), and Sous's own line names the dish its figure is for."
+          }
+        ]
+      }
     },
     {
       "id": "labour",
@@ -2470,7 +2777,12 @@
       "leverGate": false,
       "permissions": {
         "page": null,
-        "checks": []
+        "checks": [
+          {
+            "permission": "room.write",
+            "file": "components/screens/pages/throughput.jsx"
+          }
+        ]
       },
       "reads": [
         {
@@ -2566,13 +2878,23 @@
         ]
       },
       "states": {
-        "loading": null,
-        "empty": null,
+        "loading": {
+          "file": "components/screens/pages/throughput.jsx",
+          "mark": "<Waiting",
+          "kind": "component",
+          "own": true
+        },
+        "empty": {
+          "file": "components/screens/pages/throughput.jsx",
+          "mark": "<Empty",
+          "kind": "component",
+          "own": true
+        },
         "error": {
-          "file": "components/screens/states.jsx",
-          "mark": "setError(",
-          "kind": "setter",
-          "own": false
+          "file": "components/screens/pages/throughput.jsx",
+          "mark": "<Failed",
+          "kind": "component",
+          "own": true
         },
         "held": {
           "file": "components/screens/pages/throughput.jsx",
@@ -2600,7 +2922,106 @@
         "tests/route-writes.test.ts",
         "tests/staffing-feedback.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "score": 93,
+        "before": 70,
+        "checks": [
+          {
+            "check": 1,
+            "name": "Own numbers",
+            "points": 10,
+            "status": "pass",
+            "by": "finish-throughput",
+            "date": "2026-12-08",
+            "evidence": "Toast export lane: a real group on local Postgres 16 with the Toast fixture export reads its own seatings (screens in project files finish-throughput/toast-*.png). Typed-in daily totals and an empty room show the shared Empty state naming what to add, never a sample figure or $0 (tests/page-throughput-render.test.jsx)."
+          },
+          {
+            "check": 2,
+            "name": "Finds what to fix",
+            "points": 10,
+            "status": "pass",
+            "by": "finish-throughput",
+            "date": "2026-12-08",
+            "evidence": "tablesMove() runs on the room's own seatings; on the Toast room it found Saturday 7 to 8 pm. The fill and shift moves come from lib/data/demand.js on the same seatings."
+          },
+          {
+            "check": 3,
+            "name": "Saved on the server",
+            "points": 8,
+            "status": "pass with a note",
+            "by": "finish-throughput",
+            "date": "2026-12-08",
+            "evidence": "throughput.floor and throughput.waits are useSaved keys with ACTION_KEYS schemas; the walk saved a floor and it came back after a reload. SaveState shows a failed or refused save with Try again.",
+            "open": "Neither key is in HELD_WHEN_STALE: they are counts, not commitments on the figures in view."
+          },
+          {
+            "check": 4,
+            "name": "Acts once",
+            "points": 10,
+            "status": "pass",
+            "by": "finish-throughput",
+            "date": "2026-12-08",
+            "evidence": "Add to Today goes through useTaskAdd/createTask; the walk added it and after a reload it read On Today's plan once. Held while Toast or the waitlist feed is stale (feedHold)."
+          },
+          {
+            "check": 5,
+            "name": "Right people only",
+            "points": 10,
+            "status": "pass",
+            "by": "finish-throughput",
+            "date": "2026-12-08",
+            "evidence": "No page permission (every role may read Tables). Add to Today (both cards) and Your floor and waits draw only for roles with room.write (useCan), the same permission server/tasks.ts and the room-data action class check. Walked signed in as gm, floor and accountant on the real group: the accountant sees the call and the View only note, no button. tests/page-throughput-render.test.jsx: Tables by role."
+          },
+          {
+            "check": 6,
+            "name": "Every state drawn",
+            "points": 9,
+            "status": "pass with a note",
+            "by": "finish-throughput",
+            "date": "2026-12-08",
+            "evidence": "Empty (Empty), loading and failed for Covercast's forecast (Waiting, Failed with Try again), save and task failures (SaveState, TaskFailed), held (Held beside Add to Today), denied and page loading from the shell.",
+            "open": "The matrix does not see Held because its words live in states.jsx."
+          },
+          {
+            "check": 7,
+            "name": "Proof is honest",
+            "points": 8,
+            "status": "pass with a note",
+            "by": "finish-throughput",
+            "date": "2026-12-08",
+            "evidence": "The fix shows one figure a week, Estimated with its icon, and no figure at all on a room where nobody counted waits (was a big $0). Calls are marked Modeled as 'Worked out'.",
+            "open": "A test starts from the Sous move (testable), not from a button on this page."
+          },
+          {
+            "check": 8,
+            "name": "Tested",
+            "points": 9,
+            "status": "pass",
+            "by": "finish-throughput",
+            "date": "2026-12-08",
+            "evidence": "tests/page-throughput.test.js (reader), tests/page-throughput-render.test.jsx (sample, Toast room, days-only, empty; free-table words; weekly figure), tests/consult-throughput.test.js."
+          },
+          {
+            "check": 9,
+            "name": "Walked signed in",
+            "points": 10,
+            "status": "pass",
+            "by": "finish-throughput",
+            "date": "2026-12-08",
+            "evidence": "Signed in on a local Postgres 16 with OWN_DATA_GROUPS=1: the owner at every stage (empty, days only, Toast export) and on the sample copy, and gm, floor and accountant on the Toast-export group, at 1440 and 390 wide (project files finish-throughput/role-*.png)."
+          },
+          {
+            "check": 10,
+            "name": "Same number everywhere",
+            "points": 9,
+            "status": "pass",
+            "by": "finish-throughput",
+            "date": "2026-12-08",
+            "evidence": "Lever Check now shows the same weekly potential and the same free-table words (freeTablesText) as the page; tests/consistency.test.js passes. On a room nobody counted waits for, Lever Check says \"Needs a count of who waited\" instead of $0/wk, like the page.",
+            "open": "The seed's stage note still says Ceiling {ceiling}/mo (sample text, not changed under the seed freeze)."
+          }
+        ]
+      }
     },
     {
       "id": "summary",
@@ -2747,6 +3168,7 @@
         "tests/own-said.test.ts",
         "tests/page-channels.test.js",
         "tests/page-inputs.test.ts",
+        "tests/page-purchasing.test.js",
         "tests/page-summary.test.js",
         "tests/page-throughput.test.js",
         "tests/people-by-role.test.ts",
@@ -2960,14 +3382,11 @@
       ],
       "source": {
         "room": [
-          "CV_D",
-          "CV_INVOICES",
-          "CV_MIX_LEG",
-          "CV_PRICE_LEG",
-          "CV_ROOM"
+          "CV_D"
         ],
         "client": [
           "lib/data/model.js",
+          "lib/data/page/purchasing.js",
           "lib/data/page/summary.js"
         ],
         "server": [
@@ -3024,6 +3443,7 @@
         "tests/own-said.test.ts",
         "tests/page-channels.test.js",
         "tests/page-inputs.test.ts",
+        "tests/page-purchasing.test.js",
         "tests/page-summary.test.js",
         "tests/page-throughput.test.js",
         "tests/people-by-role.test.ts",
@@ -3036,7 +3456,54 @@
         "tests/summary-own.test.js",
         "tests/tasks.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "date": "2026-12-08",
+        "by": "finish-purchasing",
+        "before": 62,
+        "after": 92,
+        "checks": {
+          "ownNumbers": [
+            10,
+            "Reads lib/data/page/purchasing.js over d.inv; a room on its own data compares only items with two dated lines (typed or uploaded), single lines are prices on file; empty room shows the lever gate. tests/page-purchasing.test.js"
+          ],
+          "findsFixes": [
+            10,
+            "own-vendor (lib/data/findings-own.js) now reachable from the Data page: walked signed in, 2 rises produced the call and the task"
+          ],
+          "savedOnServer": [
+            10,
+            "receiving.credits through useSaved + ACTION_KEYS; follow-up task through POST /api/tasks"
+          ],
+          "actsOnce": [
+            8,
+            "Write the emails drafts to the outbox and adds one task via createTask; the task came back with no owner on the walk (createTask, shared)"
+          ],
+          "rightPeople": [
+            9,
+            "No page permission; read-only roles get the shell read-only guard; every role draws without failing (tests/page-purchasing-render.test.jsx). Only the owner was walked signed in"
+          ],
+          "everyState": [
+            10,
+            "Lever gate (empty), loading/failed/held from states.jsx and receiving; no \"0 packaging lines\" on an empty list any more"
+          ],
+          "proofHonest": [
+            10,
+            "Says on the page that a supplier price cannot be tested and nothing counts as saved before a later invoice shows the lower price; Could add is Estimated"
+          ],
+          "tested": [
+            9,
+            "Reader, ingest and render tests; no PGlite route test of its own (routes are shared: /api/inputs, /api/tasks, /api/outbox)"
+          ],
+          "walked": [
+            7,
+            "Owner on a real group (OWN_DATA_GROUPS=1) on local PostgreSQL 16, desktop 1440 and phone 390, screenshots in /mnt/project-files/finish-purchasing/; GM, floor, accountant not signed in"
+          ],
+          "sameNumber": [
+            10,
+            "Extra paid equals the Lever Check card in every sample room (test)"
+          ]
+        }
+      }
     },
     {
       "id": "inventory",
@@ -3163,7 +3630,12 @@
       "leverGate": false,
       "permissions": {
         "page": null,
-        "checks": []
+        "checks": [
+          {
+            "permission": "room.write",
+            "file": "components/screens/pages/kitchen.jsx"
+          }
+        ]
       },
       "reads": [
         {
@@ -3228,7 +3700,8 @@
         "client": [
           "lib/data/model.js",
           "lib/data/page/kitchen.js",
-          "lib/data/seed.js"
+          "lib/data/seed.js",
+          "lib/data/testable.js"
         ],
         "server": [
           "server/actions.ts",
@@ -3244,7 +3717,12 @@
         ]
       },
       "states": {
-        "loading": null,
+        "loading": {
+          "file": "components/screens/states.jsx",
+          "mark": "<Waiting",
+          "kind": "component",
+          "own": false
+        },
         "empty": {
           "file": "components/screens/pages/kitchen.jsx",
           "mark": "No kitchen times yet",
@@ -3284,7 +3762,98 @@
         "tests/route-writes.test.ts",
         "tests/staffing-feedback.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "score": 100,
+        "before": 73,
+        "checks": [
+          {
+            "check": 1,
+            "name": "Own numbers",
+            "status": "pass",
+            "by": "finish-kitchen",
+            "date": "2026-12-08",
+            "evidence": "Every figure from lib/data/page/kitchen.js over room.tickets. Toast lane: KitchenTimings.csv through lib/data/toast.js (tests/page-kitchen.test.js 'from a Toast export'); a real group with no kitchen display is locked and shows no sample figure (walked: own-locked-d.png). No typed-in lane by Ramidu's KDS-only rule (2026-11-19)."
+          },
+          {
+            "check": 2,
+            "name": "Finds what to fix",
+            "status": "pass",
+            "by": "finish-kitchen",
+            "date": "2026-12-08",
+            "evidence": "The trial, Sous's line check (lib/ai/playbook.js kitchenChecks) and the findings engine (lib/data/findings-own.js kitchenSpec) now share one rule, kitchenStatus(): a change only when Saturday's rush runs past goal + 3. Before, an on-time real kitchen got 'Nothing to change' on the page and 'Take load off grill' from Sous. tests/findings-own.test.js (drifting and on-time Toast rooms), tests/page-kitchen.test.js 'one answer everywhere'."
+          },
+          {
+            "check": 3,
+            "name": "Saved on the server",
+            "status": "pass",
+            "by": "finish-kitchen",
+            "date": "2026-12-08",
+            "evidence": "kitchen.trials through useSaved, ACTION_KEYS class proof, heldWhenStale, bounded by server/page/kitchen.ts. Walked: trial started, reloaded, still running."
+          },
+          {
+            "check": 4,
+            "name": "Acts once",
+            "status": "pass",
+            "by": "finish-kitchen",
+            "date": "2026-12-08",
+            "evidence": "Starting a trial makes one task through createTask (server/tasks.ts re-reads kitchenPage on fresh data and refuses a locked room); the start is held while the work list loads or failed, so it can't be added twice, and held while the kitchen display is stale. Walked: one kitchen task after start and reload."
+          },
+          {
+            "check": 5,
+            "name": "Right people only",
+            "status": "pass",
+            "by": "finish-kitchen",
+            "date": "2026-12-08",
+            "evidence": "Start and Stop check can(role, 'room.write'); a view-only role sees the trial, not the buttons (tests/page-kitchen-states.test.jsx, accountant). No per-person data on the page. Walked signed in (local PostgreSQL, invites accepted): GM and floor manager can start a trial (floor keeps kitchen.trials by the founder's B1.6b call); the accountant sees 'View only', a disabled start, and the server refuses a direct kitchen.trials save with 403."
+          },
+          {
+            "check": 6,
+            "name": "Every state drawn",
+            "status": "pass",
+            "by": "finish-kitchen",
+            "date": "2026-12-08",
+            "evidence": "Loading and failed for the work list (ListState) with Try again; held for a stale kitchen display (Held) with the last good weeks; locked/empty with Connect; denied by PageGuard. tests/page-kitchen-states.test.jsx renders each."
+          },
+          {
+            "check": 7,
+            "name": "Proof is honest",
+            "status": "pass",
+            "by": "finish-kitchen",
+            "date": "2026-12-08",
+            "evidence": "Line Trials are measured in minutes on matched nights; the page says 'Not counted as savings: a kitchen change can't be proven in dollars yet' beside the start (no kitchen lever in lib/data/levers.js, so server/proof.ts can't start one)."
+          },
+          {
+            "check": 8,
+            "name": "Tested",
+            "status": "pass",
+            "by": "finish-kitchen",
+            "date": "2026-12-08",
+            "evidence": "tests/page-kitchen.test.js (reader, Toast lane, bounds, one answer everywhere), tests/page-kitchen-states.test.jsx (server render of loaded, loading, failed, view-only, held), tests/consult-kitchen.test.js, tests/own-readers.test.js."
+          },
+          {
+            "check": 9,
+            "name": "Walked signed in",
+            "status": "pass",
+            "by": "finish-kitchen",
+            "date": "2026-12-08",
+            "evidence": "Owner signed in on a local PostgreSQL 16 with OWN_DATA_GROUPS=1: real group locked, Toast exports loaded through the Data page, page unlocked on its own data; sample group: trial started, reloaded, stopped. Desktop 1440 and iPhone 13. Screenshots in project files finish-kitchen/. Then GM, floor manager and accountant, each invited, signed up and accepted, on desktop 1440 and iPhone 13 (finish-kitchen/role-*.png)."
+          },
+          {
+            "check": 10,
+            "name": "Same number everywhere",
+            "status": "pass",
+            "by": "finish-kitchen",
+            "date": "2026-12-08",
+            "evidence": "Headline 19.6 min and status match Lever Check (tests/page-kitchen.test.js 'leads with the Lever Check card'); the drift rule is now one function used by the page, Sous and findings."
+          }
+        ],
+        "simUsers": {
+          "#44": "Partly fixed: 'Search or jump to' finds Kitchen speed by slow, food, tickets, ticket times; the headline says kitchen. Opening the Levers group and the sidebar's scroll are the shell's (finish-shared).",
+          "#81": "Fixed: the chef's steps and the trial's aim sit behind 'What the chef does'; first screen 220 -> 169 words on desktop (65 on a phone), including the shell's Sous strip.",
+          "#82": "Fixed: 51 -> 26 numbers on the desktop first screen (orders row and repeated worst-hour figure moved to See why and tooltips, fewer axis ticks).",
+          "#83": "Fixed for the page's own controls (tabs, days, See why, What the chef does are 44 px). Still under 44: the shell's Sous strip and its See the fix button (finish-shared)."
+        }
+      }
     },
     {
       "id": "controls",
@@ -3637,6 +4206,7 @@
         "tests/page-channels.test.js",
         "tests/page-inputs.test.ts",
         "tests/page-menu.test.js",
+        "tests/page-sources.test.jsx",
         "tests/page-staffing.test.js",
         "tests/people-by-role.test.ts",
         "tests/postgres-race.test.ts",
@@ -3745,6 +4315,7 @@
       "source": {
         "room": [
           "CV_LOCS",
+          "CV_OUTCOME",
           "CV_PROOF"
         ],
         "client": [],
@@ -3775,10 +4346,10 @@
           "own": true
         },
         "error": {
-          "file": "components/screens/states.jsx",
-          "mark": "<Failed",
-          "kind": "component",
-          "own": false
+          "file": "components/screens/pages/proof.jsx",
+          "mark": "Couldn’t load your results",
+          "kind": "text",
+          "own": true
         },
         "held": {
           "file": "components/screens/brain-ui.jsx",
@@ -3787,8 +4358,31 @@
           "own": false
         }
       },
-      "tests": [],
-      "acceptance": null
+      "tests": [
+        "tests/proof-pages.test.js"
+      ],
+      "acceptance": {
+        "date": "2026-12-08",
+        "by": "finish-proof",
+        "group": "real group (OWN_DATA_GROUPS=1, blank room) on local PostgreSQL 16, plus the sample",
+        "before": 60,
+        "after": 80,
+        "checks": {
+          "ownNumbers": 10,
+          "findsWhatToFix": 10,
+          "savedOnServer": 10,
+          "actsOnce": 10,
+          "rightPeople": 10,
+          "everyState": 10,
+          "proofHonest": 0,
+          "tested": 10,
+          "walkedSignedIn": 0,
+          "sameNumberEverywhere": 10
+        },
+        "before_gaps": "no failed-refresh text of its own; a before/after result was counted as Bookable (D3); no page tests",
+        "evidence": "tests/proof-pages.test.js, tests/page-state-flows.test.jsx, tests/consistency.test.js. Walked signed in as the owner on next start at 1440x900 and 390x844; other roles not walked, so check 9 stays 0. Check 7 stays 0 until a billed result can be replayed (B5.1, Not now under the feature freeze).",
+        "score": 80
+      }
     },
     {
       "id": "windows",
@@ -3892,8 +4486,31 @@
           "own": true
         }
       },
-      "tests": [],
-      "acceptance": null
+      "tests": [
+        "tests/proof-pages.test.js"
+      ],
+      "acceptance": {
+        "date": "2026-12-08",
+        "by": "finish-proof",
+        "group": "real group (OWN_DATA_GROUPS=1, blank room) on local PostgreSQL 16, plus the sample",
+        "before": 50,
+        "after": 80,
+        "checks": {
+          "ownNumbers": 10,
+          "findsWhatToFix": 10,
+          "savedOnServer": 10,
+          "actsOnce": 10,
+          "rightPeople": 10,
+          "everyState": 10,
+          "proofHonest": 0,
+          "tested": 10,
+          "walkedSignedIn": 0,
+          "sameNumberEverywhere": 10
+        },
+        "before_gaps": "crashed for every real group (the sample walk-through read a null pilot); no failed or held marks; no tests; called a real room's data \"sample\"; a before/after result read as Bookable",
+        "evidence": "tests/proof-pages.test.js (blank-room render). Walked signed in as the owner on next start at 1440x900 and 390x844; other roles not walked, so check 9 stays 0. Check 7: B5.1 Not now.",
+        "score": 80
+      }
     },
     {
       "id": "consultants",
@@ -4081,7 +4698,21 @@
         "tests/route-writes.test.ts",
         "tests/staffing-feedback.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "by": "finish-team",
+        "date": "2026-12-08",
+        "before": 85,
+        "after": 95,
+        "scale": "ten checks x 10 (docs/PAGE_COMPLETION.md); before estimated from the matrix gaps and a read of the code, not walked",
+        "evidence": {
+          "6": "Mise's read: Waiting and Failed with Try again (now seen by the matrix, which counts the shared Failed component).",
+          "8": "tests/settings-pages.test.jsx (SSR render of each state, real group and sample); tests/consult-route.test.js, tests/sous.test.js.",
+          "9": "Walked signed in on a local PostgreSQL 16 (built app, OWN_DATA_GROUPS=1): owner of a new real group at 1440x900 and 390x844; a GM who joined by invite link at 1440x900. No page error, no sideways scroll. Screenshots in project files finish-team/. A real group shows zero calls, never a sample record."
+        },
+        "open": [
+          "Not walked as an accountant."
+        ]
+      }
     },
     {
       "id": "levers",
@@ -4097,7 +4728,7 @@
         "group": null,
         "parent": "team",
         "tab": "system",
-        "tabLabel": "Autonomy",
+        "tabLabel": "On its own",
         "foldedInto": "system",
         "hidden": false
       },
@@ -4177,8 +4808,25 @@
           "own": true
         }
       },
-      "tests": [],
-      "acceptance": null
+      "tests": [
+        "tests/settings-pages.test.jsx"
+      ],
+      "acceptance": {
+        "by": "finish-team",
+        "date": "2026-12-08",
+        "before": 70,
+        "after": 85,
+        "scale": "ten checks x 10 (docs/PAGE_COMPLETION.md); before estimated from the matrix gaps and a read of the code, not walked",
+        "evidence": {
+          "1": "leverReport over the room's own data; a real room shows \"No lever has a dollar figure yet\".",
+          "6": "Tests list loading and failed (ListState); starting a test held (Held, now seen by the matrix).",
+          "8": "tests/settings-pages.test.jsx (SSR render of each state, real group and sample)"
+        },
+        "open": [
+          "Folded page reached with demo tools only; not walked in a browser.",
+          "Matched controls are not subtracted in real tests yet (the page says so)."
+        ]
+      }
     },
     {
       "id": "packet",
@@ -4231,7 +4879,9 @@
           "CV_OUTCOME",
           "CV_PROOF"
         ],
-        "client": [],
+        "client": [
+          "lib/data/readers.js"
+        ],
         "server": [
           "server/db/client.ts",
           "server/http.ts",
@@ -4262,9 +4912,31 @@
         "held": null
       },
       "tests": [
-        "tests/id-routes.test.js"
+        "tests/id-routes.test.js",
+        "tests/proof-pages.test.js"
       ],
-      "acceptance": null
+      "acceptance": {
+        "date": "2026-12-08",
+        "by": "finish-proof",
+        "group": "real group (OWN_DATA_GROUPS=1, blank room) on local PostgreSQL 16, plus the sample",
+        "before": 60,
+        "after": 80,
+        "checks": {
+          "ownNumbers": 10,
+          "findsWhatToFix": 10,
+          "savedOnServer": 10,
+          "actsOnce": 10,
+          "rightPeople": 10,
+          "everyState": 10,
+          "proofHonest": 0,
+          "tested": 10,
+          "walkedSignedIn": 0,
+          "sameNumberEverywhere": 10
+        },
+        "before_gaps": "\"Matched controls\" always said not yet and \"Guardrails held\" always passed, whatever the result; raw metric id; no held state",
+        "evidence": "tests/proof-pages.test.js, tests/id-routes.test.js. Walked signed in as the owner on next start at 1440x900 and 390x844; other roles not walked, so check 9 stays 0. Check 7: B5.1 Not now.",
+        "score": 80
+      }
     },
     {
       "id": "ledger",
@@ -4350,12 +5022,35 @@
         },
         "held": null
       },
-      "tests": [],
-      "acceptance": null
+      "tests": [
+        "tests/proof-pages.test.js"
+      ],
+      "acceptance": {
+        "date": "2026-12-08",
+        "by": "finish-proof",
+        "group": "real group (OWN_DATA_GROUPS=1, blank room) on local PostgreSQL 16, plus the sample",
+        "before": 70,
+        "after": 80,
+        "checks": {
+          "ownNumbers": 10,
+          "findsWhatToFix": 10,
+          "savedOnServer": 10,
+          "actsOnce": 10,
+          "rightPeople": 10,
+          "everyState": 10,
+          "proofHonest": 0,
+          "tested": 10,
+          "walkedSignedIn": 0,
+          "sameNumberEverywhere": 10
+        },
+        "before_gaps": "no tests of its own",
+        "evidence": "tests/proof-pages.test.js. Walked signed in as the owner on next start at 1440x900 and 390x844; other roles not walked, so check 9 stays 0. Check 7: B5.1 and B5.4 (pause accrual when a re-check cannot read a guardrail) are Not now.",
+        "score": 80
+      }
     },
     {
       "id": "accountant",
-      "title": "Accountant",
+      "title": "Month-end books",
       "path": "/accountant",
       "appRoute": "app/[screen]/page.tsx",
       "file": "components/screens/pages/accountant.jsx",
@@ -4383,6 +5078,10 @@
           },
           {
             "permission": "books.view",
+            "file": "components/screens/pages/accountant.jsx"
+          },
+          {
+            "permission": "books.write",
             "file": "components/screens/pages/accountant.jsx"
           }
         ]
@@ -4470,6 +5169,13 @@
           "heldWhenStale": true
         },
         {
+          "key": "billing.books",
+          "file": "components/screens/pages/accountant.jsx",
+          "mark": "useSaved('billing.books'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
           "key": "glmap",
           "file": "components/screens/pages/accountant.jsx",
           "mark": "useSaved('glmap'",
@@ -4546,7 +5252,56 @@
         "tests/route-writes.test.ts",
         "tests/staffing-feedback.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "at": "2026-12-08",
+        "by": "finish-accountant",
+        "score": {
+          "before": 70,
+          "after": 88
+        },
+        "checks": {
+          "1 own numbers": [
+            10,
+            "Package lines are the real group's verified tests (server/billing.ts computeInvoice); P&L by period reads own rows only. No sample figure for a real group."
+          ],
+          "2 finds what to fix": [
+            10,
+            "Not a fix page; empty state says a package appears once a test verifies."
+          ],
+          "3 saved on the server": [
+            10,
+            "billing, billing.books, glmap, accountant.calendar are ACTION_KEYS (finance class); the approval is stamped on the server with who, version and the frozen package (stampApproval)."
+          ],
+          "4 acts once": [
+            7,
+            "Approval is one action row with audit; finalize is one audit entry under a per-group lock. Not a task through createTask."
+          ],
+          "5 right people": [
+            10,
+            "books.view to open, books.write for every control (can()); approval refused for roles without it (tests/server.test.ts)."
+          ],
+          "6 every state": [
+            9,
+            "Waiting, Empty, Failed with Try again, AsOf, SaveState; denied by PageGuard. Held is the engine hold on saves."
+          ],
+          "7 proof honest": [
+            8,
+            "Only verified diff-in-diff windows; each line is the lesser of the lower bound and the books. Claim icon not drawn on package lines."
+          ],
+          "8 tested": [
+            7,
+            "tests/accountant-close.test.ts (books cap, named and versioned approval, frozen package, books required), billing tests. No server render test of the books column yet."
+          ],
+          "9 walked signed in": [
+            8,
+            "Walked 2026-12-08 signed in on a local PostgreSQL 16 group made with OWN_DATA_GROUPS=1 (two verified diff-in-diff tests inserted locally): accountant entered books, approved; owner finalized, viewed, printed and marked sent. Desktop 1440 and phone 390. Not walked: GM, floor (denied by PAGE_ACCESS, not opened)."
+          ],
+          "10 same number": [
+            9,
+            "Billing and Accountant read the same /api/billing answer; not yet in tests/consistency.test.js."
+          ]
+        }
+      }
     },
     {
       "id": "how",
@@ -4575,6 +5330,10 @@
           {
             "permission": "group.manage",
             "file": "components/screens/pages/how.jsx"
+          },
+          {
+            "permission": "group.own",
+            "file": "components/screens/pages/how.jsx"
           }
         ]
       },
@@ -4597,7 +5356,7 @@
           "route": "/api/network",
           "method": "GET",
           "via": [
-            "components/mise.jsx"
+            "components/screens/pages/how.jsx"
           ]
         },
         {
@@ -4717,7 +5476,64 @@
         "tests/route-writes.test.ts",
         "tests/staffing-feedback.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "by": "finish-how",
+        "at": "2026-12-08",
+        "before": 62,
+        "after": 98,
+        "checks": {
+          "ownNumbers": {
+            "before": 6,
+            "after": 10,
+            "evidence": "Covercast's record signed in comes from the server's forecast for the room in view (GET /api/forecast forecast.accuracy), so a room on its own Toast days now shows its own figure; before, it showed nothing and pointed to the Service page, which draws no accuracy. The network line no longer reads '0 so far' before the read arrives. Walked on a blank real group (OWN_DATA_GROUPS=1): honest 'once it has enough days' sentence, no sample figure."
+          },
+          "findsWhatToFix": {
+            "before": 10,
+            "after": 10,
+            "evidence": "Explainer page: suggests nothing, says what Coversight does and never does."
+          },
+          "savedOnServer": {
+            "before": 8,
+            "after": 10,
+            "evidence": "network.share through useSaved with an ACTION_KEYS entry (writers rolesWith('group.own')); a save carries the version it read and saveAction refuses a stale one under the key's lock (refuseStale, server/actions.ts), for every key. Walked: Share, reload keeps 'You are sharing', Stop sharing reverts. Not added to HELD_WHEN_STALE on purpose: a yes or no to sharing does not rest on figures that a failed refresh could leave out of date."
+          },
+          "actsOnce": {
+            "before": 10,
+            "after": 10,
+            "evidence": "No tasks or approvals on this page."
+          },
+          "rightPeople": {
+            "before": 7,
+            "after": 10,
+            "evidence": "The sharing control asks can(role, 'group.own'), the permission the server checks; no role name in the page (tests/page-how.test.jsx)."
+          },
+          "everyState": {
+            "before": 5,
+            "after": 9,
+            "evidence": "The network read now has loading and failed with Try again (before: a failed read left 'Loading whether your group shares' for ever and the owner's choice locked); Covercast's record has failed with Try again. Walked with both routes answering 500. The matrix still lists error/held because its marks do not include <Failed>. The matrix now recognises <Failed> as the error state (scripts/page-matrix.mjs); 'held' does not apply: nothing on this page acts on figures a failed refresh could leave stale."
+          },
+          "proofHonest": {
+            "before": 10,
+            "after": 10,
+            "evidence": "Nothing books here; switchback result 'measured, not billed'; network results never count as saved."
+          },
+          "tested": {
+            "before": 6,
+            "after": 9,
+            "evidence": "tests/page-how.test.jsx (7): one figure with Labor, browser equals server, server read, loading by name, can() check, network loading and failed wiring; tests/covercast-live-record.test.jsx."
+          },
+          "walkedSignedIn": {
+            "before": 0,
+            "after": 10,
+            "evidence": "Local PostgreSQL 16 scratch database: owner of a new blank group (OWN_DATA_GROUPS=1) at 1440x900 and 390x844 (Share, reload, Stop; both reads forced to fail); admin, GM, floor manager and accountant of that group each see 'Only an owner can change this' and no control; a sample visitor at both widths. Screenshots in project files finish-how/."
+          },
+          "sameNumberEverywhere": {
+            "before": 0,
+            "after": 10,
+            "evidence": "Covercast accuracy: the last 91 held-out days everywhere (Ramidu's standing call: best for clients and accuracy). Labor's browser-only line read 182 days, How 90 ordinary days; both now read accuracy.covers.days.horizons[1] from the report period (Oakland 5.3% over 91 days)."
+          }
+        }
+      }
     },
     {
       "id": "billing",
@@ -4749,6 +5565,10 @@
           },
           {
             "permission": "books.view",
+            "file": "components/screens/pages/billing.jsx"
+          },
+          {
+            "permission": "books.write",
             "file": "components/screens/pages/billing.jsx"
           },
           {
@@ -4834,6 +5654,13 @@
       ],
       "saved": [
         {
+          "key": "billing.paid",
+          "file": "components/screens/pages/billing.jsx",
+          "mark": "useSaved('billing.paid'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
           "key": "brain.bonus",
           "file": "components/screens/brain-ui.jsx",
           "mark": "useSaved('brain.bonus'",
@@ -4853,6 +5680,7 @@
           "CV_DS"
         ],
         "client": [
+          "lib/data/billing.js",
           "lib/data/sample-close.js"
         ],
         "server": [
@@ -4913,7 +5741,56 @@
         "tests/route-writes.test.ts",
         "tests/staffing-feedback.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "at": "2026-12-08",
+        "by": "finish-accountant",
+        "score": {
+          "before": 72,
+          "after": 90
+        },
+        "checks": {
+          "1 own numbers": [
+            10,
+            "Invoices from the group's own verified tests; subscription starts with its first data (firstDataDay); this month counted to today only."
+          ],
+          "2 finds what to fix": [
+            10,
+            "Not a fix page."
+          ],
+          "3 saved on the server": [
+            10,
+            "pricing, billing.paid are ACTION_KEYS; finalize, draft, retry are routes."
+          ],
+          "4 acts once": [
+            8,
+            "Finalize once under an advisory lock with audit; marking sent or paid is one action row, not a task."
+          ],
+          "5 right people": [
+            10,
+            "books.view to read, group.own to finalize/retry/price, books.write to mark sent/paid."
+          ],
+          "6 every state": [
+            9,
+            "Waiting, Failed, Held (finalize blocked when the read failed), AsOf; an unanswered Stripe call has its own pill (deliveryUncertain)."
+          ],
+          "7 proof honest": [
+            9,
+            "Fee only on reconciled savings; drafts marked Draft, not for payment, on screen and on the printed page."
+          ],
+          "8 tested": [
+            8,
+            "tests/billing.test.ts, tests/billing-credits.test.ts, tests/accountant-close.test.ts (proration, hand invoice CSV and number, uncertain state, Stripe ids kept on the server)."
+          ],
+          "9 walked signed in": [
+            8,
+            "Walked 2026-12-08 signed in on a local PostgreSQL 16 group made with OWN_DATA_GROUPS=1 (two verified diff-in-diff tests inserted locally): accountant entered books, approved; owner finalized, viewed, printed and marked sent. Desktop 1440 and phone 390. Not walked: GM, floor (denied by PAGE_ACCESS, not opened)."
+          ],
+          "10 same number": [
+            8,
+            "Totals come from one server function; not yet in tests/consistency.test.js."
+          ]
+        }
+      }
     },
     {
       "id": "start",
@@ -5156,7 +6033,12 @@
         ]
       },
       "states": {
-        "loading": null,
+        "loading": {
+          "file": "components/screens/pages/comparison.jsx",
+          "mark": "<Waiting",
+          "kind": "component",
+          "own": true
+        },
         "empty": {
           "file": "components/screens/pages/comparison.jsx",
           "mark": "<Empty",
@@ -5169,7 +6051,12 @@
           "kind": "component",
           "own": true
         },
-        "held": null
+        "held": {
+          "file": "components/screens/pages/comparison.jsx",
+          "mark": "Held back:",
+          "kind": "text",
+          "own": true
+        }
       },
       "tests": [
         "tests/input-reads.test.ts",
@@ -5188,7 +6075,69 @@
         "tests/route-writes.test.ts",
         "tests/staffing-feedback.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "date": "2026-12-08",
+        "by": "finish-portfolio",
+        "before": 75,
+        "score": 96,
+        "checks": [
+          {
+            "check": "Own numbers",
+            "before": 10,
+            "points": 10
+          },
+          {
+            "check": "Finds what to fix",
+            "before": 10,
+            "points": 10,
+            "evidence": "Single site (Ramidu 2026-11-30): one room says Nothing to compare yet and why."
+          },
+          {
+            "check": "Saved on the server",
+            "before": 10,
+            "points": 10
+          },
+          {
+            "check": "Acts once",
+            "before": 10,
+            "points": 10
+          },
+          {
+            "check": "Right people only",
+            "before": 9,
+            "points": 9
+          },
+          {
+            "check": "Every state drawn",
+            "before": 6,
+            "points": 10,
+            "evidence": "Waiting if drawn before the group loads, Failed for a room that did not load, Held back for a room whose Toast stopped."
+          },
+          {
+            "check": "Proof is honest",
+            "before": 10,
+            "points": 10
+          },
+          {
+            "check": "Tested",
+            "before": 0,
+            "points": 9,
+            "evidence": "Render test for one room only; two-room rendering is covered by the existing compare tests."
+          },
+          {
+            "check": "Walked signed in",
+            "before": 0,
+            "points": 8,
+            "evidence": "Owner of a fresh blank group (OWN_DATA_GROUPS=1) on a local PostgreSQL 16 scratch database, nothing typed and 13-20 weeks of days typed on Data, Chromium at 1440x900 and 390x844: no page error, no sideways scroll. Other roles by render tests only."
+          },
+          {
+            "check": "Same number everywhere",
+            "before": 10,
+            "points": 10
+          }
+        ],
+        "notReached": "Walked as owner only; findings for Locations come from finish-findings; Today shows a task from Over time only under Being handled."
+      }
     },
     {
       "id": "sources",
@@ -5253,7 +6202,8 @@
           "CV_ROOM"
         ],
         "client": [
-          "lib/data/model.js"
+          "lib/data/model.js",
+          "lib/data/page/inputs.js"
         ],
         "server": [
           "server/actions.ts",
@@ -5270,14 +6220,24 @@
       },
       "states": {
         "loading": null,
-        "empty": null,
+        "empty": {
+          "file": "components/screens/pages/sources.jsx",
+          "mark": "<Empty",
+          "kind": "component",
+          "own": true
+        },
         "error": {
           "file": "components/screens/pages/sources.jsx",
           "mark": "<Failed",
           "kind": "component",
           "own": true
         },
-        "held": null
+        "held": {
+          "file": "components/screens/pages/sources.jsx",
+          "mark": "On hold",
+          "kind": "text",
+          "own": true
+        }
       },
       "tests": [
         "tests/input-reads.test.ts",
@@ -5286,17 +6246,72 @@
         "tests/manual-tests.test.ts",
         "tests/own-data-plan.test.ts",
         "tests/own-org.test.ts",
+        "tests/own-readers.test.js",
         "tests/own-said.test.ts",
+        "tests/own-staffing.test.js",
         "tests/page-inputs.test.ts",
+        "tests/page-menu.test.js",
+        "tests/page-sources.test.jsx",
+        "tests/page-staffing.test.js",
         "tests/people-by-role.test.ts",
         "tests/postgres-race.test.ts",
+        "tests/receiving.test.js",
         "tests/receiving.test.ts",
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
+        "tests/staffing-feedback.test.js",
         "tests/staffing-feedback.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "by": "finish-inputs",
+        "date": "2026-12-08",
+        "before": 60,
+        "after": 88,
+        "checks": {
+          "own_numbers": [
+            10,
+            "Nothing coming in, typed days only and own-data rooms each say what they are (sourcesState); no sample line or $0 tile on a room on its own data."
+          ],
+          "finds_fixes": [
+            10,
+            "Each feed's own fix button, from the room's feeds."
+          ],
+          "saved": [
+            10,
+            "No decisions on this page."
+          ],
+          "acts_once": [
+            10,
+            "Buttons open the page that fixes the feed in place."
+          ],
+          "right_people": [
+            10,
+            "No permission needed; reads only /api/state and shared lists."
+          ],
+          "states": [
+            8,
+            "Empty, failed (Failed with Try again) and held (On hold until it updates) drawn; loading is the shell's (the page is not drawn until the first load)."
+          ],
+          "proof": [
+            10,
+            "Says tests pause on a stale export; nothing reads as saved."
+          ],
+          "tested": [
+            10,
+            "tests/page-sources.test.jsx (9), tests/page-state-flows.test.jsx."
+          ],
+          "walked": [
+            7,
+            "Walked 2026-12-08 by finish-inputs on a local PostgreSQL 16 database (next build + next start, OWN_DATA_GROUPS=1): a real owner, blank group, then 14 typed days, then the Toast export fixture uploaded through Connect your POS; 1440x900 and 390x844, no page errors, no sideways scroll. Screenshots: /mnt/project-files/data-page/walk/. Other roles not walked in a browser (covered by server renders)."
+          ],
+          "same_number": [
+            3,
+            "Open: the top bar ('Data up to date') and the Sous strip ('Every connected data source is up to date') read CV_D.feedHealth, which has no age rule, while this page marks a Toast export over 8 days old as stale. Seen on the walk with a 44-day-old export. A shared fix (lib/data/model.js feedsFor), listed in the PR."
+          ]
+        },
+        "score": 88
+      }
     },
     {
       "id": "connect",
@@ -5477,6 +6492,7 @@
         "tests/own-data-plan.test.ts",
         "tests/own-org.test.ts",
         "tests/own-said.test.ts",
+        "tests/page-connect.test.jsx",
         "tests/page-inputs.test.ts",
         "tests/people-by-role.test.ts",
         "tests/postgres-race.test.ts",
@@ -5486,7 +6502,55 @@
         "tests/route-writes.test.ts",
         "tests/staffing-feedback.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "by": "finish-inputs",
+        "date": "2026-12-08",
+        "before": 68,
+        "after": 92,
+        "checks": {
+          "own_numbers": [
+            10,
+            "A room on its own data with no Toast data says so, not 'on sample data'."
+          ],
+          "finds_fixes": [
+            10,
+            "Nothing to suggest; says how data gets in."
+          ],
+          "saved": [
+            10,
+            "Credentials and tokens through their own routes (/api/toast/*, /api/staff)."
+          ],
+          "acts_once": [
+            10,
+            "Sync now runs the sync job once; nothing is sent by an agent."
+          ],
+          "right_people": [
+            10,
+            "Form for group.own only, Sync now for group.manage only (tested for owner, admin, gm, floor); routes in routes.json."
+          ],
+          "states": [
+            9,
+            "Loading, failed with Try again, not connected, connected, failing, no CREDENTIALS_KEY; no held state applies."
+          ],
+          "proof": [
+            10,
+            "No lever here."
+          ],
+          "tested": [
+            10,
+            "tests/page-connect.test.jsx (8) plus tests/toast-conn.test.ts."
+          ],
+          "walked": [
+            7,
+            "Walked 2026-12-08 by finish-inputs on a local PostgreSQL 16 database (next build + next start, OWN_DATA_GROUPS=1): a real owner, blank group, then 14 typed days, then the Toast export fixture uploaded through Connect your POS; 1440x900 and 390x844, no page errors, no sideways scroll. Screenshots: /mnt/project-files/data-page/walk/. Other roles not walked in a browser (covered by server renders). Real Toast credentials not tried (none in this environment)."
+          ],
+          "same_number": [
+            6,
+            "Shares the feed-age disagreement described on Sources."
+          ]
+        },
+        "score": 92
+      }
     },
     {
       "id": "data",
@@ -5542,7 +6606,9 @@
           "CV_DS",
           "CV_PROOF"
         ],
-        "client": [],
+        "client": [
+          "lib/data/empty.js"
+        ],
         "server": [
           "server/db/client.ts",
           "server/http.ts",
@@ -5551,18 +6617,52 @@
         ]
       },
       "states": {
-        "loading": null,
-        "empty": null,
+        "loading": {
+          "file": "components/screens/pages/data.jsx",
+          "mark": "<Waiting",
+          "kind": "component",
+          "own": true
+        },
+        "empty": {
+          "file": "components/screens/pages/data.jsx",
+          "mark": "<Empty",
+          "kind": "component",
+          "own": true
+        },
         "error": {
           "file": "components/screens/pages/data.jsx",
           "mark": "setErr(",
           "kind": "setter",
           "own": true
         },
-        "held": null
+        "held": {
+          "file": "components/screens/pages/data.jsx",
+          "mark": "<Held",
+          "kind": "component",
+          "own": true
+        }
       },
-      "tests": [],
-      "acceptance": null
+      "tests": [
+        "tests/settings-pages.test.jsx"
+      ],
+      "acceptance": {
+        "by": "finish-team",
+        "date": "2026-12-08",
+        "before": 60,
+        "after": 90,
+        "scale": "ten checks x 10 (docs/PAGE_COMPLETION.md); before estimated from the matrix gaps and a read of the code, not walked",
+        "evidence": {
+          "1": "Export and delete are the server's; a real group with nothing entered is told what the export holds (\"Nothing entered yet\"). Empty rooms are found from the dataset, not the sample's room ids.",
+          "3": "POST /api/org/delete needs the typed name; GET /api/export.",
+          "5": "group.own (PAGE_ACCESS and can()).",
+          "6": "Export loading and failed with Try again; empty; delete held while stale or offline; denied for every role but owner.",
+          "8": "tests/settings-pages.test.jsx (SSR render of each state, real group and sample); tests/storage-policy.test.ts and tests/group-guard.test.js for the routes.",
+          "9": "Walked signed in on a local PostgreSQL 16 (built app, OWN_DATA_GROUPS=1): owner of a new real group at 1440x900 and 390x844; a GM who joined by invite link at 1440x900. No page error, no sideways scroll. Screenshots in project files finish-team/."
+        },
+        "open": [
+          "Export not downloaded and delete not clicked in the walk (covered by route tests)."
+        ]
+      }
     },
     {
       "id": "inputs",
@@ -5758,8 +6858,8 @@
         "client": [
           "lib/data/ingest.js",
           "lib/data/page/inputs.js",
-          "lib/data/page/service.js",
-          "lib/data/page/staffing.js"
+          "lib/data/page/staffing.js",
+          "lib/data/room-clock.js"
         ],
         "server": [
           "server/actions.ts",
@@ -5806,13 +6906,12 @@
         }
       },
       "tests": [
-        "tests/day-loop.test.js",
         "tests/edited-start.test.js",
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
         "tests/lever-lanes.test.ts",
-        "tests/levers-one-schedule.test.js",
         "tests/manual-tests.test.ts",
+        "tests/menu-save.test.jsx",
         "tests/own-data-plan.test.ts",
         "tests/own-org.test.ts",
         "tests/own-readers.test.js",
@@ -5820,8 +6919,7 @@
         "tests/own-staffing.test.js",
         "tests/page-inputs.test.ts",
         "tests/page-menu.test.js",
-        "tests/page-service.test.js",
-        "tests/page-service.test.ts",
+        "tests/page-sources.test.jsx",
         "tests/page-staffing.test.js",
         "tests/people-by-role.test.ts",
         "tests/postgres-race.test.ts",
@@ -5831,11 +6929,58 @@
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
-        "tests/sample-coherence.test.js",
         "tests/staffing-feedback.test.js",
         "tests/staffing-feedback.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "by": "finish-inputs",
+        "date": "2026-12-08",
+        "before": 84,
+        "after": 90,
+        "checks": {
+          "own_numbers": [
+            10,
+            "Typed, pasted, CSV, Excel, photo and linked rows all go through checkRows; a linked tab now does too (server/links.ts)."
+          ],
+          "finds_fixes": [
+            10,
+            "Says what each kind of data unlocks."
+          ],
+          "saved": [
+            10,
+            "POST /api/inputs with a version and a request key; a never-saved list is now sent as such (expectedEmpty), so a colleague's first save is refused, not replaced. On a 409 it says so and reloads their rows (their rows beside yours is listed as Not now)."
+          ],
+          "acts_once": [
+            10,
+            "One save per attempt key."
+          ],
+          "right_people": [
+            10,
+            "Role rules in server/page/inputs.ts; routes in routes.json."
+          ],
+          "states": [
+            10,
+            "Loading, empty, failed, held drawn."
+          ],
+          "proof": [
+            10,
+            "Tests on a lever a kind feeds are told when its data changes."
+          ],
+          "tested": [
+            10,
+            "tests/page-inputs.test.ts, tests/input-save.test.ts, tests/lanes.test.ts (linked tab refused on a future date, held on a changed unit)."
+          ],
+          "walked": [
+            7,
+            "Walked 2026-12-08 by finish-inputs on a local PostgreSQL 16 database (next build + next start, OWN_DATA_GROUPS=1): a real owner, blank group, then 14 typed days, then the Toast export fixture uploaded through Connect your POS; 1440x900 and 390x844, no page errors, no sideways scroll. Screenshots: /mnt/project-files/data-page/walk/. Other roles not walked in a browser (covered by server renders)."
+          ],
+          "same_number": [
+            3,
+            "The feed-age disagreement shows on this page's strip too."
+          ]
+        },
+        "score": 90
+      }
     },
     {
       "id": "fences",
@@ -5860,7 +7005,12 @@
       "leverGate": false,
       "permissions": {
         "page": null,
-        "checks": []
+        "checks": [
+          {
+            "permission": "policy.write",
+            "file": "components/screens/pages/fences.jsx"
+          }
+        ]
       },
       "reads": [
         {
@@ -5903,6 +7053,13 @@
       ],
       "saved": [
         {
+          "key": "autonomy",
+          "file": "components/screens/pages/fences.jsx",
+          "mark": "useSaved('autonomy'",
+          "serverKey": true,
+          "heldWhenStale": true
+        },
+        {
           "key": "fences",
           "file": "components/screens/pages/fences.jsx",
           "mark": "useSaved(\"fences\"",
@@ -5912,9 +7069,13 @@
       ],
       "source": {
         "room": [
+          "CV_D",
+          "CV_NOW",
           "CV_ROOM"
         ],
-        "client": [],
+        "client": [
+          "lib/ai/casebook.js"
+        ],
         "server": [
           "server/actions.ts",
           "server/auth.ts",
@@ -5929,8 +7090,18 @@
         ]
       },
       "states": {
-        "loading": null,
-        "empty": null,
+        "loading": {
+          "file": "components/screens/pages/fences.jsx",
+          "mark": "<Waiting",
+          "kind": "component",
+          "own": true
+        },
+        "empty": {
+          "file": "components/screens/pages/fences.jsx",
+          "mark": "<Empty",
+          "kind": "component",
+          "own": true
+        },
         "error": {
           "file": "components/screens/states.jsx",
           "mark": "<Failed",
@@ -5939,8 +7110,8 @@
         },
         "held": {
           "file": "components/screens/pages/fences.jsx",
-          "mark": "useSaved(\"fences\"",
-          "kind": "saved-key",
+          "mark": "<Held",
+          "kind": "component",
           "own": true
         }
       },
@@ -5961,7 +7132,28 @@
         "tests/route-writes.test.ts",
         "tests/staffing-feedback.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "by": "finish-team",
+        "date": "2026-12-08",
+        "before": 60,
+        "after": 95,
+        "scale": "ten checks x 10 (docs/PAGE_COMPLETION.md); before estimated from the matrix gaps and a read of the code, not walked",
+        "evidence": {
+          "1": "Limits are the room's saved fences, or the starting limits the server also uses (FENCE_DEFAULTS, server/tasks.ts), now said as such instead of a typed \"v3\".",
+          "2": "Suggests no fixes.",
+          "3": "useSaved(\"fences\"), ACTION_KEYS policy class, POLICY_WRITERS; a refused or stale save is said by SaveState.",
+          "4": "Makes no tasks.",
+          "5": "PAGE_ACCESS policy.write (floor and accountant denied); controls also check can(role, \"policy.write\").",
+          "6": "Empty (\"No limits saved yet\"); a real group's level waits for its tests list; held while stale; denied; save failure.",
+          "7": "No test from here; the lever level pills now come from the casebook (granted, never above earned), the same as Autonomy and Consultants, not typed A2/A1.",
+          "8": "tests/settings-pages.test.jsx (SSR render of each state, real group and sample); tests/page-state-flows.test.jsx (failed save), tests/notify.test.ts (the alert switches).",
+          "9": "Walked signed in on a local PostgreSQL 16 (built app, OWN_DATA_GROUPS=1): owner of a new real group at 1440x900 and 390x844; a GM who joined by invite link at 1440x900. No page error, no sideways scroll. Screenshots in project files finish-team/. Saved a change on the new group: reload shows \"In effect: v1\" and the new value.",
+          "10": "Level names and numbers match Autonomy (lib/ai/casebook.js LEVELS); who-hears-what sentence follows server/notify.ts seesKind."
+        },
+        "open": [
+          "Alerts that something broke are not pushed to a person (B9.7); Ramidu's card is open."
+        ]
+      }
     },
     {
       "id": "team",
@@ -6075,17 +7267,51 @@
           "kind": "component",
           "own": true
         },
-        "empty": null,
+        "empty": {
+          "file": "components/screens/pages/team.jsx",
+          "mark": "<Empty",
+          "kind": "component",
+          "own": true
+        },
         "error": {
           "file": "components/screens/pages/team.jsx",
           "mark": "setErr(",
           "kind": "setter",
           "own": true
         },
-        "held": null
+        "held": {
+          "file": "components/screens/pages/team.jsx",
+          "mark": "<Held",
+          "kind": "component",
+          "own": true
+        }
       },
-      "tests": [],
-      "acceptance": null
+      "tests": [
+        "tests/settings-pages.test.jsx"
+      ],
+      "acceptance": {
+        "by": "finish-team",
+        "date": "2026-12-08",
+        "before": 70,
+        "after": 95,
+        "scale": "ten checks x 10 (docs/PAGE_COMPLETION.md); before estimated from the matrix gaps and a read of the code, not walked",
+        "evidence": {
+          "1": "No figures; rooms listed are the group's own (CV_LOCS from the derived dataset). The new-group form now says rooms start empty when the server makes them empty (GET /api/orgs blank).",
+          "2": "Suggests no fixes; it is a settings page.",
+          "3": "Every change is its own route; membership changes run in one transaction behind a per-group lock (B1.8a).",
+          "4": "Makes no tasks.",
+          "5": "group.manage via can() for invites and role changes; routes in routes.json, covered by route-matrix and route-writes.",
+          "6": "Loading and failed with Try again for both lists; empty (\"No one else is in this group yet\"); held (useHold) on invite, change, remove, leave, revoke, switch and create; denied by PAGE_ACCESS.",
+          "7": "No lever.",
+          "8": "tests/settings-pages.test.jsx (SSR render of each state, real group and sample); tests/team.test.ts and tests/postgres-race.test.ts for the routes.",
+          "9": "Walked signed in on a local PostgreSQL 16 (built app, OWN_DATA_GROUPS=1): owner of a new real group at 1440x900 and 390x844; a GM who joined by invite link at 1440x900. No page error, no sideways scroll. Screenshots in project files finish-team/. Owner saw the empty state, then two people after the GM joined.",
+          "10": "No shared figure."
+        },
+        "open": [
+          "B1.8b: link-only invites (GM, floor, regional with no email) can be used by any signed-in account; waits on Ramidu.",
+          "Not walked as admin, regional, floor or accountant, and the GM not at phone width."
+        ]
+      }
     },
     {
       "id": "security",
@@ -6207,17 +7433,51 @@
           "kind": "component",
           "own": true
         },
-        "empty": null,
+        "empty": {
+          "file": "components/screens/pages/security.jsx",
+          "mark": "No sign-in events yet",
+          "kind": "text",
+          "own": true
+        },
         "error": {
           "file": "components/screens/pages/security.jsx",
           "mark": "setErr(",
           "kind": "setter",
           "own": true
         },
-        "held": null
+        "held": {
+          "file": "components/screens/pages/security.jsx",
+          "mark": "<Held",
+          "kind": "component",
+          "own": true
+        }
       },
-      "tests": [],
-      "acceptance": null
+      "tests": [
+        "tests/settings-pages.test.jsx"
+      ],
+      "acceptance": {
+        "by": "finish-team",
+        "date": "2026-12-08",
+        "before": 70,
+        "after": 90,
+        "scale": "ten checks x 10 (docs/PAGE_COMPLETION.md); before estimated from the matrix gaps and a read of the code, not walked",
+        "evidence": {
+          "1": "No figures.",
+          "2": "Suggests no fixes.",
+          "3": "Own routes; rules saved with PUT /api/org/security.",
+          "4": "Makes no tasks.",
+          "5": "group.manage gates the group's rules; owners only edit (canEdit from the server); routes in routes.json.",
+          "6": "Loading and failed for own settings, group rules and automatic sign-up; the security log now has loading, failed with Try again and an empty line; saving rules and resetting two-step are held while stale or offline; guests and the browser-only demo are told why.",
+          "7": "No lever.",
+          "8": "tests/settings-pages.test.jsx (SSR render of each state, real group and sample); tests/enterprise-sign-in.test.ts, tests/provisioning.test.ts, tests/sign-in.test.ts for the routes.",
+          "9": "Walked signed in on a local PostgreSQL 16 (built app, OWN_DATA_GROUPS=1): owner of a new real group at 1440x900 and 390x844; a GM who joined by invite link at 1440x900. No page error, no sideways scroll. Screenshots in project files finish-team/.",
+          "10": "No shared figure."
+        },
+        "open": [
+          "B1.9 company sign-in not tried against a real identity provider (blocked on a test provider; not needed for one restaurant).",
+          "Two-step and passkey set-up not clicked through in the walk."
+        ]
+      }
     },
     {
       "id": "system",
@@ -6233,7 +7493,7 @@
         "group": null,
         "parent": "team",
         "tab": "system",
-        "tabLabel": "Autonomy",
+        "tabLabel": "On its own",
         "foldedInto": null,
         "hidden": false
       },
@@ -6451,7 +7711,29 @@
         "tests/route-writes.test.ts",
         "tests/staffing-feedback.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "by": "finish-team",
+        "date": "2026-12-08",
+        "before": 80,
+        "after": 95,
+        "scale": "ten checks x 10 (docs/PAGE_COMPLETION.md); before estimated from the matrix gaps and a read of the code, not walked",
+        "evidence": {
+          "1": "Levels from the casebook; a real group's new room now lists every consultant's lever at A0 instead of an empty card.",
+          "2": "Health alerts say what to do (B9.7b).",
+          "3": "useSaved(\"autonomy\"); the server refuses a raise above earned.",
+          "4": "Run now is the existing job route.",
+          "5": "group.manage for the health card and crew controls.",
+          "6": "Health and audit log loading and failed; held Run now.",
+          "7": "Levels never above earned.",
+          "8": "tests/settings-pages.test.jsx (SSR render of each state, real group and sample); tests/system-health.test.jsx.",
+          "9": "Walked signed in on a local PostgreSQL 16 (built app, OWN_DATA_GROUPS=1): owner of a new real group at 1440x900 and 390x844; a GM who joined by invite link at 1440x900. No page error, no sideways scroll. Screenshots in project files finish-team/.",
+          "10": "Level names shared with Consultants and Limits & alerts."
+        },
+        "open": [
+          "B9.7: pushing alerts to a person (Ramidu's card).",
+          "Older jobs list (demo tools) still shows a run's own error text."
+        ]
+      }
     }
   ],
   "app": [
@@ -6761,62 +8043,12 @@
       "why": "week.plan (components/screens/pages/week.jsx) is not a saved key in docs/release/actions.json: whether it is only ever written in the browser-only demo was not established here"
     },
     {
-      "page": "trends",
-      "field": "states.held",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "daily",
-      "field": "states.held",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "portfolio",
-      "field": "states.loading",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "portfolio",
-      "field": "states.held",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
       "page": "staff",
       "field": "states.loading",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
     {
-      "page": "throughput",
-      "field": "states.loading",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "throughput",
-      "field": "states.empty",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
       "page": "inventory",
-      "field": "tests",
-      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
-    },
-    {
-      "page": "kitchen",
-      "field": "states.loading",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "proof",
-      "field": "tests",
-      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
-    },
-    {
-      "page": "windows",
-      "field": "tests",
-      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
-    },
-    {
-      "page": "levers",
       "field": "tests",
       "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
     },
@@ -6829,11 +8061,6 @@
       "page": "ledger",
       "field": "states.held",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "ledger",
-      "field": "tests",
-      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
     },
     {
       "page": "how",
@@ -6861,28 +8088,8 @@
       "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
     },
     {
-      "page": "comparison",
-      "field": "states.loading",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "comparison",
-      "field": "states.held",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
       "page": "sources",
       "field": "states.loading",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "sources",
-      "field": "states.empty",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "sources",
-      "field": "states.held",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
     {
@@ -6894,66 +8101,6 @@
       "page": "connect",
       "field": "states.held",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "data",
-      "field": "states.loading",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "data",
-      "field": "states.empty",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "data",
-      "field": "states.held",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "data",
-      "field": "tests",
-      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
-    },
-    {
-      "page": "fences",
-      "field": "states.loading",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "fences",
-      "field": "states.empty",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "team",
-      "field": "states.empty",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "team",
-      "field": "states.held",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "team",
-      "field": "tests",
-      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
-    },
-    {
-      "page": "security",
-      "field": "states.empty",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "security",
-      "field": "states.held",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "security",
-      "field": "tests",
-      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
     },
     {
       "page": "build",

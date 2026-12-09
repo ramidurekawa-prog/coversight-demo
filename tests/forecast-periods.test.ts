@@ -82,10 +82,12 @@ describe('Covercast keeps picking, confirming and reporting apart', () => {
     expect(r.covers.model).toBe(d.model);
     expect(d.horizons[1].covercast.n).toBeLessThanOrEqual(d.days);
     expect(r.accuracy.net.days.from).toBe(p.reportFrom);
-    // With no pick made, nothing was chosen on these days: the whole window, as before.
+    // With no pick made (the browser's sample path) the day figures are still V1 on the report period, so a page
+    // shows one held-out figure signed in or not (Ramidu's call, 2026-12-08: the last 91 days held out, everywhere).
     const plain = covercastRoom(ds.rooms.berkeley, {}) as any;
-    expect(plain.accuracy.covers.days.heldOut).toBeUndefined();
-    expect(plain.accuracy.covers.days.days).toBe(182);
+    expect(plain.accuracy.covers.days).toMatchObject({ from: p.reportFrom, heldOut: true, model: 'v1' });
+    expect(plain.accuracy.covers.days.days).toBe(d.days);
+    expect(plain.accuracy.covers.days.days).toBeLessThan(182);
   }, 120_000);
 
   // B8.1 open point (2): the hour, service and rest-of-day accuracy was V1 on every day with hours on file, whatever
