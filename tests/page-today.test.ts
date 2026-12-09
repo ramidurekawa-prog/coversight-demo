@@ -156,9 +156,11 @@ describe('today’s cards (pure, shared by browser and server)', () => {
   });
 
   it('queue days use the restaurant’s time zone', () => {
-    // 3 am UTC on Oct 28 is still Oct 27 in California, and already Oct 28 in New York.
+    // 3 am UTC on Oct 28 is still Oct 27 in California; 9 am UTC is Oct 28 in New York.
     expect(localDay('2026-10-28T03:00:00Z', 'America/Los_Angeles')).toBe('2026-10-27');
-    expect(localDay('2026-10-28T05:00:00Z', 'America/New_York')).toBe('2026-10-28');
+    expect(localDay('2026-10-28T09:00:00Z', 'America/New_York')).toBe('2026-10-28');
+    // 1 am in New York is still the night before: the business day starts at 4 am.
+    expect(localDay('2026-10-28T05:00:00Z', 'America/New_York')).toBe('2026-10-27');
   });
 });
 

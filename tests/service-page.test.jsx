@@ -77,7 +77,7 @@ describe('Service on a real group’s own typed data', () => {
     expect(w).toMatch(/1 server can go home at 8 pm/);
     expect(w).not.toMatch(/Approve 8 pm send-home|Not tonight/);
     expect(w).toMatch(/A GM or the owner approves a send-home/);
-    expect(w).toMatch(/Hand to GM/);
+    expect(w).toMatch(/Request approval/);
     expect(w).toMatch(/Save count/);
   });
 
@@ -85,7 +85,7 @@ describe('Service on a real group’s own typed data', () => {
     const app = await real('accountant', { days: DAYS, services: services(8) });
     const w = words(app.render('service'));
     expect(w).toMatch(/1 server can go home at 8 pm/);
-    expect(w).not.toMatch(/Approve 8 pm send-home|Not tonight|Hand to GM|Save count|Add past services/);
+    expect(w).not.toMatch(/Approve 8 pm send-home|Not tonight|Hand to GM|Request approval|Save count|Add past services/);
     expect(w).toMatch(/A GM or the owner approves a send-home/);
     // The before-the-shift call reads, but offers nothing to fix or approve.
     expect(w).not.toMatch(/Add today’s dinner schedule Pay rate|Approve:|Ask the GM to approve|Keep the schedule/);
