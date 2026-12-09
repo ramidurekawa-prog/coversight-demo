@@ -1184,6 +1184,20 @@
           "via": [
             "components/screens/pages/trends.jsx"
           ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
         }
       ],
       "writes": [
@@ -1192,6 +1206,13 @@
           "method": "POST",
           "via": [
             "components/screens/pages/trends.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "POST",
+          "via": [
+            "components/screens/states.jsx"
           ]
         }
       ],
@@ -1222,7 +1243,9 @@
           "server/forecast-issued.ts",
           "server/forecast.ts",
           "server/http.ts",
-          "server/session.ts"
+          "server/proof.ts",
+          "server/session.ts",
+          "server/tasks.ts"
         ]
       },
       "states": {
@@ -1234,8 +1257,8 @@
         },
         "empty": {
           "file": "components/screens/pages/trends.jsx",
-          "mark": "No comparison yet",
-          "kind": "text",
+          "mark": "<Empty",
+          "kind": "component",
           "own": true
         },
         "error": {
@@ -1244,16 +1267,86 @@
           "kind": "text",
           "own": true
         },
-        "held": null
+        "held": {
+          "file": "components/screens/pages/trends.jsx",
+          "mark": "<Held",
+          "kind": "component",
+          "own": true
+        }
       },
       "tests": [
         "tests/page-inputs.test.ts",
         "tests/page-trends-outlook.test.js",
         "tests/page-trends.test.js",
         "tests/page-trends.test.ts",
-        "tests/regime.test.js"
+        "tests/regime.test.js",
+        "tests/scoreboard-finish.test.js",
+        "tests/scoreboard-finish.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "date": "2026-12-08",
+        "by": "finish-portfolio",
+        "before": 64,
+        "score": 96,
+        "checks": [
+          {
+            "check": "Own numbers",
+            "before": 4,
+            "points": 10,
+            "evidence": "Blank room: Empty with Add sales on Data, never a chart of zeros; header says the last day held (was the week start); typed food cost is Observed."
+          },
+          {
+            "check": "Finds what to fix",
+            "before": 9,
+            "points": 10
+          },
+          {
+            "check": "Saved on the server",
+            "before": 10,
+            "points": 10
+          },
+          {
+            "check": "Acts once",
+            "before": 3,
+            "points": 10,
+            "evidence": "A change still costing money: Add to Today (createTask trends:<week>:<metric>), rebuilt and refused on the server (server/tasks.ts refusePageMove), held while the work list loads or Toast is stale. tests/scoreboard-finish.test.ts"
+          },
+          {
+            "check": "Right people only",
+            "before": 9,
+            "points": 9
+          },
+          {
+            "check": "Every state drawn",
+            "before": 6,
+            "points": 10
+          },
+          {
+            "check": "Proof is honest",
+            "before": 7,
+            "points": 10,
+            "evidence": "Proof Ledger reads None yet with nothing verified."
+          },
+          {
+            "check": "Tested",
+            "before": 8,
+            "points": 10
+          },
+          {
+            "check": "Walked signed in",
+            "before": 0,
+            "points": 8,
+            "evidence": "Owner of a fresh blank group (OWN_DATA_GROUPS=1) on a local PostgreSQL 16 scratch database, nothing typed and 13-20 weeks of days typed on Data, Chromium at 1440x900 and 390x844: no page error, no sideways scroll. Other roles by render tests only. Add to Today clicked: one task, steps written by the server."
+          },
+          {
+            "check": "Same number everywhere",
+            "before": 8,
+            "points": 9,
+            "evidence": "KPI strip is a recent-weeks average labeled \"a week\"; Locations is the latest week: labeled apart, not the same figure."
+          }
+        ],
+        "notReached": "Walked as owner only; findings for Locations come from finish-findings; Today shows a task from Over time only under Being handled."
+      }
     },
     {
       "id": "daily",
@@ -1376,7 +1469,12 @@
           "kind": "setter",
           "own": true
         },
-        "held": null
+        "held": {
+          "file": "components/screens/pages/daily.jsx",
+          "mark": "Held back:",
+          "kind": "text",
+          "own": true
+        }
       },
       "tests": [
         "tests/held-back-pages.test.ts",
@@ -1388,7 +1486,68 @@
         "tests/people-by-role.test.ts",
         "tests/storage-policy.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "date": "2026-12-08",
+        "by": "finish-portfolio",
+        "before": 84,
+        "score": 95,
+        "checks": [
+          {
+            "check": "Own numbers",
+            "before": 10,
+            "points": 10
+          },
+          {
+            "check": "Finds what to fix",
+            "before": 8,
+            "points": 8
+          },
+          {
+            "check": "Saved on the server",
+            "before": 10,
+            "points": 10
+          },
+          {
+            "check": "Acts once",
+            "before": 10,
+            "points": 10
+          },
+          {
+            "check": "Right people only",
+            "before": 9,
+            "points": 9
+          },
+          {
+            "check": "Every state drawn",
+            "before": 7,
+            "points": 10,
+            "evidence": "Failed with the last good read kept, Held back when Toast stops sending; duplicate React key fixed."
+          },
+          {
+            "check": "Proof is honest",
+            "before": 10,
+            "points": 10
+          },
+          {
+            "check": "Tested",
+            "before": 9,
+            "points": 10
+          },
+          {
+            "check": "Walked signed in",
+            "before": 3,
+            "points": 8,
+            "evidence": "Owner of a fresh blank group (OWN_DATA_GROUPS=1) on a local PostgreSQL 16 scratch database, nothing typed and 13-20 weeks of days typed on Data, Chromium at 1440x900 and 390x844: no page error, no sideways scroll. Other roles by render tests only."
+          },
+          {
+            "check": "Same number everywhere",
+            "before": 8,
+            "points": 10,
+            "evidence": "Week contribution from typed days matches Locations and Over time."
+          }
+        ],
+        "notReached": "Walked as owner only; findings for Locations come from finish-findings; Today shows a task from Over time only under Being handled."
+      }
     },
     {
       "id": "portfolio",
@@ -1436,14 +1595,16 @@
           "route": "/api/tasks",
           "method": "GET",
           "via": [
-            "components/screens/pages/portfolio.jsx"
+            "components/screens/pages/portfolio.jsx",
+            "components/screens/states.jsx"
           ]
         },
         {
           "route": "/api/windows",
           "method": "GET",
           "via": [
-            "components/screens/pages/portfolio.jsx"
+            "components/screens/pages/portfolio.jsx",
+            "components/screens/states.jsx"
           ]
         }
       ],
@@ -1472,7 +1633,12 @@
         ]
       },
       "states": {
-        "loading": null,
+        "loading": {
+          "file": "components/screens/pages/portfolio.jsx",
+          "mark": "<Waiting",
+          "kind": "component",
+          "own": true
+        },
         "empty": {
           "file": "components/screens/pages/portfolio.jsx",
           "mark": "No data yet",
@@ -1485,7 +1651,12 @@
           "kind": "component",
           "own": true
         },
-        "held": null
+        "held": {
+          "file": "components/screens/pages/portfolio.jsx",
+          "mark": "Held back:",
+          "kind": "text",
+          "own": true
+        }
       },
       "tests": [
         "tests/input-reads.test.ts",
@@ -1507,9 +1678,74 @@
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
+        "tests/scoreboard-finish.test.js",
         "tests/staffing-feedback.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "date": "2026-12-08",
+        "by": "finish-portfolio",
+        "before": 65,
+        "score": 95,
+        "checks": [
+          {
+            "check": "Own numbers",
+            "before": 5,
+            "points": 10,
+            "evidence": "Typed food cost reaches the week (lib/data/apply.js, model.js ownWeek); contribution is calculated from the days typed. tests/scoreboard-finish.test.js"
+          },
+          {
+            "check": "Finds what to fix",
+            "before": 8,
+            "points": 8,
+            "evidence": "Report card only (Ramidu 2026-11-19: not a place to fix inputs); its Not going well list is data checks, not the findings engine (finish-findings)."
+          },
+          {
+            "check": "Saved on the server",
+            "before": 10,
+            "points": 10
+          },
+          {
+            "check": "Acts once",
+            "before": 10,
+            "points": 10
+          },
+          {
+            "check": "Right people only",
+            "before": 9,
+            "points": 9
+          },
+          {
+            "check": "Every state drawn",
+            "before": 4,
+            "points": 10,
+            "evidence": "Waiting/Failed for the verified tests, Held back for days that stopped, shell StaleBar for a failed refresh. tests/scoreboard-states.test.jsx"
+          },
+          {
+            "check": "Proof is honest",
+            "before": 7,
+            "points": 10,
+            "evidence": "No verified test reads None yet, never $0/wk."
+          },
+          {
+            "check": "Tested",
+            "before": 7,
+            "points": 10
+          },
+          {
+            "check": "Walked signed in",
+            "before": 0,
+            "points": 8,
+            "evidence": "Owner of a fresh blank group (OWN_DATA_GROUPS=1) on a local PostgreSQL 16 scratch database, nothing typed and 13-20 weeks of days typed on Data, Chromium at 1440x900 and 390x844: no page error, no sideways scroll. Other roles by render tests only."
+          },
+          {
+            "check": "Same number everywhere",
+            "before": 5,
+            "points": 10,
+            "evidence": "Locations latest-week contribution equals Day by day and Sous for the same week (walked: $3,952 on both)."
+          }
+        ],
+        "notReached": "Walked as owner only; findings for Locations come from finish-findings; Today shows a task from Over time only under Being handled."
+      }
     },
     {
       "id": "meeting",
@@ -5219,7 +5455,12 @@
         ]
       },
       "states": {
-        "loading": null,
+        "loading": {
+          "file": "components/screens/pages/comparison.jsx",
+          "mark": "<Waiting",
+          "kind": "component",
+          "own": true
+        },
         "empty": {
           "file": "components/screens/pages/comparison.jsx",
           "mark": "<Empty",
@@ -5232,7 +5473,12 @@
           "kind": "component",
           "own": true
         },
-        "held": null
+        "held": {
+          "file": "components/screens/pages/comparison.jsx",
+          "mark": "Held back:",
+          "kind": "text",
+          "own": true
+        }
       },
       "tests": [
         "tests/input-reads.test.ts",
@@ -5251,7 +5497,69 @@
         "tests/route-writes.test.ts",
         "tests/staffing-feedback.test.ts"
       ],
-      "acceptance": null
+      "acceptance": {
+        "date": "2026-12-08",
+        "by": "finish-portfolio",
+        "before": 75,
+        "score": 96,
+        "checks": [
+          {
+            "check": "Own numbers",
+            "before": 10,
+            "points": 10
+          },
+          {
+            "check": "Finds what to fix",
+            "before": 10,
+            "points": 10,
+            "evidence": "Single site (Ramidu 2026-11-30): one room says Nothing to compare yet and why."
+          },
+          {
+            "check": "Saved on the server",
+            "before": 10,
+            "points": 10
+          },
+          {
+            "check": "Acts once",
+            "before": 10,
+            "points": 10
+          },
+          {
+            "check": "Right people only",
+            "before": 9,
+            "points": 9
+          },
+          {
+            "check": "Every state drawn",
+            "before": 6,
+            "points": 10,
+            "evidence": "Waiting if drawn before the group loads, Failed for a room that did not load, Held back for a room whose Toast stopped."
+          },
+          {
+            "check": "Proof is honest",
+            "before": 10,
+            "points": 10
+          },
+          {
+            "check": "Tested",
+            "before": 0,
+            "points": 9,
+            "evidence": "Render test for one room only; two-room rendering is covered by the existing compare tests."
+          },
+          {
+            "check": "Walked signed in",
+            "before": 0,
+            "points": 8,
+            "evidence": "Owner of a fresh blank group (OWN_DATA_GROUPS=1) on a local PostgreSQL 16 scratch database, nothing typed and 13-20 weeks of days typed on Data, Chromium at 1440x900 and 390x844: no page error, no sideways scroll. Other roles by render tests only."
+          },
+          {
+            "check": "Same number everywhere",
+            "before": 10,
+            "points": 10
+          }
+        ],
+        "notReached": "Walked as owner only; findings for Locations come from finish-findings; Today shows a task from Over time only under Being handled."
+      }
     },
     {
       "id": "sources",
@@ -6998,26 +7306,6 @@
       "why": "week.plan (components/screens/pages/week.jsx) is not a saved key in docs/release/actions.json: whether it is only ever written in the browser-only demo was not established here"
     },
     {
-      "page": "trends",
-      "field": "states.held",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "daily",
-      "field": "states.held",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "portfolio",
-      "field": "states.loading",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "portfolio",
-      "field": "states.held",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
       "page": "staff",
       "field": "states.loading",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
@@ -7091,16 +7379,6 @@
       "page": "start",
       "field": "tests",
       "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
-    },
-    {
-      "page": "comparison",
-      "field": "states.loading",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "comparison",
-      "field": "states.held",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
     {
       "page": "sources",
