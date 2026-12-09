@@ -382,3 +382,25 @@ describe('the Data editor names what it saw (B3.3e)', () => {
     expect(editor).toContain('expectedEmpty: engine.get().inputs[CV_D.id]?.[kind] ? undefined : true,');
   });
 });
+
+describe('the restaurant profile’s time zone (B3.4b)', () => {
+  it('a zone in plain words becomes the room’s clock; blank leaves the room as it was; anything else is refused', async () => {
+    const { applyInputs, TIME_ZONES } = await import('../lib/data/apply.js');
+    const { checkRows } = await import('../lib/data/page/inputs.js');
+    const { buildSeed } = await import('../lib/data/seed.js');
+    const ds = buildSeed() as any;
+    const room = ds.rooms.oakland;
+    const ok = checkRows('profile', [{ name: 'Oak', seats: '80', covers: '900', timeZone: 'central' }], room, null);
+    expect(ok.ok).toBe(true);
+    expect(ok.rows[0].timeZone).toBe('Central');
+    const applied = applyInputs(ds, { oakland: { profile: { rows: ok.rows, n: 1, date: 'x', label: 'x' } } });
+    expect(applied.rooms.oakland).toMatchObject({ tz: TIME_ZONES.Central, tzSource: 'profile' });
+    const blank = checkRows('profile', [{ name: 'Oak', seats: '80', covers: '900' }], room, null);
+    expect(applyInputs(buildSeed() as any, { oakland: { profile: { rows: blank.rows, n: 1, date: 'x', label: 'x' } } }).rooms.oakland.tz).toBe((buildSeed() as any).rooms.oakland.tz);
+    expect(checkRows('profile', [{ name: 'Oak', seats: '80', covers: '900', timeZone: 'Mars' }], room, null).error).toMatch(/isn't one of Eastern, Central/);
+    // A room whose Toast restaurant states its zone keeps Toast's: the profile only fills in where Toast is silent.
+    const toastRoom = buildSeed() as any;
+    toastRoom.rooms.oakland = { ...toastRoom.rooms.oakland, tz: 'America/Denver', tzSource: 'toast' };
+    expect(applyInputs(toastRoom, { oakland: { profile: { rows: ok.rows, n: 1, date: 'x', label: 'x' } } }).rooms.oakland.tz).toBe('America/Denver');
+  });
+});

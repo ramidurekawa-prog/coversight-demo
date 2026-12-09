@@ -12,6 +12,7 @@ import { z } from 'zod';
 
 import { addDays, buildDaily, CALC_VERSION, closeFields, DAY_STARTS_AT, KEEP_DAYS, MAX_CHECKS, NOTE_MAX, summarizeDays, weeklyItems, withTyped } from '../../lib/data/page/daily.js';
 import { daysToFiles } from '../../lib/data/toast-api.js';
+import { TIME_ZONES } from '../../lib/data/apply.js';
 import type { Db } from '../db/client';
 import { auditLog, dailyDays, dailyNotes, orgs, posDays, rooms, toastConnections, users } from '../db/schema';
 import { InputError, currentInput } from '../org';
@@ -82,9 +83,10 @@ export function businessDayEnd(day: string, tz: string = DEFAULT_TZ) {
 
 async function connection(db: Db, orgId: string, roomId: string) {
   const [c] = await db.select({ restaurants: toastConnections.restaurants, syncedAt: toastConnections.syncedAt, syncState: toastConnections.syncState }).from(toastConnections).where(eq(toastConnections.orgId, orgId));
-  // Only Toast tells us a room's zone today. Without it the zone is assumed, and says so.
+  // Toast says a room's zone; without it, the zone picked on the restaurant's profile (Data page); else it is assumed, and says so.
   const own = c?.restaurants.find((r) => r.roomId === roomId)?.tz || null;
-  return { tz: own || DEFAULT_TZ, tzSource: (own ? 'toast' : 'default') as 'toast' | 'default', syncedAt: c?.syncedAt ?? null, syncState: c?.syncState ?? null };
+  const picked = own ? null : TIME_ZONES[String(((await currentInput(db, orgId, roomId, 'profile')) as { rows?: { timeZone?: unknown }[] } | null)?.rows?.[0]?.timeZone ?? '') as keyof typeof TIME_ZONES] ?? null;
+  return { tz: own || picked || DEFAULT_TZ, tzSource: (own ? 'toast' : picked ? 'profile' : 'default') as 'toast' | 'profile' | 'default', syncedAt: c?.syncedAt ?? null, syncState: c?.syncState ?? null };
 }
 
 /**
