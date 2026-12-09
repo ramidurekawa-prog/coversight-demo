@@ -268,16 +268,14 @@ function PageAgentLine({ page, role: shellRole = 'owner', onOpen }) {
   const [here, setHere] = React.useState(/** @type {string | null} */ (null));
   React.useEffect(() => {
     if (!target) { setHere(null); return undefined; }
-    // The page draws after this strip (and redraws as its data lands), so the place is looked for again as it changes.
-    const look = () => {
-      const el = document.querySelector(`[data-agent-here="${target}"]`);
-      setHere(el ? el.getAttribute('data-agent-label') || 'Show me here' : null);
-    };
-    look();
-    if (typeof MutationObserver === 'undefined') return undefined;
-    const mo = new MutationObserver(look);
-    mo.observe(document.body, { childList: true, subtree: true });
-    return () => mo.disconnect();
+    // A page can draw that place after the strip (Service waits on its forecast): keep looking while the page fills in.
+    const look = () => { const el = document.querySelector(`[data-agent-here="${target}"]`); setHere(el ? el.getAttribute('data-agent-label') || 'Show me here' : null); return !!el; };
+    if (look() || typeof MutationObserver === 'undefined') return undefined;
+    const main = document.querySelector('main') || document.body;
+    const mo = new MutationObserver(() => { if (look()) mo.disconnect(); });
+    mo.observe(main, { childList: true, subtree: true });
+    const stop = setTimeout(() => mo.disconnect(), 15_000);
+    return () => { mo.disconnect(); clearTimeout(stop); };
   }, [target, page]);
 
   // A move on screen is noted as shown, once per call per day; it is written with the person's next tap.
@@ -320,7 +318,8 @@ function PageAgentLine({ page, role: shellRole = 'owner', onOpen }) {
 
   // Today's own page already leads with its first card, so its agent stays a line there instead of saying it twice.
   // Full size only when there is something to do and it is news. With nothing to do, the agent is a quiet line.
-  if (!move || !fresh || (move.source === 'today' && page === 'today')) {
+  // Data leads with its own first step (enter today's sales and labor), so its agent is always the one line there.
+  if (!move || !fresh || (move.source === 'today' && page === 'today') || page === 'inputs') {
     return (
       <div className="cv-agent-wrap">
         <button type="button" className={`cv-agent slim${warn ? ' warn' : ''}`} onClick={why} aria-label={`${voiceOf(read.agent)}: ${title}`}>

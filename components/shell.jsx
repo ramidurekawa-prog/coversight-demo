@@ -4,14 +4,16 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import * as React from 'react';
 
-import { CV_FOLDED, CV_NAV, CV_PAGES, CV_ROLES, CV_SETTINGS, canOpen, familyOf, GROUP_PAGES, pageFromPath, pathFor } from '../lib/pages';
+import { CV_FOLDED, CV_NAV, CV_PAGES, CV_ROLES, CV_SETTINGS, canOpen, familyOf, GROUP_PAGES, navRoleFor, pageFromPath, pathFor } from '../lib/pages';
 import { useRole } from './screens/states';
 import { Button, Icon } from './kit';
 import { ApprovalModal, Claim, cvApproval, CV_CLAIM, CV_D, CV_LOCS, CvCtx, DerivDrawer, Pill } from './screens/core';
 import { engine, useEngine } from './engine';
 import { AccountMenu } from './account-menu';
 import { useClock } from './clock';
-import { onOwnData, provenance } from '../lib/data/own';
+import { provenance } from '../lib/data/own';
+import { agedFeeds, feedHealth } from '../lib/data/model';
+import { onRealClock } from '../lib/data/room-clock';
 import { CV_PAGE_DEPS } from './screens/extra';
 import { PageAgent, SousButton, SousPanel } from './sous';
 import { formatProfile, hiddenPagesFor, pagesFor } from '../lib/ai/formats';
@@ -95,14 +97,18 @@ function leverNav(g, fmt, here) {
   return { ...g, items, sections };
 }
 
-function Sidebar({ page, role, onNavigate, onSearch }) {
+export function Sidebar({ page, role: demoRole, onNavigate, onSearch }) {
+  const eng = useEngine();
+  // Signed in, the groups follow the person's real role in the group; the "view as" picker only drives the browser-only demo.
+  const role = eng.mode === 'server' && eng.viewer?.role ? navRoleFor(eng.viewer.role) : demoRole;
   const base = CV_ROLES[role];
   const gm = CV_D.profile.gm;
-  const eng = useEngine();
   const sampleRole = role === 'gm' ? { ...base, person: gm, sub: `GM · ${CV_D.profile.short}`, initials: gm.split(' ').map((w) => w[0]).join('') } : base;
   /* The sample's people (its owner, its GM) belong to the sample. In a real group the chip names the person's own role there. */
   const mine = eng.org && !eng.org.sample && eng.viewer ? { person: 'You', sub: `${ROLE_NAME[eng.viewer.role] || 'Member'} · ${eng.org.name}`, initials: String(eng.org.name || '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') } : null;
-  const r = mine ? { ...sampleRole, ...mine } : sampleRole;
+  const signedIn = eng.mode === 'server' && eng.viewer?.role;
+  // The role named under the group is the person's real role there (an admin is not called Owner), never the demo picker's.
+  const r = { ...(mine ? { ...sampleRole, ...mine } : sampleRole), ...(signedIn ? { label: ROLE_NAME[eng.viewer.role] || 'Member' } : {}) };
   const hide = r.hide || [];
   // The role in view may open only some pages (lib/pages.js PAGE_ACCESS): the others are not offered.
   const viewRole = useRole();
@@ -160,7 +166,7 @@ function Sidebar({ page, role, onNavigate, onSearch }) {
         })}
       </div>
       <div className="foot navsec">
-        {r.settings && (
+        {(eng.mode === 'server' && eng.viewer?.role ? canOpen(viewRole, CV_SETTINGS) : r.settings) && (
           <Link href={pathFor(CV_SETTINGS)} className={`navitem ${here === CV_SETTINGS ? 'active' : ''}`} aria-current={here === CV_SETTINGS ? 'page' : undefined} onClick={onNavigate}>
             Settings
           </Link>
@@ -208,7 +214,7 @@ function LegendPop({ onClose }) {
     <div className="cv-pop" style={{ width: 320, padding: 14 }} role="dialog" aria-label="Claim strength">
       <div className="cv-col" style={{ gap: 10 }}>
         <span className="cv-over">How sure each dollar figure is</span>
-        {['est', 'mod', 'cau', 'book', 'obs'].map((k) => (
+        {['est', 'mod', 'cau', 'book', 'obs', 'calc'].map((k) => (
           <div key={k} className="cv-col" style={{ gap: 4 }}>
             <Claim k={k} />
             <span className="cv-xs cv-muted" style={{ lineHeight: 1.45 }}>
@@ -285,7 +291,8 @@ function OwnNote() {
 
 function TopClock() {
   /* A room on its own data runs on the real clock, in its own time zone; only the sample has its own moment. */
-  const clock = useClock({ own: onOwnData(CV_D.room), tz: CV_D.room?.tz });
+  // The same clock the staffing call runs on (lib/data/room-clock.js): the sample's moment until real dates are typed in.
+  const clock = useClock({ own: onRealClock(CV_D.room), tz: CV_D.room?.tz });
   return (
     <span className="sub cv-clock">
       <span>{clock.label}</span><span className="cv-clock-dot" aria-hidden="true">·</span><time className="cv-clock-time" aria-live="off">{clock.time}</time><SampleTag />
@@ -294,6 +301,8 @@ function TopClock() {
 }
 
 function TopBar({ page, loc, onLoc, role, onRole, go, onMenu, onAsk, tools }) {
+  // The one freshness count Connections shows too: the room's feeds, with an old Toast export aged to stale.
+  const stale = feedHealth(agedFeeds(CV_D.feeds)).stale;
   const [pop, setPop] = React.useState(null);
   const ref = React.useRef(null);
   React.useEffect(() => {
@@ -330,13 +339,13 @@ function TopBar({ page, loc, onLoc, role, onRole, go, onMenu, onAsk, tools }) {
           Needs {deps.length} platform gap{deps.length === 1 ? '' : 's'}
         </Link>
       )}
-      {CV_D.staleCount > 0 && (
-        <button className="cv-health cv-warnchip" onClick={() => go('sources')} aria-label={`${CV_D.staleCount} source${CV_D.staleCount === 1 ? ' needs' : 's need'} updating`} title="Some figures use data that is out of date. Open Sources to update it.">
-          <i /><span className="cv-wl">{CV_D.staleCount} source{CV_D.staleCount === 1 ? ' needs' : 's need'} updating</span><span className="cv-ws" aria-hidden="true">{CV_D.staleCount}</span>
+      {stale > 0 && (
+        <button className="cv-health cv-warnchip" onClick={() => go('sources')} aria-label={`${stale} source${stale === 1 ? ' needs' : 's need'} updating`} title="Some figures use data that is out of date. Open Sources to update it.">
+          <i /><span className="cv-wl">{stale} source{stale === 1 ? ' needs' : 's need'} updating</span><span className="cv-ws" aria-hidden="true">{stale}</span>
         </button>
       )}
       {/* Not for a restaurant still filling in its first week: one typed day is not "data up to date". */}
-      {CV_D.staleCount === 0 && !CV_D.room?.blank && !(CV_D.room?.ownBase && !CV_D.week?.netKnown) && (
+      {stale === 0 && !CV_D.room?.blank && !(CV_D.room?.ownBase && !CV_D.week?.netKnown) && (
         <span className="cv-fresh cv-hide-sm" title="Every connected source has reported on time.">
           <i aria-hidden="true" />Data up to date
         </span>
@@ -544,6 +553,12 @@ function AppShell({ children }) {
   const [approval, setApproval] = React.useState(null);
   const [toast, setToast] = React.useState(null);
   const [navOpen, setNavOpen] = React.useState(false);
+  // The phone menu opens with the page in view (and its group open), so a lever page is never below the fold.
+  React.useEffect(() => {
+    if (!navOpen) return;
+    const el = document.querySelector('aside.sidebar .navitem[aria-current="page"]') || document.querySelector('aside.sidebar .cv-navtoggle.here');
+    el?.scrollIntoView?.({ block: 'center' });
+  }, [navOpen]);
   // Sous: open or not (with a question handed over from the page's agent), and one conversation that follows the person across pages.
   const [ask, setAsk] = React.useState(null);
   const [sousTurns, setSousTurns] = React.useState([]);
