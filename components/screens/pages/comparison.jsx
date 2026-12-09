@@ -4,8 +4,8 @@ import * as React from 'react';
 import { Icon, Tabs } from '../../kit';
 import { compareRooms, PEER_COHORT_MIN } from '../../../lib/data/compare';
 import { useCv, CV_GROUP, Pill, Callout, PageHead, cvScale } from '../core';
-import { engine } from '../../engine';
-import { Empty, Failed } from '../states';
+import { engine, useEngine } from '../../engine';
+import { Empty, Failed, Waiting } from '../states';
 
 /* ================================================================ Comparison */
 /* One shape per room, by position, so colour is never the only cue. */
@@ -21,14 +21,20 @@ const cvShape = (i, x, y) => CV_SHAPE_DRAW[i % CV_SHAPE_DRAW.length](x, y, `var(
 
 function CvComparison() {
   const cv = useCv();
+  const eng = useEngine();
   const [weeks, setWeeks] = React.useState(8);
+  /* The shell's guard draws the first load; this page never reads a group that hasn't arrived, wherever it is drawn. */
+  if (eng.mode === 'pending') return <div className="cv-page"><Waiting what="your rooms’ weeks" lines={4} /></div>;
   const c = compareRooms(CV_GROUP.rooms.map((d) => ({ id: d.id, name: d.profile.short, history: d.room.history })), { weeks });
   const nameOf = Object.fromEntries(c.rooms.map((r) => [r.id, r.name]));
+  const stale = CV_GROUP.rooms.flatMap((d) => (d.feeds || []).filter((f) => (f.name === 'Toast' || f.name === 'Sales') && f.state === 'stale').map((f) => ({ name: d.profile.short, feed: f.name, last: f.last })));
   return (
     <div className="cv-page">
       <PageHead over="Comparison" q="Which of my rooms runs best, and by how much?"
         sub="Your own rooms, compared on rates (share of sales, per cover) so size doesn't decide it. A room is called ahead only when the gap is bigger than its normal week-to-week swing." />
       {(CV_GROUP.failed || []).length > 0 && <Failed what={`${CV_GROUP.failed.map((f) => f.name).join(', ')}’s figures`} error={CV_GROUP.failed[0].error} kept="It is left out of the comparison below, not counted as zero." onRetry={() => engine.hydrate()} />}
+      {/* Held: a room whose sales feed stopped is compared on the weeks it has, which end earlier than the others'. */}
+      {c.ok && stale.length > 0 && <p className="cv-held" role="note"><b>Held back:</b> {stale.map((x) => `${x.name}’s ${x.feed} hasn’t sent since ${x.last}`).join('; ')}. {stale.length === 1 ? 'Its' : 'Their'} newest weeks are missing, so a gap here can be the missing weeks, not how the room runs.</p>}
       {!c.ok ? <Empty title="Nothing to compare yet">{c.reason} Once a second room has data, its rates line up here.</Empty> : <>
         <div className="cv-row" style={{ justifyContent: 'space-between' }}>
           <div className="cv-legend" style={{ fontSize: "var(--text-sm)" }}>
