@@ -31,10 +31,17 @@ describe('response headers', () => {
     expect(all?.headers).toContainEqual({ key: 'Permissions-Policy', value: 'camera=(self), microphone=(), geolocation=(), payment=()' });
   });
 
-  it('sets no content or frame policy yet, so adding one stays a deliberate change', async () => {
-    const keys = (await nextConfig.headers!()).flatMap((r) => r.headers.map((h) => h.key.toLowerCase()));
-    expect(keys).not.toContain('content-security-policy');
-    expect(keys).not.toContain('x-frame-options');
+  it('lets pages load only this site’s files and never be framed by another site', async () => {
+    const all = (await nextConfig.headers!()).find((r) => r.source === '/:path*');
+    const csp = all?.headers.find((h) => h.key === 'Content-Security-Policy')?.value ?? '';
+    const rule = (name: string) => csp.split('; ').find((d) => d.startsWith(`${name} `)) ?? '';
+    expect(rule('default-src')).toBe("default-src 'self'");
+    expect(rule('frame-ancestors')).toBe("frame-ancestors 'none'");
+    expect(rule('object-src')).toBe("object-src 'none'");
+    expect(rule('base-uri')).toBe("base-uri 'self'");
+    // The browser talks to this site only: no other host in what it may call, load scripts or fonts from.
+    for (const name of ['script-src', 'connect-src', 'font-src', 'style-src', 'img-src']) expect(rule(name), name).not.toMatch(/https?:\/\/|\*/);
+    expect(all?.headers).toContainEqual({ key: 'X-Frame-Options', value: 'DENY' });
   });
 
   it('no API route asks to be cached', () => {

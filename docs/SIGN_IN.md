@@ -166,6 +166,47 @@ For groups that need more than a code or a password. One migration
 Not built: mapping provider groups to roles, signing out of the provider when
 someone signs out here, and a hardware-key-only rule.
 
+## Hardening (step-up, cross-site, page policy)
+
+- **Confirm it's you before a sensitive change** (`server/step-up.ts`, words in
+  `lib/auth/step-up.js`). Finalizing an invoice, approving the month's package,
+  inviting someone, changing a role, removing someone, downloading the group's
+  data, clearing entered data, deleting the group, connecting or disconnecting
+  Toast, and changing sign-in rules or company sign-in need a sign-in, a passed
+  second step or a confirm from the last 30 minutes. Otherwise the route answers
+  403 with `reason: "confirm"` before reading the body. Everyday reads and saves
+  never ask; leaving a group yourself never asks; the sample visitor is never
+  asked. A route that guards one calls `stepUp(db, v, req.headers, '<what>')`
+  right after its viewer and limit, then `done()` once the change is made, which
+  writes `sensitive.<what>` to the security log (device and address, never the
+  body). `tests/step-up.test.ts` fails if a listed route stops calling it.
+- **How a person confirms** (`/api/account/confirm`): with two-step on, the code
+  from their authenticator (Better Auth stamps the session's `twoStepAt`); else
+  their password (five tries a minute, `RATE.confirm`; a miss is logged as
+  `identity.failed`); with neither, they sign in again and come back to the
+  page. A confirm is kept by the session's hashed token in `verifications`
+  (`confirm:` rows, pruned nightly), so no migration. The browser side is one
+  sheet, `components/confirm-identity.jsx`, mounted from the root layout: it
+  watches the app's own API replies, asks on a `confirm` refusal and sends the
+  same request again, so pages need no code of their own.
+- **Cross-site requests** (`lib/auth/origin.js`, run by `proxy.ts` before every
+  API route): a POST, PUT, PATCH or DELETE whose browser says another site
+  started it, or whose Origin is another site, is refused with 403
+  `reason: "cross_site"`. Not checked: reads, Better Auth's own routes (they
+  check their own origins and take a company's SAML reply), provisioning and
+  cron (secrets, no cookie).
+- **Page policy** (`next.config.ts`): a Content-Security-Policy that loads
+  scripts, styles, fonts and API calls from this site only, no plugins, no
+  `<base>` tricks, and `frame-ancestors 'none'` plus `X-Frame-Options: DENY`
+  so no other site can frame Coversight. Inline scripts stay allowed (Next.js
+  page data and the theme script); a per-request nonce would make every page
+  dynamic. Add a host there only when the browser itself must call it.
+- **Rate limits** already covered every sign-in, code, reset, two-step and
+  passkey route (Better Auth, shared in Postgres) and every costly or writing
+  API route (`RATE` in `server/http.ts`, enforced by `tests/save-limit.test.ts`).
+  Added: "Try the sample" (`/sign-in/anonymous`, 10 a minute per address, since
+  each visit copies the whole sample group) and the password confirm.
+
 ## To prove on a database-backed preview
 
 Real delivery to Gmail and Outlook inboxes; two instances throttling one

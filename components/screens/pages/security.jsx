@@ -9,6 +9,7 @@ import { engine, useEngine } from '../../engine';
 import { Button, Icon } from '../../kit';
 import { Callout, PageHead, Pill, useCv } from '../core';
 import { can, ROLE_LABEL } from '../../../lib/auth/roles.js';
+import { STEP_UP_EVENTS } from '../../../lib/auth/step-up.js';
 import { Failed, Held, Waiting, useHold } from '../states';
 import { groupFetch } from '../../../lib/client/backend.js';
 
@@ -29,8 +30,10 @@ const EVENT = {
   'sso.joined': 'Joined through company sign-in', 'policy.changed': 'Sign-in rules changed', 'session.policy-ended': 'Session ended by group rule',
   'two-step.reset': 'Two-step reset by an owner', 'scim.on': 'Automatic adding and removing turned on', 'scim.off': 'Automatic adding and removing turned off',
   'scim.added': 'Added by your identity provider', 'scim.removed': 'Removed by your identity provider', 'scim.refused': 'Identity provider refused: owners are managed here',
+  // Confirms and the sensitive changes they let through (lib/auth/step-up.js).
+  ...STEP_UP_EVENTS,
 };
-const BAD = new Set(['sign-in.failed', 'two-step.failed', 'recovery.held', 'code.held', 'invite.refused', 'scim.refused']);
+const BAD = new Set(['sign-in.failed', 'two-step.failed', 'recovery.held', 'code.held', 'invite.refused', 'scim.refused', 'identity.failed']);
 const HOURS = { 8: '8 hours', 12: '12 hours', 24: '1 day', 168: '7 days', 720: '30 days' };
 const field = { height: 40, padding: '0 12px', borderRadius: 'var(--r-ctl)', border: '1px solid var(--border-strong)', background: 'var(--surface)', color: 'var(--fg-1)', font: 'inherit', fontSize: 'var(--text-sm)', minWidth: 0 };
 const row = { gap: 12, padding: '12px 0', borderTop: '1px solid var(--border)' };

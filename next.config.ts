@@ -1,5 +1,33 @@
 import type { NextConfig } from 'next';
 
+const dev = process.env.NODE_ENV !== 'production';
+
+/**
+ * What a page may load and who may frame it. Scripts, styles, fonts and API
+ * calls come from this site only (fonts are bundled, nothing is fetched from
+ * another site by the browser); no plugin objects; no other site may put
+ * Coversight in a frame (clickjacking). Next.js writes its page data as inline
+ * scripts and the layout sets the theme before paint, so inline scripts stay
+ * allowed: a nonce per request would make every page dynamic. Forms may post
+ * to https only (a company's SAML sign-out posts to its identity provider).
+ * Development adds what the dev server's hot reload needs.
+ */
+export const CSP = [
+  "default-src 'self'",
+  `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ''}`,
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  `connect-src 'self'${dev ? ' ws: wss:' : ''}`,
+  "media-src 'self' blob:",
+  "worker-src 'self' blob:",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self' https:",
+  "frame-ancestors 'none'",
+  ...(dev ? [] : ['upgrade-insecure-requests']),
+].join('; ');
+
 // Server-rendered on Vercel: API routes (app/api) talk to Postgres. Screens
 // still compute every figure in the browser from the org's dataset.
 const nextConfig: NextConfig = {
@@ -29,6 +57,9 @@ const nextConfig: NextConfig = {
           // Device features no screen uses are off for the page and anything it embeds. The camera stays on for the
           // site itself: Data inputs opens it to photograph an invoice (components/screens/bring-in.jsx).
           { key: 'Permissions-Policy', value: 'camera=(self), microphone=(), geolocation=(), payment=()' },
+          { key: 'Content-Security-Policy', value: CSP },
+          // The same "never in a frame" for browsers that predate frame-ancestors.
+          { key: 'X-Frame-Options', value: 'DENY' },
         ],
       },
       // Every API reply is one person's view of one group: never stored by a browser, a proxy or the CDN,

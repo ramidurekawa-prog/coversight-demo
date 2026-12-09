@@ -7,6 +7,7 @@ import { getDb } from '../../../../server/db/client';
 import { orgSecurityLog, orgSecurityView, resetMemberTwoStep, securityCsv, setPolicy } from '../../../../server/security';
 import { limit, RATE, readJson } from '../../../../server/http';
 import { AuthError, can, errorResponse, viewerFor } from '../../../../server/session';
+import { stepUp } from '../../../../server/step-up';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,6 +33,8 @@ export async function PUT(req: Request) {
     const v = await viewerFor(req.headers, db);
     await limit(db, 'org-security', RATE.admin, v);
     if (!can(v.role, 'group.own')) throw new AuthError(403, 'Only an owner can change the group’s sign-in rules.');
+    // The change itself is logged as policy.changed (server/security.ts).
+    await stepUp(db, v, req.headers, 'policy.change');
     const session = await getAuth().api.getSession({ headers: req.headers });
     if (!session) throw new AuthError(401, 'Sign in first.');
     const facts = { ...(session.session as unknown as { createdAt: Date; authMethod?: string | null; twoStepAt?: Date | null }), twoFactorEnabled: (session.user as { twoFactorEnabled?: boolean | null }).twoFactorEnabled };

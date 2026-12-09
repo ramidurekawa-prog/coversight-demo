@@ -10,6 +10,7 @@ import { limit, RATE } from '../../../../server/http';
 import { InputError } from '../../../../server/org';
 import { AuthError, errorResponse, viewerFor } from '../../../../server/session';
 import { DOWNLOADS, downloadTable, type DownloadTable } from '../../../../server/storage-reads';
+import { stepUp } from '../../../../server/step-up';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,7 +30,9 @@ export async function GET(req: Request) {
     const q = query.safeParse(Object.fromEntries(new URL(req.url).searchParams));
     if (!q.success) throw new InputError(`table must be one of ${Object.keys(DOWNLOADS).join(', ')}; from and to are YYYY-MM-DD`);
     await limit(db, 'export', RATE.export, { userId: v.userId });
+    const done = await stepUp(db, v, req.headers, 'data.export');
     const { table, room, from, to } = q.data;
+    await done({ what: table });
     const pages = downloadTable(db, v.orgId, table, { roomIds: room ? [room] : v.rooms, from, to });
     const enc = new TextEncoder();
     const body = new ReadableStream<Uint8Array>({
