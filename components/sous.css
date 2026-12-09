@@ -502,7 +502,14 @@ button.cv-ticket-h:focus-visible { outline: none; box-shadow: var(--ring); borde
 @media (max-width: 640px) {
   .scroll:has([data-agent-slot]) > .cv-agent-wrap.cv-agent-defer { display: none; }
 }
-/* Thumb-sized on touch screens (sim-user test 2026-12-08). */
+/* Thumb-sized on touch screens and tablets (sim-user test 2026-12-08). */
 @media (pointer: coarse), (max-width: 860px) {
   .cv-agent-acts .btn, .cv-agent-why { min-height: 44px; }
+}
+/* Phones and touch screens: every control in the Sous bar and the Pass takes a thumb (44 px), the same rule as the top bar and menu (Kitchen agent's phone check, 2026-12-08). */
+@media (max-width: 640px), (pointer: coarse) {
+  .cv-agent-main, .cv-check-row, button.cv-ticket-h, .cv-pass-tabs button, .cv-ticket-acts .btn, .cv-agent-acts .btn { min-height: 44px; }
+  .cv-sous-more { display: inline-flex; align-items: center; min-height: 44px; }
+  .cv-sous-btn { height: 44px; }
+  .cv-pass-top .iconbtn, .cv-sous .hd .iconbtn, .cv-sous-send { width: 44px; height: 44px; }
 }

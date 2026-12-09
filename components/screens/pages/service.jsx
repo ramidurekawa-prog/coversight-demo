@@ -12,11 +12,14 @@ import { serviceCut } from '../../../lib/data/model.js';
 import { callOver, callTitle, sampleCall, samplePace, staleCall } from '../../../lib/data/page/service-call.js';
 import { useCovercastState } from '../covercast';
 import { Failed, Held, Waiting, useHold } from '../states';
-import { ShiftCall } from '../staffing';
+import { ShiftCall, useCanApprove } from '../staffing';
+import { TaskRow } from '../tasks';
+import { can } from '../../../lib/auth/roles.js';
 import {
   addDays, clockLabel, clockMinutes, cutApprovalId, dayOfDate, dayOutlook, fencesOf, hhmm, hourRows, isCutFor, localNow,
   manualNight, MEALS, mealOf, MIN_CALIBRATED, needsFrom, pacing, planTotals, serviceRecap, servicePlan, slotRows, SLOT_MIN, toCsv, tonightRows, typedServiceDays,
 } from '../../../lib/data/page/service.js';
+import { scheduleFor } from '../../../lib/data/page/staffing.js';
 import { GuestsChart, HourChart, TonightChart } from './service.charts';
 import s from './service.module.css';
 import { groupFetch } from '../../../lib/client/backend.js';
@@ -79,7 +82,7 @@ const hoursLabel = (m) => `${clockLabel(m.from * 60).replace(':00', '')}–${clo
 const niceDate = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
 const pct = (p) => (p === 0 ? 'right on' : `${Math.abs(p)}% ${p < 0 ? 'under' : 'over'}`);
 /** What tonight is compared with: Covercast’s forecast when it runs the page, else the usual night. */
-const refOf = (L, Day) => (L?.engine ? 'Covercast’s forecast' : `a usual ${Day}`);
+const refOf = (L, Day) => (L?.engine ? 'the guest forecast' : `a usual ${Day}`);
 const plural = (w) => (/ch$/.test(w) ? `${w}es` : `${w}s`);
 const SLOT_FLOOR = 6 * 60; // a picked value at or above this is a time in minutes, below it an hour
 
@@ -219,9 +222,9 @@ function answerFor({ meal, plan, L, manual, isToday, nowMin, day, fences, own, m
   const short = plan ? plan.hours.filter((h) => h.need > Math.round(h.servers)).reduce((a, b) => (!a || b.need - Math.round(b.servers) > a.need - Math.round(a.servers) ? b : a), null) : null;
   const planCut = plan?.cutFrom != null && (!isToday || plan.cutFrom * 60 > nowMin) ? plan.cutFrom * 60 : null;
   const planned = (kicker) => planCut != null
-    ? { tone: 'act', kicker, title: `Plan: 1 server can go home at ${clockLabel(planCut)}`, why: `On each of your last ${plan.weeks} ${Day}s, every hour from then had a spare server, even the busiest week.`, next: 'Look at the room first. Approving puts the 7shifts step on Today; nothing changes in 7shifts until someone does it.', cut: isToday ? { at: planCut, servers: Math.round(plan.hours.find((h) => h.hour === plan.cutFrom).servers), source: 'plan' } : null }
-    : short ? { tone: 'warn', kicker, short: true, title: `Add ${short.need - Math.round(short.servers)} server${short.need - Math.round(short.servers) === 1 ? '' : 's'} for the ${clockLabel(short.hour * 60)} rush`, why: `Usually ${Math.round(short.servers)} on, and the busiest recent ${Day} needed ${short.need} at that hour.` }
-    : { tone: 'good', kicker, blocked: !!plan.blocked, title: plan.blocked ? (plan.blocked.why === 'floor' ? `Keep at least ${meal === 'dinner' ? fences.minDinner : fences.minAny} servers on` : 'Keep everyone on') : `Keep ${Math.round(peak.servers)} servers on for the ${clockLabel(peak.hour * 60)} peak`, why: plan.blocked ? plan.blocked.text : plan.engine ? `Covercast expects ${usual} covers, and every hour needs the servers usually on.` : `Usually ${usual} covers. Every hour on recent ${Day}s used all its servers.` };
+    ? { tone: 'act', kicker, title: `Plan: 1 server can go home at ${clockLabel(planCut)}`, why: plan.fromSchedule ? `Tonight’s schedule has a spare server every hour from then, even at the busiest of your last ${plan.weeks} ${Day}s.` : `On each of your last ${plan.weeks} ${Day}s, every hour from then had a spare server, even the busiest week.`, next: 'Look at the room first. Approving puts the 7shifts step here and on Today; nothing changes in 7shifts until someone does it.', cut: isToday ? { at: planCut, servers: Math.round(plan.hours.find((h) => h.hour === plan.cutFrom).servers), source: 'plan' } : null }
+    : short ? { tone: 'warn', kicker, short: true, title: `Add ${short.need - Math.round(short.servers)} server${short.need - Math.round(short.servers) === 1 ? '' : 's'} for the ${clockLabel(short.hour * 60)} rush`, why: `${plan.fromSchedule ? `${Math.round(short.servers)} scheduled tonight` : `Usually ${Math.round(short.servers)} on`}, and the busiest recent ${Day} needed ${short.need} at that hour.` }
+    : { tone: 'good', kicker, blocked: !!plan.blocked, title: plan.blocked ? (plan.blocked.why === 'floor' ? `Keep at least ${meal === 'dinner' ? fences.minDinner : fences.minAny} servers on` : 'Keep everyone on') : `Keep ${Math.round(peak.servers)} servers on for the ${clockLabel(peak.hour * 60)} peak`, why: plan.blocked ? plan.blocked.text : plan.engine ? `Covercast expects ${usual} covers, and every hour needs the servers usually on.` : plan.fromSchedule ? `Usually ${usual} covers. Tonight’s schedule fits every hour.` : `Usually ${usual} covers. Every hour on recent ${Day}s used all its servers.` };
 
   /* Services typed for this weekday, but too few busy hours overall to measure a server's pace: they are saved, never "no history". */
   if (!plan && !L && !manual && typed) return { tone: 'neutral', kicker: `${M.label} · more history needed`, title: `Your ${typed === 1 ? `${Day} ${M.label.toLowerCase()} is` : `${typed} ${Day} ${mealsOf(M)} are`} saved`, why: `Coversight needs more busy hours before it can tell how many guests a server handles here. Add a few more past ${mealsOf(M)} by hour on the Data page, any day of the week.`, empty: mine };
@@ -237,7 +240,8 @@ function answerFor({ meal, plan, L, manual, isToday, nowMin, day, fences, own, m
     // The call's words are the ones Today's tonight tile shows (callTitle), so the two pages name it alike.
     const over = callOver(L);
     const title = callTitle({ mode: L.mode, at: L.at, serversNow: L.serversNow, checkAt: L.checkAt, why: L.why, over });
-    if (L.mode === 'cut') return { tone: 'act', kicker: `${NAMES.call} · decide by ${clockLabel(L.at)}`, title, why: `${vs}. ${L.serversNow - 1} servers can handle up to ${L.so + L.range[1]} guests, the top of the likely range.`, next: `Approving puts the 7shifts step on Today. Nothing changes in 7shifts until someone does it${L.source === 'toast' ? ', and Toast clock-ins confirm it' : ''}.`, cut: { at: L.at, servers: L.serversNow, source: 'live' } };
+    // One short sentence: the pace is on the meal card and the vitals; this says why one fewer is safe.
+    if (L.mode === 'cut') return { tone: 'act', kicker: `${NAMES.call} · decide by ${clockLabel(L.at)}`, title, why: `${L.serversNow - 1} servers still cover the busiest likely finish (${L.so + L.range[1]} guests).`, next: `Approving puts the 7shifts step here and on Today. Nothing changes in 7shifts until someone does it${L.source === 'toast' ? ', and Toast clock-ins confirm it' : ''}.`, cut: { at: L.at, servers: L.serversNow, source: 'live' } };
     if (L.mode === 'stale') return { tone: 'warn', kicker: 'Toast is late', title, why: `No new orders since ${L.dataThrough != null ? clockLabel(L.dataThrough) : 'service started'}. Check the room yourself.` };
     if (over) return { tone: 'warn', kicker: L.engine ? 'Busier than forecast' : 'Busier than usual', title, why: `${vs}, above its likely range. Keep everyone on until the pace settles.` };
     if (L.mode === 'wait') return { tone: 'wait', kicker: 'Watching', title, why: L.why === 'history' ? `Needs ${MIN_CALIBRATED} recent ${Day}s to be sure; has ${L.nights}. Keep everyone on.` : `${vs}, but the likely range is still too wide to send anyone home.` };
@@ -358,6 +362,11 @@ function CvService() {
     setView0({ ...kept, ...patch });
   };
   const tools = useDemoTools();
+  // What the person looking may do (the server refuses the rest): a GM or above decides a send-home; a floor manager
+  // types counts and hands the call up; a role without room writes (the accountant) only reads.
+  const mayDecide = useCanApprove();
+  const mayWrite = !server || can(eng.viewer?.role, 'room.write');
+  const seesNames = !server || can(eng.viewer?.role, 'schedule.names');
   const [more, setMore] = React.useState(false);
   const [showDetail, setShowDetail] = React.useState(false);
   const { live, fail: liveFail, retry: retryLive } = useLive(CV_D.id, server && own);
@@ -378,7 +387,10 @@ function CvService() {
   // Covercast reads Toast or the sample; a history typed by hand stands on its own (lib/data/page/staffing.js does the same).
   const { cc, pending: ccPending, failed: ccFailed, retry: retryCc } = useCovercastState(CV_D.room, CV_D.id, server, !handOwn);
   const sp = cc ? shiftPulseDay(cc, date) : null;
-  const plans = { lunch: servicePlan(CV_D.room, day, fencesSaved, 'lunch', sp?.lunch ?? null), dinner: servicePlan(CV_D.room, day, fencesSaved, 'dinner', sp?.dinner ?? null) };
+  // Tonight's schedule, when one is typed or synced for the date: the plan counts its servers, as the before-the-shift call does,
+  // so the page gives one answer (the same thing never shows two answers on one page).
+  const schedOf = (m) => scheduleFor(CV_D.room, date, m)?.servers ?? null;
+  const plans = { lunch: servicePlan(CV_D.room, day, fencesSaved, 'lunch', sp?.lunch ?? null, schedOf('lunch')), dinner: servicePlan(CV_D.room, day, fencesSaved, 'dinner', sp?.dinner ?? null, schedOf('dinner')) };
   const outlook = dayOutlook(plans);
 
   // Live per service (today only).
@@ -447,7 +459,7 @@ function CvService() {
       else a = { approvalId: cutApprovalId(clock.date, cut.at), title: `${day} ${clock.date}: one fewer server from ${clockLabel(cut.at)} to close`, system: '7shifts', diff: [[`${day} ${clockLabel(cut.at)} to close`, `${cut.servers} servers`, `${cut.servers - 1} servers`]] };
       await engine.createTask(a.approvalId, a);
       record({ answer: 'yes', at: hhmm(cut.at), approvalId: a.approvalId }, `${M.label}: send 1 server home at ${clockLabel(cut.at)} approved`);
-      cv.toast('Approved. The 7shifts step is on Today. Nothing has changed in 7shifts yet.');
+      cv.toast('Approved. The 7shifts step is below, and on Today. Nothing has changed in 7shifts yet.');
     } catch (err) {
       cv.toast(err.message);
     } finally {
@@ -526,21 +538,22 @@ function CvService() {
         ? (() => {
           const [icon, label, tone] = ex?.state === 'breach' ? ['TriangleAlert', 'Guests above the range since: consider calling them back', 'bad']
             : ex?.state === 'confirmed' ? ['CircleCheck', `${NAMES.proof} · confirmed`, 'good']
-              : task?.status === 'done' ? ['ListChecks', 'Marked done on Today · not yet seen in Toast', 'info']
+              : task?.status === 'done' ? ['ListChecks', 'Marked done · not yet seen in Toast', 'info']
                 : ['Hourglass', 'Approved · waiting for the 7shifts change', 'info'];
           return <Pill tone={tone} icon={icon}>{label}</Pill>;
         })()
         : decided?.answer === 'no' ? <Pill icon="CircleMinus">Kept everyone on</Pill>
           : <Pill icon="Timer">We’ll ask again at {clockLabel(clockMinutes(later.until))}</Pill>}
       {ex?.text && <span className="cv-xs cv-muted">{ex.text}</span>}
+      {/* The 7shifts steps and "Done, it's made" right here: the same task Today lists, never a trip to another page. */}
+      {yes && task && <ul className="cv-ul" style={{ padding: 0, margin: 0 }}><TaskRow t={task} /></ul>}
       <div className={s.actions}>
-        {yes && <Button size="sm" variant="ghost" iconRight="ArrowRight" onClick={() => cv.go('today')}>Open Today</Button>}
-        <Button size="sm" variant="ghost" icon="Undo2" onClick={reopen}>{later ? 'Decide now' : task?.status === 'open' ? 'Undo' : 'Change'}</Button>
+        {mayDecide && <Button size="sm" variant="ghost" icon="Undo2" onClick={reopen}>{later ? 'Decide now' : task?.status === 'open' ? 'Undo' : 'Change'}</Button>}
       </div>
     </div>
   ) : null;
 
-  const showManual = isToday && (own || handOwn) && !L;
+  const showManual = isToday && (own || handOwn) && !L && mayWrite;
   // A send-home rests on tonight's live count: while the latest poll failed it waits, so nobody is sent home on a stale count.
   const liveHold = useHold(answer?.cut && L?.source === 'toast' && callStale && !liveFail ? callStale.hold : answer?.cut && L?.source === 'toast' && liveFail ? `The live count from Toast failed at ${new Date(liveFail.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).toLowerCase()}. Try again, or type your count, before sending anyone home.` : null);
   const before = cut ? { on: cut.servers, need: cut.servers - 1 } : null;
@@ -572,7 +585,7 @@ function CvService() {
   const staffAt = (min) => {
     if (L && L.serversNow != null && tonightNeed != null && min >= L.start + (L.now - 1) * SLOT_MIN && nowMin < L.end) return `${L.serversNow} on · ${tonightNeed} needed${L.mode === 'cut' && L.at != null ? ` from ${clockLabel(L.at)}` : ''}${tonightNeed > L.needTop ? ' (your minimum)' : ''}`;
     const h = rows.find((r) => r.hour === Math.floor(min / 60));
-    return h ? `${Math.round(h.servers)} usually on · ${h.need} needed` : null;
+    return h ? `${Math.round(h.servers)} ${plan?.fromSchedule ? 'scheduled' : 'usually on'} · ${h.need} needed` : null;
   };
   const refWord = L?.engine ? 'forecast' : 'usual';
 
@@ -581,7 +594,7 @@ function CvService() {
   const callAt = L?.mode === 'cut' ? L.at : null;
   const chartTitle = `${NAMES.pace} · ` + (tab === 'forecast' ? (L ? `${M.label} guests through closing` : `${M.label} covers each hour`) : tab === 'staffing' ? `${M.label} servers on and needed` : `${M.label} guests per server`);
   const chartSub = !L && !plan ? '' : tab === 'forecast' ? (L ? `Served so far, ${refOf(L, dayOf(day))}, and the likely finish.` : plan.engine ? 'Covercast’s forecast and the top of its likely range.' : `A usual ${dayOf(day)} and the busiest of your last ${plan.weeks}.`)
-    : tab === 'staffing' ? (tRows.length ? 'Tonight’s servers each hour, Coversight’s call, and what Covercast says is needed.' : plan?.engine ? 'Servers usually on each hour, against what Covercast says is needed (never below your minimum).' : 'Servers usually on each hour, against what the busiest recent week needed.')
+    : tab === 'staffing' ? (tRows.length ? 'Tonight’s servers each hour, Coversight’s call, and what Covercast says is needed.' : `${plan?.fromSchedule ? 'Servers scheduled tonight' : 'Servers usually on'} each hour, against ${plan?.engine ? 'what Covercast says is needed (never below your minimum)' : 'what the busiest recent week needed'}.`)
     : tRows.length ? 'Guests each server looks after tonight, before and after the call.' : 'Guests each server handles each hour, against what one server can handle at your busiest.';
   const stats = tab === 'forecast' && L ? [
     ['Guests so far', L.so],
@@ -643,7 +656,7 @@ function CvService() {
     if (p.answer === 'ask') return p.to ? `Handed to the ${HANDOFF[p.to]}` : 'Reopened';
     const t = (eng.tasks || []).find((x) => x.approvalId === p.approvalId);
     if (!t) return 'Approved';
-    return { open: 'Approved · not done yet', done: 'Marked done on Today', verified: 'Confirmed', mismatch: 'Didn’t match Toast', cancelled: 'Undone' }[t.status] ?? 'Approved';
+    return { open: 'Approved · not done yet', done: 'Marked done', verified: 'Confirmed', mismatch: 'Didn’t match Toast', cancelled: 'Undone' }[t.status] ?? 'Approved';
   };
   const detailTabs = [['slots', 'Every 15 minutes'], ['hours', 'Hour by hour'], ['rules', NAMES.guard], ['money', 'The money'], ['past', 'Past decisions'], ['busy', 'Busy times']];
   const pick = sel == null ? null : sel >= SLOT_FLOOR ? sel : sel * 60;
@@ -656,7 +669,7 @@ function CvService() {
   const busier = L && !ended && L.so > Math.round(L.cmp * (1 + L.spread));
   const pf = cut ? {
     problem: { head: `Overstaffed after ${clockLabel(cut.at)}`, big: '1 idle server', foot: `for about ${hl} hour${hoursLeft === 1 ? '' : 's'}${impact != null ? ` · ${cvMoney(impact)} of labor` : ''}`, est: impact != null },
-    fix: { label: NAMES.call, head: `Send ${L?.who ?? '1 server'} home at ${clockLabel(cut.at)}`, ba: [before.on, before.need], foot: `${L ? `Handles up to ${L.so + L.range[1]} guests · ` : ''}${NAMES.guard}: ${okChecks} checks pass${yourChecks ? `, ${yourChecks} for you to look at` : ''}` },
+    fix: { label: NAMES.call, head: `Send ${(seesNames && L?.who) || '1 server'} home at ${clockLabel(cut.at)}`, ba: [before.on, before.need], foot: `${NAMES.guard}: ${okChecks} of ${checks.length} checks pass` },
   } : recap?.idleHours ? {
     problem: { head: `${M.label} ran overstaffed`, big: `${recap.idleHours} idle server-hour${recap.idleHours === 1 ? '' : 's'}`, foot: `${recap.hours[0].on} on all ${M.label.toLowerCase()} for ${recap.guests} guests${recap.idleCost != null ? ` · about ${cvMoney(recap.idleCost)} of labor` : ''}`, est: recap.idleCost != null },
     fix: { label: NAMES.brief, head: `Next ${dayOf(day)}: staff to the ${clockLabel(recap.busiest * 60)} peak`, big: `${recap.peakNeed} server${recap.peakNeed === 1 ? '' : 's'}`, foot: `instead of ${recap.hours[0].on}${recap.peakByRule ? ', your own minimum' : `, at your own ${Math.round(plan.rate)} guests per server an hour`}` },
@@ -667,7 +680,7 @@ function CvService() {
     problem: { head: L.engine ? 'Busier than forecast' : 'Busier than usual', big: `${Math.abs(L.pace)}% over`, foot: `guests against ${refOf(L, dayOf(day))}` },
     fix: { label: NAMES.guard, head: 'Keep everyone on', big: L.serversNow != null ? `${L.serversNow} servers` : 'Everyone', foot: 'until the pace settles back into the likely range' },
   } : !L && !manual && plan && answer.short ? {
-    problem: { head: `Short at the ${clockLabel(rows.reduce((a, b) => (b.short > a.short ? b : a)).hour * 60)} rush`, big: `${rows.reduce((t, r) => t + r.short, 0)} short server-hour${rows.reduce((t, r) => t + r.short, 0) === 1 ? '' : 's'}`, foot: `on the busiest recent ${dayOf(day)}: slower tables, stretched servers` },
+    problem: { head: `Short at the ${clockLabel(rows.reduce((a, b) => (b.short > a.short ? b : a)).hour * 60)} rush`, big: `${rows.reduce((t, r) => t + r.short, 0)} short server-hour${rows.reduce((t, r) => t + r.short, 0) === 1 ? '' : 's'}`, foot: `${plan.fromSchedule ? 'tonight’s schedule against' : 'on'} the busiest recent ${dayOf(day)}: slower tables, stretched servers` },
     fix: { label: NAMES.brief, head: plan.engine ? 'Schedule for the top of the likely range' : 'Schedule for the busiest recent day', big: `${peakNeed} servers`, foot: `at the peak, at your own ${Math.round(plan.rate)} guests per server an hour` },
   } : !L && !manual && plan && spareHrs > 0 ? {
     problem: { head: plan.engine ? `Idle labor in the ${dayOf(day)} plan` : `Idle labor on a usual ${dayOf(day)}`, big: `${spareHrs} server-hour${spareHrs === 1 ? '' : 's'}`, foot: wage ? `about ${cvMoney(spareHrs * wage)} with nothing to do` : 'with nothing to do', est: !!wage },
@@ -715,7 +728,7 @@ function CvService() {
   ].filter(Boolean).join(' · ');
 
   return (
-    <div className="cv-page">
+    <div className={`cv-page ${s.touch}`}>
       <div className={s.lead}>
         <PageHead over={`${NAMES.page} · ${CV_ROOM.name} · ${dayOf(day)}${isToday ? ` · ${clockLabel(nowMin)}` : ` · ${niceDate(date)}`}`} q={cut ? `1 server too many after ${clockLabel(cut.at)}` : pf?.problem?.head ?? PROMISE[role]} />
         <div className={s.when}>
@@ -747,7 +760,8 @@ function CvService() {
       <section className={`${s.hero} ${s[`h_${answer.tone}`] || ''} ${pf ? s.heroPf : ''}`} aria-labelledby="svc-hero" data-agent-here="today" data-agent-label="Go to the decision">
         <div className={s.heroMain}>
           <span className={s.heroKicker}><Icon name={TONE_ICON[answer.tone] || 'Activity'} size={16} />{view.meal === 'day' ? `Full day · ${M.label} now · ` : ''}{answer.kicker}</span>
-          {promise && <p className={s.heroOutcome}><Icon name={role === 'floor' ? 'Users' : role === 'owner' ? 'TrendingUp' : 'Gauge'} size={18} /><span>{promise.text}</span>{promise.money && <Claim k="est" />}</p>}
+          {/* The outcome line, unless the problem and the fix beside it already say it (fewer words on the first screen). */}
+          {promise && !pf && <p className={s.heroOutcome}><Icon name={role === 'floor' ? 'Users' : role === 'owner' ? 'TrendingUp' : 'Gauge'} size={18} /><span>{promise.text}</span>{promise.money && <Claim k="est" />}</p>}
           <h2 id="svc-hero" className={s.heroTitle} role="status" aria-live="polite">{(() => {
             const m = cut ? clockLabel(cut.at) : null;
             const i = m ? answer.title.lastIndexOf(m) : -1;
@@ -759,7 +773,14 @@ function CvService() {
           {showManual && manual && <span className={s.typedNote}><Icon name="PenLine" size={14} />Typed by you for {clockLabel(clockMinutes(manual.at))}. One count can’t check sections or breaks. Change a number and save to fix it.</span>}
           {cut && !state && schedLate && <span className={s.typedNote} role="status"><Icon name="TriangleAlert" size={14} />7shifts last updated {schedLate.last}. Check who is on the floor before you approve.</span>}
           {cut && !state && <Held reason={liveHold} />}
-          {cut && (state ?? (
+          {cut && !state && !mayDecide && (
+            <div className={s.heroActions}>
+              <span className={s.typedNote} role="note"><Icon name="UserPlus" size={14} />A GM or the owner approves a send-home.</span>
+              {mayWrite && !night?.to && <Button variant="secondary" onClick={() => handoff('gm')} disabled={busy}>Hand to GM</Button>}
+            </div>
+          )}
+          {cut && !mayDecide && state}
+          {cut && mayDecide && (state ?? (
             <div className={s.heroActions}>
               <Button className={s.cta} icon="Check" onClick={approve} disabled={busy || !!liveHold}>{busy ? 'Checking…' : schedLate ? 'Verify staffing first' : `Approve ${clockLabel(cut.at)} send-home`}</Button>
               <Button variant="secondary" onClick={decline} disabled={busy}>Not tonight</Button>
@@ -772,7 +793,7 @@ function CvService() {
               )}
             </div>
           ))}
-          {answer.empty && !showManual && <div className={s.heroActions}><Button className={s.cta} iconRight="ArrowRight" onClick={() => cv.go('inputs')}>{own ? 'Add Toast data' : 'Add past services'}</Button></div>}
+          {answer.empty && !showManual && mayWrite && <div className={s.heroActions}><Button className={s.cta} iconRight="ArrowRight" onClick={() => cv.go('inputs')}>{own ? 'Add Toast data' : 'Add past services'}</Button></div>}
         </div>
         {pf ? (
           <aside className={`${s.heroSide} ${s.pf}`} aria-label="The problem and the fix">
@@ -785,7 +806,7 @@ function CvService() {
             <div className={s.fix}>
               <span className={s.pfLabel}><Icon name="ShieldCheck" size={14} />{pf.fix.label}</span>
               <span className={s.pfHead}>{pf.fix.head}</span>
-              {pf.fix.ba ? <span className={s.ba}><b>{pf.fix.ba[0]}</b><Icon name="ArrowRight" size={18} /><b className={s.baAfter}>{pf.fix.ba[1]}</b></span> : <span className={s.pfBig}>{pf.fix.big}</span>}
+              {pf.fix.ba ? <span className={s.ba} aria-label={`${pf.fix.ba[0]} servers, then ${pf.fix.ba[1]}`}><b>{pf.fix.ba[0]}</b><span className={s.baTo} aria-hidden="true">→</span><b className={s.baAfter}>{pf.fix.ba[1]}</b><span className={s.baUnit} aria-hidden="true">servers</span></span> : <span className={s.pfBig}>{pf.fix.big}</span>}
               {pf.fix.ba && <Seats on={pf.fix.ba[0]} need={pf.fix.ba[1]} gone />}
               <span className={s.pfFoot}>{pf.fix.foot}</span>
             </div>
@@ -803,7 +824,7 @@ function CvService() {
               <div className={s.sideSep} />
               <div>
                 <span className={s.sideLabel}>Servers after {clockLabel(cut.at)}</span>
-                <span className={s.ba}><b>{before.on}</b><Icon name="ArrowRight" size={18} /><b className={s.baAfter}>{before.need}</b></span>
+                <span className={s.ba} aria-label={`${before.on} servers, then ${before.need}`}><b>{before.on}</b><span className={s.baTo} aria-hidden="true">→</span><b className={s.baAfter}>{before.need}</b><span className={s.baUnit} aria-hidden="true">servers</span></span>
                 <Seats on={before.on} need={before.need} gone />
               </div>
             </div>
@@ -885,7 +906,7 @@ function CvService() {
             <div className={s.tableWrap}><table className="cv-table">
               <thead><tr><th>Hour</th><th>{plan?.engine ? 'Forecast' : 'Usual'}</th><th>{plan?.engine ? 'Likely up to' : 'Busiest'}</th><th>On</th><th>Needed</th><th>Spare / short</th><th>Per server</th></tr></thead>
               <tbody>{rows.map((r) => <tr key={r.hour} className={selHour === r.hour ? s.rowNow : ''} onClick={() => setSel(r.hour)}><td>{r.label}</td><td>{r.usual}</td><td>{r.busiest}</td><td>{r.servers}</td><td>{r.need}{r.byRule ? ' (your minimum)' : ''}</td><td>{r.spare ? `${r.spare} spare` : r.short ? `${r.short} short` : '—'}</td><td>{r.perServer ?? '—'}</td></tr>)}</tbody>
-            </table><p className="cv-xs cv-faint">{plan.engine ? `Covercast’s forecast for this ${dayOf(day)}; servers usually on from your last ${plan.weeks} ${dayOf(day)}s${own ? ' in Toast' : mine ? '' : ' (sample)'}. “Needed” is sized to the top of Covercast’s likely range` : `Your last ${plan.weeks} ${dayOf(day)}s${own ? ' from Toast' : mine ? ', as you entered them' : ' (sample)'}. “Needed” is sized for the busiest of them`} at your own {plan.rate.toFixed(1)} guests per server-hour, and never below your minimum.</p></div>
+            </table><p className="cv-xs cv-faint">{plan.engine ? `Covercast’s forecast for this ${dayOf(day)}; ${plan.fromSchedule ? 'servers from tonight’s schedule' : `servers usually on from your last ${plan.weeks} ${dayOf(day)}s${own ? ' in Toast' : mine ? '' : ' (sample)'}`}. “Needed” is sized to the top of Covercast’s likely range` : `Your last ${plan.weeks} ${dayOf(day)}s${own ? ' from Toast' : mine ? ', as you entered them' : ' (sample)'}${plan.fromSchedule ? '; servers from tonight’s schedule' : ''}. “Needed” is sized for the busiest of them`} at your own {plan.rate.toFixed(1)} guests per server-hour, and never below your minimum.</p></div>
           ) : <Note icon="Clock">{typed ? `Not enough busy hours yet to plan ${dayOf(day)} ${mealsOf(M)}.` : `No ${M.label.toLowerCase()} history for ${dayOf(day)}s yet.`}</Note>)}
           {view.detail === 'rules' && (
             <div className={s.rules}>
@@ -901,7 +922,7 @@ function CvService() {
                 <ul className="cv-ul">
                   <li><Icon name="Activity" size={15} />{plan?.engine || L?.engine ? 'Tonight is compared with Covercast’s forecast. The likely range comes from how far off Covercast was on your own past services.' : 'Today is compared with the same weekday on recent weeks. The likely range comes from how far off that guess was on your own past days.'}</li>
                   <li><Icon name="BellOff" size={15} />At most one suggestion and one alert a service, and one send-home a day.</li>
-                  <li><Icon name="ShieldCheck" size={15} />Approving puts the step on Today. Nothing changes in 7shifts until someone does it, and Toast clock-ins confirm it.</li>
+                  <li><Icon name="ShieldCheck" size={15} />Approving puts the step here and on Today. Nothing changes in 7shifts until someone does it, and Toast clock-ins confirm it.</li>
                 </ul>
               </div>
             </div>

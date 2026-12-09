@@ -41,7 +41,7 @@ import { notify } from '../notify';
 import { InputError } from '../org';
 import { SyncError, toastClient, toastLogin } from '../pos-sync';
 import { AuthError, can, type Viewer } from '../session';
-import { createTask } from '../tasks';
+import { createTask, STAFFING_APPROVAL_REFUSAL } from '../tasks';
 import { callOver } from '../../lib/data/page/service-call.js';
 import { unseal } from '../toast-conn';
 
@@ -419,6 +419,8 @@ export async function approveCut(db: Db, v: V, raw: unknown, opts: { now?: Date;
   const p = cutBody.safeParse(raw);
   if (!p.success) throw new InputError(`invalid cut: ${p.error.issues[0]?.path.join('.')} ${p.error.issues[0]?.message}`);
   const { roomId, date, at } = p.data;
+  // A send-home changes who works tonight: a GM or above approves it (createTask asks again), before Toast is asked anything.
+  if (!can(v.role, 'staffing.approve')) throw new AuthError(403, STAFFING_APPROVAL_REFUSAL);
   const ok = await refuseCut(db, v, { roomId, date, at }, opts);
   const [h, m] = at.split(':').map(Number) as [number, number];
   const approvalId = cutApprovalId(date, h * 60 + m);

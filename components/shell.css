@@ -132,6 +132,26 @@
 .cv-cmd-list li.on { background: var(--surface-hover, rgba(0,0,0,.05)); color: var(--fg-1); }
 .cv-cmd-list li .l { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cv-cmd-list li .h { font-size: 13px; color: var(--fg-3); }
+/* Found by what the page is about: the page's name first, the line about it underneath, never squeezed beside it. */
+.cv-cmd-list li.about { flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; padding: 6px 10px; }
+.cv-cmd-list li.about .l { flex: none; width: 100%; }
 .cv-cmd-list li.cv-cmd-none { cursor: default; color: var(--fg-3); padding: 12px 10px; }
 @media (max-width: 720px) { .cv-crumbs h1 { font-size: 17px; } }
 .cv-pagetabs a.back { gap: 6px; }
+
+/* Phones and other touch screens: every control in the top bar and the menu has a 44px touch area (simulated user
+   test #9, 2026-12-08). Padding and height only: the text and icons stay their size. */
+@media (max-width: 640px), (pointer: coarse) {
+  .cv-top .iconbtn { min-width: 44px; min-height: 44px; }
+  .cv-top .cv-sous-btn, .cv-top .cv-health, .cv-top .locpick, .cv-top .cv-theme button { min-height: 44px; }
+  .cv-top .cv-theme button, .cv-top .cv-health { min-width: 44px; }
+  /* Beats the pages' own sidebar rules (Today and Data restyle .navitem at 36px). */
+  html aside.sidebar .cv-navitems .navitem, html aside.sidebar .foot .navitem, aside.sidebar .cv-navtoggle, aside.sidebar .cv-search { min-height: 44px; }
+}
+
+/* Phone menu: the whole drawer scrolls as one, so the brand, search and Settings no longer squeeze the page list into a third of the screen (Levers sat below the fold, 2026-12-08). The drawer opens with the page in view. */
+@media (max-width: 860px) {
+  .cv-app .sidebar { overflow-y: auto; overscroll-behavior: contain; padding-bottom: max(14px, env(safe-area-inset-bottom, 0px)); }
+  .cv-app .sidebar .sb-scroll { flex: none; overflow: visible; mask-image: none; -webkit-mask-image: none; }
+  .cv-app .sidebar .foot { margin-top: 12px; }
+}
