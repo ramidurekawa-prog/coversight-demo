@@ -16,7 +16,11 @@ import type { Db } from '../server/db/client';
 import { actions, auditLog, testWindows, users } from '../server/db/schema';
 import { loadDataset } from '../server/dataset';
 import { createSampleOrg } from '../server/org';
-import { bookSwitchbacks, runReverify } from '../server/proof';
+import { refuseInShadow } from '../server/billing';
+import { saveAction } from '../server/actions';
+import { bookSwitchbacks, runReverify, startWindow } from '../server/proof';
+import { createOwnOrg } from '../server/team';
+import { dataSince } from './helpers/billing';
 import { freshDb } from './helpers/db';
 
 /** A room whose own weeks carry guests and overtime minutes (history rows, as the register's lane writes them). */
@@ -36,37 +40,49 @@ describe('the guest comparison', () => {
     const fit = guestFit(room, 'otMinutes', start, { own: true })!;
     expect(fit.weeks).toBe(12);
     expect(fit.slope).toBeCloseTo(0.5, 1);
-    expect(fit.coversBase).toBe((1010 + 1040 + 970 + 980) / 4);
+    // The test's own baseline (its last four weeks) rides with the fit; the line is read from all twelve.
+    expect(fit.baseline).toBe(before.slice(-4).reduce((t, w) => t + w.otMin, 0) / 4);
+    expect(fit.coversMean).toBe(before.reduce((t, w) => t + w.covers, 0) / 12);
     expect([fit.lo, fit.hi]).toEqual([900, 1100]);
     // Fewer weeks than the floor: no fit, so the test is before/after (shown, never billed).
     const short = roomOf(before.slice(-(GUEST_FIT_MIN_WEEKS - 1)));
     expect(guestFit(short, 'otMinutes', weekEnds(short).at(-1)!, { own: true })).toBeNull();
-    // A lever with a matched comparison (a repriced dish) never uses it.
+    // A lever with a matched comparison (a repriced dish) never uses it, nor turn time (a faster turn seats more guests).
     expect(guestFit(room, 'dishMargin', start, { own: true })).toBeNull();
+    expect(guestFit(room, 'turnMinutes', start, { own: true })).toBeNull();
     // Weeks after the start are never in the fit.
     expect(guestFit(room, 'otMinutes', weekEnds(room)[5]!, { own: true })).toBeNull();
   });
 
-  it('reads the cautious end of the slope, and has no reading where the fit never measured', () => {
-    const fit = { slope: 0.5, se: 0.1, coversBase: 1000, lo: 900, hi: 1100, weeks: 12 };
-    const covers = [{ weekEnd: 'a', value: 800 }, { weekEnd: 'b', value: 1200 }, { weekEnd: 'c', value: 700 }, { weekEnd: 'd', value: 1300 }];
-    // 200 fewer guests: the line says 80 to 120 fewer minutes. Down is better, so the comparison takes the
-    // bigger fall (−120): more of the drop is put down to the guests, which leaves the change the smaller gain.
-    expect(guestDeltaAt(fit, covers, 'a', 'down')).toBe(-120);
-    // 200 more guests: +80 to +120; down is better, so it takes +80 (less of a rise expected, the smaller gain).
-    expect(guestDeltaAt(fit, covers, 'b', 'down')).toBe(80);
-    // Up is better: the larger expected move is the cautious one.
-    expect(guestDeltaAt(fit, covers, 'a', 'up')).toBe(-80);
-    expect(guestDeltaAt(fit, covers, 'b', 'up')).toBe(120);
+  /** A clean line: half a minute a guest around 1,000 guests, the last four weeks read 500, with a prediction spread. */
+  const line = { slope: 0.5, se: 0.05, mean: 500, coversMean: 1000, sxx: 40000, resid: 10, n: 12, baseline: 500, coversBase: 1000, lo: 900, hi: 1100, weeks: 12 };
+  const covers = [{ weekEnd: 'a', value: 800 }, { weekEnd: 'b', value: 1200 }, { weekEnd: 'c', value: 700 }, { weekEnd: 'd', value: 1300 }, { weekEnd: 'e', value: 1000 }];
+
+  it('reads the line one prediction error toward the claim’s side, and has no reading where it never measured', () => {
+    // 200 fewer guests: the line expects 400. Its prediction error there is 10 × √(1/12 + 40000/40000) ≈ 10.4.
+    // Down is better, so it expects the lower end (≈ 389.6): more of the drop is put down to the guests.
+    expect(guestDeltaAt(line, covers, 'a', 'down')).toBeCloseTo(-110.41, 1);
+    expect(guestDeltaAt(line, covers, 'a', 'up')).toBeCloseTo(-89.59, 1);
+    // Same guests as the line's middle: only the line's own error is left, still toward the claim's side.
+    expect(guestDeltaAt(line, covers, 'e', 'down')).toBeCloseTo(-2.89, 1);
     // Outside what the fit saw by more than 15%, or no reading: null, never zero.
-    expect(guestDeltaAt(fit, covers, 'c', 'down')).toBeNull();
-    expect(guestDeltaAt(fit, covers, 'd', 'down')).toBeNull();
-    expect(guestDeltaAt(fit, covers, 'missing', 'down')).toBeNull();
+    expect(guestDeltaAt(line, covers, 'c', 'down')).toBeNull();
+    expect(guestDeltaAt(line, covers, 'd', 'down')).toBeNull();
+    expect(guestDeltaAt(line, covers, 'missing', 'down')).toBeNull();
     expect(guestDeltaAt(null, covers, 'a', 'down')).toBeNull();
   });
 
+  it('never credits the bounce back after a bad stretch: the line, not the last four weeks, says what was normal', () => {
+    // The test started after four bad weeks (baseline 560) on normal guests; the line from all weeks says 500 is normal.
+    const bad = { ...line, baseline: 560 };
+    // The next weeks are back to normal (500) on the same guests: before/after would book a 60-minute gain, the line books none.
+    const delta = guestDeltaAt(bad, covers, 'e', 'down')!;
+    const gain = -(500 - 560) + delta; // d = s × (observed − baseline) − s × delta, s = −1
+    expect(gain).toBeLessThanOrEqual(0);
+  });
+
   it('never counts a quiet month as the change’s win, and still sees a real one', () => {
-    const fit = { slope: 0.5, se: 0.02, coversBase: 1000, lo: 900, hi: 1100, weeks: 12 };
+    const fit = { ...line, resid: 2 };
     const pilot = (cps: { observed: number; covers: number }[]) => ({
       baseline: 500, direction: 'down', sign: -1, centsPerUnitWeek: 15, windowDays: 28, checkpointEvery: 7, minServices: 5, comparison: 'guests',
       checkpoints: cps.map((c, i) => ({ day: (i + 1) * 7, observed: c.observed, services: 7, controlDelta: guestDeltaAt(fit, [{ weekEnd: 'w', value: c.covers }], 'w', 'down') })),
@@ -181,5 +197,27 @@ describe('an alternating-day test is booked like a test once it finishes', () =>
     const late = await planned({ at: '2026-10-20T00:00:00.000Z' });
     expect(await bookSwitchbacks(db, orgId, withChange(late.loaded, late.plan))).toEqual([]);
     expect(await db.select().from(testWindows).where(eq(testWindows.orgId, orgId))).toHaveLength(0);
+  });
+});
+
+describe('the shadow month only predicts', () => {
+  let db: Db;
+  beforeEach(async () => {
+    db = await freshDb();
+    await db.insert(users).values({ id: 'u1', name: 'Owner', email: 'owner@example.com' });
+  });
+
+  it('refuses a test or an alternating-day plan in a real group’s first 30 days, and lets the sample be', async () => {
+    const own = await createOwnOrg(db, 'u1', { name: 'Real Group', rooms: [{ name: 'Main Street', seats: 80 }] });
+    await dataSince(db, own.id, new Date(Date.now() - 5 * 864e5).toISOString(), 'main-street');
+    await expect(refuseInShadow(db, own.id)).rejects.toThrow(/free shadow month runs until .* only predicts/);
+    await expect(startWindow(db, { orgId: own.id, userId: 'u1', rooms: null, role: 'owner' }, { roomId: 'main-street', lever: 'overtime' })).rejects.toThrow(/shadow month/);
+    const ahead = new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10);
+    const plan = [{ id: 'sb1', lever: 'labour', start: ahead, weeks: 4, openDays: [0, 1, 2, 3, 4, 5, 6], seed: 'sb1', at: new Date().toISOString() }];
+    await expect(saveAction(db, { orgId: own.id, userId: 'u1', rooms: null, role: 'owner' } as never, { roomId: 'main-street', key: 'brain.switchback', value: plan })).rejects.toThrow(/shadow month/);
+    // Thirty days on, it is over.
+    await expect(refuseInShadow(db, own.id, new Date(Date.now() + 26 * 864e5))).resolves.toBeUndefined();
+    const sample = await createSampleOrg(db, { ownerId: 'u1' });
+    await expect(refuseInShadow(db, sample.id)).resolves.toBeUndefined();
   });
 });

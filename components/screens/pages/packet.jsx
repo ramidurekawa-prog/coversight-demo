@@ -69,7 +69,7 @@ function RealPacket({ w }) {
   const g = w.guard || {};
   /* The comparison it was read against, in words: the receipt says what a busy week or a holiday was measured against. */
   const compared = w.method === "diff_in_diff" ? "yes: against the rest of the menu over the same weeks"
-    : w.method === "guest_adjusted" ? `yes: against what each week's guests would predict, fitted on ${g.guests?.weeks ?? "your"} weeks before the test`
+    : w.method === "guest_adjusted" ? `adjusted for guests: each week read against what that many guests predicted on your own ${g.guests?.weeks ?? ""} weeks before the test, the cautious end (not a side-by-side control)`
       : sb ? `yes: ${g.pairs ?? "the"} pairs of matching days, the change on one day of each pair, picked before the test began`
         : w.method === "before_after" ? "no comparison: before/after against the frozen baseline (shown, never billed)"
           : g.controlBase ? "the rest of the menu, read when it closes" : g.guests ? "what each week's guests would predict, read when it closes" : "none found: it will be before/after, shown and never billed";
@@ -80,7 +80,7 @@ function RealPacket({ w }) {
     ["Source data current", w.status === "waiting" ? "no new week of data for over 9 days" : "a new week of data each week", w.status === "waiting" ? "no" : "ok"],
     ["Interval excludes zero", w.lowCents != null && (sb || n >= 2) ? `lower bound ${cvMoney(w.lowCents / 100, { cents: true })}/wk` : "not computed yet", w.lowCents > 0 ? "ok" : (sb || n >= 2) ? "no" : "warn"],
     ["Guardrails held", w.status === "reversed" ? "a guardrail broke after it verified" : w.verdict === "guardrail_failed" ? "a guardrail was outside its limit during the test" : closed ? "inside their limits at every week read" : "checked each week until it closes", guardFailed ? "no" : closed ? "ok" : "warn"],
-    ["Compared against a control", compared, billable(w) ? "ok" : w.method === "before_after" ? "no" : "warn"],
+    ["Compared, so a busy week isn't counted", compared, billable(w) ? "ok" : w.method === "before_after" ? "no" : "warn"],
     ["Booked at the lower bound only", w.status === "verified" ? `${cvMoney(w.bookedCents / 100, { cents: true })}/wk` : "$0 until it verifies", w.status === "verified" ? "ok" : "warn"],
   ];
   const outcome = { running: "testing", waiting: "data", verified: "verified", rejected: "inconclusive", reversed: "reversed", stopped: "inconclusive" }[w.status] || "testing";

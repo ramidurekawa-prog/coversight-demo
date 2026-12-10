@@ -14,7 +14,7 @@ import { throughputSchemas } from './page/throughput';
 import { meetingSchemas } from './page/meeting';
 import { actions, auditLog, rooms } from './db/schema';
 import { ConflictError, InputError } from './org';
-import { stampApproval, type PackageApproval } from './billing';
+import { refuseInShadow, stampApproval, type PackageApproval } from './billing';
 import { dataChanged } from './invalidate';
 import { withdraw } from './network';
 import { rolesWith } from '../lib/auth/roles.js';
@@ -1191,6 +1191,8 @@ async function guardSwitchback(db: Db, v: Pick<Viewer, 'orgId' | 'rooms'>, roomI
       fresh = { room, own: !loaded.org.sample };
     }
     if (p.stoppedAt || p.stoppedDay) throw new InputError('A new test plan cannot already be stopped.');
+    // The free shadow month only predicts: no alternating-day test is planned in it.
+    await refuseInShadow(db, v.orgId, now);
     if (end && p.start <= end) throw new InputError(`A test is planned ahead: pick a first day after ${end}, the last day already in your data.`);
     if (p.start < today) throw new InputError('A test is planned ahead: its first day cannot be in the past.');
     // The rules the result is read by are frozen now, before its first day, and never taken from the browser:

@@ -70,8 +70,8 @@ function ShadowMonth({ shadow, roomId }) {
       <h3 id="shadow-month" style={{ margin: 0 }}>{head}</h3>
       <p className="cv-small" style={{ margin: 0 }}>
         {shadow.status === "waiting"
-          ? "For 30 days nothing is charged. Coversight makes its calls every night and scores them against what really happened, so you see how right it is before you pay."
-          : `Nothing is charged for ${shadow.daysLeft} more day${shadow.daysLeft === 1 ? "" : "s"}. Coversight makes its calls every night and scores them against what really happened, so you see how right it is before you pay.`}
+          ? "For 30 days nothing is charged and no test starts. Coversight makes its calls every night and scores them against what really happened, so you see how right it is before you pay."
+          : `Nothing is charged and no test starts for ${shadow.daysLeft} more day${shadow.daysLeft === 1 ? "" : "s"}. Coversight makes its calls every night and scores them against what really happened, so you see how right it is before you pay.`}
       </p>
       {rec.data && <LiveRecord issued={rec.data} />}
     </section>
@@ -117,7 +117,7 @@ function CvProof() {
       {/* A later refresh of the results that failed: what's shown is from the last good load, and says so (#54). */}
       {own && tests.failed && <Failed what="the latest results" error={tests.error} kept="The results below are from the last good load, and nothing new is booked until they refresh." onRetry={tests.retry} />}
       {own && <ShadowMonth shadow={eng.org?.shadow} roomId={oneRoom ?? roomIds[0]} />}
-      {own && rows.length === 0 && <Callout icon="Timer">No tests yet. Start one from Today or Test windows; its result lands here when it closes at day 28.</Callout>}
+      {own && rows.length === 0 && eng.org?.shadow?.status !== "active" && <Callout icon="Timer">No tests yet. Start one from Today or Test windows; its result lands here when it closes at day 28.</Callout>}
       {/* Before anything is verified, a new group sees what its own past days say. Simulated, never counted above. */}
       {own && !rows.some((r) => r.outcome === "verified") && <ShadowSaved />}
       <ResultBar rows={rows} />

@@ -19,6 +19,7 @@ import { actions, auditLog, checkpoints, orgs, snapshots, testWindows } from './
 import { loadDataset } from './dataset';
 import { InputError } from './org';
 import { notify } from './notify';
+import { refuseInShadow } from './billing';
 import { AuthError, can, ROOM_WRITE_REFUSAL } from './session';
 
 const WINDOW_DAYS = 28;
@@ -82,7 +83,7 @@ const utcDayNum = (d: Date) => Math.floor(d.getTime() / 864e5);
 /* pace: for server-hours above need, the guests a server-hour the baseline was read at, frozen with it. Every later read of the test's weeks uses it (seriesOpts). */
 /* guests: the guest comparison (lib/data/readers.js guestFit), frozen with the test when the lever has no matched comparison. */
 /* switchback / closeDay: an alternating-day result booked as a window (bookSwitchbacks): its plan's id, and the day after its last planned day. */
-type GuestFit = { slope: number; se: number; coversBase: number; lo: number; hi: number; weeks: number };
+type GuestFit = NonNullable<ReturnType<typeof guestFit>>;
 type Guard = { accrualPauses?: { from: number; to: number | null }[]; avgCheckBase: number | null; turnBase: number | null; controlBase?: number | null; guests?: GuestFit | null; required?: string[]; watched?: string[]; minServices?: number; pace?: number | null; switchback?: string; closeDay?: string };
 
 /**
@@ -166,6 +167,8 @@ export async function startWindow(db: Db, v: Actor & { userId: string | null }, 
   const open = await db.select({ id: testWindows.id }).from(testWindows)
     .where(and(eq(testWindows.orgId, v.orgId), eq(testWindows.roomId, roomId), eq(testWindows.lever, lever), inArray(testWindows.status, ['running', 'waiting'])));
   if (open.length) throw new InputError('A test on this lever is already running in this room.');
+  // The free shadow month only predicts: no test starts in it (lib/data/billing.js SHADOW_DAYS).
+  await refuseInShadow(db, v.orgId);
   const sample = !!loaded!.org.sample;
   // A real group with no price history of its own cannot be measured on a Menu lever: say so before asking for a dish.
   if (!sample && (spec.metric === 'dishMargin' || spec.metric === 'menuMargin') && !(room.leversOwn || []).includes('priceHistory')) throw new InputError(`${OWN_WEEKS_NEEDED} ${missingFigure(spec.metric)}`);
