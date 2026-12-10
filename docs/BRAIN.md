@@ -111,9 +111,12 @@ the data it needs; otherwise it says what is missing.
 **Alternating days.** For a restaurant with no second site: the change runs on
 some days and not on matching days, picked ahead of time from the plan's seed.
 It needs 6 matched pairs before any range or dollar is shown. The result
-carries the Causal claim and is shown at the cautious end. It books and bills
-nothing: `SWITCHBACK_BILLABLE` is false, `bookable()` returns 0, no test window
-is opened, and `lib/data/billing.js` bills `diff_in_diff` only. Only levers
+carries the Causal claim and is shown at the cautious end. It bills (Ramidu,
+2026-12-10): when a plan has finished, the nightly proof pass
+(`server/proof.ts` `bookSwitchbacks`) closes it once as a test window with
+method `switchback`, after the lever's guardrails and a carryover check, and
+books the cautious end only if it verified. A plan is read only by the pace
+and unit price the server froze on it when it was saved (`frozenRules`). Only levers
 whose metric is kept by the day can be read (`readers.js` `dailySeries`,
 `DAILY_METRICS`); the rest say so. A day with no reading is listed as missing,
 never filled in. What one unit is worth comes from the room's own data or
@@ -220,7 +223,7 @@ are Modeled shares; only a cell from this group's own results becomes dollars.
 that would measure it: an alternating-day test (`brain.switchback` shape) by
 default where the lever is kept by the day, else matched weeks. It is only
 proposed: a person saves the plan on Proof, `guardSwitchback` still applies,
-and it books nothing while `SWITCHBACK_BILLABLE` is false (Causal).
+and it books only once it finishes verified (Causal).
 
 **Second choice.** On about one day in ten per room (a hash of the room and
 the day), once the room has 15 answered calls, the lead may carry a close,

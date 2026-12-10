@@ -3,19 +3,23 @@
 // reverse a verified result if a guardrail breaks afterwards.
 import { dataRevisions } from './storage';
 import { STD_VERSION } from '../lib/data/standard.js';
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 
 import { KIND_LABEL } from '../lib/data/apply.js';
 import { SCHEMAS } from '../lib/data/ingest.js';
 import { leverReport } from '../lib/data/levers.js';
+import { billable } from '../lib/data/billing.js';
 import { deriveRoom } from '../lib/data/model.js';
+import { SWITCHBACK_KEPT_KIND, switchbackTests } from '../lib/data/switchback-room.js';
+import { MIN_PAIRS, SWITCHBACK_VERSION } from '../lib/data/switchback.js';
 import { guardrailCheck, guardsFor, minServicesFor, windowState } from '../lib/data/pilot.js';
-import { LEVER_METRIC, baselineOf, controlDeltaAt, controlSeries, dataDay, dataEnd, dueCheckpoints, ownWage, servicePace, weeklySeries } from '../lib/data/readers.js';
+import { LEVER_METRIC, baselineOf, controlDeltaAt, controlSeries, dataDay, dataEnd, dueCheckpoints, guestDeltaAt, guestFit, ownWage, servicePace, weeklySeries } from '../lib/data/readers.js';
 import type { Db } from './db/client';
-import { auditLog, checkpoints, orgs, testWindows } from './db/schema';
+import { actions, auditLog, checkpoints, orgs, snapshots, testWindows } from './db/schema';
 import { loadDataset } from './dataset';
 import { InputError } from './org';
 import { notify } from './notify';
+import { refuseInShadow } from './billing';
 import { AuthError, can, ROOM_WRITE_REFUSAL } from './session';
 
 const WINDOW_DAYS = 28;
@@ -77,7 +81,27 @@ const utcDayNum = (d: Date) => Math.floor(d.getTime() / 864e5);
 /** Frozen at the start of a test. controlBase: the comparison's own baseline (null when the lever has no measured comparison, so the result is before/after). */
 /* required / watched: the lever's guardrail list (LEVER_GUARDS), frozen with the test. Absent on a test started before the list existed: every guardrail is then required. */
 /* pace: for server-hours above need, the guests a server-hour the baseline was read at, frozen with it. Every later read of the test's weeks uses it (seriesOpts). */
-type Guard = { accrualPauses?: { from: number; to: number | null }[]; avgCheckBase: number | null; turnBase: number | null; controlBase?: number | null; required?: string[]; watched?: string[]; minServices?: number; pace?: number | null };
+/* guests: the guest comparison (lib/data/readers.js guestFit), frozen with the test when the lever has no matched comparison. */
+/* switchback / closeDay: an alternating-day result booked as a window (bookSwitchbacks): its plan's id, and the day after its last planned day. */
+type GuestFit = NonNullable<ReturnType<typeof guestFit>>;
+type Guard = { accrualPauses?: { from: number; to: number | null }[]; avgCheckBase: number | null; turnBase: number | null; controlBase?: number | null; guests?: GuestFit | null; required?: string[]; watched?: string[]; minServices?: number; pace?: number | null; switchback?: string; closeDay?: string };
+
+/**
+ * The comparison's move at each checkpoint week of a window: the matched comparison's (a repriced dish against the rest
+ * of the menu) when it has one, else the guests who came (guestFit, frozen at the start), else none (before/after).
+ */
+function comparisonFor(w: Pick<Win, 'metric' | 'guard' | 'dish' | 'baseline' | 'direction'>, room: Room, sample: boolean): (weekEnd: string) => number | null {
+  const g = w.guard as Guard;
+  if (g.controlBase) {
+    const control = controlSeries(room, w.metric, { dish: w.dish ?? undefined, ...readOpts(sample) });
+    return (weekEnd) => controlDeltaAt(control, weekEnd, w.baseline, g.controlBase);
+  }
+  if (g.guests) {
+    const covers = weeklySeries(room, 'covers', readOpts(sample));
+    return (weekEnd) => guestDeltaAt(g.guests!, covers, weekEnd, w.direction as 'up' | 'down');
+  }
+  return () => null;
+}
 /**
  * How a group's data is read for proof. A real group reads only weeks and
  * lever data it supplied itself, with the days behind each week counted from
@@ -112,7 +136,7 @@ function pilotOf(w: Win, cps: Cp[], room: Room, sample: boolean) {
   });
   return {
     baseline: w.baseline, direction: w.direction, sign: w.direction === 'up' ? 1 : -1, centsPerUnitWeek: w.centsPerUnitWeek,
-    windowDays: WINDOW_DAYS, checkpointEvery: EVERY, minServices: g.minServices,
+    windowDays: WINDOW_DAYS, checkpointEvery: EVERY, minServices: g.minServices, comparison: g.controlBase ? 'matched' : g.guests ? 'guests' : undefined,
     checkpoints: cps.map((c) => ({ day: c.day, observed: c.observed, controlDelta: c.controlDelta, services: c.services })),
     guardrails: { ...GUARD, avgCheckBase: g.avgCheckBase || null, turnBase: g.turnBase || null, required: g.required, watched: g.watched, weekly },
   };
@@ -143,6 +167,8 @@ export async function startWindow(db: Db, v: Actor & { userId: string | null }, 
   const open = await db.select({ id: testWindows.id }).from(testWindows)
     .where(and(eq(testWindows.orgId, v.orgId), eq(testWindows.roomId, roomId), eq(testWindows.lever, lever), inArray(testWindows.status, ['running', 'waiting'])));
   if (open.length) throw new InputError('A test on this lever is already running in this room.');
+  // The free shadow month only predicts: no test starts in it (lib/data/billing.js SHADOW_DAYS).
+  await refuseInShadow(db, v.orgId);
   const sample = !!loaded!.org.sample;
   // A real group with no price history of its own cannot be measured on a Menu lever: say so before asking for a dish.
   if (!sample && (spec.metric === 'dishMargin' || spec.metric === 'menuMargin') && !(room.leversOwn || []).includes('priceHistory')) throw new InputError(`${OWN_WEEKS_NEEDED} ${missingFigure(spec.metric)}`);
@@ -169,6 +195,9 @@ export async function startWindow(db: Db, v: Actor & { userId: string | null }, 
   // The comparison's baseline, frozen with the test's own (same weeks, same rule: 2 or more). None, and the result will be before/after.
   const control = controlSeries(room, spec.metric, { dish: dishKey ?? undefined, ...readOpts(sample) });
   const controlBase = control.filter((p: { weekEnd: string }) => p.weekEnd <= startedAt).length >= 2 ? baselineOf(control, startedAt) || null : null;
+  // No matched comparison: the guests who came are the comparison, fitted on the room's own weeks before today and frozen here.
+  // Too few weeks to fit (fewer than 8 with guests), and the result is before/after: shown, never billed.
+  const guests = controlBase ? null : guestFit(room, spec.metric, startedAt, { ...readOpts(sample), ...(pace === undefined ? {} : { pace }) });
   const cents = centsPerUnit(spec.metric, room, l, sample);
   if (cents == null) throw new InputError('This test is put in dollars with this room\u2019s hourly pay, and the room has none yet. Enter labor cost and labor hours for its days on the Data page, then start the test.');
   // The lever report names a lever from levers.* (a role, a weekday). In a real group that is the room's own only when its
@@ -177,9 +206,9 @@ export async function startWindow(db: Db, v: Actor & { userId: string | null }, 
   const title = `${named?.name ?? (sample ? lever : spec.label)}: ${spec.metric === 'dishMargin' ? room.menu.find((m: { key: string }) => m.key === dishKey).name : named?.scope ?? room.profile.short}`;
   const [row] = await db.insert(testWindows).values({
     orgId: v.orgId, roomId, lever, metric: spec.metric, dish: dishKey, title, direction: spec.direction, baseline,
-    centsPerUnitWeek: cents, startedAt, guard: { avgCheckBase: check, turnBase: turn, controlBase, ...guardsFor(lever), minServices: minServicesFor(room.profile?.openDays), ...(pace == null ? {} : { pace }) }, userId: v.userId,
+    centsPerUnitWeek: cents, startedAt, guard: { avgCheckBase: check, turnBase: turn, controlBase, guests, ...guardsFor(lever), minServices: minServicesFor(room.profile?.openDays), ...(pace == null ? {} : { pace }) }, userId: v.userId,
   }).returning();
-  await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'window.started', detail: { id: row!.id, roomId, lever, baseline, startedAt } });
+  await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'window.started', detail: { id: row!.id, roomId, lever, baseline, startedAt, comparison: controlBase ? 'matched' : guests ? 'guests' : 'none' } });
   return row!;
 }
 
@@ -224,12 +253,11 @@ export async function runProofLoop(db: Db, orgId: string, now = new Date()) {
     if (!room) continue;
     const series = weeklySeries(room, w.metric, seriesOpts(w, !sample));
     const unread = w.metric === PACED && frozenPace(w) == null;
-    const controlBase = (w.guard as Guard).controlBase ?? null;
-    const control = controlBase ? controlSeries(room, w.metric, { dish: w.dish ?? undefined, ...readOpts(sample) }) : [];
+    const compare = comparisonFor(w, room, sample);
     for (const c of dueCheckpoints(series, w.startedAt, WINDOW_DAYS, EVERY)) {
       // Services are the days with data the source counted for that week; a week nobody counted is 0, never assumed full.
-      // The comparison's move by this week, against the baseline frozen when the test started. Null when the lever has none: the result is then before/after.
-      const controlDelta = controlBase ? controlDeltaAt(control, c.weekEnd, w.baseline, controlBase) : null;
+      // The comparison's move by this week, against what was frozen when the test started. Null when the lever has none: the result is then before/after.
+      const controlDelta = compare(c.weekEnd);
       const res = await db.insert(checkpoints).values({ windowId: w.id, day: c.day, weekEnd: c.weekEnd, observed: c.observed, controlDelta, services: servicesOf(sample, c.services) }).onConflictDoNothing().returning({ id: checkpoints.id });
       recorded += res.length;
     }
@@ -277,8 +305,100 @@ export async function runProofLoop(db: Db, orgId: string, now = new Date()) {
       });
     }
   }
-  return { windows: ws.length, recorded, closed };
+  // Alternating-day tests that finished since the last run are recorded as closed windows, booked only when verified.
+  const switchbacks = await bookSwitchbacks(db, orgId, loaded, now);
+  return { windows: ws.length, recorded, closed, switchbacks };
 }
+
+/** The version of the alternating-day arithmetic a booked result records (lib/data/switchback.js over the standard rows). */
+export const SWITCHBACK_CALC_VERSION = `${SWITCHBACK_VERSION}/${STD_VERSION}`;
+
+/**
+ * Book the group's finished alternating-day tests (Ramidu, 2026-12-10: they bill). Each plan a person saved
+ * ('brain.switchback') that has reached its last planned day is closed once, as a test window with method
+ * 'switchback', under the same rules a 28-day test closes under:
+ *  - only a plan saved before its first day, with its pace and unit price frozen on it (frozenRules), is read;
+ *    any other is left as shown-only and never booked;
+ *  - enough matched pairs (MIN_PAIRS) and a cautious end above zero, else rejected (inconclusive) and nothing booked;
+ *  - a carryover the off days show (the change lingering into the next day) makes the comparison unclean: rejected;
+ *  - the lever's guardrails (average check, turn time over the plan's weeks against the four weeks before it):
+ *    a breach rejects it, a required one with no reading waits for the next run, never passed unchecked;
+ *  - booked at the cautious end only (bookable()), re-checked weekly by runReverify like every verified window.
+ * One window per plan, under a lock, so two runs can never book a plan twice.
+ */
+export async function bookSwitchbacks(db: Db, orgId: string, loaded: NonNullable<Awaited<ReturnType<typeof loadDataset>>>, now = new Date()) {
+  const sample = !!loaded.org.sample;
+  const plans = await db.selectDistinctOn([actions.roomId], { roomId: actions.roomId, value: actions.value }).from(actions)
+    .where(and(eq(actions.orgId, orgId), eq(actions.key, 'brain.switchback'))).orderBy(actions.roomId, desc(actions.at), desc(actions.id));
+  const out: { id: string; status: string }[] = [];
+  for (const r of plans) {
+    const room = loaded.ds.rooms[r.roomId];
+    if (!room || !Array.isArray(r.value) || !r.value.length) continue;
+    const [keptRow] = await db.select({ data: snapshots.data }).from(snapshots).where(and(eq(snapshots.orgId, orgId), eq(snapshots.roomId, r.roomId), eq(snapshots.kind, SWITCHBACK_KEPT_KIND)));
+    const tests = switchbackTests(room, r.value as unknown[], { own: !sample, seedNow: loaded.ds.now?.iso, kept: (keptRow?.data ?? undefined) as Record<string, unknown[]> | undefined });
+    for (const t of tests) {
+      if (t.status !== 'finished' || !t.readable || !t.ahead || !t.frozen || !t.result) continue;
+      const plan = (r.value as { id: string; pace?: number }[]).find((p) => p.id === t.id);
+      const first = t.plan.days[0]?.date as string;
+      const lastDay = t.plan.days.at(-1)?.date as string;
+      const closeDay = shiftDay(lastDay, 1);
+      const before = shiftDay(first, -1);
+      // Guardrails: the plan's weeks against the four weeks before its first day, as a 28-day test reads them.
+      const check = weeklySeries(room, 'avgCheck', readOpts(sample));
+      const turn = weeklySeries(room, 'turnMinutes', readOpts(sample));
+      const during = (s: { weekEnd: string; value: number }[]) => { const xs = s.filter((p) => p.weekEnd >= first && p.weekEnd <= closeDay).map((p) => p.value); return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null; };
+      const listed = guardsFor(t.lever);
+      const g = { avgCheckBase: baselineOf(check, before) || null, turnBase: baselineOf(turn, before) || null };
+      const guard = guardrailCheck({ guardrails: { ...GUARD, ...g, ...listed, weekly: [{ avgCheck: during(check), turn: during(turn) }] } }, 0, false);
+      const res = t.result;
+      let status: 'verified' | 'rejected';
+      let verdict: string;
+      if (guard.breached) { status = 'rejected'; verdict = 'guardrail_failed'; }
+      else if (guard.missing) continue; // a required guardrail has no reading yet: wait for it, never book unchecked
+      else if (!res.enough) { status = 'rejected'; verdict = 'inconclusive'; }
+      else if (t.carryover?.suspected) { status = 'rejected'; verdict = 'inconclusive'; }
+      else if (res.claim === 'none') continue; // no price for one unit: shown in units, nothing to book
+      else if (res.lowCents > 0 && res.weeklyCents > 0) { status = 'verified'; verdict = 'verified'; }
+      else { status = 'rejected'; verdict = res.pointCents > 0 ? 'inconclusive' : 'no_effect'; }
+      const reason = !res.enough ? `Only ${res.n} matched pairs of days had readings, and it takes ${MIN_PAIRS}, so the test could not tell.`
+        : t.carryover?.suspected ? t.carryover.note : VERDICT_WORDS[verdict];
+      const bookedCents = status === 'verified' ? res.weeklyCents : 0;
+      const base = baselineOf(weeklySeries(room, t.metric, { ...readOpts(sample), ...(plan?.pace ? { pace: plan.pace } : {}) }), before);
+      const done = await db.transaction(async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`switchback:${orgId}`}))`);
+        const [had] = await tx.select({ id: testWindows.id }).from(testWindows).where(and(eq(testWindows.orgId, orgId), eq(testWindows.roomId, r.roomId), sql`${testWindows.guard}->>'switchback' = ${t.id}`));
+        if (had) return null;
+        const [row] = await tx.insert(testWindows).values({
+          orgId, roomId: r.roomId, lever: t.lever, metric: t.metric, dish: null, title: t.title, direction: t.direction,
+          baseline: Number.isFinite(base) ? (base as number) : 0, centsPerUnitWeek: t.unitCents as number, startedAt: first,
+          guard: { ...g, controlBase: null, guests: null, ...listed, minServices: minServicesFor(room.profile?.openDays), ...(plan?.pace ? { pace: plan.pace } : {}), switchback: t.id, closeDay, pairs: res.n, pairsPlanned: res.pairsPlanned },
+          status, bookedCents, lowCents: res.lowCents, pointCents: res.pointCents, method: 'switchback', verdict, verdictReason: reason,
+          day: t.plan.days.length ? Math.round((Date.parse(`${lastDay}T00:00:00Z`) - Date.parse(`${first}T00:00:00Z`)) / 864e5) + 1 : 0,
+          closedAt: now, calcVersion: SWITCHBACK_CALC_VERSION, dataRevisions: await dataRevisions(tx as unknown as Db, orgId, r.roomId, shiftDay(first, -BASELINE_LOOKBACK_DAYS), lastDay),
+        }).returning({ id: testWindows.id });
+        await tx.insert(auditLog).values({ orgId, userId: null, action: `window.${status}`, detail: { id: row!.id, roomId: r.roomId, plan: t.id, method: 'switchback', verdict, bookedCents, lowCents: res.lowCents, pointCents: res.pointCents, pairs: res.pairs, carryover: t.carryover?.suspected ?? false } });
+        return row!.id;
+      });
+      if (!done) continue;
+      out.push({ id: done, status });
+      const dollars = `$${Math.round(bookedCents / 100).toLocaleString('en-US')}`;
+      await notify(db, {
+        orgId, roomId: r.roomId, kind: `window.${status}`, severity: status === 'verified' ? 'good' : 'warn', link: '/windows/', dedupe: `window.${status}:${done}`,
+        title: status === 'verified' ? `Verified: ${t.title}, ${dollars} a week` : `Not proven: ${t.title}`,
+        body: status === 'verified'
+          ? `The alternating-day test finished. On the days the change ran the room did better than on the matching days it didn’t. Coversight books ${dollars} a week, the cautious end, and keeps checking the guardrails every week.`
+          : `The alternating-day test finished. ${reason} Nothing is booked.`,
+      });
+    }
+  }
+  return out;
+}
+const VERDICT_WORDS: Record<string, string> = {
+  verified: 'Verified: the cautious end of the measured effect is above zero and every check passed.',
+  inconclusive: 'Inconclusive: the measured range includes zero, so nothing is booked.',
+  no_effect: 'No measurable effect: the On days did no better than the Off days.',
+  guardrail_failed: 'A guardrail was outside its limit during the test.',
+};
 
 /** Weekly reverification: a verified result whose guardrail has since broken is reversed. A guardrail with no reading is flagged, never passed and never called a breach. */
 export async function runReverify(db: Db, orgId: string, now = new Date()) {
@@ -293,7 +413,7 @@ export async function runReverify(db: Db, orgId: string, now = new Date()) {
     if (!room) continue;
     const g = w.guard as Guard;
     // Only readings from after the window closed count as a re-check.
-    const closeDay = new Date(Date.parse(`${w.startedAt}T00:00:00Z`) + WINDOW_DAYS * 864e5).toISOString().slice(0, 10);
+    const closeDay = g.closeDay ?? new Date(Date.parse(`${w.startedAt}T00:00:00Z`) + WINDOW_DAYS * 864e5).toISOString().slice(0, 10);
     const latest = (metric: string) => { const p = last(weeklySeries(room, metric, readOpts(sample))); return p && p.weekEnd >= closeDay ? p.value : null; };
     const pilot = { guardrails: { ...GUARD, avgCheckBase: g.avgCheckBase || null, turnBase: g.turnBase || null, required: g.required, watched: g.watched, weekly: [{ avgCheck: latest('avgCheck'), turn: latest('turnMinutes') }] } };
     const res = guardrailCheck(pilot, 0, false);
@@ -366,11 +486,10 @@ export async function verifiedReview(db: Db) {
       const g = w.guard as Guard;
       // Measured again from the data as stored now, read as a real group's always is: its own weeks only.
       const series = weeklySeries(room, w.metric, seriesOpts(w, true));
-      const controlBase = g.controlBase ?? null;
-      const control = controlBase ? controlSeries(room, w.metric, { dish: w.dish ?? undefined, own: true }) : [];
+      const compare = comparisonFor(w, room, false);
       const cps = dueCheckpoints(series, w.startedAt, WINDOW_DAYS, EVERY).map((c: { day: number; weekEnd: string; observed: number; services: number | null }) => ({
         id: '', windowId: w.id, day: c.day, weekEnd: c.weekEnd, observed: c.observed, services: servicesOf(false, c.services),
-        controlDelta: controlBase ? controlDeltaAt(control, c.weekEnd, w.baseline, controlBase) : null,
+        controlDelta: compare(c.weekEnd),
       })) as unknown as Cp[];
       // A result from before the per-lever list has none stored: it is read with its lever's list, as a new test would be.
       // The same for the services a week needs: none stored, so the room's days open today decide.
@@ -379,7 +498,7 @@ export async function verifiedReview(db: Db) {
       const failing = st.gates.filter((x: { ok: boolean }) => !x.ok).map((x: { label: string; detail: string }) => `${x.label}: ${x.detail}`);
       const today = { status: st.status as string, verdict: st.verdict as string | null, reason: st.reason as string | null, bookedCents: st.bookedCents as number, method: (st.effect.method ?? null) as string | null, checkpoints: cps.length, failing };
       const holds = st.status === 'verified';
-      const billed = today.method === 'diff_in_diff';
+      const billed = billable({ method: today.method });
       results.push({
         ...head, today,
         outcome: !holds ? 'would_be_pending_review' : billed ? 'holds' : 'holds_shown_not_billed',

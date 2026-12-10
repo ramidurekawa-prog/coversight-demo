@@ -11,7 +11,7 @@
 // and the next run reads Stripe before it sends anything again.
 import { and, desc, eq, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
 
-import { buildInvoice, creditSource, DEFAULT_PRICING, isPeriod, packageKey, utcDay } from '../lib/data/billing.js';
+import { buildInvoice, creditSource, DEFAULT_PRICING, isPeriod, packageKey, SHADOW_DAYS, shadowMonth, utcDay } from '../lib/data/billing.js';
 import type { Db } from './db/client';
 import { actions, auditLog, dailyDays, inputs, invoices, memberships, orgs, posDays, rooms, testWindows, users } from './db/schema';
 import { notify } from './notify';
@@ -455,6 +455,20 @@ export async function finalizeInvoice(db: Db, v: Pick<Viewer, 'orgId' | 'userId'
   return fresh!;
 }
 
+/**
+ * The shadow month is for predicting only (Ramidu, 2026-12-10): while it runs, a real group starts no test and
+ * plans no alternating-day test, so Coversight's record is on file before it acts or anyone pays. Throws the
+ * sentence to show; a sample group, or one whose shadow month is over, passes.
+ */
+export async function refuseInShadow(db: Db, orgId: string, now = new Date()) {
+  const [org] = await db.select({ sample: orgs.sample }).from(orgs).where(eq(orgs.id, orgId));
+  if (!org || org.sample) return;
+  const s = shadowMonth(await firstDataDay(db, orgId), utcDay(now));
+  if (s.status !== 'active') return;
+  const ends = new Date((s.endsDay as number) * 864e5).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
+  throw new InputError(`Your free shadow month runs until ${ends}. Until then Coversight only predicts and scores itself, so tests start after it.`);
+}
+
 /** Monthly job: draft last month's invoice for every real group. */
 export async function runBilling(db: Db, orgId: string, period: string) {
   const [org] = await db.select({ sample: orgs.sample }).from(orgs).where(eq(orgs.id, orgId));
@@ -463,6 +477,8 @@ export async function runBilling(db: Db, orgId: string, period: string) {
   const first = await firstDataDay(db, orgId);
   const [y, m] = period.split('-').map(Number);
   if (first === null || first >= Date.UTC(y!, m!, 1) / 864e5) return { skipped: 'no data that month' };
+  // A month that ends inside the free shadow month has nothing to charge (SHADOW_DAYS): no invoice is drafted.
+  if (first + SHADOW_DAYS >= Date.UTC(y!, m!, 1) / 864e5) return { skipped: 'shadow month' };
   const inv = await draftInvoice(db, orgId, period);
   await notify(db, { orgId, kind: 'invoice.draft', title: `${period} invoice drafted: $${(inv.totalCents / 100).toFixed(2)}`, body: 'It finalizes once the accountant approves the month’s package.', link: '/billing/', dedupe: `invoice.draft:${period}` });
   return { period, totalCents: inv.totalCents, reconciledCents: inv.reconciledCents };

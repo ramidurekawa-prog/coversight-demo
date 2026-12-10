@@ -219,12 +219,14 @@ describe('minDetectable', () => {
 });
 
 describe('bookable', () => {
-  it('is 0 while the founder has not decided, however strong the result', () => {
+  it('is the cautious end of a result with enough pairs (Ramidu, 2026-12-10: alternating-day results bill), and 0 otherwise', () => {
     const plan = planSwitchback({ start: '2026-11-02', weeks: 8, openDays: ALL, seed: 'big' });
     const r = analyzeSwitchback({ plan, readings: readingsFor(plan, { effect: 200, sd: 5 }), direction: 'up', centsPerUnitWeek: 100, daysPerWeek: 7 });
     expect(r.weeklyCents).toBeGreaterThan(0);
-    expect(SWITCHBACK_BILLABLE).toBe(false);
-    expect(bookable(r)).toBe(0);
+    expect(SWITCHBACK_BILLABLE).toBe(true);
+    expect(bookable(r)).toBe(r.weeklyCents);
+    expect(bookable(r)).toBeLessThan(r.pointCents);
+    expect(bookable({ ...r, enough: false })).toBe(0);
     expect(bookable(null)).toBe(0);
     expect(r).not.toHaveProperty('bookableWeeklyCents');
   });

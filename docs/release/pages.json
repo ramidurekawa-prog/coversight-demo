@@ -484,6 +484,7 @@
         "server": [
           "server/actions.ts",
           "server/auth.ts",
+          "server/billing.ts",
           "server/db/client.ts",
           "server/events.ts",
           "server/forecast-issued.ts",
@@ -880,6 +881,7 @@
         "server": [
           "server/actions.ts",
           "server/auth.ts",
+          "server/billing.ts",
           "server/db/client.ts",
           "server/events.ts",
           "server/forecast-issued.ts",
@@ -1143,6 +1145,7 @@
         "server": [
           "server/actions.ts",
           "server/auth.ts",
+          "server/billing.ts",
           "server/db/client.ts",
           "server/http.ts",
           "server/notify.ts",
@@ -1787,6 +1790,7 @@
         "server": [
           "server/actions.ts",
           "server/auth.ts",
+          "server/billing.ts",
           "server/db/client.ts",
           "server/http.ts",
           "server/notify.ts",
@@ -2040,6 +2044,7 @@
         "server": [
           "server/actions.ts",
           "server/auth.ts",
+          "server/billing.ts",
           "server/db/client.ts",
           "server/http.ts",
           "server/notify.ts",
@@ -2302,6 +2307,7 @@
         "server": [
           "server/actions.ts",
           "server/auth.ts",
+          "server/billing.ts",
           "server/db/client.ts",
           "server/http.ts",
           "server/notify.ts",
@@ -2515,6 +2521,7 @@
         "server": [
           "server/actions.ts",
           "server/auth.ts",
+          "server/billing.ts",
           "server/db/client.ts",
           "server/http.ts",
           "server/notify.ts",
@@ -2753,6 +2760,7 @@
         "server": [
           "server/actions.ts",
           "server/auth.ts",
+          "server/billing.ts",
           "server/db/client.ts",
           "server/events.ts",
           "server/http.ts",
@@ -3291,6 +3299,7 @@
         "server": [
           "server/actions.ts",
           "server/auth.ts",
+          "server/billing.ts",
           "server/db/client.ts",
           "server/events.ts",
           "server/forecast-issued.ts",
@@ -3547,6 +3556,7 @@
         "server": [
           "server/actions.ts",
           "server/auth.ts",
+          "server/billing.ts",
           "server/db/client.ts",
           "server/forecast-issued.ts",
           "server/forecast.ts",
@@ -3802,6 +3812,7 @@
         "server": [
           "server/actions.ts",
           "server/auth.ts",
+          "server/billing.ts",
           "server/db/client.ts",
           "server/http.ts",
           "server/notify.ts",
@@ -4082,6 +4093,7 @@
         "server": [
           "server/actions.ts",
           "server/auth.ts",
+          "server/billing.ts",
           "server/db/client.ts",
           "server/http.ts",
           "server/notify.ts",
@@ -4500,6 +4512,7 @@
         "server": [
           "server/actions.ts",
           "server/auth.ts",
+          "server/billing.ts",
           "server/db/client.ts",
           "server/http.ts",
           "server/notify.ts",
@@ -4952,6 +4965,7 @@
         "server": [
           "server/actions.ts",
           "server/auth.ts",
+          "server/billing.ts",
           "server/db/client.ts",
           "server/events.ts",
           "server/http.ts",
@@ -5152,7 +5166,8 @@
           "route": "/api/forecast",
           "method": "GET",
           "via": [
-            "components/screens/covercast.js"
+            "components/screens/covercast.js",
+            "components/screens/pages/proof.jsx"
           ]
         },
         {
@@ -5208,7 +5223,9 @@
           "CV_OUTCOME",
           "CV_PROOF"
         ],
-        "client": [],
+        "client": [
+          "lib/data/billing.js"
+        ],
         "server": [
           "server/actions.ts",
           "server/brain.ts",
@@ -5339,6 +5356,7 @@
           "CV_ROOM"
         ],
         "client": [
+          "lib/data/billing.js",
           "lib/data/levers.js",
           "lib/data/pilot.js",
           "lib/data/readers.js"
@@ -5535,6 +5553,7 @@
           "server/actions.ts",
           "server/ai/mise.ts",
           "server/auth.ts",
+          "server/billing.ts",
           "server/db/client.ts",
           "server/http.ts",
           "server/network-view.ts",
@@ -5773,6 +5792,8 @@
           "CV_PROOF"
         ],
         "client": [
+          "lib/data/billing.js",
+          "lib/data/pilot.js",
           "lib/data/readers.js"
         ],
         "server": [
@@ -6328,6 +6349,7 @@
         "server": [
           "server/actions.ts",
           "server/auth.ts",
+          "server/billing.ts",
           "server/brain.ts",
           "server/db/client.ts",
           "server/forecast-issued.ts",
@@ -6931,6 +6953,7 @@
         "server": [
           "server/actions.ts",
           "server/auth.ts",
+          "server/billing.ts",
           "server/db/client.ts",
           "server/http.ts",
           "server/notify.ts",
@@ -7118,6 +7141,7 @@
         "server": [
           "server/actions.ts",
           "server/auth.ts",
+          "server/billing.ts",
           "server/db/client.ts",
           "server/http.ts",
           "server/notify.ts",
@@ -7365,6 +7389,7 @@
         "server": [
           "server/actions.ts",
           "server/auth.ts",
+          "server/billing.ts",
           "server/db/client.ts",
           "server/events.ts",
           "server/http.ts",
@@ -7793,6 +7818,7 @@
         "server": [
           "server/actions.ts",
           "server/auth.ts",
+          "server/billing.ts",
           "server/db/client.ts",
           "server/events.ts",
           "server/extract.ts",
@@ -8012,6 +8038,7 @@
         "server": [
           "server/actions.ts",
           "server/auth.ts",
+          "server/billing.ts",
           "server/db/client.ts",
           "server/http.ts",
           "server/notify.ts",
@@ -8592,6 +8619,7 @@
           "server/activity.ts",
           "server/agents/service.ts",
           "server/auth.ts",
+          "server/billing.ts",
           "server/db/client.ts",
           "server/http.ts",
           "server/job-queue.ts",

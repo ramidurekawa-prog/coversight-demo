@@ -65,7 +65,7 @@ describe('Tests running, for a real group', () => {
 describe('the verification packet of a real test', () => {
   it('says a result measured against a comparison was, and names the metric in words', async () => {
     const html = (await real([win()])).render('packet', { id: WID });
-    expect(html).toContain('measured against the room');
+    expect(html).toContain('against the rest of the menu over the same weeks');
     expect(html).toContain('Weekly margin on the repriced dish');
     expect(html).not.toContain('dishMargin ·');
   });
@@ -122,7 +122,7 @@ describe('a real group whose room has no data of its own', () => {
       expect(html, page).not.toMatch(/data-crashed=/);
     }
     expect(app.render('windows')).toContain('this room’s own data');
-    expect(app.render('packet', { id: WID })).toContain('measured against the room');
+    expect(app.render('packet', { id: WID })).toContain('against the rest of the menu over the same weeks');
   }, 30_000);
 });
 
