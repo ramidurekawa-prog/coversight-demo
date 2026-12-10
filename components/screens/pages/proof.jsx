@@ -19,9 +19,9 @@ const BUCKETS = [
   { k: "proven", label: "Proven", kinds: ["verified", "limited"], fill: "var(--money-up)" },
   { k: "testing", label: "Still testing", kinds: ["testing"], fill: "var(--fg-2)" },
   { k: "failed", label: "Didn’t work", kinds: ["reversed", "inconclusive"], fill: "var(--money-down)" },
-  { k: "data", label: "Not enough data", kinds: ["data", "directional"], fill: "var(--fg-3)" },
+  { k: "data", label: "Not enough data", kinds: ["data", "directional", "moved"], fill: "var(--fg-3)" },
 ];
-const SAY = { verified: "Proven", limited: "Proven, with a limit", testing: "Still testing", data: "Not enough data", reversed: "Undone: stopped working", inconclusive: "Didn’t work", directional: "Not enough data" };
+const SAY = { moved: "Moved, not proven", verified: "Proven", limited: "Proven, with a limit", testing: "Still testing", data: "Not enough data", reversed: "Undone: stopped working", inconclusive: "Didn’t work", directional: "Not enough data" };
 const LEVER_WORDS = { throughput: "tables", labour: "labor", "void comp": "giveaways", void_comp: "giveaways", menu_margin: "menu prices", "menu margin": "menu prices", turns: "tables", mix: "menu" };
 const leverWords = (l) => LEVER_WORDS[String(l).toLowerCase()] ?? String(l).toLowerCase();
 
@@ -47,11 +47,13 @@ const WIN_OUTCOME = { running: "testing", waiting: "data", verified: "verified",
 /** A real group's tests as proof rows (stopped tests aren't claims). */
 function windowRows(windows) {
   return (windows || []).filter((w) => w.status !== "stopped").map((w) => ({
-    id: w.id, real: true, title: w.title, loc: w.roomId, lever: w.lever.replace("_", " "), outcome: WIN_OUTCOME[w.status] || "testing",
-    bookable: w.status === "verified" ? w.bookedCents / 100 : 0,
+    /* A before/after reading that moved is never proof (lib/data/pilot.js verdict no_comparison): "moved, not proven". */
+    id: w.id, real: true, title: w.title, loc: w.roomId, lever: w.lever.replace("_", " "), outcome: w.verdict === "no_comparison" || (w.status === "verified" && !billable(w)) ? "moved" : WIN_OUTCOME[w.status] || "testing",
+    /* A result closed before 2026-12-10 with no comparison is shown as moved, not proven, and counts toward nothing. */
+    bookable: w.status === "verified" && billable(w) ? w.bookedCents / 100 : 0,
     /* Decision D3: only a result measured against a comparison can be billed; a before/after one is proven and shown, never billed (lib/data/billing.js billable). */
     shownOnly: w.status === "verified" && !billable(w), lo: w.lowCents != null && w.checkpoints?.length >= 2 ? Math.max(0, w.lowCents) / 100 : null, hi: w.pointCents != null && w.checkpoints?.length >= 2 ? w.pointCents / 100 : null,
-    method: w.status === "waiting" ? "waiting for the next week of Toast data" : w.status === "rejected" ? "didn’t move enough, for long enough, to count" : w.status === "reversed" ? "a guardrail broke after it verified" : `day ${w.day} of 28`,
+    method: w.status === "waiting" ? "waiting for the next week of Toast data" : w.verdict === "no_comparison" || (w.status === "verified" && !billable(w)) ? "moved, but with nothing to compare against, so not proven" : w.status === "rejected" ? "didn’t move enough, for long enough, to count" : w.status === "reversed" ? "a guardrail broke after it verified" : `day ${w.day} of 28`,
     held: w.status === "verified" ? `since ${new Date(w.closedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : w.status === "running" ? `${w.checkpoints?.length ?? 0} of 4 checkpoints` : "",
   }));
 }

@@ -92,8 +92,9 @@ describe('the guest comparison', () => {
     // A quiet month: 200 fewer guests a week and overtime fell with them, at the same half a minute a guest.
     const quiet = [{ observed: 400, covers: 800 }, { observed: 402, covers: 800 }, { observed: 398, covers: 800 }, { observed: 401, covers: 800 }];
     const asBeforeAfter = windowState({ ...pilot(quiet), checkpoints: pilot(quiet).checkpoints.map((c) => ({ ...c, controlDelta: null })) }, { day: 28, controls: true });
-    expect(asBeforeAfter.status).toBe('verified'); // before/after alone would have called it a win
-    expect(billable({ method: asBeforeAfter.effect.method })).toBe(false); // and it is never billed (D3)
+    // Before/after alone would have called it a win; it is now shown as moved, not proven (2026-12-10), and never billed (D3).
+    expect(asBeforeAfter).toMatchObject({ status: 'rejected', verdict: 'no_comparison', bookedCents: 0 });
+    expect(billable({ method: asBeforeAfter.effect.method })).toBe(false);
     const read = windowState(pilot(quiet), { day: 28, controls: true });
     expect(read.effect.method).toBe('guest_adjusted');
     expect(read.status).toBe('rejected');

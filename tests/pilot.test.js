@@ -62,15 +62,19 @@ describe('the sample test windows', () => {
   });
 
   /* Pinned: the booked figure each sample window closes at. If one moves, change it deliberately. */
-  test('day 28 closes Verified at the lower bound', () => {
+  /* Moved deliberately (2026-12-10): before/after alone is never proof (a real-sales placebo called 15-18% of plain
+     windows a win), so the pin is now the matched-control read, and before/after closes as moved, not proven. */
+  test('day 28 closes Verified at the lower bound against matched controls; before/after alone is moved, not proven', () => {
     const booked = rooms.map((id) => {
-      const w = windowState(SEED.rooms[id].pilot, { day: 28 });
+      const ba = windowState(SEED.rooms[id].pilot, { day: 28 });
+      expect(ba).toMatchObject({ status: 'rejected', verdict: 'no_comparison', bookedCents: 0 });
+      const w = windowState(SEED.rooms[id].pilot, { day: 28, controls: true });
       expect(w.status).toBe('verified');
-      expect(w.effect.method).toBe('before_after');
+      expect(w.effect.method).toBe('diff_in_diff');
       expect(w.bookedCents).toBe(Math.max(0, w.effect.lowCents));
       return w.bookedCents;
     });
-    expect(booked).toEqual([6591, 26074, 28347]);
+    expect(booked).toEqual([8145, 21216, 26303]);
   });
 
   test('controls change the estimate, in the direction the season pushed', () => {
@@ -90,9 +94,9 @@ describe('the sample test windows', () => {
     expect(windowState(p, { day: 21 }).effect.n).toBe(3);
     expect(windowState(p, { day: 21, feedFailing: true }).status).toBe('waiting');
     expect(windowState(p, { day: 28, feedFailing: true }).status).toBe('waiting');
-    expect(windowState(p, { day: 28, breach: true }).status).toBe('verified');
-    expect(windowState(p, { day: 35, breach: true }).status).toBe('reversed');
-    expect(windowState(p, { day: 35 }).status).toBe('verified');
+    expect(windowState(p, { day: 28, breach: true, controls: true }).status).toBe('verified');
+    expect(windowState(p, { day: 35, breach: true, controls: true }).status).toBe('reversed');
+    expect(windowState(p, { day: 35, controls: true }).status).toBe('verified');
   });
 
   test('guardrails hold on the sample weeks and trip at a 7% check drop', () => {

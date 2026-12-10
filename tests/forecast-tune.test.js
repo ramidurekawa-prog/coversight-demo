@@ -7,6 +7,7 @@ import { covercastRoom, holdTune, serverRate } from '../lib/data/forecast/index.
 import { seriesFromSample } from '../lib/data/forecast/series.js';
 import { TUNE_MIN_DAYS, applyTune, covercastTune, dayAheadRows, driftBefore, tuneIsIdentity, tuneSeries, tunedCall } from '../lib/data/forecast/tune.js';
 import { driftCorrection, nightlyCalls, scorecard } from '../lib/data/forecast/scorecard.js';
+import { CAL_TARGET } from '../lib/data/forecast/calibration.js';
 import { numbersOk } from '../lib/ai/sous.js';
 import { realisticNetwork } from './helpers/realistic-network.js';
 
@@ -226,6 +227,8 @@ describe('on the Simulated network (tests/helpers/realistic-network.js, never re
     }
     expect(acted).toBeGreaterThan(0);
     expect(tot.tuned.e / tot.tuned.a).toBeLessThanOrEqual(tot.base.e / tot.base.a);
-    expect(tot.tuned.in / tot.tuned.n).toBeGreaterThanOrEqual(tot.base.in / tot.base.n);
+    // Since the base range was widened to hold 80% on real sales (2026-12-10), the
+    // base can already meet the target; the tune must then keep it there.
+    expect(tot.tuned.in / tot.tuned.n).toBeGreaterThanOrEqual(Math.min(tot.base.in / tot.base.n, CAL_TARGET));
   }, 120000);
 });

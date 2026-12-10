@@ -224,7 +224,7 @@ function CvWindows() {
 function SampleWalk({ p, roomId }) {
   const TODAY = 21;
   const [day, setDay] = React.useState(TODAY);
-  const [controls, setControls] = React.useState(false);
+  const [controls, setControls] = React.useState(true);
   const [breach, setBreach] = React.useState(false);
   const [feedFailing, setFeedFailing] = React.useState(false);
   React.useEffect(() => { setDay(TODAY); setBreach(false); setFeedFailing(false); }, [roomId]);
@@ -261,7 +261,7 @@ function SampleWalk({ p, roomId }) {
             <span className="cv-small" style={{ fontWeight: 600 }}>Day {day} since Start{day === TODAY ? ' · today' : day > p.windowDays ? ' · after the window' : day > TODAY ? ' · ahead of today, from the sample' : ''}</span>
             <input type="range" min={0} max={35} step={1} value={day} onChange={(ev) => setDay(+ev.target.value)} aria-label="Day since Start" style={{ accentColor: "var(--accent)" }} />
           </label>
-          <Tabs value={controls ? 'did' : 'ba'} onChange={(v) => setControls(v === 'did')} tabs={[{ value: 'ba', label: 'Platform today' }, { value: 'did', label: 'With matched controls' }]} />
+          <Tabs value={controls ? 'did' : 'ba'} onChange={(v) => setControls(v === 'did')} tabs={[{ value: 'did', label: 'With matched controls' }, { value: 'ba', label: 'Before and after only' }]} />
         </div>
         <div className="cv-row cv-small" style={{ gap: 16 }}>
           <label className="cv-row nowrap" style={{ gap: 6 }}><input type="checkbox" checked={feedFailing} onChange={(ev) => setFeedFailing(ev.target.checked)} />Toast sync failing</label>
