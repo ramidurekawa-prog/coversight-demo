@@ -287,12 +287,14 @@ export async function runProofLoop(db: Db, orgId: string, now = new Date()) {
       const dollars = `$${Math.round(st.bookedCents / 100).toLocaleString('en-US')}`;
       const notProven = st.verdict === 'inconclusive'
         ? 'The 28-day test closed, but the measured range includes zero, so the result is inconclusive. Nothing is booked. You can keep the change or undo it.'
+        : st.verdict === 'no_comparison'
+          ? 'The 28-day test closed and the number moved, but with nothing to compare it against a busy or quiet stretch looks the same, so it is not proven and nothing is booked. To prove it, run it as an alternating-day test.'
         : st.verdict === 'guardrail_failed'
           ? 'The 28-day test closed with a guardrail outside its limit. Nothing is booked. Consider undoing the change.'
           : 'The 28-day test closed without a move big and steady enough to count. Nothing is booked. You can keep the change or undo it.';
       await notify(db, {
         orgId, roomId: w.roomId, kind: `window.${st.status}`, severity: st.status === 'verified' ? 'good' : 'warn', link: '/windows/', dedupe: `window.${st.status}:${w.id}`,
-        title: st.status === 'verified' ? `Verified: ${w.title}, ${dollars} a week` : st.verdict === 'inconclusive' ? `Inconclusive: ${w.title}` : `Not proven: ${w.title}`,
+        title: st.status === 'verified' ? `Verified: ${w.title}, ${dollars} a week` : st.verdict === 'inconclusive' ? `Inconclusive: ${w.title}` : st.verdict === 'no_comparison' ? `Moved, not proven: ${w.title}` : `Not proven: ${w.title}`,
         body: st.status === 'verified'
           ? `The 28-day test closed. Coversight books ${dollars} a week, the cautious end of what the data shows, and keeps checking the guardrails every week.`
           : notProven,

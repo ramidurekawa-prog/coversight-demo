@@ -268,13 +268,13 @@ function SwitchCal({ plan }) {
   );
 }
 
-/** "This test can see a change of X or more": worked out from the room's own past days, before anything changed. */
+/** "This test catches a change of X or more, 4 times in 5": worked out from the room's own past days, before anything changed. */
 function CanSee({ power }) {
   if (!power) return <p className={s.fine}>Not enough past days by the day yet to say how small a change this test could see.</p>;
   return (
     <p className={s.see}>
       <Icon name="Eye" size={15} />
-      <span>This test can see a change of <b>{power.weekly != null ? `${cvMoney(power.weekly)} a week` : `${power.perDay} ${UNIT_WORD[power.unit] || power.unit} a day`}</b> or more.</span>
+      <span>This test catches a change of <b>{power.weekly != null ? `${cvMoney(power.weekly)} a week` : `${power.perDay} ${UNIT_WORD[power.unit] || power.unit} a day`}</b> or more, 4 times in 5.{power.short ? " That is bigger than the change is expected to be, so it may miss it." : ""}</span>
       {power.weekly != null && <Claim k="mod" />}
     </p>
   );

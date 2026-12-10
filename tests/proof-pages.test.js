@@ -45,12 +45,14 @@ describe('Proof, for a real group', () => {
   });
 });
 
-describe('a result with no comparison (decision D3)', () => {
-  it('Proof counts it as proven but not as bookable, and says why', async () => {
-    const html = (await real([win({ method: 'before_after' })])).render('proof');
-    expect(html).toContain('$42 a week proven');
-    expect(html).toContain('not counted on your bill');
-    expect(html).toMatch(/Proven and counted, a week<\/span><span class="cv-fig md cv-up">\$0/);
+describe('a result with no comparison (decision D3; never proven since 2026-12-10)', () => {
+  it('Proof shows it as moved, not proven, and counts it nowhere', async () => {
+    for (const w of [win({ method: 'before_after' }), win({ method: 'before_after', status: 'rejected', verdict: 'no_comparison', bookedCents: 0 })]) {
+      const html = (await real([w])).render('proof');
+      expect(html).toContain('Moved, not proven');
+      expect(html).not.toContain('$42 a week proven');
+      expect(html).toMatch(/Proven and counted, a week<\/span><span class="cv-fig md cv-up">\$0/);
+    }
   });
 });
 

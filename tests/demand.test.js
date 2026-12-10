@@ -22,11 +22,23 @@ describe('the demand layer', () => {
 
   it('pins the sample’s moves', () => {
     const oak = fillMove(demandMap(D.oakland), D.oakland);
-    expect(oak.title).toBe('Fill Monday 5 to 9 pm with about 40 more guests');
-    expect(oak.value).toBe('$701');
+    // Moved deliberately (2026-12-10): a lull must now show on every week of the window (LULL_EVERY_WEEK).
+    expect(oak.title).toBe('Fill Monday 11 am to 3 pm with about 27 more guests');
+    expect(oak.value).toBe('$473');
     expect(shiftMove(demandMap(D.oakland), D.oakland).title).toBe('Move about 24 guests from Friday 7 to 8 pm to 5 to 6 pm');
     const brk = shiftMove(demandMap(D.berkeley), D.berkeley);
     expect(brk.title).toBe('Move about 57 guests from Friday 7 to 9 pm to 9 to 10 pm');
+  });
+
+  it('calls a lull only where every week of the window was low, not just the average', () => {
+    for (const id of ROOMS) {
+      const m = demandMap(D[id]);
+      for (const c of m.cells.filter((x) => x.state === 'lull')) {
+        const h = D[id].tables.usual[c.dow].find((x) => x.hour === c.hour);
+        expect(h.weekly.length).toBeGreaterThanOrEqual(3);
+        expect(h.weekly.every((x) => x < 0.8 * c.usual)).toBe(true);
+      }
+    }
   });
 
   it('never aims an offer at a rush hour, and never past the room’s usual', () => {
@@ -65,7 +77,7 @@ describe('the demand layer', () => {
     const book = lineCheck('throughput', D.oakland);
     const fill = book.checks.find((c) => c.id === 'throughput:demand:fill');
     expect(fill.status).toBe('found');
-    expect(fill.say).toMatch(/Monday 5 to 9 pm/);
+    expect(fill.say).toMatch(/Monday 11 am to 3 pm/);
     expect(fill.claim).toBe('est');
     const design = testDesignFor({ id: `do:check:${fill.id}`, checkId: fill.id, topic: 'seats', title: fill.do }, D.oakland, { today: '2026-12-07' });
     expect(design.design).toBe('matched');

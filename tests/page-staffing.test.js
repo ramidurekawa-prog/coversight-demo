@@ -217,3 +217,33 @@ describe('Staffing: what happened after', () => {
     expect(o.result).toBe('adverse');
   });
 });
+
+/* Closing, then opening (real-data pass, 2026-12-10): rest under CLOPEN_REST_HOURS between a person's shifts. */
+import { CLOPEN_REST_HOURS, clopens } from '../lib/data/page/staffing.js';
+import { lineCheck } from '../lib/ai/playbook.js';
+describe('clopens', () => {
+  const room = { shifts: [
+    { date: '2026-11-24', role: 'Server', start: '16:30', end: '23:30', name: 'Ana Ruiz' },
+    { date: '2026-11-25', role: 'Server', start: '08:00', end: '14:00', name: 'Ana Ruiz' },
+    { date: '2026-11-24', role: 'Server', start: '16:30', end: '22:00', name: 'Bo Lee' },
+    { date: '2026-11-25', role: 'Server', start: '11:00', end: '15:00', name: 'Bo Lee' },
+    { date: '2026-11-25', role: 'Host', start: '07:00', end: '13:00' },
+  ] };
+  it('finds a close followed by an open with too little rest, and only that', () => {
+    const cl = clopens(room);
+    expect(cl).toEqual([{ name: 'Ana Ruiz', date: '2026-11-24', next: '2026-11-25', restMin: 8.5 * 60 }]);
+    expect(13 * 60).toBeGreaterThanOrEqual(CLOPEN_REST_HOURS * 60); // Bo rests 13 hours
+  });
+  it('reads a shift that ends past midnight', () => {
+    const late = { shifts: [{ date: '2026-11-24', role: 'Bar', start: '18:00', end: '01:00', name: 'Cy' }, { date: '2026-11-25', role: 'Bar', start: '09:00', end: '15:00', name: 'Cy' }] };
+    expect(clopens(late)[0].restMin).toBe(8 * 60);
+  });
+  it('is a line check on Labor that states no legal rule where there is no table', () => {
+    const ds = applyInputs(SEED, {});
+    const d = deriveRoom(ds, 'oakland');
+    const c = lineCheck('labour', { ...d, room: { ...d.room, shifts: room.shifts } }).checks.find((x) => x.id === 'labour:clopen');
+    expect(c.status).toBe('found');
+    expect(c.text).toMatch(/Ana closes 2026-11-24 and is back 8h 30m later/);
+    expect(c.rule).toBe('');
+  });
+});

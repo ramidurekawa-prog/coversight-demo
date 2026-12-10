@@ -272,7 +272,7 @@ function CostPanel({ d, target, group, onClose, names = true }) {
       <div className={s.panelMoney}>
         <span className={s.panelMoneyLabel}>Hourly labor paid, this week</span>
         <span className={s.panelFig}>{cvMoney(Math.round(d.week.labour))}</span>
-        <span className={s.panelClaim}><Claim k="obs" />{pct1(d.week.labourRate)} of {cvMoney(Math.round(d.week.net))} net sales.{target ? ` Your target is ${pct1(target)}.` : group != null ? ` Your locations together run ${pct1(group)}.` : ''}</span>
+        <span className={s.panelClaim}><Claim k="obs" />{pct1(d.week.labourRate)} of {cvMoney(Math.round(d.week.net))} net sales, in hourly wages only: payroll taxes, benefits and salaried managers come on top.{target ? ` Your target is ${pct1(target)}.` : group != null ? ` Your locations together run ${pct1(group)}.` : ''}</span>
       </div>
       {names && roles.roles.length > 0 && (
         <Block title="By role, this week">
