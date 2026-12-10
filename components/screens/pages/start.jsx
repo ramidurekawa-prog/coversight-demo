@@ -2,15 +2,92 @@
 
 import * as React from 'react';
 import { Icon, Button, RowMark } from '../../kit';
-import { useCv, CV_DS, Claim, Callout, PageHead, cvMoney } from '../core';
+import { useCv, CV_DS, CV_D, Claim, Callout, PageHead, Pill, cvMoney } from '../core';
 import * as M from '../../../lib/data/model';
-import { useEngine } from '../../engine';
+import { useEngine, useSaved } from '../../engine';
 import { ShadowSaved } from '../brain-ui';
 import { onOwnData } from '../../../lib/data/own';
-import { Failed, fetchJson, useList, useLoad } from '../states';
+import { Failed, fetchJson, useList, useLoad, useRole } from '../states';
+import { can } from '../../../lib/auth/roles.js';
+import { ME } from '../../engine';
+import { openHelp } from '../../help';
+import { tieoutCurrent, tieoutResult, tieoutWeek } from '../../../lib/data/tieout';
 
-/* ================================================================ First six weeks */
-/* A real group's first weeks: a checklist read from what has actually happened. */
+/* ================================================================ The first hour */
+/* What a new restaurant does on day one, in order, each read from what has actually happened: bring the sales in,
+   check them against the POS to the dollar, cost the top dishes, ask Sous, take a first fix, invite the team. */
+
+const fmtFig = (f, v) => (v == null ? '–' : f.money ? cvMoney(Math.round(v)) : Math.round(v).toLocaleString('en-US'));
+const VERDICT = {
+  match: { tone: 'good', icon: 'Check', say: () => 'Matches' },
+  close: { tone: 'warn', icon: null, say: (r) => `Off by ${r.money ? cvMoney(Math.abs(Math.round(r.diff))) : Math.abs(r.diff)}` },
+  off: { tone: 'bad', icon: 'X', say: (r) => `Off by ${r.money ? cvMoney(Math.abs(Math.round(r.diff))) : Math.abs(r.diff)}` },
+  ours: { tone: 'neutral', icon: null, say: () => 'Not in your data yet' },
+};
+
+/** Check the numbers: the room's newest week beside what the owner's POS report says. Saved as 'start.check'. */
+export function NumbersCheck({ week, saved, onSave, canSave }) {
+  const [typed, setTyped] = React.useState(() => (tieoutCurrent(saved, week) ? Object.fromEntries(Object.entries(saved.entered || {}).map(([k, v]) => [k, v == null ? '' : String(v)])) : {}));
+  const [shown, setShown] = React.useState(() => tieoutCurrent(saved, week));
+  const clean = (v) => (v == null || String(v).trim() === '' ? null : Number(String(v).replace(/[$,\s]/g, '')));
+  const entered = Object.fromEntries(Object.entries(typed).map(([k, v]) => [k, clean(v)]).filter(([, v]) => v != null && Number.isFinite(v)));
+  const res = tieoutResult(week, entered);
+  const pos = week.fromToast ? 'Toast' : 'your POS';
+  const check = (e) => {
+    e.preventDefault();
+    setShown(true);
+    if (res.state !== 'incomplete' && canSave) onSave({ week: week.start, entered: { net: entered.net ?? null, covers: entered.covers != null ? Math.round(entered.covers) : null, labour: entered.labour ?? null }, state: res.state, at: new Date().toISOString() });
+  };
+  const tell = () => openHelp([
+    `The numbers don’t match ${pos} for ${week.label}.`,
+    ...res.rows.filter((r) => r.state === 'close' || r.state === 'off').map((r) => `${r.label}: Coversight ${fmtFig(r, r.ours)}, ${pos} ${fmtFig(r, r.theirs)}.`),
+  ].join('\n'));
+  return (
+    <form className="cv-col" style={{ gap: 10 }} onSubmit={check} aria-label="Check the numbers">
+      <span className="cv-small">Open {pos}’s report for <strong>{week.label}</strong>{week.days != null && week.days < 7 ? ` (Coversight has ${week.days} of the 7 days)` : ''} and type what it says.</span>
+      <div className="cv-col" style={{ gap: 0 }}>
+        {res.rows.map((r) => {
+          const v = shown && r.state !== 'blank' ? VERDICT[r.state] : null;
+          return (
+            <div key={r.k} style={{ borderTop: '1px solid var(--border)', padding: '10px 0' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.1fr)', gap: 10, alignItems: 'center' }}>
+                <label htmlFor={`tie-${r.k}`} className="cv-col" style={{ gap: 2 }}>
+                  <span className="cv-small" style={{ fontWeight: 600 }}>{r.label}</span>
+                  {week.fromToast && <span className="cv-xs cv-faint">{r.toast}</span>}
+                </label>
+                <span className="cv-col" style={{ gap: 2 }}>
+                  <span className="cv-xs cv-faint">Coversight</span>
+                  <span className="cv-num" style={{ fontWeight: 700 }}>{fmtFig(r, r.ours)}</span>
+                </span>
+                <span className="cv-col" style={{ gap: 4 }}>
+                  <span className="cv-xs cv-faint">{week.fromToast ? 'Toast says' : 'Your report says'}</span>
+                  <input id={`tie-${r.k}`} className="input cv-num" inputMode="decimal" autoComplete="off" value={typed[r.k] ?? ''} disabled={r.ours == null}
+                    onChange={(e) => { setTyped({ ...typed, [r.k]: e.target.value }); setShown(false); }} placeholder={r.ours == null ? 'Not needed' : r.money ? '$0' : '0'} style={{ minHeight: 44, width: '100%' }} />
+                </span>
+              </div>
+              {v && <div className="cv-row" style={{ gap: 8, marginTop: 6 }}><Pill tone={v.tone} icon={v.icon}>{v.say(r)}</Pill>{r.pct != null && r.state !== 'match' && <span className="cv-xs cv-muted">{(r.pct * 100).toFixed(1)}% of {pos}’s figure</span>}</div>}
+              {v && r.reasons.length > 0 && (
+                <details style={{ marginTop: 6 }}>
+                  <summary className="cv-xs" style={{ cursor: 'pointer', minHeight: 32 }}>Why it might differ</summary>
+                  <ul className="cv-ul cv-xs">{r.reasons.map((x) => <li key={x}>{x}</li>)}</ul>
+                </details>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {shown && res.state === 'match' && <span className="cv-small" role="status" style={{ color: 'var(--success-700, var(--success-600))', fontWeight: 600 }}>Every figure you typed matches {pos} to the dollar.</span>}
+      {shown && (res.state === 'off' || res.state === 'close') && <span className="cv-small" role="status">Something doesn’t line up. Check the dates first; if it still differs, send it to us and we’ll find out why.</span>}
+      {shown && res.state === 'incomplete' && <span className="cv-small" role="status">Type at least one figure from the report.</span>}
+      {!canSave && <span className="cv-xs cv-muted">You can check the numbers here; an owner, GM or floor manager saves the result.</span>}
+      <div className="cv-row" style={{ gap: 8 }}>
+        <Button type="submit" size="sm" variant="primary">Check</Button>
+        {shown && (res.state === 'off' || res.state === 'close') && <Button type="button" size="sm" variant="secondary" onClick={tell}>Send this to Coversight</Button>}
+      </div>
+    </form>
+  );
+}
+
 function StartReal() {
   const cv = useCv();
   const eng = useEngine();
@@ -18,21 +95,59 @@ function StartReal() {
   const teamRead = useLoad(() => fetchJson('/api/team'), [eng.org?.id]);
   const mailRead = useLoad(() => fetchJson('/api/outbox'), [eng.org?.id]);
   const tests = useList('windows');
+  const taskList = useList('tasks');
+  const role = useRole();
+  const canWrite = role != null && can(role, 'room.write');
+  const canConnect = role != null && can(role, 'group.manage');
+  const [saved, save] = useSaved('start.check', null);
+  const [openStep, setOpenStep] = React.useState(null);
   const team = teamRead.data, mail = mailRead.data;
   const unknown = (r) => (r.loading ? 'checking' : r.failed && r.data === undefined ? 'unknown' : null);
   const rooms = Object.values(CV_DS.rooms);
   // A room has its own data from Toast or from days typed in on Data; a blank room has neither yet.
-  const own = rooms.filter((r) => r.fromToast || (onOwnData(r) && !r.blank)).length;
-  const estimated = rooms.reduce((t, r) => t + r.menu.filter((m) => m.costEstimated).length, 0);
+  const ownRoom = (r) => r.fromToast || (onOwnData(r) && !r.blank);
+  const own = rooms.filter(ownRoom).length;
+  const here = CV_D.room;
+  const hereOwn = !!here && ownRoom(here);
+  const week = hereOwn ? tieoutWeek(here) : null;
+  // A dish with no plate cost at all (a Toast menu arrives without them) is as unknown as an estimated one.
+  const estimated = (here?.menu || []).filter((m) => m.costEstimated || !(m.cost > 0)).length;
+  const dishes = (here?.menu || []).length;
+  const asked = Object.values(eng.actions?.[ME]?.['sous.me']?.asked || {}).some((n) => n > 0);
+  const roomTasks = (eng.tasks || []).filter((t) => !t.roomId || t.roomId === eng.room);
   const ws = eng.windows || [];
   const acts = eng.actions || {};
   const fences = Object.values(acts).some((a) => a?.fences);
   const approved = acts['']?.billing?.status === 'approved';
+  const checkDone = tieoutCurrent(saved, week) && saved.state === 'match';
+  const checkOff = tieoutCurrent(saved, week) && saved.state !== 'match';
+  const name = here?.profile?.short || here?.profile?.name || 'this room';
+
+  /* The first hour, in order. `min` is a fair time for someone doing it for the first time. */
+  const first = [
+    { id: 'data', min: 15, k: `Bring in ${name}’s sales`, why: 'Connect Toast, drop its export files, or type in a week.', s: hereOwn ? 'done' : 'now',
+      act: <div className="cv-row" style={{ gap: 8 }}>{canConnect && <Button size="sm" onClick={() => cv.go('connect')}>Connect Toast</Button>}<Button size="sm" variant={canConnect ? 'secondary' : 'primary'} onClick={() => cv.go('inputs')}>Upload or type it in</Button></div> },
+    { id: 'check', min: 5, k: 'Check the numbers match your POS', why: 'Three figures from one week’s report. If one is off, you’ll see why before you trust anything else.',
+      s: checkDone ? 'done' : !hereOwn ? 'next' : checkOff ? 'off' : 'now',
+      act: week ? <NumbersCheck key={week.start} week={week} saved={saved} onSave={(v) => save(v, `Checked the numbers for the week of ${week.start}: ${v.state}`)} canSave={canWrite} /> : <span className="cv-small cv-muted">This opens once {name} has a week of sales.</span> },
+    { id: 'costs', min: 15, k: estimated ? `Add plate costs (${estimated} of ${dishes} dishes not costed yet)` : 'Add plate costs for your dishes',
+      why: 'Food cost and dish prices need what each plate costs. Start with your 15 best sellers.', s: !hereOwn ? 'next' : dishes && !estimated ? 'done' : 'now',
+      act: <Button size="sm" onClick={() => cv.go('inputs')}>Add plate costs</Button> },
+    { id: 'sous', min: 3, k: 'Ask Sous what needs you today', why: 'Sous reads your numbers and answers in a sentence or two.', s: asked ? 'done' : hereOwn ? 'now' : 'next',
+      act: <Button size="sm" onClick={() => cv.ask?.('What needs me before we open?')}>Ask Sous</Button> },
+    { id: 'fix', min: 5, k: 'Take your first fix', why: 'Today lists what Coversight found in your data. Approve one and it’s tracked until it’s proven.',
+      s: taskList.loading ? 'checking' : taskList.failed ? 'unknown' : roomTasks.length ? 'done' : hereOwn ? 'now' : 'next',
+      act: <Button size="sm" onClick={() => cv.go('today')}>Open Today</Button> },
+    { id: 'team', min: 5, k: 'Invite your GM and accountant', why: 'Each person sees only what their role allows.', s: unknown(teamRead) ?? (team?.people?.length > 1 ? 'done' : 'now'),
+      act: <Button size="sm" onClick={() => cv.go('team')}>Invite people</Button> },
+  ];
+  const firstDone = first.filter((x) => x.s === 'done').length;
+  const minutesLeft = first.filter((x) => x.s !== 'done').reduce((t, x) => t + x.min, 0);
+  const cur = openStep ?? first.find((x) => x.s === 'now' || x.s === 'off')?.id ?? null;
+
+  /* After day one: the weeks up to the first proven dollar. */
   const steps = [
-    { k: 'Created the group', s: 'done', go: 'team' },
     { k: `Added sales for every room, from Toast or typed in (${own} of ${rooms.length})`, s: own === rooms.length ? 'done' : own ? 'now' : 'next', go: 'inputs' },
-    { k: estimated ? `Entered plate costs (${estimated} dishes still estimated)` : 'Entered plate costs for every dish', s: own && !estimated ? 'done' : own ? 'now' : 'next', go: 'inputs' },
-    { k: 'Invited your GMs and accountant', s: unknown(teamRead) ?? (team?.people?.length > 1 ? 'done' : 'now'), go: 'team' },
     { k: 'Set your fences and alerts', s: fences ? 'done' : 'next', go: 'fences' },
     { k: 'Started the first 28-day test', s: ws.length ? 'done' : tests.loading ? 'checking' : tests.failed ? 'unknown' : own ? 'now' : 'next', go: 'windows' },
     { k: 'First test verified (around 4 weeks after it starts)', s: ws.some((w) => w.status === 'verified') ? 'done' : tests.loading ? 'checking' : tests.failed ? 'unknown' : ws.length ? 'now' : 'next', go: 'proof' },
@@ -43,21 +158,56 @@ function StartReal() {
   const done = steps.filter((x) => x.s === 'done').length;
   return (
     <div className="cv-page">
-      <PageHead over={`Getting started · ${eng.org?.name ?? ''}`} q="What happens between signing up and the first proven dollar?"
-        sub="Read from what has actually happened in your group. Each step links to where it's done." />
-      <div className="progress"><span style={{ width: `${(done / steps.length) * 100}%` }} /></div>
-      <span className="cv-small cv-muted">{done} of {steps.length} done</span>
+      <PageHead over={`Getting started · ${eng.org?.name ?? ''}`} q={firstDone === first.length ? 'Your first hour is done. Next: the first proven dollar.' : `Your first hour: ${minutesLeft} minutes left`}
+        sub="Each step is read from what has actually happened. Do them in order." />
       {failedReads.map(([what, r]) => <Failed key={what} what={what} error={r.error} kept="Its step shows as not checked, not as not done." onRetry={r.retry} />)}
       {tests.failed && <Failed what="your tests" error={tests.error} kept="The test steps show as not checked, not as not done." onRetry={tests.retry} />}
+      <section className="cv-card" aria-label="Your first hour">
+        <div className="cv-row" style={{ justifyContent: 'space-between', gap: 8 }}>
+          <span className="cv-h4">Your first hour</span>
+          <span className="cv-small cv-muted">{firstDone} of {first.length} done</span>
+        </div>
+        <div className="progress"><span style={{ width: `${(firstDone / first.length) * 100}%` }} /></div>
+        <ol className="cv-col" style={{ gap: 0, listStyle: 'none', padding: 0, margin: 0 }}>
+          {first.map((x, i) => {
+            const open = cur === x.id;
+            return (
+              <li key={x.id} style={{ borderTop: '1px solid var(--border)' }}>
+                <button type="button" className="cv-row nowrap" aria-expanded={open} onClick={() => setOpenStep(open ? '' : x.id)}
+                  style={{ gap: 10, padding: '12px 0', width: '100%', background: 'none', border: 0, textAlign: 'left', cursor: 'pointer', minHeight: 48, color: 'inherit' }}>
+                  <RowMark name={x.s === 'done' ? 'CircleCheck' : x.s === 'off' ? 'CircleX' : 'Circle'} size={18} color={x.s === 'done' ? 'var(--success-600)' : x.s === 'off' ? 'var(--error-600)' : x.s === 'now' ? 'var(--accent)' : 'var(--fg-3)'} />
+                  <span className="cv-small" style={{ flex: 1, fontWeight: x.s === 'now' || open ? 700 : 400, color: x.s === 'next' ? 'var(--fg-2)' : 'var(--fg-1)' }}>{i + 1}. {x.k}</span>
+                  {x.s === 'checking' && <span className="cv-xs cv-muted" role="status">Checking…</span>}
+                  {x.s === 'unknown' && <span className="cv-xs cv-muted">Couldn’t check</span>}
+                  {x.s === 'off' && <span className="cv-xs" style={{ color: 'var(--error-600)' }}>Didn’t match</span>}
+                  {x.s !== 'done' && x.s !== 'checking' && x.s !== 'unknown' && x.s !== 'off' && <span className="cv-xs cv-faint cv-num">{x.min} min</span>}
+                  <Icon name={open ? 'ChevronDown' : 'ChevronRight'} size={15} />
+                </button>
+                {open && (
+                  <div className="cv-col" style={{ gap: 10, padding: '0 0 14px 28px' }}>
+                    <span className="cv-small cv-muted">{x.why}</span>
+                    {x.act}
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+        <span className="cv-xs cv-muted">Stuck on a step? <button type="button" className="cv-link" onClick={() => openHelp()} style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer', textDecoration: 'underline', color: 'inherit', font: 'inherit' }}>Get help</button> and we’ll walk you through it.</span>
+      </section>
       {own > 0 && <ShadowSaved />}
-      <section className="cv-card">
+      <section className="cv-card" aria-label="Your first six weeks">
+        <div className="cv-row" style={{ justifyContent: 'space-between', gap: 8 }}>
+          <span className="cv-h4">Your first six weeks</span>
+          <span className="cv-small cv-muted">{done} of {steps.length} done</span>
+        </div>
         {steps.map((x) => (
           <div key={x.k} className="cv-row nowrap" style={{ gap: 10, padding: '8px 0', borderTop: '1px solid var(--border)' }}>
             <RowMark name={x.s === 'done' ? 'CircleCheck' : 'Circle'} size={18} className={x.s === 'done' ? 'ok' : ''} />
             <span className="cv-small" style={{ flex: 1, fontWeight: x.s === 'now' ? 700 : 400 }}>{x.k}</span>
             {x.s === 'checking' && <span className="cv-xs cv-muted" role="status">Checking…</span>}
             {x.s === 'unknown' && <span className="cv-xs cv-muted">Couldn’t check</span>}
-            {x.s !== 'done' && x.s !== 'checking' && <Button size="sm" variant={x.s === 'now' ? 'primary' : 'ghost'} onClick={() => cv.go(x.go)}>Go</Button>}
+            {x.s !== 'done' && x.s !== 'checking' && <Button size="sm" variant="ghost" onClick={() => cv.go(x.go)}>Go</Button>}
           </div>
         ))}
       </section>

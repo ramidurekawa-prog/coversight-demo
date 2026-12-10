@@ -11,6 +11,35 @@ import { isBlank } from '../../../lib/data/empty.js';
 import { Empty, Failed, Held, Waiting, useHold } from '../states';
 
 /* ================================================================ Your data */
+/**
+ * What owners ask before they connect anything: who can see it, how it is protected, and what happens if something
+ * goes wrong. Each line is true of how the platform is built today (server/auth.ts, server/step-up.ts, server/toast-conn.ts
+ * seal, server/network-layer.ts pooling(), the audit log); nothing here is a promise about the future.
+ */
+function KeptSafe() {
+  const rows = [
+    ['Only people you invite', 'Each person sees only what their role allows. A floor manager never sees the books or anyone’s performance numbers.'],
+    ['Sign-in that holds', 'Passwords are checked against known breaches. Two-step sign-in and passkeys are in Settings > Security.'],
+    ['Big changes ask twice', 'Billing, the team, exports and deleting data ask you to confirm it’s you first.'],
+    ['Locked in transit and at rest', 'Every page is served over HTTPS and the database is encrypted. Toast and 7shifts keys are sealed with a key only the server holds.'],
+    ['A record of every change', 'Who changed what, and when, is kept in the audit log and comes with your download.'],
+    ['Never shared without a yes', 'Nothing leaves your group unless an owner turns on sharing, and even then never a name, dish, price or dollar.'],
+  ];
+  return (
+    <section className="cv-card" aria-label="How your data is kept safe">
+      <span className="cv-h4">How your data is kept safe</span>
+      <div className="cv-grid g3" style={{ gap: 14 }}>
+        {rows.map(([k, v]) => (
+          <div key={k} className="cv-col" style={{ gap: 2 }}>
+            <span className="cv-small" style={{ fontWeight: 700 }}>{k}</span>
+            <span className="cv-xs cv-muted">{v}</span>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function exportBundle() {
   const rooms = ROOM_IDS.map((id) => {
     const r = CV_DS.rooms[id];
@@ -84,6 +113,7 @@ function CvDataReal() {
     <div className="cv-page">
       <PageHead over={`Your data · ${name}`} q="Can I take my data with me, or have it deleted?"
         sub="Yes, both, any time, by an owner. The export is every table that belongs to this group; delete removes all of it in one step." />
+      <KeptSafe />
       <div className="cv-grid g2">
         <section className="cv-card">
           <div className="cv-card-head"><span className="cv-h4">Download all your data</span><Pill icon="FileOutput">coversight-export/v3</Pill></div>

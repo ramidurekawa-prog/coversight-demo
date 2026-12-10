@@ -180,11 +180,17 @@ export async function pullSchedules(db: Db, orgId: string, { fetchImpl = fetch, 
   const { scheduledShifts } = await import('../lib/data/standard.js');
   const roomRows = await db.select({ id: rooms.id, loc: rooms.loc }).from(rooms).where(eq(rooms.orgId, orgId));
   const out: Record<string, { days: number; revised: number; shifts: number }> = {};
+  // The owner hears that the schedule stopped coming in, once a day, with the way to keep going by hand (like Toast's sync).
+  const stopped = async (error: string) => {
+    const { notify } = await import('./notify');
+    await notify(db, { orgId, kind: '7shifts.pull', severity: 'warn', title: '7shifts schedules stopped coming in', body: `${error} Until it’s fixed, type tonight’s schedule on the Data page, or enter servers on by hand on Today.`, link: '/connect', dedupe: `7shifts-failing:${now.toISOString().slice(0, 10)}` }).catch(() => null);
+    return { ok: false as const, error, rooms: out };
+  };
   let token: string;
   try {
     token = unseal(c.tokenSealed);
   } catch {
-    return { ok: false as const, error: 'The stored 7shifts token can’t be read. Connect 7shifts again.' };
+    return stopped('The stored 7shifts token can’t be read. Connect 7shifts again.');
   }
   for (const loc of c.locations) {
     const tz = String((roomRows.find((r) => r.id === loc.roomId)?.loc as { tz?: unknown } | undefined)?.tz || 'America/Los_Angeles');
@@ -210,7 +216,7 @@ export async function pullSchedules(db: Db, orgId: string, { fetchImpl = fetch, 
     } catch (e) {
       const msg = e instanceof SevenError ? e.message : 'The schedule pull hit an unexpected error. The next run will try again.';
       await finishRun(db, runId, { ok: false, days, rejected: [{ reason: msg }] });
-      return { ok: false as const, error: msg, rooms: out };
+      return stopped(msg);
     }
     out[loc.roomId] = { days: days.length, revised, shifts };
   }
