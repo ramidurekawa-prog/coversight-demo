@@ -78,6 +78,8 @@ describe('Sous quotes the page’s own figures', () => {
       for (const f of facts) {
         expect(`${f.text} ${f.say ?? ''} ${f.todo ?? ''}`, f.id).not.toMatch(/undefined|NaN|\{[a-zA-Z]+\}/);
         if (f.say) expect(numbersOk(`${f.say} ${f.todo || ''}`, sheet), `${f.id}: ${f.say}`).toBe(true);
+        // Stricter: what Sous says aloud is in that same record, so "Show me why" always shows the figure it just said.
+        if (f.say) expect(numbersOk(`${f.say} ${f.todo || ''}`, `${f.label ?? ''} ${f.text}`), `${f.id} says a figure its own record lacks: ${f.say}`).toBe(true);
       }
     });
   }
