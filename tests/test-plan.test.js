@@ -140,8 +140,8 @@ describe('testDesignFor', () => {
     expect(testDesignFor(trim, oak, { seedNow }).design).toBe('matched');
   });
 
-  it('never moves or changes a move on the sample, and books nothing', () => {
-    expect(SWITCHBACK_BILLABLE).toBe(false);
+  it('never moves or changes a move on the sample, and books nothing itself', () => {
+    expect(SWITCHBACK_BILLABLE).toBe(true);
     for (const id of rooms) {
       const d = deriveRoom(SEED, id);
       const moves = roomMoves(d, {}, { now: NOW });
@@ -183,7 +183,7 @@ describe('what Sous says', () => {
     expect(numbersOk(f.todo, f.text)).toBe(true);
     expect(f.text).toContain(`$${x.power.weekly} a week or more (Modeled`);
     expect(f.text).toMatch(/not a saving/);
-    expect(f.text).toMatch(/not booked or billed/);
+    expect(f.text).toMatch(/booked only if the change wins on its days and the guardrails hold/);
     expect(f.text).not.toMatch(/—/);
     expect(f.text).not.toMatch(/\bsav(ed|ings)\b/i);
   });

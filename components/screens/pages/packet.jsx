@@ -4,6 +4,8 @@ import { Icon, Button, RowMark } from '../../kit';
 import { useEngine } from '../../engine';
 import { AsOf, Failed, ListState, Waiting, useList } from '../states';
 import { LEVER_METRIC } from '../../../lib/data/readers.js';
+import { METHOD_LABEL } from '../../../lib/data/pilot.js';
+import { billable } from '../../../lib/data/billing.js';
 import { useCv, cvMoney, CV_D, CV_DS, CV_LOCS, CV_PROOF, CV_OUTCOME, Claim, Money, Outcome, Callout, Interval, PageHead } from '../core';
 
 /* ================================================================ Verification packet */
@@ -63,13 +65,22 @@ function RealPacket({ w }) {
   const n = w.checkpoints?.length ?? 0;
   const closed = ["verified", "rejected", "reversed"].includes(w.status);
   const guardFailed = w.status === "reversed" || w.verdict === "guardrail_failed";
+  const sb = w.method === "switchback";
+  const g = w.guard || {};
+  /* The comparison it was read against, in words: the receipt says what a busy week or a holiday was measured against. */
+  const compared = w.method === "diff_in_diff" ? "yes: against the rest of the menu over the same weeks"
+    : w.method === "guest_adjusted" ? `yes: against what each week's guests would predict, fitted on ${g.guests?.weeks ?? "your"} weeks before the test`
+      : sb ? `yes: ${g.pairs ?? "the"} pairs of matching days, the change on one day of each pair, picked before the test began`
+        : w.method === "before_after" ? "no comparison: before/after against the frozen baseline (shown, never billed)"
+          : g.controlBase ? "the rest of the menu, read when it closes" : g.guests ? "what each week's guests would predict, read when it closes" : "none found: it will be before/after, shown and never billed";
   const gates = [
-    ["Baseline frozen before the change", `${w.baseline} at start, data to ${w.startedAt}`, "ok"],
-    ["Watched the full window", `day ${w.day} of 28 · ${n} of 4 checkpoints`, w.day >= 28 && n >= 4 ? "ok" : "warn"],
+    ["Rules frozen before the change", sb ? `days picked ahead of ${w.startedAt}, with the pace and price of one unit` : `${w.baseline} at start, data to ${w.startedAt}`, "ok"],
+    sb ? ["Ran every planned day", `${w.day} days · ${g.pairs ?? 0} of ${g.pairsPlanned ?? "?"} pairs read`, closed ? "ok" : "warn"]
+      : ["Watched the full window", `day ${w.day} of 28 · ${n} of 4 checkpoints`, w.day >= 28 && n >= 4 ? "ok" : "warn"],
     ["Source data current", w.status === "waiting" ? "no new week of data for over 9 days" : "a new week of data each week", w.status === "waiting" ? "no" : "ok"],
-    ["Interval excludes zero", w.lowCents != null && n >= 2 ? `lower bound ${cvMoney(w.lowCents / 100, { cents: true })}/wk` : "not computed yet", w.lowCents > 0 ? "ok" : n >= 2 ? "no" : "warn"],
+    ["Interval excludes zero", w.lowCents != null && (sb || n >= 2) ? `lower bound ${cvMoney(w.lowCents / 100, { cents: true })}/wk` : "not computed yet", w.lowCents > 0 ? "ok" : (sb || n >= 2) ? "no" : "warn"],
     ["Guardrails held", w.status === "reversed" ? "a guardrail broke after it verified" : w.verdict === "guardrail_failed" ? "a guardrail was outside its limit during the test" : closed ? "inside their limits at every week read" : "checked each week until it closes", guardFailed ? "no" : closed ? "ok" : "warn"],
-    ["Matched controls subtracted", w.method === "diff_in_diff" ? "yes: measured against the room's own comparison" : w.method === "before_after" ? "no comparison: before/after against the frozen baseline (shown, never billed)" : "decided when it closes", w.method === "diff_in_diff" ? "ok" : "warn"],
+    ["Compared against a control", compared, billable(w) ? "ok" : w.method === "before_after" ? "no" : "warn"],
     ["Booked at the lower bound only", w.status === "verified" ? `${cvMoney(w.bookedCents / 100, { cents: true })}/wk` : "$0 until it verifies", w.status === "verified" ? "ok" : "warn"],
   ];
   const outcome = { running: "testing", waiting: "data", verified: "verified", rejected: "inconclusive", reversed: "reversed", stopped: "inconclusive" }[w.status] || "testing";
@@ -77,14 +88,16 @@ function RealPacket({ w }) {
     <div className="cv-page">
       <button className="cv-link" onClick={() => cv.go("proof")}><Icon name="ArrowLeft" size={14} />All proof</button>
       <PageHead over={`Verification packet · ${CV_LOCS.find((l) => l.id === w.roomId)?.name ?? w.roomId}`} q={w.title}
-        right={<><Outcome k={outcome} /><Button variant="secondary" size="sm" icon="Download" onClick={() => { downloadJson(`coversight-packet-${w.id.slice(0, 8)}.json`, { format: "coversight-packet/v1", exportedAt: new Date().toISOString(), window: w, gates: gates.map(([gate, detail, state]) => ({ gate, detail, state })), estimator: "lib/data/pilot.js measureEffect: two-sided 90% Student-t lower bound, never below $0" }); cv.toast("Packet downloaded: the window, every checkpoint, and the gates."); }}>Export</Button></>} />
+        right={<><Outcome k={outcome} /><Button variant="secondary" size="sm" icon="Download" onClick={() => { downloadJson(`coversight-packet-${w.id.slice(0, 8)}.json`, { format: "coversight-packet/v1", exportedAt: new Date().toISOString(), window: w, gates: gates.map(([gate, detail, state]) => ({ gate, detail, state })), estimator: sb ? "lib/data/switchback.js analyzeSwitchback: paired On minus Off days, two-sided 90% Student-t lower bound, never below $0" : "lib/data/pilot.js measureEffect: two-sided 90% Student-t lower bound, never below $0" }); cv.toast("Packet downloaded: the window, every checkpoint, and the gates."); }}>Export</Button></>} />
       {tests.failed ? <Failed what="the latest state of this test" error={tests.error} kept="What you see is from the last good load." onRetry={tests.retry} /> : <ListState name="windows" what="the latest state of this test" />}
       <section className="cv-card">
         <dl className="cv-kv">
           <dt>Status</dt><dd style={{ fontFamily: "var(--font-sans)" }}>{STATUS_WORDS[w.status] ?? w.status}{w.updatedAt ? ` · last changed ${new Date(w.updatedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : ""}{w.calcVersion ? ` · worked out with method ${w.calcVersion}` : ""}</dd>
           <dt>Metric</dt><dd style={{ fontFamily: "var(--font-sans)" }}>{LEVER_METRIC[w.lever]?.label ?? w.metric} · {w.direction === "down" ? "down is better" : "up is better"}</dd>
-          <dt>Checkpoints</dt><dd>{n ? w.checkpoints.map((c) => `day ${c.day}: ${c.observed}`).join(" · ") : "none yet"}</dd>
-          {w.pointCents != null && n >= 2 && <><dt>Measured, a week</dt><dd>{cvMoney(w.pointCents / 100, { cents: true })} point · {cvMoney(Math.max(0, w.lowCents) / 100, { cents: true })} lower bound</dd></>}
+          {!sb && <><dt>Checkpoints</dt><dd>{n ? w.checkpoints.map((c) => `day ${c.day}: ${c.observed}${c.controlDelta != null && c.controlDelta !== 0 ? ` (the comparison moved ${c.controlDelta > 0 ? "+" : ""}${c.controlDelta})` : ""}`).join(" · ") : "none yet"}</dd></>}
+          {w.method && METHOD_LABEL[w.method] && <><dt>Compared against</dt><dd style={{ fontFamily: "var(--font-sans)" }}>{METHOD_LABEL[w.method]}</dd></>}
+          {w.verdictReason && closed && <><dt>Why</dt><dd style={{ fontFamily: "var(--font-sans)" }}>{w.verdictReason}</dd></>}
+          {w.pointCents != null && (sb || n >= 2) && <><dt>Measured, a week</dt><dd>{cvMoney(w.pointCents / 100, { cents: true })} point · {cvMoney(Math.max(0, w.lowCents) / 100, { cents: true })} lower bound</dd></>}
         </dl>
       </section>
       <AsOf at={tests.at ?? undefined} label="Packet as of" />

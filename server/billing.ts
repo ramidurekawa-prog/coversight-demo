@@ -11,7 +11,7 @@
 // and the next run reads Stripe before it sends anything again.
 import { and, desc, eq, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
 
-import { buildInvoice, creditSource, DEFAULT_PRICING, isPeriod, packageKey, utcDay } from '../lib/data/billing.js';
+import { buildInvoice, creditSource, DEFAULT_PRICING, isPeriod, packageKey, SHADOW_DAYS, utcDay } from '../lib/data/billing.js';
 import type { Db } from './db/client';
 import { actions, auditLog, dailyDays, inputs, invoices, memberships, orgs, posDays, rooms, testWindows, users } from './db/schema';
 import { notify } from './notify';
@@ -463,6 +463,8 @@ export async function runBilling(db: Db, orgId: string, period: string) {
   const first = await firstDataDay(db, orgId);
   const [y, m] = period.split('-').map(Number);
   if (first === null || first >= Date.UTC(y!, m!, 1) / 864e5) return { skipped: 'no data that month' };
+  // A month that ends inside the free shadow month has nothing to charge (SHADOW_DAYS): no invoice is drafted.
+  if (first + SHADOW_DAYS >= Date.UTC(y!, m!, 1) / 864e5) return { skipped: 'shadow month' };
   const inv = await draftInvoice(db, orgId, period);
   await notify(db, { orgId, kind: 'invoice.draft', title: `${period} invoice drafted: $${(inv.totalCents / 100).toFixed(2)}`, body: 'It finalizes once the accountant approves the month’s package.', link: '/billing/', dedupe: `invoice.draft:${period}` });
   return { period, totalCents: inv.totalCents, reconciledCents: inv.reconciledCents };
