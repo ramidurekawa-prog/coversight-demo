@@ -1207,6 +1207,7 @@
         "tests/input-save.test.ts",
         "tests/lever-lanes.test.ts",
         "tests/manual-tests.test.ts",
+        "tests/messy-exports.test.js",
         "tests/outcome-task.test.ts",
         "tests/own-data-plan.test.ts",
         "tests/own-org.test.ts",
@@ -1226,6 +1227,7 @@
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
+        "tests/sous-grounding.test.js",
         "tests/staffing-feedback.test.ts",
         "tests/task-screens.test.jsx",
         "tests/tasks.test.ts"
@@ -1846,6 +1848,7 @@
         "tests/input-save.test.ts",
         "tests/lever-lanes.test.ts",
         "tests/manual-tests.test.ts",
+        "tests/messy-exports.test.js",
         "tests/own-data-plan.test.ts",
         "tests/own-org.test.ts",
         "tests/own-partial.test.js",
@@ -2365,6 +2368,7 @@
         "tests/input-save.test.ts",
         "tests/lever-lanes.test.ts",
         "tests/manual-tests.test.ts",
+        "tests/messy-exports.test.js",
         "tests/own-data-plan.test.ts",
         "tests/own-org.test.ts",
         "tests/own-partial.test.js",
@@ -2382,6 +2386,7 @@
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
+        "tests/sous-grounding.test.js",
         "tests/staffing-feedback.test.ts"
       ],
       "acceptance": {
@@ -2581,6 +2586,7 @@
         "tests/input-save.test.ts",
         "tests/lever-lanes.test.ts",
         "tests/manual-tests.test.ts",
+        "tests/messy-exports.test.js",
         "tests/own-data-plan.test.ts",
         "tests/own-org.test.ts",
         "tests/own-partial.test.js",
@@ -2598,6 +2604,7 @@
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
+        "tests/sous-grounding.test.js",
         "tests/staffing-feedback.test.ts"
       ],
       "acceptance": {
@@ -3053,13 +3060,15 @@
       "tests": [
         "tests/consistency.test.js",
         "tests/labour-page.test.jsx",
+        "tests/messy-exports.test.js",
         "tests/own-partial.test.js",
         "tests/own-readers.test.js",
         "tests/page-labour.test.ts",
         "tests/page-menu.test.js",
         "tests/page-summary.test.js",
         "tests/page-week-finish.test.js",
-        "tests/page-week.test.js"
+        "tests/page-week.test.js",
+        "tests/sous-grounding.test.js"
       ],
       "acceptance": {
         "by": "finish-labour",
