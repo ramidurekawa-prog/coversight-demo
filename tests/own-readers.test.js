@@ -82,7 +82,7 @@ describe('what Sous says about a room on its own data', () => {
   it('with nothing entered: no week, no "normal range", no "up to date", and every check needs data', () => {
     const t = text({});
     expect(t).not.toMatch(/net sales|inside their normal range|up to date|Nobody|Everything counted|kept \$|held up|verified across/);
-    expect(t).toMatch(/Not connected yet/);
+    expect(t).toMatch(/not connected yet/);
     const checks = lineCheckFacts(ownRoom({}));
     expect(checks.filter((c) => /over-use|patterns/.test(c.id)).every((c) => /Not checked yet/.test(c.text))).toBe(true);
     expect(sousMoves(ownRoom({}))).toEqual([]);

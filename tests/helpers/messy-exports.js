@@ -39,7 +39,13 @@ function rng(seed) {
 }
 const DAY = 864e5, HOUR = 36e5, MIN = 6e4;
 const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
-const $ = (n) => `$${n.toFixed(2)}`;
+/* Formats as Toast's data export field reference writes them: plain two-decimal money, orders/items/payments
+   stamped MM/DD/YYYY HH:MM:SS (24-hour), time entries M/D/YY h:mm AM, kitchen MM/DD/YY h:mm AM and the
+   fulfillment time spelled out in words. */
+const $ = (n) => n.toFixed(2);
+const pad = (n) => String(n).padStart(2, '0');
+const stamp24 = (ms) => { const d = new Date(ms); return `${pad(d.getUTCMonth() + 1)}/${pad(d.getUTCDate())}/${d.getUTCFullYear()} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`; };
+const spelled = (min, sec) => `${min} minute${min === 1 ? '' : 's'} and ${sec} second${sec === 1 ? '' : 's'}`;
 const cents = (n) => Math.round(n * 100);
 
 const DISHES = [
@@ -76,7 +82,7 @@ export function messyRestaurant({ start = '2026-08-10', weeks = 13, seed = 11 } 
     if (CLOSED.has(d)) continue;
     const dow = new Date(day).getUTCDay();
     const late = dow === 5 || dow === 6; // Friday and Saturday run past midnight
-    const rows = { orders: [], items: [], time: [], payments: [] };
+    const rows = { orders: [], items: [], time: [], payments: [], kitchen: [] };
     const t = { net: 0, pay: 0, orders: 0, guests: 0 };
     // Clock-ins. Closers on late nights clock out at 2 am, the business day before.
     const crew = [
@@ -110,19 +116,24 @@ export function messyRestaurant({ start = '2026-08-10', weeks = 13, seed = 11 } 
           const dish = DISHES[Math.floor(rand() * DISHES.length)];
           amount += dish.price;
           rows.items.push({
-            Location: 'Messy Kitchen', 'Order Id': id, 'Order #': orderNo, 'Sent Date': toastDate(opened + 3 * MIN), 'Order Date': toastDate(opened), 'Check Id': `c-${orderNo}`, Server: server, Table: `T${1 + (orderNo % 12)}`, 'Dining Area': 'Main', Service: 'Dinner', 'Dining Option': 'Dine In',
+            Location: 'Messy Kitchen', 'Order Id': id, 'Order #': orderNo, 'Sent Date': stamp24(opened + 3 * MIN), 'Order Date': stamp24(opened), 'Check Id': `c-${orderNo}`, Server: server, Table: `T${1 + (orderNo % 12)}`, 'Dining Area': 'Main', Service: 'Dinner', 'Dining Option': 'Dine In',
             'Item Selection Id': `s-${++sel}`, 'Item Id': dish.name, 'Master Id': dish.name, SKU: '', 'Menu Item': dish.name, 'Menu Subgroup(s)': '', 'Menu Group': dish.cat, Menu: 'Dinner', 'Sales Category': dish.cat,
             'Gross Price': $(dish.price), Discnt: $(0), 'Net Price': $(dish.price), Qty: '1', Tax: $(dish.price * 0.09), 'Void?': 'false', Deferred: 'false', 'Tax Exempt': 'false', 'Tax Inclusion Option': '', 'Dining Option Tax': '', 'Tab Name': '',
           });
         }
+        // One ticket per check (the Grill), timed in words; ID names the check, so a second station would share it.
+        const tMin = 8 + Math.floor(rand() * 12), tSec = Math.floor(rand() * 60);
+        rows.kitchen.push({ Location: 'Messy Kitchen', ID: `chk-${orderNo}`, Server: server, 'Check #': orderNo, Table: `T${1 + (orderNo % 12)}`, 'Check Opened': toastDate(opened), Station: 'Grill', 'Expediter Level': '1', 'Fired Date': toastDate(opened + 4 * MIN), 'Fulfilled Date': toastDate(opened + (4 + tMin) * MIN), 'Fulfillment Time': spelled(tMin, tSec), 'Fulfilled By': 'Expo' });
+        rows.kitchen.push({ Location: 'Messy Kitchen', ID: `chk-${orderNo}`, Server: server, 'Check #': orderNo, Table: `T${1 + (orderNo % 12)}`, 'Check Opened': toastDate(opened), Station: 'Bar', 'Expediter Level': '1', 'Fired Date': toastDate(opened + 4 * MIN), 'Fulfilled Date': toastDate(opened + 7 * MIN), 'Fulfillment Time': spelled(3, 0), 'Fulfilled By': 'Expo' });
+        t.tickets = (t.tickets || 0) + 2; t.grillMin = (t.grillMin || 0) + tMin + tSec / 60;
         t.net += cents(amount); t.orders += 1; t.guests += guests;
         const dur = 55 + Math.floor(rand() * 30);
         rows.orders.push({
-          Location: 'Messy Kitchen', 'Order Id': id, 'Order #': orderNo, Checks: 1, Opened: toastDate(opened), '# of Guests': guests, 'Tab Names': '', Server: server, Table: `T${1 + (orderNo % 12)}`,
+          Location: 'Messy Kitchen', 'Order Id': id, 'Order #': orderNo, Checks: 1, Opened: stamp24(opened), '# of Guests': guests, 'Tab Names': '', Server: server, Table: `T${1 + (orderNo % 12)}`,
           'Revenue Center': 'Dining Room', 'Dining Area': 'Main', Service: 'Dinner', 'Dining Options': 'Dine In', 'Discount Amount': $(0), Amount: $(amount), Tax: $(amount * 0.09),
-          Tip: $(amount * 0.18), Gratuity: $(0), Total: $(amount * 1.27), Voided: 'false', Paid: toastDate(opened + dur * MIN), Closed: toastDate(opened + (dur + 2) * MIN), 'Duration (Opened to Paid)': `${Math.floor(dur / 60)}:${String(dur % 60).padStart(2, '0')}:00`, 'Order Source': 'In store',
+          Tip: $(amount * 0.18), Gratuity: $(0), Total: $(amount * 1.27), Voided: 'false', Paid: stamp24(opened + dur * MIN), Closed: stamp24(opened + (dur + 2) * MIN), 'Duration (Opened to Paid)': `${Math.floor(dur / 60)}:${String(dur % 60).padStart(2, '0')}:00`, 'Order Source': 'In store',
         });
-        rows.payments.push({ Location: 'Messy Kitchen', 'Payment Id': `p-${orderNo}`, 'Order Id': id, 'Order #': orderNo, 'Paid Date': toastDate(opened + dur * MIN), 'Order Date': toastDate(opened), 'Dining Option': 'Dine In', Amount: $(amount), 'Refund Amount': '', 'Refund Date': '' });
+        rows.payments.push({ Location: 'Messy Kitchen', 'Payment Id': `p-${orderNo}`, 'Order Id': id, 'Order #': orderNo, 'Paid Date': stamp24(opened + dur * MIN), 'Order Date': stamp24(opened), 'Dining Option': 'Dine In', Amount: $(amount), 'Refund Amount': '', 'Refund Date': '' });
       }
     }
     nights.set(d, rows);
@@ -134,17 +145,17 @@ export function messyRestaurant({ start = '2026-08-10', weeks = 13, seed = 11 } 
   const fixed = structuredClone(nights.get(CORRECTED_NIGHT));
   const t = truth.days.get(CORRECTED_NIGHT);
   const o = fixed.orders[0];
-  const before = Number(o.Amount.slice(1));
+  const before = Number(o.Amount);
   o.Amount = $(before - 10); o['Discount Amount'] = $(10);
   t.net -= 1000;
   const v = fixed.items.find((x) => x['Order Id'] !== o['Order Id']);
   v['Void?'] = 'true'; v['Net Price'] = $(0);
   const vo = fixed.orders.find((x) => x['Order Id'] === v['Order Id']);
-  const gross = Number(v['Gross Price'].slice(1));
-  vo.Amount = $(Number(vo.Amount.slice(1)) - gross);
+  const gross = Number(v['Gross Price']);
+  vo.Amount = $(Number(vo.Amount) - gross);
   t.net -= cents(gross);
   const bar = fixed.time.find((x) => x['Job Title'] === 'Bartender');
-  const oldPay = Number(bar['Total Pay'].slice(1));
+  const oldPay = Number(bar['Total Pay']);
   const hrs = Number(bar['Payable Hours']) - 1;
   const newPay = Math.round(hrs * 18 * 100) / 100;
   bar['Out Date'] = toastDate(parseToastDate(bar['Out Date']) - HOUR);
@@ -159,6 +170,7 @@ export function messyRestaurant({ start = '2026-08-10', weeks = 13, seed = 11 } 
       { name: `${tag}/OrderDetails.csv`, text: csv(join('orders')) },
       { name: `${tag}/TimeEntries.csv`, text: csv(join('time')) },
       { name: `${tag}/PaymentDetails.csv`, text: csv(join('payments')) },
+      { name: `${tag}/KitchenTimings.csv`, text: csv(join('kitchen')) },
     ];
   };
   const all = [...nights.keys()].sort();

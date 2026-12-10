@@ -12,7 +12,7 @@ import { deriveGroup, deriveRoom } from '../lib/data/model.js';
 import { portfolioView } from '../lib/data/page/portfolio.js';
 import { weekView } from '../lib/data/page/week.js';
 import { buildSeed, SEED } from '../lib/data/seed.js';
-import { readToastExports } from '../lib/data/toast.js';
+import { minutes, readToastExports } from '../lib/data/toast.js';
 import { CLOSED, CORRECTED_NIGHT, DST_NIGHT, LATE_NIGHT, messyRestaurant, sevenShiftsSchedule } from './helpers/messy-exports.js';
 
 const M = messyRestaurant();
@@ -76,6 +76,20 @@ describe('Toast exports as they really arrive', () => {
     const w = weekOfNight([...CLOSED][0]);
     expect(messy.toast.history.find((x) => x.ago === w).days).toBe(6);
     expect(messy.toast.openWeekdays).toContain(1); // Mondays are open days
+  });
+
+  it('kitchen tickets: spelled-out times read in full, and one check’s tickets at two stations both count', () => {
+    expect(minutes('14 minutes and 30 seconds')).toBeCloseTo(14.5, 6);
+    expect(minutes('2 weeks, 1 day, 22 hours, 1 minute and 6 seconds')).toBeCloseTo(((14 + 1) * 24 + 22) * 60 + 1.1, 6);
+    const grill = messy.toast.tickets.byStation.find((x) => x.name === 'Grill');
+    const bar = messy.toast.tickets.byStation.find((x) => x.name === 'Bar');
+    const orders = [...M.truth.days.values()].reduce((a, x) => a + x.orders, 0);
+    const n = (st) => st.h.reduce((a, x) => a + x, 0);
+    expect(n(grill)).toBe(orders);
+    expect(n(bar)).toBe(orders);
+    const grillMin = [...M.truth.days.values()].reduce((a, x) => a + x.grillMin, 0);
+    expect(grill.sum).toBeCloseTo(grillMin, 0);
+    expect(messy.toast.tickets).toEqual(clean.toast.tickets);
   });
 
   it('the night the clocks fall back pays the extra hour Toast recorded', () => {
