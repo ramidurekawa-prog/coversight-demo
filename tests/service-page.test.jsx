@@ -85,7 +85,7 @@ describe('Service on a real group’s own typed data', () => {
     // Days are typed through Sun Nov 29; on Tue Dec 1 last night (Mon Nov 30) is missing.
     const app = await real('gm', { days: DAYS, services: services(8) });
     const w = words(app.render('service'));
-    expect(w).toMatch(/Sales complete through Sun, Nov 29: 1 day missing/);
+    expect(w).toMatch(/Sales, guests and labor complete through Sun, Nov 29: 1 day missing/);
     expect(w).toMatch(/Add the missing days/);
   });
 
