@@ -4,6 +4,9 @@ import { buildSeed } from '../lib/data/seed.js';
 import { deriveRoom } from '../lib/data/model.js';
 import { compareFigure, tieoutCurrent, tieoutReasons, tieoutResult, tieoutWeek } from '../lib/data/tieout.js';
 import { DAYS, ownRoom, toastSummary } from './helpers/own-rooms.js';
+import { toastFixture } from './helpers/toast-fixture.js';
+import { money, parseToastDate, readToastExports } from '../lib/data/toast.js';
+import { parseCSV } from '../lib/data/ingest.js';
 
 describe('the week to check', () => {
   test('the newest week of days typed in, with its own figures', () => {
@@ -14,7 +17,25 @@ describe('the week to check', () => {
     const w = tieoutWeek(ownRoom({ toast: [toastSummary()] }).room);
     expect(w.fromToast).toBe(true);
     expect(w.ours.net).toBeGreaterThan(0);
-    expect(w.end).toBe('2026-10-24');
+    expect(w.end).toBe('2026-10-23'); // the export's last business day may be partial, so the week ends the day before
+  });
+  test('the Toast week is seven whole business days, cut at 4 am as Toast files a late check', () => {
+    const files = Object.entries(toastFixture()).map(([name, text]) => ({ name, text }));
+    const t = readToastExports(files).toast.tieout;
+    expect(t.days).toBeLessThanOrEqual(7);
+    expect((Date.parse(t.end) - Date.parse(t.start)) / 864e5).toBe(6);
+    // Independently: every live check opened from 4 am on the first day to 4 am after the last.
+    const orders = parseCSV(files.find((f) => /OrderDetails/.test(f.name)).text).rows;
+    const lo = Date.parse(`${t.start}T04:00:00Z`), hi = Date.parse(`${t.end}T04:00:00Z`) + 864e5;
+    const net = orders.filter((r) => !/^(true|yes|y|1)$/i.test(String(r.Voided || '').trim()) && parseToastDate(r.Opened) >= lo && parseToastDate(r.Opened) < hi).reduce((a, r) => a + money(r.Amount), 0);
+    expect(t.net).toBeCloseTo(net, 2);
+    expect(tieoutWeek(ownRoom({ toast: [toastSummary()] }).room).ours.net).toBeCloseTo(net, 2);
+  });
+  test('a profile state reaches the room, for the wage rules', () => {
+    const d = ownRoom({ profile: [{ name: 'Harbor Grill', seats: 60, covers: 900, state: 'ca', city: 'Oakland' }] });
+    expect(d.profile).toMatchObject({ state: 'CA', city: 'Oakland' });
+    const bad = ownRoom({ profile: [{ name: 'Harbor Grill', seats: 60, covers: 900, state: 'C1' }] });
+    expect(bad.profile.state).not.toBe('C1');
   });
   test('never the sample, never a room with no data', () => {
     expect(tieoutWeek(deriveRoom(buildSeed(), 'oakland').room)).toBeNull();

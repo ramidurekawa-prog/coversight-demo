@@ -336,8 +336,7 @@ export async function liveService(db: Db, v: V, roomIdRaw: unknown, { now = new 
     const ccDay = cc?.covers?.days?.find((d: { iso: string }) => d.iso === date) ?? null;
     const covercast = ccDay ? { day: ccDay, tuned: liveTuning(cc.shiftPulse, meal, nowMin) } : null;
     // The room's wage rules (its state and city, as the group entered them): a send-home call says what pay it could owe.
-    const [where] = await db.select({ loc: rooms.loc }).from(rooms).where(and(eq(rooms.orgId, v.orgId), eq(rooms.id, roomId)));
-    const law = rulesFor((where?.loc ?? {}) as { state?: string; city?: string });
+    const law = rulesFor(((await loadDataset(db, v.orgId))?.ds.rooms[roomId]?.profile ?? {}) as { state?: string; city?: string });
     const night = liveNight({ today: { day: date, orders: m.orders, time: m.time }, comparable, nowMin, rate: plan?.rate ?? null, wage: plan?.wage ?? null, fences, cut: cut && mealOf(Math.floor(cut.at / 60)) === meal ? cut : null, meal, covercast, law });
     value = night ? { live: true, ...head, night, fetchedAt: now.toISOString(), cadenceMin: LIVE_CADENCE_MIN } : { live: false, ...head, why: 'no-history' };
   } catch (e) {

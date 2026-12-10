@@ -22,7 +22,7 @@ const VERDICT = {
   match: { tone: 'good', icon: 'Check', say: () => 'Matches' },
   close: { tone: 'warn', icon: null, say: (r) => `Off by ${r.money ? cvMoney(Math.abs(Math.round(r.diff))) : Math.abs(r.diff)}` },
   off: { tone: 'bad', icon: 'X', say: (r) => `Off by ${r.money ? cvMoney(Math.abs(Math.round(r.diff))) : Math.abs(r.diff)}` },
-  ours: { tone: 'neutral', icon: null, say: () => 'Not in your data yet' },
+  ours: { tone: 'neutral', icon: null, say: (r, w) => (r.k === 'covers' && w?.partGuests ? 'Some checks have no guest count, so guests can’t be checked this week' : 'Not in your data yet') },
 };
 
 /** Check the numbers: the room's newest week beside what the owner's POS report says. Saved as 'start.check'. */
@@ -56,7 +56,7 @@ export function NumbersCheck({ week, saved, onSave, canSave }) {
                   {week.fromToast && <span className="cv-xs cv-faint">{r.toast}</span>}
                 </label>
                 <span className="cv-col" style={{ gap: 2 }}>
-                  <span className="cv-xs cv-faint">Coversight</span>
+                  <span className="cv-row nowrap" style={{ gap: 6 }}><span className="cv-xs cv-faint">Coversight</span><Claim k="obs" /></span>
                   <span className="cv-num" style={{ fontWeight: 700 }}>{fmtFig(r, r.ours)}</span>
                 </span>
                 <span className="cv-col" style={{ gap: 4 }}>
@@ -65,7 +65,7 @@ export function NumbersCheck({ week, saved, onSave, canSave }) {
                     onChange={(e) => { setTyped({ ...typed, [r.k]: e.target.value }); setShown(false); }} placeholder={r.ours == null ? 'Not needed' : r.money ? '$0' : '0'} style={{ minHeight: 44, width: '100%' }} />
                 </span>
               </div>
-              {v && <div className="cv-row" style={{ gap: 8, marginTop: 6 }}><Pill tone={v.tone} icon={v.icon}>{v.say(r)}</Pill>{r.pct != null && r.state !== 'match' && <span className="cv-xs cv-muted">{(r.pct * 100).toFixed(1)}% of {pos}’s figure</span>}</div>}
+              {v && <div className="cv-row" style={{ gap: 8, marginTop: 6 }}><Pill tone={v.tone} icon={v.icon}>{v.say(r, week)}</Pill>{r.pct != null && r.state !== 'match' && <span className="cv-xs cv-muted">{(r.pct * 100).toFixed(1)}% of {pos}’s figure</span>}</div>}
               {v && r.reasons.length > 0 && (
                 <details style={{ marginTop: 6 }}>
                   <summary className="cv-xs" style={{ cursor: 'pointer', minHeight: 32 }}>Why it might differ</summary>
@@ -78,7 +78,7 @@ export function NumbersCheck({ week, saved, onSave, canSave }) {
       </div>
       {shown && res.state === 'match' && <span className="cv-small" role="status" style={{ color: 'var(--success-700, var(--success-600))', fontWeight: 600 }}>Every figure you typed matches {pos} to the dollar.</span>}
       {shown && (res.state === 'off' || res.state === 'close') && <span className="cv-small" role="status">Something doesn’t line up. Check the dates first; if it still differs, send it to us and we’ll find out why.</span>}
-      {shown && res.state === 'incomplete' && <span className="cv-small" role="status">Type at least one figure from the report.</span>}
+      {shown && res.state === 'incomplete' && <span className="cv-small" role="status">Type net sales from the report first.</span>}
       {!canSave && <span className="cv-xs cv-muted">You can check the numbers here; an owner, GM or floor manager saves the result.</span>}
       <div className="cv-row" style={{ gap: 8 }}>
         <Button type="submit" size="sm" variant="primary">Check</Button>
@@ -119,8 +119,11 @@ function StartReal() {
   const acts = eng.actions || {};
   const fences = Object.values(acts).some((a) => a?.fences);
   const approved = acts['']?.billing?.status === 'approved';
-  const checkDone = tieoutCurrent(saved, week) && saved.state === 'match';
-  const checkOff = tieoutCurrent(saved, week) && saved.state !== 'match';
+  // The verdict is worked out again from what was typed, against this week's figures as they stand now: a day added
+  // since the check can change it.
+  const checkNow = tieoutCurrent(saved, week) ? tieoutResult(week, saved.entered || {}).state : null;
+  const checkDone = checkNow === 'match';
+  const checkOff = checkNow === 'off' ? 'off' : checkNow === 'close' ? 'close' : null;
   const name = here?.profile?.short || here?.profile?.name || 'this room';
 
   /* The first hour, in order. `min` is a fair time for someone doing it for the first time. */
@@ -128,7 +131,7 @@ function StartReal() {
     { id: 'data', min: 15, k: `Bring in ${name}’s sales`, why: 'Connect Toast, drop its export files, or type in a week.', s: hereOwn ? 'done' : 'now',
       act: <div className="cv-row" style={{ gap: 8 }}>{canConnect && <Button size="sm" onClick={() => cv.go('connect')}>Connect Toast</Button>}<Button size="sm" variant={canConnect ? 'secondary' : 'primary'} onClick={() => cv.go('inputs')}>Upload or type it in</Button></div> },
     { id: 'check', min: 5, k: 'Check the numbers match your POS', why: 'Three figures from one week’s report. If one is off, you’ll see why before you trust anything else.',
-      s: checkDone ? 'done' : !hereOwn ? 'next' : checkOff ? 'off' : 'now',
+      s: checkDone ? 'done' : !hereOwn ? 'next' : checkOff || 'now',
       act: week ? <NumbersCheck key={week.start} week={week} saved={saved} onSave={(v) => save(v, `Checked the numbers for the week of ${week.start}: ${v.state}`)} canSave={canWrite} /> : <span className="cv-small cv-muted">This opens once {name} has a week of sales.</span> },
     { id: 'costs', min: 15, k: estimated ? `Add plate costs (${estimated} of ${dishes} dishes not costed yet)` : 'Add plate costs for your dishes',
       why: 'Food cost and dish prices need what each plate costs. Start with your 15 best sellers.', s: !hereOwn ? 'next' : dishes && !estimated ? 'done' : 'now',
@@ -143,7 +146,7 @@ function StartReal() {
   ];
   const firstDone = first.filter((x) => x.s === 'done').length;
   const minutesLeft = first.filter((x) => x.s !== 'done').reduce((t, x) => t + x.min, 0);
-  const cur = openStep ?? first.find((x) => x.s === 'now' || x.s === 'off')?.id ?? null;
+  const cur = openStep ?? first.find((x) => x.s === 'now' || x.s === 'off' || x.s === 'close')?.id ?? null;
 
   /* After day one: the weeks up to the first proven dollar. */
   const steps = [
@@ -175,12 +178,13 @@ function StartReal() {
               <li key={x.id} style={{ borderTop: '1px solid var(--border)' }}>
                 <button type="button" className="cv-row nowrap" aria-expanded={open} onClick={() => setOpenStep(open ? '' : x.id)}
                   style={{ gap: 10, padding: '12px 0', width: '100%', background: 'none', border: 0, textAlign: 'left', cursor: 'pointer', minHeight: 48, color: 'inherit' }}>
-                  <RowMark name={x.s === 'done' ? 'CircleCheck' : x.s === 'off' ? 'CircleX' : 'Circle'} size={18} color={x.s === 'done' ? 'var(--success-600)' : x.s === 'off' ? 'var(--error-600)' : x.s === 'now' ? 'var(--accent)' : 'var(--fg-3)'} />
+                  <RowMark name={x.s === 'done' ? 'CircleCheck' : x.s === 'off' ? 'CircleX' : 'Circle'} size={18} color={x.s === 'done' ? 'var(--success-600)' : x.s === 'off' ? 'var(--error-600)' : x.s === 'close' ? 'var(--warning-600)' : x.s === 'now' ? 'var(--accent)' : 'var(--fg-3)'} />
                   <span className="cv-small" style={{ flex: 1, fontWeight: x.s === 'now' || open ? 700 : 400, color: x.s === 'next' ? 'var(--fg-2)' : 'var(--fg-1)' }}>{i + 1}. {x.k}</span>
                   {x.s === 'checking' && <span className="cv-xs cv-muted" role="status">Checking…</span>}
                   {x.s === 'unknown' && <span className="cv-xs cv-muted">Couldn’t check</span>}
                   {x.s === 'off' && <span className="cv-xs" style={{ color: 'var(--error-600)' }}>Didn’t match</span>}
-                  {x.s !== 'done' && x.s !== 'checking' && x.s !== 'unknown' && x.s !== 'off' && <span className="cv-xs cv-faint cv-num">{x.min} min</span>}
+                  {x.s === 'close' && <span className="cv-xs" style={{ color: 'var(--warning-700, var(--warning-600))' }}>Close, not exact</span>}
+                  {x.s !== 'done' && x.s !== 'checking' && x.s !== 'unknown' && x.s !== 'off' && x.s !== 'close' && <span className="cv-xs cv-faint cv-num">{x.min} min</span>}
                   <Icon name={open ? 'ChevronDown' : 'ChevronRight'} size={15} />
                 </button>
                 {open && (

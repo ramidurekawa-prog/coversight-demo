@@ -21,9 +21,9 @@ function KeptSafe() {
     ['Only people you invite', 'Each person sees only what their role allows. A floor manager never sees the books or anyone’s performance numbers.'],
     ['Sign-in that holds', 'Passwords are checked against known breaches. Two-step sign-in and passkeys are in Settings > Security.'],
     ['Big changes ask twice', 'Billing, the team, exports and deleting data ask you to confirm it’s you first.'],
-    ['Locked in transit and at rest', 'Every page is served over HTTPS and the database is encrypted. Toast and 7shifts keys are sealed with a key only the server holds.'],
-    ['A record of every change', 'Who changed what, and when, is kept in the audit log and comes with your download.'],
-    ['Never shared without a yes', 'Nothing leaves your group unless an owner turns on sharing, and even then never a name, dish, price or dollar.'],
+    ['Locked in transit', 'Every page is served over HTTPS, and our database host encrypts what it stores. Toast and 7shifts keys are sealed with a key only the server holds.'],
+    ['A record of every change', 'What changed, and when, is kept in the audit log and comes with your download.'],
+    ['Never pooled without a yes', 'Nothing is pooled with other restaurants unless an owner says yes, and even then never a name, dish, price or dollar. When Sous’s AI is on, your room’s facts, and any photo you ask it to read, go to the AI provider to write its answers.'],
   ];
   return (
     <section className="cv-card" aria-label="How your data is kept safe">
