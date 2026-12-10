@@ -176,6 +176,13 @@
       "when": 1796502879713,
       "tag": "0024_concerned_impossible_man",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796893348859,
+      "tag": "0025_chilly_phalanx",
+      "breakpoints": true
     }
   ]
 }
