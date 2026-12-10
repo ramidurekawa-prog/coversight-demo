@@ -136,6 +136,7 @@ const NOT_ROOM: Record<string, string> = {
   'POST /api/orgs': 'own: makes a new group of the person’s own',
   'POST /api/orgs/switch': 'own: only to a group the person belongs to (tests/team.test.ts)',
   'POST /api/outbox': 'group: a draft is the person’s own and names no room; who may send is tests/mail-guard.test.ts',
+  'POST /api/support': 'own: a help report kept on the person’s own account; a room they are not given is never named (tests/support.test.ts)',
   'DELETE /api/scim/v2/[...path]': 'the group’s identity provider, with the group’s secret: people, never a room’s data (tests/provisioning.test.ts)',
   'PATCH /api/scim/v2/[...path]': 'the group’s identity provider, with the group’s secret: people, never a room’s data (tests/provisioning.test.ts)',
   'POST /api/scim/v2/[...path]': 'the group’s identity provider, with the group’s secret: people, never a room’s data (tests/provisioning.test.ts)',

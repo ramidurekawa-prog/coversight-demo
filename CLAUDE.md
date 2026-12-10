@@ -17,7 +17,11 @@ here ships to customers.
   The sample's findings are written in the seed (`room.candidates`); a real
   room finds its own in `lib/data/findings-own.js` (one detector per lever,
   Estimated or Modeled, `needs` holds it on a feed that is not current, never
-  a person's name). `tests/findings-own.test.js` grades it per stage.
+  a person's name). `tests/findings-own.test.js` grades it per stage. Two
+  findings that clash (same dollars via `overlaps`, same dish, same server
+  hours) never share a plan (`lib/data/clash.js`); a real room's closed tests
+  move each finding's odds (`lib/data/odds.js`, applied by `server/dataset.ts`
+  and `components/engine.js` alike; never the sample, never a bookable rate).
 - **Verified rates are frozen.** Inputs (`lib/data/apply.js`) may move
   estimates, observed figures and detectors, never a packet's bookable rate.
 - **Room content** (queues, meetings, narrative) is per room in the seed and
@@ -310,7 +314,9 @@ here ships to customers.
   (`billable()`: `diff_in_diff`, `guest_adjusted`, `switchback`); a lever with
   no matched comparison is read against its guests (`guestFit` in
   `lib/data/readers.js`, frozen at the start, cautious end of the slope), and
-  before/after is shown, never billed. The first `SHADOW_DAYS` (30) from a
+  before/after is shown, never billed. Each change to a result is a locked
+  version in `test_results` (`server/results.ts` `recordResult`; a trigger
+  refuses UPDATE): write a new version, never edit one. The first `SHADOW_DAYS` (30) from a
   group's first data are a free shadow month: no subscription or fee day.
 - **Notifications:** `server/notify.ts` `notify()` for anything an operator
   should hear about (dedupe key per event); email goes through the outbox and

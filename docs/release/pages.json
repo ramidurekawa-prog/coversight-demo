@@ -54,6 +54,13 @@
           ]
         },
         {
+          "route": "/api/support",
+          "method": "GET",
+          "via": [
+            "components/help.jsx"
+          ]
+        },
+        {
           "route": "/api/tasks",
           "method": "GET",
           "via": [
@@ -127,6 +134,13 @@
           "method": "POST",
           "via": [
             "components/talk.jsx"
+          ]
+        },
+        {
+          "route": "/api/support",
+          "method": "POST",
+          "via": [
+            "components/help.jsx"
           ]
         },
         {
@@ -2521,6 +2535,7 @@
         "client": [
           "lib/data/findings.js",
           "lib/data/model.js",
+          "lib/data/odds.js",
           "lib/data/page/week.js"
         ],
         "server": [
@@ -6754,7 +6769,16 @@
       "leverGate": false,
       "permissions": {
         "page": null,
-        "checks": []
+        "checks": [
+          {
+            "permission": "group.manage",
+            "file": "components/screens/pages/start.jsx"
+          },
+          {
+            "permission": "room.write",
+            "file": "components/screens/pages/start.jsx"
+          }
+        ]
       },
       "reads": [
         {
@@ -6805,7 +6829,8 @@
           "route": "/api/actions",
           "method": "POST",
           "via": [
-            "components/screens/brain-ui.jsx"
+            "components/screens/brain-ui.jsx",
+            "components/screens/pages/start.jsx"
           ]
         }
       ],
@@ -6816,15 +6841,24 @@
           "mark": "useSaved('forecast.decisions'",
           "serverKey": true,
           "heldWhenStale": false
+        },
+        {
+          "key": "start.check",
+          "file": "components/screens/pages/start.jsx",
+          "mark": "useSaved('start.check'",
+          "serverKey": true,
+          "heldWhenStale": false
         }
       ],
       "source": {
         "room": [
+          "CV_D",
           "CV_DS"
         ],
         "client": [
           "lib/data/model.js",
-          "lib/data/own.js"
+          "lib/data/own.js",
+          "lib/data/tieout.js"
         ],
         "server": [
           "server/actions.ts",

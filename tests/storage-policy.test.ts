@@ -22,7 +22,7 @@ const orgTables = tables.filter((c) => c.columns.some((col) => col.name === 'org
 /** Where each exported table lands in the export. */
 const EXPORTED_AS: Record<string, string> = {
   rooms: 'rooms', memberships: 'members', room_data: 'roomData', inputs: 'inputs', actions: 'decisions', audit_log: 'auditLog',
-  test_windows: 'testWindows', snapshots: 'snapshots', tasks: 'tasks', notifications: 'notifications', outbox: 'emails', invoices: 'invoices',
+  test_windows: 'testWindows', test_results: 'testResults', snapshots: 'snapshots', tasks: 'tasks', notifications: 'notifications', outbox: 'emails', invoices: 'invoices',
   toast_connections: 'connections', pos_days: 'posDays', linked_sources: 'linkedSources', agent_proposals: 'agentProposals',
   meeting_sessions: 'meetings', meeting_actions: 'meetingActions', daily_days: 'dailyDays', daily_notes: 'dailyNotes', service_live: 'serviceLive',
   staff_connections: 'connections', org_security: 'security', security_events: 'securityLog',

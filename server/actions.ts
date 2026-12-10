@@ -24,7 +24,7 @@ import { CALLS_MAX, casebook, LEVELS } from '../lib/ai/casebook.js';
 import { FORMATS, MOVE_KINDS } from '../lib/ai/record.js';
 import { EDIT_FIELDS, EDIT_LIMITS, EDIT_REASONS, EDITS_MAX } from '../lib/ai/edits.js';
 import { EXPLORE_ACTS, EXPLORE_MAX } from '../lib/ai/explore.js';
-import { SIGNAL_ACTS, SIGNALS_MAX, URGENT_SOURCES } from '../lib/ai/signals.js';
+import { ASIDE_WHY, SIGNAL_ACTS, SIGNALS_MAX, URGENT_SOURCES } from '../lib/ai/signals.js';
 import { addLines, LINE_KEYS, LINES_MAX } from '../lib/ai/lines.js';
 import { BONUS_READERS, GM_BONUS } from '../lib/data/gm-bonus.js';
 import { THREAD_MAX, TALK_ROOMS } from '../lib/ai/converse.js';
@@ -124,6 +124,21 @@ export const ACTION_KEYS = {
       al: z.object({ push: z.boolean(), sms: z.boolean(), email: z.boolean(), onePerService: z.boolean(), quiet: z.boolean() }),
     }),
   },
+  /**
+   * Check the numbers (Getting started, lib/data/tieout.js): the figures the owner read off their POS report for one
+   * week, and the verdict when they checked. Typed figures only; Coversight's own are worked out again on every read.
+   */
+  'start.check': { scope: 'room', class: 'work', schema: z.object({
+    week: day,
+    entered: z.object({ net: z.number().min(0).max(1e8).nullable().optional(), covers: z.number().int().min(0).max(1e6).nullable().optional(), labour: z.number().min(0).max(1e8).nullable().optional() }),
+    state: z.enum(['match', 'close', 'off']),
+    at: isoDate,
+  }) },
+  /** The person's own help reports (server/support.ts): what they sent, when, from which page, and whether it was emailed. Written only by POST /api/support. */
+  'support.reports': { scope: 'person', class: 'preference', writers: [] as readonly string[], schema: z.array(z.object({
+    ref: z.string().regex(/^CV-[A-Z0-9]{6}$/), at: isoDate, page: z.string().regex(/^[\w-]{1,40}$/), room: z.string().max(60).nullable(),
+    urgent: z.boolean(), text: z.string().min(1).max(2000), sent: z.enum(['mailed', 'kept']),
+  })).max(20) },
   /** The plan: manager hours available this week. */
   plan: { scope: 'room', class: 'work', schema: z.object({ hours: z.number().min(0.5).max(5) }) },
   /** The accountant's period package. */
@@ -190,7 +205,7 @@ export const ACTION_KEYS = {
    */
   'brain.signals': {
     scope: 'room', class: 'work',
-    schema: z.array(z.object({ id: z.string().min(1).max(120), topic: z.string().min(1).max(40).regex(/^[\w-]+$/), kind: z.string().min(1).max(20).regex(/^[a-z_]+$/), act: z.enum(SIGNAL_ACTS as [string, ...string[]]), at: when, day: day.optional(), src: z.enum(URGENT_SOURCES as [string, ...string[]]).optional() })).max(SIGNALS_MAX),
+    schema: z.array(z.object({ id: z.string().min(1).max(120), topic: z.string().min(1).max(40).regex(/^[\w-]+$/), kind: z.string().min(1).max(20).regex(/^[a-z_]+$/), act: z.enum(SIGNAL_ACTS as [string, ...string[]]), at: when, day: day.optional(), src: z.enum(URGENT_SOURCES as [string, ...string[]]).optional(), why: z.enum(ASIDE_WHY as [string, ...string[]]).optional() })).max(SIGNALS_MAX),
   },
   /**
    * A person's changes to a call before taking it (lib/ai/edits.js): the call's id, area, kind of move and field, the number
@@ -386,7 +401,7 @@ const writersFor = (key: string): readonly string[] | null => {
   const spec = ACTION_KEYS[key as ActionKey] as { writers?: readonly string[] } | undefined;
   return spec?.writers ?? null;
 };
-const WRITER_SAYS: Record<string, string> = { 'sous.thread': 'A conversation is saved by Sous as you talk.', 'network.share': 'Only an owner can choose whether to share.', 'industry.entries': 'Only an owner or admin can enter industry figures.', fences: 'Only an owner, admin, regional manager or GM can change limits and alerts.', autonomy: 'Only an owner, admin, regional manager or GM can change what an agent may do.', pricing: 'Only an owner can change pricing.', 'brain.format': 'Only an owner, admin, regional manager or GM can say what kind of place this is.', 'brain.bonus': 'Only an owner can set the suggested bonus.', 'brain.switchback': 'Only an owner, admin, regional manager or GM can plan a test.', 'menu.lab': 'Only an owner, admin, regional manager or GM can change the Balanced menu.', 'menu.deals': 'Only an owner, admin, regional manager or GM can change deals.' };
+const WRITER_SAYS: Record<string, string> = { 'sous.thread': 'A conversation is saved by Sous as you talk.', 'support.reports': 'A help report is kept when you send it.', 'network.share': 'Only an owner can choose whether to share.', 'industry.entries': 'Only an owner or admin can enter industry figures.', fences: 'Only an owner, admin, regional manager or GM can change limits and alerts.', autonomy: 'Only an owner, admin, regional manager or GM can change what an agent may do.', pricing: 'Only an owner can change pricing.', 'brain.format': 'Only an owner, admin, regional manager or GM can say what kind of place this is.', 'brain.bonus': 'Only an owner can set the suggested bonus.', 'brain.switchback': 'Only an owner, admin, regional manager or GM can plan a test.', 'menu.lab': 'Only an owner, admin, regional manager or GM can change the Balanced menu.', 'menu.deals': 'Only an owner, admin, regional manager or GM can change deals.' };
 
 /** Keys anyone allowed may write but only some roles are sent back (the suggested bonus: a pay setting, for those who read the books). */
 const readersFor = (key: string): readonly string[] | null => {
@@ -686,6 +701,8 @@ export const KEY_PEOPLE: Record<ActionKey, readonly ['held' | 'own' | 'open', st
   findings: ['open', 'Finding ids with the date each may come back: no name, no dollars.'],
   fences: ['open', 'Limits and alert switches: numbers and yes/no.'],
   plan: ['open', 'Manager hours this week: one number.'],
+  'support.reports': ['open', 'The person’s own help reports, in their own words: a person key, so only they ever read it.'],
+  'start.check': ['open', 'Three figures typed from the POS report for one week, its date and a verdict: numbers only, no names.'],
   billing: ['open', 'The period package: a status, totals and the dispute note typed on the Accountant page by those who keep the books. A group key, read only by roles with books.view; its note is not read against names (founder question, release record).'],
   'billing.paid': ['open', 'Dates an invoice was marked sent and paid: dates only, no names.'],
   'billing.books': ['open', 'Amounts from the group’s books by month and test id: numbers only, no names. A group key, read only by roles with books.view.'],

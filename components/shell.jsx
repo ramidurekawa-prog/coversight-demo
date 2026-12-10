@@ -10,6 +10,7 @@ import { Button, Icon } from './kit';
 import { ApprovalModal, Claim, cvApproval, CV_CLAIM, CV_D, CV_LOCS, CvCtx, DerivDrawer, Pill } from './screens/core';
 import { engine, useEngine } from './engine';
 import { AccountMenu } from './account-menu';
+import { HelpHost, openHelp } from './help';
 import { useClock } from './clock';
 import { provenance } from '../lib/data/own';
 import { agedFeeds, feedHealth } from '../lib/data/model';
@@ -167,6 +168,7 @@ export function Sidebar({ page, role: demoRole, onNavigate, onSearch }) {
         })}
       </div>
       <div className="foot navsec">
+        <button type="button" className="navitem" onClick={() => { onNavigate?.(); openHelp(); }}>Get help</button>
         {(eng.mode === 'server' && eng.viewer?.role ? canOpen(viewRole, CV_SETTINGS) : r.settings) && (
           <Link href={pathFor(CV_SETTINGS)} className={`navitem ${here === CV_SETTINGS ? 'active' : ''}`} aria-current={here === CV_SETTINGS ? 'page' : undefined} onClick={onNavigate}>
             Settings
@@ -642,12 +644,14 @@ function AppShell({ children }) {
       approve: (id, onOk) => setApproval({ id, onOk }),
       toast: showToast,
       tools,
+      ask: (q) => setAsk({ q: q || '' }),
     }),
     [go, loc, eng.room, eng.version, pickRoom, role, showToast, tools],
   );
 
   // A page this role may not open shows only why (PageGuard): its agent's moves aren't shown either.
   const allowed = canOpen(useRole(), page);
+  const pendingLoad = eng.mode === 'pending';
   const chooseRole = (r) => {
     setRole(r);
     go(CV_ROLES[r].home);
@@ -702,13 +706,17 @@ function AppShell({ children }) {
             <main id="cv-main" className="scroll" ref={scrollRef} tabIndex={0} aria-label={CV_PAGES[page].title}>
               <OwnNote />
               <PageTabs page={page} />
-              {allowed && <PageAgent key={`${eng.room}:${page}`} page={page} role={role} onOpen={(q, run, onYes) => (run && run.act.kind === 'approve' ? setApproval({ id: run.act.id, onOk: onYes }) : run && run.act.kind === 'go' ? (actHere(run.act.page) || go(run.act.page, run.act.goId ? { id: run.act.goId } : undefined, { why: true })) : setAsk({ q: q || '', run: run || null }))} />}
-              <React.Fragment key={`${eng.room}-${eng.version}`}>{children}</React.Fragment>
+              {/* Until the group's own data has loaded, the page and its agent are not drawn at all: what is underneath
+                  would be the sample, hidden anyway (cv-pending), and working it out cost a phone seconds before the
+                  restaurant's own page could start. */}
+              {allowed && !pendingLoad && <PageAgent key={`${eng.room}:${page}`} page={page} role={role} onOpen={(q, run, onYes) => (run && run.act.kind === 'approve' ? setApproval({ id: run.act.id, onOk: onYes }) : run && run.act.kind === 'go' ? (actHere(run.act.page) || go(run.act.page, run.act.goId ? { id: run.act.goId } : undefined, { why: true })) : setAsk({ q: q || '', run: run || null }))} />}
+              {pendingLoad ? <div className="cv-page" aria-busy="true"><span className="sr-only">Loading your restaurant’s data…</span></div> : <React.Fragment key={`${eng.room}-${eng.version}`}>{children}</React.Fragment>}
             </main>
           </div>
         </div>
       </div>
       </div>
+      <HelpHost page={page} room={eng.room} roomName={CV_LOCS.find((x) => x.id === loc)?.short || null} pageTitle={CV_PAGES[page]?.title || 'this page'} />
       {cmd && <CommandPalette onClose={() => setCmd(false)} onGo={(p) => go(p)} onLoc={chooseLoc} />}
       {ask && <SousPanel onClose={() => setAsk(null)} go={go} role={role} tools={tools} page={page} first={ask.q || ''} run={ask.run || null} turns={sousTurns} setTurns={setSousTurns} />}
       {deriv && <DerivDrawer id={deriv} onClose={() => setDeriv(null)} />}

@@ -16,7 +16,7 @@ rebuilds the results.
 | Standard | Checks, lines, payments and shifts (worked and scheduled) per business day by revision, whole cents, people as references; invoice and count lines per entry | `std_days`, `std_checks`, `std_lines`, `std_payments`, `std_shifts`, `std_invoice_lines`, `std_count_lines` | Original (`server/recompute.ts`) |
 | Ingest log | Every pull, upload and recompute: lane, days, counts, what was refused | `ingest_runs` | Nothing |
 | Model input | The seed-shaped data `lib/data/model.js` reads | `room_data`, `inputs`, `daily_days` | Standard and people's entries |
-| Results | Tests, checkpoints, tasks, invoices, decisions | `test_windows`, `checkpoints`, `tasks`, `invoices`, `actions` | Nothing: append-only, versioned |
+| Results | Tests, checkpoints, tasks, invoices, decisions | `test_windows`, `test_results` (locked versions), `checkpoints`, `tasks`, `invoices`, `actions` | Nothing: append-only, versioned |
 
 Rules:
 

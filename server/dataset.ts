@@ -5,8 +5,9 @@ import { and, desc, eq } from 'drizzle-orm';
 
 import { applyFormats } from '../lib/ai/brain.js';
 import { applyInputs } from '../lib/data/apply.js';
+import { applyOdds } from '../lib/data/odds.js';
 import type { Db } from './db/client';
-import { actions } from './db/schema';
+import { actions, testWindows } from './db/schema';
 import { loadBase, loadInputs } from './org';
 import { reduceFor } from './people';
 
@@ -28,6 +29,9 @@ export async function loadDataset(db: Db, orgId: string, roomScope: string[] | n
   // server builds a dataset, so every reader of the room sees it. No figure depends on it.
   const rows = await db.selectDistinctOn([actions.roomId], { roomId: actions.roomId, value: actions.value }).from(actions)
     .where(and(eq(actions.orgId, orgId), eq(actions.key, 'brain.format'))).orderBy(actions.roomId, desc(actions.at), desc(actions.id));
-  const ds = applyFormats(applied, Object.fromEntries(rows.map((r) => [r.roomId, (r.value as { format?: string } | null)?.format ?? ''])));
+  const formatted = applyFormats(applied, Object.fromEntries(rows.map((r) => [r.roomId, (r.value as { format?: string } | null)?.format ?? ''])));
+  // A real room's closed tests move its plan's odds (lib/data/odds.js); the browser does the same with the same windows.
+  const wins = await db.select({ roomId: testWindows.roomId, lever: testWindows.lever, status: testWindows.status }).from(testWindows).where(eq(testWindows.orgId, orgId));
+  const ds = applyOdds(formatted, wins);
   return { org: loaded.org, ds };
 }
