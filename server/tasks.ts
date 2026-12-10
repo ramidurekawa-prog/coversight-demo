@@ -18,14 +18,14 @@ import { lockMeetingActions } from './action-lock';
 import { DEFAULT_TZ, localDay, todayCards } from '../lib/data/page/today.js';
 import { shiftCheck, staffingOutcome } from '../lib/data/page/staffing.js';
 import type { Db } from './db/client';
-import { actions, auditLog, meetingActions, rooms, tasks } from './db/schema';
+import { actions, auditLog, meetingActions, memberships, rooms, tasks, users } from './db/schema';
 import { loadDataset } from './dataset';
 import { TASK_ACTIONS, taskMove } from '../lib/data/task-state.js';
 import { ConflictError, InputError } from './org';
 import { startWindow } from './proof';
 import { notify } from './notify';
 import { AuthError, can, ROOM_WRITE_REFUSAL, type Viewer } from './session';
-import { bump, findingOfTask, historyOf, moveAction, ownerDue, ownerDueAtStart, ownersDue, recordEvents, refuseStaleVersion, sameValue, sentVersion, TEAM_MEMBER_SAYS, type Change } from './task-events';
+import { bump, dueOnOf, findingOfTask, historyOf, moveAction, ownerDue, ownerDueAtStart, ownersDue, recordEvents, refuseStaleVersion, sameValue, sentVersion, TEAM_MEMBER_SAYS, type Change } from './task-events';
 
 type V = Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>;
 
@@ -495,7 +495,7 @@ export async function listTasks(db: Db, orgId: string, roomScope: string[] | nul
   // screen shows them from the typed fields. A name is said as this role is given names (the history's rule).
   const read = await ownersDue(db, mine);
   const name = [...read.values()].some((x) => x.owner) ? await ownerSayer(db, orgId, role) : (n: string) => n;
-  return mine.map((t) => { const x = read.get(t.id); return { ...t, owner: x?.owner ? name(x.owner) : null, due: x?.due ?? null }; });
+  return mine.map((t) => { const x = read.get(t.id); return { ...t, owner: x?.owner ? name(x.owner) : null, ownerId: x?.ownerId ?? null, due: x?.due ?? null }; });
 }
 
 /**
@@ -550,6 +550,123 @@ export async function updateTask(db: Db, v: V, id: string, action: unknown, { wa
   const [mine] = await tasksFor(db, v.orgId, v.role, [row!]);
   if (!mine) throw new InputError('no such task');
   return mine;
+}
+
+/** Who may be given an approved change in a room: a teammate with the room, never a guest, and never an accountant (they keep the books). */
+async function ownersFor(db: Db, orgId: string, roomId: string) {
+  const rows = await db.select({ userId: memberships.userId, role: memberships.role, rooms: memberships.rooms, name: users.name, anonymous: users.isAnonymous })
+    .from(memberships).innerJoin(users, eq(users.id, memberships.userId)).where(eq(memberships.orgId, orgId));
+  return rows.filter((r) => !r.anonymous && r.role !== 'accountant' && (r.rooms == null || r.rooms.includes(roomId)));
+}
+
+/** A task's title as its owner is given it (tasksFor: no name a role may not see), or null when they are not given it. */
+async function titleForOwner(db: Db, orgId: string, userId: string, t: typeof tasks.$inferSelect): Promise<string | null> {
+  const [m] = await db.select({ role: memberships.role }).from(memberships).where(and(eq(memberships.orgId, orgId), eq(memberships.userId, userId)));
+  if (!m) return null;
+  const [seen] = await tasksFor(db, orgId, m.role, [t]);
+  return seen ? seen.title : null;
+}
+
+const ownerBody = z.object({
+  /** The account to hand it to; null takes it back. */
+  ownerId: z.string().min(1).max(80).nullable(),
+  /** The day it is due (YYYY-MM-DD); null for no date. */
+  dueOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+});
+
+/**
+ * Give an approved change to a person, by a date (Today's action list, 2026-12-10). Only a change that is still
+ * under way (open, done, mismatch) moves; the person must have the room and be one this task may be shown to (a
+ * coaching task never goes to someone who may not see it). The owner is told once, in the app (and by email when
+ * mail is on). Refused when the task changed since it was read, as every task write is.
+ */
+export async function assignTask(db: Db, v: V, id: string, input: unknown, { version }: { version?: unknown } = {}) {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new InputError('no such task');
+  const p = ownerBody.safeParse(input);
+  if (!p.success) throw new InputError('owner must be a teammate and due a date (YYYY-MM-DD)');
+  const dueOn = p.data.dueOn === null ? null : dueOnOf(p.data.dueOn);
+  if (p.data.dueOn !== null && !dueOn) throw new InputError('due must be a date');
+  const expected = sentVersion(version);
+  let told: { userId: string; title: string; roomId: string; dueOn: string | null } | null = null;
+  await db.transaction(async (tx) => {
+    const [t] = await tx.select().from(tasks).where(and(eq(tasks.orgId, v.orgId), eq(tasks.id, id))).for('update');
+    const [handed] = t ? await tasksFor(tx as unknown as Db, v.orgId, v.role, [t]) : [];
+    if (!t || !handed) throw new InputError('no such task');
+    if (v.rooms && !v.rooms.includes(t.roomId)) throw new AuthError(403, 'That room is not one of yours.');
+    if (!can(v.role, 'room.write')) throw new AuthError(403, ROOM_WRITE_REFUSAL);
+    if (!['open', 'done', 'mismatch'].includes(t.status)) throw new InputError('This change is finished, so it has no owner to change.');
+    refuseStaleVersion(`task:${t.id}`, expected, t.version, handed);
+    let owner: { userId: string; role: string } | null = null;
+    if (p.data.ownerId) {
+      const o = (await ownersFor(tx as unknown as Db, v.orgId, t.roomId)).find((r) => r.userId === p.data.ownerId);
+      if (!o) throw new InputError('That person can’t take this: they don’t have this room.');
+      const [seen] = await tasksFor(tx as unknown as Db, v.orgId, o.role, [t]);
+      if (!seen) throw new InputError('That person can’t see this change, so it can’t be theirs.');
+      owner = { userId: o.userId, role: o.role };
+    }
+    const changes: Change[] = [];
+    if ((t.ownerId ?? null) !== (owner?.userId ?? null)) changes.push({ event: 'owner', from: { ownerId: t.ownerId ?? null }, to: { ownerId: owner?.userId ?? null } });
+    if ((t.dueOn ?? null) !== dueOn) changes.push({ event: 'due', from: t.dueOn ?? null, to: dueOn });
+    if (!changes.length) return;
+    const [now] = await tx.update(tasks).set({ ownerId: owner?.userId ?? null, dueOn, version: bump(tasks.version) }).where(eq(tasks.id, id)).returning({ version: tasks.version });
+    await recordEvents(tx as unknown as Db, { orgId: v.orgId, roomId: t.roomId, taskId: id }, now!.version, changes, { userId: v.userId, unversioned: expected === null });
+    await tx.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'task.owner', detail: { id, roomId: t.roomId, ownerId: owner?.userId ?? null, dueOn, version: now!.version } });
+    if (owner && owner.userId !== v.userId && owner.userId !== t.ownerId) told = { userId: owner.userId, title: (await tasksFor(tx as unknown as Db, v.orgId, owner.role, [t]))[0]!.title, roomId: t.roomId, dueOn };
+  });
+  if (told) {
+    const tl = told as { userId: string; title: string; roomId: string; dueOn: string | null };
+    await notify(db, { orgId: v.orgId, roomId: tl.roomId, userId: tl.userId, kind: 'task.owner', severity: 'info', link: '/today/', dedupe: `task.owner:${id}:${tl.userId}`,
+      title: `Yours to make: ${tl.title}`, body: tl.dueOn ? `Due ${tl.dueOn}. Mark it made on Today once it is done.` : 'Mark it made on Today once it is done.' });
+  }
+  const [row] = await db.select().from(tasks).where(eq(tasks.id, id));
+  const [mine] = await tasksFor(db, v.orgId, v.role, [row!]);
+  return mine;
+}
+
+/**
+ * A reminder to the person who has an approved change that is not made yet: once a day at most, never to yourself.
+ * Says whether it was sent now or already today.
+ */
+export async function nudgeTask(db: Db, v: V, id: string, now = new Date()) {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new InputError('no such task');
+  if (!can(v.role, 'room.write')) throw new AuthError(403, ROOM_WRITE_REFUSAL);
+  const [t] = await db.select().from(tasks).where(and(eq(tasks.orgId, v.orgId), eq(tasks.id, id)));
+  const [handed] = t ? await tasksFor(db, v.orgId, v.role, [t]) : [];
+  if (!t || !handed) throw new InputError('no such task');
+  if (v.rooms && !v.rooms.includes(t.roomId)) throw new AuthError(403, 'That room is not one of yours.');
+  if (t.status !== 'open') throw new InputError('Only a change that is not made yet can be nudged.');
+  const { ownerId } = await ownerDue(db, t);
+  if (!ownerId) throw new InputError('Give it to someone first.');
+  if (ownerId === v.userId) throw new InputError('This one is yours.');
+  const day = localDay(now.getTime(), DEFAULT_TZ);
+  const title = await titleForOwner(db, v.orgId, ownerId, t);
+  if (!title) throw new InputError('That person can’t see this change. Give it to someone else.');
+  const n = await notify(db, { orgId: v.orgId, roomId: t.roomId, userId: ownerId, kind: 'task.nudge', severity: 'info', link: '/today/', dedupe: `task.nudge:${id}:${day}`,
+    title: `Reminder: ${title}`, body: `${t.dueOn ? `Due ${t.dueOn}. ` : ''}Mark it made on Today once it is done.` });
+  return { sent: !!n };
+}
+
+/**
+ * The daily reminder (with the meeting reminders, 7 am): every approved change with its own owner that is due
+ * tomorrow or sooner and not made yet. Work agreed in the weekly meeting is reminded there, so a task that leans on
+ * a meeting action (no owner of its own) is left to it. One reminder per task per stage.
+ */
+export async function remindTaskOwners(db: Db, orgId: string, now = new Date()) {
+  const today = localDay(now.getTime(), DEFAULT_TZ);
+  const tomorrow = localDay(now.getTime() + 864e5, DEFAULT_TZ);
+  const rows = await db.select().from(tasks).where(and(eq(tasks.orgId, orgId), eq(tasks.status, 'open'), sql`${tasks.ownerId} is not null`, sql`${tasks.dueOn} is not null`, sql`${tasks.dueOn} <= ${tomorrow}`));
+  let sent = 0;
+  for (const t of rows) {
+    const due = String(t.dueOn);
+    const late = due < today;
+    const title = await titleForOwner(db, orgId, t.ownerId!, t);
+    if (!title) continue;
+    const n = await notify(db, { orgId, roomId: t.roomId, userId: t.ownerId, kind: 'task.due', severity: late ? 'warn' : 'info', link: '/today/',
+      dedupe: `task.due:${t.id}:${late ? `late:${today}` : due}`,
+      title: `${late ? 'Late' : due === today ? 'Due today' : 'Due tomorrow'}: ${title}`, body: 'Mark it made on Today once it is done. Coversight then checks the data shows it.' });
+    if (n) sent++;
+  }
+  return { sent };
 }
 
 /** The notes verifyTasks raises (`task.verified:<task id>`, `task.mismatch:<task id>`): their title and body are written from the stored task. */

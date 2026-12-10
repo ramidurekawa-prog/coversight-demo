@@ -22,13 +22,15 @@ import { RefreshNote, approveStaffing, useCanApprove, useCoveredCalls, useStaffi
 import { Yesterday } from './today.last';
 import { applyScenario, useLayout } from './today.layout';
 import {
-  ActionCard, comingSoon, IssuePanel, ComparePanel, CustomizePanel, dueFor, FeedsPanel, frameFor, handledOf, HandledPanel, Receipt, ResultsPanel,
+  ActionCard, comingSoon, ComparePanel, CustomizePanel, dueFor, FeedsPanel, frameFor, handledOf, HandledPanel, Receipt, ResultsPanel,
   FontPicker, ScenarioBar, Status, ThemePicker, TilePanel, Tiles, tileData,
 } from './today.parts';
 import { Panel, ReviewPanel } from './today.review';
 import { Editor } from './inputs-editor';
-import { HandledAside, HandledBoard, IssueMoney, NeedsYou, Part, Track } from '../handled';
-import { handledBoard, TRACK } from '../../../lib/ai/handled';
+import { HandledAside, NeedsYou, Part } from '../handled';
+import { handledBoard } from '../../../lib/ai/handled';
+import { ActionPanel, ActionRow, ActionTabs, OwnerPicker } from './today.actions';
+import as from './today.actions.module.css';
 import { useTodayFont, useTodayTheme } from './today.themes';
 import s from './today.module.css';
 import { groupFetch } from '../../../lib/client/backend.js';
@@ -271,7 +273,11 @@ function CvToday() {
   const [receipt, setReceipt] = React.useState(null); // what just happened, and what's next
   const [handledOpen, setHandledOpen] = useSticky(`today-handled:${CV_D.id}`, false); // stays open while clock-ins are saved in it
   const [comparing, setComparing] = React.useState(false);
-  const [issue, setIssue] = React.useState(null); // a pipeline item that isn't one of today's cards, opened in place
+  const [tab, setTab] = useSticky(`today-tab:${CV_D.id}`, 'todo'); // To do | In progress | Results
+  const [ownerFor, setOwnerFor] = React.useState(null); // the action whose "who and when" is open in its row
+  const [action, setAction] = React.useState(null); // an action opened in place (one that is not one of today's cards)
+  const [laterOpen, setLaterOpen] = React.useState(false);
+  const [acting, setActing] = React.useState(null);
   const { theme, pick: pickTheme } = useTodayTheme(tools);
   const { font, pick: pickFont } = useTodayFont(tools);
   const dense = useDense();
@@ -337,7 +343,7 @@ function CvToday() {
     const dec = chosen || q.staffing;
     showReceipt(
       rcpt(`Approved: ${dec.title}`, ['Approved, with your name and the time', `Make it in ${dec.system}, then mark it made`, 'Clock-ins after the shift show it happened'], { icon: 'CircleCheck' }),
-      `Approved. ${dec.title}. Nothing changes until someone makes the change; it’s under Being handled.`,
+      `Approved. ${dec.title}. Nothing changes until someone makes the change; it’s under In progress.`,
     );
   });
 
@@ -351,7 +357,7 @@ function CvToday() {
     if ((q.staffing?.state === 'act' || q.approval) && !q.blocked && !canApprove) {
       const short = q.staffing?.short || q.title.replace(/^Approve:\s*/i, '');
       return decide('assign', q, { to: 'gm', summary: `${q.title}: asked the GM to approve` }, 'Asked the GM to approve. It waits on them, under “Waiting on something else”.',
-        rcpt(`Asked the GM to approve: ${short}`, ['Asked', 'Waiting on the GM', 'Approved changes go to Being handled'], { icon: 'UserCheck', undo: q.id }));
+        rcpt(`Asked the GM to approve: ${short}`, ['Asked', 'Waiting on the GM', 'Approved changes go to In progress'], { icon: 'UserCheck', undo: q.id }));
     }
     if (q.staffing?.state === 'act' && !q.blocked) return approveShift(q);
     if (q.blocked) {
@@ -362,7 +368,7 @@ function CvToday() {
     if (q.approval) {
       return cv.approve(q.approval, () => showReceipt(
         rcpt(`Approved: ${q.title.replace(/^Approve:\s*/i, '')}`, ['Approved', `Awaiting the change${cvApproval(q.approval)?.system ? ` in ${cvApproval(q.approval).system}` : ''}`, 'Result checked against the data'], { icon: 'CircleCheck' }),
-        'Approved. Moved to Being handled. The change itself isn’t made until someone makes it.',
+        'Approved. It’s under In progress until it’s made. Give it to someone there.',
       ));
     }
     if (q.start) {
@@ -374,7 +380,7 @@ function CvToday() {
       return engine.createTask(`today:${q.id}`, { title: q.title, system: q.task.system, diff: q.task.diff })
         .then((t) => t && showReceipt(
           rcpt(`Steps ready: ${q.title}`, ['Steps ready', `Awaiting the change in ${q.task.system}`, 'Checking the result'], { icon: 'ListChecks' }),
-          `The ${q.task.system} steps are under Being handled. ${q.task.system} hasn’t been changed; tick it off once it’s made.`,
+          `The ${q.task.system} steps are under In progress. ${q.task.system} hasn’t been changed; mark it made once it is.`,
         ));
     }
     if (q.go === 'finding') return cv.go('finding', { id: q.goId });
@@ -403,7 +409,7 @@ function CvToday() {
     primary: (chosen) => { close(); if (chosen && q.staffing?.state === 'act' && canApprove) approveShift(q, chosen); else perform(q); },
     snooze: () => { close(); decide('snooze', q, { summary: `${q.title}: snoozed` }, 'Not now: it comes back tomorrow.', rcpt(`Snoozed: ${q.title}`, ['Snoozed', 'Back tomorrow'], { icon: 'CalendarClock', undo: q.id })); },
     decline: (r) => { close(); decline(q, r); },
-    assign: (to, name) => { close(); const who = assigneeLabel(to, d.profile, name); const person = to.startsWith('user:'); decide('assign', q, { to, name, summary: `${q.title}: assigned` }, `Assigned to ${who}.${person ? ' They’ve been alerted.' : ''} Moved to Being handled until it’s done.`, rcpt(`Assigned to ${who}: ${q.title}`, person ? ['Assigned', 'Alert sent', 'Waiting for them to see it', 'Done once they mark it'] : ['Assigned', 'Awaiting their update', 'Done once they mark it'], { icon: 'UserCheck', undo: q.id })); },
+    assign: (to, name) => { close(); const who = assigneeLabel(to, d.profile, name); const person = to.startsWith('user:'); decide('assign', q, { to, name, summary: `${q.title}: assigned` }, `Assigned to ${who}.${person ? ' They’ve been alerted.' : ''} It’s under In progress until it’s done.`, rcpt(`Assigned to ${who}: ${q.title}`, person ? ['Assigned', 'Alert sent', 'Waiting for them to see it', 'Done once they mark it'] : ['Assigned', 'Awaiting their update', 'Done once they mark it'], { icon: 'UserCheck', undo: q.id })); },
     ack: () => { close(); decide('ack', q, { summary: `${q.title}: seen` }, 'Marked seen. Whoever handed it to you has been told.'); },
     done: () => { close(); decide('done', q, { summary: `${q.title}: done` }, 'Marked done, with your name and the time.', rcpt(`Done: ${q.title}`, ['Done', 'Recorded with your name and the time'], { undo: q.id })); },
     open: q.go === 'finding' ? () => { close(); cv.go('finding', { id: q.goId }); } : q.go && !q.input ? () => { close(); cv.go(q.go); } : undefined,
@@ -433,7 +439,58 @@ function CvToday() {
     : brief.line;
   const leadW = lead ? worthOf(lead) : null;
   const handled = handledOf({ cards, view, tasks: roomTasks, windows, d });
-  const board = handledBoard(d, { cards, view, profile: d.profile });
+  const board = handledBoard(d, { cards, view, profile: d.profile, tasks: roomTasks });
+  const tabs = board.tabs;
+  const todayIso = own ? today : CV_NOW.iso;
+  // Who may be given an approved change: signed in, the room's teammates (accounts, from the queue's answer); in this
+  // browser only, you and the room's GM. Never an accountant (they keep the books).
+  const myOwnerId = eng.viewer?.userId || 'me';
+  const owners = eng.mode === 'server'
+    ? people.filter((p) => p.role !== 'accountant').map((p) => ({ ownerId: p.userId, name: p.userId === myOwnerId ? 'You' : p.name, sub: p.userId === myOwnerId ? null : p.roleLabel }))
+    : [{ ownerId: 'me', name: 'You', sub: null }, ...(d.profile?.gm ? [{ ownerId: 'local:gm', name: d.profile.gm, sub: 'GM' }] : [])];
+  const taskOf = (i) => (i?.taskId ? roomTasks.find((t) => t.id === i.taskId) || null : null);
+  const first = (n) => String(n || 'them').split(' ')[0];
+  const saveOwner = (i, x) => {
+    setActing(i.id);
+    return engine.taskOwner(i.taskId, x).then((r) => {
+      setActing(null);
+      if (!r.ok) { tell(`Not saved: ${r.error}`); return r; }
+      setOwnerFor(null);
+      tell(x.ownerId === myOwnerId ? `Yours${x.dueOn ? `, by ${shortDay(x.dueOn)}` : ''}. Mark it made once it’s done.` : `Given to ${x.name}${x.dueOn ? `, by ${shortDay(x.dueOn)}` : ''}. ${eng.mode === 'server' ? 'They’ve been told and get a reminder the day before.' : 'Signed in, they’re told and reminded the day before.'}`);
+      return r;
+    });
+  };
+  const markMade = (i) => {
+    if (!i.taskId) {
+      const c = byId(i.cardId);
+      return c ? decide('done', c, { summary: `${c.title}: done` }, 'Marked done, with your name and the time.') : null;
+    }
+    setActing(i.id);
+    return engine.taskAction(i.taskId, 'done').then((t) => { setActing(null); if (t) tell('Marked made. Coversight now checks the data shows it.'); });
+  };
+  const moveTask = (i, act) => {
+    setActing(i.id);
+    return engine.taskAction(i.taskId, act).then((t) => {
+      setActing(null);
+      if (!t) return;
+      setAction(null);
+      tell(act === 'done' ? 'Marked made. Coversight now checks the data shows it.' : act === 'reopen' ? 'Back to not made.' : 'Cancelled. Nothing was changed.');
+    });
+  };
+  const nudge = (i) => {
+    setActing(i.id);
+    return engine.taskNudge(i.taskId).then((r) => {
+      setActing(null);
+      if (!r.ok) return tell(`Not sent: ${r.error}`);
+      tell(r.local ? `Signed in, ${first(i.owner)} gets a reminder now.` : r.sent ? `Reminder sent to ${first(i.owner)}.` : `${first(i.owner)} was already reminded today.`);
+    });
+  };
+  const openAction = (i) => (i.cardId && i.tab === 'todo' ? setReview(i.cardId) : setAction(i));
+  const actRow = (i) => (
+    <ActionRow key={i.id} i={i} today={todayIso} meId={myOwnerId} canAct={canEnter} busy={acting === i.id || busy === i.cardId}
+      onOpen={openAction} onOwner={(x) => setOwnerFor(ownerFor === x.id ? null : x.id)} onMade={markMade} onNudge={nudge}
+      picker={ownerFor === i.id ? <OwnerPicker i={i} people={owners} today={todayIso} busy={acting === i.id} onCancel={() => setOwnerFor(null)} onSave={(x) => saveOwner(i, x)} /> : null} />
+  );
   // One count everywhere: the to-do badge, the status chip and the pipeline's "Your to-do" step.
   const leadInBoard = !!lead && board.you.some((i) => i.cardId === lead.id);
   const todoCount = board.counts.you + (lead && !leadInBoard ? 1 : 0);
@@ -461,41 +518,64 @@ function CvToday() {
 
       {receipt && <Receipt key={receipt.at} r={receipt} onClose={() => setReceipt(null)} onUndo={receipt.undo ? () => undo(receipt.undo) : undefined} />}
 
-      {/* Today reads as three numbered parts: 1 what you do, 2 how it's going, 3 what Coversight is handling. */}
-      <Part n={1} title="Your to-do" count={todoCount || null} sub={todoCount ? (canEnter ? 'Start at the top. Each one is a tap or two.' : 'The team decides these. Tap one to see why.') : pending || unread || CV_D.room?.blank ? undefined : 'Nothing needs you right now.'}>
-        {pending || (taskList.loading && !lead) ? (
-          <Waiting what="your to-do" lines={2} />
-        ) : unread && !lead ? (
-          <Failed what="your to-do" error="The list didn’t arrive, so this is not a clear day" onRetry={refresh} />
-        ) : lead ? (
-          <ActionCard n={1} q={lead} cards={cards} frame={leadFrame} trust={leadTrust} busy={busy === lead.id}
-            label={!canEnter ? 'See why' : leadTrust?.delayed && lead.approval ? 'Check who’s on, then decide' : actLabel(lead, null)}
-            due={dueFor(lead, leadTrust)} onPrimary={canEnter ? primaryOf(lead) : () => setReview(lead.id)} onDetails={canEnter ? () => setReview(lead.id) : null} />
-        ) : (
-          <div className={s.allClear} role="status">
-            {/* A room with nothing entered is not "caught up": there is nothing to be caught up with yet. */}
-            <Icon name={CV_D.room?.blank ? 'Inbox' : 'CircleCheck'} size={22} className={CV_D.room?.blank ? undefined : s.allClearIcon} />
-            <span className={s.allClearText}>
-              {/* The headline above already says "No data yet": here, the one thing to do about it, right on this page. */}
-              <b>{CV_D.room?.blank ? 'Start with one day of sales.' : waiting.length ? 'Nothing to act on yet.' : 'You’re caught up.'}</b>
-              <span>{CV_D.room?.blank ? 'What needs you shows up here once your days are in.' : waiting.length ? `${waiting.length} ${waiting.length === 1 ? 'decision is' : 'decisions are'} waiting on data.` : 'Nothing needs your decision right now.'}</span>
-            </span>
-            {CV_D.room?.blank && canEnter && <Button size="lg" className={`${s.actionBtn} ${s.allClearBtn}`} onClick={() => setFixing({ kind: 'days', date: today, meal: null })}>Add a day of sales</Button>}
-          </div>
-        )}
-        {/* The rest of the list, numbered on from the lead card: at most five asks in all (lib/ai/handled.js). */}
-        <NeedsYou items={nextUp} start={lead ? 2 : 1} more={todoCount - (lead ? 1 : 0) - nextUp.length} onOpen={setReview} />
+      {/* Today reads as two numbered parts: 1 your actions (take them, manage them, track them), 2 how it's going. */}
+      <Part n={1} title="Your actions" sub={tab === 'todo' ? (todoCount ? (canEnter ? 'Start at the top. Each one is a tap or two.' : 'The team decides these. Tap one to see why.') : pending || unread || CV_D.room?.blank ? undefined : 'Nothing needs you right now.') : tab === 'doing' ? 'Approved and under way. Give each one to someone with a date.' : 'Finished changes. Money counts as saved only once a test proves it.'}
+        aside={<>
+          <HandledAside soon={soonItems} onGo={cv.go} />
+          <button type="button" className={as.textBtn} onClick={() => setHandledOpen(true)}>History<Icon name="ChevronRight" size={14} /></button>
+        </>}>
+        {/* The tracker is the tabs: each list's count and its money, potential until proven (lib/ai/handled.js actionTabs). */}
+        <ActionTabs tabs={tabs} value={tab} onChange={(t) => { setTab(t); setOwnerFor(null); }} todo={todoCount} />
+        <div id="act-panel" role="tabpanel" aria-labelledby={`act-tab-${tab}`} className={as.panel}>
+          {tab === 'todo' && (
+            <>
+            {pending || (taskList.loading && !lead) ? (
+              <Waiting what="your to-do" lines={2} />
+            ) : unread && !lead ? (
+              <Failed what="your to-do" error="The list didn’t arrive, so this is not a clear day" onRetry={refresh} />
+            ) : lead ? (
+              <ActionCard n={1} q={lead} cards={cards} frame={leadFrame} trust={leadTrust} busy={busy === lead.id}
+                label={!canEnter ? 'See why' : leadTrust?.delayed && lead.approval ? 'Check who’s on, then decide' : actLabel(lead, null)}
+                due={dueFor(lead, leadTrust)} onPrimary={canEnter ? primaryOf(lead) : () => setReview(lead.id)} onDetails={canEnter ? () => setReview(lead.id) : null} />
+            ) : (
+              <div className={s.allClear} role="status">
+                {/* A room with nothing entered is not "caught up": there is nothing to be caught up with yet. */}
+                <Icon name={CV_D.room?.blank ? 'Inbox' : 'CircleCheck'} size={22} className={CV_D.room?.blank ? undefined : s.allClearIcon} />
+                <span className={s.allClearText}>
+                  {/* The headline above already says "No data yet": here, the one thing to do about it, right on this page. */}
+                  <b>{CV_D.room?.blank ? 'Start with one day of sales.' : waiting.length ? 'Nothing to act on yet.' : 'You’re caught up.'}</b>
+                  <span>{CV_D.room?.blank ? 'What needs you shows up here once your days are in.' : waiting.length ? `${waiting.length} ${waiting.length === 1 ? 'decision is' : 'decisions are'} waiting on data.` : 'Nothing needs your decision right now.'}</span>
+                </span>
+                {CV_D.room?.blank && canEnter && <Button size="lg" className={`${s.actionBtn} ${s.allClearBtn}`} onClick={() => setFixing({ kind: 'days', date: today, meal: null })}>Add a day of sales</Button>}
+              </div>
+            )}
+            {/* The rest of the list, numbered on from the lead card: at most five asks in all (lib/ai/handled.js). */}
+            <NeedsYou items={nextUp} start={lead ? 2 : 1} more={todoCount - (lead ? 1 : 0) - nextUp.length} onOpen={(cid, i) => (cid ? setReview(cid) : setAction(i))} />
+              {tabs.later.length > 0 && (
+                <div className={as.more}>
+                  <button type="button" className={as.textBtn} aria-expanded={laterOpen} onClick={() => setLaterOpen(!laterOpen)}>
+                    {laterOpen ? 'Hide' : 'Show'} the {tabs.later.length} Coversight has lined up next<Icon name={laterOpen ? 'ChevronUp' : 'ChevronDown'} size={14} />
+                  </button>
+                </div>
+              )}
+              {laterOpen && <ul className={as.list} aria-label="Lined up next">{tabs.later.map(actRow)}</ul>}
+            </>
+          )}
+          {tab === 'doing' && (tabs.doing.length
+            ? <ul className={as.list} aria-label="In progress">{tabs.doing.map(actRow)}</ul>
+            : <p className={as.empty}><b>Nothing under way.</b>Approve something in To do and it shows here until it’s made and checked.</p>)}
+          {tab === 'results' && (tabs.results.length
+            ? <>
+              <ul className={as.list} aria-label="Results">{tabs.results.map(actRow)}</ul>
+              {res.confirmed?.week > 0 && <div className={as.more}><button type="button" className={as.textBtn} aria-haspopup="dialog" onClick={() => setResOpen('confirmed')}>What it adds up to<Icon name="ChevronRight" size={14} /></button></div>}
+            </>
+            : <p className={as.empty}><b>No results yet.</b>Changes the data confirms, and money a test proves, land here.</p>)}
+        </div>
       </Part>
 
       {/* The numbers behind the decisions, each with its graph. */}
       <Part n={2} title="How it’s going" sub="Tap a number to see the detail.">
         <Tiles ids={layout.metrics} tiles={tiles} onOpen={setTileOpen} />
-      </Part>
-
-      {/* Everything else Coversight is handling, as one pipeline (lib/ai/handled.js). */}
-      <Part n={3} title="Coversight is handling the rest" sub="Every issue moves through these five steps. You only step in at “Your to-do”.">
-        <HandledBoard title={null} youAbove board={board} onOpen={(i) => (i.cardId ? setReview(i.cardId) : setIssue(i))} onDetails={() => setHandledOpen(true)}
-          aside={<HandledAside soon={soonItems} confirmed={res.confirmed} onResults={() => setResOpen('confirmed')} onGo={cv.go} />} />
       </Part>
       {covered.length > 0 && (
         <section className={s.rows} aria-labelledby="covered-head">
@@ -540,7 +620,11 @@ function CvToday() {
           steps={tasksToShow(eng, CV_D.id) ? <TasksPanel /> : null}
           decided={<Decided cards={cards} view={view} history={history} tz={tz} busy={busy} own={own} onUndo={undo} onReset={reset} />} />
       )}
-      {issue && <IssuePanel i={issue} Track={Track} Money={IssueMoney} trackNames={TRACK} onClose={() => setIssue(null)} onGo={issue.page ? (p) => { setIssue(null); cv.go(p); } : undefined} />}
+      {action && (
+        <ActionPanel i={board.you.concat(tabs.doing, tabs.results, tabs.later).find((x) => x.id === action.id) || action} task={taskOf(action)} today={todayIso} meId={myOwnerId} canAct={canEnter} people={owners}
+          busy={acting === action.id} onClose={() => setAction(null)} onOwner={(x) => saveOwner(action, x)} onMove={(a) => moveTask(action, a)}
+          onNudge={() => nudge(action)} onGo={(p) => { setAction(null); cv.go(p); }} />
+      )}
       {comparing && (
         <ComparePanel theme={theme} onPick={pickTheme} onClose={() => setComparing(false)} metric={tiles[layout.metrics[0]]}
           lead={leadFrame?.problem} worth={leadW?.figure ? `${leadW.figure} ${leadW.unit || ''}`.trim() : null} />

@@ -270,6 +270,7 @@
       "appRoute": "app/[screen]/page.tsx",
       "file": "components/screens/pages/today.jsx",
       "files": [
+        "components/screens/pages/today.actions.jsx",
         "components/screens/pages/today.badge.js",
         "components/screens/pages/today.jsx",
         "components/screens/pages/today.last.jsx",
@@ -411,6 +412,7 @@
           "route": "/api/tasks/[id]",
           "method": "POST",
           "via": [
+            "components/screens/pages/today.jsx",
             "components/screens/tasks.jsx"
           ]
         },
@@ -478,6 +480,7 @@
           "lib/data/model.js",
           "lib/data/own.js",
           "lib/data/page/service-call.js",
+          "lib/data/page/task-history.js",
           "lib/data/page/today-brief.js",
           "lib/data/page/today.js"
         ],
@@ -558,6 +561,7 @@
         "tests/service-decision.test.ts",
         "tests/staffing-feedback.test.js",
         "tests/staffing-feedback.test.ts",
+        "tests/task-screens.test.jsx",
         "tests/today-call.test.jsx",
         "tests/today-covercast.test.js",
         "tests/today-own.test.js"
