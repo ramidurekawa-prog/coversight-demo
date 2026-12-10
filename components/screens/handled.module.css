@@ -2,7 +2,7 @@
 .head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 .h { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-size: var(--text-lg); font-weight: 700; color: var(--fg-1); }
 .headRight { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 14px; }
-.chip { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 4px; border: none; background: none; font: inherit; font-size: var(--text-sm); color: var(--fg-2); cursor: pointer; }
+.chip { white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 4px; border: none; background: none; font: inherit; font-size: var(--text-sm); color: var(--fg-2); cursor: pointer; }
 .chip b { color: var(--fg-1); }
 .link { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 4px; border: none; background: none; font: inherit; font-size: var(--text-sm); color: var(--fg-2); cursor: pointer; }
 .link:hover { color: var(--fg-1); text-decoration: underline; }
@@ -110,6 +110,7 @@ button.lineBtn:focus-visible { outline: none; box-shadow: var(--ring); border-ra
 .partText { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .partTitle { display: inline-flex; align-items: center; gap: 10px; margin: 0; font-size: var(--text-h3); font-weight: 700; line-height: 1.2; color: var(--fg-1); }
 .partSub { font-size: var(--text-sm); color: var(--fg-2); }
+.partAside { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0 12px; margin-left: auto; }
 .part > .needs, .part > .board { margin-top: 12px; }
 @media (max-width: 640px) {
   .part { margin-top: 24px; }
@@ -122,4 +123,8 @@ button.lineBtn:focus-visible { outline: none; box-shadow: var(--ring); border-ra
   .board .count { grid-column: 3; grid-row: 1 / span 2; font-size: var(--text-h3); }
   .board .stepHint { display: none; }
   .board .stepFirst { grid-column: 2; grid-row: 2; margin: 0; padding: 0; border: 0; font-weight: 500; text-align: left; color: var(--fg-2); -webkit-line-clamp: 1; }
+}
+@media (max-width: 640px) {
+  .partHead { flex-wrap: wrap; }
+  .partAside { width: 100%; margin-left: 44px; justify-content: flex-start; }
 }

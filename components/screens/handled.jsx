@@ -135,7 +135,7 @@ export function NeedsYou({ items, more = 0, onOpen, start = 1, title = 'Next up'
       <ol className={s.needList}>
         {items.map((i, k) => (
           <li key={i.id}>
-            <button type="button" className={s.needRow} onClick={() => onOpen(i.cardId)} aria-haspopup="dialog">
+            <button type="button" className={s.needRow} onClick={() => onOpen(i.cardId, i)} aria-haspopup="dialog">
               <span className={s.num} aria-label={`Number ${start + k}`}>{start + k}</span>
               <span className={s.title}>{i.title}</span>
               {i.due === 'today' && <span className={s.due}><Icon name="Clock" size={13} />Today</span>}
@@ -155,7 +155,7 @@ export function NeedsYou({ items, more = 0, onOpen, start = 1, title = 'Next up'
  * has one and a one-line "what this is". Today reads as 1, 2, 3.
  * @param {{ n: number, title: string, sub?: string, count?: number|null, children: React.ReactNode }} props
  */
-export function Part({ n, title, sub, count = null, children }) {
+export function Part({ n, title, sub, count = null, aside = null, children }) {
   const id = React.useId();
   return (
     <section className={s.part} aria-labelledby={`${id}-h`}>
@@ -165,6 +165,7 @@ export function Part({ n, title, sub, count = null, children }) {
           <h2 id={`${id}-h`} className={s.partTitle}>{title}{count != null && <span className={s.badge}>{count}</span>}</h2>
           {sub && <span className={s.partSub}>{sub}</span>}
         </span>
+        {aside && <span className={s.partAside}>{aside}</span>}
       </div>
       {children}
     </section>

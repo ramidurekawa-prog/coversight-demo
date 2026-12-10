@@ -563,6 +563,35 @@ export const engine = {
   },
 
   /**
+   * Give an approved change to a person by a date ({ ownerId, name, dueOn }; null ownerId takes it back). On the
+   * server the person must have the room and may see the task, and they are told (server/tasks.ts assignTask); a
+   * task someone else changed since is refused like any task write. Resolves to { ok, error? }.
+   */
+  taskOwner(id, { ownerId = null, name = null, dueOn = null } = {}) {
+    if (state.mode === 'server') {
+      const cur = state.tasks.find((t) => t.id === id);
+      return api(`/api/tasks/${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify({ owner: { ownerId, dueOn }, ...(Number.isInteger(cur?.version) ? { version: cur.version } : {}) }) })
+        .then((b) => { state = { ...state, tasks: b.tasks }; emit(); return { ok: true }; })
+        .catch((err) => {
+          if (err.status === 409) void engine.refreshTasks();
+          return { ok: false, error: err.message };
+        });
+    }
+    const cur = state.tasks.find((t) => t.id === id);
+    if (!cur || !['open', 'done', 'mismatch'].includes(cur.status)) return Promise.resolve({ ok: false, error: 'This change is finished, so it has no owner to change.' });
+    state = { ...state, tasks: state.tasks.map((t) => (t.id === id ? { ...t, ownerId, owner: ownerId ? name : null, due: dueOn } : t)) };
+    persist(); emit();
+    return Promise.resolve({ ok: true });
+  },
+  /** Remind the person who has a change that isn't made yet (once a day). Resolves to { ok, sent?, error? }. */
+  taskNudge(id) {
+    if (state.mode !== 'server') return Promise.resolve({ ok: true, sent: true, local: true });
+    return api(`/api/tasks/${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify({ action: 'nudge' }) })
+      .then((b) => ({ ok: true, sent: !!b.sent }))
+      .catch((err) => ({ ok: false, error: err.message }));
+  },
+
+  /**
    * The work list (tasks) and the tests (windows) arrive after the first load. Until they do, a page that reads
    * them says they are loading (`lists.tasks === 'loading'`), and when one fails it says so with Try again
    * (`'error'`, the words in `listErrors`): an empty list that only failed to arrive never reads as a clear day.
