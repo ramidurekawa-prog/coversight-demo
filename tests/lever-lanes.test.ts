@@ -4,7 +4,7 @@
 // a series or a register figure. The sample group's series do not move with
 // typed lever figures, and a real group's pay rate is never the sample's.
 import { eq } from 'drizzle-orm';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { measuredServiceRate } from '../lib/data/levers.js';
 import { ownWage, weeklySeries } from '../lib/data/readers.js';
@@ -17,6 +17,9 @@ import { startWindow } from '../server/proof';
 import { createOwnOrg } from '../server/team';
 import { freshDb } from './helpers/db';
 import { ownDataset, toastSummary } from './helpers/own-rooms.js';
+
+// These tests start windows on data that arrived just now; the free shadow month's gate is held in tests/proof-safeguards.test.ts.
+vi.mock('../server/billing', async (orig) => ({ ...(await orig<typeof import('../server/billing')>()), refuseInShadow: async () => {} }));
 
 const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const at = (d: string) => Date.parse(`${d}T00:00:00Z`);

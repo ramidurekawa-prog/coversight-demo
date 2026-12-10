@@ -195,8 +195,10 @@ here ships to customers.
   ranking (`lib/ai/ranker.js`) only while it beats the rules on calls it has
   not seen; nothing urgent ever moves. The alternating-day test
   (`lib/data/switchback.js`, `switchback-room.js`, plans in `brain.switchback`)
-  is shown as Causal and books and bills nothing while `SWITCHBACK_BILLABLE`
-  is false. The standard POS day is `lib/data/pos/` (names only in `people`;
+  is shown as Causal; once a plan finishes, `bookSwitchbacks()` in
+  `server/proof.ts` closes it as a test window (method `switchback`, same
+  guardrails, cautious end) and only a verified one bills. Its pace and unit
+  price are frozen on the plan when saved. The standard POS day is `lib/data/pos/` (names only in `people`;
   call `withoutPeople()` before anything is shared). The training export
   (`lib/ai/training.js`) returns counts, never examples, from a route. The
   verified record and the GM bonus (`lib/data/verified-record.js`,
@@ -304,7 +306,12 @@ here ships to customers.
   waits on Stripe: delivery (`deliverInvoice`) runs only when
   `STRIPE_SECRET_KEY` is set, resumes from `delivery_progress`, sends an
   Idempotency-Key per call, and retries with backoff after every job run.
-  Sample groups are never sent.
+  Sample groups are never sent. Only a result with a comparison bills
+  (`billable()`: `diff_in_diff`, `guest_adjusted`, `switchback`); a lever with
+  no matched comparison is read against its guests (`guestFit` in
+  `lib/data/readers.js`, frozen at the start, cautious end of the slope), and
+  before/after is shown, never billed. The first `SHADOW_DAYS` (30) from a
+  group's first data are a free shadow month: no subscription or fee day.
 - **Notifications:** `server/notify.ts` `notify()` for anything an operator
   should hear about (dedupe key per event); email goes through the outbox and
   Resend only when `RESEND_API_KEY` + `MAIL_FROM` are set, else it's kept as

@@ -6,7 +6,7 @@
 // missing makes the test wait and book nothing (decision D1); a result with
 // no comparison group is before/after: shown, never billed (decision D3).
 import { eq } from 'drizzle-orm';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { billable } from '../lib/data/billing.js';
 import { weeklySeries } from '../lib/data/readers.js';
@@ -17,6 +17,9 @@ import { commitChecked } from '../server/page/inputs';
 import { listWindows, runProofLoop, startWindow } from '../server/proof';
 import { createOwnOrg } from '../server/team';
 import { freshDb } from './helpers/db';
+
+// These tests start windows on data that arrived just now; the free shadow month's gate is held in tests/proof-safeguards.test.ts.
+vi.mock('../server/billing', async (orig) => ({ ...(await orig<typeof import('../server/billing')>()), refuseInShadow: async () => {} }));
 
 let db: Db;
 let v: { orgId: string; userId: string; role: 'owner'; rooms: null };

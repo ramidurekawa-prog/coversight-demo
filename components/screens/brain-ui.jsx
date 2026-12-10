@@ -402,6 +402,7 @@ export function Switchback({ roomId }) {
           <span className="cv-small cv-muted">{name} · no second location needed</span>
         </div>
         {!SWITCHBACK_BILLABLE && <Pill icon="Ban">Measured, not billed</Pill>}
+        {SWITCHBACK_BILLABLE && <Pill tone="good">Billed only once proven</Pill>}
       </div>
       {tests.length === 0 && !form && (
         <p className={s.say}>{SWITCHBACK_EXPLAIN} Good for one restaurant that wants to know if a change worked before committing to it.</p>

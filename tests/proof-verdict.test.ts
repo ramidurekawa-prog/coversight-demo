@@ -3,7 +3,7 @@
 // week can never verify or book; and a real group's tests read only its own
 // data, with the days behind each week counted from the source.
 import { and, eq } from 'drizzle-orm';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { guardrailCheck, guardsFor, LEVER_GUARDS, minServicesFor, windowState } from '../lib/data/pilot.js';
 import { LEVER_METRIC, weeklySeries } from '../lib/data/readers.js';
@@ -16,6 +16,9 @@ import { listWindows, runProofLoop, runReverify, startWindow, stopWindow } from 
 import { createOwnOrg } from '../server/team';
 import { freshDb } from './helpers/db';
 import { toastFixture } from './helpers/toast-fixture.js';
+
+// These tests start windows on data that arrived just now; the free shadow month's gate is held in tests/proof-safeguards.test.ts.
+vi.mock('../server/billing', async (orig) => ({ ...(await orig<typeof import('../server/billing')>()), refuseInShadow: async () => {} }));
 
 const GUARD = { avgCheck: { label: 'Average check', maxDropPct: 5 }, turn: { label: 'Turn time', maxRisePct: 15 } };
 const week = { avgCheck: 30, turn: 60 };
