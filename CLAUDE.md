@@ -17,7 +17,11 @@ here ships to customers.
   The sample's findings are written in the seed (`room.candidates`); a real
   room finds its own in `lib/data/findings-own.js` (one detector per lever,
   Estimated or Modeled, `needs` holds it on a feed that is not current, never
-  a person's name). `tests/findings-own.test.js` grades it per stage.
+  a person's name). `tests/findings-own.test.js` grades it per stage. Two
+  findings that clash (same dollars via `overlaps`, same dish, same server
+  hours) never share a plan (`lib/data/clash.js`); a real room's closed tests
+  move each finding's odds (`lib/data/odds.js`, applied by `server/dataset.ts`
+  and `components/engine.js` alike; never the sample, never a bookable rate).
 - **Verified rates are frozen.** Inputs (`lib/data/apply.js`) may move
   estimates, observed figures and detectors, never a packet's bookable rate.
 - **Room content** (queues, meetings, narrative) is per room in the seed and
