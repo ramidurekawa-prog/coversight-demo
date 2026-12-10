@@ -24,7 +24,7 @@ import { CALLS_MAX, casebook, LEVELS } from '../lib/ai/casebook.js';
 import { FORMATS, MOVE_KINDS } from '../lib/ai/record.js';
 import { EDIT_FIELDS, EDIT_LIMITS, EDIT_REASONS, EDITS_MAX } from '../lib/ai/edits.js';
 import { EXPLORE_ACTS, EXPLORE_MAX } from '../lib/ai/explore.js';
-import { SIGNAL_ACTS, SIGNALS_MAX, URGENT_SOURCES } from '../lib/ai/signals.js';
+import { ASIDE_WHY, SIGNAL_ACTS, SIGNALS_MAX, URGENT_SOURCES } from '../lib/ai/signals.js';
 import { addLines, LINE_KEYS, LINES_MAX } from '../lib/ai/lines.js';
 import { BONUS_READERS, GM_BONUS } from '../lib/data/gm-bonus.js';
 import { THREAD_MAX, TALK_ROOMS } from '../lib/ai/converse.js';
@@ -189,7 +189,7 @@ export const ACTION_KEYS = {
    */
   'brain.signals': {
     scope: 'room', class: 'work',
-    schema: z.array(z.object({ id: z.string().min(1).max(120), topic: z.string().min(1).max(40).regex(/^[\w-]+$/), kind: z.string().min(1).max(20).regex(/^[a-z_]+$/), act: z.enum(SIGNAL_ACTS as [string, ...string[]]), at: when, day: day.optional(), src: z.enum(URGENT_SOURCES as [string, ...string[]]).optional() })).max(SIGNALS_MAX),
+    schema: z.array(z.object({ id: z.string().min(1).max(120), topic: z.string().min(1).max(40).regex(/^[\w-]+$/), kind: z.string().min(1).max(20).regex(/^[a-z_]+$/), act: z.enum(SIGNAL_ACTS as [string, ...string[]]), at: when, day: day.optional(), src: z.enum(URGENT_SOURCES as [string, ...string[]]).optional(), why: z.enum(ASIDE_WHY as [string, ...string[]]).optional() })).max(SIGNALS_MAX),
   },
   /**
    * A person's changes to a call before taking it (lib/ai/edits.js): the call's id, area, kind of move and field, the number

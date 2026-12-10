@@ -9,6 +9,7 @@ import { DEFAULT_PRICE_FENCE, withFence } from '../../../lib/data/page/week';
 import { LoopStrip } from '../areas';
 import { VENDOR_WIN_BACK } from '../../../lib/data/model';
 import { findingBlocked, findingStatus, findingTest } from '../../../lib/data/findings';
+import { oddsNote } from '../../../lib/data/odds';
 
 /* ================================================================ Finding detail */
 /** Evidence for any finding, built from the rows it was computed from. */
@@ -82,6 +83,8 @@ function FindingView({ c, d, cands }) {
   const fenced = withFence(cands, d.room.menu, fence);
   const { chosen } = cvChoosePlan(fenced, hours);
   const overFence = fenced.find((x) => x.id === c.id)?.overFence || null;
+  /* Left off the plan because it clashes with a fix already on it (lib/data/clash.js): same dollars, dish or hours. */
+  const clash = !chosen.has(c.id) ? fenced.find((x) => x.id === c.id)?.clash || null : null;
   const test = findingTest(c);
   const st = findingStatus(c, eng.windows, d.id);
   const blocked = overFence || findingBlocked(c, d.room);
@@ -109,7 +112,8 @@ function FindingView({ c, d, cands }) {
       <button className="cv-link" onClick={() => cv.go("plan")}><Icon name="ArrowLeft" size={14} />The plan</button>
       <PageHead over={`Finding · ${c.lever} · ${d.profile.name}`} q={c.title} right={STATE ? STATE.pill : chosen.has(c.id) ? <Pill tone="good" icon="Check">Chosen this week</Pill> : <Pill icon="Clock">Not chosen this week</Pill>} />
       <RefreshHeld />
-      <LoopStrip stage={STATE ? "verify" : chosen.has(c.id) ? "act" : "understand"} notes={{ detect: ev ? ev.detector : "Found in your data", understand: c.claim === "obs" ? "Read straight from your systems" : "Modeled from your own history", act: STATE ? "Done" : chosen.has(c.id) ? "In this week's plan" : "Waiting for manager time", verify: verifyNote }} />
+      <LoopStrip stage={STATE ? "verify" : chosen.has(c.id) ? "act" : "understand"} notes={{ detect: ev ? ev.detector : "Found in your data", understand: c.claim === "obs" ? "Read straight from your systems" : "Modeled from your own history", act: STATE ? "Done" : chosen.has(c.id) ? "In this week's plan" : clash ? "Waits for a fix on the plan" : "Waiting for manager time", verify: verifyNote }} />
+      {clash && !blocked && <Callout tone="info">Not on this week’s plan. {clash.why} It waits for “{clash.title}”.</Callout>}
       {blocked && <Callout tone="warn" icon="TriangleAlert">{blocked} Until then this figure is shown for context only, and Coversight won't put it in front of you as a change to make.</Callout>}
       <div className="cv-grid g-hero">
         <section className="cv-card">
@@ -121,7 +125,7 @@ function FindingView({ c, d, cands }) {
         <section className="cv-card">
           <span className="cv-h4">Why it ranks where it does</span>
           <dl className="cv-kv">
-            <dt>Chance it verifies</dt><dd>{Math.round(c.p * 100)}%</dd>
+            <dt>Chance it verifies</dt><dd>{Math.round(c.p * 100)}%{c.odds && <span className="cv-small" style={{ display: "block", fontFamily: "var(--font-sans)" }}>{oddsNote(c.odds)}</span>}</dd>
             <dt>How long it lasts</dt><dd style={{ fontFamily: "var(--font-sans)" }}>{CV_PERSIST[c.persist].label}</dd>
             <dt>Manager time</dt><dd>{c.hours * 60} min</dd>
             <dt>Value per manager-hour</dt><dd>{cvMoney(Math.round(c.perHour))}</dd>

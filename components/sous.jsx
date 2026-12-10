@@ -7,7 +7,7 @@ import { agentAnswer, agentFor, agentRead, agentTeam } from '../lib/ai/agents';
 import { orderMoves } from '../lib/ai/room-moves';
 import { learningFacts, sizesFor } from '../lib/ai/learning';
 import { editStats } from '../lib/ai/edits';
-import { answerToken } from '../lib/ai/signals';
+import { answerToken, ASIDE_WHY } from '../lib/ai/signals';
 import { addLines, SHOWN_HELD } from '../lib/ai/lines';
 import { agentRecord, noticedSig, sousBoard, sousMoves, sousRemember } from '../lib/ai/moves';
 import { asNote, favoriteTopic, learnAsk, notesFor, rankMoves, rankQuestions, sousLearned } from '../lib/ai/learn';
@@ -28,6 +28,16 @@ import { canListen, canSpeak, listenOnce, sayAloud, stopSpeaking } from './scree
 import { route } from '../lib/ai/converse';
 import { cvApproval } from './screens/core';
 import './sous.css';
+
+/** Why a suggestion is set aside, one tap each (lib/ai/signals.js ASIDE_WHY). "Not now" and "Already doing it" are not a no. */
+const PASS_WHY = [['later', 'Not now'], ['doing', 'Already doing it'], ['cant', 'Can’t do it here'], ['numbers', 'Numbers look off'], ['not_us', 'Not for us']];
+const PASS_SAYS = {
+  later: 'Okay. It stays on the list for later.',
+  doing: 'Good. Thanks for telling me.',
+  cant: 'Noted. I will offer this kind of thing less.',
+  numbers: 'Noted. Tell me what looked off, or check the data behind it on the Data page.',
+  not_us: 'Noted. I will offer this kind of thing less.',
+};
 
 /* Sous, the AI teammate. Every page has its own Sous agent (lib/ai/agents.js):
  * a named specialist that sits at the top of its page with the one move it
@@ -95,7 +105,7 @@ function useTap() {
   save.current = setLog;
   const saveExplore = React.useRef(setExplore);
   saveExplore.current = setExplore;
-  return React.useCallback((m, act) => {
+  return React.useCallback((m, act, why) => {
     if (!m?.id || !m.topic) return;
     const at = engine.get();
     if (at.mode === 'server' && !can(at.viewer?.role, 'room.write')) return;
@@ -114,7 +124,7 @@ function useTap() {
       if (addLines('brain.explore', log, lines) !== log) saveExplore.current((xs) => addLines('brain.explore', xs, lines), '', { quiet: true, add: lines });
     };
     if (lead && act !== 'shown') explore([answer, 'offered'].filter(Boolean).map((a) => ({ ...lead, act: a, now: Date.now() })));
-    const tap = { id: String(m.id).slice(0, 120), topic: m.topic, title: m.title, ...(m.moveKind ? { kind: m.moveKind } : {}), act, day: localDay(), src: m.loop ? 'loop' : m.source };
+    const tap = { id: String(m.id).slice(0, 120), topic: m.topic, title: m.title, ...(m.moveKind ? { kind: m.moveKind } : {}), act, day: localDay(), src: m.loop ? 'loop' : m.source, ...(act === 'aside' && ASIDE_WHY.includes(why) ? { why } : {}) };
     if (act === 'shown') {
       if (m.explore?.alt) explore([{ id: String(m.id), alt: String(m.explore.alt), day: m.explore.day, act: 'offered', now: Date.now() }]);
       const held = SHOWN.get(room) || [];
@@ -715,11 +725,13 @@ export function SousPanel({ onClose, go, role: shellRole = 'owner', tools = fals
     cv.toast(how === 'handled' ? 'Got it. I will check back in two weeks.' : 'Set aside. I will only raise it again if the numbers change.');
   };
 
-  /** "Not for us" on a plain suggestion: an answer the brain learns from. It only changes the order things are offered in. */
-  const pass = (m) => {
-    tap(m, 'aside');
+  /** "Not for us" on a plain suggestion, with why in one tap: an answer the brain learns from. It only changes the order things are offered in. */
+  const [asking, setAsking] = React.useState(null);
+  const pass = (m, why) => {
+    tap(m, 'aside', why);
+    setAsking(null);
     setOpen('-');
-    cv.toast('Noted. I will offer this kind of thing less.');
+    cv.toast(PASS_SAYS[why] || PASS_SAYS.not_us);
   };
 
   const ask = async (question) => {
@@ -935,7 +947,12 @@ export function SousPanel({ onClose, go, role: shellRole = 'owner', tools = fals
                       {isOpen && n && <button type="button" className="cv-sous-more" onClick={() => remember(n, 'handled', m)}>Already handled</button>}
                       {isOpen && n && <button type="button" className="cv-sous-more" onClick={() => remember(n, 'dismissed', m)}>Not for us</button>}
                       {/* A plain suggestion can be answered with a no as well, so Sous hears both answers about the calls it orders. */}
-                      {isOpen && !n && !m.loop && m.source !== 'today' && <button type="button" className="cv-sous-more" onClick={() => pass(m)}>Not for us</button>}
+                      {isOpen && !n && !m.loop && m.source !== 'today' && asking !== m.id && <button type="button" className="cv-sous-more" onClick={() => setAsking(m.id)}>Not for us</button>}
+                      {isOpen && !n && !m.loop && m.source !== 'today' && asking === m.id && (
+                        <span role="group" aria-label="Why not?" className="cv-row" >
+                          {PASS_WHY.map(([why, label]) => <button key={why} type="button" className="cv-sous-more" onClick={() => pass(m, why)}>{label}</button>)}
+                        </span>
+                      )}
                     </div>
                   </article>
                 );

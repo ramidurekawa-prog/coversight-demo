@@ -2510,6 +2510,7 @@
         "client": [
           "lib/data/findings.js",
           "lib/data/model.js",
+          "lib/data/odds.js",
           "lib/data/page/week.js"
         ],
         "server": [
