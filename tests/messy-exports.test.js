@@ -185,4 +185,15 @@ describe('a 7shifts schedule export for the same weeks', () => {
     const closer = v.rows.find((r) => r.date === DST_NIGHT && r.role === 'Server');
     expect(closer.end < closer.start).toBe(true);
   });
+
+  it('reads the Scheduled Hours & Wages report, whose one Shift Time cell holds start and end', () => {
+    const r = parseCSV(sevenShiftsSchedule(M, { from, to, report: true }));
+    const m = mapColumns(r.headers, 'shifts');
+    expect(m.missing).toEqual([]);
+    const v = validate('shifts', r.rows, SEED.rooms.oakland, m.map, { now: new Date(`${to}T12:00:00Z`) });
+    expect(v.issues.filter((x) => x.level === 'error')).toEqual([]);
+    const plain = validate('shifts', rows, SEED.rooms.oakland, map, { now: new Date(`${to}T12:00:00Z`) });
+    const pick = (x) => x.rows.map((q) => [q.date, q.name, q.role, q.start, q.end, q.rate]);
+    expect(pick(v)).toEqual(pick(plain));
+  });
 });

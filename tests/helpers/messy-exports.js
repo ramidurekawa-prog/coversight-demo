@@ -214,10 +214,13 @@ export function messyRestaurant({ start = '2026-08-10', weeks = 13, seed = 11 } 
  * one row per shift with the location's local date and times. Closers past
  * midnight show an end time earlier than the start, as 7shifts writes them.
  * Clock-ins and payroll hours come from Toast's time entries.
- * Header names follow 7shifts' shift export; confirm them on the first real
- * export (aliases in lib/data/ingest.js SCHEMAS.shifts read them).
+ * Two shapes: a shift export with Start Time and End Time, and (report: true)
+ * the Scheduled Hours & Wages report, whose items kb.7shifts.com lists as
+ * Employee ID, Employee Name, Date, Shift Time, Location, Role and Wage. The
+ * exact header spelling is unconfirmed until a real export is in hand; the
+ * aliases in lib/data/ingest.js SCHEMAS.shifts read both.
  */
-export function sevenShiftsSchedule(m, { from, to }) {
+export function sevenShiftsSchedule(m, { from, to, report = false }) {
   const rows = [];
   const clock = (ms) => {
     const d = new Date(ms);
@@ -235,7 +238,10 @@ export function sevenShiftsSchedule(m, { from, to }) {
       ['Eli M.', 'Line Cook', 15, late ? 25.5 : 23, 24],
       ['Gus T.', 'Bartender', 17, late ? 26 : 23, 18],
     ]) {
-      rows.push({ Date: d, Employee: emp, Role: role, Department: role === 'Line Cook' ? 'BOH' : 'FOH', Location: 'Messy Kitchen', 'Start Time': clock(day + start * HOUR), 'End Time': clock(day + end * HOUR), 'Hourly Wage': wage.toFixed(2) });
+      // report: the Scheduled Hours & Wages report's shape (kb.7shifts.com), the whole shift in one "Shift Time" cell.
+      rows.push(report
+        ? { 'Employee ID': emp.replace(/\W/g, ''), 'Employee Name': emp, Date: d, 'Shift Time': `${clock(day + start * HOUR)} - ${clock(day + end * HOUR)}`, Location: 'Messy Kitchen', Role: role, Wage: wage.toFixed(2) }
+        : { Date: d, Employee: emp, Role: role, Department: role === 'Line Cook' ? 'BOH' : 'FOH', Location: 'Messy Kitchen', 'Start Time': clock(day + start * HOUR), 'End Time': clock(day + end * HOUR), 'Hourly Wage': wage.toFixed(2) });
     }
   }
   return toCSV(Object.keys(rows[0]), rows);
