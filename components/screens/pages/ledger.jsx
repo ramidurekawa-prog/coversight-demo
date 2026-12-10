@@ -5,7 +5,7 @@ import { Icon, Tabs } from '../../kit';
 import { useEngine } from '../../engine';
 import { AsOf, Failed, Waiting, fetchJson, useList, useLoad } from '../states';
 import { can } from '../../../lib/auth/roles.js';
-import { ledgerSplit, utcDay, DEFAULT_PRICING } from '../../../lib/data/billing';
+import { billable, ledgerSplit, utcDay, DEFAULT_PRICING } from '../../../lib/data/billing';
 import { useCv, cvMoney, CV_D, CV_DS, CV_GROUP, CV_ROOM, CV_LOCS, CV_PROOF, Claim, Pill, Callout, PageHead, cvScale } from '../core';
 
 /* ================================================================ Savings ledger */
@@ -134,7 +134,7 @@ function LedgerReal() {
             <div key={w.id} className="cv-row nowrap" style={{ gap: 8 }}>
               <Pill tone={w.status !== 'verified' ? 'bad' : held ? 'warn' : 'good'}>{w.status !== 'verified' ? 'Reversed' : held ? 'Paused' : 'Holding'}</Pill>
               <span className="cv-small" style={{ flex: 1 }}>{w.title}</span>
-              <span className="cv-small cv-muted">{w.method === 'diff_in_diff' ? 'Billable' : 'Not billed: before/after only'}</span>
+              <span className="cv-small cv-muted">{billable(w) ? 'Billable' : 'Not billed: before/after only'}</span>
               <span className="cv-small cv-num">{r ? $(r.cents) : w.status === 'verified' ? `${$(w.bookedCents)}/wk` : 'stopped accruing'}</span>
             </div>
           );

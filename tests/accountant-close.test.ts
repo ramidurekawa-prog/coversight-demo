@@ -5,7 +5,7 @@
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { buildInvoice, invoiceCsv, invoiceNumber, reconcileLine, subscriptionDays, utcDay } from '../lib/data/billing.js';
+import { buildInvoice, invoiceCsv, invoiceNumber, reconcileLine, SHADOW_DAYS, shadowMonth, subscriptionDays, utcDay } from '../lib/data/billing.js';
 import { draftInvoice, finalizeInvoice, firstDataDay, listInvoices, runBilling } from '../server/billing';
 import { saveAction } from '../server/actions';
 import type { Db } from '../server/db/client';
@@ -28,14 +28,29 @@ describe('the close, in pure math', () => {
     expect(buildInvoice({ period: '2026-10', rooms: 1, windows: [w] }).unreconciled).toBe(1);
   });
 
-  it('the subscription starts with the first data, prorated by day', () => {
-    expect(subscriptionDays('2026-11', utcDay('2026-11-21T09:00:00Z'))).toEqual({ days: 10, of: 30 });
-    expect(subscriptionDays('2026-10', utcDay('2026-11-21T09:00:00Z'))).toEqual({ days: 0, of: 31 });
-    expect(subscriptionDays('2026-12', utcDay('2026-11-21T09:00:00Z'))).toEqual({ days: 31, of: 31 });
-    expect(subscriptionDays('2026-12', null)).toEqual({ days: 0, of: 31 });
-    const inv = buildInvoice({ period: '2026-11', rooms: 2, pricing: { perRoomMonthlyCents: 30000, feePct: 15 }, windows: [], dataFrom: utcDay('2026-11-21') });
-    expect(inv.lines[0]).toMatchObject({ cents: 20000, label: expect.stringMatching(/10 of 30 days/) });
-    expect(buildInvoice({ period: '2026-11', rooms: 1, windows: [], dataFrom: null }).lines[0]).toMatchObject({ cents: 0, label: expect.stringMatching(/first data arrives/) });
+  it('the subscription starts after the free shadow month, prorated by day', () => {
+    // First data Nov 21: the shadow month runs Nov 21 to Dec 20, so charging starts Dec 21.
+    expect(SHADOW_DAYS).toBe(30);
+    expect(subscriptionDays('2026-11', utcDay('2026-11-21T09:00:00Z'))).toEqual({ days: 0, of: 30, shadow: 10 });
+    expect(subscriptionDays('2026-10', utcDay('2026-11-21T09:00:00Z'))).toEqual({ days: 0, of: 31, shadow: 0 });
+    expect(subscriptionDays('2026-12', utcDay('2026-11-21T09:00:00Z'))).toEqual({ days: 11, of: 31, shadow: 20 });
+    expect(subscriptionDays('2027-01', utcDay('2026-11-21T09:00:00Z'))).toEqual({ days: 31, of: 31, shadow: 0 });
+    expect(subscriptionDays('2026-12', null)).toEqual({ days: 0, of: 31, shadow: 0 });
+    const nov = buildInvoice({ period: '2026-11', rooms: 2, pricing: { perRoomMonthlyCents: 30000, feePct: 15 }, windows: [], dataFrom: utcDay('2026-11-21') });
+    expect(nov.lines[0]).toMatchObject({ cents: 0, label: expect.stringMatching(/free: shadow month \(10 days this month\)/) });
+    const dec = buildInvoice({ period: '2026-12', rooms: 2, pricing: { perRoomMonthlyCents: 31000, feePct: 15 }, windows: [], dataFrom: utcDay('2026-11-21') });
+    expect(dec.lines[0]).toMatchObject({ cents: 22000, label: expect.stringMatching(/11 of 31 days \(after your free shadow month\)/) });
+    expect(buildInvoice({ period: '2026-11', rooms: 1, windows: [], dataFrom: null }).lines[0]).toMatchObject({ cents: 0, label: expect.stringMatching(/after your free shadow month/) });
+  });
+
+  it('no fee accrues inside the shadow month, even for a verified result', () => {
+    const early = { ...w, closedAt: '2026-10-01T00:00:00Z' };
+    // First data Oct 1: the shadow month runs to Oct 30, so a result verified Oct 1 accrues from Oct 31 only.
+    const inv = buildInvoice({ period: '2026-10', rooms: 1, windows: [early], dataFrom: utcDay('2026-10-01') });
+    expect(inv.accruals).toEqual([expect.objectContaining({ days: 1 })]);
+    expect(shadowMonth(utcDay('2026-10-01'), utcDay('2026-10-10'))).toEqual({ status: 'active', day: 10, of: 30, daysLeft: 21, endsDay: utcDay('2026-10-31') });
+    expect(shadowMonth(utcDay('2026-10-01'), utcDay('2026-10-31')).status).toBe('over');
+    expect(shadowMonth(null, utcDay('2026-10-31')).status).toBe('waiting');
   });
 
   it('a month still under way counts savings to today, never ahead', () => {
@@ -78,11 +93,13 @@ describe('the close, in the database', () => {
     expect(await runBilling(db, orgId, '2026-10')).toEqual({ skipped: 'no data that month' });
     await dataSince(db, orgId, '2026-10-17T08:00:00Z');
     expect(await runBilling(db, orgId, '2026-09')).toEqual({ skipped: 'no data that month' });
-    const oct = await runBilling(db, orgId, '2026-10');
-    expect(oct).toMatchObject({ period: '2026-10' });
-    // Oct 17 to 31: 15 of 31 days of one room.
-    const [row] = await db.select().from(invoices).where(eq(invoices.period, '2026-10'));
-    expect((row!.lines as { cents: number }[])[0]!.cents).toBe(Math.round((34900 * 15) / 31));
+    // Oct 17 is the first data: October is all shadow month, so nothing is drafted for it.
+    expect(await runBilling(db, orgId, '2026-10')).toEqual({ skipped: 'shadow month' });
+    const nov = await runBilling(db, orgId, '2026-11');
+    expect(nov).toMatchObject({ period: '2026-11' });
+    // The shadow month ends Nov 15: Nov 16 to 30 is 15 of 30 days of one room.
+    const [row] = await db.select().from(invoices).where(eq(invoices.period, '2026-11'));
+    expect((row!.lines as { cents: number }[])[0]!.cents).toBe(Math.round((34900 * 15) / 30));
   });
 
   it('an approval needs the books for every saving, names the person, and freezes the package as approved', async () => {

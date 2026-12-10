@@ -14,7 +14,7 @@ import { throughputSchemas } from './page/throughput';
 import { meetingSchemas } from './page/meeting';
 import { actions, auditLog, rooms } from './db/schema';
 import { ConflictError, InputError } from './org';
-import { stampApproval, type PackageApproval } from './billing';
+import { refuseInShadow, stampApproval, type PackageApproval } from './billing';
 import { dataChanged } from './invalidate';
 import { withdraw } from './network';
 import { rolesWith } from '../lib/auth/roles.js';
@@ -29,8 +29,9 @@ import { addLines, LINE_KEYS, LINES_MAX } from '../lib/ai/lines.js';
 import { BONUS_READERS, GM_BONUS } from '../lib/data/gm-bonus.js';
 import { THREAD_MAX, TALK_ROOMS } from '../lib/ai/converse.js';
 import { QUOTE_KEEP, QUOTE_LIMITS } from '../lib/data/purchasing-scan.js';
-import { LEVER_METRIC, dataEnd } from '../lib/data/readers.js';
+import { LEVER_METRIC, dataEnd, servicePace } from '../lib/data/readers.js';
 import { MAX_WEEKS, MIN_WEEKS } from '../lib/data/switchback.js';
+import { unitCentsFor } from '../lib/data/switchback-room.js';
 import { deriveRoom } from '../lib/data/model.js';
 import { MANUAL_MAX, validateEntry } from '../lib/data/industry/manual.js';
 import { callAbout, EVENT_SAYS, groupPeople, keepHeld, keepNotes, noteAbout, queueKeep, queueMarks, queueSeen, talkCall, talkSeen, wordsAbout } from '../lib/data/people.js';
@@ -242,7 +243,7 @@ export const ACTION_KEYS = {
   /**
    * Alternating-day tests a person planned for this room (lib/data/switchback.js): the lever, the first day, how many
    * weeks, which weekdays the room is open (0 = Sunday) and the seed the on and off days are picked from, so the plan
-   * is fixed ahead of time. Shown on Proof; it books and bills nothing. guardSwitchback() holds the rule that makes the
+   * is fixed ahead of time. Shown on Proof; once finished, the proof pass books it like a test (server/proof.ts bookSwitchbacks). guardSwitchback() holds the rule that makes the
    * result mean something: a new plan starts after the last day in the data and no earlier than today, the server stamps
    * when it was saved, and a saved plan is never changed or removed afterwards. It can only be stopped.
    */
@@ -252,6 +253,8 @@ export const ACTION_KEYS = {
       id: z.string().min(1).max(40).regex(/^[\w-]+$/), lever: z.enum(Object.keys(LEVER_METRIC) as [string, ...string[]]), title: z.string().trim().max(200).optional(),
       start: day, weeks: z.number().int().min(MIN_WEEKS).max(MAX_WEEKS), openDays: z.array(z.number().int().min(0).max(6)).min(1).max(7),
       seed: z.string().min(1).max(80), at: when, stoppedAt: when.optional(), stoppedDay: day.optional(),
+      // Stamped by the server when a plan is saved (guardSwitchback), never taken from a browser: the pace server-hours are read at and the price of one unit.
+      pace: z.number().positive().max(1000).optional(), unitCents: z.number().int().positive().max(1_000_000).optional(),
     })).max(6),
   },
   /** Ideas to test later that can't be valued yet (no data source for them). */
@@ -1162,7 +1165,7 @@ export async function earnedAutonomy(db: Db, v: Pick<Viewer, 'orgId' | 'rooms'>,
   return Object.fromEntries(book.consultants.map((k: { lever: string; earned: { level: number } }) => [k.lever, k.earned.level]));
 }
 
-type SwitchPlan = { id: string; lever: string; title?: string; start: string; weeks: number; openDays: number[]; seed: string; at: string; stoppedAt?: string; stoppedDay?: string };
+type SwitchPlan = { id: string; lever: string; title?: string; start: string; weeks: number; openDays: number[]; seed: string; at: string; stoppedAt?: string; stoppedDay?: string; pace?: number; unitCents?: number };
 
 /**
  * An alternating-day plan means something only because its On and Off days
@@ -1183,6 +1186,7 @@ async function guardSwitchback(db: Db, v: Pick<Viewer, 'orgId' | 'rooms'>, roomI
   const today = now.toISOString().slice(0, 10);
   const tomorrow = new Date(now.getTime() + 864e5).toISOString().slice(0, 10);
   let end: string | null | undefined;
+  let fresh: { room: object; own: boolean } | null = null;
   const out: SwitchPlan[] = [];
   for (const p of next) {
     const old = before.get(p.id);
@@ -1201,11 +1205,20 @@ async function guardSwitchback(db: Db, v: Pick<Viewer, 'orgId' | 'rooms'>, roomI
       const room = loaded?.ds.rooms[roomId] as object | undefined;
       if (!loaded || !room) throw new InputError(`no room '${roomId}' in this org`);
       end = dataEnd(room, loaded.ds.now?.iso) as string | null;
+      fresh = { room, own: !loaded.org.sample };
     }
     if (p.stoppedAt || p.stoppedDay) throw new InputError('A new test plan cannot already be stopped.');
+    // The free shadow month only predicts: no alternating-day test is planned in it.
+    await refuseInShadow(db, v.orgId, now);
     if (end && p.start <= end) throw new InputError(`A test is planned ahead: pick a first day after ${end}, the last day already in your data.`);
     if (p.start < today) throw new InputError('A test is planned ahead: its first day cannot be in the past.');
-    out.push({ ...p, at: now.toISOString() });
+    // The rules the result is read by are frozen now, before its first day, and never taken from the browser:
+    // the pace server-hours are read at (as a 28-day test keeps it) and what one unit is worth.
+    const { pace: _p, unitCents: _u, ...plan } = p;
+    const metric = LEVER_METRIC[p.lever as keyof typeof LEVER_METRIC]?.metric;
+    const pace = metric === 'idleServerHours' && fresh ? servicePace(fresh.room, { own: fresh.own }) : null;
+    const unitCents = fresh && metric ? unitCentsFor(fresh.room, metric, { own: fresh.own }) : null;
+    out.push({ ...plan, at: now.toISOString(), ...(pace ? { pace } : {}), ...(unitCents ? { unitCents } : {}) });
   }
   return out;
 }
