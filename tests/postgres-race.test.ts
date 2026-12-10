@@ -9,7 +9,7 @@ import { and, desc, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import postgres from 'postgres';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { deriveRoom } from '../lib/data/model.js';
 import { buildAgenda, setOutcome } from '../lib/data/page/meeting.js';
@@ -38,11 +38,15 @@ import { runProofLoop, runReverify, startWindow, stopWindow } from '../server/pr
 import { createTask, updateTask } from '../server/tasks';
 import { createOwnOrg, removeMember, updateMember } from '../server/team';
 import { connectToast } from '../server/toast-conn';
+
 import { loadLive } from '../server/live';
 import { mapToastDay } from '../lib/data/toast-api.js';
 import { fakeToastApi, GUID, ordersFor, timeFor } from './helpers/fake-toast';
 import { toastFixture } from './helpers/toast-fixture.js';
 import { approveMonth, booksAgree, dataSince } from './helpers/billing';
+
+// These tests start windows on data that arrived just now; the free shadow month's gate is held in tests/proof-safeguards.test.ts.
+vi.mock('../server/billing', async (orig) => ({ ...(await orig<typeof import('../server/billing')>()), refuseInShadow: async () => {} }));
 
 const url = process.env.PG_TEST_URL;
 const ITEMS = ['Salmon fillet', 'Romaine hearts', 'Ribeye, choice', 'Chicken, whole'];

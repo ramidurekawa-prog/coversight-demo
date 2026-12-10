@@ -3,8 +3,9 @@
 // marked. These fail if the dry run writes, touches the sample, or calls a
 // result sound that today's rules would not verify.
 import { eq } from 'drizzle-orm';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { billable } from '../lib/data/billing.js';
 import { readToastExports } from '../lib/data/toast.js';
 import type { Db } from '../server/db/client';
 import { auditLog, checkpoints, notifications, testWindows, users } from '../server/db/schema';
@@ -13,6 +14,9 @@ import { runProofLoop, startWindow, verifiedReview } from '../server/proof';
 import { createOwnOrg } from '../server/team';
 import { freshDb } from './helpers/db';
 import { toastFixture } from './helpers/toast-fixture.js';
+
+// These tests start windows on data that arrived just now; the free shadow month's gate is held in tests/proof-safeguards.test.ts.
+vi.mock('../server/billing', async (orig) => ({ ...(await orig<typeof import('../server/billing')>()), refuseInShadow: async () => {} }));
 
 let db: Db;
 const cut = Date.UTC(2026, 9, 25);
@@ -59,8 +63,10 @@ describe('the dry run for results verified earlier', () => {
     expect(r.today!.status).toBe('verified');
     expect(r.today!.bookedCents).toBe(stored.bookedCents);
     expect(r.today!.method).toBe(stored.method);
-    // Decision D3: before/after only is shown, never billed, and the dry run says which it is.
-    expect(r.outcome).toBe(stored.method === 'diff_in_diff' ? 'holds' : 'holds_shown_not_billed');
+    // Decision D3: before/after only is shown, never billed, and the dry run says which it is. With 17 weeks of its own
+    // the overtime test is read against its guests (guest_adjusted), which bills (Ramidu, 2026-12-10).
+    expect(stored.method).toBe('guest_adjusted');
+    expect(r.outcome).toBe(billable(stored) ? 'holds' : 'holds_shown_not_billed');
   });
 
   it('a result today’s data no longer supports would be pending review, with the reason, and is left verified', async () => {
