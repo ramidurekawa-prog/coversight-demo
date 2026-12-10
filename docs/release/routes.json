@@ -850,6 +850,23 @@
       "note": "One stored table (std_days, std_checks, std_lines, std_payments, std_shifts, std_invoice_lines, std_count_lines) as a streamed CSV, optional room and day range. People as references only: never the name directory, a payload body or a provider id. Shares the export rate limit."
     },
     {
+      "route": "/api/support",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "own",
+      "note": "Where a help report goes (support email and phone, if set) and the person's own last five reports; nobody else's."
+    },
+    {
+      "route": "/api/support",
+      "method": "POST",
+      "auth": "session",
+      "roles": "any",
+      "scope": "own",
+      "limit": "mail",
+      "note": "Sends a help report to SUPPORT_EMAIL by account mail (never a group's outbox) and keeps it on the person's own account; a room they are not given is not named."
+    },
+    {
       "route": "/api/system/health",
       "method": "GET",
       "auth": "session",
