@@ -314,7 +314,9 @@ here ships to customers.
   (`billable()`: `diff_in_diff`, `guest_adjusted`, `switchback`); a lever with
   no matched comparison is read against its guests (`guestFit` in
   `lib/data/readers.js`, frozen at the start, cautious end of the slope), and
-  before/after is shown, never billed. The first `SHADOW_DAYS` (30) from a
+  before/after is shown, never billed. Each change to a result is a locked
+  version in `test_results` (`server/results.ts` `recordResult`; a trigger
+  refuses UPDATE): write a new version, never edit one. The first `SHADOW_DAYS` (30) from a
   group's first data are a free shadow month: no subscription or fee day.
 - **Notifications:** `server/notify.ts` `notify()` for anything an operator
   should hear about (dedupe key per event); email goes through the outbox and
