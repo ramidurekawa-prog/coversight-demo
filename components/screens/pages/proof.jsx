@@ -5,7 +5,9 @@ import { Button, Icon, Tabs } from '../../kit';
 import { useEngine } from '../../engine';
 import { useCv, cvMoney, CV_LOCS, CV_PROOF, Claim, Pill, CV_OUTCOME, Callout, PageHead, SampleNote } from '../core';
 import { ShadowSaved, Switchback } from '../brain-ui';
-import { AsOf, Failed, ListState, useList } from '../states';
+import { AsOf, Failed, ListState, fetchJson, useList, useLoad } from '../states';
+import { LiveRecord } from '../issued';
+import { billable } from '../../../lib/data/billing.js';
 
 /* Coversight — proof surfaces: Proof, Verification packet, Accountant, Savings ledger,
    Comparison, Sources, System. */
@@ -48,10 +50,32 @@ function windowRows(windows) {
     id: w.id, real: true, title: w.title, loc: w.roomId, lever: w.lever.replace("_", " "), outcome: WIN_OUTCOME[w.status] || "testing",
     bookable: w.status === "verified" ? w.bookedCents / 100 : 0,
     /* Decision D3: only a result measured against a comparison can be billed; a before/after one is proven and shown, never billed (lib/data/billing.js billable). */
-    shownOnly: w.status === "verified" && w.method !== "diff_in_diff", lo: w.lowCents != null && w.checkpoints?.length >= 2 ? Math.max(0, w.lowCents) / 100 : null, hi: w.pointCents != null && w.checkpoints?.length >= 2 ? w.pointCents / 100 : null,
+    shownOnly: w.status === "verified" && !billable(w), lo: w.lowCents != null && w.checkpoints?.length >= 2 ? Math.max(0, w.lowCents) / 100 : null, hi: w.pointCents != null && w.checkpoints?.length >= 2 ? w.pointCents / 100 : null,
     method: w.status === "waiting" ? "waiting for the next week of Toast data" : w.status === "rejected" ? "didn’t move enough, for long enough, to count" : w.status === "reversed" ? "a guardrail broke after it verified" : `day ${w.day} of 28`,
     held: w.status === "verified" ? `since ${new Date(w.closedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : w.status === "running" ? `${w.checkpoints?.length ?? 0} of 4 checkpoints` : "",
   }));
+}
+
+/**
+ * The free shadow month (lib/data/billing.js SHADOW_DAYS): for a real group's first 30 days from its first data,
+ * nothing is charged while Coversight predicts and scores itself. Its live record is Covercast's calls kept each
+ * night and scored against the day (Observed only once enough days are scored); what it would have saved sits below.
+ */
+function ShadowMonth({ shadow, roomId }) {
+  const rec = useLoad(roomId ? () => fetchJson(`/api/forecast?room=${encodeURIComponent(roomId)}&days=14`).then((b) => b?.issued ?? null) : null, [roomId]);
+  if (!shadow || shadow.status === "over") return null;
+  const head = shadow.status === "waiting" ? "Your free shadow month starts with your first data" : `Shadow month: day ${shadow.day} of ${shadow.of}, free`;
+  return (
+    <section className="cv-card" aria-labelledby="shadow-month">
+      <h3 id="shadow-month" style={{ margin: 0 }}>{head}</h3>
+      <p className="cv-small" style={{ margin: 0 }}>
+        {shadow.status === "waiting"
+          ? "For 30 days nothing is charged and no test starts. Coversight makes its calls every night and scores them against what really happened, so you see how right it is before you pay."
+          : `Nothing is charged and no test starts for ${shadow.daysLeft} more day${shadow.daysLeft === 1 ? "" : "s"}. Coversight makes its calls every night and scores them against what really happened, so you see how right it is before you pay.`}
+      </p>
+      {rec.data && <LiveRecord issued={rec.data} />}
+    </section>
+  );
 }
 
 function CvProof() {
@@ -92,7 +116,8 @@ function CvProof() {
         </>} />
       {/* A later refresh of the results that failed: what's shown is from the last good load, and says so (#54). */}
       {own && tests.failed && <Failed what="the latest results" error={tests.error} kept="The results below are from the last good load, and nothing new is booked until they refresh." onRetry={tests.retry} />}
-      {own && rows.length === 0 && <Callout icon="Timer">No tests yet. Start one from Today or Test windows; its result lands here when it closes at day 28.</Callout>}
+      {own && <ShadowMonth shadow={eng.org?.shadow} roomId={oneRoom ?? roomIds[0]} />}
+      {own && rows.length === 0 && eng.org?.shadow?.status !== "active" && <Callout icon="Timer">No tests yet. Start one from Today or Test windows; its result lands here when it closes at day 28.</Callout>}
       {/* Before anything is verified, a new group sees what its own past days say. Simulated, never counted above. */}
       {own && !rows.some((r) => r.outcome === "verified") && <ShadowSaved />}
       <ResultBar rows={rows} />

@@ -116,17 +116,22 @@ describe('the brain’s saved keys', () => {
     for (const role of ['gm', 'floor'] as const) expect((await loadActions(db, v.orgId, ['oakland'], v.userId, role))['']?.['brain.bonus'], role).toBeUndefined();
   });
 
-  it('keeps an alternating-day plan to managers, and it books nothing', async () => {
+  it('keeps an alternating-day plan to managers, freezes its rules when saved, and books nothing until it finishes', async () => {
     const v = await group(await person('u1'));
     const ahead = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10);
     const plan = [{ id: 'sb1', lever: 'labour', start: ahead, weeks: 4, openDays: [0, 1, 2, 3, 4, 5, 6], seed: 'sb1', at: '2020-01-01T00:00:00.000Z' }];
     await expect(saveAction(db, { ...v, role: 'floor', rooms: ['oakland'] }, { roomId: 'oakland', key: 'brain.switchback', value: plan })).rejects.toThrow(/plan a test/);
     await expect(saveAction(db, v, { roomId: 'oakland', key: 'brain.switchback', value: [{ ...plan[0], weeks: 1 }] })).rejects.toThrow(/invalid brain\.switchback/);
-    const saved = (await saveAction(db, v, { roomId: 'oakland', key: 'brain.switchback', value: plan })).value as { at: string }[];
+    // A browser's own pace or price for one unit is never taken: the server works both out from the room.
+    const saved = (await saveAction(db, v, { roomId: 'oakland', key: 'brain.switchback', value: [{ ...plan[0], pace: 999, unitCents: 1 }] })).value as { at: string; pace?: number; unitCents?: number }[];
     // The server stamps when it was saved, whatever the client sent.
     expect(saved[0]!.at).not.toBe(plan[0]!.at);
+    // And freezes the rules the result is read by, before its first day: the pace server-hours are read at and the price of one unit.
+    expect(saved[0]!.pace).toBeGreaterThan(0);
+    expect(saved[0]!.pace).not.toBe(999);
+    expect(saved[0]!.unitCents).toBeGreaterThan(1);
     const [t] = (await brainRoom(db, v, 'oakland')).switchback;
-    expect(t).toMatchObject({ id: 'sb1', method: 'switchback', label: SWITCHBACK_LABEL, billable: false, bookableCents: 0, status: 'planned', readable: true, ahead: true, result: null, claim: 'none' });
+    expect(t).toMatchObject({ id: 'sb1', method: 'switchback', label: SWITCHBACK_LABEL, frozen: true, billable: true, bookableCents: 0, status: 'planned', readable: true, ahead: true, result: null, claim: 'none' });
     // Saving a plan opens no test window: the proof loop and the invoice never see it.
     expect(await db.select().from(testWindows).where(eq(testWindows.orgId, v.orgId))).toHaveLength(0);
   });

@@ -52,9 +52,9 @@ describe('formatCalls add', () => {
   });
 });
 
-/* A room on Toast-shaped hours: `weeks` are the week numbers that have rows (0 oldest, 3 the week ending on the last day). */
+/* A room on Toast-shaped hours with its own pay rate (a real group's test is priced at its own pay, never the sample's): `weeks` are the week numbers that have rows (0 oldest, 3 the week ending on the last day). */
 const hoursRoom = (weeks, end = '2026-11-29', servers = (w, d) => 3 + ((w + d) % 3)) => ({
-  fromToast: { end }, leversOwn: ['serviceHours'],
+  fromToast: { end }, leversOwn: ['serviceHours', 'wage'],
   levers: { wage: 18, serviceHours: weeks.flatMap((w) => ['Thu', 'Fri', 'Sat'].flatMap((day, d) => [17, 18, 19, 20].map((hour) => ({ week: w, day, hour, covers: 20, servers: servers(w, d), parties: 8 })))) },
 });
 
