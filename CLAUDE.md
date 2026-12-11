@@ -132,10 +132,14 @@ here ships to customers.
   a board. Each specialist's expertise is its *line check*
   (`lib/ai/playbook.js`: `lineCheck(page, d)`): the things a consultant in
   that area checks, run on the room, each `found` (with the fix), `clear` or
-  `needs` (says what data is missing). Wage rules are tables by state and city
-  there (`rulesFor(profile)`, from the room's `state`/`city`); never type a
+  `needs` (says what data is missing). Wage rules are dated, sourced tables
+  for all 50 states, DC and every city or county with its own rule
+  (`lib/data/labor-law/`, read only through `rulesFor(profile, on)` and
+  `wageAt()` in `lib/data/pay-rules.js`, from the room's `state`/`city`/
+  `county`); each figure has a source and a `check`, a future step switches on
+  by its date, and only a confirmed figure ever flags a wage. Never type a
   pay rate or state a rule for a place with no table, and every rule says it
-  is a summary to confirm with payroll. A new skill for an agent is a new
+  is a summary to confirm with payroll. `tests/labor-law.test.js`. A new skill for an agent is a new
   check, which also becomes a fact and can become its move.
   The *day loop* (`lib/ai/loop.js`, `dayLoop()`) gives Day Captain (Today),
   Floor Captain (Service) and Data Steward (Data pages) their checkups: last
