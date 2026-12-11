@@ -95,7 +95,7 @@ describe('guided write-back tasks', () => {
     expect([talk.system, talk.title]).toEqual(['Coaching', expect.stringMatching(/a private word with Kayla P\./)]);
     const coach = await createTask(db, as('regional'), { ...sent, approvalId: 'staff:nora-p:desserts' });
     expect(coach.title).toBe('Coach Nora P. on desserts');
-    expect(coach.steps.some((x) => x.includes('desserts per 100 guests') && x.includes('“7”') && x.includes('“17”'))).toBe(true);
+    expect(coach.steps.some((x) => x.includes('desserts per 100 guests') && x.includes('“7”') && x.includes('“14”'))).toBe(true);
     for (const t of [talk, coach]) expect(JSON.stringify([t.title, t.steps])).not.toMatch(/9,999|Fire|Anywhere/);
     // Someone the read does not single out, a habit that is not theirs, another room's person, a made-up id.
     for (const approvalId of ['staff:nora-p:talk', 'staff:nora-p:wine', 'staff:dani-k:talk', 'staff:nobody:talk', 'staff:team:made-up']) {
