@@ -27,3 +27,7 @@ with charts and voice, is `DESIGN.md` at the repo root.
 The shell follows the same rules: the sidebar and top bar sit flush to the
 window edge, the top bar carries a small page name (the page's own headline is
 the big one), and the AI teammate's button is a normal secondary button.
+
+The nine UX laws (Jakob, Hick, Miller, Fitts, Von Restorff, Doherty, goal
+gradient, aesthetic-usability, peak-end) and how each is met are in
+`DESIGN.md` under "UX laws".

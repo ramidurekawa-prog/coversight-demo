@@ -462,7 +462,7 @@ button.mRow.on { background: var(--accent-subtle); }
 .dataRow { display: grid; grid-template-columns: minmax(0, 1fr) 190px; gap: 16px; align-items: center; padding: 14px 0; border-top: 1px solid var(--border); }
 .dataRow:first-child { border-top: 0; padding-top: 4px; }
 .dataRow:last-child { padding-bottom: 4px; }
-.dataRow > :global(.btn) { justify-content: center; min-height: 40px; }
+.dataRow > :global(.btn) { justify-content: center; min-height: 44px; }
 .dataMain { all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 6px 8px; margin: -6px -8px; border-radius: var(--r-box); min-width: 0; }
 .dataMain:hover { background: var(--surface-sunken); }
 .dataMain:focus-visible { box-shadow: var(--ring); }
@@ -667,3 +667,11 @@ button.mRow.on { background: var(--accent-subtle); }
 .askMic { all: unset; box-sizing: border-box; cursor: pointer; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: var(--surface); color: var(--fg-1); box-shadow: 0 0 0 1px var(--border-strong); }
 .askMic:hover { box-shadow: 0 0 0 1px var(--fg-1); }
 .askMic:focus-visible { box-shadow: var(--ring); }
+
+/* The rows that are ready fold behind one line with a progress bar (UX laws: Miller, goal gradient). */
+.readyHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 14px 0 4px; border-top: 1px solid var(--border); }
+.dataRows > .readyHead:first-child { border-top: 0; padding-top: 4px; }
+.readyMeter { display: grid; gap: 8px; flex: 1 1 240px; max-width: 420px; }
+.readyWord { font-size: var(--text-sm); font-weight: 600; color: var(--fg-1); }
+.readyToggle { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--primary-text); font: inherit; font-size: var(--text-sm); font-weight: 600; cursor: pointer; }
+.readyToggle:hover { text-decoration: underline; }

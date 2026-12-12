@@ -11,7 +11,7 @@ import {
 import { sampleDecisionWhen } from '../../../lib/data/page/service-call';
 import { areaOf, briefing, cardTrust, clockMinutes, results as resultsOf, servicePeriod, tonight } from '../../../lib/data/page/today-brief';
 import { TasksPanel, tasksToShow } from '../tasks';
-import { cvApproval, useCv, CV_D, CV_GROUP, CV_NOW } from '../core';
+import { Claim, cvApproval, useCv, CV_D, CV_GROUP, CV_NOW } from '../core';
 import { useDense } from '../dense-ui';
 import { reportTodayView } from './today.badge';
 import { useClock } from '../../clock';
@@ -480,6 +480,10 @@ function CvToday() {
               <b>{CV_D.room?.blank ? 'Start with one day of sales.' : waiting.length ? 'Nothing to act on yet.' : 'You’re caught up.'}</b>
               <span>{CV_D.room?.blank ? 'What needs you shows up here once your days are in.' : waiting.length ? `${waiting.length} ${waiting.length === 1 ? 'decision is' : 'decisions are'} waiting on data.` : 'Nothing needs your decision right now.'}</span>
             </span>
+            {/* Peak-end: a caught-up morning ends on what Coversight has already proven, not on an empty box. */}
+            {!CV_D.room?.blank && !waiting.length && CV_D.banked?.week > 0 && CV_D.tokens?.banked && (
+              <span className={s.allClearWin}><b>{CV_D.tokens.banked}/wk</b> proven and still paying<Claim k="book" /></span>
+            )}
             {CV_D.room?.blank && canEnter && <Button size="lg" className={`${s.actionBtn} ${s.allClearBtn}`} onClick={() => setFixing({ kind: 'days', date: today, meal: null })}>Add a day of sales</Button>}
           </div>
         )}
