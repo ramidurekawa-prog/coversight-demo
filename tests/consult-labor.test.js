@@ -67,7 +67,7 @@ describe('the labor consultant keeps the contract', () => {
       expect(validateConsultant(labor, d, { facts: factsOf(d) }), id).toEqual([]);
       expect(validateConsultant(labor, d, { facts: factsOf(d), fences: { version: 1, f: { minDinner: 5, minAny: 3, cutBy: '8:30 pm' } } }), `${id} fences`).toEqual([]);
     }
-    const tx = { ...oak, profile: { ...oak.profile, state: 'TX', city: 'Austin' } };
+    const tx = { ...oak, profile: { ...oak.profile, state: 'PR', city: 'San Juan' } };
     expect(validateConsultant(labor, tx, { facts: factsOf(tx) })).toEqual([]);
     for (const d of [ownRoom(), ownRoom({ exceptions: TEAM })]) expect(validateConsultant(labor, d, { facts: factsOf(d) })).toEqual([]);
   });
@@ -103,7 +103,7 @@ describe('diagnose: the records first', () => {
     expect(dx.findings.find((f) => f.id === 'feed').say).toMatch(/^7shifts last updated 18 hours ago/);
   });
   it('a room with no state on file gets no wage rule, only the ask and the payroll note', () => {
-    const tx = { ...oak, profile: { ...oak.profile, state: 'TX', city: 'Austin' } };
+    const tx = { ...oak, profile: { ...oak.profile, state: 'PR', city: 'San Juan' } };
     const d = labor.diagnose(tx, { facts: factsOf(tx) });
     expect(d.findings.find((f) => f.id === 'place').needs).toBe('The state and city this room is in');
     for (const o of labor.options(tx, {}, {})) {
@@ -330,7 +330,7 @@ describe('a room with the labor data missing', () => {
 });
 
 describe('graded conversations that went wrong, now scripted', () => {
-  const tx = { ...oak, profile: { ...oak.profile, state: 'TX', city: 'Austin' } };
+  const tx = { ...oak, profile: { ...oak.profile, state: 'PR', city: 'San Juan' } };
   const asked = (c, id) => c.log.some((t) => t.ask?.id === id);
 
   it('no pay-rule table: no hour count or premium is stated anywhere, only "check overtime with payroll"', () => {
@@ -345,7 +345,7 @@ describe('graded conversations that went wrong, now scripted', () => {
     const ds = buildSeed();
     ds.rooms.oakland.staff.find((s) => s.name === 'Ana B.').hours = 41;
     const past = deriveRoom(ds, 'oakland');
-    const fuTx = labor.followUp({ ...past, profile: { ...past.profile, state: 'TX', city: 'Austin' } }, {}, {}, { kind: 'ot', item: 'Ana B.' });
+    const fuTx = labor.followUp({ ...past, profile: { ...past.profile, state: 'PR', city: 'San Juan' } }, {}, {}, { kind: 'ot', item: 'Ana B.' });
     expect(`${fuTx.say} ${fuTx.detail}`).not.toMatch(/time and a half|past 40/);
     expect(fuTx.detail).toMatch(/check overtime with payroll/);
     // Where there is a table, every overtime line says it is a summary.

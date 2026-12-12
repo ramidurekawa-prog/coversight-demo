@@ -200,9 +200,12 @@ describe('readers', () => {
     const f = wageFact(pts, { state: 'CA', today: '2026-12-03' });
     expect(f.say).toContain('$16.50 an hour');
     expect(f.say).not.toContain('16.90');
-    // Only a future rate on file: none in effect, so it says what is missing.
-    expect(wageFact([pts[1]], { state: 'CA', today: '2026-12-03' }).claim).toBeUndefined();
-    expect(industryNeeds([pts[1]], { state: 'CA', today: '2026-12-03' }).map((x) => x.series)).toEqual(['wage.floor.CA']);
+    // Only a future rate on file: the confirmed rate in the dated rules tables is the one in effect, never the future one.
+    expect(wageFact([pts[1]], { state: 'CA', today: '2026-12-03' }).say).toContain('$16.90 an hour');
+    expect(wageFloor([pts[1]], 'CA', undefined, '2026-12-03')).toMatchObject({ value: 16.9, from: 'rules' });
+    expect(industryNeeds([pts[1]], { state: 'CA', today: '2026-12-03' })).toEqual([]);
+    // The tables' January 1, 2027 step switches on by itself on its date.
+    expect(wageFloor([], 'CA', undefined, '2027-01-01').value).toBe(17.4);
   });
 
   it('keepLastFeed keeps stored feed points for a series that did not answer (review: one failed fetch wiped data)', () => {
@@ -251,13 +254,19 @@ describe('readers', () => {
     expect(changeOver([pt('food.index.beef', '2026-03', 0), pt('food.index.beef', '2026-09', 5)], 'food.index.beef', { from: '2026-03', to: '2026-09' })).toBeNull();
   });
 
-  it('wageFloor says what it needs with no entry, and never borrows the state figure for a city', () => {
-    expect(wageFloor([], 'CA')).toEqual({ value: null, needs: 'The current minimum wage for CA, from the state or city labor office.' });
+  it('wageFloor reads an entry first, then the dated rules tables, and never borrows an entered state figure for a city', () => {
+    const today = '2026-12-03';
+    expect(wageFloor([], 'CA', undefined, today)).toEqual({ value: 16.9, period: '2026-01-01', asOf: '2026-12-10', from: 'rules' });
     const pts = [pt('wage.floor.CA', '2026', 20)];
-    expect(wageFloor(pts, 'CA')).toEqual({ value: 20, period: '2026', asOf: '2026-11-20', from: 'manual' });
-    expect(wageFloor(pts, 'CA', 'Oakland')).toEqual({ value: null, needs: 'The current minimum wage for Oakland, CA, from the state or city labor office.' });
-    expect(wageFloor([...pts, pt('wage.floor.CA.oakland', '2026-01-01', 21)], 'CA', 'Oakland').value).toBe(21);
+    expect(wageFloor(pts, 'CA', undefined, today)).toEqual({ value: 20, period: '2026', asOf: '2026-11-20', from: 'manual' });
+    // The tables know Oakland has its own rate; an entered state rate is never used for it.
+    expect(wageFloor(pts, 'CA', 'Oakland', today)).toMatchObject({ value: 17.34, from: 'rules' });
+    // A city with no rate of its own gets the state's, which is the rate that applies there.
+    expect(wageFloor([], 'CA', 'Walnut Creek', today)).toMatchObject({ value: 16.9, from: 'rules' });
+    expect(wageFloor([...pts, pt('wage.floor.CA.oakland', '2026-01-01', 21)], 'CA', 'Oakland', today).value).toBe(21);
     expect(wageFloor(pts, null).value).toBeNull();
+    // A state the tables do not hold still says what it needs.
+    expect(wageFloor([], 'PR', undefined, today)).toEqual({ value: null, needs: 'The current minimum wage for PR, from the state or city labor office.' });
   });
 
   it('industryNeeds lists missing and stale series, and the state when there is none', () => {
@@ -265,8 +274,10 @@ describe('readers', () => {
     const n = industryNeeds(pts, { state: 'CA', categories: ['beef', 'pork', 'dairy', 'caviar'], today: '2026-12-03' });
     expect(n.map((x) => x.series)).toEqual(['food.index.pork', 'food.index.dairy']);
     for (const x of n) { expect(x.label).toBeTruthy(); expect(x.needs).toMatch(/\.$/); }
-    const n2 = industryNeeds([], { state: 'CA', city: 'Berkeley', categories: [], today: '2026-12-03' });
-    expect(n2).toEqual([{ series: 'wage.floor.CA.berkeley', label: 'Minimum wage, Berkeley CA', needs: 'The current minimum wage for Berkeley, CA, from the state or city labor office.' }]);
+    // Berkeley's confirmed rate is in the dated rules tables, so nothing is missing; a place outside them still asks.
+    expect(industryNeeds([], { state: 'CA', city: 'Berkeley', categories: [], today: '2026-12-03' })).toEqual([]);
+    const n2 = industryNeeds([], { state: 'PR', city: 'San Juan', categories: [], today: '2026-12-03' });
+    expect(n2).toEqual([{ series: 'wage.floor.PR.san-juan', label: 'Minimum wage, San Juan PR', needs: 'The current minimum wage for San Juan, PR, from the state or city labor office.' }]);
     expect(industryNeeds([], { today: '2026-12-03' })[0].series).toBe('profile.state');
   });
 });
@@ -305,8 +316,8 @@ describe('facts', () => {
     expect(supplierRiseFact({ ...input, from: '2026-02' })).toBeNull();
   });
 
-  it('wageFact states only an entered value, always to confirm with payroll', () => {
-    const none = wageFact([], { state: 'CA', city: 'Oakland', today: '2026-12-03' });
+  it('wageFact states only an entered value or a confirmed published one, always to confirm with payroll', () => {
+    const none = wageFact([], { state: 'PR', city: 'San Juan', today: '2026-12-03' });
     expect(none).toMatchObject({ id: 'industry:wage', topic: 'labor', go: 'labour' });
     expect(numbersIn(none.text + none.say)).toEqual([]);
     expect(none.todo).toMatch(/labor office/);
@@ -317,7 +328,13 @@ describe('facts', () => {
     expect(has.say).toMatch(/confirm with payroll/);
     expect(has.claim).toBe('Observed');
     expect(numbersOk(has.say, has.text)).toBe(true);
-    const stale = wageFact([pt('wage.floor.CA', '2024', 21.5)], { state: 'CA', today: '2026-12-03' });
+    const table = wageFact([], { state: 'CA', city: 'Oakland', today: '2026-12-03' });
+    expect(table.say).toContain('$17.34 an hour');
+    expect(table.text).toMatch(/published rate/);
+    expect(table.claim).toBe('Observed');
+    expect(numbersOk(table.say, table.text)).toBe(true);
+    // Tables not brought up to date for more than a year read as stale.
+    const stale = wageFact([pt('wage.floor.CA', '2024', 21.5)], { state: 'CA', today: '2028-03-01' });
     expect(stale.todo).toMatch(/Check the current rate/);
   });
 
@@ -325,7 +342,7 @@ describe('facts', () => {
     expect(industryNeedsFact([])).toBeNull();
     const f = industryNeedsFact(industryNeeds([], { state: 'CA', categories: ['beef'], today: '2026-12-03' }));
     expect(f).toMatchObject({ id: 'industry:needs', topic: 'data', go: 'inputs' });
-    expect(f.say).toBe("I'm missing 2 things from outside data. Start with beef prices, producer index.");
+    expect(f.say).toBe("I'm missing one thing from outside data. Start with beef prices, producer index.");
     expect(numbersOk(f.say, f.text)).toBe(true);
     for (const s of [f.text, f.say, f.todo]) expect(s).not.toMatch(/—/);
   });
