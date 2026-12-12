@@ -20,6 +20,9 @@ import { readSpoken, SAY_EXAMPLES, SPOKEN_KINDS } from '../../lib/data/speak';
 import { applyAnswer, questionsFor, questionWords, sharpen } from '../../lib/data/speak-ask';
 import { canListen, canSpeak, listenError, listenOnce, Recognition, sayAloud, stopSpeaking } from './voice';
 import { roomNow } from '../../lib/data/room-clock';
+import { coversFor, coverWords } from '../../lib/data/stock-cover';
+import { useCovercast } from './covercast';
+import { dayWords } from '../../lib/data/speak-ask';
 import { jfetch } from './pages/inputs-data';
 import s from './pages/inputs.module.css';
 
@@ -36,6 +39,8 @@ export function knownNames() {
     items: [...new Set((room?.counts || []).map((c) => c.label || c.item).filter(Boolean))],
     invoiceItems: [...new Set((room?.invoices || []).map((x) => x.item).filter(Boolean))],
     vendors: [...new Set((room?.invoices || []).map((x) => x.vendor).filter(Boolean))],
+    // The unit each item is counted in, so "12 cases of 30" lands as cans where the room counts cans.
+    units: Object.fromEntries((room?.counts || []).filter((c) => c.unit && (c.label || c.item)).map((c) => [String(c.label || c.item).toLowerCase(), String(c.unit)])),
   };
 }
 
@@ -228,6 +233,8 @@ export function SayIt({ server, onReview, kinds = SPOKEN_KINDS, start = null, ho
   const [problem, setProblem] = React.useState(/** @type {null|{ msg: string, ask?: boolean }} */ (null));
   const [ai, setAi] = React.useState({ ai: false, hear: false });
   const ctx = React.useMemo(() => sayContext(), []);
+  // Counts are said back as plates: Covercast's call for the day is what they're held against.
+  const cc = useCovercast(CV_D.room, CV_D.id, server, kinds.includes('counts'));
   const terms = React.useMemo(() => [...ctx.known.items, ...ctx.known.invoiceItems, ...ctx.known.vendors].filter((t, i, a) => a.indexOf(t) === i), [ctx]);
   const textRef = React.useRef('');
   textRef.current = text;
@@ -289,7 +296,18 @@ export function SayIt({ server, onReview, kinds = SPOKEN_KINDS, start = null, ho
   const finish = (r) => {
     stopSpeaking();
     setAsking(null);
-    onReview(wordsSeed(r));
+    const seed = wordsSeed(r);
+    if (r.kind === 'counts') {
+      const room = CV_D.room || {};
+      const day = cc?.covers?.days?.[0]?.iso || null;
+      const on = day ? (day === ctx.today ? 'tonight' : `for ${dayWords(day, '').split(',')[0]}`) : null;
+      seed.covers = coversFor(r.rows, { counts: room.counts || [], menu: room.menu || [], recipes: CV_DS.recipes || {}, prep: cc?.prep || [] })
+        .map((c) => ({ ...c, ...coverWords(c, on) }));
+      // Said aloud too, when they talked: the one line that matters most (a shortfall first).
+      const lead = seed.covers.find((c) => c.tone === 'short') || seed.covers.find((c) => c.tone === 'ok');
+      if (talked && lead && canSpeak()) sayAloud(lead.say);
+    }
+    onReview(seed);
     cv.toast(`Read ${r.rows.length} ${r.rows.length === 1 ? 'line' : 'lines'}. Check the figures before you save.`);
   };
   // The question still to ask: worked out again after every answer, so a later one reads the rows as they are now.

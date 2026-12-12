@@ -54,6 +54,12 @@ function Heard({ seed }) {
       <q>{seed.heard}</q>
       {seed.unused?.length > 0 && <span className={s.heardMiss}>Heard but not used: {seed.unused.join(', ')}. I couldn’t tell what {seed.unused.length === 1 ? 'it was' : 'they were'}, so {seed.unused.length === 1 ? 'it’s' : 'they’re'} left out. Add {seed.unused.length === 1 ? 'it' : 'them'} in the table if they belong.</span>}
       {seed.engine === 'ai' && <span className={s.heardMiss}>Read with Coversight’s AI. Every figure is one you said.</span>}
+      {seed.covers?.some((c) => c.say) && (
+        <div className={s.makes}>
+          <span className={s.heardLabel}>What this count makes <Claim k="est" label="Estimated from your recipes and Covercast" /></span>
+          <ul>{seed.covers.filter((c) => c.say).map((c, i) => <li key={i} className={c.tone === 'short' ? s.makesShort : c.tone === 'ok' ? s.makesOk : undefined}>{c.tone === 'short' && <strong>Short: </strong>}{c.tone === 'ok' && <strong>Covered: </strong>}{c.say}</li>)}</ul>
+        </div>
+      )}
     </div>
   );
 }

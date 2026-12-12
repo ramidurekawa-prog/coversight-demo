@@ -642,6 +642,10 @@ button.mRow.on { background: var(--accent-subtle); }
 .heardLabel { font-size: var(--text-xs); font-weight: 600; color: var(--fg-2); }
 .heard q { font-size: var(--text-base); color: var(--fg-1); quotes: "\201C" "\201D"; }
 .heardMiss { color: var(--fg-2); }
+.makes { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.makes ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px; color: var(--fg-1); }
+.makesShort { color: var(--warning-700); }
+.makesOk { color: var(--success-700); }
 .doubt { display: block; font-size: 12px; font-weight: 600; color: var(--warning-700); padding: 2px 8px 0; }
 .doubtLink { all: unset; cursor: pointer; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
 .doubtLink:focus-visible { box-shadow: var(--ring); border-radius: 2px; }
