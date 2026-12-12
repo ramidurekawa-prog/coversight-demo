@@ -28,10 +28,29 @@ export function SayHere({ page }) {
   const may = role != null && can(role, 'room.write');
   const [open, setOpen] = React.useState(false);
   const [seed, setSeed] = React.useState(/** @type {any} */ (null));
+  const [hold, setHold] = React.useState(/** @type {boolean|null} */ (null));
   const kinds = CV_SAY[page];
+  // Hold Alt (Option on a Mac) to talk, let go to read: on any page that takes figures, like holding the mic.
+  React.useEffect(() => {
+    if (!kinds || !may) return undefined;
+    let timer = null, holding = false;
+    const kd = (e) => {
+      if (e.key !== 'Alt') { if (timer) { clearTimeout(timer); timer = null; } return; }
+      if (e.repeat || e.ctrlKey || e.metaKey || e.shiftKey || timer || holding) return;
+      timer = setTimeout(() => { timer = null; holding = true; setSeed(null); setOpen(true); setHold(true); }, 300);
+    };
+    const ku = (e) => {
+      if (e.key !== 'Alt') return;
+      if (timer) { clearTimeout(timer); timer = null; }
+      if (holding) { holding = false; e.preventDefault(); setHold(false); }
+    };
+    const blur = () => { if (timer) { clearTimeout(timer); timer = null; } if (holding) { holding = false; setHold(false); } };
+    window.addEventListener('keydown', kd); window.addEventListener('keyup', ku); window.addEventListener('blur', blur);
+    return () => { window.removeEventListener('keydown', kd); window.removeEventListener('keyup', ku); window.removeEventListener('blur', blur); if (timer) clearTimeout(timer); };
+  }, [kinds, may]);
   if (!kinds || !may) return null;
-  const close = () => { setOpen(false); setSeed(null); };
-  const label = `Say it: enter ${kinds.map((k) => WHAT[k]).join(' or ')} by talking`;
+  const close = () => { setOpen(false); setSeed(null); setHold(null); };
+  const label = `Say it: enter ${kinds.length > 2 ? 'figures' : kinds.map((k) => WHAT[k]).join(' or ')} by talking. Or hold Alt and talk.`;
   return (
     <>
       <button type="button" className="cv-say-btn" onClick={() => setOpen(true)} aria-label={label} title={label}>
@@ -39,7 +58,7 @@ export function SayHere({ page }) {
       </button>
       {open && createPortal(<>{!seed && (
         <SidePanel over={CV_ROOM.short} title="Say it" onClose={close} wide>
-          <SayIt server={eng.mode === 'server'} kinds={kinds} start={kinds[0]} onReview={setSeed} />
+          <SayIt server={eng.mode === 'server'} kinds={kinds} start={kinds.length > 2 ? null : kinds[0]} hold={hold} onReview={(x) => { setHold(null); setSeed(x); }} />
         </SidePanel>
       )}
       {seed && (

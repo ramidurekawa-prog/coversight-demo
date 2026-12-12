@@ -10,6 +10,13 @@
       "file": "components/shell.jsx",
       "reads": [
         {
+          "route": "/api/forecast",
+          "method": "GET",
+          "via": [
+            "components/screens/covercast.js"
+          ]
+        },
+        {
           "route": "/api/inputs/speak",
           "method": "GET",
           "via": [
@@ -99,6 +106,13 @@
           "method": "POST",
           "via": [
             "components/screens/pages/inputs-editor.jsx"
+          ]
+        },
+        {
+          "route": "/api/inputs/hear",
+          "method": "POST",
+          "via": [
+            "components/screens/say-it.jsx"
           ]
         },
         {
@@ -2848,6 +2862,7 @@
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
+        "tests/speak-packs.test.js",
         "tests/speak.test.js",
         "tests/staffing-feedback.test.js",
         "tests/staffing-feedback.test.ts"
@@ -5052,6 +5067,7 @@
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
+        "tests/speak-packs.test.js",
         "tests/speak.test.js",
         "tests/staffing-feedback.test.js",
         "tests/staffing-feedback.test.ts"
@@ -7238,6 +7254,7 @@
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
+        "tests/speak-packs.test.js",
         "tests/speak.test.js",
         "tests/staffing-feedback.test.js",
         "tests/staffing-feedback.test.ts"
@@ -7788,6 +7805,13 @@
           ]
         },
         {
+          "route": "/api/inputs/hear",
+          "method": "POST",
+          "via": [
+            "components/screens/say-it.jsx"
+          ]
+        },
+        {
           "route": "/api/inputs/link",
           "method": "POST",
           "via": [
@@ -7867,6 +7891,7 @@
           "server/extract.ts",
           "server/forecast-issued.ts",
           "server/forecast.ts",
+          "server/hear.ts",
           "server/http.ts",
           "server/links.ts",
           "server/notify.ts",
@@ -7930,6 +7955,7 @@
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
+        "tests/speak-packs.test.js",
         "tests/speak.test.js",
         "tests/staffing-feedback.test.js",
         "tests/staffing-feedback.test.ts"
