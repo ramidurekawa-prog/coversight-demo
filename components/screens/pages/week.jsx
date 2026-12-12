@@ -233,7 +233,7 @@ function PlanDraft({ v, rec, defaults, onCancel }) {
           const r = rows[c.id];
           return (
             <PlanRow key={c.id} item={c} onData={c.blocked ? () => cv.go('inputs') : null}
-              lead={<input type="checkbox" className={s.check} aria-label={`Include ${c.title}`} checked={r.on} disabled={!!c.blocked} onChange={(e) => set(c.id, { on: e.target.checked })} />}>
+              lead={<label className={s.checkHit}><input type="checkbox" className={s.check} aria-label={`Include ${c.title}`} checked={r.on} disabled={!!c.blocked} onChange={(e) => set(c.id, { on: e.target.checked })} /></label>}>
               {r.on && !c.blocked && <Assign id={c.id} r={r} set={set} v={v} />}
             </PlanRow>
           );

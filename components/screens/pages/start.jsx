@@ -266,6 +266,7 @@ function CvStartSample() {
   const cv = useCv();
   const S = sampleStart();
   if (!S) return null;
+  const SETUP = [["Toast", "Connected", true], ["7shifts", "Connected, write-back on", true], ["Invoice inbox", "Forwarding set up", true], ["Recipe costs, top 15 items", `Uploaded ${S.recipesOn}`, true], ["QuickBooks Online", "Connect for reconciliation", false], ["Fences", "Set your limits", false]];
   const steps = S.steps;
   return (
     <div className="cv-page">
@@ -303,9 +304,18 @@ function CvStartSample() {
         </section>
       </div>
       <section className="cv-card">
-        <span className="cv-h4">Setup checklist</span>
+        {(() => {
+          // Goal gradient: how far along setup is, as a bar that fills toward done.
+          const done = SETUP.filter((x) => x[2]).length;
+          return (
+            <div className="cv-col" style={{ gap: 8 }}>
+              <span className="cv-h4">{done === SETUP.length ? "Setup is done" : `Setup checklist: ${done} of ${SETUP.length} done`}</span>
+              <div className="progress is-good" role="progressbar" aria-valuemin={0} aria-valuemax={SETUP.length} aria-valuenow={done} aria-label="Setup progress" style={{ maxWidth: 420 }}><span style={{ width: `${(done / SETUP.length) * 100}%` }} /></div>
+            </div>
+          );
+        })()}
         <div className="cv-grid g3">
-          {[["Toast", "Connected", true], ["7shifts", "Connected, write-back on", true], ["Invoice inbox", "Forwarding set up", true], ["Recipe costs, top 15 items", `Uploaded ${S.recipesOn}`, true], ["QuickBooks Online", "Connect for reconciliation", false], ["Fences", "Set your limits", false]].map(([k, v, ok]) => (
+          {SETUP.map(([k, v, ok]) => (
             <div key={k} className="cv-row nowrap" style={{ gap: 10, alignItems: "flex-start" }}>
               <RowMark name={ok ? "CircleCheck" : "Circle"} size={18} color={ok ? "var(--success-600)" : "var(--fg-3)"} />
               <div className="cv-col" style={{ gap: 2 }}><span style={{ fontWeight: 600 }}>{k}</span><span className="cv-xs cv-faint">{v}</span></div>

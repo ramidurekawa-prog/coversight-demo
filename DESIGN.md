@@ -181,6 +181,23 @@ until a test proves a saving. No exclamation points, no "unlock", "seamless"
 or "powerful", and no "it's not X, it's Y". The full voice and positioning
 notes live in `.agents/product-marketing.md`.
 
+## UX laws
+
+Every page is checked against these nine. They decide close calls; the
+rules above say how.
+
+| Law | What it means here | How we meet it |
+|---|---|---|
+| Jakob's law | People expect Coversight to work like the apps they already use. | Left sidebar, top bar with search, bell and gear, underline tabs, tables and side panels, the way Linear, Stripe, Toast and 7shifts do them. No new patterns for old jobs. |
+| Hick's law | More choices, slower decisions. | One recommended action per item, preselected. Secondary choices go behind "More" or a tap. A list that is mostly fine shows only what needs you, with the rest folded behind one line (the Data page's "Show the 9 that are ready"). |
+| Miller's law | People hold about 5 to 7 things at once. | Groups of 7 or fewer: at most five asks on Today, sidebar stretches of three, seven ways to add data. Longer lists are split into labelled groups or folded. |
+| Fitts's law | Big, close targets are faster to hit. | The one primary button is at least 44 px tall on every screen (`app/system.css`) and sits next to the decision it acts on. Anything pressable is at least 24 px, 44 px on touch; a bare checkbox gets a 44 px hit area. |
+| Von Restorff effect | The one thing that looks different gets noticed. | Persimmon is only the one primary button and the selected tab or nav item. Counts, numbers, kickers and accents are ink; a proposed fix is green. Never two persimmon targets on one screen. |
+| Doherty threshold | Under 400 ms, people stay in flow. | Something real paints at once: skeletons where content will be, never a blank page. Heavy reads (Covercast, Sous) run after the first paint and are cached; costly reads are worked out once per room load, never once per card. Every tap answers within 400 ms with a change, a toast or a pending state. |
+| Goal gradient effect | People speed up as they near the end. | Show how far along a job is: Today's Suggested, Approved, Done, Proven bar, test windows by day, the 12-week green streak, and "9 of 12 up to date" bars on setup and data. Bars that fill toward done fill green. |
+| Aesthetic-usability effect | Polished screens are trusted and forgiven more. | This file: one type scale, two radii, two shadows, tabular figures, no gradients or decoration. Polish never hides a decision or a safety note. |
+| Peak-end rule | People remember the best moment and the last one. | End jobs on a clear, honest win: "You're caught up" with what is already proven, a committed plan confirmed in words, a closed test shown as Proven in green. Never end on an empty box or a dead end. |
+
 ## Do's and don'ts
 
 Do:
@@ -195,6 +212,7 @@ Don't:
 - Put an eyebrow label above a headline.
 - Use emoji, sparkle icons for AI, coloured card stripes, or a second filled button.
 - Show a saving as "saved" before it is verified.
+- Put persimmon on a count, number or label (it competes with the one button).
 
 ## Responsive behavior
 
