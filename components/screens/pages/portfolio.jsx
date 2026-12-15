@@ -6,7 +6,7 @@ import { Icon, RowMark } from '../../kit';
 import { useCv, cvMoney, CV_GROUP, CV_NOW, Claim, Pill, PageHead } from '../core';
 import { AsOf, Failed, ListState, Waiting, useList } from '../states';
 import { engine, useEngine } from '../../engine';
-import { COMPARISONS, dayLabel, HANDLED_KEY, PERIODS, portfolioView } from '../../../lib/data/page/portfolio';
+import { COMPARISONS, dayLabel, HANDLED_KEY, needsAttention, PERIODS, portfolioView } from '../../../lib/data/page/portfolio';
 import { MarginLines, RoomBars, roomColor, Spark } from './portfolio-charts';
 import { Mark, ScoreTabs, SortTh } from './portfolio.tabs';
 import { locationReport, roomBadges, roomMark, roomsHeadline, sortRows } from '../../../lib/data/page/scoreboard';
@@ -58,7 +58,7 @@ function Delta({ c }) {
   const flat = Math.abs(c.marginPts) < 1;
   return (
     <span className={`${s.delta} ${flat ? '' : c.marginPts > 0 ? s.up : s.down}`} title={`Contribution margin against its own last ${c.weeks} weeks`}>
-      <Icon name={flat ? 'ArrowRight' : c.marginPts > 0 ? 'TrendingUp' : 'TrendingDown'} size={13} />{flat ? 'Normal' : `${Math.abs(c.marginPts).toFixed(1)} pts`}
+      <Icon name={flat ? 'ArrowRight' : c.marginPts > 0 ? 'TrendingUp' : 'TrendingDown'} size={13} />{flat ? 'Margin as usual' : `${Math.abs(c.marginPts).toFixed(1)} pts`}
     </span>
   );
 }
@@ -109,7 +109,7 @@ function CvPortfolio() {
   const n = rooms.length, one = n === 1;
   // Feeds that stopped coming in, across the rooms: the same count each room's top bar shows.
   const feedsLate = rooms.reduce((sum, r) => sum + (r.stale || 0), 0);
-  const tiles = prefs.show === 'attention' ? ranked.filter((r) => r.priority.tier !== 'steady') : ranked;
+  const tiles = prefs.show === 'attention' ? ranked.filter(needsAttention) : ranked;
   const con = t.contribution, sv = t.savings;
   const gc = groupChange(t.series, v.weeks);
   const top = ranked[0];
@@ -173,6 +173,7 @@ function CvPortfolio() {
                     <span className={s.locFig}>
                       <span className={s.big2}>{m.contribution.value == null ? '—' : cvMoney(Math.round(m.contribution.value))}</span>
                       <Delta c={m.change} />
+                      {r.atRisk?.total > 0 && <span className={s.tileSub}><b>{cvMoney(r.atRisk.total)} a week at risk</b>{r.atRisk.red ? ' · a red week' : ''}{r.atRisk.paused ? ' · savings paused' : ''}</span>}
                       <span className={s.tileSub}>{m.contribution.value == null ? (r.state === 'sample' ? 'Sample numbers' : r.state === 'offline' ? `No data for ${r.dataAge} days` : r.state === 'nodata' ? 'Waiting for its first data, not a zero' : 'Incomplete data') : <>kept after food & labor · {pct(m.revenue.value ? m.contribution.value / m.revenue.value : null)} margin</>}</span>
                     </span>
                     <span className={s.locSpark}><Spark values={m.series.map((p) => p?.contribution ?? null)} color={roomColor(order.indexOf(r.id))} label={`${r.short} contribution, last 12 weeks`} /></span>

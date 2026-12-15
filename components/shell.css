@@ -106,7 +106,7 @@
 .cv-ws-row { display: flex; align-items: center; gap: 10px; margin: 4px 0 0; padding: 8px; border: 1px solid var(--side-line); border-radius: var(--r-ctl); color: var(--side-fg); min-width: 0; }
 .cv-ws-mark { flex: none; width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; background: rgba(255, 255, 255, 0.1); color: var(--side-active-fg); font: 600 13px/1 var(--font-sans); }
 .cv-ws-text { display: flex; flex-direction: column; min-width: 0; }
-.cv-ws-name { font: 600 13px/1.3 var(--font-sans); color: var(--side-active-fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cv-ws-name { font: 600 13px/1.3 var(--font-sans); color: var(--side-active-fg); white-space: normal; overflow-wrap: anywhere; }
 .cv-ws-sub { font: 500 12px/1.3 var(--font-sans); color: var(--side-mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cv-search { display: flex; align-items: center; gap: 8px; width: 100%; height: 36px; margin: 8px 0 4px; padding: 0 8px 0 10px; border: 1px solid var(--side-line); border-radius: var(--r-ctl); background: rgba(255, 255, 255, 0.04); color: var(--side-mute); font: 500 13px/1 var(--font-sans); cursor: pointer; text-align: left; transition: background 150ms ease, color 150ms ease; }
 .cv-search span { flex: 1; }

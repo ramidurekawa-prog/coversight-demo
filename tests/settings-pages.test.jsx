@@ -151,10 +151,10 @@ describe('Limits & alerts', () => {
     let app = await loadApp({ role: 'floor' });
     let html = app.render('fences');
     expect(html).toMatch(/data-denied="fences"/);
-    expect(html).not.toContain('Save fences');
+    expect(html).not.toContain('Save limits');
     app = await staleApp();
     html = app.render('fences');
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Save fences/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Save limits/);
   });
 
   it('does not claim a real group’s level while its tests are still loading', async () => {

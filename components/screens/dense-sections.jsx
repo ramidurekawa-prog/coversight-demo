@@ -85,7 +85,7 @@ export function DenseToday() {
   const tiles = [
     ['Sales', money(day.net), pct(day.net, wk.net), ly && pct(day.net, ly.net), cls(day.net, wk.net)],
     ['Covers', String(day.covers), pct(day.covers, wk.covers), ly && pct(day.covers, ly.covers), cls(day.covers, wk.covers)],
-    ['Average check', cvMoney(day.check, { cents: true }), pct(day.check, wk.check), ly && pct(day.check, ly.check), cls(day.check, wk.check)],
+    ['Sales per guest, all channels', cvMoney(day.check, { cents: true }), pct(day.check, wk.check), ly && pct(day.check, ly.check), cls(day.check, wk.check)],
     ['Lunch / dinner', `${money(day.lunch)} / ${money(day.dinner)}`, pct(day.dinner, wk.dinner), ly && pct(day.dinner, ly.dinner), cls(day.dinner, wk.dinner)],
   ];
   return (

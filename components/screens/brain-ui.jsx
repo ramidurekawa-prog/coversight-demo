@@ -16,6 +16,7 @@ import { shadowCompare, shadowReport, shadowWhyNot } from '../../lib/data/shadow
 import { MAX_WEEKS, MIN_PAIRS, MIN_WEEKS, SWITCHBACK_BILLABLE, SWITCHBACK_EXPLAIN, SWITCHBACK_LABEL, planSwitchback } from '../../lib/data/switchback';
 import { SWITCHBACK_LEVERS, switchbackPower, switchbackTests } from '../../lib/data/switchback-room';
 import { toCsv, toText, verifiedRecord } from '../../lib/data/verified-record';
+import { sampleWindows } from '../../lib/data/sample-windows';
 import { CV_PAGES } from '../../lib/pages';
 import { engine, useEngine, useSaved } from '../engine';
 import { Button, Icon } from '../kit';
@@ -569,7 +570,7 @@ export function VerifiedRecordCard() {
   // The browser preview builds the same record from the same module, stamped as sample data.
   const local = React.useMemo(() => (server ? null : verifiedRecord({
     group: { name: GROUP_NAME }, rooms: CV_LOCS.filter((l) => l.id !== 'all').map((l) => ({ id: l.id, name: l.name || l.short })),
-    windows: eng.windows || [], asOf: CV_NOW.iso, sample: true,
+    windows: [...sampleWindows(CV_DS?.proof ?? [], CV_NOW.iso), ...(eng.windows || [])], asOf: CV_NOW.iso, sample: true,
   })), [server, eng.windows]);
   if (!allowed) return null;
   const rec = server ? remote : local;
@@ -594,7 +595,7 @@ export function VerifiedRecordCard() {
               <div role="listitem"><span className={s.n}>{rec.totals.holdingCount}</span><span className={s.tk}><Icon name="CircleCheck" size={13} />Holding</span></div>
               <div role="listitem"><span className={s.n}>{rec.totals.reversedCount}</span><span className={s.tk}><Icon name="Undo2" size={13} />Reversed</span></div>
             </div>
-            {rec.rows.length === 0 && <p className={s.fine}>{sample ? 'The sample’s history was not run as test windows, so its record lists no results. A real group’s record fills in as its tests verify.' : 'No test has verified yet. The record fills in when the first one does.'}</p>}
+            {rec.rows.length === 0 && <p className={s.fine}>No test has verified yet. The record fills in when the first one does.</p>}
             <p className={s.fine}>{rec.statement}</p>
             <div className="cv-row">
               <Button variant="secondary" icon="Download" onClick={() => get('csv')}>Download verified record (CSV)</Button>

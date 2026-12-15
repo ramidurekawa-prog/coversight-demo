@@ -34,7 +34,7 @@ describe('what Mise understands, level by level', () => {
     const say = (id) => u.levels.find((l) => l.id === id).known.map((k) => k.text).join(' ');
     expect(say('industry')).toMatch(/Wage rules for Oakland, California: overtime after 40 hours a week or 8 a day/);
     expect(say('group')).toMatch(/^3 rooms\./);
-    expect(say('group')).toMatch(/\$1,437 a week verified saved across the group/);
+    expect(say('group')).toMatch(/\$652 a week verified saved across the group/);
     expect(say('location')).toMatch(/52 weeks of sales on file, from the week of Oct 27, 2025 to the week of Oct 19, 2026/);
     expect(say('location')).toMatch(/4,236 covers and \$124,860 in sales a week/);
     expect(say('management')).toMatch(/Marcus Rivera runs Oakland day to day/);
@@ -82,7 +82,7 @@ describe('every decision, before, during and after', () => {
   it('before: what to do, how, why, what it should be worth, and who does it', () => {
     expect(loop.before.length).toBeGreaterThan(2);
     const vendor = loop.before.find((b) => b.topic === 'purchasing');
-    expect(vendor).toMatchObject({ who: 'Price Watch', level: { n: 1, name: 'Recommends' } });
+    expect(vendor).toMatchObject({ who: 'Price Watch', level: { n: 0, name: 'Observes' } });
     expect(vendor.how[2]).toMatch(/I never send it for you/);
     expect(vendor.risks[0]).toMatch(/^Last time: “Switch romaine to a second supplier” at Walnut Creek\./);
     expect(vendor.measure).toMatch(/Nothing counts as saved until that test verifies it/);
@@ -112,7 +112,7 @@ describe('every decision, before, during and after', () => {
 
   it('after: how each closed test came out against its estimate, and the lesson', () => {
     const thu = loop.after.find((c) => c.id === 'thu-prep');
-    expect(thu.read.text).toBe('Held up. Estimated $390 a week; measured $336 (86% of the estimate).');
+    expect(thu.read.text).toBe('Held up. Estimated $418 a week; measured $360 (86% of the estimate).');
     expect(thu.read.lesson).toMatch(/^Held up at Oakland for 18 weeks/);
     expect(afterRead({ outcome: 'inconclusive', est: 80, point: 35, lesson: 'x' }).text).toBe('Test too small to tell.');
   });

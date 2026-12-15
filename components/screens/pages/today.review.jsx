@@ -111,6 +111,9 @@ export function ReviewPanel({ q, cards, history, fix, busy, label, onClose, act,
         {caution && (
           <p className={s.caution} role="note"><Icon name="TriangleAlert" size={15} /><span>{caution}</span></p>
         )}
+        {q.clash && (
+          <p className={s.caution} role="note"><Icon name="TriangleAlert" size={15} /><span><b>{q.clash.short}.</b> {q.clash.say}</span></p>
+        )}
         <Block title="What we see">
           <p className={s.blockText}>{q.body}</p>
         </Block>

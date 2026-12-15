@@ -4,7 +4,8 @@ import * as React from 'react';
 
 import { Button, Icon } from '../../kit';
 import { engine, useEngine, useSaved } from '../../engine';
-import { CV_D, CV_GROUP, CV_ROOM, Callout, Claim, PageHead, Pill, useCv } from '../core';
+import { CV_D, CV_GROUP, CV_ROOM, Callout, Claim, PageHead, Pill, cvMoney, useCv } from '../core';
+import { primeDrift } from '../../../lib/data/drift.js';
 import { AsOf, Empty, Failed, Held, ListState, TaskFailed, Waiting, feedHold, fetchJson, useHold, useList, useLoad, useTaskAdd } from '../states';
 import { dataEnd } from '../../../lib/data/readers';
 import {
@@ -818,6 +819,7 @@ function RoomView({ t, notes, setNotes, server }) {
   const dataThrough = dataEnd(CV_D.room);
   const rangeItems = ranges.map((r) => ({ v: r.v, label: r.label.replace(/^All (\d+) weeks$/, 'All') }));
   const roomName = CV_ROOM.short || CV_ROOM.name;
+  const drift = primeDrift(CV_D.hist?.rows);
   return (
     <>
       <KpiStrip t={t} onPick={(k) => { pickMetric(k); toChart(); }} />
@@ -883,6 +885,8 @@ function RoomView({ t, notes, setNotes, server }) {
           <Step n={(D ? 5 : 4) + (W ? 1 : 0)} id="trends-moved" named={<Named name="Drift Radar" icon="ScanSearch" />} title="What moved more than normal" sub="Changes bigger than ordinary week-to-week swings, in dollars a week, and what they cost if nothing changes." />
           {/* How old the weeks behind these changes are, before anyone acts on one (page audit #9). */}
           <AsOf at={shortDate(dataThrough || t.rows[n - 1]?.iso)} label="Based on weeks through" />
+          {/* A slide over months that no week breaks out of (lib/data/drift.js): the same line This week leads with. */}
+          {drift && <Callout tone="warn" icon="TrendingUp"><b>Prime cost has crept up {drift.pts} points since {drift.from.label}.</b> {drift.months.map((m) => `${m.label} ${(m.prime * 100).toFixed(1)}%`).join(' · ')}. No single week left its usual range, so the weekly check below misses it. On the last four weeks’ sales it is about {cvMoney(drift.dollars)} <Claim k="calc" />.</Callout>}
           <LeakList items={moved} t={t} notes={notes} setNotes={setNotes} name={roomName} />
         </>
       )}

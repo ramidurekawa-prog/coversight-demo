@@ -143,14 +143,15 @@ export function Waterfall({ start, parts, end, fmt, caption, height = 220 }) {
   );
 }
 
-/** A 28-day test window: the bar fills to the current day; checkpoints every 7 days. */
-export function TestTrack({ day, waiting, label }) {
-  const pct = Math.max(2, Math.min(100, (day / 28) * 100));
+/** A test window of its own length: the bar fills to the current day; a checkpoint every 7 days. */
+export function TestTrack({ day, days = 28, waiting, label }) {
+  const pct = Math.max(2, Math.min(100, (day / days) * 100));
+  const marks = Array.from({ length: Math.floor(days / 7) }, (_, i) => (i + 1) * 7);
   return (
-    <div className={s.track28} role="img" aria-label={`${label}: day ${day} of 28`}>
+    <div className={s.track28} role="img" aria-label={`${label}: day ${day} of ${days}`}>
       <span className={s.track28Fill} style={{ width: `${pct}%`, background: waiting ? 'var(--warning-600)' : 'var(--fg-1)' }} />
-      {[7, 14, 21, 28].map((d) => <span key={d} className={`${s.track28Mark} ${day >= d ? s.track28Done : ''}`} style={{ left: `${(d / 28) * 100}%` }} title={`Checkpoint, day ${d}`} />)}
-      <span className={s.track28Lbls} aria-hidden="true">{[0, 7, 14, 21, 28].map((d) => <span key={d}>{d === 28 ? 'Day 28' : d}</span>)}</span>
+      {marks.map((d) => <span key={d} className={`${s.track28Mark} ${day >= d ? s.track28Done : ''}`} style={{ left: `${(d / days) * 100}%` }} title={`Checkpoint, day ${d}`} />)}
+      <span className={s.track28Lbls} aria-hidden="true">{[0, ...marks].map((d) => <span key={d}>{d === days ? `Day ${days}` : d}</span>)}</span>
     </div>
   );
 }

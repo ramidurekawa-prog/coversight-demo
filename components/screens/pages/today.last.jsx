@@ -88,12 +88,24 @@ function RunChart({ days, stat, dow }) {
  * with how far the data runs. Colour only marks a figure outside the range of
  * the 7 before. Sample rooms only (real rooms have no daily detail here).
  */
+/** Why the last day isn't yesterday, said plainly (teardown P1-10): the days after it aren't in the data yet. */
+function gapWords(lastIso, todayIso) {
+  const missing = [];
+  for (let n = 1; n < 8; n++) { const iso = isoMinus(todayIso, n); if (iso <= lastIso) break; missing.unshift(iso); }
+  if (!missing.length) return ' · the latest day in your sales data';
+  const first = missing[0];
+  const name = new Date(`${first}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' });
+  return missing.length === 1
+    ? ` · the latest full day of sales. ${name} isn’t in the data yet: sales count once a week closes on Sunday night.`
+    : ` · the latest full day of sales. ${missing.length} days since aren’t in the data yet.`;
+}
+
 export function Yesterday({ todayIso, n = null }) {
   const cv = useCv();
   const dense = useDense();
   if (!dense) return null;
   const day = dense.days.at(-1);
-  const same = dense.days.filter((d) => d.dow === day.dow).slice(-8);
+  const same = dense.days.filter((d) => d.dow === day.dow).slice(-9); // the day and the 8 before, as Day by day compares
   if (same.length < 3) return null;
   const prior = same.slice(0, -1);
   const stat = (k) => {
@@ -112,7 +124,7 @@ export function Yesterday({ todayIso, n = null }) {
       <div className={s.sectionHead}>
         {n != null && <span className={s.sectionNum} aria-hidden="true">{n}</span>}
         <h3 id="y-head" className={s.sectionTitle}>{isYesterday ? 'Yesterday' : 'Last service'}</h3>
-        <span className={s.sectionSub}>{day.dow}, {dayLabel(day.iso)}{isYesterday ? '' : ' · the latest day in your sales data'}</span>
+        <span className={s.sectionSub}>{day.dow}, {dayLabel(day.iso)}{isYesterday ? '' : gapWords(day.iso, todayIso)}</span>
         <span className={s.headEnd}><Claim k="obs" /></span>
       </div>
       <div className={s.pulseBody}>

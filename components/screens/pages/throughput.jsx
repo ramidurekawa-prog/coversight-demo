@@ -324,6 +324,15 @@ function DemandMove({ move, source }) {
 }
 
 /** Coversight's marketing for this room: move guests out of a rush, fill the quietest stretch. Shown only when there is a move. */
+/** The most a demand move (fill the quiet hours, ease the rush) is worth a week, or 0. */
+function demandBest(d) {
+  try {
+    const map = demandMap(d);
+    if (!map.ready) return 0;
+    return Math.max(0, ...[shiftMove(map, d), fillMove(map, d)].filter(Boolean).map((m) => m.worth || 0));
+  } catch { return 0; }
+}
+
 function DemandCard({ d }) {
   const map = React.useMemo(() => demandMap(d), [d]);
   const moves = React.useMemo(() => (map.ready ? [shiftMove(map, d), fillMove(map, d)].filter(Boolean) : []), [map, d]);
@@ -624,6 +633,8 @@ function CvThroughput() {
     );
   }
   const move = tablesMove(v);
+  const demandWorth = v === CV_D.tables ? demandBest(CV_D) : 0;
+  const demandFirst = demandWorth > (move?.week ?? 0);
   const full = v.full.lastWeek;
   const st = v.full.stretch;
   const freeShare = v.full.lastWeekSlots ? full / v.full.lastWeekSlots : 0;
@@ -643,12 +654,14 @@ function CvThroughput() {
         </div>
       </header>
 
+      {/* The bigger idea leads (teardown P1-16): when filling or shaping the hours is worth more than the turn-time fix, it comes first. */}
+      {demandFirst && <DemandCard d={CV_D} />}
       <div className={s.hero}>
         <MoveCard v={v} move={move} preview={false} />
         <Picture v={v} cc={ccState.cc} ccState={ccState} move={move} />
       </div>
 
-      {v === CV_D.tables && <DemandCard d={CV_D} />}
+      {v === CV_D.tables && !demandFirst && <DemandCard d={CV_D} />}
       <Tiles v={v} />
       <TableList v={v} />
       <SeeWhy v={v} />

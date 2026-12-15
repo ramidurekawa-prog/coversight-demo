@@ -611,6 +611,8 @@ function Freshness() {
   /* A feed the room has never sent is not late: it is named once, quietly, so the owner knows it isn't checked. */
   const off = feeds.filter((f) => f.state === 'off');
   const names = (list) => list.map((f) => f.name).join(list.length === 2 ? ' and ' : ', ');
+  const heldOnCost = (CV_D.candidates || []).filter((c) => c.lever === 'Menu' && c.needs === 'recipes' && c.blocked && c.item)
+    .map((c) => (CV_D.menu?.menu || []).find((m) => m.key === c.item)?.name).filter(Boolean);
   return (
     <ul className={s.fresh} aria-label="How fresh the data is">
       {ok.length > 0 && (
@@ -624,6 +626,8 @@ function Freshness() {
         <li key={f.name} className={s.freshWarn}>
           <Icon name="Clock" size={14} />
           <b>{f.name}</b> {f.last}{f.state === 'stale' ? ', needs updating' : ''}
+          {/* Why only some dishes wait (teardown P1-12): a dish waits when its own finding rests on recipe costs; the others' prices still stand on current invoices. */}
+          {f.name === 'Recipe costs' && f.state === 'stale' && heldOnCost.length > 0 && <span>. {heldOnCost.join(', ')} {heldOnCost.length === 1 ? 'waits' : 'wait'} for it: {heldOnCost.length === 1 ? 'its' : 'their'} ingredient prices moved on the latest invoices. The other dishes’ ingredients haven’t moved, so their costs still hold.</span>}
         </li>
       ))}
     </ul>

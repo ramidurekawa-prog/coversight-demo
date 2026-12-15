@@ -3,13 +3,23 @@
 import { Failed, Held, ListState, useHold, useList } from '../states';
 import * as React from 'react';
 import { Icon, Button, Tabs, RowMark } from '../../kit';
-import { useCv, cvMoney, CV_D, CV_ROOM, Claim, Pill, Callout, Interval, PageHead, cvScale } from '../core';
+import { useCv, cvMoney, CV_D, CV_DS, CV_NOW, CV_ROOM, Claim, Pill, Callout, Interval, PageHead, cvScale } from '../core';
 import { leverReport } from '../../../lib/data/levers.js';
+import { menuView } from '../../../lib/data/page/menu.js';
 import { windowState, METHOD_LABEL, MAGNITUDE_FLOOR_PCT } from '../../../lib/data/pilot.js';
 import { billable } from '../../../lib/data/billing.js';
 import { LEVER_METRIC } from '../../../lib/data/readers.js';
 import { engine, useEngine } from '../../engine';
 import { pilotOf, locOf } from '../live';
+import { liveTestClash } from '../../../lib/data/clash.js';
+import { testClock } from '../../../lib/data/tests.js';
+
+/** What each lever in the test picker touches, so a lever already in a running test isn't offered again. */
+const DAY3 = /\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)/;
+const LEVER_SCOPE = {
+  labour: (l) => ({ lever: 'Labour', day: DAY3.exec(l.scope || '')?.[1], meal: /lunch/i.test(l.scope || '') ? 'lunch' : /dinner/i.test(l.scope || '') ? 'dinner' : undefined }),
+  overtime: () => ({ lever: 'Labour', day: 'Sat', meal: 'close' }),
+};
 
 /* ================================================================ Test windows */
 const STATUS = {
@@ -80,23 +90,31 @@ function SeriesChart({ w }) {
 
 /** The room's tests in flight, from the same records This week and Proof read: one bar each, day N of 28. */
 function RunningNow() {
-  const cv = useCv();
   const running = (CV_D.proofs || []).filter((p) => p.outcome === 'testing');
-  if (!running.length) return <Callout icon="Timer">No test is running at {CV_ROOM.short}. Approve a change on Today or This week and its 28-day test shows here.</Callout>;
+  if (!running.length) return <Callout icon="Timer">No test is running at {CV_ROOM.short}. Approve a change on Today or This week and its test shows here.</Callout>;
   return (
     <section className="cv-card" aria-labelledby="running-now">
       <div className="cv-card-head"><span className="cv-h4" id="running-now">Running at {CV_ROOM.short}</span><Pill icon="FlaskConical">Sample</Pill></div>
+      <RunningList running={running} />
+    </section>
+  );
+}
+
+/** Each running test: its day count out of its own length, from the test record (the same one Proof reads). */
+function RunningList({ running }) {
+  const cv = useCv();
+  return (
       <div className="cv-col" style={{ gap: 18 }}>
         {running.map((t) => {
-          const d = Math.round(((t.progress ?? 0) / 100) * 28);
+          const c = t.clock ?? testClock(t, CV_NOW.iso);
           return (
             <div key={t.id} style={{ display: 'grid', gap: 8 }}>
               <span className="cv-row" style={{ justifyContent: 'space-between', gap: 12 }}>
                 <span style={{ fontWeight: 600, fontSize: 17 }}>{t.title}</span>
-                <span className="cv-small cv-muted" style={{ whiteSpace: 'nowrap' }}>Day {d} of 28</span>
+                {c && <span className="cv-small cv-muted" style={{ whiteSpace: 'nowrap' }}>Day {c.day} of {c.days}</span>}
               </span>
-              <span role="img" aria-label={`${t.progress ?? 0}% of the way through`} style={{ display: 'block', height: 10, borderRadius: 99, background: 'var(--surface-sunken)', overflow: 'hidden' }}>
-                <span style={{ display: 'block', height: '100%', width: `${t.progress ?? 0}%`, borderRadius: 99, background: 'var(--fg-1)' }} />
+              <span role="img" aria-label={`${c?.pct ?? t.progress ?? 0}% of the way through`} style={{ display: 'block', height: 10, borderRadius: 99, background: 'var(--surface-sunken)', overflow: 'hidden' }}>
+                <span style={{ display: 'block', height: '100%', width: `${c?.pct ?? t.progress ?? 0}%`, borderRadius: 99, background: 'var(--fg-1)' }} />
               </span>
               <span className="cv-small cv-muted">{[t.checkpoint, t.held].filter(Boolean).join(' · ')} · nothing is counted as saved until it closes</span>
               <button type="button" className="cv-link cv-small" style={{ justifySelf: 'start' }} onClick={() => cv.go('packet', { id: t.id })}>Open the evidence <Icon name="ArrowRight" size={13} /></button>
@@ -104,7 +122,6 @@ function RunningNow() {
           );
         })}
       </div>
-    </section>
   );
 }
 
@@ -119,7 +136,21 @@ function YourTests() {
   const [stopErr, setStopErr] = React.useState(/** @type {{ id: string, error: string } | null} */ (null));
   const room = CV_D.room;
   const mine = (eng.windows || []).filter((w) => w.roomId === CV_D.id);
-  const report = leverReport(room, CV_D);
+  // A sample group's tests are the sample's own records (the same ones This week, Today and Proof read),
+  // so this page counts and shows them too, never "nothing running" beside pages that say two are.
+  const sampleRunning = eng.org?.sample ? (CV_D.proofs || []).filter((p) => p.outcome === 'testing') : [];
+  // A lever already in a test here is not offered again: two tests on one lever would measure each other.
+  const inTest = (l) => mine.some((w) => (w.status === 'running' || w.status === 'waiting') && w.lever === l.key && l.key !== 'menu_margin')
+    || sampleRunning.some((p) => liveTestClash(LEVER_SCOPE[l.key]?.(l), [p]));
+  /* The menu lever offers the Menu page's own call (teardown P1-13): one recommendation list, so a dish the menu says to
+     keep is never offered here, and a dish held on stale costs is offered as held. */
+  const menuCall = React.useMemo(() => { try { return menuView(CV_D, { matchedWeeks: CV_DS?.matchedWeeks || [] }); } catch { return null; } }, [room]);
+  const report = leverReport(room, CV_D).filter((l) => !inTest(l)).map((l) => {
+    if (l.key !== 'menu_margin' || !menuCall) return l;
+    const top = menuCall.all.find((m) => m.kind === 'price' && m.ready) || null;
+    const held = !top && menuCall.all.find((m) => m.kind === 'price');
+    return { ...l, scope: top ? top.title : held ? 'Prices on hold until recipe costs are current' : 'No dish worth repricing', weekly: top ? top.value : 0 };
+  });
   const dishes = room.menu.filter((m) => room.levers?.priceHistory?.[m.key]);
   const tests = useList('windows');
   /* A test starts only on a known state: the tests list is in (one may already run), no live test on the same
@@ -152,10 +183,11 @@ function YourTests() {
           <span className="cv-h4" id="your-tests">Tests at {CV_ROOM.short}</span>
           <span className="cv-xs cv-faint">Measured in weeks of {room.fromToast ? `your Toast data (through ${room.fromToast.end})` : eng.org && !eng.org.sample ? 'this room’s own data' : 'this room’s data (sample until you load your Toast exports)'}. The daily proof loop records checkpoints and closes each one at day 28.</span>
         </div>
-        <Pill icon="Timer">{mine.filter((w) => w.status === 'running' || w.status === 'waiting').length} running</Pill>
+        <Pill icon="Timer">{mine.filter((w) => w.status === 'running' || w.status === 'waiting').length + sampleRunning.length} running</Pill>
       </div>
       <ListState name="windows" what="the tests here" />
-      {tests.ready && mine.length === 0 && <span className="cv-small cv-muted">No tests here yet. Start one on the lever worth the most below, or from Today.</span>}
+      {sampleRunning.length > 0 && <RunningList running={sampleRunning} />}
+      {tests.ready && mine.length === 0 && !sampleRunning.length && <span className="cv-small cv-muted">No tests here yet. Start one on the lever worth the most below, or from Today.</span>}
       {mine.map((w) => {
         const st = STATUS[w.status] || STATUS.running;
         return (
@@ -308,10 +340,11 @@ function SampleWalk({ p, roomId }) {
                 return (
                   <tr key={c.day} style={{ opacity: done ? 1 : 0.45 }}>
                     <td>{c.date} · day {c.day}</td>
-                    <td className="r">{fmtUnit(p, c.observed)}</td>
-                    <td className="r">{dpct >= 0 ? '+' : '−'}{Math.abs(dpct).toFixed(1)}%</td>
-                    <td className="r">{controls ? fmtUnit(p, c.controlDelta, true) : '—'}</td>
-                    <td className="r">{c.services}</td>
+                    {/* A checkpoint still to come shows nothing measured (teardown P2-06). */}
+                    <td className="r">{done ? fmtUnit(p, c.observed) : '—'}</td>
+                    <td className="r">{done ? `${dpct >= 0 ? '+' : '−'}${Math.abs(dpct).toFixed(1)}%` : '—'}</td>
+                    <td className="r">{done && controls ? fmtUnit(p, c.controlDelta, true) : '—'}</td>
+                    <td className="r">{done ? c.services : '—'}</td>
                     <td className="r">{done ? fmtUnit(p, d[i] ?? 0, true) : '—'}</td>
                     <td className="cv-small cv-muted">{done ? 'Recorded by the proof loop' : 'Due'}</td>
                   </tr>

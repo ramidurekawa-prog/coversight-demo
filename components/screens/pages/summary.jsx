@@ -79,7 +79,7 @@ const FEED_PLAIN = { 'Kitchen display': 'kitchen screen', '7shifts': 'schedule a
 const plainFeeds = (xs) => xs.map((x) => FEED_PLAIN[x] || x).join(' and ');
 /* A feed is connected ("Connect your POS"); data a room enters by hand is added ("Add your daily sales"). */
 const needs = (xs) => (xs.every((x) => FEED_PLAIN[x]) ? `Connect your ${plainFeeds(xs)}` : `Add ${plainFeeds(xs)}`);
-const winText = (f) => (f.range ? `${cvMoney(Math.max(0, Math.round(f.lo)))}–${cvMoney(Math.round(f.hi))}/wk` : `+${cvMoney(Math.round(f.value))}/wk`);
+const winText = (f) => (f.range ? `${cvMoney(Math.round(f.lo))} to ${cvMoney(Math.round(f.hi))}/wk` : `+${cvMoney(Math.round(f.value))}/wk`);
 const ON_IT = { testing: ['Timer', 'Testing'], verified: ['BadgeCheck', 'Banking'], held: ['CirclePause', 'On hold'] };
 const ON_IT_LONG = { testing: 'We’re testing a fix', verified: 'A fix is working', held: 'A fix is paused' };
 
@@ -112,7 +112,7 @@ function Hero({ view }) {
               </div>
             ))}
           </div>
-          <span className={s.heroFoot}><Icon name={CV_CLAIM.book.icon} size={12} />Real money only: we count a saving once a test proves it</span>
+          <span className={s.heroFoot}><Icon name={CV_CLAIM.book.icon} size={12} />Verified by a test, counted at its low end. A run-rate, not cash in the bank yet</span>
         </div>
       )}
     </section>

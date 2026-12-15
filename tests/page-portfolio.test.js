@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 
 import { ICON_NAMES } from '../components/kit.jsx';
 import { deriveGroup } from '../lib/data/model.js';
-import { HANDLED_MAX, nextHandled, OFFLINE_DAYS, portfolioView, priorityOf, readHandled, SNOOZE_DAYS, STALE_AFTER_DAYS, weeklySummary } from '../lib/data/page/portfolio.js';
+import { HANDLED_MAX, needsAttention, nextHandled, OFFLINE_DAYS, portfolioView, priorityOf, readHandled, SNOOZE_DAYS, STALE_AFTER_DAYS, weeklySummary } from '../lib/data/page/portfolio.js';
 import { NOW, SEED } from '../lib/data/seed.js';
 
 const G = deriveGroup(SEED);
@@ -68,9 +68,13 @@ describe('the sample group', () => {
     for (const x of v.open) expect(`${x.title} ${x.body}`).not.toMatch(/\{[\w-]+\}/);
   });
 
-  test('the room with an alarm ranks first, and each score is the sum of its stated parts', () => {
-    expect(v.ranked[0].critical).toBeGreaterThan(0);
-    expect(v.ranked[0].priority.tier).toBe('urgent');
+  test('rooms rank by money at risk a week (teardown P1-06), the alarm is still urgent, and each score is the sum of its stated parts', () => {
+    const risk = v.ranked.map((r) => r.atRisk?.total ?? 0);
+    expect(risk).toEqual([...risk].sort((a, b) => b - a));
+    expect(risk[0]).toBeGreaterThan(0);
+    const alarmed = v.rooms.find((r) => r.critical > 0);
+    expect(alarmed.priority.tier).toBe('urgent');
+    expect(needsAttention(alarmed)).toBe(true);
     for (const r of v.rooms) {
       expect(r.priority.score).toBe(r.priority.parts.reduce((s, p) => s + p.points, 0));
       for (const p of r.priority.parts) expect(p.why).toBeTruthy();
@@ -197,8 +201,11 @@ describe('a real group', () => {
     const before = portfolioView(g, { real: true, now, windows: [] });
     const last = before.ranked.at(-1).id;
     const after = portfolioView(g, { real: true, now, windows: [{ id: 'w9', roomId: last, title: 'Brunch cut', status: 'reversed', bookedCents: 0, reversedAt: new Date(now - day).toISOString() }] });
-    expect(after.ranked[0].id).toBe(last);
-    expect(after.ranked[0].priority.tier).toBe('urgent');
+    // Ranked by money at risk (teardown P1-06); a reversal makes the room urgent and puts it on the attention list.
+    const hit = after.ranked.find((r) => r.id === last);
+    expect(hit.priority.tier).toBe('urgent');
+    expect(needsAttention(hit)).toBe(true);
+    expect(before.ranked.find((r) => r.id === last).priority.tier).not.toBe('urgent');
   });
 
   test('a small room isn’t ranked weak for being small', () => {

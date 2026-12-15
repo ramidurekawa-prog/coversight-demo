@@ -44,7 +44,8 @@ export function entries() {
  */
 export function searchEntries(all, words) {
   // A page's own search words (lib/pages.js `words`) count as its name.
-  const named = (e) => words.every((w) => `${e.label} ${e.hint} ${e.words || ''}`.toLowerCase().includes(w));
+  // The page's address counts too, so "labour" or "throughput" finds the page its URL names (teardown P3-02).
+  const named = (e) => words.every((w) => `${e.label} ${e.hint} ${e.words || ''} ${e.kind === 'page' ? e.id : ''}`.toLowerCase().includes(w));
   const byName = all.filter(named);
   // What a page leads with counts most, then its other topics, then its agent's job line.
   const hits = (text) => words.filter((w) => (text || '').toLowerCase().includes(w)).length;

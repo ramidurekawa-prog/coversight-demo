@@ -25,7 +25,7 @@ import { groupFetch } from '../../../lib/client/backend.js';
 const VERDICT = {
   star: { label: 'Star', plural: 'Stars', icon: 'Star', tone: 'good', cls: s.good, sub: 'Sell more on the same shifts' },
   coach: { label: 'Coach', plural: 'To coach', icon: 'GraduationCap', tone: 'warn', cls: s.warn, sub: 'One habit to train' },
-  closer: { label: 'Closer look', plural: 'Closer look', icon: 'Eye', tone: 'bad', cls: s.bad, sub: 'A pattern worth a private word' },
+  closer: { label: 'Closer look', plural: 'Closer look', icon: 'Eye', tone: 'bad', cls: s.bad, sub: 'A pattern worth a look: shifts and approvals first' },
   early: { label: 'Too early', plural: 'Too early', icon: 'Hourglass', tone: 'neutral', cls: s.quiet, sub: `Fewer than ${MIN_SHIFTS} shifts` },
   solid: { label: 'Solid', plural: 'Solid', icon: 'CircleCheck', tone: 'info', cls: '', sub: 'In line with peers' },
   info: { label: 'Hours only', plural: 'Hours only', icon: 'Clock', tone: 'neutral', cls: s.quiet, sub: 'The POS sees clock-ins only' },
@@ -187,6 +187,8 @@ function SalesBars({ people, onOpen }) {
   const x = (v) => `${(Math.min(v, max) / max) * 100}%`;
   return (
     <div className={s.bars} style={{ paddingTop: 20 }}>
+      {/* What the colours mean (teardown P3-12): the bar's colour is the read on the person, the number is sales per hour. */}
+      <p className="cv-xs cv-faint" style={{ margin: '0 0 6px' }}>The number is sales per hour against normal. The colour is the read: {['star', 'coach', 'closer', 'solid'].map((k) => VERDICT[k].label.toLowerCase()).join(', ')}.</p>
       {ranked.map((p, i) => {
         const d = Math.round(p.m.fit.index - 100);
         return (
@@ -196,7 +198,7 @@ function SalesBars({ people, onOpen }) {
               <span className={`${s.fill} ${fillOf(p.read.kind, d)}`} style={{ width: x(p.m.fit.index) }} />
               <span className={s.norm} style={{ left: x(100) }}>{i === 0 && <span className={s.normLbl}>normal</span>}</span>
             </span>
-            <span className={`${s.barVal} ${d >= 10 ? s.good : d <= -10 ? s.bad : ''}`}>{d > 0 ? '+' : ''}{d}%</span>
+            <span className={`${s.barVal} ${d >= 10 ? s.good : d <= -10 ? s.bad : ''}`}>{d > 0 ? '+' : d < 0 ? '−' : ''}{Math.abs(d)}%</span>
           </button>
         );
       })}

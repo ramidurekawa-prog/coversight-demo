@@ -39,7 +39,8 @@ function LevelChip({ n, earned }) {
 /** The record in one line a person can scan: counts, never a bare percentage until there are enough results. */
 function RecordCell({ k }) {
   const r = k.record;
-  if (!r.results) return <span className={s.faint}>{r.open ? `${plural(r.open, 'test')} running` : 'No tests yet'}</span>;
+  // A test waiting on data (quarantined) is not running: said apart, so "1 test running" never means a stalled one.
+  if (!r.results) return <span className={s.faint}>{r.open - (r.blocked || 0) > 0 ? `${plural(r.open - (r.blocked || 0), 'test')} running` : r.blocked ? `${plural(r.blocked, 'test')} waiting on data` : 'No tests yet'}</span>;
   if (!r.reads) return <span className={s.rec}><Dots cases={k.cases} /><span className={s.faint}>{plural(r.results, 'test')} too small to tell</span></span>;
   return (
     <span className={s.rec}>
@@ -95,7 +96,7 @@ function Detail({ k, onSet, canSet, read }) {
               <li key={c.id} className={s.case}>
                 <div className={s.caseTop}>
                   <span className={s.caseTitle}>{c.title}</span>
-                  <Outcome k={c.outcome} />
+                  <Outcome k={c.trial && c.outcome === "testing" ? "trial" : c.outcome} />
                 </div>
                 <p className={s.lesson}>{c.lesson}</p>
                 <p className={s.caseMeta}>
@@ -124,7 +125,7 @@ function Detail({ k, onSet, canSet, read }) {
         {k.working > 0 && canSet && (
           <Button variant="ghost" size="sm" icon="ArrowDown" onClick={() => onSet(k.working - 1)}>Use less: {LEVELS[k.working - 1].name}</Button>
         )}
-        <p className={s.fine}>Today every level ends at a person: Coversight can’t write to Toast or 7shifts yet, so an allowed change still arrives as a task to approve. Money, staff and suppliers always wait for you.</p>
+        <p className={s.fine}>Every level ends at a person: an allowed change arrives as a task for you to approve. Money, staff and suppliers always wait for you.</p>
       </section>
     </div>
   );

@@ -394,7 +394,7 @@ function KitchenView({ p, trials, setTrials, preview = false, onClose }) {
             </div>
           )}
           <div className={s.chips}>
-            {p.busyHours > 0 && <Chip tone="good" icon="CircleCheck">On time {p.onTime} of {p.busyHours} busy hours</Chip>}
+            {p.busyHours > 0 && <Chip tone="good" icon="CircleCheck">On time {p.onTime} of {p.busyHours} busy hours (Fri and Sat, 5 to 11 PM)</Chip>}
             {p.broken && p.jam && <Chip tone="bad" icon="TriangleAlert">Slowest spot: {p.jam.name}</Chip>}
             {p.trend?.dir === 'better' && <Chip tone="good" icon="TrendingDown">{Math.abs(p.trend.change).toFixed(1)} min faster than last month</Chip>}
             {p.wins.length > 0 && <Chip tone="good" icon="Trophy">{plural(p.wins.length, 'trial')} that worked</Chip>}

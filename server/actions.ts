@@ -119,7 +119,7 @@ export const ACTION_KEYS = {
       version: z.number().int().min(1).max(10_000),
       f: z.object({
         minDinner: z.number().min(0).max(50), minAny: z.number().min(0).max(50), cutBy: z.string().max(20),
-        lockHours: z.number().min(0).max(168), maxPrice: z.number().min(0).max(100), priceGap: z.number().min(0).max(52), maxPar: z.number().min(0).max(100),
+        lockHours: z.number().min(0).max(168), maxPrice: z.number().min(0).max(100), maxDelivery: z.number().min(0).max(100).optional(), priceGap: z.number().min(0).max(52), maxPar: z.number().min(0).max(100),
       }),
       al: z.object({ push: z.boolean(), sms: z.boolean(), email: z.boolean(), onePerService: z.boolean(), quiet: z.boolean() }),
     }),

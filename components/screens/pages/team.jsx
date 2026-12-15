@@ -111,6 +111,13 @@ function Groups({ initial = null }) {
 /* `initial`: what /api/team answered, for a render that runs no effects (tests); the page always loads its own. */
 function People({ initial = null }) {
   const cv = useCv();
+  const eng = useEngine();
+  /* The sample group's own people (teardown P2-27): the owner the sidebar names and each location's GM, shown, not editable. */
+  const sampleTeam = eng.org?.sample ? [
+    { key: 'owner', name: CV_ROLES.owner.person, role: 'Owner', where: 'All locations' },
+    ...CV_LOCS.filter((l) => l.id !== 'all' && l.gm).map((l) => ({ key: l.id, name: l.gm, role: 'GM', where: l.short || l.name })),
+    { key: 'acct', name: CV_ROLES.accountant.person, role: 'Accountant', where: 'All locations' },
+  ] : [];
   /* Changes to who is in the group wait while the page is offline or its numbers failed to refresh, so nobody is removed or invited from a stale list. */
   const hold = useHold();
   const [team, setTeam] = React.useState(initial);
@@ -138,7 +145,7 @@ function People({ initial = null }) {
           <div key={p.userId} className="cv-col" style={{ gap: 6, padding: '10px 0', borderTop: '1px solid var(--border)' }}>
             <div className="cv-row nowrap" style={{ gap: 10 }}>
               <span className="cv-col" style={{ gap: 2, flex: 1 }}>
-                <span className="cv-small" style={{ fontWeight: 600 }}>{p.guest ? 'Sample guest' : p.name}{p.you ? ' (you)' : ''}</span>
+                <span className="cv-small" style={{ fontWeight: 600 }}>{p.guest ? `You, viewing the sample as ${CV_ROLES.owner.person}` : p.name}{p.you && !p.guest ? ' (you)' : ''}</span>
                 <span className="cv-xs cv-faint">{p.email || '—'}{roomRole(p.role) && p.rooms ? ` · ${p.rooms.map(roomName).join(', ')}` : ''}</span>
               </span>
               <Pill>{ROLE[p.role]}</Pill>
@@ -159,7 +166,20 @@ function People({ initial = null }) {
           </div>
         ))}
       </div>
-      {team.people.length === 1 && (
+      {sampleTeam.length > 0 && (
+        <div className="cv-col" style={{ gap: 0 }} aria-label="The sample group’s team">
+          {sampleTeam.map((p) => (
+            <div key={p.key} className="cv-row nowrap" style={{ gap: 10, padding: '10px 0', borderTop: '1px solid var(--border)' }}>
+              <span className="cv-col" style={{ gap: 2, flex: 1 }}>
+                <span className="cv-small" style={{ fontWeight: 600 }}>{p.name}</span>
+                <span className="cv-xs cv-faint">{p.where} · part of the sample</span>
+              </span>
+              <Pill>{p.role}</Pill>
+            </div>
+          ))}
+        </div>
+      )}
+      {team.people.length === 1 && !sampleTeam.length && (
         <Empty title="No one else is in this group yet">{canManage ? 'Invite your GM, floor manager or accountant below. Each sees only what their role allows.' : 'An owner or admin can invite people here.'}</Empty>
       )}
       {canManage && (

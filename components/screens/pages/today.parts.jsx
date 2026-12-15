@@ -15,6 +15,7 @@ import { AgeBar, HoursBar, MarkBar, PaceCurve, RefundBars, Spark, StaffBar } fro
 import { StaffingHours } from '../staffing';
 import { AsOf, Held } from '../states';
 import { callView } from '../../../lib/data/page/service-call';
+import { fencesOf } from '../../../lib/data/page/service';
 import s from './today.module.css';
 
 const money = (v) => cvMoney(Math.round(v));
@@ -71,7 +72,7 @@ export function StateChip({ k, label, n, as = 'span', ...rest }) {
 /* ================================================================ status */
 
 /** Context and one status, the headline, and one supporting sentence. */
-export function Status({ brief, explain, period, now, sum, onFeeds, onCustomize, trial, todo = 0 }) {
+export function Status({ brief, held = false, explain, period, now, sum, onFeeds, onCustomize, trial, todo = 0 }) {
   const calm = brief.tone === 'calm';
   /* An empty room is not on track: there is nothing yet to be on track with. */
   const k = brief.starting ? 'starting' : brief.nodata ? 'nodata' : calm ? 'ontrack' : sum.ready ? 'attention' : 'delayed';
@@ -90,8 +91,13 @@ export function Status({ brief, explain, period, now, sum, onFeeds, onCustomize,
         <span className={s.statusTune}>{trial}</span>
         <button type="button" className={s.customize} onClick={onCustomize} aria-haspopup="dialog" aria-label="Customize Today"><Icon name="SlidersHorizontal" size={15} /><span>Customize</span></button>
       </div>
-      <h2 className={s.headline}>{brief.headline}</h2>
-      {explain && <p className={s.explain}>{explain}</p>}
+      {held ? (
+        <div className="cv-wait" role="status" aria-live="polite" aria-busy="true">
+          <span className="cv-wait-say">Checking tonight’s pace…</span>
+          <span className="cv-skel cv-skel-line" style={{ width: '62%', height: 34 }} aria-hidden="true" />
+        </div>
+      ) : <h2 className={s.headline}>{brief.headline}</h2>}
+      {explain && !held && <p className={s.explain}>{explain}</p>}
     </header>
   );
 }
@@ -156,7 +162,7 @@ export function tileData({ d, dense, sv, flags, now, live = null, decision = nul
   const last = rows.at(-1);
   const before = rows.slice(-5, -1);
   const day = dense?.days?.at(-1);
-  const same = day ? dense.days.filter((x) => x.dow === day.dow).slice(-8) : [];
+  const same = day ? dense.days.filter((x) => x.dow === day.dow).slice(-9) /* the day and the 8 before, as Day by day compares (teardown P2-10) */ : [];
   const labor7 = d.feeds.find((f) => f.name === '7shifts');
   const src = (x) => `${d.room.fromToast ? 'Your Toast data' : d.room.ownBase ? 'Your data, as entered' : 'Sample restaurant data'}${x ? `, ${x}` : ''}`;
   /* A figure the room's data doesn't hold is unknown, never $0 or 0.0%: the tile shows a dash and says what it needs. */
@@ -407,13 +413,16 @@ export function Worth({ q, cards, big = false }) {
   );
 }
 
+/** Servers needed at a dinner hour after the room's minimum, the same need Service shows (never below the floor). */
+const dinnerNeed = (need, d) => Math.max(need, fencesOf(d?.fences ?? null).minDinner);
+
 /** The one picture that says why: staffing, hours, data age. Null when there's none worth drawing. */
 export function evidenceFor(q, d, sv) {
   const plan = d.room?.labour?.tue;
   if (sv && plan && q.approval && q.approval === sv.approval) {
     const at = /at (\d{1,2}):00/.exec(q.title)?.[1];
     const i = at ? plan.hours.indexOf(`${at} pm`) : -1;
-    if (i >= 0) return <StaffBar on={plan.sched[i]} need={plan.need[i]} />;
+    if (i >= 0) return <StaffBar on={plan.sched[i]} need={dinnerNeed(plan.need[i], d)} />;
   }
   if (/refund/i.test(`${q.means || ''} ${q.unit || ''}`)) {
     const apps = (d.room?.channels || []).filter((c) => /doordash|uber/i.test(c.name) && c.refunds > 0);
@@ -451,7 +460,7 @@ export function frameFor(q, d, sv, trust = {}) {
     const i = at ? plan.hours.indexOf(`${at} pm`) : -1;
     if (i >= 0) {
       const on = plan.sched[i];
-      const need = plan.need[i];
+      const need = dinnerNeed(plan.need[i], d);
       const fix = q.title.replace(/^Approve:\s*/i, '').replace(/^./, (c) => c.toUpperCase());
       const viz = <StaffBar on={on} need={need} />;
       const lighter = on > need && sv.pace < 0;
@@ -501,6 +510,7 @@ export function ActionCard({ q, cards, frame, trust, label, busy, due, onPrimary
         {frame.why && <p className={s.actionWhy}>{frame.why}</p>}
         {frame.context && <p className={s.actionContext}>{frame.context.map((c) => <span key={c.icon}><Icon name={c.icon} size={13} />{c.text}</span>)}</p>}
         {frame.viz && <div className={s.actionViz}>{frame.viz}</div>}
+        {q.clash && <p className={s.actionClash} role="note"><span><b>{q.clash.short}.</b> {q.clash.say}</span></p>}
       </div>
       <div className={s.actionSide}>
         <Worth q={q} cards={cards} big />

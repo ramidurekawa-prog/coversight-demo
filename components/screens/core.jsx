@@ -81,6 +81,8 @@ const CV_OUTCOME = {
   reversed: { label: "Reversed", tone: "bad", icon: "Undo2" },
   inconclusive: { label: "Inconclusive", tone: "neutral", icon: "CircleHelp" },
   directional: { label: "Directionally positive", tone: "neutral", icon: "TrendingUp" },
+  ended: { label: "Stopped", tone: "neutral", icon: "CircleMinus" },
+  trial: { label: "Trial, not booked", tone: "info", icon: "Timer" },
 };
 
 /* Hour-by-hour operating figures (staffing need by hour, ticket times, seat
@@ -133,7 +135,7 @@ function buildDeriv(d) {
     }),
     "coverage": () => ({
       title: "September coverage", value: `${b.coverage.toFixed(1)}×`, claim: "book",
-      formula: `banked in September ÷ subscription\n= ${cvMoney(Math.round(b.sept))} ÷ $${M.SUBSCRIPTION} = ${b.coverage.toFixed(2)}×`,
+      formula: `banked in September ÷ (subscription + 15% fee on it)\n= ${cvMoney(Math.round(b.sept))} ÷ ($${M.SUBSCRIPTION} + ${cvMoney(Math.round(b.sept * 0.15))}) = ${b.coverage.toFixed(2)}×`,
       inputs: [["Days in September", "30"], ...b.accruing.filter((p) => p.septDays).map((p) => [`${p.title} (${p.septDays} days)`, cvMoney(Math.round((p.bookable / 7) * p.septDays))]), ["Banked in September", cvMoney(Math.round(b.sept))], ["Subscription", `$${M.SUBSCRIPTION}/mo`]],
       sources: [["Savings ledger", "closed Sep 30"]],
       eq: "H-05 coverage ratio", note: "A month is the sum of its days. Never weekly × 4.33.",
@@ -226,7 +228,7 @@ function Pill({ tone = "neutral", icon, children, title }) {
   return <span className={`cv-pill ${tone}`} title={title}>{icon && <Icon name={icon} size={13} />}{children}</span>;
 }
 function Outcome({ k }) {
-  const o = CV_OUTCOME[k];
+  const o = CV_OUTCOME[k] || CV_OUTCOME.inconclusive;
   return <Pill tone={o.tone} icon={o.icon}>{o.label}</Pill>;
 }
 
