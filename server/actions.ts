@@ -21,7 +21,7 @@ import { rolesWith } from '../lib/auth/roles.js';
 import { AuthError, can, ROOM_WRITE_REFUSAL, type Viewer } from './session';
 import { CAUSES as TRENDS_CAUSES, NOTE_KEY_RE as TRENDS_NOTE_KEY } from '../lib/data/page/trends.js';
 import { CALLS_MAX, casebook, LEVELS } from '../lib/ai/casebook.js';
-import { FORMATS, MOVE_KINDS } from '../lib/ai/record.js';
+import { FORMATS, MOVE_KINDS, SHARE_TERMS } from '../lib/ai/record.js';
 import { EDIT_FIELDS, EDIT_LIMITS, EDIT_REASONS, EDITS_MAX } from '../lib/ai/edits.js';
 import { EXPLORE_ACTS, EXPLORE_MAX } from '../lib/ai/explore.js';
 import { ASIDE_WHY, SIGNAL_ACTS, SIGNALS_MAX, URGENT_SOURCES } from '../lib/ai/signals.js';
@@ -263,7 +263,8 @@ export const ACTION_KEYS = {
   autonomy: { scope: 'room', class: 'policy', writers: POLICY_WRITERS, schema: z.record(z.string().min(1).max(40), z.number().int().min(0).max(4)) },
   /** Pricing on the invoice: per room per month, and the fee on reconciled savings. */
   /** The owner's yes to sharing this group's decision records, with nothing that names it, so restaurants like it learn what works (server/network.ts). Off until set. */
-  'network.share': { scope: 'group', class: 'policy', writers: rolesWith('group.own') as readonly string[], schema: z.object({ on: z.boolean(), at: isoDate }) },
+  // A yes names the wording the owner saw (SHARE_TERMS); a no needs none. An old yes stops counting when the wording changes (server/network.ts).
+  'network.share': { scope: 'group', class: 'policy', writers: rolesWith('group.own') as readonly string[], schema: z.object({ on: z.boolean(), at: isoDate, terms: z.string().max(40).optional() }).refine((v) => !v.on || v.terms === SHARE_TERMS, { message: 'Sharing needs a yes to the current wording. Reload How We Work and try again.' }) },
   /**
    * Public industry figures typed in by hand (lib/data/industry/manual.js): a price index month, the minimum wage,
    * a local event. The manual path for every industry feed. Kept per group, never pooled. Each entry must pass

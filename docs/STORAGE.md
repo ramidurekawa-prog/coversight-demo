@@ -12,7 +12,7 @@ rebuilds the results.
 
 | Layer | What it holds | Tables | Rebuilt from |
 |---|---|---|---|
-| Original | Exactly what a POS, 7shifts, a linked sheet or an upload sent, gzip-compressed, fingerprinted. Never edited. | `raw_payloads` | Nothing: it is the record |
+| Original | What a POS, 7shifts, a linked sheet or an upload sent, without guest and staff contact details (`lib/data/privacy.js`, `docs/PRIVACY.md`), gzip-compressed, fingerprinted. Never edited after that. | `raw_payloads` | Nothing: it is the record |
 | Standard | Checks, lines, payments and shifts (worked and scheduled) per business day by revision, whole cents, people as references; invoice and count lines per entry | `std_days`, `std_checks`, `std_lines`, `std_payments`, `std_shifts`, `std_invoice_lines`, `std_count_lines` | Original (`server/recompute.ts`) |
 | Ingest log | Every pull, upload and recompute: lane, days, counts, what was refused | `ingest_runs` | Nothing |
 | Model input | The seed-shaped data `lib/data/model.js` reads | `room_data`, `inputs`, `daily_days` | Standard and people's entries |
@@ -27,6 +27,8 @@ Rules:
   de-identified records and patterns (`docs/NETWORK_LAYER.md`).
 - Money is whole cents in the standard layer.
 - A provider's late correction is a new revision, never an overwrite.
+- No contact details: a guest's name, email, phone, address or card digits and
+  a staff member's email or phone are dropped on arrival (`docs/PRIVACY.md`).
 - Nothing is invented: until a feed or a person's entry arrives, a table stays
   empty and the page says so.
 
@@ -110,7 +112,7 @@ no entry, or a limit there drifts from the code that enforces it.
 
 ## The owner's export
 
-`GET /api/export` (owner only), format `coversight-export/v3`: every table the
+`GET /api/export` (owner only), format `coversight-export/v4`: every table the
 policy marks `all` or `some`, read in one repeatable-read transaction. Never in
 it: passwords, sessions, invite tokens, connection secrets and account ids,
 company sign-in set-up, IP addresses, other people's personal rows, the

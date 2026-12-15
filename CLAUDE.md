@@ -245,6 +245,11 @@ here ships to customers.
   explains Mise, Covercast, Sous and the consultants in plain, careful words
   (no models, thresholds or formulas; no promises), with each consultant's
   record and Covercast's accuracy computed from the room in view.
+- **Privacy** (`docs/PRIVACY.md`): guest and staff contact details are dropped
+  before anything is stored (`lib/data/privacy.js` `withoutContacts()`, in
+  `keepRaw()` and the Toast sync); a sharing yes carries `SHARE_TERMS` and an
+  older one stops counting; deleting a group withdraws it from the network.
+  `tests/privacy.test.ts`.
 - **Network layer** (`docs/NETWORK_LAYER.md`): every POS lands in the
   canonical day (`lib/data/pos/index.js`), rooms pool a *pattern* (shares and
   indexes of their own average, `lib/ai/patterns.js`) beside their records,
