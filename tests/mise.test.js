@@ -97,7 +97,7 @@ describe('every decision, before, during and after', () => {
   it('corrects an estimate against the consultant’s record only with enough history', () => {
     const k = book.consultants.find((x) => x.topic === 'labor');
     const brief = callBrief({ id: 'm', topic: 'labor', go: 'labour', title: 'Trim a shift', why: '', value: '$200', unit: 'potential a week', claim: 'est', act: { kind: 'go' } }, oak, k);
-    expect(brief.aim.text).toMatch(/^I estimate high/); // 3 measured: words, no corrected figure
+    expect(brief.aim.text).toMatch(/^My estimates run high/); // 3 measured: words, no corrected figure
     const seasoned = { ...k, record: { ...k.record, aim: { n: 6, ratio: 0.8, onTarget: 4 } } };
     expect(callBrief({ id: 'm', topic: 'labor', go: 'labour', title: 'x', why: '', value: '$200', act: {} }, oak, seasoned).aim).toEqual({ text: 'My estimates in labor have come in at 80% of what I said, so expect nearer $160.', claim: 'est' });
   });

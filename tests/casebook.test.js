@@ -74,7 +74,7 @@ describe('the record: counts first, rates only with enough results', () => {
       kase({ id: 'c', outcome: 'testing', est: 100, point: 300 }),
     ]);
     expect(r.aim).toEqual({ n: 1, ratio: 0.8, onTarget: 1 });
-    expect(aimSentence(r.aim)).toBe('I estimate high: across 1 measured change, what was measured came to 80% of what I estimated.');
+    expect(aimSentence(r.aim)).toBe('My estimates run high: across 1 measured change, what was measured came to 80% of what I estimated.');
     expect(aimSentence({ n: 3, ratio: 1.02 })).toMatch(/^My estimates have been close/);
     expect(aimSentence({ n: 0, ratio: null })).toBeNull();
   });
@@ -87,7 +87,7 @@ describe('the record: counts first, rates only with enough results', () => {
 
   it('talks plainly about each consultant', () => {
     const b = book();
-    expect(consultantSay(k(b, 'Labour'))).toBe('2 of 3 clear results held up, 1 broke a guardrail. $652 a week verified across your rooms.');
+    expect(consultantSay(k(b, 'Labour'))).toBe('2 of 3 clear results held up, 1 broke a guardrail. $652 a week verified across your locations.');
     expect(consultantSay(k(b, 'Throughput'))).toBe('2 tests closed, all too small to tell. No clear result yet.');
     expect(consultantSay(k(b, 'Inventory'))).toBe('2 calls being tested. No results yet.');
     expect(consultantSay(k(b, 'Channels'))).toBe('No calls tested yet.');
