@@ -645,6 +645,7 @@ function MenuNumbers({ v }) {
         <span className={s.kpiLbl}>Your dishes earned after food</span>
         <span className={s.kpiBig}>{money(c.week)}<small> a week</small></span>
         <span className={s.kpiSub} title={`${c.plates.toLocaleString('en-US')} plates`}>{cents(c.perPlate)} a plate</span>
+        {c.books != null && Math.round(c.books) !== Math.round(c.week) && <span className={s.kpiSub}>At menu prices. Your books show {money(c.books)}: sales less food, after comps, discounts and waste.</span>}
       </div>
       <div className={s.kpi}>
         <span className={s.kpiLbl}>Food cost</span>
@@ -958,7 +959,7 @@ function DishCard({ d, v, onTry, inline }) {
         <span><small>Price</small><b>{cents(d.price)}</b></span>
         <span><small>Plate cost</small><b className={d.costEstimated ? s.warnTxt : undefined}>{cents(d.cost)}</b>{d.costEstimated && <small className={s.warnTxt}>a guess</small>}</span>
         <span><small>Earns a plate</small><b className={d.cm >= avg ? s.green : undefined}>{cents(d.cm)}</b><small>{d.cm >= avg ? 'above' : 'below'} your {cents(avg)}</small></span>
-        <span><small>Plates a week</small><b>{d.units}</b><small>{money(d.week)} kept</small></span>
+        <span><small>Plates last week</small><b>{d.units}</b><small>{money(d.week)} kept</small></span>
       </div>
       <div className={s.foodRow}>
         <span className={s.foodLbl}>Food is <b className={high ? s.warnTxt : undefined}>{pct(d.foodRate)}</b> of its price</span>
@@ -1035,7 +1036,7 @@ function DishList({ rows, v, onTry }) {
         </label>
       </div>
       <div className={s.listHead} aria-hidden="true">
-        <span>Dish</span><span>Earns a week</span><span className={s.r}>Plates a week</span><span className={s.r}>Earns a plate</span><span>Coversight’s call</span>
+        <span>Dish</span><span>Earned last week</span><span className={s.r}>Plates last week</span><span className={s.r}>Earns a plate</span><span>Coversight’s call</span>
       </div>
       <ul className={s.dishList}>
         {list.map((r, i) => {
@@ -1055,8 +1056,8 @@ function DishList({ rows, v, onTry }) {
                     <span>{watch ? <span className={s.watchTxt}><Icon name="TriangleAlert" size={13} />{watch}</span>
                       : corner ? <span className={`${s.cornerDot} ${s[`corner_${corner.tone}`]}`}><i /><b>{corner.short}</b> · {corner.label}</span> : 'Sides and add-ons'}</span>
                   </span>
-                  <span className={s.dBar}><small>Earns a week</small><b className={s.dWeek}>{money(r.week)}</b><i className={s.miniBar}><i className={s.weekFill} style={{ width: `${(r.week / maxWeek) * 100}%` }} /></i></span>
-                  <span className={`${s.dNum} ${s.r}`}><small>Plates a week</small><b>{r.units}</b></span>
+                  <span className={s.dBar}><small>Earned last week</small><b className={s.dWeek}>{money(r.week)}</b><i className={s.miniBar}><i className={s.weekFill} style={{ width: `${(r.week / maxWeek) * 100}%` }} /></i></span>
+                  <span className={`${s.dNum} ${s.r}`}><small>Plates last week</small><b>{r.units}</b></span>
                   <span className={`${s.dNum} ${s.r}`}><small>Earns a plate</small><b>{cents(r.cm)}</b></span>
                   <span className={s.dCall}><small>Coversight’s call</small><span className={`${s.callChip} ${s[call.cls]}`}><i aria-hidden="true" />{call.label}{call.k === 'ready' && <b>{money(r.call.value, { sign: true })}/wk</b>}</span></span>
                   <Icon name={on ? 'ChevronUp' : 'ChevronDown'} size={18} className={s.dChev} />

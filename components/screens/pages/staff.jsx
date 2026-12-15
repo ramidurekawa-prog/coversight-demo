@@ -103,7 +103,7 @@ function StaffBoard({ page }) {
             <span className={s.actTitle}>{a.title}</span>
             <span className="cv-small cv-muted">{a.line}</span>
             {a.money != null && a.money >= 1 && (
-              <div className={s.money}><span className={`cv-fig lg ${s.good}`}>{cvMoney(Math.round(a.money))}</span><span className="cv-small">{a.moneyNote}</span><Claim k="est" /></div>
+              <div className={s.money}><span className={`cv-fig lg ${s.good}`}>{a.lo != null && a.hi != null ? `${cvMoney(Math.round(a.lo))} to ${cvMoney(Math.round(a.hi))}` : cvMoney(Math.round(a.money))}</span><span className="cv-small">{a.moneyNote}</span><Claim k="est" /></div>
             )}
             <div className={s.btns}>
               {task ? <Pill tone="good" icon="ListChecks">On Today</Pill> : <Button icon="ListChecks" disabled={!!hold || adding.busy} onClick={addTask}>{adding.busy ? 'Adding…' : a.cta}</Button>}

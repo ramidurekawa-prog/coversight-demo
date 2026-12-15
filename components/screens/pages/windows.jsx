@@ -6,6 +6,7 @@ import { Icon, Button, Tabs, RowMark } from '../../kit';
 import { useCv, cvMoney, CV_D, CV_DS, CV_NOW, CV_ROOM, Claim, Pill, Callout, Interval, PageHead, cvScale } from '../core';
 import { leverReport } from '../../../lib/data/levers.js';
 import { menuView } from '../../../lib/data/page/menu.js';
+import { useLevers } from '../lever';
 import { windowState, METHOD_LABEL, MAGNITUDE_FLOOR_PCT } from '../../../lib/data/pilot.js';
 import { billable } from '../../../lib/data/billing.js';
 import { LEVER_METRIC } from '../../../lib/data/readers.js';
@@ -13,6 +14,9 @@ import { engine, useEngine } from '../../engine';
 import { pilotOf, locOf } from '../live';
 import { liveTestClash } from '../../../lib/data/clash.js';
 import { testClock } from '../../../lib/data/tests.js';
+
+/** The lever page whose own call the picker offers for each tested lever. */
+const PICK_PAGE = { turns: 'throughput', void_comp: 'controls', overtime: 'labour', labour: 'labour' };
 
 /** What each lever in the test picker touches, so a lever already in a running test isn't offered again. */
 const DAY3 = /\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)/;
@@ -145,7 +149,12 @@ function YourTests() {
   /* The menu lever offers the Menu page's own call (teardown P1-13): one recommendation list, so a dish the menu says to
      keep is never offered here, and a dish held on stale costs is offered as held. */
   const menuCall = React.useMemo(() => { try { return menuView(CV_D, { matchedWeeks: CV_DS?.matchedWeeks || [] }); } catch { return null; } }, [room]);
+  /* Every other lever offers the figure its own lever page shows (teardown P2-15): Lever Check's read, the one each page draws. */
+  const leverRead = useLevers();
   const report = leverReport(room, CV_D).filter((l) => !inTest(l)).map((l) => {
+    const page = PICK_PAGE[l.key];
+    const fix = page ? leverRead(page)?.fix : null;
+    if (l.key !== 'menu_margin' && fix && fix.value != null) return { ...l, scope: fix.title || l.scope, weekly: fix.value, range: fix.lo != null && fix.hi != null && fix.claim === 'est' ? [fix.lo, fix.hi] : null };
     if (l.key !== 'menu_margin' || !menuCall) return l;
     const top = menuCall.all.find((m) => m.kind === 'price' && m.ready) || null;
     const held = !top && menuCall.all.find((m) => m.kind === 'price');
@@ -215,7 +224,7 @@ function YourTests() {
       <div className="cv-row" style={{ gap: 8, borderTop: '1px solid var(--border)', paddingTop: 12, alignItems: 'center' }}>
         <span className="cv-small" style={{ fontWeight: 600 }}>Start a test</span>
         <select className="input" style={{ width: 'auto' }} value={lever} onChange={(e) => setLever(e.target.value)} aria-label="Lever to test">
-          {report.map((l) => <option key={l.key} value={l.key}>{l.name} · {l.scope}{l.weekly > 0 ? ` · ~$${Math.round(l.weekly)}/wk` : ''}</option>)}
+          {report.map((l) => <option key={l.key} value={l.key}>{l.name} · {l.scope}{l.range ? ` · $${Math.round(l.range[0])} to $${Math.round(l.range[1])}/wk` : l.weekly > 0 ? ` · ~$${Math.round(l.weekly)}/wk` : ''}</option>)}
         </select>
         {lever === 'menu_margin' && (
           <select className="input" style={{ width: 'auto' }} value={dish} onChange={(e) => setDish(e.target.value)} aria-label="Dish">
