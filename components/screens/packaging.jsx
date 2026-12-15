@@ -30,7 +30,7 @@ export function PackUse({ compact = false }) {
     <div className={s.why} style={{ paddingTop: 0 }}>
       <h4 className={s.whyH}>{u.flagged.length ? `${u.flagged.map((r) => r.name.toLowerCase()).join(' and ').replace(/^./, (c) => c.toUpperCase())} ${u.flagged.length === 1 ? 'goes' : 'go'} out faster than orders need` : 'Packaging bought matches what orders need'}</h4>
       {u.flagged.length > 0 && (
-        <span className={s.stake}><Icon name="TrendingUp" size={16} />Could keep about <b>{cvMoney(Math.round(u.week))} a week</b><Claim k="est" label="Potential" /></span>
+        <span className={s.stake}><Icon name="TrendingUp" size={16} />Could keep about <b>{cvMoney(Math.round(u.week))} a week</b><Claim k="est" /></span>
       )}
       <Bars label="Bought for every piece the orders needed, last 28 days" rows={rows.map((r) => ({
         key: r.id, label: r.name, frac: r.ratio / max, tick: 1 / max, tickLabel: 'What the orders needed',

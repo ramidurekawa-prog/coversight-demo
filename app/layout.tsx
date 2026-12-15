@@ -35,7 +35,7 @@ import { ConfirmIdentity } from '../components/confirm-identity';
 import { Shell } from '../components/shell';
 
 export const metadata: Metadata = {
-  title: 'This week · Coversight Demo',
+  title: 'Last week · Coversight Demo',
   description: 'Coversight on a sample three-room restaurant group: every figure computed, labelled with how strong the claim is, and clickable.',
   icons: { icon: [{ url: '/favicon-persimmon-32.png', sizes: '32x32' }, { url: '/icon-persimmon.png', sizes: '180x180' }], apple: '/icon-persimmon.png' },
   openGraph: { title: 'Coversight Demo', description: 'Coversight on a sample three-location restaurant group: every figure computed and labelled with how strong the claim is.', images: [{ url: '/icon-persimmon.png', width: 180, height: 180 }] },

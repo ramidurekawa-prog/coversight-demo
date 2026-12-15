@@ -72,8 +72,8 @@ function Block({ title, children }) {
 /** Who can act on a card, by its kind. */
 function whoDecides(q) {
   if (q.staffing) return 'The GM or the owner approves a schedule change. A floor manager can review it, mark it made and add clock-ins.';
-  if (q.approval) return 'The owner or the room’s GM approves. Anyone can be asked to review it first.';
-  if (q.task) return `Whoever runs ${q.task.system} for this room makes the change.`;
+  if (q.approval) return 'The owner or the location’s GM approves. Anyone can be asked to review it first.';
+  if (q.task) return `Whoever runs ${q.task.system} for this location makes the change.`;
   if (q.kind === 'data') return 'Anyone with access to the data can do this.';
   return 'The GM or the owner.';
 }

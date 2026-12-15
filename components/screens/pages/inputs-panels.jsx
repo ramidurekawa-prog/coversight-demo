@@ -134,7 +134,7 @@ export function KindPanel({ row, item, stake, last, link, server, sample, onEdit
         </Block>
       )}
       <Block title="Access and removal">
-        <p className={s.blockNote}>Owners see every room; a manager sees only their own. Every change is recorded with who made it. To remove an import, use Undo last change above.</p>
+        <p className={s.blockNote}>Owners see every location; a manager sees only their own. Every change is recorded with who made it. To remove an import, use Undo last change above.</p>
       </Block>
       {onHistory && <span><button type="button" className={s.textLink} onClick={() => onHistory(kind)}>See its history<Icon name="ChevronRight" size={15} /></button></span>}
       <span className="cv-xs cv-faint"><Icon name={m.icon} size={12} style={{ verticalAlign: -2 }} /> Best way in: {m.label}. {m.how}</span>
@@ -219,7 +219,7 @@ export function SamplePanel({ server, onAdd, onClose }) {
         </div>
       </>}>
       <Block title="What this is">
-        <p className={s.blockText}>Rosewood is a made-up three-room group. Every figure is computed from sample data the same way it would be from yours, and it&apos;s labeled Sample wherever it&apos;s used.</p>
+        <p className={s.blockText}>Rosewood is a made-up three-location group. Every figure is computed from sample data the same way it would be from yours, and it&apos;s labeled Sample wherever it&apos;s used.</p>
       </Block>
       <Block title="What you can do">
         <p className={s.blockText}>Anything you enter here replaces the sample for that kind and is labeled as yours. {server ? 'This sample is your own private copy, so nothing you change is seen by anyone else.' : 'It\'s saved in this browser only.'}</p>

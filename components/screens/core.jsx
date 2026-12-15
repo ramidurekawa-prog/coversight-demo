@@ -167,7 +167,7 @@ function buildDeriv(d) {
   for (const [k, build] of Object.entries(make)) {
     try { out[k] = build(); } catch (err) {
       if (!d.room.ownBase) throw err;
-      out[k] = { title: "Not enough data yet", value: "No data yet", claim: "none", formula: "This figure needs data this restaurant has not added yet.", inputs: [], sources: [], eq: "", note: "Add your data on Add & Manage Data and this fills in from your own numbers." };
+      out[k] = { title: "Not enough data yet", value: "No data yet", claim: "none", formula: "This figure needs data this restaurant has not added yet.", inputs: [], sources: [], eq: "", note: "Add your data on the Data page and this fills in from your own numbers." };
     }
   }
   if (lead) {
@@ -356,7 +356,7 @@ function buildApprovals(d) {
       diff: draftDiff,
       fence: "Never below 3 servers at any open hour. No change inside 24 hours of a shift without the GM.",
       kill: ["Turn time past 52 minutes on any changed service", "Covers per server-hour past 7.5", "Two or more call-outs on a changed shift"],
-      window: "Opens a 3-week monitoring window against matched services at the other two rooms.", revert: "The previous schedule is kept as a version. Restore it in one step until Nov 1.",
+      window: "Opens a 3-week monitoring window against matched services at the other two locations.", revert: "The previous schedule is kept as a version. Restore it in one step until Nov 1.",
       value: draftValue, claim: "est",
     },
     "bk-draft": {

@@ -78,7 +78,7 @@ function ItemVisual({ item }) {
     return (
       <div className={s.visual}>
         <div className={s.bigRow}>
-          <BigNum label={c.prevent ? 'Cost prevented if done' : 'Potential opportunity'} value={<>{usd(c.value)}<small>/wk</small></>} claim={c.claim} />
+          <BigNum label={c.prevent ? 'Cost avoided if done, potential' : 'Potential opportunity'} value={<>{usd(c.value)}<small>/wk</small></>} claim={c.claim} />
           {!c.prevent && <BigNum label="Chance it verifies" value={`${Math.round(c.p * 100)}%`} />}
           <BigNum label="Manager time" value={`${Math.round(c.hours * 60)} min`} />
         </div>

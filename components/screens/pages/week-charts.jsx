@@ -75,7 +75,7 @@ export function WeekBars({ points, baseline = null, baselineLabel = 'baseline', 
               <rect x={x} y={P.t} width={bw} height={H - P.t - P.b} fill="transparent" />
               <rect x={x + bw * 0.18} y={top} width={bw * 0.64} height={Math.max(2, bot - top)} rx={4}
                 fill={p.current ? 'var(--fg-1)' : 'var(--fg-3)'} opacity={p.current ? 1 : on ? 0.6 : 0.28} />
-              {(p.current || ((points.length - 1 - i) % every === 0 && points.length - 1 - i >= every)) && <text x={i === points.length - 1 ? x + bw : x + bw / 2} y={H - 8} textAnchor={i === points.length - 1 ? 'end' : 'middle'} style={p.current ? { fill: 'var(--fg-1)', fontWeight: 600 } : undefined}>{p.current ? 'This week' : p.label}</text>}
+              {(p.current || ((points.length - 1 - i) % every === 0 && points.length - 1 - i >= every)) && <text x={i === points.length - 1 ? x + bw : x + bw / 2} y={H - 8} textAnchor={i === points.length - 1 ? 'end' : 'middle'} style={p.current ? { fill: 'var(--fg-1)', fontWeight: 600 } : undefined}>{p.current ? 'Last week' : p.label}</text>}
               {p.current && <text x={x + bw / 2} y={top - 6} textAnchor="middle" className="lbl" style={{ fontWeight: 600, fill: 'var(--fg-1)' }}>{fmt(p.value)}</text>}
             </g>
           );
@@ -85,8 +85,8 @@ export function WeekBars({ points, baseline = null, baselineLabel = 'baseline', 
           <text x={P.l + 2} y={P.t - 8} className="lbl" style={{ fill: 'var(--fg-2)' }}><tspan style={{ fill: 'var(--fg-1)' }}>- - </tspan>{baselineLabel} {fmt(baseline)}</text>
         </>}
       </svg>
-      <Tip tip={tip}>{tip && <><b>{points[tip.i].current ? 'This week' : `Week of ${points[tip.i].label}`}</b><span>{fmt(points[tip.i].value)}</span>{baseline != null && <span className={s.tipSub}>{points[tip.i].value >= baseline ? '+' : '−'}{fmt(Math.abs(points[tip.i].value - baseline))} vs {baselineLabel}</span>}</>}</Tip>
-      <SrTable caption={caption} rows={points.map((p) => [p.current ? 'This week' : p.label, fmt(p.value)])} />
+      <Tip tip={tip}>{tip && <><b>{points[tip.i].current ? 'Last week' : `Week of ${points[tip.i].label}`}</b><span>{fmt(points[tip.i].value)}</span>{baseline != null && <span className={s.tipSub}>{points[tip.i].value >= baseline ? '+' : '−'}{fmt(Math.abs(points[tip.i].value - baseline))} vs {baselineLabel}</span>}</>}</Tip>
+      <SrTable caption={caption} rows={points.map((p) => [p.current ? 'Last week' : p.label, fmt(p.value)])} />
     </div>
   );
 }

@@ -80,8 +80,8 @@ describe('Team & groups', () => {
     const app = await loadApp({ role: 'owner' });
     const { TeamGroups } = await import('../components/screens/pages/team.jsx');
     const orgs = { current: 'g1', orgs: [{ id: 'g1', name: 'Rosewood', role: 'owner', sample: true }] };
-    expect(words(app.renderEl(<TeamGroups initial={{ ...orgs, blank: true }} />))).toContain('Each room starts empty');
-    expect(words(app.renderEl(<TeamGroups initial={{ ...orgs, blank: false }} />))).toContain('Each room starts on sample numbers');
+    expect(words(app.renderEl(<TeamGroups initial={{ ...orgs, blank: true }} />))).toContain('Each location starts empty');
+    expect(words(app.renderEl(<TeamGroups initial={{ ...orgs, blank: false }} />))).toContain('Each location starts on sample numbers');
   });
 
   it('shows the sample’s people, never a form, in the browser-only demo', async () => {
@@ -126,7 +126,7 @@ describe('Limits & alerts', () => {
   it('says when a room has saved no limits, and that the starting ones are in effect', async () => {
     const app = await realApp('owner');
     const html = words(app.render('fences'));
-    expect(html).toContain('No limits saved yet for this room');
+    expect(html).toContain('No limits saved yet for this location');
     expect(html).toContain('In effect: starting limits');
     expect(html).not.toMatch(/In effect: v\d/);
   });

@@ -34,7 +34,7 @@ function CvSystem() {
   return (
     <div className="cv-page wide">
       <PageHead over="System" q="How much Coversight may do on its own"
-        sub="Autonomy is granted per lever and per room, never globally. Each level is earned by the lever consultant's own record (see Consultants), and any guardrail breach drops that lever back to recommending." />
+        sub="Autonomy is granted per lever and per location, never globally. Each level is earned by the lever consultant's own record (see Consultants), and any guardrail breach drops that lever back to recommending." />
       <SystemHealth />
       {cv.tools && <PlatformHealth />}
       {cv.tools && <button type="button" className="cv-link cv-small" style={{ alignSelf: 'flex-start' }} onClick={() => cv.go('levers')}>Lever pilots (demo tools)</button>}

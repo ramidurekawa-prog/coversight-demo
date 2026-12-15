@@ -168,7 +168,7 @@ function BillingReal() {
           <span className="cv-h4">Pricing</span>
           {price && (
             <div className="cv-col" style={{ gap: 8 }}>
-              <label className="cv-row" style={{ gap: 8 }}><span className="cv-small" style={{ width: 160 }}>Per room, per month</span>$<input className="input" type="number" min="0" step="1" style={{ width: 110 }} value={price.room} disabled={!isOwner} onChange={(e) => setPrice({ ...price, room: e.target.value })} aria-label="Price per room per month" /></label>
+              <label className="cv-row" style={{ gap: 8 }}><span className="cv-small" style={{ width: 160 }}>Per location, per month</span>$<input className="input" type="number" min="0" step="1" style={{ width: 110 }} value={price.room} disabled={!isOwner} onChange={(e) => setPrice({ ...price, room: e.target.value })} aria-label="Price per location per month" /></label>
               <label className="cv-row" style={{ gap: 8 }}><span className="cv-small" style={{ width: 160 }}>Fee on reconciled savings</span><input className="input" type="number" min="0" max="50" step="0.5" style={{ width: 110 }} value={price.fee} disabled={!isOwner} onChange={(e) => setPrice({ ...price, fee: e.target.value })} aria-label="Fee percent" />%</label>
               {isOwner && <span><Button size="sm" variant="secondary" onClick={() => { /* false: held (the last refresh failed) or refused, and the engine says so; nothing is called saved. */ if (savePricing({ perRoomMonthlyCents: Math.round(Number(price.room) * 100), feePct: Number(price.fee) }, 'Pricing changed') === false) return; setTimeout(read.retry, 700); cv.toast('Pricing saved. Drafts recalculate; finalized invoices never change.'); }}>Save pricing</Button></span>}
               <SaveState k="pricing" what="the pricing" group />
@@ -258,13 +258,13 @@ function CvBillingSample() {
         ? <>September: you came out <span className="cv-up">{cvMoney(sept - total, { cents: true })} ahead</span>{run < 0 ? <>. Since July, still <span className="cv-down">{cvMoney(-run, { cents: true })} behind</span></> : <>, <span className="cv-up">{cvMoney(run, { cents: true })} ahead</span> since July</>}</>
         : "What did we charge, and on what?"}
         sub="The fee is charged on reconciled savings: the lesser of our measured lower bound and what your books show. Never on an estimate, never on a point estimate." />
-      <Callout tone="warn" icon="FlaskConical">The sample group&apos;s billing story: {cvMoney(cur.perRoom)} per room per month, plus {cur.feePct}% of reconciled savings. Your own group&apos;s invoices are computed from its own verified tests.</Callout>
+      <Callout tone="warn" icon="FlaskConical">The sample group&apos;s billing story: {cvMoney(cur.perRoom)} per location per month, plus {cur.feePct}% of reconciled savings. Your own group&apos;s invoices are computed from its own verified tests.</Callout>
       <div className="cv-grid g-hero">
         <section className="cv-card">
           <div className="cv-card-head"><span className="cv-h4">September invoice</span>{approvedOn ? <Pill tone="good" icon="BadgeCheck">Package approved {new Date(`${approvedOn}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}</Pill> : <Pill tone="warn" icon="Hourglass">Waiting for the accountant’s approval</Pill>}</div>
           <div className="cv-diff">
             <div className="r h" style={{ gridTemplateColumns: "minmax(0, 1fr) 140px" }}><span>Line</span><span style={{ textAlign: "right" }}>Amount</span></div>
-            {[[`Subscription, ${cur.rooms} rooms × ${cvMoney(cur.perRoom)}`, sub], [`Performance fee, ${cur.feePct}% × ${cvMoney(sept)} reconciled`, sept * fee], ["Credits", 0]].map(([k, v]) => (
+            {[[`Subscription, ${cur.rooms} locations × ${cvMoney(cur.perRoom)}`, sub], [`Performance fee, ${cur.feePct}% × ${cvMoney(sept)} reconciled`, sept * fee], ["Credits", 0]].map(([k, v]) => (
               <div key={k} className="r" style={{ gridTemplateColumns: "minmax(0, 1fr) 140px" }}><span>{k}</span><span className="now" style={{ textAlign: "right" }}>{cvMoney(v, { cents: true })}</span></div>
             ))}
             <div className="r" style={{ gridTemplateColumns: "minmax(0, 1fr) 140px", background: "var(--surface-sunken)" }}><span style={{ fontWeight: 700 }}>Total</span><span className="now" style={{ textAlign: "right" }}>{cvMoney(total, { cents: true })}</span></div>

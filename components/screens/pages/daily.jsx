@@ -309,7 +309,7 @@ function CvDaily() {
       return (
         <div className="cv-page wide">
           {head()}
-          {data.status === 'error' ? <Failed what="this room’s days" error={data.error} onRetry={data.reload} /> : <Waiting what="this room’s days" lines={4} />}
+          {data.status === 'error' ? <Failed what="this location’s days" error={data.error} onRetry={data.reload} /> : <Waiting what="this location’s days" lines={4} />}
         </div>
       );
     }
@@ -422,7 +422,7 @@ function CvDaily() {
 
 
       {/* The page's own read failed after it had days: what is on screen is the last good read, with its time. */}
-      {own && data.status === 'error' && <Failed what="this room’s newest days" error={data.error} kept={`Showing the days held as of ${data.at ? ageWords(data.at) : 'the last read'}, complete through ${through}.`} onRetry={data.reload} />}
+      {own && data.status === 'error' && <Failed what="this location’s newest days" error={data.error} kept={`Showing the days held as of ${data.at ? ageWords(data.at) : 'the last read'}, complete through ${through}.`} onRetry={data.reload} />}
       {toastFeed && data.status !== 'error' && <p className="cv-held" role="note"><b>Held back:</b> Toast hasn’t sent new days since {toastFeed.last}. These are the days held, complete through {through}; newer days show here once it sends again.</p>}
 
       <section className={`cv-card ${s.dateBar}`} aria-label="Choose a day">
@@ -635,7 +635,7 @@ function CvDaily() {
       <Fold label="How these numbers are worked out">
         <span className="cv-small cv-muted">{own
           ? `Net sales are the amount on orders that weren’t voided, after discounts and before tax and tips: the figure Trends adds up by week. A business day runs 4 am to 4 am on the ${tzLabel}, so a 1 am tab belongs to the night before. Days the data doesn’t hold are left out, never counted as zero; a figure the files don’t carry shows as “—”. Contribution is net sales less the costs the data holds; it is not profit.`
-          : `Sample group: each sample day and hour is split from its week's totals and adds back to it exactly. The year before the sample's 52 weeks is generated for comparison and assumes ${((view.priorGrowth ?? 0) * 100).toFixed(1)}% growth at this room. Contribution is not profit.`}</span>
+          : `Sample group: each sample day and hour is split from its week's totals and adds back to it exactly. The year before the sample's 52 weeks is generated for comparison and assumes ${((view.priorGrowth ?? 0) * 100).toFixed(1)}% growth at this location. Contribution is not profit.`}</span>
       </Fold>
     </div>
   );

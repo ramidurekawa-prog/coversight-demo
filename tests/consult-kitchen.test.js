@@ -211,8 +211,8 @@ describe('options with honest tradeoffs, and a pick that follows the answers', (
   });
 });
 
-describe('follow-up reads the Line Trial', () => {
-  it('waits until the change is logged as a Line Trial', () => {
+describe('follow-up reads the kitchen test', () => {
+  it('waits until the change is logged as a kitchen test', () => {
     const fu = kitchen.followUp(oak, {}, {}, CHOSEN);
     expect(fu.check.status).toBe('waiting');
     expect(fu.act).toEqual({ kind: 'go', page: 'kitchen' });
@@ -288,7 +288,7 @@ describe('a kitchen conversation on Oakland, start to finish, with no AI', () =>
     expect(c.thread.stage).toBe('follow');
     const t7 = c.say('did it work?');
     expect(t7.check.status).toBe('waiting');
-    expect(t7.say).toMatch(/Log it there as a Line Trial/);
+    expect(t7.say).toMatch(/Log it there as a kitchen test/);
   });
 
   it('the notebook answers a question it already knows, and a measured trial closes the loop', () => {
@@ -309,7 +309,7 @@ describe('a kitchen conversation on Oakland, start to finish, with no AI', () =>
     const fu = c.say('did it work?');
     // The only trial on those hours started in October, before this choice: it is another change, never this one's result.
     expect(fu.check.status).toBe('waiting');
-    expect(fu.say).toMatch(/Log it there as a Line Trial/);
+    expect(fu.say).toMatch(/Log it there as a kitchen test/);
   });
 
   it('a clear change of subject moves to that area’s consultant', () => {
@@ -402,7 +402,7 @@ describe('graded conversations that went wrong, now scripted', () => {
     expect(plan.act.body).toMatch(/move the grilled salmon from the grill to the sauté on Friday and Saturday from 7 to 9 pm/);
     expect(plan.act.body).toMatch(/taste it before Friday/);
     expect(plan.act.body).toMatch(/keep the grill marks/);
-    expect(plan.act.body).toMatch(/Line Trial/);
+    expect(plan.act.body).toMatch(/kitchen test/i);
   });
 
   it('never tells a kitchen to part-cook ahead; the cooking change is mark and finish, drafted to the chef, on the dish the owner named', () => {

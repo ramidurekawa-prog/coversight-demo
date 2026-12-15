@@ -50,7 +50,8 @@ const MEAL_ICON = { lunch: 'Sun', dinner: 'Moon', day: 'CalendarDays' };
 const HANDOFF = { gm: 'GM', floor: 'floor manager' };
 
 /* Coversight's own names for the parts of this page. */
-const NAMES = { page: 'Covercast', call: 'Right-Size Call', pace: 'Pace Line', map: 'Staffing Map', guard: 'Floor Guard', proof: 'Clock-in Proof', brief: 'Pre-shift Brief' };
+/* Plain words for the parts of Service; only Covercast keeps a name of its own (teardown P3-05). */
+const NAMES = { page: 'Covercast', call: 'Tonight’s call', pace: 'Pace', map: 'Who’s needed when', guard: 'Safety checks', proof: 'Clock-in check', brief: 'Before the shift' };
 const ROLES = [['owner', 'Owner'], ['gm', 'GM'], ['floor', 'Floor manager']];
 /** The promise each role buys this page for, in the page head. */
 const PROMISE = {

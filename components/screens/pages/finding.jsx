@@ -100,7 +100,7 @@ function FindingView({ c, d, cands }) {
     reversed: { pill: <Pill tone="warn" icon="Undo2">Reversed</Pill>, verify: "Verified, then it slipped back" },
     ended: { pill: <Pill icon="Hourglass">Last test ended unproven</Pill>, verify: "The last test didn't prove it" },
   }[st.state];
-  const verifyNote = c.prevent ? "Prevented cost: never counted" : st.state === "untestable" || !isTestable(c.lever) ? "A test can’t prove this yet, so it stays an estimate" : STATE ? STATE.verify : `${Math.round(c.p * 100)}% chance it verifies`;
+  const verifyNote = c.prevent ? "Potential cost avoided: never counted as savings" : st.state === "untestable" || !isTestable(c.lever) ? "A test can’t prove this yet, so it stays an estimate" : STATE ? STATE.verify : `${Math.round(c.p * 100)}% chance it verifies`;
   const start = async () => {
     if (hold) return;
     setStarting(true);

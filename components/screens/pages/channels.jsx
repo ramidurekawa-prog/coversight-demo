@@ -117,11 +117,11 @@ function Receipt({ c, onEdit }) {
   const p = c.parts;
   const app = c.k === 'dd' || c.k === 'ue';
   const lines = [
-    ['Food', p.food, 'mod', 'This week’s food cost rate × the order'],
+    ['Food', p.food, 'mod', 'Last week’s food cost rate × the order'],
     [`${app ? 'App fee' : 'Card fee'} ${+(c.fee * 100).toFixed(1)}%`, c.per.rateFee, c.feeEntered ? 'obs' : 'est', c.feeEntered ? 'Your rate, from your statement' : 'A standard rate until you enter yours'],
     c.perOrderFee ? ['Flat fee', c.per.flatFee, 'obs', 'Your flat fee per order'] : null,
     c.box ? ['Packaging', p.packaging, c.box.claim, `${c.box.lines.length} supplies, packed to spec`] : null,
-    ['Refunds', p.refunds, 'obs', 'This week’s refunds ÷ orders'],
+    ['Refunds', p.refunds, 'obs', 'Last week’s refunds ÷ orders'],
   ].filter((l) => l && (l[1] > 0.004 || l[0] === 'Food'));
   return (
     <div className={s.receipt}>
@@ -180,9 +180,9 @@ function EveryCent({ v }) {
           : <Receipt key={c.k} c={c} onEdit={() => setEdit(c.k)} />))}
       </div>
       <span className={s.claimKey}><Claim k="mod" /><Claim k="est" />Unmarked lines are your own data.</span>
-      <div className="cv-tablewrap" tabIndex={0} role="group" aria-label="This week by channel">
+      <div className="cv-tablewrap" tabIndex={0} role="group" aria-label="Last week by channel">
         <table className="cv-table">
-          <thead><tr><th>This week</th><th className="r">Sales</th><th className="r">Orders</th><th className="r">Food</th><th className="r">Fees</th><th className="r">Packaging</th><th className="r">Refunds</th><th className="r">Left over</th></tr></thead>
+          <thead><tr><th>Last week</th><th className="r">Sales</th><th className="r">Orders</th><th className="r">Food</th><th className="r">Fees</th><th className="r">Packaging</th><th className="r">Refunds</th><th className="r">Left over</th></tr></thead>
           <tbody>
             {CV_D.chan.channels.map((c) => {
               const m = (v) => (v == null ? '—' : cvMoney(Math.round(v)));
@@ -393,7 +393,7 @@ function Handling({ v, onOpen }) {
             <RowMark name="CircleCheck" size={18} className={s.handledTick} />
             <span className={hs.text}><span className={hs.title}>{r.title}</span><span className={hs.sub}>{r.sub}</span></span>
             <Chip tone={r.chip[0]}>{r.chip[1]}</Chip>
-            <span className={hs.money}>{r.money != null && <><b>{cvMoney(r.money)}</b><span className={s.faint}>/wk</span><Claim k="est" label="Potential" /></>}</span>
+            <span className={hs.money}>{r.money != null && <><b>{cvMoney(r.money)}</b><span className={s.faint}>/wk</span><Claim k="est" /></>}</span>
           </button>
         </li>
       ))}
@@ -485,12 +485,12 @@ function CvChannels() {
       call={fix
         ? <Call page="channels" feeds={['Toast', 'Delivery statements']} fix={fix} title="Charge 10% more on the delivery apps" line={`The apps take ${c2(v.appCut)} of every delivery order, but your delivery menu charges dining-room prices.`} cta="Review the 10% markup" icon="Tag" onAct={() => cv.approve('delivery-markup')} after={<CallCompare v={v} />} />
         : <AllGood title={v.del ? 'Every way you sell is paying its way' : 'Nothing to do here yet'} line={v.del ? 'We’ll tell you if the apps’ cut, packaging or refunds start to climb.' : 'When delivery orders show up, this page shows what each one leaves you.'} />}
-      picTitle="Cents you keep of every dollar" picSub="This week, after food, fees, packaging and refunds, before staff pay"
+      picTitle="Cents you keep of every dollar" picSub="Last week, after food, fees, packaging and refunds, before staff pay"
       picture={<>
         {/* The delivery bar carries the Lever Check card's number; the big figure shows only when it can't (costs not entered yet). */}
         {lever?.big && !v.del && <BigFig value={lever.big.value} label={lever.big.label} claim={lever.big.claim} />}
         {v.groups.length > 0 && <>
-          <span className={s.faint}>Tap one to see where its money goes <Claim k="mod" label="Worked out" /></span>
+          <span className={s.faint}>Tap one to see where its money goes <Claim k="mod" /></span>
           <KeepBars v={v} sel={selG?.k} onSel={setSel} />
           {selG && <Bridge g={selG} />}
         </>}

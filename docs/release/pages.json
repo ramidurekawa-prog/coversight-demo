@@ -1045,7 +1045,7 @@
     },
     {
       "id": "week",
-      "title": "This week",
+      "title": "Last week",
       "path": "/",
       "appRoute": "app/page.tsx",
       "file": "components/screens/pages/week.jsx",
@@ -7700,7 +7700,7 @@
     },
     {
       "id": "inputs",
-      "title": "Add & Manage Data",
+      "title": "Data",
       "path": "/inputs",
       "appRoute": "app/[screen]/page.tsx",
       "file": "components/screens/pages/inputs.jsx",

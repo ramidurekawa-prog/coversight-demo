@@ -123,7 +123,7 @@ describe('Before and after', () => {
 describe('Day by day', () => {
   it('waits for the room’s days before drawing anything', async () => {
     const w = words((await own({ days: scoreboardDays() }, { '/api/page/daily': hang })).render('daily'));
-    expect(w).toMatch(/Loading this room’s days/);
+    expect(w).toMatch(/Loading this location’s days/);
     expect(w).not.toMatch(/Sample/);
   });
 });

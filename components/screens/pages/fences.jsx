@@ -66,7 +66,7 @@ function CvFences() {
       <PageHead over={`Limits & alerts · ${CV_ROOM.name}`} q="Your limits"
         sub="What Coversight may do without asking, and when it speaks up. These are hard limits. Every draft and every automated change is checked against them, and a breach drops that lever back to recommending." />
       {!isSaved && (
-        <Empty title="No limits saved yet for this room">These are Coversight’s starting limits, and they are the ones in effect until you save your own.</Empty>
+        <Empty title="No limits saved yet for this location">These are Coversight’s starting limits, and they are the ones in effect until you save your own.</Empty>
       )}
       {!canSet && <Callout icon="Lock">Owners, admins, regional managers and GMs set these. You can see the limits in effect.</Callout>}
       <div className="cv-grid g2">
@@ -93,13 +93,13 @@ function CvFences() {
         <section className="cv-card">
           <span className="cv-h4">How we reach you</span>
           {tog("push", "In the app (the bell)", "Test results, reversed savings, changes that don't show up in Toast")}
-          {tog("email", "Email", "The same alerts, to everyone who manages this room (sent once email is set up)")}
+          {tog("email", "Email", "The same alerts, to everyone who manages this location (sent once email is set up)")}
         </section>
         <section className="cv-card">
           <span className="cv-h4">Keeping it quiet</span>
           {tog("onePerService", "At most one email per person every 4 hours", "Fewer, better alerts: the rest wait in the bell")}
           {tog("quiet", "Quiet hours, 10 pm to 7 am", "Email waits until morning")}
-          <Callout icon="Users">Everyone who works with this room hears about it. Invoices go only to people who see the books, the weekly roll-up only to people who see every room, and team changes only to owners and admins.</Callout>
+          <Callout icon="Users">Everyone who works with this location hears about it. Invoices go only to people who see the books, the weekly roll-up only to people who see every location, and team changes only to owners and admins.</Callout>
         </section>
       </div>
       {st.error && <p className="cv-small" role="status">{isSaved ? `Version ${saved.version} is still the one in effect` : 'The starting limits are still in effect'}: every draft and change is checked against them until your edits save. What you changed is still on screen.</p>}

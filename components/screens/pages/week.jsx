@@ -448,7 +448,7 @@ function StepWhy({ v, comparator, setComparator }) {
         <div className={s.calNote} role="note">
           <Icon name="CalendarDays" size={16} />
           <span>
-            {v.calendar.now.length ? `This week includes ${v.calendar.now.join(' and ')}. The weeks it is compared with are ordinary weeks.` : `The weeks this one is compared with include ${v.calendar.then.join(' and ')}. This week has no holiday.`} Read the comparison with care.
+            {v.calendar.now.length ? `Last week includes ${v.calendar.now.join(' and ')}. The weeks it is compared with are ordinary weeks.` : `The weeks this one is compared with include ${v.calendar.then.join(' and ')}. This week has no holiday.`} Read the comparison with care.
           </span>
           {v.calendar.suggest && <button type="button" className={s.linkBtn} onClick={() => setComparator(v.calendar.suggest)}>Compare with the same week last year</button>}
         </div>
@@ -656,7 +656,7 @@ function StepResults({ v }) {
       <div className={s.results}>
         <div className={s.resultFigs}>
           <Claim k="book" />
-          <div><span className={s.heroLbl}>This week</span><span className={s.trioNum}>{m(b.accrued)}</span></div>
+          <div><span className={s.heroLbl}>Last week</span><span className={s.trioNum}>{m(b.accrued)}</span></div>
           <div><span className={s.heroLbl}>To date</span><span className={s.trioNum}><Fig id="to-date" show={sample}>{m(b.toDate)}</Fig></span></div>
           {sample && lead && <HowWeKnow proof={CV_D.proofs.find((p) => p.id === lead.id)} />}
         </div>
@@ -683,7 +683,7 @@ function StepResults({ v }) {
         <button type="button" className={s.linkBtn} onClick={() => (sample && lead ? cv.go('packet', { id: lead.id }) : cv.go(v.real ? 'windows' : 'proof'))}>See the proof<Icon name="ArrowRight" size={14} /></button>
         <More>
           {lead ? <>{lead.title}: we count the cautious end of what it measured ({m(lead.bookable)}/wk{lead.point != null ? ` of ${m(lead.point)}/wk` : ''}). </> : null}
-          “This week” is what confirmed changes earned on this week’s days; “/wk” is their weekly rate. Estimates and changes in what you kept are never added here.
+          “Last week” is what confirmed changes earned on last week’s days; “/wk” is their weekly rate. Estimates and changes in what you kept are never added here.
           {tests.map((t) => ` ${t.title}: ${t.next}; guardrails: ${t.guardrail}.`).join('')}
           {lead && sample && lead.lo != null && <span style={{ display: 'block', marginTop: 10 }}><Interval lo={lead.lo} pt={lead.point} hi={lead.hi} min={Math.round(lead.lo * 0.6)} max={Math.round(lead.hi * 1.25)} billedLabel="what we count" /></span>}
         </More>
@@ -717,7 +717,7 @@ function CloseOut({ v, names }) {
   const past = Object.keys(rec).filter((k) => k !== key).sort().reverse().slice(0, 4);
   return (
     <Step fold icon="ClipboardCheck" done={!!mine} id="week-review" title={mine ? 'Week reviewed' : 'Close out the week'}
-      sub={mine ? `${stampDay(mine.at)}${by(key) ? ` by ${by(key)}` : ''}. Everyone with this room sees your note.` : 'Mark it reviewed with a line on what you decided.'}>
+      sub={mine ? `${stampDay(mine.at)}${by(key) ? ` by ${by(key)}` : ''}. Everyone with this location sees your note.` : 'Mark it reviewed with a line on what you decided.'}>
       {mine && !editing ? (
         <div className="cv-col" style={{ gap: 10 }}>
           {mine.note ? <p className="cv-small" style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{mine.note}</p> : <span className="cv-small cv-muted">No note.</span>}

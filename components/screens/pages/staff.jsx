@@ -137,7 +137,7 @@ function StaffBoard({ page }) {
           {jobs.length > 1 && <div className={s.jobTabs}><Tabs value={curJob} onChange={setJob} tabs={jobs.map((j) => ({ value: j, label: `${j}s`, count: sellers.filter((p) => p.job === j).length }))} /></div>}
         </div>
         <SalesBars people={sellers.filter((p) => p.job === curJob)} onOpen={setOpen} />
-        <span className="cv-xs cv-faint">The line is your middle {String(curJob).toLowerCase()} on the same kind of shifts, from your own POS. Tap anyone for their profile. {sellers.find((p) => p.job === curJob)?.peers?.scope === 'group' ? `Too few ${String(curJob).toLowerCase()}s here to compare, so it’s every room’s ${String(curJob).toLowerCase()}s.` : ''}</span>
+        <span className="cv-xs cv-faint">The line is your middle {String(curJob).toLowerCase()} on the same kind of shifts, from your own POS. Tap anyone for their profile. {sellers.find((p) => p.job === curJob)?.peers?.scope === 'group' ? `Too few ${String(curJob).toLowerCase()}s here to compare, so it’s every location’s ${String(curJob).toLowerCase()}s.` : ''}</span>
       </section>
 
       <div className={s.two}>
@@ -271,7 +271,7 @@ function localCoach(person) {
     return [`${r.title}. ${r.line}`, ...r.why.slice(0, 2), r.alt[0] ? `Before acting: ${r.alt[0]}` : ''].filter(Boolean).join(' ');
   }
   const a = page.team.action, m = page.team.missing[0], o = page.team.overCorrect[0];
-  return [a ? `This week: ${a.title.replace(/\.$/, "")}. ${a.line}` : 'Nothing urgent this week.', m ? `You might be missing: ${m.line}` : '', o ? `Don’t over-correct: ${o.line}` : ''].filter(Boolean).join(' ');
+  return [a ? `This week: ${a.title.replace(/\.$/, "")}. ${a.line}` : 'Nothing urgent right now.', m ? `You might be missing: ${m.line}` : '', o ? `Don’t over-correct: ${o.line}` : ''].filter(Boolean).join(' ');
 }
 
 /* ---------------------------------------------------------------- the matrix */
@@ -390,7 +390,7 @@ function Profile({ p, page, onClose }) {
 
           {p.kind === 'sell' && p.enough && (
             <div className="cv-col" style={{ gap: 12 }}>
-              <span className="cv-h4">Against {p.peers.n} {p.job.toLowerCase()}s{p.peers.scope === 'group' ? ' in all your rooms' : ''}, same kind of shifts</span>
+              <span className="cv-h4">Against {p.peers.n} {p.job.toLowerCase()}s{p.peers.scope === 'group' ? ' in all your locations' : ''}, same kind of shifts</span>
               {PROFILE.filter((k) => p.m[k]?.raw != null).map((k) => {
                 const m = p.m[k];
                 const pos = m.pct == null ? null : M[k].better === 'low' ? 100 - m.pct : m.pct;

@@ -292,7 +292,7 @@ function Detail({ l, go, onClose, onFix }) {
             )}
             {l.note && <p className={s.note}>{l.note}</p>}
             {l.dataNote && <p className={s.note}>{l.dataNote}</p>}
-            <button type="button" className={`${s.link} ${s.linkQuiet}`} onClick={() => go(l.go)}>{l.id === 'sales' ? 'See it on This week' : `See the full ${l.name} page`} <Icon name="ArrowRight" size={13} /></button>
+            <button type="button" className={`${s.link} ${s.linkQuiet}`} onClick={() => go(l.go)}>{l.id === 'sales' ? 'See it on Last week' : `See the full ${l.name} page`} <Icon name="ArrowRight" size={13} /></button>
           </div>
         </div>
       )}
@@ -316,7 +316,7 @@ function Week({ view }) {
   ];
   return (
     <section className={s.week} aria-label={`The week of ${v.period}`}>
-      <span className={s.weekLabel}>This week <span className={s.faint}>compared with {v.normal}</span></span>
+      <span className={s.weekLabel}>Last week <span className={s.faint}>compared with {v.normal}</span></span>
       {items.map((t) => (
         <div key={t.k} className={s.weekItem}>
           <span className={s.weekName}>{t.label}</span>

@@ -629,7 +629,7 @@ function CvLabour() {
 
   /* ---- blocks, ordered by view below */
   const stripBlock = (
-    <section key="strip" className={s.week} aria-label="This week, day by day">
+    <section key="strip" className={s.week} aria-label="Last week, day by day">
       <div className={s.weekHead}><h2 className={s.sectionTitle}>Servers, day by day</h2><span className={s.sectionSub}>Tap a day</span></div>
       <div className={s.strip} role="tablist" aria-label="Day">
         {week.map((x) => { const st = STATUS[x.status];

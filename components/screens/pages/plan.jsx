@@ -97,7 +97,7 @@ function CvPlan() {
                 <span className="cv-rank">{isIn ? <Icon name="Check" size={14} /> : i + 1}</span>
                 <div className="cv-col" style={{ gap: 3 }}>
                   <span className="t" style={{ fontWeight: 600 }}>{c.title}</span>
-                  <div className="cv-row" style={{ gap: 6 }}><span className="cv-xs cv-faint">{c.lever} · {CV_PERSIST[c.persist].label}</span>{c.prevent && <Pill icon="ShieldCheck">Prevented, not saved</Pill>}{planStatus(c, eng).map((p) => <Pill key={p.label} tone={p.tone} icon={p.icon}>{p.label}</Pill>)}{c.overFence && <Pill tone="warn" icon="Fence">Past your {fence}% price limit</Pill>}</div>
+                  <div className="cv-row" style={{ gap: 6 }}><span className="cv-xs cv-faint">{c.lever} · {CV_PERSIST[c.persist].label}</span>{c.prevent && <Pill icon="ShieldCheck">Potential, never counted as savings</Pill>}{planStatus(c, eng).map((p) => <Pill key={p.label} tone={p.tone} icon={p.icon}>{p.label}</Pill>)}{c.overFence && <Pill tone="warn" icon="Fence">Past your {fence}% price limit</Pill>}</div>
                 </div>
                 <div className="cv-col" style={{ alignItems: 'flex-end', gap: 3 }}>
                   <span className="cv-num" style={{ fontWeight: 600 }}>{cvMoney(Math.round(c.value))}</span>

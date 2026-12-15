@@ -133,14 +133,14 @@ function TrialCard({ p, trials, setTrials, preview = false }) {
     const r = p.active.result;
     return (
       <section className={`${s.card} ${s.trial}`}>
-        <span className={s.over}><Icon name="FlaskConical" size={15} />Line Trial running</span>
+        <span className={s.over}><Icon name="FlaskConical" size={15} />Kitchen test running</span>
         <h3 className={s.trialTitle}>{p.active.title}</h3>
         <div className={s.progress} aria-label={`${r.nightsIn} of ${TRIAL_NIGHTS} nights measured`}>
           {Array.from({ length: TRIAL_NIGHTS }, (_, i) => <span key={i} className={i < r.nightsIn ? s.stepOn : s.step} />)}
         </div>
         <p className={s.body}>{r.nightsIn ? `${plural(r.nightsIn, 'night')} measured.` : 'Measuring starts on the next matching night.'} We compare it with the same nights and hours before{r.before != null ? ` (${fmtMin(r.before)})` : ''}.</p>
         <div className={s.row}>
-          {canWrite && <Button variant="secondary" onClick={() => setTrials((list) => list.map((x) => (x.id === p.active.id ? { ...x, status: 'stopped', end: todayIso() } : x)), `Line Trial stopped: ${p.active.title}`)}>Stop the trial</Button>}
+          {canWrite && <Button variant="secondary" onClick={() => setTrials((list) => list.map((x) => (x.id === p.active.id ? { ...x, status: 'stopped', end: todayIso() } : x)), `Kitchen test stopped: ${p.active.title}`)}>Stop the trial</Button>}
           {task && <Chip tone="info" icon="ListChecks">Steps for the chef are on Today</Chip>}
         </div>
       </section>
@@ -165,12 +165,12 @@ function TrialCard({ p, trials, setTrials, preview = false }) {
     // The server can refuse (the page then shows why, with Try again): only a task that was made starts a trial.
     const made = await adding.add(m.id, { title: m.title, system: m.task.system, diff: m.task.diff });
     if (!made) return;
-    setTrials((list) => [...list.filter((x) => x.id !== m.id), { id: m.id, title: m.title, station: m.station, days: m.days, from: m.from, to: m.to, start: todayIso(), status: 'running', at: new Date().toISOString() }], `Line Trial started: ${m.title}`);
+    setTrials((list) => [...list.filter((x) => x.id !== m.id), { id: m.id, title: m.title, station: m.station, days: m.days, from: m.from, to: m.to, start: todayIso(), status: 'running', at: new Date().toISOString() }], `Kitchen test started: ${m.title}`);
     cv.toast('Trial started. The chef’s steps are on Today, and we measure the next weekend against the ones before.');
   };
   return (
     <section className={`${s.card} ${s.trial}`}>
-      <span className={s.over}><Icon name="FlaskConical" size={15} />This weekend’s Line Trial</span>
+      <span className={s.over}><Icon name="FlaskConical" size={15} />This weekend’s kitchen test</span>
       <h3 className={s.trialTitle}>{p.move.title}</h3>
       <button type="button" className={s.howBtn} aria-expanded={showHow} onClick={() => setShowHow((o) => !o)}>
         <Icon name={showHow ? 'ChevronUp' : 'ChevronDown'} size={18} />{showHow ? 'Hide the steps' : 'What the chef does'}
@@ -212,7 +212,7 @@ function Trials({ p }) {
   if (!rows.length) return null;
   return (
     <section className={s.card}>
-      <div className={s.sectionHead}><h3 className={s.h3}>Line Trials</h3><span className={s.sub}>Each change tried, and what it did to the rush</span></div>
+      <div className={s.sectionHead}><h3 className={s.h3}>Kitchen tests</h3><span className={s.sub}>Each change tried, and what it did to the rush</span></div>
       <ul className={s.trials}>
         {rows.map((r) => {
           const [tone, icon, word] = STATE[r.state] || STATE.measuring;
@@ -273,7 +273,7 @@ function SeeWhy({ p }) {
         <div className={s.why}>
           <div className={s.whyGrid}>
             <div className={s.whyBox}>
-              <span className={s.whyLabel}>Rush Point</span>
+              <span className={s.whyLabel}>Busiest the line can take</span>
               {p.rush ? (
                 <>
                   <b className={s.whyFig}>{p.rush.held ? `${p.rush.limit}+` : p.rush.limit} <small>orders an hour</small></b>
@@ -309,9 +309,9 @@ function SeeWhy({ p }) {
 
 const UNLOCKS = [
   ['Clock', 'Which hours food runs late', 'Every hour, green or red, against your goal.'],
-  ['Route', 'Which station holds tickets up', 'The Line Map shows where late tickets wait.'],
-  ['Gauge', 'How busy the line can get', 'The Rush Point: orders an hour before food runs late.'],
-  ['FlaskConical', 'Whether a change worked', 'Line Trials measure each change on matching nights.'],
+  ['Route', 'Which station holds tickets up', 'The station map shows where late tickets wait.'],
+  ['Gauge', 'How busy the line can get', 'Orders an hour the line takes before food runs late.'],
+  ['FlaskConical', 'Whether a change worked', 'Kitchen tests measure each change on matching nights.'],
 ];
 
 /** The page stays locked until a kitchen screen sends ticket times: nobody is asked to time tickets by hand. */
@@ -404,7 +404,7 @@ function KitchenView({ p, trials, setTrials, preview = false, onClose }) {
 
       <div className={s.hero}>
         <TrialCard p={p} trials={trials} setTrials={setTrials} preview={preview} />
-        {!preview && <SaveState k="kitchen.trials" what="the Line Trial" />}
+        {!preview && <SaveState k="kitchen.trials" what="the kitchen test" />}
         <section className={`${s.card} ${s.picture}`}>
           <div className={s.picHead}>
             <div className={s.seg} role="group" aria-label="Show">

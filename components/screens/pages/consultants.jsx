@@ -181,7 +181,7 @@ function CvConsultants() {
 
       <section className={`cv-card flush ${s.table}`} aria-label={`Consultants at ${room}`}>
         <div className={s.thead} aria-hidden="true">
-          <span>Consultant</span><span>Record, your rooms</span><span>Estimates</span><span>At {room}</span><span />
+          <span>Consultant</span><span>Record, your locations</span><span>Estimates</span><span>At {room}</span><span />
         </div>
         {consultants.map((k) => {
           const isOpen = open === k.page;
@@ -206,7 +206,7 @@ function CvConsultants() {
       <div className={s.honest}>
         <section className="cv-card">
           <h4 className={s.h}><Icon name="Network" size={16} />Where they learn from</h4>
-          <p className={s.p}><b className="cv-up">Your {plural(Object.keys(rooms).length || 1, 'room')}: on.</b> A change that holds up at one of your rooms makes the consultant more confident at the others, and one that breaks a guardrail makes it more careful everywhere.</p>
+          <p className={s.p}><b className="cv-up">Your {plural(Object.keys(rooms).length || 1, 'room')}: on.</b> A change that holds up at one of your locations makes the consultant more confident at the others, and one that breaks a guardrail makes it more careful everywhere.</p>
           <p className={s.p}><b>Restaurants like yours: not yet.</b> That needs {book.network.need.locations} comparable restaurants from at least {book.network.need.groups} groups ({book.network.locations} so far). Until then no consultant borrows anyone else’s numbers.</p>
         </section>
         <section className="cv-card">

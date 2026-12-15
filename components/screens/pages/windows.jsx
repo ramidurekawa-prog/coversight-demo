@@ -91,7 +91,7 @@ function SeriesChart({ w }) {
 /** The room's tests in flight, from the same records This week and Proof read: one bar each, day N of 28. */
 function RunningNow() {
   const running = (CV_D.proofs || []).filter((p) => p.outcome === 'testing');
-  if (!running.length) return <Callout icon="Timer">No test is running at {CV_ROOM.short}. Approve a change on Today or This week and its test shows here.</Callout>;
+  if (!running.length) return <Callout icon="Timer">No test is running at {CV_ROOM.short}. Approve a change on Today or Last week and its test shows here.</Callout>;
   return (
     <section className="cv-card" aria-labelledby="running-now">
       <div className="cv-card-head"><span className="cv-h4" id="running-now">Running at {CV_ROOM.short}</span><Pill icon="FlaskConical">Sample</Pill></div>
@@ -181,7 +181,7 @@ function YourTests() {
       <div className="cv-card-head">
         <div className="cv-col" style={{ gap: 2 }}>
           <span className="cv-h4" id="your-tests">Tests at {CV_ROOM.short}</span>
-          <span className="cv-xs cv-faint">Measured in weeks of {room.fromToast ? `your Toast data (through ${room.fromToast.end})` : eng.org && !eng.org.sample ? 'this room’s own data' : 'this room’s data (sample until you load your Toast exports)'}. The daily proof loop records checkpoints and closes each one at day 28.</span>
+          <span className="cv-xs cv-faint">Measured in weeks of {room.fromToast ? `your Toast data (through ${room.fromToast.end})` : eng.org && !eng.org.sample ? 'this location’s own data' : 'this location’s data (sample until you load your Toast exports)'}. The daily proof loop records checkpoints and closes each one at day 28.</span>
         </div>
         <Pill icon="Timer">{mine.filter((w) => w.status === 'running' || w.status === 'waiting').length + sampleRunning.length} running</Pill>
       </div>
@@ -240,7 +240,7 @@ function CvWindows() {
     <div className="cv-page wide">
       <PageHead over={`Test windows · ${locOf(roomId)?.name ?? CV_ROOM.name}`} q="Is each change working yet?"
         sub="A window opens when you press Start, a checkpoint lands with every new week of data, and at day 28 it closes Verified at the lower bound of its interval, or Rejected. Nothing is booked before then."
-        right={cv.loc === 'all' && <Pill icon="Building2">{`Showing ${CV_ROOM.short}; pick a room in the top bar`}</Pill>} />
+        right={cv.loc === 'all' && <Pill icon="Building2">{`Showing ${CV_ROOM.short}; pick a location in the top bar`}</Pill>} />
 
       <YourTests />
 
@@ -269,7 +269,7 @@ function SampleWalk({ p, roomId }) {
       <details className="cv-details">
         <summary className="cv-h4" style={{ cursor: 'pointer', minHeight: 40, display: 'flex', alignItems: 'center', gap: 8 }}><Icon name="ChevronRight" size={16} />How a test runs: the sample walk-through</summary>
         <div className="cv-col" style={{ gap: 16, marginTop: 12 }}>
-        <span className="cv-small cv-muted">The sample room&apos;s window, computed with the same estimator. Drag the day to run it forward.</span>
+        <span className="cv-small cv-muted">The sample location&apos;s window, computed with the same estimator. Drag the day to run it forward.</span>
 
       <section className="cv-card">
         <div className="cv-card-head">
@@ -366,7 +366,7 @@ function SampleWalk({ p, roomId }) {
           <span className="cv-xs cv-faint">Gate 1 floor: each of the last two moves at least {MAGNITUDE_FLOOR_PCT}% of the baseline, with 5 or more services compared.</span>
         </section>
         <section className="cv-card">
-          <div className="cv-card-head"><span className="cv-h4">Weekly guardrail check</span><span className="cv-xs cv-faint">Set at this room's first window</span></div>
+          <div className="cv-card-head"><span className="cv-h4">Weekly guardrail check</span><span className="cv-xs cv-faint">Set at this location's first window</span></div>
           <div className="cv-tablewrap"><table className="cv-table">
             <thead><tr><th>Guardrail</th><th className="r">Baseline</th><th className="r">This week</th><th>Limit</th><th /></tr></thead>
             <tbody>

@@ -217,7 +217,7 @@ export function tileData({ d, dense, sv, flags, now, live = null, decision = nul
         ? <MarkBar value={last.labourRate} mark={target} max={Math.max(last.labourRate, target) * 1.25} fmt={pc} label="Share of sales" tickLabel="Target" />
         : <Spark values={rows.slice(-5).map((r) => r.labourRate)} avg={avg} fmt={pc} first={rows.at(-5).label} last={last.label} caption="Last 5 weeks" />, claim: 'obs',
       warn: labor7?.state === 'stale' ? '7shifts delayed' : null,
-      facts: [['Labor, share of sales', `${pc(last.labourRate)} (week of ${last.label})`], ...(target ? [['Your target', pc(target)]] : [['Target', 'Not set. Add one in your restaurant profile (Add & Manage Data).']]), ['Usual (the 4 weeks before)', pc(avg)], ['Labor cost', money(last.labour)], ['Source', `${src()}${labor7?.state === 'stale' ? `; 7shifts last updated ${labor7.last}` : ''}`]],
+      facts: [['Labor, share of sales', `${pc(last.labourRate)} (week of ${last.label})`], ...(target ? [['Your target', pc(target)]] : [['Target', 'Not set. Add one in your restaurant profile (Data).']]), ['Usual (the 4 weeks before)', pc(avg)], ['Labor cost', money(last.labour)], ['Source', `${src()}${labor7?.state === 'stale' ? `; 7shifts last updated ${labor7.last}` : ''}`]],
       go: 'labour',
     };
   } else {
