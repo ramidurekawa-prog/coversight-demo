@@ -5419,6 +5419,7 @@
           "lib/data/clash.js",
           "lib/data/levers.js",
           "lib/data/page/menu.js",
+          "lib/data/page/throughput.js",
           "lib/data/pilot.js",
           "lib/data/readers.js",
           "lib/data/tests.js"
@@ -5460,10 +5461,13 @@
       "tests": [
         "tests/consistency.test.js",
         "tests/consult-menu.test.js",
+        "tests/consult-throughput.test.js",
         "tests/menu-save.test.jsx",
         "tests/own-readers.test.js",
         "tests/page-menu-deals.test.js",
         "tests/page-menu.test.js",
+        "tests/page-throughput-render.test.jsx",
+        "tests/page-throughput.test.js",
         "tests/proof-pages.test.js"
       ],
       "acceptance": {

@@ -7,6 +7,7 @@ import { useCv, cvMoney, CV_D, CV_DS, CV_NOW, CV_ROOM, Claim, Pill, Callout, Int
 import { leverReport } from '../../../lib/data/levers.js';
 import { menuView } from '../../../lib/data/page/menu.js';
 import { useLevers } from '../lever';
+import { tablesMove } from '../../../lib/data/page/throughput.js';
 import { windowState, METHOD_LABEL, MAGNITUDE_FLOOR_PCT } from '../../../lib/data/pilot.js';
 import { billable } from '../../../lib/data/billing.js';
 import { LEVER_METRIC } from '../../../lib/data/readers.js';
@@ -16,7 +17,7 @@ import { liveTestClash } from '../../../lib/data/clash.js';
 import { testClock } from '../../../lib/data/tests.js';
 
 /** The lever page whose own call the picker offers for each tested lever. */
-const PICK_PAGE = { turns: 'throughput', void_comp: 'controls', overtime: 'labour', labour: 'labour' };
+const PICK_PAGE = { void_comp: 'controls', labour: 'labour' };
 
 /** What each lever in the test picker touches, so a lever already in a running test isn't offered again. */
 const DAY3 = /\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)/;
@@ -154,6 +155,9 @@ function YourTests() {
   const report = leverReport(room, CV_D).filter((l) => !inTest(l)).map((l) => {
     const page = PICK_PAGE[l.key];
     const fix = page ? leverRead(page)?.fix : null;
+    // Overtime offers Labor's overtime move; table turns the Tables page's own "turn faster" move (its weekly worth).
+    if (l.key === 'overtime') { const ot = (CV_D.candidates || []).find((c) => c.ot && c.value > 0); return ot ? { ...l, scope: ot.title, weekly: ot.value, range: null } : l; }
+    if (l.key === 'turns') { const tm = tablesMove(CV_D.tables); return tm ? { ...l, scope: tm.title, weekly: tm.week ?? 0, range: null } : { ...l, weekly: 0, scope: 'No busy stretch worth a faster turn' }; }
     if (l.key !== 'menu_margin' && fix && fix.value != null) return { ...l, scope: fix.title || l.scope, weekly: fix.value, range: fix.lo != null && fix.hi != null && fix.claim === 'est' ? [fix.lo, fix.hi] : null };
     if (l.key !== 'menu_margin' || !menuCall) return l;
     const top = menuCall.all.find((m) => m.kind === 'price' && m.ready) || null;

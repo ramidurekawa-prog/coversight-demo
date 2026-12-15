@@ -1132,7 +1132,7 @@ async function save(
     // that waited for a lock would otherwise look older than the save it waited for, and "newest row" would name the other.
     const row = await writeAction(db, { orgId: v.orgId, roomId: room, key, value: parsed.data ?? null, summary: note, userId: v.userId });
     // A tap that only says a call was shown or opened is no decision: it is kept in the log and leaves no audit row.
-    if (!((key === 'brain.signals' || key === 'brain.explore') && !note)) await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: `action.${key}`, detail: { roomId: room, summary: note, ...(tied.call ? { call: tied.call } : {}), ...(typeof tied.person === 'boolean' ? { person: tied.person } : {}), ...(unversioned ? { unversioned: true } : {}) } });
+    if (!((key === 'brain.signals' || key === 'brain.explore' || key === 'sous.seen') && !note)) await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: `action.${key}`, detail: { roomId: room, summary: note, ...(tied.call ? { call: tied.call } : {}), ...(typeof tied.person === 'boolean' ? { person: tied.person } : {}), ...(unversioned ? { unversioned: true } : {}) } });
     // A no to sharing takes the group's rooms out of the pool at once; a yes joins on Mise's next pass.
     if (key === 'network.share' && !(parsed.data as { on: boolean }).on) await withdraw(db, v.orgId);
     // The reply is the value as the saver's role reads it (seenValue), never the stored one: what settleCalls and
