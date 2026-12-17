@@ -39,6 +39,7 @@ import { loadSeries } from '../forecast';
 import { covercastFor } from '../page/service';
 import { networkContext, rankerFor, snapshotStore } from '../network-layer';
 import { aiAllowance, aiConfigured, askClaude } from './claude';
+import { modelFor } from './models';
 
 type V = Pick<Viewer, 'orgId' | 'role' | 'rooms'> & { userId: string | null };
 /** One room's entry in the person's 'sous.thread' (server/actions.ts). */
@@ -235,7 +236,7 @@ export async function loadSous(db: Db, v: V, roomRaw: unknown, { fetchImpl, now 
       await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'sous.brief', detail: { roomId: c.roomId, role: c.role, engine: written ? 'ai' : 'builtin' } });
     }
   }
-  return { roomId: c.roomId, role: c.role, engine, ai: aiConfigured('sous.ask'), brief, suggest: sousSuggest(c.personal, c.role) as string[], agent: agentRead(pageId(page), c.personal, c.noticed, { role: c.role, moves: c.moves }), record: agentRecord(c.d), resolved: c.memory.resolved };
+  return { roomId: c.roomId, role: c.role, engine, ai: aiConfigured('sous.ask'), model: modelFor('sous.ask'), brief, suggest: sousSuggest(c.personal, c.role) as string[], agent: agentRead(pageId(page), c.personal, c.noticed, { role: c.role, moves: c.moves }), record: agentRecord(c.d), resolved: c.memory.resolved };
 }
 
 /** A page id the app really has; anything else is Sous with no specialty. */

@@ -37,10 +37,8 @@ type AskRequest = {
   /** How hard to think. Quick answers run at low; reading a document at medium. */
   effort?: 'low' | 'medium' | 'high';
   timeoutMs?: number;
-  /** Which job this is (./models.ts): picks the model, the effort and any other provider. */
-  job?: AiJob;
-  /** Only for a caller that must name a model outright. A job's route is the usual way. */
-  model?: string;
+  /** Which job this is (./models.ts): picks the model, the effort and any other provider. Required, so no call names a model of its own. */
+  job: AiJob;
 };
 
 /** Failures worth one more try on the default model: the cheaper model was busy, down or wrote something unreadable. */
@@ -55,11 +53,11 @@ const FALLS_BACK = /^claude-(fable|mythos|opus|sonnet)-5/;
  * plain words or its built-in fallback.
  */
 export async function askClaude<T>(req: AskRequest, fetchImpl?: typeof fetch): Promise<AiResult<T>> {
-  const route = req.job ? routeFor(req.job) : null;
-  const effort = req.effort ?? route?.effort ?? 'low';
+  const route = routeFor(req.job);
+  const effort = req.effort ?? route.effort;
   // Another provider first, only when the job is pointed at it, its key is set and the request is text. Any failure
   // (a refusal included) runs the job on Claude instead, so the provider being off or down changes nothing.
-  if (route?.other && hasKey(route.other.provider)) {
+  if (route.other && hasKey(route.other.provider)) {
     const turns = textTurns(req.messages);
     if (turns) {
       const ask = route.other.provider === 'openai' ? askOpenAI : askGemini;
@@ -67,10 +65,10 @@ export async function askClaude<T>(req: AskRequest, fetchImpl?: typeof fetch): P
       if (r.ok) return r;
     }
   }
-  const model = req.model ?? route?.claude ?? AI_MODEL;
+  const model = route.claude;
   const r = await askAnthropic<T>(req, model, effort, fetchImpl);
   // A job on a cheaper model that fails gets one more try on the default model before the caller's built-in path.
-  if (!r.ok && model !== AI_MODEL && !req.model && RETRY.includes(r.reason)) return askAnthropic<T>(req, AI_MODEL, effort, fetchImpl);
+  if (!r.ok && model !== AI_MODEL && RETRY.includes(r.reason)) return askAnthropic<T>(req, AI_MODEL, effort, fetchImpl);
   return r;
 }
 

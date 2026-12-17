@@ -171,3 +171,18 @@ describe('askClaude routes each job', () => {
     expect(c.calls.map((x) => x.host)).toEqual(['api.anthropic.com']);
   });
 });
+
+describe('one place names the models', () => {
+  it('no app file names an AI model or calls a provider outside server/ai/models.ts and providers.ts', async () => {
+    const { readdirSync, readFileSync, statSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const files: string[] = [];
+    const walk = (d: string) => { for (const f of readdirSync(d)) { const p = join(d, f); if (statSync(p).isDirectory()) walk(p); else if (/\.(ts|tsx|js|jsx|mjs)$/.test(f)) files.push(p); } };
+    for (const d of ['app', 'server', 'lib', 'components']) walk(d);
+    const MODEL = /['"`](claude-(opus|sonnet|haiku|fable|mythos)[\w.-]*|gpt-\d[\w.-]*|gemini-\d[\w.-]*)['"`]/;
+    const CALL = /new Anthropic\(|api\.openai\.com|generativelanguage\.googleapis\.com/;
+    const own = new Set([join('server', 'ai', 'models.ts'), join('server', 'ai', 'providers.ts'), join('server', 'ai', 'claude.ts')]);
+    const found = files.filter((f) => !own.has(f)).filter((f) => { const s = readFileSync(f, 'utf8'); return MODEL.test(s) || CALL.test(s); });
+    expect(found).toEqual([]);
+  });
+});
