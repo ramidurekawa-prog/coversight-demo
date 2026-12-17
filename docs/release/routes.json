@@ -232,6 +232,15 @@
       "note": "For a role without staff.names (floor manager, accountant) the reply's inputs come without people's rows, with `people` (each room's team totals as they stand). 403 for register exceptions; 403 for the schedule from an accountant; 403 for a Toast summary handed back without its people. A floor manager's schedule save keeps the stored pay rates."
     },
     {
+      "route": "/api/inputs/pos-days",
+      "method": "POST",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms",
+      "limit": "save",
+      "note": "Days read from dropped Toast export files, in batches of 31 at most; kept in pos_days as source toast-export, never over a day the Toast sync pulled. The last batch rebuilds the room's Toast summary from every kept day and saves it through the same commit as POST /api/inputs. 403 for a role without staff.names (the rows name people)."
+    },
+    {
       "route": "/api/inputs/[id]/undo",
       "method": "POST",
       "auth": "session",

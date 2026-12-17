@@ -74,6 +74,7 @@ const CASES: Case[] = [
   { key: 'POST /api/agents/proposals/[id]', name: 'reject a proposal', send: (s) => ({ id: s.proposal, body: { decision: 'reject', note: 'no' } }), owner: 'ok', byId: true },
   { key: 'POST /api/agents/proposals/[id]', name: 'accept a proposal', send: (s) => ({ id: s.proposal, body: { decision: 'accept' } }), owner: { skip: 'the proposal is rejected by the owner above' }, byId: true },
   { key: 'POST /api/inputs', name: 'save rows', send: (s) => ({ body: { roomId: s.B, kind: 'days', rows: [{ date: '2026-10-21', sales: 6000 }] } }), owner: 'ok' },
+  { key: 'POST /api/inputs/pos-days', name: 'keep uploaded Toast days', send: (s) => ({ body: { roomId: s.B, days: [{ day: '2026-10-21', items: [], orders: [{ 'Order Id': 'o1', Opened: '10/21/26 6:00 PM', Amount: '40.00', '# of Guests': '2' }], time: [], payments: [] }], final: true } }), owner: 'ok' },
   { key: 'POST /api/inputs/[id]/undo', name: 'undo an entry', send: (s) => ({ id: s.input }), owner: { skip: 'the owner’s save above replaced this entry; undo is covered by tests/page-inputs.test.ts' }, byId: true },
   { key: 'POST /api/inputs/links', name: 'link a sheet', send: (s) => ({ body: { url: SHEET, roomId: s.B, picks: [{ source: 'Sheet1', kind: 'days' }] } }), owner: { skip: 'would fetch the sheet over the network' } },
   { key: 'POST /api/inputs/links/[id]', name: 'read a linked sheet again', send: (s) => ({ id: s.link }), says: /not one of yours/, owner: { skip: 'would fetch the sheet over the network' }, byId: true },

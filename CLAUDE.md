@@ -94,6 +94,12 @@ here ships to customers.
     and re-reads linked ones daily (`links` job), committing only tabs with
     zero errors. `server/extract.ts` reads a photo or PDF into rows with
     Claude (through the shared AI engine) when `ANTHROPIC_API_KEY` is set; rows always go back for review.
+  - *One drop* (setup in minutes, docs in `scripts/onboarding/`): `components/screens/quick-load.jsx` reads every
+    file at once in a worker (`lib/data/read-all.js`), plans them with `lib/data/setup-batch.js` (same checks as
+    the review panel; report total lines left out, labor and product mix joined, never a guessed kind) and saves
+    each ready one through the same routes (`load-plan.js`). Toast export days are kept in `pos_days` (source
+    `toast-export`, `POST /api/inputs/pos-days`, `server/uploads.ts`; a synced day always wins), so the next
+    upload is only the new week. With `OWN_DATA_GROUPS=1` sign-up makes the person's own empty restaurant.
 - **The agent crew:** `lib/agents/` (pure). `crew.js` holds the 19 roles; each
   subscribes to events and returns *effects*; `policy.js` `authorize()` checks
   every effect (permission level, the one agent a job belongs to, and the

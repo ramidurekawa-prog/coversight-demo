@@ -195,7 +195,8 @@ export async function syncToast(db: Db, orgId: string, { fetchImpl = fetch, now 
       }
       const tz = r.tz;
       const today = localStamp(now.toISOString(), tz).slice(0, 10);
-      const have = new Set((await db.select({ day: posDays.day }).from(posDays).where(and(eq(posDays.orgId, orgId), eq(posDays.roomId, r.roomId)))).map((x) => x.day));
+      // Only days the sync pulled itself count as held: a day kept from an uploaded export is pulled again and replaced.
+      const have = new Set((await db.select({ day: posDays.day }).from(posDays).where(and(eq(posDays.orgId, orgId), eq(posDays.roomId, r.roomId), eq(posDays.source, 'toast-api')))).map((x) => x.day));
       const plan = planDays(today, have, maxDays);
       const [employees, jobs, diningOptions, salesCategories, tables, menuGroups] = await Promise.all([
         api.list('/labor/v1/employees', r.guid), api.list('/labor/v1/jobs', r.guid), api.list('/config/v2/diningOptions', r.guid),
