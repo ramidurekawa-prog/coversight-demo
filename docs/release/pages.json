@@ -3400,6 +3400,7 @@
         }
       },
       "tests": [
+        "tests/ai-eval.test.ts",
         "tests/business-day.test.js",
         "tests/consistency.test.js",
         "tests/day-loop.test.js",
