@@ -49,6 +49,40 @@ describe('hearing a recording', () => {
     await expect(hearAudio(db, owner(), { audio, mime: 'text/html', terms: [] }, fakeService({}).f, env)).rejects.toThrow(/can’t be read/);
   });
 
+  it('hears with ElevenLabs first when its key is set, and hands over to Deepgram, then the browser, when it fails', async () => {
+    const both = { ELEVENLABS_API_KEY: 'el-test-key', DEEPGRAM_API_KEY: 'dg-test-key' } as unknown as NodeJS.ProcessEnv;
+    const calls: { url: string; init: RequestInit }[] = [];
+    const answer = (eleven: { status: number; body: unknown }) => (async (url: string, init: RequestInit) => {
+      calls.push({ url, init });
+      return url.includes('elevenlabs')
+        ? new Response(JSON.stringify(eleven.body), { status: eleven.status })
+        : new Response(JSON.stringify({ results: { channels: [{ alternatives: [{ transcript: 'from deepgram' }] }] } }), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const r = await hearAudio(db, owner(), { audio, mime: 'audio/webm;codecs=opus', terms: ['Romaine hearts', 'Sysco', 'one two three four five six'] }, answer({ status: 200, body: { text: ' Sysco, 6 cases of romaine hearts. ' } }), both);
+    expect(r).toEqual({ text: 'Sysco, 6 cases of romaine hearts.', engine: 'service' });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.url).toBe('https://api.elevenlabs.io/v1/speech-to-text');
+    expect((calls[0]!.init.headers as Record<string, string>)['xi-api-key']).toBe('el-test-key');
+    const form = calls[0]!.init.body as FormData;
+    expect(form.get('model_id')).toBe('scribe_v2');
+    expect(form.getAll('keyterms').slice(0, 2)).toEqual(['Romaine hearts', 'Sysco']);
+    expect(form.getAll('keyterms')).not.toContain('one two three four five six');
+    expect((form.get('file') as Blob).type).toBe('audio/webm');
+
+    calls.length = 0;
+    expect(await hearAudio(db, owner(), { audio, mime: 'audio/webm', terms: [] }, answer({ status: 500, body: {} }), both)).toEqual({ text: 'from deepgram', engine: 'service' });
+    expect(calls.map((c) => new URL(c.url).host)).toEqual(['api.elevenlabs.io', 'api.deepgram.com']);
+
+    const onlyEleven = { ELEVENLABS_API_KEY: 'el-test-key' } as unknown as NodeJS.ProcessEnv;
+    await expect(hearAudio(db, owner(), { audio, mime: 'audio/webm', terms: [] }, answer({ status: 200, body: { nope: 1 } }), onlyEleven)).rejects.toThrow(/browser’s words/);
+
+    const log = await db.select().from(auditLog).where(eq(auditLog.action, 'input.heard'));
+    expect(log.map((l) => (l.detail as { by: string }).by)).toEqual(['elevenlabs', 'deepgram']);
+    expect(JSON.stringify(log)).not.toContain('el-test-key');
+    expect(JSON.stringify(log)).not.toContain('romaine');
+  });
+
   it('keeps the terms within the service’s limit, names first, never a long number', () => {
     const t = keyterms(['Salmon fillet', 'salmon fillet', 'Item 12345', ...Array.from({ length: 80 }, (_, i) => `Thing ${i}`)]);
     expect(t[0]).toBe('Salmon fillet');
