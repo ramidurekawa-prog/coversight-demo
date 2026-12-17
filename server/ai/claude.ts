@@ -13,15 +13,18 @@ import { and, eq, gt, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { auditLog, orgs } from '../db/schema';
 
-/** The model every in-app AI call uses, unless a feature names its own below. */
-export const AI_MODEL = 'claude-opus-5-5';
-/** The model Mise, the restaurant's brain (server/ai/mise.ts), thinks with. One setting: change it here. */
-export const BRAIN_MODEL = 'claude-fable-5-2';
+import { AI_MODEL, BRAIN_MODEL, hasKey, jobConfigured, routeFor, type AiJob } from './models';
+import { askGemini, askOpenAI, textTurns } from './providers';
 
-export const aiConfigured = () => !!process.env.ANTHROPIC_API_KEY;
+// Which model does which job lives in ./models.ts; these stay exported here for the callers that name them.
+export { AI_MODEL, BRAIN_MODEL };
+
+/** True when AI can run: for a job, when its model's provider (or Claude, its fallback) has a key; else when Claude has one. */
+export const aiConfigured = (job?: AiJob) => (job ? jobConfigured(job) : hasKey('anthropic'));
 
 export type AiFailure = 'off' | 'auth' | 'busy' | 'unreachable' | 'declined' | 'unreadable' | 'error';
-export type AiResult<T> = { ok: true; data: T } | { ok: false; reason: AiFailure; status?: number };
+/** On success, `model` is the model that answered (another provider's as 'openai:<id>' or 'google:<id>'). */
+export type AiResult<T> = { ok: true; data: T; model: string } | { ok: false; reason: AiFailure; status?: number };
 
 type AskRequest = {
   /** Who Claude is here and the rules it works under. Kept stable so it caches. */
@@ -34,9 +37,16 @@ type AskRequest = {
   /** How hard to think. Quick answers run at low; reading a document at medium. */
   effort?: 'low' | 'medium' | 'high';
   timeoutMs?: number;
-  /** Only a feature with its own model setting passes this (Mise: BRAIN_MODEL). Everything else uses AI_MODEL. */
+  /** Which job this is (./models.ts): picks the model, the effort and any other provider. */
+  job?: AiJob;
+  /** Only for a caller that must name a model outright. A job's route is the usual way. */
   model?: string;
 };
+
+/** Failures worth one more try on the default model: the cheaper model was busy, down or wrote something unreadable. */
+const RETRY: AiFailure[] = ['busy', 'unreachable', 'unreadable', 'error'];
+/** Models that take the server-side refusal fallback (Claude Haiku 5.5 has none). */
+const FALLS_BACK = /^claude-(fable|mythos|opus|sonnet)-5/;
 
 /**
  * One question to Claude, answered as JSON in the given shape. Never throws:
@@ -45,25 +55,44 @@ type AskRequest = {
  * plain words or its built-in fallback.
  */
 export async function askClaude<T>(req: AskRequest, fetchImpl?: typeof fetch): Promise<AiResult<T>> {
+  const route = req.job ? routeFor(req.job) : null;
+  const effort = req.effort ?? route?.effort ?? 'low';
+  // Another provider first, only when the job is pointed at it, its key is set and the request is text. Any failure
+  // (a refusal included) runs the job on Claude instead, so the provider being off or down changes nothing.
+  if (route?.other && hasKey(route.other.provider)) {
+    const turns = textTurns(req.messages);
+    if (turns) {
+      const ask = route.other.provider === 'openai' ? askOpenAI : askGemini;
+      const r = await ask<T>(route.other.model, { system: req.system, turns, schema: req.schema, maxTokens: req.maxTokens ?? 4000, effort, timeoutMs: req.timeoutMs ?? 45_000 }, fetchImpl);
+      if (r.ok) return r;
+    }
+  }
+  const model = req.model ?? route?.claude ?? AI_MODEL;
+  const r = await askAnthropic<T>(req, model, effort, fetchImpl);
+  // A job on a cheaper model that fails gets one more try on the default model before the caller's built-in path.
+  if (!r.ok && model !== AI_MODEL && !req.model && RETRY.includes(r.reason)) return askAnthropic<T>(req, AI_MODEL, effort, fetchImpl);
+  return r;
+}
+
+async function askAnthropic<T>(req: AskRequest, model: string, effort: 'low' | 'medium' | 'high', fetchImpl?: typeof fetch): Promise<AiResult<T>> {
   const key = process.env.ANTHROPIC_API_KEY;
   if (!key) return { ok: false, reason: 'off' };
   const client = new Anthropic({ apiKey: key, maxRetries: fetchImpl ? 0 : 1, timeout: req.timeoutMs ?? 45_000, ...(fetchImpl ? { fetch: fetchImpl } : {}) });
   try {
     const res = await client.beta.messages.create({
-      model: req.model ?? AI_MODEL,
+      model,
       max_tokens: req.maxTokens ?? 4000,
       // If the model declines a request on policy grounds, the API retries it on its default fallback model.
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
+      ...(FALLS_BACK.test(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
       system: [{ type: 'text', text: req.system, cache_control: { type: 'ephemeral' } }],
-      output_config: { effort: req.effort ?? 'low', format: { type: 'json_schema', schema: req.schema } },
+      output_config: { effort, format: { type: 'json_schema', schema: req.schema } },
       messages: req.messages,
     });
     if (res.stop_reason === 'refusal') return { ok: false, reason: 'declined' };
     const text = res.content.find((b) => b.type === 'text')?.text;
     if (!text || res.stop_reason === 'max_tokens') return { ok: false, reason: 'unreadable' };
     try {
-      return { ok: true, data: JSON.parse(text) as T };
+      return { ok: true, data: JSON.parse(text) as T, model: res.model || model };
     } catch {
       return { ok: false, reason: 'unreadable' };
     }

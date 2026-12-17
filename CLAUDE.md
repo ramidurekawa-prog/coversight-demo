@@ -104,8 +104,13 @@ here ships to customers.
   does that, as that person. `tests/crew-scenarios.test.js` grades the crew on
   scenarios; add one when an agent learns something new.
 - **AI (Sous):** every AI call goes through `askClaude()` in `server/ai/claude.ts`
-  (`claude-opus-5-5` for Sous; Mise's reads use `BRAIN_MODEL`, set to
-  `claude-fable-5-2`, both in that file; via `@anthropic-ai/sdk`; structured JSON
+  with a `job`; which model does which job is one table, `AI_JOBS` in
+  `server/ai/models.ts` (`docs/AI_MODELS.md`: Opus 5.5 for Sous, the brief,
+  photos and the Staff coach; Mise's reads `BRAIN_MODEL` `claude-fable-5-2`;
+  Sonnet 5.5 for Say it and the crew copilot; Haiku 5.5 for reading a typed
+  reply; a cheaper model's failure retries on Opus 5.5; `AI_MODEL_<JOB>` may point a text job at
+  OpenAI or Google, which run only with their key and fall back to Claude;
+  `tests/ai-eval.test.ts` decides any move; via `@anthropic-ai/sdk`; structured JSON
   replies; a per-group daily allowance). It is a placeholder that switches on
   with `ANTHROPIC_API_KEY`: with no key, or the provider down, every caller
   falls back to its built-in path, so nothing may depend on AI to work.
@@ -348,7 +353,7 @@ here ships to customers.
   never an owner, never an unproved account). `tests/enterprise-sign-in.test.ts`,
   `tests/provisioning.test.ts` (set `PG_FRESH_URL` to run either on a real Postgres).
 - **Secrets:** `DATABASE_URL`, `BETTER_AUTH_SECRET`, `CREDENTIALS_KEY`,
-  `CRON_SECRET`, `RESEND_API_KEY`, `STRIPE_SECRET_KEY`, `ANTHROPIC_API_KEY`, `GOOGLE_CLIENT_SECRET`, `BLS_API_KEY`, `FRED_API_KEY` live in Vercel env only. Never log, return or export them, or
+  `CRON_SECRET`, `RESEND_API_KEY`, `STRIPE_SECRET_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_CLIENT_SECRET`, `BLS_API_KEY`, `FRED_API_KEY` live in Vercel env only. Never log, return or export them, or
   a Toast client secret.
 
 `pnpm check` = typecheck + tests + build. Run it before pushing.

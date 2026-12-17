@@ -176,6 +176,7 @@ const records = (facts: Fact[]) => `Records for this restaurant:\n${sousSheet(fa
 /** Ask Claude to write the brief from the facts. Returns null when the engine is off or the text fails the figure check. */
 async function writeBrief(c: Awaited<ReturnType<typeof context>>, fetchImpl?: typeof fetch): Promise<Pick<Brief, 'headline' | 'lines'> | null> {
   const r = await askClaude<{ headline: string; headline_used?: string[]; lines: { id: string; text: string; used?: string[] }[] }>({
+    job: 'sous.brief',
     system: WHO,
     schema: BRIEF_SCHEMA,
     maxTokens: 3000,
@@ -219,7 +220,7 @@ export async function loadSous(db: Db, v: V, roomRaw: unknown, { fetchImpl, now 
   // 'sourced', 'claims': a brief kept from before the source-linked check or the claim-word check was written without them, so it is not reused.
   const hash = sousHash([...c.facts, { id: 'brief', topic: '', label: '', text: JSON.stringify([c.brief.headline, c.brief.lines.map((l) => l.id), 'sourced', 'claims']) }]);
   let brief: Brief = c.brief, engine: 'ai' | 'builtin' = 'builtin';
-  if (aiConfigured()) {
+  if (aiConfigured('sous.brief')) {
     const [snap] = await db.select().from(snapshots).where(and(eq(snapshots.orgId, v.orgId), eq(snapshots.roomId, c.roomId), eq(snapshots.kind, kind)));
     const kept = snap?.data as { hash: string; headline: string; lines: Brief['lines'] } | undefined;
     if (kept?.hash === hash) {
@@ -234,7 +235,7 @@ export async function loadSous(db: Db, v: V, roomRaw: unknown, { fetchImpl, now 
       await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'sous.brief', detail: { roomId: c.roomId, role: c.role, engine: written ? 'ai' : 'builtin' } });
     }
   }
-  return { roomId: c.roomId, role: c.role, engine, ai: aiConfigured(), brief, suggest: sousSuggest(c.personal, c.role) as string[], agent: agentRead(pageId(page), c.personal, c.noticed, { role: c.role, moves: c.moves }), record: agentRecord(c.d), resolved: c.memory.resolved };
+  return { roomId: c.roomId, role: c.role, engine, ai: aiConfigured('sous.ask'), brief, suggest: sousSuggest(c.personal, c.role) as string[], agent: agentRead(pageId(page), c.personal, c.noticed, { role: c.role, moves: c.moves }), record: agentRecord(c.d), resolved: c.memory.resolved };
 }
 
 /** A page id the app really has; anything else is Sous with no specialty. */
@@ -261,9 +262,10 @@ export async function askSous(db: Db, v: V, raw: unknown, { fetchImpl, now = new
   let out = { ...local, engine: 'builtin' as 'ai' | 'builtin' };
   // Why a reply the model did write was not shown: a figure the records don't hold, or one not in a record it cited.
   let discarded: 'figures' | 'sources' | null = null;
-  if (aiConfigured() && (await aiAllowance(db, v.orgId, 'ask'))) {
+  if (aiConfigured('sous.ask') && (await aiAllowance(db, v.orgId, 'ask'))) {
     const turns = (p.data.history ?? []).flatMap((t) => [{ role: 'user' as const, content: t.q }, { role: 'assistant' as const, content: t.a }]);
     const r = await askClaude<{ answer: string; answered: boolean; used: string[]; follow_up: string }>({
+      job: 'sous.ask',
       system: WHO,
       schema: ANSWER_SCHEMA,
       messages: [
@@ -352,7 +354,7 @@ export async function runSous(db: Db, orgId: string, { fetchImpl, now = new Date
     const notes = (saved['sous.notes'] ?? []) as unknown[];
     const talked = (loaded.org as { sample?: boolean }).sample ? 0 : await followTalks(db, orgId, roomId, roomView(roomId, d, notes, (role) => loadDataset(db, orgId, null, role), groupPeople(loaded.ds) as string[]));
     let briefs = 0;
-    if (aiConfigured()) {
+    if (aiConfigured('sous.brief')) {
       for (const role of ['owner', 'gm'] as const) {
         const r = await loadSous(db, { orgId, userId: null, role, rooms: null }, roomId, { ...(fetchImpl ? { fetchImpl } : {}), now });
         if (r.engine === 'ai') briefs += 1;
@@ -486,13 +488,15 @@ async function rewordTurn(db: Db, v: V & { userId: string }, roomId: string, thr
   if (!reply) {
     if (!(await aiAllowance(db, v.orgId, 'ask'))) return { turn, cache };
     const r = await askClaude<{ say: string; detail: string; ask: string; used?: string[] }>({
+      job: 'sous.talk',
       system: WHO,
       schema: brief.schema,
       maxTokens: 1500,
       messages: [{
         role: 'user',
         content: [
-          { type: 'text', text: `Records you may use:\n${brief.records}` },
+          // The records first and cached, so the next turn of the same conversation reads them at the cached price.
+          { type: 'text', text: `Records you may use:\n${brief.records}`, cache_control: { type: 'ephemeral' } },
           { type: 'text', text: `${brief.rules.join('\n')}\n\nWhat this person told you in this conversation:\n${brief.told.join('\n') || 'Nothing yet.'}\n\nThe turn to re-word, as JSON:\n${JSON.stringify(brief.turn)}` },
         ],
       }],
@@ -517,6 +521,7 @@ async function rewordTurn(db: Db, v: V & { userId: string }, roomId: string, thr
 async function readReply(db: Db, v: V & { userId: string }, roomId: string, question: { id: string; text: string; answers: { id: string; label: string }[] }, text: string, fetchImpl?: typeof fetch): Promise<string | null> {
   if (!(await aiAllowance(db, v.orgId, 'ask'))) return null;
   const r = await askClaude<{ answer: string }>({
+    job: 'sous.reply',
     system: WHO,
     schema: classifySchema(question.answers.map((a) => a.id)),
     maxTokens: 200,
@@ -562,7 +567,7 @@ export async function talkSous(db: Db, v: V, raw: unknown, { fetchImpl, now = ne
     facts: c.personal, notes, quotes: quotes.map((q) => ({ vendor: q.vendor, rows: q.rows })), role: v.role, voice: c.role, room: c.brief.room, page, now: now.getTime(), move,
     fences: c.saved.fences ?? null, approvals: c.saved.approvals ?? null, trials: c.saved['kitchen.trials'] ?? [], floor: c.saved['throughput.floor'] ?? [], waits: c.saved['throughput.waits'] ?? [],
   };
-  const ai = aiConfigured();
+  const ai = aiConfigured('sous.talk');
   // Picking the conversation up: its open step, worked out with everything saved (the quotes too), exactly as the next turn would be. Nothing is saved or logged.
   if (p.data.resume) {
     const r = converse(c.d, thread, { resume: true }, ctx) as { thread: Record<string, unknown> | null; turn: Turn };
