@@ -36,7 +36,8 @@ appears (for example a customer who requires a specific host).
 `lib/data/privacy.js` `withoutContacts()` drops guest and staff contact
 details before anything is stored, the original payload included: a guest's
 name, email, phone, address, loyalty number, tab name and card digits; a
-staff member's email, phone, outside id and passcode. No figure reads any of
+staff member's email, phone, outside id and passcode; and free text a guest or
+server typed (special requests, delivery notes, comments). No figure reads any of
 them (`tests/privacy.test.ts` checks a Toast sync with and without them gives
 the same figures and replays the same). A staff member's name is kept: the
 labor and schedule pages show it to the roles allowed to see it.
