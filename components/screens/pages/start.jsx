@@ -124,7 +124,7 @@ function StartReal() {
   const checkNow = tieoutCurrent(saved, week) ? tieoutResult(week, saved.entered || {}).state : null;
   const checkDone = checkNow === 'match';
   const checkOff = checkNow === 'off' ? 'off' : checkNow === 'close' ? 'close' : null;
-  const name = here?.profile?.short || here?.profile?.name || 'this room';
+  const name = here?.profile?.short || here?.profile?.name || 'this location';
 
   /* The first hour, in order. `min` is a fair time for someone doing it for the first time. */
   const first = [
@@ -150,7 +150,7 @@ function StartReal() {
 
   /* After day one: the weeks up to the first proven dollar. */
   const steps = [
-    { k: `Added sales for every room, from Toast or typed in (${own} of ${rooms.length})`, s: own === rooms.length ? 'done' : own ? 'now' : 'next', go: 'inputs' },
+    { k: `Added sales for every location, from Toast or typed in (${own} of ${rooms.length})`, s: own === rooms.length ? 'done' : own ? 'now' : 'next', go: 'inputs' },
     { k: 'Set your fences and alerts', s: fences ? 'done' : 'next', go: 'fences' },
     { k: 'Started the first 28-day test', s: ws.length ? 'done' : tests.loading ? 'checking' : tests.failed ? 'unknown' : own ? 'now' : 'next', go: 'windows' },
     { k: 'First test verified (around 4 weeks after it starts)', s: ws.some((w) => w.status === 'verified') ? 'done' : tests.loading ? 'checking' : tests.failed ? 'unknown' : ws.length ? 'now' : 'next', go: 'proof' },
@@ -273,7 +273,7 @@ function CvStartSample() {
         sub={`Nothing is counted as saved until a test closes, and here the first one closed ${S.firstWeeks} weeks after connecting. So the first weeks have to be useful on their own: findings, prevented costs, data fixes and tests in flight.`} />
       <div className="cv-grid g4">
         <div className="cv-card" style={{ gap: 6 }}><span className="cv-xs cv-faint">Banked so far</span><span className="cv-fig md">$0</span><span className="cv-xs cv-faint">Expected. Nothing counts until a window closes.</span></div>
-        <div className="cv-card" style={{ gap: 6 }}><span className="cv-xs cv-faint">Prevented so far</span><span className="cv-fig md cv-up">{cvMoney(Math.round(S.prevented))}</span><div className="cv-row" style={{ gap: 6 }}><Claim k="obs" /><span className="cv-xs cv-faint">never counted as saved</span></div></div>
+        <div className="cv-card" style={{ gap: 6 }}><span className="cv-xs cv-faint">Avoided so far, potential</span><span className="cv-fig md cv-up">{cvMoney(Math.round(S.prevented))}</span><div className="cv-row" style={{ gap: 6 }}><Claim k="obs" /><span className="cv-xs cv-faint">never counted as saved</span></div></div>
         <div className="cv-card" style={{ gap: 6 }}><span className="cv-xs cv-faint">Findings</span><span className="cv-fig md cv-exp">{S.foundN}</span><div className="cv-row" style={{ gap: 6 }}><Claim k="est" /><span className="cv-xs cv-faint">{cvMoney(Math.round(S.exposure))}/wk</span></div></div>
         <div className="cv-card" style={{ gap: 6 }}><span className="cv-xs cv-faint">Data problems fixed</span><span className="cv-fig md">2</span><span className="cv-xs cv-faint">KDS export, recipe costs</span></div>
       </div>

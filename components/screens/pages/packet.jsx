@@ -150,7 +150,7 @@ function CvPacket({ params }) {
     <div className="cv-page">
       <button className="cv-link" onClick={() => cv.go("proof")}><Icon name="ArrowLeft" size={14} />All proof</button>
       <PageHead over={`Verification packet · ${loc.name} · ${p.lever}`} q={p.title}
-        right={<><Outcome k={p.outcome} /><Button variant="secondary" size="sm" icon="Download" onClick={() => { downloadJson(`coversight-packet-${p.id}.json`, { format: "coversight-packet/v1", exportedAt: new Date().toISOString(), sample: true, packet: p, gates: gates.map(([gate, detail, state]) => ({ gate, detail, state })) }); cv.toast("Packet downloaded."); }}>Export</Button></>} />
+        right={<><Outcome k={p.trial && p.outcome === "testing" ? "trial" : p.outcome} /><Button variant="secondary" size="sm" icon="Download" onClick={() => { downloadJson(`coversight-packet-${p.id}.json`, { format: "coversight-packet/v1", exportedAt: new Date().toISOString(), sample: true, packet: p, gates: gates.map(([gate, detail, state]) => ({ gate, detail, state })) }); cv.toast("Packet downloaded."); }}>Export</Button></>} />
       <div className="cv-grid g-hero">
         <section className="cv-card">
           <div className="cv-card-head"><span className="cv-over">What can be claimed</span><Claim k={p.bookable ? "book" : "none"} /></div>

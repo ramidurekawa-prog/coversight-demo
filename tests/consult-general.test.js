@@ -85,7 +85,7 @@ describe('diagnose: the whole room first, where the money is', () => {
   const dx = general.diagnose(oak, ctx);
   it('opens with the state of the business, then the most money it can win back, with its own figure and claim', () => {
     expect(dx.lead.id).toBe('money');
-    expect(dx.lead.say).toBe('Last week you kept $814 less, mostly because sales fell. The most money I can win back is in supplier prices, about $515 a week, estimated.');
+    expect(dx.lead.say).toBe('Last week you kept $814 less than the week before, mostly because sales fell. The most money I can win back is in supplier prices, about $515 a week, estimated.');
     expect(dx.lead.detail).toMatch(/^Food and labor took 54\.5% of sales last week/);
     expect(dx.lead.detail).toMatch(/Next is menu prices, about \$446 a week, modeled\./);
     // What asking for the old price back wins is a share assumed to come back: Estimated, not from the records (sim-user finding #72).
@@ -256,7 +256,7 @@ describe('a conversation about the whole restaurant, start to finish, with no AI
     expect(t1.stage).toBe('ask');
     expect(t1.stake.claim).toBe('est');
     expect(t1.ask.id).toBe('goal');
-    expect(t1.say).toMatch(/^Last week you kept \$814 less, mostly because sales fell\./);
+    expect(t1.say).toMatch(/^Last week you kept \$814 less than the week before, mostly because sales fell\./);
     // What else: the scorecard before any other lever (graded G).
     expect(c.say('What else?').say).toMatch(/^Food and labor took 54\.5% of sales last week/);
     const t2 = c.say({ answer: 'cash' });

@@ -168,7 +168,7 @@ function CvLedgerSample() {
   const perRoom = DEFAULT_PRICING.perRoomMonthlyCents / 100;
   const pausedList = ds.flatMap((r) => r.banked.accruing.filter((p) => p.paused).map((p) => ({ p, room: r.profile.short })));
   const reversedList = ds.flatMap((r) => r.banked.reversed.filter((p) => p.removed).map((p) => ({ p, room: r.profile.short })));
-  const name = scope === "all" ? "All three rooms" : CV_ROOM.name;
+  const name = scope === "all" ? "All three locations" : CV_ROOM.name;
   const n = ds.reduce((s2, r) => s2 + r.banked.live.length, 0);
   const CAD = {
     day: { fig: cvMoney(Math.round(d)), say: wk ? `Today you banked ${cvMoney(Math.round(d))} from ${n === 1 ? "one change" : `${n} changes`} holding.` : "Nothing accrued today. Nothing here has passed every gate and is holding.", math: "Σ (weekly lower bound ÷ 7) × persistence", note: "An accrual of a rate already proven, not a new measurement." },
@@ -209,7 +209,7 @@ function CvLedgerSample() {
       <section className="cv-card">
         <div className="cv-card-head">
           <span className="cv-h4">Banked each week</span>
-          <span className="cv-small cv-faint">Switch rooms in the top bar</span>
+          <span className="cv-small cv-faint">Switch locations in the top bar</span>
         </div>
         <LedgerChart series={series.length ? series : all} />
         <div className="cv-legend">

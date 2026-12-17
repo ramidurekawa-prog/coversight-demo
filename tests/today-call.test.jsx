@@ -103,6 +103,7 @@ describe('Today’s tonight tile shows Service’s call', () => {
     const w = words(app.render('today'));
     expect(w).not.toContain(title);
     expect(w).not.toContain(`As of ${NOW.time}`);
-    expect(w).toMatch(/covers vs \d+ usual/);
+    // Until the forecast is in, the headline and tiles wait instead of showing a pace that flips (teardown P0).
+    expect(w).toMatch(/Checking tonight’s pace/);
   }, 60_000);
 });

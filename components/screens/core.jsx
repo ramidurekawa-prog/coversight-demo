@@ -81,6 +81,8 @@ const CV_OUTCOME = {
   reversed: { label: "Reversed", tone: "bad", icon: "Undo2" },
   inconclusive: { label: "Inconclusive", tone: "neutral", icon: "CircleHelp" },
   directional: { label: "Directionally positive", tone: "neutral", icon: "TrendingUp" },
+  ended: { label: "Stopped", tone: "neutral", icon: "CircleMinus" },
+  trial: { label: "Trial, not booked", tone: "info", icon: "Timer" },
 };
 
 /* Hour-by-hour operating figures (staffing need by hour, ticket times, seat
@@ -133,7 +135,7 @@ function buildDeriv(d) {
     }),
     "coverage": () => ({
       title: "September coverage", value: `${b.coverage.toFixed(1)}×`, claim: "book",
-      formula: `banked in September ÷ subscription\n= ${cvMoney(Math.round(b.sept))} ÷ $${M.SUBSCRIPTION} = ${b.coverage.toFixed(2)}×`,
+      formula: `banked in September ÷ (subscription + 15% fee on it)\n= ${cvMoney(Math.round(b.sept))} ÷ ($${M.SUBSCRIPTION} + ${cvMoney(Math.round(b.sept * 0.15))}) = ${b.coverage.toFixed(2)}×`,
       inputs: [["Days in September", "30"], ...b.accruing.filter((p) => p.septDays).map((p) => [`${p.title} (${p.septDays} days)`, cvMoney(Math.round((p.bookable / 7) * p.septDays))]), ["Banked in September", cvMoney(Math.round(b.sept))], ["Subscription", `$${M.SUBSCRIPTION}/mo`]],
       sources: [["Savings ledger", "closed Sep 30"]],
       eq: "H-05 coverage ratio", note: "A month is the sum of its days. Never weekly × 4.33.",
@@ -165,7 +167,7 @@ function buildDeriv(d) {
   for (const [k, build] of Object.entries(make)) {
     try { out[k] = build(); } catch (err) {
       if (!d.room.ownBase) throw err;
-      out[k] = { title: "Not enough data yet", value: "No data yet", claim: "none", formula: "This figure needs data this restaurant has not added yet.", inputs: [], sources: [], eq: "", note: "Add your data on Add & Manage Data and this fills in from your own numbers." };
+      out[k] = { title: "Not enough data yet", value: "No data yet", claim: "none", formula: "This figure needs data this restaurant has not added yet.", inputs: [], sources: [], eq: "", note: "Add your data on the Data page and this fills in from your own numbers." };
     }
   }
   if (lead) {
@@ -226,7 +228,7 @@ function Pill({ tone = "neutral", icon, children, title }) {
   return <span className={`cv-pill ${tone}`} title={title}>{icon && <Icon name={icon} size={13} />}{children}</span>;
 }
 function Outcome({ k }) {
-  const o = CV_OUTCOME[k];
+  const o = CV_OUTCOME[k] || CV_OUTCOME.inconclusive;
   return <Pill tone={o.tone} icon={o.icon}>{o.label}</Pill>;
 }
 
@@ -354,7 +356,7 @@ function buildApprovals(d) {
       diff: draftDiff,
       fence: "Never below 3 servers at any open hour. No change inside 24 hours of a shift without the GM.",
       kill: ["Turn time past 52 minutes on any changed service", "Covers per server-hour past 7.5", "Two or more call-outs on a changed shift"],
-      window: "Opens a 3-week monitoring window against matched services at the other two rooms.", revert: "The previous schedule is kept as a version. Restore it in one step until Nov 1.",
+      window: "Opens a 3-week monitoring window against matched services at the other two locations.", revert: "The previous schedule is kept as a version. Restore it in one step until Nov 1.",
       value: draftValue, claim: "est",
     },
     "bk-draft": {

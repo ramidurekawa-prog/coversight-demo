@@ -4,7 +4,8 @@ import * as React from 'react';
 
 import { Button, Icon } from '../../kit';
 import { engine, useEngine, useSaved } from '../../engine';
-import { CV_D, CV_GROUP, CV_ROOM, Callout, Claim, PageHead, Pill, useCv } from '../core';
+import { CV_D, CV_GROUP, CV_ROOM, Callout, Claim, PageHead, Pill, cvMoney, useCv } from '../core';
+import { primeDrift } from '../../../lib/data/drift.js';
 import { AsOf, Empty, Failed, Held, ListState, TaskFailed, Waiting, feedHold, fetchJson, useHold, useList, useLoad, useTaskAdd } from '../states';
 import { dataEnd } from '../../../lib/data/readers';
 import {
@@ -818,6 +819,7 @@ function RoomView({ t, notes, setNotes, server }) {
   const dataThrough = dataEnd(CV_D.room);
   const rangeItems = ranges.map((r) => ({ v: r.v, label: r.label.replace(/^All (\d+) weeks$/, 'All') }));
   const roomName = CV_ROOM.short || CV_ROOM.name;
+  const drift = primeDrift(CV_D.hist?.rows);
   return (
     <>
       <KpiStrip t={t} onPick={(k) => { pickMetric(k); toChart(); }} />
@@ -855,7 +857,7 @@ function RoomView({ t, notes, setNotes, server }) {
               <Button size="sm" variant="ghost" icon="FileSpreadsheet" aria-pressed={table} aria-label={table ? 'Hide data table' : 'Show data table'} title="Data table" onClick={() => setTable((v) => !v)} />
             </span>
           </div>
-          {selected == null && <p className={s.howTo}>{x.lim ? 'Grey band: this room’s usual range. Colored dots: weeks flagged as unusual.' : 'The usual range appears once there are enough weeks.'} Tap a week for every number.</p>}
+          {selected == null && <p className={s.howTo}>{x.lim ? 'Grey band: this location’s usual range. Colored dots: weeks flagged as unusual.' : 'The usual range appears once there are enough weeks.'} Tap a week for every number.</p>}
           {table && <DataTable t={t} metric={m.key} start={start} end={end} cmp={cmp} />}
           {selected != null && <WeekPanel t={t} i={selected} metric={m.key} setMetric={pickMetric} notes={notes} metrics={metrics} onClose={() => setSel(null)} />}
         </div>
@@ -873,16 +875,18 @@ function RoomView({ t, notes, setNotes, server }) {
 
       {W && (
         <>
-          <Step n={D ? 5 : 4} id="trends-shape" named={<Named name="Week Shape" icon="CalendarDays" />} title="Which days are changing" sub={`Guests per day of the week, the last ${W.weeks} weeks against the ${W.weeks} before.`} />
+          <Step n={D ? 5 : 4} id="trends-shape" title="Which days are changing" sub={`Guests per day of the week, the last ${W.weeks} weeks against the ${W.weeks} before.`} />
           <WeekShape W={W} name={roomName} />
         </>
       )}
 
       {t.w.ready && (
         <>
-          <Step n={(D ? 5 : 4) + (W ? 1 : 0)} id="trends-moved" named={<Named name="Drift Radar" icon="ScanSearch" />} title="What moved more than normal" sub="Changes bigger than ordinary week-to-week swings, in dollars a week, and what they cost if nothing changes." />
+          <Step n={(D ? 5 : 4) + (W ? 1 : 0)} id="trends-moved" title="What moved more than normal" sub="Changes bigger than ordinary week-to-week swings, in dollars a week, and what they cost if nothing changes." />
           {/* How old the weeks behind these changes are, before anyone acts on one (page audit #9). */}
           <AsOf at={shortDate(dataThrough || t.rows[n - 1]?.iso)} label="Based on weeks through" />
+          {/* A slide over months that no week breaks out of (lib/data/drift.js): the same line This week leads with. */}
+          {drift && <Callout tone="warn" icon="TrendingUp"><b>Prime cost has crept up {drift.pts} points since {drift.from.label}.</b> {drift.months.map((m) => `${m.label} ${(m.prime * 100).toFixed(1)}%`).join(' · ')}. No single week left its usual range, so the weekly check below misses it. On the last four weeks’ sales it is about {cvMoney(drift.dollars)} <Claim k="calc" />.</Callout>}
           <LeakList items={moved} t={t} notes={notes} setNotes={setNotes} name={roomName} />
         </>
       )}
@@ -897,13 +901,13 @@ function RoomView({ t, notes, setNotes, server }) {
             <dt>Flagged when</dt><dd>A week leaves its usual range, or {RUN} weeks in a row sit on one side of the average. Holiday and no-sales weeks are never flagged.</dd>
             <dt>Dollars</dt><dd>Each change against its usual level, in money kept after food and labor: cost shares × that week&apos;s sales, guests × what a guest usually leaves, margin per dish × dishes sold. Where two changes overlap (food and prime cost), only the bigger is added. Estimates, not causes.</dd>
             <dt>Covercast Outlook</dt><dd>Covercast&apos;s weekly guests and sales with its 80% range, times the share of sales kept after food and labor over the last 4 normal weeks. <b>Modeled</b>.</dd>
-            <dt>Week Shape</dt><dd>Average guests per weekday, last 13 weeks against the 13 before, holiday weeks left out. A day counts as changed only past twice its standard error.</dd>
+            <dt>Which days are changing</dt><dd>Average guests per weekday, last 13 weeks against the 13 before, holiday weeks left out. A day counts as changed only past twice its standard error.</dd>
             <dt>Drift Clock</dt><dd>A slow change&apos;s dollars a week over Covercast&apos;s next 4 weeks, scaled by forecast sales where it moves with sales. <b>Estimated</b>.</dd>
             <dt>Alerts</dt><dd>Medium and high changes nobody has explained are sent to the room once.</dd>
             <dt>Method</dt><dd>{METHOD}</dd>
           </dl>
           <span className="cv-xs cv-muted">{t.w.own
-            ? <>The sample&apos;s weeks are never shown or used. {t.foodTyped ? <>Food is the food cost typed in by the day, so food, prime cost and what&apos;s kept are <b>Observed</b>.</> : <>Food is net sales × this room&apos;s food rate until supplier invoices are in, so food, prime cost and what&apos;s kept are <b>Modeled</b>.</>} What&apos;s kept after food and labor is before rent and overheads: it is not profit.</>
+            ? <>The sample&apos;s weeks are never shown or used. {t.foodTyped ? <>Food is the food cost typed in by the day, so food, prime cost and what&apos;s kept are <b>Observed</b>.</> : <>Food is net sales × this location&apos;s food rate until supplier invoices are in, so food, prime cost and what&apos;s kept are <b>Modeled</b>.</>} What&apos;s kept after food and labor is before rent and overheads: it is not profit.</>
             : <>Sample history. Connect Toast and this page judges your own weeks, once {MIN_BASELINE + 1} are in. What&apos;s kept after food and labor is before rent and overheads: it is not profit.</>}</span>
         </div>
       </details>
@@ -945,7 +949,7 @@ function CvTrends() {
         right={noWeeks ? null : <Button variant="secondary" size="sm" icon="Download" onClick={exportCsv}>CSV</Button>} />
       <LocationSwitch current={allView && multi ? 'all' : eng.room} onPick={(id) => { if (id === 'all') setAllView(true); else { setAllView(false); engine.setRoom(id); } }} />
       {noWeeks && !(allView && multi)
-        ? <Empty title={`No weeks for ${CV_ROOM.name} yet`} action={{ label: 'Add sales on Data', onClick: () => cv.go('inputs') }}>Trends judges each week against this room’s own usual, so it starts once a week of sales is in: typed by the day on Data, or from Toast. Coversight never fills in weeks it wasn’t given.</Empty>
+        ? <Empty title={`No weeks for ${CV_ROOM.name} yet`} action={{ label: 'Add sales on Data', onClick: () => cv.go('inputs') }}>Trends judges each week against this location’s own usual, so it starts once a week of sales is in: typed by the day on Data, or from Toast. Coversight never fills in weeks it wasn’t given.</Empty>
         : allView && multi
         ? <GroupView server={eng.mode === 'server'} onOpen={(id) => { setAllView(false); engine.setRoom(id); }} />
         : <RoomView key={eng.room} t={t} notes={notes} setNotes={setNotes} server={eng.mode === 'server'} />}

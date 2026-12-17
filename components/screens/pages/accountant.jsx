@@ -19,7 +19,7 @@ function sampleRecon(pk) {
     ...(!r.eligible ? { status: 'Not ready yet', tone: 'neutral', icon: 'Hourglass' } : r.timing ? { status: 'Matches your books, part lands next month', tone: 'good', icon: 'BadgeCheck' } : { status: 'Matches your books', tone: 'good', icon: 'BadgeCheck' }),
   }));
   rows.push({ claim: 'Supplier prices: which account?', room: 'Oakland', acct: '5010 or 5020?', op: 0, rec: 0, status: 'Needs an account', tone: 'warn', icon: 'TriangleAlert' });
-  for (const r of pk.reversed) rows.push({ claim: `${r.claim} (${r.since.split(' ')[0] === 'Aug' ? 'August' : r.since.split(' ')[0]})`, room: r.room, acct: r.gl || 'Unmapped', op: -r.removed, rec: -r.removed, status: 'Taken back, credit given', tone: 'bad', icon: 'Undo2' });
+  for (const r of pk.reversed) rows.push({ claim: `${r.claim} (${r.since.split(' ')[0] === 'Aug' ? 'August' : r.since.split(' ')[0]})`, room: r.room, acct: r.gl || 'Unmapped', op: -r.removed, rec: -r.removed, status: 'Removed before it was billed, so no fee and no credit', tone: 'bad', icon: 'Undo2' });
   return rows;
 }
 const LEVER_NAMES = { overtime: 'Overtime', labour: 'Labor overstaff', void_comp: 'Voids & comps', menu_margin: 'Menu margin', mix: 'Mix shift', turns: 'Table turns' };
@@ -180,7 +180,7 @@ function PeriodPnl() {
       <div className="cv-row" style={{ flexWrap: 'wrap', gap: 10 }}>
         <div className="cv-col" style={{ gap: 2, flex: 1, minWidth: 220 }}>
           <span className="cv-h3">Sales, food and labor by period · {CV_D.profile.short}</span>
-          <span className="cv-small cv-muted">The same weeks as This week, grouped the way you close your books.</span>
+          <span className="cv-small cv-muted">The same weeks as This week, grouped the way you close your books. Months of whole weeks put each week in the month its Monday falls in, so a month here has 4 or 5 weeks, not its exact days.</span>
         </div>
         <label className="cv-row" style={{ gap: 8 }}>
           <span className="cv-small" style={{ fontWeight: 600 }}>We close by</span>
@@ -236,9 +236,10 @@ function CvAccountant() {
 
 function CvAccountantSample() {
   const cv = useCv();
-  const [pkg, setPkg] = useSaved("billing", { status: "open" }, { group: true });
-  const [disputing, setDisputing] = React.useState(false);
   const pk = React.useMemo(() => samplePackage(CV_DS, CV_DS.close?.period || '2026-09'), []);
+  // One approval state with Billing: the sample's September package was approved on its close date until someone reopens it.
+  const [pkg, setPkg] = useSaved("billing", pk.approvedOn ? { status: "approved", period: pk.period, at: `${pk.approvedOn}T12:00:00Z` } : { status: "open" }, { group: true });
+  const [disputing, setDisputing] = React.useState(false);
   const CV_RECON = sampleRecon(pk);
   const lead = [...pk.rows].filter((r) => r.books != null).sort((a, b) => b.op - a.op)[0];
   const [note, setNote] = React.useState("");
@@ -258,7 +259,7 @@ function CvAccountantSample() {
     <div className="cv-page wide" data-touch>
       <PageHead over="For the group controller · Rosewood Restaurant Group" q="September, checked against your books"
         sub="Approve it, or dispute a line."
-        right={state === "open" ? <><Button variant="secondary" onClick={() => setDisputing(true)}>Dispute a line</Button><Button icon="Check" onClick={() => { if (setPkg({ status: "approved", period: "2026-09", at: new Date().toISOString() }, "September package approved") === false) return; cv.toast(`September package approved. Fee basis locked at ${cvMoney(Math.round(pk.reconciled))}.`); }}>Approve the month</Button></> : state === "dispute" ? null : <><Pill tone={state === "approved" ? "good" : "warn"} icon={state === "approved" ? "BadgeCheck" : "MessageSquareWarning"}>{state === "approved" ? `Approved ${pkg.at ? new Date(pkg.at).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}` : "Dispute open"}</Pill><Button size="sm" variant="ghost" icon="Undo2" onClick={() => setPkg({ status: "open" }, "September package reopened")}>Reopen</Button></>} />
+        right={state === "open" ? <><Button variant="secondary" onClick={() => setDisputing(true)}>Dispute a line</Button><Button icon="Check" onClick={() => { if (setPkg({ status: "approved", period: "2026-09", at: new Date().toISOString() }, "September package approved") === false) return; cv.toast(`September package approved. Fee basis locked at ${cvMoney(Math.round(pk.reconciled))}.`); }}>Approve the month</Button></> : state === "dispute" ? null : <><Pill tone={state === "approved" ? "good" : "warn"} icon={state === "approved" ? "BadgeCheck" : "MessageSquareWarning"}>{state === "approved" ? `Approved ${pkg.at ? new Date(pkg.at).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }) : ""}` : "Dispute open"}</Pill><Button size="sm" variant="ghost" icon="Undo2" onClick={() => setPkg({ status: "open" }, "September package reopened")}>Reopen</Button></>} />
       {state === "dispute" && (
         <section className="cv-card">
           <label htmlFor="cv-dispute" className="cv-small" style={{ fontWeight: 600 }}>What doesn't match your books?</label>

@@ -9,7 +9,7 @@ import { can } from '../../../lib/auth/roles.js';
 import { Empty, Held, SaveState, Waiting, useHold, useList, useRole } from '../states';
 
 /** The limits the server works to when a room has saved none (lib/data/page/service.js FENCE_DEFAULTS, server/tasks.ts). */
-const START = { version: 3, f: { minDinner: 4, minAny: 3, cutBy: "8:30 pm", lockHours: 24, maxPrice: 8, priceGap: 6, maxPar: 15 }, al: { push: true, sms: true, email: false, onePerService: true, quiet: true } };
+const START = { version: 3, f: { minDinner: 4, minAny: 3, cutBy: "8:30 pm", lockHours: 24, maxPrice: 8, maxDelivery: 10, priceGap: 6, maxPar: 15 }, al: { push: true, sms: true, email: false, onePerService: true, quiet: true } };
 
 /** A lever's working level, as System and Consultants show it: what was granted, never above what its consultant earned. */
 function useLevel() {
@@ -41,9 +41,10 @@ function CvFences() {
   const role = useRole();
   const canSet = !role || can(role, 'policy.write');
   const level = useLevel();
-  const [f, setF] = React.useState(saved.f);
+  /* Limits saved before a limit existed take its starting value (delivery has its own: teardown P1-22). */
+  const [f, setF] = React.useState({ ...START.f, ...saved.f });
   const [al, setAl] = React.useState(saved.al);
-  const dirty = JSON.stringify(f) !== JSON.stringify(saved.f) || JSON.stringify(al) !== JSON.stringify(saved.al);
+  const dirty = JSON.stringify(f) !== JSON.stringify({ ...START.f, ...saved.f }) || JSON.stringify(al) !== JSON.stringify(saved.al);
   const num = (k, label, unit, min, max) => (
     <div className="cv-row nowrap" style={{ justifyContent: "space-between", gap: 12 }}>
       <label htmlFor={`f-${k}`} className="cv-small">{label}</label>
@@ -65,7 +66,7 @@ function CvFences() {
       <PageHead over={`Limits & alerts · ${CV_ROOM.name}`} q="Your limits"
         sub="What Coversight may do without asking, and when it speaks up. These are hard limits. Every draft and every automated change is checked against them, and a breach drops that lever back to recommending." />
       {!isSaved && (
-        <Empty title="No limits saved yet for this room">These are Coversight’s starting limits, and they are the ones in effect until you save your own.</Empty>
+        <Empty title="No limits saved yet for this location">These are Coversight’s starting limits, and they are the ones in effect until you save your own.</Empty>
       )}
       {!canSet && <Callout icon="Lock">Owners, admins, regional managers and GMs set these. You can see the limits in effect.</Callout>}
       <div className="cv-grid g2">
@@ -83,7 +84,8 @@ function CvFences() {
         </section>
         <section className="cv-card">
           <div className="cv-card-head"><span className="cv-h4">Menu and purchasing</span><Pill icon="Gauge">{level('Menu')}</Pill></div>
-          {num("maxPrice", "Largest single price move", "%", 1, 25)}
+          {num("maxPrice", "Largest single menu price move", "%", 1, 25)}
+          {num("maxDelivery", "Largest delivery markup over menu prices", "%", 0, 30)}
           {num("priceGap", "Weeks between moves on one item", "weeks", 1, 26)}
           {num("maxPar", "Largest par change at once", "%", 1, 50)}
           <span className="cv-xs cv-faint">Price changes are always recommended, never automatic. Each lever’s level is set on Autonomy and never goes above what its consultant has earned.</span>
@@ -91,20 +93,19 @@ function CvFences() {
         <section className="cv-card">
           <span className="cv-h4">How we reach you</span>
           {tog("push", "In the app (the bell)", "Test results, reversed savings, changes that don't show up in Toast")}
-          {tog("sms", "Text message", "Not available yet: needs a texting provider", true)}
-          {tog("email", "Email", "The same alerts, to everyone who manages this room (sent once email is set up)")}
+          {tog("email", "Email", "The same alerts, to everyone who manages this location (sent once email is set up)")}
         </section>
         <section className="cv-card">
           <span className="cv-h4">Keeping it quiet</span>
-          {tog("onePerService", "At most one email per person every 4 hours", "Alert fatigue is what kills engagement; the rest wait in the bell")}
+          {tog("onePerService", "At most one email per person every 4 hours", "Fewer, better alerts: the rest wait in the bell")}
           {tog("quiet", "Quiet hours, 10 pm to 7 am", "Email waits until morning")}
-          <Callout icon="Users">Everyone who works with this room hears about it. Invoices go only to people who see the books, the weekly roll-up only to people who see every room, and team changes only to owners and admins.</Callout>
+          <Callout icon="Users">Everyone who works with this location hears about it. Invoices go only to people who see the books, the weekly roll-up only to people who see every location, and team changes only to owners and admins.</Callout>
         </section>
       </div>
       {st.error && <p className="cv-small" role="status">{isSaved ? `Version ${saved.version} is still the one in effect` : 'The starting limits are still in effect'}: every draft and change is checked against them until your edits save. What you changed is still on screen.</p>}
       <SaveState k="fences" what="your limits" />
       <Held reason={dirty ? hold : null} />
-      <div className="cv-row"><Button icon="Check" disabled={!canSet || !dirty || st.saving || !!hold} onClick={() => { const version = isSaved ? saved.version + 1 : 1; /* false: held (the last refresh failed); the rules in effect stay as they were. */ if (setSaved({ version, f, al }, `Fences saved as version ${version}`) === false) return; cv.toast(`Fences saved as version ${version}. Drafts re-check them every time.`); }}>{st.saving ? 'Saving…' : 'Save fences'}</Button><span className="cv-xs cv-faint cv-num">In effect: {isSaved ? `v${saved.version}` : 'starting limits'}</span><span className="cv-xs cv-faint">Every change is versioned and shown on the verification packets it affects.</span></div>
+      <div className="cv-row"><Button icon="Check" disabled={!canSet || !dirty || st.saving || !!hold} onClick={() => { const version = isSaved ? saved.version + 1 : 1; /* false: held (the last refresh failed); the rules in effect stay as they were. */ if (setSaved({ version, f, al }, `Limits saved as version ${version}`) === false) return; cv.toast(`Limits saved as version ${version}. Drafts re-check them every time.`); }}>{st.saving ? 'Saving…' : 'Save limits'}</Button><span className="cv-xs cv-faint cv-num">In effect: {isSaved ? `v${saved.version}` : 'starting limits'}</span><span className="cv-xs cv-faint">Every change is versioned and shown on the verification packets it affects.</span></div>
     </div>
   );
 }

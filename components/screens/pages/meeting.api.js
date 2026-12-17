@@ -7,6 +7,7 @@
 
 import { finalizeMeeting, MEETING_LIMITS, startState, weekOf } from '../../../lib/data/page/meeting';
 import { groupFetch } from '../../../lib/client/backend.js';
+import { nowDate } from '../../clock';
 
 async function call(init) {
   const res = await groupFetch('/api/page/meeting', { credentials: 'same-origin', headers: { 'content-type': 'application/json' }, ...(init || {}) });
@@ -84,7 +85,7 @@ export function localApi({ roomName = '', onDismiss = () => {} } = {}) {
     start: async (roomId, agenda, attendees) => {
       const d = read(roomId);
       if (!d.live) {
-        const now = new Date();
+        const now = nowDate(false);
         d.live = { id: uid(), roomId, week: weekOf(now), status: 'live', version: 1, agenda, state: startState(attendees, now), startedAt: now.toISOString() };
       }
       return shape(write(roomId, d));
@@ -101,7 +102,7 @@ export function localApi({ roomName = '', onDismiss = () => {} } = {}) {
       const roomId = findRoom(id);
       const d = read(roomId);
       if (!d.live || d.live.id !== id) throw Object.assign(new Error('This meeting is already closed.'), { status: 409 });
-      const now = new Date();
+      const now = nowDate(false);
       const at = now.toISOString();
       const { record, upserts, updates, dismiss } = finalizeMeeting(d.live.agenda, state, { now, startedAt: d.live.startedAt, roomName });
       const acts = [...d.actions];

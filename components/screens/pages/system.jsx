@@ -6,7 +6,7 @@ import { Crew } from '../crew';
 import { useEngine, useSaved } from '../../engine';
 import { useCv, CV_D, CV_NOW, CV_ROOM, Pill, Callout, PageHead } from '../core';
 import { casebook, LEVELS } from '../../../lib/ai/casebook';
-import { AsOf, Failed, SaveState, Waiting, fetchJson, useLoad } from '../states';
+import { AsOf, Failed, agoWords, SaveState, Waiting, fetchJson, useLoad } from '../states';
 
 /* ================================================================ System (autonomy and the crew) */
 /** Each lever's level and what it has earned: computed from its consultant's casebook (lib/ai/casebook.js), never typed. */
@@ -27,17 +27,18 @@ function CvSystem() {
   // A failed read of the audit log is never shown as "Nothing yet": an empty history and a missing one are different.
   const log = useLoad(eng.mode === 'server' ? () => fetchJson('/api/activity') : null, [eng.mode, eng.org?.id]);
   const real = eng.mode === 'server' ? log.data?.activity ?? null : null;
-  const when = (d) => new Date(d).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  // The sample runs on its own clock (Oct 27): its log says how long ago, never a real date beside it.
+  const when = (d) => (own ? new Date(d).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : agoWords(new Date(d).getTime()));
   /* The same level names as Consultants and Limits & alerts (lib/ai/casebook.js LEVELS). */
   const LV = LEVELS.map((l) => l.name);
   return (
     <div className="cv-page wide">
       <PageHead over="System" q="How much Coversight may do on its own"
-        sub="Autonomy is granted per lever and per room, never globally. Each level is earned by the lever consultant's own record (see Consultants), and any guardrail breach drops that lever back to recommending." />
+        sub="Autonomy is granted per lever and per location, never globally. Each level is earned by the lever consultant's own record (see Consultants), and any guardrail breach drops that lever back to recommending." />
       <SystemHealth />
       {cv.tools && <PlatformHealth />}
       {cv.tools && <button type="button" className="cv-link cv-small" style={{ alignSelf: 'flex-start' }} onClick={() => cv.go('levers')}>Lever pilots (demo tools)</button>}
-      <Callout icon="Info">Autonomy is saved per room, but in practice every lever is at most <b>Recommends</b> today: Coversight can&apos;t write to Toast or 7shifts yet, so an approval becomes a guided task (Today) rather than a change made for you.</Callout>
+      <Callout icon="Info">At every level, Coversight never changes Toast or 7shifts by itself. At <b>Drafts</b> it writes the change for you; a person approves it and makes it, as a guided step on Today.</Callout>
       <section className="cv-card">
         <div className="cv-card-head"><span className="cv-h4">What Coversight does on its own at {CV_ROOM.name}</span><span className="cv-small cv-faint">{LEVELS.map((l) => `A${l.n} ${l.name.toLowerCase()}`).join(' · ')}</span></div>
         <div className="cv-col" style={{ gap: 14 }}>
@@ -56,7 +57,7 @@ function CvSystem() {
         </div>
         <SaveState k="autonomy" what="the autonomy change" />
       </section>
-      <Crew />
+      {cv.tools && <Crew />}
       {eng.mode === 'server' && !real && (log.failed
         ? <Failed what="the audit log" error={log.error} kept="Nothing in it was lost; it just didn’t load." onRetry={log.retry} />
         : <Waiting what="the audit log" lines={3} />)}
