@@ -74,20 +74,20 @@ describe('the staff API', () => {
     const coach = (reply: (b: Record<string, any>) => unknown) => { const c = fakeClaude(reply); return staffCoach(db, owner, { room: 'oakland', person: 'kayla-p' }, c.f).then((r) => ({ r, c })); };
     // Her peers' desserts figure (16 per 100 guests), said of her starters and cited to the starters fact: a true number on the wrong thing.
     const wrong = await coach((b) => ({ text: 'Her starters run 16 per 100 guests, so start there.', used: [idOf(b, 'Starters')] }));
-    expect(JSON.stringify(wrong.c.calls[0]!.body.messages)).toMatch(/Desserts: 13 per 100 guests \(peers 16\)/);
+    expect(JSON.stringify(wrong.c.calls[0]!.body.messages)).toMatch(/Desserts: 12 per 100 guests \(peers 16\)/);
     expect(wrong.r.by).toBe('coversight');
     // A figure with no fact cited, and one cited to an id that is not a fact.
-    expect((await coach(() => ({ text: 'She sells $307 an hour.', used: [] }))).r.by).toBe('coversight');
-    expect((await coach(() => ({ text: 'She sells $307 an hour.' }))).r.by).toBe('coversight');
-    expect((await coach(() => ({ text: 'She sells $307 an hour.', used: ['f99'] }))).r.by).toBe('coversight');
-    // The same kind of figure: the fact's $307 is not 307%.
-    expect((await coach((b) => ({ text: 'Her sales are up 307%.', used: [idOf(b, 'Sales per hour')] }))).r.by).toBe('coversight');
+    expect((await coach(() => ({ text: 'She sells $180 an hour.', used: [] }))).r.by).toBe('coversight');
+    expect((await coach(() => ({ text: 'She sells $180 an hour.' }))).r.by).toBe('coversight');
+    expect((await coach(() => ({ text: 'She sells $180 an hour.', used: ['f99'] }))).r.by).toBe('coversight');
+    // The same kind of figure: the fact's $180 is not 180%.
+    expect((await coach((b) => ({ text: 'Her sales are up 180%.', used: [idOf(b, 'Sales per hour')] }))).r.by).toBe('coversight');
     // B8.2e: the same wrong sentence with every fact cited passed (the desserts fact holds the 16). At most one fact per sentence.
     const every = await coach((b) => ({ text: 'Her starters run 16 per 100 guests, so start there.', used: [...String(b.messages[0].content).matchAll(/^\[(\w+)\]/gm)].map((m) => m[1]) }));
     expect(every.r.by).toBe('coversight');
     // Cited to the fact that holds it, it is shown.
-    const right = await coach((b) => ({ text: 'She sells $307 an hour, in the top third. Worth a private word about the cancelled orders.', used: [idOf(b, 'Sales per hour')] }));
-    expect(right.r).toMatchObject({ by: 'claude', text: 'She sells $307 an hour, in the top third. Worth a private word about the cancelled orders.' });
+    const right = await coach((b) => ({ text: 'She sells $180 an hour, in the top third. Worth a private word about the cancelled orders.', used: [idOf(b, 'Sales per hour')] }));
+    expect(right.r).toMatchObject({ by: 'claude', text: 'She sells $180 an hour, in the top third. Worth a private word about the cancelled orders.' });
     const body = right.c.calls[0]!.body;
     expect(body.output_config.format.schema.required).toContain('used');
     expect(body.system[0].text).toMatch(/fact you list/);

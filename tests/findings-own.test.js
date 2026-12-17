@@ -7,7 +7,7 @@ import { allFindingIds, choosePlan, deriveRoom } from '../lib/data/model.js';
 import { findingTest } from '../lib/data/findings.js';
 import { OWN_FINDING_IDS, ownFindingSpecs } from '../lib/data/findings-own.js';
 import { lineCheck } from '../lib/ai/playbook.js';
-import { OWN_SETS, ownRoom, toastSummary, INVOICES, TEAM, CHANNELS, brokenText, notFinite } from './helpers/own-rooms.js';
+import { OWN_SETS, ownDataset, ownRoom, toastSummary, INVOICES, TEAM, CHANNELS, brokenText, notFinite } from './helpers/own-rooms.js';
 
 /* Stages beyond OWN_SETS that each make one detector fire. */
 const INVOICES_TWICE = [...INVOICES, { item: 'Ground beef', unit: 'lb', vendor: 'Metro Meats', unit_price: 6.6, qty: 40 }];
@@ -178,5 +178,57 @@ describe('a dish price move on a room’s own data', () => {
       expect(((c.to - dish.price) / dish.price) * 100).toBeLessThanOrEqual(OWN_PRICE_FENCE + 1e-9);
       expect(c.why).not.toMatch(/elasticity/i);
     }
+  });
+});
+
+/* Supplier prices against the market (real-data pass, 2026-12-10): a rise the whole market made is not a credit
+   ask, and a market fall the supplier kept is. Index points here are entered by hand, as an owner would. */
+describe('supplier prices read against the market', () => {
+  const dated = (p0, p1) => [
+    { item: 'Eggs', unit: 'case', vendor: 'Valley Farms', unit_price: p0, qty: 10, date: '2026-08-31' },
+    { item: 'Eggs', unit: 'case', vendor: 'Valley Farms', unit_price: p1, qty: 10, date: '2026-10-31' },
+  ];
+  const withMarket = (rows, from, to) => {
+    const ds = ownDataset({ invoices: rows });
+    ds.rooms.oakland = { ...ds.rooms.oakland, market: [
+      { series: 'food.index.eggs', period: '2026-08', value: from, asOf: '2026-11-15', from: 'manual' },
+      { series: 'food.index.eggs', period: '2026-10', value: to, asOf: '2026-11-15', from: 'manual' },
+    ] };
+    return deriveRoom(ds, 'oakland');
+  };
+  const ids = (d) => own(d).map((c) => c.id);
+
+  test('a rise with no market on file still asks, says it can’t see the market, and carries lower odds', () => {
+    const c = own(ownRoom({ invoices: dated(40, 48) })).find((x) => x.id === 'own-vendor');
+    expect(c).toBeTruthy();
+    expect(c.why).toMatch(/can't see the market/);
+    expect(c.p).toBe(0.5);
+  });
+
+  test('a rise the market made too is not a credit ask', () => {
+    expect(ids(withMarket(dated(40, 48), 100, 118))).not.toContain('own-vendor');
+  });
+
+  test('a rise above the market asks only for the part above it', () => {
+    const none = own(ownRoom({ invoices: dated(40, 48) })).find((x) => x.id === 'own-vendor');
+    const c = own(withMarket(dated(40, 48), 100, 105)).find((x) => x.id === 'own-vendor');
+    expect(c.p).toBe(0.7);
+    expect(c.why).toMatch(/\+5%/);
+    expect(c.value).toBeLessThan(none.value);
+    expect(c.value).toBeGreaterThan(0);
+  });
+
+  test('a market fall the supplier kept is found, priced on the gap', () => {
+    const d = withMarket(dated(40, 40), 100, 80);
+    const c = own(d).find((x) => x.id === 'own-market-drop');
+    expect(c).toBeTruthy();
+    expect(c.title).toMatch(/pass on the market drop on eggs/);
+    expect(c.draft.to).toBe('Valley Farms');
+    // (40 − 40 × 0.8) × 10 a period, a quarter a week, VENDOR_WIN_BACK of it.
+    expect(c.value).toBeCloseTo((80 / 4) * 0.6, 6);
+  });
+
+  test('a supplier that followed the market down is left alone', () => {
+    expect(ids(withMarket(dated(40, 33), 100, 80))).not.toContain('own-market-drop');
   });
 });

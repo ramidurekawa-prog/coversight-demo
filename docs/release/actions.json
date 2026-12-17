@@ -44,6 +44,13 @@
       "writers": ["owner", "admin", "regional", "gm"]
     },
     {
+      "key": "start.check",
+      "scope": "room",
+      "class": "work",
+      "writers": ["owner", "admin", "regional", "gm", "floor"],
+      "note": "Getting started's number check: three figures typed from the POS report for one week, and the verdict (lib/data/tieout.js)."
+    },
+    {
       "key": "plan",
       "scope": "room",
       "class": "work",
@@ -109,6 +116,13 @@
       "class": "preference",
       "writers": [],
       "note": "Written only by the server as a person talks to Sous (POST /api/sous/converse); refused for every role on /api/actions."
+    },
+    {
+      "key": "support.reports",
+      "scope": "person",
+      "class": "preference",
+      "writers": [],
+      "note": "Written only by the server when a person sends a help report (POST /api/support, server/support.ts); refused for every role on /api/actions."
     },
     {
       "key": "sous.seen",

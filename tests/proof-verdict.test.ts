@@ -26,15 +26,23 @@ const week = { avgCheck: 30, turn: 60 };
 function pilot(observed: number[], over: Record<string, unknown> = {}) {
   return {
     baseline: 100, direction: 'down', sign: -1, centsPerUnitWeek: 100, windowDays: 28, checkpointEvery: 7,
-    checkpoints: observed.map((o, i) => ({ day: 7 * (i + 1), observed: o, controlDelta: null, services: 7 })),
+    checkpoints: observed.map((o, i) => ({ day: 7 * (i + 1), observed: o, controlDelta: 0, services: 7 })),
     guardrails: { ...GUARD, avgCheckBase: 30, turnBase: 60, weekly: [week, week, week, week, week, week] },
     ...over,
   };
 }
 
 describe('the verdict', () => {
+  it('a move read before and after only is moved, not proven, and books nothing (2026-12-10)', () => {
+    const p = pilot([80, 82, 79, 81]);
+    const st = windowState({ ...p, checkpoints: p.checkpoints.map((c) => ({ ...c, controlDelta: null })) }, { day: 28 });
+    expect(st).toMatchObject({ status: 'rejected', verdict: 'no_comparison', bookedCents: 0 });
+    expect(st.effect.method).toBe('before_after');
+    expect(st.gates.find((g: { key: string }) => g.key === 'compared')?.ok).toBe(false);
+  });
+
   it('a steady move with a lower bound above zero verifies and books the lower bound', () => {
-    const st = windowState(pilot([80, 82, 79, 81]), { day: 28 });
+    const st = windowState(pilot([80, 82, 79, 81]), { day: 28, controls: true });
     expect(st.status).toBe('verified');
     expect(st.verdict).toBe('verified');
     expect(st.effect.lowUnits).toBeGreaterThan(0);
@@ -44,7 +52,7 @@ describe('the verdict', () => {
 
   it('the audited case: the last two checkpoints clear the floor but the range crosses zero. Never verified, nothing booked', () => {
     // Moves of -100, -50, +10, +10 units: the trailing two pass the 5% floor, the 90% range is far below zero.
-    const st = windowState(pilot([200, 150, 90, 90]), { day: 28 });
+    const st = windowState(pilot([200, 150, 90, 90]), { day: 28, controls: true });
     expect(st.gates.find((g: any) => g.key === 'magnitude')!.ok).toBe(true);
     expect(st.effect.lowUnits).toBeLessThan(0);
     expect(st.gates.find((g: any) => g.key === 'interval')!.ok).toBe(false);
@@ -54,7 +62,7 @@ describe('the verdict', () => {
   });
 
   it('a positive point estimate whose range still includes zero is inconclusive', () => {
-    const st = windowState(pilot([60, 130, 90, 90]), { day: 28 });
+    const st = windowState(pilot([60, 130, 90, 90]), { day: 28, controls: true });
     expect(st.effect.pointUnits).toBeGreaterThan(0);
     expect(st.effect.lowUnits).toBeLessThan(0);
     expect(st.status).toBe('rejected');
@@ -63,16 +71,16 @@ describe('the verdict', () => {
   });
 
   it('no move is no measurable effect, kept apart from a failed guardrail', () => {
-    const flat = windowState(pilot([100, 101, 99, 100]), { day: 28 });
+    const flat = windowState(pilot([100, 101, 99, 100]), { day: 28, controls: true });
     expect([flat.status, flat.verdict, flat.bookedCents]).toEqual(['rejected', 'no_effect', 0]);
     const low = { avgCheck: 27, turn: 60 }; // average check down 10%
-    const broke = windowState(pilot([80, 82, 79, 81], { guardrails: { ...GUARD, avgCheckBase: 30, turnBase: 60, weekly: [week, week, week, week, low, low] } }), { day: 28 });
+    const broke = windowState(pilot([80, 82, 79, 81], { guardrails: { ...GUARD, avgCheckBase: 30, turnBase: 60, weekly: [week, week, week, week, low, low] } }), { day: 28, controls: true });
     expect([broke.status, broke.verdict, broke.bookedCents]).toEqual(['rejected', 'guardrail_failed', 0]);
   });
 
   it('a guardrail with no reading at the close is not a pass: the window waits with the reason', () => {
     const none = { avgCheck: 30, turn: null };
-    const st = windowState(pilot([80, 82, 79, 81], { guardrails: { ...GUARD, avgCheckBase: 30, turnBase: 60, weekly: [week, week, week, week, none, none] } }), { day: 28 });
+    const st = windowState(pilot([80, 82, 79, 81], { guardrails: { ...GUARD, avgCheckBase: 30, turnBase: 60, weekly: [week, week, week, week, none, none] } }), { day: 28, controls: true });
     expect(st.status).toBe('waiting');
     expect(st.verdict).toBeNull();
     expect(st.reason).toMatch(/turn time/);
@@ -84,9 +92,9 @@ describe('the verdict', () => {
     const g = guardrailCheck(p, 4);
     expect(g.rows[1]).toMatchObject({ missing: true, ok: false, pct: null, base: null });
     expect(g.breached).toBe(false);
-    expect(windowState(p, { day: 28 }).status).toBe('waiting');
+    expect(windowState(p, { day: 28, controls: true }).status).toBe('waiting');
     // And a zero baseline on the metric itself can't carry a percentage move.
-    const zero = windowState(pilot([0, 0, 0, 0], { baseline: 0 }), { day: 28 });
+    const zero = windowState(pilot([0, 0, 0, 0], { baseline: 0 }), { day: 28, controls: true });
     expect(zero.deltas).toEqual([null, null, null, null]);
     expect(zero.status).not.toBe('verified');
     expect(zero.bookedCents).toBe(0);
@@ -95,17 +103,17 @@ describe('the verdict', () => {
   it('fewer services than required, or services nobody counted, cannot verify', () => {
     const few = pilot([80, 82, 79, 81]);
     few.checkpoints[3]!.services = 4;
-    expect(windowState(few, { day: 28 }).status).toBe('rejected');
+    expect(windowState(few, { day: 28, controls: true }).status).toBe('rejected');
     const uncounted = pilot([80, 82, 79, 81]);
     uncounted.checkpoints[3]!.services = 0;
-    const st = windowState(uncounted, { day: 28 });
+    const st = windowState(uncounted, { day: 28, controls: true });
     expect([st.status, st.bookedCents]).toEqual(['rejected', 0]);
   });
 
   it('a week missing inside the window waits; it is not judged on three readings', () => {
     const p = pilot([80, 82, 79, 81]);
     p.checkpoints.splice(1, 1);
-    const st = windowState(p, { day: 28 });
+    const st = windowState(p, { day: 28, controls: true });
     expect(st.status).toBe('waiting');
     expect(st.reason).toMatch(/3 of 4/);
     expect(st.bookedCents).toBe(0);
@@ -113,10 +121,10 @@ describe('the verdict', () => {
 
   it('after a verified close, a week with no guardrail reading is not a breach; an observed breach reverses', () => {
     const none = { avgCheck: null, turn: null };
-    const quiet = windowState(pilot([80, 82, 79, 81], { guardrails: { ...GUARD, avgCheckBase: 30, turnBase: 60, weekly: [week, week, week, week, week, none] } }), { day: 35 });
+    const quiet = windowState(pilot([80, 82, 79, 81], { guardrails: { ...GUARD, avgCheckBase: 30, turnBase: 60, weekly: [week, week, week, week, week, none] } }), { day: 35, controls: true });
     expect(quiet.status).toBe('verified');
     const low = { avgCheck: 27, turn: 60 };
-    const rev = windowState(pilot([80, 82, 79, 81], { guardrails: { ...GUARD, avgCheckBase: 30, turnBase: 60, weekly: [week, week, week, week, week, low] } }), { day: 35 });
+    const rev = windowState(pilot([80, 82, 79, 81], { guardrails: { ...GUARD, avgCheckBase: 30, turnBase: 60, weekly: [week, week, week, week, week, low] } }), { day: 35, controls: true });
     expect([rev.status, rev.bookedCents]).toEqual(['reversed', 0]);
   });
 });
@@ -273,17 +281,17 @@ describe('guardrails by lever', () => {
     const res = guardrailCheck(g(lists, { avgCheck: null, turn: 60 }), 0);
     expect(res.missing).toBe(true);
     const wk = { avgCheck: null, turn: 60 };
-    const st = windowState(pilot([80, 82, 79, 81], { guardrails: { ...GUARD, ...lists, avgCheckBase: 30, turnBase: 60, weekly: [wk, wk, wk, wk, wk, wk] } }), { day: 28 });
+    const st = windowState(pilot([80, 82, 79, 81], { guardrails: { ...GUARD, ...lists, avgCheckBase: 30, turnBase: 60, weekly: [wk, wk, wk, wk, wk, wk] } }), { day: 28, controls: true });
     expect(st.status).toBe('waiting');
     expect(st.bookedCents).toBe(0);
   });
 
   it('a test whose list only watches turn time can verify in a room that does not collect it; one that requires it waits', () => {
     const weekly = [noTurn, noTurn, noTurn, noTurn, noTurn, noTurn];
-    const watched = windowState(pilot([80, 82, 79, 81], { guardrails: { ...GUARD, ...lists, avgCheckBase: 30, turnBase: null, weekly } }), { day: 28 });
+    const watched = windowState(pilot([80, 82, 79, 81], { guardrails: { ...GUARD, ...lists, avgCheckBase: 30, turnBase: null, weekly } }), { day: 28, controls: true });
     expect(watched.status).toBe('verified');
     expect(watched.gates.find((x: any) => x.key === 'guardrails')!.detail).toBe('average check inside its limit');
-    const required = windowState(pilot([80, 82, 79, 81], { guardrails: { ...GUARD, ...guardsFor('labour'), avgCheckBase: 30, turnBase: null, weekly } }), { day: 28 });
+    const required = windowState(pilot([80, 82, 79, 81], { guardrails: { ...GUARD, ...guardsFor('labour'), avgCheckBase: 30, turnBase: null, weekly } }), { day: 28, controls: true });
     expect(required.status).toBe('waiting');
     expect(required.bookedCents).toBe(0);
   });
@@ -308,18 +316,18 @@ describe('services a test week needs, by days open', () => {
   });
 
   it('a room open 5 days verifies on 4 counted services; with no open days on file the same weeks do not', () => {
-    const open5 = windowState(four({ minServices: minServicesFor(5) }), { day: 28 });
+    const open5 = windowState(four({ minServices: minServicesFor(5) }), { day: 28, controls: true });
     expect(open5.status).toBe('verified');
-    const unknown = windowState(four(), { day: 28 });
+    const unknown = windowState(four(), { day: 28, controls: true });
     expect(unknown.status).toBe('rejected');
     expect(unknown.bookedCents).toBe(0);
   });
 
   it('a stored value can never ask for more than 5 or fewer than 1', () => {
-    expect(windowState(four({ minServices: 9 }), { day: 28 }).status).toBe('rejected');
+    expect(windowState(four({ minServices: 9 }), { day: 28, controls: true }).status).toBe('rejected');
     const none = four({ minServices: 0 });
     none.checkpoints = none.checkpoints.map((c) => ({ ...c, services: 0 }));
-    expect(windowState(none, { day: 28 }).status).toBe('rejected');
+    expect(windowState(none, { day: 28, controls: true }).status).toBe('rejected');
   });
 
   it('days open are entered on the restaurant profile and frozen on the test when it starts', async () => {

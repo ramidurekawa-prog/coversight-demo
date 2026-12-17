@@ -59,8 +59,8 @@ describe('Scoreboard marks', () => {
 
   test('headlines lead with the outcome', () => {
     const rooms = [{ short: 'Walnut Creek', priority: { tier: 'urgent' } }, { short: 'Oakland', priority: { tier: 'steady' } }];
-    expect(roomsHeadline(rooms, { kept: 50030.4 })).toBe('$50,030 kept after food & labor this week. Walnut Creek has the most going wrong.');
-    expect(roomsHeadline(rooms)).toBe('1 of 2 restaurants in the green this week. Walnut Creek has the most going wrong.');
+    expect(roomsHeadline(rooms, { kept: 50030.4 })).toBe('$50,030 kept after food & labor this week. Walnut Creek needs a look first.');
+    expect(roomsHeadline(rooms)).toBe('1 of 2 restaurants in the green this week. Walnut Creek needs a look first.');
     expect(roomsHeadline(rooms.map((x) => ({ ...x, priority: { tier: 'steady' } })))).toBe('All 2 restaurants are in the green this week.');
     expect(dayHeadline({ iso: '2026-10-25' }, 0.023)).toBe('Sunday came in 2% above usual.');
     expect(dayHeadline({ iso: '2026-10-25' }, -0.08)).toBe('Sunday came in 8% below usual.');

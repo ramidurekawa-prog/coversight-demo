@@ -125,7 +125,7 @@ function Legend({ mode, v, dow, hasCall, move }) {
       <span><i className={mode === 'rev' ? s.swCallDot : s.swCall} /><b>Coversight’s call</b> {mode !== 'rev' && hasCall ? 'dashed: after the fix' : call}</span>
       <span><i className={mode === 'rev' ? s.swTick : s.swTarget} /><b>Target</b> {target}</span>
       {mode === 'turn' && <span><i className={s.swWarn} />Over goal at a busy hour</span>}
-      {move && hasCall && mode !== 'rev' && <Claim k="mod" label="Worked out, not yet seen" />}
+      {move && hasCall && mode !== 'rev' && <Claim k="mod" />}
     </div>
   );
 }
@@ -316,7 +316,7 @@ function DemandMove({ move, source }) {
           <span><i className={s.swGood} /><b>Now</b> usual {DAY_NAME[move.dow]}</span>
           <span><i className={s.swCall} /><b>Coversight’s call</b> with the move</span>
           <span><i className={s.swTick} /><b>Target</b> {target}</span>
-          <Claim k="mod" label={source === 'sample' ? 'Worked out on the sample floor' : 'Worked out, not yet seen'} />
+          <Claim k="mod" />
         </div>
       </div>
     </div>
@@ -324,6 +324,15 @@ function DemandMove({ move, source }) {
 }
 
 /** Coversight's marketing for this room: move guests out of a rush, fill the quietest stretch. Shown only when there is a move. */
+/** The most a demand move (fill the quiet hours, ease the rush) is worth a week, or 0. */
+function demandBest(d) {
+  try {
+    const map = demandMap(d);
+    if (!map.ready) return 0;
+    return Math.max(0, ...[shiftMove(map, d), fillMove(map, d)].filter(Boolean).map((m) => m.worth || 0));
+  } catch { return 0; }
+}
+
 function DemandCard({ d }) {
   const map = React.useMemo(() => demandMap(d), [d]);
   const moves = React.useMemo(() => (map.ready ? [shiftMove(map, d), fillMove(map, d)].filter(Boolean) : []), [map, d]);
@@ -358,7 +367,7 @@ function Tiles({ v }) {
         <div key={label} className={s.tile}>
           <span className={s.tileLabel}><Icon name={icon} size={15} />{label}</span>
           <b className={s.tileFig}>{fig}</b>
-          <span className={s.tileSub}>{sub}{i === 7 && modeled && <> <Claim k="mod" label="Worked out" /></>}</span>
+          <span className={s.tileSub}>{sub}{i === 7 && modeled && <> <Claim k="mod" /></>}</span>
         </div>
       ))}
     </section>
@@ -458,7 +467,7 @@ function SeeWhy({ v }) {
   const k = v.kpis;
   const src = v.source === 'toast'
     ? `Your Toast dine-in checks with a table, ${fmtDay(v.from)} to ${fmtDay(v.last)} (${v.seatings.toLocaleString('en-US')} tables seated).`
-    : `Sample room, ${fmtDay(v.from)} to ${fmtDay(v.last)}: ${v.seatings.toLocaleString('en-US')} parties from the sample’s hourly sales, seated on a sample floor. Who waited, and how long, is modeled.`;
+    : `Sample location, ${fmtDay(v.from)} to ${fmtDay(v.last)}: ${v.seatings.toLocaleString('en-US')} parties from the sample’s hourly sales, seated on a sample floor. Who waited, and how long, is modeled.`;
   return (
     <section className={s.card}>
       <button type="button" className={s.seeWhy} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
@@ -484,7 +493,7 @@ function SeeWhy({ v }) {
                 <dt>Guests at a table</dt><dd>{k.party} on average</dd>
                 <dt>Time at the table, full stretches</dt><dd>{k.turnAtFull != null ? `${k.turnAtFull} min` : 'never full'}</dd>
                 <dt>Busiest vs quietest meal</dt><dd>{k.bestWorst != null ? `${k.bestWorst}×` : '—'}</dd>
-                {k.waitedOpen != null && <><dt>Waited while a table was free</dt><dd>{k.waitedOpen} parties, the free table was too small <Claim k="mod" label="Worked out" /></dd></>}
+                {k.waitedOpen != null && <><dt>Waited while a table was free</dt><dd>{k.waitedOpen} parties, the free table was too small <Claim k="mod" /></dd></>}
                 <dt>Full, last 4 weeks</dt><dd>{plural(v.full.window, 'fifteen-minute stretch', 'fifteen-minute stretches')}</dd>
               </dl>
             </div>
@@ -493,7 +502,7 @@ function SeeWhy({ v }) {
           <ul className={s.notes}>
             <li>{src} Unmarked numbers come from the restaurant’s own data.</li>
             <li>The room is full when 9 of every 10 tables are seated. Busy is 3 of every 4, or anyone waiting. Coversight only asks for a quicker turn at busy times.</li>
-            <li>Spent per guest counts dine-in only, so it reads lower than This week’s average check, which includes takeout and delivery.</li>
+            <li>Spent per guest counts dine-in only, so it reads lower than the average check on Last week, which includes takeout and delivery.</li>
             <li>The potential is the guests who waited on a full stretch that a {Math.round(k.goal ?? 0)}-minute turn could have seated, times what a table spends ({usd(k.checkParty, true)}) and what’s left after food cost ({pct(v.cmRate * 100)}). It is a week of that, and stays Estimated until a waitlist shows guests leaving.</li>
           </ul>
         </div>
@@ -624,6 +633,8 @@ function CvThroughput() {
     );
   }
   const move = tablesMove(v);
+  const demandWorth = v === CV_D.tables ? demandBest(CV_D) : 0;
+  const demandFirst = demandWorth > (move?.week ?? 0);
   const full = v.full.lastWeek;
   const st = v.full.stretch;
   const freeShare = v.full.lastWeekSlots ? full / v.full.lastWeekSlots : 0;
@@ -643,12 +654,14 @@ function CvThroughput() {
         </div>
       </header>
 
+      {/* The bigger idea leads (teardown P1-16): when filling or shaping the hours is worth more than the turn-time fix, it comes first. */}
+      {demandFirst && <DemandCard d={CV_D} />}
       <div className={s.hero}>
         <MoveCard v={v} move={move} preview={false} />
         <Picture v={v} cc={ccState.cc} ccState={ccState} move={move} />
       </div>
 
-      {v === CV_D.tables && <DemandCard d={CV_D} />}
+      {v === CV_D.tables && !demandFirst && <DemandCard d={CV_D} />}
       <Tiles v={v} />
       <TableList v={v} />
       <SeeWhy v={v} />

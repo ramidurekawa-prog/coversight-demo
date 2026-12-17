@@ -48,7 +48,7 @@ export function BigFig({ value, label, claim, tone }) {
 
 /** What a move could add: a range when it is only estimated. */
 export const winText = (f) => (f.range || f.claim === 'est'
-  ? `${cvMoney(Math.max(0, Math.round(f.lo)))} to ${cvMoney(Math.round(f.hi))} a week`
+  ? `${cvMoney(Math.round(f.lo))} to ${cvMoney(Math.round(f.hi))} a week`
   : `${cvMoney(Math.round(f.value))} a week`);
 
 /**

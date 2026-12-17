@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { toExportRows } from '../lib/data/pos/canonical.js';
 import { adaptDay } from '../lib/data/pos/index.js';
 import type { Db } from '../server/db/client';
-import { ingestRuns, rawPayloads, stdDays, stdInvoiceLines, stdShifts, testWindows, users } from '../server/db/schema';
+import { ingestRuns, notifications, rawPayloads, stdDays, stdInvoiceLines, stdShifts, testWindows, users } from '../server/db/schema';
 import { drainEvents } from '../server/events';
 import { runJob } from '../server/jobs';
 import { commitInput, createSampleOrg, undoInput } from '../server/org';
@@ -142,6 +142,29 @@ describe('the 7shifts schedule history', () => {
     const shifts = await db.select().from(stdShifts).where(and(eq(stdShifts.orgId, orgId), eq(stdShifts.kind, 'scheduled')));
     expect(shifts.map((s) => s.revision).sort()).toEqual([1, 2]);
     expect(shifts.every((s) => s.employeeRef === '7s:4' && s.wageCents === null)).toBe(true);
+  });
+});
+
+describe('the 7shifts schedule stops coming in', () => {
+  it('tells the owner once a day, with the way to keep going by hand', async () => {
+    const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { 'content-type': 'application/json' } });
+    let refuse = false;
+    const f = (async (url: string) => {
+      const p = new URL(url).pathname;
+      if (refuse) return json({ error: 'unauthorized' }, 401);
+      if (p === '/v2/whoami') return json({ data: { companies: [{ id: 77 }] } });
+      if (p === '/v2/company/77/locations') return json({ data: [{ id: 501, name: 'Oakland' }] });
+      if (p === '/v2/company/77/roles') return json({ data: [] });
+      return json({ data: [] });
+    }) as unknown as typeof fetch;
+    await connectSevenShifts(db, owner(), { token: 'seven-token-abc', companyId: '77', locations: [{ locationId: '501', roomId: 'oakland' }] }, f);
+    refuse = true;
+    const now = new Date('2026-10-27T18:00:00Z');
+    expect(await pullSchedules(db, orgId, { fetchImpl: f, now })).toMatchObject({ ok: false });
+    await pullSchedules(db, orgId, { fetchImpl: f, now });
+    const told = await db.select().from(notifications).where(and(eq(notifications.orgId, orgId), eq(notifications.kind, '7shifts.pull')));
+    expect(told).toHaveLength(1);
+    expect(told[0]!.body).toMatch(/type tonight’s schedule on the Data page/);
   });
 });
 

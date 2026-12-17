@@ -10,7 +10,7 @@ import { emptyRoom } from '../lib/data/empty.js';
 import { SEED } from '../lib/data/seed.js';
 import type { Db } from './db/client';
 import {
-  actions, agentProposals, auditLog, checkpoints, dailyDays, dailyNotes, inputs, invites, invoices, linkedSources, meetingActions, meetingSessions, memberships, notifications,
+  actions, agentProposals, auditLog, checkpoints, testResults, dailyDays, dailyNotes, inputs, invites, invoices, linkedSources, meetingActions, meetingSessions, memberships, notifications,
   orgSecurity, orgs, outbox, posDays, roomData, rooms, securityEvents, serviceLive, sessions, snapshots, staffConnections, tasks, testWindows, toastConnections, users,
 } from './db/schema';
 import { securityEvent } from './auth-store';
@@ -307,6 +307,8 @@ export async function exportOrg(db: Db, v: V) {
         .where(and(eq(actions.orgId, v.orgId), or(notLike(actions.roomId, 'user:%'), eq(actions.roomId, `user:${v.userId}`)))),
       testWindows: w,
       checkpoints: wIds.length ? await tx.select().from(checkpoints).where(inArray(checkpoints.windowId, wIds)) : [],
+      // Every locked version a test result reached (server/results.ts).
+      testResults: await tx.select().from(testResults).where(eq(testResults.orgId, v.orgId)).orderBy(asc(testResults.createdAt)),
       // Each invoice with its lines (credits are lines of kind 'credit') and the daily accruals they were built from.
       invoices: await tx.select({ period: invoices.period, status: invoices.status, lines: invoices.lines, accruals: invoices.accruals, pricing: invoices.pricing, reconciledCents: invoices.reconciledCents, totalCents: invoices.totalCents, delivery: invoices.delivery, createdAt: invoices.createdAt, updatedAt: invoices.updatedAt })
         .from(invoices).where(eq(invoices.orgId, v.orgId)).orderBy(asc(invoices.period)),

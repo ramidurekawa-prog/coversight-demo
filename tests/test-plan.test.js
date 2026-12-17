@@ -181,7 +181,7 @@ describe('what Sous says', () => {
     expect(f.say && f.todo).toBeTruthy();
     expect(numbersOk(f.say, f.text)).toBe(true);
     expect(numbersOk(f.todo, f.text)).toBe(true);
-    expect(f.text).toContain(`$${x.power.weekly} a week or more (Modeled`);
+    expect(f.text).toContain(`$${x.power.weekly} a week or more, 4 times in 5 (Modeled`);
     expect(f.text).toMatch(/not a saving/);
     expect(f.text).toMatch(/booked only if the change wins on its days and the guardrails hold/);
     expect(f.text).not.toMatch(/—/);

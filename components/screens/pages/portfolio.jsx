@@ -6,7 +6,7 @@ import { Icon, RowMark } from '../../kit';
 import { useCv, cvMoney, CV_GROUP, CV_NOW, Claim, Pill, PageHead } from '../core';
 import { AsOf, Failed, ListState, Waiting, useList } from '../states';
 import { engine, useEngine } from '../../engine';
-import { COMPARISONS, dayLabel, HANDLED_KEY, PERIODS, portfolioView } from '../../../lib/data/page/portfolio';
+import { COMPARISONS, dayLabel, HANDLED_KEY, needsAttention, PERIODS, portfolioView } from '../../../lib/data/page/portfolio';
 import { MarginLines, RoomBars, roomColor, Spark } from './portfolio-charts';
 import { Mark, ScoreTabs, SortTh } from './portfolio.tabs';
 import { locationReport, roomBadges, roomMark, roomsHeadline, sortRows } from '../../../lib/data/page/scoreboard';
@@ -58,7 +58,7 @@ function Delta({ c }) {
   const flat = Math.abs(c.marginPts) < 1;
   return (
     <span className={`${s.delta} ${flat ? '' : c.marginPts > 0 ? s.up : s.down}`} title={`Contribution margin against its own last ${c.weeks} weeks`}>
-      <Icon name={flat ? 'ArrowRight' : c.marginPts > 0 ? 'TrendingUp' : 'TrendingDown'} size={13} />{flat ? 'Normal' : `${Math.abs(c.marginPts).toFixed(1)} pts`}
+      <Icon name={flat ? 'ArrowRight' : c.marginPts > 0 ? 'TrendingUp' : 'TrendingDown'} size={13} />{flat ? 'Margin as usual' : `${Math.abs(c.marginPts).toFixed(1)} pts`}
     </span>
   );
 }
@@ -109,7 +109,7 @@ function CvPortfolio() {
   const n = rooms.length, one = n === 1;
   // Feeds that stopped coming in, across the rooms: the same count each room's top bar shows.
   const feedsLate = rooms.reduce((sum, r) => sum + (r.stale || 0), 0);
-  const tiles = prefs.show === 'attention' ? ranked.filter((r) => r.priority.tier !== 'steady') : ranked;
+  const tiles = prefs.show === 'attention' ? ranked.filter(needsAttention) : ranked;
   const con = t.contribution, sv = t.savings;
   const gc = groupChange(t.series, v.weeks);
   const top = ranked[0];
@@ -173,6 +173,7 @@ function CvPortfolio() {
                     <span className={s.locFig}>
                       <span className={s.big2}>{m.contribution.value == null ? '—' : cvMoney(Math.round(m.contribution.value))}</span>
                       <Delta c={m.change} />
+                      {r.atRisk?.total > 0 && <span className={s.tileSub}><b>{cvMoney(r.atRisk.total)} a week at risk</b>{r.atRisk.red ? ' · a red week' : ''}{r.atRisk.paused ? ' · savings paused' : ''}</span>}
                       <span className={s.tileSub}>{m.contribution.value == null ? (r.state === 'sample' ? 'Sample numbers' : r.state === 'offline' ? `No data for ${r.dataAge} days` : r.state === 'nodata' ? 'Waiting for its first data, not a zero' : 'Incomplete data') : <>kept after food & labor · {pct(m.revenue.value ? m.contribution.value / m.revenue.value : null)} margin</>}</span>
                     </span>
                     <span className={s.locSpark}><Spark values={m.series.map((p) => p?.contribution ?? null)} color={roomColor(order.indexOf(r.id))} label={`${r.short} contribution, last 12 weeks`} /></span>
@@ -274,12 +275,12 @@ function CvPortfolio() {
           </div>
         </div>}
         <div className={s.kpi}>
-          <div className={s.kpiHead}><span>{one ? 'This week’s numbers' : 'Rooms with this week’s numbers'}</span></div>
+          <div className={s.kpiHead}><span>{one ? 'Last week’s numbers' : 'Locations with last week’s numbers'}</span></div>
           <span className={s.big}>{t.coverage.complete}<small> of {n}</small></span>
-          <div className={s.cover} role="img" aria-label={`${t.coverage.complete} of ${n} rooms with complete data`}>
+          <div className={s.cover} role="img" aria-label={`${t.coverage.complete} of ${n} locations with complete data`}>
             {rooms.map((r) => <span key={r.id} className={r.counted ? s.covOk : r.state === 'sample' ? s.covSample : s.covBad} title={`${r.short}: ${r.counted ? 'complete' : r.state === 'sample' ? 'sample numbers' : r.state === 'offline' ? 'offline' : 'incomplete'}`} />)}
           </div>
-          <span className={s.kpiNote}>{[t.coverage.sample && `${t.coverage.sample} sample`, t.coverage.offline && `${t.coverage.offline} offline`, t.coverage.stale && `${t.coverage.stale} stale`].filter(Boolean).join(' · ') || (feedsLate ? `This week’s numbers are in · ${feedsLate} feed${feedsLate === 1 ? ' needs' : 's need'} updating` : t.coverage.complete < n ? (one ? 'Not complete yet' : `${n - t.coverage.complete} not complete yet`) : 'Every room complete')}</span>
+          <span className={s.kpiNote}>{[t.coverage.sample && `${t.coverage.sample} sample`, t.coverage.offline && `${t.coverage.offline} offline`, t.coverage.stale && `${t.coverage.stale} stale`].filter(Boolean).join(' · ') || (feedsLate ? `This week’s numbers are in · ${feedsLate} feed${feedsLate === 1 ? ' needs' : 's need'} updating` : t.coverage.complete < n ? (one ? 'Not complete yet' : `${n - t.coverage.complete} not complete yet`) : 'Every location complete')}</span>
         </div>
       </div>
 
@@ -301,9 +302,9 @@ function CvPortfolio() {
         <summary><Icon name="Info" size={15} />How these numbers work</summary>
         <dl className={s.prov}>
           <dt>Contribution</dt><dd>Revenue − food − labor. Not net profit: rent and other costs aren’t taken off.{con.limitations.length ? ` ${con.limitations.join(' ')}` : ''}</dd>
-          <dt>Group totals</dt><dd>Only rooms with a complete period of their own data. Others are left out and flagged, never counted as zero. Rates are group totals over group sales.</dd>
+          <dt>Group totals</dt><dd>Only locations with a complete period of their own data. Others are left out and flagged, never counted as zero. Rates are group totals over group sales.</dd>
           <dt>Verified savings</dt><dd>Verified tests only, at the low end of each measured range. {cvMoney(Math.round(sv.accrued))} accrued {prefs.period === 'week' ? 'this week' : 'in these 4 weeks'}. Estimates are never added.</dd>
-          <dt>Arrows</dt><dd>Margin against the room’s own last 8 weeks, so rooms of different sizes aren’t compared with each other.</dd>
+          <dt>Arrows</dt><dd>Margin against the location’s own last 8 weeks, so locations of different sizes aren’t compared with each other.</dd>
           <dt>Compare</dt>
           <dd>
             <select className="input" style={{ width: 'auto', height: 32 }} value={prefs.comparison} onChange={(e) => setPref('comparison', e.target.value)} aria-label="Comparison">
@@ -311,7 +312,7 @@ function CvPortfolio() {
             </select>
             {prefs.comparison !== 'own' && <span className="cv-xs cv-faint"> {rooms[0]?.money.change?.unavailable}</span>}
           </dd>
-          <dt>Priority</dt><dd>Urgent issues first, then drops against a room’s own normal, open problems, missing data and the size of its best move against its own sales.</dd>
+          <dt>Priority</dt><dd>Urgent issues first, then drops against a location’s own normal, open problems, missing data and the size of its best move against its own sales.</dd>
         </dl>
       </details>
     </div>

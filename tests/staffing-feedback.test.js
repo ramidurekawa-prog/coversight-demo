@@ -188,8 +188,9 @@ describe('Check 5: a pasted schedule with mismapped columns, a bad time and a re
     const { headers } = parseCSV(CSV);
     const auto = mapColumns(headers, 'shifts').map;
     const guess = guessColumns(headers, 'shifts', auto);
-    expect(auto).toEqual({ 'Shift date': 'date', Position: 'role' });
-    expect(guess).toEqual({ 'Employee Name': 'name', In: 'clock_in', Out: 'clock_out', 'Paid hrs': 'paid_hours' });
+    // "Employee Name" is 7shifts' own header, so it maps outright; the rest are guesses for a yes.
+    expect(auto).toEqual({ 'Shift date': 'date', 'Employee Name': 'name', Position: 'role' });
+    expect(guess).toEqual({ In: 'clock_in', Out: 'clock_out', 'Paid hrs': 'paid_hours' });
     const review = mappingReview(headers, 'shifts', { ...auto, ...guess }, guess);
     expect(review.needsConfirm).toBe(true);
     expect(review.rows.find((r) => r.header === 'In')).toMatchObject({ how: 'guess' });

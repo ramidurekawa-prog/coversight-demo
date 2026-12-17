@@ -352,6 +352,38 @@ export const testWindows = pgTable(
 );
 
 /** What the daily proof loop read at each 7-day checkpoint. */
+/**
+ * Every result a test window reached, as a locked version (Ramidu, 2026-12-10: proof must hold up). A row is
+ * written when a window closes (verified or not), when an alternating-day test is booked, when a guardrail
+ * reverses a result, and when accrual pauses or resumes. Rows are never changed: a later event is a new
+ * version (a database trigger refuses UPDATE), so what an invoice or a packet once showed can always be read
+ * back exactly. `evidence` holds what the result was read from: the baseline, the comparison frozen with it,
+ * the checkpoints and the gates. Deleted only with the group (data deletion).
+ */
+export const testResults = pgTable(
+  'test_results',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id').notNull().references(() => orgs.id, { onDelete: 'cascade' }),
+    windowId: uuid('window_id').notNull().references(() => testWindows.id, { onDelete: 'cascade' }),
+    version: integer('version').notNull(),
+    /** What made this version: closed, booked (an alternating-day test), reversed, paused, resumed. */
+    cause: text('cause').notNull(),
+    status: text('status').notNull(),
+    verdict: text('verdict'),
+    reason: text('reason'),
+    method: text('method'),
+    bookedCents: integer('booked_cents').notNull().default(0),
+    lowCents: integer('low_cents'),
+    pointCents: integer('point_cents'),
+    calcVersion: text('calc_version'),
+    dataRevisions: jsonb('data_revisions').$type<Record<string, number>>(),
+    evidence: jsonb('evidence').notNull(),
+    createdAt: at('created_at').notNull().defaultNow(),
+  },
+  (t) => [unique('test_results_window_version').on(t.windowId, t.version), index('test_results_org_idx').on(t.orgId, t.createdAt)],
+);
+
 export const checkpoints = pgTable(
   'checkpoints',
   {

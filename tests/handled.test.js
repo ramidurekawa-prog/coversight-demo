@@ -119,7 +119,7 @@ describe('Today’s action list (2026-12-10): one place to take, manage and trac
       expect(['todo', 'doing', 'results', 'later', 'skipped']).toContain(st.tab);
     }
     // Only a verified test is on the last step.
-    expect(Object.entries(STAGES).filter(([, st]) => st.step === 3).map(([k]) => k)).toEqual(['proven']);
+    expect(Object.entries(STAGES).filter(([, st]) => st.step === 3).map(([k]) => k).sort()).toEqual(['paused', 'proven']);
   });
 
   it('work approved on another page is tracked here, once, with its owner and date; a finding with a task is not also lined up', () => {

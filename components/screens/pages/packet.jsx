@@ -59,6 +59,8 @@ function downloadJson(name, obj) {
 /* A real test window's packet: the gates it actually passed, from its own record. */
 const STATUS_WORDS = { running: "Testing", waiting: "Waiting for a new week of data", verified: "Verified", rejected: "Inconclusive: the change wasn’t proven", reversed: "Reversed after it verified", stopped: "Stopped before it finished" };
 
+const VERSION_WORDS = { closed: "the test closed", booked: "the alternating-day test was booked", reversed: "reversed: a guardrail broke", paused: "paused: a guardrail had no reading", resumed: "resumed: the reading came back" };
+
 function RealPacket({ w }) {
   const cv = useCv();
   const tests = useList("windows");
@@ -100,6 +102,15 @@ function RealPacket({ w }) {
           {w.pointCents != null && (sb || n >= 2) && <><dt>Measured, a week</dt><dd>{cvMoney(w.pointCents / 100, { cents: true })} point · {cvMoney(Math.max(0, w.lowCents) / 100, { cents: true })} lower bound</dd></>}
         </dl>
       </section>
+      {w.versions?.length > 0 && (
+        <section className="cv-card" aria-labelledby="result-history">
+          <h3 id="result-history" style={{ margin: 0 }}>Result history, locked</h3>
+          <p className="cv-small cv-muted" style={{ margin: 0 }}>Each change to this result is kept as its own version and never edited, so what you saw before can always be read back.</p>
+          <ol className="cv-small" style={{ margin: 0, paddingLeft: 20 }}>
+            {w.versions.map((x) => <li key={x.version}>Version {x.version} · {new Date(x.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })} · {VERSION_WORDS[x.cause] ?? x.cause}{x.status === "verified" ? ` · ${cvMoney(x.bookedCents / 100, { cents: true })}/wk booked` : ""}</li>)}
+          </ol>
+        </section>
+      )}
       <AsOf at={tests.at ?? undefined} label="Packet as of" />
       <section className="cv-card flush">
         <div className="cv-tablewrap"><table className="cv-table"><tbody>
@@ -139,7 +150,7 @@ function CvPacket({ params }) {
     <div className="cv-page">
       <button className="cv-link" onClick={() => cv.go("proof")}><Icon name="ArrowLeft" size={14} />All proof</button>
       <PageHead over={`Verification packet · ${loc.name} · ${p.lever}`} q={p.title}
-        right={<><Outcome k={p.outcome} /><Button variant="secondary" size="sm" icon="Download" onClick={() => { downloadJson(`coversight-packet-${p.id}.json`, { format: "coversight-packet/v1", exportedAt: new Date().toISOString(), sample: true, packet: p, gates: gates.map(([gate, detail, state]) => ({ gate, detail, state })) }); cv.toast("Packet downloaded."); }}>Export</Button></>} />
+        right={<><Outcome k={p.trial && p.outcome === "testing" ? "trial" : p.outcome} /><Button variant="secondary" size="sm" icon="Download" onClick={() => { downloadJson(`coversight-packet-${p.id}.json`, { format: "coversight-packet/v1", exportedAt: new Date().toISOString(), sample: true, packet: p, gates: gates.map(([gate, detail, state]) => ({ gate, detail, state })) }); cv.toast("Packet downloaded."); }}>Export</Button></>} />
       <div className="cv-grid g-hero">
         <section className="cv-card">
           <div className="cv-card-head"><span className="cv-over">What can be claimed</span><Claim k={p.bookable ? "book" : "none"} /></div>

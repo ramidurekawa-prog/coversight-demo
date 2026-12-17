@@ -22,7 +22,7 @@ export function IssueMoney({ m }) {
   return (
     <span className={s.money}>
       <b>${m.dollars.toLocaleString('en-US')}</b>{m.unit ? <span className={s.unit}>{m.unit}</span> : null}
-      <Claim k={m.claim || 'none'} label={m.prevent ? 'Prevented' : undefined} />
+      <Claim k={m.claim || 'none'} />
     </span>
   );
 }

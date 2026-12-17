@@ -228,7 +228,7 @@ function CvHow() {
             );
           })}
         </ul>}
-        <p className={s.small}>Records are across your rooms, counted from tests, not opinions. A consultant earns more room to help only as its record grows, and you grant it in Settings.</p>
+        <p className={s.small}>Records are across your locations, counted from tests, not opinions. A consultant earns more room to help only as its record grows, and you grant it in Settings.</p>
       </section>
 
       <Learns sample={sample} />

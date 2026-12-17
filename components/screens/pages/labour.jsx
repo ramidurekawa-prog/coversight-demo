@@ -18,6 +18,7 @@ import {
 import { can } from '../../../lib/auth/roles.js';
 import { useCv, cvMoney, cvApproval, CV_D, CV_DS, CV_GROUP, CV_NOW, CV_ROOM, Claim } from '../core';
 import { costVsNormal } from '../../../lib/data/page/week';
+import { kitchenPage } from '../../../lib/data/page/kitchen.js';
 import { useDense } from '../dense-ui';
 import { useTodayTheme } from './today.themes';
 import { ScheduleGrade } from '../touches';
@@ -272,7 +273,7 @@ function CostPanel({ d, target, group, onClose, names = true }) {
       <div className={s.panelMoney}>
         <span className={s.panelMoneyLabel}>Hourly labor paid, this week</span>
         <span className={s.panelFig}>{cvMoney(Math.round(d.week.labour))}</span>
-        <span className={s.panelClaim}><Claim k="obs" />{pct1(d.week.labourRate)} of {cvMoney(Math.round(d.week.net))} net sales.{target ? ` Your target is ${pct1(target)}.` : group != null ? ` Your locations together run ${pct1(group)}.` : ''}</span>
+        <span className={s.panelClaim}><Claim k="obs" />{pct1(d.week.labourRate)} of {cvMoney(Math.round(d.week.net))} net sales, in hourly wages only: payroll taxes, benefits and salaried managers come on top.{target ? ` Your target is ${pct1(target)}.` : group != null ? ` Your locations together run ${pct1(group)}.` : ''}</span>
       </div>
       {names && roles.roles.length > 0 && (
         <Block title="By role, this week">
@@ -545,7 +546,15 @@ function CvLabour() {
   const tonight = ahead ? (ahead.days.find((x) => x.iso === CV_NOW.iso && x.hours.length) || (ahead.days[0]?.hours.length ? ahead.days[0] : null)) : null;
 
   const depts = deptSplit(room.staff, { net: d.week.net, covers: d.week.covers }, room.levers?.ot);
-  const kit = kitchenLoad(dense?.hours, room.tickets?.target);
+  /* One ticket-time source (teardown P1-20): the Kitchen page's own grid, so both pages show the same minutes. */
+  const kitGrid = React.useMemo(() => {
+    try {
+      const kp = kitchenPage(room, { proofs: d.proofs, feed: d.feeds.find((f) => f.name === 'Kitchen display') || null, dense, roomId: d.id });
+      if (kp.locked) return null;
+      return Object.entries(kp.days).flatMap(([dow, hrs]) => hrs.filter((h) => h.min != null).map((h) => ({ dow, hour: h.hour, tickets: h.orders || 1, ticketMin: h.min })));
+    } catch { return null; }
+  }, [room, dense, d.id]);
+  const kit = kitchenLoad(kitGrid?.length ? kitGrid : dense?.hours, room.tickets?.target);
   const kitDay = kit?.rows.find((r) => r.day === sel.day) || null;
   const dayCrew = crew?.[sel.day] || null;
   const line = kitDay && dayCrew ? lineCheck(kitDay.cells, dayCrew) : null;
@@ -620,7 +629,7 @@ function CvLabour() {
 
   /* ---- blocks, ordered by view below */
   const stripBlock = (
-    <section key="strip" className={s.week} aria-label="This week, day by day">
+    <section key="strip" className={s.week} aria-label="Last week, day by day">
       <div className={s.weekHead}><h2 className={s.sectionTitle}>Servers, day by day</h2><span className={s.sectionSub}>Tap a day</span></div>
       <div className={s.strip} role="tablist" aria-label="Day">
         {week.map((x) => { const st = STATUS[x.status];
@@ -899,7 +908,10 @@ function CvLabour() {
   const order = { gm: [workBlock, aheadBlock, kitchenBlock, tilesBlock, deptBlock, resultsBlock], owner: [tilesBlock, deptBlock, resultsBlock, workBlock, aheadBlock, kitchenBlock], ops: [tilesBlock, deptBlock, workBlock, aheadBlock, kitchenBlock, resultsBlock] }[view] || [];
   const handDays = entryTotals(entries, weekFrom, weekTo).days;
   const shortDays = week.filter((x) => x.status === 'short').length;
+  /* Lead with where the money is (teardown P1-17): a week with more spare hours than short ones leads with the spare. */
+  const spareH = totals?.spare ?? 0, shortH = totals?.short ?? 0;
   const answer = !services.length ? 'Labor can’t check your staffing yet.'
+    : summary.excess && spareH > shortH ? `${spareH} server hours to spare last week, most on ${summary.excess.svc.label}.${shortH ? ` Only ${shortH} h short, worst on ${summary.shortage.svc.label}.` : ''}`
     : summary.shortage ? `${shortDays} of ${week.length} days ${shortDays === 1 ? 'was' : 'were'} short on servers. ${summary.shortage.svc.label} was the worst.`
     : summary.excess ? `No day was short on servers. ${summary.excess.svc.label} had hours to spare.`
     : 'Every day had the servers it needed.';

@@ -166,7 +166,7 @@ describe('what the answers add up to', () => {
 
   it('keys by area and kind, with trust = (approved + 1) / (answered + 2)', () => {
     expect(Object.keys(stats).sort()).toEqual(['labor:cut', 'menu:price']);
-    expect(stats['labor:cut']).toEqual({ topic: 'labor', kind: 'cut', calls: 10, approved: 7, aside: 1, ignored: 1, open: 1, edited: 0, opened: 0, answered: 8, trust: 8 / 10, decideHours: 2 });
+    expect(stats['labor:cut']).toEqual({ topic: 'labor', kind: 'cut', calls: 10, approved: 7, aside: 1, ignored: 1, open: 1, edited: 0, opened: 0, answered: 8, doubted: 0, trust: 8 / 10, decideHours: 2 });
     expect(stats['menu:price'].trust).toBeCloseTo(2 / 3);
     expect(trustOf(stats, 'labor', 'cut')).toBe(0.8);
     expect(trustOf(stats, 'kitchen', 'par')).toBe(0.5);
