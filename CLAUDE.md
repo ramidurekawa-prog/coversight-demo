@@ -110,7 +110,7 @@ here ships to customers.
   Sonnet 5.5 for Say it and the crew copilot; Haiku 5.5 for reading a typed
   reply; a cheaper model's failure retries on Opus 5.5; `AI_MODEL_<JOB>` may point a text job at
   OpenAI or Google, which run only with their key and fall back to Claude;
-  `tests/ai-eval.test.ts` decides any move; via `@anthropic-ai/sdk`; structured JSON
+  `tests/ai-eval.test.ts` (all nine jobs; the "AI eval" action runs it with the repo secrets, `AI_EVAL=dry` with no key) decides any move; via `@anthropic-ai/sdk`; structured JSON
   replies; a per-group daily allowance). It is a placeholder that switches on
   with `ANTHROPIC_API_KEY`: with no key, or the provider down, every caller
   falls back to its built-in path, so nothing may depend on AI to work.

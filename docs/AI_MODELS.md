@@ -41,9 +41,35 @@ server hearing lives with PR 169.
 
 ## The eval
 
-`AI_EVAL=1 ANTHROPIC_API_KEY=... pnpm vitest run tests/ai-eval.test.ts` runs
-Sous answers (3 rooms x 8 questions), Say it (4 sentences) and the crew
-copilot (3 questions) through each candidate (`AI_EVAL_MODELS`, default the
-three current Claude models plus OpenAI/Google when their keys are set) and
-prints kept rate, median time and tokens per model. It calls the real APIs
-and costs money; it is skipped otherwise.
+`tests/ai-eval.test.ts` runs all nine jobs on a private copy of the sample
+group through each candidate model, with the app's real prompts and checks:
+Sous answers (3 rooms x 8 questions), the morning brief and Mise's read (each
+room), a two-area conversation (7 turns), six typed replies with a known
+meaning, Say it (4 sentences with known figures), a photo of a printed invoice
+(`tests/fixtures/eval-invoice.png`, read twice), the Staff coach (each room)
+and the crew copilot (4 questions). Per job and model it reports:
+
+- **Kept**: the reply passed every check and was used (only when the candidate
+  itself answered, never a fallback).
+- **Right**, where there is a known answer: every figure said came back
+  (Say it), every invoice line's quantity and price read exactly (photos), the
+  typed reply read as the answer it means.
+- Median time, tokens and dollars at list price.
+
+A job moves to a cheaper model only if that model is no lower on Kept and
+Right than the one it replaces.
+
+Ways to run it:
+
+- **GitHub**: the "AI eval" action (`.github/workflows/ai-eval.yml`, Run
+  workflow). It reads `ANTHROPIC_API_KEY` (needed), `OPENAI_API_KEY` and
+  `GEMINI_API_KEY` (optional) from the repository's Actions secrets and posts
+  the table as the run's summary.
+- **Locally**: `AI_EVAL=1 ANTHROPIC_API_KEY=... [AI_EVAL_MODELS=...] pnpm vitest
+  run tests/ai-eval.test.ts`.
+- **Dry run, no key and no cost**: `AI_EVAL=dry`. Every request is built and
+  sized but answered "busy", so each job falls back to Coversight's own path.
+  It proves the eval reaches every job and estimates a live run's cost
+  (December 2026: about $4.04 Fable 5.2, $2.03 Opus 5.5, $1.01 Sonnet 5.5,
+  $0.05 Haiku 5.5, $0.92 GPT-6.2 Sol, $0.34 Gemini 3.8 Flash; about $8.40 for
+  all six, Estimated, images counted high).
