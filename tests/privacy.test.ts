@@ -38,6 +38,8 @@ describe('withoutContacts', () => {
     expect(order.checks[0]!.customer).toBeTruthy(); // the input is not changed
     // A staff member keeps a name (labor pages show it to the roles allowed); never an email, phone or outside id.
     expect(withoutContacts({ firstName: 'Ana', lastName: 'Ruiz', Email: 'x@example.com', phoneNumber: '1', externalEmployeeId: 'X' })).toEqual({ firstName: 'Ana', lastName: 'Ruiz' });
+    // Free text a guest or server typed can hold a phone number; no figure reads it.
+    expect(withoutContacts({ amount: 9, specialRequest: 'call Jo 510 555 0123', notes: 'VIP', customerName: 'Jo' })).toEqual({ amount: 9 });
     expect(withoutContacts('Name,Email\nJo,a@example.com')).toBe('Name,Email\nJo,a@example.com'); // a file as sent stays a file
     expect(CONTACT_FIELDS.every((f) => f === f.toLowerCase())).toBe(true);
   });
