@@ -368,7 +368,7 @@
     },
     {
       "job": "detection",
-      "cron": "0 10 * * *",
+      "cron": "30 10 * * *",
       "runNow": true,
       "scope": "group"
     },
@@ -426,7 +426,7 @@
     },
     {
       "job": "trends",
-      "cron": "10 10 * * *",
+      "cron": "35 10 * * *",
       "runNow": true,
       "scope": "group"
     },
