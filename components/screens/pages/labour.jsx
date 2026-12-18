@@ -24,7 +24,7 @@ import { useTodayTheme } from './today.themes';
 import { ScheduleGrade } from '../touches';
 import s from './labour.module.css';
 import { leverStyles as lv } from '../lever';
-import { RosterPanel } from '../ops';
+import { ScheduleEditor } from '../schedule';
 import { weekStart } from '../../../lib/data/pnl-now.js';
 
 /* ================================================================ Labor
@@ -816,7 +816,7 @@ function CvLabour() {
           <button type="button" className={s.textLink} onClick={() => cv.go('service')}>Tonight on Service<Icon name="ChevronRight" size={15} /></button>
         </div>
       </div>
-      {rosterOpen && <RosterPanel days={rosterDays} canApprove={approve} onClose={() => setRosterOpen(false)} />}
+      {rosterOpen && <ScheduleEditor days={rosterDays} canApprove={approve} onClose={() => setRosterOpen(false)} />}
     </section>
   ) : castLoad.loading ? <Waiting key="ahead" what="next week’s forecast" lines={3} />
     : castLoad.failed ? <Failed key="ahead" what="next week’s forecast" error={castLoad.error} kept="This week’s schedule and hours above are unaffected." onRetry={castLoad.retry} />

@@ -143,11 +143,37 @@ describe('next week’s schedule', () => {
     expect(buildRoster({ days, room: d.room, edits: { [a.id]: { name: 'Nobody Here' } } }).shifts.find((s) => s.id === a.id).name).toBe(a.name);
   });
 
+  it('takes other hours, a note, a removed shift and a shift added by hand, and refuses hours that make no sense', () => {
+    const r = buildRoster({ days, room: d.room });
+    const a = r.shifts.find((s) => s.name && s.date === nextMon);
+    const name = a.name;
+    const edits = {
+      [a.id]: { start: 16 * 60, end: 22 * 60 + 30, note: 'Patio section' },
+      [`${nextMon}:added:1`]: { start: 11 * 60, end: 15 * 60, role: 'Server', name },
+    };
+    const e = buildRoster({ days, room: d.room, edits });
+    const moved = e.shifts.find((s) => s.id === a.id);
+    expect([moved.start, moved.end, moved.hours, moved.note]).toEqual([960, 1350, 6.5, 'Patio section']);
+    const added = e.shifts.find((s) => s.id === `${nextMon}:added:1`);
+    expect(added).toMatchObject({ date: nextMon, role: 'Server', name, hours: 4, src: 'added' });
+    expect(e.people.find((p) => p.name === name).planned).toBeGreaterThan(r.people.find((p) => p.name === name).planned);
+    expect(rosterCsv(e)).toMatch(/Patio section/);
+    // Removed is gone; its hours leave the total.
+    const gone = buildRoster({ days, room: d.room, edits: { [a.id]: { removed: true } } });
+    expect(gone.shifts.some((s) => s.id === a.id)).toBe(false);
+    expect(gone.hours).toBeCloseTo(r.hours - a.hours, 5);
+    // Hours that end before they start, off the quarter hour, or an added shift on a day outside the week are ignored.
+    const bad = buildRoster({ days, room: d.room, edits: { [a.id]: { start: 20 * 60, end: 19 * 60 }, [`2030-01-01:added:1`]: { start: 600, end: 900 } } });
+    expect(bad.shifts.find((s) => s.id === a.id).start).toBe(a.start);
+    expect(bad.shifts.some((s) => s.date === '2030-01-01')).toBe(false);
+    expect(buildRoster({ days, room: d.room, edits: { [a.id]: { start: 17 * 60 + 7, end: 22 * 60 } } }).shifts.find((s) => s.id === a.id).start).toBe(a.start);
+  });
+
   it('prices the change against the schedule the room runs now as an estimate, and states its pay rules', () => {
     const r = buildRoster({ days, room: d.room });
     expect(r.change.claim).toBe('est');
     expect(r.law.where).toBe('California');
-    expect(rosterCsv(r).split('\n')[0]).toBe('Location,Date,Start,End,Role,Employee,Hours');
+    expect(rosterCsv(r).split('\n')[0]).toBe('Location,Date,Start,End,Role,Employee,Hours,Notes');
   });
 
   it('needs a forecast and a team with pay rates', () => {

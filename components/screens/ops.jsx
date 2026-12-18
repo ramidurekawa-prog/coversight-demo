@@ -6,12 +6,10 @@ import { Button, Icon } from '../kit';
 import { CV_D, CV_NOW, CV_ROOM, Claim, cvMoney, useCv } from './core';
 import { useEngine, useSaved } from '../engine';
 import { useCovercastState } from './covercast';
-import { Panel } from './pages/today.review';
 import { useRole } from './states';
 import { can } from '../../lib/auth/roles.js';
 import { orderDraft, REORDER_DAYS } from '../../lib/data/stock-now.js';
 import { prepCsv, prepList } from '../../lib/data/page/prep.js';
-import { buildRoster, rosterCsv } from '../../lib/data/page/roster.js';
 import s from './ops.module.css';
 
 /* ================================================================ Running the day
@@ -21,8 +19,6 @@ import s from './ops.module.css';
  * far (Today's tiles, Month-end books). Every figure comes from a pure reader
  * in lib/data; nothing here is sent, ordered or booked by Coversight. */
 
-/** Minutes after midnight as "11 am" or "5:30 pm". */
-const clock = (min) => { const h = Math.floor(min / 60) % 24, m = min % 60; return `${h % 12 || 12}${m ? `:${String(m).padStart(2, '0')}` : ''} ${h < 12 ? 'am' : 'pm'}`; };
 const fmtDay = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
 const num = (v) => (v == null ? '—' : (+(+v).toFixed(v >= 100 ? 0 : 1)).toLocaleString('en-US'));
 const unitWord = (u, n = 2) => (u === 'oz' ? 'oz' : u === 'lb' ? 'lb' : u === 'each' ? (n === 1 ? 'item' : 'items') : n === 1 ? u : `${u}s`);
@@ -198,96 +194,6 @@ export function PrepToday() {
         {' '}<button type="button" className="cv-link" onClick={() => download(`prep-${list.iso}.csv`, prepCsv(list, { room: CV_ROOM.short || CV_ROOM.name }))}>Download the prep sheet</button>
       </p>
     </section>
-  );
-}
-
-/* ---------------------------------------------------------------- next week's schedule */
-
-/**
- * Next week's schedule, built: a 7-day grid of who works when, sized to the
- * forecast, with every warning. A person changes any shift's name, then
- * approves; the approved week exports for 7shifts. Nothing is sent.
- * @param {{ days: { iso: string, weekday?: string, hours: { hour: number, need: number }[] }[], canApprove: boolean, onClose: () => void }} props
- */
-export function RosterPanel({ days, canApprove, onClose }) {
-  const room = CV_D.room;
-  const [saved, setSaved] = useSaved('labour.roster', { week: null, edits: {}, approvedAt: null });
-  const start = days?.[0]?.iso ?? null;
-  const mine = saved?.week === start ? saved : { week: start, edits: {}, approvedAt: null };
-  const roster = buildRoster({ days, room, edits: mine.edits || {} });
-  const [on, setOn] = React.useState(null);
-  const names = (room.staff || []).filter((p) => /server/i.test(p.role) && p.rate > 0).map((p) => p.name);
-  const edit = (id, name) => setSaved({ week: start, edits: { ...(mine.edits || {}), [id]: { name: name || null } }, approvedAt: null }, 'Schedule changed');
-  const approve = () => setSaved({ ...mine, week: start, approvedAt: new Date().toISOString() }, `Schedule approved for the week of ${fmtDay(start)}`);
-  const warnCount = roster.warnings?.length || 0;
-  const day = roster.ready ? roster.days.find((x) => x.iso === on) || roster.days.find((x) => x.short) || roster.days[0] : null;
-  // The day's shifts, grouped by their hours: "11:00 to 17:00 · 3 servers".
-  const groups = day ? [...roster.shifts.filter((sh) => sh.date === day.iso).reduce((m, sh) => { const k = `${sh.role}|${sh.start}|${sh.end}`; (m.get(k) ?? m.set(k, []).get(k)).push(sh); return m; }, new Map()).values()] : [];
-  const short = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
-  return (
-    <Panel label="Next week’s schedule" wide onClose={onClose}>
-      <div className={s.panelHead}>
-        <div className={s.headText}>
-          <h2 className={s.title} tabIndex={-1} data-autofocus>Next week’s schedule, built for you</h2>
-          {roster.ready && <span className={s.sub}>{fmtDay(roster.week.start)} to {fmtDay(roster.week.end)} · Servers sized to the guest forecast, filled from your team</span>}
-        </div>
-        <button type="button" className="btn btn-ghost btn-icon" aria-label="Close" onClick={onClose}><Icon name="X" size={18} /></button>
-      </div>
-      <div className={s.panelBody}>
-        {!roster.ready ? <p className={s.body}>Needs {roster.needs.charAt(0).toLowerCase()}{roster.needs.slice(1)}.</p> : (
-          <>
-            <div className={s.big}><span className={s.fig}>{num(roster.serverHours)}</span><span className={s.sub}>server-hours · about {cvMoney(roster.cost)} in pay <Claim k="mod" bare /></span></div>
-            <div className={s.row}>
-              {roster.change && roster.change.hours !== 0 && (
-                <span className={`${s.chip} ${roster.change.hours < 0 ? s.chipGood : s.chipWarn}`}>
-                  {roster.change.hours < 0 ? `${num(-roster.change.hours)} fewer dinner hours than now, about ${cvMoney(-roster.change.value)} potential` : `${num(roster.change.hours)} more dinner hours than now, about ${cvMoney(roster.change.value)}`} <Claim k="est" bare />
-                </span>
-              )}
-              {roster.unfilled > 0 && <span className={`${s.chip} ${s.chipBad}`}>{roster.unfilled} open {roster.unfilled === 1 ? 'shift' : 'shifts'}</span>}
-              {mine.approvedAt && <span className={`${s.chip} ${s.chipGood}`}>Approved</span>}
-            </div>
-            <div className={s.days7} role="group" aria-label="Day">
-              {roster.days.map((x) => (
-                <button key={x.iso} type="button" className={`${s.dayBtn} ${x.iso === day.iso ? s.dayOn : ''}`} aria-pressed={x.iso === day.iso} onClick={() => setOn(x.iso)}>
-                  <b>{short(x.iso)}</b><small className={x.short ? s.dishShort : undefined}>{x.short ? `${x.short} h short` : `${num(x.serverHours)} h`}</small>
-                </button>
-              ))}
-            </div>
-            <ul className={s.groups} aria-label={`${fmtDay(day.iso)} shifts`}>
-              {groups.map((g) => (
-                <li key={g[0].id} className={s.group}>
-                  <span className={s.groupHead}>{clock(g[0].start)} to {clock(g[0].end)}<small>{g.length} {g[0].role === 'Server' ? (g.length === 1 ? 'server' : 'servers') : g[0].role.toLowerCase()}{g.some((x) => !x.name) ? ` · ${g.filter((x) => !x.name).length} open` : ''}</small></span>
-                  <span className={s.people}>
-                    {g.map((sh) => (canApprove && sh.role === 'Server' ? (
-                      <select key={sh.id} className={!sh.name ? s.selOpen : undefined} aria-label={`${fmtDay(day.iso)} ${clock(sh.start)} to ${clock(sh.end)}: who works it`} value={sh.name || ''} onChange={(e) => edit(sh.id, e.target.value)}>
-                        <option value="">Open shift</option>
-                        {names.map((n) => <option key={n} value={n}>{n}</option>)}
-                      </select>
-                    ) : <span key={sh.id} className={`${s.chip} ${!sh.name ? s.chipBad : ''}`}>{sh.name || 'Open shift'}</span>))}
-                  </span>
-                </li>
-              ))}
-            </ul>
-            {warnCount > 0 && (
-              <details className={s.draft}>
-                <summary>{warnCount} {warnCount === 1 ? 'thing' : 'things'} to check before you approve</summary>
-                <ul className={s.warns}>{roster.warnings.slice(0, 30).map((w, i) => <li key={i}>{w.say}</li>)}</ul>
-              </details>
-            )}
-            <p className={s.small}>
-              Pay rules for {roster.law.where}: overtime after {roster.law.weekly} hours a week{roster.law.daily ? ` or ${roster.law.daily} in a day` : ''}. A summary to confirm with your payroll provider. Other roles keep last week’s shifts when your schedule has them. Pay is planned hours × each person’s rate. The change is against the dinner hours you schedule now.
-            </p>
-          </>
-        )}
-      </div>
-      {roster.ready && (
-        <div className={s.panelFoot}>
-          {canApprove && !mine.approvedAt && <Button onClick={approve}>Approve schedule</Button>}
-          <Button variant="secondary" onClick={() => download(`schedule-${roster.week.start}.csv`, rosterCsv(roster, { room: CV_ROOM.short || CV_ROOM.name }))}>Download for 7shifts</Button>
-          {!canApprove && <span className={s.small}>The GM or the owner approves the schedule.</span>}
-        </div>
-      )}
-    </Panel>
   );
 }
 
