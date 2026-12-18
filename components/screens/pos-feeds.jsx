@@ -7,6 +7,7 @@ import * as React from 'react';
 
 import { Button } from '../kit';
 import { Callout, CV_LOCS, Pill, useCv } from './core';
+import { BrandMark } from './brand-mark';
 import { engine, useEngine } from '../engine';
 import { can } from '../../lib/auth/roles.js';
 import { groupFetch } from '../../lib/client/backend.js';
@@ -47,9 +48,12 @@ function ToastNightly({ st, on, rooms, isOwner, busy, act, setAll }) {
   return (
     <section className="cv-card" aria-labelledby="feed-toast" data-feed="toast-sftp">
       <div className="cv-card-head">
-        <div className="cv-col" style={{ gap: 2 }}>
-          <span className="cv-h4" id="feed-toast">Toast nightly export</span>
-          <span className="cv-xs cv-faint">Toast saves your sales and time-clock files every night. Coversight picks them up each morning. No API key needed.</span>
+        <div className="cv-row nowrap" style={{ gap: 10, alignItems: 'flex-start' }}>
+          <BrandMark id="toast-sftp" name="Toast" />
+          <div className="cv-col" style={{ gap: 2 }}>
+            <span className="cv-h4" id="feed-toast">Toast nightly export</span>
+            <span className="cv-xs cv-faint">Toast saves your sales and time-clock files every night. Coversight picks them up each morning. No API key needed.</span>
+          </div>
         </div>
         {st?.checked?.ok ? <Pill tone="good">Connected</Pill> : st ? <Pill tone="warn">Almost there</Pill> : <Pill>Not set up</Pill>}
       </div>
@@ -103,7 +107,12 @@ function ToastNightly({ st, on, rooms, isOwner, busy, act, setAll }) {
 const OAUTH = {
   square: { name: 'Square', what: 'Sales, items, payments and time cards come in every night after you sign in with Square.', gaps: 'Square doesn’t count guests or split overtime, so those stay blank, never guessed.' },
   clover: { name: 'Clover', what: 'Orders, payments and shifts come in every night after you sign in with Clover.', gaps: 'Clover doesn’t count guests or keep pay rates, so covers and labor cost stay blank, never guessed.' },
+  simphony: { name: 'Micros', what: 'Oracle MICROS Simphony. Checks, items, guests and time cards come in every night through an API account you make in Oracle.', gaps: 'Comps come in as discounts.' },
 };
+const MICROS_FIELDS = [
+  ['authHost', 'Sign-in server address', 'text'], ['appHost', 'Application server address', 'text'], ['org', 'Enterprise short name', 'text'],
+  ['clientId', 'Client ID', 'text'], ['username', 'API account username', 'text'], ['password', 'API account password', 'password'],
+];
 
 function OAuthFeed({ provider, st, on, rooms, isOwner, busy, act, setAll }) {
   const cv = useCv();
@@ -114,11 +123,15 @@ function OAuthFeed({ provider, st, on, rooms, isOwner, busy, act, setAll }) {
   return (
     <section className="cv-card" aria-labelledby={`feed-${provider}`} data-feed={provider}>
       <div className="cv-card-head">
-        <div className="cv-col" style={{ gap: 2 }}><span className="cv-h4" id={`feed-${provider}`}>{o.name}</span><span className="cv-xs cv-faint">{o.what}</span></div>
+        <div className="cv-row nowrap" style={{ gap: 10, alignItems: 'flex-start' }}>
+          <BrandMark id={provider} name={o.name} />
+          <div className="cv-col" style={{ gap: 2 }}><span className="cv-h4" id={`feed-${provider}`}>{o.name}</span><span className="cv-xs cv-faint">{o.what}</span></div>
+        </div>
         {st ? (unmatched ? <Pill tone="warn">Pick a restaurant</Pill> : <Pill tone="good">Connected</Pill>) : on ? <Pill>Not connected</Pill> : <Pill>Coming soon</Pill>}
       </div>
       {!st && !on && <span className="cv-small cv-muted">{o.name} sign-in isn&apos;t switched on for Coversight yet. Until it is, drop {o.name}&apos;s export files on the Data page.</span>}
-      {!st && on && (isOwner
+      {!st && on && provider === 'simphony' && (isOwner ? <MicrosForm busy={busy} act={act} setAll={setAll} /> : <Callout icon="Lock">Only an owner can connect Micros.</Callout>)}
+      {!st && on && provider !== 'simphony' && (isOwner
         ? <span><Button variant="secondary" disabled={!!busy} onClick={() => act(`go-${provider}`, async () => { const j = await post('/api/pos/connect', { provider, step: 'start' }); window.location.assign(j.url); })}>{busy === `go-${provider}` ? `Opening ${o.name}…` : `Connect ${o.name}`}</Button></span>
         : <Callout icon="Lock">Only an owner can connect {o.name}.</Callout>)}
       {st && (
@@ -140,6 +153,47 @@ function OAuthFeed({ provider, st, on, rooms, isOwner, busy, act, setAll }) {
           {isOwner && <span><Button size="sm" variant="ghost" disabled={!!busy} onClick={() => act(`off-${provider}`, async () => { setAll((await post('/api/pos/disconnect', { provider })).status); cv.toast(`Disconnected. The ${o.name} sign-in was deleted.`); })}>Disconnect</Button></span>}
         </div>
       )}
+    </section>
+  );
+}
+
+/** Micros: the six things from the API account an Oracle admin makes. The password is used once and not kept. */
+function MicrosForm({ busy, act, setAll }) {
+  const cv = useCv();
+  const [f, setF] = React.useState({ authHost: '', appHost: '', org: '', clientId: '', username: '', password: '' });
+  const [bad, setBad] = React.useState(null); // shown on this card, where the person is typing
+  const ready = MICROS_FIELDS.every(([k]) => f[k].trim());
+  return (
+    <div className="cv-col" style={{ gap: 8 }}>
+      <ol className="cv-col" style={{ gap: 4, margin: 0, paddingLeft: 18 }}>
+        <li className="cv-small">Ask whoever looks after your Micros (your Oracle partner or IT) for an &quot;API account&quot; for the Business Intelligence API.</li>
+        <li className="cv-small">They send six things. Type them here and press Connect.</li>
+      </ol>
+      {MICROS_FIELDS.map(([k, label, type]) => (
+        <label key={k} className="cv-col" style={{ gap: 4 }}><span className="cv-small">{label}</span>
+          <input className="input" type={type} value={f[k]} onChange={(e) => setF((x) => ({ ...x, [k]: e.target.value }))} autoComplete={type === 'password' ? 'new-password' : 'off'} spellCheck={false} />
+        </label>
+      ))}
+      {bad && <Callout tone="bad" icon="CircleX">{bad} Nothing was saved.</Callout>}
+      <span className="cv-xs cv-faint">The password is used once to sign in to Oracle and is not kept.</span>
+      <span><Button variant="secondary" disabled={!!busy || !ready} onClick={() => act('go-simphony', async () => { setBad(null); let j; try { j = await post('/api/pos/connect', { provider: 'simphony', step: 'save', ...f }); } catch (e) { setBad(e.message); return; } setAll(j.status); setF((x) => ({ ...x, password: '' })); cv.toast(j.matched ? 'Micros is connected. The first 13 weeks load tonight, or press Sync now.' : 'Micros is connected. Pick the restaurant for each location.'); })}>{busy === 'go-simphony' ? 'Signing in to Oracle…' : 'Connect Micros'}</Button></span>
+    </div>
+  );
+}
+
+/** Aloha has no open door for an app like this one: say so, and say what works today. */
+function Aloha({ onFiles }) {
+  return (
+    <section className="cv-card" aria-labelledby="feed-aloha" data-feed="aloha">
+      <div className="cv-card-head">
+        <div className="cv-row nowrap" style={{ gap: 10, alignItems: 'flex-start' }}>
+          <BrandMark id="aloha" name="Aloha" />
+          <div className="cv-col" style={{ gap: 2 }}><span className="cv-h4" id="feed-aloha">Aloha</span><span className="cv-xs cv-faint">NCR Voyix Aloha. Aloha only lets approved partners connect, so for now its reports come in as files.</span></div>
+        </div>
+        <Pill>Files for now</Pill>
+      </div>
+      <span className="cv-small cv-muted">Export sales and labor from Aloha (Aloha Insight or your back-office reports) as CSV or Excel and drop them on the Data page. They are read the same way as everything else.</span>
+      <span><Button variant="secondary" onClick={onFiles}>Drop Aloha files</Button></span>
     </section>
   );
 }
@@ -172,7 +226,7 @@ export function PosFeeds({ preload = null }) {
     try { window.history.replaceState(window.history.state, '', window.location.pathname); } catch { /* no history */ }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (!st) return read.failed ? <Failed what="the POS connections" error={read.error} kept="Nothing was changed." onRetry={read.retry} /> : <Waiting what="the POS connections" lines={3} />;
-  const any = st['toast-sftp']?.checked?.ok || st.square || st.clover;
+  const any = st['toast-sftp']?.checked?.ok || st.square || st.clover || st.simphony;
   return (
     <div className="cv-col" style={{ gap: 12 }} data-pos-feeds>
       <div className="cv-col" style={{ gap: 2 }}>
@@ -184,6 +238,8 @@ export function PosFeeds({ preload = null }) {
       <div className="cv-grid g2">
         <OAuthFeed provider="square" st={st.square} on={st.on.square} rooms={rooms} isOwner={isOwner} busy={busy} act={act} setAll={setAll} />
         <OAuthFeed provider="clover" st={st.clover} on={st.on.clover} rooms={rooms} isOwner={isOwner} busy={busy} act={act} setAll={setAll} />
+        <OAuthFeed provider="simphony" st={st.simphony} on={st.on.simphony} rooms={rooms} isOwner={isOwner} busy={busy} act={act} setAll={setAll} />
+        <Aloha onFiles={() => cv.go('inputs')} />
       </div>
       {any && canRun && (
         <span><Button size="sm" variant="secondary" disabled={!!busy} onClick={() => act('sync', async () => {

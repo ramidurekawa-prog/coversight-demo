@@ -50,7 +50,7 @@ describe('Connect your POS, signed in', () => {
   it('loading: says what is loading, never "Not connected" or the form', async () => {
     const w = await draw('owner', { toast: loading, staff: loading });
     expect(w).toMatch(/Loading the Toast connection…/);
-    expect(w).toMatch(/Loading the 7shifts connection…/);
+    expect(w).toMatch(/Loading the schedule connection…/);
     expect(w).not.toMatch(/Not connected|Store the credentials|Client secret/);
   });
 
@@ -69,7 +69,7 @@ describe('Connect your POS, signed in', () => {
     expect(owner).toMatch(/Paste it here and press Check/);
     const gm = await draw('gm', { toast: ready({ connection: null, canStore: true }), staff: noStaff });
     expect(gm).toMatch(/Only an owner can connect Toast\./);
-    expect(gm).toMatch(/Only an owner can connect 7shifts\./);
+    expect(gm).toMatch(/Only an owner can connect a scheduling tool\./);
     expect(gm).not.toMatch(/Store the credentials|Store the token/);
   });
 
@@ -108,7 +108,7 @@ describe('Connect your POS, signed in', () => {
     expect(w).not.toMatch(/is on sample data/);
   });
 
-  const pos = (over = {}) => ready({ on: { 'toast-sftp': true, square: false, clover: true }, 'toast-sftp': null, square: null, clover: null, ...over });
+  const pos = (over = {}) => ready({ on: { 'toast-sftp': true, square: false, clover: true, simphony: true }, 'toast-sftp': null, square: null, clover: null, simphony: null, ...over });
   const PUBLIC = 'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAACAQC coversight-toast-export';
 
   it('the ways in with no API key: a key for Toast’s nightly export, Connect for what is switched on, "coming soon" for what isn’t', async () => {
@@ -124,6 +124,32 @@ describe('Connect your POS, signed in', () => {
     expect(gm).not.toMatch(/Make the key/);
     const waiting = await draw('owner', { toast: ready({ connection: null, canStore: true }), staff: noStaff, pos: loading });
     expect(waiting).toMatch(/Loading the POS connections…/);
+  });
+
+  it('Micros and Aloha: Micros asks for Oracle’s API account, Aloha says plainly it is files for now; each card has its mark', async () => {
+    const html = await drawHtml('owner', { toast: ready({ connection: null, canStore: true }), staff: noStaff, pos: pos() });
+    const w = words(html);
+    expect(w).toMatch(/Oracle MICROS Simphony/);
+    expect(button(html, 'Connect Micros')).toBe(true);
+    expect(w).toMatch(/Aloha only lets approved partners connect/);
+    expect(button(html, 'Drop Aloha files')).toBe(true);
+    for (const id of ['toast', 'toast-sftp', 'square', 'clover', 'simphony', 'aloha']) expect(html).toContain(`data-brand="${id}"`);
+    expect(html).toMatch(/<img[^>]+src="\/logos\/square\.svg"[^>]+alt=""/);
+  });
+
+  it('the schedule: one card for every tool Coversight reads, each with its mark and only the fields that tool needs', async () => {
+    const html = await drawHtml('owner', { toast: ready({ connection: null, canStore: true }), staff: noStaff, pos: pos() });
+    for (const id of ['7shifts', 'homebase', 'sling', 'fourth', 'square']) expect(html).toContain(`data-scheduler="${id}"`);
+    const w = words(html);
+    expect(w).toMatch(/Which scheduling tool do you use\?/);
+    expect(w).toMatch(/Toast Scheduling \(Sling\)/);
+    expect(w).toMatch(/HotSchedules/);
+    expect(w).toMatch(/Access token/); // 7shifts is picked first
+    expect(w).not.toMatch(/Sling password/);
+    const on = await draw('owner', { toast: ready({ connection: null, canStore: true }), pos: pos(), staff: ready({ connection: { provider: 'homebase', companyId: 'homebase', locations: [{ locationId: 'a', roomId: 'oakland', name: 'Harbor Grill' }], serverRoles: [], status: 'connected', lastError: null, checkedAt: '2026-12-08T08:00:00Z' } }) });
+    expect(on).toMatch(/Homebase schedule/);
+    expect(on).toMatch(/Harbor Grill → Oakland/);
+    expect(on).not.toMatch(/Which scheduling tool/);
   });
 
   it('Toast’s nightly export: the key to copy, the steps, and how it is running; never the private key', async () => {

@@ -93,6 +93,16 @@ here ships to customers.
     `rebuildRoom()`. Run by the nightly `sync` job. Connections live in `snapshots` kinds `conn.*` (no migration),
     which `exportOrg` and the agents' store leave out. Switched on by `SQUARE_APPLICATION_ID`/`_SECRET`
     (`SQUARE_ENV=sandbox`) and `CLOVER_APP_ID`/`_SECRET` (`CLOVER_REGION`); without them the cards say so.
+    Micros (Oracle Simphony) signs in with the group's own Business Intelligence API account (`connectSimphony`:
+    Oracle hosts only, password used once and never kept, source `simphony-api`, `lib/data/pos/simphony.js`); Aloha
+    is files only (NCR admits partners only), and its card says so.
+  - *The schedule* (`server/schedule-feeds.ts`, dispatched by `shiftsOf` in `server/sevenshifts.ts`): one tool per
+    group in `staff_connections` (`provider`: 7shifts, homebase, sling, fourth, square; no migration). Each is
+    checked, what it needs is sealed as JSON in `tokenSealed` (a Sling password is never kept; Square Shifts reuses
+    the Square sign-in), and its shifts come back in 7shifts' shape so Today and the schedule history read them the
+    same. A typed address is only ever called when it is the vendor's own host.
+  - *Logos* (`components/screens/brand-mark.jsx`, files in `public/logos/`): a connection card shows a real logo
+    only when its file is there; otherwise a plain initials tile. Never draw or approximate another company's logo.
   - *Toast exports:* `lib/data/toast.js` reads Toast's data-export CSVs in the
     browser into the `toast` input kind; `server/toast-schema.ts` bounds it.
   - *Lane 2, easy imports:* `lib/data/sniff.js` reads anything dropped or

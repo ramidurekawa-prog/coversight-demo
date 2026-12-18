@@ -2,11 +2,12 @@
 //   { provider: 'toast-sftp', step: 'key', fresh? }          → the public key to add in Toast Web
 //   { provider: 'toast-sftp', step: 'save', username, exports } → saved, then tried against Toast's export server
 //   { provider: 'square' | 'clover', step: 'start' }           → where the Connect button goes
-//   { provider: 'square' | 'clover', step: 'rooms', locations } → each location matched to a room
+//   { provider: 'simphony', step: 'save', authHost, appHost, org, clientId, username, password } → signed in to Oracle
+//   { provider: 'square' | 'clover' | 'simphony', step: 'rooms', locations } → each location matched to a room
 import { getDb } from '../../../../server/db/client';
 import { limit, RATE, readJson } from '../../../../server/http';
 import { InputError } from '../../../../server/org';
-import { feedStatus, mapLocations, saveToastSftp, startOAuth, toastSftpKey } from '../../../../server/pos-feeds';
+import { connectSimphony, feedStatus, mapLocations, saveToastSftp, startOAuth, toastSftpKey } from '../../../../server/pos-feeds';
 import { AuthError, can, errorResponse, viewerFor } from '../../../../server/session';
 import { stepUp } from '../../../../server/step-up';
 
@@ -32,7 +33,12 @@ export async function POST(req: Request) {
       return Response.json({ checked, status: await feedStatus(db, v.orgId) });
     }
     if ((provider === 'square' || provider === 'clover') && step === 'start') return Response.json(startOAuth(v, provider));
-    if ((provider === 'square' || provider === 'clover') && step === 'rooms') {
+    if (provider === 'simphony' && step === 'save') {
+      const r = await connectSimphony(db, v, body);
+      await done({ provider, step });
+      return Response.json({ ...r, status: await feedStatus(db, v.orgId) });
+    }
+    if ((provider === 'square' || provider === 'clover' || provider === 'simphony') && step === 'rooms') {
       await mapLocations(db, v, provider, body.locations);
       await done({ provider, step });
       return Response.json({ status: await feedStatus(db, v.orgId) });

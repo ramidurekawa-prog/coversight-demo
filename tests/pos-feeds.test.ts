@@ -13,7 +13,7 @@ import { inputs, notifications, posDays, snapshots, users } from '../server/db/s
 import { jobTargets } from '../server/jobs';
 import { createSampleOrg } from '../server/org';
 import {
-  dayWindow, disconnectFeed, feedStatus, finishOAuth, makeKeyPair, mapLocations, readState, saveToastSftp, signState, startOAuth, syncFeeds,
+  connectSimphony, dayWindow, disconnectFeed, feedStatus, finishOAuth, makeKeyPair, mapLocations, readState, saveToastSftp, signState, startOAuth, syncFeeds,
   syncOAuthFeed, syncToastSftp, toastSftpKey, type Sftp, type SftpOpen,
 } from '../server/pos-feeds';
 import { exportOrg } from '../server/team';
@@ -165,6 +165,86 @@ function fakeSquare({ expiresAt = '2026-12-01T00:00:00Z', revoked = false } = {}
   return { f, calls };
 }
 
+/* ------------------------------------------------------------------ Micros (Oracle Simphony) */
+const SIM = { authHost: 'https://sim-idm.oraclecloud.com', appHost: 'sim-bi.oraclecloud.com', org: 'RSW', clientId: 'RSW.client-123', username: 'api-acct', password: 'api-pass-1' };
+function fakeSimphony({ expiresIn = 14 * 86400 } = {}) {
+  const calls: { url: string; body: string; auth: string | null }[] = [];
+  const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
+  const f = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input));
+    const body = String(init?.body ?? '');
+    calls.push({ url: String(input), body, auth: (init?.headers as Record<string, string> | undefined)?.authorization ?? null });
+    const path = url.pathname;
+    if (url.host === 'sim-idm.oraclecloud.com') {
+      if (path.endsWith('/authorize')) return new Response('', { status: 302, headers: { 'set-cookie': 'sess=abc; Path=/' } });
+      if (path.endsWith('/signin')) return new URLSearchParams(body).get('password') === 'api-pass-1' ? json({ success: true, redirectUrl: 'apiaccount://callback?code=the-code' }) : json({ success: false }, 401);
+      if (path.endsWith('/token')) {
+        const b = new URLSearchParams(body);
+        if (b.get('grant_type') === 'refresh_token') return json({ id_token: 'sim-id-2', refresh_token: 'sim-refresh-2', expires_in: 14 * 86400 });
+        return b.get('code') === 'the-code' && b.get('code_verifier') ? json({ id_token: 'sim-id-1', refresh_token: 'sim-refresh-1', expires_in: expiresIn }) : json({}, 400);
+      }
+    }
+    if (url.host !== 'sim-bi.oraclecloud.com' || !path.startsWith('/bi/v1/RSW/')) return json({}, 404);
+    const q = body ? JSON.parse(body) : {};
+    const name = path.split('/').pop();
+    if (name === 'getLocationDimensions') return json({ locations: [{ locRef: 'HG1', name: 'Harbor Grill', active: true, tz: 'America/Los_Angeles' }] });
+    if (name === 'getMenuItemDimensions') return json({ menuItems: [{ num: 501, name: 'Grilled Salmon', majGrpName: 'Food', famGrpName: 'Mains' }] });
+    if (name === 'getEmployeeDimensions') return json({ employees: [{ num: 7, fName: 'Ana', lName: 'Ruiz' }] });
+    if (name === 'getOrderTypeDimensions') return json({ orderTypes: [{ num: 1, name: 'Dine In' }] });
+    if (name === 'getJobCodeDimensions') return json({ jobCodes: [{ num: 3, name: 'Server' }] });
+    if (name === 'getGuestChecks') return json({ guestChecks: q.clsdBusDt === '2026-10-24' ? [{ guestCheckId: 9001, chkNum: 41, opnUTC: '2026-10-25T02:00:00', clsdUTC: '2026-10-25T03:10:00', clsdFlag: true, gstCnt: 2, subTtl: 60, dscTtl: -4, chkTtl: 61.6, tipTotal: 11, taxes: [{ taxCollTtl: 5.6 }], tblName: '12', otNum: 1, empNum: 7,
+      detailLines: [{ dspQty: 2, aggTtl: 60, detailUTC: '2026-10-25T02:05:00', menuItem: { miNum: 501 } }, { aggTtl: -4, discount: { dscNum: 1 } }, { aggTtl: 72.6, tenderMedia: { tmedNum: 2 } }] }] : [] });
+    if (name === 'getTimeCardDetails') return json({ timeCardDetails: q.busDt === '2026-10-24' ? [{ empNum: 7, jcNum: 3, clkInUTC: '2026-10-24T23:00:00', clkOutUTC: '2026-10-25T05:00:00', regHrs: 6, regPay: 108 }] : [] });
+    return json({}, 404);
+  }) as unknown as typeof fetch;
+  return { f, calls };
+}
+
+describe('Micros (Oracle Simphony)', () => {
+  it('only ever calls an address that is Oracle’s, and only an owner can connect', async () => {
+    const { f, calls } = fakeSimphony();
+    for (const authHost of ['https://evil.example.com', 'http://sim-idm.oraclecloud.com', 'https://oraclecloud.com.evil.example', 'https://169.254.169.254']) {
+      await expect(connectSimphony(db, owner(), { ...SIM, authHost }, f)).rejects.toThrow(/isn’t an Oracle one/);
+    }
+    await expect(connectSimphony(db, owner(), { ...SIM, appHost: 'https://localhost:5432' }, f)).rejects.toThrow(/isn’t an Oracle one/);
+    await expect(connectSimphony(db, gm(), SIM, f)).rejects.toThrow(/Only an owner/);
+    expect(calls).toEqual([]);
+    await expect(connectSimphony(db, owner(), { ...SIM, password: 'wrong' }, f)).rejects.toThrow(/didn’t accept that API account/);
+    expect(await conn('conn.simphony')).toBeUndefined();
+  });
+
+  it('signs in with the API account, keeps tokens sealed and never the password, and pulls days like every other lane', async () => {
+    const { f, calls } = fakeSimphony();
+    expect(await connectSimphony(db, owner(), SIM, f)).toMatchObject({ connected: true, locations: 1 });
+    const stored = JSON.stringify((await conn('conn.simphony'))!.data);
+    expect(stored).not.toMatch(/api-pass-1|sim-id-1|sim-refresh-1|api-acct/);
+    expect(calls.find((c) => c.url.includes('/signin'))!.body).toMatch(/orgname=RSW/);
+
+    await mapLocations(db, owner(), 'simphony', [{ id: 'HG1', roomId: 'oakland' }]);
+    const run = await syncOAuthFeed(db, orgId, 'simphony', { fetchImpl: f, now: NOW, maxDays: 5, sleep: async () => {} });
+    expect(run).toMatchObject({ ok: true, state: 'backfilling' });
+    expect(calls.filter((c) => c.url.includes('/bi/v1/')).every((c) => c.auth === 'Bearer sim-id-1')).toBe(true);
+    const [sat] = await db.select().from(posDays).where(and(eq(posDays.orgId, orgId), eq(posDays.roomId, 'oakland'), eq(posDays.day, '2026-10-24')));
+    expect(sat!.source).toBe('simphony-api');
+    expect(sat!.orders).toEqual([expect.objectContaining({ '# of Guests': '2', Server: 'Ana Ruiz' })]);
+    expect((sat!.items as Record<string, string>[])[0]).toMatchObject({ 'Menu Item': 'Grilled Salmon', 'Sales Category': 'Food' });
+    expect((await toastInput('oakland'))!.summary).toMatch(/^Micros sync · /);
+    const st = await feedStatus(db, orgId);
+    expect(st.simphony).toMatchObject({ locations: [{ id: 'HG1', roomId: 'oakland' }], sync: { state: 'backfilling' } });
+    expect(JSON.stringify(st)).not.toMatch(/sim-id|sim-refresh|Sealed|api-pass/);
+    expect(JSON.stringify(await exportOrg(db, owner()))).not.toMatch(/sim-id|sim-refresh|conn\.simphony|api-pass/);
+  });
+
+  it('renews the sign-in by itself before it runs out', async () => {
+    const { f, calls } = fakeSimphony({ expiresIn: 3600 });
+    await connectSimphony(db, owner(), SIM, f);
+    await mapLocations(db, owner(), 'simphony', [{ id: 'HG1', roomId: 'oakland' }]);
+    await syncOAuthFeed(db, orgId, 'simphony', { fetchImpl: f, now: new Date(), maxDays: 2, sleep: async () => {} }); // an hour left on the clock
+    expect(calls.some((c) => c.url.endsWith('/token') && /grant_type=refresh_token/.test(c.body) && /refresh_token=sim-refresh-1/.test(c.body))).toBe(true);
+    expect(calls.filter((c) => c.url.includes('/getGuestChecks')).every((c) => c.auth === 'Bearer sim-id-2')).toBe(true);
+  });
+});
+
 describe('Square sign-in', () => {
   it('Connect goes to Square with the app, the read-only scopes and a signed state', () => {
     const { url } = startOAuth(owner(), 'square');
@@ -181,7 +261,7 @@ describe('Square sign-in', () => {
   it('is not switched on without its keys: says so, and the files still work', async () => {
     delete process.env.SQUARE_APPLICATION_SECRET;
     expect(() => startOAuth(owner(), 'square')).toThrow(/isn’t switched on/);
-    expect((await feedStatus(db, orgId)).on).toEqual({ 'toast-sftp': true, square: false, clover: true });
+    expect((await feedStatus(db, orgId)).on).toEqual({ 'toast-sftp': true, square: false, clover: true, simphony: true });
   });
 
   it('refuses a state that was changed, ran out, or belongs to someone else', async () => {
@@ -309,6 +389,6 @@ describe('every feed', () => {
     await toastSftpKey(db, owner(), { make: async () => keys });
     expect(await jobTargets(db, 'sync')).toContain(orgId);
     const all = await syncFeeds(db, orgId, { now: NOW });
-    expect(all).toMatchObject({ 'toast-sftp': { skipped: /isn’t set up/ }, square: { skipped: /isn’t connected/ }, clover: { skipped: /isn’t connected/ } });
+    expect(all).toMatchObject({ 'toast-sftp': { skipped: /isn’t set up/ }, square: { skipped: /isn’t connected/ }, clover: { skipped: /isn’t connected/ }, simphony: { skipped: /isn’t connected/ } });
   }, 60_000);
 });

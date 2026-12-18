@@ -19,7 +19,7 @@
 //
 // Connections are kept in `snapshots` (room '' , kind conn.*), so this needed no migration. Every secret in them is
 // sealed; exportOrg and the agents' store leave conn.* out, and status() never returns a secret.
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 import { and, eq, inArray, like, lt } from 'drizzle-orm';
 import { z } from 'zod';
@@ -40,14 +40,15 @@ import { AuthError, can, type Viewer } from './session';
 import { finishRun, keepRaw, startRun, storeDay, type Lane } from './storage';
 import { seal, unseal } from './toast-conn';
 
-export type Provider = 'toast-sftp' | 'square' | 'clover';
-export const PROVIDERS: Provider[] = ['toast-sftp', 'square', 'clover'];
+export type Provider = 'toast-sftp' | 'square' | 'clover' | 'simphony';
+export const PROVIDERS: Provider[] = ['toast-sftp', 'square', 'clover', 'simphony'];
+type ApiProvider = Exclude<Provider, 'toast-sftp'>;
 export const CONN_PREFIX = 'conn.';
 const kindOf = (p: Provider) => `${CONN_PREFIX}${p}`;
 const DEFAULT_TZ = 'America/Los_Angeles';
-const LABEL: Record<Provider, string> = { 'toast-sftp': 'Toast nightly export', square: 'Square sync', clover: 'Clover sync' };
-const NAME: Record<Provider, string> = { 'toast-sftp': 'Toast nightly export', square: 'Square', clover: 'Clover' };
-const SOURCE: Record<Provider, Lane> = { 'toast-sftp': 'toast-sftp', square: 'square-api', clover: 'clover-api' };
+const LABEL: Record<Provider, string> = { 'toast-sftp': 'Toast nightly export', square: 'Square sync', clover: 'Clover sync', simphony: 'Micros sync' };
+const NAME: Record<Provider, string> = { 'toast-sftp': 'Toast nightly export', square: 'Square', clover: 'Clover', simphony: 'Micros (Oracle Simphony)' };
+const SOURCE: Record<Provider, Lane> = { 'toast-sftp': 'toast-sftp', square: 'square-api', clover: 'clover-api', simphony: 'simphony-api' };
 
 type Fetch = typeof fetch;
 type V = Pick<Viewer, 'orgId' | 'userId' | 'role'>;
@@ -56,7 +57,8 @@ const NO_SYNC: SyncState = { state: 'off', at: null, error: null, rooms: {} };
 
 type ToastSftpConn = { provider: 'toast-sftp'; publicKey: string; privateSealed: string; username: string | null; exports: { exportId: string; roomId: string }[]; checked: { at: string; ok: boolean; folders: number; error: string | null } | null; sync: SyncState; by: string | null };
 type Location = { id: string; name: string; tz: string; roomId: string | null };
-type OAuthConn = { provider: 'square' | 'clover'; env: string; merchantId: string; accessSealed: string; refreshSealed: string | null; accessExpires: string | null; refreshExpires: string | null; locations: Location[]; sync: SyncState; by: string | null; at: string };
+/** `hosts` and `org`: Simphony only (each customer has its own Oracle addresses and enterprise short name). */
+type OAuthConn = { provider: ApiProvider; hosts?: { auth: string; app: string }; org?: string; env: string; merchantId: string; accessSealed: string; refreshSealed: string | null; accessExpires: string | null; refreshExpires: string | null; locations: Location[]; sync: SyncState; by: string | null; at: string };
 type Conn = ToastSftpConn | OAuthConn;
 
 export class FeedError extends Error {
@@ -103,7 +105,7 @@ function cloverApp() {
 }
 const canStore = () => (process.env.CREDENTIALS_KEY ?? '').length >= 32;
 export function switchedOn() {
-  return { 'toast-sftp': canStore(), square: canStore() && !!squareApp(), clover: canStore() && !!cloverApp() } as Record<Provider, boolean>;
+  return { 'toast-sftp': canStore(), square: canStore() && !!squareApp(), clover: canStore() && !!cloverApp(), simphony: canStore() } as Record<Provider, boolean>;
 }
 export function appUrl(path: string) {
   const base = process.env.BETTER_AUTH_URL ?? (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : 'http://localhost:3000');
@@ -113,13 +115,14 @@ export const callbackUrl = (p: 'square' | 'clover') => appUrl(`/api/pos/callback
 
 // ── status: what anyone in the group may see ─────────────────────────────────
 export async function feedStatus(db: Db, orgId: string) {
-  const [t, s, c] = await Promise.all([readConn<ToastSftpConn>(db, orgId, 'toast-sftp'), readConn<OAuthConn>(db, orgId, 'square'), readConn<OAuthConn>(db, orgId, 'clover')]);
+  const [t, s, c, m] = await Promise.all([readConn<ToastSftpConn>(db, orgId, 'toast-sftp'), readConn<OAuthConn>(db, orgId, 'square'), readConn<OAuthConn>(db, orgId, 'clover'), readConn<OAuthConn>(db, orgId, 'simphony')]);
   const oauth = (x: OAuthConn | null) => x && { merchant: `…${x.merchantId.slice(-4)}`, env: x.env, connectedAt: x.at, locations: x.locations.map(({ id, name, tz, roomId }) => ({ id, name, tz, roomId })), sync: x.sync };
   return {
     on: switchedOn(),
     'toast-sftp': t && { publicKey: t.publicKey, username: t.username, exports: t.exports, checked: t.checked, sync: t.sync, host: TOAST_SFTP.host },
     square: oauth(s),
     clover: oauth(c),
+    simphony: oauth(m) && { ...oauth(m)!, org: m!.org ?? '' },
   };
 }
 
@@ -387,7 +390,7 @@ export async function finishOAuth(db: Db, v: V, provider: 'square' | 'clover', q
 }
 
 /** Match each POS location to a room (owner). A room takes one location. */
-export async function mapLocations(db: Db, v: V, provider: 'square' | 'clover', raw: unknown) {
+export async function mapLocations(db: Db, v: V, provider: ApiProvider, raw: unknown) {
   owner(v, `connect ${NAME[provider]}`);
   const p = z.array(z.object({ id: z.string().min(1).max(100), roomId: z.string().max(60).nullable() })).max(50).safeParse(raw);
   if (!p.success) throw new InputError('invalid locations');
@@ -558,6 +561,14 @@ async function freshTokens(db: Db, orgId: string, c: OAuthConn, fetchImpl: Fetch
   const soon = now.getTime() + 864e5;
   if (!c.accessExpires || Date.parse(c.accessExpires) > soon) return c;
   if (!c.refreshSealed) throw new FeedError(`${NAME[c.provider]}’s sign-in ran out. Tap Connect again.`);
+  if (c.provider === 'simphony') {
+    const t = await simphonyToken(c.hosts!.auth, { grant_type: 'refresh_token', client_id: c.merchantId, refresh_token: unseal(c.refreshSealed), scope: 'openid' }, fetchImpl);
+    c.accessSealed = seal(t.id);
+    if (t.refresh) c.refreshSealed = seal(t.refresh);
+    c.accessExpires = t.expires;
+    await writeConn(db, orgId, c);
+    return c;
+  }
   if (c.provider === 'square') {
     const app = squareApp();
     if (!app) throw new FeedError('Square’s app keys are gone from this site, so the sign-in can’t be renewed.');
@@ -584,7 +595,7 @@ async function freshTokens(db: Db, orgId: string, c: OAuthConn, fetchImpl: Fetch
 }
 
 /** One run of a Square or Clover feed for one group. */
-export async function syncOAuthFeed(db: Db, orgId: string, provider: 'square' | 'clover', { fetchImpl = fetch, now = new Date(), maxDays = SYNC.maxDaysPerRun as number, sleep }: { fetchImpl?: Fetch; now?: Date; maxDays?: number; sleep?: (ms: number) => Promise<void> } = {}) {
+export async function syncOAuthFeed(db: Db, orgId: string, provider: ApiProvider, { fetchImpl = fetch, now = new Date(), maxDays = SYNC.maxDaysPerRun as number, sleep }: { fetchImpl?: Fetch; now?: Date; maxDays?: number; sleep?: (ms: number) => Promise<void> } = {}) {
   let c = await readConn<OAuthConn>(db, orgId, provider);
   if (!c) return { skipped: `${NAME[provider]} isn’t connected.` };
   const mapped = c.locations.filter((l) => l.roomId);
@@ -595,7 +606,7 @@ export async function syncOAuthFeed(db: Db, orgId: string, provider: 'square' | 
   let openRun: string | null = null;
   try {
     c = await freshTokens(db, orgId, c, fetchImpl, now);
-    const api = provider === 'square' ? squareClient(c, fetchImpl, sleep) : cloverClient(c, fetchImpl, sleep);
+    const api = provider === 'square' ? squareClient(c, fetchImpl, sleep) : provider === 'clover' ? cloverClient(c, fetchImpl, sleep) : simphonyClient(c, fetchImpl, sleep);
     for (const l of mapped) {
       const roomId = l.roomId!;
       const today = localStamp(now.toISOString(), l.tz).slice(0, 10);
@@ -640,6 +651,102 @@ export async function syncOAuthFeed(db: Db, orgId: string, provider: 'square' | 
   return succeeded(db, orgId, c, rooms, now, Object.values(rooms).some((r) => r.missing > 0));
 }
 
+// ══ Micros (Oracle Simphony): an API account the restaurant makes ═════════════
+// Oracle's Business Intelligence API. The restaurant (or its Oracle partner) makes an "API account" in Reporting and
+// Analytics and gives: the sign-in server address, the application server address, the enterprise short name, the
+// client ID, and the API account's username and password. The password is used once to sign in (OAuth with PKCE, as
+// Oracle's guide describes) and is not kept: only the tokens Oracle returns are, sealed, and renewed every night.
+const ORACLE_HOST = /(^|\.)(oracleindustry\.com|oraclecloud\.com|oraclehospitality\.[a-z-]+\.ocs\.oraclecloud\.com)$/i;
+function oracleOrigin(raw: string, what: string) {
+  let u: URL;
+  try { u = new URL(/^https?:\/\//i.test(raw.trim()) ? raw.trim() : `https://${raw.trim()}`); } catch { throw new InputError(`Paste the ${what} address Oracle gave you.`); }
+  // Only Oracle's own hosts: this server never calls an address someone typed that isn't theirs.
+  if (u.protocol !== 'https:' || !ORACLE_HOST.test(u.hostname) || u.username || u.password) throw new InputError(`That ${what} address isn’t an Oracle one. Paste it as Oracle gave it.`);
+  return u.origin;
+}
+const form = (o: Record<string, string>) => new URLSearchParams(o).toString();
+const FORM = { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' };
+
+async function simphonyToken(auth: string, body: Record<string, string>, fetchImpl: Fetch) {
+  let res: Response;
+  try {
+    res = await fetchImpl(`${auth}/oidc-provider/v1/oauth2/token`, { method: 'POST', headers: FORM, body: form(body) });
+  } catch {
+    throw new FeedError('Couldn’t reach Oracle’s sign-in server. The next run will try again.');
+  }
+  const t = (await res.json().catch(() => ({}))) as { id_token?: string; refresh_token?: string; expires_in?: number | string };
+  if (!res.ok || !t.id_token) throw new FeedError('Oracle wouldn’t renew the sign-in. Enter the API account again.');
+  const secs = Number(t.expires_in);
+  return { id: t.id_token, refresh: t.refresh_token ?? null, expires: new Date(Date.now() + (Number.isFinite(secs) && secs > 0 ? secs : 14 * 86400) * 1000).toISOString() };
+}
+
+const simphonyInput = z.object({
+  authHost: z.string().trim().min(4).max(300), appHost: z.string().trim().min(4).max(300),
+  org: z.string().trim().regex(/^[A-Za-z0-9_-]{1,40}$/, 'The enterprise short name is letters and numbers, as Oracle shows it.'),
+  clientId: z.string().trim().min(4, 'Paste the client ID of the API account.').max(300),
+  username: z.string().trim().min(1, 'Type the API account’s username.').max(200), password: z.string().min(1, 'Type the API account’s password.').max(500),
+});
+
+/** Sign in with the API account, keep the tokens sealed, and list the locations it can read (owner). */
+export async function connectSimphony(db: Db, v: V, raw: unknown, fetchImpl: Fetch = fetch) {
+  owner(v, 'connect Micros');
+  const p = simphonyInput.safeParse(raw);
+  if (!p.success) throw new InputError(p.error.issues[0]?.message ?? 'invalid input');
+  const auth = oracleOrigin(p.data.authHost, 'sign-in server'), app = oracleOrigin(p.data.appHost, 'application server');
+  const verifier = randomBytes(32).toString('base64url');
+  const challenge = createHash('sha256').update(verifier).digest('base64url');
+  const redirect = 'apiaccount://callback';
+  const refused = new InputError('Oracle didn’t accept that API account. Check the short name, client ID, username and password.');
+  let code: string | null = null;
+  try {
+    const a = await fetchImpl(`${auth}/oidc-provider/v1/oauth2/authorize?${form({ response_type: 'code', client_id: p.data.clientId, scope: 'openid', redirect_uri: redirect, code_challenge: challenge, code_challenge_method: 'S256' })}`, { redirect: 'manual' });
+    const cookie = (a.headers.getSetCookie?.() ?? []).map((c) => c.split(';')[0]).join('; ');
+    const sres = await fetchImpl(`${auth}/oidc-provider/v1/oauth2/signin`, { method: 'POST', headers: { ...FORM, ...(cookie ? { cookie } : {}) }, body: form({ username: p.data.username, password: p.data.password, orgname: p.data.org }), redirect: 'manual' });
+    const j = (await sres.json().catch(() => ({}))) as { redirectUrl?: string; success?: boolean };
+    const to = j.redirectUrl ?? sres.headers.get('location') ?? '';
+    code = /[?&]code=([^&]+)/.exec(to)?.[1] ?? null;
+    if (code) code = decodeURIComponent(code);
+  } catch {
+    throw new InputError('Couldn’t reach Oracle’s sign-in server. Check the address and try again.');
+  }
+  if (!code) throw refused;
+  let t: Awaited<ReturnType<typeof simphonyToken>>;
+  try {
+    t = await simphonyToken(auth, { grant_type: 'authorization_code', client_id: p.data.clientId, code_verifier: verifier, code, redirect_uri: redirect, scope: 'openid' }, fetchImpl);
+  } catch {
+    throw refused;
+  }
+  const conn: OAuthConn = { provider: 'simphony', hosts: { auth, app }, org: p.data.org, env: 'production', merchantId: p.data.clientId, accessSealed: seal(t.id), refreshSealed: t.refresh ? seal(t.refresh) : null, accessExpires: t.expires, refreshExpires: null, locations: [], sync: NO_SYNC, by: v.userId, at: new Date().toISOString() };
+  const have = await roomIds(db, v.orgId);
+  const found = await simphonyClient(conn, fetchImpl).locations().catch(() => [] as Omit<Location, 'roomId'>[]);
+  conn.locations = found.map((l) => ({ ...l, roomId: found.length === 1 && have.length === 1 ? have[0]! : null }));
+  await writeConn(db, v.orgId, conn);
+  await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'pos.connected', detail: { provider: 'simphony', locations: conn.locations.length } });
+  return { connected: true, locations: conn.locations.length, matched: conn.locations.filter((l) => l.roomId).length };
+}
+
+export function simphonyClient(c: OAuthConn, fetchImpl: Fetch = fetch, sleep?: (ms: number) => Promise<void>): Client {
+  const token = unseal(c.accessSealed);
+  const base = `${c.hosts!.app}/bi/v1/${encodeURIComponent(c.org ?? '')}`;
+  const post = (name: string, body: Record<string, unknown>) => getJson(fetchImpl, `${base}/${name}`, token, { method: 'POST', body: JSON.stringify(body) }, {}, sleep);
+  const dims = new Map<string, Record<string, Record<string, unknown>[]>>();
+  return {
+    async locations() {
+      const r = await post('getLocationDimensions', {});
+      return arr(r.locations).filter((l) => l.active !== false).map((l) => ({ id: String(l.locRef), name: String(l.name ?? l.locRef), tz: String(l.tz ?? DEFAULT_TZ) }));
+    },
+    async day(l, day) {
+      if (!dims.has(l.id)) {
+        const one = async (name: string, key: string) => arr((await post(name, { locRef: l.id }).catch(() => ({} as Record<string, unknown>)))[key]);
+        dims.set(l.id, { menuItems: await one('getMenuItemDimensions', 'menuItems'), employees: await one('getEmployeeDimensions', 'employees'), orderTypes: await one('getOrderTypeDimensions', 'orderTypes'), jobCodes: await one('getJobCodeDimensions', 'jobCodes') });
+      }
+      const guestChecks = arr((await post('getGuestChecks', { locRef: l.id, clsdBusDt: day })).guestChecks);
+      const timeCards = arr((await post('getTimeCardDetails', { locRef: l.id, busDt: day })).timeCardDetails);
+      return { input: { guestChecks, timeCards, ...dims.get(l.id)! }, raw: { guestChecks, timeCards } };
+    },
+  };
+}
+
 // ── how a run ends ───────────────────────────────────────────────────────────
 async function failed(db: Db, orgId: string, c: Conn, message: string, now: Date) {
   const was = c.sync.state;
@@ -675,4 +782,40 @@ export async function syncFeeds(db: Db, orgId: string, opts: { fetchImpl?: Fetch
       : await syncOAuthFeed(db, orgId, p, { ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}), ...(opts.now ? { now: opts.now } : {}) });
   }
   return out;
+}
+
+// ── Square Shifts (the schedule, through the same sign-in; server/schedule-feeds.ts) ─────────────────────────────
+/** The Square-Version the scheduling calls need (scheduled shifts and jobs came after SQUARE_VERSION). */
+export const SQUARE_SCHEDULE_VERSION = '2025-05-21';
+/** Square's published schedule for a connected group, or null when Square isn't connected. Read-only. */
+export async function squareScheduled(db: Db, orgId: string, fetchImpl: Fetch = fetch, now = new Date()) {
+  let c = await readConn<OAuthConn>(db, orgId, 'square');
+  if (!c) return null;
+  c = await freshTokens(db, orgId, c, fetchImpl, now);
+  const host = SQUARE_HOSTS[c.env === 'sandbox' ? 'sandbox' : 'production'].api;
+  const token = unseal(c.accessSealed);
+  const call = (path: string, body?: unknown) => getJson(fetchImpl, `${host}${path}`, token, body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }, { 'Square-Version': SQUARE_SCHEDULE_VERSION });
+  return {
+    merchant: c.merchantId,
+    locations: c.locations.map((l) => ({ id: l.id, name: l.name })),
+    async roles() {
+      const r = await call('/v2/team-members/jobs');
+      return arr(r.jobs).map((j) => ({ id: String(j.id), name: String(j.title ?? j.id) }));
+    },
+    async shifts(locationId: string, from: string, to: string) {
+      const out: { id: string; user_id: string | null; role_id: string | null; start: string; end: string; open: boolean; draft: boolean; deleted: boolean }[] = [];
+      let cursor: string | undefined;
+      for (let i = 0; i < 20; i++) {
+        const r = await call('/v2/labor/scheduled-shifts/search', { query: { filter: { location_ids: [locationId], start: { start_at: from, end_at: to }, scheduled_shift_statuses: ['PUBLISHED'] } }, limit: 50, ...(cursor ? { cursor } : {}) });
+        for (const s of arr(r.scheduled_shifts)) {
+          const d = (s.published_shift_details ?? null) as { team_member_id?: string; job_id?: string; start_at?: string; end_at?: string; is_deleted?: boolean } | null;
+          if (!d?.start_at || !d.end_at) continue;
+          out.push({ id: String(s.id), user_id: d.team_member_id ?? null, role_id: d.job_id ?? null, start: new Date(d.start_at).toISOString(), end: new Date(d.end_at).toISOString(), open: !d.team_member_id, draft: false, deleted: d.is_deleted === true });
+        }
+        cursor = typeof r.cursor === 'string' && r.cursor ? r.cursor : undefined;
+        if (!cursor) break;
+      }
+      return out;
+    },
+  };
 }
