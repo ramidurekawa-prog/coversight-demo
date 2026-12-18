@@ -95,3 +95,9 @@
   .tileNum { font-size: 28px; }
   .actTitle { font-size: 20px; }
 }
+/* The sales-per-hour chart in two columns on a wide screen: ranked down the left, then the right. */
+.barCols { display: flex; flex-direction: column; gap: 4px; }
+@media (min-width: 1101px) {
+  .barCols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(var(--rows), auto); grid-auto-flow: column; gap: 4px 32px; }
+  .barCols .bar { grid-template-columns: 110px minmax(0, 1fr) 56px; gap: 10px; }
+}

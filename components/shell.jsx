@@ -19,6 +19,7 @@ import { CV_PAGE_DEPS } from './screens/extra';
 import { PageAgent, SousButton, SousPanel } from './sous';
 import { FULL_TOTAL_PAGES, FullTotal } from './screens/full-total';
 import { SayHere } from './screens/say-here';
+import { JumpBar } from './jump-bar';
 import { formatProfile, hiddenPagesFor, pagesFor } from '../lib/ai/formats';
 import { CommandPalette, SearchButton } from './command';
 import { GROUP_NAME } from './screens/live';
@@ -740,6 +741,7 @@ function AppShell({ children }) {
               {/* Every change found, added up once (lib/data/potential.js): the whole weekly prize leads every money page. */}
               {allowed && !pendingLoad && FULL_TOTAL_PAGES.has(page) && <FullTotal key={`total:${eng.room}:${eng.version}`} />}
               {allowed && !pendingLoad && <PageAgent key={`${eng.room}:${page}`} page={page} role={role} onOpen={(q, run, onYes) => (run && run.act.kind === 'approve' ? setApproval({ id: run.act.id, onOk: onYes }) : run && run.act.kind === 'go' ? (actHere(run.act.page) || go(run.act.page, run.act.goId ? { id: run.act.goId } : undefined, { why: true })) : setAsk({ q: q || '', run: run || null }))} />}
+              {allowed && !pendingLoad && <JumpBar page={page} />}
               {pendingLoad ? <div className="cv-page" aria-busy="true"><span className="sr-only">Loading your restaurant’s data…</span></div> : <React.Fragment key={`${eng.room}-${eng.version}`}>{children}</React.Fragment>}
             </main>
           </div>
