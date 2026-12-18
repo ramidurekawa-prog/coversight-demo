@@ -20,6 +20,7 @@ export const METRICS = {
   covers: 'Covers',
   margin: 'Left after food & labor',
   food: 'Food cost',
+  guests: 'Guests',
 };
 /** Optional extras, below the main flow and off by default. */
 export const WIDGETS = {
@@ -32,8 +33,8 @@ export const MAX_METRICS = 6;
  * left after food and labor) and sees every location ranked by what needs
  * them; a GM, who runs the shift, leads with tonight. */
 export const PRESETS = {
-  owner: { metrics: ['now', 'sales', 'margin', 'tonight', 'food', 'labor'], widgets: [] },
-  gm: { metrics: ['tonight', 'now', 'labor', 'sales', 'covers', 'food'], widgets: [] },
+  owner: { metrics: ['now', 'sales', 'margin', 'guests', 'food', 'labor'], widgets: [] },
+  gm: { metrics: ['tonight', 'now', 'labor', 'sales', 'guests', 'food'], widgets: [] },
   floor: { metrics: ['tonight', 'covers', 'labor', 'sales', 'food', 'margin'], widgets: [] },
 };
 export const presetFor = (role) => PRESETS[role] || PRESETS.owner;

@@ -325,3 +325,14 @@
   .touch button.cv-pill::after { content: ''; position: absolute; inset: -10px -4px; }
   .touch .datePick input { min-height: 44px; }
 }
+
+/* Guests before the shift: one line from tips and ticket times. */
+.guest { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 14px 18px; }
+.guestMark { justify-self: start; padding: 4px 10px; border-radius: var(--r-ctl); font-size: 13px; font-weight: 700; white-space: nowrap; }
+.guestOk { background: var(--success-50); color: var(--success-700); }
+.guestOff { background: color-mix(in srgb, var(--warning-600) 11%, transparent); color: var(--warning-700); }
+.guestBody { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.guestHead { font-size: 17px; font-weight: 700; }
+.guestLine { font-size: 15px; color: var(--fg-2); }
+.guestLine b { color: var(--fg-1); }
+@media (max-width: 640px) { .guest { grid-template-columns: 1fr; gap: 8px; } }

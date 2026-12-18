@@ -179,3 +179,22 @@ export function StaffBar({ on, need, unit = 'servers' }) {
     </span>
   );
 }
+
+/**
+ * One bar per kind of service (weekday lunch, weeknight, Fri–Sat, weekend),
+ * green when guests had their usual and amber when that service slipped,
+ * each named under it with a word for its state, so colour is never alone.
+ */
+export function ServiceRow({ slots }) {
+  return (
+    <span className={s.svcRow}>
+      {slots.map((x) => (
+        <span key={x.slot} className={s.svcCell}>
+          <i className={x.ok ? s.svcOk : s.svcOff} aria-hidden="true" />
+          <span className={s.svcName}>{x.short}</span>
+          <span className={x.ok ? s.svcWordOk : s.svcWordOff}>{x.ok ? 'As usual' : 'Slipped'}</span>
+        </span>
+      ))}
+    </span>
+  );
+}

@@ -5,7 +5,8 @@ import * as React from 'react';
 
 import { Icon, Button } from '../../kit';
 import { engine, useEngine, useSaved } from '../../engine';
-import { useCv, cvMoney, CV_D, CV_ROOM, CV_NOW, Claim, Money, Pill, PageHead } from '../core';
+import { useCv, cvMoney, CV_D, CV_DS, CV_ROOM, CV_NOW, Claim, Money, Pill, PageHead } from '../core';
+import { guestPulse, guestFavourites, slotOf } from '../../../lib/data/guest.js';
 import { ServiceCheck } from '../touches';
 import { DenseService } from '../dense-sections';
 import { shiftPulseDay } from '../../../lib/data/forecast/index.js';
@@ -65,6 +66,34 @@ const PROMISE = {
  * only from figures the page already computed; a missing figure drops the
  * line, it is never filled in.
  */
+/**
+ * Before the shift, how guests found this kind of service last week (tips and
+ * ticket times, lib/data/guest.js) and, for managers, who guests tip best on
+ * these shifts, so the big tables go to them. One line, read from the POS.
+ */
+function GuestBrief({ day, meal, people, onGo }) {
+  const g = React.useMemo(() => guestPulse(CV_DS, CV_D.id), []);
+  const slot = slotOf(day, meal === 'lunch' ? 12 : 18);
+  const x = g?.slots.find((y) => y.slot === slot);
+  if (!x) return null;
+  const favs = people ? guestFavourites(CV_DS, CV_D.id, slot).filter((f) => f.vsAvg > 0.005).slice(0, 2) : [];
+  const pc = (v) => `${(v * 100).toFixed(1)}%`;
+  return (
+    <section className={`cv-card ${s.guest}`} aria-label="Guests before the shift">
+      <span className={`${s.guestMark} ${x.ok ? s.guestOk : s.guestOff}`}>{x.ok ? 'As usual' : 'Slipped'}</span>
+      <div className={s.guestBody}>
+        <b className={s.guestHead}>{x.ok ? `Last week’s ${x.label}: guests had their usual` : `Last week’s ${x.label}: ${x.why}`}</b>
+        <span className={s.guestLine}>
+          Tips {pc(x.tip)} of sales (usual {pc(x.tipUsual)}){x.late != null ? ` · food ${x.late.toFixed(1)} min order to plate (goal ${g.target} min)` : ''} <Claim k="obs" />
+        </span>
+        {favs.length > 0 && <span className={s.guestLine}>Seat big parties with <b>{favs.map((f) => f.name).join(' and ')}</b>{/\.$/.test(favs.at(-1).name) ? ' ' : '. '}Guests tip them most on these shifts.</span>}
+        {!x.ok && x.late != null && x.late > g.target && <span className={s.guestLine}>Tell the kitchen before service: last week's slow tickets are the likeliest reason.</span>}
+      </div>
+      {people && <button type="button" className={s.linkish} onClick={() => onGo('staff')}>Who guests love</button>}
+    </section>
+  );
+}
+
 function outcomeFor(role, answer, { impact, perServer, usualRate, on, recap, meal, day }) {
   const cut = answer.cut;
   if (answer.done && recap?.idleHours) return { text: role === 'floor' ? `Next ${day}: a schedule sized to the guests you had` : `Next ${day}’s ${meal} can likely run with fewer servers` };
@@ -373,6 +402,7 @@ function CvService() {
   const mayDecide = useCanApprove();
   const mayWrite = !server || can(eng.viewer?.role, 'room.write');
   const seesNames = !server || can(eng.viewer?.role, 'schedule.names');
+  const seesPeople = !server || can(eng.viewer?.role, 'staff.names');
   const [more, setMore] = React.useState(false);
   const [showDetail, setShowDetail] = React.useState(false);
   const { live, fail: liveFail, retry: retryLive } = useLive(CV_D.id, server && own);
@@ -861,6 +891,8 @@ function CvService() {
           ))}
         </div>
       )}
+
+      <GuestBrief day={day} meal={meal} people={seesPeople && role !== 'floor'} onGo={cv.go} />
 
       <div>
         <section className={`cv-card ${s.panel}`}>

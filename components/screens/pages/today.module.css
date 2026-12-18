@@ -608,3 +608,14 @@ button.pill { cursor: pointer; }
   .contextWarn, .seeWhy, .filter, .textLink, .textBtn, .decidedHead { min-height: 44px; }
   .customize { height: auto; min-height: 44px; }
 }
+
+/* Guests tile: one bar per kind of service. */
+.svcRow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; width: 100%; }
+.svcCell { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.svcOk, .svcOff { display: block; height: 10px; border-radius: var(--r-ctl); }
+.svcOk { background: var(--success-500); }
+.svcOff { background: var(--warning-600); }
+.svcName { font-size: 13px; font-weight: 600; color: var(--fg-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.svcWordOk, .svcWordOff { font-size: 13px; font-weight: 500; white-space: nowrap; }
+.svcWordOk { color: var(--success-600); }
+.svcWordOff { color: var(--warning-700); }

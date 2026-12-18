@@ -11,7 +11,8 @@ import { Panel } from './today.review';
 import { dayLabel, shortMoney } from './today.last';
 import { MAX_METRICS, METRICS, SCENARIOS, WIDGETS } from './today.layout';
 import { FONTS, THEMES, tokensFor } from './today.themes';
-import { AgeBar, HoursBar, MarkBar, PaceCurve, RefundBars, Spark, StaffBar } from './today.viz';
+import { AgeBar, HoursBar, MarkBar, PaceCurve, RefundBars, ServiceRow, Spark, StaffBar } from './today.viz';
+import { guestPulse } from '../../../lib/data/guest';
 import { StaffingHours } from '../staffing';
 import { AsOf, Held } from '../states';
 import { callView } from '../../../lib/data/page/service-call';
@@ -242,6 +243,7 @@ export function tileData({ d, dense, sv, flags, now, live = null, decision = nul
   }
   // The P&L so far today (lib/data/pnl-now.js): what is kept after food and labor, against Coversight's call and the target.
   t.now = nowTile(pnl, d);
+  t.guests = flags.noHistory ? { label: 'Guests', when: null, fig: null, cmp: waiting, facts: [['Source', src()]], go: 'staff' } : guestTile(guestPulse(CV_DS, CV_D.id), src);
   const lt = live?.tonight;
   const clockOf = (iso) => (iso ? new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: live?.tz }).toLowerCase() : null);
   const feedWarn = lt ? (lt.feeds.toast === 'down' ? 'Toast not updating' : lt.feeds.toast === 'stale' ? 'Toast delayed' : null) : null;
@@ -305,6 +307,35 @@ function nowTile(p, d) {
       ...(p.week?.kept != null ? [['This week so far', `${money(p.week.net)} in sales, ${money(p.week.kept)} kept${p.week.days.some((x) => x.from === 'call') ? ' (days not yet in your data are Coversight’s call)' : ''}`]] : []),
       ['Claim', 'Modeled: a running read, not your books. Nothing here is counted as saved.'],
     ],
+  };
+}
+
+/**
+ * Guests: how many kinds of service gave guests their usual last week, from
+ * tips (the guest's own rating) and ticket times (lib/data/guest.js). The aim
+ * is the same good night every time, so the figure is a count, not an average.
+ */
+function guestTile(g, src) {
+  const label = 'Guests';
+  if (!g) return { label, when: null, fig: null, cmp: 'Needs tips or ticket times from your POS', facts: [['Source', src()]], go: 'staff' };
+  const pc = (v) => (v == null ? '—' : `${(v * 100).toFixed(1)}%`);
+  const mins = (v) => (v == null ? '—' : `${v.toFixed(1)} min`);
+  const all = g.steady === g.total;
+  return {
+    label, when: g.week ? `Week of ${g.week}` : null,
+    fig: `${g.steady} of ${g.total}`,
+    cmp: all ? 'services gave guests their usual' : `${g.worst.label}: ${g.worst.why}`,
+    delta: all ? null : -0.01,
+    viz: <ServiceRow slots={g.slots} />, claim: 'obs',
+    facts: [
+      ...g.slots.map((x) => [x.label, `${x.ok ? 'As usual' : `Slipped: ${x.why}`}. Tips ${pc(x.tip)} of sales (usual ${pc(x.tipUsual)}); food ${mins(x.late)} order to plate (usual ${mins(x.lateUsual)})`]),
+      ['Tips, all services', `${pc(g.tip)} of sales (usual ${pc(g.tipUsual)})`],
+      ...(g.best ? [['Best last week', `${g.best.label}: tips ${pc(g.best.tip)}, above its usual ${pc(g.best.tipUsual)}`]] : []),
+      ['How it’s read', 'A service slips when its tips fall or its food comes out slower, clearly past the range of the 4 weeks before. Reviews join this once they are added on the Data page.'],
+      ['Claim', 'Observed from your POS. Guest figures are never counted as saved.'],
+      ['Source', src('tips from server checks, ticket times from the kitchen')],
+    ],
+    go: 'staff',
   };
 }
 
