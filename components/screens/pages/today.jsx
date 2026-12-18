@@ -32,6 +32,7 @@ import { handledBoard, TRACK } from '../../../lib/ai/handled';
 import { useTodayFont, useTodayTheme } from './today.themes';
 import s from './today.module.css';
 import { groupFetch } from '../../../lib/client/backend.js';
+import { pnlNow } from '../../../lib/data/pnl-now.js';
 import { can, pageVoice } from '../../../lib/auth/roles.js';
 
 /* ================================================================ Today
@@ -319,7 +320,10 @@ function CvToday() {
   const res = resultsOf(d, { cards, view });
   // The staffing call Service made: the server's kept one for a room on its own data (during service), the sample night's own otherwise.
   const decision = own ? (live.data?.inService ? live.data.decision ?? null : null) : sv ? sampleDecisionWhen(CV_D.room, ccState, now) : null;
-  const tiles = tileData({ d, dense: sc.noHistory ? null : dense, sv, flags: sc, now, live: own ? live.data : null, decision });
+  // The P&L so far today: the same Covercast as tonight's pace (a room on its own data reads it from the server, only while the tile shows).
+  const ccOwn = useCovercastState(CV_D.room, CV_D.id, eng.mode === 'server', own && layout.metrics.includes('now'));
+  const pnl = pnlNow(d, { today: now.iso, nowMin: clockMinutes(now.time), cc: own ? ccOwn.cc : cc, pace: sv?.pace ?? null });
+  const tiles = tileData({ d, dense: sc.noHistory ? null : dense, sv, flags: sc, now, live: own ? live.data : null, decision, pnl });
   const through = cards[0]?.source?.through || liveCards[0]?.source?.through;
 
   /** Say it on screen and to a screen reader. */

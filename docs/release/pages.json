@@ -494,7 +494,8 @@
           "lib/data/page/service-call.js",
           "lib/data/page/service.js",
           "lib/data/page/today-brief.js",
-          "lib/data/page/today.js"
+          "lib/data/page/today.js",
+          "lib/data/pnl-now.js"
         ],
         "server": [
           "server/actions.ts",
@@ -2993,6 +2994,7 @@
           "route": "/api/actions",
           "method": "POST",
           "via": [
+            "components/screens/ops.jsx",
             "components/screens/pages/labour.jsx"
           ]
         },
@@ -3027,6 +3029,13 @@
           "heldWhenStale": true
         },
         {
+          "key": "labour.roster",
+          "file": "components/screens/ops.jsx",
+          "mark": "useSaved('labour.roster'",
+          "serverKey": true,
+          "heldWhenStale": true
+        },
+        {
           "key": "labour.view",
           "file": "components/screens/pages/labour.jsx",
           "mark": "useSaved('labour.view'",
@@ -3049,6 +3058,7 @@
           "lib/data/page/kitchen.js",
           "lib/data/page/labour.js",
           "lib/data/page/week.js",
+          "lib/data/pnl-now.js",
           "lib/data/readers.js"
         ],
         "server": [
@@ -4296,6 +4306,10 @@
         "checks": [
           {
             "permission": "room.write",
+            "file": "components/screens/ops.jsx"
+          },
+          {
+            "permission": "room.write",
             "file": "components/screens/pages/inventory.jsx"
           }
         ]
@@ -4319,6 +4333,13 @@
       ],
       "writes": [
         {
+          "route": "/api/actions",
+          "method": "POST",
+          "via": [
+            "components/screens/ops.jsx"
+          ]
+        },
+        {
           "route": "/api/tasks",
           "method": "POST",
           "via": [
@@ -4333,7 +4354,15 @@
           ]
         }
       ],
-      "saved": [],
+      "saved": [
+        {
+          "key": "stock.order",
+          "file": "components/screens/ops.jsx",
+          "mark": "useSaved('stock.order'",
+          "serverKey": true,
+          "heldWhenStale": false
+        }
+      ],
       "source": {
         "room": [
           "CV_D",
@@ -4343,10 +4372,12 @@
           "lib/data/page/inventory.js"
         ],
         "server": [
+          "server/actions.ts",
           "server/db/client.ts",
           "server/http.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -4496,11 +4527,22 @@
         "checks": [
           {
             "permission": "room.write",
+            "file": "components/screens/ops.jsx"
+          },
+          {
+            "permission": "room.write",
             "file": "components/screens/pages/kitchen.jsx"
           }
         ]
       },
       "reads": [
+        {
+          "route": "/api/forecast",
+          "method": "GET",
+          "via": [
+            "components/screens/covercast.js"
+          ]
+        },
         {
           "route": "/api/notifications",
           "method": "GET",
@@ -4535,6 +4577,7 @@
           "route": "/api/actions",
           "method": "POST",
           "via": [
+            "components/screens/ops.jsx",
             "components/screens/pages/kitchen.jsx"
           ]
         },
@@ -4553,6 +4596,13 @@
           "mark": "useSaved('kitchen.trials'",
           "serverKey": true,
           "heldWhenStale": true
+        },
+        {
+          "key": "prep.done",
+          "file": "components/screens/ops.jsx",
+          "mark": "useSaved('prep.done'",
+          "serverKey": true,
+          "heldWhenStale": false
         }
       ],
       "source": {
@@ -4571,6 +4621,8 @@
           "server/auth.ts",
           "server/billing.ts",
           "server/db/client.ts",
+          "server/forecast-issued.ts",
+          "server/forecast.ts",
           "server/http.ts",
           "server/notify.ts",
           "server/org.ts",
@@ -6103,6 +6155,13 @@
           ]
         },
         {
+          "route": "/api/forecast",
+          "method": "GET",
+          "via": [
+            "components/screens/covercast.js"
+          ]
+        },
+        {
           "route": "/api/notifications",
           "method": "GET",
           "via": [
@@ -6181,11 +6240,14 @@
         "room": [
           "CV_D",
           "CV_DS",
-          "CV_LOCS"
+          "CV_LOCS",
+          "CV_NOW"
         ],
         "client": [
           "lib/data/billing.js",
+          "lib/data/page/today-brief.js",
           "lib/data/periods.js",
+          "lib/data/pnl-now.js",
           "lib/data/sample-close.js"
         ],
         "server": [
@@ -6194,6 +6256,8 @@
           "server/billing.ts",
           "server/brain.ts",
           "server/db/client.ts",
+          "server/forecast-issued.ts",
+          "server/forecast.ts",
           "server/http.ts",
           "server/notify.ts",
           "server/org.ts",
@@ -6232,22 +6296,30 @@
         }
       },
       "tests": [
+        "tests/consistency.test.js",
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
         "tests/lever-lanes.test.ts",
+        "tests/live.test.ts",
         "tests/manual-tests.test.ts",
         "tests/own-data-plan.test.ts",
         "tests/own-org.test.ts",
         "tests/own-said.test.ts",
+        "tests/own-shell.test.js",
         "tests/page-daily.test.ts",
         "tests/page-inputs.test.ts",
+        "tests/page-today.test.ts",
         "tests/people-by-role.test.ts",
         "tests/postgres-race.test.ts",
         "tests/receiving.test.ts",
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
-        "tests/staffing-feedback.test.ts"
+        "tests/service-call.test.js",
+        "tests/staffing-feedback.test.ts",
+        "tests/today-call.test.jsx",
+        "tests/today-covercast.test.js",
+        "tests/today-own.test.js"
       ],
       "acceptance": {
         "at": "2026-12-08",
