@@ -7,13 +7,7 @@ In the folder now:
 
 - `square.svg`: from simple-icons (CC0 collection).
 - `oracle.svg`: from gilbarbara/logos (CC0 collection). Used for Micros (Oracle Simphony).
-- `toast.png`, `clover.png`, `7shifts.png`, `aloha.png`: supplied by Ramidu, 2026-12-18.
+- `toast.png`, `clover.png`, `7shifts.png`, `aloha.png`, `homebase.png`, `sling.png`, `fourth.png` (HotSchedules): supplied by Ramidu, 2026-12-18.
 
-To add one, download the official logo from the company's brand or press page (their rules apply: these are their
-trademarks, shown only to name the product a card connects to), save it as below, and add a line to `BRAND_LOGOS`:
-
-| File | For |
-|---|---|
-| `homebase.svg` | Homebase |
-| `sling.svg` | Toast Scheduling (Sling) |
-| `fourth.svg` | HotSchedules (Fourth) |
+To add one, save the company's official logo here (their rules apply: these are their trademarks, shown only to name
+the product a card connects to) and add a line to `BRAND_LOGOS`.

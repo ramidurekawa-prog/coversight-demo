@@ -111,35 +111,53 @@ describe('Connect your POS, signed in', () => {
   const pos = (over = {}) => ready({ on: { 'toast-sftp': true, square: false, clover: true, simphony: true }, 'toast-sftp': null, square: null, clover: null, simphony: null, ...over });
   const PUBLIC = 'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAACAQC coversight-toast-export';
 
-  it('the ways in with no API key: a key for Toast’s nightly export, Connect for what is switched on, "coming soon" for what isn’t', async () => {
-    const owner = await drawHtml('owner', { toast: ready({ connection: null, canStore: true }), staff: noStaff, pos: pos() });
-    const w = words(owner);
+  const base = { toast: ready({ connection: null, canStore: true }), staff: noStaff };
+  const at = (choose, role = 'owner', over = {}) => drawHtml(role, { ...base, pos: pos(), choose, ...over });
+
+  it('pick your POS: only that system’s ways in are shown, Toast first', async () => {
+    const toast = await at('toast');
+    for (const id of ['toast', 'square', 'clover', 'simphony', 'aloha', 'other']) expect(toast).toContain(`data-pos="${id}"`);
+    const w = words(toast);
+    expect(w).toMatch(/Which POS do you use\?/);
     expect(w).toMatch(/Bring your data in by itself/);
-    expect(button(owner, 'Make the key')).toBe(true);
-    expect(button(owner, 'Connect Clover')).toBe(true);
-    expect(button(owner, 'Connect Square')).toBe(false);
-    expect(w).toMatch(/Square sign-in isn’t switched on for Coversight yet/);
-    const gm = await draw('gm', { toast: ready({ connection: null, canStore: true }), staff: noStaff, pos: pos() });
-    expect(gm).toMatch(/Only an owner can connect Clover\./);
+    expect(button(toast, 'Make the key')).toBe(true);
+    expect(w).toMatch(/Toast API credentials/);
+    expect(w).not.toMatch(/Connect Clover|Oracle MICROS|Aloha only lets/);
+    const gm = words(await at('toast', 'gm'));
     expect(gm).not.toMatch(/Make the key/);
-    const waiting = await draw('owner', { toast: ready({ connection: null, canStore: true }), staff: noStaff, pos: loading });
+    const waiting = words(await at('toast', 'owner', { pos: loading }));
     expect(waiting).toMatch(/Loading the POS connections…/);
   });
 
-  it('Micros and Aloha: Micros asks for Oracle’s API account, Aloha says plainly it is files for now; each card has its mark', async () => {
-    const html = await drawHtml('owner', { toast: ready({ connection: null, canStore: true }), staff: noStaff, pos: pos() });
-    const w = words(html);
-    expect(w).toMatch(/Oracle MICROS Simphony/);
-    expect(button(html, 'Connect Micros')).toBe(true);
-    expect(w).toMatch(/Aloha only lets approved partners connect/);
-    expect(button(html, 'Drop Aloha files')).toBe(true);
-    for (const id of ['toast', 'toast-sftp', 'square', 'clover', 'simphony', 'aloha']) expect(html).toContain(`data-brand="${id}"`);
-    expect(html).toMatch(/<img[^>]+src="\/logos\/square\.svg"[^>]+alt=""/);
+  it('Square and Clover: Connect for what is switched on, "Coming soon" for what isn’t; no Toast cards', async () => {
+    const clover = await at('clover');
+    expect(button(clover, 'Connect Clover')).toBe(true);
+    expect(words(clover)).not.toMatch(/Toast API credentials|Make the key|Load your Toast data exports/);
+    expect(clover).toMatch(/<img[^>]+src="\/logos\/clover\.png"[^>]+alt=""/);
+    const square = await at('square');
+    expect(button(square, 'Connect Square')).toBe(false);
+    expect(words(square)).toMatch(/Coming soon Square sign-in isn’t switched on for Coversight yet/);
+    expect(words(await at('clover', 'gm'))).toMatch(/Only an owner can connect Clover\./);
+  });
+
+  it('Micros asks for Oracle’s API account; Aloha and any other POS say plainly it is files', async () => {
+    const micros = await at('simphony');
+    expect(words(micros)).toMatch(/Oracle MICROS Simphony/);
+    expect(button(micros, 'Connect Micros')).toBe(true);
+    for (const label of ['Sign-in server address', 'Application server address', 'Enterprise short name', 'API account username', 'API account password']) expect(micros).toContain(`data-help-for="${label}"`);
+    const aloha = await at('aloha');
+    expect(words(aloha)).toMatch(/Aloha only lets approved partners connect/);
+    expect(button(aloha, 'Drop Aloha files')).toBe(true);
+    const other = await at('other');
+    expect(words(other)).toMatch(/Lightspeed, Revel, SpotOn or any other system/);
+    expect(button(other, 'Drop your files')).toBe(true);
+    expect(words(other)).not.toMatch(/Bring your data in by itself/);
   });
 
   it('the schedule: one card for every tool Coversight reads, each with its mark and only the fields that tool needs', async () => {
     const html = await drawHtml('owner', { toast: ready({ connection: null, canStore: true }), staff: noStaff, pos: pos() });
-    for (const id of ['7shifts', 'homebase', 'sling', 'fourth', 'square']) expect(html).toContain(`data-scheduler="${id}"`);
+    for (const id of ['7shifts', 'homebase', 'sling', 'fourth', 'square', 'manual']) expect(html).toContain(`data-scheduler="${id}"`);
+    expect(words(html)).toMatch(/No tool, enter by hand/);
     const w = words(html);
     expect(w).toMatch(/Which scheduling tool do you use\?/);
     expect(w).toMatch(/Toast Scheduling \(Sling\)/);
@@ -153,6 +171,14 @@ describe('Connect your POS, signed in', () => {
     expect(on).toMatch(/Homebase schedule/);
     expect(on).toMatch(/Harbor Grill → Oakland/);
     expect(on).not.toMatch(/Which scheduling tool/);
+  });
+
+  it('every field a person types has a "where to find" tip beside its label', async () => {
+    const html = await drawHtml('owner', { toast: ready({ connection: null, canStore: true }), staff: noStaff, pos: pos() });
+    for (const label of ['API hostname', 'Client ID', 'Client secret', 'Restaurants \\(GUID → location\\)', 'Access token']) {
+      expect(html).toMatch(new RegExp(`data-help-for="${label}"`));
+    }
+    expect(html).not.toMatch(/<label[^>]*>(?:(?!<\/label>).)*<button/s); // nothing inside a label steals its input's name
   });
 
   it('Toast’s nightly export: the key to copy, the steps, and how it is running; never the private key', async () => {
@@ -170,7 +196,7 @@ describe('Connect your POS, signed in', () => {
 
   it('Square connected: each location matched to a room, how it is running, and what Square can’t say', async () => {
     const sq = { merchant: '…3456', env: 'production', connectedAt: '2026-12-08T08:00:00Z', locations: [{ id: 'L1', name: 'Harbor Grill', tz: 'America/Los_Angeles', roomId: null }], sync: { state: 'failing', at: '2026-12-08T08:00:00Z', error: 'The POS sign-in ran out or was taken back. Tap Connect again.', rooms: {} } };
-    const w = await draw('owner', { toast: ready({ connection: null, canStore: true }), staff: noStaff, pos: pos({ square: sq }) });
+    const w = await draw('owner', { toast: ready({ connection: null, canStore: true }), staff: noStaff, choose: 'square', pos: pos({ square: sq }) });
     expect(w).toMatch(/Pick a restaurant/);
     expect(w).toMatch(/Harbor Grill/);
     expect(w).toMatch(/Stopped/);

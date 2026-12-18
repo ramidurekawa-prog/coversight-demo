@@ -103,6 +103,10 @@ here ships to customers.
     same. A typed address is only ever called when it is the vendor's own host.
   - *Logos* (`components/screens/brand-mark.jsx`, files in `public/logos/`): a connection card shows a real logo
     only when its file is there; otherwise a plain initials tile. Never draw or approximate another company's logo.
+  - *Connect your POS, the page:* the person picks their POS first (`POS_CHOICES` in `pages/connect.jsx`, remembered
+    on the device) and sees only that system's cards; the schedule picker includes "enter by hand". A connection
+    that waits on Coversight's own keys reads "Coming soon". Every typed field has a "where to find this" tip
+    (`FieldLabel` in `components/screens/field-help.jsx`: hover, focus or tap); write one for any new field.
   - *Toast exports:* `lib/data/toast.js` reads Toast's data-export CSVs in the
     browser into the `toast` input kind; `server/toast-schema.ts` bounds it.
   - *Lane 2, easy imports:* `lib/data/sniff.js` reads anything dropped or

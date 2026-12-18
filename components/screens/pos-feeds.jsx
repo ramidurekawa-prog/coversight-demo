@@ -8,6 +8,7 @@ import * as React from 'react';
 import { Button } from '../kit';
 import { Callout, CV_LOCS, Pill, useCv } from './core';
 import { BrandMark } from './brand-mark';
+import { FieldLabel } from './field-help';
 import { engine, useEngine } from '../engine';
 import { can } from '../../lib/auth/roles.js';
 import { groupFetch } from '../../lib/client/backend.js';
@@ -77,8 +78,8 @@ function ToastNightly({ st, on, rooms, isOwner, busy, act, setAll }) {
             <li className="cv-small">Ask Toast support to turn on the nightly data export. They send you a username and an export ID for each restaurant.</li>
             <li className="cv-small">Type them here and press Connect.</li>
           </ol>
-          <label className="cv-col" style={{ gap: 4 }}><span className="cv-small">Username from Toast</span><input className="input" value={username} onChange={(e) => setUsername(e.target.value)} disabled={!isOwner} autoComplete="off" spellCheck={false} /></label>
-          <span className="cv-small">Export ID from Toast, and the restaurant it is for</span>
+          <label className="cv-col" style={{ gap: 4 }}><FieldLabel help="Toast gives you this when it switches on your nightly export. Ask Toast support (or your Toast rep) to “enable data exports over SFTP”; they reply with a username. It is not your Toast Web sign-in.">Username from Toast</FieldLabel><input className="input" value={username} onChange={(e) => setUsername(e.target.value)} disabled={!isOwner} autoComplete="off" spellCheck={false} /></label>
+          <FieldLabel help="One ID per restaurant, in the same reply from Toast support as the username. It is usually a number and is also the name of that restaurant’s folder on Toast’s export server. Type it and pick which restaurant it is.">Export ID from Toast, and the restaurant it is for</FieldLabel>
           {exports.map((e, i) => (
             <span key={i} className="cv-row nowrap" style={{ gap: 6 }}>
               <input className="input" style={{ flex: 1 }} placeholder="Export ID" value={e.exportId} onChange={(ev) => setE(i, 'exportId', ev.target.value)} disabled={!isOwner} aria-label={`Export ID ${i + 1}`} spellCheck={false} />
@@ -110,8 +111,12 @@ const OAUTH = {
   simphony: { name: 'Micros', what: 'Oracle MICROS Simphony. Checks, items, guests and time cards come in every night through an API account you make in Oracle.', gaps: 'Comps come in as discounts.' },
 };
 const MICROS_FIELDS = [
-  ['authHost', 'Sign-in server address', 'text'], ['appHost', 'Application server address', 'text'], ['org', 'Enterprise short name', 'text'],
-  ['clientId', 'Client ID', 'text'], ['username', 'API account username', 'text'], ['password', 'API account password', 'password'],
+  ['authHost', 'Sign-in server address', 'text', 'A web address from Oracle that usually ends in oraclecloud.com or oracleindustry.com. Oracle calls it the identity or “OIDC” server. Whoever set up your API account (your Oracle partner or IT) has it.'],
+  ['appHost', 'Application server address', 'text', 'The second address Oracle gives with the API account, for Reporting and Analytics. It also ends in oraclecloud.com or oracleindustry.com, and is different from the sign-in address.'],
+  ['org', 'Enterprise short name', 'text', 'A short code for your company in Oracle, a few letters like RSW. You type the same code in the “Organization” or “Enterprise” box when you sign in to Reporting and Analytics.'],
+  ['clientId', 'Client ID', 'text', 'A long code Oracle shows when the API account is created, in Reporting and Analytics under Warehouse, then API accounts. Copy and paste it.'],
+  ['username', 'API account username', 'text', 'The username of the API account itself, made in Reporting and Analytics under API accounts. It is not your own Micros or Reporting sign-in.'],
+  ['password', 'API account password', 'password', 'The password set for that API account. It is used once to sign in to Oracle and is not kept.'],
 ];
 
 function OAuthFeed({ provider, st, on, rooms, isOwner, busy, act, setAll }) {
@@ -169,8 +174,8 @@ function MicrosForm({ busy, act, setAll }) {
         <li className="cv-small">Ask whoever looks after your Micros (your Oracle partner or IT) for an &quot;API account&quot; for the Business Intelligence API.</li>
         <li className="cv-small">They send six things. Type them here and press Connect.</li>
       </ol>
-      {MICROS_FIELDS.map(([k, label, type]) => (
-        <label key={k} className="cv-col" style={{ gap: 4 }}><span className="cv-small">{label}</span>
+      {MICROS_FIELDS.map(([k, label, type, help]) => (
+        <label key={k} className="cv-col" style={{ gap: 4 }}><FieldLabel help={help}>{label}</FieldLabel>
           <input className="input" type={type} value={f[k]} onChange={(e) => setF((x) => ({ ...x, [k]: e.target.value }))} autoComplete={type === 'password' ? 'new-password' : 'off'} spellCheck={false} />
         </label>
       ))}
@@ -201,7 +206,25 @@ function Aloha({ onFiles }) {
 /**
  * `preload` (tests only): the answer of GET /api/pos as useLoad would hold it.
  */
-export function PosFeeds({ preload = null }) {
+/** Any POS with no card of its own: its exports come in as files, read the same way as everything else. */
+function OtherPos({ onFiles }) {
+  return (
+    <section className="cv-card" aria-labelledby="feed-other" data-feed="other">
+      <div className="cv-card-head">
+        <div className="cv-col" style={{ gap: 2 }}><span className="cv-h4" id="feed-other">Another POS</span><span className="cv-xs cv-faint">Lightspeed, Revel, SpotOn or any other system that can export a report.</span></div>
+        <Pill>Files</Pill>
+      </div>
+      <span className="cv-small cv-muted">Export sales by day, items sold and hours worked as CSV or Excel and drop them on the Data page. Coversight works out what each file is and shows it to you before anything is saved.</span>
+      <span><Button variant="secondary" onClick={onFiles}>Drop your files</Button></span>
+    </section>
+  );
+}
+
+/**
+ * `only`: the POS picked on the page (toast, square, clover, simphony, aloha, other); just that one's cards are drawn.
+ * `onFound(provider)`: told once which sign-in feed is already connected, so the page can open on it.
+ */
+export function PosFeeds({ preload = null, only = 'toast', onFound = null }) {
   const cv = useCv();
   const eng = useEngine();
   const isOwner = can(eng.viewer?.role, 'group.own');
@@ -225,22 +248,23 @@ export function PosFeeds({ preload = null }) {
     else if (q.get('connected')) cv.toast(Number(q.get('matched')) ? `${OAUTH[p].name} is connected. The first 13 weeks load tonight, or press Sync now.` : `${OAUTH[p].name} is connected. Pick the restaurant for each location.`);
     try { window.history.replaceState(window.history.state, '', window.location.pathname); } catch { /* no history */ }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const found = st ? ['square', 'clover', 'simphony'].find((p) => st[p]) ?? null : null;
+  React.useEffect(() => { if (found && onFound) onFound(found); }, [found]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!st) return read.failed ? <Failed what="the POS connections" error={read.error} kept="Nothing was changed." onRetry={read.retry} /> : <Waiting what="the POS connections" lines={3} />;
   const any = st['toast-sftp']?.checked?.ok || st.square || st.clover || st.simphony;
   return (
     <div className="cv-col" style={{ gap: 12 }} data-pos-feeds>
-      <div className="cv-col" style={{ gap: 2 }}>
-        <span className="cv-h3">Bring your data in by itself</span>
-        <span className="cv-small cv-muted">Set one of these up once and your numbers refresh every night. No API key needed.</span>
-      </div>
+      {OAUTH[only] || only === 'toast' ? (
+        <div className="cv-col" style={{ gap: 2 }}>
+          <span className="cv-h3">Bring your data in by itself</span>
+          <span className="cv-small cv-muted">Set this up once and your numbers refresh every night.</span>
+        </div>
+      ) : null}
       {err && <Callout tone="bad" icon="CircleX">{err}</Callout>}
-      <ToastNightly st={st['toast-sftp']} on={st.on['toast-sftp']} rooms={rooms} isOwner={isOwner} busy={busy} act={act} setAll={setAll} />
-      <div className="cv-grid g2">
-        <OAuthFeed provider="square" st={st.square} on={st.on.square} rooms={rooms} isOwner={isOwner} busy={busy} act={act} setAll={setAll} />
-        <OAuthFeed provider="clover" st={st.clover} on={st.on.clover} rooms={rooms} isOwner={isOwner} busy={busy} act={act} setAll={setAll} />
-        <OAuthFeed provider="simphony" st={st.simphony} on={st.on.simphony} rooms={rooms} isOwner={isOwner} busy={busy} act={act} setAll={setAll} />
-        <Aloha onFiles={() => cv.go('inputs')} />
-      </div>
+      {only === 'toast' && <ToastNightly st={st['toast-sftp']} on={st.on['toast-sftp']} rooms={rooms} isOwner={isOwner} busy={busy} act={act} setAll={setAll} />}
+      {OAUTH[only] && <OAuthFeed provider={only} st={st[only]} on={st.on[only]} rooms={rooms} isOwner={isOwner} busy={busy} act={act} setAll={setAll} />}
+      {only === 'aloha' && <Aloha onFiles={() => cv.go('inputs')} />}
+      {only === 'other' && <OtherPos onFiles={() => cv.go('inputs')} />}
       {any && canRun && (
         <span><Button size="sm" variant="secondary" disabled={!!busy} onClick={() => act('sync', async () => {
           const j = await post('/api/jobs', { job: 'sync' });

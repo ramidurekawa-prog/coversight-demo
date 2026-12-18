@@ -2,8 +2,8 @@
 
 // The mark beside each connection's name on Connect your POS, so a person can tell the cards apart at a glance.
 // A real logo is shown only where its file is in public/logos (see the README there for the file names): today
-// Square, Oracle, Toast, Clover, 7shifts and Aloha. Every other name gets a plain tile with its initials in our own
-// colors, never a made-up logo.
+// every connection on the page. A name with no file gets a plain tile with its initials in our own colors, never a
+// made-up logo.
 // These are other companies' trademarks, shown only to name the product a card connects to.
 import * as React from 'react';
 
@@ -15,12 +15,16 @@ export const BRAND_LOGOS = {
   clover: { src: '/logos/clover.png', h: 16 },
   aloha: { src: '/logos/aloha.png', h: 20 },
   '7shifts': { src: '/logos/7shifts.png' },
+  sling: { src: '/logos/sling.png', h: 16 },
+  // Homebase's and HotSchedules' marks are app tiles with their own color, so they fill ours.
+  homebase: { src: '/logos/homebase.png', fill: true },
+  fourth: { src: '/logos/fourth.png', fill: true },
   // Toast's mark comes on its own orange, so it fills the tile.
   toast: { src: '/logos/toast.png', fill: true },
   'toast-sftp': { src: '/logos/toast.png', fill: true },
 };
 /** The initials a tile shows when there is no logo file. */
-const INITIALS = { homebase: 'H', sling: 'S', fourth: 'HS' };
+const INITIALS = {};
 
 const tile = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none', height: 32, minWidth: 32, borderRadius: 'var(--r-ctl)', border: '1px solid var(--border)', background: 'var(--surface)' };
 
