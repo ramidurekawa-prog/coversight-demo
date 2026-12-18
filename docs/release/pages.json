@@ -1227,6 +1227,7 @@
         "tests/held-back-sent-back.test.ts",
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
+        "tests/jump-bar.test.js",
         "tests/lever-lanes.test.ts",
         "tests/manual-tests.test.ts",
         "tests/messy-exports.test.js",
@@ -1488,6 +1489,7 @@
         }
       },
       "tests": [
+        "tests/jump-bar.test.js",
         "tests/page-inputs.test.ts",
         "tests/page-trends-outlook.test.js",
         "tests/page-trends.test.js",
@@ -1693,6 +1695,7 @@
       },
       "tests": [
         "tests/held-back-pages.test.ts",
+        "tests/jump-bar.test.js",
         "tests/own-org.test.ts",
         "tests/own-partial.test.js",
         "tests/own-readers.test.js",
@@ -2867,6 +2870,7 @@
         "tests/demand.test.js",
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
+        "tests/jump-bar.test.js",
         "tests/lever-lanes.test.ts",
         "tests/manual-tests.test.ts",
         "tests/menu-save.test.jsx",
@@ -3426,6 +3430,7 @@
         "tests/edited-start.test.js",
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
+        "tests/jump-bar.test.js",
         "tests/lever-lanes.test.ts",
         "tests/levers-one-schedule.test.js",
         "tests/manual-tests.test.ts",
@@ -3678,6 +3683,7 @@
         "tests/consult-throughput.test.js",
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
+        "tests/jump-bar.test.js",
         "tests/lever-lanes.test.ts",
         "tests/manual-tests.test.ts",
         "tests/own-data-plan.test.ts",
@@ -5735,6 +5741,7 @@
       "tests": [
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
+        "tests/jump-bar.test.js",
         "tests/lever-lanes.test.ts",
         "tests/manual-tests.test.ts",
         "tests/own-data-plan.test.ts",
@@ -6574,6 +6581,7 @@
       "tests": [
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
+        "tests/jump-bar.test.js",
         "tests/lever-lanes.test.ts",
         "tests/manual-tests.test.ts",
         "tests/own-data-plan.test.ts",
