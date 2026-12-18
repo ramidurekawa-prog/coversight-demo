@@ -161,3 +161,15 @@
 .cv-say-btn:focus-visible { box-shadow: var(--ring); }
 @media (pointer: coarse) { .cv-top .cv-say-btn { width: 44px; height: 44px; } }
 @media (max-width: 560px) { .cv-top > .cv-say-btn { order: 2; } }
+
+/* "On this page" (components/jump-bar.jsx): stays at the top of a long page, one chip per part,
+   the part you are in underlined like a selected tab. Scrolls sideways on a phone, never wraps. */
+.cv-jump { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 2px; overflow-x: auto; scrollbar-width: none; padding: 0 32px; padding-left: max(32px, calc((100% - 1200px) / 2 + 32px)); border-bottom: 1px solid var(--border); background: var(--surface); }
+.cv-jump::-webkit-scrollbar { display: none; }
+.cv-jump-k { flex: none; padding-right: 8px; font-size: 13px; font-weight: 500; color: var(--fg-3); white-space: nowrap; }
+.cv-jump-b { position: relative; flex: none; display: inline-flex; align-items: center; min-height: 40px; padding: 0 10px; border: 0; background: none; color: var(--fg-2); font: 500 13px/1 var(--font-sans); white-space: nowrap; cursor: pointer; border-radius: var(--r-ctl); }
+.cv-jump-b:hover { color: var(--fg-1); }
+.cv-jump-b[aria-current='true'] { color: var(--fg-1); font-weight: 600; }
+.cv-jump-b[aria-current='true']::after { content: ''; position: absolute; left: 10px; right: 10px; bottom: 0; height: 2px; border-radius: 2px; background: var(--cv-selected); }
+.cv-jump-b:focus-visible { outline: none; box-shadow: var(--ring); }
+@media (max-width: 720px) { .cv-jump { padding: 0 12px; } .cv-jump-k { display: none; } }

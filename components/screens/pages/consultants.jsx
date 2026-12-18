@@ -167,7 +167,7 @@ function CvConsultants() {
       <PageHead over="Settings · Consultants" q={q}
         sub="Every lever has a consultant. Mise, the brain built into Coversight, keeps each one’s casebook: every call, how it ended, what it taught and how much the consultant may now do on its own. Nothing here counts as saved until a test verifies it." />
 
-      <div className={s.strip} role="list" aria-label="Every call on record">
+      <div className={s.strip} role="list" aria-label="Every call on record" data-jump="Record">
         <div role="listitem"><span className={s.n}>{r.calls}</span><span className={s.k}>Calls tested</span></div>
         <div role="listitem"><span className={`${s.n} cv-up`}>{r.held}</span><span className={s.k}>Held up</span></div>
         <div role="listitem"><span className={s.n}>{r.reads - r.held - r.reversed}</span><span className={s.k}>Right way, not proven</span></div>
@@ -179,7 +179,7 @@ function CvConsultants() {
         <p className={s.lead}><Icon name="GraduationCap" size={16} /><span><b>{best.name}</b> is your strongest consultant: {consultantSay(best).charAt(0).toLowerCase()}{consultantSay(best).slice(1)}</span>{best.record.week > 0 && <Claim k="book" />}</p>
       )}
 
-      <section className={`cv-card flush ${s.table}`} aria-label={`Consultants at ${room}`}>
+      <section className={`cv-card flush ${s.table}`} aria-label={`Consultants at ${room}`} data-jump="Consultants">
         <div className={s.thead} aria-hidden="true">
           <span>Consultant</span><span>Record, your locations</span><span>Estimates</span><span>At {room}</span><span />
         </div>
@@ -203,7 +203,7 @@ function CvConsultants() {
       <LearningFromYou />
       <PlaceType />
 
-      <div className={s.honest}>
+      <div className={s.honest} data-jump="Where they learn">
         <section className="cv-card">
           <h4 className={s.h}><Icon name="Network" size={16} />Where they learn from</h4>
           <p className={s.p}><b className="cv-up">Your {plural(Object.keys(rooms).length || 1, 'room')}: on.</b> A change that holds up at one of your locations makes the consultant more confident at the others, and one that breaks a guardrail makes it more careful everywhere.</p>

@@ -630,3 +630,8 @@
 }
 .freshOff { color: var(--fg-2); }
 .freshOff b { font-weight: 600; color: var(--fg-2); }
+/* Next round and Doing fine: one short line per dish, its kind beside the name instead of under it. */
+.dRowQuiet { min-height: 40px; padding-top: 4px; padding-bottom: 4px; }
+.dRowQuiet .dName { flex-direction: row; align-items: baseline; gap: 8px; }
+.dRowQuiet .dName > b { flex: none; }
+.dRowQuiet .dName > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

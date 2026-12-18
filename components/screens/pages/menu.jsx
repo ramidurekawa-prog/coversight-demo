@@ -786,7 +786,7 @@ function CvMenu() {
 
   return (
     <div className={`cv-page wide ${s.page}`}>
-      <header className={s.head}>
+      <header className={s.head} data-jump="The week">
         <h2 className={s.headline}>{v.headline}</h2>
         <span className={s.context}>{CV_ROOM.name} · last full week, {v.period}</span>
         <Freshness />
@@ -1017,6 +1017,8 @@ const SORTS = [
   ['food', 'Highest food share', (a, b) => b.foodRate - a.foodRate],
 ];
 const GROUP = (c) => (c === 'Alcohol' || c === 'Non-alc' ? 'Drinks' : c);
+/** Groups drawn as short single-line rows: next round and doing fine need nothing from you this week. */
+const QUIET = new Set([1, 4]);
 
 function DishList({ rows, v, onTry }) {
   const [sort, setSort] = React.useState('action');
@@ -1045,16 +1047,18 @@ function DishList({ rows, v, onTry }) {
           const on = openKey === r.key;
           const g = actionRank(r);
           const head = sort === 'action' && (i === 0 || actionRank(list[i - 1]) !== g);
+          const quiet = sort === 'action' && !on && QUIET.has(g);
           const watch = g === 2 ? (r.foodRate > HIGH_FOOD ? `Food is ${pct(r.foodRate)} of its price` : `${r.trend.item} up ${Math.round(r.trend.pct * 100)}%`) : null;
           return (
             <React.Fragment key={r.key}>
-              {head && <li className={`${s.groupHead} ${g === 0 ? s.groupAct : ''}`} aria-hidden="true">{ACTION_GROUPS.at(g)}<span>{list.filter((x) => actionRank(x) === g).length}</span></li>}
+              {head && <li className={`${s.groupHead} ${g === 0 ? s.groupAct : ''}`} aria-hidden="true" data-jump={ACTION_GROUPS.at(g)}>{ACTION_GROUPS.at(g)}<span>{list.filter((x) => actionRank(x) === g).length}</span></li>}
               <li className={on ? s.dRowOn : undefined}>
-                <button type="button" className={s.dRow} aria-expanded={on} onClick={() => setOpenKey(on ? null : r.key)}>
+                {/* Dishes that need nothing this round sit on one short line (Ramidu, 2026-12-18: less scrolling, nothing hidden). */}
+                <button type="button" className={`${s.dRow} ${quiet ? s.dRowQuiet : ''}`} aria-expanded={on} onClick={() => setOpenKey(on ? null : r.key)}>
                   <span className={s.dName}>
                     <b>{r.name}</b>
                     <span>{watch ? <span className={s.watchTxt}><Icon name="TriangleAlert" size={13} />{watch}</span>
-                      : corner ? <span className={`${s.cornerDot} ${s[`corner_${corner.tone}`]}`}><i /><b>{corner.short}</b> · {corner.label}</span> : 'Sides and add-ons'}</span>
+                      : corner ? <span className={`${s.cornerDot} ${s[`corner_${corner.tone}`]}`}><i /><b>{corner.short}</b>{quiet ? null : <> · {corner.label}</>}</span> : 'Sides and add-ons'}</span>
                   </span>
                   <span className={s.dBar}><small>Earned last week</small><b className={s.dWeek}>{money(r.week)}</b><i className={s.miniBar}><i className={s.weekFill} style={{ width: `${(r.week / maxWeek) * 100}%` }} /></i></span>
                   <span className={`${s.dNum} ${s.r}`}><small>Plates last week</small><b>{r.units}</b></span>

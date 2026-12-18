@@ -118,7 +118,7 @@ function MonthCalendar({ view, month, setMonth, monthKeys, notes, pick, picked }
   const max = Math.max(1, ...inMonth.map((d) => d.net));
   const i = monthKeys.indexOf(month);
   return (
-    <section className="cv-card">
+    <section className="cv-card" data-jump="Calendar">
       <div className="cv-card-head">
         <div className="cv-col" style={{ gap: 2 }}>
           <span className="cv-over">Calendar</span>
@@ -170,7 +170,7 @@ function HeatCard({ view }) {
   let top = null;
   for (const r of g.rows) for (const c of r.cells) if (c.v != null && (!top || c.v > top.v)) top = { ...c, dow: r.dow };
   return (
-    <section className="cv-card">
+    <section className="cv-card" data-jump="Busiest times">
       <div className="cv-card-head">
         <div className="cv-col" style={{ gap: 2 }}>
           <span className="cv-over">Busiest times</span>
@@ -212,7 +212,7 @@ function MonthBars({ list, calMonth, setMonth, byMonth, has }) {
   const pm = cur ? byMonth.get(addDays(`${cur.month}-01`, -1).slice(0, 7)) : null;
   const okLy = ly && ly.days >= 20 && cur.days >= 7 ? ly : null, okPm = pm && pm.days >= 7 && cur.days >= 7 ? pm : null;
   return (
-    <section className="cv-card">
+    <section className="cv-card" data-jump="Months">
       <div className="cv-card-head">
         <div className="cv-col" style={{ gap: 2 }}>
           <span className="cv-over">Month by month · net sales per day open</span>
@@ -442,7 +442,7 @@ function CvDaily() {
         </label>
       </section>
 
-      <section className="cv-card" aria-labelledby="daily-board">
+      <section className="cv-card" aria-labelledby="daily-board" data-jump="Last 14 days">
         <div className="cv-card-head">
           <div className="cv-col" style={{ gap: 2 }}>
             <span className="cv-over" id="daily-board">Last 14 days</span>
@@ -497,7 +497,7 @@ function CvDaily() {
         </Fold>
       </section>
 
-      <div className="cv-grid g4">
+      <div className="cv-grid g4" data-jump="The day">
         <Tile label="Net sales" value={$(day.net)} sample={sampleView} delta={<Delta v={change(day.net, base?.net)} />} sub={tileSub.net} spark={spark((d) => d.net)} pressed={mKey === 'net'} onClick={() => chart('net')} />
         <Tile label="Guests · checks" value={`${n0(day.covers)} · ${n0(day.orders)}`} sample={sampleView} delta={<Delta v={change(day.covers, base?.covers)} />} sub={tileSub.guests} spark={spark((d) => d.covers)} pressed={mKey === 'covers'} onClick={() => chart('covers')} />
         <Tile label={`Contribution · ${contrib.label.toLowerCase()}`} value={$(contribV)} sample={sampleView} delta={contribV != null ? <Delta v={change(contribV, contribB)} /> : null} sub={contrib.sub} spark={contribV != null ? spark(contrib.get) : null} pressed={contrib.metric != null && mKey === contrib.metric} onClick={contrib.metric && metrics.some(([k]) => k === contrib.metric) ? () => chart(contrib.metric) : undefined} />
@@ -533,17 +533,17 @@ function CvDaily() {
       </section>
 
       {typedDay && <Callout icon="Info"><span>You typed this day’s totals on the Data page. The hour-by-hour view, checks and dishes for a day come from Toast, so they are not shown for it.</span></Callout>}
-      <div id="daily-hours"><Hours day={day} base={base} has={has} hour={hour} onHour={own && detail?.checksKept ? (h) => { setHour(h); if (h != null) { setChecksOpen(true); setTimeout(() => document.getElementById('daily-checks')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); } } : null} /></div>
+      <div id="daily-hours" data-jump="Hour by hour"><Hours day={day} base={base} has={has} hour={hour} onHour={own && detail?.checksKept ? (h) => { setHour(h); if (h != null) { setChecksOpen(true); setTimeout(() => document.getElementById('daily-checks')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); } } : null} /></div>
       {own && <Checks key={`checks:${eng.room}:${iso}`} detail={detail} hour={hour} setHour={setHour} open={checksOpen} setOpen={setChecksOpen} onRetry={() => setDayTry((n) => n + 1)} iso={iso} />}
 
       <div className="cv-grid g2">
-        <div id="daily-money"><MoneyBreakdown day={day} base={base} has={has} own={own} /></div>
+        <div id="daily-money" data-jump="Money"><MoneyBreakdown day={day} base={base} has={has} own={own} /></div>
         <DayParts day={day} base={base} parts={parts} setParts={(p) => setParts(p, `Day parts: ${p.map((x) => x.name).join(', ')}`)} canEdit={false} />
       </div>
       {own && <div id="daily-sold"><DayItems detail={detail} /></div>}
       <DayNote key={`note:${eng.room}:${iso}`} iso={iso} note={notes[iso]} canNote={false} onNote={(d, text) => data.saveNote(d, text, eng.viewer?.name ?? '')} />
 
-      <div className={s.sectionHead} id="daily-history"><span className="cv-h3">Over time</span><span className="cv-small cv-muted">Tap any day to open it above.</span></div>
+      <div className={s.sectionHead} id="daily-history" data-jump="Over time"><span className="cv-h3">Over time</span><span className="cv-small cv-muted">Tap any day to open it above.</span></div>
 
       <section className="cv-card">
         <div className="cv-card-head">
@@ -582,7 +582,7 @@ function CvDaily() {
       <MonthBars list={allMonths} calMonth={calMonth} setMonth={setMonth} byMonth={byMonth} has={has} />
 
       {has.dishes && items.length > 0 && (
-        <section className="cv-card">
+        <section className="cv-card" data-jump="Dishes">
           <div className="cv-card-head">
             <div className="cv-col" style={{ gap: 2 }}>
               <span className="cv-over">Dishes, last {wk} week{wk === 1 ? '' : 's'}</span>

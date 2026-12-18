@@ -96,7 +96,7 @@ function StaffBoard({ page }) {
       {hold && <p className="cv-held" role="note"><b>On hold.</b> {hold} The numbers below are the last good ones: {period.label.toLowerCase()}.</p>}
       <Tonight />
 
-      <div className={s.top}>
+      <div className={s.top} data-jump="Do this first">
         {a ? (
           <section className={`cv-card ${s.action}`}>
             <span className={s.eyebrow}>Do this first</span>
@@ -131,7 +131,7 @@ function StaffBoard({ page }) {
         </div>
       </div>
 
-      <section className="cv-card">
+      <section className="cv-card" data-jump="Sales per hour">
         <div className="cv-card-head">
           <span className="cv-h4">Which {String(curJob).toLowerCase()}s sell the most per hour</span>
           {jobs.length > 1 && <div className={s.jobTabs}><Tabs value={curJob} onChange={setJob} tabs={jobs.map((j) => ({ value: j, label: `${j}s`, count: sellers.filter((p) => p.job === j).length }))} /></div>}
@@ -140,7 +140,7 @@ function StaffBoard({ page }) {
         <span className="cv-xs cv-faint">The line is your middle {String(curJob).toLowerCase()} on the same kind of shifts, from your own POS. Tap anyone for their profile. {sellers.find((p) => p.job === curJob)?.peers?.scope === 'group' ? `Too few ${String(curJob).toLowerCase()}s here to compare, so it’s every location’s ${String(curJob).toLowerCase()}s.` : ''}</span>
       </section>
 
-      <div className={s.two}>
+      <div className={s.two} data-jump="Missing or over-correcting">
         <section className="cv-card">
           <div className="cv-card-head"><span className="cv-h4">What you might be missing</span><Icon name="Search" size={18} /></div>
           <NoteList items={team.missing.slice(0, 4)} empty="Nothing hidden in the totals this month." icon={(m) => (m.kind === 'not-scheduled' ? ['UserPlus', s.good] : m.kind === 'slipping' ? ['TrendingDown', s.warn] : ['Eye', s.warn])} onOpen={setOpen} />
@@ -153,7 +153,7 @@ function StaffBoard({ page }) {
 
       <TeamCoach person={null} />
 
-      <section className="cv-card flush" ref={matrixRef}>
+      <section className="cv-card flush" ref={matrixRef} data-jump="Full matrix">
         <div className={s.matrixHead}>
           <span className="cv-h4">The full matrix{filter ? `: ${VERDICT[filter].plural.toLowerCase()}` : ''}</span>
           <div className="cv-row" style={{ gap: 8 }}>
@@ -189,6 +189,8 @@ function SalesBars({ people, onOpen }) {
     <div className={s.bars} style={{ paddingTop: 20 }}>
       {/* What the colours mean (teardown P3-12): the bar's colour is the read on the person, the number is sales per hour. */}
       <p className="cv-xs cv-faint" style={{ margin: '0 0 6px' }}>The number is sales per hour against normal. The colour is the read: {['star', 'coach', 'closer', 'solid'].map((k) => VERDICT[k].label.toLowerCase()).join(', ')}.</p>
+      {/* Two columns on a wide screen, ranked down the left then the right (Ramidu, 2026-12-18: less scrolling, everyone still shown). */}
+      <div className={s.barCols} style={{ '--rows': Math.ceil(ranked.length / 2) }}>
       {ranked.map((p, i) => {
         const d = Math.round(p.m.fit.index - 100);
         return (
@@ -202,6 +204,7 @@ function SalesBars({ people, onOpen }) {
           </button>
         );
       })}
+      </div>
       {early.map((p) => (
         <button type="button" key={p.id} className={s.bar} onClick={() => onOpen(p.id)}>
           <span className={`${s.barName} ${s.quiet}`}><Icon name="Hourglass" size={15} />{p.name}</span>
