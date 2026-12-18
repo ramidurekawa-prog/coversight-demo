@@ -282,10 +282,11 @@ describe('holiday weeks', () => {
   });
   it('flags a comparison with a holiday on one side only, and offers the same week last year', () => {
     const comps = [{ id: 'prior', available: true }];
-    expect(calendarCheck('2026-11-23', { id: 'avg4', weeks: ['2026-11-02', '2026-11-09'] }, comps)).toMatchObject({ fair: false, suggest: 'prior' });
-    expect(calendarCheck('2026-10-19', { id: 'avg4', weeks: ['2026-10-05', '2026-10-12'] }, comps)).toMatchObject({ fair: true, suggest: null });
+    // Weeks clear of every federal holiday (Columbus Day, October 12, and Veterans Day, November 11, 2026 are holidays too).
+    expect(calendarCheck('2026-11-23', { id: 'avg4', weeks: ['2026-11-02', '2026-11-16'] }, comps)).toMatchObject({ fair: false, suggest: 'prior' });
+    expect(calendarCheck('2026-10-19', { id: 'avg4', weeks: ['2026-09-28', '2026-10-05'] }, comps)).toMatchObject({ fair: true, suggest: null });
     expect(calendarCheck('2026-11-23', { id: 'prior', weeks: ['2025-11-24'] }, comps)).toMatchObject({ fair: true, suggest: null });
-    expect(calendarCheck('2026-10-19', { id: 'matched', weeks: ['2025-10-13', '2025-10-20', '2025-10-27', '2026-09-14', '2026-09-21', '2026-09-28'] }, comps).fair).toBe(true); // one holiday week in six is not a warning
+    expect(calendarCheck('2026-10-19', { id: 'matched', weeks: ['2025-10-06', '2025-10-20', '2025-10-27', '2026-09-14', '2026-09-21', '2026-09-28'] }, comps).fair).toBe(true); // one holiday week in six is not a warning
   });
 });
 

@@ -13,8 +13,17 @@ describe('pay rules on a schedule change', () => {
   });
 
   it('states no rule for a place with no table', () => {
+    const pr = payRuleCheck({ state: 'PR', city: 'San Juan' }, { sameDay: true });
+    expect(pr).toMatchObject({ known: false, rules: [] });
+    expect(pr.caveat).toMatch(/no pay-rule table/);
+  });
+
+  it('every state and DC has a table, with only the rules that state really has', () => {
     const tx = payRuleCheck({ state: 'TX', city: 'Austin' }, { sameDay: true });
-    expect(tx).toMatchObject({ known: false, rules: [] });
-    expect(tx.caveat).toMatch(/no pay-rule table/);
+    expect(tx.known).toBe(true);
+    expect(tx.rules.map((r) => r.id)).toEqual(['overtime']);
+    expect(tx.rules[0].text).not.toMatch(/in a day/);
+    const ny = payRuleCheck({ state: 'NY', city: 'Brooklyn' }, { sameDay: true });
+    expect(ny.rules.map((r) => r.id)).toEqual(['reporting', 'fair-workweek', 'split', 'breaks', 'overtime']);
   });
 });

@@ -346,6 +346,7 @@ describe('pay owed for sending someone home', () => {
   });
   it('says nothing where the state has no reporting-time rule', () => {
     expect(serviceCall({ ...base, law: rulesFor({ state: 'TX' }), starts: [17 * 60] }).checks.some((x) => x.key === 'pay')).toBe(false);
+    expect(serviceCall({ ...base, law: rulesFor({ state: 'PR' }), starts: [17 * 60] }).checks.some((x) => x.key === 'pay')).toBe(false);
     expect(payCheck(null, [0], 600)).toBeNull();
   });
   it('reads when each server on the floor clocked in', () => {
