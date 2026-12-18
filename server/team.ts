@@ -314,7 +314,7 @@ export async function exportOrg(db: Db, v: V) {
         .from(invoices).where(eq(invoices.orgId, v.orgId)).orderBy(asc(invoices.period)),
       tasks: await tx.select().from(tasks).where(eq(tasks.orgId, v.orgId)),
       // The network's model copy is kept per pooling group only because a snapshot needs one; it is not the group's data.
-      snapshots: await tx.select().from(snapshots).where(and(eq(snapshots.orgId, v.orgId), ne(snapshots.kind, MODELS_KIND))),
+      snapshots: await tx.select().from(snapshots).where(and(eq(snapshots.orgId, v.orgId), ne(snapshots.kind, MODELS_KIND), notLike(snapshots.kind, 'conn.%'))),
       notifications: await tx.select().from(notifications).where(eq(notifications.orgId, v.orgId)),
       emails: await tx.select({ kind: outbox.kind, toAddress: outbox.toAddress, subject: outbox.subject, status: outbox.status, createdAt: outbox.createdAt, sentAt: outbox.sentAt }).from(outbox).where(eq(outbox.orgId, v.orgId)),
       auditLog: await tx.select({ action: auditLog.action, detail: auditLog.detail, at: auditLog.at }).from(auditLog).where(eq(auditLog.orgId, v.orgId)).orderBy(asc(auditLog.at)),
@@ -335,6 +335,8 @@ export async function exportOrg(db: Db, v: V) {
           .from(toastConnections).where(eq(toastConnections.orgId, v.orgId)))[0] ?? null,
         sevenShifts: (await tx.select({ provider: staffConnections.provider, locations: staffConnections.locations, serverRoles: staffConnections.serverRoles, status: staffConnections.status, checkedAt: staffConnections.checkedAt, createdAt: staffConnections.createdAt })
           .from(staffConnections).where(eq(staffConnections.orgId, v.orgId)))[0] ?? null,
+        // Toast's nightly export, Square and Clover: status only (server/pos-feeds.ts never returns a sealed secret).
+        pos: await (await import('./pos-feeds')).feedStatus(tx as unknown as Db, v.orgId),
       },
       security: (await tx.select().from(orgSecurity).where(eq(orgSecurity.orgId, v.orgId)))[0] ?? null,
       securityLog: await tx.select({ action: securityEvents.action, method: securityEvents.method, device: securityEvents.device, detail: securityEvents.detail, createdAt: securityEvents.createdAt })
