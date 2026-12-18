@@ -221,6 +221,24 @@
       "writers": ["owner", "admin", "regional", "gm", "floor"]
     },
     {
+      "key": "stock.order",
+      "scope": "room",
+      "class": "work",
+      "writers": ["owner", "admin", "regional", "gm", "floor"]
+    },
+    {
+      "key": "prep.done",
+      "scope": "room",
+      "class": "work",
+      "writers": ["owner", "admin", "regional", "gm", "floor"]
+    },
+    {
+      "key": "labour.roster",
+      "scope": "room",
+      "class": "staffing-approval",
+      "writers": ["owner", "admin", "regional", "gm"]
+    },
+    {
       "key": "forecast.live",
       "scope": "room",
       "class": "room-data",

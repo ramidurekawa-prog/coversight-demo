@@ -3,11 +3,14 @@
 import * as React from 'react';
 import { Button } from '../../kit';
 import { useEngine, useSaved } from '../../engine';
-import { useCv, cvMoney, CV_D, CV_DS, CV_LOCS, Claim, Pill, Callout, PageHead } from '../core';
+import { useCv, cvMoney, CV_D, CV_NOW, CV_DS, CV_LOCS, Claim, Pill, Callout, PageHead } from '../core';
 import { samplePackage } from '../../../lib/data/sample-close.js';
 import { packageCsv, packageKey } from '../../../lib/data/billing.js';
 import { can } from '../../../lib/auth/roles.js';
 import { CALENDARS, periodPnl, pnlCsv } from '../../../lib/data/periods';
+import { pnlNow } from '../../../lib/data/pnl-now.js';
+import { clockMinutes, tonight } from '../../../lib/data/page/today-brief';
+import { useCovercastState } from '../covercast';
 import { ClientList, VerifiedRecordCard } from '../brain-ui';
 import { AsOf, Empty, Failed, SaveState, Waiting, fetchJson, useLoad } from '../states';
 
@@ -167,6 +170,10 @@ function PeriodPnl() {
   const rows = (CV_D.hist?.rows || []).filter((r) => !real || r.own);
   const periods = periodPnl(rows, cal.calendar).slice(-6).reverse();
   const pct = (x) => `${(x * 100).toFixed(1)}%`;
+  // This week so far: the same running read as Today's "Kept so far today" tile (lib/data/pnl-now.js), never booked.
+  const { cc } = useCovercastState(CV_D.room, CV_D.id, eng.mode === 'server');
+  const live = cc ? pnlNow(CV_D, { today: CV_NOW.iso, nowMin: clockMinutes(CV_NOW.time), cc, pace: tonight(CV_D, CV_NOW, { covercast: cc })?.pace ?? null }) : null;
+  const wk = live?.week?.kept != null ? live.week : null;
   const download = () => {
     const blob = new Blob([pnlCsv(periodPnl(rows, cal.calendar), { room: CV_D.profile.name })], { type: 'text/csv' });
     const a = document.createElement('a');
@@ -195,6 +202,17 @@ function PeriodPnl() {
           <table className="cv-table">
             <thead><tr><th>Period</th><th className="r">Weeks</th><th className="r">Net sales</th><th className="r">Food cost</th><th className="r">Labor</th><th className="r">Prime cost</th><th className="r">Kept after food and labor</th></tr></thead>
             <tbody>
+              {wk && (
+                <tr data-week-so-far>
+                  <td>This week so far <span className="cv-xs cv-muted">· running read, not your books</span> <Claim k="mod" bare /></td>
+                  <td className="r">{wk.days.length + 1} days</td>
+                  <td className="r">{cvMoney(wk.net)}</td>
+                  <td className="r">{cvMoney(wk.food)} <span className="cv-xs cv-muted">{pct(wk.food / wk.net)}</span></td>
+                  <td className="r">{cvMoney(wk.labour)} <span className="cv-xs cv-muted">{pct(wk.labour / wk.net)}</span></td>
+                  <td className="r" style={{ fontWeight: 700 }}>{pct(wk.prime)}</td>
+                  <td className="r">{cvMoney(wk.kept)}</td>
+                </tr>
+              )}
               {periods.map((p) => (
                 <tr key={p.id}>
                   <td>{p.label}{p.complete === false && <span className="cv-xs cv-muted"> · part period</span>}</td>

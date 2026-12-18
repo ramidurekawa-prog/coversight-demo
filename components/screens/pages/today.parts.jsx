@@ -16,6 +16,7 @@ import { StaffingHours } from '../staffing';
 import { AsOf, Held } from '../states';
 import { callView } from '../../../lib/data/page/service-call';
 import { fencesOf } from '../../../lib/data/page/service';
+import { KeptBars } from '../ops';
 import s from './today.module.css';
 
 const money = (v) => cvMoney(Math.round(v));
@@ -153,7 +154,7 @@ export function FeedsPanel({ warn, onClose, onGo }) {
  * words saying against what, and the facts behind it for the detail panel.
  * No basis means no comparison, said out loud, never a zero.
  */
-export function tileData({ d, dense, sv, flags, now, live = null, decision = null }) {
+export function tileData({ d, dense, sv, flags, now, live = null, decision = null, pnl = null }) {
   // Tonight's staffing call is Service's, kept on the server (or the sample night's own): shown with its time,
   // or said in a sentence when it is stale or missing. Never worked out here.
   const call = callView(decision);
@@ -239,6 +240,8 @@ export function tileData({ d, dense, sv, flags, now, live = null, decision = nul
   } else {
     t.food = { label: 'Food cost', when: last ? `Week of ${last.label}` : null, fig: last?.net && known(last.food) ? `${((last.food / last.net) * 100).toFixed(1)}%` : null, cmp: last && !known(last.food) ? NEEDS.food : waiting, facts: [['Source', src()]], go: 'inventory' };
   }
+  // The P&L so far today (lib/data/pnl-now.js): what is kept after food and labor, against Coversight's call and the target.
+  t.now = nowTile(pnl, d);
   const lt = live?.tonight;
   const clockOf = (iso) => (iso ? new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: live?.tz }).toLowerCase() : null);
   const feedWarn = lt ? (lt.feeds.toast === 'down' ? 'Toast not updating' : lt.feeds.toast === 'stale' ? 'Toast delayed' : null) : null;
@@ -278,6 +281,31 @@ export function tileData({ d, dense, sv, flags, now, live = null, decision = nul
   // With no night to show, the tile repeats Covers and carries no call.
   t.tonight = t.tonight ? withCall(t.tonight) : { ...t.covers };
   return t;
+}
+
+/** The "Kept so far today" tile: Modeled, with Now, Coversight's call and the target in its picture. */
+function nowTile(p, d) {
+  const base = { label: 'Kept so far today', when: 'Today, so far', go: 'accountant' };
+  if (!p) return { ...base, fig: null, cmp: 'Shows once today’s forecast is in', facts: [] };
+  if (!p.ready) return { ...base, fig: null, cmp: `Needs ${String(p.needs[0] || 'today’s numbers').toLowerCase()}`, facts: [['What it needs', p.needs.join(', ') || 'Today’s forecast']] };
+  const pc = (v) => (v == null ? '—' : `${(v * 100).toFixed(1)}%`);
+  const vsTarget = p.target?.keptSoFar != null ? p.now.kept - p.target.keptSoFar : null;
+  return {
+    ...base, live: true, fig: money(p.now.kept), claim: 'mod',
+    cmp: vsTarget == null ? `of ${money(p.now.net)} in sales` : `${vsTarget >= 0 ? '+' : '−'}${money(Math.abs(vsTarget))} vs target so far`,
+    delta: vsTarget == null || !p.target.keptSoFar ? null : vsTarget / p.target.keptSoFar,
+    viz: <KeptBars p={p} />,
+    facts: [
+      ['Sales so far', `${money(p.now.net)} (Coversight’s call for today up to now${p.pace != null ? `, moved by tonight’s pace of ${p.pace >= 0 ? '+' : '−'}${Math.abs(p.pace)}%` : ''})`],
+      ['Food so far', `${money(p.now.food)} at your latest week’s food cost of ${pc(d.week?.foodRate)}`],
+      ['Labor so far', `${money(p.now.labour)} ${p.labourFrom === 'shifts' ? '(today’s shifts × each person’s pay, hours worked so far)' : '(your latest week’s labor for a day, spread over the schedule’s hours)'}`],
+      ['Kept so far', `${money(p.now.kept)} (${pc(p.now.keptShare)} of sales)`],
+      ['Coversight’s call, full day', `${money(p.call.net)} in sales, ${money(p.call.kept)} kept (${pc(p.call.keptShare)})`],
+      ...(p.target ? [['Target', `${pc(p.target.keptShare)} of sales kept, your average over the last ${p.target.weeks} weeks: ${money(p.target.kept)} on today’s call`]] : []),
+      ...(p.week?.kept != null ? [['This week so far', `${money(p.week.net)} in sales, ${money(p.week.kept)} kept${p.week.days.some((x) => x.from === 'call') ? ' (days not yet in your data are Coversight’s call)' : ''}`]] : []),
+      ['Claim', 'Modeled: a running read, not your books. Nothing here is counted as saved.'],
+    ],
+  };
 }
 
 export function Tiles({ ids, tiles, onOpen }) {

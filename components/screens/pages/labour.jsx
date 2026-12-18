@@ -24,6 +24,8 @@ import { useTodayTheme } from './today.themes';
 import { ScheduleGrade } from '../touches';
 import s from './labour.module.css';
 import { leverStyles as lv } from '../lever';
+import { RosterPanel } from '../ops';
+import { weekStart } from '../../../lib/data/pnl-now.js';
 
 /* ================================================================ Labor
  * Ramidu's redesign concept in Today's finished style, reworked after the
@@ -544,6 +546,12 @@ function CvLabour() {
   const miss = cast?.accuracy?.covers?.days?.horizons?.[1]?.covercast || null;
   /* "Too many people tonight?" answered here, from the next-week card's own row: today's if the forecast has it, else its first day. */
   const tonight = ahead ? (ahead.days.find((x) => x.iso === CV_NOW.iso && x.hours.length) || (ahead.days[0]?.hours.length ? ahead.days[0] : null)) : null;
+  /* Next week's schedule, built from the same forecast: the Monday after this week, seven days, servers needed by hour. */
+  const [rosterOpen, setRosterOpen] = React.useState(false);
+  const nextMon = addDays(weekStart(CV_NOW.iso), 7);
+  const rosterReady = !!cast && cast.covers.days.filter((x) => x.iso >= nextMon).length >= 7;
+  // Worked out only once the panel opens: seven days of hourly need are not needed to draw the page.
+  const rosterDays = rosterOpen && cast ? cast.covers.days.filter((x) => x.iso >= nextMon).slice(0, 7).map((x) => { const sp = shiftPulseDay(cast, x.iso); return { iso: x.iso, weekday: x.weekday, hours: [...(sp?.lunch?.hours || []), ...(sp?.dinner?.hours || [])].map((h) => ({ hour: h.hour, need: h.serversPlan })) }; }) : [];
 
   const depts = deptSplit(room.staff, { net: d.week.net, covers: d.week.covers }, room.levers?.ot);
   /* One ticket-time source (teardown P1-20): the Kitchen page's own grid, so both pages show the same minutes. */
@@ -803,8 +811,12 @@ function CvLabour() {
           <span className={s.sumSub}>Counts the hours your schedule covers ({ahead.days.find((x) => x.svc)?.svc.replace(/^\w+ /, '')}). Servers are sized a little above the forecast so most hours are covered.{miss ? ` Day-ahead forecasts missed by ${miss.wape.toFixed(1)}% on average over the last ${miss.n} days.` : ''}</span>
           <LiveRecord issued={castLoad.issued} className={s.sumSub} />
         </div>
-        <button type="button" className={s.textLink} onClick={() => cv.go('service')}>Tonight on Service<Icon name="ChevronRight" size={15} /></button>
+        <div className={lv.row}>
+          {write && names && rosterReady && <Button variant="secondary" onClick={() => setRosterOpen(true)}>Build next week’s schedule</Button>}
+          <button type="button" className={s.textLink} onClick={() => cv.go('service')}>Tonight on Service<Icon name="ChevronRight" size={15} /></button>
+        </div>
       </div>
+      {rosterOpen && <RosterPanel days={rosterDays} canApprove={approve} onClose={() => setRosterOpen(false)} />}
     </section>
   ) : castLoad.loading ? <Waiting key="ahead" what="next week’s forecast" lines={3} />
     : castLoad.failed ? <Failed key="ahead" what="next week’s forecast" error={castLoad.error} kept="This week’s schedule and hours above are unaffected." onRetry={castLoad.retry} />
