@@ -567,7 +567,7 @@ function ModeStrip({ build }) {
 /** The sign-in screen renders on its own; everything else inside the app shell. */
 export function Shell({ children }) {
   const pathname = usePathname();
-  if (/^\/(login|reset-password|join)(\/|$)/.test(pathname || '')) return children;
+  if (/^\/(login|reset-password|join|attest|scorecard)(\/|$)/.test(pathname || '')) return children;
   return <AppShell>{children}</AppShell>;
 }
 
