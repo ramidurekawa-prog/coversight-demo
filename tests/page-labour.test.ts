@@ -39,13 +39,13 @@ describe('Labor page', () => {
     expect(shortPhrase([{ label: '5 PM', by: 1 }, { label: '8 PM', by: 2 }])).toBe('short at 5 PM (1) and 8 PM (2)');
   });
 
-  test('the first thing to look at is the service with the most short hours', () => {
+  test('the first thing to look at is the service with the most hours off, a short hour weighing three spare ones', () => {
     for (const id of rooms) {
       const svcs = sampleServices(ds.rooms[id].labour);
       const top = topIssue(svcs)!;
-      const most = Math.max(...svcs.map((s) => coverage(s).short));
-      expect(top.cov.short, id).toBe(most);
-      expect(top.kind).toBe(most > 0 ? 'short' : 'spare');
+      const weight = (s: any) => { const c = coverage(s); return c.short * 3 + c.spare; };
+      expect(weight(top.svc), id).toBe(Math.max(...svcs.map(weight)));
+      expect(top.kind).toBe(top.cov.short && top.cov.short * 3 >= top.cov.spare ? 'short' : 'spare');
     }
     expect(topIssue([{ key: 'x', day: 'Mon', label: 'Monday', hours: [{ label: '5 PM', sched: 3, need: 3, covers: 10 }] }])).toBeNull();
   });

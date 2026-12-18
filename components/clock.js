@@ -65,3 +65,15 @@ export function useClock({ own, tz = 'America/Los_Angeles' }) {
     return { ...fmt(SAMPLE_START + elapsed, 'UTC'), sample: true };
   }, [own, tz, t]);
 }
+
+/**
+ * The current moment as a Date, for code that works in local dates (schedules, "next meeting", "overdue"):
+ * the real time for a room on its own data, the sample's running demo clock otherwise, so a sample page never
+ * shows the real date beside the sample's Oct 27 (teardown P0-08). Not a hook; call it during render.
+ * @param {boolean} own
+ */
+export function nowDate(own) {
+  if (own) return new Date();
+  const t = new Date(SAMPLE_START + Math.max(0, Date.now() - OPENED));
+  return new Date(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate(), t.getUTCHours(), t.getUTCMinutes(), t.getUTCSeconds());
+}

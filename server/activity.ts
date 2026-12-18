@@ -72,7 +72,7 @@ export async function activity(db: Db, v: Pick<Viewer, 'orgId' | 'rooms' | 'role
       const d = r.detail as { summary?: string; person?: unknown };
       const key = r.action.slice(7);
       const plain = r.action.startsWith('action.') && d.summary && held?.(r.room, key, d.summary, d.person);
-      const what = plain ? KEY_WORDS[key] ?? `decided: ${key}` : r.action.startsWith('action.') ? `decided: ${d.summary || key}` : WORDS[r.action] ?? r.action;
+      const what = plain ? KEY_WORDS[key] ?? 'made a decision' : r.action.startsWith('action.') ? (d.summary ? `decided: ${d.summary}` : KEY_WORDS[key] ?? 'changed a setting') : WORDS[r.action] ?? r.action;
       return { at: r.at, who: r.who ? (r.guest ? 'You (guest)' : r.who) : 'Coversight', what, room: r.room || null };
     });
 }

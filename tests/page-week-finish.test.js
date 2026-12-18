@@ -102,8 +102,8 @@ describe('the price limit', () => {
 
 describe('Sous’s strip line', () => {
   it('shows the verdict only; the counts stay behind Why', () => {
-    const l = miseLine({ risks: [], aim: { text: 'I estimate high: across 3 measured changes, what was measured came to 86% of what I estimated.' } });
-    expect(l).toMatchObject({ tone: 'info', text: 'I estimate high.' });
+    const l = miseLine({ risks: [], aim: { text: 'My estimates run high: across 3 measured changes, what was measured came to 86% of what I estimated.' } });
+    expect(l).toMatchObject({ tone: 'info', text: 'My estimates have run high, so expect a little less.' });
     expect(l.full).toMatch(/86%/);
     expect(miseLine({ risks: [], aim: { text: 'My estimates in menu prices have come in at 70% of what I said, so expect nearer $40.' } }).text).toBe('My estimates here have run high.');
     expect(miseLine({ risks: [], aim: { text: 'My estimates in labor have come in at 101% of what I said, so expect nearer $40.' } }).text).toBe('My estimates here have been close.');

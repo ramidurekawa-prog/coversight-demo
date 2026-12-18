@@ -56,7 +56,7 @@ describe('Connections, drawn', () => {
     const app = await loadApp({ role: 'owner' });
     const w = words(app.render('inputs'));
     expect(w).toMatch(/About the sample/);
-    expect(w).not.toMatch(/Add & Manage Data · |Add it any way that’s easy/);
+    expect(w).not.toMatch(/Data · |Add it any way that’s easy/);
   });
 
   it('a real group with nothing yet: the empty state and one way in, no feed list and no sample line', async () => {
