@@ -635,3 +635,16 @@
 .dRowQuiet .dName { flex-direction: row; align-items: baseline; gap: 8px; }
 .dRowQuiet .dName > b { flex: none; }
 .dRowQuiet .dName > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* On a narrower screen a quiet dish is two short lines: its name, then earned · plates · a plate · the call.
+   The cell labels give way to words beside each number ("498 plates", "$14.80 a plate"). */
+.qUnit { display: none; font-style: normal; font-weight: 500; color: var(--fg-2); }
+@media (max-width: 1100px) {
+  .dRow.dRowQuiet { position: relative; padding-right: 36px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; min-height: 0; padding-top: 10px; padding-bottom: 10px; }
+  .dRowQuiet .dName { flex: 1 0 100%; }
+  .dRowQuiet small, .dRowQuiet .miniBar { display: none; }
+  .dRowQuiet .dBar, .dRowQuiet .dNum, .dRowQuiet .dCall { display: inline-flex; align-items: baseline; }
+  .dRowQuiet .dNum.r { align-items: baseline; justify-content: flex-start; }
+  .dRowQuiet .dBar b, .dRowQuiet .dNum b { min-width: 0; font-size: 15px; }
+  .dRowQuiet .qUnit { display: inline; }
+  .dRowQuiet .dChev { position: absolute; top: 12px; right: 10px; }
+}

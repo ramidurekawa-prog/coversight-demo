@@ -10,6 +10,8 @@
 // top. It takes no room on the page: it floats, lined up with the page's own column.
 import * as React from 'react';
 
+import { Icon } from './kit';
+
 /** How much taller than the screen a page must be before it gets a bar. */
 const LONG = 1.6;
 /** How far down the page the bar appears, in px. */
@@ -19,11 +21,25 @@ const DOCK = 12;
 
 const drawn = (el) => el.getClientRects().length > 0;
 
+/** The parts to name: one per row, so two cards side by side get one chip (the first), never two that land on the same spot. */
+const partsOf = (main) => {
+  const out = [];
+  let lastTop = -Infinity;
+  for (const el of main.querySelectorAll('[data-jump]')) {
+    if (!drawn(el)) continue;
+    const label = el.getAttribute('data-jump') || '';
+    const top = Math.round(el.getBoundingClientRect().top);
+    if (!label || out.some((x) => x.label === label) || Math.abs(top - lastTop) < 8) continue;
+    out.push({ label, el });
+    lastTop = top;
+  }
+  return out;
+};
+
 const readParts = (main) => {
-  const els = [...main.querySelectorAll('[data-jump]')].filter(drawn);
-  if (els.length < 3 || main.scrollHeight < main.clientHeight * LONG) return [];
-  const seen = new Set();
-  return els.map((el) => el.getAttribute('data-jump') || '').filter((x) => x && !seen.has(x) && seen.add(x));
+  if (main.scrollHeight < main.clientHeight * LONG) return [];
+  const parts = partsOf(main).map((x) => x.label);
+  return parts.length < 3 ? [] : parts;
 };
 
 /** The page's own column inside the scroll area, so the bar starts where the page's content starts. */
@@ -35,7 +51,7 @@ const readColumn = (main) => {
   return { left: Math.round(r.left - m.left + pl), width: Math.round(r.width - pl - pr) };
 };
 
-const find = (main, label) => [...main.querySelectorAll('[data-jump]')].find((el) => el.getAttribute('data-jump') === label && drawn(el));
+const find = (main, label) => partsOf(main).find((x) => x.label === label)?.el;
 
 export function JumpBar({ page }) {
   const [parts, setParts] = React.useState(/** @type {string[]} */ ([]));
@@ -64,11 +80,11 @@ export function JumpBar({ page }) {
       // Just after a tap the part tapped stays lit while the page glides to it.
       if (Date.now() < lock.current) return;
       const line = main.getBoundingClientRect().top + DOCK + (bar.current?.offsetHeight ?? 0) + 40;
-      const all = [...main.querySelectorAll('[data-jump]')].filter(drawn);
+      const all = partsOf(main);
       let at = null;
-      for (const el of all) if (el.getBoundingClientRect().top <= line) at = el.getAttribute('data-jump');
+      for (const p of all) if (p.el.getBoundingClientRect().top <= line) at = p.label;
       // At the very bottom the last part is where you are, even if it is short.
-      if (main.scrollTop + main.clientHeight >= main.scrollHeight - 4) at = all.at(-1)?.getAttribute('data-jump') ?? at;
+      if (main.scrollTop + main.clientHeight >= main.scrollHeight - 4) at = all.at(-1)?.label ?? at;
       setHere(at);
     };
     read();
@@ -101,6 +117,13 @@ export function JumpBar({ page }) {
     main.scrollTo({ top: Math.max(0, y), behavior: reduce ? 'auto' : 'smooth' });
     setHere(label);
   };
+  const toTop = () => {
+    const main = document.getElementById('cv-main');
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    lock.current = Date.now() + 900;
+    main?.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
+    setHere(null);
+  };
   return (
     <div className="cv-jump-dock">
       <nav ref={bar} className={`cv-jump${shown ? ' on' : ''}`} aria-label="On this page" inert={!shown || undefined}
@@ -109,6 +132,7 @@ export function JumpBar({ page }) {
         {parts.map((p) => (
           <button key={p} type="button" className="cv-jump-b" aria-current={here === p ? 'true' : undefined} onClick={() => jump(p)}>{p}</button>
         ))}
+        <button type="button" className="cv-jump-top" aria-label="Back to the top" title="Back to the top" onClick={toTop}><Icon name="ArrowUp" size={16} keep /></button>
       </nav>
     </div>
   );

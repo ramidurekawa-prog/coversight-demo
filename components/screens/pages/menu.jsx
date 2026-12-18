@@ -1060,9 +1060,9 @@ function DishList({ rows, v, onTry }) {
                     <span>{watch ? <span className={s.watchTxt}><Icon name="TriangleAlert" size={13} />{watch}</span>
                       : corner ? <span className={`${s.cornerDot} ${s[`corner_${corner.tone}`]}`}><i /><b>{corner.short}</b>{quiet ? null : <> · {corner.label}</>}</span> : 'Sides and add-ons'}</span>
                   </span>
-                  <span className={s.dBar}><small>Earned last week</small><b className={s.dWeek}>{money(r.week)}</b><i className={s.miniBar}><i className={s.weekFill} style={{ width: `${(r.week / maxWeek) * 100}%` }} /></i></span>
-                  <span className={`${s.dNum} ${s.r}`}><small>Plates last week</small><b>{r.units}</b></span>
-                  <span className={`${s.dNum} ${s.r}`}><small>Earns a plate</small><b>{cents(r.cm)}</b></span>
+                  <span className={s.dBar}><small>Earned last week</small><b className={s.dWeek}>{money(r.week)}{quiet && <em className={s.qUnit}> earned</em>}</b><i className={s.miniBar}><i className={s.weekFill} style={{ width: `${(r.week / maxWeek) * 100}%` }} /></i></span>
+                  <span className={`${s.dNum} ${s.r}`}><small>Plates last week</small><b>{r.units}{quiet && <em className={s.qUnit}> plates</em>}</b></span>
+                  <span className={`${s.dNum} ${s.r}`}><small>Earns a plate</small><b>{cents(r.cm)}{quiet && <em className={s.qUnit}> a plate</em>}</b></span>
                   <span className={s.dCall}><small>Coversight’s call</small><span className={`${s.callChip} ${s[call.cls]}`}><i aria-hidden="true" />{call.label}{call.k === 'ready' && <b>{money(r.call.value, { sign: true })}/wk</b>}</span></span>
                   <Icon name={on ? 'ChevronUp' : 'ChevronDown'} size={18} className={s.dChev} />
                 </button>

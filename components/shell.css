@@ -173,6 +173,9 @@
 .cv-jump-b:hover { background: var(--surface-sunken); color: var(--fg-1); }
 .cv-jump-b[aria-current='true'] { background: var(--surface-sunken); color: var(--fg-1); font-weight: 600; }
 .cv-jump-b:focus-visible { outline: none; box-shadow: var(--ring); }
-@media (pointer: coarse) { .cv-jump-b { min-height: 40px; } }
+.cv-jump-top { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; margin-left: 4px; border: 0; border-left: 1px solid var(--border); border-radius: 0 var(--r-ctl) var(--r-ctl) 0; background: none; color: var(--fg-3); cursor: pointer; }
+.cv-jump-top:hover { color: var(--fg-1); background: var(--surface-sunken); }
+.cv-jump-top:focus-visible { outline: none; box-shadow: var(--ring); }
+@media (pointer: coarse) { .cv-jump-b { min-height: 40px; } .cv-jump-top { width: 40px; height: 40px; } }
 @media (max-width: 720px) { .cv-jump { left: 12px; max-width: calc(100% - 24px); } .cv-jump-k { display: none; } }
 @media (prefers-reduced-motion: reduce) { .cv-jump, .cv-jump.on, .cv-jump-b { transition: none; transform: none; } }
