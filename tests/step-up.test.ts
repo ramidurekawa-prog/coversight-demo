@@ -136,6 +136,8 @@ describe('every sensitive route asks', () => {
     'app/api/org/delete/route.ts': 'group.delete',
     'app/api/toast/connect/route.ts': 'toast.connect',
     'app/api/toast/disconnect/route.ts': 'toast.disconnect',
+    'app/api/pos/connect/route.ts': 'pos.connect',
+    'app/api/pos/disconnect/route.ts': 'pos.disconnect',
     'app/api/org/security/route.ts': 'policy.change',
     'app/api/org/sso/route.ts': 'sso.change',
   };

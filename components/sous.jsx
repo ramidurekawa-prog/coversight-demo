@@ -7,7 +7,7 @@ import { agentAnswer, agentFor, agentRead, agentTeam } from '../lib/ai/agents';
 import { orderMoves } from '../lib/ai/room-moves';
 import { learningFacts, sizesFor } from '../lib/ai/learning';
 import { editStats } from '../lib/ai/edits';
-import { answerToken } from '../lib/ai/signals';
+import { answerToken, ASIDE_WHY } from '../lib/ai/signals';
 import { addLines, SHOWN_HELD } from '../lib/ai/lines';
 import { agentRecord, noticedSig, sousBoard, sousMoves, sousRemember } from '../lib/ai/moves';
 import { asNote, favoriteTopic, learnAsk, notesFor, rankMoves, rankQuestions, sousLearned } from '../lib/ai/learn';
@@ -28,6 +28,16 @@ import { canListen, canSpeak, listenOnce, sayAloud, stopSpeaking } from './scree
 import { route } from '../lib/ai/converse';
 import { cvApproval } from './screens/core';
 import './sous.css';
+
+/** Why a suggestion is set aside, one tap each (lib/ai/signals.js ASIDE_WHY). "Not now" and "Already doing it" are not a no. */
+const PASS_WHY = [['later', 'Not now'], ['doing', 'Already doing it'], ['cant', 'Can’t do it here'], ['numbers', 'Numbers look off'], ['not_us', 'Not for us']];
+const PASS_SAYS = {
+  later: 'Okay. It stays on the list for later.',
+  doing: 'Good. Thanks for telling me.',
+  cant: 'Noted. I will offer this kind of thing less.',
+  numbers: 'Noted. Tell me what looked off, or check the data behind it on the Data page.',
+  not_us: 'Noted. I will offer this kind of thing less.',
+};
 
 /* Sous, the AI teammate. Every page has its own Sous agent (lib/ai/agents.js):
  * a named specialist that sits at the top of its page with the one move it
@@ -95,7 +105,7 @@ function useTap() {
   save.current = setLog;
   const saveExplore = React.useRef(setExplore);
   saveExplore.current = setExplore;
-  return React.useCallback((m, act) => {
+  return React.useCallback((m, act, why) => {
     if (!m?.id || !m.topic) return;
     const at = engine.get();
     if (at.mode === 'server' && !can(at.viewer?.role, 'room.write')) return;
@@ -114,7 +124,7 @@ function useTap() {
       if (addLines('brain.explore', log, lines) !== log) saveExplore.current((xs) => addLines('brain.explore', xs, lines), '', { quiet: true, add: lines });
     };
     if (lead && act !== 'shown') explore([answer, 'offered'].filter(Boolean).map((a) => ({ ...lead, act: a, now: Date.now() })));
-    const tap = { id: String(m.id).slice(0, 120), topic: m.topic, title: m.title, ...(m.moveKind ? { kind: m.moveKind } : {}), act, day: localDay(), src: m.loop ? 'loop' : m.source };
+    const tap = { id: String(m.id).slice(0, 120), topic: m.topic, title: m.title, ...(m.moveKind ? { kind: m.moveKind } : {}), act, day: localDay(), src: m.loop ? 'loop' : m.source, ...(act === 'aside' && ASIDE_WHY.includes(why) ? { why } : {}) };
     if (act === 'shown') {
       if (m.explore?.alt) explore([{ id: String(m.id), alt: String(m.explore.alt), day: m.explore.day, act: 'offered', now: Date.now() }]);
       const held = SHOWN.get(room) || [];
@@ -208,11 +218,20 @@ const ACT = { email: { cta: 'Draft the email', icon: 'Mail' }, approve: { cta: '
 const ctaFor = (move) => ACT[move.act.kind]?.cta || `Open ${(CV_PAGES[move.act.page === 'finding' ? 'plan' : move.act.page]?.title || 'it').replace(/^The /, 'the ')}`;
 
 /** The figure a move is worth, big, with how sure it is. */
+/** A move's unit, short enough for the one-line strip: "$150/wk", never a bare "$150" (teardown P3-10). */
+function shortUnit(unit) {
+  const u = String(unit || '');
+  if (/week|\/wk/.test(u)) return '/wk';
+  if (/month|\/mo/.test(u)) return '/mo';
+  if (/tonight/.test(u)) return ' tonight';
+  return '';
+}
+
 function Stake({ move, size = '' }) {
   if (!move?.value) return null;
   return (
     <span className={`cv-stake ${size}`}>
-      <b>{move.value}</b>
+      <b>{/tonight/.test(move.unit || '') ? String(move.value).replace(/ tonight$/, '') : move.value}</b>
       <span className="u">{move.unit}</span>
       {move.claim && <Claim k={move.claim} />}
     </span>
@@ -265,7 +284,7 @@ function useAgentSlot(page) {
 }
 
 /** Pages whose first part is already Coversight's call. */
-const LEADS_WITH_CALL = new Set(['channels', 'controls', 'purchasing', 'inventory', 'labour', 'menu']);
+const LEADS_WITH_CALL = new Set(['channels', 'controls', 'purchasing', 'inventory', 'labour', 'menu', 'service']);
 
 function PageAgentLine(props) {
   const slot = useAgentSlot(props.page);
@@ -293,6 +312,23 @@ function PageAgentBody({ page, role: shellRole = 'owner', onOpen, slim = false, 
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
+
+  /* Does the page itself already lead with this move? Read once the page has painted: its first heading-sized lines. */
+  const [repeats, setRepeats] = React.useState(false);
+  const moveTitle = read.move?.title || '';
+  React.useEffect(() => {
+    if (!moveTitle || typeof document === 'undefined') { setRepeats(false); return undefined; }
+    const norm = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9$ ]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const want = norm(moveTitle);
+    const check = () => {
+      const main = document.getElementById('cv-main');
+      if (!main) return;
+      const heads = [...main.querySelectorAll('h1, h2, h3, .cv-q, [data-call-title]')].filter((el) => !el.closest('.cv-agent-wrap')).slice(0, 6);
+      setRepeats(heads.some((el) => norm(el.textContent) === want || (want.length > 24 && norm(el.textContent).includes(want))));
+    };
+    const t = setTimeout(check, 50);
+    return () => clearTimeout(t);
+  }, [moveTitle, page]);
 
   // Fix it here, not on another page: when this page carries the thing a move would open
   // (marked data-agent-here="<page>"), the button says so and the shell acts in place.
@@ -344,6 +380,20 @@ function PageAgentBody({ page, role: shellRole = 'owner', onOpen, slim = false, 
   }
   if (!read.lead && !read.move) return null;
   const { move } = read;
+  // The page already says this same thing as its own first action: one voice, so the strip steps back (teardown P3-10).
+  if (move && repeats) {
+    if (!read.talk) return null;
+    return (
+      <div className={wrap}>
+        <button type="button" className="cv-agent slim" onClick={() => onOpen(read.talk)} aria-label={`Talk it through with ${SOUS.name}: ${read.talk}`}>
+          <span className="cv-agent-mark" aria-hidden="true"><Icon name="MessageSquare" size={14} /></span>
+          <span className="cv-agent-name">Talk it through with {SOUS.name}</span>
+          <span className="cv-agent-lead">{read.talk}</span>
+          <Icon name="ChevronRight" size={15} />
+        </button>
+      </div>
+    );
+  }
   const warn = move?.source === 'noticed' || read.noticed.some((n) => n.tone === 'warn');
   const icon = CV_PAGES[read.agent.id]?.icon || CV_PAGES[page]?.icon || 'MessageSquare';
   const title = move ? move.title : read.lead.text;
@@ -358,7 +408,7 @@ function PageAgentBody({ page, role: shellRole = 'owner', onOpen, slim = false, 
           <span className="cv-agent-mark" aria-hidden="true"><Icon name={icon} size={14} /></span>
           <span className="cv-agent-name">{voiceOf(read.agent)}</span>
           <span className="cv-agent-lead">{title}</span>
-          {move?.value && <span className="cv-agent-v">{move.value}</span>}
+          {move?.value && <span className="cv-agent-v">{move.value}{shortUnit(move.unit)}</span>}
           <Icon name="ChevronRight" size={15} />
         </button>
       </div>
@@ -715,11 +765,13 @@ export function SousPanel({ onClose, go, role: shellRole = 'owner', tools = fals
     cv.toast(how === 'handled' ? 'Got it. I will check back in two weeks.' : 'Set aside. I will only raise it again if the numbers change.');
   };
 
-  /** "Not for us" on a plain suggestion: an answer the brain learns from. It only changes the order things are offered in. */
-  const pass = (m) => {
-    tap(m, 'aside');
+  /** "Not for us" on a plain suggestion, with why in one tap: an answer the brain learns from. It only changes the order things are offered in. */
+  const [asking, setAsking] = React.useState(null);
+  const pass = (m, why) => {
+    tap(m, 'aside', why);
+    setAsking(null);
     setOpen('-');
-    cv.toast('Noted. I will offer this kind of thing less.');
+    cv.toast(PASS_SAYS[why] || PASS_SAYS.not_us);
   };
 
   const ask = async (question) => {
@@ -935,7 +987,12 @@ export function SousPanel({ onClose, go, role: shellRole = 'owner', tools = fals
                       {isOpen && n && <button type="button" className="cv-sous-more" onClick={() => remember(n, 'handled', m)}>Already handled</button>}
                       {isOpen && n && <button type="button" className="cv-sous-more" onClick={() => remember(n, 'dismissed', m)}>Not for us</button>}
                       {/* A plain suggestion can be answered with a no as well, so Sous hears both answers about the calls it orders. */}
-                      {isOpen && !n && !m.loop && m.source !== 'today' && <button type="button" className="cv-sous-more" onClick={() => pass(m)}>Not for us</button>}
+                      {isOpen && !n && !m.loop && m.source !== 'today' && asking !== m.id && <button type="button" className="cv-sous-more" onClick={() => setAsking(m.id)}>Not for us</button>}
+                      {isOpen && !n && !m.loop && m.source !== 'today' && asking === m.id && (
+                        <span role="group" aria-label="Why not?" className="cv-row" >
+                          {PASS_WHY.map(([why, label]) => <button key={why} type="button" className="cv-sous-more" onClick={() => pass(m, why)}>{label}</button>)}
+                        </span>
+                      )}
                     </div>
                   </article>
                 );

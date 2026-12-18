@@ -18,11 +18,14 @@ import {
 import { can } from '../../../lib/auth/roles.js';
 import { useCv, cvMoney, cvApproval, CV_D, CV_DS, CV_GROUP, CV_NOW, CV_ROOM, Claim } from '../core';
 import { costVsNormal } from '../../../lib/data/page/week';
+import { kitchenPage } from '../../../lib/data/page/kitchen.js';
 import { useDense } from '../dense-ui';
 import { useTodayTheme } from './today.themes';
 import { ScheduleGrade } from '../touches';
 import s from './labour.module.css';
 import { leverStyles as lv } from '../lever';
+import { ScheduleEditor } from '../schedule';
+import { weekStart } from '../../../lib/data/pnl-now.js';
 
 /* ================================================================ Labor
  * Ramidu's redesign concept in Today's finished style, reworked after the
@@ -272,7 +275,7 @@ function CostPanel({ d, target, group, onClose, names = true }) {
       <div className={s.panelMoney}>
         <span className={s.panelMoneyLabel}>Hourly labor paid, this week</span>
         <span className={s.panelFig}>{cvMoney(Math.round(d.week.labour))}</span>
-        <span className={s.panelClaim}><Claim k="obs" />{pct1(d.week.labourRate)} of {cvMoney(Math.round(d.week.net))} net sales.{target ? ` Your target is ${pct1(target)}.` : group != null ? ` Your locations together run ${pct1(group)}.` : ''}</span>
+        <span className={s.panelClaim}><Claim k="obs" />{pct1(d.week.labourRate)} of {cvMoney(Math.round(d.week.net))} net sales, in hourly wages only: payroll taxes, benefits and salaried managers come on top.{target ? ` Your target is ${pct1(target)}.` : group != null ? ` Your locations together run ${pct1(group)}.` : ''}</span>
       </div>
       {names && roles.roles.length > 0 && (
         <Block title="By role, this week">
@@ -543,9 +546,23 @@ function CvLabour() {
   const miss = cast?.accuracy?.covers?.days?.horizons?.[1]?.covercast || null;
   /* "Too many people tonight?" answered here, from the next-week card's own row: today's if the forecast has it, else its first day. */
   const tonight = ahead ? (ahead.days.find((x) => x.iso === CV_NOW.iso && x.hours.length) || (ahead.days[0]?.hours.length ? ahead.days[0] : null)) : null;
+  /* Next week's schedule, built from the same forecast: the Monday after this week, seven days, servers needed by hour. */
+  const [rosterOpen, setRosterOpen] = React.useState(false);
+  const nextMon = addDays(weekStart(CV_NOW.iso), 7);
+  const rosterReady = !!cast && cast.covers.days.filter((x) => x.iso >= nextMon).length >= 7;
+  // Worked out only once the panel opens: seven days of hourly need are not needed to draw the page.
+  const rosterDays = rosterOpen && cast ? cast.covers.days.filter((x) => x.iso >= nextMon).slice(0, 7).map((x) => { const sp = shiftPulseDay(cast, x.iso); return { iso: x.iso, weekday: x.weekday, hours: [...(sp?.lunch?.hours || []), ...(sp?.dinner?.hours || [])].map((h) => ({ hour: h.hour, need: h.serversPlan })) }; }) : [];
 
   const depts = deptSplit(room.staff, { net: d.week.net, covers: d.week.covers }, room.levers?.ot);
-  const kit = kitchenLoad(dense?.hours, room.tickets?.target);
+  /* One ticket-time source (teardown P1-20): the Kitchen page's own grid, so both pages show the same minutes. */
+  const kitGrid = React.useMemo(() => {
+    try {
+      const kp = kitchenPage(room, { proofs: d.proofs, feed: d.feeds.find((f) => f.name === 'Kitchen display') || null, dense, roomId: d.id });
+      if (kp.locked) return null;
+      return Object.entries(kp.days).flatMap(([dow, hrs]) => hrs.filter((h) => h.min != null).map((h) => ({ dow, hour: h.hour, tickets: h.orders || 1, ticketMin: h.min })));
+    } catch { return null; }
+  }, [room, dense, d.id]);
+  const kit = kitchenLoad(kitGrid?.length ? kitGrid : dense?.hours, room.tickets?.target);
   const kitDay = kit?.rows.find((r) => r.day === sel.day) || null;
   const dayCrew = crew?.[sel.day] || null;
   const line = kitDay && dayCrew ? lineCheck(kitDay.cells, dayCrew) : null;
@@ -620,7 +637,7 @@ function CvLabour() {
 
   /* ---- blocks, ordered by view below */
   const stripBlock = (
-    <section key="strip" className={s.week} aria-label="This week, day by day">
+    <section key="strip" className={s.week} aria-label="Last week, day by day">
       <div className={s.weekHead}><h2 className={s.sectionTitle}>Servers, day by day</h2><span className={s.sectionSub}>Tap a day</span></div>
       <div className={s.strip} role="tablist" aria-label="Day">
         {week.map((x) => { const st = STATUS[x.status];
@@ -794,8 +811,12 @@ function CvLabour() {
           <span className={s.sumSub}>Counts the hours your schedule covers ({ahead.days.find((x) => x.svc)?.svc.replace(/^\w+ /, '')}). Servers are sized a little above the forecast so most hours are covered.{miss ? ` Day-ahead forecasts missed by ${miss.wape.toFixed(1)}% on average over the last ${miss.n} days.` : ''}</span>
           <LiveRecord issued={castLoad.issued} className={s.sumSub} />
         </div>
-        <button type="button" className={s.textLink} onClick={() => cv.go('service')}>Tonight on Service<Icon name="ChevronRight" size={15} /></button>
+        <div className={lv.row}>
+          {write && names && rosterReady && <Button variant="secondary" onClick={() => setRosterOpen(true)}>Build next week’s schedule</Button>}
+          <button type="button" className={s.textLink} onClick={() => cv.go('service')}>Tonight on Service<Icon name="ChevronRight" size={15} /></button>
+        </div>
       </div>
+      {rosterOpen && <ScheduleEditor days={rosterDays} canApprove={approve} onClose={() => setRosterOpen(false)} />}
     </section>
   ) : castLoad.loading ? <Waiting key="ahead" what="next week’s forecast" lines={3} />
     : castLoad.failed ? <Failed key="ahead" what="next week’s forecast" error={castLoad.error} kept="This week’s schedule and hours above are unaffected." onRetry={castLoad.retry} />
@@ -899,7 +920,10 @@ function CvLabour() {
   const order = { gm: [workBlock, aheadBlock, kitchenBlock, tilesBlock, deptBlock, resultsBlock], owner: [tilesBlock, deptBlock, resultsBlock, workBlock, aheadBlock, kitchenBlock], ops: [tilesBlock, deptBlock, workBlock, aheadBlock, kitchenBlock, resultsBlock] }[view] || [];
   const handDays = entryTotals(entries, weekFrom, weekTo).days;
   const shortDays = week.filter((x) => x.status === 'short').length;
+  /* Lead with where the money is (teardown P1-17): a week with more spare hours than short ones leads with the spare. */
+  const spareH = totals?.spare ?? 0, shortH = totals?.short ?? 0;
   const answer = !services.length ? 'Labor can’t check your staffing yet.'
+    : summary.excess && spareH > shortH ? `${spareH} server hours to spare last week, most on ${summary.excess.svc.label}.${shortH ? ` Only ${shortH} h short, worst on ${summary.shortage.svc.label}.` : ''}`
     : summary.shortage ? `${shortDays} of ${week.length} days ${shortDays === 1 ? 'was' : 'were'} short on servers. ${summary.shortage.svc.label} was the worst.`
     : summary.excess ? `No day was short on servers. ${summary.excess.svc.label} had hours to spare.`
     : 'Every day had the servers it needed.';

@@ -57,8 +57,8 @@ describe('the free-table words', () => {
   const v = (lastWeek, lastWeekSlots) => ({ ready: true, full: { lastWeek, lastWeekSlots } });
   it('never round a full stretch away', () => {
     expect(freeTablesText(v(0, 176))).toBe('A free table all of last week');
-    expect(freeTablesText(v(1, 176))).toBe('Free tables except one 15-minute stretch');
-    expect(freeTablesText(v(3, 176))).toBe('Free tables except 3 15-minute stretches');
+    expect(freeTablesText(v(1, 176))).toBe('Free tables except one quarter-hour');
+    expect(freeTablesText(v(3, 176))).toBe('Free tables except 3 quarter-hours');
     expect(freeTablesText(v(20, 176))).toBe('Full 11% of open hours last week');
     expect(freeTablesText({ ready: false })).toBe(null);
   });

@@ -100,6 +100,8 @@ export const RATE = {
   extract: { window: 60, max: 30 },
   /** Writes an invite or an email draft. */
   mail: { window: 60, max: 30 },
+  /** Help reports from one address: a person with a real problem sends one or two. */
+  support: { window: 3600, max: 10 },
   /** Calls Toast with a group's credentials. */
   toast: { window: 60, max: 10 },
   /** "Run now" for a job or the crew. */

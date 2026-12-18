@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { addDays, planTotals, serviceRecap, dayOfDate, dayOutlook, hourRows, mealOf, slotRows, toCsv, bandSpread, calibratedBand, clockLabel, clockMinutes, cutApprovalId, cutExecution, fencesOf, isCutFor, lastOrderAt, liveNight, localNow, manualNight, pacing, serviceCall, serviceHealth, servicePlan, serversOn, serviceWindow, slotCovers, needsFrom, tonightRows } from '../lib/data/page/service.js';
+import { addDays, planTotals, serviceRecap, dayOfDate, dayOutlook, hourRows, mealOf, slotRows, toCsv, bandSpread, calibratedBand, clockLabel, clockMinutes, cutApprovalId, cutExecution, fencesOf, isCutFor, lastOrderAt, liveNight, localNow, manualNight, pacing, serviceCall, serviceHealth, servicePlan, serversOn, serverStarts, payCheck, serviceWindow, slotCovers, needsFrom, tonightRows } from '../lib/data/page/service.js';
+import { rulesFor } from '../lib/data/pay-rules.js';
 
 const hours = (day, rows) => rows.flatMap(([hour, covers, servers]) => [0, 1, 2, 3].map((week) => ({ week, day, hour, covers, servers })));
 // 24+ busy hours so the room's pace can be measured; Thursday has a spare server from 8 pm.
@@ -322,5 +323,37 @@ describe('tonight, hour by hour: one source for the Staffing and Performance cha
   it('gives nothing without a pace or a count', () => {
     expect(tonightRows({ L, rate: null })).toEqual([]);
     expect(tonightRows({ L: { ...L, serversNow: null }, rate })).toEqual([]);
+  });
+});
+
+describe('pay owed for sending someone home', () => {
+  const win = { start: 17 * 60, end: 22 * 60, slots: 20 };
+  const comp = Array(20).fill(2);
+  const ca = rulesFor({ state: 'CA', city: 'Oakland' });
+  const base = { comp, actual: Array(8).fill(1), now: 8, win, rate: 6, wage: 20, fences: null, band: { spread: 0.1, calibrated: true }, serversNow: 5 };
+  it('is cleared from clock-ins only when the first server in has worked four hours', () => {
+    const c = serviceCall({ ...base, law: ca, starts: [15 * 60, 17 * 60] });
+    const pay = c.checks.find((x) => x.key === 'pay');
+    expect(pay.ok).toBe(true);
+    expect(pay.note).toMatch(/confirm with payroll/);
+  });
+  it('is the manager’s to check otherwise, and never changes the call', () => {
+    const c = serviceCall({ ...base, law: ca, starts: [17 * 60] });
+    const pay = c.checks.find((x) => x.key === 'pay');
+    expect(pay.ok).toBeNull();
+    expect(pay.note).toMatch(/half their scheduled shift/);
+    expect(c.mode).toBe(serviceCall(base).mode);
+  });
+  it('says nothing where the state has no reporting-time rule', () => {
+    expect(serviceCall({ ...base, law: rulesFor({ state: 'TX' }), starts: [17 * 60] }).checks.some((x) => x.key === 'pay')).toBe(false);
+    expect(payCheck(null, [0], 600)).toBeNull();
+  });
+  it('reads when each server on the floor clocked in', () => {
+    const time = [
+      { Employee: 'A', 'Job Title': 'Server', 'In Date': '2026-10-27 15:00:00', 'Out Date': '' },
+      { Employee: 'B', 'Job Title': 'Server', 'In Date': '2026-10-27 17:00:00', 'Out Date': '' },
+      { Employee: 'C', 'Job Title': 'Cook', 'In Date': '2026-10-27 14:00:00', 'Out Date': '' },
+    ];
+    expect(serverStarts(time, '2026-10-27', 19 * 60)).toEqual([15 * 60, 17 * 60]);
   });
 });

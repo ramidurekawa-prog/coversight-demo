@@ -5,6 +5,7 @@ import * as React from 'react';
 import { authClient } from '../lib/client/auth';
 import { engine, useEngine } from './engine';
 import { Button, Icon } from './kit';
+import { openHelp } from './help';
 
 /* Your account, in the top bar: sign out on this device or everywhere, and
    link Google (only from a signed-in account, only when it is set up). A
@@ -77,6 +78,7 @@ export function AccountMenu() {
           {!anonymous && eng.viewer?.google && linked && <span className="cv-xs cv-muted"><Icon name="ShieldCheck" size={12} /> Google is linked: you can use Continue with Google.</span>}
           {/* On a phone the top bar has no room for its own Sign out button: it is here instead. */}
           {!shared && <span className="cv-show-sm"><Button size="sm" variant="secondary" role="menuitem" onClick={() => engine.signOut()}>Sign out</Button></span>}
+          <Button size="sm" variant="secondary" role="menuitem" onClick={() => { setOpen(false); openHelp(); }}>Get help</Button>
           {!anonymous && <a className="btn btn-secondary btn-sm" role="menuitem" href="/security/"><Icon name="ShieldCheck" size={15} />Sign-in security</a>}
           {!anonymous && <Button size="sm" variant="secondary" role="menuitem" icon="LogOut" disabled={!!busy} onClick={everywhere}>{busy === 'all' ? 'Signing out…' : 'Sign out everywhere'}</Button>}
           {!anonymous && <span className="cv-xs cv-faint">Ends every session on every phone, tablet and computer, including this one.</span>}

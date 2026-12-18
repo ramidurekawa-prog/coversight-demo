@@ -24,7 +24,7 @@ import { CALLS_MAX, casebook, LEVELS } from '../lib/ai/casebook.js';
 import { FORMATS, MOVE_KINDS } from '../lib/ai/record.js';
 import { EDIT_FIELDS, EDIT_LIMITS, EDIT_REASONS, EDITS_MAX } from '../lib/ai/edits.js';
 import { EXPLORE_ACTS, EXPLORE_MAX } from '../lib/ai/explore.js';
-import { SIGNAL_ACTS, SIGNALS_MAX, URGENT_SOURCES } from '../lib/ai/signals.js';
+import { ASIDE_WHY, SIGNAL_ACTS, SIGNALS_MAX, URGENT_SOURCES } from '../lib/ai/signals.js';
 import { addLines, LINE_KEYS, LINES_MAX } from '../lib/ai/lines.js';
 import { BONUS_READERS, GM_BONUS } from '../lib/data/gm-bonus.js';
 import { THREAD_MAX, TALK_ROOMS } from '../lib/ai/converse.js';
@@ -119,11 +119,26 @@ export const ACTION_KEYS = {
       version: z.number().int().min(1).max(10_000),
       f: z.object({
         minDinner: z.number().min(0).max(50), minAny: z.number().min(0).max(50), cutBy: z.string().max(20),
-        lockHours: z.number().min(0).max(168), maxPrice: z.number().min(0).max(100), priceGap: z.number().min(0).max(52), maxPar: z.number().min(0).max(100),
+        lockHours: z.number().min(0).max(168), maxPrice: z.number().min(0).max(100), maxDelivery: z.number().min(0).max(100).optional(), priceGap: z.number().min(0).max(52), maxPar: z.number().min(0).max(100),
       }),
       al: z.object({ push: z.boolean(), sms: z.boolean(), email: z.boolean(), onePerService: z.boolean(), quiet: z.boolean() }),
     }),
   },
+  /**
+   * Check the numbers (Getting started, lib/data/tieout.js): the figures the owner read off their POS report for one
+   * week, and the verdict when they checked. Typed figures only; Coversight's own are worked out again on every read.
+   */
+  'start.check': { scope: 'room', class: 'work', schema: z.object({
+    week: day,
+    entered: z.object({ net: z.number().min(0).max(1e8).nullable().optional(), covers: z.number().int().min(0).max(1e6).nullable().optional(), labour: z.number().min(0).max(1e8).nullable().optional() }),
+    state: z.enum(['match', 'close', 'off']),
+    at: isoDate,
+  }) },
+  /** The person's own help reports (server/support.ts): what they sent, when, from which page, and whether it was emailed. Written only by POST /api/support. */
+  'support.reports': { scope: 'person', class: 'preference', writers: [] as readonly string[], schema: z.array(z.object({
+    ref: z.string().regex(/^CV-[A-Z0-9]{6}$/), at: isoDate, page: z.string().regex(/^[\w-]{1,40}$/), room: z.string().max(60).nullable(),
+    urgent: z.boolean(), text: z.string().min(1).max(2000), sent: z.enum(['mailed', 'kept']),
+  })).max(20) },
   /** The plan: manager hours available this week. */
   plan: { scope: 'room', class: 'work', schema: z.object({ hours: z.number().min(0.5).max(5) }) },
   /** The accountant's period package. */
@@ -190,7 +205,7 @@ export const ACTION_KEYS = {
    */
   'brain.signals': {
     scope: 'room', class: 'work',
-    schema: z.array(z.object({ id: z.string().min(1).max(120), topic: z.string().min(1).max(40).regex(/^[\w-]+$/), kind: z.string().min(1).max(20).regex(/^[a-z_]+$/), act: z.enum(SIGNAL_ACTS as [string, ...string[]]), at: when, day: day.optional(), src: z.enum(URGENT_SOURCES as [string, ...string[]]).optional() })).max(SIGNALS_MAX),
+    schema: z.array(z.object({ id: z.string().min(1).max(120), topic: z.string().min(1).max(40).regex(/^[\w-]+$/), kind: z.string().min(1).max(20).regex(/^[a-z_]+$/), act: z.enum(SIGNAL_ACTS as [string, ...string[]]), at: when, day: day.optional(), src: z.enum(URGENT_SOURCES as [string, ...string[]]).optional(), why: z.enum(ASIDE_WHY as [string, ...string[]]).optional() })).max(SIGNALS_MAX),
   },
   /**
    * A person's changes to a call before taking it (lib/ai/edits.js): the call's id, area, kind of move and field, the number
@@ -277,6 +292,12 @@ export const ACTION_KEYS = {
   'forecast.signals': { scope: 'room', class: 'room-data', schema: forecastSignals },
   /** Credits for short deliveries (lib/data/receiving.js creditBook): per invoice, asked, received (with what the supplier actually credited, in cents) or not owed; a repeated invoice number marked checked is 'dropped'. */
   'receiving.credits': { scope: 'room', class: 'work', schema: z.record(id, z.object({ state: z.enum(['asked', 'received', 'dropped']), at: isoDate, cents: z.number().int().min(0).max(10_000_000).optional() })).refine((m) => Object.keys(m).length <= 1000, 'too many invoices') },
+  /** Food & drink used: low items marked ordered by a person (lib/data/stock-now.js), so the order draft stops asking until the next delivery. Coversight never orders. */
+  'stock.order': { scope: 'room', class: 'work', schema: z.record(id, z.object({ state: z.enum(['ordered']), at: isoDate })).refine((m) => Object.keys(m).length <= 200, 'too many items') },
+  /** Kitchen speed: dishes ticked off on today's prep list (lib/data/page/prep.js), for one day at a time. */
+  'prep.done': { scope: 'room', class: 'work', schema: z.object({ date: day.nullable(), done: z.record(z.string().min(1).max(80), z.object({ at: isoDate })).refine((m) => Object.keys(m).length <= 120, 'too many dishes') }) },
+  /** Labor: next week's built schedule (lib/data/page/roster.js). Only a person's changes (another name, or an open shift) and the approval are kept; the shifts are rebuilt from the forecast. */
+  'labour.roster': { scope: 'room', class: 'staffing-approval', roles: rolesWith('staff.names') as readonly string[], schema: z.object({ week: day.nullable(), edits: z.record(z.string().regex(/^\d{4}-\d{2}-\d{2}:[a-z-]+:\d{1,3}$/), z.object({ name: z.string().trim().min(1).max(60).nullable().optional(), start: z.number().int().min(300).max(1620).multipleOf(15).optional(), end: z.number().int().min(300).max(1620).multipleOf(15).optional(), note: z.string().max(80).optional(), removed: z.literal(true).optional(), role: z.string().trim().min(1).max(30).optional() })).refine((m) => Object.keys(m).length <= 300, 'too many shifts'), approvedAt: isoDate.nullable().optional() }) },
   /** Covercast live: services logged with the host's counts (arrivals, walk-ins, bookings as they stood). */
   'forecast.live': { scope: 'room', class: 'room-data', schema: forecastLive },
   /** Covercast decisions: what a short server-hour costs, and the pilot ledger. */
@@ -386,7 +407,7 @@ const writersFor = (key: string): readonly string[] | null => {
   const spec = ACTION_KEYS[key as ActionKey] as { writers?: readonly string[] } | undefined;
   return spec?.writers ?? null;
 };
-const WRITER_SAYS: Record<string, string> = { 'sous.thread': 'A conversation is saved by Sous as you talk.', 'network.share': 'Only an owner can choose whether to share.', 'industry.entries': 'Only an owner or admin can enter industry figures.', fences: 'Only an owner, admin, regional manager or GM can change limits and alerts.', autonomy: 'Only an owner, admin, regional manager or GM can change what an agent may do.', pricing: 'Only an owner can change pricing.', 'brain.format': 'Only an owner, admin, regional manager or GM can say what kind of place this is.', 'brain.bonus': 'Only an owner can set the suggested bonus.', 'brain.switchback': 'Only an owner, admin, regional manager or GM can plan a test.', 'menu.lab': 'Only an owner, admin, regional manager or GM can change the Balanced menu.', 'menu.deals': 'Only an owner, admin, regional manager or GM can change deals.' };
+const WRITER_SAYS: Record<string, string> = { 'sous.thread': 'A conversation is saved by Sous as you talk.', 'support.reports': 'A help report is kept when you send it.', 'network.share': 'Only an owner can choose whether to share.', 'industry.entries': 'Only an owner or admin can enter industry figures.', fences: 'Only an owner, admin, regional manager or GM can change limits and alerts.', autonomy: 'Only an owner, admin, regional manager or GM can change what an agent may do.', pricing: 'Only an owner can change pricing.', 'brain.format': 'Only an owner, admin, regional manager or GM can say what kind of place this is.', 'brain.bonus': 'Only an owner can set the suggested bonus.', 'brain.switchback': 'Only an owner, admin, regional manager or GM can plan a test.', 'menu.lab': 'Only an owner, admin, regional manager or GM can change the Balanced menu.', 'menu.deals': 'Only an owner, admin, regional manager or GM can change deals.' };
 
 /** Keys anyone allowed may write but only some roles are sent back (the suggested bonus: a pay setting, for those who read the books). */
 const readersFor = (key: string): readonly string[] | null => {
@@ -686,6 +707,8 @@ export const KEY_PEOPLE: Record<ActionKey, readonly ['held' | 'own' | 'open', st
   findings: ['open', 'Finding ids with the date each may come back: no name, no dollars.'],
   fences: ['open', 'Limits and alert switches: numbers and yes/no.'],
   plan: ['open', 'Manager hours this week: one number.'],
+  'support.reports': ['open', 'The person’s own help reports, in their own words: a person key, so only they ever read it.'],
+  'start.check': ['open', 'Three figures typed from the POS report for one week, its date and a verdict: numbers only, no names.'],
   billing: ['open', 'The period package: a status, totals and the dispute note typed on the Accountant page by those who keep the books. A group key, read only by roles with books.view; its note is not read against names (founder question, release record).'],
   'billing.paid': ['open', 'Dates an invoice was marked sent and paid: dates only, no names.'],
   'billing.books': ['open', 'Amounts from the group’s books by month and test id: numbers only, no names. A group key, read only by roles with books.view.'],
@@ -712,6 +735,9 @@ export const KEY_PEOPLE: Record<ActionKey, readonly ['held' | 'own' | 'open', st
   'service.night': ['held', 'Tonight’s staffing answer carries the staffing change’s id: shown without an id that carries a name to a role without schedule names, who never saves it.'],
   'forecast.signals': ['held', 'An event’s name is typed by hand: one that names someone reads "An event" with its day and lift, and gets its name back on a save.'],
   'receiving.credits': ['open', 'Invoice ids with a state and cents: suppliers, not people.'],
+  'stock.order': ['open', 'Stock items marked ordered, with a time: supplies, not people.'],
+  'prep.done': ['open', 'Dishes ticked off on one day’s prep list, with a time: dishes, not people.'],
+  'labour.roster': ['own', 'Next week’s schedule carries names: neither read nor written by a role without staff.names (the key’s `roles`).'],
   'forecast.live': ['open', 'The host’s counts by service and time: numbers.'],
   'forecast.decisions': ['open', 'Costs per hour for the whole room and the pilot ledger: numbers by day and service.'],
   'staffing.adjust': ['held', 'A change to the guests expected carries a note typed by hand: one that names someone is shown without its note, and kept on a save.'],
@@ -1115,7 +1141,7 @@ async function save(
     // that waited for a lock would otherwise look older than the save it waited for, and "newest row" would name the other.
     const row = await writeAction(db, { orgId: v.orgId, roomId: room, key, value: parsed.data ?? null, summary: note, userId: v.userId });
     // A tap that only says a call was shown or opened is no decision: it is kept in the log and leaves no audit row.
-    if (!((key === 'brain.signals' || key === 'brain.explore') && !note)) await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: `action.${key}`, detail: { roomId: room, summary: note, ...(tied.call ? { call: tied.call } : {}), ...(typeof tied.person === 'boolean' ? { person: tied.person } : {}), ...(unversioned ? { unversioned: true } : {}) } });
+    if (!((key === 'brain.signals' || key === 'brain.explore' || key === 'sous.seen') && !note)) await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: `action.${key}`, detail: { roomId: room, summary: note, ...(tied.call ? { call: tied.call } : {}), ...(typeof tied.person === 'boolean' ? { person: tied.person } : {}), ...(unversioned ? { unversioned: true } : {}) } });
     // A no to sharing takes the group's rooms out of the pool at once; a yes joins on Mise's next pass.
     if (key === 'network.share' && !(parsed.data as { on: boolean }).on) await withdraw(db, v.orgId);
     // The reply is the value as the saver's role reads it (seenValue), never the stored one: what settleCalls and

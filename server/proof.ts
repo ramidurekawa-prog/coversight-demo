@@ -20,6 +20,7 @@ import { loadDataset } from './dataset';
 import { InputError } from './org';
 import { notify } from './notify';
 import { refuseInShadow } from './billing';
+import { recordResult, resultVersions } from './results';
 import { AuthError, can, ROOM_WRITE_REFUSAL } from './session';
 
 const WINDOW_DAYS = 28;
@@ -232,11 +233,12 @@ export async function listWindows(db: Db, orgId: string, roomScope: string[] | n
   const ws = await db.select().from(testWindows).where(eq(testWindows.orgId, orgId)).orderBy(asc(testWindows.createdAt));
   const ids = ws.map((w) => w.id);
   const cps = ids.length ? await db.select().from(checkpoints).where(inArray(checkpoints.windowId, ids)).orderBy(asc(checkpoints.day)) : [];
+  const versions = await resultVersions(db, orgId, ids);
   return ws.filter((w) => !roomScope || roomScope.includes(w.roomId)).map((w) => {
     const room = loaded.ds.rooms[w.roomId];
     const mine = cps.filter((c) => c.windowId === w.id);
     const series = room ? weeklySeries(room, w.metric, seriesOpts(w, !loaded.org.sample)) : [];
-    return { ...w, checkpoints: mine, series: series.slice(-12), staleDays: room ? Math.round((now.getTime() - Date.parse(`${dataEnd(room)}T23:59:59Z`)) / 864e5) : null, unit: LEVER_METRIC[w.lever as keyof typeof LEVER_METRIC]?.unit };
+    return { ...w, checkpoints: mine, versions: versions.filter((x) => x.windowId === w.id), series: series.slice(-12), staleDays: room ? Math.round((now.getTime() - Date.parse(`${dataEnd(room)}T23:59:59Z`)) / 864e5) : null, unit: LEVER_METRIC[w.lever as keyof typeof LEVER_METRIC]?.unit };
   });
 }
 
@@ -279,16 +281,20 @@ export async function runProofLoop(db: Db, orgId: string, now = new Date()) {
     if (!moved) continue;
     if (isClosed) {
       closed.push(w.id);
+      // The closed result, locked as a version (server/results.ts).
+      await recordResult(db, orgId, w.id, 'closed');
       await db.insert(auditLog).values({ orgId, userId: null, action: `window.${st.status}`, detail: { id: w.id, roomId: w.roomId, verdict: st.verdict, bookedCents: st.bookedCents, lowCents: st.effect.lowCents, pointCents: st.effect.pointCents, method: st.effect.method, n: st.effect.n, baseline: w.baseline, checkpoints: cps.map((c) => ({ day: c.day, weekEnd: c.weekEnd, observed: c.observed, services: c.services })), gates: st.gates.map((g: { key: string; ok: boolean }) => ({ key: g.key, ok: g.ok })) } });
       const dollars = `$${Math.round(st.bookedCents / 100).toLocaleString('en-US')}`;
       const notProven = st.verdict === 'inconclusive'
         ? 'The 28-day test closed, but the measured range includes zero, so the result is inconclusive. Nothing is booked. You can keep the change or undo it.'
+        : st.verdict === 'no_comparison'
+          ? 'The 28-day test closed and the number moved, but with nothing to compare it against a busy or quiet stretch looks the same, so it is not proven and nothing is booked. To prove it, run it as an alternating-day test.'
         : st.verdict === 'guardrail_failed'
           ? 'The 28-day test closed with a guardrail outside its limit. Nothing is booked. Consider undoing the change.'
           : 'The 28-day test closed without a move big and steady enough to count. Nothing is booked. You can keep the change or undo it.';
       await notify(db, {
         orgId, roomId: w.roomId, kind: `window.${st.status}`, severity: st.status === 'verified' ? 'good' : 'warn', link: '/windows/', dedupe: `window.${st.status}:${w.id}`,
-        title: st.status === 'verified' ? `Verified: ${w.title}, ${dollars} a week` : st.verdict === 'inconclusive' ? `Inconclusive: ${w.title}` : `Not proven: ${w.title}`,
+        title: st.status === 'verified' ? `Verified: ${w.title}, ${dollars} a week` : st.verdict === 'inconclusive' ? `Inconclusive: ${w.title}` : st.verdict === 'no_comparison' ? `Moved, not proven: ${w.title}` : `Not proven: ${w.title}`,
         body: st.status === 'verified'
           ? `The 28-day test closed. Coversight books ${dollars} a week, the cautious end of what the data shows, and keeps checking the guardrails every week.`
           : notProven,
@@ -380,6 +386,7 @@ export async function bookSwitchbacks(db: Db, orgId: string, loaded: NonNullable
         return row!.id;
       });
       if (!done) continue;
+      await recordResult(db, orgId, done, 'booked');
       out.push({ id: done, status });
       const dollars = `$${Math.round(bookedCents / 100).toLocaleString('en-US')}`;
       await notify(db, {
@@ -423,6 +430,7 @@ export async function runReverify(db: Db, orgId: string, now = new Date()) {
         .where(and(eq(testWindows.orgId, orgId), eq(testWindows.id, w.id), eq(testWindows.status, 'verified'))).returning({ id: testWindows.id });
       if (!moved) continue;
       reversed.push(w.id);
+      await recordResult(db, orgId, w.id, 'reversed');
       await notify(db, {
         orgId, roomId: w.roomId, kind: 'window.reversed', severity: 'warn', link: '/windows/', dedupe: `window.reversed:${w.id}`,
         title: `Reversed: ${w.title}`,
@@ -433,8 +441,11 @@ export async function runReverify(db: Db, orgId: string, now = new Date()) {
       unchecked.push(w.id);
       // The result stands, but no new savings accrue while a required check has no reading (lib/data/billing.js pausedDays).
       const open = (g.accrualPauses ?? []).some((p) => p.to == null);
-      if (!open) await db.update(testWindows).set({ guard: { ...g, accrualPauses: [...(g.accrualPauses ?? []), { from: utcDayNum(now), to: null }] }, updatedAt: new Date() })
-        .where(and(eq(testWindows.orgId, orgId), eq(testWindows.id, w.id), eq(testWindows.status, 'verified')));
+      if (!open) {
+        const [paused] = await db.update(testWindows).set({ guard: { ...g, accrualPauses: [...(g.accrualPauses ?? []), { from: utcDayNum(now), to: null }] }, updatedAt: new Date() })
+          .where(and(eq(testWindows.orgId, orgId), eq(testWindows.id, w.id), eq(testWindows.status, 'verified'))).returning({ id: testWindows.id });
+        if (paused) await recordResult(db, orgId, w.id, 'paused');
+      }
       const what = res.rows.filter((r) => r.required && r.missing).map((r) => String(r.label).toLowerCase()).join(' and ');
       await notify(db, {
         orgId, roomId: w.roomId, kind: 'window.unchecked', severity: 'warn', link: '/inputs/', dedupe: `window.unchecked:${w.id}:${dataEnd(room)}`,
@@ -444,8 +455,9 @@ export async function runReverify(db: Db, orgId: string, now = new Date()) {
     } else if ((g.accrualPauses ?? []).some((p) => p.to == null)) {
       // The evidence is back: the open pause closes today and accrual picks up again.
       const closedPauses = (g.accrualPauses ?? []).map((p) => (p.to == null ? { ...p, to: Math.max(p.from, utcDayNum(now)) } : p));
-      await db.update(testWindows).set({ guard: { ...g, accrualPauses: closedPauses }, updatedAt: new Date() })
-        .where(and(eq(testWindows.orgId, orgId), eq(testWindows.id, w.id), eq(testWindows.status, 'verified')));
+      const [resumed] = await db.update(testWindows).set({ guard: { ...g, accrualPauses: closedPauses }, updatedAt: new Date() })
+        .where(and(eq(testWindows.orgId, orgId), eq(testWindows.id, w.id), eq(testWindows.status, 'verified'))).returning({ id: testWindows.id });
+      if (resumed) await recordResult(db, orgId, w.id, 'resumed');
     }
   }
   return { checked: ws.length, reversed, unchecked };

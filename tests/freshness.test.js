@@ -83,3 +83,14 @@ describe('what each figure is complete through', () => {
   });
 });
 
+
+describe('the late figures, said together', () => {
+  test('says figures that stop on the same day once, and keeps a failed sync’s own words', async () => {
+    const { sayTogether, freshness } = await import('../lib/data/freshness.js');
+    const t = { through: '2026-10-24', at: null, source: 'Toast' };
+    const rows = freshness({ sales: t, guests: t, labor: t }, '2026-12-09').filter((r) => r.state === 'behind');
+    expect(sayTogether(rows)).toBe('Sales, guests and labor complete through Sat, Oct 24: 45 days missing.');
+    const two = freshness({ sales: t, labor: { ...t, through: '2026-12-01' } }, '2026-12-09').filter((r) => r.state === 'behind');
+    expect(sayTogether(two)).toBe(two.map((r) => r.say).join(' '));
+  });
+});

@@ -13,7 +13,8 @@ import { windowState } from '../lib/data/pilot.js';
 import { GUEST_FIT_MIN_WEEKS, dataEnd, dailySeries, guestDeltaAt, guestFit, servicePace } from '../lib/data/readers.js';
 import { planSwitchback } from '../lib/data/switchback.js';
 import type { Db } from '../server/db/client';
-import { actions, auditLog, testWindows, users } from '../server/db/schema';
+import { actions, auditLog, testResults, testWindows, users } from '../server/db/schema';
+import { recordResult } from '../server/results';
 import { loadDataset } from '../server/dataset';
 import { createSampleOrg } from '../server/org';
 import { refuseInShadow } from '../server/billing';
@@ -91,8 +92,9 @@ describe('the guest comparison', () => {
     // A quiet month: 200 fewer guests a week and overtime fell with them, at the same half a minute a guest.
     const quiet = [{ observed: 400, covers: 800 }, { observed: 402, covers: 800 }, { observed: 398, covers: 800 }, { observed: 401, covers: 800 }];
     const asBeforeAfter = windowState({ ...pilot(quiet), checkpoints: pilot(quiet).checkpoints.map((c) => ({ ...c, controlDelta: null })) }, { day: 28, controls: true });
-    expect(asBeforeAfter.status).toBe('verified'); // before/after alone would have called it a win
-    expect(billable({ method: asBeforeAfter.effect.method })).toBe(false); // and it is never billed (D3)
+    // Before/after alone would have called it a win; it is now shown as moved, not proven (2026-12-10), and never billed (D3).
+    expect(asBeforeAfter).toMatchObject({ status: 'rejected', verdict: 'no_comparison', bookedCents: 0 });
+    expect(billable({ method: asBeforeAfter.effect.method })).toBe(false);
     const read = windowState(pilot(quiet), { day: 28, controls: true });
     expect(read.effect.method).toBe('guest_adjusted');
     expect(read.status).toBe('rejected');
@@ -219,5 +221,35 @@ describe('the shadow month only predicts', () => {
     await expect(refuseInShadow(db, own.id, new Date(Date.now() + 26 * 864e5))).resolves.toBeUndefined();
     const sample = await createSampleOrg(db, { ownerId: 'u1' });
     await expect(refuseInShadow(db, sample.id)).resolves.toBeUndefined();
+  });
+});
+
+describe('a result is locked, version by version', () => {
+  let db: Db;
+  let orgId: string;
+  beforeEach(async () => {
+    db = await freshDb();
+    await db.insert(users).values({ id: 'u1', name: 'Owner', email: 'owner@example.com' });
+    orgId = (await createSampleOrg(db, { ownerId: 'u1' })).id;
+  });
+
+  it('writes a new version for each change and never lets one be edited', async () => {
+    const loaded = (await loadDataset(db, orgId))!;
+    const room = loaded.ds.rooms.oakland;
+    const first = dailySeries(room, 'idleServerHours')[0]!.date as string;
+    const plan = { id: 'sb1', lever: 'labour', title: 'One fewer server', start: first, weeks: 4, openDays: [0, 1, 2, 3, 4, 5, 6], seed: 'sb1', at: '2026-09-01T00:00:00.000Z', pace: servicePace(room), unitCents: 1886 };
+    await db.insert(actions).values({ orgId, roomId: 'oakland', key: 'brain.switchback', value: [plan], userId: 'u1' });
+    const same = JSON.parse(JSON.stringify(loaded));
+    for (const h of same.ds.rooms.oakland.history) h.turn = 80;
+    const [r] = await bookSwitchbacks(db, orgId, same);
+    await recordResult(db, orgId, r!.id, 'paused');
+    const versions = await db.select().from(testResults).where(eq(testResults.windowId, r!.id));
+    expect(versions.map((v) => [v.version, v.cause])).toEqual([[1, 'booked'], [2, 'paused']]);
+    expect(versions[0]).toMatchObject({ method: 'switchback', status: 'rejected', bookedCents: 0 });
+    expect((versions[0]!.evidence as { guard: { switchback: string } }).guard.switchback).toBe('sb1');
+    // The database itself refuses an edit (migration 0025's trigger).
+    const refused = await db.update(testResults).set({ bookedCents: 999999 }).where(eq(testResults.windowId, r!.id)).then(() => null, (e: unknown) => e);
+    expect(String((refused as { cause?: unknown })?.cause ?? refused)).toMatch(/locked: write a new version/);
+    expect((await db.select().from(testResults).where(eq(testResults.windowId, r!.id))).every((v) => v.bookedCents === 0)).toBe(true);
   });
 });

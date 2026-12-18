@@ -35,7 +35,7 @@ const runSummary = (r) => {
   if (!r) return '';
   if (r.ok === false) return `failed: ${r.detail?.error ?? 'error'}`;
   const d = r.detail || {};
-  if (r.job === 'detection') return `${d.rooms ?? 0} rooms re-graded${d.tasks?.verified?.length ? ` · ${d.tasks.verified.length} price change confirmed` : ''}`;
+  if (r.job === 'detection') return `${d.rooms ?? 0} locations re-graded${d.tasks?.verified?.length ? ` · ${d.tasks.verified.length} price change confirmed` : ''}`;
   if (r.job === 'proof') return `${d.windows ?? 0} open tests · ${d.recorded ?? 0} checkpoints recorded${d.closed?.length ? ` · ${d.closed.length} closed` : ''}`;
   if (r.job === 'reverify') return `${d.checked ?? 0} verified checked${d.reversed?.length ? ` · ${d.reversed.length} reversed` : ''}`;
   if (r.job === 'billing') return d.skipped ? `skipped (${d.skipped})` : `${d.period} drafted`;
@@ -252,9 +252,9 @@ function PlatformHealthDemo() {
 function ToastConnectionLine() {
   const cv = useCv();
   const t = CV_D.room.fromToast;
-  if (t) return <Callout tone="good" icon="PlugZap"><span>{CV_ROOM.name} runs on its own Toast data exports through {t.end} ({t.weeks} weeks). Upload the latest each week on <button className="cv-link" onClick={() => cv.go('inputs')}>Add & Manage Data</button>; the live API sync arrives with Toast credentials.</span></Callout>;
-  if (!CV_D.ownData) return <Callout icon="FlaskConical"><span>{CV_ROOM.name} is on sample data. Load your Toast data exports on <button className="cv-link" onClick={() => cv.go('inputs')}>Add & Manage Data</button> to put every figure on your own numbers.</span></Callout>;
-  return <Callout icon="PencilLine"><span>{CV_ROOM.name} has data entered by hand; the rest is still sample. Load your Toast data exports on <button className="cv-link" onClick={() => cv.go('inputs')}>Add & Manage Data</button> for sales, team and timings.</span></Callout>;
+  if (t) return <Callout tone="good" icon="PlugZap"><span>{CV_ROOM.name} runs on its own Toast data exports through {t.end} ({t.weeks} weeks). Upload the latest each week on <button className="cv-link" onClick={() => cv.go('inputs')}>Data</button>; the live API sync arrives with Toast credentials.</span></Callout>;
+  if (!CV_D.ownData) return <Callout icon="FlaskConical"><span>{CV_ROOM.name} is on sample data. Load your Toast data exports on <button className="cv-link" onClick={() => cv.go('inputs')}>Data</button> to put every figure on your own numbers.</span></Callout>;
+  return <Callout icon="PencilLine"><span>{CV_ROOM.name} has data entered by hand; the rest is still sample. Load your Toast data exports on <button className="cv-link" onClick={() => cv.go('inputs')}>Data</button> for sales, team and timings.</span></Callout>;
 }
 
 export { ROOM_IDS, GROUP_NAME, pilotOf, locOf, SAMPLE_CLIENT, ago, runSummary, OUT_TONE, JobsPanel, runJobNow, HealthView, SystemHealth, PlatformHealth, PlatformHealthDemo, ToastConnectionLine };

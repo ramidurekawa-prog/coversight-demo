@@ -10,7 +10,7 @@ import { emptyRoom } from '../lib/data/empty.js';
 import { SEED } from '../lib/data/seed.js';
 import type { Db } from './db/client';
 import {
-  actions, agentProposals, auditLog, checkpoints, dailyDays, dailyNotes, inputs, invites, invoices, linkedSources, meetingActions, meetingSessions, memberships, notifications,
+  actions, agentProposals, auditLog, checkpoints, testResults, dailyDays, dailyNotes, inputs, invites, invoices, linkedSources, meetingActions, meetingSessions, memberships, notifications,
   orgSecurity, orgs, outbox, posDays, roomData, rooms, securityEvents, serviceLive, sessions, snapshots, staffConnections, tasks, testWindows, toastConnections, users,
 } from './db/schema';
 import { securityEvent } from './auth-store';
@@ -307,12 +307,14 @@ export async function exportOrg(db: Db, v: V) {
         .where(and(eq(actions.orgId, v.orgId), or(notLike(actions.roomId, 'user:%'), eq(actions.roomId, `user:${v.userId}`)))),
       testWindows: w,
       checkpoints: wIds.length ? await tx.select().from(checkpoints).where(inArray(checkpoints.windowId, wIds)) : [],
+      // Every locked version a test result reached (server/results.ts).
+      testResults: await tx.select().from(testResults).where(eq(testResults.orgId, v.orgId)).orderBy(asc(testResults.createdAt)),
       // Each invoice with its lines (credits are lines of kind 'credit') and the daily accruals they were built from.
       invoices: await tx.select({ period: invoices.period, status: invoices.status, lines: invoices.lines, accruals: invoices.accruals, pricing: invoices.pricing, reconciledCents: invoices.reconciledCents, totalCents: invoices.totalCents, delivery: invoices.delivery, createdAt: invoices.createdAt, updatedAt: invoices.updatedAt })
         .from(invoices).where(eq(invoices.orgId, v.orgId)).orderBy(asc(invoices.period)),
       tasks: await tx.select().from(tasks).where(eq(tasks.orgId, v.orgId)),
       // The network's model copy is kept per pooling group only because a snapshot needs one; it is not the group's data.
-      snapshots: await tx.select().from(snapshots).where(and(eq(snapshots.orgId, v.orgId), ne(snapshots.kind, MODELS_KIND))),
+      snapshots: await tx.select().from(snapshots).where(and(eq(snapshots.orgId, v.orgId), ne(snapshots.kind, MODELS_KIND), notLike(snapshots.kind, 'conn.%'))),
       notifications: await tx.select().from(notifications).where(eq(notifications.orgId, v.orgId)),
       emails: await tx.select({ kind: outbox.kind, toAddress: outbox.toAddress, subject: outbox.subject, status: outbox.status, createdAt: outbox.createdAt, sentAt: outbox.sentAt }).from(outbox).where(eq(outbox.orgId, v.orgId)),
       auditLog: await tx.select({ action: auditLog.action, detail: auditLog.detail, at: auditLog.at }).from(auditLog).where(eq(auditLog.orgId, v.orgId)).orderBy(asc(auditLog.at)),
@@ -333,6 +335,8 @@ export async function exportOrg(db: Db, v: V) {
           .from(toastConnections).where(eq(toastConnections.orgId, v.orgId)))[0] ?? null,
         sevenShifts: (await tx.select({ provider: staffConnections.provider, locations: staffConnections.locations, serverRoles: staffConnections.serverRoles, status: staffConnections.status, checkedAt: staffConnections.checkedAt, createdAt: staffConnections.createdAt })
           .from(staffConnections).where(eq(staffConnections.orgId, v.orgId)))[0] ?? null,
+        // Toast's nightly export, Square and Clover: status only (server/pos-feeds.ts never returns a sealed secret).
+        pos: await (await import('./pos-feeds')).feedStatus(tx as unknown as Db, v.orgId),
       },
       security: (await tx.select().from(orgSecurity).where(eq(orgSecurity.orgId, v.orgId)))[0] ?? null,
       securityLog: await tx.select({ action: securityEvents.action, method: securityEvents.method, device: securityEvents.device, detail: securityEvents.detail, createdAt: securityEvents.createdAt })

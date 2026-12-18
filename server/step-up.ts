@@ -33,6 +33,8 @@ const BEFORE: Record<Sensitive, string> = {
   'group.delete': 'delete the group',
   'toast.connect': 'connect Toast',
   'toast.disconnect': 'disconnect Toast',
+  'pos.connect': 'connect your POS',
+  'pos.disconnect': 'disconnect your POS',
   'policy.change': 'change the sign-in rules',
   'sso.change': 'change company sign-in',
 };

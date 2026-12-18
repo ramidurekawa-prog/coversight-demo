@@ -7,9 +7,10 @@ import * as React from 'react';
 import { CV_FOLDED, CV_NAV, CV_PAGES, CV_ROLES, CV_SETTINGS, canOpen, familyOf, GROUP_PAGES, navRoleFor, pageFromPath, pathFor } from '../lib/pages';
 import { useRole } from './screens/states';
 import { Button, Icon } from './kit';
-import { ApprovalModal, Claim, cvApproval, CV_CLAIM, CV_D, CV_LOCS, CvCtx, DerivDrawer, Pill } from './screens/core';
+import { ApprovalModal, Claim, cvApproval, CV_CLAIM, CV_D, CV_DS, CV_LOCS, CvCtx, DerivDrawer, Pill } from './screens/core';
 import { engine, useEngine } from './engine';
 import { AccountMenu } from './account-menu';
+import { HelpHost, openHelp } from './help';
 import { useClock } from './clock';
 import { provenance } from '../lib/data/own';
 import { agedFeeds, feedHealth } from '../lib/data/model';
@@ -167,6 +168,7 @@ export function Sidebar({ page, role: demoRole, onNavigate, onSearch }) {
         })}
       </div>
       <div className="foot navsec">
+        <button type="button" className="navitem" onClick={() => { onNavigate?.(); openHelp(); }}>Get help</button>
         {(eng.mode === 'server' && eng.viewer?.role ? canOpen(viewRole, CV_SETTINGS) : r.settings) && (
           <Link href={pathFor(CV_SETTINGS)} className={`navitem ${here === CV_SETTINGS ? 'active' : ''}`} aria-current={here === CV_SETTINGS ? 'page' : undefined} onClick={onNavigate}>
             Settings
@@ -400,15 +402,42 @@ function TopBar({ page, loc, onLoc, role, onRole, go, onMenu, onAsk, tools }) {
   );
 }
 
+/** The sample group's own news, from its test records (teardown P2-26): what a real group's bell would have said. */
+function sampleNotes(ds) {
+  const year = String(ds?.now?.iso || '2026').slice(0, 4);
+  const at = (s) => { const m = /([A-Z][a-z]{2}) (\d{1,2})/.exec(String(s || '')); return m ? new Date(`${m[1]} ${m[2]}, ${year} 09:00 UTC`).toISOString() : null; };
+  const room = (id) => ds?.rooms?.[id]?.profile?.short || id;
+  const out = [];
+  for (const p of ds?.proof || []) {
+    if (p.outcome === 'verified' && p.held) out.push({ id: `s:${p.id}`, sample: true, read: true, severity: 'good', title: `${p.title}: verified at ${room(p.loc)}`, body: `Counted from here on at the low end of what was measured.`, createdAt: at(p.since), link: `/packet/${p.id}` });
+    if (p.outcome === 'reversed') out.push({ id: `s:${p.id}`, sample: true, read: true, severity: 'warn', title: `${p.title}: reversed at ${room(p.loc)}`, body: 'A guardrail broke, so it was taken out of every figure.', createdAt: at(p.held), link: `/packet/${p.id}` });
+    if (p.paused) out.push({ id: `s:${p.id}:paused`, sample: true, read: true, severity: 'warn', title: `${p.title}: paused at ${room(p.loc)}`, body: 'It stopped counting until it is back inside its limit.', createdAt: at(p.held), link: `/packet/${p.id}` });
+    if (p.outcome === 'ended') out.push({ id: `s:${p.id}`, sample: true, read: true, severity: 'info', title: `${p.title}: stopped early at ${room(p.loc)}`, body: 'Nothing was booked, so nothing was taken back.', createdAt: at(p.held), link: `/packet/${p.id}` });
+  }
+  return out.filter((n) => n.createdAt).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)).slice(0, 4);
+}
+
 /** Signed in: which org, whether it's the sample, and sign out. No backend: the old demo label. */
 function Bell() {
   const eng = useEngine();
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
-  const { items, unread } = eng.notes;
-  const when = (d) => new Date(d).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const wrap = React.useRef(null);
+  /* Escape closes it, and so does a click anywhere else, such as opening the account menu (teardown P3-01). */
+  React.useEffect(() => {
+    if (!open) return undefined;
+    const key = (e) => { if (e.key === 'Escape') setOpen(false); };
+    const down = (e) => { if (wrap.current && !wrap.current.contains(e.target)) setOpen(false); };
+    document.addEventListener('keydown', key);
+    document.addEventListener('mousedown', down);
+    return () => { document.removeEventListener('keydown', key); document.removeEventListener('mousedown', down); };
+  }, [open]);
+  const sampleItems = React.useMemo(() => (eng.org?.sample ? sampleNotes(CV_DS) : []), [eng.org?.sample]);
+  const items = eng.notes.items.length ? eng.notes.items : sampleItems;
+  const unread = eng.notes.items.length ? eng.notes.unread : 0;
+  const when = (d) => new Date(d).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'UTC' });
   return (
-    <span style={{ position: 'relative' }}>
+    <span style={{ position: 'relative' }} ref={wrap}>
       <Button size="sm" variant="ghost" icon="Bell" onClick={() => setOpen(!open)} aria-expanded={open} aria-label={`Notifications${unread ? `, ${unread} unread` : ''}`}>{unread ? String(unread) : ''}</Button>
       {open && (
         <div className="cv-card" role="dialog" aria-label="Notifications" style={{ position: 'absolute', right: 0, top: '110%', width: 360, maxHeight: 460, overflowY: 'auto', zIndex: 'var(--z-modal)', padding: 12, gap: 0, boxShadow: 'var(--shadow-lg)' }}>
@@ -417,7 +446,7 @@ function Bell() {
             <Button size="sm" variant="ghost" disabled={!unread} onClick={() => engine.markRead('all')}>Mark all read</Button>
           </div>
           {items.length === 0 ? <span className="cv-small cv-muted">Nothing yet. Test results, reversed savings and changes that don&apos;t show up in your Toast data land here.</span> : items.map((n) => (
-            <button key={n.id} type="button" className="cv-col" onClick={() => { engine.markRead([n.id]); setOpen(false); if (n.link) router.push(n.link); }}
+            <button key={n.id} type="button" className="cv-col" onClick={() => { if (!n.sample) engine.markRead([n.id]); setOpen(false); if (n.link) router.push(n.link); }}
               style={{ gap: 2, padding: '10px 0', borderTop: '1px solid var(--border)', textAlign: 'left', background: 'none', border: 0, borderTopStyle: 'solid', cursor: 'pointer', opacity: n.read ? 0.6 : 1, width: '100%' }}>
               <span className="cv-small" style={{ fontWeight: n.read ? 400 : 700 }}><Icon name={n.severity === 'good' ? 'BadgeCheck' : n.severity === 'warn' ? 'MessageSquareWarning' : 'Info'} size={14} /> {n.title}</span>
               {n.body && <span className="cv-xs cv-muted">{n.body}</span>}
@@ -642,12 +671,14 @@ function AppShell({ children }) {
       approve: (id, onOk) => setApproval({ id, onOk }),
       toast: showToast,
       tools,
+      ask: (q) => setAsk({ q: q || '' }),
     }),
     [go, loc, eng.room, eng.version, pickRoom, role, showToast, tools],
   );
 
   // A page this role may not open shows only why (PageGuard): its agent's moves aren't shown either.
   const allowed = canOpen(useRole(), page);
+  const pendingLoad = eng.mode === 'pending';
   const chooseRole = (r) => {
     setRole(r);
     go(CV_ROLES[r].home);
@@ -702,13 +733,17 @@ function AppShell({ children }) {
             <main id="cv-main" className="scroll" ref={scrollRef} tabIndex={0} aria-label={CV_PAGES[page].title}>
               <OwnNote />
               <PageTabs page={page} />
-              {allowed && <PageAgent key={`${eng.room}:${page}`} page={page} role={role} onOpen={(q, run, onYes) => (run && run.act.kind === 'approve' ? setApproval({ id: run.act.id, onOk: onYes }) : run && run.act.kind === 'go' ? (actHere(run.act.page) || go(run.act.page, run.act.goId ? { id: run.act.goId } : undefined, { why: true })) : setAsk({ q: q || '', run: run || null }))} />}
-              <React.Fragment key={`${eng.room}-${eng.version}`}>{children}</React.Fragment>
+              {/* Until the group's own data has loaded, the page and its agent are not drawn at all: what is underneath
+                  would be the sample, hidden anyway (cv-pending), and working it out cost a phone seconds before the
+                  restaurant's own page could start. */}
+              {allowed && !pendingLoad && <PageAgent key={`${eng.room}:${page}`} page={page} role={role} onOpen={(q, run, onYes) => (run && run.act.kind === 'approve' ? setApproval({ id: run.act.id, onOk: onYes }) : run && run.act.kind === 'go' ? (actHere(run.act.page) || go(run.act.page, run.act.goId ? { id: run.act.goId } : undefined, { why: true })) : setAsk({ q: q || '', run: run || null }))} />}
+              {pendingLoad ? <div className="cv-page" aria-busy="true"><span className="sr-only">Loading your restaurant’s data…</span></div> : <React.Fragment key={`${eng.room}-${eng.version}`}>{children}</React.Fragment>}
             </main>
           </div>
         </div>
       </div>
       </div>
+      <HelpHost page={page} room={eng.room} roomName={CV_LOCS.find((x) => x.id === loc)?.short || null} pageTitle={CV_PAGES[page]?.title || 'this page'} />
       {cmd && <CommandPalette onClose={() => setCmd(false)} onGo={(p) => go(p)} onLoc={chooseLoc} />}
       {ask && <SousPanel onClose={() => setAsk(null)} go={go} role={role} tools={tools} page={page} first={ask.q || ''} run={ask.run || null} turns={sousTurns} setTurns={setSousTurns} />}
       {deriv && <DerivDrawer id={deriv} onClose={() => setDeriv(null)} />}

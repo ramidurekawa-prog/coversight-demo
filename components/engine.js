@@ -8,6 +8,7 @@ import * as React from 'react';
 import { applyFormats, savedFormats } from '../lib/ai/brain.js';
 import { LINE_KEYS, LINES_MAX } from '../lib/ai/lines.js';
 import { applyInputs, KIND_LABEL } from '../lib/data/apply';
+import { applyOdds, oddsKey } from '../lib/data/odds.js';
 import { withPeoplePatch } from '../lib/data/people';
 import { SEED } from '../lib/data/seed';
 import { INPUT_KINDS as KINDS } from '../lib/data/apply';
@@ -100,7 +101,8 @@ export function sanitizeSaved(saved, base = SEED) {
 function reload() {
   try {
     // The kind of place a person chose ('brain.format') rides on each room's profile, as it does on the server.
-    cvLoad(applyFormats(applyInputs(state.base, state.inputs), savedFormats(state.actions)), state.room);
+    // A real room's closed tests move its plan's odds (lib/data/odds.js), as on the server.
+    cvLoad(applyOdds(applyFormats(applyInputs(state.base, state.inputs), savedFormats(state.actions)), state.windows), state.room);
   } catch (err) {
     console.error('Coversight: could not apply inputs, showing the data without them', err);
     state = { ...state, inputs: {}, notice: 'Some entered data couldn’t be applied, so it’s hidden for now.' };
@@ -577,7 +579,14 @@ export const engine = {
   refreshWindows() {
     if (state.mode !== 'server') return Promise.resolve([]);
     listState('windows', 'loading');
-    return api('/api/windows').then((b) => { state = { ...state, windows: b.windows || [] }; listState('windows', 'ready'); return b.windows; })
+    return api('/api/windows').then((b) => {
+      const before = oddsKey(state.windows);
+      state = { ...state, windows: b.windows || [] };
+      listState('windows', 'ready');
+      // A test that closed since the last load moves the plan's odds: derive again, only then.
+      if (oddsKey(state.windows) !== before) reload();
+      return b.windows;
+    })
       .catch((err) => { listState('windows', 'error', err.message); return null; });
   },
   /**

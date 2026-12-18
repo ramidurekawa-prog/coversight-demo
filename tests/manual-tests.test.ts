@@ -64,7 +64,7 @@ describe('a manual-only room runs a test on the figures it typed in', () => {
     expect(await startWindow(db, v, { roomId: R, lever: 'turns' })).toMatchObject({ metric: 'turnMinutes', baseline: 60 });
   });
 
-  it('the test closes through the same checks: four counted weeks, before/after, shown and never billed', async () => {
+  it('the test closes through the same checks: four counted weeks, before/after, moved but not proven, never billed', async () => {
     await enter(BEFORE);
     const w = await startWindow(db, v, { roomId: R, lever: 'overtime' });
     await enter(during());
@@ -75,10 +75,9 @@ describe('a manual-only room runs a test on the figures it typed in', () => {
       [7, '2026-11-01', 280, 7, null], [14, '2026-11-08', 294, 7, null], [21, '2026-11-15', 273, 7, null], [28, '2026-11-22', 287, 7, null],
     ]);
     const [state] = await listWindows(db, v.orgId);
-    expect(state).toMatchObject({ status: 'verified', verdict: 'verified', method: 'before_after' });
+    // Since 2026-12-10 a before/after move closes as moved, not proven: it books nothing and never reaches an invoice.
+    expect(state).toMatchObject({ status: 'rejected', verdict: 'no_comparison', method: 'before_after', bookedCents: 0 });
     expect(state!.lowCents).toBeGreaterThan(0);
-    expect(state!.bookedCents).toBe(state!.lowCents);
-    // D3: no comparison group, so the result is shown and never reaches an invoice.
     expect(billable(state)).toBe(false);
   });
 
@@ -95,7 +94,7 @@ describe('a manual-only room runs a test on the figures it typed in', () => {
     await enter([day('2026-11-05', { overtime_minutes: CUT[1] })]);
     expect((await runProofLoop(db, v.orgId, afterClose)).closed).toEqual([w.id]);
     [state] = await listWindows(db, v.orgId);
-    expect(state!.status).toBe('verified');
+    expect(state).toMatchObject({ status: 'rejected', verdict: 'no_comparison' }); // closed: moved, not proven (before/after)
   });
 
   it('a week with no guest counts has no average check: the guardrail is missing, the test waits and books nothing', async () => {
@@ -135,7 +134,7 @@ describe('a manual-only room runs a test on the figures it typed in', () => {
     expect((await runProofLoop(db, v.orgId, new Date('2026-11-30T12:00:00Z'))).closed).toEqual([w.id]);
     [state] = await listWindows(db, v.orgId);
     expect(state!.checkpoints.map((c) => c.observed)).toEqual([280, 294, 273, 287]);
-    expect(state!.status).toBe('verified');
+    expect(state).toMatchObject({ status: 'rejected', verdict: 'no_comparison' }); // closed: moved, not proven (before/after)
   });
 
   it('with no lever figure typed in, a test still cannot start: sales and labor alone are not a reading', async () => {
@@ -198,7 +197,7 @@ describe('a manual-only room runs a Labor test on the hours it typed in', () => 
     expect(w.guard).toMatchObject({ avgCheckBase: 20, turnBase: 60, controlBase: null, required: ['avgCheck', 'turn'] });
   });
 
-  it('the test closes through the same checks: four counted weeks, before/after, shown and never billed', async () => {
+  it('the test closes through the same checks: four counted weeks, before/after, moved but not proven, never billed', async () => {
     await enter(BEFORE);
     await enterHours(HOURS_BEFORE);
     const w = await startWindow(db, v, { roomId: R, lever: 'labour' });
@@ -210,8 +209,8 @@ describe('a manual-only room runs a Labor test on the hours it typed in', () => 
       [7, '2026-11-01', 14, 7, null], [14, '2026-11-08', 15, 7, null], [21, '2026-11-15', 14, 7, null], [28, '2026-11-22', 13, 7, null],
     ]);
     const [state] = await listWindows(db, v.orgId);
-    expect(state).toMatchObject({ status: 'verified', verdict: 'verified', method: 'before_after' });
-    expect(state!.bookedCents).toBe(state!.lowCents);
+    // Since 2026-12-10 a before/after move closes as moved, not proven, and books nothing.
+    expect(state).toMatchObject({ status: 'rejected', verdict: 'no_comparison', method: 'before_after', bookedCents: 0 });
     expect(state!.lowCents).toBeGreaterThan(0);
     expect(billable(state)).toBe(false);
   });
@@ -229,7 +228,7 @@ describe('a manual-only room runs a Labor test on the hours it typed in', () => 
     await enterHours(HOURS_DURING.filter((h) => h.date === '2026-11-05'));
     expect((await runProofLoop(db, v.orgId, afterClose)).closed).toEqual([w.id]);
     [state] = await listWindows(db, v.orgId);
-    expect(state!.status).toBe('verified');
+    expect(state).toMatchObject({ status: 'rejected', verdict: 'no_comparison' }); // closed: moved, not proven (before/after)
   });
 
   /*
@@ -295,7 +294,7 @@ describe('a manual-only room runs a Labor test on the hours it typed in', () => 
     const cps = await db.select().from(checkpoints).where(eq(checkpoints.windowId, w.id));
     expect(cps.sort((a, b) => a.day - b.day).map((c) => c.observed)).toEqual([14, 15, 14, 13]);
     const [state] = await listWindows(db, v.orgId);
-    expect(state).toMatchObject({ status: 'verified', method: 'before_after' });
+    expect(state).toMatchObject({ status: 'rejected', verdict: 'no_comparison', method: 'before_after' });
     expect(state!.series.slice(0, 4).map((p: { value: number }) => p.value)).toEqual([28, 28, 28, 28]);
     expect(billable(state)).toBe(false);
   });

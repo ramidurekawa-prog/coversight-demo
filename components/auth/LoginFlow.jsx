@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 
-import { safeNext } from '../../lib/auth/next.js';
+import { HOME_PATH, safeNext } from '../../lib/auth/next.js';
 import { authClient } from '../../lib/client/auth';
 import { Icon } from '../kit';
 import { CodeInput } from './CodeInput';
@@ -105,10 +105,10 @@ function Heading({ headingRef, lede, children }) {
  *   database?: boolean, next?: string | null,
  *   invite?: { token: string, org: string, role: string, rooms: string[] | null, email: string | null } | null,
  *   notice?: string | null, support?: string | null, initialStep?: string,
- *   signedIn?: { email: string, name: string, emailVerified: boolean } | null, guest?: boolean,
+ *   signedIn?: { email: string, name: string, emailVerified: boolean } | null, guest?: boolean, ownGroups?: boolean,
  * }} props
  */
-export function LoginFlow({ methods, database = true, next: nextRaw = null, invite = null, notice = null, support = null, initialStep = 'email', signedIn = null, guest = false }) {
+export function LoginFlow({ methods, database = true, next: nextRaw = null, invite = null, notice = null, support = null, initialStep = 'email', signedIn = null, guest = false, ownGroups = false }) {
   const next = safeNext(nextRaw);
   const [step, setStep] = React.useState(initialStep);
   const [email, setEmail] = React.useState(invite?.email || '');
@@ -117,6 +117,7 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
   const [code, setCode] = React.useState('');
   const [name, setName] = React.useState('');
   const [group, setGroup] = React.useState('');
+  const [seats, setSeats] = React.useState('');
   const [shared, setSharedState] = React.useState(false);
   const [busy, setBusy] = React.useState(null);
   const [fieldErr, setFieldErr] = React.useState(null);
@@ -334,13 +335,17 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
     if (busy) return;
     clear();
     if (!name.trim()) { setFieldErr({ name: 'Add your name.' }); return; }
-    if (!invite && group.trim().length < 2) { setFieldErr({ group: 'Add your restaurant group’s name.' }); return; }
+    if (!invite && group.trim().length < 2) { setFieldErr({ group: ownGroups ? 'Add your restaurant’s name.' : 'Add your restaurant group’s name.' }); return; }
+    const own = ownGroups && !invite;
+    const n = Number(String(seats).replace(/[^\d]/g, ''));
+    if (own && !(n >= 1 && n <= 2000)) { setFieldErr({ seats: 'Add how many seats, like 80.' }); return; }
     setBusy('setup');
-    const r = await fetch('/api/account/setup', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: name.trim(), group: invite ? null : group.trim() }) }).catch(() => null);
+    const r = await fetch('/api/account/setup', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: name.trim(), group: invite ? null : group.trim(), ...(own ? { seats: n } : {}) }) }).catch(() => null);
     if (!r) { setBusy(null); setStatus({ tone: 'bad', text: 'Couldn’t reach Coversight. Check your connection and try again, your details are kept.' }); return; }
     const b = await r.json().catch(() => ({}));
     if (!r.ok) { setBusy(null); setStatus({ tone: 'bad', text: r.status >= 500 ? 'Coversight can’t finish setting up right now. Try again, your details are kept.' : b.error || 'That didn’t work. Try again.' }); return; }
-    await finish(invite ? '/today/' : next);
+    // Their own empty restaurant opens on Getting started, where the files go, unless they were headed somewhere.
+    await finish(invite ? '/today/' : b.own && next === HOME_PATH ? '/start/' : next);
   }
 
   async function google() {
@@ -639,7 +644,7 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
     const err = fieldErr && typeof fieldErr === 'object' ? fieldErr : {};
     return (
       <form className={s.form} onSubmit={finishSetup} noValidate>
-        <Head lede={invite ? `You’re in ${invite.org}. One last thing.` : 'Two quick things, then you’re in. You’ll start on a private copy of our sample restaurant until your own data is connected.'}>Set up your account</Head>
+        <Head lede={invite ? `You’re in ${invite.org}. One last thing.` : ownGroups ? 'Three quick things, then you drop in your files. Most restaurants are loaded in under 10 minutes.' : 'Two quick things, then you’re in. You’ll start on a private copy of our sample restaurant until your own data is connected.'}>Set up your account</Head>
         <div className={s.field}>
           <label className={s.label} htmlFor="cv-name">Your name</label>
           <input id="cv-name" className={s.input} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} aria-invalid={err.name ? 'true' : 'false'} aria-describedby={err.name ? 'cv-name-err' : undefined} autoFocus />
@@ -647,10 +652,18 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
         </div>
         {!invite && (
           <div className={s.field}>
-            <label className={s.label} htmlFor="cv-group">Restaurant group name</label>
+            <label className={s.label} htmlFor="cv-group">{ownGroups ? 'Restaurant name' : 'Restaurant group name'}</label>
             <input id="cv-group" className={s.input} autoComplete="organization" value={group} onChange={(e) => setGroup(e.target.value)} aria-invalid={err.group ? 'true' : 'false'} aria-describedby={`cv-group-hint${err.group ? ' cv-group-err' : ''}`} />
-            <span id="cv-group-hint" className={s.hint}>One restaurant? Use its name.</span>
+            <span id="cv-group-hint" className={s.hint}>{ownGroups ? 'As your guests know it.' : 'One restaurant? Use its name.'}</span>
             <FieldError id="cv-group-err">{err.group}</FieldError>
+          </div>
+        )}
+        {!invite && ownGroups && (
+          <div className={s.field}>
+            <label className={s.label} htmlFor="cv-seats">Seats</label>
+            <input id="cv-seats" className={s.input} inputMode="numeric" autoComplete="off" value={seats} onChange={(e) => setSeats(e.target.value)} aria-invalid={err.seats ? 'true' : 'false'} aria-describedby={`cv-seats-hint${err.seats ? ' cv-seats-err' : ''}`} />
+            <span id="cv-seats-hint" className={s.hint}>Dining room and bar together. A rough count is fine.</span>
+            <FieldError id="cv-seats-err">{err.seats}</FieldError>
           </div>
         )}
         <Status tone={status?.tone}>{status?.text}</Status>

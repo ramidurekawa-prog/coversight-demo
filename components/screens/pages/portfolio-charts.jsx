@@ -93,7 +93,7 @@ export function MarginLines({ rooms, order, group }) {
   const g = group.map((p) => p?.margin ?? null);
   const labels = (rooms.find((r) => r.money.series.some(Boolean))?.money.series || []).map((p) => p?.label || '');
   const n = Math.max(labels.length, g.length);
-  if (!lines.length || n < 2) return <div className={s.chartEmpty}>Margin trends appear once a room has two weeks of its own sales and payroll.</div>;
+  if (!lines.length || n < 2) return <div className={s.chartEmpty}>Margin trends appear once a location has two weeks of its own sales and payroll.</div>;
   const all = [...shown.flatMap((l) => l.pts), ...g].filter((v) => v != null);
   const lo = Math.floor((Math.min(...all) - 0.01) * 100) / 100, hi = Math.ceil((Math.max(...all) + 0.01) * 100) / 100;
   const H = W < 420 ? 180 : 210, L = 40, R = W < 420 ? 58 : 84, T = 10, B = 24;

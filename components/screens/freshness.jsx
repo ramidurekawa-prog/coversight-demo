@@ -5,7 +5,7 @@
 import { Button } from '../kit';
 import { useCv, CV_D, Callout, Pill } from './core';
 import { roomNow } from '../../lib/data/room-clock.js';
-import { behind, freshness } from '../../lib/data/freshness.js';
+import { behind, freshness, sayTogether } from '../../lib/data/freshness.js';
 
 const day = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
 const when = (at) => (at ? new Date(at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : null);
@@ -25,7 +25,7 @@ export function MissingDays() {
   return (
     <div data-testid="missing-days">
       <Callout tone="warn" icon="Clock">
-        {late.map((r) => r.say).join(' ')}{late.some((r) => r.missing) ? ` Figures that read ${late.length === 1 ? 'it' : 'them'} stop at that day.` : ''}{' '}
+        {sayTogether(late)}{late.some((r) => r.missing) ? ` Figures that read ${late.length === 1 ? 'it' : 'them'} stop at that day.` : ''}{' '}
         {late[0].state === 'failing'
           ? <Button size="sm" variant="secondary" onClick={() => cv.go('connect')}>Check the Toast connection</Button>
           : <Button size="sm" variant="secondary" onClick={() => cv.go('inputs', late[0].source === 'Toast' ? undefined : { kind: 'days' })}>{late[0].source === 'Toast' ? 'Upload the latest export' : 'Add the missing days'}</Button>}

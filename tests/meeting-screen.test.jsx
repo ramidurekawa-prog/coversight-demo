@@ -47,7 +47,7 @@ describe('the weekly meeting screen', { timeout: 60_000 }, () => {
   });
 
   it('says plainly when email is off, and nothing when it is on or unknown', async () => {
-    expect((await ready({ mail: false })).w).toMatch(/Email isn’t switched on for Coversight yet, so reminders about this meeting and its actions show in the bell only/);
+    expect((await ready({ mail: false })).w).toMatch(/Reminders about this meeting and its actions show in the bell/);
     expect((await ready({ mail: true })).html).not.toMatch(/data-mail=/);
     expect((await ready({ mail: null })).html).not.toMatch(/data-mail=/);
   });

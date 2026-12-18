@@ -85,19 +85,19 @@ function Groups({ initial = null }) {
         <form className="cv-col" style={{ gap: 8, borderTop: '1px solid var(--border)', paddingTop: 12 }} onSubmit={create}>
           <span className="cv-small" style={{ fontWeight: 600 }}>Start your own group</span>
           <span className="cv-xs cv-faint">{orgs?.blank
-            ? 'Each room starts empty: it shows only its own numbers, once you add its sales, schedule or Toast exports on Data.'
-            : 'Each room starts on sample numbers so every page works today, labelled as such; loading its Toast exports on Add & Manage Data replaces them with its own.'}</span>
+            ? 'Each location starts empty: it shows only its own numbers, once you add its sales, schedule or Toast exports on Data.'
+            : 'Each location starts on sample numbers so every page works today, labelled as such; loading its Toast exports on the Data page replaces them with its own.'}</span>
           <input style={inputStyle} placeholder="Group name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required minLength={2} maxLength={80} aria-label="Group name" />
           {form.rooms.map((r, i) => (
             <span key={i} className="cv-row nowrap" style={{ gap: 8 }}>
               <input style={{ ...inputStyle, flex: 1 }} placeholder={`Room ${i + 1} name`} value={r.name} onChange={(e) => setRoom(i, 'name', e.target.value)} required maxLength={60} aria-label={`Room ${i + 1} name`} />
               <input style={{ ...inputStyle, width: 90 }} type="number" min={1} max={2000} value={r.seats} onChange={(e) => setRoom(i, 'seats', e.target.value)} aria-label={`Room ${i + 1} seats`} />
               <span className="cv-xs cv-faint">seats</span>
-              {form.rooms.length > 1 && <Button size="sm" variant="ghost" icon="Trash2" aria-label={`Remove room ${i + 1}`} onClick={() => setForm({ ...form, rooms: form.rooms.filter((_, j) => j !== i) })} />}
+              {form.rooms.length > 1 && <Button size="sm" variant="ghost" icon="Trash2" aria-label={`Remove location ${i + 1}`} onClick={() => setForm({ ...form, rooms: form.rooms.filter((_, j) => j !== i) })} />}
             </span>
           ))}
           <span className="cv-row" style={{ gap: 8 }}>
-            {form.rooms.length < 12 && <Button size="sm" variant="ghost" icon="Plus" onClick={() => setForm({ ...form, rooms: [...form.rooms, { name: '', seats: 80 }] })}>Add a room</Button>}
+            {form.rooms.length < 12 && <Button size="sm" variant="ghost" icon="Plus" onClick={() => setForm({ ...form, rooms: [...form.rooms, { name: '', seats: 80 }] })}>Add a location</Button>}
             <Button size="sm" icon="Check" type="submit" disabled={busy || !!hold}>{busy ? 'Creating…' : 'Create the group'}</Button>
           </span>
           <Held reason={hold} />
@@ -111,6 +111,13 @@ function Groups({ initial = null }) {
 /* `initial`: what /api/team answered, for a render that runs no effects (tests); the page always loads its own. */
 function People({ initial = null }) {
   const cv = useCv();
+  const eng = useEngine();
+  /* The sample group's own people (teardown P2-27): the owner the sidebar names and each location's GM, shown, not editable. */
+  const sampleTeam = eng.org?.sample ? [
+    { key: 'owner', name: CV_ROLES.owner.person, role: 'Owner', where: 'All locations' },
+    ...CV_LOCS.filter((l) => l.id !== 'all' && l.gm).map((l) => ({ key: l.id, name: l.gm, role: 'GM', where: l.short || l.name })),
+    { key: 'acct', name: CV_ROLES.accountant.person, role: 'Accountant', where: 'All locations' },
+  ] : [];
   /* Changes to who is in the group wait while the page is offline or its numbers failed to refresh, so nobody is removed or invited from a stale list. */
   const hold = useHold();
   const [team, setTeam] = React.useState(initial);
@@ -138,7 +145,7 @@ function People({ initial = null }) {
           <div key={p.userId} className="cv-col" style={{ gap: 6, padding: '10px 0', borderTop: '1px solid var(--border)' }}>
             <div className="cv-row nowrap" style={{ gap: 10 }}>
               <span className="cv-col" style={{ gap: 2, flex: 1 }}>
-                <span className="cv-small" style={{ fontWeight: 600 }}>{p.guest ? 'Sample guest' : p.name}{p.you ? ' (you)' : ''}</span>
+                <span className="cv-small" style={{ fontWeight: 600 }}>{p.guest ? `You, viewing the sample as ${CV_ROLES.owner.person}` : p.name}{p.you && !p.guest ? ' (you)' : ''}</span>
                 <span className="cv-xs cv-faint">{p.email || '—'}{roomRole(p.role) && p.rooms ? ` · ${p.rooms.map(roomName).join(', ')}` : ''}</span>
               </span>
               <Pill>{ROLE[p.role]}</Pill>
@@ -159,7 +166,20 @@ function People({ initial = null }) {
           </div>
         ))}
       </div>
-      {team.people.length === 1 && (
+      {sampleTeam.length > 0 && (
+        <div className="cv-col" style={{ gap: 0 }} aria-label="The sample group’s team">
+          {sampleTeam.map((p) => (
+            <div key={p.key} className="cv-row nowrap" style={{ gap: 10, padding: '10px 0', borderTop: '1px solid var(--border)' }}>
+              <span className="cv-col" style={{ gap: 2, flex: 1 }}>
+                <span className="cv-small" style={{ fontWeight: 600 }}>{p.name}</span>
+                <span className="cv-xs cv-faint">{p.where} · part of the sample</span>
+              </span>
+              <Pill>{p.role}</Pill>
+            </div>
+          ))}
+        </div>
+      )}
+      {team.people.length === 1 && !sampleTeam.length && (
         <Empty title="No one else is in this group yet">{canManage ? 'Invite your GM, floor manager or accountant below. Each sees only what their role allows.' : 'An owner or admin can invite people here.'}</Empty>
       )}
       {canManage && (
@@ -179,7 +199,7 @@ function People({ initial = null }) {
             <span className="cv-small" style={{ fontWeight: 600 }}>Invite someone</span>
             <span className="cv-row" style={{ gap: 8 }}>
               <select style={inputStyle} value={inv.role} onChange={(e) => setInv({ ...inv, role: e.target.value })} aria-label="Invite role">
-                <option value="gm">GM (their rooms only)</option><option value="floor">Floor manager (their rooms)</option><option value="regional">Regional manager (their rooms)</option><option value="accountant">Accountant (the books, every room)</option><option value="admin">Admin (every room)</option>{team.role === 'owner' && <option value="owner">Owner</option>}
+                <option value="gm">GM (their locations only)</option><option value="floor">Floor manager (their locations)</option><option value="regional">Regional manager (their locations)</option><option value="accountant">Accountant (the books, every location)</option><option value="admin">Admin (every location)</option>{team.role === 'owner' && <option value="owner">Owner</option>}
               </select>
               <input style={{ ...inputStyle, flex: 1, minWidth: 180 }} type="email" placeholder={roomRole(inv.role) ? 'Email (optional: only they can use the link)' : 'Email (needed: only they can use the link)'} required={!roomRole(inv.role)} value={inv.email} onChange={(e) => setInv({ ...inv, email: e.target.value })} aria-label="Invite email" />
             </span>
