@@ -149,7 +149,7 @@ describe('Connect your POS, signed in', () => {
     expect(words(aloha)).toMatch(/Aloha only lets approved partners connect/);
     expect(button(aloha, 'Drop Aloha files')).toBe(true);
     const other = await at('other');
-    expect(words(other)).toMatch(/Lightspeed, Revel, SpotOn or any other system/);
+    expect(words(other)).toMatch(/Revel or any other system/);
     expect(button(other, 'Drop your files')).toBe(true);
     expect(words(other)).not.toMatch(/Bring your data in by itself/);
   });
@@ -202,5 +202,68 @@ describe('Connect your POS, signed in', () => {
     expect(w).toMatch(/Stopped/);
     expect(w).toMatch(/Tap Connect again\. Dropping the files on the Data page still works meanwhile\./);
     expect(w).toMatch(/Square doesn’t count guests/);
+  });
+  it('what a POS doesn’t hold: pick a kind of data; MarginEdge takes a key, the rest say Coming soon', async () => {
+    const html = await at('toast');
+    for (const id of ['invoices', 'payroll', 'delivery', 'bookings', 'stock']) expect(html).toContain(`data-more="${id}"`);
+    const w = words(html);
+    expect(w).toMatch(/Everything your POS doesn.t hold/);
+    expect(html).toMatch(/data-help-for="MarginEdge API key"/);
+    expect(button(html, 'Connect')).toBe(true);
+    for (const id of ['quickbooks', 'restaurant365', 'xtrachef']) expect(html).toContain(`data-more-tool="${id}"`);
+    expect(w).toMatch(/QuickBooks\s*Coming soon/);
+    expect(w).not.toMatch(/DoorDash/); // only the picked kind is shown
+    const gm = words(await at('toast', 'gm'));
+    expect(gm).toMatch(/An owner connects MarginEdge\./);
+    const delivery = words(await at('toast', 'owner', { more: 'delivery' }));
+    expect(delivery).toMatch(/DoorDash\s*Coming soon/);
+    expect(delivery).toMatch(/download each app’s statement and drop it on the Data page/);
+    expect(delivery).not.toMatch(/MarginEdge API key/);
+  });
+
+  it('MarginEdge connected: each location matched, how it is running, never the key', async () => {
+    const me = { connectedAt: '2026-12-08T08:00:00Z', units: [{ id: '77', name: 'Harbor Grill', roomId: null }], sync: { state: 'failing', at: '2026-12-08T08:00:00Z', error: 'MarginEdge refused the key. Make a new one in MarginEdge and paste it here.', rooms: {} } };
+    const html = await at('toast', 'owner', { pos: pos({ books: { on: { marginedge: true }, marginedge: me } }) });
+    const w = words(html);
+    expect(w).toMatch(/Match a restaurant/);
+    expect(w).toMatch(/Harbor Grill/);
+    expect(w).toMatch(/MarginEdge refused the key\./);
+    expect(button(html, 'Disconnect')).toBe(true);
+    expect(html).not.toMatch(/data-help-for="MarginEdge API key"/);
+    const live = words(await at('toast', 'owner', { pos: pos({ books: { on: { marginedge: true }, marginedge: { ...me, units: [{ id: '77', name: 'Harbor Grill', roomId: 'oakland' }], sync: { state: 'live', at: '2026-12-08T08:00:00Z', error: null, rooms: {} } } } }) }));
+    expect(live).toMatch(/Running every night/);
+  });
+  it('SpotOn: the key and location IDs, each with where to find it; connected shows its locations', async () => {
+    const html = await at('spoton', 'owner', { pos: pos({ on: { 'toast-sftp': true, square: false, clover: true, simphony: true, spoton: true }, spoton: null }) });
+    expect(html).toContain('data-pos="spoton"');
+    for (const label of ['SpotOn API key', 'SpotOn location IDs']) expect(html).toMatch(new RegExp(`data-help-for="${label}"`));
+    expect(button(html, 'Connect SpotOn')).toBe(true);
+    expect(words(html)).toMatch(/guests, tables, voided items, pay and overtime/);
+    const so = { merchant: '…oc-1', env: 'production', connectedAt: '2026-12-08T08:00:00Z', locations: [{ id: 'loc-1', name: 'Harbor Grill', tz: 'America/Los_Angeles', roomId: null }], sync: { state: 'off', at: null, error: null, rooms: {} } };
+    const w = words(await at('spoton', 'owner', { pos: pos({ on: { 'toast-sftp': true, square: false, clover: true, simphony: true, spoton: true }, spoton: so }) }));
+    expect(w).toMatch(/Pick a restaurant/);
+    expect(w).toMatch(/Harbor Grill/);
+    expect(w).not.toMatch(/SpotOn API key/);
+  });
+
+  it('Clover connected: says guests are estimated, and only the owner is offered pay rates', async () => {
+    const cl = { merchant: '…4567', env: 'us', connectedAt: '2026-12-08T08:00:00Z', locations: [{ id: 'M1', name: 'Harbor Grill', tz: 'America/Los_Angeles', roomId: null }], sync: { state: 'off', at: null, error: null, rooms: {} }, payRates: 0 };
+    const html = await at('clover', 'owner', { pos: pos({ clover: cl }) });
+    expect(words(html)).toMatch(/guests are estimated from the main dishes on each check and marked Estimated on every page/);
+    expect(words(html)).toMatch(/No pay rates yet, so labor cost is blank\./);
+    expect(button(html, 'Add pay rates')).toBe(true);
+    const some = await at('clover', 'owner', { pos: pos({ clover: { ...cl, payRates: 3 } }) });
+    expect(words(some)).toMatch(/Pay rates typed for 3 people\./);
+    expect(button(some, 'Change pay rates')).toBe(true);
+    expect(await at('clover', 'gm', { pos: pos({ clover: cl }) })).not.toMatch(/data-pay-rates/);
+  });
+  it('TouchBistro, Lightspeed and Shift4 Dine say Coming soon, why, and that files work', async () => {
+    for (const [id, name] of [['touchbistro', 'TouchBistro'], ['lightspeed', 'Lightspeed Restaurant'], ['shift4', 'Shift4 Dine']]) {
+      const html = await at(id);
+      const w = words(html);
+      expect(html).toContain(`data-feed="${id}"`);
+      expect(w).toMatch(/Coming soon/);
+      expect(button(html, `Drop ${name} files`)).toBe(true);
+    }
   });
 });

@@ -93,14 +93,36 @@ here ships to customers.
     `rebuildRoom()`. Run by the nightly `sync` job. Connections live in `snapshots` kinds `conn.*` (no migration),
     which `exportOrg` and the agents' store leave out. Switched on by `SQUARE_APPLICATION_ID`/`_SECRET`
     (`SQUARE_ENV=sandbox`) and `CLOVER_APP_ID`/`_SECRET` (`CLOVER_REGION`); without them the cards say so.
+    Clover's removed items come from its voided line items list (`voidedItems` in `fromClover`; a list not in that
+    shape leaves voids unknown). A POS that sends clock hours with no overtime split has it worked out in
+    `rebuildRoom` (`lib/data/pos/overtime.js`, `rulesFor()`, Monday to Sunday, Calculated; a split the POS sent is
+    never touched). Square and Clover carry no guest count or table in their APIs. For a room fed only by those two, with no guest count on any order,
+    `rebuildRoom` estimates guests from the mains on each check (`lib/data/pos/guests.js`, Estimated) and marks the
+    room (`toast.guestsEstimated` → `room.fromToast.guestsEstimated`): the top bar says "Guests estimated" on every
+    page, Sous says so, the number check offers no guest figure, and `guestFit` refuses, so nothing bills against an
+    estimate (`bookSwitchbacks` skips server-hours there too, and `buildPattern` pools no covers). A room whose POS sends counts is never estimated (blanks stay missing); never guess a table.
+    Clover keeps no pay rates: the owner types each person's once (`payPeople`/`savePayRates`, in `conn.clover`,
+    names and rates to the owner only) and `rebuildRoom` prices unpaid hours with `lib/data/pos/pay.js` (Calculated,
+    straight time; a person with no rate stays unpriced).
     Micros (Oracle Simphony) signs in with the group's own Business Intelligence API account (`connectSimphony`:
     Oracle hosts only, password used once and never kept, source `simphony-api`, `lib/data/pos/simphony.js`); Aloha
-    is files only (NCR admits partners only), and its card says so.
+    is files only (NCR admits partners only), and its card says so. SpotOn uses its POS Export API with the key
+    SpotOn issues and typed location IDs (`connectSpotOn`: only `restaurantapi.spoton.com`, `x-api-key`, each
+    location checked first; source `spoton-api`; `spotOnExportInput()` in `lib/data/pos/spoton.js` rolls each line up
+    with its priced modifiers and counts the guests on each check; days older than about 85 days are not asked for).
   - *The schedule* (`server/schedule-feeds.ts`, dispatched by `shiftsOf` in `server/sevenshifts.ts`): one tool per
     group in `staff_connections` (`provider`: 7shifts, homebase, sling, fourth, square; no migration). Each is
     checked, what it needs is sealed as JSON in `tokenSealed` (a Sling password is never kept; Square Shifts reuses
     the Square sign-in), and its shifts come back in 7shifts' shape so Today and the schedule history read them the
     same. A typed address is only ever called when it is the vendor's own host.
+  - *What a POS doesn't hold* (`server/books-feeds.ts`, card in `components/screens/books-feeds.jsx`): MarginEdge
+    invoices with the restaurant's own read-only API key (`conn.marginedge`, key sealed, only `api.marginedge.com`
+    called, a reply not in its API's shape saves nothing). The nightly `sync` job reads 13 weeks, then only what is
+    new, into the `invoices` input through `checkRows` and `commitInput`; a line that fails a check holds the run.
+    Every other tool (`MORE_DATA`: accounting, payroll, delivery apps, reservations, stock) reads "Coming soon" with
+    what to do until then; add a tool there, and never write a connector for an API whose shape has not been read.
+    Toast's nightly export also keeps `KitchenTimings.csv` (raw payload kind `kitchen`), handed to `rebuildRoom` as
+    `extra.kitchen`; a rebuild with no kitchen rows keeps the ticket times the room had.
   - *Logos* (`components/screens/brand-mark.jsx`, files in `public/logos/`): a connection card shows a real logo
     only when its file is there; otherwise a plain initials tile. Never draw or approximate another company's logo.
   - *Connect your POS, the page:* the person picks their POS first (`POS_CHOICES` in `pages/connect.jsx`, remembered

@@ -84,6 +84,27 @@ describe('Clover into the canonical day (ready, not connected)', () => {
     expect(day.people).toEqual({ 'TM-ana': 'Ana Ruiz', 'TM-ben': 'Ben Cho', 'TM-dee': 'Dee Park' });
   });
 
+  it('reads Clover’s voided items list onto their checks, and leaves voids unknown when the list is missing or odd', () => {
+    const at = Date.parse('2026-10-25T00:30:00Z');
+    const withVoids = fromClover({ ...CLOVER_SAME_DAY, voidedItems: [
+      { lineItem: { name: 'Fries', price: 600, printed: true, orderRef: { id: 'CLV1' } }, deletedTime: at, reason: 'Guest changed mind' },
+      { lineItem: { name: 'Soda', price: 300, orderRef: { id: 'CLV1' } }, deletedTime: at },
+      { lineItem: { name: 'Elsewhere', price: 900, orderRef: { id: 'not-today' } }, deletedTime: at },
+    ] });
+    expect(withVoids.gaps).not.toContain('voids');
+    const o = withVoids.orders.find((x) => x.id === 'CLV1');
+    expect(o.voids).toBe(9);
+    expect(o.net).toBe(day.orders.find((x) => x.id === 'CLV1').net); // a removed item never changes what was sold
+    const fries = o.items.find((i) => i.name === 'Fries'), soda = o.items.find((i) => i.name === 'Soda');
+    expect(fries).toMatchObject({ voided: true, gross: 6 });
+    expect(fries.sentAt).toBeTruthy(); // printed: it had gone to the kitchen
+    expect(soda.sentAt).toBeNull();
+    expect(validateDay(withVoids).ok).toBe(true);
+    expect(fromClover({ ...CLOVER_SAME_DAY, voidedItems: null }).gaps).toContain('voids');
+    expect(fromClover({ ...CLOVER_SAME_DAY, voidedItems: [{ item: 'Fries', amount: '6.00' }] }).gaps).toContain('voids');
+    expect(fromClover({ ...CLOVER_SAME_DAY, voidedItems: [] }).gaps).not.toContain('voids'); // an empty list is a day with no voids
+  });
+
   it('4. lists what Clover cannot say: null, never 0', () => {
     expect(day.gaps.sort()).toEqual(['comps', 'guests', 'overtime', 'tables', 'voids', 'wages']);
     expect(day.orders.every((o) => o.guests === null)).toBe(true);

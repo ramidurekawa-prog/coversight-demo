@@ -13,9 +13,10 @@ import { inputs, notifications, posDays, snapshots, users } from '../server/db/s
 import { jobTargets } from '../server/jobs';
 import { createSampleOrg } from '../server/org';
 import {
-  connectSimphony, dayWindow, disconnectFeed, feedStatus, finishOAuth, makeKeyPair, mapLocations, readState, saveToastSftp, signState, startOAuth, syncFeeds,
-  syncOAuthFeed, syncToastSftp, toastSftpKey, type Sftp, type SftpOpen,
+  connectSimphony, connectSpotOn, dayWindow, disconnectFeed, feedStatus, finishOAuth, makeKeyPair, mapLocations, payPeople, readState, savePayRates, saveToastSftp, signState, startOAuth, syncFeeds,
+  SPOTON, syncOAuthFeed, syncToastSftp, toastSftpKey, type Sftp, type SftpOpen,
 } from '../server/pos-feeds';
+import { rebuildRoom } from '../server/pos-sync';
 import { exportOrg } from '../server/team';
 import { CLOVER_SAME_DAY, TOAST_SAME_DAY } from './helpers/pos-fixtures.js';
 import { freshDb } from './helpers/db';
@@ -102,6 +103,25 @@ describe('Toast nightly export (SFTP)', () => {
     const status = await feedStatus(db, orgId);
     expect(status['toast-sftp']).toMatchObject({ username: 'rosewood', sync: { state: 'live' } });
     expect(JSON.stringify(status)).not.toMatch(/Sealed|PRIVATE/);
+  }, 60_000);
+
+  it('keeps the kitchen timings file and reads ticket times from it; a night without one keeps them', async () => {
+    await toastSftpKey(db, owner(), { make: async () => keys });
+    const kitchen = toCSV(['ID', 'Station', 'Fired Date', 'Fulfilled Date', 'Fulfillment Time'], [
+      { ID: 'k1', Station: 'Grill', 'Fired Date': '10/24/26 6:10 PM', 'Fulfilled Date': '10/24/26 6:24 PM', 'Fulfillment Time': '0:14:00' },
+      { ID: 'k2', Station: 'Grill', 'Fired Date': '10/24/26 7:05 PM', 'Fulfilled Date': '10/24/26 7:15 PM', 'Fulfillment Time': '0:10:00' },
+      { ID: 'k3', Station: 'Saute', 'Fired Date': '10/24/26 7:20 PM', 'Fulfilled Date': '10/24/26 7:28 PM', 'Fulfillment Time': '0:08:00' },
+    ]) as string;
+    const withKitchen = fakeSftp({ folders: { '20261025': { ...exportCsvs(), 'KitchenTimings.csv': kitchen } } });
+    await saveToastSftp(db, owner(), { username: 'rosewood', exports: [{ exportId: 'exp1', roomId: 'oakland' }] }, withKitchen.open);
+    await syncToastSftp(db, orgId, { open: withKitchen.open, now: NOW });
+    const tickets = ((await toastInput('oakland'))!.rows as { files: string[]; toast: { tickets?: { stations: [string, number][]; sat: (number | null)[] } } }[])[0]!;
+    expect(tickets.files).toContain('kitchen');
+    expect(tickets.toast.tickets!.stations).toEqual([['Grill', 67], ['Saute', 33]]);
+    expect(tickets.toast.tickets!.sat.slice(1, 3)).toEqual([14, 9]); // 6 pm: 14 min; 7 pm: (10 + 8) / 2
+    // The next night's folder has no kitchen file: what was read before is still there.
+    await syncToastSftp(db, orgId, { open: fakeSftp().open, now: NOW });
+    expect(((await toastInput('oakland'))!.rows as { toast: { tickets?: unknown } }[])[0]!.toast.tickets).toBeTruthy();
   }, 60_000);
 
   it('never replaces a day the Toast API sync pulled', async () => {
@@ -261,7 +281,7 @@ describe('Square sign-in', () => {
   it('is not switched on without its keys: says so, and the files still work', async () => {
     delete process.env.SQUARE_APPLICATION_SECRET;
     expect(() => startOAuth(owner(), 'square')).toThrow(/isn’t switched on/);
-    expect((await feedStatus(db, orgId)).on).toEqual({ 'toast-sftp': true, square: false, clover: true, simphony: true });
+    expect((await feedStatus(db, orgId)).on).toEqual({ 'toast-sftp': true, square: false, clover: true, simphony: true, spoton: true });
   });
 
   it('refuses a state that was changed, ran out, or belongs to someone else', async () => {
@@ -368,6 +388,41 @@ describe('Clover sign-in', () => {
     expect((sat!.orders as unknown[]).length).toBe(5);
     expect((await toastInput('berkeley'))!.summary).toMatch(/^Clover sync · /);
   });
+
+  it('guests are estimated from the mains and marked; pay comes from rates only the owner types', async () => {
+    const { f } = fakeClover();
+    await finishOAuth(db, owner(), 'clover', { code: 'c', merchantId: 'MERCH1234567', state: signState({ orgId, userId: 'u1', provider: 'clover' }) }, f);
+    await mapLocations(db, owner(), 'clover', [{ id: 'MERCH1234567', roomId: 'berkeley' }]);
+    await syncOAuthFeed(db, orgId, 'clover', { fetchImpl: f, now: NOW, maxDays: 3, sleep: async () => {} });
+    type T = { toast: { guestsEstimated?: { checks: number; of: number }; history?: { covers: number | null; coversMissing?: number; labour: number | null }[] } };
+    const before = ((await toastInput('berkeley'))!.rows as T[])[0]!.toast;
+    // Clover sent no guest count: every live check is estimated, the weeks have guests, and the room says so.
+    expect(before.guestsEstimated!.checks).toBe(before.guestsEstimated!.of);
+    expect(before.history!.every((h) => (h.covers ?? 0) > 0 && !h.coversMissing)).toBe(true);
+    expect(before.history!.every((h) => !h.labour)).toBe(true);
+    // Pay: only an owner sees the list or saves it; the people are the ones Clover clocked with no pay.
+    await expect(payPeople(db, gm())).rejects.toThrow(/Only an owner/);
+    const people = await payPeople(db, owner());
+    expect(people.length).toBeGreaterThan(0);
+    expect(people.every((p) => p.rate === null)).toBe(true);
+    await expect(savePayRates(db, owner(), [{ name: people[0]!.name, rate: 5000 }])).rejects.toThrow(/up to \$300/);
+    const saved = await savePayRates(db, owner(), people.map((p) => ({ name: p.name, rate: 20 })), NOW);
+    expect(saved.every((p) => p.rate === 20)).toBe(true);
+    const after = ((await toastInput('berkeley'))!.rows as T[])[0]!.toast;
+    expect(after.history!.some((h) => (h.labour ?? 0) > 0)).toBe(true);
+    // Anyone in the group sees a count, never the names or rates.
+    const st = await feedStatus(db, orgId);
+    expect(st.clover).toMatchObject({ payRates: people.length });
+    expect(JSON.stringify(st)).not.toContain(people[0]!.name);
+    // Any rebuild of the room uses them (a dropped file, another feed), not only Clover's own run.
+    await db.update(inputs).set({ undone: true }).where(and(eq(inputs.orgId, orgId), eq(inputs.roomId, 'berkeley'), eq(inputs.kind, 'toast')));
+    expect(await rebuildRoom(db, orgId, 'berkeley', '2026-10-26', 'Clover sync')).toMatchObject({ ok: true, changed: true });
+    expect(((await toastInput('berkeley'))!.rows as T[])[0]!.toast.history!.some((h) => (h.labour ?? 0) > 0)).toBe(true);
+    // The nightly run keeps using them, and a blank clears a person.
+    await syncOAuthFeed(db, orgId, 'clover', { fetchImpl: f, now: NOW, maxDays: 3, sleep: async () => {} });
+    expect(((await toastInput('berkeley'))!.rows as T[])[0]!.toast.history!.some((h) => (h.labour ?? 0) > 0)).toBe(true);
+    expect((await savePayRates(db, owner(), people.map((p) => ({ name: p.name, rate: null })), NOW)).every((p) => p.rate === null)).toBe(true);
+  }, 60_000);
 });
 
 /* ------------------------------------------------------------------ secrets stay in, and the job runs them */
@@ -390,5 +445,106 @@ describe('every feed', () => {
     expect(await jobTargets(db, 'sync')).toContain(orgId);
     const all = await syncFeeds(db, orgId, { now: NOW });
     expect(all).toMatchObject({ 'toast-sftp': { skipped: /isn’t set up/ }, square: { skipped: /isn’t connected/ }, clover: { skipped: /isn’t connected/ }, simphony: { skipped: /isn’t connected/ } });
+  }, 60_000);
+});
+
+/* ------------------------------------------------------------------ SpotOn (POS Export API) */
+describe('SpotOn', () => {
+  const KEY = 'spoton-key-0123456789abcdef';
+  const item = (name: string, pre: number, off: number, tax: string, extra: object = {}) => ({ name, quantity: '1', preDiscountsAmount: String(pre), discountsAmount: String(off), postDiscountsAmount: (pre - off).toFixed(2), taxesAmount: tax, ...extra });
+  const ORDER = {
+    id: 'o1', deleted: false, tableNumber: '12', createdAt: '2026-10-25T02:05:00Z', closedAt: '2026-10-25T03:20:00Z', orderTypeName: 'Dine In', ownerInfo: { employeeId: 'e1', employeeName: 'Ana Ruiz' },
+    checks: [{
+      gratuityAmount: '3.02', items: [], voidedItems: [], surcharges: [{ amount: '3.02' }],
+      guests: [
+        { name: 'Guest 1', items: [item('Soup', 1.1, 0, '0.08'), item('Chicken Salad', 9.29, 4.64, '0.37', { modifiers: [{ text: 'Add Bacon', preDiscountsAmount: '1.00', discountsAmount: '0', postDiscountsAmount: '1.00', taxesAmount: '0.07' }] })], voidedItems: [item('Fries', 5, 0, '0')] },
+        { name: 'Guest 2', items: [item('Steak', 20, 0, '1.61')], voidedItems: [] },
+      ],
+      payments: [{ amount: '38.69', tipAmount: '6.00', createdAt: '2026-10-25T03:19:00Z', employeeId: 'e1', employeeName: 'Ana Ruiz' }],
+    }],
+  };
+  const LABOR = [{ employeeId: 'e1', employeeFullName: 'Ana Ruiz', jobPositionName: 'Server', inAt: '2026-10-24T23:00:00Z', outAt: '2026-10-25T08:30:00Z', regularSecondsWorked: 28800, overtimeSecondsWorked: 5400, regularPayRateAmount: '18.00', totalPayAmount: '184.50' }];
+  function fakeSpotOn({ status = 200, odd = false } = {}) {
+    const calls: { url: string; key: string | null; auth: string | null }[] = [];
+    const f = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      const h = new Headers(init?.headers);
+      calls.push({ url: url.toString(), key: h.get('x-api-key'), auth: h.get('authorization') });
+      expect(url.origin).toBe('https://restaurantapi.spoton.com');
+      if (status !== 200) return new Response('{}', { status });
+      const path = url.pathname.replace('/posexport/v1', '');
+      if (path === '/locations/loc-1') return Response.json({ id: 'loc-1', name: 'Harbor Grill', deleted: false });
+      if (path === '/locations/loc-1/orders') {
+        if (odd) return Response.json({ orders: [] });
+        const a = url.searchParams.get('createdAtStart')!, b = url.searchParams.get('createdAtEnd')!;
+        expect(a).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/); // no milliseconds
+        return Response.json(ORDER.createdAt >= a && ORDER.createdAt < b ? [ORDER] : []);
+      }
+      if (path === '/locations/loc-1/reports/labor') return Response.json(url.searchParams.get('businessDateKey') === '20261024' ? LABOR : []);
+      return new Response('{}', { status: 404 });
+    }) as typeof fetch;
+    return { f, calls };
+  }
+
+  it('checks each location with SpotOn, seals the key and never shows it', async () => {
+    const { f, calls } = fakeSpotOn();
+    await expect(connectSpotOn(db, gm(), { apiKey: KEY, locationIds: ['loc-1'] }, f)).rejects.toThrow(/Only an owner/);
+    await expect(connectSpotOn(db, owner(), { apiKey: 'short', locationIds: ['loc-1'] }, f)).rejects.toThrow(/doesn’t look like/);
+    await expect(connectSpotOn(db, owner(), { apiKey: KEY, locationIds: ['loc/../x'] }, f)).rejects.toThrow(/letters, numbers and dashes/);
+    expect(calls).toHaveLength(0);
+    await expect(connectSpotOn(db, owner(), { apiKey: KEY, locationIds: ['loc-1'] }, fakeSpotOn({ status: 401 }).f)).rejects.toThrow(/didn’t accept that API key/);
+    await expect(connectSpotOn(db, owner(), { apiKey: KEY, locationIds: ['loc-1'] }, fakeSpotOn({ status: 403 }).f)).rejects.toThrow(/can’t read location loc-1/);
+    await expect(connectSpotOn(db, owner(), { apiKey: KEY, locationIds: ['loc-9'] }, f)).rejects.toThrow(/no location loc-9/);
+    expect(await conn('conn.spoton')).toBeUndefined();
+    const r = await connectSpotOn(db, owner(), { apiKey: KEY, locationIds: ['loc-1'] }, f);
+    expect(r).toMatchObject({ connected: true, locations: 1 });
+    expect(calls.at(-1)).toMatchObject({ url: `${SPOTON.base}/locations/loc-1`, key: KEY, auth: null });
+    expect(JSON.stringify((await conn('conn.spoton'))!.data)).not.toContain(KEY);
+    expect(JSON.stringify(await feedStatus(db, orgId))).not.toMatch(/spoton-key|Sealed/);
+    expect(JSON.stringify(await exportOrg(db, owner()))).not.toMatch(/spoton-key|conn\.spoton/);
+  });
+
+  it('the nightly run lands the day with guests, the table, the voided item, pay and overtime', async () => {
+    const { f, calls } = fakeSpotOn();
+    await connectSpotOn(db, owner(), { apiKey: KEY, locationIds: ['loc-1'] }, f);
+    await mapLocations(db, owner(), 'spoton', [{ id: 'loc-1', roomId: 'oakland' }]);
+    const run = await syncOAuthFeed(db, orgId, 'spoton', { fetchImpl: f, now: NOW, maxDays: 5, sleep: async () => {} });
+    expect(run).toMatchObject({ ok: true });
+    expect(calls.every((c) => c.key === KEY && c.auth === null && c.url.startsWith(`${SPOTON.base}/`))).toBe(true);
+    // SpotOn refuses a window that ends less than five minutes ago: no call ever asks past six minutes before now.
+    const ends = calls.map((c) => new URL(c.url).searchParams.get('createdAtEnd')).filter(Boolean) as string[];
+    expect(ends.length).toBeGreaterThan(0);
+    expect(ends.every((e) => Date.parse(e) <= NOW.getTime() - 5 * 60_000)).toBe(true);
+    expect(ends).toContain('2026-10-26T17:54:00Z'); // today's window stops six minutes ago
+    const [sat] = await db.select().from(posDays).where(and(eq(posDays.orgId, orgId), eq(posDays.roomId, 'oakland'), eq(posDays.day, '2026-10-24')));
+    expect(sat!.source).toBe('spoton-api');
+    const order = (sat!.orders as Record<string, string>[])[0]!;
+    expect(order).toMatchObject({ '# of Guests': '2', Table: '12', Server: 'Ana Ruiz', Amount: '26.75', 'Discount Amount': '4.64' }); // 1.10 + (4.65 + 1.00 bacon) + 20.00
+    expect((sat!.items as Record<string, string>[]).find((i) => i['Menu Item'] === 'Fries')).toMatchObject({ 'Void?': 'true' });
+    expect((sat!.time as Record<string, string>[])[0]).toMatchObject({ Employee: 'Ana Ruiz', 'Job Title': 'Server', Wage: '18.00', 'Regular Hours': '8', 'Overtime Hours': '1.5', 'Total Pay': '184.50' });
+    expect((await toastInput('oakland'))!.summary).toMatch(/^SpotOn sync · /);
+  }, 60_000);
+
+  it('a reply that isn’t SpotOn’s shape is refused, never read as an empty day', async () => {
+    const ok = fakeSpotOn();
+    await connectSpotOn(db, owner(), { apiKey: KEY, locationIds: ['loc-1'] }, ok.f);
+    await mapLocations(db, owner(), 'spoton', [{ id: 'loc-1', roomId: 'oakland' }]);
+    const run = await syncOAuthFeed(db, orgId, 'spoton', { fetchImpl: fakeSpotOn({ odd: true }).f, now: NOW, maxDays: 2, sleep: async () => {} });
+    expect(run).toMatchObject({ ok: false, error: expect.stringMatching(/shape/) });
+    expect((await daysOf('oakland')).filter((d) => d.source === 'spoton-api')).toHaveLength(0);
+  }, 60_000);
+});
+
+/* ------------------------------------------------------------------ overtime for a POS with no split */
+describe('overtime when the POS sends hours only', () => {
+  it('is worked out from the clock rows when the room is rebuilt; a split the POS sent is left alone', async () => {
+    const m = mapToastDay({ orders: TOAST_SAME_DAY.orders as never[], timeEntries: TOAST_SAME_DAY.timeEntries as never[], refs: TOAST_SAME_DAY.refs as never, tz: TOAST_SAME_DAY.tz });
+    // Mon Oct 19 to Sat Oct 24: six 8-hour days for one server, 8 hours past 40, with no split from the POS.
+    const shift = (d: string) => ({ Employee: 'Pat Long', 'Job Title': 'Server', 'In Date': `${d} 10:00:00`, 'Out Date': `${d} 18:00:00`, Wage: '18.00', 'Regular Hours': '', 'Overtime Hours': '', 'Payable Hours': '8', 'Total Hours': '8', 'Total Pay': '144.00' });
+    const time = ['2026-10-19', '2026-10-20', '2026-10-21', '2026-10-22', '2026-10-23', '2026-10-24'].map(shift);
+    await db.insert(posDays).values({ orgId, roomId: 'oakland', day: '2026-10-24', source: 'clover-api', items: m.items, orders: m.orders, time, payments: m.payments });
+    expect(await rebuildRoom(db, orgId, 'oakland', '2026-10-26', 'Clover sync')).toMatchObject({ ok: true });
+    const ot = ((await toastInput('oakland'))!.rows as { toast: { ot: Record<string, number[]> } }[])[0]!.toast.ot;
+    expect(Object.values(ot).flat().reduce((a, b) => a + b, 0)).toBe(480); // 8 hours, in minutes
   }, 60_000);
 });

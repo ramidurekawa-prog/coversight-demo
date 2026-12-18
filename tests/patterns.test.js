@@ -106,6 +106,13 @@ describe('buildPattern', () => {
     expect(p2.gaps).toContain('covers');
   });
 
+  it('never pools guests that were estimated from the mains: covers are a gap', () => {
+    const d = fakeRoom();
+    const p = buildPattern({ d: { ...d, room: { ...(d.room || {}), fromToast: { guestsEstimated: { checks: 9, of: 9 } } } }, series: handSeries(), today: TODAY }).pattern;
+    expect(p.covers).toBeNull();
+    expect(p.gaps).toContain('covers');
+  });
+
   it('reads the season only with 52 weeks', () => {
     const { pattern } = buildPattern({ d: fakeRoom(), series: handSeries({ weeks: 60 }), today: TODAY });
     expect(pattern.season).toHaveLength(12);

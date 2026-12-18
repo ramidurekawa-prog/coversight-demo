@@ -344,6 +344,9 @@ export async function bookSwitchbacks(db: Db, orgId: string, loaded: NonNullable
     const tests = switchbackTests(room, r.value as unknown[], { own: !sample, seedNow: loaded.ds.now?.iso, kept: (keptRow?.data ?? undefined) as Record<string, unknown[]> | undefined });
     for (const t of tests) {
       if (t.status !== 'finished' || !t.readable || !t.ahead || !t.frozen || !t.result) continue;
+      // Server-hours are read against guests. Guests estimated from the mains (a POS with no guest count) are no
+      // basis for a booked result: the test stays shown, never booked or billed.
+      if (t.metric === 'idleServerHours' && (room as { fromToast?: { guestsEstimated?: unknown } }).fromToast?.guestsEstimated) continue;
       const plan = (r.value as { id: string; pace?: number }[]).find((p) => p.id === t.id);
       const first = t.plan.days[0]?.date as string;
       const lastDay = t.plan.days.at(-1)?.date as string;
