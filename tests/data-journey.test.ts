@@ -56,7 +56,7 @@ describe('one restaurant’s data, end to end', () => {
 
     // 2. The location's own figures come from its own Toast data, not the sample's.
     const loaded = await loadDataset(db, orgId);
-    const room = loaded.ds.rooms.oakland as { fromToast?: { end?: string; weeks?: number } };
+    const room = loaded!.ds.rooms.oakland as { fromToast?: { end?: string; weeks?: number } };
     expect(room.fromToast).toBeTruthy();
     expect(room.fromToast!.weeks).toBeGreaterThanOrEqual(12);
 
