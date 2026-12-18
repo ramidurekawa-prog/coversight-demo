@@ -2994,8 +2994,8 @@
           "route": "/api/actions",
           "method": "POST",
           "via": [
-            "components/screens/ops.jsx",
-            "components/screens/pages/labour.jsx"
+            "components/screens/pages/labour.jsx",
+            "components/screens/schedule.jsx"
           ]
         },
         {
@@ -3030,7 +3030,7 @@
         },
         {
           "key": "labour.roster",
-          "file": "components/screens/ops.jsx",
+          "file": "components/screens/schedule.jsx",
           "mark": "useSaved('labour.roster'",
           "serverKey": true,
           "heldWhenStale": true
