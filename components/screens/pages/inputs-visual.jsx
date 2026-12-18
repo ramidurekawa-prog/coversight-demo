@@ -123,9 +123,8 @@ function Menu({ label, items }) {
 /* ------------------------------------------------------------------ the page: one row per kind of data, one button and one menu each */
 export function DataRows({ rows, items, sample, server, quiet, onOpen, onLink, onDetails, onQuick, onDownload, onUndo, onHistory }) {
   const order = [...items.map((it) => it.kind), ...STEP_ORDER.filter((k) => !items.some((it) => it.kind === k))];
-  /* Miller and goal gradient: what needs you stays open; the rest fold behind one line with how far along the room is.
-     Nothing is removed: every row and its menu is one tap away. */
-  const [showReady, setShowReady] = React.useState(false);
+  /* Miller and goal gradient: two groups, what needs you first, then the rest under one line with how far along the room is.
+     Every row stays open (no click-to-find folds, Ramidu 2026-12-18). */
   const total = order.length;
   const done = total - items.length;
   const row = (k, i) => {
@@ -166,13 +165,8 @@ export function DataRows({ rows, items, sample, server, quiet, onOpen, onLink, o
           <span className={s.readyWord}>{done === total ? `All ${total} are up to date` : `${done} of ${total} up to date`}</span>
           <div className="progress is-good" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-label="Data up to date"><span style={{ width: `${total ? (done / total) * 100 : 0}%` }} /></div>
         </div>
-        {readyKinds.length > 0 && (
-          <button type="button" className={s.readyToggle} aria-expanded={showReady} onClick={() => setShowReady((v) => !v)}>
-            {showReady ? 'Hide' : 'Show'} the {readyKinds.length} that {readyKinds.length === 1 ? 'is' : 'are'} ready<Icon name={showReady ? 'ChevronUp' : 'ChevronDown'} size={16} />
-          </button>
-        )}
       </div>
-      {showReady && <div role="list">{readyKinds.map((k, j) => row(k, items.length + j))}</div>}
+      {readyKinds.length > 0 && <div role="list" aria-label="Up to date">{readyKinds.map((k, j) => row(k, items.length + j))}</div>}
     </div>
   );
 }

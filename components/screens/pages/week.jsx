@@ -293,7 +293,9 @@ function PlanCommitted({ v, rec, plan, onRevise }) {
     <>
       <div className="cv-col" style={{ gap: 6 }}>
         <div className="cv-row" style={{ justifyContent: 'space-between' }}><span className="cv-xs cv-faint">Progress</span><span className="cv-xs"><b>{done}</b> of {live} done</span></div>
-        <div className="progress" role="progressbar" aria-valuenow={done} aria-valuemin={0} aria-valuemax={live} aria-label="Plan progress"><span style={{ width: `${live ? (done / live) * 100 : 0}%` }} /></div>
+        <div className="progress is-good" role="progressbar" aria-valuenow={done} aria-valuemin={0} aria-valuemax={live} aria-label="Plan progress"><span style={{ width: `${live ? (done / live) * 100 : 0}%` }} /></div>
+        {/* Peak-end: a finished plan ends on a clear moment, and says honestly what happens next. */}
+        {live > 0 && done === live && <span className="cv-small" role="status" style={{ color: 'var(--success-600)', fontWeight: 600 }}>All {live} done this week. Coversight now checks each one in your data, and a change counts as proven only once its test closes.</span>}
       </div>
       {plan.revisions && (
         <div className={s.revise}>
