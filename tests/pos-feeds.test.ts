@@ -13,7 +13,7 @@ import { inputs, notifications, posDays, snapshots, users } from '../server/db/s
 import { jobTargets } from '../server/jobs';
 import { createSampleOrg } from '../server/org';
 import {
-  connectSimphony, connectSpotOn, dayWindow, disconnectFeed, feedStatus, finishOAuth, makeKeyPair, mapLocations, readState, saveToastSftp, signState, startOAuth, syncFeeds,
+  connectSimphony, connectSpotOn, dayWindow, disconnectFeed, feedStatus, finishOAuth, makeKeyPair, mapLocations, payPeople, readState, savePayRates, saveToastSftp, signState, startOAuth, syncFeeds,
   SPOTON, syncOAuthFeed, syncToastSftp, toastSftpKey, type Sftp, type SftpOpen,
 } from '../server/pos-feeds';
 import { rebuildRoom } from '../server/pos-sync';
@@ -388,6 +388,37 @@ describe('Clover sign-in', () => {
     expect((sat!.orders as unknown[]).length).toBe(5);
     expect((await toastInput('berkeley'))!.summary).toMatch(/^Clover sync · /);
   });
+
+  it('guests are estimated from the mains and marked; pay comes from rates only the owner types', async () => {
+    const { f } = fakeClover();
+    await finishOAuth(db, owner(), 'clover', { code: 'c', merchantId: 'MERCH1234567', state: signState({ orgId, userId: 'u1', provider: 'clover' }) }, f);
+    await mapLocations(db, owner(), 'clover', [{ id: 'MERCH1234567', roomId: 'berkeley' }]);
+    await syncOAuthFeed(db, orgId, 'clover', { fetchImpl: f, now: NOW, maxDays: 3, sleep: async () => {} });
+    type T = { toast: { guestsEstimated?: { checks: number; of: number }; history?: { covers: number | null; coversMissing?: number; labour: number | null }[] } };
+    const before = ((await toastInput('berkeley'))!.rows as T[])[0]!.toast;
+    // Clover sent no guest count: every live check is estimated, the weeks have guests, and the room says so.
+    expect(before.guestsEstimated!.checks).toBe(before.guestsEstimated!.of);
+    expect(before.history!.every((h) => (h.covers ?? 0) > 0 && !h.coversMissing)).toBe(true);
+    expect(before.history!.every((h) => !h.labour)).toBe(true);
+    // Pay: only an owner sees the list or saves it; the people are the ones Clover clocked with no pay.
+    await expect(payPeople(db, gm())).rejects.toThrow(/Only an owner/);
+    const people = await payPeople(db, owner());
+    expect(people.length).toBeGreaterThan(0);
+    expect(people.every((p) => p.rate === null)).toBe(true);
+    await expect(savePayRates(db, owner(), [{ name: people[0]!.name, rate: 5000 }])).rejects.toThrow(/up to \$300/);
+    const saved = await savePayRates(db, owner(), people.map((p) => ({ name: p.name, rate: 20 })), NOW);
+    expect(saved.every((p) => p.rate === 20)).toBe(true);
+    const after = ((await toastInput('berkeley'))!.rows as T[])[0]!.toast;
+    expect(after.history!.some((h) => (h.labour ?? 0) > 0)).toBe(true);
+    // Anyone in the group sees a count, never the names or rates.
+    const st = await feedStatus(db, orgId);
+    expect(st.clover).toMatchObject({ payRates: people.length });
+    expect(JSON.stringify(st)).not.toContain(people[0]!.name);
+    // The nightly run keeps using them, and a blank clears a person.
+    await syncOAuthFeed(db, orgId, 'clover', { fetchImpl: f, now: NOW, maxDays: 3, sleep: async () => {} });
+    expect(((await toastInput('berkeley'))!.rows as T[])[0]!.toast.history!.some((h) => (h.labour ?? 0) > 0)).toBe(true);
+    expect((await savePayRates(db, owner(), people.map((p) => ({ name: p.name, rate: null })), NOW)).every((p) => p.rate === null)).toBe(true);
+  }, 60_000);
 });
 
 /* ------------------------------------------------------------------ secrets stay in, and the job runs them */

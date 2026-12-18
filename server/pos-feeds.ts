@@ -38,6 +38,7 @@ import { auditLog, posDays, rawPayloads, rooms, snapshots } from './db/schema';
 import { dataChanged } from './invalidate';
 import { notify } from './notify';
 import { InputError } from './org';
+import { unpricedPeople } from '../lib/data/pos/pay.js';
 import { addDays, planDays, rebuildRoom, SYNC } from './pos-sync';
 import { AuthError, can, type Viewer } from './session';
 import { finishRun, keepRaw, startRun, storeDay, type Lane } from './storage';
@@ -61,7 +62,7 @@ const NO_SYNC: SyncState = { state: 'off', at: null, error: null, rooms: {} };
 type ToastSftpConn = { provider: 'toast-sftp'; publicKey: string; privateSealed: string; username: string | null; exports: { exportId: string; roomId: string }[]; checked: { at: string; ok: boolean; folders: number; error: string | null } | null; sync: SyncState; by: string | null };
 type Location = { id: string; name: string; tz: string; roomId: string | null };
 /** `hosts` and `org`: Simphony only (each customer has its own Oracle addresses and enterprise short name). */
-type OAuthConn = { provider: ApiProvider; hosts?: { auth: string; app: string }; org?: string; env: string; merchantId: string; accessSealed: string; refreshSealed: string | null; accessExpires: string | null; refreshExpires: string | null; locations: Location[]; sync: SyncState; by: string | null; at: string };
+type OAuthConn = { /** Hourly rates the owner typed for a POS that keeps none (Clover), by the POS's spelling of the name. */ payRates?: Record<string, number>; provider: ApiProvider; hosts?: { auth: string; app: string }; org?: string; env: string; merchantId: string; accessSealed: string; refreshSealed: string | null; accessExpires: string | null; refreshExpires: string | null; locations: Location[]; sync: SyncState; by: string | null; at: string };
 type Conn = ToastSftpConn | OAuthConn;
 
 export class FeedError extends Error {
@@ -124,7 +125,8 @@ export async function feedStatus(db: Db, orgId: string) {
     on: switchedOn(),
     'toast-sftp': t && { publicKey: t.publicKey, username: t.username, exports: t.exports, checked: t.checked, sync: t.sync, host: TOAST_SFTP.host },
     square: oauth(s),
-    clover: oauth(c),
+    // How many people have a typed pay rate: the count only. Names and rates go to the owner alone (payPeople).
+    clover: oauth(c) && { ...oauth(c)!, payRates: Object.keys(c!.payRates ?? {}).length },
     simphony: oauth(m) && { ...oauth(m)!, org: m!.org ?? '' },
     spoton: oauth(so),
     // What a POS doesn't hold (invoices from MarginEdge; server/books-feeds.ts).
@@ -436,6 +438,44 @@ export async function mapLocations(db: Db, v: V, provider: ApiProvider, raw: unk
   return c.locations;
 }
 
+// ── pay rates for a POS that keeps none (Clover) ─────────────────────────────
+export const PAY = { maxPeople: 400, maxRate: 300 } as const;
+async function unpriced(db: Db, orgId: string, c: OAuthConn) {
+  const names = new Set<string>();
+  for (const l of c.locations.filter((x) => x.roomId)) {
+    const days = await db.select({ time: posDays.time }).from(posDays).where(and(eq(posDays.orgId, orgId), eq(posDays.roomId, l.roomId!), eq(posDays.source, SOURCE[c.provider])));
+    for (const n of unpricedPeople(days.flatMap((d) => d.time))) names.add(n);
+  }
+  return [...names].sort();
+}
+/** The people Clover clocked with no pay, and the rate typed for each (owner only: pay is private). */
+export async function payPeople(db: Db, v: V) {
+  owner(v, 'set pay rates');
+  const c = await readConn<OAuthConn>(db, v.orgId, 'clover');
+  if (!c) throw new InputError('Clover isn’t connected.');
+  const rates = c.payRates ?? {};
+  const names = [...new Set([...(await unpriced(db, v.orgId, c)), ...Object.keys(rates)])].sort();
+  return names.map((name) => ({ name, rate: rates[name] ?? null }));
+}
+/** Save the typed rates (owner), then rebuild each matched room so labor cost fills in now. A blank rate clears that person. */
+export async function savePayRates(db: Db, v: V, raw: unknown, now = new Date()) {
+  owner(v, 'set pay rates');
+  const p = z.array(z.object({ name: z.string().trim().min(1).max(80), rate: z.number().finite().min(0).max(PAY.maxRate).nullable() })).max(PAY.maxPeople).safeParse(raw);
+  if (!p.success) throw new InputError(`Each pay rate is a dollar amount per hour, up to $${PAY.maxRate}.`);
+  const c = await readConn<OAuthConn>(db, v.orgId, 'clover');
+  if (!c) throw new InputError('Clover isn’t connected.');
+  const next = { ...(c.payRates ?? {}) };
+  for (const { name, rate } of p.data) { if (rate && rate > 0) next[name] = Math.round(rate * 100) / 100; else delete next[name]; }
+  c.payRates = next;
+  await writeConn(db, v.orgId, c);
+  await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'pos.pay-rates', detail: { provider: 'clover', people: Object.keys(next).length } });
+  for (const l of c.locations.filter((x) => x.roomId)) {
+    const r = await rebuildRoom(db, v.orgId, l.roomId!, localStamp(now.toISOString(), l.tz).slice(0, 10), LABEL.clover, { rates: next });
+    if (r.ok) dataChanged(v.orgId, l.roomId!);
+  }
+  return payPeople(db, v);
+}
+
 export async function disconnectFeed(db: Db, v: V, provider: Provider, fetchImpl: Fetch = fetch) {
   if (!can(v.role, 'group.own')) throw new AuthError(403, `Only an owner can disconnect ${NAME[provider]}.`);
   const c = await readConn<Conn>(db, v.orgId, provider);
@@ -667,7 +707,7 @@ export async function syncOAuthFeed(db: Db, orgId: string, provider: ApiProvider
         have.add(day);
       }
       const done = await keepDays(db, orgId, roomId, source, kept);
-      await rebuildRoom(db, orgId, roomId, today, LABEL[provider]);
+      await rebuildRoom(db, orgId, roomId, today, LABEL[provider], { rates: c.payRates });
       openRun = null;
       await finishRun(db, runId, { ok: !rejected.length, days: done, counts: { orders, days: done.length }, rejected });
       const held = [...have].filter((d) => d > addDays(today, -SYNC.backfillDays)).sort();

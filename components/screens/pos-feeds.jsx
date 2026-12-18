@@ -106,8 +106,8 @@ function ToastNightly({ st, on, rooms, isOwner, busy, act, setAll }) {
 
 /* ---------------------------------------------------------------- Square and Clover */
 const OAUTH = {
-  square: { name: 'Square', what: 'Sales, items, payments and time cards come in every night after you sign in with Square.', gaps: 'Square doesn’t count guests, so covers stay blank, never guessed. Overtime is worked out from clock hours and your state’s overtime line.' },
-  clover: { name: 'Clover', what: 'Orders, payments and shifts come in every night after you sign in with Clover.', gaps: 'Clover doesn’t count guests or keep pay rates, so covers and labor cost stay blank, never guessed. Voided items are read from Clover, and overtime is worked out from clock hours.' },
+  square: { name: 'Square', what: 'Sales, items, payments and time cards come in every night after you sign in with Square.', gaps: 'Square doesn’t count guests, so guests are estimated from the main dishes on each check and marked Estimated on every page. Overtime is worked out from clock hours and your state’s overtime line.' },
+  clover: { name: 'Clover', what: 'Orders, payments and shifts come in every night after you sign in with Clover.', gaps: 'Clover doesn’t count guests, so guests are estimated from the main dishes on each check and marked Estimated on every page. Clover keeps no pay rates: type each person’s hourly rate once here and labor cost fills in. Voided items are read from Clover, and overtime is worked out from clock hours.' },
   spoton: { name: 'SpotOn', what: 'SpotOn Restaurant. Checks, guests, tables, voided items, pay and overtime come in every night with the API key SpotOn gives you.', gaps: 'Comps come in as discounts, and SpotOn doesn’t say why an item was voided.' },
   simphony: { name: 'Micros', what: 'Oracle MICROS Simphony. Checks, items, guests and time cards come in every night through an API account you make in Oracle.', gaps: 'Comps come in as discounts.' },
 };
@@ -156,11 +156,64 @@ function OAuthFeed({ provider, st, on, rooms, isOwner, busy, act, setAll }) {
             <span><Button size="sm" variant="secondary" disabled={!!busy} onClick={() => act(`rooms-${provider}`, async () => { setAll((await post('/api/pos/connect', { provider, step: 'rooms', locations: Object.entries(map).map(([id, roomId]) => ({ id, roomId: roomId || null })) })).status); cv.toast('Saved. Tonight’s run loads it.'); })}>Save</Button></span>
           )}
           <SyncLine sync={st.sync} rooms={rooms} />
+          {provider === 'clover' && isOwner && <PayRates count={st.payRates ?? 0} busy={busy} act={act} setAll={setAll} />}
           <span className="cv-xs cv-faint">{o.gaps}</span>
           {isOwner && <span><Button size="sm" variant="ghost" disabled={!!busy} onClick={() => act(`off-${provider}`, async () => { setAll((await post('/api/pos/disconnect', { provider })).status); cv.toast(`Disconnected. The ${o.name} sign-in was deleted.`); })}>Disconnect</Button></span>}
         </div>
       )}
     </section>
+  );
+}
+
+/** Clover keeps no pay rates: the owner types each person's hourly rate once, and labor cost fills in. Owner only. */
+function PayRates({ count, busy, act, setAll }) {
+  const cv = useCv();
+  const [people, setPeople] = React.useState(null); // null = closed
+  const [typed, setTyped] = React.useState({});
+  const [bad, setBad] = React.useState(null);
+  const open = () => act('pay-open', async () => {
+    setBad(null);
+    try {
+      const j = await post('/api/pos/connect', { provider: 'clover', step: 'pay' });
+      setPeople(j.people); setTyped(Object.fromEntries(j.people.map((p) => [p.name, p.rate == null ? '' : String(p.rate)])));
+    } catch (e) { setBad(e.message); }
+  });
+  const rateOf = (v) => (String(v).trim() === '' ? null : Number(String(v).replace(/[$,\s]/g, '')));
+  const wrong = people ? people.filter((p) => { const r = rateOf(typed[p.name] ?? ''); return r != null && !(Number.isFinite(r) && r >= 0 && r <= 300); }) : [];
+  const save = () => act('pay-save', async () => {
+    setBad(null);
+    try {
+      const j = await post('/api/pos/connect', { provider: 'clover', step: 'pay', rates: people.map((p) => ({ name: p.name, rate: rateOf(typed[p.name] ?? '') })) });
+      setAll(j.status); setPeople(null); cv.toast('Pay rates saved. Labor cost is filled in from them.');
+    } catch (e) { setBad(e.message); }
+  });
+  return (
+    <div className="cv-col" style={{ gap: 8 }} data-pay-rates>
+      <div className="cv-row" style={{ gap: 8, alignItems: 'center' }}>
+        <span className="cv-small" style={{ flex: 1 }}>{count ? `Pay rates typed for ${count} ${count === 1 ? 'person' : 'people'}.` : 'No pay rates yet, so labor cost is blank.'}</span>
+        {!people && <Button size="sm" variant="secondary" disabled={!!busy} onClick={open}>{busy === 'pay-open' ? 'Opening…' : count ? 'Change pay rates' : 'Add pay rates'}</Button>}
+      </div>
+      {people && people.length === 0 && <span className="cv-small cv-muted">No one has clocked in on Clover yet. Come back after the first night&apos;s run.</span>}
+      {people && people.length > 0 && (
+        <>
+          <FieldLabel help="What each person is paid for one hour, before tips. Your payroll report or pay stubs have it. Leave a salaried person blank. Only owners can see these.">Pay per hour</FieldLabel>
+          {people.map((p) => (
+            <label key={p.name} className="cv-row nowrap" style={{ gap: 6 }}>
+              <span className="cv-small" style={{ flex: 1 }}>{p.name}</span>
+              <input className="input" style={{ width: 110, minHeight: 44 }} inputMode="decimal" placeholder="$ per hour" value={typed[p.name] ?? ''} onChange={(e) => setTyped((t) => ({ ...t, [p.name]: e.target.value }))} aria-label={`Pay per hour for ${p.name}`} aria-invalid={wrong.includes(p) || undefined} />
+            </label>
+          ))}
+          {wrong.length > 0 && <Callout tone="bad" icon="CircleX">A pay rate is a dollar amount up to $300 an hour.</Callout>}
+          <span className="cv-xs cv-faint">Labor cost becomes hours times these rates (Calculated). Overtime pay above the normal rate is not added.</span>
+          <div className="cv-row" style={{ gap: 8 }}>
+            <Button size="sm" variant="secondary" disabled={!!busy || wrong.length > 0} onClick={save}>{busy === 'pay-save' ? 'Saving…' : 'Save pay rates'}</Button>
+            <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => setPeople(null)}>Cancel</Button>
+          </div>
+        </>
+      )}
+      {people && people.length === 0 && <span><Button size="sm" variant="ghost" onClick={() => setPeople(null)}>Close</Button></span>}
+      {bad && <Callout tone="bad" icon="CircleX">{bad}</Callout>}
+    </div>
   );
 }
 

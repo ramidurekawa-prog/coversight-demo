@@ -12,7 +12,9 @@ import { dataChanged } from './invalidate';
 import { and, desc, eq, gte, lt } from 'drizzle-orm';
 
 import { rulesFor } from '../lib/data/pay-rules.js';
+import { estimateGuests } from '../lib/data/pos/guests.js';
 import { fillOvertime } from '../lib/data/pos/overtime.js';
+import { fillPay } from '../lib/data/pos/pay.js';
 
 import { fromToast } from '../lib/data/pos/toast.js';
 import { daysToFiles, localStamp, mapToastDay, toBusinessDate } from '../lib/data/toast-api.js';
@@ -134,7 +136,7 @@ export function planDays(today: string, have: Set<string>, max: number = SYNC.ma
  * not one per hour); a manual upload made since is left alone and the sync
  * starts a fresh row on top of it.
  */
-export async function rebuildRoom(db: Db, orgId: string, roomId: string, today: string, by = 'Toast sync', extra: { kitchen?: Record<string, string>[] } = {}) {
+export async function rebuildRoom(db: Db, orgId: string, roomId: string, today: string, by = 'Toast sync', extra: { kitchen?: Record<string, string>[]; rates?: Record<string, number> } = {}) {
   const days = await db.select().from(posDays).where(and(eq(posDays.orgId, orgId), eq(posDays.roomId, roomId), gte(posDays.day, addDays(today, -SYNC.keepDays)))).orderBy(posDays.day);
   if (!days.length) return { ok: false as const, why: 'no days yet' };
   // Kitchen timings are not in a POS day: a lane that has them (Toast's nightly export) hands them in.
@@ -142,12 +144,20 @@ export async function rebuildRoom(db: Db, orgId: string, roomId: string, today: 
   // A POS that sends clock hours with no overtime split (Square, Clover): the split is worked out from those hours
   // and the place's overtime line (lib/data/pos/overtime.js). Rows a POS split itself are never touched.
   const time = files.find((f) => f.kind === 'time');
+  // A POS with no pay rates (Clover): hours take the rate the owner typed for that person (lib/data/pos/pay.js).
+  if (time && extra.rates && Object.keys(extra.rates).length) time.rows = fillPay(time.rows, extra.rates).rows as Record<string, string>[];
   if (time?.rows.some((r) => r['Overtime Hours'] === '')) {
     const { loadDataset } = await import('./dataset');
     const profile = ((await loadDataset(db, orgId).catch(() => null))?.ds.rooms as Record<string, { profile?: { state?: string; city?: string } }> | undefined)?.[roomId]?.profile;
     time.rows = fillOvertime(time.rows, rulesFor(profile ?? {})).rows as Record<string, string>[];
   }
+  // A POS with no guest count on any order (Square, Clover): guests are estimated from the mains on each check
+  // (lib/data/pos/guests.js) and the room is marked, so every screen says Estimated and nothing bills against them.
+  const orderFile = files.find((f) => f.kind === 'orders');
+  const guessed = orderFile ? estimateGuests(orderFile.rows, files.find((f) => f.kind === 'items')?.rows ?? []) : null;
+  if (orderFile && guessed?.estimated) orderFile.rows = guessed.rows as Record<string, string>[];
   const summary = summarizeToast(files) as { ok: boolean; error?: string; files?: string[]; toast?: Record<string, unknown> };
+  if (summary.ok && guessed?.estimated) summary.toast = { ...(summary.toast || {}), guestsEstimated: { checks: guessed.estimated, of: guessed.of } };
   if (!summary.ok) return { ok: false as const, why: summary.error ?? 'nothing to summarise' };
   // No kitchen rows this time: the ticket times the room already had stay (the same rule as an upload without KitchenTimings).
   if (summary.toast?.tickets == null) {

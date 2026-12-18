@@ -25,7 +25,7 @@ const VERDICT = {
   match: { tone: 'good', icon: 'Check', say: () => 'Matches' },
   close: { tone: 'warn', icon: null, say: (r) => `Off by ${r.money ? cvMoney(Math.abs(Math.round(r.diff))) : Math.abs(r.diff)}` },
   off: { tone: 'bad', icon: 'X', say: (r) => `Off by ${r.money ? cvMoney(Math.abs(Math.round(r.diff))) : Math.abs(r.diff)}` },
-  ours: { tone: 'neutral', icon: null, say: (r, w) => (r.k === 'covers' && w?.partGuests ? 'Some checks have no guest count, so guests can’t be checked this week' : 'Not in your data yet') },
+  ours: { tone: 'neutral', icon: null, say: (r, w) => (r.k === 'covers' && w?.estGuests ? 'Your POS keeps no guest count, so guests are estimated and there is nothing to check' : r.k === 'covers' && w?.partGuests ? 'Some checks have no guest count, so guests can’t be checked this week' : 'Not in your data yet') },
 };
 
 /** Check the numbers: the room's newest week beside what the owner's POS report says. Saved as 'start.check'. */

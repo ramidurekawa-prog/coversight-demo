@@ -245,6 +245,18 @@ describe('Connect your POS, signed in', () => {
     expect(w).toMatch(/Harbor Grill/);
     expect(w).not.toMatch(/SpotOn API key/);
   });
+
+  it('Clover connected: says guests are estimated, and only the owner is offered pay rates', async () => {
+    const cl = { merchant: '…4567', env: 'us', connectedAt: '2026-12-08T08:00:00Z', locations: [{ id: 'M1', name: 'Harbor Grill', tz: 'America/Los_Angeles', roomId: null }], sync: { state: 'off', at: null, error: null, rooms: {} }, payRates: 0 };
+    const html = await at('clover', 'owner', { pos: pos({ clover: cl }) });
+    expect(words(html)).toMatch(/guests are estimated from the main dishes on each check and marked Estimated on every page/);
+    expect(words(html)).toMatch(/No pay rates yet, so labor cost is blank\./);
+    expect(button(html, 'Add pay rates')).toBe(true);
+    const some = await at('clover', 'owner', { pos: pos({ clover: { ...cl, payRates: 3 } }) });
+    expect(words(some)).toMatch(/Pay rates typed for 3 people\./);
+    expect(button(some, 'Change pay rates')).toBe(true);
+    expect(await at('clover', 'gm', { pos: pos({ clover: cl }) })).not.toMatch(/data-pay-rates/);
+  });
   it('TouchBistro, Lightspeed and Shift4 Dine say Coming soon, why, and that files work', async () => {
     for (const [id, name] of [['touchbistro', 'TouchBistro'], ['lightspeed', 'Lightspeed Restaurant'], ['shift4', 'Shift4 Dine']]) {
       const html = await at(id);

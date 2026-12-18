@@ -180,3 +180,4 @@ button.cv-money { min-height: 24px; }
 }
 /* Accountant and Billing also lift icon buttons and selects (data-touch). */
 @media (pointer: coarse) { [data-touch] .iconbtn, [data-touch] select.input { min-height: 44px; } [data-touch] .iconbtn { min-width: 44px; } }
+.cv-top .cv-guesttag .cv-claim { font-size: 12px; font-weight: 500; }
