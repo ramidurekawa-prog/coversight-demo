@@ -11,6 +11,7 @@ import { deriveRoom } from '../../../lib/data/model.js';
 import { SEED } from '../../../lib/data/seed.js';
 import { NOT_TESTABLE } from '../../../lib/data/testable.js';
 import { kitchenPage, BUSY_HOURS, DAY_NAME, DOWS, OPEN_HOURS, TRIAL_NIGHTS, hourLabel } from '../../../lib/data/page/kitchen.js';
+import { PrepToday } from '../ops';
 import s from './kitchen.module.css';
 
 /* ================================================================ Kitchen speed
@@ -338,6 +339,8 @@ function Locked({ feed, onPreview }) {
         <span className={s.small}>Toast KDS: add the Kitchen Timings export. Other kitchen screens switch on when connected.</span>
         {feed?.note && <p className={s.small}>{feed.note}</p>}
       </section>
+      {/* The prep list needs only the guest forecast and dish sales, not the kitchen screen. */}
+      <PrepToday />
     </div>
   );
 }
@@ -433,6 +436,8 @@ function KitchenView({ p, trials, setTrials, preview = false, onClose }) {
         </section>
       </div>
 
+      {/* Prep for today, dish by dish: the room's own forecast, also while previewing the sample's kitchen times. */}
+      <PrepToday />
       <Trials p={p} />
       <SeeWhy p={p} />
       {p.source === 'sample' && !preview && <p className={s.foot}><Icon name="FlaskConical" size={15} />Kitchen times on this screen are sample data until your own kitchen screen is connected.</p>}

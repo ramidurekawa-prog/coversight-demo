@@ -5,6 +5,7 @@ import { CV_D, CV_ROOM, Money, cvMoney, useCv } from '../core';
 import { useEngine } from '../../engine';
 import { AllGood, Bars, BigFig, Call, Key, LeverPage, Notes, Seg, leverStyles as s, useLevers } from '../lever';
 import { PackUse } from '../packaging';
+import { StockNow } from '../ops';
 import { Held, useHold, useRole } from '../states';
 import { can } from '../../../lib/auth/roles.js';
 import { PROOF_NOTE, inventoryView, plainLabel, sideOf } from '../../../lib/data/page/inventory.js';
@@ -81,6 +82,7 @@ function CvInventory() {
         {/* No lever test measures usage: unless a test is already shown as handled (the sample's story), say so here. */}
         {!lever?.handled && <p className="cv-small cv-muted">{PROOF_NOTE}</p>}
       </>}
+      after={<StockNow />}
       detailHint="Every item, logged waste, how it’s worked out">
       <div className="cv-tablewrap" tabIndex={0} role="group" aria-label="Scrollable table">
         <table className="cv-table">

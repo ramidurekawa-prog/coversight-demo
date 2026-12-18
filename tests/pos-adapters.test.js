@@ -6,6 +6,7 @@ import { csvTable, fromGeneric, GENERIC_FIELDS, parseMoney, personRef, sniffColu
 import { adaptDay, detectPos, POS_ADAPTERS } from '../lib/data/pos/index.js';
 import { fromLightspeed } from '../lib/data/pos/lightspeed.js';
 import { fromRevel } from '../lib/data/pos/revel.js';
+import { fromSimphony } from '../lib/data/pos/simphony.js';
 import { fromSpotOn } from '../lib/data/pos/spoton.js';
 import { fromToast } from '../lib/data/pos/toast.js';
 import { daysToFiles } from '../lib/data/toast-api.js';
@@ -41,8 +42,8 @@ const pick = (o, ks) => Object.fromEntries(ks.map((k) => [k, o[k]]));
 
 describe('the registry', () => {
   it('lists every adapter and every source is one the canonical day accepts', () => {
-    expect(Object.keys(POS_ADAPTERS).sort()).toEqual(['clover', 'generic', 'lightspeed', 'revel', 'spoton', 'square', 'toast']);
-    expect(POS_SOURCES).toEqual(['toast', 'square', 'clover', 'lightspeed', 'revel', 'spoton', 'generic']);
+    expect(Object.keys(POS_ADAPTERS).sort()).toEqual(['clover', 'generic', 'lightspeed', 'revel', 'simphony', 'spoton', 'square', 'toast']);
+    expect(POS_SOURCES).toEqual(['toast', 'square', 'clover', 'lightspeed', 'revel', 'spoton', 'simphony', 'generic']);
     for (const [id, a] of Object.entries(POS_ADAPTERS)) {
       expect(a.id).toBe(id);
       expect(typeof a.label).toBe('string');
@@ -516,5 +517,35 @@ describe('POS review fixes', () => {
     const withRefund = fromLightspeed({ sales: [...sales, { accountReference: 'R1', type: 'REFUND', salesLines: [{ name: 'x', quantity: '-1', totalNetAmountWithoutTax: '-20.00' }] }], tz: 'America/Los_Angeles' });
     expect(withRefund.gaps).toContain('refunds');
     expect(validateDay(withRefund).ok).toBe(true);
+  });
+});
+
+describe('Oracle MICROS Simphony', () => {
+  const input = {
+    menuItems: [{ num: 501, name: 'Grilled Salmon', majGrpName: 'Food', famGrpName: 'Mains' }], employees: [{ num: 7, fName: 'Ana', lName: 'Ruiz' }],
+    orderTypes: [{ num: 1, name: 'Dine In' }], jobCodes: [{ num: 3, name: 'Server' }],
+    guestChecks: [
+      { guestCheckId: 9001, chkNum: 41, opnUTC: '2026-10-25T02:00:00', clsdUTC: '2026-10-25T03:10:00', gstCnt: 2, dscTtl: -4, tipTotal: 11, taxes: [{ taxCollTtl: 5.6 }], tblName: '12', otNum: 1, empNum: 7,
+        detailLines: [{ dspQty: 2, aggTtl: 60, menuItem: { miNum: 501 } }, { dspQty: 1, aggTtl: 30, vdFlag: true, menuItem: { miNum: 501 } }, { aggTtl: -4, discount: { dscNum: 1 } }, { aggTtl: 72.6, tenderMedia: { tmedNum: 2 } }] },
+    ],
+    timeCards: [{ empNum: 7, jcNum: 3, clkInUTC: '2026-10-24T23:00:00', clkOutUTC: '2026-10-25T05:30:00', regHrs: 6, ovt1Hrs: 0.5, regPay: 108, ovt1Pay: 13.5 }],
+  };
+
+  it('reads a check from its own lines: net is items less discounts, a voided line is a void, names stay in people', () => {
+    const day = fromSimphony(input);
+    expect(day).toMatchObject({ version: 'pos-1', date: '2026-10-24', source: 'simphony' });
+    expect(day.orders[0]).toMatchObject({ id: '9001', guests: 2, net: 56, tax: 5.6, tips: 11, discounts: 4, voids: 30, table: '12', channel: 'dine_in', serverRef: 'sim:7' });
+    expect(day.orders[0].items.map((l) => [l.name, l.net, l.voided])).toEqual([['Grilled Salmon', 60, false], ['Grilled Salmon', 0, true]]);
+    expect(day.labor[0]).toMatchObject({ employeeRef: 'sim:7', role: 'Server', hours: 6.5, wages: 121.5, overtimeHours: 0.5 });
+    expect(day.people).toEqual({ 'sim:7': 'Ana Ruiz' });
+    expect(JSON.stringify({ ...day, people: {} })).not.toMatch(/Ana|Ruiz/);
+    expect(detectPos(input)).toMatchObject({ id: 'simphony' });
+    expect(adaptDay('simphony', input)).toMatchObject({ ok: true, errors: [] });
+  });
+
+  it('refuses an amount it can’t read, and says when guest counts are missing instead of guessing', () => {
+    expect(() => fromSimphony({ guestChecks: [{ chkNum: 1, opnUTC: '2026-10-25T02:00:00', detailLines: [{ aggTtl: 'lots', menuItem: { miNum: 1 } }] }] })).toThrow(/is not an amount/);
+    const { gstCnt: _g, ...noGuests } = input.guestChecks[0];
+    expect(fromSimphony({ ...input, guestChecks: [noGuests] }).gaps).toContain('guests');
   });
 });

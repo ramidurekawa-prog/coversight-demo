@@ -15,6 +15,7 @@ import { tablesModel, tablesMove } from '../lib/data/page/throughput.js';
 import { trendsCtx, trendsFor, trendsMove } from '../lib/data/page/trends.js';
 import { findingBehind, findingTaskIds } from '../lib/data/page/week.js';
 import { lockMeetingActions } from './action-lock';
+import { planFollows } from './plan-follow';
 import { DEFAULT_TZ, localDay, todayCards } from '../lib/data/page/today.js';
 import { shiftCheck, staffingOutcome } from '../lib/data/page/staffing.js';
 import type { Db } from './db/client';
@@ -519,37 +520,82 @@ export async function updateTask(db: Db, v: V, id: string, action: unknown, { wa
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw new InputError('no such task');
   const expected = sentVersion(version);
   const unversioned = !!browser && expected === null;
+  // Which room and finding the task is about never changes, so it is read before any lock: it names the lock to take.
+  const [peek] = await db.select({ roomId: tasks.roomId, approvalId: tasks.approvalId, findingId: tasks.findingId }).from(tasks).where(and(eq(tasks.orgId, v.orgId), eq(tasks.id, id)));
+  if (!peek) throw new InputError('no such task');
+  // One transaction for the work on every page (Today, the weekly meeting, This week): the task, the meeting action
+  // for the same finding and the plan's item move together or not at all, and a failure reaches the caller to retry.
   await db.transaction(async (tx) => {
-    const [t] = await tx.select().from(tasks).where(and(eq(tasks.orgId, v.orgId), eq(tasks.id, id))).for('update');
-    // A task this role is not handed (about a person, or one that cannot be said without a name) is not there to act on, as in the list.
-    const [handed] = t ? await tasksFor(tx as unknown as Db, v.orgId, v.role, [t]) : [];
-    if (!t || !handed) throw new InputError('no such task');
-    if (v.rooms && !v.rooms.includes(t.roomId)) throw new AuthError(403, 'That room is not one of yours.');
-    if (typeof was === 'string' && was !== t.status) throw new ConflictError('This task changed since you opened it. Check it, then try again.', { reason: 'stale_status', status: t.status, was });
-    // Anything else about it moved on since they read it (its owner, its date, what the data showed): refused the way a
-    // saved decision is, with the task as their role is given it now (server/task-events.ts). No version sent: accepted, and marked.
-    refuseStaleVersion(`task:${t.id}`, expected, t.version, handed);
-    const move = taskMove(t.status, action);
-    if (!move.ok) throw new InputError(action === 'done' || action === 'partly' ? 'Only an open task can be marked done.' : move.why);
-    // What the person said happened, kept apart from what the data shows (REPORTED in lib/data/task-state.js).
-    const reported = action === 'reopen' ? null : { how: action, by: v.userId, at: new Date().toISOString() };
-    const outcome = { ...outcomeOf(t), reported };
-    const set =
-      action === 'done' || action === 'partly' ? { status: 'done' as const, doneAt: new Date(), doneBy: v.userId, outcome } :
-      action === 'reopen' ? { status: 'open' as const, doneAt: null, doneBy: null, note: null, outcome } :
-      { status: 'cancelled' as const, outcome };
-    const [now] = await tx.update(tasks).set({ ...set, version: bump(tasks.version) }).where(eq(tasks.id, id)).returning({ version: tasks.version });
-    await recordEvents(tx as unknown as Db, { orgId: v.orgId, roomId: t.roomId, taskId: id }, now!.version, [{ event: 'status', from: t.status, to: move.to }], { userId: v.userId, unversioned });
-    await tx.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: `task.${action}`, detail: { id, roomId: t.roomId, from: t.status, to: move.to, version: now!.version, ...(unversioned ? { unversioned: true } : {}) } });
+    const x = tx as unknown as Db;
+    // Lock order (server/action-lock.ts): the room's meeting-actions lock before the task's row, as createTask and
+    // a meeting's own change take them, so Done on Today and a change in the meeting take turns and never deadlock.
+    if (findingOfTask(peek)) await lockMeetingActions(x, v.orgId, peek.roomId);
+    await moveTask(x, v, id, action, { was, expected, unversioned, plan: true });
   });
-  // One state for the work (loop audit, stage 4): the meeting action for the same finding takes the same step.
-  await actionFollowsTask(db, v, id, action);
-  // A price confirmed by the data already, the moment it's ticked off.
-  if (action === 'done' || action === 'partly') await verifyTasks(db, v.orgId);
+  // Did it work, and what did it save? Checked after the work is recorded, and retried on its own: a failed check
+  // never undoes the step a person took (the nightly detection job reads every task again too).
+  if (action === 'done' || action === 'partly') await verifyAfter(db, v.orgId);
   const [row] = await db.select().from(tasks).where(eq(tasks.id, id));
   const [mine] = await tasksFor(db, v.orgId, v.role, [row!]);
   if (!mine) throw new InputError('no such task');
   return mine;
+}
+
+/** The check that follows a Done. A failure queues the detection job (it runs verifyTasks) for this group instead of failing the step. */
+export async function verifyAfter(db: Db, orgId: string) {
+  try {
+    await verifyTasks(db, orgId);
+  } catch (err) {
+    console.error('verifyTasks after a task step failed; queued to retry', err instanceof Error ? err.message : err);
+    try {
+      const { enqueueJob } = await import('./job-queue');
+      await enqueueJob(db, 'detection', { orgId });
+    } catch { /* the nightly detection job reads every task again */ }
+  }
+}
+
+/**
+ * One task's step inside a transaction the caller holds (with the room's meeting-actions lock taken first when the
+ * task is a finding's). Checks the person may act on it and that it has not moved on since they read it, moves it,
+ * writes its history and the log, closes the open meeting action for the same finding, and, with `plan`, moves this
+ * week's plan item. Anything refused or failing throws, and the caller's transaction undoes every write.
+ */
+export async function moveTask(tx: Db, v: V, id: string, action: string, { was, expected = null, unversioned = false, plan = true, where = 'on Today' }: { was?: unknown; expected?: number | null; unversioned?: boolean; plan?: boolean; where?: string } = {}) {
+  const [t] = await tx.select().from(tasks).where(and(eq(tasks.orgId, v.orgId), eq(tasks.id, id))).for('update');
+  // A task this role is not handed (about a person, or one that cannot be said without a name) is not there to act on, as in the list.
+  const [handed] = t ? await tasksFor(tx, v.orgId, v.role, [t]) : [];
+  if (!t || !handed) throw new InputError('no such task');
+  if (v.rooms && !v.rooms.includes(t.roomId)) throw new AuthError(403, 'That room is not one of yours.');
+  if (typeof was === 'string' && was !== t.status) throw new ConflictError('This task changed since you opened it. Check it, then try again.', { reason: 'stale_status', status: t.status, was });
+  // Anything else about it moved on since they read it (its owner, its date, what the data showed): refused the way a
+  // saved decision is, with the task as their role is given it now (server/task-events.ts). No version sent: accepted, and marked.
+  refuseStaleVersion(`task:${t.id}`, expected, t.version, handed);
+  const move = taskMove(t.status, action);
+  if (!move.ok) throw new InputError(action === 'done' || action === 'partly' ? 'Only an open task can be marked done.' : move.why);
+  // What the person said happened, kept apart from what the data shows (REPORTED in lib/data/task-state.js).
+  const reported = action === 'reopen' ? null : { how: action, by: v.userId, at: new Date().toISOString() };
+  const outcome = { ...outcomeOf(t), reported };
+  const set =
+    action === 'done' || action === 'partly' ? { status: 'done' as const, doneAt: new Date(), doneBy: v.userId, outcome } :
+    action === 'reopen' ? { status: 'open' as const, doneAt: null, doneBy: null, note: null, outcome } :
+    { status: 'cancelled' as const, outcome };
+  const [now] = await tx.update(tasks).set({ ...set, version: bump(tasks.version) }).where(eq(tasks.id, id)).returning({ version: tasks.version });
+  await recordEvents(tx, { orgId: v.orgId, roomId: t.roomId, taskId: id }, now!.version, [{ event: 'status', from: t.status, to: move.to }], { userId: v.userId, unversioned });
+  await tx.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: `task.${action}`, detail: { id, roomId: t.roomId, from: t.status, to: move.to, version: now!.version, ...(unversioned ? { unversioned: true } : {}) } });
+  // One state for the work (loop audit, stage 4): the meeting action for the same finding takes the same step, and so
+  // does the plan's item, in this transaction.
+  const status = action === 'done' || action === 'partly' ? 'done' : action === 'reopen' ? null : 'cancelled';
+  const findingId = findingOfTask(t);
+  if (!status || !findingId) return;
+  const [a] = await tx.select().from(meetingActions).where(and(eq(meetingActions.orgId, v.orgId), eq(meetingActions.roomId, t.roomId), eq(meetingActions.sourceKey, `finding:${findingId}`), eq(meetingActions.status, 'open')));
+  if (a) {
+    const at = new Date();
+    const history = [...((a.history as unknown[]) ?? []), { at: at.toISOString(), by: 'Coversight', event: status === 'done' ? 'done (ticked off on Today)' : 'cancelled (on Today)', detail: action === 'partly' ? 'partly made' : action === 'decline' ? 'declined' : action === 'supersede' ? 'replaced by another change' : undefined }];
+    await moveAction(tx, a, { status, closedAt: at, updatedAt: at, history }, { userId: v.userId, fromTask: true });
+  }
+  if (plan && (status === 'done' || action === 'decline' || action === 'supersede')) {
+    await planFollows(tx, { orgId: v.orgId, roomId: t.roomId, findingId, to: status === 'done' ? 'done' : 'dropped', userId: v.userId, where });
+  }
 }
 
 /** The notes verifyTasks raises (`task.verified:<task id>`, `task.mismatch:<task id>`): their title and body are written from the stored task. */
@@ -590,28 +636,6 @@ export async function taskNotesFor(db: Db, orgId: string, role: string | null | 
 }
 
 const GRACE_DAYS = 7;
-
-/**
- * A task ticked off, declined or replaced closes the open meeting action for the same finding, under the room's
- * meeting-actions lock and after the task's own write (the lock order createTask keeps). Reopening the task leaves
- * the action as it is: a meeting action is reopened on its own list. Its history says it came from the task.
- */
-async function actionFollowsTask(db: Db, v: V, taskId: string, action: string) {
-  const status = action === 'done' || action === 'partly' ? 'done' : action === 'reopen' ? null : 'cancelled';
-  if (!status) return;
-  const [t] = await db.select().from(tasks).where(and(eq(tasks.orgId, v.orgId), eq(tasks.id, taskId)));
-  const findingId = t ? findingOfTask(t) : null;
-  if (!t || !findingId) return;
-  await db.transaction(async (tx) => {
-    const x = tx as unknown as Db;
-    await lockMeetingActions(x, v.orgId, t.roomId);
-    const [a] = await x.select().from(meetingActions).where(and(eq(meetingActions.orgId, v.orgId), eq(meetingActions.roomId, t.roomId), eq(meetingActions.sourceKey, `finding:${findingId}`), eq(meetingActions.status, 'open')));
-    if (!a) return;
-    const at = new Date();
-    const history = [...((a.history as unknown[]) ?? []), { at: at.toISOString(), by: 'Coversight', event: status === 'done' ? 'done (ticked off on Today)' : 'cancelled (on Today)', detail: action === 'partly' ? 'partly made' : action === 'decline' ? 'declined' : action === 'supersede' ? 'replaced by another change' : undefined }];
-    await moveAction(x, a, { status, closedAt: at, updatedAt: at, history }, { userId: v.userId, fromTask: true });
-  });
-}
 
 const outcomeOf = (t: { outcome?: unknown }) => (t.outcome && typeof t.outcome === 'object' ? (t.outcome as Record<string, unknown>) : {});
 /** Whose move it is when a test could not start: the system's (it tries again) or a person's (data to add, a test to stop). */
