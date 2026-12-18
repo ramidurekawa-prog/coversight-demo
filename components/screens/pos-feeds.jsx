@@ -106,8 +106,8 @@ function ToastNightly({ st, on, rooms, isOwner, busy, act, setAll }) {
 
 /* ---------------------------------------------------------------- Square and Clover */
 const OAUTH = {
-  square: { name: 'Square', what: 'Sales, items, payments and time cards come in every night after you sign in with Square.', gaps: 'Square doesn’t count guests or split overtime, so those stay blank, never guessed.' },
-  clover: { name: 'Clover', what: 'Orders, payments and shifts come in every night after you sign in with Clover.', gaps: 'Clover doesn’t count guests or keep pay rates, so covers and labor cost stay blank, never guessed.' },
+  square: { name: 'Square', what: 'Sales, items, payments and time cards come in every night after you sign in with Square.', gaps: 'Square doesn’t count guests, so covers stay blank, never guessed. Overtime is worked out from clock hours and your state’s overtime line.' },
+  clover: { name: 'Clover', what: 'Orders, payments and shifts come in every night after you sign in with Clover.', gaps: 'Clover doesn’t count guests or keep pay rates, so covers and labor cost stay blank, never guessed. Voided items are read from Clover, and overtime is worked out from clock hours.' },
   spoton: { name: 'SpotOn', what: 'SpotOn Restaurant. Checks, guests, tables, voided items, pay and overtime come in every night with the API key SpotOn gives you.', gaps: 'Comps come in as discounts, and SpotOn doesn’t say why an item was voided.' },
   simphony: { name: 'Micros', what: 'Oracle MICROS Simphony. Checks, items, guests and time cards come in every night through an API account you make in Oracle.', gaps: 'Comps come in as discounts.' },
 };

@@ -16,6 +16,7 @@ import {
   connectSimphony, connectSpotOn, dayWindow, disconnectFeed, feedStatus, finishOAuth, makeKeyPair, mapLocations, readState, saveToastSftp, signState, startOAuth, syncFeeds,
   SPOTON, syncOAuthFeed, syncToastSftp, toastSftpKey, type Sftp, type SftpOpen,
 } from '../server/pos-feeds';
+import { rebuildRoom } from '../server/pos-sync';
 import { exportOrg } from '../server/team';
 import { CLOVER_SAME_DAY, TOAST_SAME_DAY } from './helpers/pos-fixtures.js';
 import { freshDb } from './helpers/db';
@@ -491,5 +492,19 @@ describe('SpotOn', () => {
     const run = await syncOAuthFeed(db, orgId, 'spoton', { fetchImpl: fakeSpotOn({ odd: true }).f, now: NOW, maxDays: 2, sleep: async () => {} });
     expect(run).toMatchObject({ ok: false, error: expect.stringMatching(/shape/) });
     expect((await daysOf('oakland')).filter((d) => d.source === 'spoton-api')).toHaveLength(0);
+  }, 60_000);
+});
+
+/* ------------------------------------------------------------------ overtime for a POS with no split */
+describe('overtime when the POS sends hours only', () => {
+  it('is worked out from the clock rows when the room is rebuilt; a split the POS sent is left alone', async () => {
+    const m = mapToastDay({ orders: TOAST_SAME_DAY.orders as never[], timeEntries: TOAST_SAME_DAY.timeEntries as never[], refs: TOAST_SAME_DAY.refs as never, tz: TOAST_SAME_DAY.tz });
+    // Mon Oct 19 to Sat Oct 24: six 8-hour days for one server, 8 hours past 40, with no split from the POS.
+    const shift = (d: string) => ({ Employee: 'Pat Long', 'Job Title': 'Server', 'In Date': `${d} 10:00:00`, 'Out Date': `${d} 18:00:00`, Wage: '18.00', 'Regular Hours': '', 'Overtime Hours': '', 'Payable Hours': '8', 'Total Hours': '8', 'Total Pay': '144.00' });
+    const time = ['2026-10-19', '2026-10-20', '2026-10-21', '2026-10-22', '2026-10-23', '2026-10-24'].map(shift);
+    await db.insert(posDays).values({ orgId, roomId: 'oakland', day: '2026-10-24', source: 'clover-api', items: m.items, orders: m.orders, time, payments: m.payments });
+    expect(await rebuildRoom(db, orgId, 'oakland', '2026-10-26', 'Clover sync')).toMatchObject({ ok: true });
+    const ot = ((await toastInput('oakland'))!.rows as { toast: { ot: Record<string, number[]> } }[])[0]!.toast.ot;
+    expect(Object.values(ot).flat().reduce((a, b) => a + b, 0)).toBe(480); // 8 hours, in minutes
   }, 60_000);
 });

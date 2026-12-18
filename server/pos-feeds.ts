@@ -579,8 +579,10 @@ export function cloverClient(c: OAuthConn, fetchImpl: Fetch = fetch, sleep?: (ms
       const orders = await all(`/orders?${f('createdTime')}&expand=${encodeURIComponent('lineItems,lineItems.discounts,lineItems.modifications,discounts,employee,orderType')}`);
       const payments = await all(`/payments?${f('createdTime')}&expand=${encodeURIComponent('refunds,order,employee')}`);
       const shifts = await all(`/shifts?${f('inTime')}&expand=employee`, 10).catch(() => []);
-      const input = { orders, payments, shifts, employees: directory.employees, categories: directory.categories };
-      return { input, raw: { orders, payments, shifts } };
+      // Items removed from a check live in their own list. If Clover refuses it, voids stay unknown (never read as none).
+      const voidedItems = await all(`/voided_line_items?${f('deletedTime')}`, 5).catch(() => null);
+      const input = { orders, payments, shifts, employees: directory.employees, categories: directory.categories, voidedItems };
+      return { input, raw: { orders, payments, shifts, voidedItems } };
     },
   };
 }

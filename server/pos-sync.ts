@@ -11,6 +11,9 @@
 import { dataChanged } from './invalidate';
 import { and, desc, eq, gte, lt } from 'drizzle-orm';
 
+import { rulesFor } from '../lib/data/pay-rules.js';
+import { fillOvertime } from '../lib/data/pos/overtime.js';
+
 import { fromToast } from '../lib/data/pos/toast.js';
 import { daysToFiles, localStamp, mapToastDay, toBusinessDate } from '../lib/data/toast-api.js';
 import { summarizeToast } from '../lib/data/toast.js';
@@ -135,7 +138,15 @@ export async function rebuildRoom(db: Db, orgId: string, roomId: string, today: 
   const days = await db.select().from(posDays).where(and(eq(posDays.orgId, orgId), eq(posDays.roomId, roomId), gte(posDays.day, addDays(today, -SYNC.keepDays)))).orderBy(posDays.day);
   if (!days.length) return { ok: false as const, why: 'no days yet' };
   // Kitchen timings are not in a POS day: a lane that has them (Toast's nightly export) hands them in.
-  const files = [...daysToFiles(days), ...(extra.kitchen?.length ? [{ kind: 'kitchen', name: 'kitchen', rows: extra.kitchen }] : [])];
+  const files: { kind: string; name: string; rows: Record<string, string>[] }[] = [...(daysToFiles(days) as { kind: string; name: string; rows: Record<string, string>[] }[]), ...(extra.kitchen?.length ? [{ kind: 'kitchen', name: 'kitchen', rows: extra.kitchen }] : [])];
+  // A POS that sends clock hours with no overtime split (Square, Clover): the split is worked out from those hours
+  // and the place's overtime line (lib/data/pos/overtime.js). Rows a POS split itself are never touched.
+  const time = files.find((f) => f.kind === 'time');
+  if (time?.rows.some((r) => r['Overtime Hours'] === '')) {
+    const { loadDataset } = await import('./dataset');
+    const profile = ((await loadDataset(db, orgId).catch(() => null))?.ds.rooms as Record<string, { profile?: { state?: string; city?: string } }> | undefined)?.[roomId]?.profile;
+    time.rows = fillOvertime(time.rows, rulesFor(profile ?? {})).rows as Record<string, string>[];
+  }
   const summary = summarizeToast(files) as { ok: boolean; error?: string; files?: string[]; toast?: Record<string, unknown> };
   if (!summary.ok) return { ok: false as const, why: summary.error ?? 'nothing to summarise' };
   // No kitchen rows this time: the ticket times the room already had stay (the same rule as an upload without KitchenTimings).

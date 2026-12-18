@@ -93,6 +93,10 @@ here ships to customers.
     `rebuildRoom()`. Run by the nightly `sync` job. Connections live in `snapshots` kinds `conn.*` (no migration),
     which `exportOrg` and the agents' store leave out. Switched on by `SQUARE_APPLICATION_ID`/`_SECRET`
     (`SQUARE_ENV=sandbox`) and `CLOVER_APP_ID`/`_SECRET` (`CLOVER_REGION`); without them the cards say so.
+    Clover's removed items come from its voided line items list (`voidedItems` in `fromClover`; a list not in that
+    shape leaves voids unknown). A POS that sends clock hours with no overtime split has it worked out in
+    `rebuildRoom` (`lib/data/pos/overtime.js`, `rulesFor()`, Monday to Sunday, Calculated; a split the POS sent is
+    never touched). Square and Clover carry no guest count or table in their APIs: never guess one.
     Micros (Oracle Simphony) signs in with the group's own Business Intelligence API account (`connectSimphony`:
     Oracle hosts only, password used once and never kept, source `simphony-api`, `lib/data/pos/simphony.js`); Aloha
     is files only (NCR admits partners only), and its card says so. SpotOn uses its POS Export API with the key
