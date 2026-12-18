@@ -55,6 +55,10 @@ const afterData: Handler = async (db, batch, opts) => {
   }
   const { thinkMise } = await import('./ai/mise');
   for (const orgId of orgs) await thinkMise(db, orgId, { now: opts.now, ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}) });
+  // New or corrected data can confirm, or no longer show, a change marked done: every done task is read again now,
+  // not only at the nightly detection run (a failure there is retried by the job, as after a Done: server/tasks.ts verifyAfter).
+  const { verifyAfter } = await import('./tasks');
+  for (const orgId of orgs) await verifyAfter(db, orgId);
 };
 
 const LINE_KINDS = new Set(['deliveries', 'invoices', 'counts']);

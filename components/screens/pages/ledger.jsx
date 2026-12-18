@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { Icon, Tabs } from '../../kit';
-import { useEngine } from '../../engine';
+import { useEngine, useSaved } from '../../engine';
 import { AsOf, Failed, Waiting, fetchJson, useList, useLoad } from '../states';
 import { can } from '../../../lib/auth/roles.js';
 import { billable, ledgerSplit, utcDay, DEFAULT_PRICING } from '../../../lib/data/billing';
@@ -65,7 +65,10 @@ function LedgerReal() {
   const tests = useList('windows');
   const scope = cv.loc;
   const books = can(eng.viewer?.role, 'books.view');
-  const bill = useLoad(books && scope === 'all' ? () => fetchJson('/api/billing') : null, [eng.org?.id, books, scope]);
+  // The invoice is the group's. It reads for the whole group, or for its one room when the group has only one (a
+  // single site's room is the group), so a single-site owner sees what the books support too.
+  const groupWide = scope === 'all' || Object.keys(eng.base?.rooms || {}).length === 1;
+  const bill = useLoad(books && groupWide ? () => fetchJson('/api/billing') : null, [eng.org?.id, books, groupWide]);
   const ws = (eng.windows || []).filter((w) => (w.status === 'verified' || w.status === 'reversed') && (scope === 'all' || w.roomId === scope))
     .map((w) => ({ ...w, bookedCentsBeforeReversal: Math.max(0, w.lowCents ?? 0), accrualPauses: w.guard?.accrualPauses ?? [] }));
   const now = new Date();
@@ -85,9 +88,14 @@ function LedgerReal() {
   const span = SPAN[cad];
   const split = ledgerSplit(ws, span.from, today);
   // This month's invoice, when it loaded: its reconciled figure is the one the fee is charged on (capped at the books).
-  const cur = cad === 'month' && bill.data ? (bill.data.invoices || []).find((i) => i.period === bill.data.current && i.ledger) : null;
-  const reconciled = cur ? cur.ledger.reconciledCents : null;
-  const overBooks = cur ? cur.ledger.overBooksCents : 0;
+  const cur = cad === 'month' && bill.data ? (bill.data.invoices || []).find((i) => i.period === bill.data.current && (i.books || i.ledger)) : null;
+  // What the books support (lib/data/billing.js booksSplit): a line with no books figure is Awaiting books and is never
+  // shown as reconciled; one checked at $0 is reconciled at $0. The fee's provisional figure is not shown here.
+  const bk = cur ? (cur.books ?? cur.ledger) : null;
+  const overBooks = bk ? bk.unsupportedByBooksCents ?? cur.ledger?.overBooksCents ?? 0 : 0;
+  // Approval is its own state, beside what the books support: the accountant's decision on this month's package.
+  const [pkg] = useSaved('billing', { status: 'open' }, { group: true });
+  const approval = !cur ? null : pkg?.period === cur.period && pkg.status === 'approved' ? `Approved${pkg.by?.name ? ` by ${pkg.by.name}` : ''}` : pkg?.period === cur.period && pkg.status === 'disputed' ? 'Disputed by your accountant' : 'Not approved yet';
   const $ = (c) => cvMoney(c / 100, { cents: true });
   const name = scope === 'all' ? eng.org?.name : CV_ROOM.name;
   const head = <PageHead over={`Savings ledger · ${name}`} q="What has this been worth, and what of it is billed?"
@@ -99,9 +107,10 @@ function LedgerReal() {
     { k: 'op', label: 'Accrued from verified tests', claim: 'calc', cents: split.operationalCents, tone: 'cv-up',
       note: 'Every verified change, day by day from the day after its 28-day test closed. Operational: not all of it is billed.' },
     { k: 'ex', label: 'Excluded from fees', claim: 'calc', cents: split.excludedCents + overBooks, tone: '',
-      note: overBooks ? `Measured before and after only (${$(split.excludedCents)}), plus ${$(overBooks)} above what your books show.` : 'Measured before and after only, with nothing to compare against. Shown here, never billed.' },
-    reconciled != null
-      ? { k: 'bill', label: 'Reconciled and billable', claim: 'book', cents: reconciled, tone: 'cv-up', note: `What ${monthName}'s invoice charges its fee on: the cautious lower bound, never more than your books show.` }
+      note: overBooks ? `Measured before and after only (${$(split.excludedCents)}), plus ${$(overBooks)} your books don’t support.` : 'Measured before and after only, with nothing to compare against. Shown here, never billed.' },
+    bk
+      ? { k: 'bill', label: 'Reconciled with your books', claim: 'book', cents: bk.confirmedReconciledCents, tone: 'cv-up', pending: bk.pendingLines > 0 ? { cents: bk.pendingBooksCents, lines: bk.pendingLines } : null, approval,
+        note: bk.pendingLines > 0 ? `Only savings your books have been checked against. The rest waits for your accountant’s figures.` : `What ${monthName}'s fee is charged on: the cautious lower bound, never more than your books show.` }
       : { k: 'bill', label: 'Billable, before your books check', claim: 'book', cents: split.billableCents, tone: 'cv-up', note: cad === 'month' ? 'The month’s invoice caps this at what your accountant’s books show.' : 'Only a month is checked against your books, so this span is not yet reconciled.' },
   ];
   return (
@@ -119,6 +128,8 @@ function LedgerReal() {
               <div className="cv-row nowrap" style={{ gap: 6 }}><Claim k={r.claim} /><span style={{ fontWeight: 600 }}>{r.label}</span></div>
               <span className={`cv-fig lg ${r.tone}`}>{$(r.cents)}</span>
               <span className="cv-small cv-muted">{r.note}</span>
+              {r.pending && <span className="cv-small" data-ledger-pending={r.pending.cents}><strong>Awaiting books: {$(r.pending.cents)}</strong> on {r.pending.lines === 1 ? '1 saving' : `${r.pending.lines} savings`}</span>}
+              {r.approval && <span className="cv-small cv-muted" data-ledger-approval>{r.approval}</span>}
             </div>
           ))}
         </div>
