@@ -1,29 +1,47 @@
 'use client';
-// "On this page": a bar that stays at the top of a long page and jumps to each part of it
-// (Ramidu, 2026-12-18: "the amount of scrolling on some pages is a little too much... things get
-// so lost"; and no folds: "to find it u have to click through"). Nothing is hidden: every part
-// stays open on the page, and the bar says what is there and where you are.
+// "On this page": a small floating bar that appears once you scroll a long page, names each part
+// of it, shows where you are and jumps to any part (Ramidu, 2026-12-18: "the amount of scrolling on
+// some pages is a little too much... things get so lost"; no folds: "to find it u have to click
+// through"; then "cleaned up, more professional and fitting, spaced properly"). Nothing is hidden:
+// every part stays open on the page.
 //
-// A page opts in by putting `data-jump="Short name"` on its main parts; the bar shows only when
-// the page is long (more than about 1.6 screens) and has three or more parts. Pages stay untouched
-// otherwise, and a part that is not drawn (a role, an empty state) simply has no chip.
+// A page opts in by putting `data-jump="Short name"` on its main parts. The bar shows only when the
+// page is long (about 1.6 screens or more), has three or more parts, and you have scrolled past its
+// top. It takes no room on the page: it floats, lined up with the page's own column.
 import * as React from 'react';
 
-/** How much taller than the screen a page must be before the bar shows. */
+/** How much taller than the screen a page must be before it gets a bar. */
 const LONG = 1.6;
+/** How far down the page the bar appears, in px. */
+const SHOW_AFTER = 240;
+/** Gap between the top of the page area and the bar, in px (matches .cv-jump-dock). */
+const DOCK = 12;
+
+const drawn = (el) => el.getClientRects().length > 0;
 
 const readParts = (main) => {
-  const els = [...main.querySelectorAll('[data-jump]')].filter((el) => el.getClientRects().length > 0);
+  const els = [...main.querySelectorAll('[data-jump]')].filter(drawn);
   if (els.length < 3 || main.scrollHeight < main.clientHeight * LONG) return [];
   const seen = new Set();
   return els.map((el) => el.getAttribute('data-jump') || '').filter((x) => x && !seen.has(x) && seen.add(x));
 };
 
-const find = (main, label) => [...main.querySelectorAll('[data-jump]')].find((el) => el.getAttribute('data-jump') === label && el.getClientRects().length > 0);
+/** The page's own column inside the scroll area, so the bar starts where the page's content starts. */
+const readColumn = (main) => {
+  const pg = main.querySelector('.cv-page');
+  if (!pg) return null;
+  const m = main.getBoundingClientRect(), r = pg.getBoundingClientRect(), cs = getComputedStyle(pg);
+  const pl = parseFloat(cs.paddingLeft) || 0, pr = parseFloat(cs.paddingRight) || 0;
+  return { left: Math.round(r.left - m.left + pl), width: Math.round(r.width - pl - pr) };
+};
+
+const find = (main, label) => [...main.querySelectorAll('[data-jump]')].find((el) => el.getAttribute('data-jump') === label && drawn(el));
 
 export function JumpBar({ page }) {
   const [parts, setParts] = React.useState(/** @type {string[]} */ ([]));
+  const [col, setCol] = React.useState(/** @type {{ left: number, width: number } | null} */ (null));
   const [here, setHere] = React.useState(/** @type {string | null} */ (null));
+  const [shown, setShown] = React.useState(false);
   const bar = React.useRef(/** @type {HTMLElement | null} */ (null));
   const lock = React.useRef(0);
 
@@ -36,40 +54,39 @@ export function JumpBar({ page }) {
       frame = requestAnimationFrame(() => {
         const next = readParts(main);
         setParts((prev) => (prev.length === next.length && prev.every((x, i) => x === next[i]) ? prev : next));
+        const c = readColumn(main);
+        setCol((prev) => (prev && c && prev.left === c.left && prev.width === c.width ? prev : c));
       });
     };
     // Where you are: the last part whose top has passed under the bar.
     const where = () => {
+      setShown(main.scrollTop > SHOW_AFTER);
       // Just after a tap the part tapped stays lit while the page glides to it.
       if (Date.now() < lock.current) return;
-      const top = Math.max(main.getBoundingClientRect().top + (bar.current?.offsetHeight ?? 0), bar.current?.getBoundingClientRect().bottom ?? 0) + 40;
+      const line = main.getBoundingClientRect().top + DOCK + (bar.current?.offsetHeight ?? 0) + 40;
+      const all = [...main.querySelectorAll('[data-jump]')].filter(drawn);
       let at = null;
-      for (const el of main.querySelectorAll('[data-jump]')) {
-        if (el.getClientRects().length && el.getBoundingClientRect().top <= top) at = el.getAttribute('data-jump');
-      }
+      for (const el of all) if (el.getBoundingClientRect().top <= line) at = el.getAttribute('data-jump');
       // At the very bottom the last part is where you are, even if it is short.
-      if (main.scrollTop + main.clientHeight >= main.scrollHeight - 4) {
-        const all = [...main.querySelectorAll('[data-jump]')].filter((el) => el.getClientRects().length);
-        at = all.at(-1)?.getAttribute('data-jump') ?? at;
-      }
+      if (main.scrollTop + main.clientHeight >= main.scrollHeight - 4) at = all.at(-1)?.getAttribute('data-jump') ?? at;
       setHere(at);
     };
     read();
     where();
     const mo = new MutationObserver(read);
     mo.observe(main, { childList: true, subtree: true });
+    const ro = new ResizeObserver(read);
+    ro.observe(main);
     main.addEventListener('scroll', where, { passive: true });
-    window.addEventListener('resize', read);
-    return () => { cancelAnimationFrame(frame); mo.disconnect(); main.removeEventListener('scroll', where); window.removeEventListener('resize', read); };
+    return () => { cancelAnimationFrame(frame); mo.disconnect(); ro.disconnect(); main.removeEventListener('scroll', where); };
   }, [page]);
 
-  // Keep the chip for where you are in view when the bar itself scrolls sideways (phones).
+  // Keep the part you are in visible when the bar scrolls sideways (phones, many parts).
   React.useEffect(() => {
-    const chip = bar.current?.querySelector('[aria-current="true"]');
-    if (chip && bar.current && bar.current.scrollWidth > bar.current.clientWidth) {
-      const b = bar.current, l = chip.offsetLeft, r = l + chip.offsetWidth;
-      if (l < b.scrollLeft || r > b.scrollLeft + b.clientWidth) b.scrollTo({ left: Math.max(0, l - 24) });
-    }
+    const b = bar.current, chip = b?.querySelector('[aria-current="true"]');
+    if (!b || !(chip instanceof HTMLElement) || b.scrollWidth <= b.clientWidth) return;
+    const l = chip.offsetLeft, r = l + chip.offsetWidth;
+    if (l < b.scrollLeft || r > b.scrollLeft + b.clientWidth) b.scrollTo({ left: Math.max(0, l - 40) });
   }, [here]);
 
   if (parts.length < 3) return null;
@@ -78,17 +95,21 @@ export function JumpBar({ page }) {
     const el = main && find(main, label);
     if (!main || !el) return;
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    const y = el.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop - (bar.current?.offsetHeight ?? 0) - 12;
+    const room = DOCK + (bar.current?.offsetHeight ?? 44) + 16;
+    const y = el.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop - room;
     lock.current = Date.now() + 900;
     main.scrollTo({ top: Math.max(0, y), behavior: reduce ? 'auto' : 'smooth' });
     setHere(label);
   };
   return (
-    <nav className="cv-jump" ref={bar} aria-label="On this page">
-      <span className="cv-jump-k" aria-hidden="true">On this page</span>
-      {parts.map((p) => (
-        <button key={p} type="button" className="cv-jump-b" aria-current={here === p ? 'true' : undefined} onClick={() => jump(p)}>{p}</button>
-      ))}
-    </nav>
+    <div className="cv-jump-dock">
+      <nav ref={bar} className={`cv-jump${shown ? ' on' : ''}`} aria-label="On this page" inert={!shown || undefined}
+        style={col ? { left: col.left, maxWidth: col.width } : undefined}>
+        <span className="cv-jump-k" aria-hidden="true">On this page</span>
+        {parts.map((p) => (
+          <button key={p} type="button" className="cv-jump-b" aria-current={here === p ? 'true' : undefined} onClick={() => jump(p)}>{p}</button>
+        ))}
+      </nav>
+    </div>
   );
 }
