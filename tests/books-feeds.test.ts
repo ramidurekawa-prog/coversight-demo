@@ -4,7 +4,7 @@
 import { and, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { booksStatus, connectMarginEdge, disconnectMarginEdge, invoiceLines, mapMarginEdge, MARGINEDGE, syncMarginEdge } from '../server/books-feeds';
+import { booksStatus, connectMarginEdge, disconnectMarginEdge, invoiceLines, mapMarginEdge, MARGINEDGE, MAX_LINES, syncMarginEdge } from '../server/books-feeds';
 import type { Db } from '../server/db/client';
 import { inputs, notifications, snapshots, users } from '../server/db/schema';
 import { createSampleOrg } from '../server/org';
@@ -64,6 +64,18 @@ const roomName = async () => {
 };
 
 describe('MarginEdge invoices', () => {
+  it('a day with more invoices than one run may read is read whole, and a save never passes the line cap', async () => {
+    // 160 invoices on one day (more than a run's 150), each with its own item.
+    const many: Order[] = Array.from({ length: 160 }, (_, i) => ({ orderId: `m${i}`, invoiceDate: '2026-10-20', vendorName: 'Bay Produce', lineItems: [{ vendorItemName: `Crate ${String(i).padStart(3, '0')} qz`, quantity: 1, unitPrice: 10 + i }] }));
+    const { f } = fakeMe({ orders: many });
+    await connectMarginEdge(db, owner(), { apiKey: KEY }, f);
+    const run = await syncMarginEdge(db, orgId, { fetchImpl: f, now: NOW });
+    expect(run).toMatchObject({ ok: true });
+    const saved = await invoicesOf('oakland');
+    expect(saved!.summary).toMatch(/^MarginEdge · 160 invoice lines/);
+    expect(MAX_LINES).toBeLessThan(5000);
+  }, 120_000);
+
   it('adds lines up per item and day, and leaves out credits and broken lines with a count', () => {
     const r = invoiceLines(ORDERS.map((o) => ({ date: o.invoiceDate, vendor: o.vendorName, isCredit: o.isCredit, lineItems: o.lineItems })));
     expect(r.lines).toEqual([

@@ -414,6 +414,10 @@ describe('Clover sign-in', () => {
     const st = await feedStatus(db, orgId);
     expect(st.clover).toMatchObject({ payRates: people.length });
     expect(JSON.stringify(st)).not.toContain(people[0]!.name);
+    // Any rebuild of the room uses them (a dropped file, another feed), not only Clover's own run.
+    await db.update(inputs).set({ undone: true }).where(and(eq(inputs.orgId, orgId), eq(inputs.roomId, 'berkeley'), eq(inputs.kind, 'toast')));
+    expect(await rebuildRoom(db, orgId, 'berkeley', '2026-10-26', 'Clover sync')).toMatchObject({ ok: true, changed: true });
+    expect(((await toastInput('berkeley'))!.rows as T[])[0]!.toast.history!.some((h) => (h.labour ?? 0) > 0)).toBe(true);
     // The nightly run keeps using them, and a blank clears a person.
     await syncOAuthFeed(db, orgId, 'clover', { fetchImpl: f, now: NOW, maxDays: 3, sleep: async () => {} });
     expect(((await toastInput('berkeley'))!.rows as T[])[0]!.toast.history!.some((h) => (h.labour ?? 0) > 0)).toBe(true);
@@ -507,6 +511,11 @@ describe('SpotOn', () => {
     const run = await syncOAuthFeed(db, orgId, 'spoton', { fetchImpl: f, now: NOW, maxDays: 5, sleep: async () => {} });
     expect(run).toMatchObject({ ok: true });
     expect(calls.every((c) => c.key === KEY && c.auth === null && c.url.startsWith(`${SPOTON.base}/`))).toBe(true);
+    // SpotOn refuses a window that ends less than five minutes ago: no call ever asks past six minutes before now.
+    const ends = calls.map((c) => new URL(c.url).searchParams.get('createdAtEnd')).filter(Boolean) as string[];
+    expect(ends.length).toBeGreaterThan(0);
+    expect(ends.every((e) => Date.parse(e) <= NOW.getTime() - 5 * 60_000)).toBe(true);
+    expect(ends).toContain('2026-10-26T17:54:00Z'); // today's window stops six minutes ago
     const [sat] = await db.select().from(posDays).where(and(eq(posDays.orgId, orgId), eq(posDays.roomId, 'oakland'), eq(posDays.day, '2026-10-24')));
     expect(sat!.source).toBe('spoton-api');
     const order = (sat!.orders as Record<string, string>[])[0]!;

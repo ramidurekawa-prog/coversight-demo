@@ -96,11 +96,11 @@ here ships to customers.
     Clover's removed items come from its voided line items list (`voidedItems` in `fromClover`; a list not in that
     shape leaves voids unknown). A POS that sends clock hours with no overtime split has it worked out in
     `rebuildRoom` (`lib/data/pos/overtime.js`, `rulesFor()`, Monday to Sunday, Calculated; a split the POS sent is
-    never touched). Square and Clover carry no guest count or table in their APIs. For a room with no guest count on any order,
+    never touched). Square and Clover carry no guest count or table in their APIs. For a room fed only by those two, with no guest count on any order,
     `rebuildRoom` estimates guests from the mains on each check (`lib/data/pos/guests.js`, Estimated) and marks the
     room (`toast.guestsEstimated` → `room.fromToast.guestsEstimated`): the top bar says "Guests estimated" on every
     page, Sous says so, the number check offers no guest figure, and `guestFit` refuses, so nothing bills against an
-    estimate. A room whose POS sends counts is never estimated (blanks stay missing); never guess a table.
+    estimate (`bookSwitchbacks` skips server-hours there too, and `buildPattern` pools no covers). A room whose POS sends counts is never estimated (blanks stay missing); never guess a table.
     Clover keeps no pay rates: the owner types each person's once (`payPeople`/`savePayRates`, in `conn.clover`,
     names and rates to the owner only) and `rebuildRoom` prices unpaid hours with `lib/data/pos/pay.js` (Calculated,
     straight time; a person with no rate stays unpriced).

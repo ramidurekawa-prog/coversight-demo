@@ -677,7 +677,7 @@ export async function syncOAuthFeed(db: Db, orgId: string, provider: ApiProvider
   let openRun: string | null = null;
   try {
     c = await freshTokens(db, orgId, c, fetchImpl, now);
-    const api = provider === 'square' ? squareClient(c, fetchImpl, sleep) : provider === 'clover' ? cloverClient(c, fetchImpl, sleep) : provider === 'spoton' ? spotOnClient(c, fetchImpl, sleep) : simphonyClient(c, fetchImpl, sleep);
+    const api = provider === 'square' ? squareClient(c, fetchImpl, sleep) : provider === 'clover' ? cloverClient(c, fetchImpl, sleep) : provider === 'spoton' ? spotOnClient(c, fetchImpl, sleep, now) : simphonyClient(c, fetchImpl, sleep);
     for (const l of mapped) {
       const roomId = l.roomId!;
       const today = localStamp(now.toISOString(), l.tz).slice(0, 10);
@@ -861,7 +861,7 @@ export async function connectSpotOn(db: Db, v: V, raw: unknown, fetchImpl: Fetch
   return { connected: true, locations: conn.locations.length, matched: conn.locations.filter((l) => l.roomId).length };
 }
 
-export function spotOnClient(c: OAuthConn, fetchImpl: Fetch = fetch, sleep?: (ms: number) => Promise<void>): Client {
+export function spotOnClient(c: OAuthConn, fetchImpl: Fetch = fetch, sleep?: (ms: number) => Promise<void>, now: Date = new Date()): Client {
   const key = unseal(c.accessSealed);
   const stamp = (d: Date) => d.toISOString().replace(/\.\d{3}Z$/, 'Z'); // RFC 3339, no milliseconds
   return {
@@ -870,7 +870,12 @@ export function spotOnClient(c: OAuthConn, fetchImpl: Fetch = fetch, sleep?: (ms
     async day(l, day) {
       const w = dayWindow(day, l.tz);
       const at = `/locations/${encodeURIComponent(l.id)}`;
-      const orders = await spotOnGet(fetchImpl, key, `${at}/orders?createdAtStart=${encodeURIComponent(stamp(w.start))}&createdAtEnd=${encodeURIComponent(stamp(w.end))}`, sleep) as unknown;
+      // SpotOn only serves a window whose end is at least five minutes old: today's stops six minutes ago, and a
+      // business day that has not started yet has nothing to ask for.
+      const latest = new Date(now.getTime() - 6 * 60_000);
+      const end = w.end > latest ? latest : w.end;
+      if (end <= w.start) return { input: spotOnExportInput({ orders: [], labor: [] }) as Record<string, unknown>, raw: { orders: [], labor: [] } };
+      const orders = await spotOnGet(fetchImpl, key, `${at}/orders?createdAtStart=${encodeURIComponent(stamp(w.start))}&createdAtEnd=${encodeURIComponent(stamp(end))}`, sleep) as unknown;
       const labor = await spotOnGet(fetchImpl, key, `${at}/reports/labor?businessDateKey=${day.replaceAll('-', '')}`, sleep) as unknown;
       // Both replies are lists. Anything else is not SpotOn's shape: the day is refused, never read as an empty day.
       if (!Array.isArray(orders) || !Array.isArray(labor)) throw new FeedError('SpotOn’s reply wasn’t in the shape its API describes. Nothing was saved.');

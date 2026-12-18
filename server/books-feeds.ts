@@ -185,6 +185,8 @@ export async function disconnectMarginEdge(db: Db, v: V) {
 
 // ── the nightly run ──────────────────────────────────────────────────────────
 const itemKey = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
+/** The most lines one save may hold (commitInput refuses more than 5,000 rows). */
+export const MAX_LINES = 4_500;
 
 /**
  * Invoice lines from MarginEdge's invoices, one per item and day: quantities added, the price the average paid per
@@ -238,19 +240,24 @@ export async function syncMarginEdge(db: Db, orgId: string, { fetchImpl = fetch,
   let more = false;
   const held: string[] = [];
   try {
-    for (const u of matched) {
+    // The restaurant furthest behind goes first, so a run's budget never starves the same one every night.
+    for (const u of [...matched].sort((x, y) => (c.through[x.roomId!] ?? '').localeCompare(c.through[y.roomId!] ?? ''))) {
       const roomId = u.roomId!;
       const from = c.through[roomId] ? addDays(c.through[roomId]!, -MARGINEDGE.overlapDays) : floor;
       const start = from < floor ? floor : from;
       const list = await meOrders(fetchImpl, key, u.id, start, today);
+      const hadAll = budget === MARGINEDGE.maxOrdersPerRun;
       const take = list.slice(0, Math.max(0, budget));
-      budget -= take.length;
+      budget = Math.max(0, budget - take.length);
       // A run that stops part-way stops on a whole day, so a day's quantities are never half added.
       let reached = today;
       if (take.length < list.length) {
         more = true;
         const cut = list[take.length]!.date;
         while (take.length && take.at(-1)!.date === cut) take.pop();
+        // One day with more invoices than a whole run may read: with the whole budget in hand that day is read
+        // whole, so the run always moves forward.
+        if (!take.length && hadAll) take.push(...list.filter((o) => o.date === cut));
         reached = take.at(-1)?.date ?? c.through[roomId] ?? start;
       }
       const orders = [];
@@ -267,7 +274,20 @@ export async function syncMarginEdge(db: Db, orgId: string, { fetchImpl = fetch,
       const fresh = new Set(lines.map((l) => `${itemKey(l.item)}|${l.date}`));
       const redone = new Set(orders.map((o) => o.date));
       const kept = ((last?.rows ?? []) as Partial<Line>[]).filter((r) => r.item && (!r.date || (r.date >= floor && !(redone.has(r.date) && last?.userId == null) && !fresh.has(`${itemKey(r.item)}|${r.date}`))));
-      const rows = [...kept, ...lines];
+      let rows = [...kept, ...lines];
+      // A save holds at most MAX_LINES lines: past that the oldest whole days go, and the save says from when.
+      let keptFrom: string | null = null;
+      if (rows.length > MAX_LINES) {
+        const dated = rows.filter((r) => r.date).sort((x, y) => y.date!.localeCompare(x.date!));
+        const room4 = MAX_LINES - (rows.length - dated.length);
+        keptFrom = dated[Math.max(0, room4 - 1)]?.date ?? null;
+        // Only whole days: the cut day itself is dropped unless all of it fits.
+        const fits = dated.filter((r) => keptFrom != null && r.date! > keptFrom);
+        const onCut = dated.filter((r) => r.date === keptFrom);
+        const whole = fits.length + onCut.length <= room4 ? [...fits, ...onCut] : fits;
+        if (whole.length === fits.length && fits.length) keptFrom = fits.at(-1)!.date!;
+        rows = [...rows.filter((r) => !r.date), ...whole];
+      }
       if (!lines.length) { c.through[roomId] = reached; c.sync.rooms[roomId] = c.sync.rooms[roomId] ?? { lines: 0, newest: null }; continue; }
       const room = (loaded?.ds.rooms as Record<string, unknown> | undefined)?.[roomId];
       const checked = checkRows('invoices', rows, room, null, { now }) as { ok: boolean; rows: unknown[]; issues: { row: number; level: string; msg: string; confirm?: boolean }[]; error: string | null };
@@ -276,7 +296,7 @@ export async function syncMarginEdge(db: Db, orgId: string, { fetchImpl = fetch,
       // A name close to one already here is kept as MarginEdge wrote it (these are the supplier's own item names, read
       // from the invoice, and holding the run would leave nobody a way to say yes), and the save says how many.
       const alike = checked.issues.filter((i) => i.confirm).length;
-      await commitInput(db, { orgId, userId: null, roomId, kind: 'invoices', rows: checked.rows as never, summary: `MarginEdge · ${lines.length} invoice line${lines.length === 1 ? '' : 's'} to ${lines.at(-1)!.date}${leftOut ? ` · ${leftOut} left out` : ''}${alike ? ` · ${alike} named close to an item already here` : ''}` });
+      await commitInput(db, { orgId, userId: null, roomId, kind: 'invoices', rows: checked.rows as never, summary: `MarginEdge · ${lines.length} invoice line${lines.length === 1 ? '' : 's'} to ${lines.at(-1)!.date}${leftOut ? ` · ${leftOut} left out` : ''}${keptFrom ? ` · kept from ${keptFrom}` : ''}${alike ? ` · ${alike} named close to an item already here` : ''}` });
       c.through[roomId] = reached;
       c.sync.rooms[roomId] = { lines: rows.length, newest: lines.at(-1)!.date };
       dataChanged(orgId, roomId);
