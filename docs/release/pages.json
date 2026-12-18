@@ -6527,6 +6527,7 @@
         "client": [
           "lib/ai/casebook.js",
           "lib/ai/network.js",
+          "lib/ai/record.js",
           "lib/ai/training.js",
           "lib/data/forecast/issued.js",
           "lib/data/switchback.js"

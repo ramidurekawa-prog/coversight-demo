@@ -14,6 +14,7 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 
 import { and, desc, eq, gte, isNull, lt, lte, max, or, sql } from 'drizzle-orm';
 
+import { withoutContacts } from '../lib/data/privacy.js';
 import { countLines, duplicateLines, fromStandard, invoiceLines, stableJson, toStandard } from '../lib/data/standard.js';
 import type { Db } from './db/client';
 import { ingestRuns, inputHeads, inputs, rawPayloads, stdChecks, stdCountLines, stdDays, stdInvoiceLines, stdLines, stdPayments, stdShifts } from './db/schema';
@@ -43,12 +44,13 @@ export async function finishRun(db: Db, id: string, r: { ok: boolean; days?: str
 type Raw = { orgId: string; roomId: string; source: string; kind: string; day?: string | null; body: unknown; contentType?: string; runId?: string | null };
 
 /**
- * Keep exactly what a source sent. A string is kept byte for byte; anything
- * else as its JSON. The same bytes for the same room, source, kind and
+ * Keep what a source sent. A string is kept byte for byte; anything else as
+ * its JSON, without guest and staff contact details (lib/data/privacy.js:
+ * no figure reads them, and Coversight does not keep them). The same bytes for the same room, source, kind and
  * business day are stored once and the existing id comes back.
  */
 export async function keepRaw(db: Db, r: Raw) {
-  const text = typeof r.body === 'string' ? r.body : JSON.stringify(r.body ?? null);
+  const text = typeof r.body === 'string' ? r.body : JSON.stringify(withoutContacts(r.body ?? null));
   const bytes = Buffer.from(text, 'utf8');
   if (bytes.length > RAW_MAX_BYTES) throw new Error(`A ${r.source} ${r.kind} payload of ${bytes.length} bytes is over the ${RAW_MAX_BYTES}-byte limit.`);
   const digest = sha(bytes);

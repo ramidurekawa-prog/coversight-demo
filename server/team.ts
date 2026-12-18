@@ -11,7 +11,7 @@ import { SEED } from '../lib/data/seed.js';
 import type { Db } from './db/client';
 import {
   actions, agentProposals, auditLog, checkpoints, testResults, dailyDays, dailyNotes, inputs, invites, invoices, linkedSources, meetingActions, meetingSessions, memberships, notifications,
-  orgSecurity, orgs, outbox, posDays, roomData, rooms, securityEvents, serviceLive, sessions, snapshots, staffConnections, tasks, testWindows, toastConnections, users,
+  orgSecurity, orgs, outbox, posDays, roomData, rooms, securityEvents, serviceLive, sessions, snapshots, staffConnections, taskEvents, tasks, testWindows, forecastIssues, toastConnections, users,
 } from './db/schema';
 import { securityEvent } from './auth-store';
 import { handOver } from './handover';
@@ -293,10 +293,10 @@ export async function exportOrg(db: Db, v: V) {
     const w = await tx.select().from(testWindows).where(eq(testWindows.orgId, v.orgId));
     const wIds = w.map((x) => x.id);
     return {
-      // v3 adds the POS days, daily summaries and notes, meetings, live service counts, agent proposals,
+      // v4 adds task and meeting-action history and Covercast's issued forecasts. v3 added the POS days, daily summaries and notes, meetings, live service counts, agent proposals,
       // connections (never their secrets or account ids), linked files and the security log (no IPs).
       // What each table carries and why anything is left out: lib/data/storage-policy.js, docs/STORAGE.md.
-      format: 'coversight-export/v3',
+      format: 'coversight-export/v4',
       exportedAt: new Date().toISOString(),
       org: { id: org!.id, name: org!.name, sample: org!.sample, createdAt: org!.createdAt },
       members: (await listMembers(tx, { ...v, role: 'owner' })).people.map(({ name, email, role, rooms: r, since }) => ({ name, email, role, rooms: r, since })),
@@ -313,6 +313,11 @@ export async function exportOrg(db: Db, v: V) {
       invoices: await tx.select({ period: invoices.period, status: invoices.status, lines: invoices.lines, accruals: invoices.accruals, pricing: invoices.pricing, reconciledCents: invoices.reconciledCents, totalCents: invoices.totalCents, delivery: invoices.delivery, createdAt: invoices.createdAt, updatedAt: invoices.updatedAt })
         .from(invoices).where(eq(invoices.orgId, v.orgId)).orderBy(asc(invoices.period)),
       tasks: await tx.select().from(tasks).where(eq(tasks.orgId, v.orgId)),
+      // Each move of a task or meeting action (v4): what changed and when, by a person or the system; never who.
+      taskEvents: await tx.select({ roomId: taskEvents.roomId, taskId: taskEvents.taskId, meetingActionId: taskEvents.meetingActionId, version: taskEvents.version, event: taskEvents.event, from: taskEvents.from, to: taskEvents.to, actor: taskEvents.actor, at: taskEvents.at })
+        .from(taskEvents).where(eq(taskEvents.orgId, v.orgId)).orderBy(asc(taskEvents.at)),
+      // What Covercast forecast for each day as issued, and how the day turned out (v4): the live accuracy record.
+      forecastIssues: await tx.select().from(forecastIssues).where(eq(forecastIssues.orgId, v.orgId)).orderBy(asc(forecastIssues.roomId), asc(forecastIssues.targetDay)),
       // The network's model copy is kept per pooling group only because a snapshot needs one; it is not the group's data.
       snapshots: await tx.select().from(snapshots).where(and(eq(snapshots.orgId, v.orgId), ne(snapshots.kind, MODELS_KIND), notLike(snapshots.kind, 'conn.%'))),
       notifications: await tx.select().from(notifications).where(eq(notifications.orgId, v.orgId)),
@@ -353,6 +358,9 @@ export async function deleteOrg(db: Db, v: V, confirm: unknown) {
   const [org] = await db.select().from(orgs).where(eq(orgs.id, v.orgId));
   if (!org) throw new InputError('no such group');
   if (confirm !== org.name) throw new InputError('Type the group’s exact name to confirm.');
+  // Out of restaurants like yours first (docs/PRIVACY.md): the group's own pooled rows go with the cascade, but a
+  // model copy held by another group may have learned from this one, so every copy goes and the next pass retrains.
+  await (await import('./network')).withdraw(db, v.orgId);
   await db.delete(orgs).where(eq(orgs.id, v.orgId));
   await (await import('./scim')).forgetScim(db, v.orgId);
   return { deleted: org.name };
