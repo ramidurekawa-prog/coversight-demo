@@ -12,6 +12,7 @@ import { BrandMark } from '../brand-mark';
 import { FieldLabel } from '../field-help';
 import { ROOM_IDS, GROUP_NAME, pilotOf, locOf, SAMPLE_CLIENT } from '../live';
 import { groupFetch } from '../../../lib/client/backend.js';
+import { storageClaimed } from '../../../lib/client/tenant-storage.js';
 import { Failed, Waiting, fetchJson, useLoad } from '../states';
 
 /* ================================================================ Connect Toast */
@@ -123,7 +124,8 @@ function CvConnectReal({ preload = null } = {}) {
   React.useEffect(() => {
     if (preload) return;
     let saved = null;
-    try { saved = new URLSearchParams(window.location.search).get('pos') ?? window.localStorage.getItem(POS_KEY); } catch { /* private mode */ }
+    // Which POS a group uses is that group's: read only once this browser's storage is known to be theirs.
+    try { saved = new URLSearchParams(window.location.search).get('pos') ?? (storageClaimed() ? window.localStorage.getItem(POS_KEY) : null); } catch { /* private mode */ }
     if (saved && POS_CHOICES.some((c) => c.id === saved)) { chose.current = true; setPos(saved); }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const choose = (id) => { chose.current = true; setPos(id); try { window.localStorage.setItem(POS_KEY, id); } catch { /* private mode */ } };
