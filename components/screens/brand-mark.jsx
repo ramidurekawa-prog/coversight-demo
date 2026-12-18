@@ -2,7 +2,8 @@
 
 // The mark beside each connection's name on Connect your POS, so a person can tell the cards apart at a glance.
 // A real logo is shown only where its file is in public/logos (see the README there for the file names): today
-// Square and Oracle. Every other name gets a plain tile with its initials in our own colors, never a made-up logo.
+// Square, Oracle, Toast, Clover, 7shifts and Aloha. Every other name gets a plain tile with its initials in our own
+// colors, never a made-up logo.
 // These are other companies' trademarks, shown only to name the product a card connects to.
 import * as React from 'react';
 
@@ -10,10 +11,16 @@ import * as React from 'react';
 export const BRAND_LOGOS = {
   square: { src: '/logos/square.svg' },
   'square-shifts': { src: '/logos/square.svg' },
-  simphony: { src: '/logos/oracle.svg', wide: true },
+  simphony: { src: '/logos/oracle.svg', h: 10 },
+  clover: { src: '/logos/clover.png', h: 16 },
+  aloha: { src: '/logos/aloha.png', h: 20 },
+  '7shifts': { src: '/logos/7shifts.png' },
+  // Toast's mark comes on its own orange, so it fills the tile.
+  toast: { src: '/logos/toast.png', fill: true },
+  'toast-sftp': { src: '/logos/toast.png', fill: true },
 };
 /** The initials a tile shows when there is no logo file. */
-const INITIALS = { toast: 'T', 'toast-sftp': 'T', clover: 'C', '7shifts': '7', homebase: 'H', sling: 'S', fourth: 'HS', aloha: 'A' };
+const INITIALS = { homebase: 'H', sling: 'S', fourth: 'HS' };
 
 const tile = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none', height: 32, minWidth: 32, borderRadius: 'var(--r-ctl)', border: '1px solid var(--border)', background: 'var(--surface)' };
 
@@ -21,10 +28,11 @@ const tile = { display: 'inline-flex', alignItems: 'center', justifyContent: 'ce
 export function BrandMark({ id, name }) {
   const logo = BRAND_LOGOS[id];
   if (logo) {
+    const wide = logo.h != null;
     return (
-      <span style={{ ...tile, background: '#fff', padding: logo.wide ? '0 8px' : 6 }} aria-hidden="true" data-brand={id}>
+      <span style={{ ...tile, background: '#fff', overflow: 'hidden', padding: logo.fill ? 0 : wide ? '0 8px' : 6 }} aria-hidden="true" data-brand={id}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={logo.src} alt="" style={logo.wide ? { height: 10, width: 'auto' } : { height: 18, width: 18 }} />
+        <img src={logo.src} alt="" style={logo.fill ? { height: 32, width: 'auto', display: 'block' } : wide ? { height: logo.h, width: 'auto' } : { height: 18, width: 18 }} />
       </span>
     );
   }

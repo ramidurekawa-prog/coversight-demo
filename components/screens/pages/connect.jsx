@@ -212,6 +212,8 @@ function StaffConnect({ rooms, isOwner, canStore, preload = null }) {
   const act = async (name, fn) => { setBusy(name); setErr(null); try { await fn(); } catch (e) { setErr(e.message); } finally { setBusy(null); } };
   const locations = Object.entries(map).filter(([, l]) => l).map(([roomId, locationId]) => ({ roomId, locationId }));
   const t = SCHEDULERS.find((x) => x.id === tool);
+  /* Square Shifts rides on Square's sign-in, which needs Coversight's own Square keys: until they are set it is coming soon. */
+  const soon = (id) => id === 'square' && read.data?.squareOn === false;
   const pick = (id) => { setTool(id); setCreds({}); setCheck(null); setMap({}); setRoles([]); setErr(null); };
   const filled = t.fields.every(([k]) => String(creds[k] ?? '').trim().length >= (k === 'token' || k === 'apiKey' ? 10 : 1));
   /* 7shifts keeps its own request shape; every other tool sends { provider, creds }. */
@@ -245,10 +247,12 @@ function StaffConnect({ rooms, isOwner, canStore, preload = null }) {
             {SCHEDULERS.map((x) => (
               <button key={x.id} type="button" className="cv-row nowrap" aria-pressed={tool === x.id} onClick={() => pick(x.id)} data-scheduler={x.id}
                 style={{ gap: 8, minHeight: 44, padding: '6px 12px', borderRadius: 'var(--r-ctl)', border: `1px solid ${tool === x.id ? 'var(--accent)' : 'var(--border-strong)'}`, background: tool === x.id ? 'var(--surface-sunken)' : 'var(--surface)', color: 'var(--fg-1)', font: 'inherit', fontSize: 'var(--text-sm)', fontWeight: tool === x.id ? 700 : 500, cursor: 'pointer' }}>
-                <BrandMark id={x.id === 'square' ? 'square-shifts' : x.id} name={x.name} />{x.name}
+                <BrandMark id={x.id === 'square' ? 'square-shifts' : x.id} name={x.name} />{x.name}{soon(x.id) && <span className="cv-xs cv-faint">Coming soon</span>}
               </button>
             ))}
           </div>
+          {soon(tool) ? <Callout icon="CircleMinus">Square Shifts is coming soon. Until then, managers enter servers on by hand on Today, or add the schedule on the Data page.</Callout> : (
+            <>
           <ol className="cv-col" style={{ gap: 4, margin: 0, paddingLeft: 18 }}>{t.steps.map((h) => <li key={h} className="cv-small">{h}</li>)}</ol>
           {t.fields.map(([k, label, type]) => (
             <label key={k} className="cv-col" style={{ gap: 4 }}><span className="cv-small">{label}</span><input className="input" type={type} value={creds[k] ?? ''} onChange={(e) => { setCreds((c) => ({ ...c, [k]: e.target.value })); setCheck(null); }} autoComplete={type === 'password' ? 'new-password' : 'off'} spellCheck={false} /></label>
@@ -277,6 +281,8 @@ function StaffConnect({ rooms, isOwner, canStore, preload = null }) {
             <Button variant="secondary" disabled={!!busy || !filled} onClick={() => act('check', async () => setCheck(await jpost('/api/staff', body('check'))))}>{busy === 'check' ? `Checking with ${t.name}…` : 'Check'}</Button>
             <Button disabled={!!busy || !check?.ok || !locations.length || !canStore} onClick={() => act('connect', async () => { const j = await jpost('/api/staff', body('connect', { companyId: check.companyId, locations, serverRoles: roles })); if (j.connected) { setSt(j.status); setCreds({}); cv.toast('Stored, sealed. Today now reads who is scheduled.'); } else setCheck(j.check); })}>{busy === 'connect' ? 'Storing…' : tool === '7shifts' ? 'Store the token' : 'Connect the schedule'}</Button>
           </div>
+            </>
+          )}
         </div>
       ) : <Callout icon="Lock">Only an owner can connect a scheduling tool.</Callout>)}
     </section>

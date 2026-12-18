@@ -146,6 +146,9 @@ describe('Connect your POS, signed in', () => {
     expect(w).toMatch(/HotSchedules/);
     expect(w).toMatch(/Access token/); // 7shifts is picked first
     expect(w).not.toMatch(/Sling password/);
+    expect(w).not.toMatch(/Square Shifts Coming soon/);
+    const off = await draw('owner', { toast: ready({ connection: null, canStore: true }), pos: pos(), staff: ready({ connection: null, squareOn: false }) });
+    expect(off).toMatch(/Square Shifts Coming soon/);
     const on = await draw('owner', { toast: ready({ connection: null, canStore: true }), pos: pos(), staff: ready({ connection: { provider: 'homebase', companyId: 'homebase', locations: [{ locationId: 'a', roomId: 'oakland', name: 'Harbor Grill' }], serverRoles: [], status: 'connected', lastError: null, checkedAt: '2026-12-08T08:00:00Z' } }) });
     expect(on).toMatch(/Homebase schedule/);
     expect(on).toMatch(/Harbor Grill → Oakland/);

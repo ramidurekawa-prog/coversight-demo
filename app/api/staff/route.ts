@@ -3,6 +3,7 @@
 // serverRoles? }. No provider means 7shifts.
 import { getDb } from '../../../server/db/client';
 import { limit, RATE, readJson } from '../../../server/http';
+import { switchedOn } from '../../../server/pos-feeds';
 import { AuthError, can, errorResponse, viewerFor } from '../../../server/session';
 import { checkScheduleTool, checkSevenShifts, connectScheduleTool, connectSevenShifts, disconnectSevenShifts, staffStatus } from '../../../server/sevenshifts';
 
@@ -12,7 +13,7 @@ export async function GET(req: Request) {
   try {
     const db = getDb();
     const v = await viewerFor(req.headers, db);
-    return Response.json({ connection: await staffStatus(db, v.orgId), canStore: !!process.env.CREDENTIALS_KEY && process.env.CREDENTIALS_KEY.length >= 32 });
+    return Response.json({ connection: await staffStatus(db, v.orgId), canStore: !!process.env.CREDENTIALS_KEY && process.env.CREDENTIALS_KEY.length >= 32, squareOn: switchedOn().square });
   } catch (err) {
     return errorResponse(err);
   }
