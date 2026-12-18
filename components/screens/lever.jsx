@@ -10,6 +10,7 @@ import { deriveRoom } from '../../lib/data/model.js';
 import { fixTask, leverSummary } from '../../lib/data/page/summary.js';
 import { NOT_TESTABLE } from '../../lib/data/testable.js';
 import { Part } from './handled';
+import { ofTotal } from './full-total';
 import s from './lever.module.css';
 
 /* ================================================================ The lever page layout
@@ -46,9 +47,9 @@ export function BigFig({ value, label, claim, tone }) {
   );
 }
 
-/** What a move could add: a range when it is only estimated. */
+/** What a move could add: its most likely figure first, with the range when it is only estimated. */
 export const winText = (f) => (f.range || f.claim === 'est'
-  ? `${cvMoney(Math.max(0, Math.round(f.lo)))} to ${cvMoney(Math.round(f.hi))} a week`
+  ? (f.value > 0 && f.lo >= 0 ? `about ${cvMoney(Math.round(f.value))} a week (${cvMoney(Math.round(f.lo))} to ${cvMoney(Math.round(f.hi))})` : `${cvMoney(Math.round(f.lo))} to ${cvMoney(Math.round(f.hi))} a week`)
   : `${cvMoney(Math.round(f.value))} a week`);
 
 /**
@@ -80,7 +81,7 @@ export function Call({ page, fix, title, line, cta, icon = 'Check', onAct, done,
       <span className={`${s.over} ${isDone ? s.good : ''}`}><Icon name={isDone ? 'CircleCheck' : 'Target'} size={15} />{isDone ? 'Approved' : 'The one thing to do'}</span>
       <h4 className={s.callTitle}>{title}</h4>
       {line && <p className={s.body}>{line}</p>}
-      {fix && <span className={s.stake}><Icon name="TrendingUp" size={16} />Could add <b>{winText(fix)}</b><Claim k={fix.claim} /></span>}
+      {fix && <span className={s.stake}><Icon name="TrendingUp" size={16} />Could add <b>{winText(fix)}</b><Claim k={fix.claim} />{ofTotal() && <span className={s.small}>{ofTotal()}</span>}</span>}
       <div className={s.row}>
         {isDone && task ? (
           <>

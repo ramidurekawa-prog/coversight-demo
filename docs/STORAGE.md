@@ -154,8 +154,28 @@ Target, from the SKC spec: lose at most 15 minutes of data (RPO), be back within
 ### Rehearsal
 
 Once a quarter, on a Neon branch made for it: restore to an hour ago, run the
-checks in step 4, time it. Needs a database that is not production (the
-Preview branch Ramidu is making); not done yet.
+checks in step 4, time it. Needs a database that is not production.
+
+`tests/staging-month-end.test.ts` is the check to run, in two phases:
+`STAGING_PHASE=scenario` closes a month for two restaurants on a scratch
+database (issue found, action done on Today, test verified, books entered,
+approved, invoice final, then a corrected Toast record), marks a named restore
+point and writes the expected state to a manifest; it then damages both groups.
+After restoring to that point, `STAGING_PHASE=verify` against the restored
+database compares every test, checkpoint, locked result, invoice, task and
+history line with the manifest.
+
+**2026-12-18 rehearsal (local staging Postgres 16, not Neon).** Base backup
+(`pg_basebackup`), WAL archived, scenario run, restore point
+`month_end_closed`, damage written after it (an invoice set back to draft, a
+test reversed, a group's tasks deleted). Point-in-time recovery to the named
+point replayed in under a second and the verify phase passed: both groups'
+records, savings evidence and final invoices ($359.70 and $355.42; reconciled
+$71.31 and $42.79, the second capped at its books) came back, and nothing
+written after the point survived. Signed in as each owner on the restored
+database, Today, This week (stored plan item), Billing and Tests read the same
+states. Still to do: the same rehearsal on a Neon branch (branch restore is a
+different mechanism), and a live restaurant's month-end with real books.
 
 ## Still to do
 

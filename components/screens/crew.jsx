@@ -20,7 +20,7 @@ import { groupFetch } from '../../lib/client/backend.js';
 
 const LEVEL_ICON = { read: 'Eye', propose: 'Lightbulb', draft: 'PenLine', load: 'DatabaseZap', 'act-within-fence': 'Zap', rules: 'Scale' };
 const LEVEL_TONE = { 'act-within-fence': 'warn', rules: 'info', load: 'info' };
-const KIND = { plan: ['Plan to approve', 'ClipboardCheck'], replicate: ['Try in another room', 'Copy'], mapping: ['Ledger mapping', 'BookOpen'], todo: ['To do', 'ListTodo'], ranking: ['Order of work', 'ListOrdered'] };
+const KIND = { plan: ['Plan to approve', 'ClipboardCheck'], replicate: ['Try in another location', 'Copy'], mapping: ['Ledger mapping', 'BookOpen'], todo: ['To do', 'ListTodo'], ranking: ['Order of work', 'ListOrdered'] };
 const ORDER = ['plan', 'replicate', 'mapping', 'todo'];
 const nameOf = Object.fromEntries(CREW.map((a) => [a.id, a.name]));
 const ago = (t) => { if (!t) return 'never'; const m = Math.round((Date.now() - Date.parse(t)) / 6e4); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
@@ -68,7 +68,7 @@ function Experiment({ e }) {
       <span className="cv-faint">Measures</span><span>{e.label} ({e.unit}), {e.direction === 'up' ? 'up is better' : 'down is better'}</span>
       <span className="cv-faint">Baseline</span><span className="cv-num">{amt(e.baseline, e.unit)}, the average of the last {e.baselineWeeks} weeks, frozen before anything changes</span>
       <span className="cv-faint">Can detect</span><span className="cv-num">{e.mde != null ? `${amt(e.mde, e.unit)} or more` : '—'}{e.expected != null ? ` · expected about ${amt(e.expected, e.unit)}` : ''}{e.powered === false ? <b className="cv-down"> · likely too small to prove</b> : e.powered ? ' · enough' : ''}</span>
-      <span className="cv-faint">Method</span><span>{e.method === 'diff_in_diff' ? `Against ${e.controls.map((c) => `${c.name} (r ${c.r})`).join(', ')}` : 'Before and after (no matched room moves like this one)'}; 4 weekly checkpoints over 28 days</span>
+      <span className="cv-faint">Method</span><span>{e.method === 'diff_in_diff' ? `Against ${e.controls.map((c) => `${c.name} (r ${c.r})`).join(', ')}` : 'Before and after (no matched location moves like this one)'}; 4 weekly checkpoints over 28 days</span>
       <span className="cv-faint">Guardrails</span><span>{(e.guardrails || []).join('; ')}</span>
     </div>
   );
@@ -185,7 +185,7 @@ export function Crew() {
             <span className="cv-small cv-muted" style={{ maxWidth: '78ch' }}>They don’t call each other. Each one listens for events, does its job, and hands the result to the next. Every effect they ask for is checked against what their level allows, and anything that changes the business waits for a person.{server ? ' Runs nightly at 2:40 am Pacific.' : ' This preview runs the real crew in your browser on the sample.'}</span>
           </div>
           <div className="cv-row" style={{ gap: 8, flexWrap: 'wrap' }}>
-            {rooms.length > 1 && <select className="input" style={{ width: 'auto' }} value={room} onChange={(e) => setRoom(e.target.value)} aria-label="Room"><option value="all">Every room</option>{rooms.map((r) => <option key={r.id} value={r.id}>{r.profile.short}</option>)}</select>}
+            {rooms.length > 1 && <select className="input" style={{ width: 'auto' }} value={room} onChange={(e) => setRoom(e.target.value)} aria-label="Room"><option value="all">Every location</option>{rooms.map((r) => <option key={r.id} value={r.id}>{r.profile.short}</option>)}</select>}
             {canRun && <Button icon="Play" disabled={!!busy} onClick={run}>{busy === 'run' ? 'Running…' : st?.last ? 'Run the crew again' : 'Run the crew'}</Button>}
           </div>
         </div>

@@ -10,6 +10,7 @@ import { deriveRoom } from '../../../lib/data/model';
 import { engine, useEngine } from '../../engine';
 import { stepsFor } from '../../../lib/data/writebacks';
 import { GROUPS, LEVERS, NOT_TRACKED, STATUS, STATUS_ORDER, fixTask, fixTaskOnToday, leverSummary } from '../../../lib/data/page/summary';
+import { ofTotal } from '../full-total';
 import s from './summary.module.css';
 
 /* ================================================================ Lever Check
@@ -79,7 +80,7 @@ const FEED_PLAIN = { 'Kitchen display': 'kitchen screen', '7shifts': 'schedule a
 const plainFeeds = (xs) => xs.map((x) => FEED_PLAIN[x] || x).join(' and ');
 /* A feed is connected ("Connect your POS"); data a room enters by hand is added ("Add your daily sales"). */
 const needs = (xs) => (xs.every((x) => FEED_PLAIN[x]) ? `Connect your ${plainFeeds(xs)}` : `Add ${plainFeeds(xs)}`);
-const winText = (f) => (f.range ? `${cvMoney(Math.max(0, Math.round(f.lo)))}–${cvMoney(Math.round(f.hi))}/wk` : `+${cvMoney(Math.round(f.value))}/wk`);
+const winText = (f) => (f.range ? `${cvMoney(Math.round(f.lo))} to ${cvMoney(Math.round(f.hi))}/wk` : `+${cvMoney(Math.round(f.value))}/wk`);
 const ON_IT = { testing: ['Timer', 'Testing'], verified: ['BadgeCheck', 'Banking'], held: ['CirclePause', 'On hold'] };
 const ON_IT_LONG = { testing: 'We’re testing a fix', verified: 'A fix is working', held: 'A fix is paused' };
 
@@ -112,7 +113,7 @@ function Hero({ view }) {
               </div>
             ))}
           </div>
-          <span className={s.heroFoot}><Icon name={CV_CLAIM.book.icon} size={12} />Real money only: we count a saving once a test proves it</span>
+          <span className={s.heroFoot}><Icon name={CV_CLAIM.book.icon} size={12} />Verified by a test, counted at its low end. A run-rate, not cash in the bank yet</span>
         </div>
       )}
     </section>
@@ -149,7 +150,7 @@ function FixPanel({ f, onClose }) {
       <div className={s.fixMain}>
         <span className={s.fixLabel}>{task ? (onToday.mine ? 'Approved' : 'On Today') : mayAct ? 'Fix it here' : 'Suggested fix'}</span>
         <span className={s.fixTitle}>{f.title}</span>
-        <span className={s.fixWin}>Could add {winText(f)} <ClaimDot k={f.claim} /></span>
+        <span className={s.fixWin}>Could add {winText(f)} <ClaimDot k={f.claim} />{ofTotal() ? ` ${ofTotal()}` : ''}</span>
         {f.why && <p className={s.fixWhy}>{f.why}</p>}
         {steps && !task && (
           <ol className={s.fixSteps} aria-label="What happens next">
@@ -292,7 +293,7 @@ function Detail({ l, go, onClose, onFix }) {
             )}
             {l.note && <p className={s.note}>{l.note}</p>}
             {l.dataNote && <p className={s.note}>{l.dataNote}</p>}
-            <button type="button" className={`${s.link} ${s.linkQuiet}`} onClick={() => go(l.go)}>{l.id === 'sales' ? 'See it on This week' : `See the full ${l.name} page`} <Icon name="ArrowRight" size={13} /></button>
+            <button type="button" className={`${s.link} ${s.linkQuiet}`} onClick={() => go(l.go)}>{l.id === 'sales' ? 'See it on Last week' : `See the full ${l.name} page`} <Icon name="ArrowRight" size={13} /></button>
           </div>
         </div>
       )}
@@ -316,7 +317,7 @@ function Week({ view }) {
   ];
   return (
     <section className={s.week} aria-label={`The week of ${v.period}`}>
-      <span className={s.weekLabel}>This week <span className={s.faint}>compared with {v.normal}</span></span>
+      <span className={s.weekLabel}>Last week <span className={s.faint}>compared with {v.normal}</span></span>
       {items.map((t) => (
         <div key={t.k} className={s.weekItem}>
           <span className={s.weekName}>{t.label}</span>

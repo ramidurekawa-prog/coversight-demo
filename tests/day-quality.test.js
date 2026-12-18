@@ -58,7 +58,7 @@ describe('day quality: fix inputs first', () => {
     const f = qualityFact(q, 'Room');
     expect(f).toMatchObject({ id: 'data:blocked', topic: 'data', label: 'Days left out', go: 'inputs' });
     expect(f.say).toBe('I left out 2 days that look wrong before learning from them: Oct 3 and Oct 9.');
-    expect(f.todo).toBe('Check those days on Add & Manage Data. Fix the figures, or mark a day as an event if it was one, and I will use them again.');
+    expect(f.todo).toBe('Check those days on the Data page. Fix the figures, or mark a day as an event if it was one, and I will use them again.');
     expect(numbersOk(f.say, f.text)).toBe(true);
     expect(`${f.say} ${f.todo} ${f.text}`).not.toMatch(/—/);
     // A person's note on the day (they checked it) puts it back.

@@ -13,7 +13,7 @@ import { billable } from '../../../lib/data/billing.js';
    Comparison, Sources, System. */
 
 /* ================================================================ Proof */
-const roomTabs = () => [{ value: "all", label: "All rooms" }, ...CV_LOCS.filter((l) => l.id !== "all").map((l) => ({ value: l.id, label: l.short }))];
+const roomTabs = () => [{ value: "all", label: "All locations" }, ...CV_LOCS.filter((l) => l.id !== "all").map((l) => ({ value: l.id, label: l.short }))];
 /* Plain words for each result (simulated-user test #37, #93): four buckets, each with its outcome kinds. */
 const BUCKETS = [
   { k: "proven", label: "Proven", kinds: ["verified", "limited"], fill: "var(--money-up)" },

@@ -7,6 +7,7 @@ import { dataEnd as roomDataEnd } from '../../../lib/data/readers';
 import { DEFAULT_PRICE_FENCE, withFence } from '../../../lib/data/page/week';
 import { Empty, ListState, RefreshHeld, SaveState } from '../states';
 import { useCv, cvMoney, CV_D, CV_ROOM, CV_PERSIST, cvPlanCandidates, cvChoosePlan, Claim, Pill, Callout, PageHead } from '../core';
+import { isTestable } from '../../../lib/data/testable.js';
 
 /* ================================================================ The plan */
 const TASK_LABEL = { open: 'Approved · to make', done: 'Made · waiting for data', verified: 'Confirmed in Toast', mismatch: 'Not in Toast yet' };
@@ -96,7 +97,7 @@ function CvPlan() {
                 <span className="cv-rank">{isIn ? <Icon name="Check" size={14} /> : i + 1}</span>
                 <div className="cv-col" style={{ gap: 3 }}>
                   <span className="t" style={{ fontWeight: 600 }}>{c.title}</span>
-                  <div className="cv-row" style={{ gap: 6 }}><span className="cv-xs cv-faint">{c.lever} · {CV_PERSIST[c.persist].label}</span>{c.prevent && <Pill icon="ShieldCheck">Prevented, not saved</Pill>}{planStatus(c, eng).map((p) => <Pill key={p.label} tone={p.tone} icon={p.icon}>{p.label}</Pill>)}{c.overFence && <Pill tone="warn" icon="Fence">Past your {fence}% price limit</Pill>}</div>
+                  <div className="cv-row" style={{ gap: 6 }}><span className="cv-xs cv-faint">{c.lever} · {CV_PERSIST[c.persist].label}</span>{c.prevent && <Pill icon="ShieldCheck">Potential, never counted as savings</Pill>}{planStatus(c, eng).map((p) => <Pill key={p.label} tone={p.tone} icon={p.icon}>{p.label}</Pill>)}{c.overFence && <Pill tone="warn" icon="Fence">Past your {fence}% price limit</Pill>}</div>
                 </div>
                 <div className="cv-col" style={{ alignItems: 'flex-end', gap: 3 }}>
                   <span className="cv-num" style={{ fontWeight: 600 }}>{cvMoney(Math.round(c.value))}</span>
@@ -113,7 +114,7 @@ function CvPlan() {
                 <div style={{ padding: '4px 18px 18px 60px', borderBottom: '1px solid var(--border)', background: 'var(--surface)' }} className="cv-col">
                   <p className="cv-small" style={{ lineHeight: 1.55, maxWidth: '70ch' }}>{c.why}</p>
                   <div className="cv-formula" style={{ fontSize: 'var(--text-xs)' }}>
-                    {`${cvMoney(Math.round(c.value))} expected × ${Math.round(c.p * 100)}% chance it verifies × ${CV_PERSIST[c.persist].w.toFixed(1)} durability ÷ ${c.hours} h = ${cvMoney(Math.round(c.perHour))} per manager-hour`}
+                    {`${cvMoney(Math.round(c.value))} expected × ${Math.round(c.p * 100)}% chance it ${isTestable(c.lever) ? 'verifies' : 'works (a test can’t prove it yet)'} × ${CV_PERSIST[c.persist].w.toFixed(1)} durability ÷ ${c.hours} h = ${cvMoney(Math.round(c.perHour))} per manager-hour`}
                   </div>
                   <div className="cv-row">
                     <Claim k={c.claim} />

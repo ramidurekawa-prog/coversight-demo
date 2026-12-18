@@ -27,6 +27,7 @@ import { CV_PAGES, canOpen, pageAccess } from '../../lib/pages.js';
 import { engine, useEngine, useSaveState } from '../engine';
 import { Button } from '../kit';
 import { CV_D, CvCtx } from './core';
+import { onOwnData } from '../../lib/data/own.js';
 
 /* ------------------------------------------------------------------ who is looking */
 
@@ -61,6 +62,13 @@ export function ageWords(ms, now = Date.now()) {
   if (now - ms < DAY && new Date(now).getDate() === d.getDate()) return clock(ms);
   if (now - ms < 2 * DAY) return `yesterday at ${clock(ms)}`;
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
+/** "just now", "4 min ago", "2 h ago": a time said without a clock, for the sample. */
+export function agoWords(ms, now = Date.now()) {
+  if (!ms) return null;
+  const m = Math.round((now - ms) / 60_000);
+  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
 }
 
 /**
@@ -248,7 +256,10 @@ export function RefreshHeld() {
 
 /** When the figures in view were current: "Figures as of 3:10 pm". Plain text beside a total or a recommendation. */
 export function AsOf({ at, label = 'As of', children }) {
-  const w = typeof at === 'number' ? ageWords(at) : at;
+  // The sample runs on its own clock (7:15 pm, Oct 27): a real fetch time ("11:10 pm") would contradict it, so the
+  // sample says how long ago instead (teardown P0-08).
+  const sample = !!CV_D?.room && !onOwnData(CV_D.room);
+  const w = typeof at === 'number' ? (sample ? agoWords(at) : ageWords(at)) : at;
   if (!w && !children) return null;
   return <span className="cv-asof">{label} {w}{children ? <> · {children}</> : null}</span>;
 }

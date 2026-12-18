@@ -30,7 +30,7 @@ describe('Labor, first screen', () => {
   it('the sample says one number per day and no confidence line above the fold', async () => {
     const app = await loadApp({ role: 'owner' });
     const w = words(app.render('labour'));
-    expect(w).toMatch(/^\d of 7 days (was|were) short on servers\. \w+ (dinner|lunch) was the worst\.|^No day was short on servers\./);
+    expect(w).toMatch(/^\d+ server hours to spare last week, most on [^.]+\.|^\d of 7 days (was|were) short on servers\. \w+ (dinner|lunch) was the worst\.|^No day was short on servers\./);
     // Each day card says one thing: its gap, "On track" or "No data".
     const DAY = '(\\d+ h (short|spare)|On track|No data)';
     expect(w).toMatch(new RegExp(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((x) => `${x} ${DAY}`).join(' ')));
@@ -69,7 +69,7 @@ describe('Labor on a real group', () => {
   it('with too many servers every night: says how many server-hours were spare', async () => {
     const { html } = await ownPage({ days: DAYS, exceptions: TEAM, services: services(10, FAT, [0, 1, 2, 3, 4, 5, 6]) });
     const w = words(html);
-    expect(w).toMatch(/No day was short on servers\./);
+    expect(w).toMatch(/\d+ server hours to spare last week, most on [^.]+\./);
     expect(w).toMatch(/had \d+ more server-hours than guests needed\./);
     expect(w).toMatch(/Review and record plan/);
   });

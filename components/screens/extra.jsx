@@ -17,7 +17,7 @@ const CV_GAPS = [
   { n: 2, title: "All 10 verification outcomes recorded", state: "3 of 10 expressible; \"couldn't tell\" and \"didn't work\" look the same", value: "Ranker learning; honest Proof", effort: "S", grade: "A", wave: 0 },
   { n: 3, title: "Per-feed freshness from last successful sync", state: "76% score averages twelve constants; a dead feed reads healthy", pilot: "Toast connection status, sync alerts and /statusz are live. The per-feed data-quality score still averages constants", value: "Trust on first open", effort: "S", grade: "A", wave: 0 },
   { n: 4, title: "7shifts read + write-back", state: "Read-only; token goes stale", value: "Labor is the first lever ready for autonomy", effort: "M", grade: "A", wave: 1 },
-  { n: 5, title: "Measured service rate replaces 14 covers/server-hour", state: "Constant; this room's best is 5.29", value: "Flips labor from 137 h idle to 37 h short", effort: "S", grade: "A", wave: 0 },
+  { n: 5, title: "Measured service rate replaces 14 covers/server-hour", state: "Constant; this location's best is 5.29", value: "Flips labor from 137 h idle to 37 h short", effort: "S", grade: "A", wave: 0 },
   { n: 6, title: "Invoice ingestion + price/mix decomposition", state: "No purchasing detector", value: "≈$1.3k per 28 days at Rosewood", effort: "M", grade: "B", wave: 3 },
   { n: 7, title: "Elasticity from the room's own price history", state: "Volume assumed to hold when price moves", value: "Menu goes from $11.9k claimed to ≈$1k real", effort: "M", grade: "B", wave: 3 },
   { n: 8, title: "Control-chart alerting with a stated false-alarm rate", state: "Drift found at month end", value: "Days, not quarters; no alert fatigue", effort: "M", grade: "B", wave: 1 },

@@ -26,8 +26,8 @@ describe('the decision record', () => {
 
   it('keeps money as a share of weekly sales, never dollars', () => {
     const r = records.find((x) => x.title === 'Pull Thursday prep start back to 8:00');
-    expect(r.est).toBeCloseTo(390 / d.week.net, 4); // the packet's $390 estimate and $336 measured, at the sample's volume
-    expect(r.measured.point).toBeCloseTo(336 / d.week.net, 4);
+    expect(r.est).toBeCloseTo(418 / d.week.net, 4); // the packet's $418 estimate and $360 measured, at the sample's volume
+    expect(r.measured.point).toBeCloseTo(360 / d.week.net, 4);
   });
 
   it('leaves the group with nothing that names the restaurant, its people, dishes or dollars', () => {

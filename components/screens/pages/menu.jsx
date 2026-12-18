@@ -611,6 +611,8 @@ function Freshness() {
   /* A feed the room has never sent is not late: it is named once, quietly, so the owner knows it isn't checked. */
   const off = feeds.filter((f) => f.state === 'off');
   const names = (list) => list.map((f) => f.name).join(list.length === 2 ? ' and ' : ', ');
+  const heldOnCost = (CV_D.candidates || []).filter((c) => c.lever === 'Menu' && c.needs === 'recipes' && c.blocked && c.item)
+    .map((c) => (CV_D.menu?.menu || []).find((m) => m.key === c.item)?.name).filter(Boolean);
   return (
     <ul className={s.fresh} aria-label="How fresh the data is">
       {ok.length > 0 && (
@@ -624,6 +626,8 @@ function Freshness() {
         <li key={f.name} className={s.freshWarn}>
           <Icon name="Clock" size={14} />
           <b>{f.name}</b> {f.last}{f.state === 'stale' ? ', needs updating' : ''}
+          {/* Why only some dishes wait (teardown P1-12): a dish waits when its own finding rests on recipe costs; the others' prices still stand on current invoices. */}
+          {f.name === 'Recipe costs' && f.state === 'stale' && heldOnCost.length > 0 && <span>. {heldOnCost.join(', ')} {heldOnCost.length === 1 ? 'waits' : 'wait'} for it: {heldOnCost.length === 1 ? 'its' : 'their'} ingredient prices moved on the latest invoices. The other dishes’ ingredients haven’t moved, so their costs still hold.</span>}
         </li>
       ))}
     </ul>
@@ -641,6 +645,7 @@ function MenuNumbers({ v }) {
         <span className={s.kpiLbl}>Your dishes earned after food</span>
         <span className={s.kpiBig}>{money(c.week)}<small> a week</small></span>
         <span className={s.kpiSub} title={`${c.plates.toLocaleString('en-US')} plates`}>{cents(c.perPlate)} a plate</span>
+        {c.books != null && Math.round(c.books) !== Math.round(c.week) && <span className={s.kpiSub}>At menu prices. Your books show {money(c.books)}: sales less food, after comps, discounts and waste.</span>}
       </div>
       <div className={s.kpi}>
         <span className={s.kpiLbl}>Food cost</span>
@@ -781,7 +786,7 @@ function CvMenu() {
 
   return (
     <div className={`cv-page wide ${s.page}`}>
-      <header className={s.head}>
+      <header className={s.head} data-jump="The week">
         <h2 className={s.headline}>{v.headline}</h2>
         <span className={s.context}>{CV_ROOM.name} · last full week, {v.period}</span>
         <Freshness />
@@ -954,7 +959,7 @@ function DishCard({ d, v, onTry, inline }) {
         <span><small>Price</small><b>{cents(d.price)}</b></span>
         <span><small>Plate cost</small><b className={d.costEstimated ? s.warnTxt : undefined}>{cents(d.cost)}</b>{d.costEstimated && <small className={s.warnTxt}>a guess</small>}</span>
         <span><small>Earns a plate</small><b className={d.cm >= avg ? s.green : undefined}>{cents(d.cm)}</b><small>{d.cm >= avg ? 'above' : 'below'} your {cents(avg)}</small></span>
-        <span><small>Plates a week</small><b>{d.units}</b><small>{money(d.week)} kept</small></span>
+        <span><small>Plates last week</small><b>{d.units}</b><small>{money(d.week)} kept</small></span>
       </div>
       <div className={s.foodRow}>
         <span className={s.foodLbl}>Food is <b className={high ? s.warnTxt : undefined}>{pct(d.foodRate)}</b> of its price</span>
@@ -1012,6 +1017,8 @@ const SORTS = [
   ['food', 'Highest food share', (a, b) => b.foodRate - a.foodRate],
 ];
 const GROUP = (c) => (c === 'Alcohol' || c === 'Non-alc' ? 'Drinks' : c);
+/** Groups drawn as short single-line rows: next round and doing fine need nothing from you this week. */
+const QUIET = new Set([1, 4]);
 
 function DishList({ rows, v, onTry }) {
   const [sort, setSort] = React.useState('action');
@@ -1031,7 +1038,7 @@ function DishList({ rows, v, onTry }) {
         </label>
       </div>
       <div className={s.listHead} aria-hidden="true">
-        <span>Dish</span><span>Earns a week</span><span className={s.r}>Plates a week</span><span className={s.r}>Earns a plate</span><span>Coversight’s call</span>
+        <span>Dish</span><span>Earned last week</span><span className={s.r}>Plates last week</span><span className={s.r}>Earns a plate</span><span>Coversight’s call</span>
       </div>
       <ul className={s.dishList}>
         {list.map((r, i) => {
@@ -1040,20 +1047,22 @@ function DishList({ rows, v, onTry }) {
           const on = openKey === r.key;
           const g = actionRank(r);
           const head = sort === 'action' && (i === 0 || actionRank(list[i - 1]) !== g);
+          const quiet = sort === 'action' && !on && QUIET.has(g);
           const watch = g === 2 ? (r.foodRate > HIGH_FOOD ? `Food is ${pct(r.foodRate)} of its price` : `${r.trend.item} up ${Math.round(r.trend.pct * 100)}%`) : null;
           return (
             <React.Fragment key={r.key}>
-              {head && <li className={`${s.groupHead} ${g === 0 ? s.groupAct : ''}`} aria-hidden="true">{ACTION_GROUPS.at(g)}<span>{list.filter((x) => actionRank(x) === g).length}</span></li>}
+              {head && <li className={`${s.groupHead} ${g === 0 ? s.groupAct : ''}`} aria-hidden="true" data-jump={ACTION_GROUPS.at(g)}>{ACTION_GROUPS.at(g)}<span>{list.filter((x) => actionRank(x) === g).length}</span></li>}
               <li className={on ? s.dRowOn : undefined}>
-                <button type="button" className={s.dRow} aria-expanded={on} onClick={() => setOpenKey(on ? null : r.key)}>
+                {/* Dishes that need nothing this round sit on one short line (Ramidu, 2026-12-18: less scrolling, nothing hidden). */}
+                <button type="button" className={`${s.dRow} ${quiet ? s.dRowQuiet : ''}`} aria-expanded={on} onClick={() => setOpenKey(on ? null : r.key)}>
                   <span className={s.dName}>
                     <b>{r.name}</b>
                     <span>{watch ? <span className={s.watchTxt}><Icon name="TriangleAlert" size={13} />{watch}</span>
-                      : corner ? <span className={`${s.cornerDot} ${s[`corner_${corner.tone}`]}`}><i /><b>{corner.short}</b> · {corner.label}</span> : 'Sides and add-ons'}</span>
+                      : corner ? <span className={`${s.cornerDot} ${s[`corner_${corner.tone}`]}`}><i /><b>{corner.short}</b>{quiet ? null : <> · {corner.label}</>}</span> : 'Sides and add-ons'}</span>
                   </span>
-                  <span className={s.dBar}><small>Earns a week</small><b className={s.dWeek}>{money(r.week)}</b><i className={s.miniBar}><i className={s.weekFill} style={{ width: `${(r.week / maxWeek) * 100}%` }} /></i></span>
-                  <span className={`${s.dNum} ${s.r}`}><small>Plates a week</small><b>{r.units}</b></span>
-                  <span className={`${s.dNum} ${s.r}`}><small>Earns a plate</small><b>{cents(r.cm)}</b></span>
+                  <span className={s.dBar}><small>Earned last week</small><b className={s.dWeek}>{money(r.week)}{quiet && <em className={s.qUnit}> earned</em>}</b><i className={s.miniBar}><i className={s.weekFill} style={{ width: `${(r.week / maxWeek) * 100}%` }} /></i></span>
+                  <span className={`${s.dNum} ${s.r}`}><small>Plates last week</small><b>{r.units}{quiet && <em className={s.qUnit}> plates</em>}</b></span>
+                  <span className={`${s.dNum} ${s.r}`}><small>Earns a plate</small><b>{cents(r.cm)}{quiet && <em className={s.qUnit}> a plate</em>}</b></span>
                   <span className={s.dCall}><small>Coversight’s call</small><span className={`${s.callChip} ${s[call.cls]}`}><i aria-hidden="true" />{call.label}{call.k === 'ready' && <b>{money(r.call.value, { sign: true })}/wk</b>}</span></span>
                   <Icon name={on ? 'ChevronUp' : 'ChevronDown'} size={18} className={s.dChev} />
                 </button>

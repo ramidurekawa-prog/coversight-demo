@@ -32,6 +32,7 @@ import { handledBoard, TRACK } from '../../../lib/ai/handled';
 import { useTodayFont, useTodayTheme } from './today.themes';
 import s from './today.module.css';
 import { groupFetch } from '../../../lib/client/backend.js';
+import { pnlNow } from '../../../lib/data/pnl-now.js';
 import { can, pageVoice } from '../../../lib/auth/roles.js';
 
 /* ================================================================ Today
@@ -311,12 +312,18 @@ function CvToday() {
   const ccState = useCovercastState(CV_D.room, CV_D.id, eng.mode === 'server', !own);
   const cc = ccState.cc;
   const liveData = own ? live.data : (cc ? { covercast: cc } : null);
+  // Tonight's pace is read against Covercast's usual. Until Covercast is in, the headline and the tiles
+  // wait rather than show the plain average first and then flip to Covercast's (two messages for one count).
+  const paceHeld = !own && ccState.pending;
   const sv = tonight(d, now, liveData);
   const brief = briefing(d, { cards, view, now, live: liveData });
   const res = resultsOf(d, { cards, view });
   // The staffing call Service made: the server's kept one for a room on its own data (during service), the sample night's own otherwise.
   const decision = own ? (live.data?.inService ? live.data.decision ?? null : null) : sv ? sampleDecisionWhen(CV_D.room, ccState, now) : null;
-  const tiles = tileData({ d, dense: sc.noHistory ? null : dense, sv, flags: sc, now, live: own ? live.data : null, decision });
+  // The P&L so far today: the same Covercast as tonight's pace (a room on its own data reads it from the server, only while the tile shows).
+  const ccOwn = useCovercastState(CV_D.room, CV_D.id, eng.mode === 'server', own && layout.metrics.includes('now'));
+  const pnl = pnlNow(d, { today: now.iso, nowMin: clockMinutes(now.time), cc: own ? ccOwn.cc : cc, pace: sv?.pace ?? null });
+  const tiles = tileData({ d, dense: sc.noHistory ? null : dense, sv, flags: sc, now, live: own ? live.data : null, decision, pnl });
   const through = cards[0]?.source?.through || liveCards[0]?.source?.through;
 
   /** Say it on screen and to a screen reader. */
@@ -450,7 +457,7 @@ function CvToday() {
       {tools && <ScenarioBar value={scenario} onPick={setScenario} rooms={(CV_GROUP?.rows || []).map((r) => ({ id: r.id, name: r.name }))} onRoom={cv.pickRoom} />}
       <RefreshNote failedAt={offline || eng.refresh?.failedAt || null} syncedAt={syncedAt || eng.refresh?.syncedAt || null} onRetry={refresh} />
 
-      <Status brief={brief} explain={lead ? null : explain} period={period} now={now} sum={sum} todo={todoCount} onFeeds={() => setFeedsOpen(true)} onCustomize={() => setCustomizing(true)}
+      <Status brief={brief} held={paceHeld} explain={lead ? null : explain} period={period} now={now} sum={sum} todo={todoCount} onFeeds={() => setFeedsOpen(true)} onCustomize={() => setCustomizing(true)}
         trial={tools ? <><ThemePicker theme={theme} onPick={pickTheme} onCompare={() => setComparing(true)} /><FontPicker font={font} onPick={pickFont} /></> : null} />
       {/* Missing days on a figure say so before anything is read from it (lib/data/freshness.js, the same answer as Service, Connections and Sous). */}
       <MissingDays />
@@ -493,7 +500,7 @@ function CvToday() {
 
       {/* The numbers behind the decisions, each with its graph. */}
       <Part n={2} title="How it’s going" sub="Tap a number to see the detail.">
-        <Tiles ids={layout.metrics} tiles={tiles} onOpen={setTileOpen} />
+        {paceHeld ? <Waiting what="tonight’s numbers" lines={2} /> : <Tiles ids={layout.metrics} tiles={tiles} onOpen={setTileOpen} />}
       </Part>
 
       {/* Everything else Coversight is handling, as one pipeline (lib/ai/handled.js). */}

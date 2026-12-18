@@ -195,7 +195,7 @@ function PartsEditor({ parts, onSave }) {
       ))}
       <div className="cv-row" style={{ gap: 8 }}>
         <Button size="sm" variant="secondary" icon="Plus" disabled={rows.length >= 8} onClick={() => { const last = Math.max(...rows.map((r) => r.to)); setRows((r) => [...r, { name: 'New part', from: Math.min(27, last), to: Math.min(28, last + 1) }]); }}>Add</Button>
-        <Button size="sm" icon="Check" disabled={!!err} onClick={() => onSave(rows.map((r) => ({ name: r.name.trim(), from: r.from, to: r.to })).sort((a, b) => a.from - b.from))}>Save for this room</Button>
+        <Button size="sm" icon="Check" disabled={!!err} onClick={() => onSave(rows.map((r) => ({ name: r.name.trim(), from: r.from, to: r.to })).sort((a, b) => a.from - b.from))}>Save for this location</Button>
         {err && <span className="cv-xs cv-down" role="alert">{err}</span>}
       </div>
     </div>
