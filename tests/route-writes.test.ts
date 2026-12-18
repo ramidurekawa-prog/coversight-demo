@@ -142,6 +142,8 @@ const NOT_ROOM: Record<string, string> = {
   'PATCH /api/scim/v2/[...path]': 'the group’s identity provider, with the group’s secret: people, never a room’s data (tests/provisioning.test.ts)',
   'POST /api/scim/v2/[...path]': 'the group’s identity provider, with the group’s secret: people, never a room’s data (tests/provisioning.test.ts)',
   'PUT /api/scim/v2/[...path]': 'the group’s identity provider, with the group’s secret: people, never a room’s data (tests/provisioning.test.ts)',
+  'POST /api/pos/connect': 'group-only',
+  'POST /api/pos/disconnect': 'group-only',
   'POST /api/staff': 'group-only',
   'POST /api/team/invites': 'group-only',
   'POST /api/team/invites/[id]/revoke': 'group-only',

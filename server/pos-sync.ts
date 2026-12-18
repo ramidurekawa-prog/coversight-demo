@@ -24,6 +24,8 @@ import { notify } from './notify';
 import { TOAST_MSG, unseal } from './toast-conn';
 import { toastSummary } from './toast-schema';
 
+export const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+
 export const SYNC = {
   /** Days of history kept and backfilled (13 weeks). */
   backfillDays: 91,
@@ -111,7 +113,6 @@ export async function toastLogin(host: string, clientId: string, secret: string,
   return token;
 }
 
-const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 
 /** The days this run should pull: today and the refresh window always, then the newest missing days. */
 export function planDays(today: string, have: Set<string>, max: number = SYNC.maxDaysPerRun) {
@@ -126,20 +127,20 @@ export function planDays(today: string, have: Set<string>, max: number = SYNC.ma
 
 /**
  * Rebuild one room's Toast summary from its stored days and keep it as the
- * room's 'toast' input. A sync input is updated in place (one row per room,
+ * room's 'toast' input. `by` names the feed (Toast sync, Square sync, Toast nightly export…). A sync input is updated in place (one row per room,
  * not one per hour); a manual upload made since is left alone and the sync
  * starts a fresh row on top of it.
  */
-export async function rebuildRoom(db: Db, orgId: string, roomId: string, today: string) {
+export async function rebuildRoom(db: Db, orgId: string, roomId: string, today: string, by = 'Toast sync') {
   const days = await db.select().from(posDays).where(and(eq(posDays.orgId, orgId), eq(posDays.roomId, roomId), gte(posDays.day, addDays(today, -SYNC.keepDays)))).orderBy(posDays.day);
   if (!days.length) return { ok: false as const, why: 'no days yet' };
   const summary = summarizeToast(daysToFiles(days)) as { ok: boolean; error?: string };
   if (!summary.ok) return { ok: false as const, why: summary.error ?? 'nothing to summarise' };
   const parsed = toastSummary.safeParse(summary);
   if (!parsed.success) return { ok: false as const, why: `${parsed.error.issues[0]?.path.join('.')}: ${parsed.error.issues[0]?.message}` };
-  const label = `Toast sync · ${days.length} days to ${days.at(-1)!.day}`;
+  const label = `${by} · ${days.length} days to ${days.at(-1)!.day}`;
   const [seen] = await db.select().from(inputs).where(and(eq(inputs.orgId, orgId), eq(inputs.roomId, roomId), eq(inputs.kind, 'toast'), eq(inputs.undone, false))).orderBy(desc(inputs.createdAt)).limit(1);
-  const mine = (r: typeof seen) => !!r && r.userId == null && r.summary.startsWith('Toast sync');
+  const mine = (r: typeof seen) => !!r && r.userId == null && r.summary.startsWith(by);
   if (mine(seen) && stable(seen!.rows) === stable([parsed.data])) return { ok: true as const, changed: false, label };
   // Under the room's lock, like every other writer: the sync's own row is refreshed in place and the
   // version moves, so a person replacing the Toast data at the same moment is told rather than overwritten.

@@ -43,7 +43,7 @@ describe('Connect your POS, signed in', () => {
   it('the shell draws the signed-in page, not the walkthrough', async () => {
     const app = await loadApp({ role: 'owner', sample: false });
     const w = words(app.render('connect'));
-    expect(w).toMatch(/How does our Toast data get in\?/);
+    expect(w).toMatch(/How does our POS data get in\?/);
     expect(w).not.toMatch(/Simulate revoked credentials|Fill in sample credentials/);
   });
 
@@ -106,5 +106,46 @@ describe('Connect your POS, signed in', () => {
     const w = await draw('owner', { toast: ready({ connection: null, canStore: true }), staff: noStaff }, { blank: true });
     expect(w).toMatch(/Harbor: no Toast data yet/);
     expect(w).not.toMatch(/is on sample data/);
+  });
+
+  const pos = (over = {}) => ready({ on: { 'toast-sftp': true, square: false, clover: true }, 'toast-sftp': null, square: null, clover: null, ...over });
+  const PUBLIC = 'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAACAQC coversight-toast-export';
+
+  it('the ways in with no API key: a key for Toast’s nightly export, Connect for what is switched on, "coming soon" for what isn’t', async () => {
+    const owner = await drawHtml('owner', { toast: ready({ connection: null, canStore: true }), staff: noStaff, pos: pos() });
+    const w = words(owner);
+    expect(w).toMatch(/Bring your data in by itself/);
+    expect(button(owner, 'Make the key')).toBe(true);
+    expect(button(owner, 'Connect Clover')).toBe(true);
+    expect(button(owner, 'Connect Square')).toBe(false);
+    expect(w).toMatch(/Square sign-in isn’t switched on for Coversight yet/);
+    const gm = await draw('gm', { toast: ready({ connection: null, canStore: true }), staff: noStaff, pos: pos() });
+    expect(gm).toMatch(/Only an owner can connect Clover\./);
+    expect(gm).not.toMatch(/Make the key/);
+    const waiting = await draw('owner', { toast: ready({ connection: null, canStore: true }), staff: noStaff, pos: loading });
+    expect(waiting).toMatch(/Loading the POS connections…/);
+  });
+
+  it('Toast’s nightly export: the key to copy, the steps, and how it is running; never the private key', async () => {
+    const st = { publicKey: PUBLIC, username: 'rosewood', exports: [{ exportId: 'exp1', roomId: 'oakland' }], checked: { at: '2026-12-08T08:00:00Z', ok: true, folders: 3, error: null }, sync: { state: 'live', at: '2026-12-08T08:00:00Z', error: null, rooms: { oakland: { days: 7, newest: '2026-12-07', missing: 0 } } } };
+    const html = await drawHtml('owner', { toast: ready({ connection: null, canStore: true }), staff: noStaff, pos: pos({ 'toast-sftp': st }) });
+    const w = words(html);
+    expect(html).toContain(PUBLIC);
+    expect(button(html, 'Copy the key')).toBe(true);
+    expect(w).toMatch(/Reports, then Settings, then SSH keys/);
+    expect(w).toMatch(/Connected\. 3 nightly files found\./);
+    expect(w).toMatch(/Running every night/);
+    expect(w).toMatch(/Oakland: 7 days, newest 2026-12-07/);
+    expect(w).not.toMatch(/PRIVATE KEY|Sealed/);
+  });
+
+  it('Square connected: each location matched to a room, how it is running, and what Square can’t say', async () => {
+    const sq = { merchant: '…3456', env: 'production', connectedAt: '2026-12-08T08:00:00Z', locations: [{ id: 'L1', name: 'Harbor Grill', tz: 'America/Los_Angeles', roomId: null }], sync: { state: 'failing', at: '2026-12-08T08:00:00Z', error: 'The POS sign-in ran out or was taken back. Tap Connect again.', rooms: {} } };
+    const w = await draw('owner', { toast: ready({ connection: null, canStore: true }), staff: noStaff, pos: pos({ square: sq }) });
+    expect(w).toMatch(/Pick a restaurant/);
+    expect(w).toMatch(/Harbor Grill/);
+    expect(w).toMatch(/Stopped/);
+    expect(w).toMatch(/Tap Connect again\. Dropping the files on the Data page still works meanwhile\./);
+    expect(w).toMatch(/Square doesn’t count guests/);
   });
 });

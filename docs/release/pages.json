@@ -7434,8 +7434,16 @@
             "file": "components/screens/pages/connect.jsx"
           },
           {
+            "permission": "group.manage",
+            "file": "components/screens/pos-feeds.jsx"
+          },
+          {
             "permission": "group.own",
             "file": "components/screens/pages/connect.jsx"
+          },
+          {
+            "permission": "group.own",
+            "file": "components/screens/pos-feeds.jsx"
           }
         ]
       },
@@ -7444,7 +7452,15 @@
           "route": "/api/notifications",
           "method": "GET",
           "via": [
-            "components/screens/pages/connect.jsx"
+            "components/screens/pages/connect.jsx",
+            "components/screens/pos-feeds.jsx"
+          ]
+        },
+        {
+          "route": "/api/pos",
+          "method": "GET",
+          "via": [
+            "components/screens/pos-feeds.jsx"
           ]
         },
         {
@@ -7458,14 +7474,16 @@
           "route": "/api/state",
           "method": "GET",
           "via": [
-            "components/screens/pages/connect.jsx"
+            "components/screens/pages/connect.jsx",
+            "components/screens/pos-feeds.jsx"
           ]
         },
         {
           "route": "/api/tasks",
           "method": "GET",
           "via": [
-            "components/screens/pages/connect.jsx"
+            "components/screens/pages/connect.jsx",
+            "components/screens/pos-feeds.jsx"
           ]
         },
         {
@@ -7479,7 +7497,8 @@
           "route": "/api/windows",
           "method": "GET",
           "via": [
-            "components/screens/pages/connect.jsx"
+            "components/screens/pages/connect.jsx",
+            "components/screens/pos-feeds.jsx"
           ]
         }
       ],
@@ -7495,7 +7514,22 @@
           "route": "/api/jobs",
           "method": "POST",
           "via": [
-            "components/screens/pages/connect.jsx"
+            "components/screens/pages/connect.jsx",
+            "components/screens/pos-feeds.jsx"
+          ]
+        },
+        {
+          "route": "/api/pos/connect",
+          "method": "POST",
+          "via": [
+            "components/screens/pos-feeds.jsx"
+          ]
+        },
+        {
+          "route": "/api/pos/disconnect",
+          "method": "POST",
+          "via": [
+            "components/screens/pos-feeds.jsx"
           ]
         },
         {
@@ -7554,6 +7588,7 @@
           "server/notify.ts",
           "server/org.ts",
           "server/page/inputs.ts",
+          "server/pos-feeds.ts",
           "server/proof.ts",
           "server/session.ts",
           "server/sevenshifts.ts",
@@ -9144,6 +9179,10 @@
     },
     {
       "route": "/api/page/staffing",
+      "method": "GET"
+    },
+    {
+      "route": "/api/pos/callback/[provider]",
       "method": "GET"
     },
     {

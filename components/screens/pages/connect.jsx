@@ -7,6 +7,7 @@ import { TOAST_ERRORS } from '../../../lib/data/pilot.js';
 import { engine, useEngine } from '../../engine';
 import { can } from '../../../lib/auth/roles.js';
 import { ToastImport } from '../toast-import';
+import { PosFeeds } from '../pos-feeds';
 import { ROOM_IDS, GROUP_NAME, pilotOf, locOf, SAMPLE_CLIENT } from '../live';
 import { groupFetch } from '../../../lib/client/backend.js';
 import { Failed, Waiting, fetchJson, useLoad } from '../states';
@@ -107,8 +108,9 @@ function CvConnectReal({ preload = null } = {}) {
   const act = async (name, fn) => { setBusy(name); setErr(null); try { await fn(); } catch (e) { setErr(e.message); } finally { setBusy(null); } };
   return (
     <div className="cv-page">
-      <PageHead over={`Connect your POS · ${eng.org?.name ?? ''}`} q="How does our Toast data get in?"
-        sub="Two ways in, both read by the same code: the live Toast API sync (every night once credentials are stored, or Sync now), and Toast's data exports, uploaded whenever you like." />
+      <PageHead over={`Connect your POS · ${eng.org?.name ?? ''}`} q="How does our POS data get in?"
+        sub="Every way in is read by the same code: Toast's nightly export, Square or Clover sign-in, the Toast API sync, or files you drop whenever you like." />
+      <PosFeeds preload={preload?.pos ?? null} />
       <ToastImport compact />
       <section className="cv-card" aria-labelledby="toast-api">
         <div className="cv-card-head">

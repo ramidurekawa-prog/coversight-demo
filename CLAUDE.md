@@ -85,6 +85,14 @@ here ships to customers.
     day at a time into `pos_days` (rows shaped like the exports by
     `lib/data/toast-api.js`) and rebuilds the room's `toast` input with
     `summarizeToast()`. Nightly `sync` job (hourly needs Vercel Pro: Hobby rejects sub-daily crons at deploy); 13-week backfill over several runs.
+  - *Lane 1b, no API key* (`server/pos-feeds.ts`, Connect your POS): Toast's nightly SFTP export (a key pair per
+    group, private half sealed; the owner adds the public key in Toast Web and types Toast's username and export
+    IDs; the last 7 nightly folders are read), and Square and Clover sign-in (OAuth with a signed state bound to the
+    person and group; tokens sealed and renewed; locations matched to rooms; 13-week backfill like Lane 1). Days land
+    in `pos_days` (sources `toast-sftp`, `square-api`, `clover-api`; a Toast API day always wins) and go through
+    `rebuildRoom()`. Run by the nightly `sync` job. Connections live in `snapshots` kinds `conn.*` (no migration),
+    which `exportOrg` and the agents' store leave out. Switched on by `SQUARE_APPLICATION_ID`/`_SECRET`
+    (`SQUARE_ENV=sandbox`) and `CLOVER_APP_ID`/`_SECRET` (`CLOVER_REGION`); without them the cards say so.
   - *Toast exports:* `lib/data/toast.js` reads Toast's data-export CSVs in the
     browser into the `toast` input kind; `server/toast-schema.ts` bounds it.
   - *Lane 2, easy imports:* `lib/data/sniff.js` reads anything dropped or
@@ -354,8 +362,8 @@ here ships to customers.
   never an owner, never an unproved account). `tests/enterprise-sign-in.test.ts`,
   `tests/provisioning.test.ts` (set `PG_FRESH_URL` to run either on a real Postgres).
 - **Secrets:** `DATABASE_URL`, `BETTER_AUTH_SECRET`, `CREDENTIALS_KEY`,
-  `CRON_SECRET`, `RESEND_API_KEY`, `STRIPE_SECRET_KEY`, `ANTHROPIC_API_KEY`, `GOOGLE_CLIENT_SECRET`, `BLS_API_KEY`, `FRED_API_KEY` live in Vercel env only. Never log, return or export them, or
-  a Toast client secret.
+  `CRON_SECRET`, `RESEND_API_KEY`, `STRIPE_SECRET_KEY`, `ANTHROPIC_API_KEY`, `GOOGLE_CLIENT_SECRET`, `BLS_API_KEY`, `FRED_API_KEY`, `SQUARE_APPLICATION_SECRET`, `CLOVER_APP_SECRET` live in Vercel env only. Never log, return or export them, or
+  a Toast client secret, a POS token or the Toast export key.
 
 `pnpm check` = typecheck + tests + build. Run it before pushing.
 
