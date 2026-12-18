@@ -201,3 +201,17 @@ describe('the holiday calendar', () => {
     expect(holidaysOfYear(2027).find((h) => h.key === 'columbus').iso).toBe('2027-10-11');
   });
 });
+
+describe('rules that have not been checked in a while say so', () => {
+  it('quiet for 45 days after the check, then every wage sentence and wage check asks to confirm', () => {
+    const fresh = rulesFor({ state: 'CA', city: 'Oakland' }, '2027-01-20');
+    expect(fresh.stale).toBe(false);
+    expect(fresh.minWage).not.toMatch(/last checked/);
+    const old = rulesFor({ state: 'CA', city: 'Oakland' }, '2027-02-15');
+    expect(old.stale).toBe(true);
+    expect(old.minWage).toMatch(/last checked on December 10, 2026, so a newer change may be missing; confirm with payroll\.$/);
+    const checks = minWageChecks(old, [{ name: 'A', role: 'Dishwasher', rate: 15 }], 'Oakland');
+    expect(checks.every((c) => /last checked/.test(c.rule))).toBe(true);
+    expect(AS_OF).toBe('2026-12-10');
+  });
+});
