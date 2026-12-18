@@ -35,7 +35,7 @@ describe('every action key is classified', () => {
   it('the classes hold the keys we expect', () => {
     // PR 121's keys, classified when main was merged in: what kind of place, a planned test, industry figures and the owner's yes to sharing are policy.
     expect(ofClass('policy')).toEqual(['autonomy', 'brain.format', 'brain.switchback', 'fences', 'industry.entries', 'network.share']);
-    expect(ofClass('staffing-approval')).toEqual(['approvals', 'service.night']);
+    expect(ofClass('staffing-approval')).toEqual(['approvals', 'labour.roster', 'service.night']);
     expect(ofClass('finance')).toEqual(['accountant.calendar', 'billing', 'billing.books', 'billing.paid', 'glmap']);
     expect(ofClass('pricing')).toEqual(['brain.bonus', 'menu.deals', 'menu.lab', 'pricing']);
     expect(ofClass('proof')).toEqual(['forecast.decisions', 'kitchen.trials', 'sous.calls']);
@@ -58,7 +58,7 @@ describe('every action key is classified', () => {
       expect(how === 'held', key).toBe(HELD_KEY_NAMES.includes(key));
     }
     // The keys with a rule of their own, so one cannot be moved to 'open' without this failing.
-    expect(Object.entries(KEY_PEOPLE).filter(([, [how]]) => how === 'own').map(([k]) => k).sort()).toEqual(['brain.bonus', 'sous.calls', 'sous.notes', 'sous.thread', 'staff.notes']);
+    expect(Object.entries(KEY_PEOPLE).filter(([, [how]]) => how === 'own').map(([k]) => k).sort()).toEqual(['brain.bonus', 'labour.roster', 'sous.calls', 'sous.notes', 'sous.thread', 'staff.notes']);
     // A person or group key is never in the table: it shapes room keys only.
     for (const key of HELD_KEY_NAMES) expect((ACTION_KEYS as Record<string, Spec>)[key]!.scope, key).toBe('room');
   });

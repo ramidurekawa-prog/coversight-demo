@@ -295,6 +295,16 @@ here ships to customers.
   the test plan (matched weeks) with no page of their own; the Tables page
   shows them in "Shape when guests come". Not a lever: no new page.
   `tests/demand.test.js`.
+- **Running the day** (Ramidu, 2026-12-18; no pages of their own, `components/screens/ops.jsx`):
+  what is on the shelf now (`lib/data/stock-now.js`, `d.stock`: the last count worked
+  forward, Modeled, order drafts never sent, `stock.order`) on Food & drink used; the
+  dish-by-dish prep list (`lib/data/page/prep.js`, shapes Covercast's `prepDays`, never
+  re-forecasts, `prep.done`) on Kitchen speed; next week's built schedule
+  (`lib/data/page/roster.js`, servers sized to Covercast's need and filled from the team,
+  wage rules from `rulesFor()`, only edits and the approval saved in `labour.roster`,
+  exported for 7shifts) on Labor; the P&L so far (`lib/data/pnl-now.js`, a running read,
+  never booked; a missing leg is null) as Today's "Kept so far today" tile and Month-end
+  books' "This week so far" row. `tests/ops-four.test.js`.
 - **Roles:** `lib/auth/roles.js` is the one list (owner, admin, regional, gm,
   floor, accountant) and what each may do; `can(role, permission)` refuses
   anything it does not name. Check a role with `can()` on the server and in
