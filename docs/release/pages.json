@@ -549,6 +549,7 @@
         "tests/handled.test.js",
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
+        "tests/labor-law.test.js",
         "tests/lever-lanes.test.ts",
         "tests/levers-one-schedule.test.js",
         "tests/live.test.ts",
