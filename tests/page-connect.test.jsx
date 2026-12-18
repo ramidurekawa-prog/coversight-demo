@@ -149,7 +149,7 @@ describe('Connect your POS, signed in', () => {
     expect(words(aloha)).toMatch(/Aloha only lets approved partners connect/);
     expect(button(aloha, 'Drop Aloha files')).toBe(true);
     const other = await at('other');
-    expect(words(other)).toMatch(/Lightspeed, Revel or any other system/);
+    expect(words(other)).toMatch(/Revel or any other system/);
     expect(button(other, 'Drop your files')).toBe(true);
     expect(words(other)).not.toMatch(/Bring your data in by itself/);
   });
@@ -244,5 +244,14 @@ describe('Connect your POS, signed in', () => {
     expect(w).toMatch(/Pick a restaurant/);
     expect(w).toMatch(/Harbor Grill/);
     expect(w).not.toMatch(/SpotOn API key/);
+  });
+  it('TouchBistro, Lightspeed and Shift4 Dine say Coming soon, why, and that files work', async () => {
+    for (const [id, name] of [['touchbistro', 'TouchBistro'], ['lightspeed', 'Lightspeed Restaurant'], ['shift4', 'Shift4 Dine']]) {
+      const html = await at(id);
+      const w = words(html);
+      expect(html).toContain(`data-feed="${id}"`);
+      expect(w).toMatch(/Coming soon/);
+      expect(button(html, `Drop ${name} files`)).toBe(true);
+    }
   });
 });

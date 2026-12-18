@@ -241,11 +241,34 @@ function OtherPos({ onFiles }) {
   return (
     <section className="cv-card" aria-labelledby="feed-other" data-feed="other">
       <div className="cv-card-head">
-        <div className="cv-col" style={{ gap: 2 }}><span className="cv-h4" id="feed-other">Another POS</span><span className="cv-xs cv-faint">Lightspeed, Revel or any other system that can export a report.</span></div>
+        <div className="cv-col" style={{ gap: 2 }}><span className="cv-h4" id="feed-other">Another POS</span><span className="cv-xs cv-faint">Revel or any other system that can export a report.</span></div>
         <Pill>Files</Pill>
       </div>
       <span className="cv-small cv-muted">Export sales by day, items sold and hours worked as CSV or Excel and drop them on the Data page. Coversight works out what each file is and shows it to you before anything is saved.</span>
       <span><Button variant="secondary" onClick={onFiles}>Drop your files</Button></span>
+    </section>
+  );
+}
+
+/** Systems that only let approved partners or their own app store connect: say so, and say what works today. */
+export const POS_SOON = {
+  touchbistro: { name: 'TouchBistro', why: 'TouchBistro has no open connection: it gives a key to each partner one by one, so Coversight has to be approved first.' },
+  lightspeed: { name: 'Lightspeed Restaurant', why: 'Lightspeed connects through a sign-in that needs Coversight’s own app to be registered with Lightspeed first.' },
+  shift4: { name: 'Shift4 Dine', why: 'Shift4 Dine (SkyTab) connects through the Shift4 Marketplace, which Coversight has to be listed in first.' },
+};
+function SoonPos({ id, onFiles }) {
+  const x = POS_SOON[id];
+  return (
+    <section className="cv-card" aria-labelledby={`feed-${id}`} data-feed={id}>
+      <div className="cv-card-head">
+        <div className="cv-row nowrap" style={{ gap: 10, alignItems: 'flex-start' }}>
+          <BrandMark id={id} name={x.name} />
+          <div className="cv-col" style={{ gap: 2 }}><span className="cv-h4" id={`feed-${id}`}>{x.name}</span><span className="cv-xs cv-faint">{x.why}</span></div>
+        </div>
+        <Pill>Coming soon</Pill>
+      </div>
+      <span className="cv-small cv-muted">Until then, export sales, items sold and hours worked from {x.name} as CSV or Excel and drop them on the Data page. They are read the same way as everything else.</span>
+      <span><Button variant="secondary" onClick={onFiles}>Drop {x.name} files</Button></span>
     </section>
   );
 }
@@ -294,6 +317,7 @@ export function PosFeeds({ preload = null, only = 'toast', onFound = null }) {
       {only === 'toast' && <ToastNightly st={st['toast-sftp']} on={st.on['toast-sftp']} rooms={rooms} isOwner={isOwner} busy={busy} act={act} setAll={setAll} />}
       {OAUTH[only] && <OAuthFeed provider={only} st={st[only]} on={st.on[only]} rooms={rooms} isOwner={isOwner} busy={busy} act={act} setAll={setAll} />}
       {only === 'aloha' && <Aloha onFiles={() => cv.go('inputs')} />}
+      {POS_SOON[only] && <SoonPos id={only} onFiles={() => cv.go('inputs')} />}
       {only === 'other' && <OtherPos onFiles={() => cv.go('inputs')} />}
       {any && canRun && (
         <span><Button size="sm" variant="secondary" disabled={!!busy} onClick={() => act('sync', async () => {
