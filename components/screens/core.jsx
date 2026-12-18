@@ -382,24 +382,18 @@ function DerivDrawer({ id, onClose }) {
             <section className={ds.section} aria-label="The math">
               <h3 className={ds.sectionTitle}>The math</h3>
               {tiles ? (
-                /* A receipt: each part on its own line with its sign, a hairline, then the answer. */
-                <div className={ds.card}>
+                <>
                   {tiles.caption && <p className={ds.caption}>{derivWords(tiles.caption)}</p>}
-                  <ul className={ds.tape} aria-label={`${tiles.terms.map((t, i) => `${i ? `${tiles.ops[i - 1]} ` : ""}${t}${tiles.labels ? ` (${tiles.labels[i]})` : ""}`).join(" ")} = ${tiles.answer}`}>
+                  <div className={ds.tiles} role="img" aria-label={`${tiles.terms.map((t, i) => `${i ? `${tiles.ops[i - 1]} ` : ""}${t}${tiles.labels ? ` (${tiles.labels[i]})` : ""}`).join(" ")} = ${tiles.answer}`}>
                     {tiles.terms.map((t, i) => (
-                      <li key={i} className={ds.tapeRow} aria-hidden="true">
-                        <span className={ds.tapeOp}>{i > 0 ? tiles.ops[i - 1] : ""}</span>
-                        <span className={ds.tapeLabel}>{tiles.labels ? tiles.labels[i][0].toUpperCase() + tiles.labels[i].slice(1) : ""}</span>
-                        <span className={ds.tapeValue}>{t}</span>
-                      </li>
+                      <React.Fragment key={i}>
+                        {i > 0 && <span className={ds.op} aria-hidden="true">{tiles.ops[i - 1]}</span>}
+                        <span className={ds.tile}><span className={ds.tileValue}>{t}</span>{tiles.labels && <span className={ds.tileLabel}>{tiles.labels[i]}</span>}</span>
+                      </React.Fragment>
                     ))}
-                    <li className={`${ds.tapeRow} ${ds.tapeTotal}`} aria-hidden="true">
-                      <span className={ds.tapeOp}>=</span>
-                      <span className={ds.tapeLabel}>{d.title}</span>
-                      <span className={ds.tapeValue}>{tiles.answer}</span>
-                    </li>
-                  </ul>
-                </div>
+                  </div>
+                  <div className={ds.answerTile}><span className={ds.answerEq} aria-hidden="true">=</span><span className={ds.tileValue}>{tiles.answer}</span><span className={ds.tileLabel}>{d.title}</span></div>
+                </>
               ) : (
                 <div className={ds.math}>
                   {lines.map((l, i) => l.startsWith("=")
@@ -412,7 +406,7 @@ function DerivDrawer({ id, onClose }) {
           {inputs.length > 0 && (
             <section className={ds.section} aria-label="What went in">
               <h3 className={ds.sectionTitle}>What went in</h3>
-              <ul className={`${ds.card} ${ds.rows}`}>
+              <ul className={ds.rows}>
                 {inputs.map((r, i) => (
                   <li key={`${r.label}-${i}`} className={ds.row}>
                     <span className={ds.rowLabel}>{r.label}{r.hint && <span className={ds.rowHint}>{r.hint}</span>}</span>
@@ -428,7 +422,7 @@ function DerivDrawer({ id, onClose }) {
           {(d.sources || []).length > 0 && (
             <section className={ds.section} aria-label="Where it comes from">
               <h3 className={ds.sectionTitle}>Where it comes from</h3>
-              <ul className={`${ds.card} ${ds.sources}`}>
+              <ul className={ds.sources}>
                 {d.sources.map(([k, v]) => {
                   const [sys, what] = String(k).split(/\s·\s/);
                   const fresh = derivFresh(v);
@@ -445,7 +439,7 @@ function DerivDrawer({ id, onClose }) {
           )}
           <section className={ds.section} aria-label="How sure we are">
             <h3 className={ds.sectionTitle}>How sure we are</h3>
-            <div className={ds.card}><div className={ds.meter} role="meter" aria-valuemin={0} aria-valuemax={4} aria-valuenow={level} aria-valuetext={`${CV_CLAIM[d.claim]?.label || "No claim"}: ${sureWords}`}>
+            <div className={ds.meter} role="meter" aria-valuemin={0} aria-valuemax={4} aria-valuenow={level} aria-valuetext={`${CV_CLAIM[d.claim]?.label || "No claim"}: ${sureWords}`}>
               {DERIV_STEPS.map((st0, i) => { const st = i === 3 && (d.claim === "obs" || d.claim === "calc") ? "Exact" : st0; return (
                 <span key={st} className={ds.meterStep}>
                   <span className={`${ds.meterBar} ${i < level ? ds.meterOn : ""}`} />
@@ -453,7 +447,7 @@ function DerivDrawer({ id, onClose }) {
                 </span>
               ); })}
             </div>
-            <p className={ds.sureWords}>{sureWords}</p></div>
+            <p className={ds.sureWords}>{sureWords}</p>
           </section>
           {d.eq && <p className={ds.ref}>Method reference: {d.eq}</p>}
         </div>
