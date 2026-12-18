@@ -13,6 +13,7 @@ import { useEngine, useSaved } from '../../engine';
 
 /** The numbers the tiles can show, each with its own chart. */
 export const METRICS = {
+  now: 'Kept so far today',
   tonight: 'Tonight',
   sales: 'Sales',
   labor: 'Labor',
@@ -31,8 +32,8 @@ export const MAX_METRICS = 6;
  * left after food and labor) and sees every location ranked by what needs
  * them; a GM, who runs the shift, leads with tonight. */
 export const PRESETS = {
-  owner: { metrics: ['sales', 'margin', 'tonight', 'food', 'labor', 'covers'], widgets: [] },
-  gm: { metrics: ['tonight', 'labor', 'sales', 'covers', 'food', 'margin'], widgets: [] },
+  owner: { metrics: ['now', 'sales', 'margin', 'tonight', 'food', 'labor'], widgets: [] },
+  gm: { metrics: ['tonight', 'now', 'labor', 'sales', 'covers', 'food'], widgets: [] },
   floor: { metrics: ['tonight', 'covers', 'labor', 'sales', 'food', 'margin'], widgets: [] },
 };
 export const presetFor = (role) => PRESETS[role] || PRESETS.owner;

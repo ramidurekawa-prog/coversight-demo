@@ -292,6 +292,12 @@ export const ACTION_KEYS = {
   'forecast.signals': { scope: 'room', class: 'room-data', schema: forecastSignals },
   /** Credits for short deliveries (lib/data/receiving.js creditBook): per invoice, asked, received (with what the supplier actually credited, in cents) or not owed; a repeated invoice number marked checked is 'dropped'. */
   'receiving.credits': { scope: 'room', class: 'work', schema: z.record(id, z.object({ state: z.enum(['asked', 'received', 'dropped']), at: isoDate, cents: z.number().int().min(0).max(10_000_000).optional() })).refine((m) => Object.keys(m).length <= 1000, 'too many invoices') },
+  /** Food & drink used: low items marked ordered by a person (lib/data/stock-now.js), so the order draft stops asking until the next delivery. Coversight never orders. */
+  'stock.order': { scope: 'room', class: 'work', schema: z.record(id, z.object({ state: z.enum(['ordered']), at: isoDate })).refine((m) => Object.keys(m).length <= 200, 'too many items') },
+  /** Kitchen speed: dishes ticked off on today's prep list (lib/data/page/prep.js), for one day at a time. */
+  'prep.done': { scope: 'room', class: 'work', schema: z.object({ date: day.nullable(), done: z.record(z.string().min(1).max(80), z.object({ at: isoDate })).refine((m) => Object.keys(m).length <= 120, 'too many dishes') }) },
+  /** Labor: next week's built schedule (lib/data/page/roster.js). Only a person's changes (another name, or an open shift) and the approval are kept; the shifts are rebuilt from the forecast. */
+  'labour.roster': { scope: 'room', class: 'staffing-approval', roles: rolesWith('staff.names') as readonly string[], schema: z.object({ week: day.nullable(), edits: z.record(z.string().regex(/^\d{4}-\d{2}-\d{2}:[a-z-]+:\d{1,3}$/), z.object({ name: z.string().trim().min(1).max(60).nullable().optional(), start: z.number().int().min(300).max(1620).multipleOf(15).optional(), end: z.number().int().min(300).max(1620).multipleOf(15).optional(), note: z.string().max(80).optional(), removed: z.literal(true).optional(), role: z.string().trim().min(1).max(30).optional() })).refine((m) => Object.keys(m).length <= 300, 'too many shifts'), approvedAt: isoDate.nullable().optional() }) },
   /** Covercast live: services logged with the host's counts (arrivals, walk-ins, bookings as they stood). */
   'forecast.live': { scope: 'room', class: 'room-data', schema: forecastLive },
   /** Covercast decisions: what a short server-hour costs, and the pilot ledger. */
@@ -729,6 +735,9 @@ export const KEY_PEOPLE: Record<ActionKey, readonly ['held' | 'own' | 'open', st
   'service.night': ['held', 'Tonight’s staffing answer carries the staffing change’s id: shown without an id that carries a name to a role without schedule names, who never saves it.'],
   'forecast.signals': ['held', 'An event’s name is typed by hand: one that names someone reads "An event" with its day and lift, and gets its name back on a save.'],
   'receiving.credits': ['open', 'Invoice ids with a state and cents: suppliers, not people.'],
+  'stock.order': ['open', 'Stock items marked ordered, with a time: supplies, not people.'],
+  'prep.done': ['open', 'Dishes ticked off on one day’s prep list, with a time: dishes, not people.'],
+  'labour.roster': ['own', 'Next week’s schedule carries names: neither read nor written by a role without staff.names (the key’s `roles`).'],
   'forecast.live': ['open', 'The host’s counts by service and time: numbers.'],
   'forecast.decisions': ['open', 'Costs per hour for the whole room and the pilot ledger: numbers by day and service.'],
   'staffing.adjust': ['held', 'A change to the guests expected carries a note typed by hand: one that names someone is shown without its note, and kept on a save.'],
