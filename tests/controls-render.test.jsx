@@ -23,7 +23,7 @@ describe('the page, drawn', { timeout: 60_000 }, () => {
     const w = words(html);
     expect(html).not.toMatch(/data-crashed=/);
     expect(w).toContain('Ask for a manager code to cancel a cooked order');
-    expect(w).toMatch(/Could add \$\d+ to \$\d+ a week/);
+    expect(w).toMatch(/Could add about \$\d+ a week \(\$\d+ to \$\d+\)/);
     expect(w).toContain('Estimated');
     expect(w).toContain('Kayla P.');
     expect(w).not.toMatch(/Infinity|NaN|undefined/);

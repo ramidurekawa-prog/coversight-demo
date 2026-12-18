@@ -683,9 +683,9 @@ function LeakList({ items, t, notes, setNotes, name, good }) {
 }
 
 /** A numbered step heading, so the page reads top to bottom. */
-function Step({ n, title, sub, id, named }) {
+function Step({ n, title, sub, id, named, jump }) {
   return (
-    <div className={s.step}>
+    <div className={s.step} data-jump={jump}>
       <span className={s.stepNum} aria-hidden="true">{n}</span>
       <span className="cv-col" style={{ gap: 2, minWidth: 0 }}>
         {named}
@@ -824,10 +824,10 @@ function RoomView({ t, notes, setNotes, server }) {
     <>
       <KpiStrip t={t} onPick={(k) => { pickMetric(k); toChart(); }} />
 
-      <Step n={1} id="trends-results" named={<Named name="Proof Ledger" icon="BadgeCheck" />} title={`What Coversight has added in ${roomName}`} sub="Money from changes that passed their test, added up week by week." />
+      <Step n={1} id="trends-results" jump="Added" named={<Named name="Proof Ledger" icon="BadgeCheck" />} title={`What Coversight has added in ${roomName}`} sub="Money from changes that passed their test, added up week by week." />
       <Results t={t} R={R} name={roomName} />
 
-      <Step n={2} id="trends-chart" title="What's been going on" sub="Any number, week by week, against its usual range and last year. Change starts and holidays are marked." />
+      <Step n={2} id="trends-chart" jump="Week by week" title="What's been going on" sub="Any number, week by week, against its usual range and last year. Change starts and holidays are marked." />
       <section className="cv-card">
         <div className={s.explore} ref={chartRef}>
           <div className={s.toolbar}>
@@ -865,24 +865,24 @@ function RoomView({ t, notes, setNotes, server }) {
 
       {D && (
         <>
-          <Step n={3} id="trends-drivers" named={<Named name="Profit Bridge" icon="Workflow" />} title="What's driving it" sub={`Why what you keep after food and labor moved over the last ${D.weeks} weeks.`} />
+          <Step n={3} id="trends-drivers" jump="Why it moved" named={<Named name="Profit Bridge" icon="Workflow" />} title="What's driving it" sub={`Why what you keep after food and labor moved over the last ${D.weeks} weeks.`} />
           <Drivers D={D} name={roomName} />
         </>
       )}
 
-      <Step n={D ? 4 : 3} id="trends-outlook" named={<Named name="Covercast Outlook" icon="TrendingUp" />} title="What's coming next" sub="Covercast's next four weeks, with its likely range, before they happen." />
+      <Step n={D ? 4 : 3} id="trends-outlook" jump="Next 4 weeks" named={<Named name="Covercast Outlook" icon="TrendingUp" />} title="What's coming next" sub="Covercast's next four weeks, with its likely range, before they happen." />
       <Outlook O={O} name={roomName} load={ccLoad} />
 
       {W && (
         <>
-          <Step n={D ? 5 : 4} id="trends-shape" title="Which days are changing" sub={`Guests per day of the week, the last ${W.weeks} weeks against the ${W.weeks} before.`} />
+          <Step n={D ? 5 : 4} id="trends-shape" jump="By weekday" title="Which days are changing" sub={`Guests per day of the week, the last ${W.weeks} weeks against the ${W.weeks} before.`} />
           <WeekShape W={W} name={roomName} />
         </>
       )}
 
       {t.w.ready && (
         <>
-          <Step n={(D ? 5 : 4) + (W ? 1 : 0)} id="trends-moved" title="What moved more than normal" sub="Changes bigger than ordinary week-to-week swings, in dollars a week, and what they cost if nothing changes." />
+          <Step n={(D ? 5 : 4) + (W ? 1 : 0)} id="trends-moved" jump="Unusual moves" title="What moved more than normal" sub="Changes bigger than ordinary week-to-week swings, in dollars a week, and what they cost if nothing changes." />
           {/* How old the weeks behind these changes are, before anyone acts on one (page audit #9). */}
           <AsOf at={shortDate(dataThrough || t.rows[n - 1]?.iso)} label="Based on weeks through" />
           {/* A slide over months that no week breaks out of (lib/data/drift.js): the same line This week leads with. */}

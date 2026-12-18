@@ -10,6 +10,13 @@
       "file": "components/shell.jsx",
       "reads": [
         {
+          "route": "/api/forecast",
+          "method": "GET",
+          "via": [
+            "components/screens/covercast.js"
+          ]
+        },
+        {
           "route": "/api/inputs/speak",
           "method": "GET",
           "via": [
@@ -99,6 +106,13 @@
           "method": "POST",
           "via": [
             "components/screens/pages/inputs-editor.jsx"
+          ]
+        },
+        {
+          "route": "/api/inputs/hear",
+          "method": "POST",
+          "via": [
+            "components/screens/say-it.jsx"
           ]
         },
         {
@@ -1227,6 +1241,7 @@
         "tests/held-back-sent-back.test.ts",
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
+        "tests/jump-bar.test.js",
         "tests/lever-lanes.test.ts",
         "tests/manual-tests.test.ts",
         "tests/messy-exports.test.js",
@@ -1488,6 +1503,7 @@
         }
       },
       "tests": [
+        "tests/jump-bar.test.js",
         "tests/page-inputs.test.ts",
         "tests/page-trends-outlook.test.js",
         "tests/page-trends.test.js",
@@ -1693,6 +1709,7 @@
       },
       "tests": [
         "tests/held-back-pages.test.ts",
+        "tests/jump-bar.test.js",
         "tests/own-org.test.ts",
         "tests/own-partial.test.js",
         "tests/own-readers.test.js",
@@ -2867,6 +2884,7 @@
         "tests/demand.test.js",
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
+        "tests/jump-bar.test.js",
         "tests/lever-lanes.test.ts",
         "tests/manual-tests.test.ts",
         "tests/menu-save.test.jsx",
@@ -2888,6 +2906,7 @@
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
+        "tests/speak-packs.test.js",
         "tests/speak.test.js",
         "tests/staffing-feedback.test.js",
         "tests/staffing-feedback.test.ts",
@@ -3427,6 +3446,7 @@
         "tests/edited-start.test.js",
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
+        "tests/jump-bar.test.js",
         "tests/lever-lanes.test.ts",
         "tests/levers-one-schedule.test.js",
         "tests/manual-tests.test.ts",
@@ -3679,6 +3699,7 @@
         "tests/consult-throughput.test.js",
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
+        "tests/jump-bar.test.js",
         "tests/lever-lanes.test.ts",
         "tests/manual-tests.test.ts",
         "tests/own-data-plan.test.ts",
@@ -5153,6 +5174,7 @@
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
+        "tests/speak-packs.test.js",
         "tests/speak.test.js",
         "tests/staffing-feedback.test.js",
         "tests/staffing-feedback.test.ts",
@@ -5736,6 +5758,7 @@
       "tests": [
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
+        "tests/jump-bar.test.js",
         "tests/lever-lanes.test.ts",
         "tests/manual-tests.test.ts",
         "tests/own-data-plan.test.ts",
@@ -6575,6 +6598,7 @@
       "tests": [
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
+        "tests/jump-bar.test.js",
         "tests/lever-lanes.test.ts",
         "tests/manual-tests.test.ts",
         "tests/own-data-plan.test.ts",
@@ -7469,6 +7493,7 @@
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
+        "tests/speak-packs.test.js",
         "tests/speak.test.js",
         "tests/staffing-feedback.test.js",
         "tests/staffing-feedback.test.ts",
@@ -8061,6 +8086,13 @@
           ]
         },
         {
+          "route": "/api/inputs/hear",
+          "method": "POST",
+          "via": [
+            "components/screens/say-it.jsx"
+          ]
+        },
+        {
           "route": "/api/inputs/link",
           "method": "POST",
           "via": [
@@ -8147,6 +8179,7 @@
           "server/extract.ts",
           "server/forecast-issued.ts",
           "server/forecast.ts",
+          "server/hear.ts",
           "server/http.ts",
           "server/links.ts",
           "server/notify.ts",
@@ -8211,6 +8244,7 @@
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
+        "tests/speak-packs.test.js",
         "tests/speak.test.js",
         "tests/staffing-feedback.test.js",
         "tests/staffing-feedback.test.ts",
