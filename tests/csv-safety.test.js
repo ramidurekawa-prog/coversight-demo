@@ -25,7 +25,8 @@ describe('CSV exports never hand a spreadsheet a formula', () => {
   it('the month’s package CSV, including the approver’s name', () => {
     const accruals = BAD.map((title, i) => ({ title, roomId: '+room', days: 3, cents: 1000 + i, opCents: 1200, booksCents: null }));
     const text = packageCsv({ period: '2026-11', accruals, lines: [{ label: '-fee', cents: 500 }], approvedBy: '=Approved by Pat', accountOf: () => '@6100' });
-    expect(text.split('\n')).toHaveLength(BAD.length + 3);
+    // One row per saving, the totals row (awaiting books, reconciled, not supported), the lines, who approved it.
+    expect(text.split('\n')).toHaveLength(BAD.length + 4);
     for (const line of text.split('\n')) for (const c of cells(line)) expect(runs(c), c).toBe(false);
     expect(text).toMatch(/'=Approved by Pat/);
   });
