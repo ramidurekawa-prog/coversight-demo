@@ -108,6 +108,7 @@ function ToastNightly({ st, on, rooms, isOwner, busy, act, setAll }) {
 const OAUTH = {
   square: { name: 'Square', what: 'Sales, items, payments and time cards come in every night after you sign in with Square.', gaps: 'Square doesn’t count guests or split overtime, so those stay blank, never guessed.' },
   clover: { name: 'Clover', what: 'Orders, payments and shifts come in every night after you sign in with Clover.', gaps: 'Clover doesn’t count guests or keep pay rates, so covers and labor cost stay blank, never guessed.' },
+  spoton: { name: 'SpotOn', what: 'SpotOn Restaurant. Checks, guests, tables, voided items, pay and overtime come in every night with the API key SpotOn gives you.', gaps: 'Comps come in as discounts, and SpotOn doesn’t say why an item was voided.' },
   simphony: { name: 'Micros', what: 'Oracle MICROS Simphony. Checks, items, guests and time cards come in every night through an API account you make in Oracle.', gaps: 'Comps come in as discounts.' },
 };
 const MICROS_FIELDS = [
@@ -136,7 +137,8 @@ function OAuthFeed({ provider, st, on, rooms, isOwner, busy, act, setAll }) {
       </div>
       {!st && !on && <span className="cv-small cv-muted">{o.name} sign-in isn&apos;t switched on for Coversight yet. Until it is, drop {o.name}&apos;s export files on the Data page.</span>}
       {!st && on && provider === 'simphony' && (isOwner ? <MicrosForm busy={busy} act={act} setAll={setAll} /> : <Callout icon="Lock">Only an owner can connect Micros.</Callout>)}
-      {!st && on && provider !== 'simphony' && (isOwner
+      {!st && on && provider === 'spoton' && (isOwner ? <SpotOnForm busy={busy} act={act} setAll={setAll} /> : <Callout icon="Lock">Only an owner can connect SpotOn.</Callout>)}
+      {!st && on && provider !== 'simphony' && provider !== 'spoton' && (isOwner
         ? <span><Button variant="secondary" disabled={!!busy} onClick={() => act(`go-${provider}`, async () => { const j = await post('/api/pos/connect', { provider, step: 'start' }); window.location.assign(j.url); })}>{busy === `go-${provider}` ? `Opening ${o.name}…` : `Connect ${o.name}`}</Button></span>
         : <Callout icon="Lock">Only an owner can connect {o.name}.</Callout>)}
       {st && (
@@ -186,6 +188,34 @@ function MicrosForm({ busy, act, setAll }) {
   );
 }
 
+const SPOTON_FIELDS = [
+  ['apiKey', 'SpotOn API key', 'password', 'SpotOn makes this for you. Ask your SpotOn rep or SpotOn support for a “POS Export API key” so Coversight can read your reports. It is one long line of letters and numbers. The key can only read; it can’t change anything in SpotOn.'],
+  ['locationIds', 'SpotOn location IDs', 'text', 'SpotOn sends these with the key: one ID for each restaurant the key can read. If you have more than one, type them with a comma between. If you only got a key, ask SpotOn which location IDs it covers.'],
+];
+/** SpotOn: the key SpotOn issues and the location IDs it covers. Each location is checked with SpotOn before anything is kept. */
+function SpotOnForm({ busy, act, setAll }) {
+  const cv = useCv();
+  const [f, setF] = React.useState({ apiKey: '', locationIds: '' });
+  const [bad, setBad] = React.useState(null);
+  const ids = f.locationIds.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
+  const ready = f.apiKey.trim().length >= 16 && ids.length > 0;
+  return (
+    <div className="cv-col" style={{ gap: 8 }}>
+      <ol className="cv-col" style={{ gap: 4, margin: 0, paddingLeft: 18 }}>
+        <li className="cv-small">Ask your SpotOn rep for a POS Export API key and your location IDs.</li>
+        <li className="cv-small">Type them here and press Connect. The key is checked with SpotOn, stored sealed and never shown again.</li>
+      </ol>
+      {SPOTON_FIELDS.map(([k, label, type, help]) => (
+        <label key={k} className="cv-col" style={{ gap: 4 }}><FieldLabel help={help}>{label}</FieldLabel>
+          <input className="input" type={type} value={f[k]} onChange={(e) => setF((x) => ({ ...x, [k]: e.target.value }))} autoComplete={type === 'password' ? 'new-password' : 'off'} spellCheck={false} />
+        </label>
+      ))}
+      {bad && <Callout tone="bad" icon="CircleX">{bad} Nothing was saved.</Callout>}
+      <span><Button variant="secondary" disabled={!!busy || !ready} onClick={() => act('go-spoton', async () => { setBad(null); let j; try { j = await post('/api/pos/connect', { provider: 'spoton', step: 'save', apiKey: f.apiKey.trim(), locationIds: ids }); } catch (e) { setBad(e.message.replace(/ Nothing was saved\.$/, '')); return; } setAll(j.status); setF({ apiKey: '', locationIds: '' }); cv.toast(j.matched ? 'SpotOn is connected. The first weeks load tonight, or press Sync now.' : 'SpotOn is connected. Pick the restaurant for each location.'); })}>{busy === 'go-spoton' ? 'Checking with SpotOn…' : 'Connect SpotOn'}</Button></span>
+    </div>
+  );
+}
+
 /** Aloha has no open door for an app like this one: say so, and say what works today. */
 function Aloha({ onFiles }) {
   return (
@@ -211,7 +241,7 @@ function OtherPos({ onFiles }) {
   return (
     <section className="cv-card" aria-labelledby="feed-other" data-feed="other">
       <div className="cv-card-head">
-        <div className="cv-col" style={{ gap: 2 }}><span className="cv-h4" id="feed-other">Another POS</span><span className="cv-xs cv-faint">Lightspeed, Revel, SpotOn or any other system that can export a report.</span></div>
+        <div className="cv-col" style={{ gap: 2 }}><span className="cv-h4" id="feed-other">Another POS</span><span className="cv-xs cv-faint">Lightspeed, Revel or any other system that can export a report.</span></div>
         <Pill>Files</Pill>
       </div>
       <span className="cv-small cv-muted">Export sales by day, items sold and hours worked as CSV or Excel and drop them on the Data page. Coversight works out what each file is and shows it to you before anything is saved.</span>
@@ -248,10 +278,10 @@ export function PosFeeds({ preload = null, only = 'toast', onFound = null }) {
     else if (q.get('connected')) cv.toast(Number(q.get('matched')) ? `${OAUTH[p].name} is connected. The first 13 weeks load tonight, or press Sync now.` : `${OAUTH[p].name} is connected. Pick the restaurant for each location.`);
     try { window.history.replaceState(window.history.state, '', window.location.pathname); } catch { /* no history */ }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const found = st ? ['square', 'clover', 'simphony'].find((p) => st[p]) ?? null : null;
+  const found = st ? ['square', 'clover', 'simphony', 'spoton'].find((p) => st[p]) ?? null : null;
   React.useEffect(() => { if (found && onFound) onFound(found); }, [found]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!st) return read.failed ? <Failed what="the POS connections" error={read.error} kept="Nothing was changed." onRetry={read.retry} /> : <Waiting what="the POS connections" lines={3} />;
-  const any = st['toast-sftp']?.checked?.ok || st.square || st.clover || st.simphony;
+  const any = st['toast-sftp']?.checked?.ok || st.square || st.clover || st.simphony || st.spoton;
   return (
     <div className="cv-col" style={{ gap: 12 }} data-pos-feeds>
       {OAUTH[only] || only === 'toast' ? (

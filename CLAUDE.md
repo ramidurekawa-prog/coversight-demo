@@ -95,7 +95,10 @@ here ships to customers.
     (`SQUARE_ENV=sandbox`) and `CLOVER_APP_ID`/`_SECRET` (`CLOVER_REGION`); without them the cards say so.
     Micros (Oracle Simphony) signs in with the group's own Business Intelligence API account (`connectSimphony`:
     Oracle hosts only, password used once and never kept, source `simphony-api`, `lib/data/pos/simphony.js`); Aloha
-    is files only (NCR admits partners only), and its card says so.
+    is files only (NCR admits partners only), and its card says so. SpotOn uses its POS Export API with the key
+    SpotOn issues and typed location IDs (`connectSpotOn`: only `restaurantapi.spoton.com`, `x-api-key`, each
+    location checked first; source `spoton-api`; `spotOnExportInput()` in `lib/data/pos/spoton.js` rolls each line up
+    with its priced modifiers and counts the guests on each check; days older than about 85 days are not asked for).
   - *The schedule* (`server/schedule-feeds.ts`, dispatched by `shiftsOf` in `server/sevenshifts.ts`): one tool per
     group in `staff_connections` (`provider`: 7shifts, homebase, sling, fourth, square; no migration). Each is
     checked, what it needs is sealed as JSON in `tokenSealed` (a Sling password is never kept; Square Shifts reuses

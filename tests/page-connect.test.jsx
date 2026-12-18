@@ -149,7 +149,7 @@ describe('Connect your POS, signed in', () => {
     expect(words(aloha)).toMatch(/Aloha only lets approved partners connect/);
     expect(button(aloha, 'Drop Aloha files')).toBe(true);
     const other = await at('other');
-    expect(words(other)).toMatch(/Lightspeed, Revel, SpotOn or any other system/);
+    expect(words(other)).toMatch(/Lightspeed, Revel or any other system/);
     expect(button(other, 'Drop your files')).toBe(true);
     expect(words(other)).not.toMatch(/Bring your data in by itself/);
   });
@@ -232,5 +232,17 @@ describe('Connect your POS, signed in', () => {
     expect(html).not.toMatch(/data-help-for="MarginEdge API key"/);
     const live = words(await at('toast', 'owner', { pos: pos({ books: { on: { marginedge: true }, marginedge: { ...me, units: [{ id: '77', name: 'Harbor Grill', roomId: 'oakland' }], sync: { state: 'live', at: '2026-12-08T08:00:00Z', error: null, rooms: {} } } } }) }));
     expect(live).toMatch(/Running every night/);
+  });
+  it('SpotOn: the key and location IDs, each with where to find it; connected shows its locations', async () => {
+    const html = await at('spoton', 'owner', { pos: pos({ on: { 'toast-sftp': true, square: false, clover: true, simphony: true, spoton: true }, spoton: null }) });
+    expect(html).toContain('data-pos="spoton"');
+    for (const label of ['SpotOn API key', 'SpotOn location IDs']) expect(html).toMatch(new RegExp(`data-help-for="${label}"`));
+    expect(button(html, 'Connect SpotOn')).toBe(true);
+    expect(words(html)).toMatch(/guests, tables, voided items, pay and overtime/);
+    const so = { merchant: '…oc-1', env: 'production', connectedAt: '2026-12-08T08:00:00Z', locations: [{ id: 'loc-1', name: 'Harbor Grill', tz: 'America/Los_Angeles', roomId: null }], sync: { state: 'off', at: null, error: null, rooms: {} } };
+    const w = words(await at('spoton', 'owner', { pos: pos({ on: { 'toast-sftp': true, square: false, clover: true, simphony: true, spoton: true }, spoton: so }) }));
+    expect(w).toMatch(/Pick a restaurant/);
+    expect(w).toMatch(/Harbor Grill/);
+    expect(w).not.toMatch(/SpotOn API key/);
   });
 });

@@ -27,6 +27,7 @@ import { z } from 'zod';
 
 import { adaptDay } from '../lib/data/pos/index.js';
 import { toExportRows } from '../lib/data/pos/canonical.js';
+import { spotOnExportInput } from '../lib/data/pos/spoton.js';
 import { parseCSV } from '../lib/data/ingest.js';
 import { localStamp } from '../lib/data/toast-api.js';
 import { BUSINESS_DAY_HOURS, detectToastFile } from '../lib/data/toast.js';
@@ -42,15 +43,15 @@ import { AuthError, can, type Viewer } from './session';
 import { finishRun, keepRaw, startRun, storeDay, type Lane } from './storage';
 import { seal, unseal } from './toast-conn';
 
-export type Provider = 'toast-sftp' | 'square' | 'clover' | 'simphony';
-export const PROVIDERS: Provider[] = ['toast-sftp', 'square', 'clover', 'simphony'];
+export type Provider = 'toast-sftp' | 'square' | 'clover' | 'simphony' | 'spoton';
+export const PROVIDERS: Provider[] = ['toast-sftp', 'square', 'clover', 'simphony', 'spoton'];
 type ApiProvider = Exclude<Provider, 'toast-sftp'>;
 export const CONN_PREFIX = 'conn.';
 const kindOf = (p: Provider) => `${CONN_PREFIX}${p}`;
 const DEFAULT_TZ = 'America/Los_Angeles';
-const LABEL: Record<Provider, string> = { 'toast-sftp': 'Toast nightly export', square: 'Square sync', clover: 'Clover sync', simphony: 'Micros sync' };
-const NAME: Record<Provider, string> = { 'toast-sftp': 'Toast nightly export', square: 'Square', clover: 'Clover', simphony: 'Micros (Oracle Simphony)' };
-const SOURCE: Record<Provider, Lane> = { 'toast-sftp': 'toast-sftp', square: 'square-api', clover: 'clover-api', simphony: 'simphony-api' };
+const LABEL: Record<Provider, string> = { 'toast-sftp': 'Toast nightly export', square: 'Square sync', clover: 'Clover sync', simphony: 'Micros sync', spoton: 'SpotOn sync' };
+const NAME: Record<Provider, string> = { 'toast-sftp': 'Toast nightly export', square: 'Square', clover: 'Clover', simphony: 'Micros (Oracle Simphony)', spoton: 'SpotOn' };
+const SOURCE: Record<Provider, Lane> = { 'toast-sftp': 'toast-sftp', square: 'square-api', clover: 'clover-api', simphony: 'simphony-api', spoton: 'spoton-api' };
 
 type Fetch = typeof fetch;
 type V = Pick<Viewer, 'orgId' | 'userId' | 'role'>;
@@ -107,7 +108,7 @@ function cloverApp() {
 }
 const canStore = () => (process.env.CREDENTIALS_KEY ?? '').length >= 32;
 export function switchedOn() {
-  return { 'toast-sftp': canStore(), square: canStore() && !!squareApp(), clover: canStore() && !!cloverApp(), simphony: canStore() } as Record<Provider, boolean>;
+  return { 'toast-sftp': canStore(), square: canStore() && !!squareApp(), clover: canStore() && !!cloverApp(), simphony: canStore(), spoton: canStore() } as Record<Provider, boolean>;
 }
 export function appUrl(path: string) {
   const base = process.env.BETTER_AUTH_URL ?? (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : 'http://localhost:3000');
@@ -117,7 +118,7 @@ export const callbackUrl = (p: 'square' | 'clover') => appUrl(`/api/pos/callback
 
 // ── status: what anyone in the group may see ─────────────────────────────────
 export async function feedStatus(db: Db, orgId: string) {
-  const [t, s, c, m] = await Promise.all([readConn<ToastSftpConn>(db, orgId, 'toast-sftp'), readConn<OAuthConn>(db, orgId, 'square'), readConn<OAuthConn>(db, orgId, 'clover'), readConn<OAuthConn>(db, orgId, 'simphony')]);
+  const [t, s, c, m, so] = await Promise.all([readConn<ToastSftpConn>(db, orgId, 'toast-sftp'), readConn<OAuthConn>(db, orgId, 'square'), readConn<OAuthConn>(db, orgId, 'clover'), readConn<OAuthConn>(db, orgId, 'simphony'), readConn<OAuthConn>(db, orgId, 'spoton')]);
   const oauth = (x: OAuthConn | null) => x && { merchant: `…${x.merchantId.slice(-4)}`, env: x.env, connectedAt: x.at, locations: x.locations.map(({ id, name, tz, roomId }) => ({ id, name, tz, roomId })), sync: x.sync };
   return {
     on: switchedOn(),
@@ -125,6 +126,7 @@ export async function feedStatus(db: Db, orgId: string) {
     square: oauth(s),
     clover: oauth(c),
     simphony: oauth(m) && { ...oauth(m)!, org: m!.org ?? '' },
+    spoton: oauth(so),
     // What a POS doesn't hold (invoices from MarginEdge; server/books-feeds.ts).
     books: await booksStatus(db, orgId),
   };
@@ -419,7 +421,12 @@ export async function mapLocations(db: Db, v: V, provider: ApiProvider, raw: unk
   if (!c) throw new InputError(`${NAME[provider]} isn’t connected.`);
   const have = await roomIds(db, v.orgId);
   const by = new Map(p.data.map((x) => [x.id, x.roomId || null]));
-  const next = c.locations.map((l) => (by.has(l.id) ? { ...l, roomId: by.get(l.id) ?? null } : l));
+  let next = c.locations.map((l) => (by.has(l.id) ? { ...l, roomId: by.get(l.id) ?? null } : l));
+  // SpotOn's locations carry no time zone, so a matched one takes its room's.
+  if (provider === 'spoton') {
+    const zones = new Map((await db.select({ id: rooms.id, loc: rooms.loc }).from(rooms).where(eq(rooms.orgId, v.orgId))).map((r) => [r.id, String((r.loc as { tz?: unknown } | null)?.tz ?? '')]));
+    next = next.map((l) => (l.roomId && zones.get(l.roomId) ? { ...l, tz: zones.get(l.roomId)! } : l));
+  }
   const bad = next.find((l) => l.roomId && !have.includes(l.roomId));
   if (bad) throw new InputError(`no room '${bad.roomId}' in this group`);
   const used = next.map((l) => l.roomId).filter(Boolean);
@@ -445,13 +452,14 @@ export async function disconnectFeed(db: Db, v: V, provider: Provider, fetchImpl
 
 // ── API clients (one run each; never put a token in an error) ────────────────
 type DayPull = { input: Record<string, unknown>; raw: Record<string, unknown> };
-type Client = { locations(): Promise<Omit<Location, 'roomId'>[]>; day(l: Location, day: string): Promise<DayPull> };
+/** `reach`: how many days back the POS still serves (SpotOn: about 90). Older days are left alone, not asked for. */
+type Client = { locations(): Promise<Omit<Location, 'roomId'>[]>; day(l: Location, day: string): Promise<DayPull>; reach?: number };
 
 async function getJson(fetchImpl: Fetch, url: string, token: string, init: RequestInit = {}, extra: Record<string, string> = {}, sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))) {
   for (let attempt = 0; ; attempt++) {
     let res: Response;
     try {
-      res = await fetchImpl(url, { ...init, headers: { authorization: `Bearer ${token}`, accept: 'application/json', ...(init.body ? { 'content-type': 'application/json' } : {}), ...extra } });
+      res = await fetchImpl(url, { ...init, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), accept: 'application/json', ...(init.body ? { 'content-type': 'application/json' } : {}), ...extra } });
     } catch {
       if (attempt < 3) { await sleep(500 * 2 ** attempt); continue; }
       throw new FeedError('Couldn’t reach the POS. The next run will try again.');
@@ -627,7 +635,7 @@ export async function syncOAuthFeed(db: Db, orgId: string, provider: ApiProvider
   let openRun: string | null = null;
   try {
     c = await freshTokens(db, orgId, c, fetchImpl, now);
-    const api = provider === 'square' ? squareClient(c, fetchImpl, sleep) : provider === 'clover' ? cloverClient(c, fetchImpl, sleep) : simphonyClient(c, fetchImpl, sleep);
+    const api = provider === 'square' ? squareClient(c, fetchImpl, sleep) : provider === 'clover' ? cloverClient(c, fetchImpl, sleep) : provider === 'spoton' ? spotOnClient(c, fetchImpl, sleep) : simphonyClient(c, fetchImpl, sleep);
     for (const l of mapped) {
       const roomId = l.roomId!;
       const today = localStamp(now.toISOString(), l.tz).slice(0, 10);
@@ -640,6 +648,7 @@ export async function syncOAuthFeed(db: Db, orgId: string, provider: ApiProvider
       const kept: { day: string; items: object[]; orders: object[]; time: object[]; payments: object[] }[] = [];
       for (const day of plan.days) {
         if (day > today) continue;
+        if (api.reach && day < addDays(today, -api.reach)) continue;
         if (Date.now() - started > SYNC.budgetMs) { skipped++; continue; }
         const pulled = await api.day(l, day);
         const a = adaptDay(provider, pulled.input, { date: day, tz: l.tz }) as { ok: boolean; day: Record<string, unknown> | null; errors: string[] };
@@ -764,6 +773,66 @@ export function simphonyClient(c: OAuthConn, fetchImpl: Fetch = fetch, sleep?: (
       const guestChecks = arr((await post('getGuestChecks', { locRef: l.id, clsdBusDt: day })).guestChecks);
       const timeCards = arr((await post('getTimeCardDetails', { locRef: l.id, busDt: day })).timeCardDetails);
       return { input: { guestChecks, timeCards, ...dims.get(l.id)! }, raw: { guestChecks, timeCards } };
+    },
+  };
+}
+
+// ══ SpotOn: the POS Export API, with the key SpotOn issues ════════════════════
+// SpotOn's POS Export API (developers.spoton.com/restaurant/docs) takes one `x-api-key` header, and access is granted
+// location by location. There is no list of locations to read, so the owner types each location ID and each is
+// checked against SpotOn before anything is kept. Only SpotOn's own host is ever called. Orders can be read at most
+// 26 hours at a time and only once they are five minutes old, which a business day already keeps to.
+export const SPOTON = { base: 'https://restaurantapi.spoton.com/posexport/v1', maxLocations: 20 } as const;
+const SPOTON_ID = /^[A-Za-z0-9_-]{4,80}$/;
+const spotOnInput = z.object({
+  apiKey: z.string().trim().regex(/^[\x21-\x7e]{16,300}$/, 'That doesn’t look like a SpotOn API key. Copy the whole key, with no spaces.'),
+  locationIds: z.array(z.string().trim().regex(SPOTON_ID, 'A SpotOn location ID is letters, numbers and dashes. Copy it as SpotOn gave it.')).min(1, 'Add at least one SpotOn location ID.').max(SPOTON.maxLocations),
+});
+const spotOnGet = (fetchImpl: Fetch, key: string, path: string, sleep?: (ms: number) => Promise<void>) => getJson(fetchImpl, `${SPOTON.base}${path}`, '', {}, { 'x-api-key': key }, sleep);
+
+export async function connectSpotOn(db: Db, v: V, raw: unknown, fetchImpl: Fetch = fetch) {
+  owner(v, 'connect SpotOn');
+  const p = spotOnInput.safeParse(raw);
+  if (!p.success) throw new InputError(p.error.issues[0]?.message ?? 'invalid input');
+  const ids = [...new Set(p.data.locationIds)];
+  const found: Omit<Location, 'roomId'>[] = [];
+  for (const id of ids) {
+    let l: Record<string, unknown>;
+    try {
+      l = await spotOnGet(fetchImpl, p.data.apiKey, `/locations/${encodeURIComponent(id)}`, async () => {});
+    } catch (e) {
+      const status = (e as { status?: number }).status;
+      const m = e instanceof FeedError ? e.message : '';
+      throw new InputError(/ran out|taken back/.test(m) ? 'SpotOn didn’t accept that API key. Copy it again as SpotOn gave it.'
+        : /refused/.test(m) ? `SpotOn says this key can’t read location ${id}. Ask SpotOn to add that location to the key.`
+          : status === 404 ? `SpotOn has no location ${id}. Check the ID.` : 'Couldn’t reach SpotOn. Try again in a minute.');
+    }
+    if (!l || typeof l.id !== 'string' || l.id !== id) throw new InputError(`SpotOn’s answer for location ${id} wasn’t in the shape its API describes. Nothing was saved.`);
+    if (l.deleted === true) throw new InputError(`SpotOn marks location ${id} as deleted.`);
+    // SpotOn's location carries no time zone: the room's own is used once it is matched (Pacific until then).
+    found.push({ id, name: String(l.name ?? id).slice(0, 80), tz: DEFAULT_TZ });
+  }
+  const have = await roomIds(db, v.orgId);
+  const conn: OAuthConn = { provider: 'spoton', env: 'production', merchantId: ids[0]!, accessSealed: seal(p.data.apiKey), refreshSealed: null, accessExpires: null, refreshExpires: null, locations: found.map((l) => ({ ...l, roomId: found.length === 1 && have.length === 1 ? have[0]! : null })), sync: { ...NO_SYNC }, at: new Date().toISOString(), by: v.userId } as OAuthConn;
+  await writeConn(db, v.orgId, conn);
+  await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'pos.connected', detail: { provider: 'spoton', locations: conn.locations.length } });
+  return { connected: true, locations: conn.locations.length, matched: conn.locations.filter((l) => l.roomId).length };
+}
+
+export function spotOnClient(c: OAuthConn, fetchImpl: Fetch = fetch, sleep?: (ms: number) => Promise<void>): Client {
+  const key = unseal(c.accessSealed);
+  const stamp = (d: Date) => d.toISOString().replace(/\.\d{3}Z$/, 'Z'); // RFC 3339, no milliseconds
+  return {
+    reach: 85, // SpotOn serves orders updated in roughly the last 90 days
+    async locations() { return c.locations.map(({ id, name, tz }) => ({ id, name, tz })); },
+    async day(l, day) {
+      const w = dayWindow(day, l.tz);
+      const at = `/locations/${encodeURIComponent(l.id)}`;
+      const orders = await spotOnGet(fetchImpl, key, `${at}/orders?createdAtStart=${encodeURIComponent(stamp(w.start))}&createdAtEnd=${encodeURIComponent(stamp(w.end))}`, sleep) as unknown;
+      const labor = await spotOnGet(fetchImpl, key, `${at}/reports/labor?businessDateKey=${day.replaceAll('-', '')}`, sleep) as unknown;
+      // Both replies are lists. Anything else is not SpotOn's shape: the day is refused, never read as an empty day.
+      if (!Array.isArray(orders) || !Array.isArray(labor)) throw new FeedError('SpotOn’s reply wasn’t in the shape its API describes. Nothing was saved.');
+      return { input: spotOnExportInput({ orders, labor }) as Record<string, unknown>, raw: { orders, labor } };
     },
   };
 }

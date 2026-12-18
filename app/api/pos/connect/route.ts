@@ -4,13 +4,14 @@
 //   { provider: 'square' | 'clover', step: 'start' }           → where the Connect button goes
 //   { provider: 'simphony', step: 'save', authHost, appHost, org, clientId, username, password } → signed in to Oracle
 //   { provider: 'square' | 'clover' | 'simphony', step: 'rooms', locations } → each location matched to a room
+//   { provider: 'spoton', step: 'save', apiKey, locationIds }   → each location checked with SpotOn, key sealed
 //   { provider: 'marginedge', step: 'save', apiKey }           → the key tried against MarginEdge, then sealed
 //   { provider: 'marginedge', step: 'rooms', units }           → each MarginEdge location matched to a room
 import { connectMarginEdge, mapMarginEdge } from '../../../../server/books-feeds';
 import { getDb } from '../../../../server/db/client';
 import { limit, RATE, readJson } from '../../../../server/http';
 import { InputError } from '../../../../server/org';
-import { connectSimphony, feedStatus, mapLocations, saveToastSftp, startOAuth, toastSftpKey } from '../../../../server/pos-feeds';
+import { connectSimphony, connectSpotOn, feedStatus, mapLocations, saveToastSftp, startOAuth, toastSftpKey } from '../../../../server/pos-feeds';
 import { AuthError, can, errorResponse, viewerFor } from '../../../../server/session';
 import { stepUp } from '../../../../server/step-up';
 
@@ -41,7 +42,12 @@ export async function POST(req: Request) {
       await done({ provider, step });
       return Response.json({ ...r, status: await feedStatus(db, v.orgId) });
     }
-    if ((provider === 'square' || provider === 'clover' || provider === 'simphony') && step === 'rooms') {
+    if (provider === 'spoton' && step === 'save') {
+      const r = await connectSpotOn(db, v, body);
+      await done({ provider, step });
+      return Response.json({ ...r, status: await feedStatus(db, v.orgId) });
+    }
+    if ((provider === 'square' || provider === 'clover' || provider === 'simphony' || provider === 'spoton') && step === 'rooms') {
       await mapLocations(db, v, provider, body.locations);
       await done({ provider, step });
       return Response.json({ status: await feedStatus(db, v.orgId) });

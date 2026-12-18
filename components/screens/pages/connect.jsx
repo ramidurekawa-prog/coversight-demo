@@ -91,7 +91,7 @@ function SyncPanel({ st, rooms, canRun, busy, onRun }) {
 /** The POS systems a restaurant can pick. Each shows only its own ways in; "other" is files. */
 const POS_CHOICES = [
   { id: 'toast', name: 'Toast' }, { id: 'square', name: 'Square' }, { id: 'clover', name: 'Clover' },
-  { id: 'simphony', name: 'Micros' }, { id: 'aloha', name: 'Aloha' }, { id: 'other', name: 'Another POS' },
+  { id: 'simphony', name: 'Micros' }, { id: 'spoton', name: 'SpotOn' }, { id: 'aloha', name: 'Aloha' }, { id: 'other', name: 'Another POS' },
 ];
 const POS_KEY = 'cv-pos-choice';
 

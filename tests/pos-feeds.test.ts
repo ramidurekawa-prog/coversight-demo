@@ -13,8 +13,8 @@ import { inputs, notifications, posDays, snapshots, users } from '../server/db/s
 import { jobTargets } from '../server/jobs';
 import { createSampleOrg } from '../server/org';
 import {
-  connectSimphony, dayWindow, disconnectFeed, feedStatus, finishOAuth, makeKeyPair, mapLocations, readState, saveToastSftp, signState, startOAuth, syncFeeds,
-  syncOAuthFeed, syncToastSftp, toastSftpKey, type Sftp, type SftpOpen,
+  connectSimphony, connectSpotOn, dayWindow, disconnectFeed, feedStatus, finishOAuth, makeKeyPair, mapLocations, readState, saveToastSftp, signState, startOAuth, syncFeeds,
+  SPOTON, syncOAuthFeed, syncToastSftp, toastSftpKey, type Sftp, type SftpOpen,
 } from '../server/pos-feeds';
 import { exportOrg } from '../server/team';
 import { CLOVER_SAME_DAY, TOAST_SAME_DAY } from './helpers/pos-fixtures.js';
@@ -280,7 +280,7 @@ describe('Square sign-in', () => {
   it('is not switched on without its keys: says so, and the files still work', async () => {
     delete process.env.SQUARE_APPLICATION_SECRET;
     expect(() => startOAuth(owner(), 'square')).toThrow(/isn’t switched on/);
-    expect((await feedStatus(db, orgId)).on).toEqual({ 'toast-sftp': true, square: false, clover: true, simphony: true });
+    expect((await feedStatus(db, orgId)).on).toEqual({ 'toast-sftp': true, square: false, clover: true, simphony: true, spoton: true });
   });
 
   it('refuses a state that was changed, ran out, or belongs to someone else', async () => {
@@ -409,5 +409,87 @@ describe('every feed', () => {
     expect(await jobTargets(db, 'sync')).toContain(orgId);
     const all = await syncFeeds(db, orgId, { now: NOW });
     expect(all).toMatchObject({ 'toast-sftp': { skipped: /isn’t set up/ }, square: { skipped: /isn’t connected/ }, clover: { skipped: /isn’t connected/ }, simphony: { skipped: /isn’t connected/ } });
+  }, 60_000);
+});
+
+/* ------------------------------------------------------------------ SpotOn (POS Export API) */
+describe('SpotOn', () => {
+  const KEY = 'spoton-key-0123456789abcdef';
+  const item = (name: string, pre: number, off: number, tax: string, extra: object = {}) => ({ name, quantity: '1', preDiscountsAmount: String(pre), discountsAmount: String(off), postDiscountsAmount: (pre - off).toFixed(2), taxesAmount: tax, ...extra });
+  const ORDER = {
+    id: 'o1', deleted: false, tableNumber: '12', createdAt: '2026-10-25T02:05:00Z', closedAt: '2026-10-25T03:20:00Z', orderTypeName: 'Dine In', ownerInfo: { employeeId: 'e1', employeeName: 'Ana Ruiz' },
+    checks: [{
+      gratuityAmount: '3.02', items: [], voidedItems: [], surcharges: [{ amount: '3.02' }],
+      guests: [
+        { name: 'Guest 1', items: [item('Soup', 1.1, 0, '0.08'), item('Chicken Salad', 9.29, 4.64, '0.37', { modifiers: [{ text: 'Add Bacon', preDiscountsAmount: '1.00', discountsAmount: '0', postDiscountsAmount: '1.00', taxesAmount: '0.07' }] })], voidedItems: [item('Fries', 5, 0, '0')] },
+        { name: 'Guest 2', items: [item('Steak', 20, 0, '1.61')], voidedItems: [] },
+      ],
+      payments: [{ amount: '38.69', tipAmount: '6.00', createdAt: '2026-10-25T03:19:00Z', employeeId: 'e1', employeeName: 'Ana Ruiz' }],
+    }],
+  };
+  const LABOR = [{ employeeId: 'e1', employeeFullName: 'Ana Ruiz', jobPositionName: 'Server', inAt: '2026-10-24T23:00:00Z', outAt: '2026-10-25T08:30:00Z', regularSecondsWorked: 28800, overtimeSecondsWorked: 5400, regularPayRateAmount: '18.00', totalPayAmount: '184.50' }];
+  function fakeSpotOn({ status = 200, odd = false } = {}) {
+    const calls: { url: string; key: string | null; auth: string | null }[] = [];
+    const f = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      const h = new Headers(init?.headers);
+      calls.push({ url: url.toString(), key: h.get('x-api-key'), auth: h.get('authorization') });
+      expect(url.origin).toBe('https://restaurantapi.spoton.com');
+      if (status !== 200) return new Response('{}', { status });
+      const path = url.pathname.replace('/posexport/v1', '');
+      if (path === '/locations/loc-1') return Response.json({ id: 'loc-1', name: 'Harbor Grill', deleted: false });
+      if (path === '/locations/loc-1/orders') {
+        if (odd) return Response.json({ orders: [] });
+        const a = url.searchParams.get('createdAtStart')!, b = url.searchParams.get('createdAtEnd')!;
+        expect(a).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/); // no milliseconds
+        return Response.json(ORDER.createdAt >= a && ORDER.createdAt < b ? [ORDER] : []);
+      }
+      if (path === '/locations/loc-1/reports/labor') return Response.json(url.searchParams.get('businessDateKey') === '20261024' ? LABOR : []);
+      return new Response('{}', { status: 404 });
+    }) as typeof fetch;
+    return { f, calls };
+  }
+
+  it('checks each location with SpotOn, seals the key and never shows it', async () => {
+    const { f, calls } = fakeSpotOn();
+    await expect(connectSpotOn(db, gm(), { apiKey: KEY, locationIds: ['loc-1'] }, f)).rejects.toThrow(/Only an owner/);
+    await expect(connectSpotOn(db, owner(), { apiKey: 'short', locationIds: ['loc-1'] }, f)).rejects.toThrow(/doesn’t look like/);
+    await expect(connectSpotOn(db, owner(), { apiKey: KEY, locationIds: ['loc/../x'] }, f)).rejects.toThrow(/letters, numbers and dashes/);
+    expect(calls).toHaveLength(0);
+    await expect(connectSpotOn(db, owner(), { apiKey: KEY, locationIds: ['loc-1'] }, fakeSpotOn({ status: 401 }).f)).rejects.toThrow(/didn’t accept that API key/);
+    await expect(connectSpotOn(db, owner(), { apiKey: KEY, locationIds: ['loc-1'] }, fakeSpotOn({ status: 403 }).f)).rejects.toThrow(/can’t read location loc-1/);
+    await expect(connectSpotOn(db, owner(), { apiKey: KEY, locationIds: ['loc-9'] }, f)).rejects.toThrow(/no location loc-9/);
+    expect(await conn('conn.spoton')).toBeUndefined();
+    const r = await connectSpotOn(db, owner(), { apiKey: KEY, locationIds: ['loc-1'] }, f);
+    expect(r).toMatchObject({ connected: true, locations: 1 });
+    expect(calls.at(-1)).toMatchObject({ url: `${SPOTON.base}/locations/loc-1`, key: KEY, auth: null });
+    expect(JSON.stringify((await conn('conn.spoton'))!.data)).not.toContain(KEY);
+    expect(JSON.stringify(await feedStatus(db, orgId))).not.toMatch(/spoton-key|Sealed/);
+    expect(JSON.stringify(await exportOrg(db, owner()))).not.toMatch(/spoton-key|conn\.spoton/);
+  });
+
+  it('the nightly run lands the day with guests, the table, the voided item, pay and overtime', async () => {
+    const { f, calls } = fakeSpotOn();
+    await connectSpotOn(db, owner(), { apiKey: KEY, locationIds: ['loc-1'] }, f);
+    await mapLocations(db, owner(), 'spoton', [{ id: 'loc-1', roomId: 'oakland' }]);
+    const run = await syncOAuthFeed(db, orgId, 'spoton', { fetchImpl: f, now: NOW, maxDays: 5, sleep: async () => {} });
+    expect(run).toMatchObject({ ok: true });
+    expect(calls.every((c) => c.key === KEY && c.auth === null && c.url.startsWith(`${SPOTON.base}/`))).toBe(true);
+    const [sat] = await db.select().from(posDays).where(and(eq(posDays.orgId, orgId), eq(posDays.roomId, 'oakland'), eq(posDays.day, '2026-10-24')));
+    expect(sat!.source).toBe('spoton-api');
+    const order = (sat!.orders as Record<string, string>[])[0]!;
+    expect(order).toMatchObject({ '# of Guests': '2', Table: '12', Server: 'Ana Ruiz', Amount: '26.75', 'Discount Amount': '4.64' }); // 1.10 + (4.65 + 1.00 bacon) + 20.00
+    expect((sat!.items as Record<string, string>[]).find((i) => i['Menu Item'] === 'Fries')).toMatchObject({ 'Void?': 'true' });
+    expect((sat!.time as Record<string, string>[])[0]).toMatchObject({ Employee: 'Ana Ruiz', 'Job Title': 'Server', Wage: '18.00', 'Regular Hours': '8', 'Overtime Hours': '1.5', 'Total Pay': '184.50' });
+    expect((await toastInput('oakland'))!.summary).toMatch(/^SpotOn sync · /);
+  }, 60_000);
+
+  it('a reply that isn’t SpotOn’s shape is refused, never read as an empty day', async () => {
+    const ok = fakeSpotOn();
+    await connectSpotOn(db, owner(), { apiKey: KEY, locationIds: ['loc-1'] }, ok.f);
+    await mapLocations(db, owner(), 'spoton', [{ id: 'loc-1', roomId: 'oakland' }]);
+    const run = await syncOAuthFeed(db, orgId, 'spoton', { fetchImpl: fakeSpotOn({ odd: true }).f, now: NOW, maxDays: 2, sleep: async () => {} });
+    expect(run).toMatchObject({ ok: false, error: expect.stringMatching(/shape/) });
+    expect((await daysOf('oakland')).filter((d) => d.source === 'spoton-api')).toHaveLength(0);
   }, 60_000);
 });
