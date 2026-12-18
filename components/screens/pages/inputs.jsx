@@ -12,6 +12,7 @@ import { SCHEMAS, attention, blockedWhy, dependsOn, pageState, safeCSV, stakes }
 import { AddWays, Connections, DataRows } from './inputs-visual';
 import { ToastImport } from '../toast-import';
 import { BringIn } from '../bring-in';
+import { QuickLoad } from '../quick-load';
 import { SayIt } from '../say-it';
 import { boardRows } from './inputs-board';
 import { Editor } from './inputs-editor';
@@ -26,6 +27,8 @@ import { shortDate, staffingDecision, staffingSources } from '../../../lib/data/
 import { readAttempts } from '../attempts';
 import { roomNow } from '../../../lib/data/room-clock';
 import s from './inputs.module.css';
+
+const openQuick = { room: null };
 
 /* Add & Manage Data. Outcome and action first: is the data working, what
  * needs fixing and what fixing it unlocks. Then connections (the systems) kept
@@ -46,7 +49,9 @@ function CvInputs() {
   const [startMode, setStartMode] = React.useState(null);
   const [editing, setEditing] = React.useState(false);
   const [quick, setQuick] = React.useState(false);
-  const [panel, setPanel] = React.useState(null); // { type, kind?, link?, start?, files? }
+  // The page remounts on every save; the file loader's panel stays open across that so its progress and result show.
+  const [panel, setPanelState] = React.useState(() => (openQuick.room === CV_D.id ? { type: 'quick', files: null } : null)); // { type, kind?, link?, start?, files? }
+  const setPanel = React.useCallback((v) => { openQuick.room = v?.type === 'quick' ? CV_D.id : null; setPanelState(v); }, []);
   const [histKind, setHistKind] = React.useState('');
   const close = React.useCallback(() => setPanel(null), []);
   const { links, setLinks } = useLinks(server);
@@ -69,16 +74,20 @@ function CvInputs() {
   }, []);
   const setHash = (k) => { try { window.history.replaceState(null, '', k ? `#${k}` : window.location.pathname + window.location.search); } catch { /* no history */ } };
   const open = (k, m = null, q = false) => { setPanel(null); setKind(k); setSeed(null); setStartMode(m); setQuick(q); setEditing(true); setHash(q ? '' : k); };
-  const closeEditor = React.useCallback(() => { setEditing(false); setSeed(null); setHash(''); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // A fix opened from the file list goes back to that list when the editor closes.
+  const backToQuick = React.useRef(false);
+  const closeEditor = React.useCallback(() => { setEditing(false); setSeed(null); setHash(''); if (backToQuick.current) { backToQuick.current = false; setPanel({ type: 'quick', files: null }); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const review = (x) => { setPanel(null); setQuick(false); setSeed(x); setKind(x.kind); setStartMode('csv'); setEditing(true); setHash(x.kind); };
   const add = (start = null, files = null) => setPanel({ type: 'add', start, files });
+  // Files go to the one-button loader: every file at once, read in the background, one Load.
+  const quickLoad = (files) => setPanel({ type: 'quick', files });
   // A file dragged anywhere onto the page goes straight to the reader.
   const [dragging, setDragging] = React.useState(false);
   const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
   const dropHandlers = editing || panel ? {} : {
     onDragOver: (e) => { if (hasFiles(e)) { e.preventDefault(); setDragging(true); } },
     onDragLeave: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDragging(false); },
-    onDrop: (e) => { if (hasFiles(e)) { e.preventDefault(); setDragging(false); const f = [...e.dataTransfer.files]; if (f.length) add('file', f); } },
+    onDrop: (e) => { if (hasFiles(e)) { e.preventDefault(); setDragging(false); const f = [...e.dataTransfer.files]; if (f.length) quickLoad(f); } },
   };
 
   const room = CV_DS.rooms[CV_D.id];
@@ -146,7 +155,7 @@ function CvInputs() {
 
       <StaffingCheck ctx={ctx} onFix={(f) => { setCtx((c) => ({ date: f.date, meal: f.meal, back: c?.back ?? null, today: staffToday() })); open(f.kind, 'grid'); }} />
 
-      <AddWays over={dragging} onFiles={(f) => add('file', f)} onPhoto={(f) => add('scan', f)}
+      <AddWays over={dragging} onFiles={quickLoad} onPhoto={(f) => add('scan', f)}
         onWay={(id) => (id === 'connect' ? router.push('/connect') : id === 'say' ? setPanel({ type: 'say' }) : add(id === 'link' ? 'connect' : id === 'type' ? 'manual' : 'paste'))} />
 
       <section className="cv-card" aria-label={`Data for ${CV_ROOM.short}`} id="inputs-next">
@@ -196,6 +205,11 @@ function CvInputs() {
       {!editing && panel?.type === 'sample' && <SamplePanel server={server} onAdd={() => add()} onClose={close} />}
       {!editing && panel?.type === 'link' && <LinkPanel link={links.find((l) => l.id === panel.link.id) || panel.link} busy={linkBusy} onReadNow={readNow} onUnlink={(l) => unlink(l, close)} onClose={close} />}
       {!editing && panel?.type === 'say' && <SidePanel over={CV_ROOM.short} title="Say it" onClose={close} wide><SayIt server={server} onReview={review} /></SidePanel>}
+      {!editing && panel?.type === 'quick' && (
+        <SidePanel wide over={CV_ROOM.short} title="Load your files" onClose={close}>
+          <QuickLoad files={panel.files} onReview={(x) => { backToQuick.current = true; review(x); }} onPhotos={(f) => add('scan', f)} onDone={close} />
+        </SidePanel>
+      )}
       {!editing && panel?.type === 'toast' && <SidePanel workspace over="Toast" title="Upload Toast data exports" onClose={close}><ToastImport /></SidePanel>}
       {!editing && panel?.type === 'add' && (
         <AddPanel key={panel.start || 'menu'} server={server} start={panel.start} onManual={(k) => open(k, 'grid')} onToastExports={() => setPanel({ type: 'toast' })} onClose={close}>

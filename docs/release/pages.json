@@ -2994,8 +2994,8 @@
           "route": "/api/actions",
           "method": "POST",
           "via": [
-            "components/screens/ops.jsx",
-            "components/screens/pages/labour.jsx"
+            "components/screens/pages/labour.jsx",
+            "components/screens/schedule.jsx"
           ]
         },
         {
@@ -3030,7 +3030,7 @@
         },
         {
           "key": "labour.roster",
-          "file": "components/screens/ops.jsx",
+          "file": "components/screens/schedule.jsx",
           "mark": "useSaved('labour.roster'",
           "serverKey": true,
           "heldWhenStale": true
@@ -6923,6 +6923,14 @@
           ]
         },
         {
+          "route": "/api/notifications",
+          "method": "GET",
+          "via": [
+            "components/screens/load-plan.js",
+            "components/screens/pages/inputs-editor.jsx"
+          ]
+        },
+        {
           "route": "/api/outbox",
           "method": "GET",
           "via": [
@@ -6930,9 +6938,19 @@
           ]
         },
         {
+          "route": "/api/state",
+          "method": "GET",
+          "via": [
+            "components/screens/load-plan.js",
+            "components/screens/pages/inputs-editor.jsx"
+          ]
+        },
+        {
           "route": "/api/tasks",
           "method": "GET",
           "via": [
+            "components/screens/load-plan.js",
+            "components/screens/pages/inputs-editor.jsx",
             "components/screens/states.jsx"
           ]
         },
@@ -6947,6 +6965,8 @@
           "route": "/api/windows",
           "method": "GET",
           "via": [
+            "components/screens/load-plan.js",
+            "components/screens/pages/inputs-editor.jsx",
             "components/screens/states.jsx"
           ]
         }
@@ -6958,6 +6978,21 @@
           "via": [
             "components/screens/brain-ui.jsx",
             "components/screens/pages/start.jsx"
+          ]
+        },
+        {
+          "route": "/api/inputs",
+          "method": "POST",
+          "via": [
+            "components/screens/load-plan.js",
+            "components/screens/pages/inputs-editor.jsx"
+          ]
+        },
+        {
+          "route": "/api/inputs/pos-days",
+          "method": "POST",
+          "via": [
+            "components/screens/load-plan.js"
           ]
         }
       ],
@@ -6989,17 +7024,23 @@
         ],
         "server": [
           "server/actions.ts",
+          "server/auth.ts",
+          "server/billing.ts",
           "server/db/client.ts",
+          "server/events.ts",
           "server/forecast-issued.ts",
           "server/forecast.ts",
           "server/http.ts",
           "server/network-view.ts",
           "server/notify.ts",
+          "server/org.ts",
+          "server/page/inputs.ts",
           "server/proof.ts",
           "server/session.ts",
           "server/step-up.ts",
           "server/tasks.ts",
-          "server/team.ts"
+          "server/team.ts",
+          "server/uploads.ts"
         ]
       },
       "states": {
@@ -7013,7 +7054,24 @@
         },
         "held": null
       },
-      "tests": [],
+      "tests": [
+        "tests/input-reads.test.ts",
+        "tests/input-save.test.ts",
+        "tests/lever-lanes.test.ts",
+        "tests/manual-tests.test.ts",
+        "tests/own-data-plan.test.ts",
+        "tests/own-org.test.ts",
+        "tests/own-said.test.ts",
+        "tests/page-daily.test.ts",
+        "tests/page-inputs.test.ts",
+        "tests/people-by-role.test.ts",
+        "tests/postgres-race.test.ts",
+        "tests/receiving.test.ts",
+        "tests/role-table.test.ts",
+        "tests/roles.test.ts",
+        "tests/route-writes.test.ts",
+        "tests/staffing-feedback.test.ts"
+      ],
       "acceptance": {
         "score": null,
         "before": null,
@@ -7448,8 +7506,16 @@
             "file": "components/screens/pages/connect.jsx"
           },
           {
+            "permission": "group.manage",
+            "file": "components/screens/pos-feeds.jsx"
+          },
+          {
             "permission": "group.own",
             "file": "components/screens/pages/connect.jsx"
+          },
+          {
+            "permission": "group.own",
+            "file": "components/screens/pos-feeds.jsx"
           }
         ]
       },
@@ -7458,7 +7524,15 @@
           "route": "/api/notifications",
           "method": "GET",
           "via": [
-            "components/screens/pages/connect.jsx"
+            "components/screens/pages/connect.jsx",
+            "components/screens/pos-feeds.jsx"
+          ]
+        },
+        {
+          "route": "/api/pos",
+          "method": "GET",
+          "via": [
+            "components/screens/pos-feeds.jsx"
           ]
         },
         {
@@ -7472,14 +7546,16 @@
           "route": "/api/state",
           "method": "GET",
           "via": [
-            "components/screens/pages/connect.jsx"
+            "components/screens/pages/connect.jsx",
+            "components/screens/pos-feeds.jsx"
           ]
         },
         {
           "route": "/api/tasks",
           "method": "GET",
           "via": [
-            "components/screens/pages/connect.jsx"
+            "components/screens/pages/connect.jsx",
+            "components/screens/pos-feeds.jsx"
           ]
         },
         {
@@ -7493,7 +7569,8 @@
           "route": "/api/windows",
           "method": "GET",
           "via": [
-            "components/screens/pages/connect.jsx"
+            "components/screens/pages/connect.jsx",
+            "components/screens/pos-feeds.jsx"
           ]
         }
       ],
@@ -7509,7 +7586,22 @@
           "route": "/api/jobs",
           "method": "POST",
           "via": [
-            "components/screens/pages/connect.jsx"
+            "components/screens/pages/connect.jsx",
+            "components/screens/pos-feeds.jsx"
+          ]
+        },
+        {
+          "route": "/api/pos/connect",
+          "method": "POST",
+          "via": [
+            "components/screens/pos-feeds.jsx"
+          ]
+        },
+        {
+          "route": "/api/pos/disconnect",
+          "method": "POST",
+          "via": [
+            "components/screens/pos-feeds.jsx"
           ]
         },
         {
@@ -7568,6 +7660,7 @@
           "server/notify.ts",
           "server/org.ts",
           "server/page/inputs.ts",
+          "server/pos-feeds.ts",
           "server/proof.ts",
           "server/session.ts",
           "server/sevenshifts.ts",
@@ -7847,6 +7940,7 @@
           "method": "GET",
           "via": [
             "components/screens/bring-in.jsx",
+            "components/screens/load-plan.js",
             "components/screens/pages/inputs-data.js",
             "components/screens/pages/inputs-editor.jsx",
             "components/screens/pages/inputs-links.jsx"
@@ -7857,6 +7951,7 @@
           "method": "GET",
           "via": [
             "components/screens/bring-in.jsx",
+            "components/screens/load-plan.js",
             "components/screens/pages/inputs-data.js",
             "components/screens/pages/inputs-editor.jsx",
             "components/screens/pages/inputs-links.jsx"
@@ -7867,6 +7962,7 @@
           "method": "GET",
           "via": [
             "components/screens/bring-in.jsx",
+            "components/screens/load-plan.js",
             "components/screens/pages/inputs-data.js",
             "components/screens/pages/inputs-editor.jsx",
             "components/screens/pages/inputs-links.jsx"
@@ -7877,6 +7973,7 @@
           "method": "GET",
           "via": [
             "components/screens/bring-in.jsx",
+            "components/screens/load-plan.js",
             "components/screens/pages/inputs-data.js",
             "components/screens/pages/inputs-editor.jsx",
             "components/screens/pages/inputs-links.jsx"
@@ -7896,6 +7993,7 @@
           "method": "POST",
           "via": [
             "components/screens/bring-in.jsx",
+            "components/screens/load-plan.js",
             "components/screens/pages/inputs-editor.jsx",
             "components/screens/toast-import.jsx"
           ]
@@ -7940,6 +8038,13 @@
           "method": "POST",
           "via": [
             "components/screens/pages/inputs-links.jsx"
+          ]
+        },
+        {
+          "route": "/api/inputs/pos-days",
+          "method": "POST",
+          "via": [
+            "components/screens/load-plan.js"
           ]
         },
         {
@@ -8003,7 +8108,8 @@
           "server/session.ts",
           "server/speak.ts",
           "server/step-up.ts",
-          "server/tasks.ts"
+          "server/tasks.ts",
+          "server/uploads.ts"
         ]
       },
       "states": {
@@ -9148,6 +9254,10 @@
       "method": "GET"
     },
     {
+      "route": "/api/pos/callback/[provider]",
+      "method": "GET"
+    },
+    {
       "route": "/api/scim/v2/[...path]",
       "method": "DELETE"
     },
@@ -9221,11 +9331,6 @@
       "page": "start",
       "field": "states.held",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "start",
-      "field": "tests",
-      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
     },
     {
       "page": "sources",

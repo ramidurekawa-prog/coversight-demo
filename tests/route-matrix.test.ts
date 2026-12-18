@@ -46,7 +46,7 @@ async function call(e: Entry, headers: Headers, query = '') {
   const mod = (await import(`../app${e.route}/route`)) as Record<string, Handler>;
   const body = e.method === 'GET' ? undefined : '{}';
   const req = new Request(`http://localhost${e.route}${query}`, { method: e.method, headers: new Headers([...headers, ['content-type', 'application/json']]), body });
-  return mod[e.method]!(req, { params: Promise.resolve({ id: ID, userId: 'nobody', token: 'x'.repeat(32), job: 'sync' }) });
+  return mod[e.method]!(req, { params: Promise.resolve({ id: ID, userId: 'nobody', token: 'x'.repeat(32), job: 'sync', provider: 'square' }) });
 }
 
 describe('the route list', () => {
