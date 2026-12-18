@@ -364,11 +364,16 @@ export async function bookSwitchbacks(db: Db, orgId: string, loaded: NonNullable
       else if (!res.enough) { status = 'rejected'; verdict = 'inconclusive'; }
       else if (t.carryover?.suspected) { status = 'rejected'; verdict = 'inconclusive'; }
       else if (res.claim === 'none') continue; // no price for one unit: shown in units, nothing to book
-      else if (res.lowCents > 0 && res.weeklyCents > 0) { status = 'verified'; verdict = 'verified'; }
+      // A labor test's guest check (switchback-room.js guestCheck): a clear drop in guests on the leaner days is a guardrail breach;
+      // guests not yet readable or priced wait for the next run, never booked unchecked.
+      else if (t.guests && t.guests.clearDrop) { status = 'rejected'; verdict = 'guardrail_failed'; }
+      else if (t.guests && !t.guests.ready && res.lowCents > 0) continue;
+      else if (res.lowCents > 0 && t.bookableCents > 0) { status = 'verified'; verdict = 'verified'; }
       else { status = 'rejected'; verdict = res.pointCents > 0 ? 'inconclusive' : 'no_effect'; }
       const reason = !res.enough ? `Only ${res.n} matched pairs of days had readings, and it takes ${MIN_PAIRS}, so the test could not tell.`
-        : t.carryover?.suspected ? t.carryover.note : VERDICT_WORDS[verdict];
-      const bookedCents = status === 'verified' ? res.weeklyCents : 0;
+        : t.carryover?.suspected ? t.carryover.note : t.guests?.clearDrop ? t.guests.note : VERDICT_WORDS[verdict];
+      // What books: the cautious end (netBookable: zero for a labor test whose guests dropped or can't be read).
+      const bookedCents = status === 'verified' ? t.bookableCents : 0;
       const base = baselineOf(weeklySeries(room, t.metric, { ...readOpts(sample), ...(plan?.pace ? { pace: plan.pace } : {}) }), before);
       const done = await db.transaction(async (tx) => {
         await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`switchback:${orgId}`}))`);
@@ -377,12 +382,12 @@ export async function bookSwitchbacks(db: Db, orgId: string, loaded: NonNullable
         const [row] = await tx.insert(testWindows).values({
           orgId, roomId: r.roomId, lever: t.lever, metric: t.metric, dish: null, title: t.title, direction: t.direction,
           baseline: Number.isFinite(base) ? (base as number) : 0, centsPerUnitWeek: t.unitCents as number, startedAt: first,
-          guard: { ...g, controlBase: null, guests: null, ...listed, minServices: minServicesFor(room.profile?.openDays), ...(plan?.pace ? { pace: plan.pace } : {}), switchback: t.id, closeDay, pairs: res.n, pairsPlanned: res.pairsPlanned },
+          guard: { ...g, controlBase: null, guests: null, ...listed, minServices: minServicesFor(room.profile?.openDays), ...(plan?.pace ? { pace: plan.pace } : {}), switchback: t.id, closeDay, pairs: res.n, pairsPlanned: res.pairsPlanned, ...(t.guests ? { guestCheck: { n: t.guests.n, point: t.guests.point, low: t.guests.low, high: t.guests.high, catches: t.guests.catches, clearDrop: t.guests.clearDrop } } : {}) },
           status, bookedCents, lowCents: res.lowCents, pointCents: res.pointCents, method: 'switchback', verdict, verdictReason: reason,
           day: t.plan.days.length ? Math.round((Date.parse(`${lastDay}T00:00:00Z`) - Date.parse(`${first}T00:00:00Z`)) / 864e5) + 1 : 0,
           closedAt: now, calcVersion: SWITCHBACK_CALC_VERSION, dataRevisions: await dataRevisions(tx as unknown as Db, orgId, r.roomId, shiftDay(first, -BASELINE_LOOKBACK_DAYS), lastDay),
         }).returning({ id: testWindows.id });
-        await tx.insert(auditLog).values({ orgId, userId: null, action: `window.${status}`, detail: { id: row!.id, roomId: r.roomId, plan: t.id, method: 'switchback', verdict, bookedCents, lowCents: res.lowCents, pointCents: res.pointCents, pairs: res.pairs, carryover: t.carryover?.suspected ?? false } });
+        await tx.insert(auditLog).values({ orgId, userId: null, action: `window.${status}`, detail: { id: row!.id, roomId: r.roomId, plan: t.id, method: 'switchback', verdict, bookedCents, lowCents: res.lowCents, pointCents: res.pointCents, pairs: res.pairs, carryover: t.carryover?.suspected ?? false, guests: t.guests ? { n: t.guests.n, point: t.guests.point, clearDrop: t.guests.clearDrop } : null } });
         return row!.id;
       });
       if (!done) continue;

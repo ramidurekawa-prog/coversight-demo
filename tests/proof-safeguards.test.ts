@@ -12,6 +12,7 @@ import { BILLABLE_METHODS, billable } from '../lib/data/billing.js';
 import { windowState } from '../lib/data/pilot.js';
 import { GUEST_FIT_MIN_WEEKS, dataEnd, dailySeries, guestDeltaAt, guestFit, servicePace } from '../lib/data/readers.js';
 import { planSwitchback } from '../lib/data/switchback.js';
+import { netBookable, switchbackTests } from '../lib/data/switchback-room.js';
 import type { Db } from '../server/db/client';
 import { actions, auditLog, testResults, testWindows, users } from '../server/db/schema';
 import { recordResult } from '../server/results';
@@ -172,6 +173,50 @@ describe('an alternating-day test is booked like a test once it finishes', () =>
     // And the weekly re-check reads it like any verified result: its guardrails after the plan's last day.
     const re = await runReverify(db, orgId);
     expect(re.checked).toBe(1);
+  });
+
+  /** On the plan's On days, every hour also seats `share` fewer of its guests (0.3: three in ten walk). */
+  function fewerGuests(copy: ReturnType<typeof withChange>, plan: { start: string; weeks: number; openDays: number[]; seed: string }, share: number) {
+    const room = copy.ds.rooms.oakland;
+    const on = new Set(planSwitchback(plan).days.filter((d) => d.arm === 'on').map((d) => d.date));
+    const end = Date.parse(`${dataEnd(room)}T00:00:00Z`);
+    const names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    for (const h of room.levers.serviceHours) {
+      const weekEnd = end - 7 * (3 - h.week) * 864e5;
+      const date = [0, 1, 2, 3, 4, 5, 6].map((k) => weekEnd - k * 864e5).find((ms) => names[new Date(ms).getUTCDay()] === h.day);
+      if (date != null && on.has(new Date(date).toISOString().slice(0, 10))) h.covers = Math.round(h.covers * (1 - share));
+    }
+    return copy;
+  }
+
+  it('a labor saving is checked against the guests the leaner days seated (Ramidu, 2026-12-18)', async () => {
+    const { loaded, plan } = await planned();
+    const t = switchbackTests(withChange(loaded, plan).ds.rooms.oakland, [plan], { seedNow: loaded.ds.now?.iso })[0]!;
+    expect(t.guests).toMatchObject({ readable: true, ready: true, clearDrop: false });
+    expect(t.guests!.catches).toBeGreaterThan(0);
+    expect(t.bookableCents).toBe(t.result!.weeklyCents);
+    // Not read yet: a labor test books nothing until its guests are read.
+    expect(netBookable(t.result, { ...t.guests!, ready: false })).toBe(0);
+  });
+
+  it('books nothing when fewer guests came on the leaner days', async () => {
+    const { loaded, plan } = await planned();
+    const [r] = await bookSwitchbacks(db, orgId, fewerGuests(withChange(loaded, plan), plan, 0.3));
+    const [w] = await db.select().from(testWindows).where(eq(testWindows.id, r!.id));
+    expect(w).toMatchObject({ method: 'switchback', status: 'rejected', verdict: 'guardrail_failed', bookedCents: 0 });
+    expect(w!.verdictReason).toMatch(/Fewer guests came/);
+    expect((w!.guard as { guestCheck: { clearDrop: boolean } }).guestCheck.clearDrop).toBe(true);
+  });
+
+  it('books the cautious end when guests held inside the noise, and keeps the check on the window', async () => {
+    const { loaded, plan } = await planned();
+    const [r] = await bookSwitchbacks(db, orgId, fewerGuests(withChange(loaded, plan), plan, 0.01));
+    const [w] = await db.select().from(testWindows).where(eq(testWindows.id, r!.id));
+    const g = (w!.guard as { guestCheck: { clearDrop: boolean; n: number } }).guestCheck;
+    expect(g).toMatchObject({ clearDrop: false });
+    expect(g.n).toBeGreaterThanOrEqual(6);
+    expect(w).toMatchObject({ status: 'verified' });
+    expect(w!.bookedCents).toBe(w!.lowCents);
   });
 
   it('books nothing when the days show no change', async () => {

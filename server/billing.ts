@@ -21,7 +21,7 @@ import { AuthError, can, type Viewer } from './session';
 type Pricing = { perRoomMonthlyCents: number; feePct: number };
 type Accrual = { windowId: string; period: string; days: number; from: number; to: number; cents: number; feePct?: number };
 
-async function latestGroupAction<T>(db: Db, orgId: string, key: string): Promise<T | null> {
+export async function latestGroupAction<T>(db: Db, orgId: string, key: string): Promise<T | null> {
   const [row] = await db.select({ value: actions.value }).from(actions).where(and(eq(actions.orgId, orgId), eq(actions.roomId, ''), eq(actions.key, key))).orderBy(desc(actions.at)).limit(1);
   return (row?.value as T) ?? null;
 }

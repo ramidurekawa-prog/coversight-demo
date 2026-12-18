@@ -1,0 +1,27 @@
+/* Pages outside the app (the public scorecard, an outside accountant's statement): the app's own scale
+   (app/system.css), one centered column, the Coversight mark at the top. */
+.page { min-height: 100dvh; background: var(--background); color: var(--fg-1); font-family: var(--font-sans); }
+.top { max-width: 1040px; margin: 0 auto; padding: 24px 24px 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.brand { display: flex; align-items: center; gap: 8px; font-family: var(--font-wordmark); font-weight: 600; font-size: var(--text-h3); letter-spacing: -0.018em; color: var(--fg-1); text-decoration: none; }
+.brand img { display: block; width: 30px; height: 30px; }
+.main { max-width: 1040px; margin: 0 auto; padding: 32px 24px 48px; display: flex; flex-direction: column; gap: 24px; }
+.h1 { margin: 0; font-size: var(--text-h1); line-height: 1.15; font-weight: 600; letter-spacing: -0.02em; }
+.sub { margin: 8px 0 0; font-size: var(--text-lg); color: var(--fg-2); max-width: 60ch; line-height: 1.45; }
+.h2 { margin: 0; font-size: var(--text-h2); font-weight: 600; letter-spacing: -0.01em; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.big { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin: 0; }
+.stats div { display: flex; flex-direction: column; gap: 2px; }
+.stats dt { font-size: var(--text-xs); color: var(--fg-2); }
+.stats dd { margin: 0; font-family: var(--font-mono); font-weight: 600; font-size: var(--text-h3); }
+.note { font-size: var(--text-xs); color: var(--fg-2); line-height: 1.5; margin: 0; }
+.chart { width: 100%; height: auto; display: block; }
+.legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: var(--text-xs); color: var(--fg-2); }
+.key { display: inline-block; width: 10px; height: 10px; border-radius: 99px; margin-right: 6px; vertical-align: -1px; }
+.foot { border-top: 1px solid var(--border); padding-top: 16px; font-size: var(--text-xs); color: var(--fg-2); line-height: 1.6; }
+.form { display: flex; flex-direction: column; gap: 12px; }
+.field { display: flex; flex-direction: column; gap: 4px; font-size: var(--text-sm); font-weight: 500; }
+.check { display: flex; gap: 10px; align-items: flex-start; font-size: var(--text-sm); line-height: 1.45; }
+.check input { margin-top: 3px; width: 18px; height: 18px; flex-shrink: 0; }
+.code { font-family: var(--font-mono); font-weight: 600; letter-spacing: 0.02em; }
+@media (max-width: 640px) { .main { padding: 24px 16px 40px; } .top { padding: 16px 16px 0; } }

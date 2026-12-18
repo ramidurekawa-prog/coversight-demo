@@ -148,6 +148,7 @@ function AccountantReal() {
           </div>
         )}
       </section>
+      <OutsideCheck period={period} approved={state === 'approved' && pkg.period === period} canWrite={canWrite} />
       <section className="cv-card">
         <div className="cv-card-head"><span className="cv-h4">Where savings land in your books</span><span className="cv-xs cv-faint">Only a named person confirms a mapping</span></div>
         <SaveState k="glmap" what="the account mapping" group />
@@ -160,6 +161,70 @@ function AccountantReal() {
         ))}
       </section>
     </>
+  );
+}
+
+const ATTEST_WORDS = {
+  requested: ['Waiting for them', 'neutral'],
+  signed: ['Signed off', 'good'],
+  declined: ['Declined', 'warn'],
+  expired: ['Link expired', 'neutral'],
+  superseded: ['No longer covers this month', 'warn'],
+};
+
+/**
+ * The outside check (lib/data/attest.js): once the month is approved here, an accountant outside the group can
+ * check the same statement and sign it, through a one-time link the group passes on itself. Coversight sends nothing.
+ */
+function OutsideCheck({ period, approved, canWrite }) {
+  const cv = useCv();
+  const eng = useEngine();
+  const load = useLoad(() => fetchJson('/api/billing/attest'), [eng.org?.id, period]);
+  const [made, setMade] = React.useState(/** @type {null | { period: string, link: string, code: string }} */ (null));
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState(/** @type {string | null} */ (null));
+  const checks = load.data?.checks ?? [];
+  const c = checks.find((x) => x.period === period) ?? null;
+  const link = made?.period === period ? `${window.location.origin}${made.link}` : null;
+  const open = async () => {
+    setBusy(true); setError(null);
+    try {
+      const b = await fetchJson('/api/billing/attest', { method: 'POST', body: JSON.stringify({ period }) });
+      setMade({ period, link: b.link, code: b.code });
+      load.retry();
+    } catch (e) { setError(e instanceof Error ? e.message : 'That did not go through.'); }
+    setBusy(false);
+  };
+  const copy = async () => { try { await navigator.clipboard.writeText(link); cv.toast('Link copied. Send it to your outside accountant.'); } catch { cv.toast('Select the link and copy it.'); } };
+  const [word, tone] = c ? ATTEST_WORDS[c.state] ?? ATTEST_WORDS.requested : [null, null];
+  const d = c?.decision;
+  return (
+    <section className="cv-card" data-outside-check={c?.state ?? 'none'}>
+      <div className="cv-card-head">
+        <div className="cv-col" style={{ gap: 2 }}><span className="cv-h4">Checked from outside</span><span className="cv-small cv-muted">An accountant outside the group checks {mName(period)} against your books and signs it, or says why not.</span></div>
+        {word && <Pill tone={tone}>{word}</Pill>}
+      </div>
+      {load.failed && <Failed what="the outside checks" error={load.error} kept="Nothing is sent or changed until they load." onRetry={load.retry} />}
+      {c?.state === 'signed' && d && <p className="cv-small" style={{ margin: 0 }}>Signed by <b>{d.name}</b>{d.firm ? `, ${d.firm}` : ''}{d.credential ? ` (${d.credential})` : ''} on {new Date(d.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}. Statement <span className="cv-num">{c.code}</span>.</p>}
+      {c?.state === 'declined' && d && <Callout tone="warn">{d.name} declined: {d.note}</Callout>}
+      {c?.state === 'superseded' && <span className="cv-small cv-muted">The month was approved again with different lines after this was sent, so it no longer covers {mName(period)}. Send the new statement.</span>}
+      {c?.state === 'requested' && !link && <span className="cv-small cv-muted">Sent {new Date(c.requestedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, open until {new Date(c.expiresAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}. Statement <span className="cv-num">{c.code}</span>.</span>}
+      {link && (
+        <div className="cv-col" style={{ gap: 6 }} data-attest-link>
+          <span className="cv-small" style={{ fontWeight: 600 }}>The link for your outside accountant. It is shown this once.</span>
+          <div className="cv-row nowrap" style={{ gap: 8 }}>
+            <input className="input" readOnly value={link} aria-label="Link for your outside accountant" onFocus={(e) => e.target.select()} style={{ flex: 1, minWidth: 0 }} />
+            <Button size="sm" variant="secondary" onClick={copy}>Copy link</Button>
+          </div>
+          <span className="cv-xs cv-muted">It opens this month’s statement and nothing else. Coversight does not email it: you choose who gets it.</span>
+        </div>
+      )}
+      {!approved && <span className="cv-small cv-muted" data-attest-needs="approval">Approve {mName(period)} first. Only an approved month goes out, exactly as approved.</span>}
+      {approved && canWrite && c?.state !== 'signed' && !link && (
+        <div className="cv-row"><Button variant="secondary" disabled={busy} onClick={open}>{busy ? 'Working…' : c ? 'Make a new link' : 'Ask an outside accountant to sign off'}</Button></div>
+      )}
+      {error && <Callout tone="warn">{error}</Callout>}
+    </section>
   );
 }
 
@@ -337,6 +402,10 @@ function CvAccountantSample() {
         <p className="cv-small cv-muted" style={{ lineHeight: 1.55, maxWidth: "75ch" }}>Supplier price changes: salmon to <b>5010 Food cost, proteins</b>, romaine to <b>5020 Food cost, produce</b>? Only a person can confirm.</p>
         {mapping ? <Callout tone={mapping === "ok" ? "good" : ""} icon={mapping === "ok" ? "CircleCheck" : "Pencil"}>{mapping === "ok" ? "Confirmed by you, from Oct 1." : "Type the account you want in its place."}</Callout> :
           <div className="cv-row"><Button variant="secondary" onClick={() => setMapping("ok")}>Confirm</Button><Button variant="secondary" onClick={() => setMapping("edit")}>Change it</Button></div>}
+      </section>
+      <section className="cv-card" data-outside-check="sample">
+        <div className="cv-card-head"><div className="cv-col" style={{ gap: 2 }}><span className="cv-h4">Checked from outside</span><span className="cv-small cv-muted">Once a month is approved, an accountant outside the group can check the same statement and sign it, or say why not.</span></div></div>
+        <span className="cv-small cv-muted">On your own data this sends a one-time link to the accountant you choose. The sample group’s figures are never sent for an outside check.</span>
       </section>
       <VerifiedRecordCard />
       <PeriodPnl />
