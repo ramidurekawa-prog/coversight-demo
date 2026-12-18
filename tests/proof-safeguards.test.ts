@@ -12,7 +12,7 @@ import { BILLABLE_METHODS, billable } from '../lib/data/billing.js';
 import { windowState } from '../lib/data/pilot.js';
 import { GUEST_FIT_MIN_WEEKS, dataEnd, dailySeries, guestDeltaAt, guestFit, servicePace } from '../lib/data/readers.js';
 import { planSwitchback } from '../lib/data/switchback.js';
-import { netBookable, switchbackTests } from '../lib/data/switchback-room.js';
+import { GUEST_WATCH_SHARE, guestWatch, netBookable, switchbackTests } from '../lib/data/switchback-room.js';
 import type { Db } from '../server/db/client';
 import { actions, auditLog, testResults, testWindows, users } from '../server/db/schema';
 import { recordResult } from '../server/results';
@@ -296,5 +296,32 @@ describe('a result is locked, version by version', () => {
     const refused = await db.update(testResults).set({ bookedCents: 999999 }).where(eq(testResults.windowId, r!.id)).then(() => null, (e: unknown) => e);
     expect(String((refused as { cause?: unknown })?.cause ?? refused)).toMatch(/locked: write a new version/);
     expect((await db.select().from(testResults).where(eq(testResults.windowId, r!.id))).every((v) => v.bookedCents === 0)).toBe(true);
+  });
+});
+
+describe('the slow guest watch after a labor saving (Ramidu, 2026-12-18)', () => {
+  /** Weekly guests ending `end`, oldest first. */
+  const weeks = (values: number[], end = '2026-11-29') => values.map((value, i) => ({ weekEnd: new Date(Date.parse(`${end}T12:00:00Z`) - (values.length - 1 - i) * 7 * 864e5).toISOString().slice(0, 10), value }));
+
+  it('pauses when guests stay down after the test, never on a short dip', () => {
+    // Four weeks before (1,000 a week), four test weeks, four weeks after at 880: 12% fewer.
+    const s = weeks([1000, 1000, 1000, 1000, 990, 980, 970, 960, 880, 880, 880, 880]);
+    const at = { startedAt: s[3]!.weekEnd, closeDay: s[8]!.weekEnd };
+    expect(guestWatch(s, at)).toMatchObject({ ready: true, slipped: true, change: -0.12, seasonal: false });
+    // Within the band: 5% fewer stands.
+    expect(guestWatch(weeks([1000, 1000, 1000, 1000, 990, 980, 970, 960, 950, 950, 950, 950]), at)).toMatchObject({ ready: true, slipped: false });
+    expect(GUEST_WATCH_SHARE).toBe(0.1);
+    // Fewer than four weeks after the close: not read yet, so nothing pauses.
+    expect(guestWatch(s.slice(0, 10), at)).toMatchObject({ ready: false, slipped: false, change: null });
+  });
+
+  it('reads each side against the same weeks a year earlier when it has them, so a season is not a loss', () => {
+    // Last year the same stretch also fell 12% (a quiet season); this year it fell 12%: no loss of its own.
+    const lastYear = [1000, 1000, 1000, 1000, 960, 940, 920, 900, 880, 880, 880, 880];
+    const filler = Array.from({ length: 40 }, () => 1000);
+    const s = weeks([...lastYear, ...filler, ...lastYear]);
+    const n = s.length;
+    const at = { startedAt: s[n - 9]!.weekEnd, closeDay: s[n - 4]!.weekEnd };
+    expect(guestWatch(s, at)).toMatchObject({ ready: true, slipped: false, change: 0, seasonal: true });
   });
 });

@@ -201,7 +201,7 @@ function OutsideCheck({ period, approved, canWrite }) {
   return (
     <section className="cv-card" data-outside-check={c?.state ?? 'none'}>
       <div className="cv-card-head">
-        <div className="cv-col" style={{ gap: 2 }}><span className="cv-h4">Checked from outside</span><span className="cv-small cv-muted">An accountant outside the group checks {mName(period)} against your books and signs it, or says why not.</span></div>
+        <div className="cv-col" style={{ gap: 2 }}><span className="cv-h4">Independent review</span><span className="cv-small cv-muted">An accountant outside the group checks {mName(period)} against your books and signs off, or says why not. A review, not an audit.</span></div>
         {word && <Pill tone={tone}>{word}</Pill>}
       </div>
       {load.failed && <Failed what="the outside checks" error={load.error} kept="Nothing is sent or changed until they load." onRetry={load.retry} />}
@@ -404,7 +404,7 @@ function CvAccountantSample() {
           <div className="cv-row"><Button variant="secondary" onClick={() => setMapping("ok")}>Confirm</Button><Button variant="secondary" onClick={() => setMapping("edit")}>Change it</Button></div>}
       </section>
       <section className="cv-card" data-outside-check="sample">
-        <div className="cv-card-head"><div className="cv-col" style={{ gap: 2 }}><span className="cv-h4">Checked from outside</span><span className="cv-small cv-muted">Once a month is approved, an accountant outside the group can check the same statement and sign it, or say why not.</span></div></div>
+        <div className="cv-card-head"><div className="cv-col" style={{ gap: 2 }}><span className="cv-h4">Independent review</span><span className="cv-small cv-muted">Once a month is approved, an accountant outside the group can check the same statement and sign off, or say why not. A review, not an audit.</span></div></div>
         <span className="cv-small cv-muted">On your own data this sends a one-time link to the accountant you choose. The sample group’s figures are never sent for an outside check.</span>
       </section>
       <VerifiedRecordCard />

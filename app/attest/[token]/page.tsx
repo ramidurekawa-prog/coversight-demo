@@ -38,7 +38,7 @@ export default async function AttestPage({ params }: { params: Promise<{ token: 
     <PublicLayout right={<span className="cv-xs cv-muted">Statement <span className={s.code}>{found.code}</span></span>}>
       <section>
         <h1 className={s.h1}>{st.group}: savings statement, {month(st.period)}</h1>
-        <p className={s.sub}>The restaurant asks you, as an accountant outside it, to check these savings against its books and sign off, or decline and say why.</p>
+        <p className={s.sub}>The restaurant asks you, as an accountant outside it, to check these savings against its books and sign off, or decline and say why. This is a review of these figures, not an audit, and it does not ask for an opinion on the restaurant’s financial statements.</p>
       </section>
       <article className="cv-card">
         <div className={s.big}><span className="cv-fig lg">{usd(st.totals.reconciledCents)}</span><span className="cv-small cv-muted">counted for {month(st.period)}, matched to the books</span><Claim k="book" /></div>
@@ -66,7 +66,7 @@ export default async function AttestPage({ params }: { params: Promise<{ token: 
       </section>
       {found.state === 'signed' && d ? (
         <article className="cv-card" data-attest-state="signed">
-          <div className="cv-card-head"><span className="cv-h4">Signed off</span><Claim k="book" label="Checked from outside" /></div>
+          <div className="cv-card-head"><span className="cv-h4">Signed off</span><Claim k="book" label="Independent review" /></div>
           <p className="cv-small" style={{ margin: 0 }}>{d.name}{d.firm ? `, ${d.firm}` : ''}{d.credential ? ` (${d.credential})` : ''}, on {day(d.at)}. Statement {found.code}.</p>
           {d.note && <p className="cv-small cv-muted" style={{ margin: 0 }}>{d.note}</p>}
         </article>
