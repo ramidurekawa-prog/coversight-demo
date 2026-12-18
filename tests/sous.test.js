@@ -114,7 +114,8 @@ describe('answers', () => {
   const facts = sousFacts(room('oakland'));
   it('answers from the facts and shows which screens they come from', () => {
     const a = sousAnswer('What should we do first?', facts, { room: 'Oakland' });
-    expect(a).toMatchObject({ grounded: true, used: ['top'], claim: 'mod', cites: [{ go: 'plan' }] });
+    // The best move comes with the full weekly total it is part of (Ramidu, 2026-12-18).
+    expect(a).toMatchObject({ grounded: true, used: ['top', 'potential'], claim: 'mod', cites: [{ go: 'plan' }, { go: 'week' }] });
     expect(sousAnswer('Is delivery worth it?', facts).used.slice(0, 1)).toEqual(['delivery']);
     expect(sousAnswer('How did last week go?', facts).used).toEqual(['week', 'week-change']);
     expect(sousRelevant('anything unusual I should worry about?', facts).every((f) => f.id.startsWith('noticed:'))).toBe(true);

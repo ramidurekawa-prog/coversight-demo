@@ -10,6 +10,7 @@ import { deriveRoom } from '../../../lib/data/model';
 import { engine, useEngine } from '../../engine';
 import { stepsFor } from '../../../lib/data/writebacks';
 import { GROUPS, LEVERS, NOT_TRACKED, STATUS, STATUS_ORDER, fixTask, fixTaskOnToday, leverSummary } from '../../../lib/data/page/summary';
+import { ofTotal } from '../full-total';
 import s from './summary.module.css';
 
 /* ================================================================ Lever Check
@@ -149,7 +150,7 @@ function FixPanel({ f, onClose }) {
       <div className={s.fixMain}>
         <span className={s.fixLabel}>{task ? (onToday.mine ? 'Approved' : 'On Today') : mayAct ? 'Fix it here' : 'Suggested fix'}</span>
         <span className={s.fixTitle}>{f.title}</span>
-        <span className={s.fixWin}>Could add {winText(f)} <ClaimDot k={f.claim} /></span>
+        <span className={s.fixWin}>Could add {winText(f)} <ClaimDot k={f.claim} />{ofTotal() ? ` ${ofTotal()}` : ''}</span>
         {f.why && <p className={s.fixWhy}>{f.why}</p>}
         {steps && !task && (
           <ol className={s.fixSteps} aria-label="What happens next">

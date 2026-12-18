@@ -127,11 +127,11 @@ function buildDeriv(d) {
       eq: "H-09 margin attribution", note: `We claim the ${cvMoney(Math.round(d.claimable))} we measured. The rest is real, and we don't know its cause, so we don't claim it.`,
     }),
     "exposure": () => ({
-      title: "Estimated open exposure", value: `${cvMoney(Math.round(d.exposure))}/wk`, claim: "est",
-      formula: "Σ expected weekly effect of open candidates after overlap resolution\n(prevented costs excluded)",
-      inputs: d.candidates.filter((c) => !c.prevent).map((c) => [c.title, cvMoney(Math.round(c.value))]),
-      sources: [["Toast · item sales and prices", "2 min ago"], ["Invoices · email inbox", "3 days ago"], ["7shifts", d.feeds.find((f) => f.name === "7shifts").last]],
-      eq: "E-01 exposure", note: "Estimates, not savings. Nothing here can be invoiced, and it is never added to banked dollars.",
+      title: "Every change found, together", value: `${cvMoney(Math.round(d.potential.value))}/wk`, claim: d.potential.claim,
+      formula: `Σ expected weekly effect of every change found, each dollar once\n(of two that clash, only the bigger counts; prevented costs excluded)\n= ${cvMoney(Math.round(d.potential.value))}, likely ${cvMoney(Math.round(d.potential.lo))} to ${cvMoney(Math.round(d.potential.hi))}`,
+      inputs: d.potential.ids.map((id) => d.candidates.find((c) => c.id === id)).filter(Boolean).map((c) => [`${c.title}${c.blocked ? " (waiting on data)" : ""}`, cvMoney(Math.round(c.value))]),
+      sources: [["Toast · item sales and prices", "2 min ago"], ["Invoices · email inbox", "3 days ago"], ["7shifts", d.feeds.find((f) => f.name === "7shifts")?.last ?? "not connected"]],
+      eq: "E-01 exposure", note: "Potential, not savings. Nothing here can be invoiced, and it is never added to banked dollars.",
     }),
     "coverage": () => ({
       title: "September coverage", value: `${b.coverage.toFixed(1)}×`, claim: "book",
