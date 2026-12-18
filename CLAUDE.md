@@ -101,6 +101,14 @@ here ships to customers.
     checked, what it needs is sealed as JSON in `tokenSealed` (a Sling password is never kept; Square Shifts reuses
     the Square sign-in), and its shifts come back in 7shifts' shape so Today and the schedule history read them the
     same. A typed address is only ever called when it is the vendor's own host.
+  - *What a POS doesn't hold* (`server/books-feeds.ts`, card in `components/screens/books-feeds.jsx`): MarginEdge
+    invoices with the restaurant's own read-only API key (`conn.marginedge`, key sealed, only `api.marginedge.com`
+    called, a reply not in its API's shape saves nothing). The nightly `sync` job reads 13 weeks, then only what is
+    new, into the `invoices` input through `checkRows` and `commitInput`; a line that fails a check holds the run.
+    Every other tool (`MORE_DATA`: accounting, payroll, delivery apps, reservations, stock) reads "Coming soon" with
+    what to do until then; add a tool there, and never write a connector for an API whose shape has not been read.
+    Toast's nightly export also keeps `KitchenTimings.csv` (raw payload kind `kitchen`), handed to `rebuildRoom` as
+    `extra.kitchen`; a rebuild with no kitchen rows keeps the ticket times the room had.
   - *Logos* (`components/screens/brand-mark.jsx`, files in `public/logos/`): a connection card shows a real logo
     only when its file is there; otherwise a plain initials tile. Never draw or approximate another company's logo.
   - *Connect your POS, the page:* the person picks their POS first (`POS_CHOICES` in `pages/connect.jsx`, remembered

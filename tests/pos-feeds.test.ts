@@ -104,6 +104,25 @@ describe('Toast nightly export (SFTP)', () => {
     expect(JSON.stringify(status)).not.toMatch(/Sealed|PRIVATE/);
   }, 60_000);
 
+  it('keeps the kitchen timings file and reads ticket times from it; a night without one keeps them', async () => {
+    await toastSftpKey(db, owner(), { make: async () => keys });
+    const kitchen = toCSV(['ID', 'Station', 'Fired Date', 'Fulfilled Date', 'Fulfillment Time'], [
+      { ID: 'k1', Station: 'Grill', 'Fired Date': '10/24/26 6:10 PM', 'Fulfilled Date': '10/24/26 6:24 PM', 'Fulfillment Time': '0:14:00' },
+      { ID: 'k2', Station: 'Grill', 'Fired Date': '10/24/26 7:05 PM', 'Fulfilled Date': '10/24/26 7:15 PM', 'Fulfillment Time': '0:10:00' },
+      { ID: 'k3', Station: 'Saute', 'Fired Date': '10/24/26 7:20 PM', 'Fulfilled Date': '10/24/26 7:28 PM', 'Fulfillment Time': '0:08:00' },
+    ]) as string;
+    const withKitchen = fakeSftp({ folders: { '20261025': { ...exportCsvs(), 'KitchenTimings.csv': kitchen } } });
+    await saveToastSftp(db, owner(), { username: 'rosewood', exports: [{ exportId: 'exp1', roomId: 'oakland' }] }, withKitchen.open);
+    await syncToastSftp(db, orgId, { open: withKitchen.open, now: NOW });
+    const tickets = ((await toastInput('oakland'))!.rows as { files: string[]; toast: { tickets?: { stations: [string, number][]; sat: (number | null)[] } } }[])[0]!;
+    expect(tickets.files).toContain('kitchen');
+    expect(tickets.toast.tickets!.stations).toEqual([['Grill', 67], ['Saute', 33]]);
+    expect(tickets.toast.tickets!.sat.slice(1, 3)).toEqual([14, 9]); // 6 pm: 14 min; 7 pm: (10 + 8) / 2
+    // The next night's folder has no kitchen file: what was read before is still there.
+    await syncToastSftp(db, orgId, { open: fakeSftp().open, now: NOW });
+    expect(((await toastInput('oakland'))!.rows as { toast: { tickets?: unknown } }[])[0]!.toast.tickets).toBeTruthy();
+  }, 60_000);
+
   it('never replaces a day the Toast API sync pulled', async () => {
     await db.insert(posDays).values({ orgId, roomId: 'oakland', day: '2026-10-24', source: 'toast-api', items: [], orders: [{ 'Order Id': 'api' }], time: [], payments: [] });
     await toastSftpKey(db, owner(), { make: async () => keys });

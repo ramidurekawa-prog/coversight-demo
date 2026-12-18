@@ -21,7 +21,8 @@
 // sealed; exportOrg and the agents' store leave conn.* out, and status() never returns a secret.
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
-import { and, eq, inArray, like, lt } from 'drizzle-orm';
+import { gunzipSync } from 'node:zlib';
+import { and, eq, gte, inArray, like, lt } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { adaptDay } from '../lib/data/pos/index.js';
@@ -30,8 +31,9 @@ import { parseCSV } from '../lib/data/ingest.js';
 import { localStamp } from '../lib/data/toast-api.js';
 import { BUSINESS_DAY_HOURS, detectToastFile } from '../lib/data/toast.js';
 import { exportDays } from '../lib/data/upload-days.js';
+import { booksStatus } from './books-feeds';
 import type { Db } from './db/client';
-import { auditLog, posDays, rooms, snapshots } from './db/schema';
+import { auditLog, posDays, rawPayloads, rooms, snapshots } from './db/schema';
 import { dataChanged } from './invalidate';
 import { notify } from './notify';
 import { InputError } from './org';
@@ -123,6 +125,8 @@ export async function feedStatus(db: Db, orgId: string) {
     square: oauth(s),
     clover: oauth(c),
     simphony: oauth(m) && { ...oauth(m)!, org: m!.org ?? '' },
+    // What a POS doesn't hold (invoices from MarginEdge; server/books-feeds.ts).
+    books: await booksStatus(db, orgId),
   };
 }
 
@@ -257,15 +261,16 @@ export async function syncToastSftp(db: Db, orgId: string, { open = openSftp, no
           const text = (await sftp.read(`/${e.exportId}/${f}/${file.name}`)).toString('utf8');
           const parsed = parseCSV(text) as { headers: string[]; rows: Record<string, string>[] };
           const kind = detectToastFile(parsed.headers ?? []);
-          if (!kind || kind === 'kitchen') continue;
-          files.push({ kind, rows: parsed.rows, name: `${f}/${file.name}` });
+          if (!kind) continue;
+          // Kitchen timings have no place in a POS day: the file is kept as sent and read back below.
+          if (kind !== 'kitchen') files.push({ kind, rows: parsed.rows, name: `${f}/${file.name}` });
           await keepRaw(db, { orgId, roomId: e.roomId, source: 'toast-sftp', kind, day: `${f.slice(0, 4)}-${f.slice(4, 6)}-${f.slice(6, 8)}`, body: text, contentType: 'text/csv', runId }).catch((err) => rejected.push({ reason: `Not stored: ${String(err?.message ?? err).slice(0, 200)}` }));
         }
       }
       const days = exportDays(files) as { day: string; items: object[]; orders: object[]; time: object[]; payments: object[] }[];
       const kept = await keepDays(db, orgId, e.roomId, 'toast-sftp', days);
       const today = localStamp(now.toISOString(), DEFAULT_TZ).slice(0, 10);
-      if (kept.length) await rebuildRoom(db, orgId, e.roomId, today, LABEL['toast-sftp']);
+      if (kept.length) await rebuildRoom(db, orgId, e.roomId, today, LABEL['toast-sftp'], { kitchen: await keptKitchen(db, orgId, e.roomId, today) });
       await finishRun(db, runId, { ok: true, days: kept, counts: { folders: folders.length, files: files.length, days: kept.length }, rejected });
       rooms[e.roomId] = { days: kept.length, newest: kept.at(-1) ?? null, missing: 0 };
       if (kept.length) dataChanged(orgId, e.roomId);
@@ -277,6 +282,22 @@ export async function syncToastSftp(db: Db, orgId: string, { open = openSftp, no
   }
   return succeeded(db, orgId, c, rooms, now, false);
 }
+
+/** The KitchenTimings rows kept from the nightly export for a room's last 13 weeks: the newest file per night. */
+async function keptKitchen(db: Db, orgId: string, roomId: string, today: string) {
+  const held = await db.select({ day: rawPayloads.day, body: rawPayloads.body }).from(rawPayloads)
+    .where(and(eq(rawPayloads.orgId, orgId), eq(rawPayloads.roomId, roomId), eq(rawPayloads.source, 'toast-sftp'), eq(rawPayloads.kind, 'kitchen'), gte(rawPayloads.day, addDays(today, -KITCHEN_DAYS))))
+    .orderBy(rawPayloads.lastSeenAt);
+  const byDay = new Map<string, Buffer>();
+  for (const r of held) byDay.set(r.day ?? '', r.body as Buffer);
+  const rows: Record<string, string>[] = [];
+  for (const body of byDay.values()) {
+    const parsed = parseCSV(gunzipSync(body).toString('utf8')) as { rows?: Record<string, string>[] };
+    for (const r of parsed.rows ?? []) rows.push(r);
+  }
+  return rows;
+}
+const KITCHEN_DAYS = 91;
 
 /**
  * Keep export-shaped days for a room. Never over a day the Toast API sync pulled (the better copy). Returns the

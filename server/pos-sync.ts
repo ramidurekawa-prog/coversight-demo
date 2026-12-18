@@ -131,11 +131,22 @@ export function planDays(today: string, have: Set<string>, max: number = SYNC.ma
  * not one per hour); a manual upload made since is left alone and the sync
  * starts a fresh row on top of it.
  */
-export async function rebuildRoom(db: Db, orgId: string, roomId: string, today: string, by = 'Toast sync') {
+export async function rebuildRoom(db: Db, orgId: string, roomId: string, today: string, by = 'Toast sync', extra: { kitchen?: Record<string, string>[] } = {}) {
   const days = await db.select().from(posDays).where(and(eq(posDays.orgId, orgId), eq(posDays.roomId, roomId), gte(posDays.day, addDays(today, -SYNC.keepDays)))).orderBy(posDays.day);
   if (!days.length) return { ok: false as const, why: 'no days yet' };
-  const summary = summarizeToast(daysToFiles(days)) as { ok: boolean; error?: string };
+  // Kitchen timings are not in a POS day: a lane that has them (Toast's nightly export) hands them in.
+  const files = [...daysToFiles(days), ...(extra.kitchen?.length ? [{ kind: 'kitchen', name: 'kitchen', rows: extra.kitchen }] : [])];
+  const summary = summarizeToast(files) as { ok: boolean; error?: string; files?: string[]; toast?: Record<string, unknown> };
   if (!summary.ok) return { ok: false as const, why: summary.error ?? 'nothing to summarise' };
+  // No kitchen rows this time: the ticket times the room already had stay (the same rule as an upload without KitchenTimings).
+  if (summary.toast?.tickets == null) {
+    const [prior] = await db.select({ rows: inputs.rows }).from(inputs).where(and(eq(inputs.orgId, orgId), eq(inputs.roomId, roomId), eq(inputs.kind, 'toast'), eq(inputs.undone, false))).orderBy(desc(inputs.createdAt)).limit(1);
+    const tickets = (prior?.rows as { toast?: { tickets?: unknown } }[] | undefined)?.[0]?.toast?.tickets;
+    if (tickets != null) {
+      summary.toast = { ...(summary.toast || {}), tickets };
+      summary.files = [...new Set([...(summary.files || []), 'kitchen'])];
+    }
+  }
   const parsed = toastSummary.safeParse(summary);
   if (!parsed.success) return { ok: false as const, why: `${parsed.error.issues[0]?.path.join('.')}: ${parsed.error.issues[0]?.message}` };
   const label = `${by} · ${days.length} days to ${days.at(-1)!.day}`;

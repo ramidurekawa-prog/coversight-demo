@@ -4,6 +4,9 @@
 //   { provider: 'square' | 'clover', step: 'start' }           → where the Connect button goes
 //   { provider: 'simphony', step: 'save', authHost, appHost, org, clientId, username, password } → signed in to Oracle
 //   { provider: 'square' | 'clover' | 'simphony', step: 'rooms', locations } → each location matched to a room
+//   { provider: 'marginedge', step: 'save', apiKey }           → the key tried against MarginEdge, then sealed
+//   { provider: 'marginedge', step: 'rooms', units }           → each MarginEdge location matched to a room
+import { connectMarginEdge, mapMarginEdge } from '../../../../server/books-feeds';
 import { getDb } from '../../../../server/db/client';
 import { limit, RATE, readJson } from '../../../../server/http';
 import { InputError } from '../../../../server/org';
@@ -20,7 +23,7 @@ export async function POST(req: Request) {
     await limit(db, 'pos-connect', RATE.toast, v);
     if (!can(v.role, 'group.own')) throw new AuthError(403, 'Only an owner can connect the POS.');
     const done = await stepUp(db, v, req.headers, 'pos.connect');
-    const body = ((await readJson(req)) ?? {}) as { provider?: string; step?: string; fresh?: boolean; locations?: unknown };
+    const body = ((await readJson(req)) ?? {}) as { provider?: string; step?: string; fresh?: boolean; locations?: unknown; units?: unknown };
     const { provider, step } = body;
     if (provider === 'toast-sftp' && step === 'key') {
       const r = await toastSftpKey(db, v, { fresh: body.fresh === true });
@@ -42,6 +45,11 @@ export async function POST(req: Request) {
       await mapLocations(db, v, provider, body.locations);
       await done({ provider, step });
       return Response.json({ status: await feedStatus(db, v.orgId) });
+    }
+    if (provider === 'marginedge' && (step === 'save' || step === 'rooms')) {
+      const units = step === 'save' ? (await connectMarginEdge(db, v, body)).units : await mapMarginEdge(db, v, body.units);
+      await done({ provider, step });
+      return Response.json({ units, status: await feedStatus(db, v.orgId) });
     }
     throw new InputError('Pick a POS and a step.');
   } catch (err) {

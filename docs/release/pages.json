@@ -7578,6 +7578,7 @@
           "route": "/api/pos",
           "method": "GET",
           "via": [
+            "components/screens/books-feeds.jsx",
             "components/screens/pos-feeds.jsx"
           ]
         },
@@ -7640,6 +7641,7 @@
           "route": "/api/pos/connect",
           "method": "POST",
           "via": [
+            "components/screens/books-feeds.jsx",
             "components/screens/pos-feeds.jsx"
           ]
         },
@@ -7647,6 +7649,7 @@
           "route": "/api/pos/disconnect",
           "method": "POST",
           "via": [
+            "components/screens/books-feeds.jsx",
             "components/screens/pos-feeds.jsx"
           ]
         },
@@ -7698,6 +7701,7 @@
           "server/actions.ts",
           "server/auth.ts",
           "server/billing.ts",
+          "server/books-feeds.ts",
           "server/db/client.ts",
           "server/events.ts",
           "server/http.ts",

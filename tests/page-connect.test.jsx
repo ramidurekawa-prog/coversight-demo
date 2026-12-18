@@ -203,4 +203,34 @@ describe('Connect your POS, signed in', () => {
     expect(w).toMatch(/Tap Connect again\. Dropping the files on the Data page still works meanwhile\./);
     expect(w).toMatch(/Square doesn’t count guests/);
   });
+  it('what a POS doesn’t hold: pick a kind of data; MarginEdge takes a key, the rest say Coming soon', async () => {
+    const html = await at('toast');
+    for (const id of ['invoices', 'payroll', 'delivery', 'bookings', 'stock']) expect(html).toContain(`data-more="${id}"`);
+    const w = words(html);
+    expect(w).toMatch(/Everything your POS doesn.t hold/);
+    expect(html).toMatch(/data-help-for="MarginEdge API key"/);
+    expect(button(html, 'Connect')).toBe(true);
+    for (const id of ['quickbooks', 'restaurant365', 'xtrachef']) expect(html).toContain(`data-more-tool="${id}"`);
+    expect(w).toMatch(/QuickBooks\s*Coming soon/);
+    expect(w).not.toMatch(/DoorDash/); // only the picked kind is shown
+    const gm = words(await at('toast', 'gm'));
+    expect(gm).toMatch(/An owner connects MarginEdge\./);
+    const delivery = words(await at('toast', 'owner', { more: 'delivery' }));
+    expect(delivery).toMatch(/DoorDash\s*Coming soon/);
+    expect(delivery).toMatch(/download each app’s statement and drop it on the Data page/);
+    expect(delivery).not.toMatch(/MarginEdge API key/);
+  });
+
+  it('MarginEdge connected: each location matched, how it is running, never the key', async () => {
+    const me = { connectedAt: '2026-12-08T08:00:00Z', units: [{ id: '77', name: 'Harbor Grill', roomId: null }], sync: { state: 'failing', at: '2026-12-08T08:00:00Z', error: 'MarginEdge refused the key. Make a new one in MarginEdge and paste it here.', rooms: {} } };
+    const html = await at('toast', 'owner', { pos: pos({ books: { on: { marginedge: true }, marginedge: me } }) });
+    const w = words(html);
+    expect(w).toMatch(/Match a restaurant/);
+    expect(w).toMatch(/Harbor Grill/);
+    expect(w).toMatch(/MarginEdge refused the key\./);
+    expect(button(html, 'Disconnect')).toBe(true);
+    expect(html).not.toMatch(/data-help-for="MarginEdge API key"/);
+    const live = words(await at('toast', 'owner', { pos: pos({ books: { on: { marginedge: true }, marginedge: { ...me, units: [{ id: '77', name: 'Harbor Grill', roomId: 'oakland' }], sync: { state: 'live', at: '2026-12-08T08:00:00Z', error: null, rooms: {} } } } }) }));
+    expect(live).toMatch(/Running every night/);
+  });
 });

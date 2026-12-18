@@ -16,6 +16,7 @@ import { verifyTasks } from './tasks';
 import { deliverOutbox } from './notify';
 import { deliverInvoices, runBilling } from './billing';
 import { previousPeriod } from '../lib/data/billing.js';
+import { syncMarginEdge } from './books-feeds';
 import { feedOrgs, syncFeeds } from './pos-feeds';
 import { syncToast } from './pos-sync';
 import { runRecompute } from './recompute';
@@ -168,7 +169,8 @@ export async function runUnit(db: Db, job: JobName, orgId: string | null, { trig
  */
 async function syncAll(db: Db, orgId: string, opts: { now: Date; fetchImpl?: typeof fetch }) {
   const toast = await syncToast(db, orgId, opts);
-  const feeds = await syncFeeds(db, orgId, opts);
+  // Invoices from MarginEdge ride the same nightly run (server/books-feeds.ts).
+  const feeds: Record<string, unknown> = { ...(await syncFeeds(db, orgId, opts)), marginedge: await syncMarginEdge(db, orgId, opts) };
   const ran = Object.values(feeds).filter((r) => !(r && typeof r === 'object' && 'skipped' in r));
   // With no other feed the run reads as it always has: the Toast sync's own result.
   if (!ran.length) return toast;
