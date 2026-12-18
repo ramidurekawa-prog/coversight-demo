@@ -14,6 +14,7 @@ import { findingBlocked } from '../../lib/data/findings.js';
 import { deriveRoom } from '../../lib/data/model.js';
 import { groupPeople, wordsAbout } from '../../lib/data/people.js';
 import { lockAction, lockMeetingActions, storedAction, writeAction } from '../action-lock';
+import { planFollows } from '../plan-follow';
 import { loadDataset } from '../dataset';
 import type { Db } from '../db/client';
 import { lostAccess, tellUnowned, UNOWNED_WHY } from '../handover';
@@ -718,6 +719,10 @@ export async function updateAction(outer: Db, v: Who, body: { id?: unknown; patc
         updatedAt: now, history: event(cur.history, { at: now.toISOString(), by, event: what || 'updated', ...(patch.reason ? { detail: patch.reason } : {}) }),
       }, { userId: v.userId, unversioned: expected === null });
       await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'meeting.action', detail: { actionId: cur.id, roomId: cur.roomId, change: what, version, ...(expected === null ? { unversioned: true } : {}) } });
+      // One state for the work: closed here, the finding's task has followed (moveAction); this week's plan item does
+      // too, in this transaction, after the task rows (the lock order in server/action-lock.ts).
+      const findingId = cur.sourceKey.startsWith('finding:') ? cur.sourceKey.slice(8) : null;
+      if (version != null && closing && cur.status === 'open' && findingId) await planFollows(db, { orgId: v.orgId, roomId: cur.roomId, findingId, to: patch.status === 'done' ? 'done' : 'dropped', userId: v.userId, where: 'in the weekly meeting' });
     }
     return { cur, r };
   });

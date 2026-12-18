@@ -579,6 +579,7 @@
         "tests/service-decision.test.ts",
         "tests/staffing-feedback.test.js",
         "tests/staffing-feedback.test.ts",
+        "tests/staging-month-end.test.ts",
         "tests/today-call.test.jsx",
         "tests/today-covercast.test.js",
         "tests/today-own.test.js"
@@ -982,6 +983,7 @@
         "tests/service-decision.test.ts",
         "tests/staffing-feedback.test.js",
         "tests/staffing-feedback.test.ts",
+        "tests/staging-month-end.test.ts",
         "tests/today-call.test.jsx"
       ],
       "acceptance": {
@@ -1218,6 +1220,7 @@
         }
       },
       "tests": [
+        "tests/action-sync.test.ts",
         "tests/consistency.test.js",
         "tests/handover.test.ts",
         "tests/held-back-pages.test.ts",
@@ -1255,6 +1258,7 @@
         "tests/scoreboard-states.test.jsx",
         "tests/sous-grounding.test.js",
         "tests/staffing-feedback.test.ts",
+        "tests/staging-month-end.test.ts",
         "tests/task-screens.test.jsx",
         "tests/tasks.test.ts"
       ],
@@ -1893,7 +1897,8 @@
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
         "tests/scoreboard-finish.test.js",
-        "tests/staffing-feedback.test.ts"
+        "tests/staffing-feedback.test.ts",
+        "tests/staging-month-end.test.ts"
       ],
       "acceptance": {
         "date": "2026-12-08",
@@ -2130,6 +2135,7 @@
         }
       },
       "tests": [
+        "tests/action-sync.test.ts",
         "tests/handover.test.ts",
         "tests/held-back-pages.test.ts",
         "tests/held-back-sent-back.test.ts",
@@ -2155,6 +2161,7 @@
         "tests/route-writes.test.ts",
         "tests/saved-versions.test.ts",
         "tests/staffing-feedback.test.ts",
+        "tests/staging-month-end.test.ts",
         "tests/task-history.test.ts",
         "tests/task-screens.test.jsx"
       ],
@@ -2417,7 +2424,8 @@
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
         "tests/sous-grounding.test.js",
-        "tests/staffing-feedback.test.ts"
+        "tests/staffing-feedback.test.ts",
+        "tests/staging-month-end.test.ts"
       ],
       "acceptance": {
         "score": 88,
@@ -2636,7 +2644,8 @@
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
         "tests/sous-grounding.test.js",
-        "tests/staffing-feedback.test.ts"
+        "tests/staffing-feedback.test.ts",
+        "tests/staging-month-end.test.ts"
       ],
       "acceptance": {
         "score": 86,
@@ -2881,7 +2890,8 @@
         "tests/route-writes.test.ts",
         "tests/speak.test.js",
         "tests/staffing-feedback.test.js",
-        "tests/staffing-feedback.test.ts"
+        "tests/staffing-feedback.test.ts",
+        "tests/staging-month-end.test.ts"
       ],
       "acceptance": {
         "score": null,
@@ -3445,6 +3455,7 @@
         "tests/service-decision.test.ts",
         "tests/staffing-feedback.test.js",
         "tests/staffing-feedback.test.ts",
+        "tests/staging-month-end.test.ts",
         "tests/today-call.test.jsx"
       ],
       "acceptance": {
@@ -3682,7 +3693,8 @@
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
-        "tests/staffing-feedback.test.ts"
+        "tests/staffing-feedback.test.ts",
+        "tests/staging-month-end.test.ts"
       ],
       "acceptance": {
         "score": 93,
@@ -3945,6 +3957,7 @@
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
         "tests/staffing-feedback.test.ts",
+        "tests/staging-month-end.test.ts",
         "tests/summary-fix-render.test.jsx",
         "tests/summary-own.test.js",
         "tests/tasks.test.ts"
@@ -4227,6 +4240,7 @@
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
         "tests/staffing-feedback.test.ts",
+        "tests/staging-month-end.test.ts",
         "tests/summary-fix-render.test.jsx",
         "tests/summary-own.test.js",
         "tests/tasks.test.ts"
@@ -4678,7 +4692,8 @@
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
-        "tests/staffing-feedback.test.ts"
+        "tests/staffing-feedback.test.ts",
+        "tests/staging-month-end.test.ts"
       ],
       "acceptance": {
         "score": 100,
@@ -5139,7 +5154,8 @@
         "tests/route-writes.test.ts",
         "tests/speak.test.js",
         "tests/staffing-feedback.test.js",
-        "tests/staffing-feedback.test.ts"
+        "tests/staffing-feedback.test.ts",
+        "tests/staging-month-end.test.ts"
       ],
       "acceptance": {
         "score": {
@@ -5732,7 +5748,8 @@
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
-        "tests/staffing-feedback.test.ts"
+        "tests/staffing-feedback.test.ts",
+        "tests/staging-month-end.test.ts"
       ],
       "acceptance": {
         "by": "finish-team",
@@ -6029,8 +6046,24 @@
           ]
         }
       ],
-      "writes": [],
-      "saved": [],
+      "writes": [
+        {
+          "route": "/api/actions",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/ledger.jsx"
+          ]
+        }
+      ],
+      "saved": [
+        {
+          "key": "billing",
+          "file": "components/screens/pages/ledger.jsx",
+          "mark": "useSaved('billing'",
+          "serverKey": true,
+          "heldWhenStale": true
+        }
+      ],
       "source": {
         "room": [
           "CV_D",
@@ -6044,11 +6077,13 @@
           "lib/data/billing.js"
         ],
         "server": [
+          "server/actions.ts",
           "server/billing.ts",
           "server/db/client.ts",
           "server/http.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -6066,7 +6101,12 @@
           "kind": "component",
           "own": true
         },
-        "held": null
+        "held": {
+          "file": "components/screens/pages/ledger.jsx",
+          "mark": "useSaved('billing'",
+          "kind": "saved-key",
+          "own": true
+        }
       },
       "tests": [
         "tests/proof-pages.test.js"
@@ -6317,6 +6357,7 @@
         "tests/route-writes.test.ts",
         "tests/service-call.test.js",
         "tests/staffing-feedback.test.ts",
+        "tests/staging-month-end.test.ts",
         "tests/today-call.test.jsx",
         "tests/today-covercast.test.js",
         "tests/today-own.test.js"
@@ -6546,7 +6587,8 @@
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
-        "tests/staffing-feedback.test.ts"
+        "tests/staffing-feedback.test.ts",
+        "tests/staging-month-end.test.ts"
       ],
       "acceptance": {
         "by": "finish-how",
@@ -6820,7 +6862,8 @@
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
-        "tests/staffing-feedback.test.ts"
+        "tests/staffing-feedback.test.ts",
+        "tests/staging-month-end.test.ts"
       ],
       "acceptance": {
         "at": "2026-12-08",
@@ -7234,7 +7277,8 @@
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
-        "tests/staffing-feedback.test.ts"
+        "tests/staffing-feedback.test.ts",
+        "tests/staging-month-end.test.ts"
       ],
       "acceptance": {
         "date": "2026-12-08",
@@ -7425,7 +7469,8 @@
         "tests/route-writes.test.ts",
         "tests/speak.test.js",
         "tests/staffing-feedback.test.js",
-        "tests/staffing-feedback.test.ts"
+        "tests/staffing-feedback.test.ts",
+        "tests/staging-month-end.test.ts"
       ],
       "acceptance": {
         "by": "finish-inputs",
@@ -7702,7 +7747,8 @@
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
-        "tests/staffing-feedback.test.ts"
+        "tests/staffing-feedback.test.ts",
+        "tests/staging-month-end.test.ts"
       ],
       "acceptance": {
         "by": "finish-inputs",
@@ -8165,7 +8211,8 @@
         "tests/route-writes.test.ts",
         "tests/speak.test.js",
         "tests/staffing-feedback.test.js",
-        "tests/staffing-feedback.test.ts"
+        "tests/staffing-feedback.test.ts",
+        "tests/staging-month-end.test.ts"
       ],
       "acceptance": {
         "by": "finish-inputs",
@@ -8368,7 +8415,8 @@
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
-        "tests/staffing-feedback.test.ts"
+        "tests/staffing-feedback.test.ts",
+        "tests/staging-month-end.test.ts"
       ],
       "acceptance": {
         "by": "finish-team",
@@ -8952,7 +9000,8 @@
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
-        "tests/staffing-feedback.test.ts"
+        "tests/staffing-feedback.test.ts",
+        "tests/staging-month-end.test.ts"
       ],
       "acceptance": {
         "by": "finish-team",
@@ -9305,11 +9354,6 @@
     {
       "page": "ledger",
       "field": "states.empty",
-      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
-    },
-    {
-      "page": "ledger",
-      "field": "states.held",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
     },
     {
