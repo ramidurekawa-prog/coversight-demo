@@ -232,3 +232,35 @@ describe('supplier prices read against the market', () => {
     expect(ids(withMarket(dated(40, 33), 100, 80))).not.toContain('own-market-drop');
   });
 });
+
+/* A distributor's invoice history (real US Foods lines, 2026-12-10 check): the export's own headers map, a price move
+   is the latest two prices, a case is never compared with a pound, and a rise spread over months is not a credit ask. */
+describe('a real invoice history', () => {
+  const line = (date, item, unit, price, qty = 1) => ({ date, item, unit, vendor: 'US Foods', unit_price: price, qty });
+  test('a distributor export’s headers map with no help', async () => {
+    const { mapColumns } = await import('../lib/data/ingest.js');
+    const m = mapColumns(['invoice_date', 'invoice_reference', 'vendor', 'vendor_sku', 'item_name', 'pricing_unit', 'billed_quantity', 'unit_price_usd', 'extended_price_usd'], 'invoices');
+    expect(m.missing).toEqual([]);
+    expect(m.map).toMatchObject({ item_name: 'item', pricing_unit: 'unit', billed_quantity: 'qty', unit_price_usd: 'unit_price', invoice_date: 'date' });
+  });
+  test('the price move is the latest two prices, not the first ever', () => {
+    const d = ownDataset({ invoices: [line('2024-04-19', 'Salmon portions', 'CS', 100.89), line('2024-09-27', 'Salmon portions', 'CS', 100.19), line('2024-12-27', 'Salmon portions', 'CS', 100.17)] });
+    const r = d.rooms.oakland.invoices.find((i) => i.item === 'Salmon portions');
+    expect([r.p0, r.p1, r.d0, r.d1]).toEqual([100.19, 100.17, '2024-09-27', '2024-12-27']);
+  });
+  test('a case price is never compared with a pound price', () => {
+    const d = ownDataset({ invoices: [line('2024-04-19', 'Pot roast', 'CS', 80), line('2024-05-19', 'Pot roast', 'LB', 7.36, 6)] });
+    const rows = d.rooms.oakland.invoices.filter((i) => /Pot roast/.test(i.item));
+    expect(rows.map((i) => i.item)).toEqual(['Pot roast', 'Pot roast (LB)']);
+    expect(rows.every((i) => !(i.lines > 1))).toBe(true);
+  });
+  test('a 10% rise inside 3 months is a credit ask; the same rise over 30 months is a second quote', () => {
+    const fast = ownRoom({ invoices: [line('2026-08-01', 'Hot dogs', 'CS', 31.69, 4), line('2026-10-06', 'Hot dogs', 'CS', 40.16, 4)] });
+    expect(own(fast).map((c) => c.id)).toContain('own-vendor');
+    const slow = ownRoom({ invoices: [line('2024-04-19', 'Hot dogs', 'CS', 31.69, 4), line('2026-10-06', 'Hot dogs', 'CS', 40.16, 4)] });
+    expect(own(slow).map((c) => c.id)).not.toContain('own-vendor');
+    const checks = lineCheck('purchasing', slow).checks;
+    expect(checks.find((c) => c.id === 'purchasing:jumps').status).toBe('clear');
+    expect(checks.find((c) => c.id === 'purchasing:climb').text).toMatch(/hot dogs from US Foods went up 27% over 30 months/);
+  });
+});
