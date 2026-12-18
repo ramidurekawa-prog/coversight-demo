@@ -5,7 +5,7 @@ import { Button } from '../../kit';
 import { useEngine, useSaved } from '../../engine';
 import { useCv, cvMoney, CV_D, CV_DS, CV_LOCS, Claim, Pill, Callout, PageHead } from '../core';
 import { samplePackage } from '../../../lib/data/sample-close.js';
-import { packageCsv, packageKey } from '../../../lib/data/billing.js';
+import { booksSplit, packageCsv, packageKey } from '../../../lib/data/billing.js';
 import { can } from '../../../lib/auth/roles.js';
 import { CALENDARS, periodPnl, pnlCsv } from '../../../lib/data/periods';
 import { ClientList, VerifiedRecordCard } from '../brain-ui';
@@ -58,6 +58,8 @@ function AccountantReal() {
   // What the books show for each saving: typed here and not saved yet, else saved, else nothing.
   const typed = (id) => draftBooks[id] ?? (month[id] != null ? (month[id] / 100).toFixed(2) : '');
   const missing = accr.filter((a) => a.booksCents == null && month[a.windowId] == null).length;
+  // What the books support, from the month's own lines (a final invoice's are frozen): the server's split, the same one Billing and the ledger show.
+  const bk = inv?.books ?? booksSplit(accr);
   const dirty = Object.keys(draftBooks).length > 0;
   const saveBooks = (values) => {
     const next = { ...month };
@@ -122,11 +124,15 @@ function AccountantReal() {
                         {typed(a.windowId) === '' && <Button size="sm" variant="ghost" onClick={() => setDraftBooks({ ...draftBooks, [a.windowId]: (op / 100).toFixed(2) })}>Same</Button>}
                       </span>
                     ) : (a.booksCents ?? month[a.windowId]) != null ? c$(a.booksCents ?? month[a.windowId]) : <span className="cv-faint">not entered</span>}</td>
-                    <td className="r" style={{ fontWeight: 600 }}>{c$(a.cents)}{a.booksCents != null && a.booksCents < op && <div className="cv-xs cv-muted">capped at your books</div>}</td>
+                    <td className="r" style={{ fontWeight: 600 }} data-books-state={a.booksCents == null ? 'awaiting' : 'checked'}>{a.booksCents == null
+                      ? <><span className="cv-muted">Awaiting books</span><div className="cv-xs cv-muted">{c$(op)} once your books show it</div></>
+                      : <>{c$(a.cents)}{a.booksCents < op && <div className="cv-xs cv-muted">{c$(op - a.cents)} not in your books</div>}</>}</td>
                   </tr>
                 );
               })}
-              {inv && <tr><td colSpan={6} style={{ fontWeight: 700 }}>We bill on, {mName(period)}</td><td className="r" style={{ fontWeight: 700 }}>{c$(inv.reconciledCents)}</td></tr>}
+              {inv && <tr data-books-total="reconciled"><td colSpan={6} style={{ fontWeight: 700 }}>Reconciled with your books, {mName(period)}</td><td className="r" style={{ fontWeight: 700 }}>{c$(bk.confirmedReconciledCents)}</td></tr>}
+              {inv && bk.pendingLines > 0 && <tr data-books-total="awaiting"><td colSpan={6}>Awaiting books ({bk.pendingLines === 1 ? '1 saving' : `${bk.pendingLines} savings`}): not reconciled until your books show it</td><td className="r">{c$(bk.pendingBooksCents)}</td></tr>}
+              {inv && bk.unsupportedByBooksCents > 0 && <tr data-books-total="unsupported"><td colSpan={6}>Not supported by your books: never billed</td><td className="r">{c$(bk.unsupportedByBooksCents)}</td></tr>}
             </tbody>
           </table>
         </div>

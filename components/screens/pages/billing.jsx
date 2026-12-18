@@ -13,6 +13,22 @@ import { invoiceCsv, invoiceNumber } from '../../../lib/data/billing.js';
 import { groupFetch } from '../../../lib/client/backend.js';
 import { AsOf, Failed, Held, SaveState, Waiting, fetchJson, useHold, useLoad } from '../states';
 
+/* What the books support on one month's invoice (lib/data/billing.js booksSplit, sent by the server for every
+   invoice; a final one's from its frozen lines). A line with no books figure is Awaiting books, never reconciled. */
+function BooksState({ inv }) {
+  const b = inv.books;
+  const $c = (c) => cvMoney(c / 100, { cents: true });
+  if (!b) return null;
+  return (
+    <span className="cv-small cv-muted" data-testid="billing-books" data-pending={b.pendingBooksCents} data-reconciled={b.confirmedReconciledCents}>
+      Reconciled with your books: {$c(b.confirmedReconciledCents)}.
+      {b.pendingLines > 0 && ` Awaiting books: ${$c(b.pendingBooksCents)} on ${b.pendingLines === 1 ? '1 saving' : `${b.pendingLines} savings`}, provisional until your accountant enters what the books show.`}
+      {b.unsupportedByBooksCents > 0 && ` Not supported by your books: ${$c(b.unsupportedByBooksCents)}, never billed.`}
+      {' '}Only tests that passed their 28 days count, at the cautious end of what they proved.
+    </span>
+  );
+}
+
 /* ================================================================ Billing */
 const $c = (c) => cvMoney(c / 100, { cents: true });
 const monthName = (p) => new Date(`${p}-01T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -159,9 +175,9 @@ function BillingReal() {
           <section className="cv-card">
             <div className="cv-card-head"><span className="cv-h4">{monthName(cur.period)} so far</span><span className="cv-row nowrap" style={{ gap: 8 }}><Pill icon="Hourglass">Draft · recalculated live</Pill><Button size="sm" variant="ghost" onClick={() => setSheet(cur.period)}>View</Button></span></div>
             <Lines inv={cur} />
-            <span className="cv-small cv-muted">Reconciled savings so far {$c(cur.reconciledCents)}: only tests that passed their 28 days, at the cautious end of what they proved, for the days they stayed proven.</span>
+            <BooksState inv={cur} />
             {cur.accruals.length > 0 && <ul className="cv-ul">{cur.accruals.map((a) => <li key={a.windowId}><Icon name="BadgeCheck" size={14} />{a.title}: {a.days} days, {$c(a.cents)}</li>)}</ul>}
-            {cur.ledger && cur.ledger.operationalCents !== cur.ledger.reconciledCents && <span className="cv-small cv-muted" data-testid="billing-excluded">Verified tests accrued {$c(cur.ledger.operationalCents)} this month. Excluded from the fee: {$c(cur.ledger.excludedCents)} measured before and after only{cur.ledger.overBooksCents ? `, and ${$c(cur.ledger.overBooksCents)} above what your books show` : ''}.</span>}
+            {cur.ledger && (cur.ledger.excludedCents > 0 || cur.ledger.overBooksCents > 0) && <span className="cv-small cv-muted" data-testid="billing-excluded">Verified tests accrued {$c(cur.ledger.operationalCents)} this month. Excluded from the fee: {$c(cur.ledger.excludedCents)} measured before and after only{cur.ledger.overBooksCents ? `, and ${$c(cur.ledger.overBooksCents)} your books don’t support` : ''}.</span>}
           </section>
         )}
         <section className="cv-card">
@@ -187,7 +203,7 @@ function BillingReal() {
               {past.map((i) => (
                 <tr key={i.id}>
                   <td style={{ fontWeight: 600 }}>{monthName(i.period)}</td>
-                  <td className="r">{$c(i.reconciledCents)}</td>
+                  <td className="r">{i.status !== 'final' && i.books ? <>{$c(i.books.confirmedReconciledCents)}{i.books.pendingLines > 0 && <div className="cv-xs cv-muted">{$c(i.books.pendingBooksCents)} awaiting books</div>}</> : $c(i.reconciledCents)}</td>
                   <td className="r">{$c(i.totalCents)}</td>
                   <td className={`r ${i.reconciledCents - i.totalCents >= 0 ? 'cv-up' : 'cv-down'}`}>{cvMoney((i.reconciledCents - i.totalCents) / 100, { cents: true, sign: true })}</td>
                   <td>{i.status !== 'final' ? <Pill icon="Hourglass">Draft</Pill>

@@ -197,6 +197,62 @@ describe.skipIf(!url)('real PostgreSQL, many connections at once', () => {
     }
   }, 60_000);
 
+  // Handoff of 2026-12-18, fix 2: the task, the meeting action and the plan item move in one transaction.
+  it('Done on Today and Cancel in the meeting at the same moment: the winner shows on Today, the meeting and This week, and a retry adds no second move', async () => {
+    const now = new Date('2026-10-27T12:00:00Z');
+    const week = '2026-10-19';
+    for (let i = 0; i < 6; i++) {
+      await commitWeekPlan(db, who(people[0]!), { roomId: 'oakland', week, items: [{ id: 'vendor', owner: 'Maria', due: '2026-10-30' }] }, now);
+      const t = await createTask(db, who(people[0]!), { roomId: 'oakland', approvalId: 'agent:vendor', title: 'x', system: 'x', diff: [] });
+      const [a] = await db.insert(meetingActions).values({ orgId, roomId: 'oakland', sourceKey: 'finding:vendor', findingId: 'vendor', title: 'Call the vendor', owner: 'Maria', due: '2026-11-13' }).returning();
+      const today = () => updateTask(db, who(people[1]!), t.id, 'done', { version: t.version });
+      const meeting = () => updateAction(db, who(people[2]!), { id: a!.id, version: a!.version, patch: { status: 'cancelled' } });
+      const res = await Promise.allSettled([today(), meeting()]);
+      // Exactly one lands; the other is refused as stale (its record moved on), never written over the first.
+      expect(res.filter((r) => r.status === 'fulfilled'), `round ${i}`).toHaveLength(1);
+      for (const r of res) if (r.status === 'rejected') expect((r as PromiseRejectedResult).reason.detail, `round ${i}`).toMatchObject({ reason: 'stale_version' });
+      const todayWon = res[0]!.status === 'fulfilled';
+      const read = async () => {
+        const [task] = await db.select().from(tasks).where(eq(tasks.id, t.id));
+        const [act] = await db.select().from(meetingActions).where(eq(meetingActions.id, a!.id));
+        const item = (await loadWeekPlan(db, orgId, 'oakland')).plan!.items.find((x) => x.id === 'vendor')!;
+        return [task!.status, act!.status, item.status];
+      };
+      expect(await read(), `round ${i}`).toEqual(todayWon ? ['done', 'done', 'done'] : ['cancelled', 'cancelled', 'dropped']);
+      // The winner retried (a double tap, a lost reply): refused, nothing moves, one status line each.
+      await expect(todayWon ? today() : meeting()).rejects.toThrow();
+      expect(await read(), `round ${i}`).toEqual(todayWon ? ['done', 'done', 'done'] : ['cancelled', 'cancelled', 'dropped']);
+      const taskLines = await db.select().from(taskEvents).where(and(eq(taskEvents.taskId, t.id), eq(taskEvents.event, 'status')));
+      const actLines = await db.select().from(taskEvents).where(and(eq(taskEvents.meetingActionId, a!.id), eq(taskEvents.event, 'status')));
+      expect([taskLines.length, actLines.length], `round ${i}`).toEqual([1, 1]);
+      await db.delete(meetingActions).where(eq(meetingActions.id, a!.id));
+      await db.update(tasks).set({ status: 'cancelled' }).where(eq(tasks.id, t.id));
+    }
+  }, 240_000);
+
+  it('Done on Today and Drop on This week at the same moment: one wins on every page, never a mix', async () => {
+    const now = new Date('2026-10-27T12:00:00Z');
+    const week = '2026-10-19';
+    for (let i = 0; i < 6; i++) {
+      await commitWeekPlan(db, who(people[0]!), { roomId: 'oakland', week, items: [{ id: 'vendor', owner: 'Maria', due: '2026-10-30' }] }, now);
+      const t = await createTask(db, who(people[0]!), { roomId: 'oakland', approvalId: 'agent:vendor', title: 'x', system: 'x', diff: [] });
+      const [a] = await db.insert(meetingActions).values({ orgId, roomId: 'oakland', sourceKey: 'finding:vendor', findingId: 'vendor', title: 'Call the vendor', owner: 'Maria', due: '2026-11-13' }).returning();
+      const res = await Promise.allSettled([
+        updateTask(db, who(people[1]!), t.id, 'done', { version: t.version }),
+        updateWeekPlanItem(db, who(people[2]!), { roomId: 'oakland', week, id: 'vendor', status: 'dropped' }, now),
+      ]);
+      expect(res.some((r) => r.status === 'fulfilled'), `round ${i}`).toBe(true);
+      const [task] = await db.select().from(tasks).where(eq(tasks.id, t.id));
+      const [act] = await db.select().from(meetingActions).where(eq(meetingActions.id, a!.id));
+      const item = (await loadWeekPlan(db, orgId, 'oakland')).plan!.items.find((x) => x.id === 'vendor')!;
+      // Done first: the drop is refused (it was done on Today). Drop first: Done is refused (the task was declined).
+      expect(res.filter((r) => r.status === 'fulfilled'), `round ${i}`).toHaveLength(1);
+      expect([task!.status, act!.status, item.status], `round ${i}`).toEqual(res[0]!.status === 'fulfilled' ? ['done', 'done', 'done'] : ['cancelled', 'cancelled', 'dropped']);
+      await db.delete(meetingActions).where(eq(meetingActions.id, a!.id));
+      await db.update(tasks).set({ status: 'cancelled' }).where(eq(tasks.id, t.id));
+    }
+  }, 240_000);
+
   it('a meeting finalized and its follow-up action changed from the list at the same moment: one of the two is refused as stale, never one written over the other', async () => {
     // Review of B4.1b: finalizing wrote to an action through no version check, so a change from the list made while
     // the meeting was open was overwritten. The meeting keeps the version it read; whichever gets the room's

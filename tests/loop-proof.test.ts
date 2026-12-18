@@ -26,7 +26,7 @@ describe('the ledger keeps three amounts apart (audit fixture)', () => {
   });
   it('the invoice is built from the same split, and the books cap only what is billable', () => {
     const inv = buildInvoice({ period: '2026-10', rooms: 1, windows, books: { dd: 6000 } });
-    expect(inv.ledger).toEqual({ operationalCents: 21700, excludedCents: 15500, overBooksCents: 200, reconciledCents: 6000 });
+    expect(inv.ledger).toMatchObject({ operationalCents: 21700, excludedCents: 15500, overBooksCents: 200, reconciledCents: 6000, pendingBooksCents: 0, confirmedReconciledCents: 6000, unsupportedByBooksCents: 200 });
     expect(inv.reconciledCents).toBe(6000);
     // Every cent accrued is accounted for: excluded + over the books + reconciled.
     expect(inv.ledger.excludedCents + inv.ledger.overBooksCents + inv.ledger.reconciledCents).toBe(inv.ledger.operationalCents);
