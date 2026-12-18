@@ -7129,7 +7129,8 @@
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
-        "tests/staffing-feedback.test.ts"
+        "tests/staffing-feedback.test.ts",
+        "tests/staging-month-end.test.ts"
       ],
       "acceptance": {
         "score": null,
