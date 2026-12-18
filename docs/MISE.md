@@ -87,7 +87,7 @@ facts (`know:<level>`, `know:smarter`), each with `say`/`todo`.
 
 ## The brain model (`server/ai/mise.ts`)
 
-`BRAIN_MODEL` in `server/ai/claude.ts` (one setting, `claude-fable-5-2`) writes
+`BRAIN_MODEL` in `server/ai/models.ts` (the `mise.read` job, `claude-fable-5-2`; `docs/AI_MODELS.md`) writes
 a short read of each level and each consultant from the records only. Every
 line must pass `numbersOk()` or it is dropped. Reads are cached in `snapshots`
 (kind `mise`) by the records' hash, spend the `mise` daily allowance, and are

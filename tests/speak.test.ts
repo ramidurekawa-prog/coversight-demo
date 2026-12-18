@@ -43,7 +43,7 @@ describe('reading what was said', () => {
     expect(r.engine).toBe('ai');
     expect(r.rows[0]).toMatchObject({ date: '2026-12-08', sales: '12400', covers: '310', labor_cost: '2150', labor_hours: '' });
     expect(r.unsure).toEqual([expect.objectContaining({ row: 1, k: 'labor_hours' })]);
-    expect(c.calls[0]!.body.model).toBe('claude-opus-5-5');
+    expect(c.calls[0]!.body.model).toBe('claude-sonnet-5-5'); // Say it's route (server/ai/models.ts)
     expect(JSON.stringify(await db.select().from(auditLog))).not.toContain('sk-test-key');
   });
 

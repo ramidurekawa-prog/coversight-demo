@@ -1,0 +1,62 @@
+# Runs every Coversight AI job through each candidate model (tests/ai-eval.test.ts) and posts
+# the results as this run's summary, with the JSON as a download. Manual only: it calls the
+# real APIs and costs about $5 to $8 a run (the summary prints the exact figure).
+# The keys come from the repository's Actions secrets (Settings > Secrets and variables >
+# Actions): ANTHROPIC_API_KEY is needed; OPENAI_API_KEY and GEMINI_API_KEY add their models.
+# Keys are never printed or written to the results.
+name: AI eval
+on:
+  workflow_dispatch:
+    inputs:
+      models:
+        description: 'Models to compare, comma-separated (blank = Fable 5.2, Opus 5.5, Sonnet 5.5, Haiku 5.5, plus OpenAI/Google when their key is set)'
+        required: false
+        default: ''
+permissions:
+  contents: read
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Check the Anthropic key is set
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::error::Add ANTHROPIC_API_KEY under Settings > Secrets and variables > Actions, then run this again."
+            exit 1
+          fi
+      - name: Run the eval
+        env:
+          AI_EVAL: '1'
+          AI_EVAL_OUT: ai-eval.json
+          AI_EVAL_MODELS: ${{ inputs.models }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: pnpm exec vitest run tests/ai-eval.test.ts --testTimeout=3600000
+      - name: Write the summary
+        if: always()
+        run: |
+          [ -f ai-eval.json ] || exit 0
+          node -e '
+            const r = require("./ai-eval.json");
+            const pct = (x) => (x == null ? "" : Math.round(x * 100) + "%");
+            const lines = ["## AI eval, " + r.at, "", "Cost of this run: $" + r.total, "",
+              "| Job | Model | Cases | Kept | Right | Median ms | Input tok | Output tok | $ |", "|---|---|---|---|---|---|---|---|---|",
+              ...r.results.map((x) => `| ${x.job} | ${x.model} | ${x.cases} | ${pct(x.keptRate)} | ${pct(x.rightRate)} | ${x.medianMs ?? ""} | ${x.inputTokens} | ${x.outputTokens} | ${x.dollars} |`)];
+            require("fs").appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ai-eval
+          path: ai-eval.json
+          if-no-files-found: ignore
