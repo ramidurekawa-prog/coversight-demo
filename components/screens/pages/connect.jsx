@@ -57,7 +57,7 @@ function SyncPanel({ st, rooms, canRun, busy, onRun }) {
         </div>
         <Pill tone={tone} icon={icon}>{label}</Pill>
       </div>
-      <div className="cv-tablewrap" tabIndex={0} role="group" aria-label="Sync by room">
+      <div className="cv-tablewrap" tabIndex={0} role="group" aria-label="Sync by location">
         <table className="cv-table">
           <thead><tr><th>Restaurant</th><th>History held</th><th className="r">Newest day</th><th className="r">Orders last run</th><th className="r">Shifts last run</th></tr></thead>
           <tbody>{st.restaurants.map((r) => {
@@ -147,7 +147,7 @@ function CvConnectReal({ preload = null } = {}) {
               <label className="cv-col" style={{ gap: 4 }}><span className="cv-small">API hostname</span><input className="input" value={form.host} onChange={(e) => set('host', e.target.value)} disabled={!isOwner} /></label>
               <label className="cv-col" style={{ gap: 4 }}><span className="cv-small">Client ID</span><input className="input" value={form.clientId} onChange={(e) => set('clientId', e.target.value)} disabled={!isOwner} autoComplete="off" /></label>
               <label className="cv-col" style={{ gap: 4 }}><span className="cv-small">Client secret</span><input className="input" type="password" value={form.secret} onChange={(e) => set('secret', e.target.value)} disabled={!isOwner} autoComplete="new-password" /></label>
-              <span className="cv-small">Restaurants (GUID → room)</span>
+              <span className="cv-small">Restaurants (GUID → location)</span>
               {form.restaurants.map((r, i) => (
                 <span key={i} className="cv-row nowrap" style={{ gap: 6 }}>
                   <input className="input" style={{ flex: 1 }} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" value={r.guid} onChange={(e) => setR(i, 'guid', e.target.value)} disabled={!isOwner} aria-label={`Restaurant ${i + 1} GUID`} />

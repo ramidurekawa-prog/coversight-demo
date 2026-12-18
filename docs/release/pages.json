@@ -492,6 +492,7 @@
           "lib/data/model.js",
           "lib/data/own.js",
           "lib/data/page/service-call.js",
+          "lib/data/page/service.js",
           "lib/data/page/today-brief.js",
           "lib/data/page/today.js"
         ],
@@ -544,10 +545,12 @@
       "tests": [
         "tests/business-day.test.js",
         "tests/consistency.test.js",
+        "tests/day-loop.test.js",
         "tests/handled.test.js",
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
         "tests/lever-lanes.test.ts",
+        "tests/levers-one-schedule.test.js",
         "tests/live.test.ts",
         "tests/manual-tests.test.ts",
         "tests/own-data-plan.test.ts",
@@ -558,6 +561,8 @@
         "tests/own-staffing.test.js",
         "tests/page-daily.test.ts",
         "tests/page-inputs.test.ts",
+        "tests/page-service.test.js",
+        "tests/page-service.test.ts",
         "tests/page-staffing.test.js",
         "tests/page-staffing.test.ts",
         "tests/page-today.test.ts",
@@ -568,6 +573,7 @@
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
+        "tests/sample-coherence.test.js",
         "tests/service-call.test.js",
         "tests/service-decision.test.ts",
         "tests/staffing-feedback.test.js",
@@ -886,6 +892,7 @@
           "CV_ROOM"
         ],
         "client": [
+          "lib/data/clash.js",
           "lib/data/forecast/index.js",
           "lib/data/model.js",
           "lib/data/page/service-call.js",
@@ -1039,7 +1046,7 @@
     },
     {
       "id": "week",
-      "title": "This week",
+      "title": "Last week",
       "path": "/",
       "appRoute": "app/page.tsx",
       "file": "components/screens/pages/week.jsx",
@@ -1064,6 +1071,13 @@
         "checks": []
       },
       "reads": [
+        {
+          "route": "/api/forecast",
+          "method": "GET",
+          "via": [
+            "components/screens/covercast.js"
+          ]
+        },
         {
           "route": "/api/notifications",
           "method": "GET",
@@ -1155,6 +1169,8 @@
         ],
         "client": [
           "lib/data/page/task-history.js",
+          "lib/data/page/trends-outlook.js",
+          "lib/data/page/trends.js",
           "lib/data/page/week.js"
         ],
         "server": [
@@ -1162,6 +1178,8 @@
           "server/auth.ts",
           "server/billing.ts",
           "server/db/client.ts",
+          "server/forecast-issued.ts",
+          "server/forecast.ts",
           "server/http.ts",
           "server/notify.ts",
           "server/org.ts",
@@ -1219,15 +1237,22 @@
         "tests/page-inputs.test.ts",
         "tests/page-menu.test.js",
         "tests/page-summary.test.js",
+        "tests/page-trends-outlook.test.js",
+        "tests/page-trends.test.js",
+        "tests/page-trends.test.ts",
         "tests/page-week-finish.test.js",
         "tests/page-week.test.js",
         "tests/page-week.test.ts",
         "tests/people-by-role.test.ts",
         "tests/postgres-race.test.ts",
         "tests/receiving.test.ts",
+        "tests/regime.test.js",
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
+        "tests/scoreboard-finish.test.js",
+        "tests/scoreboard-finish.test.ts",
+        "tests/scoreboard-states.test.jsx",
         "tests/sous-grounding.test.js",
         "tests/staffing-feedback.test.ts",
         "tests/task-screens.test.jsx",
@@ -1414,6 +1439,7 @@
           "CV_ROOM"
         ],
         "client": [
+          "lib/data/drift.js",
           "lib/data/forecast/index.js",
           "lib/data/page/trends-outlook.js",
           "lib/data/page/trends.js",
@@ -2054,10 +2080,12 @@
       "source": {
         "room": [
           "CV_D",
+          "CV_DS",
           "CV_ROOM"
         ],
         "client": [
-          "lib/data/page/meeting.js"
+          "lib/data/page/meeting.js",
+          "lib/data/testable.js"
         ],
         "server": [
           "server/actions.ts",
@@ -2320,7 +2348,8 @@
         ],
         "client": [
           "lib/data/page/week.js",
-          "lib/data/readers.js"
+          "lib/data/readers.js",
+          "lib/data/testable.js"
         ],
         "server": [
           "server/actions.ts",
@@ -2537,7 +2566,8 @@
           "lib/data/findings.js",
           "lib/data/model.js",
           "lib/data/odds.js",
-          "lib/data/page/week.js"
+          "lib/data/page/week.js",
+          "lib/data/testable.js"
         ],
         "server": [
           "server/actions.ts",
@@ -3017,6 +3047,7 @@
           "lib/data/dense.js",
           "lib/data/forecast/index.js",
           "lib/data/forecast/issued.js",
+          "lib/data/page/kitchen.js",
           "lib/data/page/labour.js",
           "lib/data/page/week.js",
           "lib/data/readers.js"
@@ -3060,10 +3091,12 @@
       },
       "tests": [
         "tests/consistency.test.js",
+        "tests/consult-kitchen.test.js",
         "tests/labour-page.test.jsx",
         "tests/messy-exports.test.js",
         "tests/own-partial.test.js",
         "tests/own-readers.test.js",
+        "tests/page-kitchen.test.js",
         "tests/page-labour.test.ts",
         "tests/page-menu.test.js",
         "tests/page-summary.test.js",
@@ -5379,13 +5412,19 @@
       "source": {
         "room": [
           "CV_D",
+          "CV_DS",
+          "CV_NOW",
           "CV_ROOM"
         ],
         "client": [
           "lib/data/billing.js",
+          "lib/data/clash.js",
           "lib/data/levers.js",
+          "lib/data/page/menu.js",
+          "lib/data/page/throughput.js",
           "lib/data/pilot.js",
-          "lib/data/readers.js"
+          "lib/data/readers.js",
+          "lib/data/tests.js"
         ],
         "server": [
           "server/db/client.ts",
@@ -5422,6 +5461,15 @@
         }
       },
       "tests": [
+        "tests/consistency.test.js",
+        "tests/consult-menu.test.js",
+        "tests/consult-throughput.test.js",
+        "tests/menu-save.test.jsx",
+        "tests/own-readers.test.js",
+        "tests/page-menu-deals.test.js",
+        "tests/page-menu.test.js",
+        "tests/page-throughput-render.test.jsx",
+        "tests/page-throughput.test.js",
         "tests/proof-pages.test.js"
       ],
       "acceptance": {
@@ -6608,6 +6656,13 @@
       ],
       "saved": [
         {
+          "key": "billing",
+          "file": "components/screens/pages/billing.jsx",
+          "mark": "useSaved('billing'",
+          "serverKey": true,
+          "heldWhenStale": true
+        },
+        {
           "key": "billing.paid",
           "file": "components/screens/pages/billing.jsx",
           "mark": "useSaved('billing.paid'",
@@ -7651,7 +7706,7 @@
     },
     {
       "id": "inputs",
-      "title": "Add & Manage Data",
+      "title": "Data",
       "path": "/inputs",
       "appRoute": "app/[screen]/page.tsx",
       "file": "components/screens/pages/inputs.jsx",

@@ -24,7 +24,8 @@ describe('the demand layer', () => {
     const oak = fillMove(demandMap(D.oakland), D.oakland);
     // Moved deliberately (2026-12-10): a lull must now show on every week of the window (LULL_EVERY_WEEK).
     expect(oak.title).toBe('Fill Monday 11 am to 3 pm with about 27 more guests');
-    expect(oak.value).toBe('$473');
+    expect(oak.value).toBe('$330'); // Moved deliberately (teardown P2-14): $473 before the offer’s free plates, $330 after, the model Deals uses.
+    expect(Math.round(oak.gross - oak.cost)).toBe(Math.round(oak.worth));
     expect(shiftMove(demandMap(D.oakland), D.oakland).title).toBe('Move about 24 guests from Friday 7 to 8 pm to 5 to 6 pm');
     const brk = shiftMove(demandMap(D.berkeley), D.berkeley);
     expect(brk.title).toBe('Move about 57 guests from Friday 7 to 9 pm to 9 to 10 pm');

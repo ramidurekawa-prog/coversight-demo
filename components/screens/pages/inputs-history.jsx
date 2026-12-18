@@ -72,7 +72,7 @@ export function History({ server, onChanged, kindFilter = '' }) {
         </div>
         <div className={s.filters}>
           {many && (
-            <select className={s.select} value={scope} onChange={(e) => setScope(e.target.value)} aria-label="Which rooms">
+            <select className={s.select} value={scope} onChange={(e) => setScope(e.target.value)} aria-label="Which locations">
               <option value="room">{CV_ROOM.short} only</option>
               <option value="all">All your locations</option>
             </select>
@@ -136,7 +136,7 @@ export function History({ server, onChanged, kindFilter = '' }) {
           <span className="cv-xs cv-faint">{server ? 'Saved to your account and kept for every teammate.' : 'Demo: saved in this browser only.'}</span>
           {confirm ? (
             <span className="cv-row" style={{ gap: 8 }}>
-              <span className="cv-small">Clear every hand-entered row in every room?</span>
+              <span className="cv-small">Clear every hand-entered row in every location?</span>
               <Button size="sm" variant="ghost" onClick={() => setConfirm(false)}>Keep them</Button>
               <Button size="sm" variant="secondary" icon="RotateCcw" onClick={reset}>Yes, reset</Button>
             </span>

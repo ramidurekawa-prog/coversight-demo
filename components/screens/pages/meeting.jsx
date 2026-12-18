@@ -2,7 +2,8 @@
 
 import * as React from 'react';
 import { Icon, Button } from '../../kit';
-import { useCv, CV_D, CV_ROOM, Pill, PageHead, Callout } from '../core';
+import { useCv, CV_D, CV_DS, CV_ROOM, Pill, PageHead, Callout } from '../core';
+import { nowDate } from '../../clock';
 import { engine, useEngine, useSaved } from '../../engine';
 import {
   actionProgress, activeActions, buildAgenda, DAYS, DEFAULT_SCHEDULE, DISMISS_DAYS, draftAction, finalizeMeeting, finalizeProblems, followNow, HOLD_DAYS,
@@ -34,8 +35,10 @@ const PROGRESS_TONE = { done: 'good', verified: 'good', monitoring: 'info', over
 function useNow(on) {
   const [, tick] = React.useReducer((x) => x + 1, 0);
   React.useEffect(() => { if (!on) return undefined; const t = setInterval(tick, 1000); return () => clearInterval(t); }, [on]);
-  return new Date();
+  return nowDate(isOwn());
 }
+/** The sample runs on its own demo clock (Oct 27); a real group's room on the real one. */
+const isOwn = () => !!CV_DS?.own;
 
 /** The candidate behind a decision item, for its value, range and chance. */
 const candidateFor = (item) => (item?.findingId ? CV_D.candidates.find((c) => c.id === item.findingId) : null);
@@ -63,7 +66,7 @@ function ItemVisual({ item }) {
         <div className={s.bigRow}>
           {first && <BigNum label="Contribution after food and labor" value={first.value} claim={first.claim} />}
           {second && <BigNum label="vs 4-week average" value={second.value} claim={second.claim} tone={second.value.startsWith('−') ? 'down' : 'up'} />}
-          {third && <BigNum label="Verified saving run-rate" value={third.value} claim={third.claim} sub=" not realized cash" />}
+          {third && <BigNum label="Verified saving run-rate" value={third.value} claim={third.claim} sub=" a run-rate, not cash in the bank yet" />}
         </div>
         {rows.length > 1 && <WeekBars rows={rows} />}
         {rows.length > 4 && <Drivers rows={rows} />}
@@ -75,7 +78,7 @@ function ItemVisual({ item }) {
     return (
       <div className={s.visual}>
         <div className={s.bigRow}>
-          <BigNum label={c.prevent ? 'Cost prevented if done' : 'Potential opportunity'} value={<>{usd(c.value)}<small>/wk</small></>} claim={c.claim} />
+          <BigNum label={c.prevent ? 'Cost avoided if done, potential' : 'Potential opportunity'} value={<>{usd(c.value)}<small>/wk</small></>} claim={c.claim} />
           {!c.prevent && <BigNum label="Chance it verifies" value={`${Math.round(c.p * 100)}%`} />}
           <BigNum label="Manager time" value={`${Math.round(c.hours * 60)} min`} />
         </div>
@@ -136,7 +139,7 @@ function SummaryActions({ rec, mail = null }) {
         <Button size="sm" variant="ghost" icon="Copy" onClick={copy}>Copy</Button>
         <Button size="sm" variant="ghost" icon="Download" onClick={download}>Download</Button>
       </div>
-      {draft && <span className="cv-xs cv-faint" role="status">{draft === 'saved' ? `Saved to the outbox as a draft. Nothing has been sent.${mail === false ? ' Email isn’t switched on yet, so send it from your own email with Open in email or Copy.' : ''}` : 'The draft wasn’t saved. Try again, or use Copy.'}</span>}
+      {draft && <span className="cv-xs cv-faint" role="status">{draft === 'saved' ? `Saved as a draft. Nothing has been sent.${mail === false ? ' Send it from your own email with Open in email or Copy.' : ''}` : 'The draft wasn’t saved. Try again, or use Copy.'}</span>}
     </div>
   );
 }
@@ -226,7 +229,7 @@ function ActionRow({ a, onPatch, busy, history = null, onReload, canAct = true }
 function FollowThrough({ actions, onPatch, busy, history, onReload, canAct = true }) {
   const eng = useEngine();
   const [filter, setFilter] = React.useState(null);
-  const now = new Date();
+  const now = nowDate(isOwn());
   const live = activeActions(actions, CV_D.id, now);
   const recent = (actions || []).filter((a) => a.roomId === CV_D.id && a.status === 'done').slice(-6).reverse();
   const all = [...live, ...recent].map((a) => ({ a, g: STATE_GROUP[actionProgress(a, { windows: eng.windows, candidates: CV_D.candidates, now }).state] }));
@@ -267,7 +270,7 @@ function History({ history, pick, setPick }) {
         <BigNum label="Weeks met" value={<>{st.held}<small>/8</small></>} />
         <BigNum label="Average length" value={st.avgMins != null ? <>{st.avgMins}<small> min</small></> : '–'} />
       </div>
-      <MeetingWeeks history={history} active={pick} onPick={setPick} />
+      <MeetingWeeks history={history} now={nowDate(isOwn())} active={pick} onPick={setPick} />
       {sel ? (
         <div className={s.histBody}>
           <span className="cv-h4">{shortDate(sel.at)}{sel.by ? <span className="cv-xs cv-faint"> · run by {sel.by}</span> : null}</span>
@@ -354,7 +357,7 @@ function Ready({ agenda, actions, history, schedule, setSchedule, attendees, onS
   const [seg, setSeg] = React.useState(null);
   const [dec, setDec] = React.useState(null);
   const [pick, setPick] = React.useState(null);
-  const now = new Date();
+  const now = nowDate(isOwn());
   const r = readiness(agenda, actions, CV_D.id, now);
   const next = nextMeeting(schedule, now);
   const today = next.toDateString() === now.toDateString();
@@ -363,7 +366,7 @@ function Ready({ agenda, actions, history, schedule, setSchedule, attendees, onS
   const fin = agenda.items.find((x) => x.id === 'fin');
   const decisions = agenda.items.filter((x) => x.seg === 'D').map((x) => ({ x, c: candidateFor(x) })).filter((d) => d.c);
   const tiles = [
-    { k: 'D', label: 'Decisions', v: r.decisions, icon: 'Gavel' },
+    { k: 'D', label: 'Decisions', v: decisions.length, icon: 'Gavel' },
     { k: 'C', label: 'Unfinished', v: r.unfinished, icon: 'ListChecks', tone: r.overdue ? 'down' : null, sub: r.overdue ? `${r.overdue} overdue` : null },
     { k: 'B', label: 'Risks', v: r.risks, icon: 'TriangleAlert', tone: r.risks ? 'down' : null },
     { k: null, label: 'Minutes', v: Math.round(r.mins), icon: 'Clock', sub: `plan ${schedule.mins ?? 15}` },
@@ -384,7 +387,7 @@ function Ready({ agenda, actions, history, schedule, setSchedule, attendees, onS
           <Button size="sm" variant="ghost" icon="Clock" disabled={!last} onClick={() => { setPick(last?.id || null); document.getElementById('cv-meeting-history')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}>Last meeting</Button>
         </span>
       </div>
-      {mail === false && <p className="cv-xs cv-faint" role="note" data-mail="off">Email isn’t switched on for Coversight yet, so reminders about this meeting and its actions show in the bell only.</p>}
+      {mail === false && <p className="cv-xs cv-faint" role="note" data-mail="off">Reminders about this meeting and its actions show in the bell.</p>}
       {panel === 'people' && <AttendeesEditor attendees={attendees} onCancel={() => setPanel(null)} onSave={(list) => { setSchedule({ ...schedule, attendees: list }, `Weekly meeting attendees: ${list.join(', ') || 'none'}`); setPanel(null); }} />}
       {panel === 'slot' && <SlotEditor schedule={schedule} onCancel={() => setPanel(null)} onSave={(v) => { setSchedule(v, `Weekly meeting moved to ${slotLabel(v)}`); setPanel(null); }} />}
 
@@ -409,7 +412,7 @@ function Ready({ agenda, actions, history, schedule, setSchedule, attendees, onS
       <div className={s.hero}>
         <LastWeek fin={fin} dataThrough={agenda.dataThrough} sample={sample} />
         <section className="cv-card" aria-label="Agenda">
-          <div className="cv-card-head"><span className="cv-over">Agenda · {minsLabel(r.mins)}</span>{seg && <button className="cv-link cv-xs" onClick={() => setSeg(null)}>Show all</button>}</div>
+          <div className="cv-card-head"><span className="cv-over">Agenda · {minsLabel(Math.round(r.mins))}</span>{seg && <button className="cv-link cv-xs" onClick={() => setSeg(null)}>Show all</button>}</div>
           <TimeBar items={agenda.items} segments={SEGMENTS} active={seg} onPick={setSeg} />
           <AgendaList items={listed} compact />
         </section>

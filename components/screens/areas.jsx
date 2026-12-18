@@ -79,7 +79,7 @@ function ControlChart({ series, mean, ucl, lcl, unit = '%', labels }) {
   const path = series.map((v, i) => `${i ? 'L' : 'M'}${x(i)},${y(v)}`).join(' ');
   return (
     <svg className="cv-chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Control chart">
-      {[[ucl, 'UCL'], [mean, 'mean'], [lcl, 'LCL']].map(([v, k]) => (
+      {[[ucl, 'upper limit'], [mean, 'usual'], [lcl, 'lower limit']].map(([v, k]) => (
         <g key={k}>
           <line x1={P.l} x2={W - P.r} y1={y(v)} y2={y(v)} stroke={k === 'mean' ? 'var(--border-strong)' : 'var(--money-down)'} strokeDasharray={k === 'mean' ? '' : '4 4'} />
           <text x={P.l - 4} y={y(v) + 3} textAnchor="end">{k === 'mean' ? `${v.toFixed(1)}${unit}` : k}</text>

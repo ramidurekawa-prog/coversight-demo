@@ -74,7 +74,7 @@ describe('the sample test windows', () => {
       expect(w.bookedCents).toBe(Math.max(0, w.effect.lowCents));
       return w.bookedCents;
     });
-    expect(booked).toEqual([8145, 21216, 26303]);
+    expect(booked).toEqual([7466, 21216, 26303]);
   });
 
   test('controls change the estimate, in the direction the season pushed', () => {

@@ -311,6 +311,9 @@ function CvToday() {
   const ccState = useCovercastState(CV_D.room, CV_D.id, eng.mode === 'server', !own);
   const cc = ccState.cc;
   const liveData = own ? live.data : (cc ? { covercast: cc } : null);
+  // Tonight's pace is read against Covercast's usual. Until Covercast is in, the headline and the tiles
+  // wait rather than show the plain average first and then flip to Covercast's (two messages for one count).
+  const paceHeld = !own && ccState.pending;
   const sv = tonight(d, now, liveData);
   const brief = briefing(d, { cards, view, now, live: liveData });
   const res = resultsOf(d, { cards, view });
@@ -450,7 +453,7 @@ function CvToday() {
       {tools && <ScenarioBar value={scenario} onPick={setScenario} rooms={(CV_GROUP?.rows || []).map((r) => ({ id: r.id, name: r.name }))} onRoom={cv.pickRoom} />}
       <RefreshNote failedAt={offline || eng.refresh?.failedAt || null} syncedAt={syncedAt || eng.refresh?.syncedAt || null} onRetry={refresh} />
 
-      <Status brief={brief} explain={lead ? null : explain} period={period} now={now} sum={sum} todo={todoCount} onFeeds={() => setFeedsOpen(true)} onCustomize={() => setCustomizing(true)}
+      <Status brief={brief} held={paceHeld} explain={lead ? null : explain} period={period} now={now} sum={sum} todo={todoCount} onFeeds={() => setFeedsOpen(true)} onCustomize={() => setCustomizing(true)}
         trial={tools ? <><ThemePicker theme={theme} onPick={pickTheme} onCompare={() => setComparing(true)} /><FontPicker font={font} onPick={pickFont} /></> : null} />
       {/* Missing days on a figure say so before anything is read from it (lib/data/freshness.js, the same answer as Service, Connections and Sous). */}
       <MissingDays />
@@ -489,7 +492,7 @@ function CvToday() {
 
       {/* The numbers behind the decisions, each with its graph. */}
       <Part n={2} title="How it’s going" sub="Tap a number to see the detail.">
-        <Tiles ids={layout.metrics} tiles={tiles} onOpen={setTileOpen} />
+        {paceHeld ? <Waiting what="tonight’s numbers" lines={2} /> : <Tiles ids={layout.metrics} tiles={tiles} onOpen={setTileOpen} />}
       </Part>
 
       {/* Everything else Coversight is handling, as one pipeline (lib/ai/handled.js). */}
