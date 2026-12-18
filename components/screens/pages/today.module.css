@@ -212,7 +212,7 @@ button.pill { cursor: pointer; }
 .actionViz { margin-top: 8px; }
 .actionClash { margin: 6px 0 0; padding: 10px 12px; max-width: 62ch; border-radius: var(--r-ctl); background: var(--signal-warn-bg); color: var(--fg-1); font-size: 15px; line-height: 1.45; }
 .actionSide { display: flex; flex-direction: column; justify-content: center; gap: 8px; padding-left: var(--s6); border-left: 1px solid var(--border); }
-.actionNum { display: inline-grid; place-items: center; width: 32px; height: 32px; margin-right: 10px; vertical-align: 3px; border-radius: var(--radius-full); background: var(--accent); color: var(--fg-on-accent); font-size: var(--text-base); font-weight: 700; letter-spacing: 0; }
+.actionNum { display: inline-grid; place-items: center; width: 32px; height: 32px; margin-right: 10px; vertical-align: 3px; border-radius: var(--radius-full); background: var(--fg-1); color: var(--surface); font-size: var(--text-base); font-weight: 700; letter-spacing: 0; } /* Ink, like the step numbers: persimmon is kept for the one button (Von Restorff). */
 .actionCall { font-size: var(--text-sm); font-weight: 600; color: var(--fg-2); }
 .actionFix { display: flex; align-items: flex-start; gap: 8px; font-size: 17px; font-weight: 500; line-height: 1.4; color: var(--fg-1); }
 .actionFix svg { flex: none; margin-top: 2px; color: var(--fg-2); }
@@ -237,6 +237,8 @@ button.pill { cursor: pointer; }
 .allClearText { display: flex; flex-direction: column; gap: 2px; font-size: 17px; color: var(--fg-2); }
 .allClearText b { font-size: 20px; font-weight: 600; letter-spacing: -0.015em; color: var(--fg-1); }
 .allClearIcon { color: var(--success-600); }
+.allClearWin { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; font-size: 15px; color: var(--fg-2); }
+.allClearWin b { font-size: 20px; font-weight: 600; color: var(--success-600); }
 .allClearBtn { width: auto; margin: 0 0 0 auto; padding: 0 22px; }
 @media (max-width: 640px) { .allClearBtn { width: 100%; margin: 0; } }
 
