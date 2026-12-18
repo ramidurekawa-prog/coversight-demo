@@ -7,7 +7,7 @@
  * and the same back-office files for both: plate costs, a distributor's invoice
  * lines, a 7shifts schedule and an inventory count.
  *
- *   node scripts/onboarding/make-bundle.mjs <out dir> [scale]
+ *   node scripts/onboarding/make-bundle.mjs <out dir> [scale] [weeks]
  *
  * Scale 8 is about the sample Oakland room's size.
  */
@@ -21,6 +21,7 @@ import { parseToastDate, money } from '../../lib/data/toast.js';
 
 const out = process.argv[2] || '/tmp/onboarding-bundle';
 const scale = Number(process.argv[3] || 8);
+const weeks = Number(process.argv[4] || 13); // 52 for a full year of history
 const end = Date.UTC(2026, 11, 14); // the Monday after the last full week
 for (const d of ['A', 'B', 'shared']) mkdirSync(join(out, d), { recursive: true });
 
@@ -28,7 +29,7 @@ for (const d of ['A', 'B', 'shared']) mkdirSync(join(out, d), { recursive: true 
 const files = {};
 const PEOPLE = new Set(['Employee', 'Server', 'Employee Id', 'Employee GUID']);
 for (let k = 0; k < scale; k++) {
-  const f = toastFixture({ weeks: 13, end, seed: 7 + k, dinnerServers: 3 });
+  const f = toastFixture({ weeks, end, seed: 7 + k, dinnerServers: 3 });
   for (const [name, csv] of Object.entries(f)) {
     const t = parseCSV(csv);
     const rows = t.rows.map((r) => Object.fromEntries(Object.entries(r).map(([h, v]) => {
@@ -42,7 +43,7 @@ for (let k = 0; k < scale; k++) {
 }
 const zip = {};
 for (const [name, t] of Object.entries(files)) zip[name] = strToU8(toCSV(t.headers, t.rows));
-writeFileSync(join(out, 'A', 'Toast data export 13 weeks.zip'), zipSync(zip));
+writeFileSync(join(out, 'A', `Toast data export ${weeks} weeks.zip`), zipSync(zip));
 
 /* B: what Toast Web's report pages download. Headers follow Toast's support articles
    ("Net sales", "Total Guests", "Qty sold", "Net item amt"); unconfirmed until a real export is in hand. */
@@ -101,4 +102,4 @@ for (let i = -14; i < 7; i++) {
 writeFileSync(join(out, 'shared', '7shifts schedule.csv'), toCSV(Object.keys(sched[0]), sched));
 const count = goods.map(([name, unit, price]) => ({ Item: name, 'On hand': unit === 'LB' ? 22 : 3, Unit: unit === 'LB' ? 'lb' : 'case', 'Unit cost': price.toFixed(2) }));
 writeFileSync(join(out, 'shared', 'Inventory count.csv'), toCSV(Object.keys(count[0]), count));
-console.log(`Bundle in ${out}: ${files['OrderDetails.csv'].rows.length} orders, ${files['ItemSelectionDetails.csv'].rows.length} item rows, ${days.length} days, $${Math.round(days.reduce((s, [, x]) => s + x.net, 0) / 13).toLocaleString('en-US')} a week`);
+console.log(`Bundle in ${out}: ${files['OrderDetails.csv'].rows.length} orders, ${files['ItemSelectionDetails.csv'].rows.length} item rows, ${days.length} days, $${Math.round(days.reduce((s, [, x]) => s + x.net, 0) / weeks).toLocaleString('en-US')} a week`);
