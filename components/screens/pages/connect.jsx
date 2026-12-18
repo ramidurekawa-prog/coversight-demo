@@ -7,8 +7,12 @@ import { TOAST_ERRORS } from '../../../lib/data/pilot.js';
 import { engine, useEngine } from '../../engine';
 import { can } from '../../../lib/auth/roles.js';
 import { ToastImport } from '../toast-import';
+import { PosFeeds } from '../pos-feeds';
+import { BrandMark } from '../brand-mark';
+import { FieldLabel } from '../field-help';
 import { ROOM_IDS, GROUP_NAME, pilotOf, locOf, SAMPLE_CLIENT } from '../live';
 import { groupFetch } from '../../../lib/client/backend.js';
+import { storageClaimed } from '../../../lib/client/tenant-storage.js';
 import { Failed, Waiting, fetchJson, useLoad } from '../states';
 
 /* ================================================================ Connect Toast */
@@ -83,6 +87,14 @@ function SyncPanel({ st, rooms, canRun, busy, onRun }) {
  * `preload` (tests only): the answers of GET /api/toast and GET /api/staff as useLoad would hold them
  * ({ status, data, error, loading, failed, retry }), so each state can be drawn without a browser.
  */
+/** The POS systems a restaurant can pick. Each shows only its own ways in; "other" is files. */
+const POS_CHOICES = [
+  { id: 'toast', name: 'Toast' }, { id: 'square', name: 'Square' }, { id: 'clover', name: 'Clover' },
+  { id: 'simphony', name: 'Micros' }, { id: 'aloha', name: 'Aloha' }, { id: 'other', name: 'Another POS' },
+];
+const POS_KEY = 'cv-pos-choice';
+const pickStyle = (on) => ({ gap: 8, minHeight: 44, padding: '6px 12px', borderRadius: 'var(--r-ctl)', border: `1px solid ${on ? 'var(--accent)' : 'var(--border-strong)'}`, background: on ? 'var(--surface-sunken)' : 'var(--surface)', color: 'var(--fg-1)', font: 'inherit', fontSize: 'var(--text-sm)', fontWeight: on ? 700 : 500, cursor: 'pointer' });
+
 function CvConnectReal({ preload = null } = {}) {
   const cv = useCv();
   const eng = useEngine();
@@ -105,14 +117,37 @@ function CvConnectReal({ preload = null } = {}) {
   const set = (k, v) => { setForm((f) => ({ ...f, [k]: v })); setCheck(null); };
   const setR = (i, k, v) => set('restaurants', form.restaurants.map((x, j) => (j === i ? { ...x, [k]: v.trim ? v.trim() : v } : x)));
   const act = async (name, fn) => { setBusy(name); setErr(null); try { await fn(); } catch (e) { setErr(e.message); } finally { setBusy(null); } };
+  /* Which POS: what the person picked last on this device, the one they just came back from signing in to, or the
+     feed already connected; Toast until any of those says otherwise. */
+  const [pos, setPos] = React.useState(preload?.choose ?? 'toast');
+  const chose = React.useRef(false);
+  React.useEffect(() => {
+    if (preload) return;
+    let saved = null;
+    // Which POS a group uses is that group's: read only once this browser's storage is known to be theirs.
+    try { saved = new URLSearchParams(window.location.search).get('pos') ?? (storageClaimed() ? window.localStorage.getItem(POS_KEY) : null); } catch { /* private mode */ }
+    if (saved && POS_CHOICES.some((c) => c.id === saved)) { chose.current = true; setPos(saved); }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const choose = (id) => { chose.current = true; setPos(id); try { window.localStorage.setItem(POS_KEY, id); } catch { /* private mode */ } };
   return (
     <div className="cv-page">
-      <PageHead over={`Connect your POS · ${eng.org?.name ?? ''}`} q="How does our Toast data get in?"
-        sub="Two ways in, both read by the same code: the live Toast API sync (every night once credentials are stored, or Sync now), and Toast's data exports, uploaded whenever you like." />
-      <ToastImport compact />
-      <section className="cv-card" aria-labelledby="toast-api">
+      <PageHead over={`Connect your POS · ${eng.org?.name ?? ''}`} q="How does our POS data get in?"
+        sub="Pick your POS and you see only the ways to bring its data in. Every way is read by the same code, and dropping files always works." />
+      <div className="cv-col" style={{ gap: 8 }}>
+        <span className="cv-h3" id="pos-pick">Which POS do you use?</span>
+        <div className="cv-row" style={{ gap: 8, flexWrap: 'wrap' }} role="group" aria-labelledby="pos-pick">
+          {POS_CHOICES.map((c) => (
+            <button key={c.id} type="button" className="cv-row nowrap" aria-pressed={pos === c.id} onClick={() => choose(c.id)} data-pos={c.id} style={pickStyle(pos === c.id)}>
+              {c.id !== 'other' && <BrandMark id={c.id} name={c.name} />}{c.name}
+            </button>
+          ))}
+        </div>
+      </div>
+      <PosFeeds preload={preload?.pos ?? null} only={pos} onFound={(p) => { if (!chose.current) setPos(p); }} />
+      {pos === 'toast' && <ToastImport compact />}
+      {pos === 'toast' && <section className="cv-card" aria-labelledby="toast-api">
         <div className="cv-card-head">
-          <div className="cv-col" style={{ gap: 2 }}><span className="cv-h4" id="toast-api">Toast API credentials</span><span className="cv-xs cv-faint">Checked against Toast for real and stored sealed. The secret never leaves the server and is never exported.</span></div>
+          <div className="cv-row nowrap" style={{ gap: 10, alignItems: 'flex-start' }}><BrandMark id="toast" name="Toast" /><div className="cv-col" style={{ gap: 2 }}><span className="cv-h4" id="toast-api">Toast API credentials</span><span className="cv-xs cv-faint">Checked against Toast for real and stored sealed. The secret never leaves the server and is never exported.</span></div></div>
           {unknown ? null : seen ? <Pill tone={seen.status === 'connected' ? 'good' : 'bad'} icon={seen.status === 'connected' ? 'CircleCheck' : 'CircleX'}>{seen.status === 'connected' ? 'Credentials work' : 'Failing'}</Pill> : <Pill icon="CircleMinus">Not connected</Pill>}
         </div>
         {unknown && (read.failed ? <Failed what="the Toast connection" error={read.error} kept="Nothing was changed. Check it again before connecting, so a working connection isn’t replaced." onRetry={read.retry} /> : <Waiting what="the Toast connection" lines={2} />)}
@@ -144,10 +179,10 @@ function CvConnectReal({ preload = null } = {}) {
           <>
             <ol className="cv-col" style={{ gap: 4, margin: 0, paddingLeft: 18 }}>{HOW_TO.map((h) => <li key={h} className="cv-small">{h}</li>)}</ol>
             <div className="cv-col" style={{ gap: 8 }}>
-              <label className="cv-col" style={{ gap: 4 }}><span className="cv-small">API hostname</span><input className="input" value={form.host} onChange={(e) => set('host', e.target.value)} disabled={!isOwner} /></label>
-              <label className="cv-col" style={{ gap: 4 }}><span className="cv-small">Client ID</span><input className="input" value={form.clientId} onChange={(e) => set('clientId', e.target.value)} disabled={!isOwner} autoComplete="off" /></label>
-              <label className="cv-col" style={{ gap: 4 }}><span className="cv-small">Client secret</span><input className="input" type="password" value={form.secret} onChange={(e) => set('secret', e.target.value)} disabled={!isOwner} autoComplete="new-password" /></label>
-              <span className="cv-small">Restaurants (GUID → location)</span>
+              <label className="cv-col" style={{ gap: 4 }}><FieldLabel help="The address Toast shows beside your credentials in Toast Web, under Integrations, then Toast API access. For most restaurants it is ws-api.toasttab.com, already filled in. Only change it if Toast gave you a different one.">API hostname</FieldLabel><input className="input" value={form.host} onChange={(e) => set('host', e.target.value)} disabled={!isOwner} /></label>
+              <label className="cv-col" style={{ gap: 4 }}><FieldLabel help="In Toast Web, open Integrations, then Toast API access, then Manage credentials. The Client ID is the long code listed beside the credentials you created. Copy and paste it.">Client ID</FieldLabel><input className="input" value={form.clientId} onChange={(e) => set('clientId', e.target.value)} disabled={!isOwner} autoComplete="off" /></label>
+              <label className="cv-col" style={{ gap: 4 }}><FieldLabel help="Shown once, right after you create the credentials in Toast Web (Integrations, then Toast API access). If you didn’t save it, create a new secret there and paste that one.">Client secret</FieldLabel><input className="input" type="password" value={form.secret} onChange={(e) => set('secret', e.target.value)} disabled={!isOwner} autoComplete="new-password" /></label>
+              <FieldLabel help="A GUID is Toast’s ID for one restaurant: 36 letters and numbers with dashes, like 1a2b3c4d-0000-0000-0000-123456789abc. It is in the email Toast sends when your API credentials activate, and in Toast Web under Integrations, then Toast API access. Paste one per restaurant and pick which location it is.">Restaurants (GUID → location)</FieldLabel>
               {form.restaurants.map((r, i) => (
                 <span key={i} className="cv-row nowrap" style={{ gap: 6 }}>
                   <input className="input" style={{ flex: 1 }} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" value={r.guid} onChange={(e) => setR(i, 'guid', e.target.value)} disabled={!isOwner} aria-label={`Restaurant ${i + 1} GUID`} />
@@ -168,24 +203,35 @@ function CvConnectReal({ preload = null } = {}) {
           </>
         )}
         </>}
-      </section>
+      </section>}
       <StaffConnect rooms={rooms} isOwner={isOwner} canStore={storeOk} preload={preload?.staff ?? null} />
     </div>
   );
 }
 
-/* ================================================================ Connect 7shifts */
+/* ================================================================ Connect the schedule */
+
+/** The scheduling tools Coversight reads, and what the owner types for each. `fields`: [key, label, type, where to find it]. */
+const SCHEDULERS = [
+  { id: '7shifts', name: '7shifts', steps: ['In 7shifts, open Settings → Developer tools → Access tokens and create a token (read access is enough).', 'Paste it here and press Check. It’s stored sealed and never shown again.'], fields: [['token', 'Access token', 'password', 'In 7shifts, click your name at the top right, then Company settings, then Developer tools. Under Access tokens press Create token, give it a name, and copy the long code it shows. It is shown once.']] },
+  { id: 'homebase', name: 'Homebase', steps: ['In Homebase, open Settings, then API, and create an API key.', 'Paste it here and press Check. It’s stored sealed and never shown again.'], fields: [['apiKey', 'API key', 'password', 'In Homebase on a computer, open Settings, scroll to API, and press Create API key. Copy the long code it shows. If you don’t see API in Settings, your Homebase plan may not include it: ask Homebase support to switch it on.']] },
+  { id: 'sling', name: 'Toast Scheduling (Sling)', steps: ['Sign in here with a Sling admin’s email and password.', 'The password is used once and not kept: only the session Sling returns is stored, sealed.'], fields: [['email', 'Sling email', 'email', 'The email an owner or admin uses to sign in to Sling (app.getsling.com). A regular employee’s sign-in can’t see the whole schedule.'], ['password', 'Sling password', 'password', 'The password that goes with that Sling email. It is used once to sign in and is not kept. If you sign in to Sling with Google or Toast, set a Sling password first under your Sling profile.']] },
+  { id: 'fourth', name: 'HotSchedules', steps: ['Ask Fourth for “Schedules API” access for your account. They send a root URL, a username and a password.', 'Type them here and press Check. They’re stored sealed and never shown again.'], fields: [['rootUrl', 'Root URL from Fourth', 'text', 'A web address that starts with https:// and ends in fourth.com or hotschedules.com. Fourth sends it when you ask your account manager or Fourth support for “Schedules API” access. It is not the address you use to open HotSchedules.'], ['username', 'Username', 'text', 'The Schedules API username in the same message from Fourth. It is made for the API and is different from your own HotSchedules sign-in.'], ['password', 'Password', 'password', 'The Schedules API password in the same message from Fourth, not your own HotSchedules password.']] },
+  { id: 'square', name: 'Square Shifts', steps: ['Connect Square above first. The schedule comes in through the same sign-in.', 'Press Check to see your Square locations.'], fields: [] },
+  { id: 'manual', name: 'No tool, enter by hand', steps: [], fields: [], manual: true },
+];
+const schedulerName = (id) => SCHEDULERS.find((x) => x.id === id)?.name ?? id;
 
 /**
- * 7shifts: who's scheduled, so Today can say whether staffing fits tonight's
- * covers. The owner pastes a read-only access token; it's checked against
- * 7shifts and stored sealed. Until it's connected (or while it's down) the
- * floor enters "servers on" by hand on Today.
+ * The staff schedule: who's on tonight, so Today can say whether staffing fits tonight's covers. One tool per group
+ * (7shifts, Homebase, Toast Scheduling, HotSchedules or Square Shifts), read-only, checked against the tool and
+ * stored sealed. Until one is connected (or while it's down) the floor enters "servers on" by hand on Today.
  */
 function StaffConnect({ rooms, isOwner, canStore, preload = null }) {
   const cv = useCv();
   const [st, setSt] = React.useState(undefined);
-  const [token, setToken] = React.useState('');
+  const [tool, setTool] = React.useState('7shifts');
+  const [creds, setCreds] = React.useState({});
   const [check, setCheck] = React.useState(null);
   const [map, setMap] = React.useState({}); // roomId -> locationId
   const [roles, setRoles] = React.useState([]);
@@ -198,13 +244,24 @@ function StaffConnect({ rooms, isOwner, canStore, preload = null }) {
   const unknown = shown === undefined;
   const act = async (name, fn) => { setBusy(name); setErr(null); try { await fn(); } catch (e) { setErr(e.message); } finally { setBusy(null); } };
   const locations = Object.entries(map).filter(([, l]) => l).map(([roomId, locationId]) => ({ roomId, locationId }));
+  const t = SCHEDULERS.find((x) => x.id === tool);
+  /* Square Shifts rides on Square's sign-in, which needs Coversight's own Square keys: until they are set it is coming soon. */
+  const soon = (id) => id === 'square' && read.data?.squareOn === false;
+  const pick = (id) => { setTool(id); setCreds({}); setCheck(null); setMap({}); setRoles([]); setErr(null); };
+  const filled = t.fields.every(([k]) => String(creds[k] ?? '').trim().length >= (k === 'token' || k === 'apiKey' ? 10 : 1));
+  /* 7shifts keeps its own request shape; every other tool sends { provider, creds }. */
+  const body = (action, extra = {}) => (tool === '7shifts' ? { action, token: creds.token, ...extra } : { action, provider: tool, creds, ...extra });
+  const name = shown ? schedulerName(shown.provider) : t.name;
   return (
     <section className="cv-card" aria-labelledby="staff-api">
       <div className="cv-card-head">
-        <div className="cv-col" style={{ gap: 2 }}><span className="cv-h4" id="staff-api">7shifts schedule</span><span className="cv-xs cv-faint">Who&apos;s on tonight, so Today can check staffing against covers. Read-only, checked against 7shifts and stored sealed. Without it, managers enter servers on by hand on Today.</span></div>
+        <div className="cv-row nowrap" style={{ gap: 10, alignItems: 'flex-start' }}>
+          {shown && <BrandMark id={shown.provider === 'square' ? 'square-shifts' : shown.provider} name={name} />}
+          <div className="cv-col" style={{ gap: 2 }}><span className="cv-h4" id="staff-api">{shown ? `${name} schedule` : 'Staff schedule'}</span><span className="cv-xs cv-faint">Who&apos;s on tonight, so Today can check staffing against covers. Read-only, checked against your scheduling tool and stored sealed. Without it, managers enter servers on by hand on Today.</span></div>
+        </div>
         {unknown ? null : shown ? <Pill tone={shown.status === 'connected' ? 'good' : 'bad'} icon={shown.status === 'connected' ? 'CircleCheck' : 'CircleX'}>{shown.status === 'connected' ? 'Connected' : 'Failing'}</Pill> : <Pill icon="CircleMinus">Not connected</Pill>}
       </div>
-      {unknown && (read.failed ? <Failed what="the 7shifts connection" error={read.error} kept="Nothing was changed. Check it again before connecting." onRetry={read.retry} /> : <Waiting what="the 7shifts connection" lines={2} />)}
+      {unknown && (read.failed ? <Failed what="the schedule connection" error={read.error} kept="Nothing was changed. Check it again before connecting." onRetry={read.retry} /> : <Waiting what="the schedule connection" lines={2} />)}
       {err && <Callout tone="bad" icon="CircleX">{err}</Callout>}
       {shown ? (
         <>
@@ -214,23 +271,38 @@ function StaffConnect({ rooms, isOwner, canStore, preload = null }) {
             <dt>Last checked</dt><dd>{new Date(shown.checkedAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</dd>
           </dl>
           {shown.lastError && <Callout tone="bad" icon="CircleX">{shown.lastError} Managers can enter servers on by hand on Today meanwhile.</Callout>}
-          {isOwner && <span><Button size="sm" variant="ghost" icon="CircleMinus" disabled={!!busy} onClick={() => act('off', async () => { await jpost('/api/staff', { action: 'disconnect' }); setSt(null); cv.toast('Disconnected. The stored token was deleted.'); })}>Disconnect</Button></span>}
+          {isOwner && <span><Button size="sm" variant="ghost" disabled={!!busy} onClick={() => act('off', async () => { await jpost('/api/staff', { action: 'disconnect' }); setSt(null); cv.toast(`Disconnected. What was stored for ${name} was deleted.`); })}>Disconnect</Button></span>}
         </>
       ) : shown === null && (isOwner ? (
         <div className="cv-col" style={{ gap: 8 }}>
-          <ol className="cv-col" style={{ gap: 4, margin: 0, paddingLeft: 18 }}>
-            <li className="cv-small">In 7shifts, open Settings → Developer tools → Access tokens and create a token (read access is enough).</li>
-            <li className="cv-small">Paste it here and press Check. It&apos;s stored sealed and never shown again.</li>
-          </ol>
-          <label className="cv-col" style={{ gap: 4 }}><span className="cv-small">Access token</span><input className="input" type="password" value={token} onChange={(e) => { setToken(e.target.value); setCheck(null); }} autoComplete="new-password" /></label>
+          <span className="cv-small">Which scheduling tool do you use? Pick it, or choose to enter the schedule by hand.</span>
+          <div className="cv-row" style={{ gap: 8, flexWrap: 'wrap' }} role="group" aria-label="Scheduling tool">
+            {SCHEDULERS.map((x) => (
+              <button key={x.id} type="button" className="cv-row nowrap" aria-pressed={tool === x.id} onClick={() => pick(x.id)} data-scheduler={x.id}
+                style={pickStyle(tool === x.id)}>
+                {!x.manual && <BrandMark id={x.id === 'square' ? 'square-shifts' : x.id} name={x.name} />}{x.name}{soon(x.id) && <span className="cv-xs cv-faint">Coming soon</span>}
+              </button>
+            ))}
+          </div>
+          {t.manual ? (
+            <>
+              <span className="cv-small cv-muted">That works. Managers type how many servers are on each night on Today, or you add the week&apos;s schedule on the Data page (typed, pasted or a file) and Coversight reads it from there.</span>
+              <span><Button variant="secondary" onClick={() => cv.go('inputs')}>Add the schedule on the Data page</Button></span>
+            </>
+          ) : soon(tool) ? <Callout icon="CircleMinus">Square Shifts is coming soon. Until then, managers enter servers on by hand on Today, or add the schedule on the Data page.</Callout> : (
+            <>
+          <ol className="cv-col" style={{ gap: 4, margin: 0, paddingLeft: 18 }}>{t.steps.map((h) => <li key={h} className="cv-small">{h}</li>)}</ol>
+          {t.fields.map(([k, label, type, help]) => (
+            <label key={k} className="cv-col" style={{ gap: 4 }}><FieldLabel help={help}>{label}</FieldLabel><input className="input" type={type} value={creds[k] ?? ''} onChange={(e) => { setCreds((c) => ({ ...c, [k]: e.target.value })); setCheck(null); }} autoComplete={type === 'password' ? 'new-password' : 'off'} spellCheck={false} /></label>
+          ))}
           {check && !check.ok && <Callout tone="bad" icon="CircleX">{check.error}</Callout>}
           {check?.ok && (
             <>
-              <Callout tone="good" icon="CircleCheck">7shifts accepted the token. Match each location to a room.</Callout>
+              <Callout tone="good" icon="CircleCheck">{t.name} accepted that. Match each location to a room.</Callout>
               {rooms.map((r) => (
                 <label key={r.id} className="cv-row nowrap" style={{ gap: 6 }}><span className="cv-small" style={{ width: 120 }}>{r.short}</span>
                   <select className="input" style={{ flex: 1 }} value={map[r.id] ?? ''} onChange={(e) => setMap((m) => ({ ...m, [r.id]: e.target.value }))}>
-                    <option value="">Not in 7shifts</option>{check.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+                    <option value="">Not in {t.name}</option>{check.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
                   </select>
                 </label>
               ))}
@@ -244,11 +316,13 @@ function StaffConnect({ rooms, isOwner, canStore, preload = null }) {
             </>
           )}
           <div className="cv-row" style={{ gap: 8 }}>
-            <Button variant="secondary" disabled={!!busy || token.trim().length < 10} onClick={() => act('check', async () => setCheck(await jpost('/api/staff', { action: 'check', token })))}>{busy === 'check' ? 'Checking with 7shifts…' : 'Check'}</Button>
-            <Button disabled={!!busy || !check?.ok || !locations.length || !canStore} onClick={() => act('connect', async () => { const j = await jpost('/api/staff', { action: 'connect', token, companyId: check.companyId, locations, serverRoles: roles }); if (j.connected) { setSt(j.status); setToken(''); cv.toast('Stored, sealed. Today now reads who is scheduled.'); } else setCheck(j.check); })}>{busy === 'connect' ? 'Storing…' : 'Store the token'}</Button>
+            <Button variant="secondary" disabled={!!busy || !filled} onClick={() => act('check', async () => setCheck(await jpost('/api/staff', body('check'))))}>{busy === 'check' ? `Checking with ${t.name}…` : 'Check'}</Button>
+            <Button disabled={!!busy || !check?.ok || !locations.length || !canStore} onClick={() => act('connect', async () => { const j = await jpost('/api/staff', body('connect', { companyId: check.companyId, locations, serverRoles: roles })); if (j.connected) { setSt(j.status); setCreds({}); cv.toast('Stored, sealed. Today now reads who is scheduled.'); } else setCheck(j.check); })}>{busy === 'connect' ? 'Storing…' : tool === '7shifts' ? 'Store the token' : 'Connect the schedule'}</Button>
           </div>
+            </>
+          )}
         </div>
-      ) : <Callout icon="Lock">Only an owner can connect 7shifts.</Callout>)}
+      ) : <Callout icon="Lock">Only an owner can connect a scheduling tool.</Callout>)}
     </section>
   );
 }

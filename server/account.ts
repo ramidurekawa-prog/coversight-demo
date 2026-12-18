@@ -11,11 +11,17 @@ import { AuthError } from './session';
 const setupBody = z.object({
   name: z.string().trim().min(1).max(80),
   group: z.string().trim().min(2).max(80).nullable().optional(),
+  /* The restaurant's seats, asked only when new groups start as the person's own (OWN_DATA_GROUPS=1). */
+  seats: z.number().int().min(1).max(2000).nullable().optional(),
 });
+
+/** New groups start as the person's own restaurant, empty, instead of a copy of the sample (B3.1g2, decided 2026-12-02). */
+export const ownGroups = () => process.env.OWN_DATA_GROUPS === '1';
 
 /**
  * A new account after its address was proved: their name, and one private
- * sample workspace named for their group. A retry (double tap, dropped
+ * sample workspace named for their group (or, with OWN_DATA_GROUPS=1, their
+ * own empty restaurant, with its seats). A retry (double tap, dropped
  * connection) finds the workspace it already made and returns it. A person who
  * joined by invite already has a group, so no sample is made for them.
  */
@@ -31,6 +37,14 @@ export async function setupAccount(db: Db, userId: string, anonymous: boolean, i
     const [m] = await tx.select({ orgId: memberships.orgId }).from(memberships).where(eq(memberships.userId, userId)).limit(1);
     if (m) return { orgId: m.orgId, created: false };
     if (!p.data.group) throw new InputError('Add your restaurant group’s name (2 characters or more).');
+    if (ownGroups()) {
+      /* Their own restaurant, named as they typed it, with nothing in it: the first thing they see is where to drop
+         their files (Getting started). The sample is still one tap away from the sign-in screen. */
+      if (!p.data.seats) throw new InputError('Add how many seats your restaurant has.');
+      const { createOwnOrg } = await import('./team');
+      const org = await createOwnOrg(tx, userId, { name: p.data.group, rooms: [{ name: p.data.group.slice(0, 60), seats: p.data.seats }] }, { blank: true });
+      return { orgId: org.id, created: true, own: true };
+    }
     const { createSampleOrg } = await import('./org');
     const org = await createSampleOrg(tx, { ownerId: userId, name: p.data.group, inTx: true });
     return { orgId: org.id, created: true };

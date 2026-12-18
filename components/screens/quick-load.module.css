@@ -1,0 +1,47 @@
+/* Load everything at once (components/screens/quick-load.jsx). Kit tokens only: the app's one scale (app/system.css). */
+.wrap { display: flex; flex-direction: column; gap: 14px; }
+.drop {
+  border: 2px dashed var(--border-strong); border-radius: var(--r-box); padding: 28px 16px; text-align: center; cursor: pointer;
+  background: var(--surface-sunken); display: flex; flex-direction: column; align-items: center; gap: 6px; justify-content: center;
+  transition: border-color var(--dur-fast), background var(--dur-fast); min-height: 132px; color: var(--fg-1);
+}
+.drop:hover { border-color: var(--fg-3); }
+.drop:focus-visible { outline: none; box-shadow: var(--ring); }
+.over { border-color: var(--accent); background: var(--accent-subtle); }
+.dropTitle { font-size: var(--text-lg); font-weight: 700; }
+.dropSub { font-size: var(--text-sm); color: var(--fg-2); max-width: 52ch; }
+.again { font-size: var(--text-sm); color: var(--fg-2); }
+.again b { color: var(--fg-1); }
+
+.bar { display: flex; flex-direction: column; gap: 8px; padding: 16px; border: 1px solid var(--border); border-radius: var(--r-box); background: var(--surface); }
+.barTop { display: flex; justify-content: space-between; gap: 12px; font-size: var(--text-sm); }
+.barTop b { font-weight: 600; }
+.barTop span { color: var(--fg-2); white-space: nowrap; }
+.track { height: 10px; background: var(--surface-sunken); border-radius: 99px; overflow: hidden; }
+.fill { display: block; height: 100%; background: var(--accent); border-radius: 99px; transition: width 0.3s ease; }
+@media (prefers-reduced-motion: reduce) { .fill { transition: none; } }
+
+.head { display: flex; flex-direction: column; gap: 2px; }
+.headline { font-size: var(--text-h3); font-weight: 700; }
+.sub { font-size: var(--text-sm); color: var(--fg-2); }
+
+.list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.item { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 12px 0; border-top: 1px solid var(--border); }
+.item:first-child { border-top: 0; }
+.mark { margin-top: 2px; }
+.what { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.what b { font-weight: 600; font-size: var(--text-sm); }
+.file { font-size: var(--text-xs); color: var(--fg-3); overflow-wrap: anywhere; }
+.note { font-size: var(--text-xs); color: var(--fg-2); }
+.why { font-size: var(--text-xs); color: var(--warning-700, var(--warning-600)); }
+.bad { font-size: var(--text-xs); color: var(--error-600); }
+.count { font-size: var(--text-sm); font-weight: 600; white-space: nowrap; text-align: right; }
+.state { font-size: var(--text-xs); font-weight: 600; white-space: nowrap; }
+.ready { color: var(--success-700, var(--success-600)); }
+.look { color: var(--warning-700, var(--warning-600)); }
+.skip { color: var(--fg-3); }
+
+.actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.done { display: flex; flex-direction: column; gap: 6px; padding: 16px; border-radius: var(--r-box); background: var(--success-50); border: 1px solid var(--success-200, var(--border)); }
+.done b { font-size: var(--text-lg); }
+.small { font-size: var(--text-xs); color: var(--fg-3); }
