@@ -4,6 +4,7 @@ import * as React from 'react';
 
 import { Icon, Button } from '../kit';
 import { useDialogFocus } from '../dialog';
+import ds from './deriv.module.css';
 import { LOCS, NOW, SEED } from '../../lib/data/seed';
 import * as M from '../../lib/data/model';
 import { findingBlocked } from '../../lib/data/findings';
@@ -271,39 +272,106 @@ function PageHead({ over, q, sub, right }) {
   );
 }
 
-/* ---------------------------------------------------------------- drawer */
+/* ---------------------------------------------------------------- drawer
+   "How we got this number" (Ramidu, 2026-12-18: the old panel was hard to read).
+   It reads like a receipt: the number, one plain sentence on what it means, the
+   sum written out with the answer last, what went in (a bar for each dollar),
+   where it came from and how fresh, and how sure we are. The figures are the
+   same ones buildDeriv() computes; only the way they are drawn is here. */
+const DERIV_SURE = {
+  est: "Our best guess at money being lost. It is never billed.",
+  mod: "Worked out from your own past weeks, before anything changed.",
+  cau: "Measured against similar weeks that did not change.",
+  book: "The low end of what a test proved. The only number a fee is ever based on.",
+  obs: "Read straight from your systems. No guessing.",
+  calc: "Simple math on your own records, like a total or an average.",
+  sim: "Tried on your past days. Nothing was changed, saved or billed.",
+  none: "Nothing is claimed for this yet.",
+};
+/** Maths shorthand in everyday words: Σ, Δ and mean() are not on a restaurant's menu. */
+function derivWords(t) {
+  return String(t)
+    .replace(/^Σ over (.+?) of /, "For each of the $1, add up ")
+    .replace(/^Σ\s*/, "Add up ")
+    .replace(/Σ\s*/g, "the sum of ")
+    .replace(/^Δ/, "Change")
+    .replace(/Δ/g, "change")
+    .replace(/mean\(/g, "average of (");
+}
+const derivDollars = (v) => {
+  const m = /^\s*([−-])?\$([\d,]+(?:\.\d+)?)/.exec(String(v));
+  return m ? (m[1] ? -1 : 1) * Number(m[2].replace(/,/g, "")) : null;
+};
 function DerivDrawer({ id, onClose }) {
   const d = cvDerivFor(id);
   const ref = React.useRef(null);
   useDialogFocus(ref, onClose);
   if (!d) return null;
+  const lines = String(d.formula || "").split("\n").map((l) => l.trim()).filter(Boolean);
+  /* The sum always ends on the number at the top, so the eye lands on the same figure twice. */
+  const ends = lines.length && /^\$|^[−-]\$|^\d/.test(String(d.value)) && !lines.at(-1).includes(String(d.value).split(/[ /]/)[0]);
+  if (ends && lines.some((l) => l.startsWith("="))) lines.push(`= ${d.value}`);
+  const lastStep = lines.reduce((at, l, i) => (l.startsWith("=") ? i : at), -1);
+  const inputs = (d.inputs || []).map(([k, v]) => {
+    const m = /^(.*?)\s*\(([^()]+)\)$/.exec(k);
+    return { label: m ? m[1] : k, hint: m ? m[2].replace(/Σ\s*/g, "") : null, value: v, dollars: derivDollars(v) };
+  });
+  const money = inputs.filter((r) => r.dollars != null);
+  const top = money.length > 1 ? Math.max(...money.map((r) => Math.abs(r.dollars))) : 0;
+  const sure = CV_CLAIM[d.claim] ? d.claim : "none";
   return (
     <>
       <div className="cv-scrim" onClick={onClose} />
-      <aside ref={ref} className="cv-drawer" role="dialog" aria-modal="true" aria-label={`How ${d.title} is calculated`}>
-        <div className="hd">
-          <div className="cv-col" style={{ gap: 8 }}>
-            <span className="cv-over">How this is calculated</span>
-            <span className="cv-h3">{d.title}</span>
-            <div className="cv-row"><span className="cv-fig md">{d.value}</span><Claim k={d.claim} /></div>
+      <aside ref={ref} className="cv-drawer" style={{ width: "min(520px, 100%)" }} role="dialog" aria-modal="true" aria-label={`How ${d.title} is calculated`}>
+        <header className={ds.head}>
+          <div className={ds.headText}>
+            <span className={ds.kicker}>How we got this number</span>
+            <h2 className={ds.title}>{d.title}</h2>
+            <div className={ds.valueRow}><span className={ds.value}>{d.value}</span><Claim k={d.claim} /></div>
           </div>
-          <button className="iconbtn" onClick={onClose} aria-label="Close"><Icon name="X" size={18} keep /></button>
-        </div>
-        <div className="bd">
-          <div className="cv-col" style={{ gap: 8 }}>
-            <span className="cv-over">Formula · {d.eq}</span>
-            <div className="cv-formula">{d.formula}</div>
-          </div>
-          <div className="cv-col" style={{ gap: 8 }}>
-            <span className="cv-over">Inputs</span>
-            <dl className="cv-kv">{d.inputs.map(([k, v]) => <React.Fragment key={k}><dt>{k}</dt><dd>{v}</dd></React.Fragment>)}</dl>
-          </div>
-          <div className="cv-col" style={{ gap: 8 }}>
-            <span className="cv-over">Sources</span>
-            <dl className="cv-kv">{d.sources.map(([k, v]) => <React.Fragment key={k}><dt>{k}</dt><dd style={{ fontFamily: "var(--font-sans)" }}>{v}</dd></React.Fragment>)}</dl>
-          </div>
-          <Callout icon="Info">{d.note}</Callout>
-          <Callout icon="Scale">{CV_CLAIM[d.claim].label}: {CV_CLAIM[d.claim].tip}</Callout>
+          <button className={`iconbtn ${ds.close}`} onClick={onClose} aria-label="Close"><Icon name="X" size={18} keep /></button>
+        </header>
+        <div className={ds.body}>
+          {d.note && <p className={ds.lead}>{d.note}</p>}
+          {lines.length > 0 && (
+            <section className={ds.section} aria-label="The math">
+              <h3 className={ds.sectionTitle}>The math</h3>
+              <div className={ds.math}>
+                {lines.map((l, i) => l.startsWith("=")
+                  ? <div key={i} className={`${ds.step} ${i === lastStep ? ds.answer : ""}`}><span className={ds.eq} aria-hidden="true">=</span><span>{l.replace(/^=\s*/, "")}</span></div>
+                  : <p key={i} className={ds.rule}>{derivWords(l)}</p>)}
+              </div>
+            </section>
+          )}
+          {inputs.length > 0 && (
+            <section className={ds.section} aria-label="What went in">
+              <h3 className={ds.sectionTitle}>What went in</h3>
+              <ul className={ds.rows}>
+                {inputs.map((r, i) => (
+                  <li key={`${r.label}-${i}`} className={ds.row}>
+                    <span className={ds.rowLabel}>{r.label}{r.hint && <span className={ds.rowHint}>{r.hint}</span>}</span>
+                    <span className={ds.rowValue}>{r.value}</span>
+                    {top > 0 && r.dollars != null && (
+                      <span className={ds.bar} aria-hidden="true"><span className={`${ds.barFill} ${r.dollars < 0 ? ds.minus : ""}`} style={{ width: `${Math.max(2, (Math.abs(r.dollars) / top) * 100)}%` }} /></span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {(d.sources || []).length > 0 && (
+            <section className={ds.section} aria-label="Where it comes from">
+              <h3 className={ds.sectionTitle}>Where it comes from</h3>
+              <ul className={ds.sources}>
+                {d.sources.map(([k, v]) => <li key={k} className={ds.source}><span className={ds.sourceName}>{k}</span><span className={ds.sourceWhen}>{v}</span></li>)}
+              </ul>
+            </section>
+          )}
+          <section className={ds.section} aria-label="How sure we are">
+            <h3 className={ds.sectionTitle}>How sure we are</h3>
+            <div className={ds.claim}><Claim k={d.claim} /><p className={ds.claimText}>{DERIV_SURE[sure]}</p></div>
+          </section>
+          {d.eq && <p className={ds.ref}>Method reference: {d.eq}</p>}
         </div>
       </aside>
     </>
