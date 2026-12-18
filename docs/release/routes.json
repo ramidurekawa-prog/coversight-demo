@@ -1094,6 +1094,55 @@
       ],
       "scope": "rooms",
       "limit": "save"
+    },
+    {
+      "route": "/api/attest/[token]",
+      "method": "GET",
+      "auth": "attest-token",
+      "roles": null,
+      "scope": "none",
+      "note": "An outside accountant's one-time link: the unguessable token is the credential; returns one approved month's frozen statement and its state only."
+    },
+    {
+      "route": "/api/attest/[token]",
+      "method": "POST",
+      "auth": "attest-token",
+      "roles": null,
+      "scope": "none",
+      "limit": "invite",
+      "note": "The outside accountant signs off or declines, once."
+    },
+    {
+      "route": "/api/billing/attest",
+      "method": "GET",
+      "auth": "session",
+      "roles": [
+        "owner",
+        "admin",
+        "accountant"
+      ],
+      "scope": "group"
+    },
+    {
+      "route": "/api/billing/attest",
+      "method": "POST",
+      "auth": "session",
+      "roles": [
+        "owner",
+        "admin",
+        "accountant"
+      ],
+      "scope": "group",
+      "limit": "billing",
+      "note": "Opens an outside check of an approved month (step-up billing.attest); returns the one-time link once."
+    },
+    {
+      "route": "/api/scorecard",
+      "method": "GET",
+      "auth": "public",
+      "roles": null,
+      "scope": "none",
+      "note": "The public scorecard: backtest summary and counts across real groups, any figure built from restaurants only past a floor of 3."
     }
   ]
 }
