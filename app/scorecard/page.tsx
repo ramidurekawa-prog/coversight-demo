@@ -4,13 +4,17 @@ import { Claim } from '../../components/claim-chip';
 import { PublicLayout } from '../../components/public/PublicLayout';
 import s from '../../components/public/public.module.css';
 import backtest from '../../lib/data/scorecard/backtest.json';
-import { backtestSummary, LIVE_FLOOR } from '../../lib/data/scorecard.js';
+import { backtestSummary, LIVE_FLOOR, scorecardOpen } from '../../lib/data/scorecard.js';
 import { publicScorecard } from '../../server/scorecard';
 
 /* The public scorecard (lib/data/scorecard.js): forecast accuracy and proven savings across restaurants, with
    what was tested on past receipts kept apart from what real restaurants measured. Anyone may open it. */
 export const dynamic = 'force-dynamic';
-export const metadata: Metadata = { title: 'Scorecard · Coversight', description: 'How accurate Coversight’s forecast is and what its proven savings add up to, with every figure labelled by how it was measured.', robots: { index: false, follow: false } };
+/* Listed by search engines only once proven savings stand on LIVE_FLOOR real restaurants (scorecardOpen); until then, not. */
+export async function generateMetadata(): Promise<Metadata> {
+  const open = scorecardOpen(await publicScorecard().catch(() => null));
+  return { title: 'Scorecard · Coversight', description: 'How accurate Coversight’s forecast is and what its proven savings add up to, with every figure labelled by how it was measured.', robots: { index: open, follow: open } };
+}
 
 type Bt = ReturnType<typeof backtestSummary>;
 const pct = (x: number | null | undefined) => (x == null ? 'n/a' : `${x}%`);
@@ -60,7 +64,7 @@ export default async function ScorecardPage() {
   const cc = bt.covercast, pl = bt.pricelab;
   /* A live figure shows only once it is built from LIVE_FLOOR restaurants; below that its card is left out, not shown as zero. */
   const liveForecast = !!live?.database && !!live.forecast?.shown;
-  const liveSavings = !!live?.database && !!live.savings?.shown;
+  const liveSavings = scorecardOpen(live);
   const liveStatements = !!live?.database && (live.statements?.groups ?? 0) >= LIVE_FLOOR;
   return (
     <PublicLayout>
