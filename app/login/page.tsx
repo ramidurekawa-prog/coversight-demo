@@ -1,4 +1,5 @@
 import { eq } from 'drizzle-orm';
+import { legalTerms } from '../../lib/legal.js';
 import { headers } from 'next/headers';
 
 import { supportEmail } from '../../server/account-mail';
@@ -51,6 +52,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   return (
     <AuthLayout>
       <LoginFlow
+        legal={legalTerms(process.env)}
         methods={authMethods()}
         database={hasDatabase()}
         next={one(q.next)}

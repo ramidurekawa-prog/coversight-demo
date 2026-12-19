@@ -1,5 +1,6 @@
 import { headers } from 'next/headers';
 
+import { legalTerms } from '../../../lib/legal.js';
 import { AuthLayout } from '../../../components/auth/AuthLayout';
 import { InviteProblemView } from '../../../components/auth/InviteProblem';
 import { LoginFlow } from '../../../components/auth/LoginFlow';
@@ -24,6 +25,7 @@ export default async function JoinPage({ params }: { params: Promise<{ token: st
   return (
     <AuthLayout>
       <LoginFlow
+        legal={legalTerms(process.env)}
         methods={authMethods()}
         invite={invite}
         support={supportEmail()}
