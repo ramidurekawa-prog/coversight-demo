@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, test } from 'vitest';
 
 import { doorFor } from '../lib/auth/gate.js';
 import { PERMISSIONS } from '../lib/auth/roles.js';
-import { CV_FOLDED, CV_NAV, CV_PAGES, CV_SETTINGS, CV_TABS, SCREEN_PAGES } from '../lib/pages.js';
+import { CV_FOLDED, CV_NAV, CV_PAGES, CV_SETTINGS, CV_TABS, SCREEN_PAGES, pageAccess } from '../lib/pages.js';
 import { MATRIX_PATH, matrixProblems, reach, readAndBuild, VERSION } from '../scripts/page-matrix.mjs';
 
 /* The page acceptance matrix (release record B7.1). docs/release/pages.json holds one record per page; this file
@@ -108,7 +108,9 @@ describe('page acceptance matrix', () => {
       for (const [k, s] of Object.entries(r.states)) expect(!!s || gap(r.id, `states.${k}`), `${r.id} ${k}`).toBe(true);
       expect(r.tests.length > 0 || gap(r.id, 'tests'), `${r.id} tests`).toBe(true);
       expect(!!r.source || gap(r.id, 'source'), `${r.id} source`).toBe(true);
-      expect(r.permissions.page === null ? gap('*', 'permissions.page') : Object.hasOwn(PERMISSIONS, r.permissions.page), `${r.id} permission`).toBe(true);
+      // Changed on purpose (2026-12-19): pages are refused by role at the door, so a null is "every member may open it" (lib/pages.js PAGE_ACCESS), not a gap.
+      expect(r.permissions.page === null || Object.hasOwn(PERMISSIONS, r.permissions.page), `${r.id} permission`).toBe(true);
+      expect(r.permissions.page ?? null, `${r.id} permission`).toBe(pageAccess(r.id));
     }
     // a call whose route or method could not be read is a gap by name, so it cannot hide
     expect(matrix.gaps.filter((g) => g.field === 'routes').map((g) => g.why)).toEqual([]);
