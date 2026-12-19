@@ -183,6 +183,13 @@
       "when": 1796893348859,
       "tag": "0025_chilly_phalanx",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797713703881,
+      "tag": "0026_ledger_entries",
+      "breakpoints": true
     }
   ]
 }
