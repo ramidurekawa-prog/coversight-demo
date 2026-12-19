@@ -108,8 +108,10 @@ export function Sidebar({ page, role: demoRole, onNavigate, onSearch }) {
   const base = CV_ROLES[role];
   const gm = CV_D.profile.gm;
   const sampleRole = role === 'gm' ? { ...base, person: gm, sub: `GM · ${CV_D.profile.short}`, initials: gm.split(' ').map((w) => w[0]).join('') } : base;
-  /* The sample's people (its owner, its GM) belong to the sample. In a real group the chip names the person's own role there. */
-  const mine = eng.org && !eng.org.sample && eng.viewer ? { person: 'You', sub: `${ROLE_NAME[eng.viewer.role] || 'Member'} · ${eng.org.name}`, initials: String(eng.org.name || '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') } : null;
+  /* The sample's people (its owner, its GM) belong to the sample and stay on its chip for a visitor just looking. A person signed in
+     with an account (a real group, or their own copy of the sample and anyone they invited to it) is named by their own role there:
+     a floor manager is never shown as the sample's GM. */
+  const mine = eng.org && eng.viewer && (!eng.org.sample || !eng.viewer.anonymous) ? { person: 'You', sub: `${ROLE_NAME[eng.viewer.role] || 'Member'} · ${eng.org.name}`, initials: String(eng.org.name || '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') } : null;
   const signedIn = eng.mode === 'server' && eng.viewer?.role;
   // The role named under the group is the person's real role there (an admin is not called Owner), never the demo picker's.
   const r = { ...(mine ? { ...sampleRole, ...mine } : sampleRole), ...(signedIn ? { label: ROLE_NAME[eng.viewer.role] || 'Member' } : {}) };

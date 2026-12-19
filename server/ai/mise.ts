@@ -169,7 +169,10 @@ export async function loadMise(db: Db, v: V, roomRaw: unknown, { fetchImpl, now 
   const hash = sousHash([...facts, { id: 'read', topic: '', label: '', text: 'sourced, own money, however written or spelled out' }]);
   const [snap] = await db.select().from(snapshots).where(and(eq(snapshots.orgId, v.orgId), eq(snapshots.roomId, roomId), eq(snapshots.kind, 'mise')));
   const kept = snap?.data as { hash: string; reads: typeof base.reads } | undefined;
-  if (kept?.hash === hash) return { ...base, engine: 'ai' as const, reads: kept.reads };
+  if (kept?.hash === hash) {
+    const n = Object.keys(kept.reads?.levels ?? {}).length + Object.keys(kept.reads?.consultants ?? {}).length;
+    return { ...base, engine: n ? 'ai' as const : 'builtin' as const, reads: kept.reads };
+  }
   const hold = await aiAllowance(db, v.orgId, 'mise');
   if (!hold) return base;
 
@@ -192,7 +195,9 @@ export async function loadMise(db: Db, v: V, roomRaw: unknown, { fetchImpl, now 
   const engine = Object.keys(reads.levels).length + Object.keys(reads.consultants).length > 0 ? 'ai' as const : 'builtin' as const;
   await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'mise.read', detail: { roomId, engine, model: BRAIN_MODEL, kept: Object.keys(reads.levels).length + Object.keys(reads.consultants).length } });
   await hold.done();
-  if (engine === 'ai') {
+  // A read the model wrote but none of which passed the checks is kept too (empty), so opening the page again does not spend
+  // another call on the same records; it is asked again once the records change. A failed call (off, busy, down) is not kept.
+  if (engine === 'ai' || r.ok) {
     const data = { hash, reads };
     await db.insert(snapshots).values({ orgId: v.orgId, roomId, kind: 'mise', data }).onConflictDoUpdate({ target: [snapshots.orgId, snapshots.roomId, snapshots.kind], set: { data, at: now } });
   }
