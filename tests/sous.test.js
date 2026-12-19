@@ -880,3 +880,15 @@ describe('pairsOk: a figure goes with the thing the record is about (B8.2 open p
     expect(roomNames(null)).toEqual([]);
   });
 });
+
+describe('claimsOk keeps a hedge the built-in words carry (B8.2c limit a)', () => {
+  it('a re-wording that drops “estimated” from a figure is refused; another hedge, or no figure, is fine', () => {
+    const built = 'You could keep $515 a week (estimated).';
+    expect(claimsOk('You keep $515 a week.', built).ok).toBe(false);
+    expect(claimsOk('You keep $515 a week.', built).added).toContain('dropped:could');
+    expect(claimsOk('There is $515 a week of potential here.', built).ok).toBe(true);
+    expect(claimsOk('Worth a look this week.', built).ok).toBe(true);
+    // A built-in line with no hedge is unchanged.
+    expect(claimsOk('Oakland kept $18,940 after food and labor.', 'Oakland kept $18,940 after food and labor.').ok).toBe(true);
+  });
+});
