@@ -294,6 +294,20 @@ describe('a page’s own agent', () => {
   });
 });
 
+describe('names and figures go together (B8.2 open point 1)', () => {
+  it('a true figure said of the wrong dish is thrown out, and the built-in answer stands', async () => {
+    process.env.ANTHROPIC_API_KEY = 'sk-test-key';
+    // The supplier's salmon fillet price, said of the Grilled Salmon on the menu, citing the supplier record that holds it.
+    const c = fakeClaude({ answer: 'Grilled Salmon went from $11.40 to $13.65.', answered: true, used: ['noticed:vendor:price'], follow_up: '' });
+    const a = await askSous(db, owner(), { roomId: 'oakland', page: 'purchasing', question: 'What happened to salmon?' }, { fetchImpl: c.f, now: NOW });
+    expect(a.engine).toBe('builtin');
+    expect((await logged('sous.ask')).at(-1)!.detail).toMatchObject({ discarded: 'names' });
+    // Said of what the record is about, the same figures are kept.
+    const ok = fakeClaude({ answer: 'Bay Fish Co. raised salmon fillet from $11.40 to $13.65 a lb.', answered: true, used: ['noticed:vendor:price'], follow_up: '' });
+    expect((await askSous(db, owner(), { roomId: 'oakland', page: 'purchasing', question: 'What happened to salmon?' }, { fetchImpl: ok.f, now: NOW })).engine).toBe('ai');
+  });
+});
+
 describe('the nightly watch', () => {
   // Three nightly runs over every room: about 35 s alone, over 60 s on a loaded check runner (it timed out at 64 s on GitHub), so the limit is time, not behaviour.
   it('tells each room what Sous noticed once per week of data, for real groups only', async () => {

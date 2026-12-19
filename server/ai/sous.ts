@@ -7,7 +7,7 @@
 import { and, desc, eq, inArray, like } from 'drizzle-orm';
 import { z } from 'zod';
 
-import { citesOk, claimsOk, numbersOk, sourcedOk, sousBrief, sousCites, sousFacts, sousHash, sousNoticed, scopeFacts, sousRole, sousSheet, sousSuggest, sousToday } from '../../lib/ai/sous.js';
+import { citesOk, claimsOk, numbersOk, pairsOk, roomNames, sourcedOk, sousBrief, sousCites, sousFacts, sousHash, sousNoticed, scopeFacts, sousRole, sousSheet, sousSuggest, sousToday } from '../../lib/ai/sous.js';
 import { agentAnswer, agentBrief, agentFor, agentRead } from '../../lib/ai/agents.js';
 import { agentRecord, sousMoves, sousRemember } from '../../lib/ai/moves.js';
 import { addNote, rankMoves, sousLearned } from '../../lib/ai/learn.js';
@@ -174,6 +174,15 @@ async function context(db: Db, v: V, roomRaw: unknown, now: Date) {
 const records = (facts: Fact[]) => `Records for this restaurant:\n${sousSheet(facts)}`;
 
 /** Ask Claude to write the brief from the facts. Returns null when the engine is off or the text fails the figure check. */
+/**
+ * True when each sentence of a re-worded brief line that names one of the room's things says the same figures of the same
+ * things as the built-in line it re-words: the built-in line is made from the records, so its own pairing stands.
+ */
+function sameSays(text: string, builtIn: string, names: string[]) {
+  const said = (t: string) => names.filter((n) => t.toLowerCase().includes(n.toLowerCase())).sort().join('|');
+  return said(text) === said(builtIn) && numbersOk(text, builtIn);
+}
+
 async function writeBrief(c: Awaited<ReturnType<typeof context>>, fetchImpl?: typeof fetch): Promise<Pick<Brief, 'headline' | 'lines'> | null> {
   const r = await askClaude<{ headline: string; headline_used?: string[]; lines: { id: string; text: string; used?: string[] }[] }>({
     system: WHO,
@@ -193,10 +202,13 @@ async function writeBrief(c: Awaited<ReturnType<typeof context>>, fetchImpl?: ty
   // the built-in words being rewritten (already made from the records) or in a record the reply cited for it.
   // Then the claim: the figure checks can't see a line keep its figure and change what it says about it ("kept" into
   // "verified savings"), so a re-wording may not add a claim word the built-in words don't have (claimsOk).
+  const names = roomNames(c.d) as string[];
   const sourced = (text: string, cited: unknown, builtIn: string, claim: string | null = null) => {
     if (!numbersOk(text, sheet)) return false;
     const src = sourcedOk(text, cited, c.facts, { also: builtIn });
-    return src.ok && claimsOk(text, builtIn, { claim, cited: src.used }).ok;
+    // And a figure said of a dish, an item, a supplier or a person is in a cited record about that same one (pairsOk),
+    // unless the built-in line being re-worded already says it so.
+    return src.ok && claimsOk(text, builtIn, { claim, cited: src.used }).ok && (pairsOk(text, cited, c.facts, names).ok || sameSays(text, builtIn, names));
   };
   const lines = c.brief.lines.map((l) => {
     const mine = r.data.lines?.find((x) => x.id === l.id);
@@ -264,7 +276,7 @@ export async function askSous(db: Db, v: V, raw: unknown, { fetchImpl, now = new
   const local = agentAnswer(page, p.data.question, c.personal, { room: c.brief.room, role: c.role, move }) as { text: string; short?: string; move?: unknown; used: string[]; cites: { label: string; go: string }[]; claim: string | null; grounded: boolean; suggest: string[] };
   let out = { ...local, engine: 'builtin' as 'ai' | 'builtin' };
   // Why a reply the model did write was not shown: a figure the records don't hold, or one not in a record it cited.
-  let discarded: 'figures' | 'sources' | null = null;
+  let discarded: 'figures' | 'sources' | 'names' | null = null;
   const hold = aiConfigured() ? await aiAllowance(db, v.orgId, 'ask', v.userId) : null;
   if (hold) {
     const turns = (p.data.history ?? []).flatMap((t) => [{ role: 'user' as const, content: t.q }, { role: 'assistant' as const, content: t.a }]);
@@ -289,8 +301,10 @@ export async function askSous(db: Db, v: V, raw: unknown, { fetchImpl, now = new
     const src = r.ok && floor ? sourcedOk(text, r.data.used, c.personal, { question: p.data.question }) : null;
     // And how many: at most one cited record per sentence that holds a figure (citesOk), so a short reply cannot stand on every record.
     const within = !!src?.ok && citesOk(text, src.used).ok;
-    if (r.ok && text && text.length <= 2000) discarded = !floor ? 'figures' : within ? null : 'sources';
-    if (r.ok && floor && within && src) {
+    // And names: a figure said of a dish, an item, a supplier or a person must be in a cited record about that same one (pairsOk).
+    const paired = within && r.ok && pairsOk(text, r.data.used, c.personal, roomNames(c.d)).ok;
+    if (r.ok && text && text.length <= 2000) discarded = !floor ? 'figures' : !within ? 'sources' : paired ? null : 'names';
+    if (r.ok && floor && within && paired && src) {
       const used = src.used as Fact[];
       const grounded = r.data.answered !== false && used.length > 0;
       const follow = String(r.data.follow_up ?? '').trim().slice(0, 120);

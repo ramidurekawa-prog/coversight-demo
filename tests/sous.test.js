@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { citesOk, claimWords, claimsOk, numbersOk, sourcedOk, sousAnswer, sousBrief, sousFacts, sousHash, sousNoticed, sousRelevant, sousSheet, sousSuggest, sousToday, ownMoneyOk } from '../lib/ai/sous.js';
+import { citesOk, claimWords, claimsOk, numbersOk, sourcedOk, sousAnswer, sousBrief, sousFacts, sousHash, sousNoticed, sousRelevant, sousSheet, sousSuggest, sousToday, ownMoneyOk, pairsOk, roomNames } from '../lib/ai/sous.js';
 import { CLAIM_SAY } from '../lib/ai/consult/contract.js';
 import { applyInputs } from '../lib/data/apply.js';
 import { deriveRoom, money } from '../lib/data/model.js';
@@ -851,5 +851,32 @@ describe('a number said in words, of a read’s own record (review of B9.3h)', (
   });
   it('slang joined by any dash, by a character that shows nothing, or with "of a" is still slang', () => {
     for (const t of ['half\u2043a\u2043grand', 'half\u2E3Aa\u2E3Agrand', 'half\uFE31a\uFE31grand', 'half\u200Ba\u200Bgrand', 'half\u2060a\u2060grand', 'halfofagrand', 'half\u2013a\u2013grand', 'halfagrand']) expect(ok(`Oakland has ${t} a week verified.`), t).toBe(false);
+  });
+});
+
+describe('pairsOk: a figure goes with the thing the record is about (B8.2 open point 1)', () => {
+  const facts = [
+    { id: 'rib', text: 'Ribeye Steak went from $42 to $45, up $3.' },
+    { id: 'sal', text: 'Grilled Salmon sold 300 at $28.' },
+    { id: 'fish', text: 'Bay Fish Co. raised Salmon fillet by $2.25 a lb.' },
+  ];
+  const names = ['Grilled Salmon', 'Ribeye Steak', 'Salmon fillet', 'Bay Fish Co.'];
+  it('refuses a true figure said of another thing, keeps it said of its own', () => {
+    expect(pairsOk('Grilled Salmon went up $3.', ['rib', 'sal'], facts, names).ok).toBe(false);
+    expect(pairsOk('Ribeye Steak went up $3. Grilled Salmon sold 300.', ['rib', 'sal'], facts, names).ok).toBe(true);
+    expect(pairsOk('Salmon fillet is up $3.', ['rib', 'fish'], facts, names).ok).toBe(false);
+    expect(pairsOk('Bay Fish Co. raised Salmon fillet by $2.25 a lb.', ['fish'], facts, names).ok).toBe(true);
+  });
+  it('judges only sentences that name a thing and hold a figure; a numbered step or a name with a digit is no figure', () => {
+    expect(pairsOk('Prices went up $3.', ['rib'], facts, names).ok).toBe(true);
+    expect(pairsOk('Call Bay Fish Co. first.', [], facts, names).ok).toBe(true);
+    expect(pairsOk('Step 1: call Bay Fish Co. today.', ['fish'], facts, names).ok).toBe(true);
+    // A cited id that is no record is no source.
+    expect(pairsOk('Ribeye Steak went up $3.', ['nope'], facts, names).ok).toBe(false);
+  });
+  it('reads the room’s dishes, items, suppliers and people', () => {
+    const d = { menu: { menu: [{ name: 'Grilled Salmon' }, { name: 'X' }] }, inv: { invoices: [{ item: 'Salmon fillet', vendor: 'Bay Fish Co.' }], byVendor: [{ vendor: 'Bay Fish Co.' }] }, staff: { people: [{ name: 'Tomás R.' }] } };
+    expect(roomNames(d).sort()).toEqual(['Bay Fish Co.', 'Grilled Salmon', 'Salmon fillet', 'Tomás R.']);
+    expect(roomNames(null)).toEqual([]);
   });
 });

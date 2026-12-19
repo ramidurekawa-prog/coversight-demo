@@ -14,7 +14,7 @@ import { evaluateRanker, rankerFact } from '../../lib/ai/ranker.js';
 import { signalFact, signalStats } from '../../lib/ai/signals.js';
 import { mise } from '../../lib/ai/mise.js';
 import { networkPick, roomMoves } from '../../lib/ai/room-moves.js';
-import { forecastFacts, networkFacts, numbersOk, ownMoneyOk, sourcedOk, sousHash, sousSheet } from '../../lib/ai/sous.js';
+import { forecastFacts, networkFacts, numbersOk, ownMoneyOk, pairsOk, roomNames, sourcedOk, sousHash, sousSheet } from '../../lib/ai/sous.js';
 import { editStats } from '../../lib/ai/edits.js';
 import { effectsFor, learningFacts, realCases } from '../../lib/ai/learning.js';
 import { ledgerVerdict, shadowLedger } from '../../lib/ai/train/shadow.js';
@@ -188,7 +188,9 @@ export async function loadMise(db: Db, v: V, roomRaw: unknown, { fetchImpl, now 
   if (r.ok) {
     // Two checks, both needed. The floor: no figure the records don't hold at all. Then the source: each figure is in a record this read cited.
     // And whose money it is: a read is about one level or one consultant, so each dollar figure is in that one's own record (ownMoneyOk).
-    const ok = (t: unknown, cited: unknown, own: string) => { const s = String(t ?? '').trim(); return s && s.length <= 400 && numbersOk(s, sheet) && sourcedOk(s, cited, facts).ok && ownMoneyOk(s, cited, facts, own).ok ? s : null; };
+    // And names: a figure said of a dish, an item, a supplier or a person is in a cited record about that same one (pairsOk).
+    const names = roomNames(d) as string[];
+    const ok = (t: unknown, cited: unknown, own: string) => { const s = String(t ?? '').trim(); return s && s.length <= 400 && numbersOk(s, sheet) && sourcedOk(s, cited, facts).ok && ownMoneyOk(s, cited, facts, own).ok && pairsOk(s, cited, facts, names).ok ? s : null; };
     for (const l of r.data.levels ?? []) { const s = ok(l.read, l.used, `know:${l.id}`); if (s && m.understanding.levels.some((x: { id: string }) => x.id === l.id)) reads.levels[l.id] = s; }
     for (const c of r.data.consultants ?? []) { const s = ok(c.read, c.used, `track:${c.page}`); if (s && m.learning.some((x: { page: string }) => x.page === c.page)) reads.consultants[c.page] = s; }
   }
