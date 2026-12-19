@@ -149,8 +149,9 @@ export function FirstHour({ onToday = false }) {
     fix: onToday ? <span className="cv-small cv-muted">Your to-do below lists what Coversight found. Approve one to finish this step.</span> : <Button size="sm" onClick={() => cv.go('today')}>Open Today</Button>,
     team: <Button size="sm" onClick={() => cv.go('team')}>Invite people</Button>,
   };
-  const first = fh.steps.map((x) => ({ ...x, ...stepWords(x.id, { name, estimated: fh.estimated, dishes: fh.dishes }), act: act[x.id] }));
-  const cur = openStep ?? fh.current;
+  // On Today the list is short: only what is left, each opened with a tap, so the to-do above stays the first thing.
+  const first = fh.steps.map((x, i) => ({ ...x, n: i + 1, ...stepWords(x.id, { name, estimated: fh.estimated, dishes: fh.dishes }), act: act[x.id] })).filter((x) => !onToday || x.s !== 'done');
+  const cur = openStep ?? (onToday ? null : fh.current);
   return (
     <section className="cv-card" aria-label={onToday ? 'Getting started' : 'Your first hour'} data-first-hour>
       {teamRead.failed && onToday && <Failed what="your team" error={teamRead.error} kept="Its step shows as not checked, not as not done." onRetry={teamRead.retry} />}
@@ -160,14 +161,14 @@ export function FirstHour({ onToday = false }) {
       </div>
       <div className="progress is-good" role="progressbar" aria-valuemin={0} aria-valuemax={fh.total} aria-valuenow={fh.done} aria-label="First hour progress"><span style={{ width: `${(fh.done / fh.total) * 100}%` }} /></div>
       <ol className="cv-col" style={{ gap: 0, listStyle: 'none', padding: 0, margin: 0 }}>
-        {first.map((x, i) => {
+        {first.map((x) => {
           const open = cur === x.id;
           return (
             <li key={x.id} style={{ borderTop: '1px solid var(--border)' }}>
               <button type="button" className="cv-row nowrap" aria-expanded={open} onClick={() => setOpenStep(open ? '' : x.id)}
                 style={{ gap: 10, padding: '12px 0', width: '100%', background: 'none', border: 0, textAlign: 'left', cursor: 'pointer', minHeight: 48, color: 'inherit' }}>
                 <RowMark name={x.s === 'done' ? 'CircleCheck' : x.s === 'off' ? 'CircleX' : 'Circle'} size={18} color={x.s === 'done' ? 'var(--success-600)' : x.s === 'off' ? 'var(--error-600)' : x.s === 'close' ? 'var(--warning-600)' : x.s === 'now' ? 'var(--accent)' : 'var(--fg-3)'} />
-                <span className="cv-small" style={{ flex: 1, fontWeight: x.s === 'now' || open ? 700 : 400, color: x.s === 'next' ? 'var(--fg-2)' : 'var(--fg-1)' }}>{i + 1}. {x.k}</span>
+                <span className="cv-small" style={{ flex: 1, fontWeight: x.s === 'now' || open ? 700 : 400, color: x.s === 'next' ? 'var(--fg-2)' : 'var(--fg-1)' }}>{x.n}. {x.k}</span>
                 {x.s === 'checking' && <span className="cv-xs cv-muted" role="status">Checking…</span>}
                 {x.s === 'unknown' && <span className="cv-xs cv-muted">Couldn’t check</span>}
                 {x.s === 'off' && <span className="cv-xs" style={{ color: 'var(--error-600)' }}>Didn’t match</span>}
@@ -212,18 +213,22 @@ const SIX = {
   test: () => 'Started the first 28-day test',
   verified: () => 'First test verified (around 4 weeks after it starts)',
   month: () => 'Accountant approved a month',
-  email: () => 'Email turned on for alerts and invites',
+  email: (x) => `Email turned on for alerts and invites${x.owner ? '' : ' (your owner turns this on)'}`,
 };
 
 function StartReal() {
   const cv = useCv();
   const eng = useEngine();
   // A step whose evidence hasn't loaded, or failed to, is never shown as not done: it says it's still being checked.
-  const mailRead = useLoad(() => fetchJson('/api/outbox'), [eng.org?.id]);
+  // The outbox is the owner's (group.manage): anyone else isn't asked, and the email step says who turns it on.
+  const role = useRole();
+  const canMail = role != null && can(role, 'group.manage');
+  const mailRead = useLoad(() => (canMail ? fetchJson('/api/outbox') : Promise.resolve(null)), [eng.org?.id, canMail]);
   const tests = useList('windows');
   const { fh, teamRead } = useFirstHour();
   const rooms = Object.values(CV_DS.rooms);
-  const six = firstWeeks({ rooms, actions: eng.actions || {}, windows: eng.windows || [], testRead: tests, mail: mailRead.data, mailRead });
+  const six0 = firstWeeks({ rooms, actions: eng.actions || {}, windows: eng.windows || [], testRead: tests, mail: mailRead.data, mailRead });
+  const six = { ...six0, steps: six0.steps.map((x) => (x.id === 'email' ? { ...x, owner: canMail } : x)) };
   const failedReads = [teamRead.failed && ['your team', teamRead], mailRead.failed && ['the email setup', mailRead]].filter(Boolean);
   return (
     <div className="cv-page">
@@ -244,7 +249,7 @@ function StartReal() {
             <span className="cv-small" style={{ flex: 1, fontWeight: x.s === 'now' ? 700 : 400 }}>{SIX[x.id](x)}</span>
             {x.s === 'checking' && <span className="cv-xs cv-muted" role="status">Checking…</span>}
             {x.s === 'unknown' && <span className="cv-xs cv-muted">Couldn’t check</span>}
-            {x.s !== 'done' && x.s !== 'checking' && <Button size="sm" variant="ghost" onClick={() => cv.go(x.go)}>Go</Button>}
+            {x.s !== 'done' && x.s !== 'checking' && !(x.id === 'email' && !x.owner) && <Button size="sm" variant="ghost" onClick={() => cv.go(x.go)}>Go</Button>}
           </div>
         ))}
       </section>

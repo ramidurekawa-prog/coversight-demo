@@ -277,6 +277,7 @@
     "tests": [
       "tests/converse.test.ts",
       "tests/data.test.js",
+      "tests/designer-handoff.test.js",
       "tests/formats.test.js",
       "tests/gate.test.js",
       "tests/icons.test.js",
@@ -4022,7 +4023,8 @@
         "tests/staging-month-end.test.ts",
         "tests/summary-fix-render.test.jsx",
         "tests/summary-own.test.js",
-        "tests/tasks.test.ts"
+        "tests/tasks.test.ts",
+        "tests/toast-sample-levers.test.js"
       ],
       "acceptance": {
         "score": 95,
@@ -4305,7 +4307,8 @@
         "tests/staging-month-end.test.ts",
         "tests/summary-fix-render.test.jsx",
         "tests/summary-own.test.js",
-        "tests/tasks.test.ts"
+        "tests/tasks.test.ts",
+        "tests/toast-sample-levers.test.js"
       ],
       "acceptance": {
         "date": "2026-12-08",

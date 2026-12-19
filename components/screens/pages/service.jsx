@@ -710,7 +710,7 @@ function CvService() {
       { icon: 'UserCheck', label: done ? 'Servers on' : 'Servers on now', value: on ?? '—', foot: need != null ? `${need} needed${done ? ' at the peak' : ''}${byRule ? ' · your minimum' : busier && !done ? ' if the pace settles' : ''}` : 'no clock-ins yet', tone: on != null && need != null ? (on < need ? 'bad' : on > need ? 'warn' : 'ok') : '' },
       tk ? { icon: 'Timer', label: 'Ticket time', value: tk.value, foot: `kitchen goal ${num(tk.vs)} min`, tone: num(tk.value) > num(tk.vs) ? 'bad' : 'ok' }
         : { icon: 'Timer', label: 'Ticket time', ...later('ticket', mine ? 'Connect a kitchen display' : 'Sample: dinner only', own ? 'connect' : null) },
-      tn ? { icon: 'Armchair', label: 'Turn, tables closed tonight', value: tn.value, foot: `test guardrail ${num(tn.vs)} min`, tone: num(tn.value) > num(tn.vs) ? 'bad' : 'ok' }
+      tn ? { icon: 'Armchair', label: 'Turn, tables closed tonight', value: tn.value, foot: `test limit ${num(tn.vs)} min`, tone: num(tn.value) > num(tn.vs) ? 'bad' : 'ok' }
         : { icon: 'Armchair', label: 'Table turn', ...later('turn', mine ? 'Comes with Toast table data' : 'Sample: dinner only', null) },
     ];
   })();
