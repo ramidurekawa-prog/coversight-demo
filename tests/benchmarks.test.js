@@ -234,3 +234,11 @@ describe('benchmark: the cohort moves in steps, never for one newcomer', () => {
     expect(membersOf([...base, { group: 'b', location: 'b:r', pattern: mk({ format: 'bar' }) }], me)).toEqual(base.map(memberKey));
   });
 });
+
+describe('the playbook line never gives the exact pool size below the floor', () => {
+  it('says fewer than 5, then at least a step of 5', async () => {
+    const { networkSay } = await import('../lib/ai/network.js');
+    expect(networkSay({ on: false, size: { locations: 3, groups: 2 } })).toBe('Not yet: this needs 20 restaurants from 5 groups. Fewer than 5 so far.');
+    expect(networkSay({ on: false, size: { locations: 13, groups: 4 } })).toBe('Not yet: this needs 20 restaurants from 5 groups. At least 10 so far.');
+  });
+});
