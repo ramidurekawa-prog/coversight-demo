@@ -224,14 +224,18 @@ export async function loadSous(db: Db, v: V, roomRaw: unknown, { fetchImpl, now 
     const kept = snap?.data as { hash: string; headline: string; lines: Brief['lines'] } | undefined;
     if (kept?.hash === hash) {
       brief = { ...c.brief, headline: kept.headline, lines: kept.lines }; engine = 'ai';
-    } else if (await aiAllowance(db, v.orgId, 'brief')) {
-      const written = await writeBrief(c, fetchImpl);
-      if (written) {
-        brief = { ...c.brief, ...written }; engine = 'ai';
-        const data = { hash, headline: written.headline, lines: written.lines };
-        await db.insert(snapshots).values({ orgId: v.orgId, roomId: c.roomId, kind, data }).onConflictDoUpdate({ target: [snapshots.orgId, snapshots.roomId, snapshots.kind], set: { data, at: now } });
+    } else {
+      const hold = await aiAllowance(db, v.orgId, 'brief');
+      if (hold) {
+        const written = await writeBrief(c, fetchImpl);
+        if (written) {
+          brief = { ...c.brief, ...written }; engine = 'ai';
+          const data = { hash, headline: written.headline, lines: written.lines };
+          await db.insert(snapshots).values({ orgId: v.orgId, roomId: c.roomId, kind, data }).onConflictDoUpdate({ target: [snapshots.orgId, snapshots.roomId, snapshots.kind], set: { data, at: now } });
+        }
+        await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'sous.brief', detail: { roomId: c.roomId, role: c.role, engine: written ? 'ai' : 'builtin' } });
+        await hold.done();
       }
-      await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'sous.brief', detail: { roomId: c.roomId, role: c.role, engine: written ? 'ai' : 'builtin' } });
     }
   }
   return { roomId: c.roomId, role: c.role, engine, ai: aiConfigured(), brief, suggest: sousSuggest(c.personal, c.role) as string[], agent: agentRead(pageId(page), c.personal, c.noticed, { role: c.role, moves: c.moves }), record: agentRecord(c.d), resolved: c.memory.resolved };
@@ -261,7 +265,8 @@ export async function askSous(db: Db, v: V, raw: unknown, { fetchImpl, now = new
   let out = { ...local, engine: 'builtin' as 'ai' | 'builtin' };
   // Why a reply the model did write was not shown: a figure the records don't hold, or one not in a record it cited.
   let discarded: 'figures' | 'sources' | null = null;
-  if (aiConfigured() && (await aiAllowance(db, v.orgId, 'ask'))) {
+  const hold = aiConfigured() ? await aiAllowance(db, v.orgId, 'ask', v.userId) : null;
+  if (hold) {
     const turns = (p.data.history ?? []).flatMap((t) => [{ role: 'user' as const, content: t.q }, { role: 'assistant' as const, content: t.a }]);
     const r = await askClaude<{ answer: string; answered: boolean; used: string[]; follow_up: string }>({
       system: WHO,
@@ -294,6 +299,7 @@ export async function askSous(db: Db, v: V, raw: unknown, { fetchImpl, now = new
   }
   // The question itself is not kept: only that one was asked, how it was answered and what it drew on.
   await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'sous.ask', detail: { roomId: c.roomId, role: c.role, agent: agent.id, engine: out.engine, grounded: out.grounded, used: out.used.slice(0, 6), ...(discarded ? { discarded } : {}) } });
+  await hold?.done();
   return { roomId: c.roomId, agent: agent.name, ...out };
 }
 
@@ -484,7 +490,8 @@ async function rewordTurn(db: Db, v: V & { userId: string }, roomId: string, thr
   let reply = cache?.hash === hash ? cache.reply : null;
   let kept: Reword | null = cache;
   if (!reply) {
-    if (!(await aiAllowance(db, v.orgId, 'ask'))) return { turn, cache };
+    const hold = await aiAllowance(db, v.orgId, 'ask', v.userId);
+    if (!hold) return { turn, cache };
     const r = await askClaude<{ say: string; detail: string; ask: string; used?: string[] }>({
       system: WHO,
       schema: brief.schema,
@@ -498,6 +505,7 @@ async function rewordTurn(db: Db, v: V & { userId: string }, roomId: string, thr
       }],
     }, fetchImpl);
     await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'sous.talk', detail: { roomId, step: 'reword', area: turn.area, stage: turn.stage, engine: r.ok ? 'ai' : 'builtin' } });
+    await hold.done();
     if (!r.ok) return { turn, cache };
     // Only ids of records the model was handed are kept, so what is saved with the person is bounded by the records themselves.
     const known = new Set(brief.sources.map((f) => f.id));
@@ -515,7 +523,8 @@ async function rewordTurn(db: Db, v: V & { userId: string }, roomId: string, thr
 
 /** The model reads a typed reply as one of the open question's quick answers, checked against the ids offered. */
 async function readReply(db: Db, v: V & { userId: string }, roomId: string, question: { id: string; text: string; answers: { id: string; label: string }[] }, text: string, fetchImpl?: typeof fetch): Promise<string | null> {
-  if (!(await aiAllowance(db, v.orgId, 'ask'))) return null;
+  const hold = await aiAllowance(db, v.orgId, 'ask', v.userId);
+  if (!hold) return null;
   const r = await askClaude<{ answer: string }>({
     system: WHO,
     schema: classifySchema(question.answers.map((a) => a.id)),
@@ -523,6 +532,7 @@ async function readReply(db: Db, v: V & { userId: string }, roomId: string, ques
     messages: [{ role: 'user', content: `${CLASSIFY_RULES.join('\n')}\n\nQuestion: ${question.text}\nQuick answers:\n${question.answers.map((a) => `${a.id}: ${a.label}`).join('\n')}\n\nTheir reply: ${text}` }],
   }, fetchImpl);
   await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'sous.talk', detail: { roomId, step: 'read', engine: r.ok ? 'ai' : 'builtin' } });
+  await hold.done();
   return r.ok ? (validClass(r.data, question) as string | null) : null;
 }
 

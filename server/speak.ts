@@ -117,7 +117,8 @@ export async function readSpeech(db: Db, v: Pick<Viewer, 'orgId' | 'userId'>, ra
   let result = rules;
   // Pack math ("12 cases of 30") is the reader's own sum, asked back before saving: the AI only re-reads lines without it.
   const packed = rules.unsure.some((u) => u.pack);
-  if (!packed && aiConfigured() && (await aiAllowance(db, v.orgId, 'speak'))) {
+  const hold = !packed && aiConfigured() ? await aiAllowance(db, v.orgId, 'speak', v.userId) : null;
+  if (hold) {
     const r = await askClaude<{ kind?: string; columns?: unknown; rows?: unknown; unsure?: unknown }>({
       system: 'You turn what a restaurant manager said into rows for them to check before anything is saved. You write down only what they said and never fill a gap with a guess, because these rows become the figures the restaurant is run on.',
       schema: shape(kind),
@@ -144,5 +145,6 @@ export async function readSpeech(db: Db, v: Pick<Viewer, 'orgId' | 'userId'>, ra
     }
   }
   await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'input.spoken', detail: { engine: result.engine, kind: result.kind, rows: result.rows.length } });
+  await hold?.done();
   return result;
 }

@@ -7,11 +7,14 @@
 // every caller gets { ok: false, reason: 'off' } and uses its built-in path,
 // so the product works the same with the provider off or down. The key is
 // read from the environment and never logged, returned or stored.
+import { randomUUID } from 'node:crypto';
+
 import Anthropic from '@anthropic-ai/sdk';
-import { and, eq, gt, inArray, sql } from 'drizzle-orm';
+
+import { and, eq, gt, inArray, lte, sql } from 'drizzle-orm';
 
 import type { Db } from '../db/client';
-import { auditLog, orgs } from '../db/schema';
+import { auditLog, orgs, verifications } from '../db/schema';
 
 /** The model every in-app AI call uses, unless a feature names its own below. */
 export const AI_MODEL = 'claude-opus-5-5';
@@ -86,11 +89,58 @@ export const AI_DAILY = {
   hear: { sample: 20, real: 400, actions: ['input.heard'] },
 } as const;
 
-/** True while this group still has allowance for the feature today. Counted from the audit log, so it needs no table of its own. */
-export async function aiAllowance(db: Db, orgId: string, feature: keyof typeof AI_DAILY) {
+/**
+ * The most of a real group's daily allowance one person may use, by feature, so one person (or one stuck
+ * script) cannot spend everyone's. Only features a person calls by hand; the brief and Mise are the room's.
+ * A sample group has one person, so it has no per-person limit. A first setting, the founder's to change.
+ */
+export const AI_PER_PERSON: Partial<Record<keyof typeof AI_DAILY, number>> = { ask: 200, speak: 160, hear: 160 };
+
+/** How long a call that was allowed but has not been logged yet still counts. Longer than any call may take (`timeoutMs`). */
+export const AI_HOLD_MS = 90_000;
+
+/** A call the allowance let through. `done()` once its audit line is written; until then (or for `AI_HOLD_MS`) it counts. */
+export type AiHold = { done: () => Promise<void> };
+
+/**
+ * May this group (and this person) make one more AI call for the feature in the last 24 hours? Returns a hold
+ * (truthy) or null. Atomic per group and feature: the count of answers the audit log already holds plus the
+ * calls let through and not yet logged is read and the new hold written under one Postgres lock, so two calls
+ * at the same moment never both take the last place (release record B8.2 (4)). The holds live in Better Auth's
+ * `verifications` table (`aihold:<group>:<feature>`, expiring), so this needs no table of its own. The caller
+ * calls `done()` after it writes its audit line; one that never does is counted until the hold expires, which
+ * only ever refuses early, never late.
+ */
+export async function aiAllowance(db: Db, orgId: string, feature: keyof typeof AI_DAILY, actor?: string | null): Promise<AiHold | null> {
   const spec = AI_DAILY[feature];
-  const [org] = await db.select({ sample: orgs.sample }).from(orgs).where(eq(orgs.id, orgId));
-  const [used] = await db.select({ n: sql<number>`count(*)::int` }).from(auditLog)
-    .where(and(eq(auditLog.orgId, orgId), inArray(auditLog.action, [...spec.actions]), gt(auditLog.at, new Date(Date.now() - 864e5)), sql`${auditLog.detail}->>'engine' = 'ai'`));
-  return (used?.n ?? 0) < (org?.sample ? spec.sample : spec.real);
+  const identifier = `aihold:${orgId}:${feature}`;
+  const id = await db.transaction(async (t) => {
+    const tx = t as unknown as Db;
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${identifier}))`);
+    const now = new Date();
+    await tx.delete(verifications).where(and(eq(verifications.identifier, identifier), lte(verifications.expiresAt, now)));
+    const [org] = await tx.select({ sample: orgs.sample }).from(orgs).where(eq(orgs.id, orgId));
+    const sample = !!org?.sample;
+    const answered = and(eq(auditLog.orgId, orgId), inArray(auditLog.action, [...spec.actions]), gt(auditLog.at, new Date(now.getTime() - 864e5)), sql`${auditLog.detail}->>'engine' = 'ai'`);
+    const [used] = await tx.select({ n: sql<number>`count(*)::int` }).from(auditLog).where(answered);
+    const held = await tx.select({ value: verifications.value }).from(verifications).where(eq(verifications.identifier, identifier));
+    if ((used?.n ?? 0) + held.length >= (sample ? spec.sample : spec.real)) return null;
+    const mine = !sample && actor ? AI_PER_PERSON[feature] : undefined;
+    if (mine != null) {
+      const [own] = await tx.select({ n: sql<number>`count(*)::int` }).from(auditLog).where(and(answered, eq(auditLog.userId, actor!)));
+      if ((own?.n ?? 0) + held.filter((h) => h.value === actor).length >= mine) return null;
+    }
+    const hold = `aihold:${randomUUID()}`;
+    await tx.insert(verifications).values({ id: hold, identifier, value: actor ?? '', expiresAt: new Date(now.getTime() + AI_HOLD_MS) });
+    return hold;
+  });
+  if (!id) return null;
+  let open = true;
+  return {
+    done: async () => {
+      if (!open) return;
+      open = false;
+      await db.delete(verifications).where(eq(verifications.id, id));
+    },
+  };
 }

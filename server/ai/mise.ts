@@ -170,7 +170,8 @@ export async function loadMise(db: Db, v: V, roomRaw: unknown, { fetchImpl, now 
   const [snap] = await db.select().from(snapshots).where(and(eq(snapshots.orgId, v.orgId), eq(snapshots.roomId, roomId), eq(snapshots.kind, 'mise')));
   const kept = snap?.data as { hash: string; reads: typeof base.reads } | undefined;
   if (kept?.hash === hash) return { ...base, engine: 'ai' as const, reads: kept.reads };
-  if (!(await aiAllowance(db, v.orgId, 'mise'))) return base;
+  const hold = await aiAllowance(db, v.orgId, 'mise');
+  if (!hold) return base;
 
   const sheet = sousSheet(facts);
   const r = await askClaude<{ levels: { id: string; read: string; used?: string[] }[]; consultants: { page: string; read: string; used?: string[] }[] }>({
@@ -190,6 +191,7 @@ export async function loadMise(db: Db, v: V, roomRaw: unknown, { fetchImpl, now 
   }
   const engine = Object.keys(reads.levels).length + Object.keys(reads.consultants).length > 0 ? 'ai' as const : 'builtin' as const;
   await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'mise.read', detail: { roomId, engine, model: BRAIN_MODEL, kept: Object.keys(reads.levels).length + Object.keys(reads.consultants).length } });
+  await hold.done();
   if (engine === 'ai') {
     const data = { hash, reads };
     await db.insert(snapshots).values({ orgId: v.orgId, roomId, kind: 'mise', data }).onConflictDoUpdate({ target: [snapshots.orgId, snapshots.roomId, snapshots.kind], set: { data, at: now } });
