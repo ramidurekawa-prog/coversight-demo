@@ -590,7 +590,8 @@ export function VerifiedRecordCard() {
         : !rec ? <span className="cv-skel cv-skel-line" role="status" aria-label="Loading the record" style={{ display: 'block', width: 'min(360px, 100%)' }} /> : (
           <>
             <div className={s.tally} role="list" aria-label="The verified record in brief">
-              <div role="listitem" className={rec.totals.weeklyCents > 0 ? s.ok : ''}><span className={s.n}>{c$(rec.totals.weeklyCents)}</span><span className={s.tk}>A week, holding <Claim k="book" /></span></div>
+              <div role="listitem" className={rec.totals.weeklyCents > 0 ? s.ok : ''}><span className={s.n}>{c$(rec.totals.weeklyCents)}</span><span className={s.tk}>A week, new this year <Claim k="book" /></span></div>
+              {rec.totals.keptCount > 0 && <div role="listitem" className={s.ok}><span className={s.n}>{c$(rec.totals.keptWeeklyCents)}</span><span className={s.tk}>A week, kept from earlier years <Claim k="book" /></span></div>}
               <div role="listitem"><span className={s.n}>{rec.totals.holdingCount}</span><span className={s.tk}><Icon name="CircleCheck" size={13} />Holding</span></div>
               <div role="listitem"><span className={s.n}>{rec.totals.reversedCount}</span><span className={s.tk}><Icon name="Undo2" size={13} />Reversed</span></div>
             </div>

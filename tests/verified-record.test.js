@@ -105,3 +105,33 @@ describe('the verified record', () => {
     expect(() => verifiedRecord({ group, rooms, windows, asOf: 'yesterday' })).toThrow();
   });
 });
+
+// Ramidu, 2026-12-19: a saving counts as new for one P&L year, then it is kept, never new again.
+describe('one P&L year of credit', () => {
+  // $1 a day, verified 2025-09-10: new from 2025-09-11 to 2026-09-10, kept from 2026-09-11.
+  const old = w({ id: 'old', closedAt: '2025-09-10T12:00:00Z' });
+  it('the ledger, the bill and the record stop counting a saving as new after 365 days', async () => {
+    const { CREDIT_DAYS, bookedBetween, creditEndDay, keptBetween, utcDay } = await import('../lib/data/billing.js');
+    expect(CREDIT_DAYS).toBe(365);
+    expect(creditEndDay(old)).toBe(utcDay('2026-09-11T00:00:00Z'));
+    expect(bookedBetween(old, 0, utcDay('2027-01-01T00:00:00Z'))).toEqual({ days: 365, cents: 36500 });
+    // The month it crosses bills only its last new days; the month after bills nothing.
+    expect(reconciled('2026-09', [old])).toBe(1000); // Sep 1 to 10
+    expect(reconciled('2026-10', [old])).toBe(0);
+    // What it keeps saving after its year is shown apart, at the same weekly rate, while it holds.
+    expect(keptBetween(old, 0, utcDay('2026-10-01T00:00:00Z'))).toEqual({ days: 20, cents: 2000 });
+    expect(keptBetween({ ...old, status: 'reversed' }, 0, utcDay('2026-10-01T00:00:00Z')).cents).toBe(0);
+    expect(keptBetween({ ...old, accrualPauses: [{ from: utcDay('2026-09-21T00:00:00Z'), to: null }] }, 0, utcDay('2026-10-01T00:00:00Z')).days).toBe(10);
+  });
+  it('the record lists it as kept, with its own figures, never in the new totals', () => {
+    const rec = verifiedRecord({ group, rooms, windows: [old, w()], asOf: '2026-09-30' });
+    const kept = rec.rows.find((r) => r.id === 'old');
+    expect(kept).toMatchObject({ status: 'holding', year: 'kept', newUntil: '2026-09-10', toDateCents: 36500, keptToDateCents: 2000 });
+    expect(rec.rows.find((r) => r.id === 'w1')).toMatchObject({ year: 'new', keptToDateCents: 0 });
+    expect(rec.totals).toMatchObject({ weeklyCents: 700, keptWeeklyCents: 700, keptToDateCents: 2000, keptCount: 1 });
+    expect(rec.totals.toDateCents).toBe(36500 + 2000);
+    expect(toText(rec)).toContain('Kept from earlier years: $7.00 a week still holding, $20.00 since their year ended.');
+    expect(toCsv(rec)).toContain('Kept from earlier years (not new, not in the total above)');
+    expect(rec.statement).toContain('Each result counts as new savings for one year after it verified.');
+  });
+});
