@@ -334,8 +334,10 @@ describe('Mise, the restaurant’s brain', () => {
     await db.delete(snapshots).where(and(eq(snapshots.orgId, orgId), eq(snapshots.kind, 'mise')));
     const down = fakeClaude({}, 529);
     await loadMise(db, owner(), 'oakland', { fetchImpl: down.f, now: NOW });
+    const first = down.calls.length; // the brain model's busy reply is retried once on Opus 5.5 (server/ai/claude.ts)
+    expect(first).toBeGreaterThan(0);
     await loadMise(db, owner(), 'oakland', { fetchImpl: down.f, now: NOW });
-    expect(down.calls).toHaveLength(2);
+    expect(down.calls).toHaveLength(first * 2);
   });
 
   it('only reads rooms the viewer can see', async () => {

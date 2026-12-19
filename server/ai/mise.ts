@@ -35,7 +35,8 @@ import { localDay } from '../../lib/data/page/today.js';
 import { notify } from '../notify';
 import { listTasks } from '../tasks';
 import { detailFacts, keptScore } from '../brain-detail';
-import { BRAIN_MODEL, aiAllowance, aiConfigured, askClaude } from './claude';
+import { aiAllowance, aiConfigured, askClaude } from './claude';
+import { modelFor } from './models';
 
 type Fact = { id: string; topic: string; label: string; text: string; claim?: string };
 type V = Pick<Viewer, 'orgId' | 'role' | 'rooms'> & { userId: string | null };
@@ -161,8 +162,8 @@ export async function loadMise(db: Db, v: V, roomRaw: unknown, { fetchImpl, now 
   const { d, m, book, facts } = built ?? await build(db, v, roomId, loaded, now);
   const [st] = await db.select().from(snapshots).where(and(eq(snapshots.orgId, v.orgId), eq(snapshots.roomId, roomId), eq(snapshots.kind, 'mise.state')));
   const thought = (st?.data as { at?: string } | undefined)?.at ?? null;
-  const base = { roomId, thought, model: BRAIN_MODEL, ai: aiConfigured(), engine: 'builtin' as 'ai' | 'builtin', reads: { levels: {} as Record<string, string>, consultants: {} as Record<string, string> } };
-  if (!aiConfigured()) return base;
+  const base = { roomId, thought, model: modelFor('mise.read'), ai: aiConfigured('mise.read'), engine: 'builtin' as 'ai' | 'builtin', reads: { levels: {} as Record<string, string>, consultants: {} as Record<string, string> } };
+  if (!aiConfigured('mise.read')) return base;
 
   // 'sourced, own money, however written or spelled out': a read kept from before the source-linked check, before a read's dollars had
   // to be its own record's, or before money written without a dollar sign or spelled out in words was held to that too, is not reused.
@@ -178,7 +179,7 @@ export async function loadMise(db: Db, v: V, roomRaw: unknown, { fetchImpl, now 
 
   const sheet = sousSheet(facts);
   const r = await askClaude<{ levels: { id: string; read: string; used?: string[] }[]; consultants: { page: string; read: string; used?: string[] }[] }>({
-    model: BRAIN_MODEL, system: WHO, schema: READ_SCHEMA, maxTokens: 3000, effort: 'medium',
+    job: 'mise.read', system: WHO, schema: READ_SCHEMA, maxTokens: 3000,
     messages: [{ role: 'user', content: [
       { type: 'text', text: `Records for ${d.profile?.name ?? roomId}:\n${sheet}`, cache_control: { type: 'ephemeral' } },
       { type: 'text', text: `Write your read for each level that has a record (${m.understanding.levels.filter((l: { known: unknown[] }) => l.known.length).map((l: { id: string }) => l.id).join(', ')}) and for each consultant that has a track record (${m.learning.map((k: { page: string }) => k.page).join(', ')}).` },
@@ -195,7 +196,7 @@ export async function loadMise(db: Db, v: V, roomRaw: unknown, { fetchImpl, now 
     for (const c of r.data.consultants ?? []) { const s = ok(c.read, c.used, `track:${c.page}`); if (s && m.learning.some((x: { page: string }) => x.page === c.page)) reads.consultants[c.page] = s; }
   }
   const engine = Object.keys(reads.levels).length + Object.keys(reads.consultants).length > 0 ? 'ai' as const : 'builtin' as const;
-  await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'mise.read', detail: { roomId, engine, model: BRAIN_MODEL, kept: Object.keys(reads.levels).length + Object.keys(reads.consultants).length } });
+  await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'mise.read', detail: { roomId, engine, model: r.ok ? r.model : base.model, kept: Object.keys(reads.levels).length + Object.keys(reads.consultants).length } });
   await hold.done();
   // A read the model wrote but none of which passed the checks is kept too (empty), so opening the page again does not spend
   // another call on the same records; it is asked again once the records change. A failed call (off, busy, down) is not kept.
@@ -347,7 +348,7 @@ export async function thinkMise(db: Db, orgId: string, { now = new Date(), fetch
     const kept: DetailState | null = detail.detail ? { through: detail.detail.to, days: detail.detail.days, scheduleDays: detail.detail.scheduleDays, score: detail.score } : null;
     const data: State = { hash, at: now.toISOString(), known: u.known, gaps: u.gaps, smarter: u.smarter.slice(0, 3).map((g: { need: string }) => g.need), closed: closed.map((c) => c.id), before: m.loop.before.length, during: m.loop.during.length, ...(covercast ? { covercast } : prev?.covercast ? { covercast: prev.covercast } : {}), ...(kept ? { detail: kept } : {}) };
     await db.insert(snapshots).values({ orgId, roomId, kind: 'mise.state', data }).onConflictDoUpdate({ target: [snapshots.orgId, snapshots.roomId, snapshots.kind], set: { data, at: now } });
-    if (aiConfigured()) await loadMise(db, v, roomId, { loaded, now, built, ...(fetchImpl ? { fetchImpl } : {}) }).catch(() => null);
+    if (aiConfigured('mise.read')) await loadMise(db, v, roomId, { loaded, now, built, ...(fetchImpl ? { fetchImpl } : {}) }).catch(() => null);
   }
   return { rooms: ids.length, changed, learned };
 }

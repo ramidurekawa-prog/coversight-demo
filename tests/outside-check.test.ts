@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { ATTEST_CHECKS, attestState, buildStatement, canonical, readDecision, statementCode } from '../lib/data/attest.js';
 import { doorFor } from '../lib/auth/gate.js';
 import backtest from '../lib/data/scorecard/backtest.json';
-import { backtestSummary, LIVE_FLOOR, liveSummary } from '../lib/data/scorecard.js';
+import { backtestSummary, LIVE_FLOOR, liveSummary, scorecardOpen } from '../lib/data/scorecard.js';
 import { decideAttestation, listAttestations, loadAttestation, requestAttestation, signedStatements } from '../server/attest';
 import type { Db } from '../server/db/client';
 import { auditLog, memberships, notifications, snapshots, testWindows, users } from '../server/db/schema';
@@ -155,5 +155,7 @@ describe('the public scorecard, in pure terms', () => {
     expect(three.forecast).toMatchObject({ shown: true, wape: 12, coverage: 80 });
     expect(three.savings).toMatchObject({ shown: true, weeklyCents: 90000, perRestaurantWeeklyCents: 30000 });
     expect(liveSummary({ database: false }).database).toBe(false);
+    // Linked from Proof and listed by search engines only once savings stand on the floor's restaurants.
+    expect([scorecardOpen(two), scorecardOpen(three), scorecardOpen(liveSummary({ database: false })), scorecardOpen(null)]).toEqual([false, true, false, false]);
   });
 });
