@@ -172,7 +172,7 @@ function scopeFor(v: Reader) {
 const unreadBy = (db: Db, userId: string) => notExists(db.select().from(notificationReads).where(and(eq(notificationReads.notificationId, notifications.id), eq(notificationReads.userId, userId))));
 
 /** The kinds whose words are written from a stored task (server/tasks.ts verifyTasks). */
-const TASK_KINDS = ['task.verified', 'task.mismatch'];
+const TASK_KINDS = ['task.verified', 'task.mismatch', 'task.held'];
 
 /**
  * A viewer's scope with the task notes this role is not handed taken out, and the words of the ones it is

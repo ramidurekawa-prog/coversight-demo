@@ -12,7 +12,8 @@ import { rooms } from '../server/db/schema';
 import { eq } from 'drizzle-orm';
 import { SEED } from '../lib/data/seed.js';
 import { dealTask } from '../lib/data/page/menu-deals.js';
-import { createTask, PRICE_APPROVAL_REFUSAL, STAFFING_APPROVAL_REFUSAL } from '../server/tasks';
+import { CHECK_FIRST, createTask, PRICE_APPROVAL_REFUSAL, recheckOpen, STAFFING_APPROVAL_REFUSAL } from '../server/tasks';
+import { notifications } from '../server/db/schema';
 import { freshDb } from './helpers/db';
 
 describe('the approval tier of each change', () => {
@@ -101,5 +102,37 @@ describe('on the server', () => {
     // In the sample group, a GM still approves Tuesday's cut; a floor manager does not.
     await expect(createTask(db, floor(), ask('oakland', 'tue-cut'))).rejects.toThrow(STAFFING_APPROVAL_REFUSAL);
     expect((await createTask(db, gm(), ask('oakland', 'tue-cut'))).approvalId).toBe('tue-cut');
+  });
+
+  it('an approved change not made yet is checked again on fresh data: held with what changed, cleared when it holds again', async () => {
+    const owner = { orgId, userId: 'u1', role: 'owner' as const, rooms: null };
+    const { actions } = await import('../server/db/schema');
+    const dish = (SEED as unknown as { rooms: { oakland: { menu: { key: string; cat: string }[] } } }).rooms.oakland.menu.find((m) => m.cat === 'Dessert')!.key;
+    const deal = { id: 'deal-one', kind: 'comeback', status: 'live', free: dish, days: 30, at: '2026-10-27T12:00:00.000Z' };
+    const save = async (value: unknown) => {
+      const ver = (await db.select({ id: actions.id, at: actions.at }).from(actions).where(eq(actions.key, 'menu.deals'))).sort((a, b) => +b.at - +a.at)[0]?.id ?? null;
+      await saveAction(db, owner, { roomId: 'oakland', key: 'menu.deals', value, expected: ver });
+    };
+    await save([deal]);
+    const t = await createTask(db, owner, ask('oakland', 'deal:deal-one'));
+    const price = await createTask(db, gm(), { roomId: 'oakland', approvalId: 'price:ribeye:44', title: 'x', system: 'Toast menu', diff: [] });
+    expect(await recheckOpen(db, orgId)).toMatchObject({ held: [], cleared: [] });
+    // The deal is ended on the Menu page while its Toast setup is still waiting.
+    await save([{ ...deal, status: 'ended' }]);
+    const r = await recheckOpen(db, orgId);
+    expect(r.held).toEqual([t.id]);
+    const note = async (id: string) => (await db.select({ note: tasks.note, status: tasks.status }).from(tasks).where(eq(tasks.id, id)))[0]!;
+    expect((await note(t.id)).note).toMatch(new RegExp(`^${CHECK_FIRST}That deal is not saved as live`));
+    expect((await note(t.id)).status).toBe('open');
+    expect((await note(price.id)).note).toBeNull();
+    const told = await db.select().from(notifications).where(eq(notifications.kind, 'task.held'));
+    expect(told).toHaveLength(1);
+    // A second night says nothing new.
+    await recheckOpen(db, orgId);
+    expect(await db.select().from(notifications).where(eq(notifications.kind, 'task.held'))).toHaveLength(1);
+    // Live again: the note goes.
+    await save([deal]);
+    expect((await recheckOpen(db, orgId)).cleared).toEqual([t.id]);
+    expect((await note(t.id)).note).toBeNull();
   });
 });

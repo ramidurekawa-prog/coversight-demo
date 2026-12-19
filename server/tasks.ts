@@ -658,7 +658,7 @@ export async function moveTask(tx: Db, v: V, id: string, action: string, { was, 
 }
 
 /** The notes verifyTasks raises (`task.verified:<task id>`, `task.mismatch:<task id>`): their title and body are written from the stored task. */
-const TASK_NOTE = /^task\.(?:verified|mismatch):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+const TASK_NOTE = /^task\.(?:verified|mismatch|held):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 /** A money figure. Nothing on a staffing change is in dollars except pay. */
 const MONEY = /\p{Sc}\s?\d/u;
 type TaskNote = { id: string; kind: string; dedupe: string | null; title: string; body: string };
@@ -740,6 +740,50 @@ async function checked(db: Db, t: typeof tasks.$inferSelect, set: Checked) {
     if (now) await recordEvents(tx as unknown as Db, { orgId: t.orgId, roomId: t.roomId, taskId: t.id }, now.version, changes, { userId: null, system: true });
   });
 }
+
+/** The note an open task carries while the data no longer backs it (recheckOpen); cleared when it does again. */
+export const CHECK_FIRST = 'Check first: ';
+/**
+ * Every approved change still waiting to be made is checked again on the data as it stands (the nightly detection
+ * job): a finding that is gone or now held (its feed went stale, a cost is only a guess), a delivery rise worth
+ * nothing, a void rule nobody is past, a deal no longer live. Such a task is not cancelled (that is the person's
+ * call) but carries what changed (`CHECK_FIRST` + the reason the approval would be refused today, which says what to
+ * enter) and the room is told, once per task. When the data backs it again, the note goes. A note a person wrote is never
+ * written over. Price, staffing and page moves are left out: a price task's own check reads the new price (the dish
+ * already has it once made), and staffing and page ids name a day that passes.
+ */
+export async function recheckOpen(db: Db, orgId: string) {
+  const open = (await db.select().from(tasks).where(and(eq(tasks.orgId, orgId), eq(tasks.status, 'open'))))
+    .filter((t) => RECHECKED.test(t.approvalId));
+  const held: string[] = [];
+  const cleared: string[] = [];
+  for (const t of open) {
+    let why: string | null = null;
+    try {
+      await refuseFinding(db, orgId, t.roomId, t.approvalId, []);
+      await refuseMarkup(db, orgId, t.roomId, t.approvalId, []);
+      await refuseVoidRule(db, orgId, t.roomId, t.approvalId, []);
+      await refuseDeal(db, orgId, t.roomId, t.approvalId, []);
+    } catch (err) {
+      if (!(err instanceof InputError)) throw err;
+      why = err.message;
+    }
+    const ours = !t.note || t.note.startsWith(CHECK_FIRST);
+    if (why) {
+      const note = `${CHECK_FIRST}${why}`;
+      if (t.note === note) continue;
+      if (ours) await checked(db, t, { note });
+      held.push(t.id);
+      await notify(db, { orgId, roomId: t.roomId, kind: 'task.held', severity: 'warn', link: '/today/', dedupe: `task.held:${t.id}`,
+        title: `Check first: ${t.title}`, body: `This was approved, but the data as it stands no longer backs it. ${why}` });
+    } else if (t.note?.startsWith(CHECK_FIRST)) {
+      await checked(db, t, { note: null });
+      cleared.push(t.id);
+    }
+  }
+  return { checked: open.length, held, cleared };
+}
+const RECHECKED = /^((agent|lever|menu):[\w.-]+|delivery-markup|void-reason|deal:[\w-]+)$/;
 
 /**
  * One task's history for a person who may see the task: who changed what, when, from what to what (created, owner,
