@@ -15,10 +15,10 @@
 //    GET /fred/series/observations; the answer is observations[] of
 //    { date 'YYYY-MM-DD', value } where '.' means no value.
 //
-// Written from those documented shapes. Not run against either live API: the
-// build environment could not reach them, and no series code in the registry
-// is confirmed yet (every `source.ref` is null, so every food index reports
-// 'needs-ref' until a code is copied from the source's catalog).
+// Written from those documented shapes. The ten food index codes were checked
+// on data.bls.gov on 2026-12-19 (lib/data/industry/series.js PPI_REF); a live
+// keyed call has not been made from here. No FRED series is registered yet,
+// so the FRED reader runs only when one is added with a checked code.
 //
 // Rules: only INDUSTRY_HOSTS are ever called; a def naming any other host is
 // refused before any request. Never throws into a caller. 8 s timeout per
