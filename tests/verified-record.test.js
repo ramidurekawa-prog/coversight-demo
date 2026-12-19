@@ -95,7 +95,7 @@ describe('the verified record', () => {
     expect(csv).toContain("'=SUM(A1)");
     expect(csv).toContain('7.00,51.00');
     const text = toText(rec);
-    expect(text).toContain('Verified savings still holding: $7.00 a week (Bookable)');
+    expect(text).toContain('Still saving you: $7.00 a week (Bookable)');
     expect(text).toContain('Verified savings to date: $51.00 (Bookable)');
     expect(text + csv).not.toMatch(/—/);
     expect(toText(verifiedRecord({ group, rooms, windows: [], asOf: '2026-10-31' }))).toContain('No verified results yet.');
@@ -128,10 +128,12 @@ describe('one P&L year of credit', () => {
     const kept = rec.rows.find((r) => r.id === 'old');
     expect(kept).toMatchObject({ status: 'holding', year: 'kept', newUntil: '2026-09-10', toDateCents: 36500, keptToDateCents: 2000 });
     expect(rec.rows.find((r) => r.id === 'w1')).toMatchObject({ year: 'new', keptToDateCents: 0 });
-    expect(rec.totals).toMatchObject({ weeklyCents: 700, keptWeeklyCents: 700, keptToDateCents: 2000, keptCount: 1 });
+    expect(rec.totals).toMatchObject({ weeklyCents: 700, keptWeeklyCents: 700, keptToDateCents: 2000, keptCount: 1, stillSavingWeeklyCents: 1400 });
+    expect(toText(rec)).toContain('Still saving you: $14.00 a week (Bookable)');
+    expect(toCsv(rec)).toContain('Still saving you (new this year plus kept)');
     expect(rec.totals.toDateCents).toBe(36500 + 2000);
-    expect(toText(rec)).toContain('Kept from earlier years: $7.00 a week still holding, $20.00 since their year ended.');
-    expect(toCsv(rec)).toContain('Kept from earlier years (not new, not in the total above)');
+    expect(toText(rec)).toContain('Kept from earlier years: $7.00 a week still holding, $20.00 since their year ended. Not new, and not in the new savings to date.');
+    expect(toCsv(rec)).toContain('Kept from earlier years (not new, not in the new total above)');
     expect(rec.statement).toContain('Each result counts as new savings for one year after it verified.');
   });
 });
