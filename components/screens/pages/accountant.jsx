@@ -20,11 +20,11 @@ import { AsOf, Empty, Failed, SaveState, Waiting, fetchJson, useLoad } from '../
 /** The sample's September claims, computed from its packets and books (lib/data/sample-close.js). */
 function sampleRecon(pk) {
   const rows = pk.rows.map((r) => ({
-    claim: r.claim, room: r.room, acct: r.gl || 'Unmapped', op: Math.round(r.op), rec: Math.round(r.rec),
+    claim: r.claim, room: r.room, acct: r.gl || 'No account yet', op: Math.round(r.op), rec: Math.round(r.rec),
     ...(!r.eligible ? { status: 'Not ready yet', tone: 'neutral', icon: 'Hourglass' } : r.timing ? { status: 'Matches your books, part lands next month', tone: 'good', icon: 'BadgeCheck' } : { status: 'Matches your books', tone: 'good', icon: 'BadgeCheck' }),
   }));
   rows.push({ claim: 'Supplier prices: which account?', room: 'Oakland', acct: '5010 or 5020?', op: 0, rec: 0, status: 'Needs an account', tone: 'warn', icon: 'TriangleAlert' });
-  for (const r of pk.reversed) rows.push({ claim: `${r.claim} (${r.since.split(' ')[0] === 'Aug' ? 'August' : r.since.split(' ')[0]})`, room: r.room, acct: r.gl || 'Unmapped', op: -r.removed, rec: -r.removed, status: 'Removed before it was billed, so no fee and no credit', tone: 'bad', icon: 'Undo2' });
+  for (const r of pk.reversed) rows.push({ claim: `${r.claim} (${r.since.split(' ')[0] === 'Aug' ? 'August' : r.since.split(' ')[0]})`, room: r.room, acct: r.gl || 'No account yet', op: -r.removed, rec: -r.removed, status: 'Removed before it was billed, so no fee and no credit', tone: 'bad', icon: 'Undo2' });
   return rows;
 }
 const LEVER_NAMES = { overtime: 'Overtime', labour: 'Labor overstaff', void_comp: 'Voids & comps', menu_margin: 'Menu margin', mix: 'Mix shift', turns: 'Table turns' };
@@ -47,11 +47,11 @@ function AccountantReal() {
   const [draftGl, setDraftGl] = React.useState({});
   const [disputing, setDisputing] = React.useState(false);
   const [note, setNote] = React.useState('');
-  if (load.loading) return <Waiting what="the month’s package" lines={4} />;
-  if (!b) return <Failed what="the month’s package" error={load.error} kept="Nothing is approved or disputed until it loads." onRetry={load.retry} />;
+  if (load.loading) return <Waiting what="this month’s savings" lines={4} />;
+  if (!b) return <Failed what="this month’s savings" error={load.error} kept="Nothing is approved or disputed until it loads." onRetry={load.retry} />;
   // The last closed month first (it is the one to review); the current month while nothing has closed.
   const period = picked ?? b.invoices.find((i) => i.period !== b.current)?.period ?? b.current;
-  if (!b.invoices?.length || !period) return <Empty title="No month to review yet">A package appears here at the end of the first month a test verifies. Until then there is nothing to approve, dispute or map.</Empty>;
+  if (!b.invoices?.length || !period) return <Empty title="No month to review yet">A month to check appears here at the end of the first month a test is proven. Until then there is nothing to approve, dispute or map.</Empty>;
   const inv = b.invoices.find((i) => i.period === period);
   const forThis = !pkg.period || pkg.period === period;
   const state = disputing ? 'dispute' : forThis ? pkg.status : 'open';
@@ -84,20 +84,20 @@ function AccountantReal() {
   };
   return (
     <>
-      {load.failed && <Failed what="the latest package" error={load.error} kept="The figures below are from the last good load." onRetry={load.retry} />}
+      {load.failed && <Failed what="the latest figures" error={load.error} kept="The figures below are from the last good load." onRetry={load.retry} />}
       <div className="cv-row" style={{ gap: 8 }}>
         <span className="cv-small" style={{ fontWeight: 600 }}>Period</span>
         <select className="input" style={{ width: 'auto' }} value={period} onChange={(e) => { setPeriod(e.target.value); setDisputing(false); }} aria-label="Period">
           {b.invoices.map((i) => <option key={i.period} value={i.period}>{mName(i.period)}{i.status === 'final' ? ' · invoiced' : ''}</option>)}
         </select>
         <span style={{ flex: 1 }} />
-        {state === 'open' && inv?.status !== 'final' && canWrite && <><Button variant="secondary" onClick={() => { setNote(''); setDisputing(true); }}>Dispute a line</Button><Button disabled={missing > 0 || dirty} title={missing ? `Enter what your books show for ${missing === 1 ? 'the 1 saving' : `all ${missing} savings`} first` : dirty ? 'Save the books figures first' : undefined} onClick={() => { /* false: the decision was held (the last refresh failed) or refused, and the engine says so; nothing is called approved. */ if (setPkg({ status: 'approved', period, at: new Date().toISOString() }, `${mName(period)} package approved`) === false) return; setTimeout(load.retry, 700); cv.toast(`${mName(period)} approved. The owner can now finalize the invoice.`); }}>Approve the month</Button></>}
+        {state === 'open' && inv?.status !== 'final' && canWrite && <><Button variant="secondary" onClick={() => { setNote(''); setDisputing(true); }}>Dispute a line</Button><Button disabled={missing > 0 || dirty} title={missing ? `Enter what your books show for ${missing === 1 ? 'the 1 saving' : `all ${missing} savings`} first` : dirty ? 'Save the books figures first' : undefined} onClick={() => { /* false: the decision was held (the last refresh failed) or refused, and the engine says so; nothing is called approved. */ if (setPkg({ status: 'approved', period, at: new Date().toISOString() }, `${mName(period)} approved`) === false) return; setTimeout(load.retry, 700); cv.toast(`${mName(period)} approved. The owner can now finalize the invoice.`); }}>Approve the month</Button></>}
         {state === 'approved' && <Pill tone="good" icon="BadgeCheck">Approved{pkg.by?.name ? ` by ${pkg.by.name}` : ''} {pkg.at ? new Date(pkg.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''}{pkg.version ? ` · version ${pkg.version}` : ''}</Pill>}
         {state === 'disputed' && <Pill tone="warn" icon="MessageSquareWarning">Dispute open</Pill>}
-        {(state === 'approved' || state === 'disputed') && inv?.status !== 'final' && canWrite && <Button size="sm" variant="ghost" icon="Undo2" onClick={() => setPkg({ status: 'open', period }, `${mName(period)} package reopened`)}>Reopen</Button>}
+        {(state === 'approved' || state === 'disputed') && inv?.status !== 'final' && canWrite && <Button size="sm" variant="ghost" icon="Undo2" onClick={() => setPkg({ status: 'open', period }, `${mName(period)} reopened`)}>Reopen</Button>}
         <Button size="sm" variant="secondary" icon="Download" onClick={csv}>CSV</Button>
       </div>
-      <SaveState k="billing" what="the package decision" group />
+      <SaveState k="billing" what="your approval" group />
       {state === 'open' && open && canWrite && missing > 0 && <span className="cv-small cv-muted" data-books-needed>To approve, type what your books show for {missing === 1 ? 'the 1 saving' : `all ${missing} savings`} below. We bill on whichever is lower.</span>}
       {state === 'approved' && open && inv && pkg.reconciledCents != null && (pkg.reconciledCents !== inv.reconciledCents || pkg.totalCents !== inv.totalCents) && <Callout tone="warn">The figures changed after this approval ({c$(pkg.reconciledCents)} then, {c$(inv.reconciledCents)} now). Approve again before the invoice can be finalized.</Callout>}
       {state === 'approved' && open && inv && pkg.reconciledCents === inv.reconciledCents && pkg.totalCents === inv.totalCents && pkg.lines && pkg.accruals && packageKey(pkg) !== packageKey(inv) && <Callout tone="warn">A line changed after this approval, though the total is the same. Approve again before the invoice can be finalized.</Callout>}
@@ -107,11 +107,11 @@ function AccountantReal() {
         <section className="cv-card">
           <label htmlFor="cv-dispute" className="cv-small" style={{ fontWeight: 600 }}>What doesn&apos;t match your books?</label>
           <textarea id="cv-dispute" rows={3} className="input" style={{ width: '100%', padding: 10 }} value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} />
-          <div className="cv-row"><Button size="sm" disabled={!note.trim()} onClick={() => { /* Held or refused: the form stays open with what was typed, and nothing is called recorded. */ if (setPkg({ status: 'disputed', note, period, at: new Date().toISOString() }, `Dispute on the ${mName(period)} package`) === false) return; setDisputing(false); cv.toast('Dispute recorded. The invoice can’t be finalized until it’s resolved.'); }}>Send dispute</Button><Button size="sm" variant="ghost" onClick={() => setDisputing(false)}>Cancel</Button></div>
+          <div className="cv-row"><Button size="sm" disabled={!note.trim()} onClick={() => { /* Held or refused: the form stays open with what was typed, and nothing is called recorded. */ if (setPkg({ status: 'disputed', note, period, at: new Date().toISOString() }, `Dispute on ${mName(period)}`) === false) return; setDisputing(false); cv.toast('Dispute recorded. The invoice can’t be finalized until it’s resolved.'); }}>Send dispute</Button><Button size="sm" variant="ghost" onClick={() => setDisputing(false)}>Cancel</Button></div>
         </section>
       )}
       <section className="cv-card flush">
-        <div className="cv-tablewrap" tabIndex={0} role="group" aria-label="Package lines">
+        <div className="cv-tablewrap" tabIndex={0} role="group" aria-label="This month’s savings">
           <table className="cv-table">
             <thead><tr><th>Verified saving</th><th>Room</th><th>Account</th><th className="r">Days</th><th className="r">We&apos;re sure we saved</th><th className="r">Your books show</th><th className="r">We bill on</th></tr></thead>
             <tbody>
@@ -121,7 +121,7 @@ function AccountantReal() {
                 const edit = open && canWrite && state !== 'approved';
                 return (
                   <tr key={a.windowId} data-books-row>
-                    <td style={{ fontWeight: 600 }}>{a.title}</td><td>{CV_LOCS.find((l) => l.id === a.roomId)?.short ?? a.roomId}</td><td className="cv-small">{gl[winOf(a.windowId)?.lever]?.account ?? <span className="cv-faint">not mapped</span>}</td><td className="r">{a.days}</td>
+                    <td style={{ fontWeight: 600 }}>{a.title}</td><td>{CV_LOCS.find((l) => l.id === a.roomId)?.short ?? a.roomId}</td><td className="cv-small">{gl[winOf(a.windowId)?.lever]?.account ?? <span className="cv-faint">no account yet</span>}</td><td className="r">{a.days}</td>
                     <td className="r">{c$(op)}</td>
                     <td className="r">{edit ? (
                       <span className="cv-row nowrap" style={{ gap: 6, justifyContent: 'flex-end' }}>
@@ -130,13 +130,13 @@ function AccountantReal() {
                       </span>
                     ) : (a.booksCents ?? month[a.windowId]) != null ? c$(a.booksCents ?? month[a.windowId]) : <span className="cv-faint">not entered</span>}</td>
                     <td className="r" style={{ fontWeight: 600 }} data-books-state={a.booksCents == null ? 'awaiting' : 'checked'}>{a.booksCents == null
-                      ? <><span className="cv-muted">Awaiting books</span><div className="cv-xs cv-muted">{c$(op)} once your books show it</div></>
+                      ? <><span className="cv-muted">Waiting for your books</span><div className="cv-xs cv-muted">{c$(op)} once your books show it</div></>
                       : <>{c$(a.cents)}{a.booksCents < op && <div className="cv-xs cv-muted">{c$(op - a.cents)} not in your books</div>}</>}</td>
                   </tr>
                 );
               })}
-              {inv && <tr data-books-total="reconciled"><td colSpan={6} style={{ fontWeight: 700 }}>Reconciled with your books, {mName(period)}</td><td className="r" style={{ fontWeight: 700 }}>{c$(bk.confirmedReconciledCents)}</td></tr>}
-              {inv && bk.pendingLines > 0 && <tr data-books-total="awaiting"><td colSpan={6}>Awaiting books ({bk.pendingLines === 1 ? '1 saving' : `${bk.pendingLines} savings`}): not reconciled until your books show it</td><td className="r">{c$(bk.pendingBooksCents)}</td></tr>}
+              {inv && <tr data-books-total="reconciled"><td colSpan={6} style={{ fontWeight: 700 }}>Matches your books, {mName(period)}</td><td className="r" style={{ fontWeight: 700 }}>{c$(bk.confirmedReconciledCents)}</td></tr>}
+              {inv && bk.pendingLines > 0 && <tr data-books-total="awaiting"><td colSpan={6}>Waiting for your books ({bk.pendingLines === 1 ? '1 saving' : `${bk.pendingLines} savings`}): not billed until your books show it</td><td className="r">{c$(bk.pendingBooksCents)}</td></tr>}
               {inv && bk.unsupportedByBooksCents > 0 && <tr data-books-total="unsupported"><td colSpan={6}>Not supported by your books: never billed</td><td className="r">{c$(bk.unsupportedByBooksCents)}</td></tr>}
             </tbody>
           </table>
@@ -368,12 +368,12 @@ function CvAccountantSample() {
     <div className="cv-page wide" data-touch>
       <PageHead over="For the group controller · Rosewood Restaurant Group" q="September, checked against your books"
         sub="Approve it, or dispute a line."
-        right={state === "open" ? <><Button variant="secondary" onClick={() => setDisputing(true)}>Dispute a line</Button><Button icon="Check" onClick={() => { if (setPkg({ status: "approved", period: "2026-09", at: new Date().toISOString() }, "September package approved") === false) return; cv.toast(`September package approved. Fee basis locked at ${cvMoney(Math.round(pk.reconciled))}.`); }}>Approve the month</Button></> : state === "dispute" ? null : <><Pill tone={state === "approved" ? "good" : "warn"} icon={state === "approved" ? "BadgeCheck" : "MessageSquareWarning"}>{state === "approved" ? `Approved ${pkg.at ? new Date(pkg.at).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }) : ""}` : "Dispute open"}</Pill><Button size="sm" variant="ghost" icon="Undo2" onClick={() => setPkg({ status: "open" }, "September package reopened")}>Reopen</Button></>} />
+        right={state === "open" ? <><Button variant="secondary" onClick={() => setDisputing(true)}>Dispute a line</Button><Button icon="Check" onClick={() => { if (setPkg({ status: "approved", period: "2026-09", at: new Date().toISOString() }, "September approved") === false) return; cv.toast(`September approved. We bill on ${cvMoney(Math.round(pk.reconciled))}.`); }}>Approve the month</Button></> : state === "dispute" ? null : <><Pill tone={state === "approved" ? "good" : "warn"} icon={state === "approved" ? "BadgeCheck" : "MessageSquareWarning"}>{state === "approved" ? `Approved ${pkg.at ? new Date(pkg.at).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }) : ""}` : "Dispute open"}</Pill><Button size="sm" variant="ghost" icon="Undo2" onClick={() => setPkg({ status: "open" }, "September reopened")}>Reopen</Button></>} />
       {state === "dispute" && (
         <section className="cv-card">
           <label htmlFor="cv-dispute" className="cv-small" style={{ fontWeight: 600 }}>What doesn't match your books?</label>
           <textarea id="cv-dispute" rows={3} className="input" style={{ width: "100%", padding: 10, borderRadius: "var(--radius-md)", border: "1px solid var(--border-strong)", background: "var(--surface)", color: "var(--fg-1)", font: "inherit" }} placeholder="Which line, and what your books show for it" value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} />
-          <div className="cv-row"><Button size="sm" disabled={!note.trim()} onClick={() => { if (setPkg({ status: "disputed", note, period: "2026-09", at: new Date().toISOString() }, "Dispute sent on the September package") === false) return; setDisputing(false); cv.toast("Dispute sent. The line is frozen until it's resolved."); }}>Send dispute</Button><Button size="sm" variant="ghost" onClick={() => setDisputing(false)}>Cancel</Button></div>
+          <div className="cv-row"><Button size="sm" disabled={!note.trim()} onClick={() => { if (setPkg({ status: "disputed", note, period: "2026-09", at: new Date().toISOString() }, "Dispute sent on September") === false) return; setDisputing(false); cv.toast("Dispute sent. The line is frozen until it's resolved."); }}>Send dispute</Button><Button size="sm" variant="ghost" onClick={() => setDisputing(false)}>Cancel</Button></div>
         </section>
       )}
       <section className="cv-card" data-bridge>

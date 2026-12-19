@@ -22,7 +22,7 @@ describe('done or not', () => {
   });
 
   it('knows which changes the data can show: the two kinds the verifier checks', () => {
-    expect(Object.keys(CHECKABLE).sort()).toEqual(['price', 'shift']);
+    expect(Object.keys(CHECKABLE).sort()).toEqual(['made', 'price', 'shift']);
     expect(kindOf(task(PRICE, 'done'))).toBe('price');
     expect(kindOf(task(SHIFT, 'done'))).toBe('shift');
     expect(kindOf(task(COACH, 'done'))).toBe('manual');

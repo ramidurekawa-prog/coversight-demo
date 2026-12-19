@@ -88,9 +88,9 @@ export async function extractRows(db: Db, v: Pick<Viewer, 'orgId' | 'userId'>, r
     : { type: 'image', source: { type: 'base64', media_type: p.data.type, data: p.data.data } };
   const r = await askClaude<{ kind?: string; columns?: unknown; rows?: unknown; notes?: string }>({
     system: 'You read restaurant paperwork into rows for the restaurant to check before it is loaded. You copy what is printed and never fill a gap with a guess, because these rows become the figures the restaurant is run on.',
+    job: 'extract',
     schema: shape(p.data.kind),
     maxTokens: 16000,
-    effort: 'medium',
     timeoutMs: 90_000,
     messages: [{ role: 'user', content: [media, { type: 'text', text: prompt(p.data.kind) }] as never }],
   }, fetchImpl);

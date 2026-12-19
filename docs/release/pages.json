@@ -3448,6 +3448,7 @@
         }
       },
       "tests": [
+        "tests/ai-eval.test.ts",
         "tests/business-day.test.js",
         "tests/consistency.test.js",
         "tests/day-loop.test.js",
@@ -5334,6 +5335,13 @@
           ]
         },
         {
+          "route": "/api/scorecard",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/proof.jsx"
+          ]
+        },
+        {
           "route": "/api/tasks",
           "method": "GET",
           "via": [
@@ -5380,7 +5388,8 @@
           "CV_PROOF"
         ],
         "client": [
-          "lib/data/billing.js"
+          "lib/data/billing.js",
+          "lib/data/scorecard.js"
         ],
         "server": [
           "server/actions.ts",
@@ -5391,6 +5400,7 @@
           "server/http.ts",
           "server/network-view.ts",
           "server/proof.ts",
+          "server/scorecard.ts",
           "server/session.ts",
           "server/step-up.ts",
           "server/tasks.ts"
@@ -9473,10 +9483,6 @@
     },
     {
       "route": "/api/attest/[token]",
-      "method": "GET"
-    },
-    {
-      "route": "/api/scorecard",
       "method": "GET"
     }
   ],

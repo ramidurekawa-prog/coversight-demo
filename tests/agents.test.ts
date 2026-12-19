@@ -150,7 +150,7 @@ describe('the crew on the server', () => {
     process.env.ANTHROPIC_API_KEY = 'sk-test';
     const invent = fakeClaude({ text: 'Raise the ribeye; it will make $9,999 a week.' });
     const b = await ask(db, owner(), { who: 'operator', question: 'What should Oakland do first?' }, invent.f);
-    expect(invent.calls[0]!.body.model).toBe('claude-opus-5-5');
+    expect(invent.calls[0]!.body.model).toBe('claude-sonnet-5-5'); // the crew copilot's route (server/ai/models.ts)
     expect(b.phrased).toBe(false);
     expect(b.text).toBe(a.text);
     const plain = fakeClaude({ text: 'Start with the ribeye at Oakland.' });
