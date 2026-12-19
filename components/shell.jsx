@@ -757,12 +757,16 @@ function AppShell({ children }) {
           id={approval.id}
           eng={eng}
           onClose={() => setApproval(null)}
-          onConfirm={(id) => {
-            // Refused when this screen's last refresh failed: nothing is approved, the reason shows as a notice and the data reloads.
-            if (engine.act('approvals', { ...(engine.saved('approvals') || {}), [id]: { at: new Date().toISOString() } }, { summary: `${cvApproval(id).title}: approved` }) === false) return false;
+          onConfirm={async (id) => {
+            // The task first: the server checks the change on its own data and may refuse it (held, gone, or not this role's to
+            // approve). Only a task that came back is recorded as approved; a refusal is shown in the sheet, in the server's words.
+            let refusal = null;
+            const task = await engine.createTask(id, { ...cvApproval(id), onError: (msg) => { refusal = msg; } });
+            if (!task) return refusal || false;
+            engine.act('approvals', { ...(engine.saved('approvals') || {}), [id]: { at: new Date().toISOString() } }, { summary: `${cvApproval(id).title}: approved` });
             approval.onOk && approval.onOk();
-            void engine.createTask(id, cvApproval(id));
             showToast(`${cvApproval(id).title}: approved. The steps are on Today under "Being handled".`);
+            return true;
           }}
         />
       )}

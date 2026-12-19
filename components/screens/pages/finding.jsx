@@ -6,6 +6,7 @@ import { useCv, cvMoney, CV_D, CV_GROUP, CV_PERSIST, cvChoosePlan, Claim, Pill, 
 import { engine, useEngine, useSaved } from '../../engine';
 import { Held, RefreshHeld, Waiting, useHold, useList } from '../states';
 import { DEFAULT_PRICE_FENCE, withFence } from '../../../lib/data/page/week';
+import { markupOffered } from '../../../lib/data/page/channels';
 import { LoopStrip } from '../areas';
 import { VENDOR_WIN_BACK } from '../../../lib/data/model';
 import { findingBlocked, findingStatus, findingTest } from '../../../lib/data/findings';
@@ -151,7 +152,8 @@ function FindingView({ c, d, cands }) {
       <div className="cv-row">
         {overFence ? <Button onClick={() => cv.go("menu")}>Open Menu prices</Button> : blocked ? <Button onClick={() => cv.go("inputs", { kind: "recipes" })}>Enter recipe costs</Button> : <>
           {c.kind === "price" && <Button disabled={!!hold} onClick={() => cv.approve(`price:${c.item}:${c.to}`)}>Review the price change</Button>}
-          {c.kind === "markup" && <Button disabled={!!hold} onClick={() => cv.approve("delivery-markup")}>Review the markup</Button>}
+          {/* Offered by the one rule the server approves it by (markupOffered): never a rise worth nothing. */}
+          {markupOffered(c) && <Button disabled={!!hold} onClick={() => cv.approve("delivery-markup")}>Review the markup</Button>}
         </>}
         {test && (st.state === "testing" ? <Button variant="secondary" iconRight="ArrowRight" onClick={() => cv.go("windows")}>See the test</Button>
           : !blocked && st.state !== "verified" && <Button variant="secondary" icon="FlaskConical" disabled={starting || !!hold} onClick={start}>{st.state === "none" ? "Start a 28-day test" : "Test it again"}</Button>)}

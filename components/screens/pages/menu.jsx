@@ -16,7 +16,7 @@ import { useCv, cvMoney, CV_D, CV_DS, CV_ROOM, CV_MENU, Claim, cvScale } from '.
 import { DenseMenu } from '../dense-sections';
 import { CORNERS, HIGH_FOOD, WAIT_WEEKS, fixSlot, menuChanges, menuView, plateCostRows, plateDraft, teamNote } from '../../../lib/data/page/menu';
 import { explain, predict, reactionWord } from '../../../lib/data/page/menu-lab';
-import { DEAL_KINDS, costTrend, dealChecks, dealEconomics, dealPicks, dealResults, keptPerGuest, supplierMoves, visitLadder } from '../../../lib/data/page/menu-deals';
+import { DEAL_KINDS, costTrend, dealChecks, dealEconomics, dealTask, dealPicks, dealResults, keptPerGuest, supplierMoves, visitLadder } from '../../../lib/data/page/menu-deals';
 import { analyze, checkRows } from '../../../lib/data/page/inputs';
 import { saveList } from './inputs-data';
 import { can } from '../../../lib/auth/roles.js';
@@ -1279,9 +1279,14 @@ function Deals({ v, draft, setDraft }) {
     if (status === 'live') goLive(row, e);
     setDraft(null);
   };
+  /* The Toast setup task is made once the deal itself is saved: the server writes the task from the saved deal (server/tasks.ts refuseDeal). */
   const goLive = (row, econ) => {
-    void engine.createTask(`deal:${row.id}`, { title: `Set up the deal: ${econ.title}`, system: 'Toast', diff: [['Discount in Toast', 'None', econ.title], ['Who can use it', '—', row.kind === 'comeback' ? 'Guests with the card' : 'Every guest']] });
-    cv.toast(`${econ.title}: live. The Toast setup steps are on Today.`);
+    const text = dealTask(CV_MENU, row);
+    if (!text) return;
+    void engine.landed('menu.deals').then((saved) => {
+      if (!saved) return;
+      return engine.createTask(`deal:${row.id}`, text).then((task) => { if (task) cv.toast(`${econ.title}: live. The Toast setup steps are on Today.`); });
+    });
   };
   const update = (id, patch, note) => setDeals(list.map((x) => (x.id === id ? { ...x, ...patch } : x)), note);
   const ladder = visitLadder(CV_D.room.guests || null);

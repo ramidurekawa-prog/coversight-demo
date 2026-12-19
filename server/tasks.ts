@@ -26,6 +26,8 @@ import { ConflictError, InputError } from './org';
 import { startWindow } from './proof';
 import { notify } from './notify';
 import { AuthError, can, ROOM_WRITE_REFUSAL, type Viewer } from './session';
+import { approvalPermission, SAMPLE_STAFFING_IDS } from '../lib/auth/roles.js';
+import { dealTask } from '../lib/data/page/menu-deals.js';
 import { bump, findingOfTask, historyOf, moveAction, ownerDue, ownerDueAtStart, ownersDue, recordEvents, refuseStaleVersion, sameValue, sentVersion, TEAM_MEMBER_SAYS, type Change } from './task-events';
 
 type V = Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>;
@@ -141,6 +143,38 @@ async function refuseVoidRule(db: Db, orgId: string, roomId: string, approvalId:
   return { title: text.title, system: text.system, diff: [...text.diff, ...plainNotes(diff, [text.title, ...text.diff.map((r) => r[0])])] };
 }
 
+/**
+ * `deal:<id>`: the Toast setup of a deal that went live on the Menu page. Written from the deal as saved for the room
+ * (`menu.deals`, which the Menu page saves before it asks: engine.landed), with the one text the page shows (dealTask):
+ * a deal that is not saved, not live, or names a dish no longer on the menu is refused, and only a figure-free note of
+ * what the browser sent is kept.
+ */
+async function refuseDeal(db: Db, orgId: string, roomId: string, approvalId: string, diff: [string, string, string][]) {
+  const m = /^deal:([\w-]{1,60})$/.exec(approvalId);
+  if (!m) { if (approvalId.startsWith('deal:')) throw new InputError(DEAL_GONE); return null; }
+  const [saved] = await db.select({ value: actions.value }).from(actions).where(and(eq(actions.orgId, orgId), eq(actions.roomId, roomId), eq(actions.key, 'menu.deals'))).orderBy(desc(actions.at), desc(actions.id)).limit(1);
+  const deal = (Array.isArray(saved?.value) ? (saved!.value as { id?: unknown; status?: unknown }[]) : []).find((x) => x && x.id === m[1]);
+  if (!deal || deal.status !== 'live') throw new InputError(DEAL_GONE);
+  const loaded = await loadDataset(db, orgId);
+  if (!loaded?.ds.rooms[roomId]) throw new InputError(`no room '${roomId}' in this org`);
+  const text = dealTask(deriveRoom(loaded.ds, roomId).menu?.menu ?? [], deal) as Move | null;
+  if (!text) throw new InputError(DEAL_GONE);
+  return { title: text.title, system: text.system, diff: [...text.diff, ...plainNotes(diff, [text.title, ...text.diff.map((r) => r[0])])] };
+}
+const DEAL_GONE = 'That deal is not saved as live in this room, or names a dish no longer on the menu. Reload for the latest.';
+
+/**
+ * The sample's written staffing approvals (`tue-cut`, the drafted schedules) are the sample restaurant's: its people and
+ * its shifts. A group on its own data has none of them, so asking for one is refused. In a sample group they are kept
+ * as the screen wrote them; the sample never bills.
+ */
+async function refuseSampleWritten(db: Db, orgId: string, approvalId: string) {
+  if (!SAMPLE_STAFFING_IDS.includes(approvalId)) return false;
+  const loaded = await loadDataset(db, orgId);
+  if (!loaded?.org.sample) throw new InputError('That change belongs to the sample restaurant, not this group. Reload for the latest.');
+  return true;
+}
+
 type Move = { title: string; system: string; diff: [string, string, string][] };
 const GONE = 'That is no longer what this room’s data calls for. Reload for the latest.';
 
@@ -218,17 +252,18 @@ function builtIds(ds: any, roomId: string, now: Date) {
  * not one the Menu page files (refuseFinding's own rule), so it is never handed another screen's task.
  */
 type Finding = { id: string; kind: string; lever?: string };
-async function workOf(db: Db, orgId: string, roomId: string, approvalId: string): Promise<{ finding: string | null; ids: string[]; menuOk: boolean }> {
+async function workOf(db: Db, orgId: string, roomId: string, approvalId: string): Promise<{ finding: string | null; ids: string[]; menuOk: boolean; lever: string | null }> {
   const m = /^(agent|lever|menu):([\w.-]+)$/.exec(approvalId);
-  if (!m && !OTHER_FINDING_IDS.includes(approvalId)) return { finding: null, ids: [approvalId], menuOk: true };
+  if (!m && !OTHER_FINDING_IDS.includes(approvalId)) return { finding: null, ids: [approvalId], menuOk: true, lever: null };
   const loaded = await loadDataset(db, orgId);
   const candidates = (loaded?.ds.rooms[roomId] ? deriveRoom(loaded.ds, roomId).candidates ?? [] : []) as Finding[];
   if (m) {
     const c = candidates.find((x) => x.id === m[2]);
-    return { finding: m[2]!, ids: findingTaskIds(m[2], candidates) as string[], menuOk: m[1] !== 'menu' || (!!c && c.lever === 'Menu' && c.kind !== 'price') };
+    // The lever decides who may approve it; a menu: id is the Menu page's, so a finding it does not name is still Menu's to approve.
+    return { finding: m[2]!, ids: findingTaskIds(m[2], candidates) as string[], menuOk: m[1] !== 'menu' || (!!c && c.lever === 'Menu' && c.kind !== 'price'), lever: (c as { lever?: string } | undefined)?.lever ?? (m[1] === 'menu' ? 'Menu' : null) };
   }
   const c = findingBehind(approvalId, candidates) as Finding | null;
-  return c ? { finding: c.id, ids: findingTaskIds(c.id, candidates) as string[], menuOk: true } : { finding: null, ids: [approvalId], menuOk: true };
+  return c ? { finding: c.id, ids: findingTaskIds(c.id, candidates) as string[], menuOk: true, lever: (c as { lever?: string }).lever ?? null } : { finding: null, ids: [approvalId], menuOk: true, lever: null };
 }
 const OTHER_FINDING_IDS = ['void-reason', 'delivery-markup', 'today:ot'];
 
@@ -283,6 +318,7 @@ type Handed = { roomId: string; approvalId: string; title: string; steps: unknow
 /** Only these roles approve a change to who works when (lib/auth/roles.js `staffing.approve`). */
 export const STAFFING_APPROVAL_REFUSAL = 'A floor manager can review this and record what happened. The GM or the owner approves a schedule change.';
 export const PRICE_APPROVAL_REFUSAL = 'A floor manager can review this and ask the GM. The GM or the owner approves a menu price change.';
+const REFUSAL_FOR: Record<string, string> = { 'staffing.approve': STAFFING_APPROVAL_REFUSAL, 'price.approve': PRICE_APPROVAL_REFUSAL };
 
 /**
  * Task rows as one role is given them. Every path that hands a task to a person comes here: the list,
@@ -385,7 +421,7 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
   // The task already there for this approval. A finding is one piece of work under every screen's id (`agent:`,
   // `lever:`, `menu:`), so its task is looked for under all three: the one asked for first, then the newest.
   // So is the id outside those families that is the same work (`void-reason`, `delivery-markup`, `today:ot`): workOf.
-  const { finding, ids: sameWork, menuOk } = await workOf(db, v.orgId, roomId, approvalId);
+  const { finding, ids: sameWork, menuOk, lever } = await workOf(db, v.orgId, roomId, approvalId);
   // A finding's task the data has since confirmed, or has not shown, is still the finding's task, whoever asks: the
   // meeting agreeing it, the plan committing it, or a person approving it again on a screen. The one under way first,
   // else the newest of those. A confirmed fix is not approved twice, and one the data did not show is reopened or
@@ -403,10 +439,17 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
   const people = !seesStaffTasks(v.role) && FINDING_FAMILY.test(approvalId) ? await personRule(db, v.orgId, v.role) : null;
   const gone = () => new InputError(approvalId.startsWith('today:') ? GONE : FINDING_GONE);
   if (people && !people.offered(roomId, approvalId)) throw gone();
-  // A staffing change (a shift change or a same-night send-home) is approved by a GM or above: asked before the task already there is read back, so a floor manager is not handed it.
-  if (/^(shift|cut):/.test(approvalId) && !can(v.role, 'staffing.approve')) throw new AuthError(403, STAFFING_APPROVAL_REFUSAL);
-  // So is a menu price change (Ramidu's call, 2026-12-08: owner or GM only, as the card says): the same managers who approve staffing.
-  if (/^price:/.test(approvalId) && !can(v.role, 'staffing.approve')) throw new AuthError(403, PRICE_APPROVAL_REFUSAL);
+  // Who may approve this, by the lever it pulls (lib/auth/roles.js approvalPermission): a staffing change (a shift change, a
+  // same-night send-home, a finding on Labor) and a change to what guests pay (a menu or delivery price, a deal; Ramidu's
+  // call, 2026-12-08: owner or GM) are a manager's; the rest is anyone who works the room. Asked before the task already there
+  // is read back, so a role that may not approve it is not handed it under another screen's id either.
+  // The id alone (a shift, a send-home, a price, a deal) is refused here. A finding's lever is refused only once the
+  // finding is known to be one this role may hear about (below): a role that may not see people is told what a made-up id
+  // is told, never that a change about a person exists and needs a manager.
+  const byId = approvalPermission(approvalId);
+  if (!can(v.role, byId)) throw new AuthError(403, REFUSAL_FOR[byId] ?? 'Your role can’t approve this change.');
+  const byLever = approvalPermission(approvalId, lever);
+  const denied = can(v.role, byLever) ? null : REFUSAL_FOR[byLever] ?? 'Your role can’t approve this change.';
   // Whatever comes back, new or already there, is the row as this role is given it (tasksFor).
   const hand = async (row: typeof tasks.$inferSelect) => (await tasksFor(db, v.orgId, v.role, [row], people))[0] ?? null;
   // menu:<id> is handed another screen's task only for a finding the Menu page files: asked for any other finding it is
@@ -416,6 +459,7 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
   if (early) {
     const mine = await hand(handable(early));
     if (!mine) throw gone();
+    if (denied) throw new AuthError(403, denied);
     return mine;
   }
   let evidence: unknown = opts.checked ? opts.evidence ?? null : null;
@@ -462,6 +506,15 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
     if (move) ({ title, system, diff } = move);
     const person = await refuseStaff(t, v, roomId, approvalId, diff);
     if (person) ({ title, system, diff } = person);
+    const deal = await refuseDeal(t, v.orgId, roomId, approvalId, diff);
+    if (deal) ({ title, system, diff } = deal);
+    await refuseSampleWritten(t, v.orgId, approvalId);
+    // A finding on a lever this role may not approve: refused as a made-up id when the task would be hidden from it (about a person), else with who approves it.
+    if (denied) {
+      const shown = await tasksFor(t, v.orgId, v.role, [{ roomId, approvalId, title, steps: stepsFor(system, diff) }], people);
+      if (!shown.length) throw gone();
+      throw new AuthError(403, denied);
+    }
     // Its owner and date are those of the meeting action agreed for the same finding, when there is one (server/task-events.ts).
     // The finding is stored on the task (`finding_id`), so that action's later changes find it under whatever id it was filed.
     const start = await ownerDueAtStart(t, v.orgId, roomId, finding);
@@ -477,6 +530,7 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
   const mine = await hand(made.row);
   // One that someone else made in the same moment is handed back like any task already there; the person's own new task is theirs.
   if (!mine && !made.fresh) throw gone();
+  if (denied && !made.fresh) throw new AuthError(403, denied);
   return mine ?? made.row;
 }
 
