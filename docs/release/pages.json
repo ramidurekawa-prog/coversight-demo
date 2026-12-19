@@ -7888,6 +7888,13 @@
           "via": [
             "components/screens/pages/data.jsx"
           ]
+        },
+        {
+          "route": "/api/team/forget",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/data.jsx"
+          ]
         }
       ],
       "saved": [],
@@ -7901,6 +7908,7 @@
         ],
         "server": [
           "server/db/client.ts",
+          "server/forget-person.ts",
           "server/http.ts",
           "server/session.ts",
           "server/step-up.ts",
@@ -9205,7 +9213,9 @@
       "saved": [],
       "source": {
         "room": [],
-        "client": [],
+        "client": [
+          "lib/legal.js"
+        ],
         "server": [
           "server/account-mail.ts",
           "server/account.ts",
@@ -9283,7 +9293,9 @@
       "saved": [],
       "source": {
         "room": [],
-        "client": [],
+        "client": [
+          "lib/legal.js"
+        ],
         "server": [
           "server/account-mail.ts",
           "server/account.ts",
