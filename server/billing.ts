@@ -13,6 +13,7 @@ import { and, desc, eq, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
 
 import { beforeReversal, booksSplit, buildInvoice, creditSource, DEFAULT_PRICING, isPeriod, packageKey, SHADOW_DAYS, shadowMonth, utcDay } from '../lib/data/billing.js';
 import type { Db } from './db/client';
+import { postInvoice } from './ledger';
 import { actions, auditLog, dailyDays, inputs, invoices, memberships, orgs, posDays, rooms, testWindows, users } from './db/schema';
 import { notify } from './notify';
 import { InputError } from './org';
@@ -451,6 +452,8 @@ export async function finalizeInvoice(db: Db, v: Pick<Viewer, 'orgId' | 'userId'
     // Only a draft finalizes, so two owners clicking at once finalize it once.
     const [r] = await tx.update(invoices).set({ status: 'final', finalizedAt: now, finalizedBy: v.userId, delivery: deliver ? 'pending' : 'none', nextDeliveryAt: null, updatedAt: now })
       .where(and(eq(invoices.id, draft.id), eq(invoices.status, 'draft'))).returning();
+    // The ledger gets every line in this same transaction; a credit applied before makes the database refuse, and nothing is finalized.
+    if (r) await postInvoice(tx, r);
     if (r) await tx.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'invoice.finalized', detail: { period, totalCents: r.totalCents, reconciledCents: r.reconciledCents, credits: (r.lines as Line[]).filter((l) => l.kind === 'credit').map((l) => ({ windowId: l.windowId, sourcePeriod: l.sourcePeriod, cents: l.cents })) } });
     return r ?? null;
   });
