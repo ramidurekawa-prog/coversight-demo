@@ -10,7 +10,7 @@ import { emptyRoom } from '../lib/data/empty.js';
 import { SEED } from '../lib/data/seed.js';
 import type { Db } from './db/client';
 import {
-  actions, agentProposals, auditLog, checkpoints, testResults, dailyDays, dailyNotes, inputs, invites, invoices, linkedSources, meetingActions, meetingSessions, memberships, notifications,
+  actions, agentProposals, auditLog, checkpoints, ledgerEntries, testResults, dailyDays, dailyNotes, inputs, invites, invoices, linkedSources, meetingActions, meetingSessions, memberships, notifications,
   orgSecurity, orgs, outbox, posDays, roomData, rooms, securityEvents, serviceLive, sessions, snapshots, staffConnections, taskEvents, tasks, testWindows, forecastIssues, toastConnections, users,
 } from './db/schema';
 import { securityEvent } from './auth-store';
@@ -312,6 +312,9 @@ export async function exportOrg(db: Db, v: V) {
       // Each invoice with its lines (credits are lines of kind 'credit') and the daily accruals they were built from.
       invoices: await tx.select({ period: invoices.period, status: invoices.status, lines: invoices.lines, accruals: invoices.accruals, pricing: invoices.pricing, reconciledCents: invoices.reconciledCents, totalCents: invoices.totalCents, delivery: invoices.delivery, createdAt: invoices.createdAt, updatedAt: invoices.updatedAt })
         .from(invoices).where(eq(invoices.orgId, v.orgId)).orderBy(asc(invoices.period)),
+      // The ledger: every final invoice line, locked (server/ledger.ts).
+      ledger: await tx.select({ period: ledgerEntries.period, kind: ledgerEntries.kind, line: ledgerEntries.line, windowId: ledgerEntries.windowId, sourcePeriod: ledgerEntries.sourcePeriod, cents: ledgerEntries.cents, label: ledgerEntries.label, createdAt: ledgerEntries.createdAt })
+        .from(ledgerEntries).where(eq(ledgerEntries.orgId, v.orgId)).orderBy(asc(ledgerEntries.period), asc(ledgerEntries.line)),
       tasks: await tx.select().from(tasks).where(eq(tasks.orgId, v.orgId)),
       // Each move of a task or meeting action (v4): what changed and when, by a person or the system; never who.
       taskEvents: await tx.select({ roomId: taskEvents.roomId, taskId: taskEvents.taskId, meetingActionId: taskEvents.meetingActionId, version: taskEvents.version, event: taskEvents.event, from: taskEvents.from, to: taskEvents.to, actor: taskEvents.actor, at: taskEvents.at })

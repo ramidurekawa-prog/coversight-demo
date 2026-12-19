@@ -663,6 +663,39 @@ export const invoices = pgTable(
   (t) => [unique('invoices_org_period').on(t.orgId, t.period)],
 );
 
+/**
+ * The ledger (release record B6.1): one row per line of every final invoice, written in the transaction that
+ * finalizes it and never changed afterwards (a trigger refuses UPDATE and DELETE, as on test_results). A credit
+ * returns the fee one reversed result was billed in one month, and the partial unique index means it can be
+ * applied once only, whichever invoice or run tries again. Balances come from one function
+ * (server/ledger.ts ledgerBalance), never from summing invoice JSON by hand.
+ */
+export const ledgerEntries = pgTable(
+  'ledger_entries',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id').notNull().references(() => orgs.id, { onDelete: 'cascade' }),
+    invoiceId: uuid('invoice_id').notNull().references(() => invoices.id, { onDelete: 'cascade' }),
+    /** The month of the invoice the line is on. */
+    period: text('period').notNull(),
+    /** subscription | fee | credit */
+    kind: text('kind').notNull(),
+    /** The line's place on its invoice: with invoice_id, one entry per line. */
+    line: integer('line').notNull(),
+    windowId: uuid('window_id'),
+    /** A credit's month: the earlier invoice whose fee it returns. */
+    sourcePeriod: text('source_period'),
+    cents: integer('cents').notNull(),
+    label: text('label').notNull(),
+    createdAt: at('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    unique('ledger_entries_invoice_line').on(t.invoiceId, t.line),
+    uniqueIndex('ledger_entries_credit_once').on(t.windowId, t.sourcePeriod).where(sql`${t.kind} = 'credit'`),
+    index('ledger_entries_org_idx').on(t.orgId, t.period),
+  ],
+);
+
 /** A group's Toast API credentials: the secret is sealed with CREDENTIALS_KEY
  * (AES-256-GCM) and never returned or exported. One per group. */
 export const toastConnections = pgTable('toast_connections', {

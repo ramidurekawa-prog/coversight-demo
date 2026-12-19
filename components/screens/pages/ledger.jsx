@@ -5,7 +5,7 @@ import { Icon, Tabs } from '../../kit';
 import { useEngine, useSaved } from '../../engine';
 import { AsOf, Failed, Waiting, fetchJson, useList, useLoad } from '../states';
 import { can } from '../../../lib/auth/roles.js';
-import { billable, ledgerSplit, utcDay, DEFAULT_PRICING } from '../../../lib/data/billing';
+import { beforeReversal, billable, ledgerSplit, utcDay, DEFAULT_PRICING } from '../../../lib/data/billing';
 import { useCv, cvMoney, CV_D, CV_DS, CV_GROUP, CV_ROOM, CV_LOCS, CV_PROOF, Claim, Pill, Callout, PageHead, cvScale } from '../core';
 
 /* ================================================================ Savings ledger */
@@ -70,7 +70,7 @@ function LedgerReal() {
   const groupWide = scope === 'all' || Object.keys(eng.base?.rooms || {}).length === 1;
   const bill = useLoad(books && groupWide ? () => fetchJson('/api/billing') : null, [eng.org?.id, books, groupWide]);
   const ws = (eng.windows || []).filter((w) => (w.status === 'verified' || w.status === 'reversed') && (scope === 'all' || w.roomId === scope))
-    .map((w) => ({ ...w, bookedCentsBeforeReversal: Math.max(0, w.lowCents ?? 0), accrualPauses: w.guard?.accrualPauses ?? [] }));
+    .map((w) => ({ ...w, bookedCentsBeforeReversal: beforeReversal(w), accrualPauses: w.guard?.accrualPauses ?? [] }));
   const now = new Date();
   const today = utcDay(now) + 1; // through today
   const y = now.getUTCFullYear(), m = now.getUTCMonth();
