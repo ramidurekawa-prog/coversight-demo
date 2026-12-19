@@ -66,7 +66,7 @@ describe('apply and preview', () => {
     expect(pv.frozen.every((f) => f.same)).toBe(true);
     const after = deriveRoom(applyInputs(SEED, { oakland: { recipes: { rows, date: 'Oct 27', label: 'Recipe costs', n: 1 } } }), 'oakland');
     expect(Math.round(after.week.earned)).toBe(56266);
-    expect(after.banked.week).toBe(291);
+    expect(after.banked.week).toBe(312);
     expect(after.feeds.find((f) => f.name === 'Recipe costs').state).toBe('healthy');
     expect(after.proofs.find((p) => p.id === 'salmon-plate').outcome).toBe('testing');
   });

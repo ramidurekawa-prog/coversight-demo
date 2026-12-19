@@ -7,6 +7,7 @@
 import * as React from 'react';
 import { Claim } from '../core';
 import { usd } from '../../../lib/data/page/meeting';
+import { isTestable } from '../../../lib/data/testable.js';
 import s from './meeting.module.css';
 
 const signedUsd = (v) => `${v >= 0 ? '+' : '−'}${usd(Math.abs(v))}`;
@@ -103,9 +104,12 @@ export function Drivers({ rows }) {
   );
 }
 
-/** Decisions on the table as value bars, each with its range and claim. */
+/** Decisions on the table as value bars, each with its range and claim. A range that dips below $0 is drawn from a zero line. */
 export function ValueBars({ rows, active, onPick }) {
   const max = Math.max(...rows.map((r) => r.hi || r.value)) || 1;
+  const min = Math.min(0, ...rows.map((r) => (r.lo != null ? r.lo : 0)));
+  const span = max - min || 1;
+  const at = (v) => ((v - min) / span) * 100;
   const Row = onPick ? 'button' : 'div';
   return (
     <ul className={s.valueBars}>
@@ -117,13 +121,14 @@ export function ValueBars({ rows, active, onPick }) {
               {onPick && <span className={s.vbVal}>{usd(r.value)}<small>/wk</small></span>}
             </span>
             <span className={s.vbTrack} aria-hidden="true">
-              {r.lo != null && r.hi != null && <span className={s.vbRange} style={{ left: `${(r.lo / max) * 100}%`, width: `${((r.hi - r.lo) / max) * 100}%` }} />}
-              <span className={s.vbBar} style={{ width: `${(r.value / max) * 100}%` }} />
+              {r.lo != null && r.hi != null && <span className={s.vbRange} style={{ left: `${at(r.lo)}%`, width: `${at(r.hi) - at(r.lo)}%` }} />}
+              <span className={s.vbBar} style={{ left: `${at(0)}%`, width: `${at(Math.max(0, r.value)) - at(0)}%` }} />
+              {min < 0 && <span className={s.vbZero} style={{ left: `${at(0)}%` }} />}
             </span>
             {onPick && <span className={s.vbMeta}>
               <Claim k={r.claim} />
-              {r.p != null && <span>{Math.round(r.p * 100)}% chance it verifies</span>}
-              {r.lo != null && r.hi != null && <span>range {usd(r.lo)}–{usd(r.hi)}</span>}
+              {r.p != null && (isTestable(r.lever) ? <span>{Math.round(r.p * 100)}% chance it verifies</span> : <span>A test can’t prove this yet</span>)}
+              {r.lo != null && r.hi != null && <span>range {usd(r.lo)} to {usd(r.hi)}</span>}
             </span>}
           </Row>
         </li>

@@ -60,7 +60,7 @@ describe('per-room stories hold', () => {
 
   test('usage flags', () => {
     expect(d.oakland.usage.flagged.map((r) => r.item)).toEqual(['Salmon fillet', 'Romaine hearts', 'House red (oz)', 'Bourbon (oz)']);
-    expect(Math.round(d.oakland.usage.week)).toBe(500);
+    expect(Math.round(d.oakland.usage.week)).toBe(432);
     expect(d.berkeley.usage.flagged.map((r) => r.item)).toEqual(['Ground chuck', 'Mozzarella, fresh']);
     expect(d.walnut.usage.flagged.map((r) => r.item)).toEqual(['Turkey breast', 'Bourbon (oz)']);
   });
@@ -72,12 +72,12 @@ describe('per-room stories hold', () => {
     for (const id of ROOMS) expect(d[id].chan.markupLo).toBeLessThan(d[id].chan.markupHi);
   });
 
-  test('banked by room; group bookable $1,437 with $264 paused', () => {
+  test('banked by room; group bookable $652 with $264 paused', () => {
     expect(d.berkeley.banked.week).toBe(0);
-    expect(d.walnut.banked.week).toBe(1146);
+    expect(d.walnut.banked.week).toBe(340);
     expect(d.walnut.banked.paused).toBe(264);
     const g = deriveGroup(SEED);
-    expect(g.banked).toBe(1437);
+    expect(g.banked).toBe(652);
     expect(g.paused).toBe(264);
     expect(g.stale).toBe(3);
   });
@@ -86,7 +86,9 @@ describe('per-room stories hold', () => {
     for (const id of ROOMS) {
       expect(d[id].plan.chosen.size).toBeGreaterThan(0);
       expect(d[id].plan.used).toBeLessThanOrEqual(d[id].room.managerHours);
+      // The sample's findings have no clashing pair (lib/data/clash.js), so every non-prevented one counts once.
       expect(d[id].exposure).toBeCloseTo(d[id].candidates.filter((c) => !c.prevent).reduce((s, c) => s + c.value, 0));
+      expect(d[id].exposure).toBe(d[id].potential.value);
     }
   });
 

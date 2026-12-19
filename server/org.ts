@@ -65,6 +65,20 @@ export async function loadBase(db: Db, orgId: string, roomScope: string[] | null
     const sync = toast && conn && conn.syncState !== 'off' ? { toastSync: { failing: conn.syncState === 'failing' || conn.status === 'failing', at: conn.syncedAt ? conn.syncedAt.toISOString() : null } } : {};
     ordered[r.id] = { ...data, ...(tz ? { tz } : {}), ...(toast?.tz ? { tzSource: 'toast' } : {}), ...(Number.isInteger(toast?.closeoutHour) ? { dayStartsAt: toast!.closeoutHour } : {}), ...sync };
   }
+  // A sample group is a copy of the sample, taken when it was opened. Its stored copy goes out of date as the
+  // sample is corrected (the teardown found copies from before wages, volume and test records were fixed), so a
+  // sample group always reads the current sample's rooms, locations and settings. Its own inputs and decisions
+  // are kept apart (inputs, actions) and still apply on top.
+  if (org.sample) {
+    const seed = SEED as unknown as Json & { rooms: Record<string, Json>; locs: Json[] };
+    const { rooms: seedRooms, locs: seedLocs, ...seedMeta } = seed;
+    for (const id of Object.keys(ordered)) {
+      const fresh = seedRooms[id];
+      if (fresh) ordered[id] = { ...fresh, ...Object.fromEntries(['tz', 'tzSource', 'dayStartsAt', 'toastSync'].filter((k) => k in (ordered[id] as Json)).map((k) => [k, (ordered[id] as Json)[k]])) };
+    }
+    const locs = locRows.map((r) => seedLocs.find((l) => l.id === r.id) ?? r.loc);
+    return { org: { id: org.id, name: org.name, sample: org.sample }, base: { ...seedMeta, locs, rooms: ordered } };
+  }
   const meta = org.meta as Json;
   // A real group on its own data runs on the real clock, in its first room's time zone and cutoff; only the sample keeps its pinned moment.
   const first = ordered[Object.keys(ordered)[0] ?? ''] as { tz?: string; dayStartsAt?: number } | undefined;

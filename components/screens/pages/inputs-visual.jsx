@@ -123,9 +123,11 @@ function Menu({ label, items }) {
 /* ------------------------------------------------------------------ the page: one row per kind of data, one button and one menu each */
 export function DataRows({ rows, items, sample, server, quiet, onOpen, onLink, onDetails, onQuick, onDownload, onUndo, onHistory }) {
   const order = [...items.map((it) => it.kind), ...STEP_ORDER.filter((k) => !items.some((it) => it.kind === k))];
-  return (
-    <div className={s.dataRows} role="list">
-      {order.map((k, i) => {
+  /* Miller and goal gradient: two groups, what needs you first, then the rest under one line with how far along the room is.
+     Every row stays open (no click-to-find folds, Ramidu 2026-12-18). */
+  const total = order.length;
+  const done = total - items.length;
+  const row = (k, i) => {
         const r = rows.find((x) => x.kind === k);
         const it = items.find((x) => x.kind === k);
         const st = READY[kindStatus(r, it)];
@@ -153,14 +155,25 @@ export function DataRows({ rows, items, sample, server, quiet, onOpen, onLink, o
               : <span className={s.dataGo} aria-hidden="true"><Icon name="ChevronRight" size={18} /></span>}
           </div>
         );
-      })}
+  };
+  const readyKinds = order.slice(items.length);
+  return (
+    <div className={s.dataRows}>
+      {items.length > 0 && <div role="list">{order.slice(0, items.length).map((k, i) => row(k, i))}</div>}
+      <div className={s.readyHead}>
+        <div className={s.readyMeter}>
+          <span className={s.readyWord}>{done === total ? `All ${total} are up to date` : `${done} of ${total} up to date`}</span>
+          <div className="progress is-good" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-label="Data up to date"><span style={{ width: `${total ? (done / total) * 100 : 0}%` }} /></div>
+        </div>
+      </div>
+      {readyKinds.length > 0 && <div role="list" aria-label="Up to date">{readyKinds.map((k, j) => row(k, items.length + j))}</div>}
     </div>
   );
 }
 
 const ADD_WAYS = [
   { id: 'say', icon: 'Mic', title: 'Say it', sub: 'Talk or type it loosely. Sales, labor, invoices, counts, waste' },
-  { id: 'file', icon: 'Upload', title: 'Upload a file', sub: 'Excel, CSV or a Toast export' },
+  { id: 'file', icon: 'Upload', title: 'Upload files', sub: 'All at once: Toast export or reports, 7shifts, invoices, counts' },
   { id: 'photo', icon: 'Camera', title: 'Photo or PDF of a document', sub: 'Invoice, count sheet or statement' },
   { id: 'paste', icon: 'ClipboardPaste', title: 'Paste from a spreadsheet', sub: 'Copy the cells, paste them in' },
   { id: 'link', icon: 'Link2', title: 'Link a Google Sheet', sub: 'Stays up to date every morning' },

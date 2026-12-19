@@ -22,8 +22,11 @@ import { NETWORK } from '../lib/ai/casebook.js';
 import { exportDataset, leaks, readinessSay } from '../lib/ai/training.js';
 import { GM_BONUS_BASIS, gmBonus, seesBonus, validBonus } from '../lib/data/gm-bonus.js';
 import { deriveRoom } from '../lib/data/model.js';
+import { beforeReversal } from '../lib/data/billing.js';
 import { SWITCHBACK_KEPT_KIND, keepReadings, switchbackTests } from '../lib/data/switchback-room.js';
 import { toCsv, toText, verifiedRecord } from '../lib/data/verified-record.js';
+import { sampleWindows } from '../lib/data/sample-windows.js';
+import { SEED } from '../lib/data/seed.js';
 import { loadActions } from './actions';
 import { previewInvoices } from './billing';
 import { loadDataset } from './dataset';
@@ -122,17 +125,20 @@ export async function trainingStatus(db: Db, v: Pick<V, 'orgId' | 'role'>) {
 
 type Win = typeof testWindows.$inferSelect;
 /** A test window as the verified record and the invoice read it (server/billing.ts computeInvoice), plus its lever. */
-const asWindow = (w: Win) => ({ id: w.id, title: w.title, roomId: w.roomId, lever: w.lever, status: w.status, method: w.method, bookedCents: w.bookedCents, bookedCentsBeforeReversal: Math.max(0, w.lowCents ?? 0), closedAt: w.closedAt ?? undefined, reversedAt: w.reversedAt });
+const asWindow = (w: Win) => ({ id: w.id, title: w.title, roomId: w.roomId, lever: w.lever, status: w.status, method: w.method, bookedCents: w.bookedCents, bookedCentsBeforeReversal: beforeReversal(w), closedAt: w.closedAt ?? undefined, reversedAt: w.reversedAt });
 const roomNames = (rows: { id: string; loc: unknown }[]) => rows.filter((r) => r.id !== 'all').map((r) => ({ id: r.id, name: String((r.loc as { name?: string; short?: string } | null)?.name ?? (r.loc as { short?: string } | null)?.short ?? r.id) }));
 
-async function recordFor(db: Db, orgId: string, asOf: string) {
+async function recordFor(db: Db, orgId: string, asOfReal: string) {
   const [[org], rs, ws] = await Promise.all([
     db.select({ name: orgs.name, sample: orgs.sample }).from(orgs).where(eq(orgs.id, orgId)),
     db.select({ id: rooms.id, loc: rooms.loc }).from(rooms).where(eq(rooms.orgId, orgId)).orderBy(asc(rooms.position)),
     db.select().from(testWindows).where(and(eq(testWindows.orgId, orgId), inArray(testWindows.status, ['verified', 'reversed']))),
   ]);
   if (!org) throw new InputError('Organization not found.');
-  const windows = ws.map(asWindow);
+  // A sample group runs on the sample's clock (Oct 27), never the real date (teardown P0-08).
+  const asOf = org.sample ? (SEED as { now: { iso: string } }).now.iso : asOfReal;
+  // A sample group's record is the sample's own verified results (the ones Proof shows), plus any it ran itself.
+  const windows = [...(org.sample ? sampleWindows((SEED as { proof?: unknown[] }).proof ?? [], asOf) : []), ...ws.map(asWindow)];
   return { org, rooms: roomNames(rs), windows, record: verifiedRecord({ group: { name: org.name }, rooms: roomNames(rs), windows, asOf, sample: org.sample }) };
 }
 

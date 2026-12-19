@@ -45,13 +45,31 @@ describe('Proof, for a real group', () => {
   });
 });
 
+describe('Proof says when a result is paused or partly counted elsewhere', () => {
+  it('a paused result accrues nothing on the page and says why', async () => {
+    const html = (await real([win({ guard: { accrualPauses: [{ from: 20000, to: null, why: 'slipped' }] } })])).render('proof');
+    expect(html).toContain('$42 paused');
+    expect(html).toContain('paused: it slipped back this week');
+    expect(html).toMatch(/On your bill, a week<\/span><span class="cv-fig md cv-up">\$0/);
+  });
+  it('a result that shared money and weeks with an earlier test says what was already counted there', async () => {
+    const html = (await real([win({ bookedCents: 1200, guard: { countedOnce: { with: ['x'], measuredCents: 4200, heldCents: 3000 } } })])).render('proof');
+    expect(html).toContain('$30 more already counted in another test');
+    expect(html).toMatch(/On your bill, a week<\/span><span class="cv-fig md cv-up">\$12/);
+  });
+  it('the public scorecard is not linked before 3 restaurants have results', async () => {
+    const html = (await real([win()])).render('proof');
+    expect(html).not.toContain('data-scorecard-link');
+  });
+});
+
 describe('a result with no comparison (decision D3; never proven since 2026-12-10)', () => {
   it('Proof shows it as moved, not proven, and counts it nowhere', async () => {
     for (const w of [win({ method: 'before_after' }), win({ method: 'before_after', status: 'rejected', verdict: 'no_comparison', bookedCents: 0 })]) {
       const html = (await real([w])).render('proof');
       expect(html).toContain('Moved, not proven');
       expect(html).not.toContain('$42 a week proven');
-      expect(html).toMatch(/Proven and counted, a week<\/span><span class="cv-fig md cv-up">\$0/);
+      expect(html).toMatch(/On your bill, a week<\/span><span class="cv-fig md cv-up">\$0/);
     }
   });
 });
@@ -123,7 +141,7 @@ describe('a real group whose room has no data of its own', () => {
       const html = app.render(page);
       expect(html, page).not.toMatch(/data-crashed=/);
     }
-    expect(app.render('windows')).toContain('this room’s own data');
+    expect(app.render('windows')).toContain('this location’s own data');
     expect(app.render('packet', { id: WID })).toContain('against the rest of the menu over the same weeks');
   }, 30_000);
 });

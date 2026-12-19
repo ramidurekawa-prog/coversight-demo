@@ -31,7 +31,7 @@ import { THREAD_MAX, TALK_ROOMS } from '../lib/ai/converse.js';
 import { QUOTE_KEEP, QUOTE_LIMITS } from '../lib/data/purchasing-scan.js';
 import { LEVER_METRIC, dataEnd, servicePace } from '../lib/data/readers.js';
 import { MAX_WEEKS, MIN_WEEKS } from '../lib/data/switchback.js';
-import { unitCentsFor } from '../lib/data/switchback-room.js';
+import { GUEST_CHECKED, guestCentsFor, unitCentsFor } from '../lib/data/switchback-room.js';
 import { deriveRoom } from '../lib/data/model.js';
 import { MANUAL_MAX, validateEntry } from '../lib/data/industry/manual.js';
 import { callAbout, EVENT_SAYS, groupPeople, keepHeld, keepNotes, noteAbout, queueKeep, queueMarks, queueSeen, talkCall, talkSeen, wordsAbout } from '../lib/data/people.js';
@@ -119,7 +119,7 @@ export const ACTION_KEYS = {
       version: z.number().int().min(1).max(10_000),
       f: z.object({
         minDinner: z.number().min(0).max(50), minAny: z.number().min(0).max(50), cutBy: z.string().max(20),
-        lockHours: z.number().min(0).max(168), maxPrice: z.number().min(0).max(100), priceGap: z.number().min(0).max(52), maxPar: z.number().min(0).max(100),
+        lockHours: z.number().min(0).max(168), maxPrice: z.number().min(0).max(100), maxDelivery: z.number().min(0).max(100).optional(), priceGap: z.number().min(0).max(52), maxPar: z.number().min(0).max(100),
       }),
       al: z.object({ push: z.boolean(), sms: z.boolean(), email: z.boolean(), onePerService: z.boolean(), quiet: z.boolean() }),
     }),
@@ -255,6 +255,8 @@ export const ACTION_KEYS = {
       seed: z.string().min(1).max(80), at: when, stoppedAt: when.optional(), stoppedDay: day.optional(),
       // Stamped by the server when a plan is saved (guardSwitchback), never taken from a browser: the pace server-hours are read at and the price of one unit.
       pace: z.number().positive().max(1000).optional(), unitCents: z.number().int().positive().max(1_000_000).optional(),
+      // A labor test's guest check: the room's average check, in cents, from the four weeks before its first day.
+      guestCents: z.number().int().positive().max(1_000_000).optional(),
     })).max(6),
   },
   /** Ideas to test later that can't be valued yet (no data source for them). */
@@ -293,6 +295,12 @@ export const ACTION_KEYS = {
   'forecast.signals': { scope: 'room', class: 'room-data', schema: forecastSignals },
   /** Credits for short deliveries (lib/data/receiving.js creditBook): per invoice, asked, received (with what the supplier actually credited, in cents) or not owed; a repeated invoice number marked checked is 'dropped'. */
   'receiving.credits': { scope: 'room', class: 'work', schema: z.record(id, z.object({ state: z.enum(['asked', 'received', 'dropped']), at: isoDate, cents: z.number().int().min(0).max(10_000_000).optional() })).refine((m) => Object.keys(m).length <= 1000, 'too many invoices') },
+  /** Food & drink used: low items marked ordered by a person (lib/data/stock-now.js), so the order draft stops asking until the next delivery. Coversight never orders. */
+  'stock.order': { scope: 'room', class: 'work', schema: z.record(id, z.object({ state: z.enum(['ordered']), at: isoDate })).refine((m) => Object.keys(m).length <= 200, 'too many items') },
+  /** Kitchen speed: dishes ticked off on today's prep list (lib/data/page/prep.js), for one day at a time. */
+  'prep.done': { scope: 'room', class: 'work', schema: z.object({ date: day.nullable(), done: z.record(z.string().min(1).max(80), z.object({ at: isoDate })).refine((m) => Object.keys(m).length <= 120, 'too many dishes') }) },
+  /** Labor: next week's built schedule (lib/data/page/roster.js). Only a person's changes (another name, or an open shift) and the approval are kept; the shifts are rebuilt from the forecast. */
+  'labour.roster': { scope: 'room', class: 'staffing-approval', roles: rolesWith('staff.names') as readonly string[], schema: z.object({ week: day.nullable(), edits: z.record(z.string().regex(/^\d{4}-\d{2}-\d{2}:[a-z-]+:\d{1,3}$/), z.object({ name: z.string().trim().min(1).max(60).nullable().optional(), start: z.number().int().min(300).max(1620).multipleOf(15).optional(), end: z.number().int().min(300).max(1620).multipleOf(15).optional(), note: z.string().max(80).optional(), removed: z.literal(true).optional(), role: z.string().trim().min(1).max(30).optional() })).refine((m) => Object.keys(m).length <= 300, 'too many shifts'), approvedAt: isoDate.nullable().optional() }) },
   /** Covercast live: services logged with the host's counts (arrivals, walk-ins, bookings as they stood). */
   'forecast.live': { scope: 'room', class: 'room-data', schema: forecastLive },
   /** Covercast decisions: what a short server-hour costs, and the pilot ledger. */
@@ -730,6 +738,9 @@ export const KEY_PEOPLE: Record<ActionKey, readonly ['held' | 'own' | 'open', st
   'service.night': ['held', 'Tonight’s staffing answer carries the staffing change’s id: shown without an id that carries a name to a role without schedule names, who never saves it.'],
   'forecast.signals': ['held', 'An event’s name is typed by hand: one that names someone reads "An event" with its day and lift, and gets its name back on a save.'],
   'receiving.credits': ['open', 'Invoice ids with a state and cents: suppliers, not people.'],
+  'stock.order': ['open', 'Stock items marked ordered, with a time: supplies, not people.'],
+  'prep.done': ['open', 'Dishes ticked off on one day’s prep list, with a time: dishes, not people.'],
+  'labour.roster': ['own', 'Next week’s schedule carries names: neither read nor written by a role without staff.names (the key’s `roles`).'],
   'forecast.live': ['open', 'The host’s counts by service and time: numbers.'],
   'forecast.decisions': ['open', 'Costs per hour for the whole room and the pilot ledger: numbers by day and service.'],
   'staffing.adjust': ['held', 'A change to the guests expected carries a note typed by hand: one that names someone is shown without its note, and kept on a save.'],
@@ -1133,7 +1144,7 @@ async function save(
     // that waited for a lock would otherwise look older than the save it waited for, and "newest row" would name the other.
     const row = await writeAction(db, { orgId: v.orgId, roomId: room, key, value: parsed.data ?? null, summary: note, userId: v.userId });
     // A tap that only says a call was shown or opened is no decision: it is kept in the log and leaves no audit row.
-    if (!((key === 'brain.signals' || key === 'brain.explore') && !note)) await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: `action.${key}`, detail: { roomId: room, summary: note, ...(tied.call ? { call: tied.call } : {}), ...(typeof tied.person === 'boolean' ? { person: tied.person } : {}), ...(unversioned ? { unversioned: true } : {}) } });
+    if (!((key === 'brain.signals' || key === 'brain.explore' || key === 'sous.seen') && !note)) await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: `action.${key}`, detail: { roomId: room, summary: note, ...(tied.call ? { call: tied.call } : {}), ...(typeof tied.person === 'boolean' ? { person: tied.person } : {}), ...(unversioned ? { unversioned: true } : {}) } });
     // A no to sharing takes the group's rooms out of the pool at once; a yes joins on Mise's next pass.
     if (key === 'network.share' && !(parsed.data as { on: boolean }).on) await withdraw(db, v.orgId);
     // The reply is the value as the saver's role reads it (seenValue), never the stored one: what settleCalls and
@@ -1166,7 +1177,7 @@ export async function earnedAutonomy(db: Db, v: Pick<Viewer, 'orgId' | 'rooms'>,
   return Object.fromEntries(book.consultants.map((k: { lever: string; earned: { level: number } }) => [k.lever, k.earned.level]));
 }
 
-type SwitchPlan = { id: string; lever: string; title?: string; start: string; weeks: number; openDays: number[]; seed: string; at: string; stoppedAt?: string; stoppedDay?: string; pace?: number; unitCents?: number };
+type SwitchPlan = { id: string; lever: string; title?: string; start: string; weeks: number; openDays: number[]; seed: string; at: string; stoppedAt?: string; stoppedDay?: string; pace?: number; unitCents?: number; guestCents?: number };
 
 /**
  * An alternating-day plan means something only because its On and Off days
@@ -1187,7 +1198,7 @@ async function guardSwitchback(db: Db, v: Pick<Viewer, 'orgId' | 'rooms'>, roomI
   const today = now.toISOString().slice(0, 10);
   const tomorrow = new Date(now.getTime() + 864e5).toISOString().slice(0, 10);
   let end: string | null | undefined;
-  let fresh: { room: object; own: boolean } | null = null;
+  let fresh: { room: object; own: boolean; seedNow?: string } | null = null;
   const out: SwitchPlan[] = [];
   for (const p of next) {
     const old = before.get(p.id);
@@ -1206,7 +1217,7 @@ async function guardSwitchback(db: Db, v: Pick<Viewer, 'orgId' | 'rooms'>, roomI
       const room = loaded?.ds.rooms[roomId] as object | undefined;
       if (!loaded || !room) throw new InputError(`no room '${roomId}' in this org`);
       end = dataEnd(room, loaded.ds.now?.iso) as string | null;
-      fresh = { room, own: !loaded.org.sample };
+      fresh = { room, own: !loaded.org.sample, seedNow: loaded.ds.now?.iso };
     }
     if (p.stoppedAt || p.stoppedDay) throw new InputError('A new test plan cannot already be stopped.');
     // The free shadow month only predicts: no alternating-day test is planned in it.
@@ -1215,11 +1226,13 @@ async function guardSwitchback(db: Db, v: Pick<Viewer, 'orgId' | 'rooms'>, roomI
     if (p.start < today) throw new InputError('A test is planned ahead: its first day cannot be in the past.');
     // The rules the result is read by are frozen now, before its first day, and never taken from the browser:
     // the pace server-hours are read at (as a 28-day test keeps it) and what one unit is worth.
-    const { pace: _p, unitCents: _u, ...plan } = p;
+    const { pace: _p, unitCents: _u, guestCents: _g, ...plan } = p;
     const metric = LEVER_METRIC[p.lever as keyof typeof LEVER_METRIC]?.metric;
     const pace = metric === 'idleServerHours' && fresh ? servicePace(fresh.room, { own: fresh.own }) : null;
     const unitCents = fresh && metric ? unitCentsFor(fresh.room, metric, { own: fresh.own }) : null;
-    out.push({ ...plan, at: now.toISOString(), ...(pace ? { pace } : {}), ...(unitCents ? { unitCents } : {}) });
+    // A labor test's guests are priced now too, at the average check of the weeks before it (lib/data/switchback-room.js guestCheck).
+    const guestCents = fresh && GUEST_CHECKED.includes(p.lever) ? guestCentsFor(fresh.room, p.start, { own: fresh.own, seedNow: fresh.seedNow }) : null;
+    out.push({ ...plan, at: now.toISOString(), ...(pace ? { pace } : {}), ...(unitCents ? { unitCents } : {}), ...(guestCents ? { guestCents } : {}) });
   }
   return out;
 }

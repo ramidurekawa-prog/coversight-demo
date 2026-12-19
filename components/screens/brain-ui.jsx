@@ -16,6 +16,7 @@ import { shadowCompare, shadowReport, shadowWhyNot } from '../../lib/data/shadow
 import { MAX_WEEKS, MIN_PAIRS, MIN_WEEKS, SWITCHBACK_BILLABLE, SWITCHBACK_EXPLAIN, SWITCHBACK_LABEL, planSwitchback } from '../../lib/data/switchback';
 import { SWITCHBACK_LEVERS, switchbackPower, switchbackTests } from '../../lib/data/switchback-room';
 import { toCsv, toText, verifiedRecord } from '../../lib/data/verified-record';
+import { sampleWindows } from '../../lib/data/sample-windows';
 import { CV_PAGES } from '../../lib/pages';
 import { engine, useEngine, useSaved } from '../engine';
 import { Button, Icon } from '../kit';
@@ -98,7 +99,7 @@ export function LearningFromYou() {
     ['waiting', EVIDENCE.waiting, 'Clock', ev.waiting],
   ];
   return (
-    <section className="cv-card" aria-labelledby="brain-learn">
+    <section className="cv-card" aria-labelledby="brain-learn" data-jump="Learning from you">
       <div className="cv-card-head">
         <h3 id="brain-learn" className={s.h}><Icon name="MousePointerClick" size={16} />Learning from you</h3>
         <span className="cv-small cv-faint">{b.signals.calls ? `${plural(b.signals.calls, 'call')} on record at ${CV_ROOM.short || CV_ROOM.name}` : `${CV_ROOM.short || CV_ROOM.name}`}</span>
@@ -184,7 +185,7 @@ export function PlaceType() {
     setFmt({ format: id, at: new Date().toISOString() }, `${room}: kind of place set to ${FORMAT_PROFILES[id].label}`);
   };
   return (
-    <section className="cv-card" aria-labelledby="brain-format">
+    <section className="cv-card" aria-labelledby="brain-format" data-jump="Kind of place">
       <div className="cv-card-head">
         <h3 id="brain-format" className={s.h}><Icon name="Store" size={16} />What kind of place is this?</h3>
         <span className="cv-small cv-faint">{room}</span>
@@ -309,6 +310,11 @@ function SwitchTest({ t, room, own, seedNow, canStart, onStop }) {
       <p className={s.say}>{t.say}</p>
       {!r?.enough && t.readable && <CanSee power={power} />}
       {t.carryover?.suspected && <Callout tone="warn" icon="TriangleAlert">{t.carryover.note}</Callout>}
+      {t.guests && t.weekly && (
+        <p className="cv-small" data-guest-check={t.guests.clearDrop ? 'drop' : t.guests.ready ? 'held' : 'waiting'}>
+          <b>Guest check: </b>{t.guests.note}{t.status === 'finished' || t.status === 'running' ? <> <span className="cv-muted">What can be billed: </span><b className="cv-num">{cvMoney(Math.round(t.bookableCents / 100))} a week</b> <Claim k="book" bare /></> : null}
+        </p>
+      )}
       <div className="cv-row" style={{ gap: 12 }}>
         <button type="button" className="cv-link" onClick={() => setMore((x) => !x)} aria-expanded={more}>{more ? 'Hide the details' : 'How this is measured'}<Icon name={more ? 'ChevronDown' : 'ChevronRight'} size={13} /></button>
         {canStart && (t.status === 'planned' || t.status === 'running') && <Button size="sm" variant="ghost" icon="CircleStop" onClick={onStop}>Stop this test</Button>}
@@ -320,7 +326,8 @@ function SwitchTest({ t, room, own, seedNow, canStart, onStop }) {
           {r && <li>{plural(r.n, 'matched pair')} of days read out of {r.pairsPlanned} planned. It takes {MIN_PAIRS} before a result means anything.</li>}
           {r?.missing?.length > 0 && t.status !== 'planned' && <li>{plural(r.missing.length, 'planned day')} with no reading so far. A missing day is left out, never filled in.</li>}
           {t.carryover?.checked && !t.carryover.suspected && <li>{t.carryover.note}</li>}
-          <li>Nothing from this test is booked or billed. To book a saving, run a 28-day test from Tests running.</li>
+          {t.guests && <li>Fewer staff can cost guests, so the guests the same hours seated are read on the same pairs of days. If the leaner days clearly seated fewer guests, nothing is booked.</li>}
+          <li>{t.billable ? 'When the test finishes and its guardrails check out, its cautious end is booked like any verified test, and only that can reach a bill.' : 'This plan was saved before its rules were kept with it, so it is shown and never billed.'}</li>
         </ul>
       )}
     </article>
@@ -569,7 +576,7 @@ export function VerifiedRecordCard() {
   // The browser preview builds the same record from the same module, stamped as sample data.
   const local = React.useMemo(() => (server ? null : verifiedRecord({
     group: { name: GROUP_NAME }, rooms: CV_LOCS.filter((l) => l.id !== 'all').map((l) => ({ id: l.id, name: l.name || l.short })),
-    windows: eng.windows || [], asOf: CV_NOW.iso, sample: true,
+    windows: [...sampleWindows(CV_DS?.proof ?? [], CV_NOW.iso), ...(eng.windows || [])], asOf: CV_NOW.iso, sample: true,
   })), [server, eng.windows]);
   if (!allowed) return null;
   const rec = server ? remote : local;
@@ -590,11 +597,13 @@ export function VerifiedRecordCard() {
         : !rec ? <span className="cv-skel cv-skel-line" role="status" aria-label="Loading the record" style={{ display: 'block', width: 'min(360px, 100%)' }} /> : (
           <>
             <div className={s.tally} role="list" aria-label="The verified record in brief">
-              <div role="listitem" className={rec.totals.weeklyCents > 0 ? s.ok : ''}><span className={s.n}>{c$(rec.totals.weeklyCents)}</span><span className={s.tk}>A week, holding <Claim k="book" /></span></div>
+              <div role="listitem" className={rec.totals.stillSavingWeeklyCents > 0 ? s.ok : ''}><span className={s.n}>{c$(rec.totals.stillSavingWeeklyCents)}</span><span className={s.tk}>A week, still saving you <Claim k="book" /></span></div>
+              <div role="listitem" className={rec.totals.weeklyCents > 0 ? s.ok : ''}><span className={s.n}>{c$(rec.totals.weeklyCents)}</span><span className={s.tk}>New this year <Claim k="book" /></span></div>
+              {rec.totals.keptCount > 0 && <div role="listitem" className={s.ok}><span className={s.n}>{c$(rec.totals.keptWeeklyCents)}</span><span className={s.tk}>Kept from earlier years <Claim k="book" /></span></div>}
               <div role="listitem"><span className={s.n}>{rec.totals.holdingCount}</span><span className={s.tk}><Icon name="CircleCheck" size={13} />Holding</span></div>
               <div role="listitem"><span className={s.n}>{rec.totals.reversedCount}</span><span className={s.tk}><Icon name="Undo2" size={13} />Reversed</span></div>
             </div>
-            {rec.rows.length === 0 && <p className={s.fine}>{sample ? 'The sample’s history was not run as test windows, so its record lists no results. A real group’s record fills in as its tests verify.' : 'No test has verified yet. The record fills in when the first one does.'}</p>}
+            {rec.rows.length === 0 && <p className={s.fine}>No test has verified yet. The record fills in when the first one does.</p>}
             <p className={s.fine}>{rec.statement}</p>
             <div className="cv-row">
               <Button variant="secondary" icon="Download" onClick={() => get('csv')}>Download verified record (CSV)</Button>

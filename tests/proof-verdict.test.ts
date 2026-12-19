@@ -5,7 +5,8 @@
 import { and, eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { guardrailCheck, guardsFor, LEVER_GUARDS, minServicesFor, windowState } from '../lib/data/pilot.js';
+import { guardrailCheck, guardsFor, holdCheck, LEVER_GUARDS, minServicesFor, SLIP_SHARE, windowState } from '../lib/data/pilot.js';
+import { pausedDays } from '../lib/data/billing.js';
 import { LEVER_METRIC, weeklySeries } from '../lib/data/readers.js';
 import { readToastExports } from '../lib/data/toast.js';
 import type { Db } from '../server/db/client';
@@ -183,9 +184,31 @@ describe('proof on the server', () => {
     expect(detail.verdict).toBe('verified');
     expect(detail.checkpoints).toHaveLength(4);
     expect(detail.baseline).toBe(240);
+    // The locked version replays from its own inputs to the cent (B5.1).
+    expect(state!.versions.map((x: { cause: string; replay: string | null }) => [x.cause, x.replay])).toEqual([['closed', 'matches']]);
     // A closed test can't be stopped afterwards (a late Stop must not erase the verdict).
     await expect(stopWindow(db, { ...v, userId: 'u1' }, w.id)).rejects.toThrow(/running test|already closed/);
     expect((await listWindows(db, org.id))[0]!.status).toBe('verified');
+  });
+
+  it('overlapping tests are counted once: a test that shared money and days with an earlier verified one books only what is above it', async () => {
+    const org = await createSampleOrg(db, { ownerId: 'u1' });
+    const v = { orgId: org.id, userId: 'u1', rooms: null };
+    const load = (s: unknown) => commitInput(db, { ...v, roomId: 'oakland', kind: 'toast', rows: [s] });
+    await load(summary({}));
+    const w = await startWindow(db, v, { roomId: 'oakland', lever: 'overtime' });
+    // An earlier labor test in the same room and the same weeks, already verified: fewer overtime minutes are fewer server-hours.
+    const [held] = await db.insert(testWindows).values({ orgId: org.id, roomId: 'oakland', lever: 'labour', metric: 'idleServerHours', title: 'Earlier labor test', direction: 'down', baseline: 50, centsPerUnitWeek: 2000,
+      startedAt: w.startedAt, guard: {}, status: 'verified', bookedCents: 500, lowCents: 500, pointCents: 900, method: 'guest_adjusted', closedAt: new Date('2026-11-20T00:00:00Z') }).returning();
+    await load(summary({ weeks: 17, end: Date.UTC(2026, 10, 22), otCut: cut }));
+    await runProofLoop(db, org.id, new Date('2026-11-23T12:00:00Z'));
+    const [row] = await db.select().from(testWindows).where(eq(testWindows.id, w.id));
+    expect(row!.status).toBe('verified');
+    const once = (row!.guard as { countedOnce?: { with: string[]; measuredCents: number; heldCents: number } }).countedOnce;
+    expect(once).toMatchObject({ with: [held!.id], heldCents: 500, measuredCents: Math.max(0, row!.lowCents!) });
+    expect(row!.bookedCents).toBe(Math.max(0, row!.lowCents! - 500));
+    // The earlier result never changes.
+    expect((await db.select().from(testWindows).where(eq(testWindows.id, held!.id)))[0]!.bookedCents).toBe(500);
   });
 
   it('reverification with no guardrail reading neither passes silently nor reverses', async () => {
@@ -217,6 +240,42 @@ describe('proof on the server', () => {
     await db.update(testWindows).set({ guard: { ...pausedGuard, avgCheckBase: g.avgCheckBase } }).where(eq(testWindows.id, w.id));
     await runReverify(db, org.id, new Date('2026-11-27T12:00:00Z'));
     expect(((await db.select().from(testWindows).where(eq(testWindows.id, w.id)))[0]!.guard as { accrualPauses?: unknown[] }).accrualPauses).toEqual([{ from: day('2026-11-24T12:00:00Z'), to: day('2026-11-27T12:00:00Z') }]);
+  });
+
+  it('a verified saving that slipped back stops accruing until a week holds again, and the result stands', async () => {
+    const org = await createSampleOrg(db, { ownerId: 'u1' });
+    const v = { orgId: org.id, userId: 'u1', rooms: null };
+    const load = (s: unknown) => commitInput(db, { ...v, roomId: 'oakland', kind: 'toast', rows: [s] });
+    await load(summary({}));
+    const w = await startWindow(db, v, { roomId: 'oakland', lever: 'overtime' });
+    await load(summary({ weeks: 17, end: Date.UTC(2026, 10, 22), otCut: cut }));
+    await runProofLoop(db, org.id, new Date('2026-11-23T12:00:00Z'));
+    const verified = (await db.select().from(testWindows).where(eq(testWindows.id, w.id)))[0]!;
+    expect(verified.status).toBe('verified');
+    // Holding: the latest week still shows the cut, so nothing pauses.
+    const held = await runReverify(db, org.id, new Date('2026-11-24T12:00:00Z'));
+    expect(held.slipped).toEqual([]);
+    expect((((await db.select().from(testWindows).where(eq(testWindows.id, w.id)))[0]!.guard) as { accrualPauses?: unknown[] }).accrualPauses ?? []).toEqual([]);
+    // Overtime creeps back: the latest week is where it started (baseline moved to the latest reading stands in for that).
+    const room = (await loadDataset(db, org.id))!.ds.rooms.oakland;
+    const latest = weeklySeries(room, 'otMinutes').at(-1)!.value;
+    await db.update(testWindows).set({ baseline: latest }).where(eq(testWindows.id, w.id));
+    const day = (s: string) => Math.floor(Date.parse(s) / 864e5);
+    const res = await runReverify(db, org.id, new Date('2026-11-30T12:00:00Z'));
+    expect(res.slipped).toEqual([w.id]);
+    expect(res.reversed).toEqual([]);
+    const paused = (await db.select().from(testWindows).where(eq(testWindows.id, w.id)))[0]!;
+    expect(paused.status).toBe('verified');
+    expect(paused.bookedCents).toBe(verified.bookedCents);
+    expect((paused.guard as { accrualPauses: unknown[] }).accrualPauses).toEqual([{ from: day('2026-11-30T12:00:00Z'), to: null, why: 'slipped' }]);
+    // The bill counts no day while it is paused.
+    expect(pausedDays(paused as never, day('2026-12-01'), day('2026-12-08'))).toBe(7);
+    // The saving shows again: the pause closes that day.
+    await db.update(testWindows).set({ baseline: verified.baseline }).where(eq(testWindows.id, w.id));
+    const back = await runReverify(db, org.id, new Date('2026-12-07T12:00:00Z'));
+    expect(back.slipped).toEqual([]);
+    expect(((await db.select().from(testWindows).where(eq(testWindows.id, w.id)))[0]!.guard as { accrualPauses: unknown[] }).accrualPauses)
+      .toEqual([{ from: day('2026-11-30T12:00:00Z'), to: day('2026-12-07T12:00:00Z'), why: 'slipped' }]);
   });
 
   it('a test started before the per-lever list (no list stored) still needs every guardrail', async () => {
@@ -345,5 +404,27 @@ describe('services a test week needs, by days open', () => {
     // Changing the profile later does not move a running test's rule.
     await commitInput(db, { ...v, roomId: 'main-street', kind: 'profile', rows: [{ name: 'Main Street', seats: 80, covers: 900, openDays: 2 }] });
     expect(((await db.select().from(testWindows).where(eq(testWindows.id, w.id)))[0]!.guard as { minServices: number }).minServices).toBe(4);
+  });
+});
+
+describe('a verified saving still holding (holdCheck)', () => {
+  const base = { baseline: 100, direction: 'down', centsPerUnitWeek: 100, bookedCents: 1000 }; // 10 units a week booked
+  it('holds while the week keeps at least half of what was booked', () => {
+    expect(holdCheck({ ...base, observed: 90 }).status).toBe('holds');
+    expect(holdCheck({ ...base, observed: 100 - 10 * SLIP_SHARE }).status).toBe('holds');
+  });
+  it('has slipped when less than half is left, or the room is back where it started', () => {
+    expect(holdCheck({ ...base, observed: 96 }).status).toBe('slipped');
+    expect(holdCheck({ ...base, observed: 104 }).status).toBe('slipped');
+  });
+  it('reads the week net of the comparison, the way the test did', () => {
+    // The room moved 10 down, but the comparison also moved 8 down: 2 units are the change's.
+    expect(holdCheck({ ...base, observed: 90, controlDelta: -8, comparison: true }).status).toBe('slipped');
+    expect(holdCheck({ ...base, direction: 'up', observed: 112, controlDelta: 1, comparison: true }).status).toBe('holds');
+  });
+  it('never judges a week it cannot read the same way', () => {
+    expect(holdCheck({ ...base, observed: null as unknown as number }).status).toBe('unread');
+    expect(holdCheck({ ...base, observed: 90, controlDelta: null, comparison: true }).status).toBe('unread');
+    expect(holdCheck({ ...base, bookedCents: 0, observed: 120 }).status).toBe('none');
   });
 });

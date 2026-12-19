@@ -11,8 +11,9 @@
 // and the next run reads Stripe before it sends anything again.
 import { and, desc, eq, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
 
-import { buildInvoice, creditSource, DEFAULT_PRICING, isPeriod, packageKey, SHADOW_DAYS, shadowMonth, utcDay } from '../lib/data/billing.js';
+import { beforeReversal, booksSplit, buildInvoice, creditSource, DEFAULT_PRICING, isPeriod, packageKey, SHADOW_DAYS, shadowMonth, utcDay } from '../lib/data/billing.js';
 import type { Db } from './db/client';
+import { postInvoice } from './ledger';
 import { actions, auditLog, dailyDays, inputs, invoices, memberships, orgs, posDays, rooms, testWindows, users } from './db/schema';
 import { notify } from './notify';
 import { InputError } from './org';
@@ -21,7 +22,7 @@ import { AuthError, can, type Viewer } from './session';
 type Pricing = { perRoomMonthlyCents: number; feePct: number };
 type Accrual = { windowId: string; period: string; days: number; from: number; to: number; cents: number; feePct?: number };
 
-async function latestGroupAction<T>(db: Db, orgId: string, key: string): Promise<T | null> {
+export async function latestGroupAction<T>(db: Db, orgId: string, key: string): Promise<T | null> {
   const [row] = await db.select({ value: actions.value }).from(actions).where(and(eq(actions.orgId, orgId), eq(actions.roomId, ''), eq(actions.key, key))).orderBy(desc(actions.at)).limit(1);
   return (row?.value as T) ?? null;
 }
@@ -67,13 +68,13 @@ async function computeInvoice(db: Db, orgId: string, period: string, untilDay = 
   const pricing = await pricingFor(db, orgId);
   const inv = buildInvoice({
     period, rooms: roomCount, pricing, books: await booksFor(db, orgId, period), dataFrom: await firstDataDay(db, orgId), untilDay,
-    windows: ws.map((w) => ({ id: w.id, title: w.title, roomId: w.roomId, status: w.status, method: w.method, bookedCents: w.bookedCents, bookedCentsBeforeReversal: Math.max(0, w.lowCents ?? 0), closedAt: w.closedAt ?? undefined, reversedAt: w.reversedAt, accrualPauses: (w.guard as { accrualPauses?: unknown } | null)?.accrualPauses ?? [] })),
+    windows: ws.map((w) => ({ id: w.id, title: w.title, roomId: w.roomId, status: w.status, method: w.method, bookedCents: w.bookedCents, bookedCentsBeforeReversal: beforeReversal(w), closedAt: w.closedAt ?? undefined, reversedAt: w.reversedAt, accrualPauses: (w.guard as { accrualPauses?: unknown } | null)?.accrualPauses ?? [] })),
     // Each billed accrual keeps the fee rate its own invoice charged.
     billed: finals.flatMap((f) => (f.accruals as Accrual[]).map((a) => ({ ...a, feePct: (a as Accrual & { feePct?: number }).feePct ?? (f.pricing as Pricing).feePct }))),
     credited: finals.flatMap((f) => (f.lines as Line[]).filter((l) => l.kind === 'credit' && l.windowId).map((l) => ({ windowId: l.windowId!, sourcePeriod: creditSource(l), cents: -l.cents }))),
   });
   // Shown beside the invoice, never stored on it: what accrued, what can't reach a fee, and what the books cut (lib/data/billing.js ledgerSplit).
-  const extra = { ledger: inv.ledger, shownOnly: inv.shownOnly };
+  const extra = { ledger: inv.ledger, shownOnly: inv.shownOnly, books: booksSplit(inv.accruals) };
   return { existing: existing ?? null, values: { lines: inv.lines, accruals: inv.accruals, pricing, reconciledCents: inv.reconciledCents, totalCents: inv.totalCents }, extra };
 }
 
@@ -153,7 +154,11 @@ export async function stampApproval(db: Db, v: Pick<Viewer, 'orgId' | 'userId'>,
  * `deliveryUncertain`: a call to Stripe went unanswered and the next run
  * checks Stripe before it sends anything again (B6.4).
  */
-export const shown = ({ deliveryProgress, ...r }: InvoiceRow) => ({ ...r, deliveryUncertain: !!(deliveryProgress as Progress | null)?.uncertain });
+export const shown = ({ deliveryProgress, ...r }: InvoiceRow) => ({
+  ...r, deliveryUncertain: !!(deliveryProgress as Progress | null)?.uncertain,
+  // What the books support, from the invoice's own lines: a final invoice's are frozen, so its split is too (lib/data/billing.js booksSplit).
+  books: booksSplit((r.accruals ?? []) as { opCents?: number; booksCents?: number | null; cents: number }[]),
+});
 export async function listInvoices(db: Db, orgId: string) {
   return (await db.select().from(invoices).where(eq(invoices.orgId, orgId)).orderBy(desc(invoices.period)).limit(36)).map(shown);
 }
@@ -447,6 +452,8 @@ export async function finalizeInvoice(db: Db, v: Pick<Viewer, 'orgId' | 'userId'
     // Only a draft finalizes, so two owners clicking at once finalize it once.
     const [r] = await tx.update(invoices).set({ status: 'final', finalizedAt: now, finalizedBy: v.userId, delivery: deliver ? 'pending' : 'none', nextDeliveryAt: null, updatedAt: now })
       .where(and(eq(invoices.id, draft.id), eq(invoices.status, 'draft'))).returning();
+    // The ledger gets every line in this same transaction; a credit applied before makes the database refuse, and nothing is finalized.
+    if (r) await postInvoice(tx, r);
     if (r) await tx.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'invoice.finalized', detail: { period, totalCents: r.totalCents, reconciledCents: r.reconciledCents, credits: (r.lines as Line[]).filter((l) => l.kind === 'credit').map((l) => ({ windowId: l.windowId, sourcePeriod: l.sourcePeriod, cents: l.cents })) } });
     return r ?? null;
   });

@@ -3,9 +3,11 @@
 minimumReleaseAge: 20160
 allowBuilds:
   # drizzle-kit's bundler (dev only).
+  # ssh2 (Toast's nightly SFTP export): its native speed-ups are optional; the pure JS path is used.
+  cpu-features: false
   esbuild: true
   sharp: true
-
+  ssh2: false
 
 # Conscious exception: next <=16.4.4 carries a published advisory, and next build
 # refuses to finish on an affected version. 16.4.5 (the fixed patch, Nov 3) is a few

@@ -36,6 +36,8 @@ const nextConfig: NextConfig = {
   // them without); pages keep their trailing-slash URLs.
   skipTrailingSlashRedirect: true,
   images: { unoptimized: true },
+  // Toast's nightly export is read over SFTP (server/pos-feeds.ts): ssh2 runs as plain Node, not bundled.
+  serverExternalPackages: ['ssh2'],
   reactStrictMode: true,
   // Vercel's preview toolbar (the floating round button on preview links)
   // isn't part of the product; this header keeps it off every page.

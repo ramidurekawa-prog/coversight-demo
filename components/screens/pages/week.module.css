@@ -45,8 +45,8 @@
 .chipNum { font-size: 25px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 
 /* Long text, one click away. */
-.more { font-size: 15px; }
-.more summary { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 6px; margin-left: -6px; border-radius: var(--r-ctl); cursor: pointer; color: var(--fg-2); font-weight: 500; list-style: none; }
+.more { font-size: 15px; flex-basis: 100%; }
+.more summary { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: var(--r-ctl); background: var(--surface); cursor: pointer; color: var(--fg-1); font-weight: 600; list-style: none; }
 .more summary:hover { background: var(--surface-sunken); }
 .more summary::-webkit-details-marker { display: none; }
 .more summary:hover { color: var(--fg-1); }
@@ -66,6 +66,9 @@
 .planNum { font-size: 25px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--fg-1); white-space: nowrap; }
 .blockedNote { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-xs); color: var(--warning-600); }
 .check { width: 18px; height: 18px; margin-top: 4px; accent-color: var(--accent); flex: none; }
+/* Fitts: a 44 px hit area around the 18 px box, without moving it. */
+.checkHit { display: inline-grid; place-items: center; width: 44px; height: 44px; margin: -9px -13px -13px; cursor: pointer; flex: none; }
+.checkHit .check { margin: 0; }
 .assign { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
 .field { display: inline-flex; align-items: center; gap: 4px; color: var(--fg-2); }
 .small { height: 32px; width: auto; min-width: 0; font-size: var(--text-sm); padding: 0 8px; }
@@ -363,7 +366,7 @@
 .guardBtn { display: flex; gap: 12px; align-items: flex-start; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; font: inherit; color: inherit; }
 .guardBtn:hover b { text-decoration: underline; }
 .guards li > .guardIcon { margin-right: 12px; }
-.guardIcon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: var(--r-ctl); background: var(--surface-raised, #fff); color: var(--fg-2); box-shadow: inset 0 0 0 1px var(--border); }
+.guardIcon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: var(--r-ctl); background: var(--surface); color: var(--fg-2); box-shadow: inset 0 0 0 1px var(--border); }
 .guardGood { color: var(--success-600); }
 .guardText { display: flex; flex-direction: column; gap: 1px; }
 .guardText b { font-size: 17px; font-weight: 600; color: var(--fg-1); }
@@ -376,7 +379,7 @@
 
 /* The scorecard: sales, food and labor, each with its fix. */
 .score { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
-.scoreTile { display: flex; flex-direction: column; gap: 4px; padding: 16px 16px 14px; border-radius: var(--r-box); background: var(--surface-raised, #fff); box-shadow: inset 0 0 0 1px var(--border); min-width: 0; }
+.scoreTile { display: flex; flex-direction: column; gap: 4px; padding: 16px 16px 14px; border-radius: var(--r-box); background: var(--surface); box-shadow: inset 0 0 0 1px var(--border); min-width: 0; }
 .scoreGood { border-top-color: var(--success-600); }
 .scoreBad { border-top-color: var(--error-600); }
 .scoreEven { border-top-color: var(--border-strong, var(--fg-3)); }
@@ -451,3 +454,5 @@
   .page :global(.cv-link), .page :global(.btn), .page :global(.cv-money) { min-height: 44px; }
   .page summary { min-height: 44px; display: flex; align-items: center; }
 }
+.greenSub b.forecastGood { color: var(--money-up); }
+.greenSub b.forecastShort { color: var(--warning-700, var(--fg-1)); }

@@ -16,6 +16,7 @@ import type { Db } from './db/client';
 import { auditLog, rooms, serviceLive, staffConnections } from './db/schema';
 import { InputError } from './org';
 import { AuthError, can, type Viewer } from './session';
+import { checkSchedule, isScheduleProvider, SCHEDULE_PROVIDERS, ScheduleError, shiftsFrom, type ScheduleProvider } from './schedule-feeds';
 import { seal, unseal } from './toast-conn';
 
 type Fetch = typeof fetch;
@@ -98,6 +99,64 @@ export async function connectSevenShifts(db: Db, v: Pick<Viewer, 'orgId' | 'user
   return { connected: true as const, status: await staffStatus(db, v.orgId) };
 }
 
+/* ── the other scheduling tools (server/schedule-feeds.ts): same table, same readers ── */
+type Other = Exclude<ScheduleProvider, '7shifts'>;
+const otherBody = z.object({
+  provider: z.enum(['homebase', 'sling', 'fourth', 'square']),
+  creds: z.record(z.string().max(40), z.string().max(2000)).default({}),
+  locations: z.array(z.object({ locationId: z.string().min(1).max(200), roomId: z.string().min(1).max(60) })).max(20).optional(),
+  serverRoles: z.array(z.string().min(1).max(200)).max(50).optional(),
+});
+const labelOf = (provider: string) => (isScheduleProvider(provider) ? SCHEDULE_PROVIDERS[provider].short : provider);
+
+/** Ask the tool: do these details work, and which locations and roles can they see? Never returns what was typed. */
+export async function checkScheduleTool(db: Db, v: Pick<Viewer, 'orgId'>, raw: unknown, fetchImpl: Fetch = fetch) {
+  const p = otherBody.safeParse(raw);
+  if (!p.success) return { ok: false as const, error: 'Fill in the details for this scheduling tool.' };
+  const c = await checkSchedule(db, v.orgId, p.data.provider, p.data.creds, fetchImpl);
+  return c.ok ? { ok: true as const, companyId: c.account, locations: c.locations, roles: c.roles } : c;
+}
+
+/** Owner only: check, then store what the tool needs sealed, with its location → room map. */
+export async function connectScheduleTool(db: Db, v: Pick<Viewer, 'orgId' | 'userId' | 'role'>, raw: unknown, fetchImpl: Fetch = fetch) {
+  const p = otherBody.safeParse(raw);
+  if (!p.success || !p.data.locations?.length) throw new InputError('Match at least one location to a restaurant.');
+  const name = SCHEDULE_PROVIDERS[p.data.provider].short;
+  if (!can(v.role, 'group.own')) throw new AuthError(403, `Only an owner can connect ${name}.`);
+  const check = await checkSchedule(db, v.orgId, p.data.provider, p.data.creds, fetchImpl);
+  if (!check.ok) return { connected: false as const, check };
+  const ours = new Set((await db.select({ id: rooms.id }).from(rooms).where(eq(rooms.orgId, v.orgId))).map((r) => r.id));
+  for (const l of p.data.locations) {
+    if (!ours.has(l.roomId)) throw new InputError(`no room '${l.roomId}' in this group`);
+    if (!check.locations.some((x) => x.id === l.locationId)) throw new InputError(`That ${name} location isn’t visible with these details.`);
+  }
+  const row = {
+    orgId: v.orgId, provider: p.data.provider, companyId: check.account, tokenSealed: seal(JSON.stringify(check.keep)),
+    locations: p.data.locations.map((l) => ({ ...l, name: check.locations.find((x) => x.id === l.locationId)!.name })),
+    serverRoles: p.data.serverRoles ?? [], status: 'connected', lastError: null, checkedAt: new Date(), createdBy: v.userId,
+  };
+  await db.insert(staffConnections).values(row).onConflictDoUpdate({ target: staffConnections.orgId, set: row });
+  await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'staff.connected', detail: { provider: p.data.provider, locations: row.locations.length } });
+  return { connected: true as const, status: await staffStatus(db, v.orgId) };
+}
+
+/** Published shifts at one location that overlap [from, to), in 7shifts' shape, whichever tool the group uses. */
+async function shiftsOf(db: Db, c: typeof staffConnections.$inferSelect, locationId: string, from: string, to: string, fetchImpl: Fetch, lt = false) {
+  if (c.provider === '7shifts') {
+    const q = `location_id=${locationId}&start[gte]=${encodeURIComponent(from)}&start[${lt ? 'lt' : 'lte'}]=${encodeURIComponent(to)}&deleted=false&draft=false&limit=500`;
+    const body = await get(unseal(c.tokenSealed), `/company/${c.companyId}/shifts?${q}`, fetchImpl);
+    return { body: body as unknown, shifts: arr(body) };
+  }
+  if (!isScheduleProvider(c.provider)) throw new SevenError(`This group’s scheduling tool (${c.provider}) isn’t one Coversight reads.`);
+  try {
+    const shifts = await shiftsFrom(db, c.orgId, c.provider as Other, JSON.parse(unseal(c.tokenSealed)) as Record<string, string>, c.companyId, locationId, from, to, fetchImpl);
+    return { body: shifts as unknown, shifts: shifts as unknown as Record<string, unknown>[] };
+  } catch (e) {
+    if (e instanceof ScheduleError) throw new SevenError(e.message);
+    throw e;
+  }
+}
+
 /** What anyone in the group may see: never the token. */
 export async function staffStatus(db: Db, orgId: string) {
   const [c] = await db.select().from(staffConnections).where(eq(staffConnections.orgId, orgId));
@@ -107,8 +166,9 @@ export async function staffStatus(db: Db, orgId: string) {
 
 export async function disconnectSevenShifts(db: Db, v: Pick<Viewer, 'orgId' | 'userId' | 'role'>) {
   if (!can(v.role, 'group.own')) throw new AuthError(403, 'Only an owner can disconnect 7shifts.');
+  const [had] = await db.select({ provider: staffConnections.provider }).from(staffConnections).where(eq(staffConnections.orgId, v.orgId));
   await db.delete(staffConnections).where(eq(staffConnections.orgId, v.orgId));
-  await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'staff.disconnected', detail: { provider: '7shifts' } });
+  await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'staff.disconnected', detail: { provider: had?.provider ?? '7shifts' } });
 }
 
 /** Local wall-clock "YYYY-MM-DD HH:MM" in a zone → the UTC instant. */
@@ -145,15 +205,14 @@ export async function pullStaff(db: Db, orgId: string, roomId: string, day: stri
   try {
     const from = zonedToUtc(day, LIVE.startMin - 6 * 60, tz).toISOString();
     const to = zonedToUtc(day, LIVE.startMin + LIVE.slots * LIVE.slotMin, tz).toISOString();
-    const q = `location_id=${loc.locationId}&start[gte]=${encodeURIComponent(from)}&start[lte]=${encodeURIComponent(to)}&deleted=false&draft=false&limit=500`;
-    const body = await get(unseal(c.tokenSealed), `/company/${c.companyId}/shifts?${q}`, fetchImpl);
-    const staff = serversBySlot(arr(body), day, tz, c.serverRoles);
+    const { shifts } = await shiftsOf(db, c, loc.locationId, from, to, fetchImpl);
+    const staff = serversBySlot(shifts, day, tz, c.serverRoles);
     await db.insert(serviceLive).values({ orgId, roomId, day, staff, staffAt: now, staffError: null })
       .onConflictDoUpdate({ target: [serviceLive.orgId, serviceLive.roomId, serviceLive.day], set: { staff, staffAt: now, staffError: null } });
     if (c.status !== 'connected') await db.update(staffConnections).set({ status: 'connected', lastError: null, checkedAt: now }).where(eq(staffConnections.orgId, orgId));
     return { ok: true as const, staff };
   } catch (e) {
-    const msg = e instanceof SevenError ? e.message : 'The stored 7shifts token can’t be read. Connect 7shifts again.';
+    const msg = e instanceof SevenError ? e.message : `The stored ${labelOf(c.provider)} details can’t be read. Connect ${labelOf(c.provider)} again.`;
     await db.insert(serviceLive).values({ orgId, roomId, day, staffAt: now, staffError: msg })
       .onConflictDoUpdate({ target: [serviceLive.orgId, serviceLive.roomId, serviceLive.day], set: { staffAt: now, staffError: msg } });
     await db.update(staffConnections).set({ status: 'failing', lastError: msg, checkedAt: now }).where(and(eq(staffConnections.orgId, orgId)));
@@ -176,6 +235,7 @@ const addDay = (iso: string, n: number) => new Date(Date.parse(`${iso}T12:00:00Z
 export async function pullSchedules(db: Db, orgId: string, { fetchImpl = fetch, now = new Date() }: { fetchImpl?: Fetch; now?: Date } = {}) {
   const [c] = await db.select().from(staffConnections).where(eq(staffConnections.orgId, orgId));
   if (!c) return { skipped: '7shifts isn’t connected.' };
+  const tool = labelOf(c.provider);
   const { finishRun, keepRaw, startRun, storeSchedule } = await import('./storage');
   const { scheduledShifts } = await import('../lib/data/standard.js');
   const roomRows = await db.select({ id: rooms.id, loc: rooms.loc }).from(rooms).where(eq(rooms.orgId, orgId));
@@ -183,19 +243,19 @@ export async function pullSchedules(db: Db, orgId: string, { fetchImpl = fetch, 
   // The owner hears that the schedule stopped coming in, once a day, with the way to keep going by hand (like Toast's sync).
   const stopped = async (error: string) => {
     const { notify } = await import('./notify');
-    await notify(db, { orgId, kind: '7shifts.pull', severity: 'warn', title: '7shifts schedules stopped coming in', body: `${error} Until it’s fixed, type tonight’s schedule on the Data page, or enter servers on by hand on Today.`, link: '/connect', dedupe: `7shifts-failing:${now.toISOString().slice(0, 10)}` }).catch(() => null);
+    await notify(db, { orgId, kind: '7shifts.pull', severity: 'warn', title: `${tool} schedules stopped coming in`, body: `${error} Until it’s fixed, type tonight’s schedule on the Data page, or enter servers on by hand on Today.`, link: '/connect', dedupe: `7shifts-failing:${now.toISOString().slice(0, 10)}` }).catch(() => null);
     return { ok: false as const, error, rooms: out };
   };
-  let token: string;
   try {
-    token = unseal(c.tokenSealed);
+    unseal(c.tokenSealed);
   } catch {
-    return stopped('The stored 7shifts token can’t be read. Connect 7shifts again.');
+    return stopped(`The stored ${tool} details can’t be read. Connect ${tool} again.`);
   }
+  const source = c.provider === '7shifts' ? '7shifts' : `schedule-${c.provider}`;
   for (const loc of c.locations) {
     const tz = String((roomRows.find((r) => r.id === loc.roomId)?.loc as { tz?: unknown } | undefined)?.tz || 'America/Los_Angeles');
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
-    const runId = await startRun(db, { orgId, roomId: loc.roomId, lane: '7shifts' });
+    const runId = await startRun(db, { orgId, roomId: loc.roomId, lane: c.provider === '7shifts' ? '7shifts' : 'schedule' });
     const days: string[] = [];
     let revised = 0, shifts = 0;
     try {
@@ -203,11 +263,12 @@ export async function pullSchedules(db: Db, orgId: string, { fetchImpl = fetch, 
         const day = addDay(today, i);
         const from = zonedToUtc(day, 0, tz).toISOString();
         const to = zonedToUtc(day, 24 * 60, tz).toISOString();
-        const q = `location_id=${loc.locationId}&start[gte]=${encodeURIComponent(from)}&start[lt]=${encodeURIComponent(to)}&deleted=false&draft=false&limit=500`;
-        const body = await get(token, `/company/${c.companyId}/shifts?${q}`, fetchImpl);
-        const raw = await keepRaw(db, { orgId, roomId: loc.roomId, source: '7shifts', kind: 'shifts', day, body, runId });
-        const rows = scheduledShifts(arr(body));
-        const r = await storeSchedule(db, { orgId, roomId: loc.roomId, source: '7shifts', day, shifts: rows, rawIds: [raw.id], runId });
+        const got = await shiftsOf(db, c, loc.locationId, from, to, fetchImpl, true);
+        // A tool that answers by overlap can send last night's late shift again: a shift is kept on the day it starts.
+        const mine = c.provider === '7shifts' ? got.shifts : got.shifts.filter((x) => String(x.start) >= from && String(x.start) < to);
+        const raw = await keepRaw(db, { orgId, roomId: loc.roomId, source, kind: 'shifts', day, body: got.body, runId });
+        const rows = scheduledShifts(mine, c.provider === '7shifts' ? {} : { prefix: c.provider });
+        const r = await storeSchedule(db, { orgId, roomId: loc.roomId, source, day, shifts: rows, rawIds: [raw.id], runId });
         days.push(day);
         shifts += rows.length;
         if (r.changed && r.revision > 1) revised++;

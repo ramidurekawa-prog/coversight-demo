@@ -6,11 +6,11 @@ import * as C from '../components/screens/core.jsx';
  * are the figures a VC has already seen; a data edit that moves one fails
  * here first. */
 describe('Oakland headline figures', () => {
-  test('banked: $291 this week, $5,280 to date, 3.6× September', () => {
-    expect(C.CV_D.banked.week).toBe(291);
-    expect(Math.round(C.CV_D.banked.toDate)).toBe(5280);
-    expect(Math.round(C.CV_D.banked.sept)).toBe(1247);
-    expect(C.CV_D.banked.coverage.toFixed(1)).toBe('3.6');
+  test('banked: $312 this week, $5,661 to date, 2.4× September (subscription plus the 15% fee)', () => {
+    expect(C.CV_D.banked.week).toBe(312);
+    expect(Math.round(C.CV_D.banked.toDate)).toBe(5661);
+    expect(Math.round(C.CV_D.banked.sept)).toBe(1337);
+    expect(C.CV_D.banked.coverage.toFixed(1)).toBe('2.4');
   });
 
   test('earned is net − food − labour, all sums of rows: $56,820', () => {
@@ -21,9 +21,9 @@ describe('Oakland headline figures', () => {
     expect(Math.round(w.earned)).toBe(56820);
   });
 
-  test('margin vs matched weeks: +$1,230, $291 of it claimed', () => {
+  test('margin vs matched weeks: +$1,230, $312 of it claimed', () => {
     expect(Math.round(C.CV_D.hist.marginMove)).toBe(1230);
-    expect(C.CV_D.claimable).toBe(291);
+    expect(C.CV_D.claimable).toBe(312);
   });
 
   test('salmon $28 → $30 is about +$500/wk for about 19 fewer plates (Price Lab, the one engine every page reads)', () => {
@@ -37,10 +37,10 @@ describe('Oakland headline figures', () => {
     expect(used).toBeLessThanOrEqual(2);
   });
 
-  // $2,437 (the sample at VOLUME 3; $924 at the base volume): the sample's past weeks read from the schedule Labor shows (the Wednesday trim on its spare 4–6 pm, $29), and packaging costed supply by supply (Sales channels: the delivery markup's midpoint moved $2).
-  test('exposure sums non-prevented candidates (12 candidates, $2,437/wk)', () => {
+  // $2,446 (the sample at VOLUME 3; $924 at the base volume): the sample's past weeks read from the schedule Labor shows (the Wednesday trim on its spare 4–6 pm, $29), and packaging costed supply by supply (Sales channels: the delivery markup's midpoint moved $2).
+  test('exposure sums non-prevented candidates (12 candidates, $2,446/wk)', () => {
     expect(C.cvPlanCandidates()).toHaveLength(12);
-    expect(Math.round(C.CV_EXPOSURE)).toBe(2437);
+    expect(Math.round(C.CV_EXPOSURE)).toBe(2446);
     const prevented = C.cvPlanCandidates().filter((c) => c.prevent);
     const all = C.cvPlanCandidates().reduce((s, c) => s + c.value, 0);
     expect(all - C.CV_EXPOSURE).toBeCloseTo(prevented.reduce((s, c) => s + c.value, 0));

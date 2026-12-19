@@ -25,7 +25,7 @@ import { groupFetch } from '../../../lib/client/backend.js';
 const VERDICT = {
   star: { label: 'Star', plural: 'Stars', icon: 'Star', tone: 'good', cls: s.good, sub: 'Sell more on the same shifts' },
   coach: { label: 'Coach', plural: 'To coach', icon: 'GraduationCap', tone: 'warn', cls: s.warn, sub: 'One habit to train' },
-  closer: { label: 'Closer look', plural: 'Closer look', icon: 'Eye', tone: 'bad', cls: s.bad, sub: 'A pattern worth a private word' },
+  closer: { label: 'Closer look', plural: 'Closer look', icon: 'Eye', tone: 'bad', cls: s.bad, sub: 'A pattern worth a look: shifts and approvals first' },
   early: { label: 'Too early', plural: 'Too early', icon: 'Hourglass', tone: 'neutral', cls: s.quiet, sub: `Fewer than ${MIN_SHIFTS} shifts` },
   solid: { label: 'Solid', plural: 'Solid', icon: 'CircleCheck', tone: 'info', cls: '', sub: 'In line with peers' },
   info: { label: 'Hours only', plural: 'Hours only', icon: 'Clock', tone: 'neutral', cls: s.quiet, sub: 'The POS sees clock-ins only' },
@@ -96,14 +96,14 @@ function StaffBoard({ page }) {
       {hold && <p className="cv-held" role="note"><b>On hold.</b> {hold} The numbers below are the last good ones: {period.label.toLowerCase()}.</p>}
       <Tonight />
 
-      <div className={s.top}>
+      <div className={s.top} data-jump="Do this first">
         {a ? (
           <section className={`cv-card ${s.action}`}>
             <span className={s.eyebrow}>Do this first</span>
             <span className={s.actTitle}>{a.title}</span>
             <span className="cv-small cv-muted">{a.line}</span>
             {a.money != null && a.money >= 1 && (
-              <div className={s.money}><span className={`cv-fig lg ${s.good}`}>{cvMoney(Math.round(a.money))}</span><span className="cv-small">{a.moneyNote}</span><Claim k="est" /></div>
+              <div className={s.money}><span className={`cv-fig lg ${s.good}`}>{a.lo != null && a.hi != null ? `${cvMoney(Math.round(a.lo))} to ${cvMoney(Math.round(a.hi))}` : cvMoney(Math.round(a.money))}</span><span className="cv-small">{a.moneyNote}</span><Claim k="est" /></div>
             )}
             <div className={s.btns}>
               {task ? <Pill tone="good" icon="ListChecks">On Today</Pill> : <Button icon="ListChecks" disabled={!!hold || adding.busy} onClick={addTask}>{adding.busy ? 'Adding…' : a.cta}</Button>}
@@ -131,16 +131,16 @@ function StaffBoard({ page }) {
         </div>
       </div>
 
-      <section className="cv-card">
+      <section className="cv-card" data-jump="Sales per hour">
         <div className="cv-card-head">
           <span className="cv-h4">Which {String(curJob).toLowerCase()}s sell the most per hour</span>
           {jobs.length > 1 && <div className={s.jobTabs}><Tabs value={curJob} onChange={setJob} tabs={jobs.map((j) => ({ value: j, label: `${j}s`, count: sellers.filter((p) => p.job === j).length }))} /></div>}
         </div>
         <SalesBars people={sellers.filter((p) => p.job === curJob)} onOpen={setOpen} />
-        <span className="cv-xs cv-faint">The line is your middle {String(curJob).toLowerCase()} on the same kind of shifts, from your own POS. Tap anyone for their profile. {sellers.find((p) => p.job === curJob)?.peers?.scope === 'group' ? `Too few ${String(curJob).toLowerCase()}s here to compare, so it’s every room’s ${String(curJob).toLowerCase()}s.` : ''}</span>
+        <span className="cv-xs cv-faint">The line is your middle {String(curJob).toLowerCase()} on the same kind of shifts, from your own POS. Tap anyone for their profile. {sellers.find((p) => p.job === curJob)?.peers?.scope === 'group' ? `Too few ${String(curJob).toLowerCase()}s here to compare, so it’s every location’s ${String(curJob).toLowerCase()}s.` : ''}</span>
       </section>
 
-      <div className={s.two}>
+      <div className={s.two} data-jump="Missing or over-correcting">
         <section className="cv-card">
           <div className="cv-card-head"><span className="cv-h4">What you might be missing</span><Icon name="Search" size={18} /></div>
           <NoteList items={team.missing.slice(0, 4)} empty="Nothing hidden in the totals this month." icon={(m) => (m.kind === 'not-scheduled' ? ['UserPlus', s.good] : m.kind === 'slipping' ? ['TrendingDown', s.warn] : ['Eye', s.warn])} onOpen={setOpen} />
@@ -153,7 +153,7 @@ function StaffBoard({ page }) {
 
       <TeamCoach person={null} />
 
-      <section className="cv-card flush" ref={matrixRef}>
+      <section className="cv-card flush" ref={matrixRef} data-jump="Full matrix">
         <div className={s.matrixHead}>
           <span className="cv-h4">The full matrix{filter ? `: ${VERDICT[filter].plural.toLowerCase()}` : ''}</span>
           <div className="cv-row" style={{ gap: 8 }}>
@@ -187,6 +187,10 @@ function SalesBars({ people, onOpen }) {
   const x = (v) => `${(Math.min(v, max) / max) * 100}%`;
   return (
     <div className={s.bars} style={{ paddingTop: 20 }}>
+      {/* What the colours mean (teardown P3-12): the bar's colour is the read on the person, the number is sales per hour. */}
+      <p className="cv-xs cv-faint" style={{ margin: '0 0 6px' }}>The number is sales per hour against normal. The colour is the read: {['star', 'coach', 'closer', 'solid'].map((k) => VERDICT[k].label.toLowerCase()).join(', ')}.</p>
+      {/* Two columns on a wide screen, ranked down the left then the right (Ramidu, 2026-12-18: less scrolling, everyone still shown). */}
+      <div className={s.barCols} style={{ '--rows': Math.ceil(ranked.length / 2) }}>
       {ranked.map((p, i) => {
         const d = Math.round(p.m.fit.index - 100);
         return (
@@ -196,10 +200,11 @@ function SalesBars({ people, onOpen }) {
               <span className={`${s.fill} ${fillOf(p.read.kind, d)}`} style={{ width: x(p.m.fit.index) }} />
               <span className={s.norm} style={{ left: x(100) }}>{i === 0 && <span className={s.normLbl}>normal</span>}</span>
             </span>
-            <span className={`${s.barVal} ${d >= 10 ? s.good : d <= -10 ? s.bad : ''}`}>{d > 0 ? '+' : ''}{d}%</span>
+            <span className={`${s.barVal} ${d >= 10 ? s.good : d <= -10 ? s.bad : ''}`}>{d > 0 ? '+' : d < 0 ? '−' : ''}{Math.abs(d)}%</span>
           </button>
         );
       })}
+      </div>
       {early.map((p) => (
         <button type="button" key={p.id} className={s.bar} onClick={() => onOpen(p.id)}>
           <span className={`${s.barName} ${s.quiet}`}><Icon name="Hourglass" size={15} />{p.name}</span>
@@ -269,7 +274,7 @@ function localCoach(person) {
     return [`${r.title}. ${r.line}`, ...r.why.slice(0, 2), r.alt[0] ? `Before acting: ${r.alt[0]}` : ''].filter(Boolean).join(' ');
   }
   const a = page.team.action, m = page.team.missing[0], o = page.team.overCorrect[0];
-  return [a ? `This week: ${a.title.replace(/\.$/, "")}. ${a.line}` : 'Nothing urgent this week.', m ? `You might be missing: ${m.line}` : '', o ? `Don’t over-correct: ${o.line}` : ''].filter(Boolean).join(' ');
+  return [a ? `This week: ${a.title.replace(/\.$/, "")}. ${a.line}` : 'Nothing urgent right now.', m ? `You might be missing: ${m.line}` : '', o ? `Don’t over-correct: ${o.line}` : ''].filter(Boolean).join(' ');
 }
 
 /* ---------------------------------------------------------------- the matrix */
@@ -388,7 +393,7 @@ function Profile({ p, page, onClose }) {
 
           {p.kind === 'sell' && p.enough && (
             <div className="cv-col" style={{ gap: 12 }}>
-              <span className="cv-h4">Against {p.peers.n} {p.job.toLowerCase()}s{p.peers.scope === 'group' ? ' in all your rooms' : ''}, same kind of shifts</span>
+              <span className="cv-h4">Against {p.peers.n} {p.job.toLowerCase()}s{p.peers.scope === 'group' ? ' in all your locations' : ''}, same kind of shifts</span>
               {PROFILE.filter((k) => p.m[k]?.raw != null).map((k) => {
                 const m = p.m[k];
                 const pos = m.pct == null ? null : M[k].better === 'low' ? 100 - m.pct : m.pct;

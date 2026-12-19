@@ -1,7 +1,7 @@
 // Deny by default. docs/release/routes.json lists every API route, who may
 // call it and what it can reach; this file holds the code to that list:
 //   1. a route or method that is not listed fails the build,
-//   2. only the seven named routes may answer without a signed-in member,
+//   2. only the nine named routes may answer without a signed-in member,
 //   3. every other route answers 401 with no session,
 //   4. a role the list leaves out is refused (403),
 //   5. a room-level person asking for a room that is not theirs gets nothing.
@@ -30,6 +30,8 @@ const NOT_SESSION: Record<string, string> = {
   '/api/invites/accept': 'session-no-group', // signed in, joining their first group
   '/api/account/setup': 'session-no-group', // signed in, finishing a new account before it has a group
   '/api/scim/v2/[...path]': 'scim-secret', // a group's identity provider adding and removing people, with the group's own secret
+  '/api/attest/[token]': 'attest-token', // an outside accountant, who is never a member, signs off on one month's statement by its one-time link
+  '/api/scorecard': 'public', // the public scorecard: counts across real groups, figures only past a floor of 3 restaurants
 };
 
 function walk(dir: string): string[] {
@@ -46,7 +48,7 @@ async function call(e: Entry, headers: Headers, query = '') {
   const mod = (await import(`../app${e.route}/route`)) as Record<string, Handler>;
   const body = e.method === 'GET' ? undefined : '{}';
   const req = new Request(`http://localhost${e.route}${query}`, { method: e.method, headers: new Headers([...headers, ['content-type', 'application/json']]), body });
-  return mod[e.method]!(req, { params: Promise.resolve({ id: ID, userId: 'nobody', token: 'x'.repeat(32), job: 'sync' }) });
+  return mod[e.method]!(req, { params: Promise.resolve({ id: ID, userId: 'nobody', token: 'x'.repeat(32), job: 'sync', provider: 'square' }) });
 }
 
 describe('the route list', () => {
@@ -56,7 +58,7 @@ describe('the route list', () => {
     expect(listed).toEqual(inCode);
   });
 
-  it('lets only the seven named routes answer without a signed-in member', () => {
+  it('lets only the nine named routes answer without a signed-in member', () => {
     const open = MATRIX.filter((e) => e.auth !== 'session');
     expect(Object.fromEntries(open.map((e) => [e.route, e.auth]))).toEqual(NOT_SESSION);
     for (const f of FILES) {

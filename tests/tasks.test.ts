@@ -92,10 +92,10 @@ describe('guided write-back tasks', () => {
     const as = (role: 'owner' | 'admin' | 'regional' | 'gm' | 'floor' | 'accountant') => ({ orgId, userId: 'u1', role, rooms: role === 'owner' || role === 'admin' || role === 'accountant' ? null : ['oakland'] });
     // The page's own action, a private word, and one person's coaching: the server's words and figures.
     const talk = await createTask(db, as('gm'), { ...sent, approvalId: 'staff:kayla-p:talk' });
-    expect([talk.system, talk.title]).toEqual(['Coaching', expect.stringMatching(/a private word with Kayla P\./)]);
+    expect([talk.system, talk.title]).toEqual(['Coaching', expect.stringMatching(/private word with Kayla P\./i)]);
     const coach = await createTask(db, as('regional'), { ...sent, approvalId: 'staff:nora-p:desserts' });
     expect(coach.title).toBe('Coach Nora P. on desserts');
-    expect(coach.steps.some((x) => x.includes('desserts per 100 guests') && x.includes('“7”') && x.includes('“17”'))).toBe(true);
+    expect(coach.steps.some((x) => x.includes('desserts per 100 guests') && x.includes('“9”') && x.includes('“17”'))).toBe(true);
     for (const t of [talk, coach]) expect(JSON.stringify([t.title, t.steps])).not.toMatch(/9,999|Fire|Anywhere/);
     // Someone the read does not single out, a habit that is not theirs, another room's person, a made-up id.
     for (const approvalId of ['staff:nora-p:talk', 'staff:nora-p:wine', 'staff:dani-k:talk', 'staff:nobody:talk', 'staff:team:made-up']) {
@@ -440,6 +440,26 @@ describe('guided write-back tasks', () => {
     await expect(updateTask(db, owner(), t.id, 'explode')).rejects.toThrow(/action must be/);
     const audit = (await db.select().from(auditLog).where(eq(auditLog.orgId, orgId))).map((a) => a.action).filter((a) => a.startsWith('task.'));
     expect(audit).toEqual(['task.created', 'task.done', 'task.reopen', 'task.cancel']);
+  });
+
+  it('a delivery price rise is checked in the next delivery statement (lib/data/made.js), never in the browser’s text', async () => {
+    const t = await createTask(db, owner(), { roomId: 'walnut', approvalId: 'delivery-markup', title: 'x', system: 'x', diff: [] });
+    // What the statements said when it was approved, frozen by the server.
+    expect(t.expect).toMatchObject({ type: 'made', check: 'delivery', apps: expect.arrayContaining([expect.objectContaining({ k: 'dd' })]) });
+    const apps = (t.expect as { apps: { k: string; avg: number }[] }).apps;
+    await updateTask(db, owner(), t.id, 'done');
+    expect((await verifyTasks(db, orgId)).verified).toEqual([]);
+    // A new statement with the same prices: the data shows it was not made.
+    const row = (k: string, up: number) => ({ channel: k === 'dd' ? 'DoorDash' : 'Uber Eats', orders: 100, sales: Math.round(apps.find((a) => a.k === k)!.avg * up * 100) });
+    await commitInput(db, { orgId, userId: 'u1', roomId: 'walnut', kind: 'channels', rows: apps.map((a) => row(a.k, 1)) });
+    expect((await verifyTasks(db, orgId)).mismatched).toEqual([t.id]);
+    // Published to both apps: the next statement shows it, and it is confirmed.
+    await commitInput(db, { orgId, userId: 'u1', roomId: 'walnut', kind: 'channels', rows: apps.map((a) => row(a.k, 1.1)) });
+    expect((await verifyTasks(db, orgId)).verified).toEqual([t.id]);
+    const [r] = await db.select().from(tasks).where(eq(tasks.id, t.id));
+    expect([r!.status, r!.note]).toEqual(['verified', expect.stringMatching(/^The delivery statements show higher prices: DoorDash/)]);
+    const [note] = await db.select().from(notifications).where(eq(notifications.dedupe, `task.verified:${t.id}`));
+    expect(note!.title).toMatch(/^The data shows it/);
   });
 });
 

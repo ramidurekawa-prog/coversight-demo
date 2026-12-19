@@ -24,13 +24,13 @@ function CvComparison() {
   const eng = useEngine();
   const [weeks, setWeeks] = React.useState(8);
   /* The shell's guard draws the first load; this page never reads a group that hasn't arrived, wherever it is drawn. */
-  if (eng.mode === 'pending') return <div className="cv-page"><Waiting what="your rooms’ weeks" lines={4} /></div>;
+  if (eng.mode === 'pending') return <div className="cv-page"><Waiting what="your locations’ weeks" lines={4} /></div>;
   const c = compareRooms(CV_GROUP.rooms.map((d) => ({ id: d.id, name: d.profile.short, history: d.room.history })), { weeks });
   const nameOf = Object.fromEntries(c.rooms.map((r) => [r.id, r.name]));
   const stale = CV_GROUP.rooms.flatMap((d) => (d.feeds || []).filter((f) => (f.name === 'Toast' || f.name === 'Sales') && f.state === 'stale').map((f) => ({ name: d.profile.short, feed: f.name, last: f.last })));
   return (
     <div className="cv-page">
-      <PageHead over="Comparison" q="Which of my rooms runs best, and by how much?"
+      <PageHead over="Comparison" q="Which of my locations runs best, and by how much?"
         sub="Your own rooms, compared on rates (share of sales, per cover) so size doesn't decide it. A room is called ahead only when the gap is bigger than its normal week-to-week swing." />
       {(CV_GROUP.failed || []).length > 0 && <Failed what={`${CV_GROUP.failed.map((f) => f.name).join(', ')}’s figures`} error={CV_GROUP.failed[0].error} kept="It is left out of the comparison below, not counted as zero." onRetry={() => engine.hydrate()} />}
       {/* Held: a room whose sales feed stopped is compared on the weeks it has, which end earlier than the others'. */}
@@ -47,8 +47,8 @@ function CvComparison() {
             The clearest gap over the last {weeks} weeks: <b>{c.top.label.toLowerCase()}</b> at {c.top.best.name} averages {c.top.f(c.top.best.mean)}, against {c.top.f(c.top.worst.mean)} at {c.top.worst.name}. That's {Number.isFinite(c.top.z) ? `${c.top.z.toFixed(1)}×` : 'well past'} their normal weekly swing, so it's a real difference worth asking about, not a lucky week.
             {c.top.screen && <> <button className="cv-link" onClick={() => cv.go(c.top.screen)}>Look into it <Icon name="ArrowRight" size={12} /></button></>}
           </Callout>
-        ) : <Callout tone="good" icon="Scale">No gap between rooms is bigger than their normal week-to-week swing over the last {weeks} weeks. On these rates, the rooms are level.</Callout>}
-        {c.unlike && <Callout icon="Ruler">The busiest room serves {c.sizeRatio.toFixed(1)}× the covers of the quietest. Totals are shown for context only; the scores use rates, which don't reward size.</Callout>}
+        ) : <Callout tone="good" icon="Scale">No gap between locations is bigger than their normal week-to-week swing over the last {weeks} weeks. On these rates, the rooms are level.</Callout>}
+        {c.unlike && <Callout icon="Ruler">The busiest location serves {c.sizeRatio.toFixed(1)}× the covers of the quietest. Totals are shown for context only; the scores use rates, which don't reward size.</Callout>}
         <section className="cv-card flush">
           {c.rows.map((m, idx) => {
             const all = m.per.flatMap((p) => (p.lo != null ? [p.lo, p.hi] : []));
@@ -58,7 +58,7 @@ function CvComparison() {
               <div key={m.k} style={{ display: "grid", gridTemplateColumns: "minmax(0, 220px) minmax(0, 1fr) minmax(0, 280px)", gap: 16, alignItems: "center", padding: "14px 18px", borderTop: idx ? "1px solid var(--border)" : 0 }} className="cv-cmp-row">
                 <div className="cv-col" style={{ gap: 2 }}>
                   <span style={{ fontWeight: 600 }}>{m.label}</span>
-                  <span className="cv-xs cv-faint">{m.verdict === 'context' ? 'Context, not a score' : m.verdict === 'missing' ? 'Not every room has this' : m.verdict === 'clear' ? `${nameOf[m.leader]} ahead, beyond weekly swing` : `Level: within weekly swing (${m.better === 'low' ? 'lower' : 'higher'} is better)`}</span>
+                  <span className="cv-xs cv-faint">{m.verdict === 'context' ? 'Context, not a score' : m.verdict === 'missing' ? 'Not every location has this' : m.verdict === 'clear' ? `${nameOf[m.leader]} ahead, beyond weekly swing` : `Level: within weekly swing (${m.better === 'low' ? 'lower' : 'higher'} is better)`}</span>
                 </div>
                 <svg className="cv-chart" viewBox="0 0 400 30" style={{ height: 30 }} role="img" aria-label={m.per.map((p) => `${p.name} ${p.mean != null ? m.f(p.mean) : 'no data'}`).join(', ')}>
                   <line x1="20" x2="380" y1="15" y2="15" className="axis" />

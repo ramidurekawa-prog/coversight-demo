@@ -32,7 +32,10 @@ describe('the first hour', { timeout: 60_000 }, () => {
   it('a room with no sales yet starts at bringing them in, and the check waits', async () => {
     const app = await loadApp({ role: 'owner', sample: false });
     const w = words(app.render('start'));
-    expect(w).toMatch(/1\. Bring in .*’s sales/);
+    expect(w).toMatch(/1\. Bring in .*’s data/);
+    // Every file at once, right here, and the whole first hour fits in half an hour.
+    expect(w).toMatch(/Drop all your files here/);
+    expect(Number(w.match(/Your first hour: (\d+) minutes left/)[1])).toBeLessThanOrEqual(30);
     expect(w).toMatch(/Connect Toast/);
     expect(w).not.toMatch(/Open your POS’s report/);
   });
@@ -41,6 +44,7 @@ describe('the first hour', { timeout: 60_000 }, () => {
     const app = await loadApp({ role: 'gm', sample: false });
     const html = app.render('start');
     expect(html).not.toMatch(/>Connect Toast</);
-    expect(words(html)).toMatch(/Upload or type it in/);
+    expect(words(html)).toMatch(/Drop all your files here/);
+    expect(words(html)).toMatch(/type in a week/);
   });
 });
