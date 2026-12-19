@@ -6,12 +6,12 @@ import { useCv, CV_DS, CV_D, Claim, Callout, PageHead, Pill, cvMoney } from '../
 import * as M from '../../../lib/data/model';
 import { useEngine, useSaved } from '../../engine';
 import { ShadowSaved } from '../brain-ui';
-import { onOwnData } from '../../../lib/data/own';
 import { Failed, fetchJson, useList, useLoad, useRole } from '../states';
 import { can } from '../../../lib/auth/roles.js';
 import { ME } from '../../engine';
 import { openHelp } from '../../help';
-import { tieoutCurrent, tieoutResult, tieoutWeek } from '../../../lib/data/tieout';
+import { firstHour, firstWeeks } from '../../../lib/data/page/start';
+import { tieoutCurrent, tieoutResult } from '../../../lib/data/tieout';
 import { QuickLoad } from '../quick-load';
 import { Editor } from './inputs-editor';
 import { SidePanel } from './inputs-panels';
@@ -94,139 +94,154 @@ export function NumbersCheck({ week, saved, onSave, canSave }) {
 const sticky = { step: null };
 const LINK = { background: 'none', border: 0, padding: 0, cursor: 'pointer', textDecoration: 'underline', color: 'inherit', font: 'inherit' };
 
-function StartReal() {
-  const cv = useCv();
+/** What a step looks like (its words, why, and the thing to do), by its id in lib/data/page/start.js. */
+function stepWords(id, { name, estimated, dishes }) {
+  return {
+    data: { k: `Bring in ${name}’s data`, why: 'Drop every file you have at once. Most restaurants are loaded in under 10 minutes.' },
+    check: { k: 'Check the numbers match your POS', why: 'Three figures from one week’s report. If one is off, you’ll see why before you trust anything else.' },
+    costs: { k: estimated ? `Add plate costs (${estimated} of ${dishes} dishes not costed yet)` : 'Add plate costs for your dishes', why: 'Food cost and dish prices need what each plate costs. Start with your 15 best sellers.' },
+    sous: { k: 'Ask Sous what needs you today', why: 'Sous reads your numbers and answers in a sentence or two.' },
+    fix: { k: 'Take your first fix', why: 'Today lists what Coversight found in your data. Approve one and it’s tracked until it’s proven.' },
+    team: { k: 'Invite your GM and accountant', why: 'Each person sees only what their role allows.' },
+  }[id];
+}
+
+/** The reads the first hour is worked out from, in one place for Getting started and Today. */
+function useFirstHour() {
   const eng = useEngine();
-  // A step whose evidence hasn't loaded, or failed to, is never shown as not done: it says it's still being checked.
   const teamRead = useLoad(() => fetchJson('/api/team'), [eng.org?.id]);
-  const mailRead = useLoad(() => fetchJson('/api/outbox'), [eng.org?.id]);
-  const tests = useList('windows');
   const taskList = useList('tasks');
+  const [saved, save] = useSaved('start.check', null);
+  const asked = Object.values(eng.actions?.[ME]?.['sous.me']?.asked || {}).some((n) => n > 0);
+  const tasks = (eng.tasks || []).filter((t) => !t.roomId || t.roomId === eng.room);
+  const fh = firstHour({ room: CV_D.room, check: saved, asked, tasks, taskRead: taskList, team: teamRead.data, teamRead });
+  return { fh, saved, save, teamRead };
+}
+
+/**
+ * The first hour as a checklist: every step read from what has actually happened, the current one open with the
+ * thing to do right here. Drawn on Getting started, and on Today (onToday) until it's done, so a new group sees
+ * what's left where it starts its day.
+ */
+export function FirstHour({ onToday = false }) {
+  const cv = useCv();
   const role = useRole();
   const canWrite = role != null && can(role, 'room.write');
   const canConnect = role != null && can(role, 'group.manage');
-  const [saved, save] = useSaved('start.check', null);
+  const { fh, saved, save, teamRead } = useFirstHour();
   // Kept across the remount a save causes, so a step loading files stays open to show how it went.
   const [openStep, setOpenStepState] = React.useState(sticky.step);
   const setOpenStep = (v) => { sticky.step = v; setOpenStepState(v); };
   // A file from the drop that needs a fix opens here, beside the list, and closes back to it.
   const [fix, setFix] = React.useState(null);
-  const team = teamRead.data, mail = mailRead.data;
-  const unknown = (r) => (r.loading ? 'checking' : r.failed && r.data === undefined ? 'unknown' : null);
-  const rooms = Object.values(CV_DS.rooms);
-  // A room has its own data from Toast or from days typed in on Data; a blank room has neither yet.
-  const ownRoom = (r) => r.fromToast || (onOwnData(r) && !r.blank);
-  const own = rooms.filter(ownRoom).length;
   const here = CV_D.room;
-  const hereOwn = !!here && ownRoom(here);
-  const week = hereOwn ? tieoutWeek(here) : null;
-  // A dish with no plate cost at all (a Toast menu arrives without them) is as unknown as an estimated one.
-  const estimated = (here?.menu || []).filter((m) => m.costEstimated || !(m.cost > 0)).length;
-  const dishes = (here?.menu || []).length;
-  const asked = Object.values(eng.actions?.[ME]?.['sous.me']?.asked || {}).some((n) => n > 0);
-  const roomTasks = (eng.tasks || []).filter((t) => !t.roomId || t.roomId === eng.room);
-  const ws = eng.windows || [];
-  const acts = eng.actions || {};
-  const fences = Object.values(acts).some((a) => a?.fences);
-  const approved = acts['']?.billing?.status === 'approved';
-  // The verdict is worked out again from what was typed, against this week's figures as they stand now: a day added
-  // since the check can change it.
-  const checkNow = tieoutCurrent(saved, week) ? tieoutResult(week, saved.entered || {}).state : null;
-  const checkDone = checkNow === 'match';
-  const checkOff = checkNow === 'off' ? 'off' : checkNow === 'close' ? 'close' : null;
   const name = here?.profile?.short || here?.profile?.name || 'this location';
+  const week = fh.week;
+  const act = {
+    data: <div className="cv-col" style={{ gap: 10 }}>
+      {canWrite ? <QuickLoad compact onReview={setFix} onBusy={() => setOpenStep('data')} onDone={() => setOpenStep(null)} doneLabel="Next step" /> : <span className="cv-small cv-muted">Someone who can change data loads the files.</span>}
+      <span className="cv-xs cv-muted">No files? {canConnect && <><button type="button" className="cv-link" onClick={() => cv.go('connect')} style={LINK}>Connect Toast</button> or </>}<button type="button" className="cv-link" onClick={() => cv.go('inputs')} style={LINK}>type in a week</button>.</span>
+    </div>,
+    check: week ? <NumbersCheck key={week.start} week={week} saved={saved} onSave={(v) => save(v, `Checked the numbers for the week of ${week.start}: ${v.state}`)} canSave={canWrite} /> : <span className="cv-small cv-muted">This opens once {name} has a week of sales.</span>,
+    costs: canWrite ? <QuickLoad compact onReview={setFix} onBusy={() => setOpenStep('costs')} onDone={() => setOpenStep(null)} doneLabel="Next step" /> : <Button size="sm" onClick={() => cv.go('inputs')}>Add plate costs</Button>,
+    sous: <Button size="sm" onClick={() => cv.ask?.('What needs me before we open?')}>Ask Sous</Button>,
+    // On Today the first fix is the to-do just below; elsewhere it opens Today.
+    fix: onToday ? <span className="cv-small cv-muted">Your to-do below lists what Coversight found. Approve one to finish this step.</span> : <Button size="sm" onClick={() => cv.go('today')}>Open Today</Button>,
+    team: <Button size="sm" onClick={() => cv.go('team')}>Invite people</Button>,
+  };
+  const first = fh.steps.map((x) => ({ ...x, ...stepWords(x.id, { name, estimated: fh.estimated, dishes: fh.dishes }), act: act[x.id] }));
+  const cur = openStep ?? fh.current;
+  return (
+    <section className="cv-card" aria-label={onToday ? 'Getting started' : 'Your first hour'} data-first-hour>
+      {teamRead.failed && onToday && <Failed what="your team" error={teamRead.error} kept="Its step shows as not checked, not as not done." onRetry={teamRead.retry} />}
+      <div className="cv-row" style={{ justifyContent: 'space-between', gap: 8 }}>
+        <span className="cv-h4">{onToday ? `Getting started: ${fh.minutesLeft} minutes left` : 'Your first hour'}</span>
+        <span className="cv-small cv-muted">{fh.done} of {fh.total} done</span>
+      </div>
+      <div className="progress is-good" role="progressbar" aria-valuemin={0} aria-valuemax={fh.total} aria-valuenow={fh.done} aria-label="First hour progress"><span style={{ width: `${(fh.done / fh.total) * 100}%` }} /></div>
+      <ol className="cv-col" style={{ gap: 0, listStyle: 'none', padding: 0, margin: 0 }}>
+        {first.map((x, i) => {
+          const open = cur === x.id;
+          return (
+            <li key={x.id} style={{ borderTop: '1px solid var(--border)' }}>
+              <button type="button" className="cv-row nowrap" aria-expanded={open} onClick={() => setOpenStep(open ? '' : x.id)}
+                style={{ gap: 10, padding: '12px 0', width: '100%', background: 'none', border: 0, textAlign: 'left', cursor: 'pointer', minHeight: 48, color: 'inherit' }}>
+                <RowMark name={x.s === 'done' ? 'CircleCheck' : x.s === 'off' ? 'CircleX' : 'Circle'} size={18} color={x.s === 'done' ? 'var(--success-600)' : x.s === 'off' ? 'var(--error-600)' : x.s === 'close' ? 'var(--warning-600)' : x.s === 'now' ? 'var(--accent)' : 'var(--fg-3)'} />
+                <span className="cv-small" style={{ flex: 1, fontWeight: x.s === 'now' || open ? 700 : 400, color: x.s === 'next' ? 'var(--fg-2)' : 'var(--fg-1)' }}>{i + 1}. {x.k}</span>
+                {x.s === 'checking' && <span className="cv-xs cv-muted" role="status">Checking…</span>}
+                {x.s === 'unknown' && <span className="cv-xs cv-muted">Couldn’t check</span>}
+                {x.s === 'off' && <span className="cv-xs" style={{ color: 'var(--error-600)' }}>Didn’t match</span>}
+                {x.s === 'close' && <span className="cv-xs" style={{ color: 'var(--warning-700, var(--warning-600))' }}>Close, not exact</span>}
+                {x.s !== 'done' && x.s !== 'checking' && x.s !== 'unknown' && x.s !== 'off' && x.s !== 'close' && <span className="cv-xs cv-faint cv-num">{x.min} min</span>}
+                <Icon name={open ? 'ChevronDown' : 'ChevronRight'} size={15} />
+              </button>
+              {open && (
+                <div className="cv-col" style={{ gap: 10, padding: '0 0 14px 28px' }}>
+                  <span className="cv-small cv-muted">{x.why}</span>
+                  {x.act}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      {fix && (
+        <SidePanel workspace over={name} title="Fix this file" onClose={() => setFix(null)}>
+          <Editor key={fix.id} kind={fix.kind} seed={fix} startMode="csv" />
+        </SidePanel>
+      )}
+      <span className="cv-xs cv-muted">
+        Stuck on a step? <button type="button" className="cv-link" onClick={() => openHelp()} style={LINK}>Get help</button> and we’ll walk you through it.
+        {onToday && <> Or <button type="button" className="cv-link" onClick={() => cv.go('start')} style={LINK}>see your first six weeks</button>.</>}
+      </span>
+    </section>
+  );
+}
 
-  /* The first hour, in order. `min` is a fair time for someone doing it for the first time. */
-  const first = [
-    { id: 'data', min: 8, k: `Bring in ${name}’s data`, why: 'Drop every file you have at once. Most restaurants are loaded in under 10 minutes.', s: hereOwn ? 'done' : 'now',
-      act: <div className="cv-col" style={{ gap: 10 }}>
-        {canWrite ? <QuickLoad compact onReview={setFix} onBusy={() => setOpenStep('data')} onDone={() => setOpenStep(null)} doneLabel="Next step" /> : <span className="cv-small cv-muted">Someone who can change data loads the files.</span>}
-        <span className="cv-xs cv-muted">No files? {canConnect && <><button type="button" className="cv-link" onClick={() => cv.go('connect')} style={LINK}>Connect Toast</button> or </>}<button type="button" className="cv-link" onClick={() => cv.go('inputs')} style={LINK}>type in a week</button>.</span>
-      </div> },
-    { id: 'check', min: 3, k: 'Check the numbers match your POS', why: 'Three figures from one week’s report. If one is off, you’ll see why before you trust anything else.',
-      s: checkDone ? 'done' : !hereOwn ? 'next' : checkOff || 'now',
-      act: week ? <NumbersCheck key={week.start} week={week} saved={saved} onSave={(v) => save(v, `Checked the numbers for the week of ${week.start}: ${v.state}`)} canSave={canWrite} /> : <span className="cv-small cv-muted">This opens once {name} has a week of sales.</span> },
-    { id: 'costs', min: 8, k: estimated ? `Add plate costs (${estimated} of ${dishes} dishes not costed yet)` : 'Add plate costs for your dishes',
-      why: 'Food cost and dish prices need what each plate costs. Start with your 15 best sellers.', s: !hereOwn ? 'next' : dishes && !estimated ? 'done' : 'now',
-      act: canWrite ? <QuickLoad compact onReview={setFix} onBusy={() => setOpenStep('costs')} onDone={() => setOpenStep(null)} doneLabel="Next step" /> : <Button size="sm" onClick={() => cv.go('inputs')}>Add plate costs</Button> },
-    { id: 'sous', min: 2, k: 'Ask Sous what needs you today', why: 'Sous reads your numbers and answers in a sentence or two.', s: asked ? 'done' : hereOwn ? 'now' : 'next',
-      act: <Button size="sm" onClick={() => cv.ask?.('What needs me before we open?')}>Ask Sous</Button> },
-    { id: 'fix', min: 3, k: 'Take your first fix', why: 'Today lists what Coversight found in your data. Approve one and it’s tracked until it’s proven.',
-      s: taskList.loading ? 'checking' : taskList.failed ? 'unknown' : roomTasks.length ? 'done' : hereOwn ? 'now' : 'next',
-      act: <Button size="sm" onClick={() => cv.go('today')}>Open Today</Button> },
-    { id: 'team', min: 3, k: 'Invite your GM and accountant', why: 'Each person sees only what their role allows.', s: unknown(teamRead) ?? (team?.people?.length > 1 ? 'done' : 'now'),
-      act: <Button size="sm" onClick={() => cv.go('team')}>Invite people</Button> },
-  ];
-  const firstDone = first.filter((x) => x.s === 'done').length;
-  const minutesLeft = first.filter((x) => x.s !== 'done').reduce((t, x) => t + x.min, 0);
-  const cur = openStep ?? first.find((x) => x.s === 'now' || x.s === 'off' || x.s === 'close')?.id ?? null;
+/** Today's line for a new group: the first-hour checklist until it's done, then one link to the weeks after it. */
+export function TodayStart({ linkClass }) {
+  const cv = useCv();
+  const { fh } = useFirstHour();
+  if (!fh.finished) return <FirstHour onToday />;
+  return <button type="button" className={linkClass} onClick={() => cv.go('start')}><Icon name="ListChecks" size={15} />Getting started: your first six weeks<Icon name="ArrowRight" size={14} /></button>;
+}
 
-  /* After day one: the weeks up to the first proven dollar. */
-  const steps = [
-    { k: `Added sales for every location, from Toast or typed in (${own} of ${rooms.length})`, s: own === rooms.length ? 'done' : own ? 'now' : 'next', go: 'inputs' },
-    { k: 'Set your fences and alerts', s: fences ? 'done' : 'next', go: 'fences' },
-    { k: 'Started the first 28-day test', s: ws.length ? 'done' : tests.loading ? 'checking' : tests.failed ? 'unknown' : own ? 'now' : 'next', go: 'windows' },
-    { k: 'First test verified (around 4 weeks after it starts)', s: ws.some((w) => w.status === 'verified') ? 'done' : tests.loading ? 'checking' : tests.failed ? 'unknown' : ws.length ? 'now' : 'next', go: 'proof' },
-    { k: 'Accountant approved a month', s: approved ? 'done' : 'next', go: 'accountant' },
-    { k: 'Email turned on for alerts and invites', s: unknown(mailRead) ?? (mail?.provider ? 'done' : 'next'), go: 'system' },
-  ];
+const SIX = {
+  sales: (x) => `Added sales for every location, from Toast or typed in (${x.own} of ${x.of})`,
+  fences: () => 'Set your fences and alerts',
+  test: () => 'Started the first 28-day test',
+  verified: () => 'First test verified (around 4 weeks after it starts)',
+  month: () => 'Accountant approved a month',
+  email: () => 'Email turned on for alerts and invites',
+};
+
+function StartReal() {
+  const cv = useCv();
+  const eng = useEngine();
+  // A step whose evidence hasn't loaded, or failed to, is never shown as not done: it says it's still being checked.
+  const mailRead = useLoad(() => fetchJson('/api/outbox'), [eng.org?.id]);
+  const tests = useList('windows');
+  const { fh, teamRead } = useFirstHour();
+  const rooms = Object.values(CV_DS.rooms);
+  const six = firstWeeks({ rooms, actions: eng.actions || {}, windows: eng.windows || [], testRead: tests, mail: mailRead.data, mailRead });
   const failedReads = [teamRead.failed && ['your team', teamRead], mailRead.failed && ['the email setup', mailRead]].filter(Boolean);
-  const done = steps.filter((x) => x.s === 'done').length;
   return (
     <div className="cv-page">
-      <PageHead over={`Getting started · ${eng.org?.name ?? ''}`} q={firstDone === first.length ? 'Your first hour is done. Next: the first proven dollar.' : `Your first hour: ${minutesLeft} minutes left`}
+      <PageHead over={`Getting started · ${eng.org?.name ?? ''}`} q={fh.finished ? 'Your first hour is done. Next: the first proven dollar.' : `Your first hour: ${fh.minutesLeft} minutes left`}
         sub="Each step is read from what has actually happened. Do them in order." />
       {failedReads.map(([what, r]) => <Failed key={what} what={what} error={r.error} kept="Its step shows as not checked, not as not done." onRetry={r.retry} />)}
       {tests.failed && <Failed what="your tests" error={tests.error} kept="The test steps show as not checked, not as not done." onRetry={tests.retry} />}
-      <section className="cv-card" aria-label="Your first hour">
-        <div className="cv-row" style={{ justifyContent: 'space-between', gap: 8 }}>
-          <span className="cv-h4">Your first hour</span>
-          <span className="cv-small cv-muted">{firstDone} of {first.length} done</span>
-        </div>
-        <div className="progress"><span style={{ width: `${(firstDone / first.length) * 100}%` }} /></div>
-        <ol className="cv-col" style={{ gap: 0, listStyle: 'none', padding: 0, margin: 0 }}>
-          {first.map((x, i) => {
-            const open = cur === x.id;
-            return (
-              <li key={x.id} style={{ borderTop: '1px solid var(--border)' }}>
-                <button type="button" className="cv-row nowrap" aria-expanded={open} onClick={() => setOpenStep(open ? '' : x.id)}
-                  style={{ gap: 10, padding: '12px 0', width: '100%', background: 'none', border: 0, textAlign: 'left', cursor: 'pointer', minHeight: 48, color: 'inherit' }}>
-                  <RowMark name={x.s === 'done' ? 'CircleCheck' : x.s === 'off' ? 'CircleX' : 'Circle'} size={18} color={x.s === 'done' ? 'var(--success-600)' : x.s === 'off' ? 'var(--error-600)' : x.s === 'close' ? 'var(--warning-600)' : x.s === 'now' ? 'var(--accent)' : 'var(--fg-3)'} />
-                  <span className="cv-small" style={{ flex: 1, fontWeight: x.s === 'now' || open ? 700 : 400, color: x.s === 'next' ? 'var(--fg-2)' : 'var(--fg-1)' }}>{i + 1}. {x.k}</span>
-                  {x.s === 'checking' && <span className="cv-xs cv-muted" role="status">Checking…</span>}
-                  {x.s === 'unknown' && <span className="cv-xs cv-muted">Couldn’t check</span>}
-                  {x.s === 'off' && <span className="cv-xs" style={{ color: 'var(--error-600)' }}>Didn’t match</span>}
-                  {x.s === 'close' && <span className="cv-xs" style={{ color: 'var(--warning-700, var(--warning-600))' }}>Close, not exact</span>}
-                  {x.s !== 'done' && x.s !== 'checking' && x.s !== 'unknown' && x.s !== 'off' && x.s !== 'close' && <span className="cv-xs cv-faint cv-num">{x.min} min</span>}
-                  <Icon name={open ? 'ChevronDown' : 'ChevronRight'} size={15} />
-                </button>
-                {open && (
-                  <div className="cv-col" style={{ gap: 10, padding: '0 0 14px 28px' }}>
-                    <span className="cv-small cv-muted">{x.why}</span>
-                    {x.act}
-                  </div>
-                )}
-              </li>
-            );
-          })}
-        </ol>
-        {fix && (
-          <SidePanel workspace over={name} title="Fix this file" onClose={() => setFix(null)}>
-            <Editor key={fix.id} kind={fix.kind} seed={fix} startMode="csv" />
-          </SidePanel>
-        )}
-        <span className="cv-xs cv-muted">Stuck on a step? <button type="button" className="cv-link" onClick={() => openHelp()} style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer', textDecoration: 'underline', color: 'inherit', font: 'inherit' }}>Get help</button> and we’ll walk you through it.</span>
-      </section>
-      {own > 0 && <ShadowSaved />}
+      <FirstHour />
+      {six.own > 0 && <ShadowSaved />}
       <section className="cv-card" aria-label="Your first six weeks">
         <div className="cv-row" style={{ justifyContent: 'space-between', gap: 8 }}>
           <span className="cv-h4">Your first six weeks</span>
-          <span className="cv-small cv-muted">{done} of {steps.length} done</span>
+          <span className="cv-small cv-muted">{six.done} of {six.total} done</span>
         </div>
-        {steps.map((x) => (
-          <div key={x.k} className="cv-row nowrap" style={{ gap: 10, padding: '8px 0', borderTop: '1px solid var(--border)' }}>
+        {six.steps.map((x) => (
+          <div key={x.id} className="cv-row nowrap" style={{ gap: 10, padding: '8px 0', borderTop: '1px solid var(--border)' }}>
             <RowMark name={x.s === 'done' ? 'CircleCheck' : 'Circle'} size={18} className={x.s === 'done' ? 'ok' : ''} />
-            <span className="cv-small" style={{ flex: 1, fontWeight: x.s === 'now' ? 700 : 400 }}>{x.k}</span>
+            <span className="cv-small" style={{ flex: 1, fontWeight: x.s === 'now' ? 700 : 400 }}>{SIX[x.id](x)}</span>
             {x.s === 'checking' && <span className="cv-xs cv-muted" role="status">Checking…</span>}
             {x.s === 'unknown' && <span className="cv-xs cv-muted">Couldn’t check</span>}
             {x.s !== 'done' && x.s !== 'checking' && <Button size="sm" variant="ghost" onClick={() => cv.go(x.go)}>Go</Button>}

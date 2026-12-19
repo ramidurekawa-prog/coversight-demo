@@ -67,7 +67,13 @@ function useOpenGroups(current) {
     } catch {}
   }, []);
   const toggle = (label) => setOpen((o) => {
-    const next = { ...o, [label]: !(o[label] ?? label === current) };
+    const opening = !(o[label] ?? label === current);
+    // On a phone the menu is a drawer the height of the screen: opening one group closes the others, so the group
+    // just opened fits instead of running off the bottom (simulated user test, 2026-12-19: 9 of 21 phone sessions
+    // gave up below the Levers group). Desktop keeps every group as it was left.
+    const drawer = typeof window !== 'undefined' && window.matchMedia?.('(max-width: 860px)').matches;
+    const next = drawer && opening ? { ...Object.fromEntries(CV_NAV.map((g) => [g.label, false])), [label]: true } : { ...o, [label]: opening };
+    if (drawer && opening) requestAnimationFrame(() => document.getElementById(`nav-${label.replace(/\W+/g, '-').toLowerCase()}`)?.parentElement?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
     try { localStorage.setItem('cv-nav-open', JSON.stringify(next)); } catch {}
     return next;
   });
@@ -749,7 +755,7 @@ function AppShell({ children }) {
       </div>
       </div>
       <HelpHost page={page} room={eng.room} roomName={CV_LOCS.find((x) => x.id === loc)?.short || null} pageTitle={CV_PAGES[page]?.title || 'this page'} />
-      {cmd && <CommandPalette onClose={() => setCmd(false)} onGo={(p) => go(p)} onLoc={chooseLoc} />}
+      {cmd && <CommandPalette onClose={() => setCmd(false)} onGo={(p, params) => go(p, params)} onLoc={chooseLoc} onAsk={(q) => setAsk({ q })} />}
       {ask && <SousPanel onClose={() => setAsk(null)} go={go} role={role} tools={tools} page={page} first={ask.q || ''} run={ask.run || null} turns={sousTurns} setTurns={setSousTurns} />}
       {deriv && <DerivDrawer id={deriv} onClose={() => setDeriv(null)} />}
       {approval && (

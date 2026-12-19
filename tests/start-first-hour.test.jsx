@@ -48,3 +48,21 @@ describe('the first hour', { timeout: 60_000 }, () => {
     expect(words(html)).toMatch(/type in a week/);
   });
 });
+
+describe('the first hour on Today', { timeout: 60_000 }, () => {
+  it('a new group sees the checklist on Today, with the same steps and count as Getting started', async () => {
+    const app = await loadApp({ role: 'owner', sample: false, routes: own() });
+    const today = words(app.render('today'));
+    const start = words(app.render('start'));
+    expect(today).toMatch(/Getting started: \d+ minutes left/);
+    expect(today).toMatch(/2\. Check the numbers match your POS/);
+    const count = (w) => w.match(/(\d) of 6 done/)?.[1];
+    expect(count(today)).toBe(count(start));
+    expect(today).toMatch(/see your first six weeks/);
+  });
+
+  it('the sample group sees no checklist', async () => {
+    const sample = await loadApp({ role: 'owner', sample: true });
+    expect(words(sample.render('today'))).not.toMatch(/Getting started:/);
+  });
+});

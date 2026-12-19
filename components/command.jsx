@@ -5,9 +5,10 @@ import * as React from 'react';
 import { CV_NAV, CV_PAGES, CV_SETTINGS, CV_TABS, canOpen, pathFor } from '../lib/pages';
 import { useDialogFocus } from './dialog';
 import { Icon } from './kit';
-import { CV_LOCS } from './screens/core';
+import { CV_D, CV_LOCS } from './screens/core';
 import { useRole } from './screens/states';
 import { agentFor } from '../lib/ai/agents.js';
+import { can } from '../lib/auth/roles.js';
 
 /**
  * Search or jump to (⌘K / Ctrl+K): every page, every tab and every location,
@@ -38,11 +39,33 @@ export function entries() {
 }
 
 /**
- * The entries every typed word is found in: by name first, then those found
- * only by what the page says about itself, which show that line as the hint.
- * @param {any[]} all @param {string[]} words lower-case
+ * What is in the room in view, found by name: its dishes (Menu prices), its suppliers and what they sell (Supplier
+ * prices), what Coversight found to fix (each finding) and, for a role that may see them (staff.names), its people
+ * (Staff). Only ever a way to the page that shows it; never a figure, so nothing here can disagree with a page.
+ * @param {any} d the derived room @param {string|null} role
  */
-export function searchEntries(all, words) {
+export function contentEntries(d, role) {
+  if (!d) return [];
+  const out = [];
+  const seen = new Set();
+  const add = (e) => { if (!e.label || seen.has(e.key)) return; seen.add(e.key); out.push({ kind: 'content', ...e }); };
+  for (const m of d.room?.menu || []) add({ key: `dish:${m.key || m.name}`, label: m.name, hint: 'Dish · Menu prices', icon: 'UtensilsCrossed', id: 'menu' });
+  for (const r of d.inv?.invoices || []) {
+    if (r.vendor) add({ key: `vendor:${r.vendor}`, label: r.vendor, hint: 'Supplier · Supplier prices', icon: 'Truck', id: 'purchasing' });
+    if (r.item) add({ key: `item:${r.item}`, label: r.item, hint: `${r.vendor ? `From ${r.vendor} · ` : ''}Supplier prices`, icon: 'Truck', id: 'purchasing' });
+  }
+  for (const c of d.candidates || []) if (c.id && c.title) add({ key: `finding:${c.id}`, label: c.title, hint: `Finding · ${c.lever || 'This week'}`, icon: 'Search', id: 'finding', params: { id: c.id } });
+  if (role && can(role, 'staff.names')) for (const x of d.staff?.people || []) if (x.name) add({ key: `person:${x.name}`, label: x.name, hint: `${x.role ? `${x.role} · ` : ''}Staff`, icon: 'User', id: 'staff' });
+  return out;
+}
+
+/**
+ * The entries every typed word is found in: by name first, then those found
+ * only by what the page says about itself, which show that line as the hint, then
+ * what is in the room (contentEntries).
+ * @param {any[]} all @param {string[]} words lower-case @param {any[]} [contentAll]
+ */
+export function searchEntries(all, words, contentAll = []) {
   // A page's own search words (lib/pages.js `words`) count as its name.
   // The page's address counts too, so "labour" or "throughput" finds the page its URL names (teardown P3-02).
   const named = (e) => words.every((w) => `${e.label} ${e.hint} ${e.words || ''} ${e.kind === 'page' ? e.id : ''}`.toLowerCase().includes(w));
@@ -54,10 +77,13 @@ export function searchEntries(all, words) {
     ? all.filter((e) => !named(e) && e.about && words.every((w) => `${e.label} ${e.hint} ${e.about}`.toLowerCase().includes(w)))
       .map((e, i) => ({ e, i, w: weight(e) })).sort((a, b) => b.w - a.w || a.i - b.i).map(({ e }) => ({ ...e, hint: e.job || e.hint, found: true }))
     : [];
-  return [...byName, ...byWhat].slice(0, 12);
+  // What is in the room (a dish, a supplier, a finding, a person) comes after the pages, found by its own name.
+  const pages = [...byName, ...byWhat].slice(0, 8);
+  const content = words.length && words.join('').length >= 2 ? (contentAll || []).filter((e) => words.every((w) => `${e.label} ${e.hint}`.toLowerCase().includes(w))).slice(0, 12 - pages.length) : [];
+  return [...pages, ...content];
 }
 
-export function CommandPalette({ onClose, onGo, onLoc }) {
+export function CommandPalette({ onClose, onGo, onLoc, onAsk }) {
   const ref = React.useRef(null);
   useDialogFocus(ref, onClose);
   const [q, setQ] = React.useState('');
@@ -66,11 +92,15 @@ export function CommandPalette({ onClose, onGo, onLoc }) {
   // Only the pages this role may open (lib/pages.js PAGE_ACCESS).
   const all = React.useMemo(() => entries().filter((e) => e.kind !== 'page' || canOpen(role, e.id)), [role]);
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const list = searchEntries(all, words);
+  const content = React.useMemo(() => contentEntries(CV_D, role).filter((e) => canOpen(role, e.id)), [role]);
+  // Nothing on a page answers it: Sous can, so a question is never a dead end.
+  const ask = onAsk && words.length ? [{ key: 'ask', kind: 'ask', label: `Ask Sous: “${q.trim()}”`, hint: 'Your AI teammate', icon: 'MessageCircle' }] : [];
+  const list = [...searchEntries(all, words, content), ...ask];
   const pick = (e) => {
     onClose();
     if (e.kind === 'loc') onLoc(e.id);
-    else onGo(e.id);
+    else if (e.kind === 'ask') onAsk(q.trim());
+    else onGo(e.id, e.params);
   };
   const onKey = (e) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); setAt((i) => Math.min(list.length - 1, i + 1)); }
@@ -83,7 +113,7 @@ export function CommandPalette({ onClose, onGo, onLoc }) {
         <div className="cv-cmd-field">
           <Icon name="Search" size={16} keep />
           <input data-autofocus value={q} onChange={(e) => { setQ(e.target.value); setAt(0); }} onKeyDown={onKey}
-            placeholder="Search pages and locations" aria-label="Search pages and locations"
+            placeholder="Search pages, dishes, suppliers and findings" aria-label="Search pages, dishes, suppliers and findings"
             role="combobox" aria-expanded="true" aria-controls="cv-cmd-list" aria-activedescendant={list[at] ? `cmd-${list[at].key}` : undefined} />
           <kbd>Esc</kbd>
         </div>

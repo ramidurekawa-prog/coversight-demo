@@ -238,6 +238,10 @@
         {
           "permission": "room.write",
           "file": "components/sous.jsx"
+        },
+        {
+          "permission": "staff.names",
+          "file": "components/command.jsx"
         }
       ]
     },
@@ -323,6 +327,14 @@
         "page": null,
         "checks": [
           {
+            "permission": "group.manage",
+            "file": "components/screens/pages/start.jsx"
+          },
+          {
+            "permission": "room.write",
+            "file": "components/screens/pages/start.jsx"
+          },
+          {
             "permission": "room.write",
             "file": "components/screens/pages/today.jsx"
           },
@@ -348,6 +360,7 @@
           "route": "/api/notifications",
           "method": "GET",
           "via": [
+            "components/screens/load-plan.js",
             "components/screens/pages/inputs-editor.jsx",
             "components/screens/pages/today.jsx",
             "components/screens/states.jsx"
@@ -371,6 +384,7 @@
           "route": "/api/state",
           "method": "GET",
           "via": [
+            "components/screens/load-plan.js",
             "components/screens/pages/inputs-editor.jsx",
             "components/screens/pages/today.jsx",
             "components/screens/states.jsx"
@@ -380,6 +394,7 @@
           "route": "/api/tasks",
           "method": "GET",
           "via": [
+            "components/screens/load-plan.js",
             "components/screens/pages/inputs-editor.jsx",
             "components/screens/pages/today.jsx",
             "components/screens/states.jsx",
@@ -387,9 +402,17 @@
           ]
         },
         {
+          "route": "/api/team",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/start.jsx"
+          ]
+        },
+        {
           "route": "/api/windows",
           "method": "GET",
           "via": [
+            "components/screens/load-plan.js",
             "components/screens/pages/inputs-editor.jsx",
             "components/screens/pages/today.jsx",
             "components/screens/states.jsx"
@@ -401,6 +424,7 @@
           "route": "/api/actions",
           "method": "POST",
           "via": [
+            "components/screens/pages/start.jsx",
             "components/screens/pages/today.jsx",
             "components/screens/pages/today.layout.js",
             "components/screens/staffing.jsx"
@@ -410,7 +434,15 @@
           "route": "/api/inputs",
           "method": "POST",
           "via": [
+            "components/screens/load-plan.js",
             "components/screens/pages/inputs-editor.jsx"
+          ]
+        },
+        {
+          "route": "/api/inputs/pos-days",
+          "method": "POST",
+          "via": [
+            "components/screens/load-plan.js"
           ]
         },
         {
@@ -487,6 +519,13 @@
           "heldWhenStale": false
         },
         {
+          "key": "start.check",
+          "file": "components/screens/pages/start.jsx",
+          "mark": "useSaved('start.check'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
           "key": "today.layout",
           "file": "components/screens/pages/today.layout.js",
           "mark": "useSaved('today.layout'",
@@ -528,7 +567,9 @@
           "server/proof.ts",
           "server/session.ts",
           "server/step-up.ts",
-          "server/tasks.ts"
+          "server/tasks.ts",
+          "server/team.ts",
+          "server/uploads.ts"
         ]
       },
       "states": {
@@ -7101,7 +7142,7 @@
         ],
         "client": [
           "lib/data/model.js",
-          "lib/data/own.js",
+          "lib/data/page/start.js",
           "lib/data/tieout.js"
         ],
         "server": [
@@ -7153,7 +7194,8 @@
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
         "tests/staffing-feedback.test.ts",
-        "tests/staging-month-end.test.ts"
+        "tests/staging-month-end.test.ts",
+        "tests/start-steps.test.js"
       ],
       "acceptance": {
         "score": null,

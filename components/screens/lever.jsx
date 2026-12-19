@@ -86,7 +86,7 @@ export function Call({ page, fix, title, line, cta, icon = 'Check', onAct, done,
         {isDone && task ? (
           <>
             <Chip tone="good" icon="ListChecks">The steps are on Today</Chip>
-            <button type="button" className="cv-link" onClick={() => engine.taskAction(task.id, 'cancel')}>Undo</button>
+            <Button size="sm" variant="ghost" onClick={() => engine.taskAction(task.id, 'cancel')}>Undo</Button>
           </>
         ) : !isDone ? (
           <Button icon={icon} onClick={act} disabled={busy || !!hold} data-agent-here={page} data-agent-label="Do it here">{busy ? 'Adding…' : cta}</Button>
