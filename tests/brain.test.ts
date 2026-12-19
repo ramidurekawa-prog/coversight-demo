@@ -1,3 +1,4 @@
+import { counting } from './helpers/network-counts';
 import { and, eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 
@@ -394,6 +395,7 @@ describe('Mise carries the brain', () => {
     // A real group on its own Toast data (only a room's own data pools: server/network.ts ownsData).
     for (const roomId of ['oakland', 'berkeley', 'walnut']) await db.insert(roomData).values({ orgId: v.orgId, roomId, kind: 'fromToast', data: { end: '2026-10-27', weeks: 13, files: [] } });
     await saveAction(db, v, { key: 'network.share', value: { on: true, terms: SHARE_TERMS, at: AT } });
+    await counting(db, v.orgId, { at: [NOW] });
     expect((await thinkMise(db, v.orgId, { now: NOW })).changed).toBe(3);
     expect((await thinkMise(db, v.orgId, { now: NOW })).changed).toBe(0);
 
