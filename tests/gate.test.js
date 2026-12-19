@@ -20,7 +20,10 @@ describe('the front door', () => {
 
   test('the sign-in, invite and reset screens stay open, and so do files and the API', () => {
     for (const p of ['/login/', '/login', '/join/abc/', '/reset-password/', '/api/state', '/_next/static/x.js', '/brand-mark.webp', '/favicon.ico']) expect(out(p), p).toBeNull();
+    // The public front page and the free report are open; nothing under them reaches the app.
+    for (const p of ['/welcome/', '/welcome', '/report/', '/scorecard/']) expect(out(p), p).toBeNull();
     // A page whose name only starts like an open one is not open.
+    expect(out('/reportx/')).not.toBeNull();
     expect(out('/loginx/')).not.toBeNull();
   });
 
