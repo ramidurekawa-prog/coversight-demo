@@ -9311,6 +9311,36 @@
       "acceptance": null
     },
     {
+      "id": "report",
+      "path": "/report",
+      "appRoute": "app/report/page.tsx",
+      "files": [
+        "app/report/page.tsx"
+      ],
+      "door": "open",
+      "permissions": {
+        "page": null,
+        "checks": []
+      },
+      "reads": [],
+      "writes": [],
+      "saved": [],
+      "source": null,
+      "states": {
+        "loading": null,
+        "empty": null,
+        "error": {
+          "file": "components/public/FreeReport.jsx",
+          "mark": "setError(",
+          "kind": "setter",
+          "own": false
+        },
+        "held": null
+      },
+      "tests": [],
+      "acceptance": null
+    },
+    {
       "id": "reset-password",
       "path": "/reset-password",
       "appRoute": "app/reset-password/page.tsx",
@@ -9381,6 +9411,31 @@
           "server/scorecard.ts"
         ]
       },
+      "states": {
+        "loading": null,
+        "empty": null,
+        "error": null,
+        "held": null
+      },
+      "tests": [],
+      "acceptance": null
+    },
+    {
+      "id": "welcome",
+      "path": "/welcome",
+      "appRoute": "app/welcome/page.tsx",
+      "files": [
+        "app/welcome/page.tsx"
+      ],
+      "door": "open",
+      "permissions": {
+        "page": null,
+        "checks": []
+      },
+      "reads": [],
+      "writes": [],
+      "saved": [],
+      "source": null,
       "states": {
         "loading": null,
         "empty": null,
@@ -9616,6 +9671,31 @@
       "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
     },
     {
+      "page": "report",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "report",
+      "field": "states.empty",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "report",
+      "field": "states.held",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "report",
+      "field": "tests",
+      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
+    },
+    {
+      "page": "report",
+      "field": "source",
+      "why": "the page reads no derived room, lib module or server route that could be established from its code"
+    },
+    {
       "page": "reset-password",
       "field": "states.loading",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
@@ -9659,6 +9739,36 @@
       "page": "scorecard",
       "field": "tests",
       "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
+    },
+    {
+      "page": "welcome",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "welcome",
+      "field": "states.empty",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "welcome",
+      "field": "states.error",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "welcome",
+      "field": "states.held",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "welcome",
+      "field": "tests",
+      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
+    },
+    {
+      "page": "welcome",
+      "field": "source",
+      "why": "the page reads no derived room, lib module or server route that could be established from its code"
     }
   ]
 }
