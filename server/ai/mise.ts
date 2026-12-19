@@ -230,6 +230,8 @@ type CastState = {
   through: string | null; nights: number; drift: string[]; widen: number; range: string | null;
   regime: { shifted: boolean; since: string | null; size: number | null; relearning: boolean };
   blocked: number; ledger: unknown[]; verdict: ReturnType<typeof ledgerVerdict>; golden: { ids: string[]; at: string; live?: unknown; candidate?: unknown } | null; version: string | null;
+  /** A new day model on trial (lib/data/forecast/index.js `trial`): its call beside V1's each real night; it runs once `verdict.ready`. */
+  trial?: { model: string; ledger: unknown[]; verdict: ReturnType<typeof ledgerVerdict> } | null;
 };
 /** What Mise keeps between passes for a room: enough to tell what changed. */
 type State = { hash: string; at: string; known: number; gaps: number; smarter: string[]; closed: string[]; before: number; during: number; covercast?: CastState; detail?: DetailState };
@@ -258,7 +260,20 @@ function castState(cc: any, prev: CastState | undefined, now: Date): CastState |
     regime: { shifted: !!t.regime?.shifted, since: t.regime?.since ?? null, size: t.regime?.size ?? null, relearning: !!t.relearning },
     blocked: Array.isArray(cc.quality?.blocked) ? cc.quality.blocked.length : 0,
     ledger, verdict: ledgerVerdict(ledger), golden, version: cc.version ?? null,
+    trial: trialState(cc.trial, prev?.trial ?? null),
   };
+}
+
+/**
+ * The day pick's shadow trial as Mise keeps it: last night's call by the model on trial beside V1's, real nights only,
+ * the ledger starting again when the pick changes (shadowLedger keeps one model's rows). Once its verdict is ready the
+ * forecast runs it (server/forecast.ts passes the verdict back); a trial that ended (V1 picked again) is dropped.
+ */
+export function trialState(t: { model?: string; night?: { iso: string; live: number; candidate: number; actual: number; model: string } | null } | undefined, prev: CastState['trial']): CastState['trial'] {
+  if (!t?.model) return null;
+  const before = prev?.model === t.model ? prev.ledger : [];
+  const ledger = t.night ? shadowLedger(before, { ...t.night, model: t.model }) : shadowLedger(before, { model: t.model } as Parameters<typeof shadowLedger>[1]);
+  return { model: t.model, ledger, verdict: ledgerVerdict(ledger) };
 }
 
 /**
@@ -303,7 +318,7 @@ export async function thinkMise(db: Db, orgId: string, { now = new Date(), fetch
     // Covercast's self-check, kept every pass a new night was scored (even when the facts did not change), and said once:
     // a changed restaurant it is relearning from, and a kind of night it has started to correct.
     const covercast = sample ? null : castState(cc, prev?.covercast, now);
-    const castMoved = !!covercast && (covercast.through !== (prev?.covercast?.through ?? null) || JSON.stringify(covercast.golden) !== JSON.stringify(prev?.covercast?.golden ?? null));
+    const castMoved = !!covercast && (covercast.through !== (prev?.covercast?.through ?? null) || JSON.stringify(covercast.golden) !== JSON.stringify(prev?.covercast?.golden ?? null) || JSON.stringify(covercast.trial ?? null) !== JSON.stringify(prev?.covercast?.trial ?? null));
     if (covercast && prev) {
       if (covercast.regime.shifted && covercast.regime.since && !(prev.covercast?.regime?.shifted && prev.covercast.regime.since === covercast.regime.since)) {
         await notify(db, { orgId, roomId, kind: 'mise.relearning', title: 'Covercast noticed your restaurant changed', body: covercast.regime.relearning ? 'Your covers moved to a new level and stayed there. Covercast now learns more from the weeks since.' : 'Your covers moved to a new level. Covercast checked and still learns from all your history, because that forecast better.', link: '/trends', dedupe: `regime:${roomId}:${covercast.regime.since}` });
