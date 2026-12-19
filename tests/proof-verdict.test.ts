@@ -184,6 +184,8 @@ describe('proof on the server', () => {
     expect(detail.verdict).toBe('verified');
     expect(detail.checkpoints).toHaveLength(4);
     expect(detail.baseline).toBe(240);
+    // The locked version replays from its own inputs to the cent (B5.1).
+    expect(state!.versions.map((x: { cause: string; replay: string | null }) => [x.cause, x.replay])).toEqual([['closed', 'matches']]);
     // A closed test can't be stopped afterwards (a late Stop must not erase the verdict).
     await expect(stopWindow(db, { ...v, userId: 'u1' }, w.id)).rejects.toThrow(/running test|already closed/);
     expect((await listWindows(db, org.id))[0]!.status).toBe('verified');

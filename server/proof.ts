@@ -21,7 +21,7 @@ import { loadDataset } from './dataset';
 import { InputError } from './org';
 import { notify } from './notify';
 import { refuseInShadow } from './billing';
-import { recordResult, resultVersions } from './results';
+import { recordResult, replayVersions, resultVersions } from './results';
 import { AuthError, can, ROOM_WRITE_REFUSAL } from './session';
 
 const WINDOW_DAYS = 28;
@@ -235,11 +235,13 @@ export async function listWindows(db: Db, orgId: string, roomScope: string[] | n
   const ids = ws.map((w) => w.id);
   const cps = ids.length ? await db.select().from(checkpoints).where(inArray(checkpoints.windowId, ids)).orderBy(asc(checkpoints.day)) : [];
   const versions = await resultVersions(db, orgId, ids);
+  // Each locked version run again on its own inputs: does it land on what it stored (B5.1)?
+  const replays = await replayVersions(db, orgId, ids);
   return ws.filter((w) => !roomScope || roomScope.includes(w.roomId)).map((w) => {
     const room = loaded.ds.rooms[w.roomId];
     const mine = cps.filter((c) => c.windowId === w.id);
     const series = room ? weeklySeries(room, w.metric, seriesOpts(w, !loaded.org.sample)) : [];
-    return { ...w, checkpoints: mine, versions: versions.filter((x) => x.windowId === w.id), series: series.slice(-12), staleDays: room ? Math.round((now.getTime() - Date.parse(`${dataEnd(room)}T23:59:59Z`)) / 864e5) : null, unit: LEVER_METRIC[w.lever as keyof typeof LEVER_METRIC]?.unit };
+    return { ...w, checkpoints: mine, versions: versions.filter((x) => x.windowId === w.id).map((x) => ({ ...x, replay: replays.get(`${x.windowId}:${x.version}`)?.state ?? null })), series: series.slice(-12), staleDays: room ? Math.round((now.getTime() - Date.parse(`${dataEnd(room)}T23:59:59Z`)) / 864e5) : null, unit: LEVER_METRIC[w.lever as keyof typeof LEVER_METRIC]?.unit };
   });
 }
 
