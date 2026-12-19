@@ -158,6 +158,7 @@ describe('fitPrior', () => {
     expect(fitPrior(rows.slice(0, 4), OPT)).toBeNull();
   });
 
+
   it('is deterministic', () => {
     expect(JSON.stringify(fitPrior(cell(12, 4, 7), OPT))).toBe(JSON.stringify(fitPrior(cell(12, 4, 7), OPT)));
     // Row order does not matter.
@@ -302,14 +303,24 @@ describe('pickPrior', () => {
     }
   });
 
-  it('keeps V1 when the prior won the pick but did not hold up on the second half', () => {
-    const p = pickPrior(room(60, COHORT_DOW, 0.3, 7), { prior });
+  it('keeps V1 when the prior won the pick but did not hold up on the confirm period', () => {
+    // Seed moved on purpose (2026-12-19): with the report period held out the periods fall on other days, and seed 7 now holds up.
+    const p = pickPrior(room(60, COHORT_DOW, 0.3, 24), { prior });
     expect(p.tasks.day.pick).toBe('prior');
     expect(p.tasks.day.check.heldUp).toBe(false);
     expect(p.uses.day).toBe('v1');
     expect(p.tasks.day.use).toBe('v1');
   });
 
+
+  it('reads its accuracy only on the last third, days the choice never saw (B8.1 open point 3)', () => {
+    const p = pickPrior(room(80, COHORT_DOW, 0.3, 1), { prior });
+    const { candidates, report } = p.tasks.day;
+    expect(report?.n).toBeGreaterThan(0);
+    const scored = candidates.v1.pick.n + candidates.v1.check.n + report.n;
+    expect(report.n).toBeGreaterThanOrEqual(Math.floor(scored / 3) - 1);
+    expect(report.n).toBeLessThanOrEqual(Math.ceil(scored / 3) + 1);
+  });
   it('is deterministic', () => {
     const a = pickPrior(room(80, COHORT_DOW, 0.3, 3), { prior });
     const b = pickPrior(room(80, COHORT_DOW, 0.3, 3), { prior });
