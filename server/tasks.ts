@@ -8,6 +8,7 @@ import { approvalFor } from '../lib/agents/crew.js';
 import { deriveRoom } from '../lib/data/model.js';
 import { groupPeople, namesAnyone, peopleOf, shapeTask } from '../lib/data/people.js';
 import { checkExpect, expectFor, markupTask, stepChanges, stepsFor, VOID_TASK } from '../lib/data/writebacks.js';
+import { checkMade, madeExpect } from '../lib/data/made.js';
 import { MARKUP, markupOffered } from '../lib/data/page/channels.js';
 import { kitchenPage } from '../lib/data/page/kitchen.js';
 import { staffPage } from '../lib/data/page/staff.js';
@@ -93,7 +94,8 @@ async function refuseFinding(db: Db, orgId: string, roomId: string, approvalId: 
   // The Menu page files its findings under Menu and sends its own "change X to Y" row, which the server's row replaces.
   const system = m[1] === 'menu' ? 'Menu' : (approvalFor(c, room) as { system: string }).system;
   const notes = m[1] === 'menu' ? plainNotes(diff, [c.title]) : diff.filter((row) => !row.some((cell) => /\$|\d/.test(cell)) && row[0].toLowerCase() !== c.title.toLowerCase());
-  return { title: c.title, system, diff: [[c.title, '—', 'Done'] as [string, string, string], ...notes] };
+  // What the data says now, frozen so the nightly check can see the fix made (lib/data/made.js); null where no data can.
+  return { title: c.title, system, expect: madeExpect(c, room), diff: [[c.title, '—', 'Done'] as [string, string, string], ...notes] };
 }
 
 /** A plain note from the browser that the server keeps beside its own rows: no figure, and never a "change X to Y" of its own. */
@@ -118,7 +120,7 @@ async function refuseMarkup(db: Db, orgId: string, roomId: string, approvalId: s
   if (c.hi == null) throw new InputError('Delivery isn’t costed in this room yet, so a price rise can’t be sized. Enter each delivery app’s fee and packaging on the Data page first.');
   if (!markupOffered(c)) throw new InputError('A delivery price rise is worth nothing as the data stands now (no delivery sales to raise). Reload for the latest.');
   const text = markupTask(MARKUP) as { system: string; diff: [string, string, string][] };
-  return { title: c.title, system: text.system, diff: [...text.diff, ...plainNotes(diff, [c.title, ...text.diff.map((r) => r[0])])] };
+  return { title: c.title, system: text.system, expect: madeExpect({ kind: 'markup' }, room), diff: [...text.diff, ...plainNotes(diff, [c.title, ...text.diff.map((r) => r[0])])] };
 }
 
 /**
@@ -458,6 +460,9 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
     if (found) ({ title, system, diff } = found);
     const rule = (await refuseMarkup(t, v.orgId, roomId, approvalId, diff)) ?? (await refuseVoidRule(t, v.orgId, roomId, approvalId, diff));
     if (rule) ({ title, system, diff } = rule);
+    // A fix the data can show (a supplier credit, less waste, a closed count gap, higher delivery prices, a faster rush):
+    // what the data says now, from the server's own read of the room, never the browser's text.
+    const made = (found?.expect ?? (rule && 'expect' in rule ? rule.expect : null)) as Record<string, unknown> | null;
     const move = await refusePageMove(t, v.orgId, roomId, approvalId, diff);
     if (move) ({ title, system, diff } = move);
     const person = await refuseStaff(t, v, roomId, approvalId, diff);
@@ -465,7 +470,7 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
     // Its owner and date are those of the meeting action agreed for the same finding, when there is one (server/task-events.ts).
     // The finding is stored on the task (`finding_id`), so that action's later changes find it under whatever id it was filed.
     const start = await ownerDueAtStart(t, v.orgId, roomId, finding);
-    const [row] = await t.insert(tasks).values({ orgId: v.orgId, roomId, approvalId, title, system, steps: stepsFor(system, diff), expect: expectFor(approvalId), createdBy: v.userId, evidence, ownerId: start.ownerId, dueOn: start.dueOn, findingId: finding }).returning();
+    const [row] = await t.insert(tasks).values({ orgId: v.orgId, roomId, approvalId, title, system, steps: stepsFor(system, diff), expect: made ?? expectFor(approvalId), createdBy: v.userId, evidence, ownerId: start.ownerId, dueOn: start.dueOn, findingId: finding }).returning();
     await recordEvents(t, { orgId: v.orgId, roomId, taskId: row!.id }, row!.version, [
       { event: 'created', to: { status: row!.status, ...(opts.from ? { from: opts.from } : {}) } },
       ...(start.ownerId ? [{ event: 'owner' as const, from: { ownerId: null }, to: { ownerId: start.ownerId, ...(start.owner.trim() ? { owner: start.owner.trim() } : {}) } }] : []),
@@ -739,6 +744,19 @@ export async function verifyTasks(db: Db, orgId: string) {
       await db.insert(auditLog).values({ orgId, userId: null, action: `task.${chk.ok ? 'verified' : 'mismatch'}`, detail: { id: t.id, roomId: t.roomId, from: 'clock-ins' } });
       await notify(db, { orgId, roomId: t.roomId, kind: chk.ok ? 'task.verified' : 'task.mismatch', severity: chk.ok ? 'good' : 'warn', link: '/today/', dedupe: `task.${status}:${t.id}`,
         title: chk.ok ? `Clock-ins match: ${t.title}` : `Clock-ins don’t match yet: ${t.title}`, body: chk.note });
+      continue;
+    }
+    if ((t.expect as { type?: string } | null)?.type === 'made') {
+      // A supplier, waste, count, delivery or kitchen fix: read from the data that came in after it was marked done.
+      const res = t.doneAt ? checkMade(t.expect, room, t.doneAt) : { ok: null, note: '' };
+      if (res.ok === null) continue;
+      const status = res.ok ? 'verified' as const : 'mismatch' as const;
+      if (status === t.status) continue;
+      (res.ok ? verified : mismatched).push(t.id);
+      await checked(db, t, { status, checkedAt: new Date(), note: res.note });
+      await db.insert(auditLog).values({ orgId, userId: null, action: `task.${status}`, detail: { id: t.id, roomId: t.roomId, from: (t.expect as { check?: string }).check } });
+      await notify(db, { orgId, roomId: t.roomId, kind: `task.${status}`, severity: res.ok ? 'good' : 'warn', link: '/today/', dedupe: `task.${status}:${t.id}`,
+        title: res.ok ? `The data shows it: ${t.title}` : `The data doesn’t show it yet: ${t.title}`, body: res.note });
       continue;
     }
     const ok = checkExpect(t.expect, room);
