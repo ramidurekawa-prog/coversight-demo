@@ -6221,7 +6221,8 @@
           "route": "/api/brain/verified",
           "method": "GET",
           "via": [
-            "components/screens/brain-ui.jsx"
+            "components/screens/brain-ui.jsx",
+            "components/screens/pages/accountant.jsx"
           ]
         },
         {
@@ -6322,6 +6323,7 @@
         ],
         "client": [
           "lib/data/billing.js",
+          "lib/data/books-bridge.js",
           "lib/data/page/today-brief.js",
           "lib/data/periods.js",
           "lib/data/pnl-now.js",
