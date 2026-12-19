@@ -6,6 +6,17 @@ import { cvScale } from '../core';
 import { addDays, lastYear } from '../../../lib/data/page/daily';
 import s from './daily.module.css';
 
+/** Round axis marks (teardown P3-11): steps of 1, 2 or 5 × a power of ten, inside the range. */
+function niceTicks(lo, hi, want = 3) {
+  const span = hi - lo;
+  if (!(span > 0)) return [lo];
+  const raw = span / want, p = 10 ** Math.floor(Math.log10(raw)), f = raw / p;
+  const step = (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p;
+  const out = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(v);
+  return out.length ? out : [lo];
+}
+
 const W = 1000, H = 230, P = { l: 64, r: 14, t: 16, b: 28 };
 const short = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const long = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
@@ -54,7 +65,7 @@ export function DayChart({ days, metric, from, to, notes, selected, onOpen }) {
         aria-label={`${metric.label} by day, ${dates.length} days to ${long(end)}${hasPrior ? ', with the same weekday last year' : ''}. Use the arrow keys to read a day and Enter to open it.`}
         onMouseMove={pick} onMouseLeave={() => setAt(null)} onKeyDown={key} onBlur={() => setAt(null)}
         onClick={() => { if (cur && byIso.get(cur)) onOpen(cur); }}>
-        {[lo + pad, (lo + hi) / 2, hi - pad].map((v, i) => <g key={i}><line className="grid" x1={P.l} x2={W - P.r} y1={y(v)} y2={y(v)} /><text x={P.l - 8} y={y(v) + 3} textAnchor="end">{metric.fmt(v)}</text></g>)}
+        {niceTicks(lo + pad, hi - pad).map((v, i) => <g key={i}><line className="grid" x1={P.l} x2={W - P.r} y1={y(v)} y2={y(v)} /><text x={P.l - 8} y={y(v) + 3} textAnchor="end">{metric.fmt(v)}</text></g>)}
         {hasPrior && <path d={path(prior)} fill="none" stroke="var(--border-strong)" strokeWidth="1.25" strokeDasharray="3 3" />}
         <path d={path(vals)} fill="none" stroke="var(--cat-1)" strokeWidth="1" opacity="0.45" />
         <path d={path(roll)} fill="none" stroke="var(--cat-1)" strokeWidth="2.25" />

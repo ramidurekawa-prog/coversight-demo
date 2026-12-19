@@ -12,6 +12,7 @@ import { shiftPulseDay } from '../../../lib/data/forecast/index.js';
 import { serviceCut } from '../../../lib/data/model.js';
 import { callOver, callTitle, sampleCall, samplePace, staleCall } from '../../../lib/data/page/service-call.js';
 import { useCovercastState } from '../covercast';
+import { liveTestClash } from '../../../lib/data/clash.js';
 import { Failed, Held, Waiting, useHold } from '../states';
 import { ShiftCall, useCanApprove } from '../staffing';
 import { TaskRow } from '../tasks';
@@ -49,7 +50,8 @@ const MEAL_ICON = { lunch: 'Sun', dinner: 'Moon', day: 'CalendarDays' };
 const HANDOFF = { gm: 'GM', floor: 'floor manager' };
 
 /* Coversight's own names for the parts of this page. */
-const NAMES = { page: 'Covercast', call: 'Right-Size Call', pace: 'Pace Line', map: 'Staffing Map', guard: 'Floor Guard', proof: 'Clock-in Proof', brief: 'Pre-shift Brief' };
+/* Plain words for the parts of Service; only Covercast keeps a name of its own (teardown P3-05). */
+const NAMES = { page: 'Covercast', call: 'Tonight’s call', pace: 'Pace', map: 'Who’s needed when', guard: 'Safety checks', proof: 'Clock-in check', brief: 'Before the shift' };
 const ROLES = [['owner', 'Owner'], ['gm', 'GM'], ['floor', 'Floor manager']];
 /** The promise each role buys this page for, in the page head. */
 const PROMISE = {
@@ -161,6 +163,9 @@ function ServiceSkeleton() {
   );
 }
 
+/** "Tuesday dinner" or a date's weekday → "Tue". */
+const Day3 = (day) => String(day || '').slice(0, 3);
+
 function fromSample(sv, cc, date, plan, fences) {
   // The scene's own call (cut, wait, quiet) stands; the pace and the likely finish are Covercast's when it has the day.
   const start = 17 * 60;
@@ -225,7 +230,7 @@ function answerFor({ meal, plan, L, manual, isToday, nowMin, day, fences, own, m
   const planned = (kicker) => planCut != null
     ? { tone: 'act', kicker, title: `Plan: 1 server can go home at ${clockLabel(planCut)}`, why: plan.fromSchedule ? `Tonight’s schedule has a spare server every hour from then, even at the busiest of your last ${plan.weeks} ${Day}s.` : `On each of your last ${plan.weeks} ${Day}s, every hour from then had a spare server, even the busiest week.`, next: 'Look at the room first. Approving puts the 7shifts step here and on Today; nothing changes in 7shifts until someone does it.', cut: isToday ? { at: planCut, servers: Math.round(plan.hours.find((h) => h.hour === plan.cutFrom).servers), source: 'plan' } : null }
     : short ? { tone: 'warn', kicker, short: true, title: `Add ${short.need - Math.round(short.servers)} server${short.need - Math.round(short.servers) === 1 ? '' : 's'} for the ${clockLabel(short.hour * 60)} rush`, why: `${plan.fromSchedule ? `${Math.round(short.servers)} scheduled tonight` : `Usually ${Math.round(short.servers)} on`}, and the busiest recent ${Day} needed ${short.need} at that hour.` }
-    : { tone: 'good', kicker, blocked: !!plan.blocked, title: plan.blocked ? (plan.blocked.why === 'floor' ? `Keep at least ${meal === 'dinner' ? fences.minDinner : fences.minAny} servers on` : 'Keep everyone on') : `Keep ${Math.round(peak.servers)} servers on for the ${clockLabel(peak.hour * 60)} peak`, why: plan.blocked ? plan.blocked.text : plan.engine ? `Covercast expects ${usual} covers, and every hour needs the servers usually on.` : plan.fromSchedule ? `Usually ${usual} covers. Tonight’s schedule fits every hour.` : `Usually ${usual} covers. Every hour on recent ${Day}s used all its servers.` };
+    : { tone: 'good', kicker, blocked: !!plan.blocked, /* One instruction (teardown P3-15): the floor is a reason, said in why, never a second number beside the plan. */ title: plan.blocked && plan.blocked.why !== 'floor' ? 'Keep everyone on' : `Keep ${Math.round(peak.servers)} servers on for the ${clockLabel(peak.hour * 60)} peak`, why: plan.blocked ? plan.blocked.text : plan.engine ? `Covercast expects ${usual} covers, and every hour needs the servers usually on.` : plan.fromSchedule ? `Usually ${usual} covers. Tonight’s schedule fits every hour.` : `Usually ${usual} covers. Every hour on recent ${Day}s used all its servers.` };
 
   /* Services typed for this weekday, but too few busy hours overall to measure a server's pace: they are saved, never "no history". */
   if (!plan && !L && !manual && typed) return { tone: 'neutral', kicker: `${M.label} · more history needed`, title: `Your ${typed === 1 ? `${Day} ${M.label.toLowerCase()} is` : `${typed} ${Day} ${mealsOf(M)} are`} saved`, why: `Coversight needs more busy hours before it can tell how many guests a server handles here. Add a few more past ${mealsOf(M)} by hour on the Data page, any day of the week.`, empty: mine };
@@ -558,6 +563,8 @@ function CvService() {
   // A send-home rests on tonight's live count: while the latest poll failed it waits, so nobody is sent home on a stale count.
   const liveHold = useHold(answer?.cut && L?.source === 'toast' && callStale && !liveFail ? callStale.hold : answer?.cut && L?.source === 'toast' && liveFail ? `The live count from Toast failed at ${new Date(liveFail.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).toLowerCase()}. Try again, or type your count, before sending anyone home.` : null);
   const before = cut ? { on: cut.servers, need: cut.servers - 1 } : null;
+  // A send-home on a service a running test measures changes that test: said here, as on Today (lib/data/clash.js).
+  const testClash = cut ? liveTestClash({ lever: 'Labour', day: Day3(day), meal }, CV_D.proofs) : null;
   const impact = cut ? (cut.source === 'live' ? L.value : plan?.value ?? null) : null;
   const hoursLeft = cut ? Math.max(0, ((L?.end ?? M.to * 60) - cut.at) / 60) : 0;
   const hl = hoursLeft % 1 ? hoursLeft.toFixed(1) : String(hoursLeft);
@@ -701,9 +708,9 @@ function CvService() {
     return [
       { icon: 'Users', label: done ? 'Guests served' : 'Guests so far', value: L ? L.so : manual.covers, foot: L ? (done ? `${refWord} ${usualTotal}` : `${refWord} by now ${Math.round(L.cmp)}`) : manual.typical != null ? `usual by then ${manual.typical}` : 'your count', tone: L && Math.abs(L.pace) >= 15 ? 'warn' : '' },
       { icon: 'UserCheck', label: done ? 'Servers on' : 'Servers on now', value: on ?? '—', foot: need != null ? `${need} needed${done ? ' at the peak' : ''}${byRule ? ' · your minimum' : busier && !done ? ' if the pace settles' : ''}` : 'no clock-ins yet', tone: on != null && need != null ? (on < need ? 'bad' : on > need ? 'warn' : 'ok') : '' },
-      tk ? { icon: 'Timer', label: 'Ticket time', value: tk.value, foot: `kitchen line ${num(tk.vs)} min`, tone: num(tk.value) > num(tk.vs) ? 'bad' : 'ok' }
+      tk ? { icon: 'Timer', label: 'Ticket time', value: tk.value, foot: `kitchen goal ${num(tk.vs)} min`, tone: num(tk.value) > num(tk.vs) ? 'bad' : 'ok' }
         : { icon: 'Timer', label: 'Ticket time', ...later('ticket', mine ? 'Connect a kitchen display' : 'Sample: dinner only', own ? 'connect' : null) },
-      tn ? { icon: 'Armchair', label: 'Table turn', value: tn.value, foot: `your limit ${num(tn.vs)} min`, tone: num(tn.value) > num(tn.vs) ? 'bad' : 'ok' }
+      tn ? { icon: 'Armchair', label: 'Turn, tables closed tonight', value: tn.value, foot: `test guardrail ${num(tn.vs)} min`, tone: num(tn.value) > num(tn.vs) ? 'bad' : 'ok' }
         : { icon: 'Armchair', label: 'Table turn', ...later('turn', mine ? 'Comes with Toast table data' : 'Sample: dinner only', null) },
     ];
   })();
@@ -732,7 +739,7 @@ function CvService() {
     <div className={`cv-page ${s.touch}`}>
       <MissingDays />
       <div className={s.lead}>
-        <PageHead over={`${NAMES.page} · ${CV_ROOM.name} · ${dayOf(day)}${isToday ? ` · ${clockLabel(nowMin)}` : ` · ${niceDate(date)}`}`} q={cut ? `1 server too many after ${clockLabel(cut.at)}` : pf?.problem?.head ?? PROMISE[role]} />
+        <PageHead over={`${NAMES.page} · ${CV_ROOM.name} · ${dayOf(day)}${isToday ? ` · ${clockLabel(nowMin)}` : ` · ${niceDate(date)}`}`} q={ccPending ? 'Checking tonight’s pace…' : cut ? `1 server too many after ${clockLabel(cut.at)}` : pf?.problem?.head ?? PROMISE[role]} />
         <div className={s.when}>
           {tools && <Seg label="View as" value={role} onChange={(k) => setView({ role: k })} options={ROLES} />}
           <Seg label="Which day" value={view.when === 'today' || view.when === 'tomorrow' ? view.when : 'date'} onChange={(k) => setView({ when: k })} options={[['today', 'Today'], ['tomorrow', 'Tomorrow']]} />
@@ -742,7 +749,7 @@ function CvService() {
 
       <div className="cv-row" style={{ justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
         <div className={s.mode}><span className={`${s.dot} ${source.dot}`} />{source.text}</div>
-        {!own && <ServiceCheck d={CV_D} period="Last week" />}
+        {!own && !ccPending && <ServiceCheck d={CV_D} period="Last week" />}
       </div>
       {banner}
       {callStale && <Held reason={callStale.said} />}
@@ -781,6 +788,7 @@ function CvService() {
               {mayWrite && !night?.to && <Button variant="secondary" onClick={() => handoff('gm')} disabled={busy}>Request approval</Button>}
             </div>
           )}
+          {cut && testClash && <Held reason={`${testClash.short}. ${testClash.say}`} />}
           {cut && !mayDecide && state}
           {cut && mayDecide && (state ?? (
             <div className={s.heroActions}>

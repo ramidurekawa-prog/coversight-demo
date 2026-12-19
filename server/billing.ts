@@ -11,7 +11,7 @@
 // and the next run reads Stripe before it sends anything again.
 import { and, desc, eq, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
 
-import { buildInvoice, creditSource, DEFAULT_PRICING, isPeriod, packageKey, SHADOW_DAYS, shadowMonth, utcDay } from '../lib/data/billing.js';
+import { booksSplit, buildInvoice, creditSource, DEFAULT_PRICING, isPeriod, packageKey, SHADOW_DAYS, shadowMonth, utcDay } from '../lib/data/billing.js';
 import type { Db } from './db/client';
 import { actions, auditLog, dailyDays, inputs, invoices, memberships, orgs, posDays, rooms, testWindows, users } from './db/schema';
 import { notify } from './notify';
@@ -73,7 +73,7 @@ async function computeInvoice(db: Db, orgId: string, period: string, untilDay = 
     credited: finals.flatMap((f) => (f.lines as Line[]).filter((l) => l.kind === 'credit' && l.windowId).map((l) => ({ windowId: l.windowId!, sourcePeriod: creditSource(l), cents: -l.cents }))),
   });
   // Shown beside the invoice, never stored on it: what accrued, what can't reach a fee, and what the books cut (lib/data/billing.js ledgerSplit).
-  const extra = { ledger: inv.ledger, shownOnly: inv.shownOnly };
+  const extra = { ledger: inv.ledger, shownOnly: inv.shownOnly, books: booksSplit(inv.accruals) };
   return { existing: existing ?? null, values: { lines: inv.lines, accruals: inv.accruals, pricing, reconciledCents: inv.reconciledCents, totalCents: inv.totalCents }, extra };
 }
 
@@ -153,7 +153,11 @@ export async function stampApproval(db: Db, v: Pick<Viewer, 'orgId' | 'userId'>,
  * `deliveryUncertain`: a call to Stripe went unanswered and the next run
  * checks Stripe before it sends anything again (B6.4).
  */
-export const shown = ({ deliveryProgress, ...r }: InvoiceRow) => ({ ...r, deliveryUncertain: !!(deliveryProgress as Progress | null)?.uncertain });
+export const shown = ({ deliveryProgress, ...r }: InvoiceRow) => ({
+  ...r, deliveryUncertain: !!(deliveryProgress as Progress | null)?.uncertain,
+  // What the books support, from the invoice's own lines: a final invoice's are frozen, so its split is too (lib/data/billing.js booksSplit).
+  books: booksSplit((r.accruals ?? []) as { opCents?: number; booksCents?: number | null; cents: number }[]),
+});
 export async function listInvoices(db: Db, orgId: string) {
   return (await db.select().from(invoices).where(eq(invoices.orgId, orgId)).orderBy(desc(invoices.period)).limit(36)).map(shown);
 }

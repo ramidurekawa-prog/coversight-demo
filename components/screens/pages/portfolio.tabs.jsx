@@ -15,7 +15,7 @@ import s from './portfolio.module.css';
  * to Daily detail and All rooms still lands on the right tab.
  */
 export const SCORE_TABS = [
-  { id: 'portfolio', label: 'Every room', icon: 'Building2' },
+  { id: 'portfolio', label: 'Every location', icon: 'Building2' },
   { id: 'daily', label: 'Day by day', icon: 'CalendarDays' },
 ];
 

@@ -377,7 +377,9 @@ describe('after all of it', () => {
       }
       // Every room line as written, none in the key's plain words, and the same lines for all four.
       const mine = await lines(role);
-      expect(mine.filter((w) => PLAIN.some((p) => w.endsWith(` ${p}`))), role).toEqual([]);
+      // Changed on purpose (teardown P3-08): a save with no summary used to read "decided: <key>"; it now reads the key's
+      // plain words for everyone alike, so a manager's plain lines are exactly the owner's, never a held summary.
+      expect(mine.filter((w) => PLAIN.some((p) => w.endsWith(` ${p}`))), role).toEqual(owner.filter((w) => PLAIN.some((p) => w.endsWith(` ${p}`))));
       expect(mine, role).toEqual(owner);
     }
     // And the roles that are not given people have as many room lines: held to plain words, never dropped.

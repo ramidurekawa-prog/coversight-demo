@@ -39,7 +39,8 @@ function LevelChip({ n, earned }) {
 /** The record in one line a person can scan: counts, never a bare percentage until there are enough results. */
 function RecordCell({ k }) {
   const r = k.record;
-  if (!r.results) return <span className={s.faint}>{r.open ? `${plural(r.open, 'test')} running` : 'No tests yet'}</span>;
+  // A test waiting on data (quarantined) is not running: said apart, so "1 test running" never means a stalled one.
+  if (!r.results) return <span className={s.faint}>{r.open - (r.blocked || 0) > 0 ? `${plural(r.open - (r.blocked || 0), 'test')} running` : r.blocked ? `${plural(r.blocked, 'test')} waiting on data` : 'No tests yet'}</span>;
   if (!r.reads) return <span className={s.rec}><Dots cases={k.cases} /><span className={s.faint}>{plural(r.results, 'test')} too small to tell</span></span>;
   return (
     <span className={s.rec}>
@@ -95,7 +96,7 @@ function Detail({ k, onSet, canSet, read }) {
               <li key={c.id} className={s.case}>
                 <div className={s.caseTop}>
                   <span className={s.caseTitle}>{c.title}</span>
-                  <Outcome k={c.outcome} />
+                  <Outcome k={c.trial && c.outcome === "testing" ? "trial" : c.outcome} />
                 </div>
                 <p className={s.lesson}>{c.lesson}</p>
                 <p className={s.caseMeta}>
@@ -124,7 +125,7 @@ function Detail({ k, onSet, canSet, read }) {
         {k.working > 0 && canSet && (
           <Button variant="ghost" size="sm" icon="ArrowDown" onClick={() => onSet(k.working - 1)}>Use less: {LEVELS[k.working - 1].name}</Button>
         )}
-        <p className={s.fine}>Today every level ends at a person: Coversight can’t write to Toast or 7shifts yet, so an allowed change still arrives as a task to approve. Money, staff and suppliers always wait for you.</p>
+        <p className={s.fine}>Every level ends at a person: an allowed change arrives as a task for you to approve. Money, staff and suppliers always wait for you.</p>
       </section>
     </div>
   );
@@ -166,7 +167,7 @@ function CvConsultants() {
       <PageHead over="Settings · Consultants" q={q}
         sub="Every lever has a consultant. Mise, the brain built into Coversight, keeps each one’s casebook: every call, how it ended, what it taught and how much the consultant may now do on its own. Nothing here counts as saved until a test verifies it." />
 
-      <div className={s.strip} role="list" aria-label="Every call on record">
+      <div className={s.strip} role="list" aria-label="Every call on record" data-jump="Record">
         <div role="listitem"><span className={s.n}>{r.calls}</span><span className={s.k}>Calls tested</span></div>
         <div role="listitem"><span className={`${s.n} cv-up`}>{r.held}</span><span className={s.k}>Held up</span></div>
         <div role="listitem"><span className={s.n}>{r.reads - r.held - r.reversed}</span><span className={s.k}>Right way, not proven</span></div>
@@ -178,9 +179,9 @@ function CvConsultants() {
         <p className={s.lead}><Icon name="GraduationCap" size={16} /><span><b>{best.name}</b> is your strongest consultant: {consultantSay(best).charAt(0).toLowerCase()}{consultantSay(best).slice(1)}</span>{best.record.week > 0 && <Claim k="book" />}</p>
       )}
 
-      <section className={`cv-card flush ${s.table}`} aria-label={`Consultants at ${room}`}>
+      <section className={`cv-card flush ${s.table}`} aria-label={`Consultants at ${room}`} data-jump="Consultants">
         <div className={s.thead} aria-hidden="true">
-          <span>Consultant</span><span>Record, your rooms</span><span>Estimates</span><span>At {room}</span><span />
+          <span>Consultant</span><span>Record, your locations</span><span>Estimates</span><span>At {room}</span><span />
         </div>
         {consultants.map((k) => {
           const isOpen = open === k.page;
@@ -202,10 +203,10 @@ function CvConsultants() {
       <LearningFromYou />
       <PlaceType />
 
-      <div className={s.honest}>
+      <div className={s.honest} data-jump="Where they learn">
         <section className="cv-card">
           <h4 className={s.h}><Icon name="Network" size={16} />Where they learn from</h4>
-          <p className={s.p}><b className="cv-up">Your {plural(Object.keys(rooms).length || 1, 'room')}: on.</b> A change that holds up at one of your rooms makes the consultant more confident at the others, and one that breaks a guardrail makes it more careful everywhere.</p>
+          <p className={s.p}><b className="cv-up">Your {plural(Object.keys(rooms).length || 1, 'room')}: on.</b> A change that holds up at one of your locations makes the consultant more confident at the others, and one that breaks a guardrail makes it more careful everywhere.</p>
           <p className={s.p}><b>Restaurants like yours: not yet.</b> That needs {book.network.need.locations} comparable restaurants from at least {book.network.need.groups} groups ({book.network.locations} so far). Until then no consultant borrows anyone else’s numbers.</p>
         </section>
         <section className="cv-card">

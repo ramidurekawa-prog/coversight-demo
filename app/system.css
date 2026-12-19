@@ -180,3 +180,9 @@ button.cv-money { min-height: 24px; }
 }
 /* Accountant and Billing also lift icon buttons and selects (data-touch). */
 @media (pointer: coarse) { [data-touch] .iconbtn, [data-touch] select.input { min-height: 44px; } [data-touch] .iconbtn { min-width: 44px; } }
+
+/* ---- UX laws (DESIGN.md "UX laws") ---------------------------------------------- */
+/* Fitts: the one primary action is never a small target, on any screen. 44 px is the app's touch size. */
+:root .btn-primary { min-height: 44px; }
+/* Goal gradient: a bar that fills toward done. Progress toward done is good news, so it fills green. */
+.progress.is-good > span, :where([data-style='today']) .progress.is-good > span { background: var(--success-600); }

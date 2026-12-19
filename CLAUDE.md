@@ -85,6 +85,28 @@ here ships to customers.
     day at a time into `pos_days` (rows shaped like the exports by
     `lib/data/toast-api.js`) and rebuilds the room's `toast` input with
     `summarizeToast()`. Nightly `sync` job (hourly needs Vercel Pro: Hobby rejects sub-daily crons at deploy); 13-week backfill over several runs.
+  - *Lane 1b, no API key* (`server/pos-feeds.ts`, Connect your POS): Toast's nightly SFTP export (a key pair per
+    group, private half sealed; the owner adds the public key in Toast Web and types Toast's username and export
+    IDs; the last 7 nightly folders are read), and Square and Clover sign-in (OAuth with a signed state bound to the
+    person and group; tokens sealed and renewed; locations matched to rooms; 13-week backfill like Lane 1). Days land
+    in `pos_days` (sources `toast-sftp`, `square-api`, `clover-api`; a Toast API day always wins) and go through
+    `rebuildRoom()`. Run by the nightly `sync` job. Connections live in `snapshots` kinds `conn.*` (no migration),
+    which `exportOrg` and the agents' store leave out. Switched on by `SQUARE_APPLICATION_ID`/`_SECRET`
+    (`SQUARE_ENV=sandbox`) and `CLOVER_APP_ID`/`_SECRET` (`CLOVER_REGION`); without them the cards say so.
+    Micros (Oracle Simphony) signs in with the group's own Business Intelligence API account (`connectSimphony`:
+    Oracle hosts only, password used once and never kept, source `simphony-api`, `lib/data/pos/simphony.js`); Aloha
+    is files only (NCR admits partners only), and its card says so.
+  - *The schedule* (`server/schedule-feeds.ts`, dispatched by `shiftsOf` in `server/sevenshifts.ts`): one tool per
+    group in `staff_connections` (`provider`: 7shifts, homebase, sling, fourth, square; no migration). Each is
+    checked, what it needs is sealed as JSON in `tokenSealed` (a Sling password is never kept; Square Shifts reuses
+    the Square sign-in), and its shifts come back in 7shifts' shape so Today and the schedule history read them the
+    same. A typed address is only ever called when it is the vendor's own host.
+  - *Logos* (`components/screens/brand-mark.jsx`, files in `public/logos/`): a connection card shows a real logo
+    only when its file is there; otherwise a plain initials tile. Never draw or approximate another company's logo.
+  - *Connect your POS, the page:* the person picks their POS first (`POS_CHOICES` in `pages/connect.jsx`, remembered
+    on the device) and sees only that system's cards; the schedule picker includes "enter by hand". A connection
+    that waits on Coversight's own keys reads "Coming soon". Every typed field has a "where to find this" tip
+    (`FieldLabel` in `components/screens/field-help.jsx`: hover, focus or tap); write one for any new field.
   - *Toast exports:* `lib/data/toast.js` reads Toast's data-export CSVs in the
     browser into the `toast` input kind; `server/toast-schema.ts` bounds it.
   - *Lane 2, easy imports:* `lib/data/sniff.js` reads anything dropped or
@@ -94,6 +116,12 @@ here ships to customers.
     and re-reads linked ones daily (`links` job), committing only tabs with
     zero errors. `server/extract.ts` reads a photo or PDF into rows with
     Claude (through the shared AI engine) when `ANTHROPIC_API_KEY` is set; rows always go back for review.
+  - *One drop* (setup in minutes, docs in `scripts/onboarding/`): `components/screens/quick-load.jsx` reads every
+    file at once in a worker (`lib/data/read-all.js`), plans them with `lib/data/setup-batch.js` (same checks as
+    the review panel; report total lines left out, labor and product mix joined, never a guessed kind) and saves
+    each ready one through the same routes (`load-plan.js`). Toast export days are kept in `pos_days` (source
+    `toast-export`, `POST /api/inputs/pos-days`, `server/uploads.ts`; a synced day always wins), so the next
+    upload is only the new week. With `OWN_DATA_GROUPS=1` sign-up makes the person's own empty restaurant.
 - **The agent crew:** `lib/agents/` (pure). `crew.js` holds the 19 roles; each
   subscribes to events and returns *effects*; `policy.js` `authorize()` checks
   every effect (permission level, the one agent a job belongs to, and the
@@ -295,6 +323,16 @@ here ships to customers.
   the test plan (matched weeks) with no page of their own; the Tables page
   shows them in "Shape when guests come". Not a lever: no new page.
   `tests/demand.test.js`.
+- **Running the day** (Ramidu, 2026-12-18; no pages of their own, `components/screens/ops.jsx`):
+  what is on the shelf now (`lib/data/stock-now.js`, `d.stock`: the last count worked
+  forward, Modeled, order drafts never sent, `stock.order`) on Food & drink used; the
+  dish-by-dish prep list (`lib/data/page/prep.js`, shapes Covercast's `prepDays`, never
+  re-forecasts, `prep.done`) on Kitchen speed; next week's built schedule
+  (`lib/data/page/roster.js`, servers sized to Covercast's need and filled from the team,
+  wage rules from `rulesFor()`, only edits and the approval saved in `labour.roster`,
+  exported for 7shifts) on Labor; the P&L so far (`lib/data/pnl-now.js`, a running read,
+  never booked; a missing leg is null) as Today's "Kept so far today" tile and Month-end
+  books' "This week so far" row. `tests/ops-four.test.js`.
 - **Roles:** `lib/auth/roles.js` is the one list (owner, admin, regional, gm,
   floor, accountant) and what each may do; `can(role, permission)` refuses
   anything it does not name. Check a role with `can()` on the server and in
@@ -348,8 +386,8 @@ here ships to customers.
   never an owner, never an unproved account). `tests/enterprise-sign-in.test.ts`,
   `tests/provisioning.test.ts` (set `PG_FRESH_URL` to run either on a real Postgres).
 - **Secrets:** `DATABASE_URL`, `BETTER_AUTH_SECRET`, `CREDENTIALS_KEY`,
-  `CRON_SECRET`, `RESEND_API_KEY`, `STRIPE_SECRET_KEY`, `ANTHROPIC_API_KEY`, `GOOGLE_CLIENT_SECRET`, `BLS_API_KEY`, `FRED_API_KEY` live in Vercel env only. Never log, return or export them, or
-  a Toast client secret.
+  `CRON_SECRET`, `RESEND_API_KEY`, `STRIPE_SECRET_KEY`, `ANTHROPIC_API_KEY`, `ELEVENLABS_API_KEY`, `DEEPGRAM_API_KEY`, `GOOGLE_CLIENT_SECRET`, `BLS_API_KEY`, `FRED_API_KEY`, `SQUARE_APPLICATION_SECRET`, `CLOVER_APP_SECRET` live in Vercel env only. Never log, return or export them, or
+  a Toast client secret, a POS token or the Toast export key.
 
 `pnpm check` = typecheck + tests + build. Run it before pushing.
 

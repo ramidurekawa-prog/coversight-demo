@@ -13,6 +13,9 @@ import './today.module.css';
 import { HowWeKnow } from '../touches';
 import s from './week.module.css';
 import { groupFetch } from '../../../lib/client/backend.js';
+import { useCovercastState } from '../covercast';
+import { trendsFor } from '../../../lib/data/page/trends';
+import { outlookOf } from '../../../lib/data/page/trends-outlook';
 import { Failed, Held, RefreshHeld, Waiting, fetchJson, useHold } from '../states';
 import { ItemHistory } from '../history';
 import { ownerDueWords } from '../../../lib/data/page/task-history.js';
@@ -233,7 +236,7 @@ function PlanDraft({ v, rec, defaults, onCancel }) {
           const r = rows[c.id];
           return (
             <PlanRow key={c.id} item={c} onData={c.blocked ? () => cv.go('inputs') : null}
-              lead={<input type="checkbox" className={s.check} aria-label={`Include ${c.title}`} checked={r.on} disabled={!!c.blocked} onChange={(e) => set(c.id, { on: e.target.checked })} />}>
+              lead={<label className={s.checkHit}><input type="checkbox" className={s.check} aria-label={`Include ${c.title}`} checked={r.on} disabled={!!c.blocked} onChange={(e) => set(c.id, { on: e.target.checked })} /></label>}>
               {r.on && !c.blocked && <Assign id={c.id} r={r} set={set} v={v} />}
             </PlanRow>
           );
@@ -290,7 +293,9 @@ function PlanCommitted({ v, rec, plan, onRevise }) {
     <>
       <div className="cv-col" style={{ gap: 6 }}>
         <div className="cv-row" style={{ justifyContent: 'space-between' }}><span className="cv-xs cv-faint">Progress</span><span className="cv-xs"><b>{done}</b> of {live} done</span></div>
-        <div className="progress" role="progressbar" aria-valuenow={done} aria-valuemin={0} aria-valuemax={live} aria-label="Plan progress"><span style={{ width: `${live ? (done / live) * 100 : 0}%` }} /></div>
+        <div className="progress is-good" role="progressbar" aria-valuenow={done} aria-valuemin={0} aria-valuemax={live} aria-label="Plan progress"><span style={{ width: `${live ? (done / live) * 100 : 0}%` }} /></div>
+        {/* Peak-end: a finished plan ends on a clear moment, and says honestly what happens next. */}
+        {live > 0 && done === live && <span className="cv-small" role="status" style={{ color: 'var(--success-600)', fontWeight: 600 }}>All {live} done this week. Coversight now checks each one in your data, and a change counts as proven only once its test closes.</span>}
       </div>
       {plan.revisions && (
         <div className={s.revise}>
@@ -325,10 +330,10 @@ function PlanCommitted({ v, rec, plan, onRevise }) {
    Charts that support the answer sit behind a click. */
 const VS = { last: 'last week', avg4: 'your 4-week average', matched: 'similar weeks', prior: 'the same week last year', budget: 'budget' };
 
-function Step({ n, id, kicker, title, sub, right, fold, icon, done, children }) {
+function Step({ n, id, kicker, title, sub, right, fold, icon, done, jump, children }) {
   if (fold) {
     return (
-      <details className={`cv-card ${s.step} ${s.fold}`} id={id}>
+      <details className={`cv-card ${s.step} ${s.fold}`} id={id} data-jump={jump}>
         <summary>
           <span className={`${s.foldIco} ${done ? s.foldDone : ''}`} aria-hidden="true"><Icon name={done ? 'Check' : icon || 'ChevronRight'} size={16} /></span>
           <span className={s.foldText}><b>{title}</b>{sub && <span>{sub}</span>}</span>
@@ -339,7 +344,7 @@ function Step({ n, id, kicker, title, sub, right, fold, icon, done, children }) 
     );
   }
   return (
-    <section className={`cv-card ${s.step}`} id={id} aria-labelledby={`${id}-t`}>
+    <section className={`cv-card ${s.step}`} id={id} aria-labelledby={`${id}-t`} data-jump={jump ?? kicker}>
       <div className={s.stepHead}>
         <span className={s.stepNum} aria-hidden="true">{n}</span>
         <div className={s.stepText}>
@@ -428,7 +433,7 @@ function StepWhy({ v, comparator, setComparator }) {
         : unknown.length ? `What your data shows so far: ${(v.score || []).filter((f) => !f.missing).map((f) => f.name.toLowerCase()).join(' and ') || 'nothing yet'}`
           : 'Sales, food and labor are all on track';
   return (
-    <Step n={1} id="week-why" kicker="How the week went" title={title}
+    <Step n={1} id="week-why" jump="How it went" kicker="How the week went" title={title}
       sub={dec ? `Against ${vsPhrase(v.comparator)}. Tap a fix to add it to your plan. Potential until tested.` : 'This fills in once there’s an earlier week of your own data.'}>
       {v.prime && (
         <div className={`${s.prime} ${v.prime.good ? s.primeGood : s.primeBad}`}>
@@ -445,7 +450,7 @@ function StepWhy({ v, comparator, setComparator }) {
         <div className={s.calNote} role="note">
           <Icon name="CalendarDays" size={16} />
           <span>
-            {v.calendar.now.length ? `This week includes ${v.calendar.now.join(' and ')}. The weeks it is compared with are ordinary weeks.` : `The weeks this one is compared with include ${v.calendar.then.join(' and ')}. This week has no holiday.`} Read the comparison with care.
+            {v.calendar.now.length ? `Last week includes ${v.calendar.now.join(' and ')}. The weeks it is compared with are ordinary weeks.` : `The weeks this one is compared with include ${v.calendar.then.join(' and ')}. This week has no holiday.`} Read the comparison with care.
           </span>
           {v.calendar.suggest && <button type="button" className={s.linkBtn} onClick={() => setComparator(v.calendar.suggest)}>Compare with the same week last year</button>}
         </div>
@@ -482,7 +487,7 @@ function StepWhy({ v, comparator, setComparator }) {
       <div className={s.links}>
         {v.history.length > 1 && <button type="button" className={s.linkBtn} aria-expanded={weeks} onClick={() => setWeeks((x) => !x)}><Icon name="ChartColumn" size={15} />{weeks ? 'Hide' : 'See'} the last {v.history.length} weeks<Icon name={weeks ? 'ChevronUp' : 'ChevronDown'} size={14} /></button>}
         <More>
-          “Kept” is net sales minus food cost minus hourly labor. It isn’t profit: rent and other costs aren’t taken off. Sales, food and labor add up exactly to the change. That describes the week; it doesn’t prove what caused it, and none of it is a saving we claim. Each fix is the plan’s best ready action for that number, at the same expected amount every page shows for it. Food and labor are judged by their share of sales, so a cost that rose only because sales rose isn’t marked as a problem. Food cost is plates sold × recipe cost{c.status === 'estimated' ? '; labor isn’t measured yet, so it’s estimated' : ''}.
+          “Kept” is net sales minus food cost minus hourly labor. It isn’t profit: rent and other costs aren’t taken off. Sales, food and labor add up to the change before rounding, so the shown parts can be a dollar off the total. That describes the week; it doesn’t prove what caused it, and none of it is a saving we claim. Each fix is the plan’s best ready action for that number, at the same expected amount every page shows for it. Food and labor are judged by their share of sales, so a cost that rose only because sales rose isn’t marked as a problem. Food cost is plates sold × recipe cost{c.status === 'estimated' ? '; labor isn’t measured yet, so it’s estimated' : ''}.
           {v.prime ? ` Prime cost is ${usd(v.prime.food)} food plus ${usd(v.prime.labour)} labor, out of ${usd(v.prime.net)} in sales.` : ''}
           {dec ? ` Sales ${usd(line('net').now)} from ${Math.round(line('covers').now).toLocaleString('en-US')} covers at ${cvMoney(line('check').now, { cents: true })} each. ${v.comparator.desc}.` : ''}
           {missing.length ? ` Not available yet: ${missing.map((x) => `${x.label.toLowerCase()} (${x.reason.replace(/\.$/, '').toLowerCase()})`).join('; ')}.` : ''}
@@ -499,13 +504,27 @@ function StepWhy({ v, comparator, setComparator }) {
  * it, and what's protecting it. Every number is the page's own: the comparison's normal week,
  * the last weeks against it, verified run-rate, the plan's potential, and what's being watched.
  */
+/** Covercast's call for next week's kept dollars (Modeled), read against the green line. Teardown P1-04. */
+function useNextWeekCall(v) {
+  const eng = useEngine();
+  const cc = useCovercastState(CV_D.room, CV_D.id, eng.mode === 'server', !!v.green);
+  return React.useMemo(() => {
+    if (!cc.cc || !CV_D.hist?.rows) return null;
+    const o = outlookOf(trendsFor(CV_D.hist.rows), cc.cc);
+    if (!o) return null;
+    const end = v.period?.end;
+    return o.weeks.find((w) => !end || w.start > end) || null;
+  }, [cc.cc, v.period?.end]);
+}
+
 function GreenTarget({ v, plan }) {
   const g = v.green;
+  const next = useNextWeekCall(v);
   if (!g) return null;
   const items = plan?.committed
     ? plan.items.filter((i) => i.status !== 'dropped')
     : v.plan.proposal.filter((p) => !p.blocked).slice(0, PLAN_TOP);
-  const potential = items.reduce((t, i) => t + i.value, 0);
+  const potential = items.reduce((t, i) => t + Math.round(i.value), 0); // the shown parts, so the total is their sum (teardown P2-09)
   const watched = v.attention.length + v.inFlight.length;
   const go = (id) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   return (
@@ -517,6 +536,16 @@ function GreenTarget({ v, plan }) {
           {g.weeks.map((w) => <span key={w.iso} title={`Week of ${w.label}: ${usd(w.earned)}`} className={`${s.dot} ${w.green ? s.dotGood : s.dotBad} ${w.current ? s.dotNow : ''}`}>{w.green ? <Icon name="Check" size={12} /> : <Icon name="Minus" size={12} />}</span>)}
         </div>
         <span className={s.greenSub}><b>{g.count} of your last {g.of} weeks</b> were green. The last mark is this week.</span>
+        {next && (() => {
+          const gap = next.earned.value - g.line;
+          return (
+            <span className={s.greenSub}>
+              Covercast’s call for the week of {next.label}: <b className={gap >= 0 ? s.forecastGood : s.forecastShort}>{usd(next.earned.value)} kept</b> <Claim k="mod" />,{' '}
+              {gap >= 0 ? `${usd(gap)} above the line.` : `${usd(-gap)} short of the line, so this week’s plan matters.`}{' '}
+              Range {usd(next.earned.low)} to {usd(next.earned.high)}.
+            </span>
+          );
+        })()}
       </div>
       <ul className={s.guards} aria-label="What keeps next week green">
         <li>
@@ -553,9 +582,9 @@ function StepPlan({ v, rec }) {
   const done = committed ? plan.items.filter((i) => i.status === 'done').length : 0;
   const live = committed ? plan.items.filter((i) => i.status !== 'dropped').length : 0;
   return (
-    <Step n={2} id="week-plan" kicker="What to do this week"
+    <Step n={2} id="week-plan" jump="The plan" kicker="What to do this week"
       title={committed && !revising ? `Keeping next week green: ${done} of ${live} done` : v.green ? `Keep next week above ${usd(v.green.line)}` : v.plan.ranked.length ? 'Pick this week’s actions, then commit them' : 'Nothing clears the bar this week'}
-      sub={committed && !revising ? `Committed ${stampDay(committed.committedAt)}${plan.committedBy ? ` by ${plan.committedBy}` : ''} · mark each one as it moves` : `${ready} ready · fits ${hrs(v.plan.hours)} of manager time · amounts are potential until tested`}
+      sub={committed && !revising ? `Committed ${stampDay(committed.committedAt)}${plan.committedBy ? ` by ${plan.committedBy}` : ''} · mark each one as it moves` : `${ready > PLAN_TOP ? `Top ${PLAN_TOP} of ${ready} ready` : `${ready} ready`} · fits ${hrs(v.plan.hours)} of manager time · amounts are potential until tested`}
       right={<button type="button" className={s.linkBtn} onClick={() => cv.go('meeting')}>Take it to the meeting<Icon name="ArrowRight" size={14} /></button>}>
       <GreenTarget v={v} plan={plan} />
       {!plan ? (rec.error ? <Failed what="this week’s plan" error={rec.error} onRetry={() => rec.reload()} /> : <Waiting what="this week’s plan" lines={2} />)
@@ -563,7 +592,7 @@ function StepPlan({ v, rec }) {
           : v.plan.ranked.length === 0 ? null
             : <PlanDraft key={`${v.roomId}:${revising}:${v.plan.hours}`} v={v} rec={rec} defaults={defaults} onCancel={revising ? () => setRevising(false) : null} />}
       {plan && !(committed && !revising) && <PlanHours v={v} />}
-      <More label={`${v.exposure.count} more ideas are still open`}>
+      <More label="What every open idea is worth together">
         Together they’re estimated at <Money id="exposure"><b className="cv-num">{usd(v.exposure.value)}/wk</b></Money>. That’s never counted as saved; each one has to be tested first.
       </More>
     </Step>
@@ -595,7 +624,7 @@ function StepBlockers({ v }) {
   const n = v.attention.length;
   const list = all ? v.attention : v.attention.slice(0, 4);
   return (
-    <Step fold icon="TriangleAlert" done={n === 0} id="week-attention" title={n ? `${n} ${n === 1 ? 'thing needs' : 'things need'} you` : 'Nothing is in the way'}
+    <Step fold icon="TriangleAlert" jump="Needs you" done={n === 0} id="week-attention" title={n ? `${n} ${n === 1 ? 'thing needs' : 'things need'} you` : 'Nothing is in the way'}
       sub={n ? 'Each one holds back advice or a test. Tap to fix it.' : `All clear at ${v.short}.`}>
       {n > 0 && (
         <ul className={s.rowList}>
@@ -623,13 +652,13 @@ function StepResults({ v }) {
   const m = (x) => cvMoney(sample ? Math.round(x) : x, { cents: !sample && x % 1 !== 0 });
   const tests = v.inFlight;
   return (
-    <Step n={3} id="week-results" kicker="Are your changes working?"
+    <Step n={3} id="week-results" jump="Results" kicker="Are your changes working?"
       title={b.week > 0 ? `${m(b.week)}/wk confirmed so far` : 'Nothing confirmed yet'}
       sub={`${tests.length ? `${tests.length} test${tests.length === 1 ? '' : 's'} running · ` : ''}only verified changes count`}>
       <div className={s.results}>
         <div className={s.resultFigs}>
           <Claim k="book" />
-          <div><span className={s.heroLbl}>This week</span><span className={s.trioNum}>{m(b.accrued)}</span></div>
+          <div><span className={s.heroLbl}>Last week</span><span className={s.trioNum}>{m(b.accrued)}</span></div>
           <div><span className={s.heroLbl}>To date</span><span className={s.trioNum}><Fig id="to-date" show={sample}>{m(b.toDate)}</Fig></span></div>
           {sample && lead && <HowWeKnow proof={CV_D.proofs.find((p) => p.id === lead.id)} />}
         </div>
@@ -637,13 +666,14 @@ function StepResults({ v }) {
           {tests.length === 0 && <span className="cv-small cv-muted">No tests running. Commit an action in step 2, then test it.</span>}
           {tests.map((t) => {
             const d = t.day ?? Math.round((t.progress / 100) * 28);
+            const n = t.days ?? 28;
             return (
               <div key={t.id} className={s.testRow}>
                 <div className="cv-row" style={{ justifyContent: 'space-between', flexWrap: 'nowrap', gap: 8 }}>
                   <span className={s.testTitle}>{t.title}</span>
-                  <StateChip tone={t.waiting ? 'warn' : ''} icon={t.waiting ? 'Hourglass' : 'FlaskConical'}>{t.waiting ? 'Waiting on data' : `Day ${d} of 28`}</StateChip>
+                  <StateChip tone={t.waiting ? 'warn' : ''} icon={t.waiting ? 'Hourglass' : 'FlaskConical'}>{t.waiting ? 'Waiting on data' : `Day ${d} of ${n}`}</StateChip>
                 </div>
-                <TestTrack day={d} waiting={t.waiting} label={t.title} />
+                <TestTrack day={d} days={n} waiting={t.waiting} label={t.title} />
               </div>
             );
           })}
@@ -655,7 +685,7 @@ function StepResults({ v }) {
         <button type="button" className={s.linkBtn} onClick={() => (sample && lead ? cv.go('packet', { id: lead.id }) : cv.go(v.real ? 'windows' : 'proof'))}>See the proof<Icon name="ArrowRight" size={14} /></button>
         <More>
           {lead ? <>{lead.title}: we count the cautious end of what it measured ({m(lead.bookable)}/wk{lead.point != null ? ` of ${m(lead.point)}/wk` : ''}). </> : null}
-          “This week” is what confirmed changes earned on this week’s days; “/wk” is their weekly rate. Estimates and changes in what you kept are never added here.
+          “Last week” is what confirmed changes earned on last week’s days; “/wk” is their weekly rate. Estimates and changes in what you kept are never added here.
           {tests.map((t) => ` ${t.title}: ${t.next}; guardrails: ${t.guardrail}.`).join('')}
           {lead && sample && lead.lo != null && <span style={{ display: 'block', marginTop: 10 }}><Interval lo={lead.lo} pt={lead.point} hi={lead.hi} min={Math.round(lead.lo * 0.6)} max={Math.round(lead.hi * 1.25)} billedLabel="what we count" /></span>}
         </More>
@@ -688,8 +718,8 @@ function CloseOut({ v, names }) {
   const by = (k) => (eng.mode === 'server' ? names[k] : null);
   const past = Object.keys(rec).filter((k) => k !== key).sort().reverse().slice(0, 4);
   return (
-    <Step fold icon="ClipboardCheck" done={!!mine} id="week-review" title={mine ? 'Week reviewed' : 'Close out the week'}
-      sub={mine ? `${stampDay(mine.at)}${by(key) ? ` by ${by(key)}` : ''}. Everyone with this room sees your note.` : 'Mark it reviewed with a line on what you decided.'}>
+    <Step fold icon="ClipboardCheck" jump="Close the week" done={!!mine} id="week-review" title={mine ? 'Week reviewed' : 'Close out the week'}
+      sub={mine ? `${stampDay(mine.at)}${by(key) ? ` by ${by(key)}` : ''}. Everyone with this location sees your note.` : 'Mark it reviewed with a line on what you decided.'}>
       {mine && !editing ? (
         <div className="cv-col" style={{ gap: 10 }}>
           {mine.note ? <p className="cv-small" style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{mine.note}</p> : <span className="cv-small cv-muted">No note.</span>}

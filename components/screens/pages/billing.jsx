@@ -13,6 +13,22 @@ import { invoiceCsv, invoiceNumber } from '../../../lib/data/billing.js';
 import { groupFetch } from '../../../lib/client/backend.js';
 import { AsOf, Failed, Held, SaveState, Waiting, fetchJson, useHold, useLoad } from '../states';
 
+/* What the books support on one month's invoice (lib/data/billing.js booksSplit, sent by the server for every
+   invoice; a final one's from its frozen lines). A line with no books figure is Awaiting books, never reconciled. */
+function BooksState({ inv }) {
+  const b = inv.books;
+  const $c = (c) => cvMoney(c / 100, { cents: true });
+  if (!b) return null;
+  return (
+    <span className="cv-small cv-muted" data-testid="billing-books" data-pending={b.pendingBooksCents} data-reconciled={b.confirmedReconciledCents}>
+      Reconciled with your books: {$c(b.confirmedReconciledCents)}.
+      {b.pendingLines > 0 && ` Awaiting books: ${$c(b.pendingBooksCents)} on ${b.pendingLines === 1 ? '1 saving' : `${b.pendingLines} savings`}, provisional until your accountant enters what the books show.`}
+      {b.unsupportedByBooksCents > 0 && ` Not supported by your books: ${$c(b.unsupportedByBooksCents)}, never billed.`}
+      {' '}Only tests that passed their 28 days count, at the cautious end of what they proved.
+    </span>
+  );
+}
+
 /* ================================================================ Billing */
 const $c = (c) => cvMoney(c / 100, { cents: true });
 const monthName = (p) => new Date(`${p}-01T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -159,16 +175,16 @@ function BillingReal() {
           <section className="cv-card">
             <div className="cv-card-head"><span className="cv-h4">{monthName(cur.period)} so far</span><span className="cv-row nowrap" style={{ gap: 8 }}><Pill icon="Hourglass">Draft · recalculated live</Pill><Button size="sm" variant="ghost" onClick={() => setSheet(cur.period)}>View</Button></span></div>
             <Lines inv={cur} />
-            <span className="cv-small cv-muted">Reconciled savings so far {$c(cur.reconciledCents)}: only tests that passed their 28 days, at the cautious end of what they proved, for the days they stayed proven.</span>
+            <BooksState inv={cur} />
             {cur.accruals.length > 0 && <ul className="cv-ul">{cur.accruals.map((a) => <li key={a.windowId}><Icon name="BadgeCheck" size={14} />{a.title}: {a.days} days, {$c(a.cents)}</li>)}</ul>}
-            {cur.ledger && cur.ledger.operationalCents !== cur.ledger.reconciledCents && <span className="cv-small cv-muted" data-testid="billing-excluded">Verified tests accrued {$c(cur.ledger.operationalCents)} this month. Excluded from the fee: {$c(cur.ledger.excludedCents)} measured before and after only{cur.ledger.overBooksCents ? `, and ${$c(cur.ledger.overBooksCents)} above what your books show` : ''}.</span>}
+            {cur.ledger && (cur.ledger.excludedCents > 0 || cur.ledger.overBooksCents > 0) && <span className="cv-small cv-muted" data-testid="billing-excluded">Verified tests accrued {$c(cur.ledger.operationalCents)} this month. Excluded from the fee: {$c(cur.ledger.excludedCents)} measured before and after only{cur.ledger.overBooksCents ? `, and ${$c(cur.ledger.overBooksCents)} your books don’t support` : ''}.</span>}
           </section>
         )}
         <section className="cv-card">
           <span className="cv-h4">Pricing</span>
           {price && (
             <div className="cv-col" style={{ gap: 8 }}>
-              <label className="cv-row" style={{ gap: 8 }}><span className="cv-small" style={{ width: 160 }}>Per room, per month</span>$<input className="input" type="number" min="0" step="1" style={{ width: 110 }} value={price.room} disabled={!isOwner} onChange={(e) => setPrice({ ...price, room: e.target.value })} aria-label="Price per room per month" /></label>
+              <label className="cv-row" style={{ gap: 8 }}><span className="cv-small" style={{ width: 160 }}>Per location, per month</span>$<input className="input" type="number" min="0" step="1" style={{ width: 110 }} value={price.room} disabled={!isOwner} onChange={(e) => setPrice({ ...price, room: e.target.value })} aria-label="Price per location per month" /></label>
               <label className="cv-row" style={{ gap: 8 }}><span className="cv-small" style={{ width: 160 }}>Fee on reconciled savings</span><input className="input" type="number" min="0" max="50" step="0.5" style={{ width: 110 }} value={price.fee} disabled={!isOwner} onChange={(e) => setPrice({ ...price, fee: e.target.value })} aria-label="Fee percent" />%</label>
               {isOwner && <span><Button size="sm" variant="secondary" onClick={() => { /* false: held (the last refresh failed) or refused, and the engine says so; nothing is called saved. */ if (savePricing({ perRoomMonthlyCents: Math.round(Number(price.room) * 100), feePct: Number(price.fee) }, 'Pricing changed') === false) return; setTimeout(read.retry, 700); cv.toast('Pricing saved. Drafts recalculate; finalized invoices never change.'); }}>Save pricing</Button></span>}
               <SaveState k="pricing" what="the pricing" group />
@@ -187,7 +203,7 @@ function BillingReal() {
               {past.map((i) => (
                 <tr key={i.id}>
                   <td style={{ fontWeight: 600 }}>{monthName(i.period)}</td>
-                  <td className="r">{$c(i.reconciledCents)}</td>
+                  <td className="r">{i.status !== 'final' && i.books ? <>{$c(i.books.confirmedReconciledCents)}{i.books.pendingLines > 0 && <div className="cv-xs cv-muted">{$c(i.books.pendingBooksCents)} awaiting books</div>}</> : $c(i.reconciledCents)}</td>
                   <td className="r">{$c(i.totalCents)}</td>
                   <td className={`r ${i.reconciledCents - i.totalCents >= 0 ? 'cv-up' : 'cv-down'}`}>{cvMoney((i.reconciledCents - i.totalCents) / 100, { cents: true, sign: true })}</td>
                   <td>{i.status !== 'final' ? <Pill icon="Hourglass">Draft</Pill>
@@ -244,19 +260,27 @@ function CvBillingSample() {
   const sept = cur.reconciled;
   const total = sub + sept * fee;
   const pk = samplePackage(CV_DS, '2026-09');
+  // The same approval the Month-end books page shows and changes (the group's `billing` decision).
+  const [pkgState] = useSaved('billing', pk.approvedOn ? { status: 'approved', period: pk.period, at: `${pk.approvedOn}T12:00:00Z` } : { status: 'open' }, { group: true });
+  const approvedOn = pkgState.status === 'approved' && pkgState.at ? String(pkgState.at).slice(0, 10) : null;
   const back = pk.reversed[0];
   const behind = inv.filter((m) => m.kept < 0).map((m) => monthName(m.period).split(' ')[0]);
+  // What you kept, net, since the first month: the same rows the table below adds up.
+  const run = months.reduce((t, [, r]) => t + r - sub - r * fee, 0);
   return (
     <div className="cv-page" data-touch>
-      <PageHead over="Billing · Rosewood Restaurant Group" q={sept - total >= 0 ? <>September: you came out <span className="cv-up">{cvMoney(sept - total, { cents: true })} ahead</span></> : "What did we charge, and on what?"}
+      {/* The month and the running total together: a good September never hides that the quarter is still behind (teardown P1-02). */}
+      <PageHead over="Billing · Rosewood Restaurant Group" q={sept - total >= 0
+        ? <>September: you came out <span className="cv-up">{cvMoney(sept - total, { cents: true })} ahead</span>{run < 0 ? <>. Since July, still <span className="cv-down">{cvMoney(-run, { cents: true })} behind</span></> : <>, <span className="cv-up">{cvMoney(run, { cents: true })} ahead</span> since July</>}</>
+        : "What did we charge, and on what?"}
         sub="The fee is charged on reconciled savings: the lesser of our measured lower bound and what your books show. Never on an estimate, never on a point estimate." />
-      <Callout tone="warn" icon="FlaskConical">The sample group&apos;s billing story: {cvMoney(cur.perRoom)} per room per month, plus {cur.feePct}% of reconciled savings. Your own group&apos;s invoices are computed from its own verified tests.</Callout>
+      <Callout tone="warn" icon="FlaskConical">The sample group&apos;s billing story: {cvMoney(cur.perRoom)} per location per month, plus {cur.feePct}% of reconciled savings. Your own group&apos;s invoices are computed from its own verified tests.</Callout>
       <div className="cv-grid g-hero">
         <section className="cv-card">
-          <div className="cv-card-head"><span className="cv-h4">September invoice</span>{pk.approvedOn && <Pill tone="good" icon="BadgeCheck">Package approved {new Date(`${pk.approvedOn}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}</Pill>}</div>
+          <div className="cv-card-head"><span className="cv-h4">September invoice</span>{approvedOn ? <Pill tone="good" icon="BadgeCheck">Package approved {new Date(`${approvedOn}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}</Pill> : <Pill tone="warn" icon="Hourglass">Waiting for the accountant’s approval</Pill>}</div>
           <div className="cv-diff">
             <div className="r h" style={{ gridTemplateColumns: "minmax(0, 1fr) 140px" }}><span>Line</span><span style={{ textAlign: "right" }}>Amount</span></div>
-            {[[`Subscription, ${cur.rooms} rooms × ${cvMoney(cur.perRoom)}`, sub], [`Performance fee, ${cur.feePct}% × ${cvMoney(sept)} reconciled`, sept * fee], ["Credits", 0]].map(([k, v]) => (
+            {[[`Subscription, ${cur.rooms} locations × ${cvMoney(cur.perRoom)}`, sub], [`Performance fee, ${cur.feePct}% × ${cvMoney(sept)} reconciled`, sept * fee], ["Credits", 0]].map(([k, v]) => (
               <div key={k} className="r" style={{ gridTemplateColumns: "minmax(0, 1fr) 140px" }}><span>{k}</span><span className="now" style={{ textAlign: "right" }}>{cvMoney(v, { cents: true })}</span></div>
             ))}
             <div className="r" style={{ gridTemplateColumns: "minmax(0, 1fr) 140px", background: "var(--surface-sunken)" }}><span style={{ fontWeight: 700 }}>Total</span><span className="now" style={{ textAlign: "right" }}>{cvMoney(total, { cents: true })}</span></div>
@@ -277,12 +301,13 @@ function CvBillingSample() {
               {months.map(([m, r]) => (
                 <tr key={m}><td style={{ fontWeight: 600 }}>{m}</td><td className="r">{cvMoney(r)}</td><td className="r">{cvMoney(sub)}</td><td className="r">{cvMoney(r * fee, { cents: true })}</td><td className={`r ${r - sub - r * fee >= 0 ? "cv-up" : "cv-down"}`}>{cvMoney(r - sub - r * fee, { cents: true, sign: true })}</td></tr>
               ))}
+              <tr style={{ background: 'var(--surface-sunken)' }}><td style={{ fontWeight: 700 }}>Since July</td><td className="r">{cvMoney(months.reduce((t, [, r]) => t + r, 0))}</td><td className="r">{cvMoney(sub * months.length)}</td><td className="r">{cvMoney(months.reduce((t, [, r]) => t + r * fee, 0), { cents: true })}</td><td className={`r ${run >= 0 ? "cv-up" : "cv-down"}`} style={{ fontWeight: 700 }}>{cvMoney(run, { cents: true, sign: true })}</td></tr>
             </tbody>
           </table>
         </div>
       </section>
       <GmBonus />
-      {behind.length > 0 && <Callout icon="Info">{behind.join(' and ')} cost more than {behind.length === 1 ? 'it' : 'they'} saved: tests take time to close. {cur.kept >= 0 ? `The coverage turned positive in ${monthName(cur.period).split(' ')[0]}, when ${pk.rows.filter((r) => r.rec > 0).length} changes were reconciled.` : ''}</Callout>}
+      {behind.length > 0 && <Callout icon="Info">{behind.join(' and ')} cost more than {behind.length === 1 ? 'it' : 'they'} saved: the first tests take six weeks to close, so early months pay the subscription before anything is proven. {cur.kept >= 0 ? `It turned positive in ${monthName(cur.period).split(' ')[0]}, when ${pk.rows.filter((r) => r.rec > 0).length} changes were reconciled.` : ''} {run < 0 ? `Since July you are ${cvMoney(-run, { cents: true })} behind; at September’s pace that closes in about ${Math.max(1, Math.ceil(-run / Math.max(1, cur.kept)))} more month${Math.ceil(-run / Math.max(1, cur.kept)) === 1 ? '' : 's'}.` : ''}</Callout>}
     </div>
   );
 }

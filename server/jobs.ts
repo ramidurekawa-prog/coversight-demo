@@ -16,6 +16,7 @@ import { verifyTasks } from './tasks';
 import { deliverOutbox } from './notify';
 import { deliverInvoices, runBilling } from './billing';
 import { previousPeriod } from '../lib/data/billing.js';
+import { feedOrgs, syncFeeds } from './pos-feeds';
 import { syncToast } from './pos-sync';
 import { runRecompute } from './recompute';
 import { pullSchedules } from './sevenshifts';
@@ -131,7 +132,7 @@ export async function jobTargets(db: Db, job: JobName, orgId?: string): Promise<
   if (job === 'schedules') return (await db.select({ id: staffConnections.orgId }).from(staffConnections)).map((o) => o.id);
   // The sync and linked sheets run only for groups that have them, the crew only for real groups
   // (a sample visitor runs it from System); every other job, for every group.
-  if (job === 'sync') return (await db.select({ id: toastConnections.orgId }).from(toastConnections)).map((o) => o.id);
+  if (job === 'sync') return [...new Set([...(await db.select({ id: toastConnections.orgId }).from(toastConnections)).map((o) => o.id), ...(await feedOrgs(db))])];
   if (job === 'links') return [...new Set((await db.select({ id: linkedSources.orgId }).from(linkedSources)).map((o) => o.id))];
   if (job === 'recompute' || REAL_ONLY.has(job)) return (await db.select({ id: orgs.id }).from(orgs).where(eq(orgs.sample, false))).map((o) => o.id);
   return (await db.select({ id: orgs.id }).from(orgs)).map((o) => o.id);
@@ -155,10 +156,24 @@ export async function runUnit(db: Db, job: JobName, orgId: string | null, { trig
   if (job === 'meeting') return record(db, job, id, trigger, () => runMeetingReminders(db, id, now));
   // Mise's scheduled slot also runs, per group, the industry pass first.
   if (nightly && job === 'mise') await record(db, 'industry', id, trigger, () => runIndustry(db, id, { now, ...f }));
-  const res = await record(db, job, id, trigger, () => (job === 'sync' ? syncToast(db, id, { now, ...f }) : job === 'links' ? pullLinks(db, id, f) : job === 'agents' ? runAgents(db, id, { trigger, now, ...f }) : job === 'detection' ? runDetection(db, id) : job === 'proof' ? runProofLoop(db, id, now) : job === 'billing' ? runBilling(db, id, previousPeriod(now)) : job === 'week' ? runWeekDigest(db, id, now) : job === 'trends' ? runTrendsWatch(db, id) : job === 'portfolio' ? runPortfolio(db, id, now) : job === 'sous' ? runSous(db, id, { now, ...f }) : job === 'mise' ? (nightly ? miseNight(db, id, { now, ...f }) : thinkMise(db, id, { now, ...f })) : job === 'industry' ? runIndustry(db, id, { now, ...f }) : runReverify(db, id, now)));
+  const res = await record(db, job, id, trigger, () => (job === 'sync' ? syncAll(db, id, { now, ...f }) : job === 'links' ? pullLinks(db, id, f) : job === 'agents' ? runAgents(db, id, { trigger, now, ...f }) : job === 'detection' ? runDetection(db, id) : job === 'proof' ? runProofLoop(db, id, now) : job === 'billing' ? runBilling(db, id, previousPeriod(now)) : job === 'week' ? runWeekDigest(db, id, now) : job === 'trends' ? runTrendsWatch(db, id) : job === 'portfolio' ? runPortfolio(db, id, now) : job === 'sous' ? runSous(db, id, { now, ...f }) : job === 'mise' ? (nightly ? miseNight(db, id, { now, ...f }) : thinkMise(db, id, { now, ...f })) : job === 'industry' ? runIndustry(db, id, { now, ...f }) : runReverify(db, id, now)));
   // New data has landed: Mise re-reads the group straight away instead of waiting for the night.
   if (AFTER_DATA.has(job)) await thinkMise(db, id, { now, ...f }).catch(() => null);
   return res;
+}
+
+/**
+ * The nightly sync for one group: the Toast API sync when it is connected, then every other POS feed (Toast's
+ * nightly export, Square, Clover; server/pos-feeds.ts). A feed that is not connected is skipped, not failed.
+ */
+async function syncAll(db: Db, orgId: string, opts: { now: Date; fetchImpl?: typeof fetch }) {
+  const toast = await syncToast(db, orgId, opts);
+  const feeds = await syncFeeds(db, orgId, opts);
+  const ran = Object.values(feeds).filter((r) => !(r && typeof r === 'object' && 'skipped' in r));
+  // With no other feed the run reads as it always has: the Toast sync's own result.
+  if (!ran.length) return toast;
+  const ok = [toast, ...ran].every((r) => (r as { ok?: boolean }).ok !== false);
+  return { ...toast, ok, feeds };
 }
 
 /**

@@ -4,6 +4,8 @@ import * as React from 'react';
 
 import { Icon, Button } from '../kit';
 import { useDialogFocus } from '../dialog';
+import ds from './deriv.module.css';
+import { BrandMark } from './brand-mark';
 import { LOCS, NOW, SEED } from '../../lib/data/seed';
 import * as M from '../../lib/data/model';
 import { findingBlocked } from '../../lib/data/findings';
@@ -81,6 +83,8 @@ const CV_OUTCOME = {
   reversed: { label: "Reversed", tone: "bad", icon: "Undo2" },
   inconclusive: { label: "Inconclusive", tone: "neutral", icon: "CircleHelp" },
   directional: { label: "Directionally positive", tone: "neutral", icon: "TrendingUp" },
+  ended: { label: "Stopped", tone: "neutral", icon: "CircleMinus" },
+  trial: { label: "Trial, not booked", tone: "info", icon: "Timer" },
 };
 
 /* Hour-by-hour operating figures (staffing need by hour, ticket times, seat
@@ -125,15 +129,15 @@ function buildDeriv(d) {
       eq: "H-09 margin attribution", note: `We claim the ${cvMoney(Math.round(d.claimable))} we measured. The rest is real, and we don't know its cause, so we don't claim it.`,
     }),
     "exposure": () => ({
-      title: "Estimated open exposure", value: `${cvMoney(Math.round(d.exposure))}/wk`, claim: "est",
-      formula: "Σ expected weekly effect of open candidates after overlap resolution\n(prevented costs excluded)",
-      inputs: d.candidates.filter((c) => !c.prevent).map((c) => [c.title, cvMoney(Math.round(c.value))]),
-      sources: [["Toast · item sales and prices", "2 min ago"], ["Invoices · email inbox", "3 days ago"], ["7shifts", d.feeds.find((f) => f.name === "7shifts").last]],
-      eq: "E-01 exposure", note: "Estimates, not savings. Nothing here can be invoiced, and it is never added to banked dollars.",
+      title: "Every change found, together", value: `${cvMoney(Math.round(d.potential.value))}/wk`, claim: d.potential.claim,
+      formula: `Σ expected weekly effect of every change found, each dollar once\n(of two that clash, only the bigger counts; prevented costs excluded)\n= ${cvMoney(Math.round(d.potential.value))}, likely ${cvMoney(Math.round(d.potential.lo))} to ${cvMoney(Math.round(d.potential.hi))}`,
+      inputs: d.potential.ids.map((id) => d.candidates.find((c) => c.id === id)).filter(Boolean).map((c) => [`${c.title}${c.blocked ? " (waiting on data)" : ""}`, cvMoney(Math.round(c.value))]),
+      sources: [["Toast · item sales and prices", "2 min ago"], ["Invoices · email inbox", "3 days ago"], ["7shifts", d.feeds.find((f) => f.name === "7shifts")?.last ?? "not connected"]],
+      eq: "E-01 exposure", note: "Potential, not savings. Nothing here can be invoiced, and it is never added to banked dollars.",
     }),
     "coverage": () => ({
       title: "September coverage", value: `${b.coverage.toFixed(1)}×`, claim: "book",
-      formula: `banked in September ÷ subscription\n= ${cvMoney(Math.round(b.sept))} ÷ $${M.SUBSCRIPTION} = ${b.coverage.toFixed(2)}×`,
+      formula: `banked in September ÷ (subscription + 15% fee on it)\n= ${cvMoney(Math.round(b.sept))} ÷ ($${M.SUBSCRIPTION} + ${cvMoney(Math.round(b.sept * 0.15))}) = ${b.coverage.toFixed(2)}×`,
       inputs: [["Days in September", "30"], ...b.accruing.filter((p) => p.septDays).map((p) => [`${p.title} (${p.septDays} days)`, cvMoney(Math.round((p.bookable / 7) * p.septDays))]), ["Banked in September", cvMoney(Math.round(b.sept))], ["Subscription", `$${M.SUBSCRIPTION}/mo`]],
       sources: [["Savings ledger", "closed Sep 30"]],
       eq: "H-05 coverage ratio", note: "A month is the sum of its days. Never weekly × 4.33.",
@@ -165,7 +169,7 @@ function buildDeriv(d) {
   for (const [k, build] of Object.entries(make)) {
     try { out[k] = build(); } catch (err) {
       if (!d.room.ownBase) throw err;
-      out[k] = { title: "Not enough data yet", value: "No data yet", claim: "none", formula: "This figure needs data this restaurant has not added yet.", inputs: [], sources: [], eq: "", note: "Add your data on Add & Manage Data and this fills in from your own numbers." };
+      out[k] = { title: "Not enough data yet", value: "No data yet", claim: "none", formula: "This figure needs data this restaurant has not added yet.", inputs: [], sources: [], eq: "", note: "Add your data on the Data page and this fills in from your own numbers." };
     }
   }
   if (lead) {
@@ -226,7 +230,7 @@ function Pill({ tone = "neutral", icon, children, title }) {
   return <span className={`cv-pill ${tone}`} title={title}>{icon && <Icon name={icon} size={13} />}{children}</span>;
 }
 function Outcome({ k }) {
-  const o = CV_OUTCOME[k];
+  const o = CV_OUTCOME[k] || CV_OUTCOME.inconclusive;
   return <Pill tone={o.tone} icon={o.icon}>{o.label}</Pill>;
 }
 
@@ -269,39 +273,183 @@ function PageHead({ over, q, sub, right }) {
   );
 }
 
-/* ---------------------------------------------------------------- drawer */
+/* ---------------------------------------------------------------- drawer
+   "How we got this number" (Ramidu, 2026-12-18: the old panel was hard to read).
+   It reads like a receipt: the number, one plain sentence on what it means, the
+   sum written out with the answer last, what went in (a bar for each dollar),
+   where it came from and how fresh, and how sure we are. The figures are the
+   same ones buildDeriv() computes; only the way they are drawn is here. */
+/* How sure, as a four-step meter: a guess, your own past, a test, proven or read straight from your records. */
+const DERIV_SURE = {
+  est: [1, "A best guess. Never billed."],
+  mod: [2, "Worked out from your own past weeks."],
+  sim: [2, "Tried on your past days. Nothing was changed."],
+  cau: [3, "Measured against weeks that did not change."],
+  book: [4, "Proven by a test. The only number a fee uses."],
+  obs: [4, "Read straight from your systems."],
+  calc: [4, "Simple math on your own records."],
+  none: [0, "Nothing is claimed for this yet."],
+};
+const DERIV_STEPS = ["Guess", "Your past", "Tested", "Proven"];
+/** Maths shorthand in everyday words: Σ, Δ and mean() are not on a restaurant's menu. */
+function derivWords(t) {
+  return String(t)
+    .replace(/^Σ over (.+?) of /, "For each of the $1, add up ")
+    .replace(/^Σ\s*/, "Add up ")
+    .replace(/Σ\s*/g, "the sum of ")
+    .replace(/^Δ/, "Change")
+    .replace(/Δ/g, "change")
+    .replace(/mean\(/g, "average of (");
+}
+const derivDollars = (v) => {
+  const m = /^\s*([−-])?\$([\d,]+(?:\.\d+)?)/.exec(String(v));
+  return m ? (m[1] ? -1 : 1) * Number(m[2].replace(/,/g, "")) : null;
+};
+/** "a − b × (c ÷ d)" → terms and the operators between them, splitting only outside brackets. */
+function derivSplit(t) {
+  const terms = [], ops = [];
+  let depth = 0, cur = "";
+  const str = String(t);
+  for (let i = 0; i < str.length; i++) {
+    const ch = str[i];
+    if (ch === "(") depth++;
+    if (ch === ")") depth--;
+    if (depth === 0 && "−+×÷-".includes(ch) && str[i - 1] === " " && str[i + 1] === " ") { terms.push(cur.trim()); ops.push(ch === "-" ? "−" : ch); cur = ""; continue; }
+    cur += ch;
+  }
+  terms.push(cur.trim());
+  return { terms, ops };
+}
+/** The sum as a picture: number tiles with the signs between them and the answer last. Null when the sum is too long to draw that way. */
+function derivTiles(lines, d) {
+  const rule = lines.find((l) => !l.startsWith("=") && / = /.test(l));
+  const steps = lines.filter((l) => l.startsWith("="));
+  if (lines.filter((l) => !l.startsWith("=")).length > 1 || steps.length < 1) return null;
+  const sub = steps.length > 1 ? steps[0] : null;
+  if (!sub) return null;
+  const { terms, ops } = derivSplit(sub.replace(/^=\s*/, ""));
+  if (terms.length < 2 || terms.length > 4 || terms.some((x) => x.length > 20 || !x)) return null;
+  let labels = null;
+  if (rule) {
+    const rhs = derivSplit(rule.split(" = ").slice(1).join(" = "));
+    if (rhs.terms.length === terms.length && rhs.ops.join() === ops.join()) labels = rhs.terms.map(derivWords);
+  }
+  return { terms, ops, labels, answer: steps.at(-1).replace(/^=\s*/, ""), caption: rule ? null : lines.find((l) => !l.startsWith("=")) };
+}
+/** A source's system, for its logo tile: "Toast · net sales" → toast. */
+const derivBrand = (name) => (/^toast\b/i.test(name) ? "toast" : /^7shifts\b/i.test(name) ? "7shifts" : null);
+/** How fresh a source is: fresh (minutes, hours, live), old (days or more), or fixed (closed, frozen). */
+function derivFresh(when) {
+  const w = String(when || "").toLowerCase();
+  if (/frozen|closed/.test(w)) return "fixed";
+  const m = /(\d+)\s*(day|week|month)/.exec(w);
+  if (m && (m[2] !== "day" || +m[1] >= 2)) return "old";
+  return "fresh";
+}
 function DerivDrawer({ id, onClose }) {
   const d = cvDerivFor(id);
   const ref = React.useRef(null);
   useDialogFocus(ref, onClose);
   if (!d) return null;
+  const lines = String(d.formula || "").split("\n").map((l) => l.trim()).filter(Boolean);
+  /* The sum always ends on the number at the top, so the eye lands on the same figure twice. */
+  const ends = lines.length && /^\$|^[−-]\$|^\d/.test(String(d.value)) && !lines.at(-1).includes(String(d.value).split(/[ /]/)[0]);
+  if (ends && lines.some((l) => l.startsWith("="))) lines.push(`= ${d.value}`);
+  const lastStep = lines.reduce((at, l, i) => (l.startsWith("=") ? i : at), -1);
+  const tiles = derivTiles(lines, d);
+  const inputs = (d.inputs || []).map(([k, v]) => {
+    const m = /^(.*?)\s*\(([^()]+)\)$/.exec(k);
+    return { label: m ? m[1] : k, hint: m ? m[2].replace(/Σ\s*/g, "") : null, value: v, dollars: derivDollars(v) };
+  });
+  const money = inputs.filter((r) => r.dollars != null);
+  const top = money.length > 1 ? Math.max(...money.map((r) => Math.abs(r.dollars))) : 0;
+  const [level, sureWords] = DERIV_SURE[CV_CLAIM[d.claim] ? d.claim : "none"];
   return (
     <>
       <div className="cv-scrim" onClick={onClose} />
-      <aside ref={ref} className="cv-drawer" role="dialog" aria-modal="true" aria-label={`How ${d.title} is calculated`}>
-        <div className="hd">
-          <div className="cv-col" style={{ gap: 8 }}>
-            <span className="cv-over">How this is calculated</span>
-            <span className="cv-h3">{d.title}</span>
-            <div className="cv-row"><span className="cv-fig md">{d.value}</span><Claim k={d.claim} /></div>
+      <aside ref={ref} className="cv-drawer" style={{ width: "min(520px, 100%)" }} role="dialog" aria-modal="true" aria-label={`How ${d.title} is calculated`}>
+        <header className={ds.head}>
+          <div className={ds.headText}>
+            <span className={ds.kicker}>How we got this number</span>
+            <h2 className={ds.title}>{d.title}</h2>
+            <div className={ds.valueRow}><span className={ds.value}>{d.value}</span><Claim k={d.claim} /></div>
+            {d.note && <p className={ds.lead}>{d.note}</p>}
           </div>
-          <button className="iconbtn" onClick={onClose} aria-label="Close"><Icon name="X" size={18} keep /></button>
-        </div>
-        <div className="bd">
-          <div className="cv-col" style={{ gap: 8 }}>
-            <span className="cv-over">Formula · {d.eq}</span>
-            <div className="cv-formula">{d.formula}</div>
-          </div>
-          <div className="cv-col" style={{ gap: 8 }}>
-            <span className="cv-over">Inputs</span>
-            <dl className="cv-kv">{d.inputs.map(([k, v]) => <React.Fragment key={k}><dt>{k}</dt><dd>{v}</dd></React.Fragment>)}</dl>
-          </div>
-          <div className="cv-col" style={{ gap: 8 }}>
-            <span className="cv-over">Sources</span>
-            <dl className="cv-kv">{d.sources.map(([k, v]) => <React.Fragment key={k}><dt>{k}</dt><dd style={{ fontFamily: "var(--font-sans)" }}>{v}</dd></React.Fragment>)}</dl>
-          </div>
-          <Callout icon="Info">{d.note}</Callout>
-          <Callout icon="Scale">{CV_CLAIM[d.claim].label}: {CV_CLAIM[d.claim].tip}</Callout>
+          <button className={`iconbtn ${ds.close}`} onClick={onClose} aria-label="Close"><Icon name="X" size={18} keep /></button>
+        </header>
+        <div className={ds.body}>
+          {lines.length > 0 && (
+            <section className={ds.section} aria-label="The math">
+              <h3 className={ds.sectionTitle}>The math</h3>
+              {tiles ? (
+                <>
+                  {tiles.caption && <p className={ds.caption}>{derivWords(tiles.caption)}</p>}
+                  <div className={ds.tiles} role="img" aria-label={`${tiles.terms.map((t, i) => `${i ? `${tiles.ops[i - 1]} ` : ""}${t}${tiles.labels ? ` (${tiles.labels[i]})` : ""}`).join(" ")} = ${tiles.answer}`}>
+                    {tiles.terms.map((t, i) => (
+                      <React.Fragment key={i}>
+                        {i > 0 && <span className={ds.op} aria-hidden="true">{tiles.ops[i - 1]}</span>}
+                        <span className={ds.tile}><span className={ds.tileValue}>{t}</span>{tiles.labels && <span className={ds.tileLabel}>{tiles.labels[i]}</span>}</span>
+                      </React.Fragment>
+                    ))}
+                  </div>
+                  <div className={ds.answerTile}><span className={ds.answerEq} aria-hidden="true">=</span><span className={ds.tileValue}>{tiles.answer}</span><span className={ds.tileLabel}>{d.title}</span></div>
+                </>
+              ) : (
+                <div className={ds.math}>
+                  {lines.map((l, i) => l.startsWith("=")
+                    ? <div key={i} className={`${ds.step} ${i === lastStep ? ds.answer : ""}`}><span className={ds.eq} aria-hidden="true">=</span><span>{l.replace(/^=\s*/, "")}</span></div>
+                    : <p key={i} className={ds.rule}>{derivWords(l)}</p>)}
+                </div>
+              )}
+            </section>
+          )}
+          {inputs.length > 0 && (
+            <section className={ds.section} aria-label="What went in">
+              <h3 className={ds.sectionTitle}>What went in</h3>
+              <ul className={ds.rows}>
+                {inputs.map((r, i) => (
+                  <li key={`${r.label}-${i}`} className={ds.row}>
+                    <span className={ds.rowLabel}>{r.label}{r.hint && <span className={ds.rowHint}>{r.hint}</span>}</span>
+                    <span className={ds.rowValue}>{r.value}</span>
+                    {top > 0 && r.dollars != null && (
+                      <span className={ds.bar} aria-hidden="true"><span className={`${ds.barFill} ${r.dollars < 0 ? ds.minus : ""}`} style={{ width: `${Math.max(2, (Math.abs(r.dollars) / top) * 100)}%` }} /></span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {(d.sources || []).length > 0 && (
+            <section className={ds.section} aria-label="Where it comes from">
+              <h3 className={ds.sectionTitle}>Where it comes from</h3>
+              <ul className={ds.sources}>
+                {d.sources.map(([k, v]) => {
+                  const [sys, what] = String(k).split(/\s·\s/);
+                  const fresh = derivFresh(v);
+                  return (
+                    <li key={k} className={ds.source}>
+                      <BrandMark id={derivBrand(k) || ""} name={sys} />
+                      <span className={ds.sourceName}><b>{sys}</b>{what && <span className={ds.sourceWhat}>{what}</span>}</span>
+                      <span className={`${ds.sourceWhen} ${ds[`fresh_${fresh}`]}`}><span className={ds.dot} aria-hidden="true" />{v}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
+          <section className={ds.section} aria-label="How sure we are">
+            <h3 className={ds.sectionTitle}>How sure we are</h3>
+            <div className={ds.meter} role="meter" aria-valuemin={0} aria-valuemax={4} aria-valuenow={level} aria-valuetext={`${CV_CLAIM[d.claim]?.label || "No claim"}: ${sureWords}`}>
+              {DERIV_STEPS.map((st0, i) => { const st = i === 3 && (d.claim === "obs" || d.claim === "calc") ? "Exact" : st0; return (
+                <span key={st} className={ds.meterStep}>
+                  <span className={`${ds.meterBar} ${i < level ? ds.meterOn : ""}`} />
+                  <span className={`${ds.meterLabel} ${i === level - 1 ? ds.meterHere : ""}`}>{st}</span>
+                </span>
+              ); })}
+            </div>
+            <p className={ds.sureWords}>{sureWords}</p>
+          </section>
+          {d.eq && <p className={ds.ref}>Method reference: {d.eq}</p>}
         </div>
       </aside>
     </>
@@ -354,7 +502,7 @@ function buildApprovals(d) {
       diff: draftDiff,
       fence: "Never below 3 servers at any open hour. No change inside 24 hours of a shift without the GM.",
       kill: ["Turn time past 52 minutes on any changed service", "Covers per server-hour past 7.5", "Two or more call-outs on a changed shift"],
-      window: "Opens a 3-week monitoring window against matched services at the other two rooms.", revert: "The previous schedule is kept as a version. Restore it in one step until Nov 1.",
+      window: "Opens a 3-week monitoring window against matched services at the other two locations.", revert: "The previous schedule is kept as a version. Restore it in one step until Nov 1.",
       value: draftValue, claim: "est",
     },
     "bk-draft": {

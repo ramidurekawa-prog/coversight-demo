@@ -59,6 +59,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         support={supportEmail()}
         initialStep={pending ? pending.step : one(q.step) === 'forgot' ? 'forgot' : 'email'}
         signedIn={pending?.who ?? null}
+        ownGroups={process.env.OWN_DATA_GROUPS === '1'}
       />
     </AuthLayout>
   );

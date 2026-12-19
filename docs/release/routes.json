@@ -232,6 +232,15 @@
       "note": "For a role without staff.names (floor manager, accountant) the reply's inputs come without people's rows, with `people` (each room's team totals as they stand). 403 for register exceptions; 403 for the schedule from an accountant; 403 for a Toast summary handed back without its people. A floor manager's schedule save keeps the stored pay rates."
     },
     {
+      "route": "/api/inputs/pos-days",
+      "method": "POST",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms",
+      "limit": "save",
+      "note": "Days read from dropped Toast export files, in batches of 31 at most; kept in pos_days as source toast-export, never over a day the Toast sync pulled. The last batch rebuilds the room's Toast summary from every kept day and saves it through the same commit as POST /api/inputs. 403 for a role without staff.names (the rows name people)."
+    },
+    {
       "route": "/api/inputs/[id]/undo",
       "method": "POST",
       "auth": "session",
@@ -263,7 +272,7 @@
       "auth": "session",
       "roles": "any",
       "scope": "none",
-      "note": "Says only whether the AI reads what was said; the built-in reader always works."
+      "note": "Says only whether the AI reads, and the server hears, what was said; the built-in reader and the browser's listening always work."
     },
     {
       "route": "/api/inputs/speak",
@@ -273,6 +282,15 @@
       "scope": "group",
       "limit": "extract",
       "note": "Reads what was said into rows for review; AI allowance per group; nothing is saved and the words are not stored."
+    },
+    {
+      "route": "/api/inputs/hear",
+      "method": "POST",
+      "auth": "session",
+      "roles": "any",
+      "scope": "group",
+      "limit": "extract",
+      "note": "Turns a recording into words with the room's own names; daily allowance per group; the recording is not stored and nothing is saved."
     },
     {
       "route": "/api/inputs/history",
@@ -609,7 +627,13 @@
       "route": "/api/page/meeting",
       "method": "POST",
       "auth": "session",
-      "roles": ["owner", "admin", "regional", "gm", "floor"],
+      "roles": [
+        "owner",
+        "admin",
+        "regional",
+        "gm",
+        "floor"
+      ],
       "scope": "rooms",
       "limit": "save",
       "note": "Every op needs room.write (server/page/meeting.ts mayWrite): the accountant reads the meeting and is refused 403 on start, save, finalize, discard and action (finish-meeting, 2026-12-08). op `action` takes `version`, the action's version as the person read it: a stale one is refused with 409 stale_version; none is accepted and marked unversioned (B4.1b)."
@@ -718,6 +742,44 @@
       "auth": "session",
       "roles": "any",
       "scope": "rooms",
+      "limit": "save"
+    },
+    {
+      "route": "/api/pos",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "group",
+      "note": "Toast nightly export, Square and Clover: status and the public key only; never a sealed key or token."
+    },
+    {
+      "route": "/api/pos/callback/[provider]",
+      "method": "GET",
+      "auth": "session",
+      "roles": [
+        "owner"
+      ],
+      "scope": "group",
+      "note": "Square or Clover sends the owner back here; the signed state must name this person and group. Always redirects to /connect/."
+    },
+    {
+      "route": "/api/pos/connect",
+      "method": "POST",
+      "auth": "session",
+      "roles": [
+        "owner"
+      ],
+      "scope": "group",
+      "limit": "toast"
+    },
+    {
+      "route": "/api/pos/disconnect",
+      "method": "POST",
+      "auth": "session",
+      "roles": [
+        "owner"
+      ],
+      "scope": "group",
       "limit": "save"
     },
     {
