@@ -13,7 +13,7 @@ import { deriveRoom } from '../lib/data/model.js';
 import { GUEST_CHECKED, GUEST_WATCH_WEEKS, SWITCHBACK_KEPT_KIND, guestWatch, switchbackTests } from '../lib/data/switchback-room.js';
 import { MIN_PAIRS, SWITCHBACK_VERSION } from '../lib/data/switchback.js';
 import { GUARD_LIMITS, guardrailCheck, guardsFor, holdCheck, minServicesFor, windowState } from '../lib/data/pilot.js';
-import { LEVER_METRIC, baselineOf, controlDeltaAt, controlSeries, dataDay, dataEnd, dueCheckpoints, guestDeltaAt, guestFit, ownWage, servicePace, weeklySeries } from '../lib/data/readers.js';
+import { LEVER_METRIC, baselineOf, controlDeltaAt, controlSeries, matchedOk, dataDay, dataEnd, dueCheckpoints, guestDeltaAt, guestFit, ownWage, servicePace, weeklySeries } from '../lib/data/readers.js';
 import type { Db } from './db/client';
 import { actions, auditLog, checkpoints, orgs, snapshots, testWindows } from './db/schema';
 import { loadDataset } from './dataset';
@@ -85,7 +85,9 @@ const utcDayNum = (d: Date) => Math.floor(d.getTime() / 864e5);
 /* guests: the guest comparison (lib/data/readers.js guestFit), frozen with the test when the lever has no matched comparison. */
 /* switchback / closeDay: an alternating-day result booked as a window (bookSwitchbacks): its plan's id, and the day after its last planned day. */
 type GuestFit = NonNullable<ReturnType<typeof guestFit>>;
-type Guard = { accrualPauses?: { from: number; to: number | null; why?: 'slipped' | 'guests' }[]; avgCheckBase: number | null; turnBase: number | null; coversBase?: number | null; controlBase?: number | null; guests?: GuestFit | null; required?: string[]; watched?: string[]; minServices?: number; pace?: number | null; switchback?: string; closeDay?: string };
+/* treats: what the test is on (a role, a day, servers as personKey), frozen when the rest of the room is its matched comparison. */
+type Treats = { role?: string; day?: string; servers?: string[] };
+type Guard = { accrualPauses?: { from: number; to: number | null; why?: 'slipped' | 'guests' }[]; avgCheckBase: number | null; turnBase: number | null; coversBase?: number | null; controlBase?: number | null; treats?: Treats | null; guests?: GuestFit | null; required?: string[]; watched?: string[]; minServices?: number; pace?: number | null; switchback?: string; closeDay?: string };
 
 /**
  * The comparison's move at each checkpoint week of a window: the matched comparison's (a repriced dish against the rest
@@ -94,7 +96,7 @@ type Guard = { accrualPauses?: { from: number; to: number | null; why?: 'slipped
 function comparisonFor(w: Pick<Win, 'metric' | 'guard' | 'dish' | 'baseline' | 'direction'>, room: Room, sample: boolean): (weekEnd: string) => number | null {
   const g = w.guard as Guard;
   if (g.controlBase) {
-    const control = controlSeries(room, w.metric, { dish: w.dish ?? undefined, ...readOpts(sample) });
+    const control = controlSeries(room, w.metric, { ...seriesOpts(w, !sample), treats: g.treats ?? undefined });
     return (weekEnd) => controlDeltaAt(control, weekEnd, w.baseline, g.controlBase);
   }
   if (g.guests) {
@@ -200,8 +202,14 @@ export async function startWindow(db: Db, v: Actor & { userId: string | null }, 
   const listedGuards = guardsFor(lever);
   const covers = [...listedGuards.required, ...listedGuards.watched].includes('covers') ? baselineOf(weeklySeries(room, 'covers', readOpts(sample)), startedAt) || null : null;
   // The comparison's baseline, frozen with the test's own (same weeks, same rule: 2 or more). None, and the result will be before/after.
-  const control = controlSeries(room, spec.metric, { dish: dishKey ?? undefined, ...readOpts(sample) });
-  const controlBase = control.filter((p: { weekEnd: string }) => p.weekEnd <= startedAt).length >= 2 ? baselineOf(control, startedAt) || null : null;
+  // Overtime, staffing and giveaways are compared with the rest of the room (other roles, days, servers): what the test is on
+  // comes from the lever report, the room's own when its register supplied it (named, below), and is frozen with the test.
+  const leverOf = sample || (room.leversOwn || []).includes(LEVER_DATA[lever as keyof typeof LEVER_DATA]) ? l : undefined;
+  const treats: Treats | null = spec.metric === 'dishMargin' ? null : (leverOf as { treats?: Treats } | undefined)?.treats ?? null;
+  const control = controlSeries(room, spec.metric, { dish: dishKey ?? undefined, treats: treats ?? undefined, ...readOpts(sample), ...(pace === undefined ? {} : { pace }) });
+  const controlRead = control.filter((p: { weekEnd: string }) => p.weekEnd <= startedAt).length >= 2 ? baselineOf(control, startedAt) || null : null;
+  // A comparison too small beside the test (a role with a few minutes of overtime) would decide the result on noise: none then.
+  const controlBase = controlRead != null && matchedOk(spec.metric, baseline, controlRead) ? controlRead : null;
   // No matched comparison: the guests who came are the comparison, fitted on the room's own weeks before today and frozen here.
   // Too few weeks to fit (fewer than 8 with guests), and the result is before/after: shown, never billed.
   const guests = controlBase ? null : guestFit(room, spec.metric, startedAt, { ...readOpts(sample), ...(pace === undefined ? {} : { pace }) });
@@ -209,11 +217,11 @@ export async function startWindow(db: Db, v: Actor & { userId: string | null }, 
   if (cents == null) throw new InputError('This test is put in dollars with this room\u2019s hourly pay, and the room has none yet. Enter labor cost and labor hours for its days on the Data page, then start the test.');
   // The lever report names a lever from levers.* (a role, a weekday). In a real group that is the room's own only when its
   // register supplied it; otherwise it is what the sample's report found, and the test is named for what it measures and the room.
-  const named = sample || (room.leversOwn || []).includes(LEVER_DATA[lever as keyof typeof LEVER_DATA]) ? l : undefined;
+  const named = leverOf;
   const title = `${named?.name ?? (sample ? lever : spec.label)}: ${spec.metric === 'dishMargin' ? room.menu.find((m: { key: string }) => m.key === dishKey).name : named?.scope ?? room.profile.short}`;
   const [row] = await db.insert(testWindows).values({
     orgId: v.orgId, roomId, lever, metric: spec.metric, dish: dishKey, title, direction: spec.direction, baseline,
-    centsPerUnitWeek: cents, startedAt, guard: { avgCheckBase: check, turnBase: turn, ...(covers ? { coversBase: covers } : {}), controlBase, guests, ...listedGuards, minServices: minServicesFor(room.profile?.openDays), ...(pace == null ? {} : { pace }) }, userId: v.userId,
+    centsPerUnitWeek: cents, startedAt, guard: { avgCheckBase: check, turnBase: turn, ...(covers ? { coversBase: covers } : {}), controlBase, ...(controlBase && treats ? { treats } : {}), guests, ...listedGuards, minServices: minServicesFor(room.profile?.openDays), ...(pace == null ? {} : { pace }) }, userId: v.userId,
   }).returning();
   await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'window.started', detail: { id: row!.id, roomId, lever, baseline, startedAt, comparison: controlBase ? 'matched' : guests ? 'guests' : 'none' } });
   return row!;

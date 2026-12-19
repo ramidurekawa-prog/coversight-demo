@@ -17,8 +17,10 @@
 //
 // Written from those documented shapes. The ten food index codes were checked
 // on data.bls.gov on 2026-12-19 (lib/data/industry/series.js PPI_REF); a live
-// keyed call has not been made from here. No FRED series is registered yet,
-// so the FRED reader runs only when one is added with a checked code.
+// keyed call has not been made from here. FRED republishes the same ten
+// series under the same codes (each opened on fred.stlouisfed.org/series/<code>
+// on 2026-12-19): a food index is read from BLS when its key is set, else from
+// FRED when that key is set (`source.mirror`), never from a different series.
 //
 // Rules: only INDUSTRY_HOSTS are ever called; a def naming any other host is
 // refused before any request. Never throws into a caller. 8 s timeout per
@@ -39,7 +41,7 @@ export type SeriesDef = {
   region: string;
   cadence: 'monthly' | 'yearly' | 'event';
   category?: string;
-  source: { name: string; host: string | null; ref: string | null; page: string | null };
+  source: { name: string; host: string | null; ref: string | null; page: string | null; mirror?: { name: string; host: string; ref: string; page: string } };
   staleAfterDays: number;
 };
 export type IndustryPoint = { series: string; period: string; value: number | null; label?: string; asOf: string; from: 'feed' | 'manual' };
@@ -172,13 +174,16 @@ export async function industryFeed(def: SeriesDef, { fetchImpl = fetch, now = ne
       const points = holidayPoints(def, now);
       return { status: statusOf(id, 'ok', 'Holiday dates from the calendar rules.', day(now)), points };
     }
-    const host = def.source.host;
+    // The series' own host, or the same series on its mirror when only the mirror's key is set.
+    const m = def.source.mirror;
+    const useMirror = !!m && isHost(def.source.host) && !process.env[KEY_ENV[def.source.host]] && isHost(m.host) && !!process.env[KEY_ENV[m.host]];
+    const host = useMirror ? m!.host : def.source.host;
     if (host === null || host === undefined) return { status: statusOf(id, 'off', `No feed covers this. ${MANUAL}`), points: [] };
     if (!isHost(host)) return { status: statusOf(id, 'not-allowed', `That source is not on the allowed list. ${MANUAL}`), points: [] };
     const env = KEY_ENV[host];
     const key = process.env[env];
     if (!key) return { status: statusOf(id, 'off', `This feed is not switched on yet. ${MANUAL}`), points: [] };
-    const ref = def.source.ref;
+    const ref = useMirror ? m!.ref : def.source.ref;
     if (!ref || !REF_RE.test(ref)) return { status: statusOf(id, 'needs-ref', `This feed is not set up yet. ${MANUAL}`), points: [] };
     if (def.unit === 'dates' || !VALUE_RANGE[def.unit]) return { status: statusOf(id, 'off', `No feed covers this. ${MANUAL}`), points: [] };
 
@@ -189,7 +194,7 @@ export async function industryFeed(def: SeriesDef, { fetchImpl = fetch, now = ne
     if (hit && nowMs - hit.at < CACHE_MS) points = hit.points;
     else {
       const asOf = day(now);
-      points = host === 'api.bls.gov' ? await readBls(def, key, fetchImpl, now, asOf) : await readFred(def, key, fetchImpl, now, asOf);
+      points = host === 'api.bls.gov' ? await readBls(def, key, fetchImpl, now, asOf) : await readFred({ ...def, source: { ...def.source, ref } }, key, fetchImpl, now, asOf);
       if (!points.length) return { status: statusOf(id, 'down', `The ${HOST_NAME[host]} feed answered with no usable values. ${MANUAL}`), points: [] };
       if (cache.size > 500) cache.clear();
       cache.set(ck, { at: nowMs, points });

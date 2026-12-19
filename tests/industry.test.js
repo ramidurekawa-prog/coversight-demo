@@ -428,6 +428,34 @@ describe('feeds', () => {
     expect(new Set(r.points.map((p) => p.series)).size).toBe(food.length);
   });
 
+  it('with only the FRED key, each food index reads the same BLS series on FRED, and FRED never stands in when BLS is on', async () => {
+    process.env.FRED_API_KEY = SECRET;
+    const asked = [];
+    const fetchImpl = async (url) => {
+      const u = new URL(url);
+      expect(u.host).toBe('api.stlouisfed.org');
+      asked.push(u.searchParams.get('series_id'));
+      return { ok: true, json: async () => ({ observations: [{ date: '2026-10-01', value: '250.1' }, { date: '2026-11-01', value: '.' }] }) };
+    };
+    const food = SERIES.filter((s) => s.kind === 'food_index');
+    for (const def of food) {
+      expect(def.source.mirror.host).toBe('api.stlouisfed.org');
+      expect(def.source.mirror.ref).toBe(def.source.ref);
+      expect(def.source.mirror.page).toBe(`https://fred.stlouisfed.org/series/${def.source.ref}`);
+    }
+    const r = await industryFeeds(food, { fetchImpl, now: new Date('2026-12-19T12:00:00Z') });
+    expect(r.statuses.every((s) => s.state === 'ok' && s.note.includes('FRED'))).toBe(true);
+    expect(asked.sort()).toEqual(Object.values(PPI_REF).sort());
+    expect(r.points).toHaveLength(food.length);   // FRED's '.' is no value, never zero
+    for (const st of r.statuses) noKey({ status: st, points: [] });
+    // With the BLS key too, BLS is read and FRED is not asked.
+    clearIndustryCache();
+    process.env.BLS_API_KEY = SECRET;
+    const hosts = new Set();
+    await industryFeeds(food, { fetchImpl: async (url, init) => { hosts.add(new URL(url).host); const body = JSON.parse(init.body); return { ok: true, json: async () => ({ status: 'REQUEST_SUCCEEDED', Results: { series: body.seriesid.map((id) => ({ seriesID: id, data: [{ year: '2026', period: 'M10', value: '250.1' }] })) } }) }; }, now: new Date('2026-12-19T12:00:00Z') });
+    expect([...hosts]).toEqual(['api.bls.gov']);
+  });
+
   it('is down on a throwing fetch, never throws, and never returns the key', async () => {
     process.env.BLS_API_KEY = SECRET;
     process.env.FRED_API_KEY = SECRET;
