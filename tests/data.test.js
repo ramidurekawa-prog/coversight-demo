@@ -86,7 +86,9 @@ describe('per-room stories hold', () => {
     for (const id of ROOMS) {
       expect(d[id].plan.chosen.size).toBeGreaterThan(0);
       expect(d[id].plan.used).toBeLessThanOrEqual(d[id].room.managerHours);
+      // The sample's findings have no clashing pair (lib/data/clash.js), so every non-prevented one counts once.
       expect(d[id].exposure).toBeCloseTo(d[id].candidates.filter((c) => !c.prevent).reduce((s, c) => s + c.value, 0));
+      expect(d[id].exposure).toBe(d[id].potential.value);
     }
   });
 

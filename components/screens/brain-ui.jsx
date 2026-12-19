@@ -99,7 +99,7 @@ export function LearningFromYou() {
     ['waiting', EVIDENCE.waiting, 'Clock', ev.waiting],
   ];
   return (
-    <section className="cv-card" aria-labelledby="brain-learn">
+    <section className="cv-card" aria-labelledby="brain-learn" data-jump="Learning from you">
       <div className="cv-card-head">
         <h3 id="brain-learn" className={s.h}><Icon name="MousePointerClick" size={16} />Learning from you</h3>
         <span className="cv-small cv-faint">{b.signals.calls ? `${plural(b.signals.calls, 'call')} on record at ${CV_ROOM.short || CV_ROOM.name}` : `${CV_ROOM.short || CV_ROOM.name}`}</span>
@@ -185,7 +185,7 @@ export function PlaceType() {
     setFmt({ format: id, at: new Date().toISOString() }, `${room}: kind of place set to ${FORMAT_PROFILES[id].label}`);
   };
   return (
-    <section className="cv-card" aria-labelledby="brain-format">
+    <section className="cv-card" aria-labelledby="brain-format" data-jump="Kind of place">
       <div className="cv-card-head">
         <h3 id="brain-format" className={s.h}><Icon name="Store" size={16} />What kind of place is this?</h3>
         <span className="cv-small cv-faint">{room}</span>

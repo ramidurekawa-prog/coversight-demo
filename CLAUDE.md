@@ -408,7 +408,7 @@ here ships to customers.
   never an owner, never an unproved account). `tests/enterprise-sign-in.test.ts`,
   `tests/provisioning.test.ts` (set `PG_FRESH_URL` to run either on a real Postgres).
 - **Secrets:** `DATABASE_URL`, `BETTER_AUTH_SECRET`, `CREDENTIALS_KEY`,
-  `CRON_SECRET`, `RESEND_API_KEY`, `STRIPE_SECRET_KEY`, `ANTHROPIC_API_KEY`, `GOOGLE_CLIENT_SECRET`, `BLS_API_KEY`, `FRED_API_KEY`, `SQUARE_APPLICATION_SECRET`, `CLOVER_APP_SECRET` live in Vercel env only. Never log, return or export them, or
+  `CRON_SECRET`, `RESEND_API_KEY`, `STRIPE_SECRET_KEY`, `ANTHROPIC_API_KEY`, `ELEVENLABS_API_KEY`, `DEEPGRAM_API_KEY`, `GOOGLE_CLIENT_SECRET`, `BLS_API_KEY`, `FRED_API_KEY`, `SQUARE_APPLICATION_SECRET`, `CLOVER_APP_SECRET` live in Vercel env only. Never log, return or export them, or
   a Toast client secret, a POS token or the Toast export key.
 
 `pnpm check` = typecheck + tests + build. Run it before pushing.

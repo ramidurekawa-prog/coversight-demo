@@ -66,6 +66,9 @@
 .planNum { font-size: 25px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--fg-1); white-space: nowrap; }
 .blockedNote { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-xs); color: var(--warning-600); }
 .check { width: 18px; height: 18px; margin-top: 4px; accent-color: var(--accent); flex: none; }
+/* Fitts: a 44 px hit area around the 18 px box, without moving it. */
+.checkHit { display: inline-grid; place-items: center; width: 44px; height: 44px; margin: -9px -13px -13px; cursor: pointer; flex: none; }
+.checkHit .check { margin: 0; }
 .assign { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
 .field { display: inline-flex; align-items: center; gap: 4px; color: var(--fg-2); }
 .small { height: 32px; width: auto; min-width: 0; font-size: var(--text-sm); padding: 0 8px; }
