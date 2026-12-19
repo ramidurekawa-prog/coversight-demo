@@ -10,7 +10,8 @@ import { LEVER_GATES, leverGate } from '../components/screens/lever-empty.jsx';
 import { leverSummary } from '../lib/data/page/summary.js';
 import { deriveRoom } from '../lib/data/model.js';
 import { buildSeed } from '../lib/data/seed.js';
-import { CHANNELS, COUNTS, DAYS, MENU, ownRoom } from './helpers/own-rooms.js';
+import { applyInputs } from '../lib/data/apply.js';
+import { CHANNELS, COUNTS, DAYS, MENU, entry, ownRoom, toastSummary } from './helpers/own-rooms.js';
 
 const src = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const pages = Object.keys(LEVER_GATES);
@@ -63,6 +64,29 @@ describe('the sample is never gated', () => {
       const d = deriveRoom(ds, room.id);
       for (const page of pages) expect(leverGate(page, d), `${room.id}/${page}`).toBeNull();
     }
+  });
+});
+
+// Release record F54: a Toast export laid over the sample kept the sample's invoices and counts on two pages.
+describe('a Toast export laid over the sample', () => {
+  const toastRoom = (more = {}) => deriveRoom(applyInputs(buildSeed(), { oakland: { toast: entry([toastSummary()]), ...more } }), 'oakland');
+
+  it('Supplier prices and Food used are gated until the room adds its own', () => {
+    const d = toastRoom();
+    expect(d.room.fromToast).toBeTruthy();
+    expect(d.room.ownBase).toBeFalsy();
+    expect(leverGate('purchasing', d)?.needs).toEqual(['invoice lines']);
+    expect(leverGate('inventory', d)?.needs).toEqual(['an inventory count']);
+    // never a sample vendor or count finding on this room either (the model's own rule)
+    expect(d.candidates.filter((c) => c.kind === 'vendor' || c.kind === 'usage').every((c) => c.own)).toBe(true);
+  });
+
+  it('opens each page once that data is in, and gates nothing else', () => {
+    const lines = [{ item: 'Ribeye', vendor: 'Bay Meats', unit: 'lb', price: 14.5, qty: 40 }];
+    expect(leverGate('purchasing', toastRoom({ invoices: entry(lines) }))).toBeNull();
+    expect(leverGate('inventory', toastRoom({ counts: entry(COUNTS) }))).toBeNull();
+    const d = toastRoom();
+    for (const page of ['menu', 'controls', 'channels', 'labour', 'today']) expect(leverGate(page, d), page).toBeNull();
   });
 });
 

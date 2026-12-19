@@ -25,10 +25,24 @@ export const LEVER_GATES = {
   channels: { levers: ['channels'], kind: 'channels', shows: 'what each sales channel leaves you after commissions and packaging', ownSetup: (d) => channelsNeeds(d).some((x) => x.done) },
 };
 
+/* A room whose Toast export was laid over the sample (fromToast, not ownBase) still holds the sample's invoices and
+   counts, which Toast does not carry. Those two pages are gated there until the room adds its own (release record F54);
+   the model already leaves their findings out (`ctx.own` in lib/data/model.js), and Lever Check says "No data yet". */
+const TOAST_GATES = {
+  purchasing: { input: 'invoices', needs: (d) => [d.room.invoices?.length && d.inputs?.invoices ? 'a later invoice for the same items' : 'invoice lines'] },
+  inventory: { input: 'counts', needs: () => ['an inventory count'] },
+};
+
 /** What the page still needs on this room, or null when it can be shown. Only ever set for a room on its own data. */
 export function leverGate(page, d) {
   const g = LEVER_GATES[page];
-  if (!g || !d?.room?.ownBase || g.ownSetup?.(d)) return null;
+  if (!g || !d?.room) return null;
+  const tg = TOAST_GATES[page];
+  if (!d.room.ownBase) {
+    if (!tg || !d.room.fromToast || d.inputs?.[tg.input]) return null;
+    return { ...g, needs: tg.needs(d) };
+  }
+  if (g.ownSetup?.(d)) return null;
   const needs = g.levers.map((id) => leverNeeds(id, d));
   if (needs.some((n) => !n.length)) return null;
   return { ...g, needs: [...new Set(needs.flat())] };
