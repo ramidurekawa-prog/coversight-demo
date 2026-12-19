@@ -5,7 +5,7 @@
 import { and, eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { guardrailCheck, guardsFor, holdCheck, LEVER_GUARDS, minServicesFor, SLIP_SHARE, windowState } from '../lib/data/pilot.js';
+import { COVERS_MAX_DROP_PCT, guardrailCheck, guardsFor, holdCheck, LEVER_GUARDS, minServicesFor, SLIP_SHARE, windowState } from '../lib/data/pilot.js';
 import { pausedDays } from '../lib/data/billing.js';
 import { LEVER_METRIC, weeklySeries } from '../lib/data/readers.js';
 import { readToastExports } from '../lib/data/toast.js';
@@ -336,6 +336,27 @@ describe('guardrails by lever', () => {
   it('a test of turn time has no turn-time guardrail row', () => {
     const res = guardrailCheck(g(guardsFor('turns')), 0);
     expect(res.rows.map((r: any) => r.key)).toEqual(['avgCheck']);
+  });
+
+  // The second leg of a labor test (SKC spec, hybrid levers): a cut that loses guests is not a saving.
+  it('labor watches guests: a fall past the limit fails the test, a room that does not count guests is not held up', () => {
+    expect(guardsFor('labour').watched).toContain('covers');
+    const labour = { ...guardsFor('labour'), coversBase: 1000 };
+    const wk = (covers: number | null) => ({ avgCheck: 30, turn: 60, covers });
+    const fell = guardrailCheck(g(labour, wk(1000 * (1 - (COVERS_MAX_DROP_PCT + 1) / 100))), 0);
+    expect(fell.breached).toBe(true);
+    expect(fell.rows.find((r: any) => r.key === 'covers')!.ok).toBe(false);
+    const held = guardrailCheck(g(labour, wk(1000 * (1 - (COVERS_MAX_DROP_PCT - 1) / 100))), 0);
+    expect(held.breached).toBe(false);
+    expect(held.ok).toBe(true);
+    // No guest counts (no baseline, or none this week): shown as not checked, never passed, never a hold.
+    for (const r of [guardrailCheck(g({ ...guardsFor('labour') }, wk(950)), 0), guardrailCheck(g(labour, wk(null)), 0)]) {
+      expect(r.missing).toBe(false);
+      expect(r.ok).toBe(true);
+      expect(r.rows.find((x: any) => x.key === 'covers')!.waived).toBe(true);
+    }
+    // A test started before guests were listed stored its own list and is read by it.
+    expect(guardrailCheck(g({ required: ['avgCheck', 'turn'], watched: [], coversBase: 1000 }, wk(500)), 0).breached).toBe(false);
   });
 });
 

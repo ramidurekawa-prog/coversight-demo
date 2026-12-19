@@ -12,7 +12,7 @@ import { billable } from '../lib/data/billing.js';
 import { deriveRoom } from '../lib/data/model.js';
 import { GUEST_CHECKED, GUEST_WATCH_WEEKS, SWITCHBACK_KEPT_KIND, guestWatch, switchbackTests } from '../lib/data/switchback-room.js';
 import { MIN_PAIRS, SWITCHBACK_VERSION } from '../lib/data/switchback.js';
-import { guardrailCheck, guardsFor, holdCheck, minServicesFor, windowState } from '../lib/data/pilot.js';
+import { GUARD_LIMITS, guardrailCheck, guardsFor, holdCheck, minServicesFor, windowState } from '../lib/data/pilot.js';
 import { LEVER_METRIC, baselineOf, controlDeltaAt, controlSeries, dataDay, dataEnd, dueCheckpoints, guestDeltaAt, guestFit, ownWage, servicePace, weeklySeries } from '../lib/data/readers.js';
 import type { Db } from './db/client';
 import { actions, auditLog, checkpoints, orgs, snapshots, testWindows } from './db/schema';
@@ -26,7 +26,7 @@ import { AuthError, can, ROOM_WRITE_REFUSAL } from './session';
 const WINDOW_DAYS = 28;
 const EVERY = 7;
 const STALE_DAYS = 9; // no new week of data for this long → the window waits
-const GUARD = { avgCheck: { label: 'Average check', maxDropPct: 5 }, turn: { label: 'Turn time', maxRisePct: 15 } };
+const GUARD = GUARD_LIMITS;
 
 type Win = typeof testWindows.$inferSelect;
 type Cp = typeof checkpoints.$inferSelect;
@@ -85,7 +85,7 @@ const utcDayNum = (d: Date) => Math.floor(d.getTime() / 864e5);
 /* guests: the guest comparison (lib/data/readers.js guestFit), frozen with the test when the lever has no matched comparison. */
 /* switchback / closeDay: an alternating-day result booked as a window (bookSwitchbacks): its plan's id, and the day after its last planned day. */
 type GuestFit = NonNullable<ReturnType<typeof guestFit>>;
-type Guard = { accrualPauses?: { from: number; to: number | null; why?: 'slipped' | 'guests' }[]; avgCheckBase: number | null; turnBase: number | null; controlBase?: number | null; guests?: GuestFit | null; required?: string[]; watched?: string[]; minServices?: number; pace?: number | null; switchback?: string; closeDay?: string };
+type Guard = { accrualPauses?: { from: number; to: number | null; why?: 'slipped' | 'guests' }[]; avgCheckBase: number | null; turnBase: number | null; coversBase?: number | null; controlBase?: number | null; guests?: GuestFit | null; required?: string[]; watched?: string[]; minServices?: number; pace?: number | null; switchback?: string; closeDay?: string };
 
 /**
  * The comparison's move at each checkpoint week of a window: the matched comparison's (a repriced dish against the rest
@@ -129,17 +129,20 @@ function pilotOf(w: Win, cps: Cp[], room: Room, sample: boolean) {
   const g = w.guard as Guard;
   const check = weeklySeries(room, 'avgCheck', readOpts(sample));
   const turn = weeklySeries(room, 'turnMinutes', readOpts(sample));
+  // Guests: the second leg of a labor test (LEVER_GUARDS), read only for a test that froze a guests baseline.
+  const covers = g.coversBase ? weeklySeries(room, 'covers', readOpts(sample)) : [];
   const weekly = [0, 7, 14, 21, 28, 35].map((d) => {
     const end = new Date(Date.parse(`${w.startedAt}T00:00:00Z`) + d * 864e5).toISOString().slice(0, 10);
     const c = check.find((p) => p.weekEnd === end)?.value;
     const t = turn.find((p) => p.weekEnd === end)?.value;
-    return { avgCheck: c ?? null, turn: t ?? null };
+    const v = covers.find((p) => p.weekEnd === end)?.value;
+    return { avgCheck: c ?? null, turn: t ?? null, covers: v ?? null };
   });
   return {
     baseline: w.baseline, direction: w.direction, sign: w.direction === 'up' ? 1 : -1, centsPerUnitWeek: w.centsPerUnitWeek,
     windowDays: WINDOW_DAYS, checkpointEvery: EVERY, minServices: g.minServices, comparison: g.controlBase ? 'matched' : g.guests ? 'guests' : undefined,
     checkpoints: cps.map((c) => ({ day: c.day, observed: c.observed, controlDelta: c.controlDelta, services: c.services })),
-    guardrails: { ...GUARD, avgCheckBase: g.avgCheckBase || null, turnBase: g.turnBase || null, required: g.required, watched: g.watched, weekly },
+    guardrails: { ...GUARD, avgCheckBase: g.avgCheckBase || null, turnBase: g.turnBase || null, coversBase: g.coversBase || null, required: g.required, watched: g.watched, weekly },
   };
 }
 
@@ -193,6 +196,9 @@ export async function startWindow(db: Db, v: Actor & { userId: string | null }, 
   // A guardrail with no baseline stays unknown (null): the window then waits for readings rather than passing unchecked.
   const check = baselineOf(weeklySeries(room, 'avgCheck', readOpts(sample)), startedAt) || null;
   const turn = baselineOf(weeklySeries(room, 'turnMinutes', readOpts(sample)), startedAt) || null;
+  // Guests a week, for a lever that watches them (labor): frozen like the other guardrails. None, and the row is waived.
+  const listedGuards = guardsFor(lever);
+  const covers = [...listedGuards.required, ...listedGuards.watched].includes('covers') ? baselineOf(weeklySeries(room, 'covers', readOpts(sample)), startedAt) || null : null;
   // The comparison's baseline, frozen with the test's own (same weeks, same rule: 2 or more). None, and the result will be before/after.
   const control = controlSeries(room, spec.metric, { dish: dishKey ?? undefined, ...readOpts(sample) });
   const controlBase = control.filter((p: { weekEnd: string }) => p.weekEnd <= startedAt).length >= 2 ? baselineOf(control, startedAt) || null : null;
@@ -207,7 +213,7 @@ export async function startWindow(db: Db, v: Actor & { userId: string | null }, 
   const title = `${named?.name ?? (sample ? lever : spec.label)}: ${spec.metric === 'dishMargin' ? room.menu.find((m: { key: string }) => m.key === dishKey).name : named?.scope ?? room.profile.short}`;
   const [row] = await db.insert(testWindows).values({
     orgId: v.orgId, roomId, lever, metric: spec.metric, dish: dishKey, title, direction: spec.direction, baseline,
-    centsPerUnitWeek: cents, startedAt, guard: { avgCheckBase: check, turnBase: turn, controlBase, guests, ...guardsFor(lever), minServices: minServicesFor(room.profile?.openDays), ...(pace == null ? {} : { pace }) }, userId: v.userId,
+    centsPerUnitWeek: cents, startedAt, guard: { avgCheckBase: check, turnBase: turn, ...(covers ? { coversBase: covers } : {}), controlBase, guests, ...listedGuards, minServices: minServicesFor(room.profile?.openDays), ...(pace == null ? {} : { pace }) }, userId: v.userId,
   }).returning();
   await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'window.started', detail: { id: row!.id, roomId, lever, baseline, startedAt, comparison: controlBase ? 'matched' : guests ? 'guests' : 'none' } });
   return row!;
