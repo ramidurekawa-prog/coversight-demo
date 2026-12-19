@@ -5,7 +5,7 @@
 //
 // Rules held here, in one place:
 //  - `pooling(orgId)` is the only consent check: a real (not sample) group
-//    whose owner's latest `network.share` says yes (server/network.ts sharing()).
+//    whose owner's latest `network.share` says yes (server/network.ts sharing()) and that counts (counts(): a pilot or paying account with a live POS feed); see pools().
 //  - Nothing is pooled unless its validator passes (shareablePattern() for
 //    patterns, trainer.shareable() for model params); validators reject, never trim.
 //  - Reads drop the viewer's own group before anything is built for it.
@@ -34,7 +34,7 @@ import type { Db } from './db/client';
 import { actions, snapshots } from './db/schema';
 import { industryFeeds, type IndustryFeedStatus, type IndustryPoint } from './industry-feeds';
 import {
-  INDUSTRY_KIND, MODELS_KIND, PATTERNS_KIND, POOLED_KINDS, forgetPool, loadModelCopy, loadPatternPool, loadPool, removeRoomRows, sharePattern, sharing, withdraw, writeModelCopy,
+  INDUSTRY_KIND, MODELS_KIND, PATTERNS_KIND, POOLED_KINDS, forgetPool, loadModelCopy, loadPatternPool, loadPool, pools, removeRoomRows, sharePattern, withdraw, writeModelCopy,
 } from './network';
 
 export { INDUSTRY_KIND, MODELS_KIND, PATTERNS_KIND, POOLED_KINDS };
@@ -88,11 +88,11 @@ function cleanRegistry(model: ModelName, reg: Registry): Registry | null {
 /** The store over `snapshots` kinds (no migration). */
 export function snapshotStore(db: Db): NetworkStore {
   return {
-    pooling: (orgId) => sharing(db, orgId),
+    pooling: (orgId) => pools(db, orgId),
     async putPattern(orgId, roomId, p) {
-      // The one consent check, then the allow-list; either failing takes the room's pattern out.
-      const on = await sharing(db, orgId);
-      if (!on || !shareablePattern(p).ok) throw new Error(on ? 'Pattern refused: it did not pass the allow-list.' : 'Pattern refused: this group does not share.');
+      // The one consent check (with who counts, server/network.ts counts()), then the allow-list; either failing takes the room's pattern out.
+      const on = await pools(db, orgId);
+      if (!on || !shareablePattern(p).ok) throw new Error(on ? 'Pattern refused: it did not pass the allow-list.' : 'Pattern refused: this group does not share or does not count yet.');
       await sharePattern(db, orgId, roomId, p, { on: true });
       forgetPool();
     },

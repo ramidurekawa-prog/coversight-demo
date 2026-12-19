@@ -47,6 +47,7 @@ import { createOwnOrg } from '../server/team';
 import { freshDb } from './helpers/db';
 import { GENERIC_ITEMS_CSV, GENERIC_ORDERS_CSV } from './helpers/pos-fixtures.js';
 import { syntheticNetwork } from './helpers/synthetic-network.js';
+import { counting } from './helpers/network-counts';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const NOW = new Date('2026-12-01T12:00:00Z');
@@ -200,7 +201,7 @@ storeSuite('snapshotStore', async () => {
     store: snapshotStore(db),
     real: [a, b],
     sample: s!.id,
-    async consent(orgId, on) { await db.insert(actions).values({ orgId, roomId: '', key: 'network.share', value: { on, terms: SHARE_TERMS, at: new Date().toISOString() } }); forgetPool(); },
+    async consent(orgId, on) { await db.insert(actions).values({ orgId, roomId: '', key: 'network.share', value: { on, terms: SHARE_TERMS, at: new Date().toISOString() } }); if (on) await counting(db, orgId, { at: [NOW] }); forgetPool(); },
     async pooledRows(orgId) {
       const rows = await db.select({ kind: snapshots.kind }).from(snapshots).where(eq(snapshots.orgId, orgId));
       return rows.map((r) => r.kind).filter((k) => isPooledKind(k));
@@ -277,6 +278,7 @@ describe('one group per owner account', () => {
     const other = (await createOwnOrg(db, 'y', { name: 'Y Group', rooms: [{ name: 'Y Room', seats: 40 }] }, { blank: true })).id;
     for (const [i, g] of [...mine, other].entries()) {
       await db.insert(actions).values({ orgId: g, roomId: '', key: 'network.share', value: { on: true, terms: SHARE_TERMS, at: NOW.toISOString() } });
+      await counting(db, g, { at: [NOW] });
       await db.insert(snapshots).values({ orgId: g, roomId: `r${i}`, kind: 'network.patterns', data: fixturePattern(i) });
     }
     forgetPool();
@@ -660,11 +662,13 @@ describe('the network on every server surface (PGlite)', () => {
       const id = (await createOwnOrg(db, `n${i}`, { name: `Net ${i}`, rooms: [{ name: `Net Room ${i}`, seats: 50 }] }, { blank: true })).id;
       pool.push(id);
       await db.insert(actions).values({ orgId: id, roomId: '', key: 'network.share', value: { on: true, terms: SHARE_TERMS, at: NOW.toISOString() } });
+      await counting(db, id, { at: [NOW] });
       for (const [j, r] of net.records.filter((x: any) => x.group === g).entries()) {
         await db.insert(snapshots).values({ orgId: id, roomId: `r${j}`, kind: 'network.records', data: { situation: r.situation, records: r.records } });
       }
     }
     await db.insert(actions).values({ orgId: real, roomId: '', key: 'network.share', value: { on: true, terms: SHARE_TERMS, at: NOW.toISOString() } });
+    await counting(db, real, { at: [NOW] });
     forgetPool();
     const store = snapshotStore(db);
     const units = TRAINERS.ranker.toUnits({ records: await store.loadRecords() });
@@ -786,6 +790,7 @@ describe('the network routes', () => {
     real = (await createOwnOrg(db, ownerId, { name: 'Harbor Hospitality', rooms: [{ name: 'Harbor Grill', seats: 90 }] }, { blank: true })).id;
     H.owner = new Headers({ cookie: `${ownerH.get('cookie')}; cv-org=${real}` });
     await db.insert(actions).values({ orgId: real, roomId: '', key: 'network.share', value: { on: true, terms: SHARE_TERMS, at: NOW.toISOString() } });
+    await counting(db, real, { at: [NOW] });
     for (const role of ['gm', 'floor'] as const) {
       const h = await signUp(`${role}@example.com`);
       const id = (await viewerFor(h, db)).userId;
@@ -804,6 +809,7 @@ describe('the network routes', () => {
       const g = (await createOwnOrg(db, `p${i}`, { name: `Pool ${i}`, rooms: [{ name: `Pool Room ${i}`, seats: 50 }] }, { blank: true })).id;
       other.push(g);
       await db.insert(actions).values({ orgId: g, roomId: '', key: 'network.share', value: { on: true, terms: SHARE_TERMS, at: NOW.toISOString() } });
+      await counting(db, g, { at: [NOW] });
       await db.insert(snapshots).values({ orgId: g, roomId: `pool-room-${i}`, kind: 'network.patterns', data: fixturePattern(i) });
     }
     other = [...other, no];

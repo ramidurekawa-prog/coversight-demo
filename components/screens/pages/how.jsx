@@ -111,6 +111,7 @@ function Network({ sample }) {
         <p className={s.small}>
           <Button variant="secondary" size="sm" icon={on ? 'CircleX' : 'Network'} onClick={() => choose(!on)}>{on ? 'Stop sharing' : 'Share what worked'}</Button>
           {' '}{on ? 'You are sharing. Stopping takes your restaurants out right away.' : 'You can stop at any time.'}
+          {on && net?.counted === false && net?.countWhy ? ` Nothing has left your group yet. ${net.countWhy}` : ''}
         </p>
       ) : <p className={s.small}>{on ? 'Your group shares.' : 'Your group does not share.'} Only an owner can change this.</p>)}
       {own && <SaveState k="network.share" what="the sharing choice" group />}

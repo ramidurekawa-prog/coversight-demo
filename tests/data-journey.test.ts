@@ -23,6 +23,7 @@ import { runRecompute } from '../server/recompute';
 import { connectToast } from '../server/toast-conn';
 import { freshDb } from './helpers/db';
 import { CONTACT_BITS, GUID, fakeToastApi } from './helpers/fake-toast';
+import { counting } from './helpers/network-counts';
 
 let db: Db;
 let orgId: string;
@@ -62,6 +63,7 @@ describe('one restaurant’s data, end to end', () => {
 
     // 3. The owner says yes; Mise's nightly pass reads the room and keeps its state.
     await db.insert(actions).values({ orgId, roomId: '', key: 'network.share', value: { on: true, terms: SHARE_TERMS, at: NOW.toISOString() } });
+    await counting(db, orgId, { at: [NOW] });
     await thinkMise(db, orgId, { now: NOW });
     const [state] = await db.select().from(snapshots).where(and(eq(snapshots.orgId, orgId), eq(snapshots.roomId, 'oakland'), eq(snapshots.kind, 'mise.state')));
     expect(state).toBeTruthy();

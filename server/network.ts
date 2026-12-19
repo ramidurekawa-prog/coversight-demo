@@ -19,13 +19,13 @@
 // a snapshot needs a group). server/network-layer.ts is the store interface
 // over all of them; the SQL lives here, so the consent check, the sample check
 // and both caches stay in one file.
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 
 import { playbook } from '../lib/ai/network.js';
 import { shareablePattern } from '../lib/ai/patterns.js';
 import { decisionRecords, shareable, situationOf, RECORD_VERSION, SHARE_TERMS } from '../lib/ai/record.js';
 import type { Db } from './db/client';
-import { actions, memberships, orgs, snapshots } from './db/schema';
+import { actions, memberships, orgs, posDays, snapshots } from './db/schema';
 
 export const NETWORK_KIND = 'network.records';
 export const PATTERNS_KIND = 'network.patterns';
@@ -47,6 +47,44 @@ export async function sharing(db: Db, orgId: string): Promise<boolean> {
     .where(and(eq(actions.orgId, orgId), eq(actions.roomId, ''), eq(actions.key, KEY)))
     .orderBy(desc(actions.at), desc(actions.id)).limit(1);
   return saidYes(row?.value);
+}
+
+/**
+ * Who may count toward the network (data plan, hole 2): fake sign-ups with typed
+ * data must not shrink a cohort so one real member stands out, or poison a
+ * benchmark. A group pools only when, beside the owner's yes, it
+ *  - is a pilot or paying account, set by Coversight staff only
+ *    (`orgs.meta.account`, scripts/network-account.mjs; never a route a customer can call), and
+ *  - has a live POS feed: at least LIVE_MIN.days business days from a POS sync
+ *    (Toast API or nightly export file, Square, Clover, Simphony) in the last LIVE_MIN.within days.
+ *    Typed, pasted and uploaded days never count (a person can make those up); Square
+ *    sandbox days never count.
+ */
+export const ACCOUNTS = ['pilot', 'paid'] as const;
+export const LIVE_MIN = { days: 14, within: 45 } as const;
+export const LIVE_SOURCES = ['toast-api', 'toast-sftp', 'square-api', 'clover-api', 'simphony-api'] as const;
+export type Counts = { ok: boolean; account: string | null; liveDays: number; why: string | null };
+
+export async function counts(db: Db, orgId: string, { now = new Date() }: { now?: Date } = {}): Promise<Counts> {
+  const [org] = await db.select({ sample: orgs.sample, meta: orgs.meta }).from(orgs).where(eq(orgs.id, orgId));
+  if (!org || org.sample) return { ok: false, account: null, liveDays: 0, why: 'A sample group never counts.' };
+  const raw = (org.meta as { account?: unknown } | null)?.account;
+  const account = typeof raw === 'string' && (ACCOUNTS as readonly string[]).includes(raw) ? raw : null;
+  const since = new Date(now.getTime() - LIVE_MIN.within * 86_400_000).toISOString().slice(0, 10);
+  const sources = LIVE_SOURCES.filter((s) => !(s === 'square-api' && process.env.SQUARE_ENV === 'sandbox'));
+  const [row] = await db.select({ n: sql<number>`count(distinct ${posDays.day})` }).from(posDays)
+    .where(and(eq(posDays.orgId, orgId), inArray(posDays.source, [...sources]), gte(posDays.day, since)));
+  const liveDays = Number(row?.n ?? 0);
+  const why = !account ? 'Counts once Coversight marks the group as a pilot or paying account.'
+    : liveDays < LIVE_MIN.days ? `Counts once a POS feed has sent ${LIVE_MIN.days} days in the last ${LIVE_MIN.within} (${liveDays} so far).`
+    : null;
+  return { ok: !why, account, liveDays, why };
+}
+
+/** Whether this group's records and patterns may enter the pool: the owner's yes and counts(). */
+export async function pools(db: Db, orgId: string, opts: { now?: Date } = {}): Promise<boolean> {
+  if (!(await sharing(db, orgId))) return false;
+  return (await counts(db, orgId, opts)).ok;
 }
 
 /** A yes that counts: on, and given to the wording in use now (SHARE_TERMS). A yes to older wording is read as not sharing. */
@@ -239,10 +277,11 @@ export const forgetPool = () => { pool = null; patternPool = null; modelCopy = n
  */
 export async function networkFor(db: Db, orgId: string, d: unknown, { sample = false, now = new Date() }: { sample?: boolean; now?: Date } = {}) {
   if (sample) return { sharing: false, playbook: playbook([], situationOf(d), { group: orgId }) };
-  const [on, rows] = await Promise.all([sharing(db, orgId), loadPool(db)]);
+  const [on, rows, c] = await Promise.all([sharing(db, orgId), loadPool(db), counts(db, orgId, { now })]);
   // The network layer's parts Sous reads as facts (lib/ai/sous.js networkFacts): the forecast prior's
   // state, the room's benchmarks and its industry data. Each is left out if it cannot be read.
   const { layerFor } = await import('./network-layer');
   const layer = await layerFor(db, orgId, d, { now }).catch(() => ({}));
-  return { sharing: on, playbook: playbook(rows, situationOf(d), { group: orgId }), ...layer };
+  // `sharing` is the owner's choice; `counted` says whether the group also counts (counts()), so its rows really pool.
+  return { ...layer, sharing: on, counted: on && c.ok, countWhy: on ? c.why : null, playbook: playbook(rows, situationOf(d), { group: orgId }) };
 }
