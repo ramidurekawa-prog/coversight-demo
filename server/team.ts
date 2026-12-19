@@ -318,8 +318,8 @@ export async function exportOrg(db: Db, v: V) {
         .from(taskEvents).where(eq(taskEvents.orgId, v.orgId)).orderBy(asc(taskEvents.at)),
       // What Covercast forecast for each day as issued, and how the day turned out (v4): the live accuracy record.
       forecastIssues: await tx.select().from(forecastIssues).where(eq(forecastIssues.orgId, v.orgId)).orderBy(asc(forecastIssues.roomId), asc(forecastIssues.targetDay)),
-      // The network's model copy is kept per pooling group only because a snapshot needs one; it is not the group's data.
-      snapshots: await tx.select().from(snapshots).where(and(eq(snapshots.orgId, v.orgId), ne(snapshots.kind, MODELS_KIND), notLike(snapshots.kind, 'conn.%'))),
+      // The network's model copy is kept per pooling group only because a snapshot needs one, and a room's benchmark members (network.held, hashed) say who else shares: neither is the group's data.
+      snapshots: await tx.select().from(snapshots).where(and(eq(snapshots.orgId, v.orgId), ne(snapshots.kind, MODELS_KIND), ne(snapshots.kind, 'network.held'), notLike(snapshots.kind, 'conn.%'))),
       notifications: await tx.select().from(notifications).where(eq(notifications.orgId, v.orgId)),
       emails: await tx.select({ kind: outbox.kind, toAddress: outbox.toAddress, subject: outbox.subject, status: outbox.status, createdAt: outbox.createdAt, sentAt: outbox.sentAt }).from(outbox).where(eq(outbox.orgId, v.orgId)),
       auditLog: await tx.select({ action: auditLog.action, detail: auditLog.detail, at: auditLog.at }).from(auditLog).where(eq(auditLog.orgId, v.orgId)).orderBy(asc(auditLog.at)),
