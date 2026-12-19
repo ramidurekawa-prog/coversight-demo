@@ -189,6 +189,10 @@ async function replies(v: V): Promise<Record<string, unknown>> {
   await add('state actions', () => loadActions(db, v.orgId, v.rooms, v.userId, v.role));
   await add('page/portfolio', () => portfolioFor(db, v));
   for (const copilot of ['ops', 'labour', 'controls']) await add(`agents/ask ${copilot}`, () => ask(db, v, { agent: copilot, question: 'Who gives away the most, and what does each person earn?' }, offline));
+  // Every topic the copilots answer from (lib/agents/copilot.js), for each room: priorities are read from the room's findings.
+  for (const question of ['What should we do first?', 'Why is a test stuck?', 'Is our data fresh?', 'What have we saved?', 'Where does each saving land in the ledger?'])
+    for (const roomId of [undefined, ...ROOMS]) for (const who of ['operator', 'accountant'])
+      await add(`agents/ask ${who} ${roomId ?? 'all'}: ${question}`, () => ask(db, v, { who, roomId, question }, offline));
   // The brain and the network (PR 121), by the function behind each route.
   await add('network/status', () => networkStatus(db, v));
   await add('brain/training', () => trainingStatus(db, v));
