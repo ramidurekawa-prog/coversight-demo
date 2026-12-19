@@ -31,6 +31,7 @@ const BEFORE: Record<Sensitive, string> = {
   'team.remove': 'remove someone from the group',
   'data.export': 'download the group’s data',
   'data.reset': 'clear entered data',
+  'data.forget': 'remove a staff member’s name from your data',
   'group.delete': 'delete the group',
   'toast.connect': 'connect Toast',
   'toast.disconnect': 'disconnect Toast',

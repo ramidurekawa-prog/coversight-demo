@@ -150,6 +150,7 @@ const NOT_ROOM: Record<string, string> = {
   'POST /api/staff': 'group-only',
   'POST /api/team/invites': 'group-only',
   'POST /api/team/invites/[id]/revoke': 'group-only',
+  'POST /api/team/forget': 'group-only: owner only (tests/forget-person.test.ts)',
   'POST /api/team/members/[userId]': 'group-only',
   'POST /api/team/members/[userId]/remove': 'group: a room-level person can only remove themselves (tests/team.test.ts)',
   'POST /api/toast/check': 'group-only',

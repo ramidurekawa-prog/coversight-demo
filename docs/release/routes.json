@@ -1021,6 +1021,15 @@
       "note": "Owner or admin; anyone may remove themselves. Someone removed by another person is signed out everywhere; leaving keeps your session."
     },
     {
+      "route": "/api/team/forget",
+      "method": "POST",
+      "auth": "session",
+      "roles": ["owner"],
+      "scope": "group",
+      "limit": "save",
+      "note": "A staff member's deletion request: their name becomes a stand-in everywhere the group keeps it. Owner only, after confirm it's you; never a sample group."
+    },
+    {
       "route": "/api/toast",
       "method": "GET",
       "auth": "session",
