@@ -157,7 +157,7 @@ function Picture({ v, cc, ccState, move }) {
   const rows = rowsFor(v, mode, dow, cc);
   const hasCall = rows.some((r) => r.call != null);
   return (
-    <section className={`${s.card} ${s.picture}`}>
+    <section className={`${s.card} ${s.picture}`} data-jump="How full">
       <div className={s.seg} role="group" aria-label="Show">
         {Object.entries(MODES).map(([k, m]) => (
           <button key={k} type="button" className={`${s.segBtn} ${mode === k ? s.segOn : ''}`} aria-pressed={mode === k} onClick={() => setMode(k)}><Icon name={m.icon} size={15} />{m.label}</button>
@@ -214,7 +214,7 @@ function MoveCard({ v, move, preview }) {
     if (made) cv.toast('Added to Today. Say it at the pre-shift huddle; we’ll compare the next one with the ones before.');
   };
   return (
-    <section className={`${s.card} ${s.move}`}>
+    <section className={`${s.card} ${s.move}`} data-jump="The one thing">
       <span className={s.over}><Icon name="Target" size={15} />The one thing to do</span>
       <h3 className={s.moveTitle}>{move.title}</h3>
       <ul className={s.steps}>
@@ -338,7 +338,7 @@ function DemandCard({ d }) {
   const moves = React.useMemo(() => (map.ready ? [shiftMove(map, d), fillMove(map, d)].filter(Boolean) : []), [map, d]);
   if (!moves.length) return null;
   return (
-    <section className={s.card} aria-labelledby="demand-title">
+    <section className={s.card} aria-labelledby="demand-title" data-jump="When guests come">
       <h3 id="demand-title" className={s.demandHead}>Shape when guests come</h3>
       <p className={s.small}>Guests moved out of the rush and into the hours you already pay for. You approve and send every offer; nothing counts as made until those hours show it.</p>
       {moves.map((m) => <DemandMove key={m.id} move={m} source={map.source} />)}
@@ -362,7 +362,7 @@ function Tiles({ v }) {
     ['Hourglass', 'Parties who waited', k.waited != null ? k.waited.toLocaleString('en-US') : '—', modeled ? `${k.waitMin} min on average` : v.waitsSource === 'hand' ? 'counted by hand' : 'needs a count'],
   ];
   return (
-    <section className={s.tiles} aria-label="Tables, last 4 weeks">
+    <section className={s.tiles} aria-label="Tables, last 4 weeks" data-jump="Numbers">
       {tiles.map(([icon, label, fig, sub], i) => (
         <div key={label} className={s.tile}>
           <span className={s.tileLabel}><Icon name={icon} size={15} />{label}</span>
@@ -387,7 +387,7 @@ function TableList({ v }) {
   const list = all ? sorted : [...sorted.slice(0, 5), ...sorted.slice(5).filter((t) => first.has(t.id))];
   const max = Math.max(1, ...sorted.map((t) => t.use), avg);
   return (
-    <section className={s.card}>
+    <section className={s.card} data-jump="Each table">
       <div className={s.sectionHead}><h3 className={s.h3}>Each table</h3><span className={s.sub}>Share of open hours it had guests, last 4 weeks</span></div>
       <ul className={s.tableList}>
         {list.map((t) => (

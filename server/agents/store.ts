@@ -130,7 +130,7 @@ export function dbStore(db: Db, orgId: string, { now = new Date(), fetchImpl }: 
         }
         case 'job.reverify': {
           const r = await runReverify(db, orgId);
-          return { refresh: r.reversed.length > 0, result: `Re-verified ${r.checked}; ${r.reversed.length} reversed` };
+          return { refresh: r.reversed.length > 0, result: `Re-verified ${r.checked}; ${r.reversed.length} reversed; ${r.slipped.length} slipping` };
         }
         case 'job.verifyTasks': {
           const r = await verifyTasks(db, orgId);

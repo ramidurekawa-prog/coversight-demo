@@ -161,3 +161,21 @@
 .cv-say-btn:focus-visible { box-shadow: var(--ring); }
 @media (pointer: coarse) { .cv-top .cv-say-btn { width: 44px; height: 44px; } }
 @media (max-width: 560px) { .cv-top > .cv-say-btn { order: 2; } }
+
+/* "On this page" (components/jump-bar.jsx): a small floating bar, lined up with the page column,
+   that fades in once you scroll. It takes no room on the page (the dock is 0 px tall). */
+.cv-jump-dock { position: sticky; top: 12px; z-index: 20; height: 0; pointer-events: none; }
+.cv-jump { position: absolute; top: 0; left: 32px; max-width: calc(100% - 64px); display: flex; align-items: center; gap: 2px; width: max-content; padding: 4px; overflow-x: auto; scrollbar-width: none; border: 1px solid var(--border); border-radius: var(--r-box); background: var(--surface); box-shadow: var(--shadow-pop); opacity: 0; visibility: hidden; transform: translateY(-4px); transition: opacity 160ms ease-out, transform 160ms ease-out, visibility 0s linear 160ms; pointer-events: auto; }
+.cv-jump.on { opacity: 1; visibility: visible; transform: none; transition: opacity 160ms ease-out, transform 160ms ease-out; }
+.cv-jump::-webkit-scrollbar { display: none; }
+.cv-jump-k { flex: none; display: inline-flex; align-items: center; height: 20px; margin-right: 4px; padding: 0 12px 0 10px; border-right: 1px solid var(--border); font-size: 13px; font-weight: 500; color: var(--fg-3); white-space: nowrap; }
+.cv-jump-b { flex: none; display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px; border: 0; border-radius: var(--r-ctl); background: none; color: var(--fg-2); font: 500 13px/1 var(--font-sans); white-space: nowrap; cursor: pointer; transition: background-color 120ms ease-out, color 120ms ease-out; }
+.cv-jump-b:hover { background: var(--surface-sunken); color: var(--fg-1); }
+.cv-jump-b[aria-current='true'] { background: var(--surface-sunken); color: var(--fg-1); font-weight: 600; }
+.cv-jump-b:focus-visible { outline: none; box-shadow: var(--ring); }
+.cv-jump-top { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; margin-left: 4px; border: 0; border-left: 1px solid var(--border); border-radius: 0 var(--r-ctl) var(--r-ctl) 0; background: none; color: var(--fg-3); cursor: pointer; }
+.cv-jump-top:hover { color: var(--fg-1); background: var(--surface-sunken); }
+.cv-jump-top:focus-visible { outline: none; box-shadow: var(--ring); }
+@media (pointer: coarse) { .cv-jump-b { min-height: 40px; } .cv-jump-top { width: 40px; height: 40px; } }
+@media (max-width: 720px) { .cv-jump { left: 12px; max-width: calc(100% - 24px); } .cv-jump-k { display: none; } }
+@media (prefers-reduced-motion: reduce) { .cv-jump, .cv-jump.on, .cv-jump-b { transition: none; transform: none; } }

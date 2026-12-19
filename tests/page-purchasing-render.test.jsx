@@ -16,7 +16,7 @@ describe('Supplier prices, drawn', () => {
     const text = words(app.render('purchasing'));
     expect(text).toMatch(/suppliers? raised their prices/);
     expect(text).toMatch(/Ask for the old price back on salmon fillet and romaine hearts/);
-    expect(text).toMatch(/Could add \$\d[\d,]* to \$\d[\d,]* a week Estimated/);
+    expect(text).toMatch(/Could add about \$\d[\d,]* a week \(\$\d[\d,]* to \$\d[\d,]*\) ?Estimated/);
     expect(text).not.toMatch(/Could add [^.]*Observed/);
     expect(text).toMatch(/extra paid to suppliers in 4 weeks/);
   }, 30_000);

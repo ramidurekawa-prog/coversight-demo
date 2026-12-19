@@ -99,7 +99,7 @@ export function LearningFromYou() {
     ['waiting', EVIDENCE.waiting, 'Clock', ev.waiting],
   ];
   return (
-    <section className="cv-card" aria-labelledby="brain-learn">
+    <section className="cv-card" aria-labelledby="brain-learn" data-jump="Learning from you">
       <div className="cv-card-head">
         <h3 id="brain-learn" className={s.h}><Icon name="MousePointerClick" size={16} />Learning from you</h3>
         <span className="cv-small cv-faint">{b.signals.calls ? `${plural(b.signals.calls, 'call')} on record at ${CV_ROOM.short || CV_ROOM.name}` : `${CV_ROOM.short || CV_ROOM.name}`}</span>
@@ -185,7 +185,7 @@ export function PlaceType() {
     setFmt({ format: id, at: new Date().toISOString() }, `${room}: kind of place set to ${FORMAT_PROFILES[id].label}`);
   };
   return (
-    <section className="cv-card" aria-labelledby="brain-format">
+    <section className="cv-card" aria-labelledby="brain-format" data-jump="Kind of place">
       <div className="cv-card-head">
         <h3 id="brain-format" className={s.h}><Icon name="Store" size={16} />What kind of place is this?</h3>
         <span className="cv-small cv-faint">{room}</span>
@@ -597,7 +597,9 @@ export function VerifiedRecordCard() {
         : !rec ? <span className="cv-skel cv-skel-line" role="status" aria-label="Loading the record" style={{ display: 'block', width: 'min(360px, 100%)' }} /> : (
           <>
             <div className={s.tally} role="list" aria-label="The verified record in brief">
-              <div role="listitem" className={rec.totals.weeklyCents > 0 ? s.ok : ''}><span className={s.n}>{c$(rec.totals.weeklyCents)}</span><span className={s.tk}>A week, holding <Claim k="book" /></span></div>
+              <div role="listitem" className={rec.totals.stillSavingWeeklyCents > 0 ? s.ok : ''}><span className={s.n}>{c$(rec.totals.stillSavingWeeklyCents)}</span><span className={s.tk}>A week, still saving you <Claim k="book" /></span></div>
+              <div role="listitem" className={rec.totals.weeklyCents > 0 ? s.ok : ''}><span className={s.n}>{c$(rec.totals.weeklyCents)}</span><span className={s.tk}>New this year <Claim k="book" /></span></div>
+              {rec.totals.keptCount > 0 && <div role="listitem" className={s.ok}><span className={s.n}>{c$(rec.totals.keptWeeklyCents)}</span><span className={s.tk}>Kept from earlier years <Claim k="book" /></span></div>}
               <div role="listitem"><span className={s.n}>{rec.totals.holdingCount}</span><span className={s.tk}><Icon name="CircleCheck" size={13} />Holding</span></div>
               <div role="listitem"><span className={s.n}>{rec.totals.reversedCount}</span><span className={s.tk}><Icon name="Undo2" size={13} />Reversed</span></div>
             </div>

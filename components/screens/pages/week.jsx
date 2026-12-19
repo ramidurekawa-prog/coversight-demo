@@ -236,7 +236,7 @@ function PlanDraft({ v, rec, defaults, onCancel }) {
           const r = rows[c.id];
           return (
             <PlanRow key={c.id} item={c} onData={c.blocked ? () => cv.go('inputs') : null}
-              lead={<input type="checkbox" className={s.check} aria-label={`Include ${c.title}`} checked={r.on} disabled={!!c.blocked} onChange={(e) => set(c.id, { on: e.target.checked })} />}>
+              lead={<label className={s.checkHit}><input type="checkbox" className={s.check} aria-label={`Include ${c.title}`} checked={r.on} disabled={!!c.blocked} onChange={(e) => set(c.id, { on: e.target.checked })} /></label>}>
               {r.on && !c.blocked && <Assign id={c.id} r={r} set={set} v={v} />}
             </PlanRow>
           );
@@ -293,7 +293,9 @@ function PlanCommitted({ v, rec, plan, onRevise }) {
     <>
       <div className="cv-col" style={{ gap: 6 }}>
         <div className="cv-row" style={{ justifyContent: 'space-between' }}><span className="cv-xs cv-faint">Progress</span><span className="cv-xs"><b>{done}</b> of {live} done</span></div>
-        <div className="progress" role="progressbar" aria-valuenow={done} aria-valuemin={0} aria-valuemax={live} aria-label="Plan progress"><span style={{ width: `${live ? (done / live) * 100 : 0}%` }} /></div>
+        <div className="progress is-good" role="progressbar" aria-valuenow={done} aria-valuemin={0} aria-valuemax={live} aria-label="Plan progress"><span style={{ width: `${live ? (done / live) * 100 : 0}%` }} /></div>
+        {/* Peak-end: a finished plan ends on a clear moment, and says honestly what happens next. */}
+        {live > 0 && done === live && <span className="cv-small" role="status" style={{ color: 'var(--success-600)', fontWeight: 600 }}>All {live} done this week. Coversight now checks each one in your data, and a change counts as proven only once its test closes.</span>}
       </div>
       {plan.revisions && (
         <div className={s.revise}>
@@ -328,10 +330,10 @@ function PlanCommitted({ v, rec, plan, onRevise }) {
    Charts that support the answer sit behind a click. */
 const VS = { last: 'last week', avg4: 'your 4-week average', matched: 'similar weeks', prior: 'the same week last year', budget: 'budget' };
 
-function Step({ n, id, kicker, title, sub, right, fold, icon, done, children }) {
+function Step({ n, id, kicker, title, sub, right, fold, icon, done, jump, children }) {
   if (fold) {
     return (
-      <details className={`cv-card ${s.step} ${s.fold}`} id={id}>
+      <details className={`cv-card ${s.step} ${s.fold}`} id={id} data-jump={jump}>
         <summary>
           <span className={`${s.foldIco} ${done ? s.foldDone : ''}`} aria-hidden="true"><Icon name={done ? 'Check' : icon || 'ChevronRight'} size={16} /></span>
           <span className={s.foldText}><b>{title}</b>{sub && <span>{sub}</span>}</span>
@@ -342,7 +344,7 @@ function Step({ n, id, kicker, title, sub, right, fold, icon, done, children }) 
     );
   }
   return (
-    <section className={`cv-card ${s.step}`} id={id} aria-labelledby={`${id}-t`}>
+    <section className={`cv-card ${s.step}`} id={id} aria-labelledby={`${id}-t`} data-jump={jump ?? kicker}>
       <div className={s.stepHead}>
         <span className={s.stepNum} aria-hidden="true">{n}</span>
         <div className={s.stepText}>
@@ -431,7 +433,7 @@ function StepWhy({ v, comparator, setComparator }) {
         : unknown.length ? `What your data shows so far: ${(v.score || []).filter((f) => !f.missing).map((f) => f.name.toLowerCase()).join(' and ') || 'nothing yet'}`
           : 'Sales, food and labor are all on track';
   return (
-    <Step n={1} id="week-why" kicker="How the week went" title={title}
+    <Step n={1} id="week-why" jump="How it went" kicker="How the week went" title={title}
       sub={dec ? `Against ${vsPhrase(v.comparator)}. Tap a fix to add it to your plan. Potential until tested.` : 'This fills in once there’s an earlier week of your own data.'}>
       {v.prime && (
         <div className={`${s.prime} ${v.prime.good ? s.primeGood : s.primeBad}`}>
@@ -580,7 +582,7 @@ function StepPlan({ v, rec }) {
   const done = committed ? plan.items.filter((i) => i.status === 'done').length : 0;
   const live = committed ? plan.items.filter((i) => i.status !== 'dropped').length : 0;
   return (
-    <Step n={2} id="week-plan" kicker="What to do this week"
+    <Step n={2} id="week-plan" jump="The plan" kicker="What to do this week"
       title={committed && !revising ? `Keeping next week green: ${done} of ${live} done` : v.green ? `Keep next week above ${usd(v.green.line)}` : v.plan.ranked.length ? 'Pick this week’s actions, then commit them' : 'Nothing clears the bar this week'}
       sub={committed && !revising ? `Committed ${stampDay(committed.committedAt)}${plan.committedBy ? ` by ${plan.committedBy}` : ''} · mark each one as it moves` : `${ready > PLAN_TOP ? `Top ${PLAN_TOP} of ${ready} ready` : `${ready} ready`} · fits ${hrs(v.plan.hours)} of manager time · amounts are potential until tested`}
       right={<button type="button" className={s.linkBtn} onClick={() => cv.go('meeting')}>Take it to the meeting<Icon name="ArrowRight" size={14} /></button>}>
@@ -622,7 +624,7 @@ function StepBlockers({ v }) {
   const n = v.attention.length;
   const list = all ? v.attention : v.attention.slice(0, 4);
   return (
-    <Step fold icon="TriangleAlert" done={n === 0} id="week-attention" title={n ? `${n} ${n === 1 ? 'thing needs' : 'things need'} you` : 'Nothing is in the way'}
+    <Step fold icon="TriangleAlert" jump="Needs you" done={n === 0} id="week-attention" title={n ? `${n} ${n === 1 ? 'thing needs' : 'things need'} you` : 'Nothing is in the way'}
       sub={n ? 'Each one holds back advice or a test. Tap to fix it.' : `All clear at ${v.short}.`}>
       {n > 0 && (
         <ul className={s.rowList}>
@@ -650,7 +652,7 @@ function StepResults({ v }) {
   const m = (x) => cvMoney(sample ? Math.round(x) : x, { cents: !sample && x % 1 !== 0 });
   const tests = v.inFlight;
   return (
-    <Step n={3} id="week-results" kicker="Are your changes working?"
+    <Step n={3} id="week-results" jump="Results" kicker="Are your changes working?"
       title={b.week > 0 ? `${m(b.week)}/wk confirmed so far` : 'Nothing confirmed yet'}
       sub={`${tests.length ? `${tests.length} test${tests.length === 1 ? '' : 's'} running · ` : ''}only verified changes count`}>
       <div className={s.results}>
@@ -716,7 +718,7 @@ function CloseOut({ v, names }) {
   const by = (k) => (eng.mode === 'server' ? names[k] : null);
   const past = Object.keys(rec).filter((k) => k !== key).sort().reverse().slice(0, 4);
   return (
-    <Step fold icon="ClipboardCheck" done={!!mine} id="week-review" title={mine ? 'Week reviewed' : 'Close out the week'}
+    <Step fold icon="ClipboardCheck" jump="Close the week" done={!!mine} id="week-review" title={mine ? 'Week reviewed' : 'Close out the week'}
       sub={mine ? `${stampDay(mine.at)}${by(key) ? ` by ${by(key)}` : ''}. Everyone with this location sees your note.` : 'Mark it reviewed with a line on what you decided.'}>
       {mine && !editing ? (
         <div className="cv-col" style={{ gap: 10 }}>
