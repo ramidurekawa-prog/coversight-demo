@@ -189,6 +189,26 @@ describe('proof on the server', () => {
     expect((await listWindows(db, org.id))[0]!.status).toBe('verified');
   });
 
+  it('overlapping tests are counted once: a test that shared money and days with an earlier verified one books only what is above it', async () => {
+    const org = await createSampleOrg(db, { ownerId: 'u1' });
+    const v = { orgId: org.id, userId: 'u1', rooms: null };
+    const load = (s: unknown) => commitInput(db, { ...v, roomId: 'oakland', kind: 'toast', rows: [s] });
+    await load(summary({}));
+    const w = await startWindow(db, v, { roomId: 'oakland', lever: 'overtime' });
+    // An earlier labor test in the same room and the same weeks, already verified: fewer overtime minutes are fewer server-hours.
+    const [held] = await db.insert(testWindows).values({ orgId: org.id, roomId: 'oakland', lever: 'labour', metric: 'idleServerHours', title: 'Earlier labor test', direction: 'down', baseline: 50, centsPerUnitWeek: 2000,
+      startedAt: w.startedAt, guard: {}, status: 'verified', bookedCents: 500, lowCents: 500, pointCents: 900, method: 'guest_adjusted', closedAt: new Date('2026-11-20T00:00:00Z') }).returning();
+    await load(summary({ weeks: 17, end: Date.UTC(2026, 10, 22), otCut: cut }));
+    await runProofLoop(db, org.id, new Date('2026-11-23T12:00:00Z'));
+    const [row] = await db.select().from(testWindows).where(eq(testWindows.id, w.id));
+    expect(row!.status).toBe('verified');
+    const once = (row!.guard as { countedOnce?: { with: string[]; measuredCents: number; heldCents: number } }).countedOnce;
+    expect(once).toMatchObject({ with: [held!.id], heldCents: 500, measuredCents: Math.max(0, row!.lowCents!) });
+    expect(row!.bookedCents).toBe(Math.max(0, row!.lowCents! - 500));
+    // The earlier result never changes.
+    expect((await db.select().from(testWindows).where(eq(testWindows.id, held!.id)))[0]!.bookedCents).toBe(500);
+  });
+
   it('reverification with no guardrail reading neither passes silently nor reverses', async () => {
     const org = await createSampleOrg(db, { ownerId: 'u1' });
     const v = { orgId: org.id, userId: 'u1', rooms: null };
