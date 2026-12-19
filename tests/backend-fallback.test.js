@@ -93,14 +93,17 @@ describe('a screen whose refresh failed', () => {
     expect(act.slice(0, held)).toMatch(/const held = heldWhenStale\(key\);\s+if \(held && state\.mode === 'server'\)/);
     expect(act.slice(held, act.indexOf('state.actions[room]'))).toMatch(/return false;/);
     expect(heldWhenStale('approvals')).toBe('approve');
-    // The shell must not say "approved" or open a task after a refusal.
+    // The shell must not say "approved" after a refusal. Changed on purpose (B4.3b3e, 2026-12-19): it asks for the task
+    // first (createTask holds a stale screen, above) and records "approved" only when a task came back.
     const shell = readFileSync(new URL('../components/screens/../shell.jsx', import.meta.url), 'utf8');
-    const confirm = shell.slice(shell.indexOf('onConfirm={(id) => {'));
-    expect(confirm.indexOf("=== false) return false;")).toBeGreaterThan(-1);
-    expect(confirm.indexOf('engine.createTask(id')).toBeGreaterThan(confirm.indexOf("=== false) return false;"));
-    // And the approval sheet closes instead of showing its "approved" step.
+    const confirm = shell.slice(shell.indexOf('onConfirm={async (id) => {'));
+    const asked = confirm.indexOf('await engine.createTask(id');
+    expect(asked).toBeGreaterThan(-1);
+    expect(confirm.indexOf('if (!task) return refusal || false;')).toBeGreaterThan(asked);
+    expect(confirm.indexOf("engine.act('approvals'")).toBeGreaterThan(confirm.indexOf('if (!task) return refusal || false;'));
+    // And the approval sheet shows its "approved" step only when the server made the task: a refusal stays in the sheet.
     const core = readFileSync(new URL('../components/screens/core.jsx', import.meta.url), 'utf8');
-    expect(core).toMatch(/if \(onConfirm && onConfirm\(id\) === false\) \{ onClose\(\); return; \} setStep\("done"\);/);
+    expect(core).toMatch(/if \(r === false\) \{ onClose\(\); return; \}\s+if \(typeof r === "string"\) \{ setRefused\(r\); return; \}\s+setStep\("done"\);/);
   });
 });
 
