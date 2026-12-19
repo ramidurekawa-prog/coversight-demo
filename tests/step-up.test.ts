@@ -126,6 +126,7 @@ describe('every sensitive route asks', () => {
   /** Each route, and what it guards. A route missing here or not calling stepUp for it fails. */
   const ROUTES: Record<string, keyof typeof STEP_UP> = {
     'app/api/billing/finalize/route.ts': 'billing.finalize',
+    'app/api/billing/attest/route.ts': 'billing.attest',
     'app/api/actions/route.ts': 'billing.approve',
     'app/api/team/invites/route.ts': 'team.invite',
     'app/api/team/members/[userId]/route.ts': 'team.role',

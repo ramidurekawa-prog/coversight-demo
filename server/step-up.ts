@@ -25,6 +25,7 @@ export type Sensitive = keyof typeof STEP_UP;
 const BEFORE: Record<Sensitive, string> = {
   'billing.finalize': 'finalize an invoice',
   'billing.approve': 'approve the month’s package',
+  'billing.attest': 'send a month’s statement to an outside accountant',
   'team.invite': 'invite someone',
   'team.role': 'change someone’s role',
   'team.remove': 'remove someone from the group',

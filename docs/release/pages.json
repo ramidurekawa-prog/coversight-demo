@@ -6204,6 +6204,13 @@
           ]
         },
         {
+          "route": "/api/billing/attest",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/accountant.jsx"
+          ]
+        },
+        {
           "route": "/api/brain/clients",
           "method": "GET",
           "via": [
@@ -6256,6 +6263,13 @@
       "writes": [
         {
           "route": "/api/actions",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/accountant.jsx"
+          ]
+        },
+        {
+          "route": "/api/billing/attest",
           "method": "POST",
           "via": [
             "components/screens/pages/accountant.jsx"
@@ -6315,6 +6329,7 @@
         ],
         "server": [
           "server/actions.ts",
+          "server/attest.ts",
           "server/auth.ts",
           "server/billing.ts",
           "server/brain.ts",
@@ -6347,8 +6362,8 @@
         },
         "error": {
           "file": "components/screens/pages/accountant.jsx",
-          "mark": "<Failed",
-          "kind": "component",
+          "mark": "setError(",
+          "kind": "setter",
           "own": true
         },
         "held": {
@@ -9065,6 +9080,48 @@
   ],
   "app": [
     {
+      "id": "attest",
+      "path": "/attest/[token]",
+      "appRoute": "app/attest/[token]/page.tsx",
+      "files": [
+        "app/attest/[token]/page.tsx"
+      ],
+      "door": "open",
+      "permissions": {
+        "page": null,
+        "checks": []
+      },
+      "reads": [],
+      "writes": [
+        {
+          "route": "/api/attest/[token]",
+          "method": "POST",
+          "via": [
+            "components/public/AttestForm.jsx"
+          ]
+        }
+      ],
+      "saved": [],
+      "source": {
+        "room": [],
+        "client": [],
+        "server": [
+          "server/attest.ts",
+          "server/db/client.ts",
+          "server/http.ts",
+          "server/session.ts"
+        ]
+      },
+      "states": {
+        "loading": null,
+        "empty": null,
+        "error": null,
+        "held": null
+      },
+      "tests": [],
+      "acceptance": null
+    },
+    {
       "id": "build",
       "path": "/build",
       "appRoute": "app/build/page.tsx",
@@ -9298,6 +9355,40 @@
       },
       "tests": [],
       "acceptance": null
+    },
+    {
+      "id": "scorecard",
+      "path": "/scorecard",
+      "appRoute": "app/scorecard/page.tsx",
+      "files": [
+        "app/scorecard/page.tsx"
+      ],
+      "door": "open",
+      "permissions": {
+        "page": null,
+        "checks": []
+      },
+      "reads": [],
+      "writes": [],
+      "saved": [],
+      "source": {
+        "room": [],
+        "client": [
+          "lib/data/scorecard.js",
+          "lib/data/scorecard/backtest.json"
+        ],
+        "server": [
+          "server/scorecard.ts"
+        ]
+      },
+      "states": {
+        "loading": null,
+        "empty": null,
+        "error": null,
+        "held": null
+      },
+      "tests": [],
+      "acceptance": null
     }
   ],
   "routesNotCalled": [
@@ -9368,6 +9459,14 @@
     {
       "route": "/api/storage/download",
       "method": "GET"
+    },
+    {
+      "route": "/api/attest/[token]",
+      "method": "GET"
+    },
+    {
+      "route": "/api/scorecard",
+      "method": "GET"
     }
   ],
   "gaps": [
@@ -9425,6 +9524,31 @@
       "page": "connect",
       "field": "states.held",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "attest",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "attest",
+      "field": "states.empty",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "attest",
+      "field": "states.error",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "attest",
+      "field": "states.held",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "attest",
+      "field": "tests",
+      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
     },
     {
       "page": "build",
@@ -9508,6 +9632,31 @@
     },
     {
       "page": "reset-password",
+      "field": "tests",
+      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
+    },
+    {
+      "page": "scorecard",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "scorecard",
+      "field": "states.empty",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "scorecard",
+      "field": "states.error",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "scorecard",
+      "field": "states.held",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "scorecard",
       "field": "tests",
       "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
     }

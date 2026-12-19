@@ -310,6 +310,11 @@ function SwitchTest({ t, room, own, seedNow, canStart, onStop }) {
       <p className={s.say}>{t.say}</p>
       {!r?.enough && t.readable && <CanSee power={power} />}
       {t.carryover?.suspected && <Callout tone="warn" icon="TriangleAlert">{t.carryover.note}</Callout>}
+      {t.guests && t.weekly && (
+        <p className="cv-small" data-guest-check={t.guests.clearDrop ? 'drop' : t.guests.ready ? 'held' : 'waiting'}>
+          <b>Guest check: </b>{t.guests.note}{t.status === 'finished' || t.status === 'running' ? <> <span className="cv-muted">What can be billed: </span><b className="cv-num">{cvMoney(Math.round(t.bookableCents / 100))} a week</b> <Claim k="book" bare /></> : null}
+        </p>
+      )}
       <div className="cv-row" style={{ gap: 12 }}>
         <button type="button" className="cv-link" onClick={() => setMore((x) => !x)} aria-expanded={more}>{more ? 'Hide the details' : 'How this is measured'}<Icon name={more ? 'ChevronDown' : 'ChevronRight'} size={13} /></button>
         {canStart && (t.status === 'planned' || t.status === 'running') && <Button size="sm" variant="ghost" icon="CircleStop" onClick={onStop}>Stop this test</Button>}
@@ -321,7 +326,8 @@ function SwitchTest({ t, room, own, seedNow, canStart, onStop }) {
           {r && <li>{plural(r.n, 'matched pair')} of days read out of {r.pairsPlanned} planned. It takes {MIN_PAIRS} before a result means anything.</li>}
           {r?.missing?.length > 0 && t.status !== 'planned' && <li>{plural(r.missing.length, 'planned day')} with no reading so far. A missing day is left out, never filled in.</li>}
           {t.carryover?.checked && !t.carryover.suspected && <li>{t.carryover.note}</li>}
-          <li>Nothing from this test is booked or billed. To book a saving, run a 28-day test from Tests running.</li>
+          {t.guests && <li>Fewer staff can cost guests, so the guests the same hours seated are read on the same pairs of days. If the leaner days clearly seated fewer guests, nothing is booked.</li>}
+          <li>{t.billable ? 'When the test finishes and its guardrails check out, its cautious end is booked like any verified test, and only that can reach a bill.' : 'This plan was saved before its rules were kept with it, so it is shown and never billed.'}</li>
         </ul>
       )}
     </article>
