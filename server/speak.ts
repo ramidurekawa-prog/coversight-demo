@@ -15,7 +15,7 @@ import { auditLog } from './db/schema';
 import { InputError } from './org';
 import type { Viewer } from './session';
 
-export const speakConfigured = aiConfigured;
+export const speakConfigured = () => aiConfigured('speak');
 
 const names = z.array(z.string().max(80)).max(400).default([]);
 const body = z.object({
@@ -117,12 +117,12 @@ export async function readSpeech(db: Db, v: Pick<Viewer, 'orgId' | 'userId'>, ra
   let result = rules;
   // Pack math ("12 cases of 30") is the reader's own sum, asked back before saving: the AI only re-reads lines without it.
   const packed = rules.unsure.some((u) => u.pack);
-  if (!packed && aiConfigured() && (await aiAllowance(db, v.orgId, 'speak'))) {
+  if (!packed && aiConfigured('speak') && (await aiAllowance(db, v.orgId, 'speak'))) {
     const r = await askClaude<{ kind?: string; columns?: unknown; rows?: unknown; unsure?: unknown }>({
       system: 'You turn what a restaurant manager said into rows for them to check before anything is saved. You write down only what they said and never fill a gap with a guess, because these rows become the figures the restaurant is run on.',
+      job: 'speak',
       schema: shape(kind),
       maxTokens: 6000,
-      effort: 'low',
       timeoutMs: 30_000,
       messages: [{ role: 'user', content: prompt(text, kind, today, known) }],
     }, fetchImpl);

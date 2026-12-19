@@ -8,6 +8,7 @@ import { ShadowSaved, Switchback } from '../brain-ui';
 import { AsOf, Failed, ListState, fetchJson, useList, useLoad } from '../states';
 import { LiveRecord } from '../issued';
 import { billable } from '../../../lib/data/billing.js';
+import { scorecardOpen } from '../../../lib/data/scorecard.js';
 
 /* Coversight — proof surfaces: Proof, Verification packet, Accountant, Savings ledger,
    Comparison, Sources, System. */
@@ -42,6 +43,16 @@ function ResultBar({ rows }) {
   );
 }
 
+const PAUSED_WHY = { missing: "paused: a check has no reading this week", slipped: "paused: it slipped back this week", guests: "paused: fewer guests since the change" };
+/* One period for every dollar on the page. A result is measured a week; a day, month or year is that weekly figure
+   scaled (52 weeks a year), never a sum of different days. The ledger has the real day-by-day amounts. */
+const PERIODS = [
+  { value: "day", label: "Day", per: "a day", k: 1 / 7 },
+  { value: "week", label: "Week", per: "a week", k: 1 },
+  { value: "month", label: "Month", per: "a month", k: 52 / 12 },
+  { value: "year", label: "Year", per: "a year", k: 52 },
+];
+
 const WIN_OUTCOME = { running: "testing", waiting: "data", verified: "verified", rejected: "inconclusive", reversed: "reversed" };
 
 /** A real group's tests as proof rows (stopped tests aren't claims). */
@@ -54,7 +65,12 @@ function windowRows(windows) {
     /* Decision D3: only a result measured against a comparison can be billed; a before/after one is proven and shown, never billed (lib/data/billing.js billable). */
     shownOnly: w.status === "verified" && !billable(w), lo: w.lowCents != null && w.checkpoints?.length >= 2 ? Math.max(0, w.lowCents) / 100 : null, hi: w.pointCents != null && w.checkpoints?.length >= 2 ? w.pointCents / 100 : null,
     method: w.status === "waiting" ? "waiting for the next week of Toast data" : w.verdict === "no_comparison" || (w.status === "verified" && !billable(w)) ? "moved, but with nothing to compare against, so not proven" : w.status === "rejected" ? "didn’t move enough, for long enough, to count" : w.status === "reversed" ? "a guardrail broke after it verified" : `day ${w.day} of 28`,
-    held: w.status === "verified" ? `since ${new Date(w.closedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : w.status === "running" ? `${w.checkpoints?.length ?? 0} of 4 checkpoints` : "",
+    held: w.status === "verified" ? `since ${new Date(w.closedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : w.status === "running" ? `${w.checkpoints?.length ?? 0} of 4 weekly checks` : "",
+    /* Accruing nothing right now: a check it needs has no reading, the saving slipped, or guests are down (server/proof.ts runReverify). */
+    paused: w.status === "verified" && (w.guard?.accrualPauses ?? []).some((p) => p.to == null),
+    pausedWhy: PAUSED_WHY[(w.guard?.accrualPauses ?? []).find((p) => p.to == null)?.why ?? "missing"],
+    /* Part of its money another test in the same weeks already counted (lib/data/count-once.js): shown, never added twice. */
+    countedOnce: w.guard?.countedOnce?.heldCents > 0 ? w.guard.countedOnce.heldCents / 100 : 0,
   }));
 }
 
@@ -85,6 +101,11 @@ function CvProof() {
   const eng = useEngine();
   const own = eng.mode === "server" && eng.org && !eng.org.sample;
   const [scope, setScope] = React.useState(cv.loc === "all" ? "all" : cv.loc);
+  const [period, setPeriod] = React.useState("week");
+  const P = PERIODS.find((x) => x.value === period) ?? PERIODS[1];
+  const money = (weekly) => cvMoney(weekly * P.k);
+  /* The public scorecard is linked only once proven savings stand on enough real restaurants (lib/data/scorecard.js). */
+  const card = useLoad(() => fetchJson("/api/scorecard").then((b) => b?.live ?? null).catch(() => null), []);
   React.useEffect(() => setScope(cv.loc === "all" ? "all" : cv.loc), [cv.loc]);
   const rows = (own ? windowRows(eng.windows) : CV_PROOF).filter((p) => scope === "all" || p.loc === scope);
   const count = (ks) => rows.filter((r) => ks.includes(r.outcome)).length;
@@ -110,7 +131,7 @@ function CvProof() {
   }
   return (
     <div className="cv-page wide">
-      <PageHead over="Proof" q={rows.length ? `${cvMoney(proven)} a week proven.${count(["testing"]) ? ` ${count(["testing"])} more in test.` : ""}` : "Nothing proven yet. Your first test starts the count."}
+      <PageHead over="Proof" q={rows.length ? `${money(proven)} ${P.per} proven.${count(["testing"]) ? ` ${count(["testing"])} more in test.` : ""}` : "Nothing proven yet. Your first test starts the count."}
         sub="Here’s what really saved you money, and what didn’t work. Tap one to see how we know." 
         right={<>
           <Tabs value={scope} onChange={setScope} tabs={roomTabs()} />
@@ -125,18 +146,22 @@ function CvProof() {
       <ResultBar rows={rows} />
       <div className="cv-row" style={{ justifyContent: "space-between" }}>
         <div className="cv-row" style={{ gap: 8 }}>
-          <span className="cv-small cv-muted">Proven and counted, a week</span>
-          <span className="cv-fig md cv-up">{cvMoney(bookable)}<span className="cv-small cv-faint" style={{ fontFamily: "var(--font-sans)", fontWeight: 400 }}>/wk</span></span>
+          <span className="cv-small cv-muted">On your bill, {P.per}</span>
+          <span className="cv-fig md cv-up">{money(bookable)}</span>
           <Claim k="book" />
-          {shownOnly > 0 && <span className="cv-small cv-muted">+ {cvMoney(shownOnly)}/wk proven without a side-by-side check: not counted on your bill</span>}
+          {shownOnly > 0 && <span className="cv-small cv-muted">+ {money(shownOnly)} {P.per} proven without a side-by-side comparison, so never billed</span>}
+          {P.k !== 1 && <span className="cv-xs cv-muted">This week’s rate, shown {P.per}</span>}
           {own && <AsOf at={tests.at} label="Results as of" />}
         </div>
-        <Button icon="FileOutput" onClick={() => cv.go("accountant")}>Package for your accountant</Button>
+        <div className="cv-row" style={{ gap: 8 }}>
+          <Tabs value={period} onChange={setPeriod} tabs={PERIODS.map(({ value, label }) => ({ value, label }))} />
+          <Button icon="FileOutput" onClick={() => cv.go("accountant")}>For your accountant</Button>
+        </div>
       </div>
       <section className="cv-card flush">
         <div className="cv-tablewrap" tabIndex={0} role="group" aria-label="Scrollable table">
           <table className="cv-table">
-            <thead><tr><th>Change</th><th>Room</th><th>Result</th><th className="r">Saved a week</th><th>Since</th></tr></thead>
+            <thead><tr><th>Change</th><th>Room</th><th>Result</th><th className="r">Saved {P.per}</th><th>Since</th></tr></thead>
             <tbody>
               {rows.map((p) => (
                 <tr key={p.id} className="cv-tr" tabIndex={0} onClick={() => cv.go("packet", { id: p.id })} onKeyDown={(e) => { if (e.key === "Enter") cv.go("packet", { id: p.id }); }}>
@@ -148,7 +173,11 @@ function CvProof() {
                   </td>
                   <td>{CV_LOCS.find((l) => l.id === p.loc)?.short ?? p.loc}</td>
                   <td><Pill tone={CV_OUTCOME[p.outcome]?.tone}>{SAY[p.outcome] ?? p.outcome}</Pill></td>
-                  <td className="r">{p.outcome === "reversed" ? <span className="cv-down">−{cvMoney(p.removed)} removed</span> : p.paused ? <span className="cv-faint">{cvMoney(p.bookable)} paused</span> : p.shownOnly ? <span className="cv-faint">{cvMoney(p.bookable)} not billed</span> : cvMoney(p.bookable)}</td>
+                  <td className="r">
+                    {p.outcome === "reversed" ? <span className="cv-down">−{money(p.removed)} removed</span> : p.paused ? <span className="cv-faint">{money(p.bookable)} paused</span> : p.shownOnly ? <span className="cv-faint">{money(p.bookable)} not billed</span> : money(p.bookable)}
+                    {p.paused && p.pausedWhy && <div className="cv-xs cv-muted">{p.pausedWhy}</div>}
+                    {p.countedOnce > 0 && <div className="cv-xs cv-muted">{money(p.countedOnce)} more already counted in another test</div>}
+                  </td>
                   <td className="cv-small cv-muted">{p.held}</td>
                 </tr>
               ))}
@@ -156,7 +185,8 @@ function CvProof() {
           </table>
         </div>
       </section>
-      <button type="button" className="cv-link cv-small" style={{ alignSelf: 'flex-start', minHeight: 44 }} onClick={() => cv.go('ledger')}>See it by day, week, month or year <Icon name="ArrowRight" size={13} /></button>
+      <button type="button" className="cv-link cv-small" style={{ alignSelf: 'flex-start', minHeight: 44 }} onClick={() => cv.go('ledger')}>See what was banked each day, week, month or year <Icon name="ArrowRight" size={13} /></button>
+      {scorecardOpen(card.data) && <a className="cv-link cv-small" style={{ alignSelf: 'flex-start', minHeight: 44, display: 'inline-flex', alignItems: 'center' }} href="/scorecard" data-scorecard-link>See proven results across restaurants <Icon name="ArrowRight" size={13} /></a>}
       {oneRoom && <Switchback key={oneRoom} roomId={oneRoom} />}
     </div>
   );
