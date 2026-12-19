@@ -500,8 +500,8 @@ type Turn = Record<string, any> & { say: string; area: string; stage: string };
 type Reword = NonNullable<TalkEntry['reword']>;
 /** The most record ids kept with a cached re-wording (server/actions.ts bounds the same list). */
 const REWORD_USED = 12;
-async function rewordTurn(db: Db, v: V & { userId: string }, roomId: string, thread: unknown, turn: Turn, facts: Fact[], cache: Reword | null, fetchImpl?: typeof fetch): Promise<{ turn: Turn; cache: Reword | null }> {
-  const brief = aiBrief(thread, turn, facts) as { records: string; told: string[]; turn: unknown; corpus: string; sources: Fact[]; built: string; schema: Record<string, unknown>; rules: string[] };
+async function rewordTurn(db: Db, v: V & { userId: string }, roomId: string, thread: unknown, turn: Turn, facts: Fact[], cache: Reword | null, names: string[], fetchImpl?: typeof fetch): Promise<{ turn: Turn; cache: Reword | null }> {
+  const brief = { ...(aiBrief(thread, turn, facts) as { records: string; told: string[]; turn: unknown; corpus: string; sources: Fact[]; built: string; schema: Record<string, unknown>; rules: string[] }), names };
   // 'sourced': a re-wording kept from before the source-linked check carries no ids, so it is asked for again.
   const hash = sousHash([{ id: 'talk', topic: '', label: '', text: JSON.stringify([brief.records, brief.told, brief.turn, 'sourced']) }]) as string;
   let reply = cache?.hash === hash ? cache.reply : null;
@@ -622,7 +622,7 @@ export async function talkSous(db: Db, v: V, raw: unknown, { fetchImpl, now = ne
   if (ai && turn.area !== 'general') {
     const cons = consultantFor(turn.area) as { facts?: (d: unknown, ctx: unknown) => Fact[] } | null;
     const facts = [...c.personal, ...(cons?.facts ? cons.facts(c.d, { ...ctx, notes }) : [])];
-    const r = await rewordTurn(db, me, c.roomId, thread, turn, facts, reword, fetchImpl);
+    const r = await rewordTurn(db, me, c.roomId, thread, turn, facts, reword, roomNames(c.d) as string[], fetchImpl);
     turn = r.turn; reword = r.cache;
     if (turn.engine === 'ai') engine = 'ai';
   }

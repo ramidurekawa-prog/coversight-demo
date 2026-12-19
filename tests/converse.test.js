@@ -5,7 +5,7 @@ import { purchasing } from '../lib/ai/consult/purchasing.js';
 import { THREAD_MAX, aiBrief, aiReword, converse, matchAnswer, newThread, promoteNote, readThread, route, threadFacts } from '../lib/ai/converse.js';
 import { addNote } from '../lib/ai/learn.js';
 import { vendorDraft } from '../lib/ai/moves.js';
-import { numbersOk, sousFacts, sousNoticed } from '../lib/ai/sous.js';
+import { numbersOk, roomNames, sousFacts, sousNoticed } from '../lib/ai/sous.js';
 import { applyInputs } from '../lib/data/apply.js';
 import { deriveRoom } from '../lib/data/model.js';
 import { scanFacts } from '../lib/data/purchasing-scan.js';
@@ -246,6 +246,26 @@ describe('the AI may only re-word a turn', () => {
     expect(bad.say).toBe(turn.say);
     expect(bad.detail).toBe(turn.detail);
     expect(bad.engine).toBeUndefined();
+  });
+  it('throws away a figure said of the wrong dish, item, supplier or person, even when its record was cited (pairsOk)', () => {
+    const names = roomNames(oak);
+    const named = { ...brief, names };
+    const has = (t, n) => t.toLowerCase().includes(n.toLowerCase());
+    // A record about one name only, with a dollar figure, and another name no record with that figure mentions.
+    const pick = brief.sources.map((f) => ({ f, own: names.filter((n) => has(f.text, n)), fig: (f.text.match(/\$[\d,]+(?:\.\d+)?/) || [])[0] }))
+      .find((x) => x.own.length === 1 && x.fig);
+    expect(pick).toBeTruthy();
+    const other = names.find((n) => !brief.sources.some((f) => has(f.text, n) && f.text.includes(pick.fig)) && !has(brief.built, n) && /^[A-Z]/.test(n));
+    expect(other).toBeTruthy();
+    const wrong = `${other} costs ${pick.fig}.`;
+    // Without names the figure passes (it is in the cited record); with them it is said of the wrong one and the built-in words stand.
+    expect(aiReword(turn, { say: wrong, detail: '', ask: '', used: [pick.f.id] }, brief).engine).toBe('ai');
+    expect(aiReword(turn, { say: wrong, detail: '', ask: '', used: [pick.f.id] }, named).say).toBe(turn.say);
+    // Said of the name its record is about, it is kept.
+    const right = `${pick.own[0]} costs ${pick.fig}.`;
+    expect(aiReword(turn, { say: right, detail: '', ask: '', used: [pick.f.id] }, named)).toMatchObject({ say: right, engine: 'ai' });
+    // The built-in turn's own words still pass with names on.
+    expect(aiReword(turn, { say: 'Bay Fish Co. put salmon up 20%. All told that is about $1,279 a week.', detail: '', ask: '' }, named).engine).toBe('ai');
   });
   it('keeps a figure from a record only when the re-wording cited that record (B8.2)', () => {
     // $28,524 is what Hollis Meats got (record scan:share); $21,454 is what Bay Fish Co. got (the same record). Neither is in the turn's own words.
