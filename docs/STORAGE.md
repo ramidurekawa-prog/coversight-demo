@@ -39,7 +39,8 @@ Rules:
 | Toast API (nightly `sync`) | orders and time entries per day, reference lists per run | each day, by revision | `server/pos-sync.ts` → `server/storage.ts` |
 | 7shifts (nightly `schedules`) | published shifts per day, yesterday and the week ahead | scheduled shifts, by revision | `server/sevenshifts.ts` `pullSchedules()` |
 | Deliveries, invoices, counts typed or imported on the Data page | the entry itself (`inputs`) | lines per entry, after every save, undo or reset | `server/events.ts` → `syncLines()` |
-| Toast exports, other POS files | not yet (read in the browser) | not yet | see Still to do |
+| Toast export files (uploaded, or the nightly export folder) | each day's rows as read, with the room's time zone | each day, by revision (`lib/data/pos/toast-export.js`; replayed by `recompute` like a synced day) | `server/uploads.ts`, `server/pos-feeds.ts` → `storeExportDay()` |
+| Other POS files | not yet (read in the browser) | not yet | see Still to do |
 
 A revision: when a re-pull of a day reads differently (a late void, an
 adjusted tip), it is stored as revision n+1 and revision n stays readable.
@@ -184,9 +185,9 @@ different mechanism), and a live restaurant's month-end with real books.
 - **The migration.** `0020` adds the tables above and two nullable columns on
   `test_windows`; nothing existing changes. It applies only with Ramidu's
   go-ahead (Preview shares the production database).
-- **Uploads into the standard layer**: Toast export files and other POS files are
-  read in the browser today; the server should keep the file and its standard
-  rows too, through `lib/data/pos/index.js`.
+- **Other POS files into the standard layer**: Toast export days (uploaded or
+  nightly) are kept as originals and standard rows; files from other POS systems
+  are still read in the browser only.
 - **13 months of Toast history** instead of 13 weeks: the storage holds it, but
   the summaries every page reads would then cover more weeks, so it needs a
   figures review first.

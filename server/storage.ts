@@ -14,10 +14,11 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 
 import { and, desc, eq, gte, isNull, lt, lte, max, or, sql } from 'drizzle-orm';
 
+import { zoneOf } from '../lib/data/business-day.js';
 import { withoutContacts } from '../lib/data/privacy.js';
 import { countLines, duplicateLines, fromStandard, invoiceLines, stableJson, toStandard } from '../lib/data/standard.js';
 import type { Db } from './db/client';
-import { ingestRuns, inputHeads, inputs, rawPayloads, stdChecks, stdCountLines, stdDays, stdInvoiceLines, stdLines, stdPayments, stdShifts } from './db/schema';
+import { ingestRuns, inputHeads, inputs, rawPayloads, rooms, stdChecks, stdCountLines, stdDays, stdInvoiceLines, stdLines, stdPayments, stdShifts } from './db/schema';
 
 /** A raw payload larger than this is refused (one business day from Toast is a few MB at most). */
 export const RAW_MAX_BYTES = 25 * 1024 * 1024;
@@ -111,6 +112,25 @@ export async function storeDay(db: Db, r: { orgId: string; roomId: string; day: 
     await insertChunks(tx, stdShifts, std.shifts.map((s) => ({ ...k, ...s, startAt: ts(s.startAt), endAt: ts(s.endAt) })));
     return { day: std.date, source: std.source, revision, changed: true, totals: std.totals };
   });
+}
+
+/**
+ * Keep a day that arrived as Toast export rows (an uploaded export, or the nightly export
+ * folder) the way a synced day is kept: the day's rows as sent (contact details dropped
+ * by keepRaw) and its standard rows (lib/data/pos/toast-export.js). The room's time zone
+ * comes from its location row. Never throws: a storage failure is returned, and the
+ * caller's own save (pos_days) stands, as the Toast sync does.
+ */
+export async function storeExportDay(db: Db, r: { orgId: string; roomId: string; lane: 'toast-export' | 'toast-sftp'; day: string; rows: { items: object[]; orders: object[]; time: object[]; payments: object[] }; runId?: string | null }) {
+  try {
+    const [room] = await db.select({ loc: rooms.loc }).from(rooms).where(and(eq(rooms.orgId, r.orgId), eq(rooms.id, r.roomId)));
+    const tz = zoneOf((room?.loc as { tz?: string } | undefined)?.tz);
+    const raw = await keepRaw(db, { orgId: r.orgId, roomId: r.roomId, source: r.lane, kind: 'day', day: r.day, body: { tz, ...r.rows }, runId: r.runId ?? null });
+    const { fromToastExport } = await import('../lib/data/pos/toast-export.js');
+    return await storeDay(db, { orgId: r.orgId, roomId: r.roomId, day: fromToastExport(r.rows as never, { date: r.day, tz }) as never, rawIds: [raw.id], runId: r.runId ?? null });
+  } catch (e) {
+    return { failed: String((e as Error)?.message ?? e).slice(0, 200) };
+  }
 }
 
 /** Store scheduled shifts (7shifts, or the schedule typed in) for one day, by revision like any other day. */

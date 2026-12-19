@@ -13,6 +13,7 @@ import { fromToast } from '../lib/data/pos/toast.js';
 import { stableJson, toStandard } from '../lib/data/standard.js';
 import type { Db } from './db/client';
 import { ingestRuns, rawPayloads, rooms, stdChecks, stdCountLines, stdDays, stdInvoiceLines, stdLines, stdPayments, stdShifts } from './db/schema';
+import { fromToastExport } from '../lib/data/pos/toast-export.js';
 import { finishRun, readRaw, startRun, storeDay, syncLines } from './storage';
 
 /** Days replayed per room per run, newest first, so a run stays inside the serverless limit. */
@@ -26,6 +27,9 @@ type Raw = NonNullable<Awaited<ReturnType<typeof readRaw>>>;
 /** Rebuild one Toast day from its kept payloads, or say why it can't be. */
 function rebuildToast(day: string, raws: Raw[]) {
   const pick = (kind: string) => raws.find((r) => r.kind === kind)?.body;
+  // A day that arrived as Toast export rows (uploaded, or the nightly export folder): rebuilt the same way it was stored.
+  const fromFile = pick('day') as { tz?: string; items?: unknown[]; orders?: unknown[]; time?: unknown[]; payments?: unknown[] } | undefined;
+  if (fromFile && Array.isArray(fromFile.orders)) return { ok: true as const, day: fromToastExport(fromFile as never, { date: day, ...(fromFile.tz ? { tz: fromFile.tz } : {}) }) };
   const orders = pick('orders'), timeEntries = pick('time-entries'), refs = pick('refs');
   if (!Array.isArray(orders) || !Array.isArray(timeEntries) || !refs) return { ok: false as const, why: 'what Toast sent for this day is not all kept' };
   const tz = (refs as { tz?: string }).tz;
