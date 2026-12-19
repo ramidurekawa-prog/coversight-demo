@@ -1,7 +1,7 @@
 // The crew's store on Postgres: facts loaded from the group's data, effects
 // applied through the same services a person's actions go through, and every
 // event, run and proposal written down.
-import { and, desc, eq, gt, ne } from 'drizzle-orm';
+import { and, desc, eq, gt, ne, notLike } from 'drizzle-orm';
 
 import { mergePayload, proposalAction, roomFacts, updatedPayload } from '../../lib/agents/cycle.js';
 import { previousPeriod } from '../../lib/data/billing.js';
@@ -9,6 +9,7 @@ import type { Db } from '../db/client';
 import { agentCycles, agentEvents, agentProposals, agentRuns, auditLog, invoices, linkedSources, orgs, snapshots, toastConnections } from '../db/schema';
 import { changeAction, storedAction, writeAction } from '../action-lock';
 import { GROUP, loadActions } from '../actions';
+import { syncFeeds } from '../pos-feeds';
 import { runBilling } from '../billing';
 import { loadDataset } from '../dataset';
 import { pullLinks } from '../links';
@@ -56,7 +57,7 @@ export function dbStore(db: Db, orgId: string, { now = new Date(), fetchImpl }: 
       const tasks = (await listTasks(db, orgId)).map((t) => ({ id: t.id, roomId: t.roomId, approvalId: t.approvalId, title: t.title, status: t.status, createdAt: iso(t.createdAt), updatedAt: iso(t.checkedAt ?? t.doneAt ?? t.createdAt) }));
       const links = (await db.select().from(linkedSources).where(eq(linkedSources.orgId, orgId))).map((l) => ({ id: l.id, roomId: l.roomId, lastError: l.lastError, pulledAt: iso(l.pulledAt) }));
       // The network's model copy (one per pooling group) is not this group's data: agents never read it.
-      const snaps = await db.select().from(snapshots).where(and(eq(snapshots.orgId, orgId), ne(snapshots.kind, MODELS_KIND)));
+      const snaps = await db.select().from(snapshots).where(and(eq(snapshots.orgId, orgId), ne(snapshots.kind, MODELS_KIND), notLike(snapshots.kind, 'conn.%')));
       const invs = await db.select({ period: invoices.period, status: invoices.status }).from(invoices).where(eq(invoices.orgId, orgId));
       const pkg = acts[GROUP]?.billing as { status?: string; period?: string } | undefined;
       const autonomy: Record<string, Record<string, number>> = {};
@@ -110,10 +111,13 @@ export function dbStore(db: Db, orgId: string, { now = new Date(), fetchImpl }: 
           await notify(db, { orgId, roomId: eff.roomId ?? null, kind: `agent.${agent.id}`, severity: eff.severity ?? 'info', title: eff.title, body: eff.body ?? '', link: eff.link ?? null, dedupe: eff.dedupe }).catch(() => null);
           return { result: `Notified: ${eff.title}` };
         case 'snapshot':
+          // A POS connection (conn.*, server/pos-feeds.ts) holds sealed secrets: an agent never reads or writes one.
+          if (String(eff.kind).startsWith('conn.')) return {};
           await db.insert(snapshots).values({ orgId, roomId: eff.roomId, kind: eff.kind, data: eff.data }).onConflictDoUpdate({ target: [snapshots.orgId, snapshots.roomId, snapshots.kind], set: { data: eff.data, at: new Date() } });
           return {};
         case 'job.sync': {
           const r = await syncToast(db, orgId, { now, ...(fetchImpl ? { fetchImpl } : {}) });
+          await syncFeeds(db, orgId, { now, ...(fetchImpl ? { fetchImpl } : {}) }).catch(() => null);
           return { refresh: true, result: 'skipped' in r ? r.skipped : r.ok ? `Toast sync: ${r.state}` : `Toast sync failed: ${r.error}` };
         }
         case 'job.links': {
@@ -126,7 +130,7 @@ export function dbStore(db: Db, orgId: string, { now = new Date(), fetchImpl }: 
         }
         case 'job.reverify': {
           const r = await runReverify(db, orgId);
-          return { refresh: r.reversed.length > 0, result: `Re-verified ${r.checked}; ${r.reversed.length} reversed` };
+          return { refresh: r.reversed.length > 0, result: `Re-verified ${r.checked}; ${r.reversed.length} reversed; ${r.slipped.length} slipping` };
         }
         case 'job.verifyTasks': {
           const r = await verifyTasks(db, orgId);

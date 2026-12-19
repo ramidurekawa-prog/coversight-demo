@@ -48,12 +48,12 @@ function CvLevers() {
   return (
     <div className="cv-page wide">
       <PageHead over={`Levers · ${locOf(roomId)?.name ?? CV_ROOM.name}`} q="Is every lever running on measurement?"
-        sub={`Each of the six Toast-fed levers, graded on five bars: it reads the room's own data, no number in its dollars is made up, a 28-day test could prove it, there's an untouched comparison to subtract, and a verified test books dollars. ${own ? `Every figure reads this room's own Toast data through ${room.fromToast.end}.` : 'Every figure here is computed from this room’s sample observations until its Toast data is loaded.'}`}
-        right={cv.loc === 'all' && <Pill icon="Building2">Showing Oakland; pick a room in the top bar</Pill>} />
+        sub={`Each of the six Toast-fed levers, graded on five bars: it reads the room's own data, no number in its dollars is made up, a 28-day test could prove it, there's an untouched comparison to subtract, and a verified test books dollars. ${own ? `Every figure reads this location's own Toast data through ${room.fromToast.end}.` : 'Every figure here is computed from this location’s sample observations until its Toast data is loaded.'}`}
+        right={cv.loc === 'all' && <Pill icon="Building2">Showing Oakland; pick a location in the top bar</Pill>} />
       {eng.mode === 'server' && <ListState name="windows" what="the tests here" />}
       {ready === 0 && (
         <Empty title="No lever has a dollar figure yet">
-          Each lever needs a few weeks of this room’s own data before it can name a weekly figure: Toast sales for menu, giveaways and tables, 7shifts or time entries for labor, invoices for supplier prices, and counts for food used. Add them on Data and the first one appears here.
+          Each lever needs a few weeks of this location’s own data before it can name a weekly figure: Toast sales for menu, giveaways and tables, 7shifts or time entries for labor, invoices for supplier prices, and counts for food used. Add them on Data and the first one appears here.
         </Empty>
       )}
       <section className="cv-card flush">
@@ -108,7 +108,7 @@ function CvLevers() {
         <section className="cv-card">
           <span className="cv-h4">What changed from the typed numbers</span>
           <ul className="cv-ul">
-            <li><Icon name="Users" size={15} />Labor: each room's own pace in its busiest hours replaces “14 covers a server”.</li>
+            <li><Icon name="Users" size={15} />Labor: each location's own pace in its busiest hours replaces “14 covers a server”.</li>
             <li><Icon name="Receipt" size={15} />Voids & comps: the norm is the room's 8 weeks before, on a control chart; a whole-room rise is its own finding.</li>
             <li><Icon name="UtensilsCrossed" size={15} />Menu: each dish's price sensitivity is fitted from its own price changes, so a rise is valued after the plates it loses.</li>
             <li><Icon name="Armchair" size={15} />Turns: “guests were waiting” is measured from how fast tables are reseated, not assumed at 50% × 0.52, and valued after food cost.</li>
@@ -121,7 +121,7 @@ function CvLevers() {
             <li><Icon name="ChefHat" size={15} />Ticket times: {own && room.fromToast.files?.includes('kitchen') ? 'measured from your Toast kitchen timings, but not a lever until a waitlist shows who was turned away.' : 'need the KitchenTimings export (Toast’s Standard API has no kitchen timings).'}</li>
             <li><Icon name="Shuffle" size={15} />Mix: the whole menu moves together, so there's no untouched comparison; a test is a before/after.</li>
             <li><Icon name="GitCompareArrows" size={15} />Matched controls aren&apos;t subtracted in real tests yet, so every real test is a before/after against its frozen baseline.</li>
-            {!own && <li><Icon name="FlaskConical" size={15} />This room runs on sample observations. Load its Toast data exports to put every lever on its own numbers.</li>}
+            {!own && <li><Icon name="FlaskConical" size={15} />This location runs on sample observations. Load its Toast data exports to put every lever on its own numbers.</li>}
           </ul>
         </section>
       </div>

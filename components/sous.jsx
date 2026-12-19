@@ -218,11 +218,20 @@ const ACT = { email: { cta: 'Draft the email', icon: 'Mail' }, approve: { cta: '
 const ctaFor = (move) => ACT[move.act.kind]?.cta || `Open ${(CV_PAGES[move.act.page === 'finding' ? 'plan' : move.act.page]?.title || 'it').replace(/^The /, 'the ')}`;
 
 /** The figure a move is worth, big, with how sure it is. */
+/** A move's unit, short enough for the one-line strip: "$150/wk", never a bare "$150" (teardown P3-10). */
+function shortUnit(unit) {
+  const u = String(unit || '');
+  if (/week|\/wk/.test(u)) return '/wk';
+  if (/month|\/mo/.test(u)) return '/mo';
+  if (/tonight/.test(u)) return ' tonight';
+  return '';
+}
+
 function Stake({ move, size = '' }) {
   if (!move?.value) return null;
   return (
     <span className={`cv-stake ${size}`}>
-      <b>{move.value}</b>
+      <b>{/tonight/.test(move.unit || '') ? String(move.value).replace(/ tonight$/, '') : move.value}</b>
       <span className="u">{move.unit}</span>
       {move.claim && <Claim k={move.claim} />}
     </span>
@@ -275,7 +284,7 @@ function useAgentSlot(page) {
 }
 
 /** Pages whose first part is already Coversight's call. */
-const LEADS_WITH_CALL = new Set(['channels', 'controls', 'purchasing', 'inventory', 'labour', 'menu']);
+const LEADS_WITH_CALL = new Set(['channels', 'controls', 'purchasing', 'inventory', 'labour', 'menu', 'service']);
 
 function PageAgentLine(props) {
   const slot = useAgentSlot(props.page);
@@ -303,6 +312,23 @@ function PageAgentBody({ page, role: shellRole = 'owner', onOpen, slim = false, 
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
+
+  /* Does the page itself already lead with this move? Read once the page has painted: its first heading-sized lines. */
+  const [repeats, setRepeats] = React.useState(false);
+  const moveTitle = read.move?.title || '';
+  React.useEffect(() => {
+    if (!moveTitle || typeof document === 'undefined') { setRepeats(false); return undefined; }
+    const norm = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9$ ]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const want = norm(moveTitle);
+    const check = () => {
+      const main = document.getElementById('cv-main');
+      if (!main) return;
+      const heads = [...main.querySelectorAll('h1, h2, h3, .cv-q, [data-call-title]')].filter((el) => !el.closest('.cv-agent-wrap')).slice(0, 6);
+      setRepeats(heads.some((el) => norm(el.textContent) === want || (want.length > 24 && norm(el.textContent).includes(want))));
+    };
+    const t = setTimeout(check, 50);
+    return () => clearTimeout(t);
+  }, [moveTitle, page]);
 
   // Fix it here, not on another page: when this page carries the thing a move would open
   // (marked data-agent-here="<page>"), the button says so and the shell acts in place.
@@ -354,6 +380,20 @@ function PageAgentBody({ page, role: shellRole = 'owner', onOpen, slim = false, 
   }
   if (!read.lead && !read.move) return null;
   const { move } = read;
+  // The page already says this same thing as its own first action: one voice, so the strip steps back (teardown P3-10).
+  if (move && repeats) {
+    if (!read.talk) return null;
+    return (
+      <div className={wrap}>
+        <button type="button" className="cv-agent slim" onClick={() => onOpen(read.talk)} aria-label={`Talk it through with ${SOUS.name}: ${read.talk}`}>
+          <span className="cv-agent-mark" aria-hidden="true"><Icon name="MessageSquare" size={14} /></span>
+          <span className="cv-agent-name">Talk it through with {SOUS.name}</span>
+          <span className="cv-agent-lead">{read.talk}</span>
+          <Icon name="ChevronRight" size={15} />
+        </button>
+      </div>
+    );
+  }
   const warn = move?.source === 'noticed' || read.noticed.some((n) => n.tone === 'warn');
   const icon = CV_PAGES[read.agent.id]?.icon || CV_PAGES[page]?.icon || 'MessageSquare';
   const title = move ? move.title : read.lead.text;
@@ -368,7 +408,7 @@ function PageAgentBody({ page, role: shellRole = 'owner', onOpen, slim = false, 
           <span className="cv-agent-mark" aria-hidden="true"><Icon name={icon} size={14} /></span>
           <span className="cv-agent-name">{voiceOf(read.agent)}</span>
           <span className="cv-agent-lead">{title}</span>
-          {move?.value && <span className="cv-agent-v">{move.value}</span>}
+          {move?.value && <span className="cv-agent-v">{move.value}{shortUnit(move.unit)}</span>}
           <Icon name="ChevronRight" size={15} />
         </button>
       </div>

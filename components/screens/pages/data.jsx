@@ -120,7 +120,7 @@ function CvDataReal() {
           <ul className="cv-ul">
             {['Rooms and their data (menus, team, history, your Toast summaries)', 'Every day pulled from Toast, each day’s summary and your notes on it', 'Meetings, live service counts and what the agents proposed', 'Everything entered by hand, including undone entries', 'Decisions, approvals, tasks and test windows with every checkpoint', 'Notifications, emails sent or drafted, and the full audit log', 'People in the group and their roles'].map((t) => <li key={t}><Icon name="Check" size={14} />{t}</li>)}
           </ul>
-          {blank && <Empty title="Nothing entered yet">Your rooms hold no sales, invoices or counts of their own yet, so the export has your rooms, people, settings and decisions only.</Empty>}
+          {blank && <Empty title="Nothing entered yet">Your locations hold no sales, invoices or counts of their own yet, so the export has your locations, people, settings and decisions only.</Empty>}
           <Button icon="Download" disabled={!isOwner || !!busy} onClick={download}>{busy === 'export' ? 'Preparing the export…' : 'Download all your data'}</Button>
           {busy === 'export' && <Waiting what="the export" inline />}
           {exportErr && <Failed what="the export" error={exportErr} kept="Nothing was downloaded." onRetry={download} busy={busy === 'export'} />}

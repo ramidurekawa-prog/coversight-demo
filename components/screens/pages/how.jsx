@@ -97,7 +97,7 @@ function Network({ sample }) {
   // A yes is saved with the wording shown here (SHARE_TERMS): if that wording changes, the owner is asked again.
   const choose = (yes) => { setChoice({ on: yes, at: new Date().toISOString(), ...(yes ? { terms: SHARE_TERMS } : {}) }, yes ? 'Shared what worked with restaurants like ours' : 'Stopped sharing with restaurants like ours'); forgetNetwork(); read.retry(); };
   return (
-    <section className="cv-card" aria-labelledby="how-net">
+    <section className="cv-card" aria-labelledby="how-net" data-jump="Restaurants like yours">
       <h3 id="how-net" className={s.h3}>Restaurants like yours</h3>
       <p className={s.lead}>When owners say yes, every change their consultants test teaches the next restaurant like it. Each one that joins makes the advice better for all of them. It is off until your owner turns it on.</p>
       <div className={s.two}>
@@ -144,7 +144,7 @@ function ModelLine({ sample }) {
 
 function Learns({ sample }) {
   return (
-    <section className="cv-card" aria-labelledby="how-learn">
+    <section className="cv-card" aria-labelledby="how-learn" data-jump="How it learns">
       <h3 id="how-learn" className={s.h3}>How it gets better at your restaurant</h3>
       <p className={s.lead}>Every suggestion Coversight makes is kept as a record: what was going on, what it suggested, what you did, and what the data showed afterwards. That record is what it learns from.</p>
       <ul className={s.learns}>
@@ -187,7 +187,7 @@ function CvHow() {
       <PageHead over="Proof · How We Work" q="How Coversight works, and what it never does."
         sub="A plain summary of the systems inside Coversight: the brain, the forecasts, the teammate on every page and the consultants." />
 
-      <ol className={s.flow} aria-label="How a decision moves through Coversight">
+      <ol className={s.flow} aria-label="How a decision moves through Coversight" data-jump="The steps">
         {FLOW.map((f, i) => (
           <li key={f.t} className={s.step}>
             <span className={s.stepN}>{i + 1}</span>
@@ -197,7 +197,7 @@ function CvHow() {
         ))}
       </ol>
 
-      <div className={s.grid}>
+      <div className={s.grid} data-jump="The systems">
         {SYSTEMS.map((x) => (
           <section key={x.name} className={`cv-card ${s.sys}`} aria-labelledby={`how-${x.name}`}>
             <header className={s.sysHead}>
@@ -211,7 +211,7 @@ function CvHow() {
       </div>
 
 
-      <section className="cv-card" aria-labelledby="how-team">
+      <section className="cv-card" aria-labelledby="how-team" data-jump="Consultants">
         <h3 id="how-team" className={s.h3}>The consultants Mise and Sous work with</h3>
         <p className={s.lead}>One consultant for each money lever. Each one checks what a specialist in that area would check, and learns from how its suggestions turned out at your restaurants.</p>
         {own && <ListState name="windows" what="each consultant’s test record" />}
@@ -231,14 +231,14 @@ function CvHow() {
             );
           })}
         </ul>}
-        <p className={s.small}>Records are across your rooms, counted from tests, not opinions. A consultant earns more room to help only as its record grows, and you grant it in Settings.</p>
+        <p className={s.small}>Records are across your locations, counted from tests, not opinions. A consultant earns more room to help only as its record grows, and you grant it in Settings.</p>
       </section>
 
       <Learns sample={sample} />
 
       <Network sample={sample} />
 
-      <section className="cv-card" aria-labelledby="how-cc">
+      <section className="cv-card" aria-labelledby="how-cc" data-jump="Covercast">
         <div className={s.ccHead}>
           <Mark id="Covercast" />
           <div><h3 id="how-cc" className={s.h3}>Why we forecast with Covercast</h3>
@@ -262,7 +262,7 @@ function CvHow() {
       </section>
 
       <div className={s.two}>
-        <section className="cv-card" aria-labelledby="how-sure">
+        <section className="cv-card" aria-labelledby="how-sure" data-jump="How sure">
           <h3 id="how-sure" className={s.h3}>How sure each number is</h3>
           <ul className={s.claims}>
             {CLAIMS.map((k) => <li key={k}><Claim k={k} /><span>{CV_CLAIM[k].tip}</span></li>)}
@@ -276,7 +276,7 @@ function CvHow() {
         </section>
       </div>
 
-      <section className={s.fine} aria-labelledby="how-fine">
+      <section className={s.fine} aria-labelledby="how-fine" data-jump="Fine print">
         <h3 id="how-fine" className={s.fineH}>The fine print</h3>
         <p>Coversight gives decision support. It is not financial, accounting, tax, legal or employment advice. Pay and labor rules are shown as summaries to confirm with your payroll provider or advisor.</p>
         <p>Forecasts and estimates are not guarantees. Results depend on the quality of your data and on the decisions you make.</p>

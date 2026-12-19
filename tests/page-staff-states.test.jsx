@@ -29,7 +29,7 @@ describe('Staff in each state', { timeout: 60_000 }, () => {
     const w = words(html);
     // Counts come from the sample's rows (they move when the sample is rescaled); the shape of the answer does not.
     expect(w).toMatch(/^\d+ stars?, \d+ to coach, 1 for a closer look\./);
-    expect(w).toMatch(/Have a private word with Kayla P\./);
+    expect(w).toMatch(/Have a manager OK every (comp|discount|cancel after the kitchen starts an order) for four weeks/);
     // Sous's strip would send this to Giveaways; the page carries the place to do it (components/shell.jsx actHere).
     expect(html).toMatch(/data-agent-here="controls"[^>]*data-agent-label="See Kayla’s numbers"|data-agent-label="See Kayla’s numbers"[^>]*data-agent-here="controls"/);
     // The chart names the job in view, so switching it visibly changes the page.
@@ -48,7 +48,7 @@ describe('Staff in each state', { timeout: 60_000 }, () => {
     const w = words(html);
     expect(w).toMatch(/On hold\. .*the last refresh failed.*The numbers below are the last good ones: last 4 weeks/i);
     // The first action's button is held, not pressable.
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Add the talk to Today<\/button>/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Add the rule to Today<\/button>/);
   });
 
   it('a GM sees names; a floor manager and an accountant are refused the page', async () => {

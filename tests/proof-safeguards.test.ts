@@ -12,6 +12,7 @@ import { BILLABLE_METHODS, billable } from '../lib/data/billing.js';
 import { windowState } from '../lib/data/pilot.js';
 import { GUEST_FIT_MIN_WEEKS, dataEnd, dailySeries, guestDeltaAt, guestFit, servicePace } from '../lib/data/readers.js';
 import { planSwitchback } from '../lib/data/switchback.js';
+import { GUEST_WATCH_SHARE, guestWatch, netBookable, switchbackTests } from '../lib/data/switchback-room.js';
 import type { Db } from '../server/db/client';
 import { actions, auditLog, testResults, testWindows, users } from '../server/db/schema';
 import { recordResult } from '../server/results';
@@ -174,6 +175,50 @@ describe('an alternating-day test is booked like a test once it finishes', () =>
     expect(re.checked).toBe(1);
   });
 
+  /** On the plan's On days, every hour also seats `share` fewer of its guests (0.3: three in ten walk). */
+  function fewerGuests(copy: ReturnType<typeof withChange>, plan: { start: string; weeks: number; openDays: number[]; seed: string }, share: number) {
+    const room = copy.ds.rooms.oakland;
+    const on = new Set(planSwitchback(plan).days.filter((d) => d.arm === 'on').map((d) => d.date));
+    const end = Date.parse(`${dataEnd(room)}T00:00:00Z`);
+    const names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    for (const h of room.levers.serviceHours) {
+      const weekEnd = end - 7 * (3 - h.week) * 864e5;
+      const date = [0, 1, 2, 3, 4, 5, 6].map((k) => weekEnd - k * 864e5).find((ms) => names[new Date(ms).getUTCDay()] === h.day);
+      if (date != null && on.has(new Date(date).toISOString().slice(0, 10))) h.covers = Math.round(h.covers * (1 - share));
+    }
+    return copy;
+  }
+
+  it('a labor saving is checked against the guests the leaner days seated (Ramidu, 2026-12-18)', async () => {
+    const { loaded, plan } = await planned();
+    const t = switchbackTests(withChange(loaded, plan).ds.rooms.oakland, [plan], { seedNow: loaded.ds.now?.iso })[0]!;
+    expect(t.guests).toMatchObject({ readable: true, ready: true, clearDrop: false });
+    expect(t.guests!.catches).toBeGreaterThan(0);
+    expect(t.bookableCents).toBe(t.result!.weeklyCents);
+    // Not read yet: a labor test books nothing until its guests are read.
+    expect(netBookable(t.result, { ...t.guests!, ready: false })).toBe(0);
+  });
+
+  it('books nothing when fewer guests came on the leaner days', async () => {
+    const { loaded, plan } = await planned();
+    const [r] = await bookSwitchbacks(db, orgId, fewerGuests(withChange(loaded, plan), plan, 0.3));
+    const [w] = await db.select().from(testWindows).where(eq(testWindows.id, r!.id));
+    expect(w).toMatchObject({ method: 'switchback', status: 'rejected', verdict: 'guardrail_failed', bookedCents: 0 });
+    expect(w!.verdictReason).toMatch(/Fewer guests came/);
+    expect((w!.guard as { guestCheck: { clearDrop: boolean } }).guestCheck.clearDrop).toBe(true);
+  });
+
+  it('books the cautious end when guests held inside the noise, and keeps the check on the window', async () => {
+    const { loaded, plan } = await planned();
+    const [r] = await bookSwitchbacks(db, orgId, fewerGuests(withChange(loaded, plan), plan, 0.01));
+    const [w] = await db.select().from(testWindows).where(eq(testWindows.id, r!.id));
+    const g = (w!.guard as { guestCheck: { clearDrop: boolean; n: number } }).guestCheck;
+    expect(g).toMatchObject({ clearDrop: false });
+    expect(g.n).toBeGreaterThanOrEqual(6);
+    expect(w).toMatchObject({ status: 'verified' });
+    expect(w!.bookedCents).toBe(w!.lowCents);
+  });
+
   it('books nothing when the days show no change', async () => {
     const { loaded } = await planned();
     const same = JSON.parse(JSON.stringify(loaded));
@@ -251,5 +296,32 @@ describe('a result is locked, version by version', () => {
     const refused = await db.update(testResults).set({ bookedCents: 999999 }).where(eq(testResults.windowId, r!.id)).then(() => null, (e: unknown) => e);
     expect(String((refused as { cause?: unknown })?.cause ?? refused)).toMatch(/locked: write a new version/);
     expect((await db.select().from(testResults).where(eq(testResults.windowId, r!.id))).every((v) => v.bookedCents === 0)).toBe(true);
+  });
+});
+
+describe('the slow guest watch after a labor saving (Ramidu, 2026-12-18)', () => {
+  /** Weekly guests ending `end`, oldest first. */
+  const weeks = (values: number[], end = '2026-11-29') => values.map((value, i) => ({ weekEnd: new Date(Date.parse(`${end}T12:00:00Z`) - (values.length - 1 - i) * 7 * 864e5).toISOString().slice(0, 10), value }));
+
+  it('pauses when guests stay down after the test, never on a short dip', () => {
+    // Four weeks before (1,000 a week), four test weeks, four weeks after at 880: 12% fewer.
+    const s = weeks([1000, 1000, 1000, 1000, 990, 980, 970, 960, 880, 880, 880, 880]);
+    const at = { startedAt: s[3]!.weekEnd, closeDay: s[8]!.weekEnd };
+    expect(guestWatch(s, at)).toMatchObject({ ready: true, slipped: true, change: -0.12, seasonal: false });
+    // Within the band: 5% fewer stands.
+    expect(guestWatch(weeks([1000, 1000, 1000, 1000, 990, 980, 970, 960, 950, 950, 950, 950]), at)).toMatchObject({ ready: true, slipped: false });
+    expect(GUEST_WATCH_SHARE).toBe(0.1);
+    // Fewer than four weeks after the close: not read yet, so nothing pauses.
+    expect(guestWatch(s.slice(0, 10), at)).toMatchObject({ ready: false, slipped: false, change: null });
+  });
+
+  it('reads each side against the same weeks a year earlier when it has them, so a season is not a loss', () => {
+    // Last year the same stretch also fell 12% (a quiet season); this year it fell 12%: no loss of its own.
+    const lastYear = [1000, 1000, 1000, 1000, 960, 940, 920, 900, 880, 880, 880, 880];
+    const filler = Array.from({ length: 40 }, () => 1000);
+    const s = weeks([...lastYear, ...filler, ...lastYear]);
+    const n = s.length;
+    const at = { startedAt: s[n - 9]!.weekEnd, closeDay: s[n - 4]!.weekEnd };
+    expect(guestWatch(s, at)).toMatchObject({ ready: true, slipped: false, change: 0, seasonal: true });
   });
 });

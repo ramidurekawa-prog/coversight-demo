@@ -22,11 +22,11 @@ const body = z.object({
   text: z.string().trim().min(1).max(4000),
   kind: z.enum(SPOKEN_KINDS as [string, ...string[]]).nullable().optional(),
   today: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  known: z.object({ items: names, invoiceItems: names, vendors: names }).partial().default({}),
+  known: z.object({ items: names, invoiceItems: names, vendors: names, units: z.record(z.string().max(80), z.string().max(20)).optional() }).partial().default({}),
 });
 
 type Row = Record<string, string>;
-type Doubt = { row: number; k: string; why: string };
+type Doubt = { row: number; k: string; why: string; pack?: unknown };
 export type Spoken = { kind: string | null; rows: Row[]; unsure: Doubt[]; unused: string[]; heard: string; engine: 'ai' | 'rules' };
 
 const DESCRIBE: Record<string, string> = {
@@ -115,7 +115,9 @@ export async function readSpeech(db: Db, v: Pick<Viewer, 'orgId' | 'userId'>, ra
   const kind = p.data.kind ?? null;
   const rules: Spoken = { ...readSpoken(text, { kind, today, known }), engine: 'rules' };
   let result = rules;
-  if (aiConfigured() && (await aiAllowance(db, v.orgId, 'speak'))) {
+  // Pack math ("12 cases of 30") is the reader's own sum, asked back before saving: the AI only re-reads lines without it.
+  const packed = rules.unsure.some((u) => u.pack);
+  if (!packed && aiConfigured() && (await aiAllowance(db, v.orgId, 'speak'))) {
     const r = await askClaude<{ kind?: string; columns?: unknown; rows?: unknown; unsure?: unknown }>({
       system: 'You turn what a restaurant manager said into rows for them to check before anything is saved. You write down only what they said and never fill a gap with a guess, because these rows become the figures the restaurant is run on.',
       schema: shape(kind),

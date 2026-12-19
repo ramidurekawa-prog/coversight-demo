@@ -1,0 +1,536 @@
+{
+ "source": {
+  "name": "Sandwich Analytics: 25 US quick-serve sandwich stores",
+  "cite": "Cazier, Spaulding, Hassler, Mendeley Data, doi:10.17632/9hntk3wbwc.1",
+  "license": "CC BY 4.0",
+  "kind": "quick-serve",
+  "years": "2003 to 2013",
+  "covers": "checks (one check, one party)"
+ },
+ "run": "2026-12-10",
+ "method": {
+  "covercast": "Each store keeps its last two years. Covercast picks its model on the first part and is scored only on days it never saw, a day ahead, against the usual-night guess (the average of recent same weekdays) on the same days.",
+  "pricelab": "Every past price change is predicted without its own weeks, then compared with what actually sold, against \"same as last week\"."
+ },
+ "covercast": [
+  {
+   "store": 1,
+   "scored": "2013-03-03 to 2013-05-16",
+   "days": 74,
+   "wape": 13.73,
+   "usualWape": 13.35,
+   "within10": 43.2,
+   "within20": 73,
+   "usualWithin10": 48.6,
+   "range": 74.6,
+   "weekWape": 8.1,
+   "weekUsualWape": 5.63
+  },
+  {
+   "store": 2,
+   "scored": "2013-02-15 to 2013-05-16",
+   "days": 90,
+   "wape": 7.2,
+   "usualWape": 8.08,
+   "within10": 77.8,
+   "within20": 94.4,
+   "usualWithin10": 70,
+   "range": 88.4,
+   "weekWape": 4.52,
+   "weekUsualWape": 5.29
+  },
+  {
+   "store": 3,
+   "scored": "2013-02-13 to 2013-05-14",
+   "days": 90,
+   "wape": 9.39,
+   "usualWape": 10.55,
+   "within10": 68.9,
+   "within20": 85.6,
+   "usualWithin10": 53.3,
+   "range": 83.5,
+   "weekWape": 4.58,
+   "weekUsualWape": 7.15
+  },
+  {
+   "store": 4,
+   "scored": "2013-02-15 to 2013-05-16",
+   "days": 90,
+   "wape": 9.82,
+   "usualWape": 12.96,
+   "within10": 55.6,
+   "within20": 88.9,
+   "usualWithin10": 47.8,
+   "range": 83.7,
+   "weekWape": 7.94,
+   "weekUsualWape": 9.31
+  },
+  {
+   "store": 5,
+   "scored": "2013-02-15 to 2013-05-16",
+   "days": 90,
+   "wape": 9.17,
+   "usualWape": 10.22,
+   "within10": 56.7,
+   "within20": 92.2,
+   "usualWithin10": 62.2,
+   "range": 82.6,
+   "weekWape": 5.34,
+   "weekUsualWape": 6.03
+  },
+  {
+   "store": 6,
+   "scored": "2013-02-15 to 2013-05-16",
+   "days": 90,
+   "wape": 8.45,
+   "usualWape": 10.49,
+   "within10": 67.8,
+   "within20": 90,
+   "usualWithin10": 52.2,
+   "range": 84.9,
+   "weekWape": 4.4,
+   "weekUsualWape": 7.28
+  },
+  {
+   "store": 7,
+   "scored": "2013-02-15 to 2013-05-16",
+   "days": 90,
+   "wape": 9.69,
+   "usualWape": 11.93,
+   "within10": 67.8,
+   "within20": 84.4,
+   "usualWithin10": 52.2,
+   "range": 83.7,
+   "weekWape": 6.32,
+   "weekUsualWape": 7.39
+  },
+  {
+   "store": 8,
+   "scored": "2013-02-15 to 2013-05-16",
+   "days": 90,
+   "wape": 9.63,
+   "usualWape": 10.18,
+   "within10": 61.1,
+   "within20": 88.9,
+   "usualWithin10": 57.8,
+   "range": 80.2,
+   "weekWape": 3.37,
+   "weekUsualWape": 6.44
+  },
+  {
+   "store": 9,
+   "scored": "2013-02-15 to 2013-05-16",
+   "days": 90,
+   "wape": 8.79,
+   "usualWape": 11.39,
+   "within10": 67.8,
+   "within20": 88.9,
+   "usualWithin10": 53.3,
+   "range": 86,
+   "weekWape": 5.67,
+   "weekUsualWape": 7.95
+  },
+  {
+   "store": 10,
+   "scored": "2013-02-15 to 2013-05-16",
+   "days": 90,
+   "wape": 8.53,
+   "usualWape": 11.14,
+   "within10": 63.3,
+   "within20": 92.2,
+   "usualWithin10": 52.2,
+   "range": 84.9,
+   "weekWape": 3.71,
+   "weekUsualWape": 7.86
+  },
+  {
+   "store": 11,
+   "scored": "2013-02-15 to 2013-05-16",
+   "days": 90,
+   "wape": 7.72,
+   "usualWape": 9.31,
+   "within10": 75.6,
+   "within20": 94.4,
+   "usualWithin10": 57.8,
+   "range": 87.2,
+   "weekWape": 3.93,
+   "weekUsualWape": 5.99
+  },
+  {
+   "store": 12,
+   "scored": "2013-02-15 to 2013-05-16",
+   "days": 90,
+   "wape": 12.27,
+   "usualWape": 12.49,
+   "within10": 46.7,
+   "within20": 82.2,
+   "usualWithin10": 44.4,
+   "range": 77.9,
+   "weekWape": 7.37,
+   "weekUsualWape": 7.28
+  },
+  {
+   "store": 13,
+   "scored": "2013-02-15 to 2013-05-16",
+   "days": 90,
+   "wape": 9.72,
+   "usualWape": 10.06,
+   "within10": 56.7,
+   "within20": 94.4,
+   "usualWithin10": 58.9,
+   "range": 77.9,
+   "weekWape": 4.14,
+   "weekUsualWape": 5.92
+  },
+  {
+   "store": 14,
+   "scored": "2013-02-13 to 2013-05-14",
+   "days": 91,
+   "wape": 8.55,
+   "usualWape": 9.84,
+   "within10": 69.2,
+   "within20": 92.3,
+   "usualWithin10": 60.4,
+   "range": 82.4,
+   "weekWape": 5.74,
+   "weekUsualWape": 5.54
+  },
+  {
+   "store": 15,
+   "scored": "2013-02-15 to 2013-05-16",
+   "days": 91,
+   "wape": 8.85,
+   "usualWape": 11.15,
+   "within10": 65.9,
+   "within20": 92.3,
+   "usualWithin10": 46.2,
+   "range": 80.2,
+   "weekWape": 4.93,
+   "weekUsualWape": 7.24
+  },
+  {
+   "store": 16,
+   "scored": "2013-02-15 to 2013-05-16",
+   "days": 90,
+   "wape": 7.67,
+   "usualWape": 9.48,
+   "within10": 68.9,
+   "within20": 94.4,
+   "usualWithin10": 62.2,
+   "range": 84.9,
+   "weekWape": 3.54,
+   "weekUsualWape": 4.85
+  },
+  {
+   "store": 17,
+   "scored": "2013-02-15 to 2013-05-16",
+   "days": 90,
+   "wape": 9.78,
+   "usualWape": 10.52,
+   "within10": 58.9,
+   "within20": 82.2,
+   "usualWithin10": 52.2,
+   "range": 82.6,
+   "weekWape": 3.88,
+   "weekUsualWape": 5.99
+  },
+  {
+   "store": 18,
+   "scored": "2013-02-15 to 2013-05-16",
+   "days": 91,
+   "wape": 9.76,
+   "usualWape": 11.26,
+   "within10": 59.3,
+   "within20": 87.9,
+   "usualWithin10": 49.5,
+   "range": 77.9,
+   "weekWape": 6.64,
+   "weekUsualWape": 7.22
+  },
+  {
+   "store": 19,
+   "scored": "2013-02-15 to 2013-05-16",
+   "days": 90,
+   "wape": 13.08,
+   "usualWape": 15.05,
+   "within10": 46.7,
+   "within20": 78.9,
+   "usualWithin10": 44.4,
+   "range": 77.9,
+   "weekWape": 8.02,
+   "weekUsualWape": 11.36
+  },
+  {
+   "store": 20,
+   "scored": "2013-02-15 to 2013-05-16",
+   "days": 90,
+   "wape": 8.8,
+   "usualWape": 11.29,
+   "within10": 66.7,
+   "within20": 91.1,
+   "usualWithin10": 56.7,
+   "range": 88.4,
+   "weekWape": 6.56,
+   "weekUsualWape": 7.81
+  },
+  {
+   "store": 21,
+   "scored": "2013-02-15 to 2013-05-16",
+   "days": 90,
+   "wape": 10.61,
+   "usualWape": 12.46,
+   "within10": 55.6,
+   "within20": 85.6,
+   "usualWithin10": 42.2,
+   "range": 81.4,
+   "weekWape": 6.84,
+   "weekUsualWape": 7.82
+  },
+  {
+   "store": 22,
+   "scored": "2013-02-15 to 2013-05-16",
+   "days": 90,
+   "wape": 9.16,
+   "usualWape": 12.08,
+   "within10": 60,
+   "within20": 91.1,
+   "usualWithin10": 47.8,
+   "range": 83.7,
+   "weekWape": 3.37,
+   "weekUsualWape": 8.87
+  },
+  {
+   "store": 23,
+   "scored": "2013-02-15 to 2013-05-16",
+   "days": 91,
+   "wape": 9.82,
+   "usualWape": 10.51,
+   "within10": 58.2,
+   "within20": 89,
+   "usualWithin10": 53.8,
+   "range": 83.7,
+   "weekWape": 5.76,
+   "weekUsualWape": 5.92
+  },
+  {
+   "store": 24,
+   "scored": "2013-02-15 to 2013-05-16",
+   "days": 91,
+   "wape": 9.09,
+   "usualWape": 10.07,
+   "within10": 62.6,
+   "within20": 92.3,
+   "usualWithin10": 50.5,
+   "range": 77.9,
+   "weekWape": 5.26,
+   "weekUsualWape": 6.29
+  },
+  {
+   "store": 25,
+   "scored": "2013-02-15 to 2013-05-16",
+   "days": 91,
+   "wape": 10.34,
+   "usualWape": 9.92,
+   "within10": 53.8,
+   "within20": 86.8,
+   "usualWithin10": 58.2,
+   "range": 77.9,
+   "weekWape": 5.25,
+   "weekUsualWape": 3.99
+  }
+ ],
+ "pricelab": [
+  {
+   "store": 1,
+   "changes": 190,
+   "err": 0.24055009271192468,
+   "naiveErr": 0.4226475279106858,
+   "inside": 0.8842105263157894,
+   "beatNaive": 128
+  },
+  {
+   "store": 2,
+   "changes": 217,
+   "err": 0.22171001119325986,
+   "naiveErr": 0.4727272727272727,
+   "inside": 0.8663594470046083,
+   "beatNaive": 153
+  },
+  {
+   "store": 3,
+   "changes": 185,
+   "err": 0.20757500853283,
+   "naiveErr": 0.4807692307692308,
+   "inside": 0.8810810810810811,
+   "beatNaive": 143
+  },
+  {
+   "store": 4,
+   "changes": 177,
+   "err": 0.21831472204570215,
+   "naiveErr": 0.4406779661016949,
+   "inside": 0.8813559322033898,
+   "beatNaive": 115
+  },
+  {
+   "store": 5,
+   "changes": 166,
+   "err": 0.2458885496628669,
+   "naiveErr": 0.5349593495934959,
+   "inside": 0.9036144578313253,
+   "beatNaive": 119
+  },
+  {
+   "store": 6,
+   "changes": 173,
+   "err": 0.21453171774547802,
+   "naiveErr": 0.47058823529411764,
+   "inside": 0.8786127167630058,
+   "beatNaive": 127
+  },
+  {
+   "store": 7,
+   "changes": 179,
+   "err": 0.22286991426601194,
+   "naiveErr": 0.42857142857142855,
+   "inside": 0.88268156424581,
+   "beatNaive": 118
+  },
+  {
+   "store": 8,
+   "changes": 193,
+   "err": 0.21102663194632287,
+   "naiveErr": 0.3717277486910995,
+   "inside": 0.8756476683937824,
+   "beatNaive": 132
+  },
+  {
+   "store": 9,
+   "changes": 180,
+   "err": 0.24131796550467852,
+   "naiveErr": 0.5240196078431372,
+   "inside": 0.85,
+   "beatNaive": 132
+  },
+  {
+   "store": 10,
+   "changes": 190,
+   "err": 0.20108098984878792,
+   "naiveErr": 0.40878090366581415,
+   "inside": 0.8578947368421053,
+   "beatNaive": 135
+  },
+  {
+   "store": 11,
+   "changes": 168,
+   "err": 0.26877910203619204,
+   "naiveErr": 0.49615384615384617,
+   "inside": 0.8273809523809523,
+   "beatNaive": 109
+  },
+  {
+   "store": 12,
+   "changes": 186,
+   "err": 0.23347454009005192,
+   "naiveErr": 0.36363636363636365,
+   "inside": 0.9032258064516129,
+   "beatNaive": 123
+  },
+  {
+   "store": 13,
+   "changes": 186,
+   "err": 0.28829088033464023,
+   "naiveErr": 0.458041958041958,
+   "inside": 0.8709677419354839,
+   "beatNaive": 120
+  },
+  {
+   "store": 14,
+   "changes": 178,
+   "err": 0.25163090129873,
+   "naiveErr": 0.47208402432283025,
+   "inside": 0.8707865168539326,
+   "beatNaive": 118
+  },
+  {
+   "store": 15,
+   "changes": 179,
+   "err": 0.20992009663933808,
+   "naiveErr": 0.48,
+   "inside": 0.8659217877094972,
+   "beatNaive": 126
+  },
+  {
+   "store": 16,
+   "changes": 182,
+   "err": 0.1879632905716474,
+   "naiveErr": 0.36971109698382426,
+   "inside": 0.8791208791208791,
+   "beatNaive": 126
+  },
+  {
+   "store": 17,
+   "changes": 175,
+   "err": 0.24171077173118874,
+   "naiveErr": 0.5,
+   "inside": 0.8171428571428572,
+   "beatNaive": 118
+  },
+  {
+   "store": 18,
+   "changes": 177,
+   "err": 0.221612216226386,
+   "naiveErr": 0.42857142857142855,
+   "inside": 0.8926553672316384,
+   "beatNaive": 122
+  },
+  {
+   "store": 19,
+   "changes": 190,
+   "err": 0.2506351124257039,
+   "naiveErr": 0.43645431145431146,
+   "inside": 0.868421052631579,
+   "beatNaive": 125
+  },
+  {
+   "store": 20,
+   "changes": 182,
+   "err": 0.22138169910073305,
+   "naiveErr": 0.5,
+   "inside": 0.8791208791208791,
+   "beatNaive": 129
+  },
+  {
+   "store": 21,
+   "changes": 175,
+   "err": 0.2218278947159824,
+   "naiveErr": 0.37735849056603776,
+   "inside": 0.9257142857142857,
+   "beatNaive": 113
+  },
+  {
+   "store": 22,
+   "changes": 162,
+   "err": 0.22561130276675267,
+   "naiveErr": 0.4654761904761905,
+   "inside": 0.7962962962962963,
+   "beatNaive": 111
+  },
+  {
+   "store": 23,
+   "changes": 180,
+   "err": 0.26439628221435124,
+   "naiveErr": 0.4327659574468085,
+   "inside": 0.8277777777777777,
+   "beatNaive": 119
+  },
+  {
+   "store": 24,
+   "changes": 181,
+   "err": 0.24853480463584507,
+   "naiveErr": 0.42857142857142855,
+   "inside": 0.850828729281768,
+   "beatNaive": 119
+  }
+ ]
+}

@@ -55,7 +55,7 @@ export function DenseWeek() {
   const days = dense.days.slice(-7);
   const prev = dense.days.slice(-14, -7);
   return (
-    <DenseCard title="This week, day by day" sub="Against the same weekday last week and last year">
+    <DenseCard title="Last week, day by day" sub="Against the same weekday last week and last year">
       <Bars vals={days.map((d) => d.net)} labels={days.map((d) => `${d.dow} ${d.iso.slice(5)}`)} fmt={money} compare={prev.map((d) => d.net)} height={130} />
       <div className="cv-tablewrap" tabIndex={0} role="group" aria-label="Days this week">
         <table className="cv-table">
@@ -85,7 +85,7 @@ export function DenseToday() {
   const tiles = [
     ['Sales', money(day.net), pct(day.net, wk.net), ly && pct(day.net, ly.net), cls(day.net, wk.net)],
     ['Covers', String(day.covers), pct(day.covers, wk.covers), ly && pct(day.covers, ly.covers), cls(day.covers, wk.covers)],
-    ['Average check', cvMoney(day.check, { cents: true }), pct(day.check, wk.check), ly && pct(day.check, ly.check), cls(day.check, wk.check)],
+    ['Sales per guest, all channels', cvMoney(day.check, { cents: true }), pct(day.check, wk.check), ly && pct(day.check, ly.check), cls(day.check, wk.check)],
     ['Lunch / dinner', `${money(day.lunch)} / ${money(day.dinner)}`, pct(day.dinner, wk.dinner), ly && pct(day.dinner, ly.dinner), cls(day.dinner, wk.dinner)],
   ];
   return (
@@ -193,7 +193,7 @@ export function DenseMenu() {
       <input className="input" placeholder="Find a dish" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a dish" style={{ maxWidth: 260 }} />
       <div className="cv-tablewrap" tabIndex={0} role="group" aria-label="Dishes by week">
         <table className="cv-table">
-          <thead><tr><th>Dish</th><th>52 weeks</th><th className="r">This week</th><th className="r">Last 4 wks vs before</th><th className="r">Year units</th></tr></thead>
+          <thead><tr><th>Dish</th><th>52 weeks</th><th className="r">Last week</th><th className="r">Last 4 wks vs before</th><th className="r">Year units</th></tr></thead>
           <tbody>{list.map((it) => { const t = trend(it); return (
             <tr key={it.key}><td>{it.name}<span className="cv-xs cv-faint"> · {it.cat}</span></td><td><Spark vals={it.units} /></td><td className="r cv-num">{it.units.at(-1)}</td><td className={`r cv-num ${t >= 0 ? 'cv-up' : 'cv-down'}`}>{t >= 0 ? '+' : '−'}{Math.abs(t * 100).toFixed(1)}%</td><td className="r cv-num">{n0(it.units.reduce((s, x) => s + x, 0))}</td></tr>
           ); })}
@@ -214,7 +214,7 @@ export function DensePortfolio() {
     return { ...r, d30, net30: sum(d30, (d) => d.net), last };
   });
   return (
-    <DenseCard title="Every room, last 30 days" sub="Daily sales, and the last full month against the same month last year">
+    <DenseCard title="Every location, last 30 days" sub="Daily sales, and the last full month against the same month last year">
       <div className="cv-tablewrap" tabIndex={0} role="group" aria-label="Rooms, last 30 days">
         <table className="cv-table">
           <thead><tr><th>Room</th><th>30 days</th><th className="r">Sales, 30 days</th><th className="r">Last full month</th><th className="r">Per day vs LY</th></tr></thead>

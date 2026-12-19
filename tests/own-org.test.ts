@@ -110,7 +110,7 @@ describe('a group created on its own data', () => {
     expect(week.view.earned.net).toBe(8400);
     // Labor typed in by day is measured labor: no "add Toast TimeEntries", no "starting staff list".
     expect(week.view.dataThrough).toBe('2026-11-29');
-    expect(week.view.contribution).toMatchObject({ source: 'Your data through 2026-11-29', claim: 'obs' });
+    expect(week.view.contribution).toMatchObject({ source: 'Your data through 2026-11-29', claim: 'mod' }); // Changed on purpose (teardown P2-02): food is modeled, so kept takes its weakest label.
     expect(week.view.contribution.limitations.join(' ')).not.toMatch(/Toast|starting staff/);
     // Today is built from the room's own data (the sample's written queue never stands in), dated to its last entered day.
     const td = await loadToday(db, owner, R, now) as unknown as { dataThrough: string; cards: { id: string }[] };

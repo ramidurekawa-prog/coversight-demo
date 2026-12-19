@@ -15,6 +15,8 @@ import { AgeBar, HoursBar, MarkBar, PaceCurve, RefundBars, Spark, StaffBar } fro
 import { StaffingHours } from '../staffing';
 import { AsOf, Held } from '../states';
 import { callView } from '../../../lib/data/page/service-call';
+import { fencesOf } from '../../../lib/data/page/service';
+import { KeptBars } from '../ops';
 import s from './today.module.css';
 
 const money = (v) => cvMoney(Math.round(v));
@@ -71,7 +73,7 @@ export function StateChip({ k, label, n, as = 'span', ...rest }) {
 /* ================================================================ status */
 
 /** Context and one status, the headline, and one supporting sentence. */
-export function Status({ brief, explain, period, now, sum, onFeeds, onCustomize, trial, todo = 0 }) {
+export function Status({ brief, held = false, explain, period, now, sum, onFeeds, onCustomize, trial, todo = 0 }) {
   const calm = brief.tone === 'calm';
   /* An empty room is not on track: there is nothing yet to be on track with. */
   const k = brief.starting ? 'starting' : brief.nodata ? 'nodata' : calm ? 'ontrack' : sum.ready ? 'attention' : 'delayed';
@@ -90,8 +92,13 @@ export function Status({ brief, explain, period, now, sum, onFeeds, onCustomize,
         <span className={s.statusTune}>{trial}</span>
         <button type="button" className={s.customize} onClick={onCustomize} aria-haspopup="dialog" aria-label="Customize Today"><Icon name="SlidersHorizontal" size={15} /><span>Customize</span></button>
       </div>
-      <h2 className={s.headline}>{brief.headline}</h2>
-      {explain && <p className={s.explain}>{explain}</p>}
+      {held ? (
+        <div className="cv-wait" role="status" aria-live="polite" aria-busy="true">
+          <span className="cv-wait-say">Checking tonight’s pace…</span>
+          <span className="cv-skel cv-skel-line" style={{ width: '62%', height: 34 }} aria-hidden="true" />
+        </div>
+      ) : <h2 className={s.headline}>{brief.headline}</h2>}
+      {explain && !held && <p className={s.explain}>{explain}</p>}
     </header>
   );
 }
@@ -147,7 +154,7 @@ export function FeedsPanel({ warn, onClose, onGo }) {
  * words saying against what, and the facts behind it for the detail panel.
  * No basis means no comparison, said out loud, never a zero.
  */
-export function tileData({ d, dense, sv, flags, now, live = null, decision = null }) {
+export function tileData({ d, dense, sv, flags, now, live = null, decision = null, pnl = null }) {
   // Tonight's staffing call is Service's, kept on the server (or the sample night's own): shown with its time,
   // or said in a sentence when it is stale or missing. Never worked out here.
   const call = callView(decision);
@@ -156,7 +163,7 @@ export function tileData({ d, dense, sv, flags, now, live = null, decision = nul
   const last = rows.at(-1);
   const before = rows.slice(-5, -1);
   const day = dense?.days?.at(-1);
-  const same = day ? dense.days.filter((x) => x.dow === day.dow).slice(-8) : [];
+  const same = day ? dense.days.filter((x) => x.dow === day.dow).slice(-9) /* the day and the 8 before, as Day by day compares (teardown P2-10) */ : [];
   const labor7 = d.feeds.find((f) => f.name === '7shifts');
   const src = (x) => `${d.room.fromToast ? 'Your Toast data' : d.room.ownBase ? 'Your data, as entered' : 'Sample restaurant data'}${x ? `, ${x}` : ''}`;
   /* A figure the room's data doesn't hold is unknown, never $0 or 0.0%: the tile shows a dash and says what it needs. */
@@ -211,7 +218,7 @@ export function tileData({ d, dense, sv, flags, now, live = null, decision = nul
         ? <MarkBar value={last.labourRate} mark={target} max={Math.max(last.labourRate, target) * 1.25} fmt={pc} label="Share of sales" tickLabel="Target" />
         : <Spark values={rows.slice(-5).map((r) => r.labourRate)} avg={avg} fmt={pc} first={rows.at(-5).label} last={last.label} caption="Last 5 weeks" />, claim: 'obs',
       warn: labor7?.state === 'stale' ? '7shifts delayed' : null,
-      facts: [['Labor, share of sales', `${pc(last.labourRate)} (week of ${last.label})`], ...(target ? [['Your target', pc(target)]] : [['Target', 'Not set. Add one in your restaurant profile (Add & Manage Data).']]), ['Usual (the 4 weeks before)', pc(avg)], ['Labor cost', money(last.labour)], ['Source', `${src()}${labor7?.state === 'stale' ? `; 7shifts last updated ${labor7.last}` : ''}`]],
+      facts: [['Labor, share of sales', `${pc(last.labourRate)} (week of ${last.label})`], ...(target ? [['Your target', pc(target)]] : [['Target', 'Not set. Add one in your restaurant profile (Data).']]), ['Usual (the 4 weeks before)', pc(avg)], ['Labor cost', money(last.labour)], ['Source', `${src()}${labor7?.state === 'stale' ? `; 7shifts last updated ${labor7.last}` : ''}`]],
       go: 'labour',
     };
   } else {
@@ -233,6 +240,8 @@ export function tileData({ d, dense, sv, flags, now, live = null, decision = nul
   } else {
     t.food = { label: 'Food cost', when: last ? `Week of ${last.label}` : null, fig: last?.net && known(last.food) ? `${((last.food / last.net) * 100).toFixed(1)}%` : null, cmp: last && !known(last.food) ? NEEDS.food : waiting, facts: [['Source', src()]], go: 'inventory' };
   }
+  // The P&L so far today (lib/data/pnl-now.js): what is kept after food and labor, against Coversight's call and the target.
+  t.now = nowTile(pnl, d);
   const lt = live?.tonight;
   const clockOf = (iso) => (iso ? new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: live?.tz }).toLowerCase() : null);
   const feedWarn = lt ? (lt.feeds.toast === 'down' ? 'Toast not updating' : lt.feeds.toast === 'stale' ? 'Toast delayed' : null) : null;
@@ -272,6 +281,31 @@ export function tileData({ d, dense, sv, flags, now, live = null, decision = nul
   // With no night to show, the tile repeats Covers and carries no call.
   t.tonight = t.tonight ? withCall(t.tonight) : { ...t.covers };
   return t;
+}
+
+/** The "Kept so far today" tile: Modeled, with Now, Coversight's call and the target in its picture. */
+function nowTile(p, d) {
+  const base = { label: 'Kept so far today', when: 'Today, so far', go: 'accountant' };
+  if (!p) return { ...base, fig: null, cmp: 'Shows once today’s forecast is in', facts: [] };
+  if (!p.ready) return { ...base, fig: null, cmp: `Needs ${String(p.needs[0] || 'today’s numbers').toLowerCase()}`, facts: [['What it needs', p.needs.join(', ') || 'Today’s forecast']] };
+  const pc = (v) => (v == null ? '—' : `${(v * 100).toFixed(1)}%`);
+  const vsTarget = p.target?.keptSoFar != null ? p.now.kept - p.target.keptSoFar : null;
+  return {
+    ...base, live: true, fig: money(p.now.kept), claim: 'mod',
+    cmp: vsTarget == null ? `of ${money(p.now.net)} in sales` : `${vsTarget >= 0 ? '+' : '−'}${money(Math.abs(vsTarget))} vs target so far`,
+    delta: vsTarget == null || !p.target.keptSoFar ? null : vsTarget / p.target.keptSoFar,
+    viz: <KeptBars p={p} />,
+    facts: [
+      ['Sales so far', `${money(p.now.net)} (Coversight’s call for today up to now${p.pace != null ? `, moved by tonight’s pace of ${p.pace >= 0 ? '+' : '−'}${Math.abs(p.pace)}%` : ''})`],
+      ['Food so far', `${money(p.now.food)} at your latest week’s food cost of ${pc(d.week?.foodRate)}`],
+      ['Labor so far', `${money(p.now.labour)} ${p.labourFrom === 'shifts' ? '(today’s shifts × each person’s pay, hours worked so far)' : '(your latest week’s labor for a day, spread over the schedule’s hours)'}`],
+      ['Kept so far', `${money(p.now.kept)} (${pc(p.now.keptShare)} of sales)`],
+      ['Coversight’s call, full day', `${money(p.call.net)} in sales, ${money(p.call.kept)} kept (${pc(p.call.keptShare)})`],
+      ...(p.target ? [['Target', `${pc(p.target.keptShare)} of sales kept, your average over the last ${p.target.weeks} weeks: ${money(p.target.kept)} on today’s call`]] : []),
+      ...(p.week?.kept != null ? [['This week so far', `${money(p.week.net)} in sales, ${money(p.week.kept)} kept${p.week.days.some((x) => x.from === 'call') ? ' (days not yet in your data are Coversight’s call)' : ''}`]] : []),
+      ['Claim', 'Modeled: a running read, not your books. Nothing here is counted as saved.'],
+    ],
+  };
 }
 
 export function Tiles({ ids, tiles, onOpen }) {
@@ -407,13 +441,16 @@ export function Worth({ q, cards, big = false }) {
   );
 }
 
+/** Servers needed at a dinner hour after the room's minimum, the same need Service shows (never below the floor). */
+const dinnerNeed = (need, d) => Math.max(need, fencesOf(d?.fences ?? null).minDinner);
+
 /** The one picture that says why: staffing, hours, data age. Null when there's none worth drawing. */
 export function evidenceFor(q, d, sv) {
   const plan = d.room?.labour?.tue;
   if (sv && plan && q.approval && q.approval === sv.approval) {
     const at = /at (\d{1,2}):00/.exec(q.title)?.[1];
     const i = at ? plan.hours.indexOf(`${at} pm`) : -1;
-    if (i >= 0) return <StaffBar on={plan.sched[i]} need={plan.need[i]} />;
+    if (i >= 0) return <StaffBar on={plan.sched[i]} need={dinnerNeed(plan.need[i], d)} />;
   }
   if (/refund/i.test(`${q.means || ''} ${q.unit || ''}`)) {
     const apps = (d.room?.channels || []).filter((c) => /doordash|uber/i.test(c.name) && c.refunds > 0);
@@ -451,7 +488,7 @@ export function frameFor(q, d, sv, trust = {}) {
     const i = at ? plan.hours.indexOf(`${at} pm`) : -1;
     if (i >= 0) {
       const on = plan.sched[i];
-      const need = plan.need[i];
+      const need = dinnerNeed(plan.need[i], d);
       const fix = q.title.replace(/^Approve:\s*/i, '').replace(/^./, (c) => c.toUpperCase());
       const viz = <StaffBar on={on} need={need} />;
       const lighter = on > need && sv.pace < 0;
@@ -501,6 +538,7 @@ export function ActionCard({ q, cards, frame, trust, label, busy, due, onPrimary
         {frame.why && <p className={s.actionWhy}>{frame.why}</p>}
         {frame.context && <p className={s.actionContext}>{frame.context.map((c) => <span key={c.icon}><Icon name={c.icon} size={13} />{c.text}</span>)}</p>}
         {frame.viz && <div className={s.actionViz}>{frame.viz}</div>}
+        {q.clash && <p className={s.actionClash} role="note"><span><b>{q.clash.short}.</b> {q.clash.say}</span></p>}
       </div>
       <div className={s.actionSide}>
         <Worth q={q} cards={cards} big />

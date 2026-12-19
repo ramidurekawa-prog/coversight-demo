@@ -30,7 +30,7 @@ const ID = '00000000-0000-4000-8000-000000000000';
 async function call(e: Entry, headers: Headers, query = '') {
   const mod = (await import(`../app${e.route}/route`)) as Record<string, Handler>;
   const req = new Request(`http://localhost${e.route}${query}`, { method: e.method, headers: new Headers([...headers, ['content-type', 'application/json']]), body: e.method === 'GET' ? undefined : '{}' });
-  return mod[e.method]!(req, { params: Promise.resolve({ id: ID, userId: 'nobody', token: 'x'.repeat(32), job: 'sync' }) });
+  return mod[e.method]!(req, { params: Promise.resolve({ id: ID, userId: 'nobody', token: 'x'.repeat(32), job: 'sync', provider: 'square' }) });
 }
 const status = async (fn: () => Promise<unknown>) => { try { await fn(); return 200; } catch (e) { return e instanceof AuthError ? e.status : e instanceof InputError ? 400 : 500; } };
 

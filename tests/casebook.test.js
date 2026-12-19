@@ -55,8 +55,8 @@ describe('the casebook: every call, as an outcome record', () => {
 describe('the record: counts first, rates only with enough results', () => {
   it('counts the group’s calls by how they ended', () => {
     const r = book().record;
-    expect(r).toMatchObject({ calls: 16, held: 3, reversed: 2, noRead: 2, open: 6, blocked: 2, results: 10, reads: 8 });
-    expect(r.week).toBe(1437); // Thursday prep (291) and Walnut Creek's Tuesday close (1,146); the paused comp policy accrues nothing
+    expect(r).toMatchObject({ calls: 16, held: 3, reversed: 1, noRead: 3, open: 6, blocked: 2, results: 10, reads: 7 });
+    expect(r.week).toBe(652); // Thursday prep (312) and Walnut Creek's Tuesday close (340); the paused comp policy accrues nothing; the romaine switch stopped early (no read)
   });
 
   it('shows no rate below the minimum, only the counts behind it', () => {
@@ -74,7 +74,7 @@ describe('the record: counts first, rates only with enough results', () => {
       kase({ id: 'c', outcome: 'testing', est: 100, point: 300 }),
     ]);
     expect(r.aim).toEqual({ n: 1, ratio: 0.8, onTarget: 1 });
-    expect(aimSentence(r.aim)).toBe('I estimate high: across 1 measured change, what was measured came to 80% of what I estimated.');
+    expect(aimSentence(r.aim)).toBe('My estimates run high: across 1 measured change, what was measured came to 80% of what I estimated.');
     expect(aimSentence({ n: 3, ratio: 1.02 })).toMatch(/^My estimates have been close/);
     expect(aimSentence({ n: 0, ratio: null })).toBeNull();
   });
@@ -87,7 +87,7 @@ describe('the record: counts first, rates only with enough results', () => {
 
   it('talks plainly about each consultant', () => {
     const b = book();
-    expect(consultantSay(k(b, 'Labour'))).toBe('2 of 3 clear results held up, 1 broke a guardrail. $1,437 a week verified across your rooms.');
+    expect(consultantSay(k(b, 'Labour'))).toBe('2 of 3 clear results held up, 1 broke a guardrail. $652 a week verified across your locations.');
     expect(consultantSay(k(b, 'Throughput'))).toBe('2 tests closed, all too small to tell. No clear result yet.');
     expect(consultantSay(k(b, 'Inventory'))).toBe('2 calls being tested. No results yet.');
     expect(consultantSay(k(b, 'Channels'))).toBe('No calls tested yet.');
@@ -97,8 +97,8 @@ describe('the record: counts first, rates only with enough results', () => {
 describe('authority is earned from evidence, and a breach takes it back', () => {
   it('matches what each room has shown', () => {
     const levels = (id) => Object.fromEntries(book(id).consultants.map((c) => [c.lever, c.earned.level]));
-    expect(levels('oakland')).toMatchObject({ Labour: 3, Menu: 1, Purchasing: 1, Controls: 2, Throughput: 0, Inventory: 0 });
-    expect(levels('walnut')).toMatchObject({ Labour: 3, Purchasing: 1, Controls: 2 });
+    expect(levels('oakland')).toMatchObject({ Labour: 3, Menu: 1, Purchasing: 0, Controls: 2, Throughput: 0, Inventory: 0 });
+    expect(levels('walnut')).toMatchObject({ Labour: 3, Purchasing: 0, Controls: 2 });
     expect(levels('berkeley')).toMatchObject({ Labour: 1 });
   });
 

@@ -86,7 +86,7 @@ function HelpDialog({ prefill, page, room, roomName, pageTitle, onClose }) {
               <span className="cv-small cv-muted">
                 {sent.report.sent === 'mailed'
                   ? 'We reply by email to the address you sign in with.'
-                  : `Email to Coversight support isn’t switched on yet, so nobody has been told.${phone ? ' Call or text the number above and read out the reference.' : ' It is kept on your account below.'}`}
+                  : `It is kept on your account below.${phone ? ' For anything urgent, call or text the number above and read out the reference.' : ''}`}
               </span>
             </div>
           ) : (
@@ -94,12 +94,14 @@ function HelpDialog({ prefill, page, room, roomName, pageTitle, onClose }) {
               <label className="cv-small" htmlFor="cv-help-text" style={{ fontWeight: 600 }}>What went wrong?</label>
               <textarea id="cv-help-text" data-autofocus className="input" rows={4} maxLength={2000} value={text} onChange={(e) => setText(e.target.value)}
                 placeholder="A number looks wrong, a page won’t load, something is confusing…" style={{ resize: 'vertical', minHeight: 96 }} />
-              <label className="cv-row nowrap cv-small" style={{ gap: 8, minHeight: 44 }}>
-                <input type="checkbox" checked={urgent} onChange={(e) => setUrgent(e.target.checked)} style={{ width: 20, height: 20 }} />
-                This is stopping service right now
-              </label>
+              {r?.mails && (
+                <label className="cv-row nowrap cv-small" style={{ gap: 8, minHeight: 44 }}>
+                  <input type="checkbox" checked={urgent} onChange={(e) => setUrgent(e.target.checked)} style={{ width: 20, height: 20 }} />
+                  This is stopping service right now
+                </label>
+              )}
               <span className="cv-xs cv-muted">We’ll see you were on {pageTitle}{roomName ? ` for ${roomName}` : ''}.</span>
-              {r && !r.mails && <span className="cv-xs cv-muted" role="note">Email to Coversight support isn’t switched on yet: your report is saved on your account{phone ? ', so call or text as well' : ''}.</span>}
+              {r && !r.mails && <span className="cv-xs cv-muted" role="note">Your report is saved on your account{phone ? '. For anything urgent, call or text as well' : ''}.</span>}
               {err && <span className="cv-small" role="alert" style={{ color: 'var(--error-600)' }}>{err} Nothing was sent; your words are still here.</span>}
             </form>
           )}

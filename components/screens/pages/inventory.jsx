@@ -5,6 +5,7 @@ import { CV_D, CV_ROOM, Money, cvMoney, useCv } from '../core';
 import { useEngine } from '../../engine';
 import { AllGood, Bars, BigFig, Call, Key, LeverPage, Notes, Seg, leverStyles as s, useLevers } from '../lever';
 import { PackUse } from '../packaging';
+import { StockNow } from '../ops';
 import { Held, useHold, useRole } from '../states';
 import { can } from '../../../lib/auth/roles.js';
 import { PROOF_NOTE, inventoryView, plainLabel, sideOf } from '../../../lib/data/page/inventory.js';
@@ -81,10 +82,11 @@ function CvInventory() {
         {/* No lever test measures usage: unless a test is already shown as handled (the sample's story), say so here. */}
         {!lever?.handled && <p className="cv-small cv-muted">{PROOF_NOTE}</p>}
       </>}
+      after={<StockNow />}
       detailHint="Every item, logged waste, how it’s worked out">
       <div className="cv-tablewrap" tabIndex={0} role="group" aria-label="Scrollable table">
         <table className="cv-table">
-          <thead><tr><th>Item</th><th>Where</th><th>Goes into</th><th className="r">Should have used</th><th className="r">Used</th><th className="r">Logged waste</th><th className="r">Not explained</th><th className="r">Over</th><th className="r">Cost each</th><th className="r">4-week cost</th></tr></thead>
+          <thead><tr><th>Item</th><th>Where</th><th>Goes into</th><th className="r">Should have used</th><th className="r">Bought</th><th className="r">Used</th><th className="r">Logged waste</th><th className="r">Not explained</th><th className="r">Over</th><th className="r">Cost each</th><th className="r">4-week cost</th></tr></thead>
           <tbody>
             {v.rows.map((r) => (
               <tr key={r.item}>
@@ -92,6 +94,7 @@ function CvInventory() {
                 <td className="cv-small cv-muted">{sideOf(r)}</td>
                 <td className="cv-small cv-muted">{r.why}</td>
                 <td className="r">{num(r.theo)} {r.unit}</td>
+                <td className="r">{r.received != null ? `${num(r.received)} ${r.unit}` : '—'}</td>
                 <td className="r">{num(r.actual)} {r.unit}</td>
                 <td className="r">{r.waste ? `${num(r.waste)} ${r.unit}` : '—'}</td>
                 <td className="r">{num(r.unexplained)} {r.unit}</td>
@@ -105,6 +108,8 @@ function CvInventory() {
       </div>
       <PackUse compact />
       <Notes>
+        {/* Bought and used differ by what the shelf gained or lost (teardown P2-17): say it, so the two never look unexplained. */}
+        <li>Used is what was on the shelf at the start, plus what was bought, less what was left at the end.{v.rows.filter((r) => r.received > 0 && r.close != null && r.open != null && Math.abs(r.close - r.open) >= 0.1 * r.received).slice(0, 2).map((r) => ` ${r.label}: bought ${num(r.received)} ${r.unit}, and ${num(Math.abs(r.close - r.open))} ${r.unit} ${r.close > r.open ? 'more' : 'less'} on the shelf at the end than at the start.`).join('')}</li>
         {top && <li>{top.label}: {num(top.unexplained)} {top.unit} more than what you sold needed ({top.why}), {cvMoney(Math.round(top.dollars))} in 4 weeks at the current invoice price.</li>}
         <li>Past the allowance, kitchen and bar together: <Money id="usage-week">{cvMoney(Math.round(v.week))}</Money> a week, estimated. Inside the allowance a count can’t tell a real gap from counting error.</li>
         {v.wasteWeek > 0 && <li>Logged waste explains {cvMoney(Math.round(v.wasteWeek))} a week. It’s known loss, so it’s kept apart and never counted in the gap.</li>}

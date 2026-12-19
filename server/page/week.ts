@@ -12,14 +12,14 @@ import { deriveRoom } from '../../lib/data/model.js';
 import { awaitingData, buildCommit, DEFAULT_PRICE_FENCE, PLAN_KEY, PLAN_MAX, planState, REVIEW_KEY, setItemStatus, weekDigest, weekView } from '../../lib/data/page/week.js';
 import type { Db } from '../db/client';
 import { actions, auditLog, orgs, tasks as tasksTable, users } from '../db/schema';
-import { changeAction, writeAction } from '../action-lock';
+import { changeAction, lockAction, lockMeetingActions, writeAction } from '../action-lock';
 import { loadActions, seenSaved } from '../actions';
 import { loadDataset } from '../dataset';
 import { notify } from '../notify';
 import { ConflictError, InputError } from '../org';
 import { tasksForOutcomes } from '../outcome-task';
 import { listWindows } from '../proof';
-import { listTasks, updateTask } from '../tasks';
+import { listTasks, moveTask } from '../tasks';
 import { tasksOfFinding } from '../task-events';
 import { meetingReader, OWNER_SAYS, type MeetingReader } from './meeting';
 import { AuthError, type Viewer } from '../session';
@@ -174,30 +174,46 @@ export async function commitWeekPlan(outer: Db, v: V & { userId: string }, body:
   return weekSummaryFrom(outer, v, body.roomId as string, view, now2, d);
 }
 
-/** Move one committed action along: planned, doing, done, dropped. One step under the key's lock, as a commit is. */
+/**
+ * Move one committed action along: planned, doing, done, dropped. One step under the key's lock, as a commit is.
+ * Dropping an item also ends its task on Today (declined), and the task's step closes the meeting action for the
+ * finding: all of it in one transaction, so a failure anywhere leaves every page as it was and reaches the caller.
+ */
 export async function updateWeekPlanItem(outer: Db, v: V & { userId: string }, body: { roomId?: unknown; week?: unknown; id?: unknown; status?: unknown }, now = new Date()) {
   const ctx = await roomContext(outer, v, body.roomId, now);
   const { view, d } = ctx;
   let tasks: unknown[] = ctx.tasks;
-  await changeAction(outer, v.orgId, body.roomId as string, PLAN_KEY, async (db) => {
-    const prev = (await loadWeekPlan(db, v.orgId, body.roomId as string)).plan;
+  const roomId = body.roomId as string;
+  const dropping = body.status === 'dropped';
+  const moved = await outer.transaction(async (t) => {
+    const db = t as unknown as Db;
+    // Lock order (server/action-lock.ts): the room's meeting-actions lock, the task rows, then the plan's key lock.
+    // A drop takes all three; any other move only the key's.
+    let ended = 0;
+    if (dropping) {
+      await lockMeetingActions(db, v.orgId, roomId);
+      const live = await db.select({ id: tasksTable.id, status: tasksTable.status }).from(tasksTable).where(and(eq(tasksTable.orgId, v.orgId), eq(tasksTable.roomId, roomId), tasksOfFinding(String(body.id ?? '')), inArray(tasksTable.status, ['open', 'done', 'mismatch']))).orderBy(asc(tasksTable.id));
+      // Work already marked done on Today (and so in the meeting) is not dropped from here: the three pages would
+      // disagree. Reopen it on Today first. Under the meeting-actions lock, so a Done in the same moment is seen.
+      if (live.some((x) => x.status === 'done' || x.status === 'mismatch')) throw new ConflictError('This was marked done on Today. Reopen it there before dropping it from the plan.', { reason: 'stale_status', status: 'done', was: 'open' });
+      // The plan is written below, by this step itself: the task's own step leaves it alone.
+      for (const x of live) await moveTask(db, v as Parameters<typeof moveTask>[1], x.id, 'decline', { plan: false });
+      ended = live.length;
+    }
+    await lockAction(db, v.orgId, roomId, PLAN_KEY);
+    const prev = (await loadWeekPlan(db, v.orgId, roomId)).plan;
     if (!prev || prev.week !== body.week) throw new InputError('There is no committed plan for that week.');
     // An item held back from the person is not in the plan they read, so it is not theirs to move along.
-    const r = await reader(db, v, body.roomId as string, prev, d);
+    const r = await reader(db, v, roomId, prev, d);
     if (r && prev.items.some((i) => i.id === body.id && heldItem(i, r))) throw new InputError('That action isn’t in the plan.');
     let next;
     try { next = setItemStatus(prev, String(body.id ?? ''), String(body.status ?? '')); } catch (err) { throw new InputError((err as Error).message); }
     const item = next.items.find((i: { id: string; title: string; status: string }) => i.id === body.id)!;
-    await save(db, v, body.roomId as string, next, `status: ${item.title} → ${item.status}`);
+    await save(db, v, roomId, next, `status: ${item.title} → ${item.status}`);
+    return ended;
   });
-  // One state for the work (loop audit, stage 4): an item dropped from the plan ends its task on Today, as declined,
-  // and the task's own step closes the meeting action for the finding (server/tasks.ts updateTask).
-  if (body.status === 'dropped') {
-    const live = await outer.select({ id: tasksTable.id }).from(tasksTable).where(and(eq(tasksTable.orgId, v.orgId), eq(tasksTable.roomId, body.roomId as string), tasksOfFinding(String(body.id)), inArray(tasksTable.status, ['open', 'done', 'mismatch'])));
-    for (const t of live) await updateTask(outer, v as Parameters<typeof updateTask>[1], t.id, 'decline').catch(() => null);
-    if (live.length) tasks = (await listTasks(outer, v.orgId, [body.roomId as string], v.role ?? null)).map((t) => ({ ...t, createdAt: t.createdAt.toISOString() }));
-  }
-  return weekSummaryFrom(outer, v, body.roomId as string, view, tasks, d);
+  if (moved) tasks = (await listTasks(outer, v.orgId, [roomId], v.role ?? null)).map((t) => ({ ...t, createdAt: t.createdAt.toISOString() }));
+  return weekSummaryFrom(outer, v, roomId, view, tasks, d);
 }
 
 /** Only called under the key's lock (changeAction). */

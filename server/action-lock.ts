@@ -39,9 +39,11 @@ export async function lockAction(tx: Db, orgId: string, room: string, key: strin
  *   2. a meeting's own row (finalize claims it)
  *   3. this lock; for several rooms, in ascending room id
  *   4. the rows of meeting_actions, then the rows of `tasks` for the same finding (server/task-events.ts tasksFollow:
- *      a new owner or date is copied to them). A writer holding a task's row (updateTask) takes none of 1 to 4.
- *   5. a saved key's lock (lockAction): `findings` when a meeting finalizes, `week.plan` in the hand-over (several
- *      rooms: ascending room id). A writer under a key's lock takes none of 1 to 4.
+ *      a new owner or date is copied to them). A step on a finding's task (updateTask, a drop on This week) takes 3
+ *      before the task's row, so the task, its meeting action and the plan item move in one transaction.
+ *   5. a saved key's lock (lockAction): `findings` when a meeting finalizes, `week.plan` in the hand-over, in a step on
+ *      a finding's task and in a drop on This week (server/plan-follow.ts; several rooms: ascending room id). A writer
+ *      under a key's lock takes none of 1 to 4.
  */
 export async function lockMeetingActions(tx: Db, orgId: string, roomId: string) {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`meeting-actions:${orgId}:${roomId}`}))`);

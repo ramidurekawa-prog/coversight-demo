@@ -123,7 +123,7 @@ describe('a real group whose room has no data of its own', () => {
       const html = app.render(page);
       expect(html, page).not.toMatch(/data-crashed=/);
     }
-    expect(app.render('windows')).toContain('this room’s own data');
+    expect(app.render('windows')).toContain('this location’s own data');
     expect(app.render('packet', { id: WID })).toContain('against the rest of the menu over the same weeks');
   }, 30_000);
 });
