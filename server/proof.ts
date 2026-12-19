@@ -12,7 +12,7 @@ import { billable } from '../lib/data/billing.js';
 import { deriveRoom } from '../lib/data/model.js';
 import { SWITCHBACK_KEPT_KIND, switchbackTests } from '../lib/data/switchback-room.js';
 import { MIN_PAIRS, SWITCHBACK_VERSION } from '../lib/data/switchback.js';
-import { guardrailCheck, guardsFor, minServicesFor, windowState } from '../lib/data/pilot.js';
+import { guardrailCheck, guardsFor, holdCheck, minServicesFor, windowState } from '../lib/data/pilot.js';
 import { LEVER_METRIC, baselineOf, controlDeltaAt, controlSeries, dataDay, dataEnd, dueCheckpoints, guestDeltaAt, guestFit, ownWage, servicePace, weeklySeries } from '../lib/data/readers.js';
 import type { Db } from './db/client';
 import { actions, auditLog, checkpoints, orgs, snapshots, testWindows } from './db/schema';
@@ -85,7 +85,7 @@ const utcDayNum = (d: Date) => Math.floor(d.getTime() / 864e5);
 /* guests: the guest comparison (lib/data/readers.js guestFit), frozen with the test when the lever has no matched comparison. */
 /* switchback / closeDay: an alternating-day result booked as a window (bookSwitchbacks): its plan's id, and the day after its last planned day. */
 type GuestFit = NonNullable<ReturnType<typeof guestFit>>;
-type Guard = { accrualPauses?: { from: number; to: number | null }[]; avgCheckBase: number | null; turnBase: number | null; controlBase?: number | null; guests?: GuestFit | null; required?: string[]; watched?: string[]; minServices?: number; pace?: number | null; switchback?: string; closeDay?: string };
+type Guard = { accrualPauses?: { from: number; to: number | null; why?: 'slipped' }[]; avgCheckBase: number | null; turnBase: number | null; controlBase?: number | null; guests?: GuestFit | null; required?: string[]; watched?: string[]; minServices?: number; pace?: number | null; switchback?: string; closeDay?: string };
 
 /**
  * The comparison's move at each checkpoint week of a window: the matched comparison's (a repriced dish against the rest
@@ -407,14 +407,33 @@ const VERDICT_WORDS: Record<string, string> = {
   guardrail_failed: 'A guardrail was outside its limit during the test.',
 };
 
-/** Weekly reverification: a verified result whose guardrail has since broken is reversed. A guardrail with no reading is flagged, never passed and never called a breach. */
+/**
+ * Whether a verified saving still shows in the latest week after its close, read as its test read its weeks
+ * (seriesOpts, its comparison when it had one). lib/data/pilot.js holdCheck decides.
+ */
+function holdingOf(w: Win, room: Room, sample: boolean, closeDay: string) {
+  const g = w.guard as Guard;
+  const comparison = !!(g.controlBase || g.guests);
+  const base = { baseline: w.baseline, direction: w.direction, centsPerUnitWeek: w.centsPerUnitWeek, bookedCents: w.bookedCents ?? 0, comparison };
+  if (w.metric === PACED && frozenPace(w) == null) return holdCheck({ ...base, observed: null });
+  const p = last(weeklySeries(room, w.metric, seriesOpts(w, !sample)) as { weekEnd: string; value: number }[]);
+  if (!p || p.weekEnd < closeDay) return holdCheck({ ...base, observed: null });
+  return holdCheck({ ...base, observed: p.value, controlDelta: comparison ? comparisonFor(w, room, sample)(p.weekEnd) : null });
+}
+
+/**
+ * Weekly reverification. A verified result whose guardrail has since broken is reversed. A guardrail with no
+ * reading is flagged, never passed and never called a breach. A saving that has slipped back (holdCheck) stays
+ * verified but accrues nothing until a later week holds again: both pause accrual the same way.
+ */
 export async function runReverify(db: Db, orgId: string, now = new Date()) {
   const loaded = await loadDataset(db, orgId);
-  if (!loaded) return { checked: 0, reversed: [], unchecked: [] };
+  if (!loaded) return { checked: 0, reversed: [], unchecked: [], slipped: [] };
   const sample = !!loaded.org.sample;
   const ws = await db.select().from(testWindows).where(and(eq(testWindows.orgId, orgId), eq(testWindows.status, 'verified')));
   const reversed: string[] = [];
   const unchecked: string[] = [];
+  const slipped: string[] = [];
   for (const w of ws) {
     const room = loaded.ds.rooms[w.roomId];
     if (!room) continue;
@@ -437,15 +456,29 @@ export async function runReverify(db: Db, orgId: string, now = new Date()) {
         body: `A guardrail broke after this result was verified (${bad.map((r: { label: string; pct: number }) => `${r.label} ${r.pct.toFixed(1)}%`).join(', ')}). It no longer books savings. Consider undoing the change.`,
       });
       await db.insert(auditLog).values({ orgId, userId: null, action: 'window.reversed', detail: { id: w.id, roomId: w.roomId, rows: bad } });
-    } else if (res.missing) {
-      unchecked.push(w.id);
-      // The result stands, but no new savings accrue while a required check has no reading (lib/data/billing.js pausedDays).
+      continue;
+    }
+    const hold = holdingOf(w, room, sample, closeDay);
+    const slips = hold.status === 'slipped';
+    if (res.missing || slips) {
+      if (res.missing) unchecked.push(w.id);
+      if (slips) slipped.push(w.id);
+      // The result stands, but no new savings accrue while a required check has no reading or the saving has slipped (lib/data/billing.js pausedDays).
       const open = (g.accrualPauses ?? []).some((p) => p.to == null);
       if (!open) {
-        const [paused] = await db.update(testWindows).set({ guard: { ...g, accrualPauses: [...(g.accrualPauses ?? []), { from: utcDayNum(now), to: null }] }, updatedAt: new Date() })
+        const pause = res.missing ? { from: utcDayNum(now), to: null } : { from: utcDayNum(now), to: null, why: 'slipped' };
+        const [paused] = await db.update(testWindows).set({ guard: { ...g, accrualPauses: [...(g.accrualPauses ?? []), pause] }, updatedAt: new Date() })
           .where(and(eq(testWindows.orgId, orgId), eq(testWindows.id, w.id), eq(testWindows.status, 'verified'))).returning({ id: testWindows.id });
         if (paused) await recordResult(db, orgId, w.id, 'paused');
       }
+      if (slips) {
+        await notify(db, {
+          orgId, roomId: w.roomId, kind: 'window.slipped', severity: 'warn', link: '/windows/', dedupe: `window.slipped:${w.id}:${dataEnd(room)}`,
+          title: `Slipping: ${w.title}`,
+          body: 'This week kept less than half of the saving the test verified. The result stands, but no new savings count until a week holds again. Check the change is still being made.',
+        });
+      }
+      if (!res.missing) continue;
       const what = res.rows.filter((r) => r.required && r.missing).map((r) => String(r.label).toLowerCase()).join(' and ');
       await notify(db, {
         orgId, roomId: w.roomId, kind: 'window.unchecked', severity: 'warn', link: '/inputs/', dedupe: `window.unchecked:${w.id}:${dataEnd(room)}`,
@@ -460,7 +493,7 @@ export async function runReverify(db: Db, orgId: string, now = new Date()) {
       if (resumed) await recordResult(db, orgId, w.id, 'resumed');
     }
   }
-  return { checked: ws.length, reversed, unchecked };
+  return { checked: ws.length, reversed, unchecked, slipped };
 }
 
 /**
