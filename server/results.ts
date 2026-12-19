@@ -6,6 +6,7 @@ import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 
 import type { Db } from './db/client';
 import { checkpoints, testResults, testWindows } from './db/schema';
+import { replayResult } from '../lib/data/replay.js';
 
 export type ResultCause = 'closed' | 'booked' | 'reversed' | 'paused' | 'resumed';
 
@@ -36,4 +37,16 @@ export async function resultVersions(db: Db, orgId: string, windowIds: string[])
   if (!windowIds.length) return [];
   return db.select({ windowId: testResults.windowId, version: testResults.version, cause: testResults.cause, status: testResults.status, verdict: testResults.verdict, method: testResults.method, bookedCents: testResults.bookedCents, lowCents: testResults.lowCents, createdAt: testResults.createdAt })
     .from(testResults).where(and(eq(testResults.orgId, orgId), inArray(testResults.windowId, windowIds))).orderBy(asc(testResults.windowId), asc(testResults.version));
+}
+
+/**
+ * Each version of the given windows replayed from its own locked inputs (lib/data/replay.js, release record B5.1):
+ * 'matches' when the estimator lands on the stored figures to the cent. Keyed `${windowId}:${version}`.
+ */
+export async function replayVersions(db: Db, orgId: string, windowIds: string[]) {
+  const out = new Map<string, ReturnType<typeof replayResult>>();
+  if (!windowIds.length) return out;
+  const rows = await db.select().from(testResults).where(and(eq(testResults.orgId, orgId), inArray(testResults.windowId, windowIds)));
+  for (const r of rows) out.set(`${r.windowId}:${r.version}`, replayResult(r));
+  return out;
 }

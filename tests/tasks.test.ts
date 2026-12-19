@@ -441,6 +441,26 @@ describe('guided write-back tasks', () => {
     const audit = (await db.select().from(auditLog).where(eq(auditLog.orgId, orgId))).map((a) => a.action).filter((a) => a.startsWith('task.'));
     expect(audit).toEqual(['task.created', 'task.done', 'task.reopen', 'task.cancel']);
   });
+
+  it('a delivery price rise is checked in the next delivery statement (lib/data/made.js), never in the browser’s text', async () => {
+    const t = await createTask(db, owner(), { roomId: 'walnut', approvalId: 'delivery-markup', title: 'x', system: 'x', diff: [] });
+    // What the statements said when it was approved, frozen by the server.
+    expect(t.expect).toMatchObject({ type: 'made', check: 'delivery', apps: expect.arrayContaining([expect.objectContaining({ k: 'dd' })]) });
+    const apps = (t.expect as { apps: { k: string; avg: number }[] }).apps;
+    await updateTask(db, owner(), t.id, 'done');
+    expect((await verifyTasks(db, orgId)).verified).toEqual([]);
+    // A new statement with the same prices: the data shows it was not made.
+    const row = (k: string, up: number) => ({ channel: k === 'dd' ? 'DoorDash' : 'Uber Eats', orders: 100, sales: Math.round(apps.find((a) => a.k === k)!.avg * up * 100) });
+    await commitInput(db, { orgId, userId: 'u1', roomId: 'walnut', kind: 'channels', rows: apps.map((a) => row(a.k, 1)) });
+    expect((await verifyTasks(db, orgId)).mismatched).toEqual([t.id]);
+    // Published to both apps: the next statement shows it, and it is confirmed.
+    await commitInput(db, { orgId, userId: 'u1', roomId: 'walnut', kind: 'channels', rows: apps.map((a) => row(a.k, 1.1)) });
+    expect((await verifyTasks(db, orgId)).verified).toEqual([t.id]);
+    const [r] = await db.select().from(tasks).where(eq(tasks.id, t.id));
+    expect([r!.status, r!.note]).toEqual(['verified', expect.stringMatching(/^The delivery statements show higher prices: DoorDash/)]);
+    const [note] = await db.select().from(notifications).where(eq(notifications.dedupe, `task.verified:${t.id}`));
+    expect(note!.title).toMatch(/^The data shows it/);
+  });
 });
 
 describe('the moves a task can make (lib/data/task-state.js)', () => {

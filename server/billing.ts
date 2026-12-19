@@ -11,7 +11,7 @@
 // and the next run reads Stripe before it sends anything again.
 import { and, desc, eq, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
 
-import { booksSplit, buildInvoice, creditSource, DEFAULT_PRICING, isPeriod, packageKey, SHADOW_DAYS, shadowMonth, utcDay } from '../lib/data/billing.js';
+import { beforeReversal, booksSplit, buildInvoice, creditSource, DEFAULT_PRICING, isPeriod, packageKey, SHADOW_DAYS, shadowMonth, utcDay } from '../lib/data/billing.js';
 import type { Db } from './db/client';
 import { actions, auditLog, dailyDays, inputs, invoices, memberships, orgs, posDays, rooms, testWindows, users } from './db/schema';
 import { notify } from './notify';
@@ -67,7 +67,7 @@ async function computeInvoice(db: Db, orgId: string, period: string, untilDay = 
   const pricing = await pricingFor(db, orgId);
   const inv = buildInvoice({
     period, rooms: roomCount, pricing, books: await booksFor(db, orgId, period), dataFrom: await firstDataDay(db, orgId), untilDay,
-    windows: ws.map((w) => ({ id: w.id, title: w.title, roomId: w.roomId, status: w.status, method: w.method, bookedCents: w.bookedCents, bookedCentsBeforeReversal: Math.max(0, w.lowCents ?? 0), closedAt: w.closedAt ?? undefined, reversedAt: w.reversedAt, accrualPauses: (w.guard as { accrualPauses?: unknown } | null)?.accrualPauses ?? [] })),
+    windows: ws.map((w) => ({ id: w.id, title: w.title, roomId: w.roomId, status: w.status, method: w.method, bookedCents: w.bookedCents, bookedCentsBeforeReversal: beforeReversal(w), closedAt: w.closedAt ?? undefined, reversedAt: w.reversedAt, accrualPauses: (w.guard as { accrualPauses?: unknown } | null)?.accrualPauses ?? [] })),
     // Each billed accrual keeps the fee rate its own invoice charged.
     billed: finals.flatMap((f) => (f.accruals as Accrual[]).map((a) => ({ ...a, feePct: (a as Accrual & { feePct?: number }).feePct ?? (f.pricing as Pricing).feePct }))),
     credited: finals.flatMap((f) => (f.lines as Line[]).filter((l) => l.kind === 'credit' && l.windowId).map((l) => ({ windowId: l.windowId!, sourcePeriod: creditSource(l), cents: -l.cents }))),

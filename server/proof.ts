@@ -13,6 +13,7 @@ import { deriveRoom } from '../lib/data/model.js';
 import { GUEST_CHECKED, GUEST_WATCH_WEEKS, SWITCHBACK_KEPT_KIND, guestWatch, switchbackTests } from '../lib/data/switchback-room.js';
 import { MIN_PAIRS, SWITCHBACK_VERSION } from '../lib/data/switchback.js';
 import { guardrailCheck, guardsFor, holdCheck, minServicesFor, windowState } from '../lib/data/pilot.js';
+import { countOnce, COUNT_ONCE_VERSION } from '../lib/data/count-once.js';
 import { LEVER_METRIC, baselineOf, controlDeltaAt, controlSeries, dataDay, dataEnd, dueCheckpoints, guestDeltaAt, guestFit, ownWage, servicePace, weeklySeries } from '../lib/data/readers.js';
 import type { Db } from './db/client';
 import { actions, auditLog, checkpoints, orgs, snapshots, testWindows } from './db/schema';
@@ -20,7 +21,7 @@ import { loadDataset } from './dataset';
 import { InputError } from './org';
 import { notify } from './notify';
 import { refuseInShadow } from './billing';
-import { recordResult, resultVersions } from './results';
+import { recordResult, replayVersions, resultVersions } from './results';
 import { AuthError, can, ROOM_WRITE_REFUSAL } from './session';
 
 const WINDOW_DAYS = 28;
@@ -234,11 +235,13 @@ export async function listWindows(db: Db, orgId: string, roomScope: string[] | n
   const ids = ws.map((w) => w.id);
   const cps = ids.length ? await db.select().from(checkpoints).where(inArray(checkpoints.windowId, ids)).orderBy(asc(checkpoints.day)) : [];
   const versions = await resultVersions(db, orgId, ids);
+  // Each locked version run again on its own inputs: does it land on what it stored (B5.1)?
+  const replays = await replayVersions(db, orgId, ids);
   return ws.filter((w) => !roomScope || roomScope.includes(w.roomId)).map((w) => {
     const room = loaded.ds.rooms[w.roomId];
     const mine = cps.filter((c) => c.windowId === w.id);
     const series = room ? weeklySeries(room, w.metric, seriesOpts(w, !loaded.org.sample)) : [];
-    return { ...w, checkpoints: mine, versions: versions.filter((x) => x.windowId === w.id), series: series.slice(-12), staleDays: room ? Math.round((now.getTime() - Date.parse(`${dataEnd(room)}T23:59:59Z`)) / 864e5) : null, unit: LEVER_METRIC[w.lever as keyof typeof LEVER_METRIC]?.unit };
+    return { ...w, checkpoints: mine, versions: versions.filter((x) => x.windowId === w.id).map((x) => ({ ...x, replay: replays.get(`${x.windowId}:${x.version}`)?.state ?? null })), series: series.slice(-12), staleDays: room ? Math.round((now.getTime() - Date.parse(`${dataEnd(room)}T23:59:59Z`)) / 864e5) : null, unit: LEVER_METRIC[w.lever as keyof typeof LEVER_METRIC]?.unit };
   });
 }
 
@@ -271,10 +274,14 @@ export async function runProofLoop(db: Db, orgId: string, now = new Date()) {
     // No frozen pace, no reading: the test waits whatever checkpoints an earlier run recorded at a pace measured that day, and books nothing.
     const st = unread ? { ...read, status: 'waiting', verdict: null, reason: NO_PACE, bookedCents: 0 } : read;
     const isClosed = st.status === 'verified' || st.status === 'rejected';
+    // Counted once (lib/data/count-once.js): a verified test books only what it measured above an earlier verified test
+    // that held the same money over the same days. The earlier result never changes.
+    const once = st.status === 'verified' ? countOnce(w, st.bookedCents, await db.select().from(testWindows).where(and(eq(testWindows.orgId, orgId), eq(testWindows.roomId, w.roomId), eq(testWindows.status, 'verified')))) : null;
+    if (once) st.bookedCents = once.bookedCents;
     // Compare-and-set on the status this run read: two runs (or a run and a Stop) can't both close it, and only the one that did tells anyone.
     const [moved] = await db.update(testWindows).set({
       status: st.status as Win['status'], day, bookedCents: st.bookedCents, lowCents: st.effect.lowCents, pointCents: st.effect.pointCents, method: st.effect.method,
-      verdict: st.verdict, verdictReason: st.reason,
+      verdict: st.verdict, verdictReason: st.reason, ...(once?.with.length ? { guard: { ...(w.guard as Guard), countedOnce: { with: once.with, measuredCents: once.measuredCents, heldCents: once.heldCents, v: COUNT_ONCE_VERSION } } } : {}),
       // A closed result says what it was built on, so it can be rebuilt exactly later (docs/STORAGE.md).
       updatedAt: new Date(), ...(isClosed ? { closedAt: new Date(), calcVersion: PROOF_CALC_VERSION, dataRevisions: await dataRevisions(db, orgId, w.roomId, shiftDay(w.startedAt, -BASELINE_LOOKBACK_DAYS), dataEnd(room)) } : {}),
     }).where(and(eq(testWindows.orgId, orgId), eq(testWindows.id, w.id), eq(testWindows.status, w.status))).returning({ id: testWindows.id });
@@ -296,7 +303,7 @@ export async function runProofLoop(db: Db, orgId: string, now = new Date()) {
         orgId, roomId: w.roomId, kind: `window.${st.status}`, severity: st.status === 'verified' ? 'good' : 'warn', link: '/windows/', dedupe: `window.${st.status}:${w.id}`,
         title: st.status === 'verified' ? `Verified: ${w.title}, ${dollars} a week` : st.verdict === 'inconclusive' ? `Inconclusive: ${w.title}` : st.verdict === 'no_comparison' ? `Moved, not proven: ${w.title}` : `Not proven: ${w.title}`,
         body: st.status === 'verified'
-          ? `The 28-day test closed. Coversight books ${dollars} a week, the cautious end of what the data shows, and keeps checking the guardrails every week.`
+          ? `The 28-day test closed. Coversight books ${dollars} a week, the cautious end of what the data shows${once?.with.length ? `, after taking out $${Math.round(once.heldCents / 100).toLocaleString('en-US')} a week another test in the same weeks already counted` : ''}, and keeps checking the guardrails every week.`
           : notProven,
       });
     } else if (st.status === 'waiting' && w.status !== 'waiting') {
@@ -373,7 +380,9 @@ export async function bookSwitchbacks(db: Db, orgId: string, loaded: NonNullable
       const reason = !res.enough ? `Only ${res.n} matched pairs of days had readings, and it takes ${MIN_PAIRS}, so the test could not tell.`
         : t.carryover?.suspected ? t.carryover.note : t.guests?.clearDrop ? t.guests.note : VERDICT_WORDS[verdict];
       // What books: the cautious end (netBookable: zero for a labor test whose guests dropped or can't be read).
-      const bookedCents = status === 'verified' ? t.bookableCents : 0;
+      // Counted once: what an earlier verified test in the same weeks already holds of this money is taken out (lib/data/count-once.js).
+      const once = status === 'verified' ? countOnce({ roomId: r.roomId, metric: t.metric, dish: null, startedAt: first, guard: { closeDay } }, t.bookableCents, await db.select().from(testWindows).where(and(eq(testWindows.orgId, orgId), eq(testWindows.roomId, r.roomId), eq(testWindows.status, 'verified')))) : null;
+      const bookedCents = status === 'verified' ? once!.bookedCents : 0;
       const base = baselineOf(weeklySeries(room, t.metric, { ...readOpts(sample), ...(plan?.pace ? { pace: plan.pace } : {}) }), before);
       const done = await db.transaction(async (tx) => {
         await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`switchback:${orgId}`}))`);
@@ -382,7 +391,7 @@ export async function bookSwitchbacks(db: Db, orgId: string, loaded: NonNullable
         const [row] = await tx.insert(testWindows).values({
           orgId, roomId: r.roomId, lever: t.lever, metric: t.metric, dish: null, title: t.title, direction: t.direction,
           baseline: Number.isFinite(base) ? (base as number) : 0, centsPerUnitWeek: t.unitCents as number, startedAt: first,
-          guard: { ...g, controlBase: null, guests: null, ...listed, minServices: minServicesFor(room.profile?.openDays), ...(plan?.pace ? { pace: plan.pace } : {}), switchback: t.id, closeDay, pairs: res.n, pairsPlanned: res.pairsPlanned, ...(t.guests ? { guestCheck: { n: t.guests.n, point: t.guests.point, low: t.guests.low, high: t.guests.high, catches: t.guests.catches, clearDrop: t.guests.clearDrop } } : {}) },
+          guard: { ...g, controlBase: null, guests: null, ...listed, minServices: minServicesFor(room.profile?.openDays), ...(plan?.pace ? { pace: plan.pace } : {}), switchback: t.id, closeDay, pairs: res.n, pairsPlanned: res.pairsPlanned, ...(once?.with.length ? { countedOnce: { with: once.with, measuredCents: once.measuredCents, heldCents: once.heldCents, v: COUNT_ONCE_VERSION } } : {}), ...(t.guests ? { guestCheck: { n: t.guests.n, point: t.guests.point, low: t.guests.low, high: t.guests.high, catches: t.guests.catches, clearDrop: t.guests.clearDrop } } : {}) },
           status, bookedCents, lowCents: res.lowCents, pointCents: res.pointCents, method: 'switchback', verdict, verdictReason: reason,
           day: t.plan.days.length ? Math.round((Date.parse(`${lastDay}T00:00:00Z`) - Date.parse(`${first}T00:00:00Z`)) / 864e5) + 1 : 0,
           closedAt: now, calcVersion: SWITCHBACK_CALC_VERSION, dataRevisions: await dataRevisions(tx as unknown as Db, orgId, r.roomId, shiftDay(first, -BASELINE_LOOKBACK_DAYS), lastDay),
