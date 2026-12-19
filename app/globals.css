@@ -1456,6 +1456,9 @@ svg.warn { color: var(--warning-500); }
   .cv-host .app.cv-app { grid-template-columns: minmax(0, 1fr); }
   .cv-app .sidebar { position: fixed; z-index: var(--z-drawer); left: 0; top: var(--strip-h); bottom: 0; margin: 0; transform: translateX(-100%); box-shadow: var(--shadow-pop); transition: transform var(--dur-slow) var(--ease-out); }
   .cv-app.nav-open .sidebar { transform: none; }
+  /* The drawer scrolls as one, so an open group is never squeezed between the header and the footer (signed-in walk and simulated phone users, 2026-12-19). */
+  .cv-app .sidebar { overflow-y: auto; overscroll-behavior: contain; }
+  .cv-app .sidebar .sb-scroll { flex: none; overflow: visible; }
   .cv-app .topbar { margin: 0; }
   .cv-menu-btn { display: grid; }
   .cv-top .sub, .cv-top .cv-hide-sm { display: none; }

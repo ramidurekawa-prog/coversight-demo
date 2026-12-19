@@ -58,6 +58,7 @@ function TodayCount() {
 }
 
 /** Which sidebar groups are open: the one holding the current page always, the rest as the person left them (kept in this browser). */
+const isDrawer = () => typeof window !== 'undefined' && !!window.matchMedia?.('(max-width: 860px)').matches;
 function useOpenGroups(current) {
   const [open, setOpen] = React.useState({ 'Every day': true });
   React.useEffect(() => {
@@ -68,13 +69,11 @@ function useOpenGroups(current) {
   }, []);
   const toggle = (label) => setOpen((o) => {
     const opening = !(o[label] ?? label === current);
-    // On a phone the menu is a drawer the height of the screen: opening one group closes the others, so the group
-    // just opened fits instead of running off the bottom (simulated user test, 2026-12-19: 9 of 21 phone sessions
-    // gave up below the Levers group). Desktop keeps every group as it was left.
-    const drawer = typeof window !== 'undefined' && window.matchMedia?.('(max-width: 860px)').matches;
-    const next = drawer && opening ? { ...Object.fromEntries(CV_NAV.map((g) => [g.label, false])), [label]: true } : { ...o, [label]: opening };
-    if (drawer && opening) requestAnimationFrame(() => document.getElementById(`nav-${label.replace(/\W+/g, '-').toLowerCase()}`)?.parentElement?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+    const next = { ...o, [label]: opening };
     try { localStorage.setItem('cv-nav-open', JSON.stringify(next)); } catch {}
+    // A group opened at the bottom of the drawer brings its items into view at once (no animation, nothing above it
+    // closes), so what was just opened is on screen rather than below it.
+    if (opening && isDrawer()) requestAnimationFrame(() => document.getElementById(`nav-${label.replace(/\W+/g, '-').toLowerCase()}`)?.scrollIntoView({ block: 'nearest', behavior: 'auto' }));
     return next;
   });
   return [(label) => open[label] ?? label === current, toggle];
