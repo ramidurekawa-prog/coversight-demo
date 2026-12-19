@@ -3,6 +3,7 @@
 import * as React from 'react';
 
 import { covercastRoom } from '../../lib/data/forecast/index.js';
+import { groupFetch } from '../../lib/client/backend.js';
 
 /**
  * The day-ahead covers record out of a Covercast accuracy report (`accuracy.covers.days`, the server's or the
@@ -64,7 +65,7 @@ export function useCovercastState(room, roomId, useServer, enabled = true) {
     let stop = false;
     setSrv(undefined);
     setFailed(false);
-    fetch(`/api/forecast?room=${encodeURIComponent(roomId)}&days=14`, { credentials: 'same-origin' })
+    groupFetch(`/api/forecast?room=${encodeURIComponent(roomId)}&days=14`, { credentials: 'same-origin' })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((b) => { if (!stop) setSrv(b.forecast?.ready ? b.forecast : false); })
       .catch(() => { if (!stop) { setSrv(false); setFailed(true); } });

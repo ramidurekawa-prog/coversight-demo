@@ -1,0 +1,190 @@
+{
+  "kind": "load-local",
+  "ranAt": "2026-12-19T21:15:13.905Z",
+  "users": 50,
+  "seconds": 120,
+  "thinkMs": 3000,
+  "node": "v22.23.5",
+  "runs": [
+    {
+      "locations": 1,
+      "users": 50,
+      "seconds": 120,
+      "result": {
+        "rows": [
+          {
+            "op": "state",
+            "n": 1150,
+            "errors": 0,
+            "p50": 26.175049999990733,
+            "p95": 55.85591399999976,
+            "p99": 361.0982690000001,
+            "ok": true,
+            "why": []
+          },
+          {
+            "op": "forecast",
+            "n": 500,
+            "errors": 0,
+            "p50": 55.285909999998694,
+            "p95": 92.47411699999066,
+            "p99": 126.75027999999293,
+            "ok": true,
+            "why": []
+          },
+          {
+            "op": "forecast-first",
+            "n": 8,
+            "errors": 0,
+            "p50": 577.2340679999998,
+            "p95": 2603.996223,
+            "p99": 2603.996223,
+            "ok": true,
+            "why": []
+          },
+          {
+            "op": "save",
+            "n": 266,
+            "errors": 0,
+            "p50": 13.874833000001672,
+            "p95": 39.74912300000142,
+            "p99": 308.6810380000006,
+            "ok": true,
+            "why": []
+          }
+        ],
+        "ok": true,
+        "errorRate": 0
+      },
+      "deriveGroupMs": 146,
+      "failures": []
+    },
+    {
+      "locations": 10,
+      "users": 50,
+      "seconds": 120,
+      "result": {
+        "rows": [
+          {
+            "op": "state",
+            "n": 870,
+            "errors": 0,
+            "p50": 162.79722599999513,
+            "p95": 1731.4795149999845,
+            "p99": 17913.533484999993,
+            "ok": false,
+            "why": [
+              "p99 17914 ms over 4000"
+            ]
+          },
+          {
+            "op": "forecast",
+            "n": 329,
+            "errors": 0,
+            "p50": 206.00242800000706,
+            "p95": 589.3059139999968,
+            "p99": 4839.3082409999915,
+            "ok": true,
+            "why": []
+          },
+          {
+            "op": "forecast-first",
+            "n": 29,
+            "errors": 0,
+            "p50": 17881.193837,
+            "p95": 22312.714200999995,
+            "p99": 24677.198784999986,
+            "ok": false,
+            "why": [
+              "p95 22313 ms over 6000",
+              "p99 24677 ms over 10000"
+            ]
+          },
+          {
+            "op": "save",
+            "n": 244,
+            "errors": 0,
+            "p50": 73.33581700001378,
+            "p95": 1133.41542200002,
+            "p99": 8645.840857999981,
+            "ok": false,
+            "why": [
+              "p95 1133 ms over 1000",
+              "p99 8646 ms over 2000"
+            ]
+          }
+        ],
+        "ok": false,
+        "errorRate": 0
+      },
+      "deriveGroupMs": 731,
+      "failures": []
+    },
+    {
+      "locations": 100,
+      "users": 50,
+      "seconds": 120,
+      "result": {
+        "rows": [
+          {
+            "op": "state",
+            "n": 70,
+            "errors": 0,
+            "p50": 47191.58495599998,
+            "p95": 75709.35481600004,
+            "p99": 78478.58214000001,
+            "ok": false,
+            "why": [
+              "p95 75709 ms over 2000",
+              "p99 78479 ms over 4000"
+            ]
+          },
+          {
+            "op": "forecast",
+            "n": 5,
+            "errors": 0,
+            "p50": 76575.40561100002,
+            "p95": 108236.35400699999,
+            "p99": 108236.35400699999,
+            "ok": false,
+            "why": [
+              "p95 108236 ms over 2500",
+              "p99 108236 ms over 5000"
+            ]
+          },
+          {
+            "op": "forecast-first",
+            "n": 37,
+            "errors": 0,
+            "p50": 84132.93674200005,
+            "p95": 115873.20065099996,
+            "p99": 117483.98733800004,
+            "ok": false,
+            "why": [
+              "p95 115873 ms over 6000",
+              "p99 117484 ms over 10000"
+            ]
+          },
+          {
+            "op": "save",
+            "n": 19,
+            "errors": 0,
+            "p50": 28018.577344999998,
+            "p95": 51780.331730999984,
+            "p99": 51780.331730999984,
+            "ok": false,
+            "why": [
+              "p95 51780 ms over 1000",
+              "p99 51780 ms over 2000"
+            ]
+          }
+        ],
+        "ok": false,
+        "errorRate": 0
+      },
+      "deriveGroupMs": 5240,
+      "failures": []
+    }
+  ],
+  "note": "After the whole-room forecast is kept. 50 locations not re-run (it sits between 10 and 100). One Node process on a 4-core container, local PostgreSQL 16, 12 connections, no network; 3 s average pause between a person's requests."
+}

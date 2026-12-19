@@ -1,0 +1,45 @@
+# Release checks that need a real PostgreSQL and two versions of the code (release record B9.3, B9.5;
+# gate "Build and migrations"). Runs beside `check`, never instead of it.
+#
+# upgrade-rollback: the released code (the pull request's base, which is what production runs) makes a
+# group with saved rows on its own schema; this change's migrations go on top and its code must read that
+# group exactly like a fresh one and save to it; then the released code must still read and save on the new
+# schema, which is what an instant rollback on Vercel serves. scripts/release/upgrade-check.sh,
+# tests/release/upgrade.test.ts. Nothing here touches production or a preview database.
+name: release
+on:
+  pull_request:
+  push:
+    branches: [main]
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  upgrade-rollback:
+    name: upgrade and rollback
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: release
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U ci" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Upgrade from the released code, then roll the code back
+        run: scripts/release/upgrade-check.sh "${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}"
+        env:
+          RELEASE_DB: postgres://ci:ci@127.0.0.1:5432/release

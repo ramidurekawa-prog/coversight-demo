@@ -8995,6 +8995,7 @@
           "server/auth.ts",
           "server/billing.ts",
           "server/db/client.ts",
+          "server/db/migrations/meta/_journal.json",
           "server/http.ts",
           "server/job-queue.ts",
           "server/jobs.ts",
