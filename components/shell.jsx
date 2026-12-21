@@ -18,7 +18,8 @@ import { onRealClock } from '../lib/data/room-clock';
 import { CV_PAGE_DEPS } from './screens/extra';
 import { PageAgent, SousButton, SousPanel } from './sous';
 import { FULL_TOTAL_PAGES, FullTotal } from './screens/full-total';
-import { SayHere } from './screens/say-here';
+import { SPOKEN_KINDS } from '../lib/data/speak';
+import { SayHere, SayPanel } from './screens/say-here';
 import { JumpBar } from './jump-bar';
 import { formatProfile, hiddenPagesFor, pagesFor } from '../lib/ai/formats';
 import { CommandPalette, SearchButton } from './command';
@@ -513,13 +514,19 @@ function SampleTag() {
 
 const THEMES = [['auto', 'Monitor', 'Match this device'], ['light', 'Sun', 'Light'], ['dark', 'Moon', 'Dark']];
 function applyTheme(v) {
+  window.dispatchEvent(new CustomEvent('cv-theme', { detail: v }));
   try { v === 'auto' ? localStorage.removeItem('cv-theme') : localStorage.setItem('cv-theme', v); } catch {}
   if (v === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = v;
 }
 /** One quiet button that steps Auto → Light → Dark. */
 function ThemeButton() {
   const [t, setT] = React.useState('auto');
-  React.useEffect(() => { try { setT(localStorage.getItem('cv-theme') || 'auto'); } catch {} }, []);
+  React.useEffect(() => {
+    try { setT(localStorage.getItem('cv-theme') || 'auto'); } catch {}
+    const heard = (e) => setT(e.detail);
+    window.addEventListener('cv-theme', heard);
+    return () => window.removeEventListener('cv-theme', heard);
+  }, []);
   const i = Math.max(0, THEMES.findIndex(([v]) => v === t));
   const nextT = THEMES[(i + 1) % THEMES.length];
   const label = `Appearance: ${THEMES[i][2]}. Switch to ${nextT[2].toLowerCase()}`;
@@ -601,6 +608,8 @@ function AppShell({ children }) {
   }, [navOpen]);
   // Sous: open or not (with a question handed over from the page's agent), and one conversation that follows the person across pages.
   const [ask, setAsk] = React.useState(null);
+  // Figures told to Sous on any page: Say it opens over the page with the words in it.
+  const [say, setSay] = React.useState('');
   const [sousTurns, setSousTurns] = React.useState([]);
   React.useEffect(() => { setSousTurns([]); }, [eng.room]);
   const scrollRef = React.useRef(null);
@@ -761,7 +770,8 @@ function AppShell({ children }) {
       </div>
       <HelpHost page={page} room={eng.room} roomName={CV_LOCS.find((x) => x.id === loc)?.short || null} pageTitle={CV_PAGES[page]?.title || 'this page'} />
       {cmd && <CommandPalette onClose={() => setCmd(false)} onGo={(p) => go(p)} onLoc={chooseLoc} />}
-      {ask && <SousPanel onClose={() => setAsk(null)} go={go} role={role} tools={tools} page={page} first={ask.q || ''} run={ask.run || null} turns={sousTurns} setTurns={setSousTurns} />}
+      {ask && <SousPanel onClose={() => setAsk(null)} go={go} role={role} tools={tools} page={page} first={ask.q || ''} run={ask.run || null} turns={sousTurns} setTurns={setSousTurns} onLoc={chooseLoc} onTheme={applyTheme} onSay={setSay} />}
+      {say && <SayPanel key={say} kinds={SPOKEN_KINDS} first={say} onClose={() => setSay('')} />}
       {deriv && <DerivDrawer id={deriv} onClose={() => setDeriv(null)} />}
       {approval && (
         <ApprovalModal

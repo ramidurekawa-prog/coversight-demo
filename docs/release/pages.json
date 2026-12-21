@@ -89,6 +89,7 @@
           "route": "/api/actions",
           "method": "POST",
           "via": [
+            "components/screens/pages/today.layout.js",
             "components/shell.jsx",
             "components/sous.jsx",
             "components/talk.jsx"
@@ -188,6 +189,13 @@
           "heldWhenStale": false
         },
         {
+          "key": "home.layout",
+          "file": "components/sous.jsx",
+          "mark": "useSaved('home.layout'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
           "key": "sous",
           "file": "components/sous.jsx",
           "mark": "useSaved('sous'",
@@ -226,6 +234,13 @@
           "key": "sous.thread",
           "file": "components/talk.jsx",
           "mark": "useSaved('sous.thread'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "today.layout",
+          "file": "components/screens/pages/today.layout.js",
+          "mark": "useSaved('today.layout'",
           "serverKey": true,
           "heldWhenStale": false
         }
@@ -271,6 +286,7 @@
       }
     },
     "tests": [
+      "tests/commands.test.js",
       "tests/converse.test.ts",
       "tests/data.test.js",
       "tests/formats.test.js",
@@ -389,6 +405,7 @@
           "CV_ROOM"
         ],
         "client": [
+          "lib/ai/commands.js",
           "lib/data/page/home-layout.js",
           "lib/data/page/home-outcome.js",
           "lib/data/page/home.js",
@@ -434,6 +451,7 @@
         }
       },
       "tests": [
+        "tests/commands.test.js",
         "tests/consistency.test.js",
         "tests/controls-page.test.js",
         "tests/home-layout.test.js",

@@ -39,6 +39,7 @@ export const PRESETS = {
 export const presetFor = (role) => PRESETS[role] || PRESETS.owner;
 
 const KEY = (role) => `cv-today-layout-v4:${role in PRESETS ? role : 'owner'}`;
+const CHANGED = 'cv-today-layout';
 const clean = (v, role) => {
   const base = presetFor(role);
   if (!v || typeof v !== 'object') return base;
@@ -57,21 +58,28 @@ export function useLayout(role) {
   const [saved, setSaved] = useSaved('today.layout', {}, { person: true });
   const [local, setLocal] = React.useState(null);
   React.useEffect(() => {
-    if (server) return;
+    if (server) return undefined;
     let v = null;
     try { v = JSON.parse(window.localStorage.getItem(KEY(role)) || 'null'); } catch { /* storage blocked: defaults */ }
     setLocal(v);
+    // Changed somewhere else on the page (Sous, asked to): draw the same thing here.
+    const heard = (e) => { if (e.detail?.role === role) setLocal(e.detail.layout); };
+    window.addEventListener(CHANGED, heard);
+    return () => window.removeEventListener(CHANGED, heard);
   }, [role, server]);
   const r = role in PRESETS ? role : 'owner';
   const mine = server ? saved?.[r] ?? null : local;
   const save = React.useCallback((next) => {
     const v = clean(next, role);
-    if (server) setSaved((cur) => ({ ...(cur || {}), [r]: v }), 'Today layout');
-    else { setLocal(v); try { window.localStorage.setItem(KEY(role), JSON.stringify(v)); } catch { /* kept for this visit only */ } }
+    if (server) return setSaved((cur) => ({ ...(cur || {}), [r]: v }), 'Today layout');
+    setLocal(v);
+    try { window.localStorage.setItem(KEY(role), JSON.stringify(v)); } catch { /* kept for this visit only */ }
+    window.dispatchEvent(new CustomEvent(CHANGED, { detail: { role, layout: v } }));
+    return true;
   }, [role, r, server, setSaved]);
   const restore = React.useCallback(() => {
     if (server) setSaved((cur) => { const { [r]: _, ...rest } = cur || {}; return rest; }, 'Today layout restored');
-    else { setLocal(null); try { window.localStorage.removeItem(KEY(role)); } catch { /* nothing stored */ } }
+    else { setLocal(null); try { window.localStorage.removeItem(KEY(role)); } catch { /* nothing stored */ } window.dispatchEvent(new CustomEvent(CHANGED, { detail: { role, layout: null } })); }
   }, [role, r, server, setSaved]);
   return { layout: clean(mine, role), custom: !!mine, save, restore };
 }

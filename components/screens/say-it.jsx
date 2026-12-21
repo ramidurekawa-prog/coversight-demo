@@ -219,13 +219,14 @@ function LiveRead({ words, kind, ctx }) {
 /**
  * The Say it panel body: words in, then only the questions that truly need
  * you, then the review table.
- * @param {{ server: boolean, onReview: (seed: any) => void, kinds?: string[], start?: string|null, hold?: boolean|null }} p
+ * @param {{ server: boolean, onReview: (seed: any) => void, kinds?: string[], start?: string|null, hold?: boolean|null, first?: string }} p
  *   kinds: the kinds this page takes (all four by default); start: the one picked to begin with;
+ *   first: words already said somewhere else (to Sous), read as soon as this opens;
  *   hold: a held key outside the panel (Alt): true starts listening, back to false reads it.
  */
-export function SayIt({ server, onReview, kinds = SPOKEN_KINDS, start = null, hold = null }) {
+export function SayIt({ server, onReview, kinds = SPOKEN_KINDS, start = null, hold = null, first = '' }) {
   const cv = useCv();
-  const [text, setText] = React.useState('');
+  const [text, setText] = React.useState(first);
   const [kind, setKind] = React.useState(/** @type {string|null} */ (start));
   const [asking, setAsking] = React.useState(/** @type {null|{ read: any, asked: string[], again?: string|null }} */ (null));
   const [talked, setTalked] = React.useState(false);
@@ -257,6 +258,13 @@ export function SayIt({ server, onReview, kinds = SPOKEN_KINDS, start = null, ho
     if (questionsFor(r, ctx).length) { setAsking({ read: r, asked: [] }); return; }
     finish(r);
   };
+
+  const opened = React.useRef(false);
+  React.useEffect(() => {
+    if (opened.current || !first) return;
+    opened.current = true;
+    read(first);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Talking: hold to talk and let go to read, or tap to start and tap to stop.
   const press = React.useRef({ at: 0, mode: '' });

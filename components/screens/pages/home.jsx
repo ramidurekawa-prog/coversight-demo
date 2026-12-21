@@ -6,6 +6,7 @@ import { COLORS, SavedArea, ShareBars, TestBars, WeekBars, WeeksLine } from './h
 import { roomNow } from '../../../lib/data/room-clock';
 import { canOpen, CV_PAGES } from '../../../lib/pages';
 import { homeView, weekAhead } from '../../../lib/data/page/home';
+import { EXAMPLES } from '../../../lib/ai/commands';
 import { about, monthOf, STAGE, yearOf } from '../../../lib/data/page/home-outcome';
 import {
   addWidget, cleanLayout, hiddenWidgets, hideWidget, HOME_WIDGETS, LINK_PAGES, MAX_LINKS, moveWidget, placeWidget, resizeWidget, toggleLink,
@@ -334,6 +335,10 @@ function CvHome() {
               const on = layout.links.includes(p.id);
               return <button key={p.id} type="button" className={`${s.pill} ${on ? s.pillOn : ''}`} aria-pressed={on} disabled={!on && layout.links.length >= MAX_LINKS} onClick={() => change((l) => toggleLink(l, p.id), `${p.title} link ${on ? 'removed' : 'added'}`)}>{on && <Icon name="Check" size={14} />}{p.title}</button>;
             })}</div>
+          </div>
+          <div className={s.trayRow}>
+            <h3>Or just say it</h3>
+            <div className={s.pills}>{EXAMPLES.home.map((x) => <button key={x} type="button" className={s.pill} onClick={() => cv.ask(x)}>“{x}”</button>)}<Button variant="secondary" size="sm" onClick={() => cv.ask()}>Tell Sous what you want</Button></div>
           </div>
           <div className={s.trayFoot}><span className={s.say}>Drag a widget to move it, or use its arrows. Saved as you go, for you only.</span><Button variant="ghost" size="sm" onClick={() => change(() => cleanLayout(null), 'Back to the starting layout')}>Start over</Button></div>
         </section>
