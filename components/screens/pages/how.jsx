@@ -17,6 +17,7 @@ import { readinessSay } from '../../../lib/ai/training';
 import { can } from '../../../lib/auth/roles.js';
 import { SWITCHBACK_BILLABLE } from '../../../lib/data/switchback';
 import s from './how.module.css';
+import { PagePart, PageParts } from '../page-parts';
 
 /* ================================================================ How We Work
    A plain, careful summary of what Coversight does with a restaurant's data
@@ -184,6 +185,8 @@ function CvHow() {
       <PageHead over="Proof · How We Work" q="How Coversight works, and what it never does."
         sub="A plain summary of the systems inside Coversight: the brain, the forecasts, the teammate on every page and the consultants." />
 
+      <PageParts page="how">
+      <PagePart id="steps">
       <ol className={s.flow} aria-label="How a decision moves through Coversight" data-jump="The steps">
         {FLOW.map((f, i) => (
           <li key={f.t} className={s.step}>
@@ -193,7 +196,9 @@ function CvHow() {
           </li>
         ))}
       </ol>
+      </PagePart>
 
+      <PagePart id="systems">
       <div className={s.grid} data-jump="The systems">
         {SYSTEMS.map((x) => (
           <section key={x.name} className={`cv-card ${s.sys}`} aria-labelledby={`how-${x.name}`}>
@@ -206,8 +211,10 @@ function CvHow() {
           </section>
         ))}
       </div>
+      </PagePart>
 
 
+      <PagePart id="team">
       <section className="cv-card" aria-labelledby="how-team" data-jump="Consultants">
         <h3 id="how-team" className={s.h3}>The consultants Mise and Sous work with</h3>
         <p className={s.lead}>One consultant for each money lever. Each one checks what a specialist in that area would check, and learns from how its suggestions turned out at your restaurants.</p>
@@ -230,11 +237,17 @@ function CvHow() {
         </ul>}
         <p className={s.small}>Records are across your locations, counted from tests, not opinions. A consultant earns more room to help only as its record grows, and you grant it in Settings.</p>
       </section>
+      </PagePart>
 
+      <PagePart id="learns">
       <Learns sample={sample} />
+      </PagePart>
 
+      <PagePart id="network">
       <Network sample={sample} />
+      </PagePart>
 
+      <PagePart id="covercast">
       <section className="cv-card" aria-labelledby="how-cc" data-jump="Covercast">
         <div className={s.ccHead}>
           <Mark id="Covercast" />
@@ -257,6 +270,8 @@ function CvHow() {
             : live.failed ? null
               : <LiveRecord issued={live.data?.issued ?? null} className={s.small} detail />}
       </section>
+      </PagePart>
+      </PageParts>
 
       <div className={s.two}>
         <section className="cv-card" aria-labelledby="how-sure" data-jump="How sure">

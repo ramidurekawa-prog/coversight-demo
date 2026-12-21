@@ -26,6 +26,7 @@ import s from './labour.module.css';
 import { leverStyles as lv } from '../lever';
 import { ScheduleEditor } from '../schedule';
 import { weekStart } from '../../../lib/data/pnl-now.js';
+import { PagePart, PageParts } from '../page-parts';
 
 /* ================================================================ Labor
  * Ramidu's redesign concept in Today's finished style, reworked after the
@@ -946,8 +947,14 @@ function CvLabour() {
           <Icon name="ChevronRight" size={16} />
         </button>
       )}
+      <PageParts page="labour">
+      <PagePart id="days" when={!hero.nostrip && !!stripBlock}>
       {!hero.nostrip && stripBlock}
+      </PagePart>
+      <PagePart id="call">
       {heroBlock}
+      </PagePart>
+      <PagePart id="detail">
       <section className={`${lv.detail} ${s.detailFold}`} aria-label="The detail">
         <button type="button" className={lv.seeWhy} aria-expanded={detail} onClick={() => setDetail((o) => !o)}>
           <Icon name={detail ? 'ChevronUp' : 'ChevronDown'} size={18} />{detail ? 'Hide the detail' : 'See the detail'}
@@ -963,6 +970,8 @@ function CvLabour() {
         {ran.length > 0 && <button type="button" className={s.textLink} onClick={() => setOpen({ kind: 'checks' })}><Icon name={ran.every((c) => c.ok) ? 'CircleCheck' : 'TriangleAlert'} size={15} />{ran.filter((c) => c.ok).length} of {ran.length} math checks pass</button>}
         <button type="button" className={s.textLink} onClick={() => setOpen({ kind: 'data' })}>Where the numbers come from<Icon name="ChevronRight" size={15} /></button>
       </p>}
+      </PagePart>
+      </PageParts>
 
       {openMove && <MovePanel m={openMove} svc={moveSvc(openMove)} trust={trust(openMove)} state={saved?.[openMove.id]?.s} own={own && !byHand} plan={plans?.[openMove.svc]} task={cutTask(openMove).task} cv={cv} write={write} approve={approve}
         onPlan={onPlan} onSkip={(m) => { mark(m, 'skipped'); setOpen(null); }} onUndo={(m) => mark(m, null)} onClose={() => setOpen(null)} />}

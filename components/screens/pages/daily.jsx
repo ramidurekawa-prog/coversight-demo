@@ -15,6 +15,7 @@ import { Mark, ScoreTabs, SortTh } from './portfolio.tabs';
 import { MARKS, dayBoard, dayHeadline, sortRows, tally } from '../../../lib/data/page/scoreboard';
 import pf from './portfolio.module.css';
 import s from './daily.module.css';
+import { PagePart, PageParts } from '../page-parts';
 
 /* Daily detail: what happened on one restaurant day, and what to do about it.
  * Visual first: big numbers, charts you can point at and tap, one next step;
@@ -442,6 +443,8 @@ function CvDaily() {
         </label>
       </section>
 
+      <PageParts page="daily">
+      <PagePart id="recent">
       <section className="cv-card" aria-labelledby="daily-board" data-jump="Last 14 days">
         <div className="cv-card-head">
           <div className="cv-col" style={{ gap: 2 }}>
@@ -496,14 +499,18 @@ function CvDaily() {
           <span className="cv-xs cv-faint">Usual is {cmp.label.toLowerCase()}. Beat usual means at least 2% above it; below usual means more than 5% under. Days not held are left out.</span>
         </Fold>
       </section>
+      </PagePart>
 
+      <PagePart id="day">
       <div className="cv-grid g4" data-jump="The day">
         <Tile label="Net sales" value={$(day.net)} sample={sampleView} delta={<Delta v={change(day.net, base?.net)} />} sub={tileSub.net} spark={spark((d) => d.net)} pressed={mKey === 'net'} onClick={() => chart('net')} />
         <Tile label="Guests · checks" value={`${n0(day.covers)} · ${n0(day.orders)}`} sample={sampleView} delta={<Delta v={change(day.covers, base?.covers)} />} sub={tileSub.guests} spark={spark((d) => d.covers)} pressed={mKey === 'covers'} onClick={() => chart('covers')} />
         <Tile label={`Contribution · ${contrib.label.toLowerCase()}`} value={$(contribV)} sample={sampleView} delta={contribV != null ? <Delta v={change(contribV, contribB)} /> : null} sub={contrib.sub} spark={contribV != null ? spark(contrib.get) : null} pressed={contrib.metric != null && mKey === contrib.metric} onClick={contrib.metric && metrics.some(([k]) => k === contrib.metric) ? () => chart(contrib.metric) : undefined} />
         <Tile word label="Moved most" value={dev ? dev.k : '—'} sample={sampleView} delta={dev ? <Delta v={dev.pts ? dev.d * 100 : dev.d} pts={dev.pts} invert={dev.invert} /> : null} sub={dev ? dev.show : 'nothing else moved much'} spark={dev ? spark(dev.get) : null} pressed={!!dev?.metric && mKey === dev.metric} onClick={dev?.metric && metrics.some(([k]) => k === dev.metric) ? () => chart(dev.metric) : undefined} />
       </div>
+      </PagePart>
 
+      <PagePart id="changed">
       <section className={`cv-card ${s.todo}`} aria-labelledby="daily-changed">
         <div className="cv-col" style={{ gap: 12, minWidth: 0 }}>
           <span className="cv-over" id="daily-changed">What changed</span>
@@ -531,18 +538,24 @@ function CvDaily() {
           <span className="cv-small" style={{ fontWeight: 500, lineHeight: 1.45, color: 'var(--fg-1)' }}>{step.text}</span>
         </div>
       </section>
+      </PagePart>
 
       {typedDay && <Callout icon="Info"><span>You typed this day’s totals on the Data page. The hour-by-hour view, checks and dishes for a day come from Toast, so they are not shown for it.</span></Callout>}
+      <PagePart id="hours">
       <div id="daily-hours" data-jump="Hour by hour"><Hours day={day} base={base} has={has} hour={hour} onHour={own && detail?.checksKept ? (h) => { setHour(h); if (h != null) { setChecksOpen(true); setTimeout(() => document.getElementById('daily-checks')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); } } : null} /></div>
       {own && <Checks key={`checks:${eng.room}:${iso}`} detail={detail} hour={hour} setHour={setHour} open={checksOpen} setOpen={setChecksOpen} onRetry={() => setDayTry((n) => n + 1)} iso={iso} />}
+      </PagePart>
 
+      <PagePart id="money">
       <div className="cv-grid g2">
         <div id="daily-money" data-jump="Money"><MoneyBreakdown day={day} base={base} has={has} own={own} /></div>
         <DayParts day={day} base={base} parts={parts} setParts={(p) => setParts(p, `Day parts: ${p.map((x) => x.name).join(', ')}`)} canEdit={false} />
       </div>
       {own && <div id="daily-sold"><DayItems detail={detail} /></div>}
+      </PagePart>
       <DayNote key={`note:${eng.room}:${iso}`} iso={iso} note={notes[iso]} canNote={false} onNote={(d, text) => data.saveNote(d, text, eng.viewer?.name ?? '')} />
 
+      <PagePart id="history">
       <div className={s.sectionHead} id="daily-history" data-jump="Over time"><span className="cv-h3">Over time</span><span className="cv-small cv-muted">Tap any day to open it above.</span></div>
 
       <section className="cv-card">
@@ -578,9 +591,13 @@ function CvDaily() {
         <MonthCalendar view={view} month={calMonth} setMonth={setMonth} monthKeys={monthKeys} notes={notes} pick={(x) => go(x, true)} picked={iso} />
         <HeatCard view={view} />
       </div>
+      </PagePart>
 
+      <PagePart id="months">
       <MonthBars list={allMonths} calMonth={calMonth} setMonth={setMonth} byMonth={byMonth} has={has} />
+      </PagePart>
 
+      <PagePart id="dishes" when={!!has.dishes && items.length > 0}>
       {has.dishes && items.length > 0 && (
         <section className="cv-card" data-jump="Dishes">
           <div className="cv-card-head">
@@ -613,6 +630,8 @@ function CvDaily() {
           </Fold>
         </section>
       )}
+      </PagePart>
+      </PageParts>
 
       {groupSample && (
         <section className="cv-card">

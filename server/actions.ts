@@ -99,6 +99,8 @@ const layoutRole = z.object({ metrics: z.array(z.string().max(20)).max(6), widge
 export const ACTION_KEYS = {
   /** Today's layout for one person, per role they view it as: which numbers and extras show. Never changes a figure. */
   'today.layout': { scope: 'person', class: 'preference', schema: z.object({ owner: layoutRole.optional(), gm: layoutRole.optional(), floor: layoutRole.optional() }) },
+  /** The order of each page's parts for one person, and which are hidden (lib/data/page/parts.js). Ids only; a part that must stay is drawn whatever is saved. */
+  'page.layout': { scope: 'person', class: 'preference', schema: z.record(z.string().max(20).regex(/^[a-z]+$/), z.object({ order: z.array(z.string().max(20)).max(20).optional(), hide: z.array(z.string().max(20)).max(20) })).refine((r) => Object.keys(r).length <= 40, 'too many') },
   /** Home's layout for one person: which widgets show, in what order and how wide, and their quick links (lib/data/page/home-layout.js). Ids only; never changes a figure. */
   'home.layout': { scope: 'person', class: 'preference', schema: z.object({ items: z.array(z.object({ id: z.string().max(20), size: z.enum(['small', 'wide']) })).max(20), links: z.array(z.string().max(20)).max(8) }) },
   /**
@@ -703,6 +705,7 @@ const HELD_KEYS: Record<string, (value: Any, r: Reader) => Shaped> = {
  *  - 'open': handed over as stored, with why nothing in it is about one person.
  */
 export const KEY_PEOPLE: Record<ActionKey, readonly ['held' | 'own' | 'open', string]> = {
+  'page.layout': ['open', 'The person’s own order of each page’s parts and which they hid: ids of parts, no words.'],
   'home.layout': ['open', 'The person’s own choice of which widgets and links Home shows: ids of widgets and pages, no words.'],
   'today.layout': ['open', 'The person’s own choice of which numbers and extras Today shows: ids of figures, no words.'],
   queue: ['held', 'A decision on a card about one person (done, declined with its dollar worth, handed to someone) is not shown: the card is not built for a role without staff.names, and the server marks each decided card where it is saved. An entry with no mark yet is not shown either. All of them are kept on a save, and a stand-in under a held id is never stored.'],

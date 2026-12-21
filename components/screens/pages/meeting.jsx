@@ -15,6 +15,7 @@ import s from './meeting.module.css';
 import { Failed, Held, SaveState, Waiting, useHold, useRole } from '../states';
 import { can } from '../../../lib/auth/roles.js';
 import { ItemHistory } from '../history';
+import { PagePart, PageParts } from '../page-parts';
 
 /* ================================================================ Weekly meeting
  * Turns a short management meeting into accountable decisions. The agenda is
@@ -399,6 +400,8 @@ function Ready({ agenda, actions, history, schedule, setSchedule, attendees, onS
         </section>
       )}
 
+      <PageParts page="meeting">
+      <PagePart id="glance">
       <div className={s.tiles} role="group" aria-label="This meeting at a glance. Pick one to filter the agenda.">
         {tiles.map((t) => (
           <button key={t.label} type="button" className={`${s.tile} ${seg && seg === t.k ? s.tileOn : ''}`} disabled={!t.k} aria-pressed={t.k ? seg === t.k : undefined} onClick={() => setSeg(seg === t.k ? null : t.k)}>
@@ -408,7 +411,9 @@ function Ready({ agenda, actions, history, schedule, setSchedule, attendees, onS
           </button>
         ))}
       </div>
+      </PagePart>
 
+      <PagePart id="call">
       <div className={s.hero}>
         <LastWeek fin={fin} dataThrough={agenda.dataThrough} sample={sample} />
         <section className="cv-card" aria-label="Agenda">
@@ -417,7 +422,9 @@ function Ready({ agenda, actions, history, schedule, setSchedule, attendees, onS
           <AgendaList items={listed} compact />
         </section>
       </div>
+      </PagePart>
 
+      <PagePart id="decisions" when={decisions.length > 0}>
       {decisions.length > 0 && (
         <section className="cv-card" aria-labelledby="cv-meeting-dec">
           <div className="cv-card-head"><span className="cv-h4" id="cv-meeting-dec">Decisions on the table</span><span className="cv-xs cv-faint">Potential, not saved</span></div>
@@ -435,11 +442,15 @@ function Ready({ agenda, actions, history, schedule, setSchedule, attendees, onS
           })()}
         </section>
       )}
+      </PagePart>
 
+      <PagePart id="actions">
       <div className={s.cols}>
         <FollowThrough actions={actions} onPatch={onPatch} busy={busy} history={actionHistory} onReload={onReload} canAct={canAct} />
         <History history={history} pick={pick} setPick={setPick} />
       </div>
+      </PagePart>
+      </PageParts>
       {canAct && sample && history?.length > 0 && onResetSample && <div><Button size="sm" variant="ghost" icon="Undo2" onClick={onResetSample}>Clear the sample meeting record</Button></div>}
     </>
   );

@@ -26,6 +26,7 @@ import { GuestsChart, HourChart, TonightChart } from './service.charts';
 import s from './service.module.css';
 import { groupFetch } from '../../../lib/client/backend.js';
 import { pageVoice } from '../../../lib/auth/roles.js';
+import { PagePart, PageParts } from '../page-parts';
 
 /*
  * The Service page: during the day, which service needs you and what to do.
@@ -756,6 +757,8 @@ function CvService() {
       {/* The forecast failed to load: the plan below is from usual nights only. Say which input failed, and retry. */}
       {ccFailed && !handOwn && <Failed what="tonight’s forecast" kept="Until it loads, the plan uses your usual nights, and nothing is sent home on a forecast." onRetry={retryCc} />}
 
+      <PageParts page="service">
+      <PagePart id="call">
       {ccPending ? <ServiceSkeleton /> : <>
       <div className={`${s.strip} ${s.stripSlim}`} role="group" aria-label="Lunch, dinner or the full day">
         <MealCard id="lunch" active={view.meal === 'lunch'} onPick={(id) => { setView({ meal: id }); setSel(null); }} title="Lunch" {...lc} foot={null} />
@@ -849,7 +852,9 @@ function CvService() {
         </aside> : null}
       </section>
       </>}
+      </PagePart>
 
+      <PagePart id="vitals" when={!!vit}>
       {vit && (
         <div className={s.vitals} aria-label={`${M.label} vitals`}>
           {vit.map((v) => (
@@ -861,7 +866,9 @@ function CvService() {
           ))}
         </div>
       )}
+      </PagePart>
 
+      <PagePart id="chart">
       <div>
         <section className={`cv-card ${s.panel}`}>
           <div className={s.panelHead}>
@@ -895,7 +902,9 @@ function CvService() {
         </section>
 
       </div>
+      </PagePart>
 
+      <PagePart id="detail">
       {!showDetail ? (
         <button type="button" className={s.moreDetail} onClick={() => setShowDetail(true)}><Icon name="ChevronDown" size={16} />Details: every 15 minutes, hour by hour, {NAMES.guard}, the money, past decisions</button>
       ) : <section className={`cv-card ${s.detail}`}>
@@ -956,6 +965,8 @@ function CvService() {
           {view.detail === 'busy' && <DenseService />}
         </div>
       </section>}
+      </PagePart>
+      </PageParts>
     </div>
   );
 }

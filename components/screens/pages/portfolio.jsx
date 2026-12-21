@@ -11,6 +11,7 @@ import { MarginLines, RoomBars, roomColor, Spark } from './portfolio-charts';
 import { Mark, ScoreTabs, SortTh } from './portfolio.tabs';
 import { locationReport, roomBadges, roomMark, roomsHeadline, sortRows } from '../../../lib/data/page/scoreboard';
 import s from './portfolio.module.css';
+import { PagePart, PageParts } from '../page-parts';
 
 const PREFS = 'cv-portfolio-view';
 const DEFAULTS = { period: 'week', comparison: 'own', show: 'all', table: false };
@@ -150,6 +151,8 @@ function CvPortfolio() {
         <p className="cv-held" role="note"><b>Held back:</b> {rooms.filter((r) => r.state === 'stale' || r.state === 'offline').map((r) => `${one ? 'Your restaurant’s' : `${r.short}’s`} data stops at ${dayLabel(r.dataThrough)} (${r.dataAge} days ago)`).join('; ')}. {one ? 'Its figures' : 'Those figures'} are as of that day{one ? '' : ', and a room more than a week behind is left out of the group total'}. Bring the data up to date on Data.</p>
       )}
 
+      <PageParts page="portfolio">
+      <PagePart id="rooms">
       {/* ---- Every restaurant */}
       <section className="cv-col" style={{ gap: 10 }} aria-labelledby="pf-rooms">
         <div className={s.sectionHead}>
@@ -230,7 +233,9 @@ function CvPortfolio() {
           </div>
         )}
       </section>
+      </PagePart>
 
+      <PagePart id="numbers">
       {/* ---- Big numbers */}
       {/* The headline and the location cards already say the group total and who needs attention; a group only repeats what they don't. */}
       <div className={`${s.kpis} ${one ? '' : s.kpis2}`}>
@@ -283,7 +288,9 @@ function CvPortfolio() {
           <span className={s.kpiNote}>{[t.coverage.sample && `${t.coverage.sample} sample`, t.coverage.offline && `${t.coverage.offline} offline`, t.coverage.stale && `${t.coverage.stale} stale`].filter(Boolean).join(' · ') || (feedsLate ? `This week’s numbers are in · ${feedsLate} feed${feedsLate === 1 ? ' needs' : 's need'} updating` : t.coverage.complete < n ? (one ? 'Not complete yet' : `${n - t.coverage.complete} not complete yet`) : 'Every location complete')}</span>
         </div>
       </div>
+      </PagePart>
 
+      <PagePart id="charts" when={!one}>
       {/* ---- Charts */}
       {!one && (
         <div className={s.charts}>
@@ -297,7 +304,9 @@ function CvPortfolio() {
           </figure>
         </div>
       )}
+      </PagePart>
 
+      <PagePart id="detail">
       <details className={s.fold}>
         <summary><Icon name="Info" size={15} />How these numbers work</summary>
         <dl className={s.prov}>
@@ -315,6 +324,8 @@ function CvPortfolio() {
           <dt>Priority</dt><dd>Urgent issues first, then drops against a location’s own normal, open problems, missing data and the size of its best move against its own sales.</dd>
         </dl>
       </details>
+      </PagePart>
+      </PageParts>
     </div>
   );
 }

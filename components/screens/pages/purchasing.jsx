@@ -76,7 +76,7 @@ function CvPurchasing() {
 
   const { title, items } = p;
   return (
-    <LeverPage name="Supplier prices" lever={lever} title={title} after={<DeliveryCheck />}
+    <LeverPage name="Supplier prices" page="purchasing" lever={lever} title={title} after={<DeliveryCheck />}
       call={calls.length
         ? <Call page="purchasing" feeds={['Invoices']} fix={fix || null} title={`Ask for the old price back on ${items.join(' and ')}`}
             line={`The ${drafts.length === 1 ? 'email is' : 'emails are'} already written from your invoices. You just send ${drafts.length === 1 ? 'it' : 'them'}.`}

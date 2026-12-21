@@ -8,6 +8,12 @@
       "writers": "any"
     },
     {
+      "key": "page.layout",
+      "scope": "person",
+      "class": "preference",
+      "writers": "any"
+    },
+    {
       "key": "home.layout",
       "scope": "person",
       "class": "preference",

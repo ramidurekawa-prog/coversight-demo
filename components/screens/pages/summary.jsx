@@ -10,6 +10,7 @@ import { useEngine } from '../../engine';
 import { GROUPS, LEVERS, NOT_TRACKED, STATUS, STATUS_ORDER, fixTaskOnToday, leverSummary } from '../../../lib/data/page/summary';
 import { ClaimDot, FixPanel, HealthRing, StartHere, winText } from '../lever-parts';
 import s from './summary.module.css';
+import { PagePart, PageParts } from '../page-parts';
 
 /* ================================================================ Lever Check
  * The hub for every money lever, read in two minutes on one screen.
@@ -221,8 +222,12 @@ function CvSummary() {
   return (
     <div className={`cv-page ${s.page}`}>
       <Hero view={view} />
+      <PageParts page="summary">
+      <PagePart id="call">
       <StartHere view={view} go={cv.go} onFix={(f) => setFixing({ f, at: 'start' })} />
       {fixing?.at === 'start' && <FixPanel f={fixing.f} onClose={() => setFixing(null)} />}
+      </PagePart>
+      <PagePart id="levers">
       <section aria-label="Every lever, worst first">
         <div className={s.gridHead}>
           <span className={s.gridTitle}>Every part of your restaurant</span>
@@ -251,7 +256,11 @@ function CvSummary() {
         })}
         <p className={s.hint}>Not tracked yet: {NOT_TRACKED.join(' and ')}.</p>
       </section>
+      </PagePart>
+      <PagePart id="week">
       <Week view={view} />
+      </PagePart>
+      </PageParts>
       <p className={s.hint}>Numbers come straight from your own sales, staff and invoices. A small mark means it&apos;s an estimate (hover it to see why). We don&apos;t add the dollars together, because some overlap.</p>
     </div>
   );

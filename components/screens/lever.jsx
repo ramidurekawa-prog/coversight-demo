@@ -10,6 +10,7 @@ import { deriveRoom } from '../../lib/data/model.js';
 import { fixTask, leverSummary } from '../../lib/data/page/summary.js';
 import { NOT_TESTABLE } from '../../lib/data/testable.js';
 import { Part } from './handled';
+import { PagePart, PageParts } from './page-parts';
 import { ofTotal } from './full-total';
 import s from './lever.module.css';
 
@@ -174,9 +175,9 @@ export function Notes({ children }) {
  * `after`: a page's own section under the call and picture, above the detail.
  * `handling` switches on Today's numbered parts: 1 Your to-do (the call), 2 How it's going (the picture),
  * 3 Coversight is handling the rest, 4 The detail. `detailOpen`/`onDetail` let the page open its detail in place.
- * @param {{ name: string, lever: any, title: string, call: React.ReactNode, picTitle: string, picSub?: string, picture: React.ReactNode, detailHint?: string, children?: React.ReactNode, handling?: React.ReactNode, todo?: number, detailOpen?: boolean, onDetail?: (open: boolean) => void }} props
+ * @param {{ name: string, page: string, lever: any, title: string, call: React.ReactNode, picTitle: string, picSub?: string, picture: React.ReactNode, detailHint?: string, children?: React.ReactNode, handling?: React.ReactNode, todo?: number, detailOpen?: boolean, onDetail?: (open: boolean) => void }} props
  */
-export function LeverPage({ name, lever, title, call, picTitle, picSub, picture, detailHint, children, handling = null, todo = 0, detailOpen, onDetail, after = null }) {
+export function LeverPage({ name, page, lever, title, call, picTitle, picSub, picture, detailHint, children, handling = null, todo = 0, detailOpen, onDetail, after = null }) {
   const cv = useCv();
   const [own, setOwn] = React.useState(false);
   const open = detailOpen ?? own;
@@ -216,25 +217,19 @@ export function LeverPage({ name, lever, title, call, picTitle, picSub, picture,
         {/* A lever no 28-day test can prove yet says so, so nothing on it reads as saved (lib/data/testable.js). */}
         {NOT_TESTABLE[lever?.id] && <p className={s.small} data-untested={lever.id}><Claim k="est" /> {NOT_TESTABLE[lever.id].say}</p>}
       </header>
+      <PageParts page={page}>
+      <PagePart id="call" numbered={handling ? 2 : 0}>
       {handling ? (
-        <>
           <div className={`${s.hero} ${s.heroParts}`}>
             <Part n={1} title="Your to-do" count={todo || null} sub={todo ? 'One tap. Coversight does the rest.' : 'Nothing needs you here right now.'}>{call}</Part>
-            <Part n={2} title="How it’s going" sub={picSub}>
+            <Part n={2} nth={1} title="How it’s going" sub={picSub}>
               <section className={s.picture} aria-label={picTitle}>
                 <div className={s.picHeadText}><h3 className={s.picTitle}>{picTitle}</h3></div>
                 {picture}
               </section>
             </Part>
           </div>
-          <Part n={3} title="Coversight is handling the rest" sub="Tap one to see it here.">
-            <Handled lever={lever} />
-            {handling}
-          </Part>
-          {after}
-        </>
       ) : (
-        <>
           <div className={s.hero}>
             {call}
             <section className={s.picture} aria-label={picTitle}>
@@ -242,13 +237,20 @@ export function LeverPage({ name, lever, title, call, picTitle, picSub, picture,
               {picture}
             </section>
           </div>
-          <Handled lever={lever} />
-          {after}
-        </>
       )}
-      {children && (handling
-        ? <Part n={4} title="The detail" sub={detailHint}>{detail}</Part>
-        : detail)}
+      </PagePart>
+      <PagePart id="handled" numbered={handling ? 1 : 0}>
+        {handling
+          ? <Part n={3} title="Coversight is handling the rest" sub="Tap one to see it here."><Handled lever={lever} />{handling}</Part>
+          : <Handled lever={lever} />}
+      </PagePart>
+      {after && <PagePart id="more">{after}</PagePart>}
+      {children && (
+        <PagePart id="detail" numbered={handling ? 1 : 0}>
+          {handling ? <Part n={4} title="The detail" sub={detailHint}>{detail}</Part> : detail}
+        </PagePart>
+      )}
+      </PageParts>
     </div>
   );
 }

@@ -10,6 +10,7 @@ import { LiveRecord } from '../issued';
 import { billable } from '../../../lib/data/billing.js';
 import { SAY, windowOutcome } from '../../../lib/data/page/proof-words.js';
 import { scorecardOpen } from '../../../lib/data/scorecard.js';
+import { PagePart, PageParts } from '../page-parts';
 
 /* Coversight — proof surfaces: Proof, Verification packet, Accountant, Savings ledger,
    Comparison, Sources, System. */
@@ -140,7 +141,11 @@ function CvProof() {
       {own && rows.length === 0 && eng.org?.shadow?.status !== "active" && <Callout icon="Timer">No tests yet. Start one from Today or Test windows; its result lands here when it closes at day 28.</Callout>}
       {/* Before anything is verified, a new group sees what its own past days say. Simulated, never counted above. */}
       {own && !rows.some((r) => r.outcome === "verified") && <ShadowSaved />}
+      <PageParts page="proof">
+      <PagePart id="glance">
       <ResultBar rows={rows} />
+      </PagePart>
+      <PagePart id="list">
       <div className="cv-row" style={{ justifyContent: "space-between" }}>
         <div className="cv-row" style={{ gap: 8 }}>
           <span className="cv-small cv-muted">On your bill, {P.per}</span>
@@ -184,7 +189,11 @@ function CvProof() {
       </section>
       <button type="button" className="cv-link cv-small" style={{ alignSelf: 'flex-start', minHeight: 44 }} onClick={() => cv.go('ledger')}>See what was banked each day, week, month or year <Icon name="ArrowRight" size={13} /></button>
       {scorecardOpen(card.data) && <a className="cv-link cv-small" style={{ alignSelf: 'flex-start', minHeight: 44, display: 'inline-flex', alignItems: 'center' }} href="/scorecard" data-scorecard-link>See proven results across restaurants <Icon name="ArrowRight" size={13} /></a>}
+      </PagePart>
+      <PagePart id="days" when={!!oneRoom}>
       {oneRoom && <Switchback key={oneRoom} roomId={oneRoom} />}
+      </PagePart>
+      </PageParts>
     </div>
   );
 }

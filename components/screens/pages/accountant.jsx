@@ -13,6 +13,7 @@ import { clockMinutes, tonight } from '../../../lib/data/page/today-brief';
 import { useCovercastState } from '../covercast';
 import { ClientList, VerifiedRecordCard } from '../brain-ui';
 import { AsOf, Empty, Failed, SaveState, Waiting, fetchJson, useLoad } from '../states';
+import { PagePart, PageParts } from '../page-parts';
 
 /* ================================================================ Accountant */
 /** The sample's September claims, computed from its packets and books (lib/data/sample-close.js). */
@@ -314,9 +315,17 @@ function CvAccountant() {
         <PageHead over={`For the group controller · ${eng.org.name}`} q="Check the month against your books"
           sub="Type what your books show for each saving, then approve or dispute." />
         <ClientList />
+        <PageParts page="accountant">
+        <PagePart id="lines">
         <AccountantReal />
+        </PagePart>
+        <PagePart id="record">
         <VerifiedRecordCard />
+        </PagePart>
+        <PagePart id="pnl">
         <PeriodPnl />
+        </PagePart>
+        </PageParts>
       </div>
     );
   }
@@ -356,6 +365,8 @@ function CvAccountantSample() {
           <div className="cv-row"><Button size="sm" disabled={!note.trim()} onClick={() => { if (setPkg({ status: "disputed", note, period: "2026-09", at: new Date().toISOString() }, "Dispute sent on September") === false) return; setDisputing(false); cv.toast("Dispute sent. The line is frozen until it's resolved."); }}>Send dispute</Button><Button size="sm" variant="ghost" onClick={() => setDisputing(false)}>Cancel</Button></div>
         </section>
       )}
+      <PageParts page="accountant">
+      <PagePart id="check">
       <section className="cv-card" data-bridge>
         <div className="cv-card-head">
           <div className="cv-col" style={{ gap: 2 }}><span className="cv-h4">How one saving is checked</span><span className="cv-small cv-faint">{lead ? `${lead.room} · ${lead.claim} · September` : 'No saving with a books figure this month'}</span></div>
@@ -378,6 +389,8 @@ function CvAccountantSample() {
           </div>
         )}
       </section>
+      </PagePart>
+      <PagePart id="lines">
       <section className="cv-card flush">
         <div className="cv-tablewrap" tabIndex={0} role="group" aria-label="Scrollable table">
           <table className="cv-table">
@@ -397,18 +410,28 @@ function CvAccountantSample() {
           </table>
         </div>
       </section>
+      </PagePart>
+      <PagePart id="confirm">
       <section className="cv-card">
         <div className="cv-card-head"><span className="cv-h4">One account to confirm</span><Pill tone="warn" icon="TriangleAlert">Holds 5010</Pill></div>
         <p className="cv-small cv-muted" style={{ lineHeight: 1.55, maxWidth: "75ch" }}>Supplier price changes: salmon to <b>5010 Food cost, proteins</b>, romaine to <b>5020 Food cost, produce</b>? Only a person can confirm.</p>
         {mapping ? <Callout tone={mapping === "ok" ? "good" : ""} icon={mapping === "ok" ? "CircleCheck" : "Pencil"}>{mapping === "ok" ? "Confirmed by you, from Oct 1." : "Type the account you want in its place."}</Callout> :
           <div className="cv-row"><Button variant="secondary" onClick={() => setMapping("ok")}>Confirm</Button><Button variant="secondary" onClick={() => setMapping("edit")}>Change it</Button></div>}
       </section>
+      </PagePart>
+      <PagePart id="review">
       <section className="cv-card" data-outside-check="sample">
         <div className="cv-card-head"><div className="cv-col" style={{ gap: 2 }}><span className="cv-h4">Independent review</span><span className="cv-small cv-muted">Once a month is approved, an accountant outside the group can check the same statement and sign off, or say why not. A review, not an audit.</span></div></div>
         <span className="cv-small cv-muted">On your own data this sends a one-time link to the accountant you choose. The sample group’s figures are never sent for an outside check.</span>
       </section>
+      </PagePart>
+      <PagePart id="record">
       <VerifiedRecordCard />
+      </PagePart>
+      <PagePart id="pnl">
       <PeriodPnl />
+      </PagePart>
+      </PageParts>
     </div>
   );
 }

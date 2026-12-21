@@ -202,10 +202,13 @@ here ships to customers.
   the API.
 - **Told, not asked** (Ramidu, 2026-12-21): Sous takes instructions, typed or spoken, before it answers questions
   (`readCommand()` in `lib/ai/commands.js`, pure, no AI needed; carried out by `obey()` in `components/sous.jsx`):
-  shape Home or Today, open a page or location, light or dark, undo. It changes only the person's own view. Figures
+  shape Home, Today or a page's parts, open a page or location, light or dark, undo. It changes only the person's own view. Figures
   told to Sous open Say it for review, never saved. A question or a business request ("lower food cost") is never an
-  instruction, and a half-understood one says which half. A page that gains a saved layout is added there.
-  `tests/commands.test.js`.
+  instruction, and a half-understood one says which half. Every other page's parts move and hide the same way: wrap a
+  page's sections in `PagePart` inside `PageParts` (`components/screens/page-parts.jsx`), list them in
+  `lib/data/page/parts.js` (saved per person as `page.layout`, ids only). A part holding the decision, or that a button
+  on the page opens, is `keep` (moves, never hides); headlines and warnings are never parts. `tests/commands.test.js`,
+  `tests/page-parts.test.js`.
 - **Conversations** (`docs/CONVERSATIONS.md`): Sous talks a decision through
   per area (`lib/ai/converse.js`, one consultant per area in
   `lib/ai/consult/`, written to `contract.js`): diagnose from the records, at

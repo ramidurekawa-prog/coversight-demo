@@ -19,6 +19,7 @@ import { covercastRoom, seriesFromSample } from '../../../lib/data/forecast/inde
 import { Spark, TrendChart } from './trends-chart';
 import { useTodayTheme } from './today.themes';
 import s from './trends.module.css';
+import { PagePart, PageParts, usePartNumber } from '../page-parts';
 
 /* Trends: is the restaurant getting better or worse, and what should I do?
  * Built to be read in seconds: one verdict, four big numbers, one chart, and a
@@ -684,9 +685,10 @@ function LeakList({ items, t, notes, setNotes, name, good }) {
 
 /** A numbered step heading, so the page reads top to bottom. */
 function Step({ n, title, sub, id, named, jump }) {
+  const at = usePartNumber();
   return (
     <div className={s.step} data-jump={jump}>
-      <span className={s.stepNum} aria-hidden="true">{n}</span>
+      <span className={s.stepNum} aria-hidden="true">{at ?? n}</span>
       <span className="cv-col" style={{ gap: 2, minWidth: 0 }}>
         {named}
         <h3 className={s.stepTitle} id={id}>{title}</h3>
@@ -822,11 +824,17 @@ function RoomView({ t, notes, setNotes, server }) {
   const drift = primeDrift(CV_D.hist?.rows);
   return (
     <>
+      <PageParts page="trends">
+      <PagePart id="numbers">
       <KpiStrip t={t} onPick={(k) => { pickMetric(k); toChart(); }} />
+      </PagePart>
 
+      <PagePart id="added" numbered={1}>
       <Step n={1} id="trends-results" jump="Added" named={<Named name="Proof Ledger" icon="BadgeCheck" />} title={`What Coversight has added in ${roomName}`} sub="Money from changes that passed their test, added up week by week." />
       <Results t={t} R={R} name={roomName} />
+      </PagePart>
 
+      <PagePart id="weeks" numbered={1}>
       <Step n={2} id="trends-chart" jump="Week by week" title="What's been going on" sub="Any number, week by week, against its usual range and last year. Change starts and holidays are marked." />
       <section className="cv-card">
         <div className={s.explore} ref={chartRef}>
@@ -862,34 +870,38 @@ function RoomView({ t, notes, setNotes, server }) {
           {selected != null && <WeekPanel t={t} i={selected} metric={m.key} setMetric={pickMetric} notes={notes} metrics={metrics} onClose={() => setSel(null)} />}
         </div>
       </section>
+      </PagePart>
 
       {D && (
-        <>
+        <PagePart id="why" numbered={1}>
           <Step n={3} id="trends-drivers" jump="Why it moved" named={<Named name="Profit Bridge" icon="Workflow" />} title="What's driving it" sub={`Why what you keep after food and labor moved over the last ${D.weeks} weeks.`} />
           <Drivers D={D} name={roomName} />
-        </>
+        </PagePart>
       )}
 
+      <PagePart id="next" numbered={1}>
       <Step n={D ? 4 : 3} id="trends-outlook" jump="Next 4 weeks" named={<Named name="Covercast Outlook" icon="TrendingUp" />} title="What's coming next" sub="Covercast's next four weeks, with its likely range, before they happen." />
       <Outlook O={O} name={roomName} load={ccLoad} />
+      </PagePart>
 
       {W && (
-        <>
+        <PagePart id="weekdays" numbered={1}>
           <Step n={D ? 5 : 4} id="trends-shape" jump="By weekday" title="Which days are changing" sub={`Guests per day of the week, the last ${W.weeks} weeks against the ${W.weeks} before.`} />
           <WeekShape W={W} name={roomName} />
-        </>
+        </PagePart>
       )}
 
       {t.w.ready && (
-        <>
+        <PagePart id="moved" numbered={1}>
           <Step n={(D ? 5 : 4) + (W ? 1 : 0)} id="trends-moved" jump="Unusual moves" title="What moved more than normal" sub="Changes bigger than ordinary week-to-week swings, in dollars a week, and what they cost if nothing changes." />
           {/* How old the weeks behind these changes are, before anyone acts on one (page audit #9). */}
           <AsOf at={shortDate(dataThrough || t.rows[n - 1]?.iso)} label="Based on weeks through" />
           {/* A slide over months that no week breaks out of (lib/data/drift.js): the same line This week leads with. */}
           {drift && <Callout tone="warn" icon="TrendingUp"><b>Prime cost has crept up {drift.pts} points since {drift.from.label}.</b> {drift.months.map((m) => `${m.label} ${(m.prime * 100).toFixed(1)}%`).join(' · ')}. No single week left its usual range, so the weekly check below misses it. On the last four weeks’ sales it is about {cvMoney(drift.dollars)} <Claim k="calc" />.</Callout>}
           <LeakList items={moved} t={t} notes={notes} setNotes={setNotes} name={roomName} />
-        </>
+        </PagePart>
       )}
+      </PageParts>
 
       <details className={`cv-card ${s.disclosure}`}>
         <summary><Icon name="ChevronDown" size={16} className={s.chev} />About this data</summary>

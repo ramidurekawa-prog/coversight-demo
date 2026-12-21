@@ -27,6 +27,7 @@ import { shortDate, staffingDecision, staffingSources } from '../../../lib/data/
 import { readAttempts } from '../attempts';
 import { roomNow } from '../../../lib/data/room-clock';
 import s from './inputs.module.css';
+import { PagePart, PageParts } from '../page-parts';
 
 const openQuick = { room: null };
 
@@ -142,6 +143,8 @@ function CvInputs() {
           ? <Button size="sm" variant="secondary" icon="FlaskConical" onClick={() => setPanel({ type: 'sample' })}>About the sample</Button>
           : <Pill tone="good" icon="Cloud">Saved to your account</Pill>} />
 
+      <PageParts page="inputs">
+      <PagePart id="today">
       <div className={s.todayRow}>
         <button type="button" className={s.todayBar} onClick={() => open('days', 'grid', true)}>
           <span><b>Enter today’s sales and labor</b><span className={s.todaySub}>{daysIn ? `${daysIn} day${daysIn === 1 ? '' : 's'} entered so far. ` : ''}About 30 seconds.</span></span>
@@ -152,17 +155,25 @@ function CvInputs() {
           <Icon name="Mic" size={22} keep /><span className={s.todayMicWord}>Say it</span>
         </button>
       </div>
+      </PagePart>
 
+      <PagePart id="staffing">
       <StaffingCheck ctx={ctx} onFix={(f) => { setCtx((c) => ({ date: f.date, meal: f.meal, back: c?.back ?? null, today: staffToday() })); open(f.kind, 'grid'); }} />
+      </PagePart>
 
+      <PagePart id="ways">
       <AddWays over={dragging} onFiles={quickLoad} onPhoto={(f) => add('scan', f)}
         onWay={(id) => (id === 'connect' ? router.push('/connect') : id === 'say' ? setPanel({ type: 'say' }) : add(id === 'link' ? 'connect' : id === 'type' ? 'manual' : 'paste'))} />
+      </PagePart>
 
+      <PagePart id="rows">
       <section className="cv-card" aria-label={`Data for ${CV_ROOM.short}`} id="inputs-next">
         <DataRows rows={rows} items={items} sample={sample} server={server} quiet={editing}
           onOpen={open} onLink={() => add('connect')} onDetails={(k) => open(k, 'grid')}
           onQuick={(k) => open(k, 'grid', true)} onDownload={download} onUndo={undoLast} onHistory={(k) => { setHistKind(k); setPanel({ type: 'hist' }); }} />
       </section>
+      </PagePart>
+      </PageParts>
 
       <nav className={s.moreLinks} aria-label="More">
         <button type="button" data-agent-here="sources" data-agent-label="Check connections" onClick={() => setPanel({ type: 'conns' })}><Icon name="PlugZap" size={16} />Connections<span className={s.moreNote}>{CV_D.feedHealth.label}</span></button>

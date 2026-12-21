@@ -28,6 +28,8 @@ import { canListen, canSpeak, listenOnce, sayAloud, stopSpeaking } from './scree
 import { route } from '../lib/ai/converse';
 import { HELP_ASK, readCommand } from '../lib/ai/commands';
 import { cleanLayout } from '../lib/data/page/home-layout';
+import { canArrange } from '../lib/data/page/parts';
+import { drawnParts } from './screens/page-parts';
 import { MAX_METRICS, METRICS, presetFor, useLayout } from './screens/pages/today.layout';
 import { knownNames } from './screens/say-it';
 import { useRole } from './screens/states';
@@ -781,10 +783,11 @@ export function SousPanel({ onClose, go, role: shellRole = 'owner', tools = fals
     cv.toast(PASS_SAYS[why] || PASS_SAYS.not_us);
   };
 
-  /* Told what to change instead of asked (lib/ai/commands.js): shape Home or Today, open a page, switch location, or
+  /* Told what to change instead of asked (lib/ai/commands.js): shape Home, Today or any page's parts, open a page, switch location, or
      take figures to Say it. Everything it changes is this person's own view, and one tap puts it back. */
   const access = useRole();
   const [homeSaved, setHomeSaved] = useSaved('home.layout', null, { person: true });
+  const [partsSaved, setPartsSaved] = useSaved('page.layout', {}, { person: true });
   const todayRole = (server ? pageVoice(eng.viewer?.role) : null) ?? (cv.role === 'gm' ? 'gm' : 'owner');
   const todayView = useLayout(todayRole);
   const undo = React.useRef(/** @type {null|(() => void)} */ (null));
@@ -800,7 +803,7 @@ export function SousPanel({ onClose, go, role: shellRole = 'owner', tools = fals
     const c = readCommand(q, {
       page, role: access, owner: server ? navRoleFor(eng.viewer?.role) === 'owner' : shellRole === 'owner', rooms: CV_LOCS, room: roomId,
       home: cleanLayout(homeSaved), today: { layout: todayView.layout, start: presetFor(todayRole), names: METRICS, max: MAX_METRICS },
-      date: roomNow(CV_D.room).date, known: knownNames(), open: waiting,
+      date: roomNow(CV_D.room).date, known: knownNames(), open: waiting, layouts: partsSaved, drawn: canArrange(page) ? drawnParts(page) : null,
     });
     if (!c) return false;
     if (c.kind === 'undo') { putBack(); return true; }
@@ -817,9 +820,9 @@ export function SousPanel({ onClose, go, role: shellRole = 'owner', tools = fals
     }
     let say = c.say;
     if (c.kind === 'shape' && c.next) {
-      const home = c.surface === 'home';
-      const was = home ? cleanLayout(homeSaved) : todayView.layout;
-      const put = home ? (l) => setHomeSaved(l, 'Home layout', { quiet: true }) : todayView.save;
+      const home = c.surface === 'home', own = home || c.surface === 'today';
+      const was = home ? cleanLayout(homeSaved) : own ? todayView.layout : partsSaved;
+      const put = home ? (l) => setHomeSaved(l, 'Home layout', { quiet: true }) : own ? todayView.save : (l) => setPartsSaved(l, 'Page layout', { quiet: true });
       // A save that was refused is never said to be done.
       if (put(c.next) === false) say = 'That didn’t save. Try again in a moment.';
       else undo.current = () => put(was);
@@ -953,7 +956,7 @@ export function SousPanel({ onClose, go, role: shellRole = 'owner', tools = fals
         <header className="cv-pass-top">
           <span className="cv-sous-mark" aria-hidden="true"><Icon name="MessageSquare" size={20} /></span>
           <form className="cv-pass-ask" onSubmit={(e) => { e.preventDefault(); ask(text); }}>
-            <input id="cv-sous-q" ref={inputRef} data-autofocus value={text} onChange={(e) => setText(e.target.value)} placeholder={listen?.on || hearing ? 'Listening…' : showTalk && talk.turn?.ask ? 'Type your answer' : page === 'home' || page === 'today' ? 'Ask, or tell me what to change' : 'Ask me anything'} maxLength={500} autoComplete="off" aria-label={`Ask ${SOUS.name} about ${brief.room}`} />
+            <input id="cv-sous-q" ref={inputRef} data-autofocus value={text} onChange={(e) => setText(e.target.value)} placeholder={listen?.on || hearing ? 'Listening…' : showTalk && talk.turn?.ask ? 'Type your answer' : page === 'home' || page === 'today' || canArrange(page) ? 'Ask, or tell me what to change' : 'Ask me anything'} maxLength={500} autoComplete="off" aria-label={`Ask ${SOUS.name} about ${brief.room}`} />
             {listen && (talking
               ? <button type="button" className={`cv-sous-mic${hearing ? ' on' : ''}`} onClick={() => (hearing ? hush() : hearNext())} aria-pressed={hearing} aria-label={hearing ? 'Stop listening' : 'Say something'} title="Say something"><Icon name="Mic" size={18} keep /></button>
               : <button type="button" className={`cv-sous-mic${listen.on ? ' on' : ''}`} onClick={listen.start} aria-pressed={listen.on} aria-label={listen.on ? 'Stop listening' : 'Ask out loud'} title="Ask out loud"><Icon name="Mic" size={18} keep /></button>)}

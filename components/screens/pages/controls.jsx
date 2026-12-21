@@ -44,7 +44,7 @@ function CvControls() {
   const [mailErr, setMailErr] = React.useState(/** @type {string | null} */ (null));
   const email = () => { setMailErr(null); if (eng.mode === 'server') engine.draftEmail({ kind: 'gm-note', subject: tp.subject, body: tp.body }).catch((err) => setMailErr(err?.message || 'No connection.')); setSent(true); window.location.href = `mailto:?subject=${encodeURIComponent(tp.subject)}&body=${encodeURIComponent(tp.body)}`; };
   return (
-    <LeverPage name="Giveaways" lever={lever} title={title}
+    <LeverPage name="Giveaways" page="controls" lever={lever} title={title}
       call={v.call === 'rule'
         ? <Call page="controls" feeds={['Toast']} fix={lever?.fix || null} title="Ask for a manager code to cancel a cooked order" line={`${k.name} cancels cooked orders ${often}.`} cta="Review the rule" icon="ShieldCheck" onAct={() => cv.approve('void-reason')} />
         : v.call === 'talk'
