@@ -399,6 +399,13 @@ here ships to customers.
   `CRON_SECRET`, `RESEND_API_KEY`, `STRIPE_SECRET_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ELEVENLABS_API_KEY`, `DEEPGRAM_API_KEY`, `GOOGLE_CLIENT_SECRET`, `BLS_API_KEY`, `FRED_API_KEY`, `SQUARE_APPLICATION_SECRET`, `CLOVER_APP_SECRET` live in Vercel env only. Never log, return or export them, or
   a Toast client secret, a POS token or the Toast export key.
 
+- **Release checks** (`scripts/release/`, RUNBOOK "Rolling back" to "Release gates"): every PR runs
+  `upgrade and rollback` (`.github/workflows/release.yml`: the released code's data upgraded, then the released
+  code run on the new schema); `uptime.yml` checks the live site every 5 minutes and opens an `outage` issue;
+  the 11 gates are `node scripts/release/gates.mjs` over `docs/release/gates.json`, reading evidence in
+  `docs/release/evidence/`. A page calls the API through `api` (engine) or `groupFetch`, never a plain fetch
+  (`tests/release/one-fetch.test.js`).
+
 `pnpm check` = typecheck + tests + build. Run it before pushing.
 
 

@@ -397,8 +397,9 @@ Each job, read from its code on 2026-12-05:
 
 ## Restoring from a backup
 
-Not rehearsed yet (release record B9.5: it needs a staging database). This is
-the written part; the rehearsal is Ramidu's step on Neon. Neon's own pages,
+The rehearsal is scripted (see "Restore rehearsal" below) and needs a Neon
+API key from Ramidu to run; until its evidence is committed it has not
+happened (release record B9.5). Neon's own pages,
 read 2026-12-08: [Instant restore](https://neon.com/docs/introduction/branch-restore),
 [History window](https://neon.com/docs/postgres/backup-restore/history-window).
 
@@ -451,10 +452,119 @@ a bad job run everywhere). Then:
 database). A Vercel Preview shares production's database, so a restore
 "to test a preview" is a production restore.
 
+## Uptime check
+
+`.github/workflows/uptime.yml` runs every 5 minutes on GitHub (schedules
+run from `main` only, and GitHub may start one a few minutes late). It reads
+`GET /api/health` and the sign-in page through `scripts/release/uptime.mjs`.
+Up means the health route answers 200 with `"database":"ok"` and
+`"schema":"current"`, and `/login` answers 200. Each check gets three tries
+20 seconds apart, so one slow cold start is not an alert.
+
+- **Down:** an issue titled "Live site is down: ..." with the label `outage`
+  is opened and assigned to the GitHub account in the repository variable
+  `ALERT_GITHUB_USER` (the repository owner when unset). GitHub emails it and
+  pushes it to the GitHub phone app. With the repository secret
+  `ALERT_WEBHOOK_URL` set (a Slack or Discord incoming webhook, or an
+  ntfy.sh topic), the same line goes there.
+- **Still down:** one comment an hour on that issue, never a second issue.
+- **Back up:** a comment with about how long it was down, and the issue is
+  closed.
+
+What the reason means: `database unreachable` (Neon is down, asleep past its
+limit, or `DATABASE_URL` changed: check Neon's status page and the Vercel
+env), `database not configured` (the deploy has no `DATABASE_URL`),
+`schema behind` (the code was deployed but its migrations did not run: read
+the deploy's build log for "applying migrations"; redeploying runs them
+again), `sign-in page answered 5xx` or `could not connect` (Vercel: check the
+deployment and Vercel's status page). Anything that changes production
+(redeploy, roll back, touch the database) needs Ramidu's go-ahead.
+
+The address checked is the repository variable `UPTIME_URL` (the Vercel
+address when unset); set it when the app moves to its own domain.
+
+## Rolling back
+
+Vercel keeps every production deployment. Rolling back the *code* is instant
+(Vercel > the project > Deployments > the last good one > Promote, or "Instant
+Rollback") and leaves the database as it is. That is safe only when the code
+being promoted still works on the current schema, which every pull request
+checks: the `upgrade and rollback` check (`.github/workflows/release.yml`,
+`scripts/release/upgrade-check.sh`) has the released code make a group with
+saved rows, applies the new migrations on top, checks the new code reads that
+group exactly like a fresh one and saves to it, then runs the released code
+again on the new schema and has it read and save. A pull request whose
+migration fails that last step must say how it rolls back before it merges.
+
+Coversight's migrations are additive (new tables and nullable columns), so
+there are no down migrations: rolling back means promoting the older code and
+leaving the new tables in place. Run it locally with any empty scratch
+database:
+
+```
+RELEASE_DB=postgres://user:pass@127.0.0.1:5432/scratch scripts/release/upgrade-check.sh origin/main
+```
+
+A rollback in production needs Ramidu's go-ahead. After one, check
+`/api/health` (`schema` may read `current` for the newer code's count: the
+older code ships fewer migrations, so it is never `behind`).
+
+## Restore rehearsal
+
+`scripts/release/restore-rehearsal.mjs` rehearses "Restoring from a backup"
+without touching production: it makes a read-only Neon branch of production
+as it was a while ago (`--ago 60` minutes by default, or `--at <time>`),
+checks it is whole (the same migrations, every table, nothing newer than the
+moment, rows present), times it, writes the evidence to
+`docs/release/evidence/restore-rehearsal-*.json` and deletes the branch.
+
+```
+NEON_API_KEY=... NEON_PROJECT_ID=... node scripts/release/restore-rehearsal.mjs
+```
+
+The key is a Neon personal API key (Neon > Account settings > API keys); keep
+it out of the repository and delete it when done if it is not needed again.
+Production is only read (its connection is set read-only). The branch holds
+customers' data while it exists, which is why the script deletes it; with
+`--keep` it stays, and must be deleted by hand. Run it once a month, and after
+any change to the Neon plan or project. Commit the evidence file: the
+release gates read it.
+
+## Load test
+
+Two ways, judged by the same limits (`scripts/release/load-plan.mjs`: a
+page's data under 2 seconds and a save under 1 second for 95 requests in 100,
+Covercast under 2.5 seconds once worked out and 6 seconds the first time,
+under 1% errors):
+
+- **On one machine, real PostgreSQL** (`tests/release/load.test.ts`): makes
+  groups of 10, 50 and 100 locations and has 50 people use each at once
+  through the real route handlers. This is one server instance with no
+  network.
+  `LOAD_DB=postgres://user:pass@127.0.0.1:5432/scratch pnpm exec vitest run tests/release/load.test.ts`
+- **Against staging over HTTP** (`scripts/release/load-test.mjs --url
+  <staging> --cookies cookies.txt --seconds 3600` for the 60-minute hold,
+  `14400` for the 4-hour soak). Staging only: it signs in and saves; it
+  refuses the production address and preview links.
+
+Both write their evidence to `docs/release/evidence/`.
+
+## Release gates
+
+`node scripts/release/gates.mjs --commit <sha> --url <staging>` runs the 11
+gates in `docs/release/gates.json` for one commit on one environment: the
+GitHub checks on that commit, the backlog items each gate waits on, live
+probes (health and schema, every signed-in route refusing a request with no
+session, security headers, the sign-in page), the evidence files above, every
+page's acceptance score and the sign-offs a person records in `gates.json`
+(`signoffs`: gate, what, by, date, commit). It writes
+`docs/release/evidence/gates-<sha>.json`. A release is a commit on which all
+11 pass.
+
 ## What this does not watch yet
 
-- No one is paged: the summary is read, not pushed. Sending these alerts to a
-  person (and to whom) is not built.
+- The site being down is pushed (see "Uptime check"); the alerts in this
+  summary are still read, not pushed.
 - No request, error-rate or latency numbers; no view across groups for the
   platform's own operator. The route answers only for the group in view.
 - A dead event and a failed email cannot be marked as dealt with, so their

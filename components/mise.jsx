@@ -5,6 +5,7 @@ import { Icon } from './kit';
 import { Claim } from './screens/core';
 import { casebook } from '../lib/ai/casebook';
 import { miseLine } from '../lib/ai/mise';
+import { groupFetch } from '../lib/client/backend.js';
 import s from './mise.module.css';
 
 /* Mise, the restaurant's brain, inside the platform. It has no page: it runs
@@ -32,7 +33,7 @@ export function useNetwork(eng, roomId) {
     if (!on || !roomId) return undefined;
     if (NET.has(roomId)) { setNet(NET.get(roomId)); return undefined; }
     let live = true;
-    fetch(`/api/network?room=${encodeURIComponent(roomId)}`, { credentials: 'same-origin' })
+    groupFetch(`/api/network?room=${encodeURIComponent(roomId)}`, { credentials: 'same-origin' })
       .then((x) => (x.ok ? x.json() : null)).then((b) => { if (b) NET.set(roomId, b); if (live && b) setNet(b); }).catch(() => {});
     return () => { live = false; };
   }, [on, roomId]);

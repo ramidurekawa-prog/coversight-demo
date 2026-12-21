@@ -1,0 +1,74 @@
+{
+  "about": "The 11 release gates (RELEASE_RECORD section 6) as checks a script can run: `node scripts/release/gates.mjs --commit <sha> [--url <staging>]`. A gate passes only when every check passes for that commit and, where it says live, on that environment. `backlog`: items in RELEASE_RECORD section 5 that must be ticked. `ci`: GitHub checks that must be green on the commit. `live`: probes of the deployed site (`--url`). `evidence`: files in docs/release/evidence written by the release scripts, passed and no older than the days given. `pages`: every page's acceptance score in pages.json at 100. `signoff`: things a person confirms, recorded under `signoffs` below with who, when and the commit; a sign-off for another commit does not count.",
+  "gates": [
+    {
+      "id": "build", "name": "Build and migrations",
+      "ci": ["check", "upgrade and rollback"],
+      "backlog": ["B9.3", "B9.5"],
+      "live": ["health", "schema-current"],
+      "evidence": [{ "kind": "restore-rehearsal", "maxAgeDays": 30 }]
+    },
+    {
+      "id": "tenant", "name": "Tenant and roles",
+      "ci": ["check"],
+      "backlog": ["B1.3b2", "B1.6", "B1.7", "B1.8", "B1.9"],
+      "live": ["routes-refuse-without-session"],
+      "signoff": ["Each role's journey walked on staging with a real account (owner, admin, regional, GM, floor, accountant)"]
+    },
+    {
+      "id": "manual", "name": "Manual reliability",
+      "ci": ["check"],
+      "backlog": ["B3.1", "B3.2", "B3.3", "B3.4", "B3.5", "B3.6"]
+    },
+    {
+      "id": "loop", "name": "Operator loop",
+      "ci": ["check"],
+      "backlog": ["B4.1", "B4.2", "B4.3", "B4.4"]
+    },
+    {
+      "id": "measurement", "name": "Measurement",
+      "ci": ["check"],
+      "backlog": ["B5.1", "B5.2", "B5.3", "B5.4"]
+    },
+    {
+      "id": "finance", "name": "Finance",
+      "ci": ["check"],
+      "backlog": ["B6.1", "B6.2", "B6.3", "B6.4", "B6.5", "B6.6"],
+      "signoff": ["An outside accountant has checked one month's package against the books"]
+    },
+    {
+      "id": "ai", "name": "AI and forecast",
+      "ci": ["check"],
+      "backlog": ["B8.1", "B8.2"]
+    },
+    {
+      "id": "scale", "name": "Reliability and scale",
+      "ci": ["check", "upgrade and rollback"],
+      "backlog": ["B2.2", "B9.1", "B9.4", "B9.6", "B9.7"],
+      "live": ["health", "security-headers"],
+      "evidence": [{ "kind": "load-http", "maxAgeDays": 30 }, { "kind": "restore-rehearsal", "maxAgeDays": 30 }],
+      "files": [".github/workflows/uptime.yml"],
+      "signoff": ["Someone named gets the uptime alert and has acknowledged a test alert"]
+    },
+    {
+      "id": "customer", "name": "Customer readiness",
+      "ci": ["check"],
+      "backlog": ["B3.1", "B7.1"],
+      "live": ["login-loads"],
+      "signoff": ["Terms, privacy notice and pilot agreement reviewed by a lawyer", "Sign-in codes and invites arrive by email on the live site"]
+    },
+    {
+      "id": "pages", "name": "Backend completeness for every page",
+      "ci": ["check"],
+      "backlog": ["B7.2"],
+      "pages": 100
+    },
+    {
+      "id": "handoff", "name": "Functional UI and designer handoff",
+      "ci": ["check"],
+      "backlog": ["B7.3"],
+      "signoff": ["Ramidu has approved every page's design"]
+    }
+  ],
+  "signoffs": []
+}

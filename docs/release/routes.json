@@ -220,7 +220,7 @@
       "auth": "public",
       "roles": null,
       "scope": "none",
-      "note": "Says only whether the database answers."
+      "note": "Says only whether the database answers and whether every migration this build ships is applied (schema current, behind or unknown; counts only). Read by the uptime check."
     },
     {
       "route": "/api/inputs",
