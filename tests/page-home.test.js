@@ -36,6 +36,11 @@ describe('the same number as the page it comes from', () => {
       expect(v.saved.toDate).toBe(row.d.banked.toDate);
       expect(v.saved.week).toBe(check.outcome.week);
       expect(v.potential).toBe(row.d.potential);
+      expect(v.vitals.sales).toEqual(check.vitals.sales);
+      expect(v.vitals.sales.now).toBe(board.money.revenue.value);
+      expect(v.vitals.food).toEqual(check.vitals.food);
+      expect(v.vitals.labour).toEqual(check.vitals.labour);
+      for (const b of v.biggest) expect(b.value).toBe(row.d.candidates.find((c) => c.id === b.id).value);
       expect(v.levers.levers.map((l) => [l.id, l.status])).toEqual(check.levers.map((l) => [l.id, l.status]));
     });
 

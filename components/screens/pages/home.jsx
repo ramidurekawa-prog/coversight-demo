@@ -2,191 +2,243 @@
 
 import * as React from 'react';
 
-import { COLORS, SavedArea, KeptLine, TestBars, WeekBars } from './home-charts';
+import { COLORS, SavedArea, ShareBars, TestBars, WeekBars, WeeksLine } from './home-charts';
 import { roomNow } from '../../../lib/data/room-clock';
-import { homeView, TIMELINE_MAX, weekAhead } from '../../../lib/data/page/home';
-import { GROUPS, STATUS, STATUS_ORDER } from '../../../lib/data/page/summary';
-import { useEngine } from '../../engine';
-import { Icon } from '../../kit';
-import { CV_D, CV_DS, CV_GROUP, CV_NOW, CV_ROOM, Claim, Money, PageHead, cvMoney, useCv } from '../core';
+import { canOpen, CV_PAGES } from '../../../lib/pages';
+import { homeView, weekAhead } from '../../../lib/data/page/home';
+import {
+  addWidget, cleanLayout, hiddenWidgets, hideWidget, HOME_WIDGETS, LINK_PAGES, MAX_LINKS, moveWidget, placeWidget, resizeWidget, toggleLink,
+} from '../../../lib/data/page/home-layout';
+import { STATUS, STATUS_ORDER } from '../../../lib/data/page/summary';
+import { useEngine, useSaved } from '../../engine';
+import { Button, Icon } from '../../kit';
+import { CV_D, CV_DS, CV_GROUP, CV_NOW, CV_ROOM, Money, PageHead, cvMoney, useCv } from '../core';
 import { useCovercastState } from '../covercast';
-import { FixPanel, HealthRing, StartHere, TONE } from '../lever-parts';
-import { AsOf, Empty, Failed, ListState, useList } from '../states';
+import { ClaimDot, FixPanel, HealthRing, StartHere, TONE } from '../lever-parts';
+import { AsOf, Empty, Failed, ListState, useList, useRole } from '../states';
 import s from './home.module.css';
 
 /* ================================================================ Home
  * Where an owner starts: the whole restaurant on one page, above every other.
- *   1. Profit: what was kept after food and staff pay, against a normal week.
- *   2. What Coversight saved: proven dollars over time, and what is still possible, kept apart.
- *   3. Everything in check: every lever's light, and the one thing to do first, fixed here.
- *   4. The week ahead (Covercast) and every change being tested, on one line of time.
- * Each card shows one big number and a picture, and opens the page it comes from. Every figure is read by
- * lib/data/page/home.js from the page that owns it; nothing is worked out here. */
+ *   - quick links, then the one thing to fix first, fixed here;
+ *   - widgets, each one number and one picture, and each a door: a click anywhere on it opens the page it reads.
+ * "Customize" lets a person move, resize, hide and add widgets and pick their links. The layout is theirs alone and
+ * only ever holds ids (lib/data/page/home-layout.js). Every figure is read by lib/data/page/home.js from the page
+ * that owns it; nothing is worked out here. */
 
 const usd = (n) => cvMoney(Math.round(n));
 
-function Card({ title, sub, to, label, jump, children, className = '' }) {
-  const cv = useCv();
-  return (
-    <section className={`cv-card ${s.card} ${className}`} aria-label={title} data-jump={jump}>
-      <div className={s.cardHead}>
-        <div className={s.cardTitle}><h3>{title}</h3>{sub && <span>{sub}</span>}</div>
-        <button type="button" className={s.go} onClick={() => cv.go(to)}>{label}<Icon name="ChevronRight" size={14} /></button>
-      </div>
-      {children}
-    </section>
-  );
-}
+/** The number, its claim mark, and one line under it. */
+const Fig = ({ children, claim, tone = '', say }) => (
+  <div className={s.fig}>
+    <span className={s.figTop}><span className={`${s.big} ${tone}`}>{children}</span>{claim && <ClaimDot k={claim} />}</span>
+    {say && <span className={s.say}>{say}</span>}
+  </div>
+);
+const Say = ({ children }) => <p className={s.say}>{children}</p>;
+const toneOf = (status) => (status === 'good' ? s.up : status === 'bad' ? s.down : s.flat);
+/** "$1,230 more than a normal week", in the colour its own page gives it. */
+const Change = ({ by, status, normal }) => (
+  Math.abs(by) < 1 ? <>Same as {normal}</> : <><b className={toneOf(status)}>{usd(Math.abs(by))} {by > 0 ? 'more' : 'less'}</b> than {normal}</>
+);
 
-/* ---------------------------------------------------------------- 1. profit */
-function Profit({ v }) {
+/* ---------------------------------------------------------------- the widgets
+ * Each draws from { v, real, wide, cv }: homeView's answer, whether this is a real group, and its own width. */
+function Profit({ v, wide }) {
   const p = v.profit;
-  const tone = p.status === 'good' ? s.up : p.status === 'bad' ? s.down : s.flat;
+  if (p.kept == null) return <Fig say={p.missing ?? 'Needs a full week of sales, food cost and staff pay.'}>—</Fig>;
   return (
-    <Card title="Profit" sub="After food and staff pay, before rent and other bills" to="week" label="Last week" jump="Profit">
-      {p.kept == null ? (
-        <>
-          <span className={s.big}>—</span>
-          <p className={s.say}>{p.missing ?? 'Needs a full week of sales, food cost and staff pay.'}</p>
-        </>
-      ) : (
-        <>
-          <div className={s.fig}>
-            <Money id="earned-week"><span className={s.big}>{usd(p.kept)}</span></Money>
-            {p.claim && <Claim k={p.claim} />}
-            {p.change != null && <span className={`${s.delta} ${tone}`}>{Math.abs(p.change) < 1 ? 'Same as' : `${usd(Math.abs(p.change))} ${p.change > 0 ? 'more than' : 'less than'}`} {p.normal}</span>}
-          </div>
-          <KeptLine p={p} />
-        </>
-      )}
-      {p.cents && (
-        <div className={s.dollar}>
-          <span className={s.dollarSay}>Where each $1 of sales went</span>
-          <div className={s.split} role="img" aria-label={`Of each dollar of sales, ${p.cents.food} cents went to food, ${p.cents.staff} cents to staff pay and ${p.cents.kept} cents was kept`}>
-            {[['food', 'Food'], ['staff', 'Staff'], ['kept', 'Kept']].map(([k, l]) => p.cents[k] > 0 && <span key={k} className={s[`split_${k}`]} style={{ flex: p.cents[k] }}>{l} {p.cents[k]}¢</span>)}
-          </div>
-        </div>
-      )}
-    </Card>
+    <>
+      <Fig claim={p.claim} say={<>{p.change != null && <><Change by={p.change} status={p.status} normal={p.normal} />. </>}Before rent and other bills.</>}><Money id="earned-week">{usd(p.kept)}</Money></Fig>
+      <WeeksLine points={p.series} name="Kept after food and staff pay" verb="kept" tall={wide}
+        usual={p.then == null ? null : { label: p.normal === 'the week before' ? 'The week before' : 'Normal week', value: p.then }}
+        could={wide && p.could != null ? { label: 'If every fix works', value: p.could } : null} />
+    </>
   );
 }
 
-/* ---------------------------------------------------------------- 2. what Coversight saved */
-function Saved({ v, real }) {
-  const tests = useList('windows');
+/** A real group's savings and tests come from its tests list: until it is in there is no figure, never a $0. */
+const useTests = (real) => { const t = useList('windows'); return { ...t, unknown: real && (t.loading || (t.failed && !t.at)) }; };
+
+function Saved({ v, real, wide }) {
+  const tests = useTests(real);
   const { toDate, week, series, tests: running } = v.saved;
-  const pot = v.potential;
-  // A real group's savings come from its tests list: until it is in there is no figure, never a $0.
-  const unknown = real && (tests.loading || (tests.failed && !tests.at));
-  const max = Math.max(week, pot?.value ?? 0, 1);
+  if (tests.unknown) return <ListState name="windows" what="your proven savings" lines={3} />;
   return (
-    <Card title="Coversight saved you" sub="Proven by a test, counted at the low end" to="proof" label="Proof" jump="Saved">
-      {unknown ? <ListState name="windows" what="your proven savings" lines={3} /> : (
+    <>
+      {real && tests.failed && <Failed what="the latest results" error={tests.error} kept="These are from the last good load." onRetry={tests.retry} />}
+      {toDate > 0 ? (
         <>
-          {real && tests.failed && <Failed what="the latest results" error={tests.error} kept="These are from the last good load." onRetry={tests.retry} />}
-          {toDate > 0 ? (
-            <>
-              <div className={s.fig}><span className={`${s.big} ${s.up}`}>{usd(toDate)}</span><Claim k="book" /><span className={s.delta}>so far</span></div>
-              <SavedArea series={series} />
-            </>
-          ) : (
-            <div className={s.none}>
-              <span className={s.big}>Nothing yet</span>
-              <p className={s.say}>{running ? `${running === 1 ? 'One change is' : `${running} changes are`} being tested now. ` : ''}Savings count here only once a change passes its test.</p>
-            </div>
-          )}
-          <div className={s.bars}>
-            <Bar label="Saving now" value={week} max={max} claim={week > 0 ? 'book' : null} kind="now" />
-            {pot && <Bar label="Still possible" value={pot.value} max={max} claim={pot.claim} kind="could" />}
-          </div>
-          {real && tests.at && <AsOf at={tests.at} label="Tests as of" />}
+          <Fig claim="book" tone={s.up} say={<><b className={s.up}>{usd(week)}</b> a week now, proven by a test</>}>{usd(toDate)}</Fig>
+          <SavedArea series={series} tall={wide} />
         </>
-      )}
-    </Card>
+      ) : <Fig say={`${running ? `${running === 1 ? 'One change is' : `${running} changes are`} being tested now. ` : ''}Savings count once a change passes its test.`}>Nothing yet</Fig>}
+      {real && tests.at && <AsOf at={tests.at} label="Tests as of" />}
+    </>
   );
 }
-function Bar({ label, value, max, claim, kind }) {
+
+function Possible({ v }) {
+  const pot = v.potential;
+  if (!pot) return <Say>No fixes are waiting right now.</Say>;
+  const max = v.biggest[0]?.value || 1;
   return (
-    <div className={s.bar}>
-      <span className={s.barName}>{label}</span>
-      <span className={s.barTrack} aria-hidden="true"><i className={s[`bar_${kind}`]} style={{ width: `${Math.max(value > 0 ? 1.5 : 0, (value / max) * 100)}%` }} /></span>
-      <span className={s.barVal}><b>{usd(value)}</b> a week {claim && <Claim k={claim} />}</span>
+    <>
+      <Fig claim={pot.claim} tone={s.up} say="a week if every fix works. Not proven yet.">{usd(pot.value)}</Fig>
+      <ol className={s.top} aria-label="Biggest fixes">
+        {v.biggest.map((b) => (
+          <li key={b.id}><span className={s.topName}>{b.title}</span><b>{usd(b.value)} <ClaimDot k={b.claim} /></b><span className={s.barTrack} aria-hidden="true"><i className={s.bar_could} style={{ width: `${(b.value / max) * 100}%` }} /></span></li>
+        ))}
+      </ol>
+    </>
+  );
+}
+
+/** Every lever as a door to its own page, under the one word for how it is doing. */
+function InCheck({ v, wide, cv }) {
+  const { levers, count } = v.levers;
+  return (
+    <div className={s.check}>
+      {wide && <HealthRing levers={levers} good={count.good} />}
+      <div className={s.lights}>
+        {STATUS_ORDER.filter((k) => levers.some((l) => l.status === k)).map((k) => (
+          <div key={k} className={s.lightRow}>
+            <span className={s.lightName}><i style={{ background: TONE[k] }} aria-hidden="true" />{STATUS[k].label}</span>
+            <span className={s.pills}>{levers.filter((l) => l.status === k).map((l) => <button key={l.id} type="button" className={s.pill} onClick={() => cv.go(l.go)}>{l.name}</button>)}</span>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
 
-/* ---------------------------------------------------------------- 3. everything in check */
-function InCheck({ v, onFix }) {
-  const cv = useCv();
-  const { levers, count } = v.levers;
-  const order = (l) => STATUS_ORDER.indexOf(l.status);
-  return (
-    <Card title="Everything in check" sub="Start with the first one, then tap any light to open it" to="summary" label="Lever Check" jump="In check">
-      <StartHere view={v.levers} go={cv.go} onFix={onFix} />
-      <div className={s.check}>
-        <HealthRing levers={levers} good={count.good} />
-        <div className={s.groups}>
-          {GROUPS.map((g) => (
-            <div key={g.id} className={s.group}>
-              <span className={s.groupName}>{g.name}</span>
-              {levers.filter((l) => l.group === g.id).sort((a, b) => order(a) - order(b)).map((l) => (
-                <button key={l.id} type="button" className={`${s.lever} ${l.status === 'bad' ? s.leverBad : ''}`} onClick={() => cv.go(l.go)}>
-                  <i style={{ background: TONE[l.status] }} aria-hidden="true" />
-                  <span>{l.name}</span>
-                  <em className={s[`st_${l.status}`]}>{STATUS[l.status].label}</em>
-                </button>
-              ))}
-            </div>
-          ))}
-        </div>
-      </div>
-    </Card>
-  );
-}
-
-/* ---------------------------------------------------------------- 4. the week ahead, and what is being tested */
-function Ahead({ server }) {
+function Ahead({ server, wide }) {
   const { cc, pending, failed, retry } = useCovercastState(CV_D.room, CV_D.id, server);
   const w = weekAhead(cc, roomNow(CV_D.room).date);
-  const diff = w?.total != null && w.usual ? w.total - w.usual : null;
+  if (pending) return <div className="cv-skel cv-skel-block" role="status"><span className="sr-only">Working out the week ahead…</span></div>;
+  if (failed) return <Failed what="the forecast" onRetry={retry} />;
+  if (!w) return <Say>This fills in once there are enough days of sales to forecast from.</Say>;
+  const diff = w.usual ? w.total - w.usual : null;
+  const busiest = new Date(`${w.busiest.iso}T00:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
   return (
-    <Card title="The week ahead" sub="Sales Coversight expects, next 7 days" to="service" label="Service" jump="Week ahead">
-      {pending ? <div className="cv-skel cv-skel-block" role="status"><span className="sr-only">Working out the week ahead…</span></div>
-        : failed ? <Failed what="the forecast" onRetry={retry} />
-          : !w ? <p className={s.say}>This fills in once there are enough days of sales to forecast from.</p> : (
-            <>
-              <div className={s.fig}><span className={s.big}>{usd(w.total)}</span><Claim k="mod" />{diff != null && <span className={s.delta}>{Math.abs(diff) < w.usual * 0.01 ? 'About a usual week' : `${usd(Math.abs(diff))} ${diff > 0 ? 'more' : 'less'} than usual`}</span>}</div>
-              <WeekBars w={w} />
-            </>
-          )}
-    </Card>
+    <>
+      <Fig claim="mod" say={<>{diff != null && (Math.abs(diff) < w.usual * 0.01 ? 'About a usual week. ' : `${usd(Math.abs(diff))} ${diff > 0 ? 'more' : 'less'} than usual. `)}{busiest} looks busiest.</>}>{usd(w.total)}</Fig>
+      <WeekBars w={w} wide={wide} />
+    </>
   );
 }
 
+const TESTS_SHOWN = 3;
 function Tests({ v, real }) {
-  const tests = useList('windows');
-  const unknown = real && (tests.loading || (tests.failed && !tests.at));
-  const rows = v.timeline.slice(0, TIMELINE_MAX);
-  const more = v.timeline.length - rows.length;
+  const tests = useTests(real);
+  if (tests.unknown) return <ListState name="windows" what="your tests" lines={4} />;
+  if (!v.timeline.length) return <Say>No changes tested yet. Approve a fix and its test shows here.</Say>;
+  const running = v.timeline.filter((r) => r.kind === 'testing').length;
   return (
-    <Card title="What’s been tried" sub="Every change is tested before it counts" to="windows" label="Tests running" jump="Tests">
-      {unknown ? <ListState name="windows" what="your tests" lines={4} />
-        : rows.length ? <><TestBars rows={rows} today={v.today} />{more > 0 && <span className={s.say}>{more} more on Proof</span>}</>
-          : <p className={s.say}>No changes tested yet. Approve a fix above and its test starts the line.</p>}
-    </Card>
+    <>
+      <Fig say={running === 1 ? 'change being tested now' : 'changes being tested now'}>{running}</Fig>
+      <TestBars rows={v.timeline.slice(0, TESTS_SHOWN)} today={v.today} />
+    </>
+  );
+}
+
+function Sales({ v, wide }) {
+  const x = v.vitals?.sales;
+  if (!x) return <Say>Needs a full week of sales.</Say>;
+  return (
+    <>
+      <Fig say={<><Change by={x.change} status={x.status} normal={v.profit.normal} />.</>}>{usd(x.now)}</Fig>
+      <WeeksLine points={v.vitals.series} name="Sales" verb="in sales" tall={wide} usual={{ label: v.profit.normal === 'the week before' ? 'The week before' : 'Normal week', value: x.then }} />
+    </>
+  );
+}
+
+function Share({ v, k, need }) {
+  const x = v.vitals?.[k];
+  if (!x) return <Say>{need}</Say>;
+  const same = Math.abs(x.change) < 0.0005;
+  return (
+    <>
+      <Fig say={same ? <>of each $1 of sales. Same as {v.profit.normal}.</> : <>of each $1 of sales. <b className={toneOf(x.status)}>{x.change > 0 ? 'Higher' : 'Lower'}</b> than {v.profit.normal}.</>}>{(x.now * 100).toFixed(1)}¢</Fig>
+      <ShareBars now={x.now} then={x.then} period={v.period} normal={v.profit.normal === 'the week before' ? 'Week before' : 'Normal week'} tone={x.status} />
+    </>
+  );
+}
+
+function Dollar({ v }) {
+  const c = v.profit.cents;
+  if (!c) return <Say>Needs a full week of sales, food cost and staff pay.</Say>;
+  return (
+    <>
+      <Fig say="of each $1 kept, before rent and other bills">{c.kept}¢</Fig>
+      <div className={s.split} role="img" aria-label={`Of each dollar of sales, ${c.food} cents went to food, ${c.staff} cents to staff pay and ${c.kept} cents was kept`}>
+        {[['food', 'Food'], ['staff', 'Staff'], ['kept', 'Kept']].map(([k, l]) => c[k] > 0 && <span key={k} className={s[`split_${k}`]} style={{ flex: c[k] }}>{l} {c[k]}¢</span>)}
+      </div>
+    </>
+  );
+}
+
+const BODY = {
+  profit: Profit, saved: Saved, check: InCheck, possible: Possible, ahead: Ahead, tests: Tests, sales: Sales,
+  food: (p) => <Share {...p} k="food" need="Needs food cost for a full week." />,
+  staff: (p) => <Share {...p} k="labour" need="Needs staff pay for a full week." />,
+  dollar: Dollar,
+};
+
+/* ---------------------------------------------------------------- one widget's frame
+ * Reading: the whole card opens its page, and its title is the same door for a keyboard. Customizing: the picture
+ * rests and the frame carries the controls, each of which also works without dragging. */
+function Widget({ item, first, last, editing, change, drag, setDrag, ...body }) {
+  const { cv } = body;
+  const w = HOME_WIDGETS[item.id];
+  const wide = item.size === 'wide';
+  const Body = BODY[item.id];
+  const over = drag?.over === item.id && drag.id !== item.id;
+  if (!editing) {
+    return (
+      <section className={`cv-card ${s.card} ${wide ? s.wide : ''}`} aria-label={w.title} data-widget={item.id}
+        onClick={(e) => { if (!e.target.closest('button, a')) cv.go(w.to); }}>
+        <button type="button" className={s.title} onClick={() => cv.go(w.to)}><span>{w.title}</span><span className={s.to}><span className="sr-only">Open </span>{CV_PAGES[w.to].title}<Icon name="ChevronRight" size={16} /></span></button>
+        <Body {...body} wide={wide} />
+      </section>
+    );
+  }
+  return (
+    <section className={`cv-card ${s.card} ${s.editing} ${wide ? s.wide : ''} ${over ? s.over : ''} ${drag?.id === item.id ? s.held : ''}`} aria-label={w.title} data-widget={item.id} draggable
+      onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', item.id); setDrag({ id: item.id, over: null }); }}
+      onDragOver={(e) => { if (!drag) return; e.preventDefault(); if (drag.over !== item.id) setDrag({ ...drag, over: item.id }); }}
+      onDrop={(e) => { e.preventDefault(); if (drag) change((l) => placeWidget(l, drag.id, item.id), `${HOME_WIDGETS[drag.id].title} moved`); setDrag(null); }}
+      onDragEnd={() => setDrag(null)}>
+      <div className={s.tools}>
+        <span className={s.toolName}>{w.title}</span>
+        <button type="button" data-tool="earlier" disabled={first} aria-label={`Move ${w.title} earlier`} onClick={() => change((l) => moveWidget(l, item.id, -1), `${w.title} moved earlier`)}><Icon name="ChevronLeft" size={18} /></button>
+        <button type="button" data-tool="later" disabled={last} aria-label={`Move ${w.title} later`} onClick={() => change((l) => moveWidget(l, item.id, 1), `${w.title} moved later`)}><Icon name="ChevronRight" size={18} /></button>
+        <button type="button" data-tool="size" className={s.toolSize} aria-label={`Make ${w.title} ${wide ? 'smaller' : 'wider'}`} onClick={() => change((l) => resizeWidget(l, item.id), `${w.title} is ${wide ? 'small' : 'wide'}`)}>{wide ? 'Smaller' : 'Wider'}</button>
+        <button type="button" data-tool="hide" aria-label={`Hide ${w.title}`} onClick={() => change((l) => hideWidget(l, item.id), `${w.title} hidden`)}><Icon name="X" size={18} /></button>
+      </div>
+      <div className={s.rest} inert><Body {...body} wide={wide} /></div>
+    </section>
   );
 }
 
 function CvHome() {
   const cv = useCv();
   const eng = useEngine();
+  const role = useRole();
   const real = eng.mode === 'server' && !!eng.org && !eng.org.sample;
   const row = CV_GROUP.rows.find((r) => r.id === CV_D.id);
   const v = React.useMemo(
     () => homeView(row, { windows: real ? eng.windows || [] : null, matchedWeeks: CV_DS.matchedWeeks || [], now: real ? Date.now() : Date.parse(`${CV_NOW.iso}T12:00:00Z`) }),
     [row, real, eng.windows],
   );
+  const [saved, setSaved] = useSaved('home.layout', null, { person: true });
+  const layout = cleanLayout(saved);
   const [fixing, setFixing] = React.useState(null);
+  const [editing, setEditing] = React.useState(false);
+  const [drag, setDrag] = React.useState(null);
+  const [said, setSaid] = React.useState('');
+  const change = (f, say) => { setSaved((cur) => f(cleanLayout(cur)), 'Home layout', { quiet: true }); setSaid(say); };
+
   const over = [CV_ROOM.name, v.period && `Week of ${v.period}`, real && v.through && `data through ${v.through}`].filter(Boolean).join(' · ');
   if (v.waiting) {
     return (
@@ -196,14 +248,46 @@ function CvHome() {
       </div>
     );
   }
+  const pages = LINK_PAGES.filter((p) => canOpen(role, p.id));
+  const links = pages.filter((p) => layout.links.includes(p.id));
+  const hidden = hiddenWidgets(layout);
+  const body = { v, real, cv, server: eng.mode === 'server' };
   return (
     <div className={`cv-page ${s.page}`} style={COLORS}>
-      <PageHead over={over} q={v.headline} />
+      <PageHead over={over} q={v.headline} right={<Button variant={editing ? 'primary' : 'secondary'} size="sm" aria-pressed={editing} onClick={() => { setEditing(!editing); setFixing(null); setDrag(null); setSaid(''); }}>{editing ? 'Done' : 'Customize'}</Button>} />
       {v.old && <p className="cv-held" role="note"><b>These numbers stop at {v.through}</b> ({v.age} days ago). Bring your data up to date on Data to see last week.</p>}
-      <div className={s.two}><Profit v={v} /><Saved v={v} real={real} /></div>
-      <InCheck v={v} onFix={setFixing} />
-      {fixing && <FixPanel f={fixing} onClose={() => setFixing(null)} />}
-      <div className={s.two}><Ahead server={eng.mode === 'server'} /><Tests v={v} real={real} /></div>
+
+      {editing ? (
+        <section className={s.tray} aria-label="Customize Home">
+          <div className={s.trayRow}>
+            <h3>Add a widget</h3>
+            <div className={s.adds}>{hidden.length ? hidden.map((id) => (
+              <button key={id} type="button" className={s.add} onClick={() => change((l) => addWidget(l, id), `${HOME_WIDGETS[id].title} added at the end`)}><b>{HOME_WIDGETS[id].title}</b><span>{HOME_WIDGETS[id].about}</span></button>
+            )) : <span className={s.say}>Every widget is on your page.</span>}</div>
+          </div>
+          <div className={s.trayRow}>
+            <h3>Quick links <span>{links.length} of {MAX_LINKS}</span></h3>
+            <div className={s.pills}>{pages.map((p) => {
+              const on = layout.links.includes(p.id);
+              return <button key={p.id} type="button" className={`${s.pill} ${on ? s.pillOn : ''}`} aria-pressed={on} disabled={!on && layout.links.length >= MAX_LINKS} onClick={() => change((l) => toggleLink(l, p.id), `${p.title} link ${on ? 'removed' : 'added'}`)}>{on && <Icon name="Check" size={14} />}{p.title}</button>;
+            })}</div>
+          </div>
+          <div className={s.trayFoot}><span className={s.say}>Drag a widget to move it, or use its arrows. Saved as you go, for you only.</span><Button variant="ghost" size="sm" onClick={() => change(() => cleanLayout(null), 'Back to the starting layout')}>Start over</Button></div>
+        </section>
+      ) : (
+        <>
+          {links.length > 0 && <nav className={s.links} aria-label="Quick links">{links.map((p) => <button key={p.id} type="button" className={s.link} onClick={() => cv.go(p.id)}>{p.title}</button>)}</nav>}
+          <StartHere view={v.levers} go={cv.go} onFix={setFixing} brief />
+          {fixing && <FixPanel f={fixing} onClose={() => setFixing(null)} />}
+        </>
+      )}
+      <span className="sr-only" role="status">{said}</span>
+
+      {layout.items.length > 0 ? (
+        <div className={s.grid}>
+          {layout.items.map((item, i) => <Widget key={item.id} item={item} first={i === 0} last={i === layout.items.length - 1} editing={editing} change={change} drag={drag} setDrag={setDrag} {...body} />)}
+        </div>
+      ) : !editing && <Empty title="No widgets on your page" action={{ label: 'Choose widgets', onClick: () => setEditing(true) }}>Pick what you want to see first each day.</Empty>}
     </div>
   );
 }

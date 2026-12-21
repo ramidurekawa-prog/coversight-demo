@@ -1,7 +1,7 @@
 'use client';
 
-/* Home's four pictures. Plain SVG and HTML, each with its key in words above it and the same numbers in a table or
- * label for a screen reader. Ink is what happened, a dashed grey line is normal, green is saved or possible. */
+/* Home's pictures. Plain SVG and HTML with no axis to read: a line, its key in words, and the exact figure on hover or
+ * tap. The same numbers are in a table or label for a screen reader. Ink is what happened, a dashed grey line is normal, green is saved or possible. */
 import * as React from 'react';
 
 import { cvMoney } from '../core';
@@ -26,15 +26,6 @@ function useWidth(first = 480) {
   return [ref, w];
 }
 
-/** Round gridline values covering lo to hi, three to five of them. */
-export function ticksFor(lo, hi) {
-  const raw = (hi - lo || 1) / 3, mag = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 2.5, 5, 10].map((k) => k * mag).find((x) => x >= raw);
-  const out = [];
-  for (let v = Math.floor(lo / step) * step; v < hi + step; v += step) out.push(Math.round(v * 100) / 100);
-  return out;
-}
-
 const Key = ({ kind, children }) => <span className={s.key}><i className={s[`key_${kind}`]} aria-hidden="true" />{children}</span>;
 
 /** Pointer position to the nearest point; the reading shows above the chart, so nothing covers the line. */
@@ -50,77 +41,73 @@ function useNearest(n, x) {
   return [at, { onPointerMove: move, onPointerDown: move, onPointerLeave: () => setAt(null) }];
 }
 
-/** What was kept each week, the normal week beside it, and where every fix would take it. */
-export function KeptLine({ p }) {
+/** One line over the weeks, with up to two level lines beside it. No axis: the key says each level line's value. */
+export function WeeksLine({ points, usual = null, could = null, name, verb = '', tall = false }) {
   const [ref, W] = useWidth();
-  const pts = p.series;
-  const vals = pts.filter(Boolean).map((x) => x.value);
-  const H = 184, L = 44, R = 14, T = 10, B = 24;
-  const all = [...vals, p.then, p.could].filter((x) => x != null);
-  const ticks = ticksFor(Math.min(...all), Math.max(...all));
-  const lo = ticks[0], hi = ticks.at(-1);
-  const x = (i) => L + (i / Math.max(1, pts.length - 1)) * (W - L - R);
+  const vals = points.filter(Boolean).map((x) => x.value);
+  const H = tall ? 168 : 144, L = 6, R = 10, T = 12, B = 24;
+  const all = [...vals, usual?.value, could?.value].filter((x) => x != null);
+  const lo = Math.min(...all), hi = Math.max(...all);
+  const x = (i) => L + (i / Math.max(1, points.length - 1)) * (W - L - R);
   const y = (v) => T + (1 - (v - lo) / (hi - lo || 1)) * (H - T - B);
-  const [at, on] = useNearest(pts.length, x);
+  const [at, on] = useNearest(points.length, x);
   if (vals.length < 2) return <p className={s.say}>The line starts with your second full week.</p>;
   let d = '', prev = -2;
-  pts.forEach((v, i) => { if (v) { d += `${i === prev + 1 ? 'L' : 'M'}${x(i).toFixed(1)},${y(v.value).toFixed(1)}`; prev = i; } });
-  const last = pts.length - 1, hot = at != null && pts[at] ? at : null;
-  const every = W < 400 ? 4 : 3;
+  points.forEach((v, i) => { if (v) { d += `${i === prev + 1 ? 'L' : 'M'}${x(i).toFixed(1)},${y(v.value).toFixed(1)}`; prev = i; } });
+  const first = points.findIndex(Boolean), last = points.length - 1, hot = at != null && points[at] ? at : null;
+  const dot = hot ?? (points[last] ? last : null);
   return (
     <div className={s.chart} ref={ref}>
       <div className={s.keys}>
-        {hot != null ? <span className={s.read}>Week of {pts[hot].label}: <b>{usd(pts[hot].value)}</b> kept</span> : (
+        {hot != null ? <span className={s.read}>Week of {points[hot].label}: <b>{usd(points[hot].value)}</b> {verb}</span> : (
           <>
-            <Key kind="line">Kept each week</Key>
-            {p.then != null && <Key kind="usual">{p.normal === 'the week before' ? 'The week before' : 'A normal week'} {short$(p.then)}</Key>}
-            {p.could != null && <Key kind="could">With every fix {short$(p.could)}, not proven</Key>}
+            <Key kind="line">Each week</Key>
+            {usual && <Key kind="usual">{usual.label} {short$(usual.value)}</Key>}
+            {could && <Key kind="could">{could.label} {short$(could.value)}</Key>}
           </>
         )}
       </div>
-      <svg width={W} height={H} className={s.svg} role="img" aria-label={`Kept after food and staff pay, last ${vals.length} weeks`} {...on}>
-        {ticks.map((v) => <g key={v}><line className={s.grid} x1={L} x2={W - R} y1={y(v)} y2={y(v)} /><text x={L - 8} y={y(v) + 4} textAnchor="end">{short$(v)}</text></g>)}
-        {pts.map((v, i) => v && (last - i) % every === 0 && <text key={i} x={x(i)} y={H - 6} textAnchor={i === last ? 'end' : i === 0 ? 'start' : 'middle'}>{v.label}</text>)}
-        {p.then != null && <line className={s.usual} x1={L} x2={W - R} y1={y(p.then)} y2={y(p.then)} />}
-        {p.could != null && <line className={s.could} x1={L} x2={W - R} y1={y(p.could)} y2={y(p.could)} />}
+      <svg width={W} height={H} className={s.svg} role="img" aria-label={`${name}, last ${vals.length} weeks`} {...on}>
+        {usual && <line className={s.usual} x1={L} x2={W - R} y1={y(usual.value)} y2={y(usual.value)} />}
+        {could && <line className={s.could} x1={L} x2={W - R} y1={y(could.value)} y2={y(could.value)} />}
         <path d={d} className={s.line} />
         {hot != null && <line className={s.cross} x1={x(hot)} x2={x(hot)} y1={T} y2={H - B} />}
-        {(hot ?? (pts[last] ? last : null)) != null && <circle className={s.dot} cx={x(hot ?? last)} cy={y(pts[hot ?? last].value)} r="5" />}
+        {dot != null && <circle className={s.dot} cx={x(dot)} cy={y(points[dot].value)} r="5" />}
+        <text x={L} y={H - 4}>{points[first].label}</text>
+        {points[last] && <text x={W - L} y={H - 4} textAnchor="end">{points[last].label}</text>}
       </svg>
-      <table className="sr-only"><caption>Kept each week</caption><tbody>{pts.map((v, i) => v && <tr key={i}><th scope="row">Week of {v.label}</th><td>{usd(v.value)}</td></tr>)}</tbody></table>
+      <table className="sr-only"><caption>{name}</caption><tbody>{points.map((v, i) => v && <tr key={i}><th scope="row">Week of {v.label}</th><td>{usd(v.value)}</td></tr>)}</tbody></table>
     </div>
   );
 }
 
 /** Proven savings adding up, from the first day one counted to today. */
-export function SavedArea({ series }) {
+export function SavedArea({ series, tall = false }) {
   const [ref, W] = useWidth();
-  const H = 132, L = 44, R = 14, T = 10, B = 24;
+  const H = tall ? 168 : 144, L = 6, R = 10, T = 12, B = 24;
   const t = (iso) => Date.parse(`${iso}T00:00:00Z`);
-  const a = t(series[0]?.iso), z = t(series.at(-1)?.iso);
-  const ticks = ticksFor(0, series.at(-1)?.value || 1);
+  const a = t(series[0]?.iso), z = t(series.at(-1)?.iso), top = series.at(-1)?.value || 1;
   const x = (i) => L + ((t(series[i].iso) - a) / (z - a || 1)) * (W - L - R);
-  const y = (v) => T + (1 - v / ticks.at(-1)) * (H - T - B);
+  const y = (v) => T + (1 - v / top) * (H - T - B);
   const [at, on] = useNearest(series.length, x);
   if (series.length < 2) return null;
   const d = series.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.value).toFixed(1)}`).join('');
   const last = series.length - 1;
   return (
     <div className={s.chart} ref={ref}>
-      <div className={s.keys}>{at != null ? <span className={s.read}>By {dayOf(series[at].iso)}: <b>{usd(series[at].value)}</b> saved</span> : <Key kind="saved">Proven savings, added up</Key>}</div>
+      <div className={s.keys}>{at != null ? <span className={s.read}>By {dayOf(series[at].iso)}: <b>{usd(series[at].value)}</b> saved</span> : <Key kind="saved">Added up so far</Key>}</div>
       <svg width={W} height={H} className={s.svg} role="img" aria-label={`Proven savings added up from ${dayOf(series[0].iso)} to ${dayOf(series[last].iso)}: ${usd(series[last].value)}`} {...on}>
-        {ticks.map((v) => <g key={v}><line className={s.grid} x1={L} x2={W - R} y1={y(v)} y2={y(v)} /><text x={L - 8} y={y(v) + 4} textAnchor="end">{short$(v)}</text></g>)}
         <path d={`${d}L${x(last)},${y(0)}L${x(0)},${y(0)}Z`} className={s.area} />
         <path d={d} className={s.savedLine} />
         <circle className={s.savedDot} cx={x(at ?? last)} cy={y(series[at ?? last].value)} r="5" />
-        <text x={L} y={H - 6}>{dayOf(series[0].iso)}</text><text x={W - R} y={H - 6} textAnchor="end">Today</text>
+        <text x={L} y={H - 4}>{dayOf(series[0].iso)}</text><text x={W - L} y={H - 4} textAnchor="end">Today</text>
       </svg>
     </div>
   );
 }
 
-/** Seven days: Coversight's call as a bar, a usual one as a line across it. */
-export function WeekBars({ w }) {
+/** Seven days: Coversight's call as a bar, a usual one as a line across it. Only the wide one writes each day's figure. */
+export function WeekBars({ w, wide }) {
   const max = Math.max(...w.days.map((d) => Math.max(d.value, d.usual ?? 0)));
   return (
     <div className={s.chart}>
@@ -128,13 +115,24 @@ export function WeekBars({ w }) {
       <ol className={s.week}>
         {w.days.map((d) => (
           <li key={d.iso} aria-label={`${dayOf(d.iso)}: ${usd(d.value)} expected${d.usual != null ? `, ${usd(d.usual)} is usual` : ''}`} title={d.low != null && d.high != null ? `Likely ${usd(d.low)} to ${usd(d.high)}` : undefined}>
-            <b>{short$(d.value)}</b>
+            {wide && <b>{short$(d.value)}</b>}
             <span className={s.col}><i className={d === w.busiest ? s.colBusy : undefined} style={{ height: `${(d.value / max) * 100}%` }} />{d.usual != null && <u style={{ bottom: `${(d.usual / max) * 100}%` }} />}</span>
             <span>{d.day}</span>
           </li>
         ))}
       </ol>
-      <span className={s.say}>{new Date(`${w.busiest.iso}T00:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' })} looks busiest.</span>
+    </div>
+  );
+}
+
+/** A share of each $1 this week beside a normal week's: two bars on one scale. */
+export function ShareBars({ now, then, period, normal, tone }) {
+  const max = Math.max(now, then);
+  return (
+    <div className={s.shares}>
+      {[[period ?? 'Last week', now, tone], [normal, then, 'usual']].map(([l, v, k]) => (
+        <div key={l} className={s.share}><span>{l}</span><span className={s.barTrack} aria-hidden="true"><i className={s[`bar_${k}`]} style={{ width: `${(v / max) * 100}%` }} /></span><b>{(v * 100).toFixed(1)}¢</b></div>
+      ))}
     </div>
   );
 }

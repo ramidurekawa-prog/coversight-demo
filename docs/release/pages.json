@@ -275,6 +275,7 @@
       "tests/data.test.js",
       "tests/formats.test.js",
       "tests/gate.test.js",
+      "tests/home-layout.test.js",
       "tests/icons.test.js",
       "tests/mise.test.js",
       "tests/ops-health.test.ts",
@@ -348,6 +349,13 @@
       ],
       "writes": [
         {
+          "route": "/api/actions",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/home.jsx"
+          ]
+        },
+        {
           "route": "/api/tasks",
           "method": "POST",
           "via": [
@@ -362,7 +370,15 @@
           ]
         }
       ],
-      "saved": [],
+      "saved": [
+        {
+          "key": "home.layout",
+          "file": "components/screens/pages/home.jsx",
+          "mark": "useSaved('home.layout'",
+          "serverKey": true,
+          "heldWhenStale": false
+        }
+      ],
       "source": {
         "room": [
           "CV_D",
@@ -372,17 +388,20 @@
           "CV_ROOM"
         ],
         "client": [
+          "lib/data/page/home-layout.js",
           "lib/data/page/home.js",
           "lib/data/page/summary.js",
           "lib/data/room-clock.js"
         ],
         "server": [
+          "server/actions.ts",
           "server/db/client.ts",
           "server/forecast-issued.ts",
           "server/forecast.ts",
           "server/http.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -415,6 +434,7 @@
       "tests": [
         "tests/consistency.test.js",
         "tests/controls-page.test.js",
+        "tests/home-layout.test.js",
         "tests/inventory-page.test.js",
         "tests/own-levers.test.js",
         "tests/own-partial.test.js",

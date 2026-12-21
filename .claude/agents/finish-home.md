@@ -14,7 +14,7 @@ is specific to this agent.
 - `components/screens/pages/home.jsx`
 
 Also owns for this run: `components/screens/pages/home-charts.jsx`,
-`lib/data/page/home.js`.
+`lib/data/page/home.js`, `lib/data/page/home-layout.js`.
 
 ## What to hold
 
@@ -22,8 +22,9 @@ Also owns for this run: `components/screens/pages/home-charts.jsx`,
   owns it (Scoreboard, Lever Check, Proof, Covercast); `tests/page-home.test.js`
   holds them together.
 - Proven savings and what is still possible are never added up or drawn alike.
-- One big number and one picture per card. A new idea goes on the page it
-  belongs to, not here.
+- One big number and one picture per widget, and a click anywhere on it opens
+  its page. A new idea goes on the page it belongs to, not here.
+- A layout is the person's own and holds ids only, never a figure.
 
 ## When done
 
