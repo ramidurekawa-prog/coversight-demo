@@ -8,6 +8,7 @@ import { ShadowSaved, Switchback } from '../brain-ui';
 import { AsOf, Failed, ListState, fetchJson, useList, useLoad } from '../states';
 import { LiveRecord } from '../issued';
 import { billable } from '../../../lib/data/billing.js';
+import { SAY, windowOutcome } from '../../../lib/data/page/proof-words.js';
 import { scorecardOpen } from '../../../lib/data/scorecard.js';
 
 /* Coversight — proof surfaces: Proof, Verification packet, Accountant, Savings ledger,
@@ -22,7 +23,6 @@ const BUCKETS = [
   { k: "failed", label: "Didn’t work", kinds: ["reversed", "inconclusive"], fill: "var(--money-down)" },
   { k: "data", label: "Not enough data", kinds: ["data", "directional", "moved"], fill: "var(--fg-3)" },
 ];
-const SAY = { moved: "Moved, not proven", verified: "Proven", limited: "Proven, with a limit", testing: "Still testing", data: "Not enough data", reversed: "Undone: stopped working", inconclusive: "Didn’t work", directional: "Not enough data" };
 const LEVER_WORDS = { throughput: "tables", labour: "labor", "void comp": "giveaways", void_comp: "giveaways", menu_margin: "menu prices", "menu margin": "menu prices", turns: "tables", mix: "menu" };
 const leverWords = (l) => LEVER_WORDS[String(l).toLowerCase()] ?? String(l).toLowerCase();
 
@@ -53,13 +53,10 @@ const PERIODS = [
   { value: "year", label: "Year", per: "a year", k: 52 },
 ];
 
-const WIN_OUTCOME = { running: "testing", waiting: "data", verified: "verified", rejected: "inconclusive", reversed: "reversed" };
-
 /** A real group's tests as proof rows (stopped tests aren't claims). */
 function windowRows(windows) {
   return (windows || []).filter((w) => w.status !== "stopped").map((w) => ({
-    /* A before/after reading that moved is never proof (lib/data/pilot.js verdict no_comparison): "moved, not proven". */
-    id: w.id, real: true, title: w.title, loc: w.roomId, lever: w.lever.replace("_", " "), outcome: w.verdict === "no_comparison" || (w.status === "verified" && !billable(w)) ? "moved" : WIN_OUTCOME[w.status] || "testing",
+    id: w.id, real: true, title: w.title, loc: w.roomId, lever: w.lever.replace("_", " "), outcome: windowOutcome(w),
     /* A result closed before 2026-12-10 with no comparison is shown as moved, not proven, and counts toward nothing. */
     bookable: w.status === "verified" && billable(w) ? w.bookedCents / 100 : 0,
     /* Decision D3: only a result measured against a comparison can be billed; a before/after one is proven and shown, never billed (lib/data/billing.js billable). */

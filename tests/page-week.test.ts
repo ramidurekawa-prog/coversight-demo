@@ -87,7 +87,7 @@ describe('a real group', () => {
     const notes = await db.select().from(notifications).where(eq(notifications.orgId, org.id));
     const week = notes.filter((n) => n.kind === 'week');
     expect(week).toHaveLength(1);
-    expect(week[0]).toMatchObject({ roomId: 'harbor-grill', link: '/' });
+    expect(week[0]).toMatchObject({ roomId: 'harbor-grill', link: '/week' });
     expect(week[0]!.title).toMatch(/^Harbor Grill: the week of /);
     expect(week[0]!.body).toMatch(/Verified run-rate \$28\.00\/wk from 1 verified change/);
   });

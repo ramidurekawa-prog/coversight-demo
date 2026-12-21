@@ -1,16 +1,14 @@
 'use client';
 
-import { Failed, Held, ListState, TaskFailed, useHold, useList, useRole, useTaskAdd } from '../states';
-import { can } from '../../../lib/auth/roles.js';
+import { Failed, ListState } from '../states';
 import * as React from 'react';
 
-import { Button, Icon } from '../../kit';
+import { Icon } from '../../kit';
 import { CV_CLAIM, CV_D, CV_DS, CV_ROOM, cvMoney, useCv } from '../core';
 import { deriveRoom } from '../../../lib/data/model';
-import { engine, useEngine } from '../../engine';
-import { stepsFor } from '../../../lib/data/writebacks';
-import { GROUPS, LEVERS, NOT_TRACKED, STATUS, STATUS_ORDER, fixTask, fixTaskOnToday, leverSummary } from '../../../lib/data/page/summary';
-import { ofTotal } from '../full-total';
+import { useEngine } from '../../engine';
+import { GROUPS, LEVERS, NOT_TRACKED, STATUS, STATUS_ORDER, fixTaskOnToday, leverSummary } from '../../../lib/data/page/summary';
+import { ClaimDot, FixPanel, HealthRing, StartHere, winText } from '../lever-parts';
 import s from './summary.module.css';
 
 /* ================================================================ Lever Check
@@ -24,15 +22,6 @@ import s from './summary.module.css';
  *      opens the detail under the grid.
  * Figures come from lib/data/page/summary.js (deriveRoom, the This week
  * comparators, the room's own test windows). Nothing is typed in. */
-
-const TONE = { bad: 'var(--error-600)', failed: 'var(--warning-600)', watch: 'var(--warning-500)', good: 'var(--success-600)', nodata: 'var(--border-strong)' };
-
-/** A claim as its icon only, for a dollar inside a sentence; the name is in the tooltip and for screen readers. */
-function ClaimDot({ k, light }) {
-  if (!k || k === 'none' || k === 'obs') return null;
-  const c = CV_CLAIM[k];
-  return <span className={`${s.claimDot} ${light ? s.claimLight : ''}`} title={`${c.label}: ${c.tip}`} aria-label={c.label} role="img"><Icon name={c.icon} size={13} keep /></span>;
-}
 
 function StatusPill({ status }) {
   const st = STATUS[status];
@@ -57,30 +46,10 @@ function Spark({ trend, label, w = 84, h = 26 }) {
   );
 }
 
-/** Eight arcs, one per lever, coloured by status, worst first; the count on track in the middle. */
-function HealthRing({ levers, good }) {
-  const R = 52, C = 2 * Math.PI * R, gap = 5;
-  const seg = C / levers.length;
-  const sorted = [...levers].sort((a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status));
-  return (
-    <svg className={s.ring} viewBox="0 0 132 132" width="132" height="132" role="img" aria-label={`${good} of ${levers.length} levers look good. ${sorted.map((l) => `${l.name}: ${STATUS[l.status].label}`).join('; ')}`}>
-      <g transform="rotate(-90 66 66)">
-        {sorted.map((l, i) => (
-          <circle key={l.id} cx="66" cy="66" r={R} fill="none" stroke={TONE[l.status]} strokeWidth="12" strokeLinecap="round"
-            strokeDasharray={`${seg - gap} ${C - seg + gap}`} strokeDashoffset={-i * seg} />
-        ))}
-      </g>
-      <text x="66" y="64" textAnchor="middle" className={s.ringBig}>{good}/{levers.length}</text>
-      <text x="66" y="84" textAnchor="middle" className={s.ringSmall}>look good</text>
-    </svg>
-  );
-}
-
 const FEED_PLAIN = { 'Kitchen display': 'kitchen screen', '7shifts': 'schedule app', Invoices: 'invoices', 'Inventory counts': 'stock counts', 'Waste log': 'waste log', Waitlist: 'waitlist', 'Delivery statements': 'delivery statements', 'Recipe costs': 'recipe costs', Toast: 'POS' };
 const plainFeeds = (xs) => xs.map((x) => FEED_PLAIN[x] || x).join(' and ');
 /* A feed is connected ("Connect your POS"); data a room enters by hand is added ("Add your daily sales"). */
 const needs = (xs) => (xs.every((x) => FEED_PLAIN[x]) ? `Connect your ${plainFeeds(xs)}` : `Add ${plainFeeds(xs)}`);
-const winText = (f) => (f.range ? `${cvMoney(Math.round(f.lo))} to ${cvMoney(Math.round(f.hi))}/wk` : `+${cvMoney(Math.round(f.value))}/wk`);
 const ON_IT = { testing: ['Timer', 'Testing'], verified: ['BadgeCheck', 'Banking'], held: ['CirclePause', 'On hold'] };
 const ON_IT_LONG = { testing: 'We’re testing a fix', verified: 'A fix is working', held: 'A fix is paused' };
 
@@ -116,100 +85,6 @@ function Hero({ view }) {
           <span className={s.heroFoot}><Icon name={CV_CLAIM.book.icon} size={12} />Verified by a test, counted at its low end. A run-rate, not cash in the bank yet</span>
         </div>
       )}
-    </section>
-  );
-}
-
-/* ---------------------------------------------------------------- fix it here
- * Approving a fix happens on this page: the same task the lever page would make
- * (same approval id), with the steps shown first and Undo after. */
-function FixPanel({ f, onClose }) {
-  const cv = useCv();
-  const eng = useEngine();
-  const ref = React.useRef(null);
-  React.useEffect(() => { ref.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }); }, [f.id]);
-  const t = fixTask(f);
-  // The same finding may already be on Today from the weekly meeting or the plan, under their own id.
-  const onToday = fixTaskOnToday(f, eng.tasks, CV_D.id, CV_D.candidates);
-  const task = onToday?.task ?? null;
-  // Approving is acting on the room: a role that may not (the accountant) reads the fix and leaves it to a manager.
-  const role = useRole();
-  const mayAct = role == null || can(role, 'room.write');
-  const steps = t.system ? stepsFor(t.system, t.diff).slice(0, -1) : null;
-  const adding = useTaskAdd();
-  const tasks = useList('tasks');
-  // Until the work list is in, whether this is already approved isn't known; the screen's numbers must be current.
-  const hold = useHold(tasks.loading ? 'Checking whether this is already on Today.' : null);
-  const approve = async () => {
-    if (hold) return;
-    const made = await adding.add(t.approvalId, { title: t.title, system: t.system || 'Coversight', diff: t.diff });
-    if (made) cv.toast?.('Approved. The steps are on Today, and we’ll check that it worked.');
-  };
-  return (
-    <section ref={ref} className={`${s.fix} ${task ? s.fixDone : ''}`} aria-label={`Fix: ${f.title}`}>
-      <div className={s.fixMain}>
-        <span className={s.fixLabel}>{task ? (onToday.mine ? 'Approved' : 'On Today') : mayAct ? 'Fix it here' : 'Suggested fix'}</span>
-        <span className={s.fixTitle}>{f.title}</span>
-        <span className={s.fixWin}>Could add {winText(f)} <ClaimDot k={f.claim} />{ofTotal() ? ` ${ofTotal()}` : ''}</span>
-        {f.why && <p className={s.fixWhy}>{f.why}</p>}
-        {steps && !task && (
-          <ol className={s.fixSteps} aria-label="What happens next">
-            {steps.map((x) => <li key={x}>{x}</li>)}
-          </ol>
-        )}
-        {task && <p className={s.fixWhy}>{onToday.mine ? 'The steps are on Today.' : 'Already on Today from your weekly meeting or plan.'} Tap Done there when it’s made, and we’ll check that it worked.</p>}
-        {!task && <Held reason={hold} />}
-        <TaskFailed t={adding} what="this fix to Today" />
-      </div>
-      <div className={s.fixSide}>
-        {task ? (
-          <>
-            <span className={s.fixOk}><Icon name="CircleCheck" size={16} />{onToday.mine ? 'Approved' : 'On Today'}</span>
-            {onToday.mine && mayAct && <button type="button" className={s.link} onClick={() => engine.taskAction(task.id, 'cancel')}>Undo</button>}
-          </>
-        ) : !mayAct ? (
-          <>
-            <span className={s.fixWhy}>View only: an owner or manager approves this.</span>
-            <button type="button" className={s.link} onClick={onClose}>Close</button>
-          </>
-        ) : (
-          <>
-            <Button icon="Check" onClick={approve} disabled={!!hold || adding.busy}>{adding.busy ? 'Approving…' : 'Approve this fix'}</Button>
-            <button type="button" className={s.link} onClick={onClose}>Not now</button>
-          </>
-        )}
-      </div>
-    </section>
-  );
-}
-
-/* ---------------------------------------------------------------- start here */
-function StartHere({ view, go, onFix }) {
-  const red = view.levers.filter((l) => l.status === 'bad');
-  const t = view.top;
-  const l = red[0];
-  if (!l && !t) return null;
-  const bad = !!l;
-  return (
-    <section className={`${s.start} ${bad ? s.start_bad : s.start_move}`} aria-label="Start here">
-      <span className={s.startIcon}><Icon name={bad ? l.icon : 'CircleCheck'} size={22} /></span>
-      <div className={s.startMain}>
-        <span className={s.startLabel}>{bad ? <>Fix this first · {l.name}</> : <>Your best move this week · {t.lever}</>}</span>
-        <span className={s.startTitle}>{bad ? (l.bad?.text ?? l.name) : t.title}</span>
-        <span className={s.startSub}>
-          {bad
-            ? <>{l.big.value} {l.big.label} <ClaimDot k={l.big.claim} />{l.fix && <> · Fixing it could add <b>{winText(l.fix)}</b> <ClaimDot k={l.fix.claim} /></>}</>
-            : <>About <b>{cvMoney(Math.round(t.value))} a week</b> if it works <ClaimDot k={t.claim} /></>}
-        </span>
-      </div>
-      <div className={s.startSide}>
-        {bad
-          ? <Button icon="Wrench" onClick={() => (l.fix ? onFix(l.fix) : go(l.go))}>{`Fix ${l.name.toLowerCase()}`}</Button>
-          : <Button icon="Wrench" onClick={() => (t.move ? onFix(t.move) : go(t.go))}>Fix it now</Button>}
-        {bad && t?.kind === 'move' && t.go !== l.go && (
-          <button type="button" className={s.nextWin} onClick={() => (t.move ? onFix(t.move) : go(t.go))}>After that: {t.title} <b>+{cvMoney(Math.round(t.value))}/wk</b> <Icon name="ArrowRight" size={13} /></button>
-        )}
-      </div>
     </section>
   );
 }

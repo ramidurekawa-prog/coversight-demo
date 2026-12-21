@@ -254,7 +254,7 @@ export async function runWeekDigest(db: Db, orgId: string, now = new Date()) {
     const view = weekView(d, { windows: windows as never, hours: (mine.plan as { hours?: number } | undefined)?.hours, dismissed: (mine.findings as Record<string, string> | undefined) ?? {}, matchedWeeks: loaded.ds.matchedWeeks ?? [], tasks, now, fence: priceFence(mine) });
     if (!view.period) continue;
     const g = weekDigest(view);
-    const row = await notify(db, { orgId, roomId: id, kind: 'week', severity: g.severity as 'info' | 'warn', title: g.title, body: g.body, link: '/', dedupe: `week:${id}:${view.period.start}` });
+    const row = await notify(db, { orgId, roomId: id, kind: 'week', severity: g.severity as 'info' | 'warn', title: g.title, body: g.body, link: '/week', dedupe: `week:${id}:${view.period.start}` });
     if (row) sent.push(id);
   }
   return { rooms: Object.keys(loaded.ds.rooms).length, sent, waiting };

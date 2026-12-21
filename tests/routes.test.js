@@ -28,13 +28,13 @@ describe('routing', () => {
   });
 
   test('pathFor and pageFromPath round-trip, with or without a trailing slash', () => {
-    for (const p of [...SCREEN_PAGES, 'week']) {
+    for (const p of [...SCREEN_PAGES, 'home']) {
       expect(pageFromPath(pathFor(p)).page).toBe(p);
       expect(pageFromPath(`${pathFor(p)}/`).page).toBe(p);
     }
     expect(pageFromPath('/packet/wc-close/')).toEqual({ page: 'packet', id: 'wc-close' });
     expect(pageFromPath('/build/').page).toBe('build');
-    expect(pageFromPath('/nope').page).toBe('week');
+    expect(pageFromPath('/nope').page).toBe('home');
   });
 
   test('every visible page has exactly one home: the sidebar, a tab or Settings', () => {

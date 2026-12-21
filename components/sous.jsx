@@ -349,7 +349,7 @@ function PageAgentBody({ page, role: shellRole = 'owner', onOpen, slim = false, 
   // A move on screen is noted as shown, once per call per day; it is written with the person's next tap.
   const tap = useTap();
   // Lever Check and Today lead with their own first move; the lever pages open on Coversight's own call, so the strip would say it twice.
-  const quiet = page === 'summary' || page === 'today' || LEADS_WITH_CALL.has(page);
+  const quiet = page === 'summary' || page === 'today' || page === 'home' || LEADS_WITH_CALL.has(page);
   const onScreen = !quiet && read.move ? read.move : null;
   const shownId = onScreen?.id || '';
   React.useEffect(() => {
@@ -364,9 +364,9 @@ function PageAgentBody({ page, role: shellRole = 'owner', onOpen, slim = false, 
   // Lever Check already leads with its own "Fix this first": one voice, one first move.
   // Today leads with its own numbered to-do list, whose first item is this same move.
   // The lever pages already lead with Coversight's own call, so their strip is one quiet way into a conversation instead.
-  // Today and Lever Check keep their own layout: nothing is added there.
+  // Home, Today and Lever Check keep their own layout: nothing is added there.
   if (quiet) {
-    if (page === 'summary' || page === 'today' || !read.talk) return null;
+    if (page === 'summary' || page === 'today' || page === 'home' || !read.talk) return null;
     return (
       <div className={wrap}>
         <button type="button" className="cv-agent slim" onClick={() => onOpen(read.talk)} aria-label={`Talk it through with ${SOUS.name}: ${read.talk}`}>

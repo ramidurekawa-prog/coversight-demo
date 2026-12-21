@@ -16,6 +16,7 @@ import { CvDaily } from './screens/pages/daily';
 import { CvData } from './screens/pages/data';
 import { CvFences } from './screens/pages/fences';
 import { CvFinding } from './screens/pages/finding';
+import { CvHome } from './screens/pages/home';
 import { CvInputs } from './screens/pages/inputs';
 import { CvInventory } from './screens/pages/inventory';
 import { CvKitchen } from './screens/pages/kitchen';
@@ -49,6 +50,7 @@ import { pathFor } from '../lib/pages';
 
 /** Page id → screen component. Every key in CV_PAGES has one (tests check). */
 export const SCREENS = {
+  home: CvHome,
   today: CvToday,
   service: CvService,
   week: CvThisWeek,

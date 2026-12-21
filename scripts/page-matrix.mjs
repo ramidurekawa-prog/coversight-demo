@@ -527,7 +527,7 @@ export async function buildMatrix(keep = {}) {
     if (fam.tabs) return { place: 'tab', ...base };
     return { place: null, ...base };
   };
-  const appRouteOf = (id) => (id === 'week' ? 'app/page.tsx' : id === 'packet' || id === 'finding' ? `app/${id}/[id]/page.tsx` : 'app/[screen]/page.tsx');
+  const appRouteOf = (id) => (id === 'home' ? 'app/page.tsx' : id === 'packet' || id === 'finding' ? `app/${id}/[id]/page.tsx` : 'app/[screen]/page.tsx');
   const urlOf = (id) => (id === 'packet' || id === 'finding' ? `/${id}/[id]` : P.pathFor(id));
 
   const pages = Object.keys(P.CV_PAGES).map((id) => {

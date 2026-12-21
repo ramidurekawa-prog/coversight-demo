@@ -93,7 +93,7 @@ describe('page acceptance matrix', () => {
 
   test('page routes: one record each, and only the sign-in pages, the outside accountant’s link and the public scorecard are open without a session', () => {
     for (const id of SCREEN_PAGES) expect(matrix.pages.find((p) => p.id === id).appRoute, id).toBe('app/[screen]/page.tsx');
-    expect(matrix.pages.find((p) => p.id === 'week').appRoute).toBe('app/page.tsx');
+    expect(matrix.pages.find((p) => p.id === 'home').appRoute).toBe('app/page.tsx');
     for (const r of [...matrix.pages, ...matrix.app]) {
       const open = doorFor({ pathname: r.path.replace(/\[[^\]]+\]/g, 'x'), signedIn: false, hasDatabase: true }) === null;
       expect(r.door, r.path).toBe(open ? 'open' : 'session');

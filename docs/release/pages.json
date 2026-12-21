@@ -292,6 +292,147 @@
   },
   "pages": [
     {
+      "id": "home",
+      "title": "Home",
+      "path": "/",
+      "appRoute": "app/page.tsx",
+      "file": "components/screens/pages/home.jsx",
+      "files": [
+        "components/screens/pages/home-charts.jsx",
+        "components/screens/pages/home.jsx"
+      ],
+      "nav": {
+        "place": "group",
+        "group": "Home",
+        "parent": "home",
+        "tab": null,
+        "tabLabel": null,
+        "foldedInto": null,
+        "hidden": false
+      },
+      "door": "session",
+      "readsEveryRoom": false,
+      "leverGate": false,
+      "permissions": {
+        "page": null,
+        "checks": [
+          {
+            "permission": "room.write",
+            "file": "components/screens/lever-parts.jsx"
+          }
+        ]
+      },
+      "reads": [
+        {
+          "route": "/api/forecast",
+          "method": "GET",
+          "via": [
+            "components/screens/covercast.js"
+          ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "GET",
+          "via": [
+            "components/screens/lever-parts.jsx",
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        }
+      ],
+      "writes": [
+        {
+          "route": "/api/tasks",
+          "method": "POST",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks/[id]",
+          "method": "POST",
+          "via": [
+            "components/screens/lever-parts.jsx"
+          ]
+        }
+      ],
+      "saved": [],
+      "source": {
+        "room": [
+          "CV_D",
+          "CV_DS",
+          "CV_GROUP",
+          "CV_NOW",
+          "CV_ROOM"
+        ],
+        "client": [
+          "lib/data/page/home.js",
+          "lib/data/page/summary.js",
+          "lib/data/room-clock.js"
+        ],
+        "server": [
+          "server/db/client.ts",
+          "server/forecast-issued.ts",
+          "server/forecast.ts",
+          "server/http.ts",
+          "server/proof.ts",
+          "server/session.ts",
+          "server/tasks.ts"
+        ]
+      },
+      "states": {
+        "loading": {
+          "file": "components/screens/states.jsx",
+          "mark": "<Waiting",
+          "kind": "component",
+          "own": false
+        },
+        "empty": {
+          "file": "components/screens/pages/home.jsx",
+          "mark": "<Empty",
+          "kind": "component",
+          "own": true
+        },
+        "error": {
+          "file": "components/screens/pages/home.jsx",
+          "mark": "<Failed",
+          "kind": "component",
+          "own": true
+        },
+        "held": {
+          "file": "components/screens/lever-parts.jsx",
+          "mark": "<Held",
+          "kind": "component",
+          "own": false
+        }
+      },
+      "tests": [
+        "tests/consistency.test.js",
+        "tests/controls-page.test.js",
+        "tests/inventory-page.test.js",
+        "tests/own-levers.test.js",
+        "tests/own-partial.test.js",
+        "tests/own-readers.test.js",
+        "tests/page-channels-own.test.jsx",
+        "tests/page-channels.test.js",
+        "tests/page-home.test.js",
+        "tests/page-purchasing.test.js",
+        "tests/page-summary.test.js",
+        "tests/page-throughput-render.test.jsx",
+        "tests/page-throughput.test.js",
+        "tests/summary-fix-render.test.jsx",
+        "tests/summary-own.test.js",
+        "tests/tasks.test.ts"
+      ],
+      "acceptance": null
+    },
+    {
       "id": "today",
       "title": "Today",
       "path": "/today",
@@ -1063,8 +1204,8 @@
     {
       "id": "week",
       "title": "Last week",
-      "path": "/",
-      "appRoute": "app/page.tsx",
+      "path": "/week",
+      "appRoute": "app/[screen]/page.tsx",
       "file": "components/screens/pages/week.jsx",
       "files": [
         "components/screens/pages/week-charts.jsx",
@@ -1252,6 +1393,7 @@
         "tests/own-readers.test.js",
         "tests/own-said.test.ts",
         "tests/page-daily.test.ts",
+        "tests/page-home.test.js",
         "tests/page-inputs.test.ts",
         "tests/page-menu.test.js",
         "tests/page-summary.test.js",
@@ -1903,6 +2045,7 @@
         "tests/own-readers.test.js",
         "tests/own-said.test.ts",
         "tests/page-daily.test.ts",
+        "tests/page-home.test.js",
         "tests/page-inputs.test.ts",
         "tests/page-portfolio.test.js",
         "tests/page-portfolio.test.ts",
@@ -2429,6 +2572,7 @@
         "tests/own-readers.test.js",
         "tests/own-said.test.ts",
         "tests/page-daily.test.ts",
+        "tests/page-home.test.js",
         "tests/page-inputs.test.ts",
         "tests/page-menu.test.js",
         "tests/page-summary.test.js",
@@ -2649,6 +2793,7 @@
         "tests/own-readers.test.js",
         "tests/own-said.test.ts",
         "tests/page-daily.test.ts",
+        "tests/page-home.test.js",
         "tests/page-inputs.test.ts",
         "tests/page-menu.test.js",
         "tests/page-summary.test.js",
@@ -3134,6 +3279,7 @@
         "tests/messy-exports.test.js",
         "tests/own-partial.test.js",
         "tests/own-readers.test.js",
+        "tests/page-home.test.js",
         "tests/page-kitchen.test.js",
         "tests/page-labour.test.ts",
         "tests/page-menu.test.js",
@@ -3845,30 +3991,16 @@
         "checks": [
           {
             "permission": "room.write",
-            "file": "components/screens/pages/summary.jsx"
+            "file": "components/screens/lever-parts.jsx"
           }
         ]
       },
       "reads": [
         {
-          "route": "/api/notifications",
-          "method": "GET",
-          "via": [
-            "components/screens/pages/summary.jsx"
-          ]
-        },
-        {
-          "route": "/api/state",
-          "method": "GET",
-          "via": [
-            "components/screens/pages/summary.jsx"
-          ]
-        },
-        {
           "route": "/api/tasks",
           "method": "GET",
           "via": [
-            "components/screens/pages/summary.jsx",
+            "components/screens/lever-parts.jsx",
             "components/screens/states.jsx"
           ]
         },
@@ -3876,7 +4008,6 @@
           "route": "/api/windows",
           "method": "GET",
           "via": [
-            "components/screens/pages/summary.jsx",
             "components/screens/states.jsx"
           ]
         }
@@ -3893,7 +4024,7 @@
           "route": "/api/tasks/[id]",
           "method": "POST",
           "via": [
-            "components/screens/pages/summary.jsx"
+            "components/screens/lever-parts.jsx"
           ]
         }
       ],
@@ -3907,18 +4038,11 @@
         ],
         "client": [
           "lib/data/model.js",
-          "lib/data/page/summary.js",
-          "lib/data/writebacks.js"
+          "lib/data/page/summary.js"
         ],
         "server": [
-          "server/actions.ts",
-          "server/auth.ts",
-          "server/billing.ts",
           "server/db/client.ts",
           "server/http.ts",
-          "server/notify.ts",
-          "server/org.ts",
-          "server/page/inputs.ts",
           "server/proof.ts",
           "server/session.ts",
           "server/tasks.ts"
@@ -3953,33 +4077,17 @@
       "tests": [
         "tests/consistency.test.js",
         "tests/controls-page.test.js",
-        "tests/input-reads.test.ts",
-        "tests/input-save.test.ts",
         "tests/inventory-page.test.js",
-        "tests/lever-lanes.test.ts",
-        "tests/manual-tests.test.ts",
-        "tests/own-data-plan.test.ts",
         "tests/own-levers.test.js",
-        "tests/own-org.test.ts",
         "tests/own-partial.test.js",
         "tests/own-readers.test.js",
-        "tests/own-said.test.ts",
         "tests/page-channels-own.test.jsx",
         "tests/page-channels.test.js",
-        "tests/page-daily.test.ts",
-        "tests/page-inputs.test.ts",
+        "tests/page-home.test.js",
         "tests/page-purchasing.test.js",
         "tests/page-summary.test.js",
         "tests/page-throughput-render.test.jsx",
         "tests/page-throughput.test.js",
-        "tests/people-by-role.test.ts",
-        "tests/postgres-race.test.ts",
-        "tests/receiving.test.ts",
-        "tests/role-table.test.ts",
-        "tests/roles.test.ts",
-        "tests/route-writes.test.ts",
-        "tests/staffing-feedback.test.ts",
-        "tests/staging-month-end.test.ts",
         "tests/summary-fix-render.test.jsx",
         "tests/summary-own.test.js",
         "tests/tasks.test.ts"
@@ -4250,6 +4358,7 @@
         "tests/page-channels-own.test.jsx",
         "tests/page-channels.test.js",
         "tests/page-daily.test.ts",
+        "tests/page-home.test.js",
         "tests/page-inputs.test.ts",
         "tests/page-purchasing.test.js",
         "tests/page-summary.test.js",
@@ -5380,6 +5489,7 @@
         ],
         "client": [
           "lib/data/billing.js",
+          "lib/data/page/proof-words.js",
           "lib/data/scorecard.js"
         ],
         "server": [

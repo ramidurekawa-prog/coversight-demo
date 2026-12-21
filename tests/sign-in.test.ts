@@ -279,7 +279,7 @@ describe('limits and the security log', () => {
 describe('return destinations', () => {
   it('lands on Today unless an allowed path on this site was asked for', () => {
     expect(safeNext(null)).toBe(HOME_PATH);
-    expect(safeNext('/')).toBe('/today/');
+    expect(safeNext('/')).toBe('/');
     expect(safeNext('/accountant/?period=2026-10')).toBe('/accountant/?period=2026-10');
     expect(safeNext('/join/abc/')).toBe('/join/abc/');
     for (const bad of ['//evil.com', 'https://evil.com', '/\\evil.com', '/api/state', '/login/', 'javascript:alert(1)', '/%0a']) expect(safeNext(bad), bad).not.toMatch(/evil|api|login|javascript/);

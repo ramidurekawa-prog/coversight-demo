@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import * as React from 'react';
 
-import { CV_FOLDED, CV_NAV, CV_PAGES, CV_ROLES, CV_SETTINGS, canOpen, familyOf, GROUP_PAGES, navRoleFor, pageFromPath, pathFor } from '../lib/pages';
+import { CV_FOLDED, CV_NAV, CV_PAGES, CV_ROLES, CV_SETTINGS, canOpen, familyOf, GROUP_PAGES, navRoleFor, pageFromPath, pathFor, startPageFor } from '../lib/pages';
 import { useRole } from './screens/states';
 import { Button, Icon } from './kit';
 import { ApprovalModal, Claim, cvApproval, CV_CLAIM, CV_D, CV_DS, CV_LOCS, CvCtx, DerivDrawer, Pill } from './screens/core';
@@ -136,6 +136,13 @@ export function Sidebar({ page, role: demoRole, onNavigate, onSearch }) {
       </div>
       <div className="sb-scroll">
         {groups.map((g) => {
+          if (g.solo) {
+            return (
+              <nav key={g.label} className="navsec cv-navhome" aria-label={g.label}>
+                {g.items.map((id) => <Link key={id} href={pathFor(id)} className={`navitem ${here === id ? 'active' : ''}`} aria-current={here === id ? 'page' : undefined} onClick={onNavigate}>{CV_PAGES[id].title}</Link>)}
+              </nav>
+            );
+          }
           const open = isOpen(g.label);
           const gid = `nav-${g.label.replace(/\W+/g, '-').toLowerCase()}`;
           return (
@@ -320,7 +327,7 @@ function TopBar({ page, loc, onLoc, role, onRole, go, onMenu, onAsk, tools }) {
   const l = CV_LOCS.find((x) => x.id === loc);
   const deps = CV_PAGE_DEPS[page];
   const parent = familyOf(page).parent;
-  const crumbGroup = parent === CV_SETTINGS ? 'Settings' : CV_NAV.find((g) => g.items.includes(parent))?.label;
+  const crumbGroup = parent === CV_SETTINGS ? 'Settings' : CV_NAV.find((g) => !g.solo && g.items.includes(parent))?.label;
   return (
     <header className="topbar cv-top" ref={ref}>
       <button className="iconbtn cv-menu-btn" onClick={onMenu} aria-label="Open navigation">
@@ -680,7 +687,11 @@ function AppShell({ children }) {
 
   // A page this role may not open shows only why (PageGuard): its agent's moves aren't shown either.
   const allowed = canOpen(useRole(), page);
-  const pendingLoad = eng.mode === 'pending';
+  // Home is the owner's. Anyone else who lands on it (a sign-in, a group switch, the logo) goes to their own start.
+  const start = eng.mode === 'pending' ? null : startPageFor(eng.mode === 'server' ? eng.viewer?.role : null, role);
+  const moving = page === 'home' && !!start && start !== 'home';
+  React.useEffect(() => { if (moving) router.replace(pathFor(start)); }, [moving, start, router]);
+  const pendingLoad = eng.mode === 'pending' || moving;
   const chooseRole = (r) => {
     setRole(r);
     go(CV_ROLES[r].home);

@@ -146,7 +146,7 @@
   .cv-top .cv-sous-btn, .cv-top .cv-health, .cv-top .locpick, .cv-top .cv-theme button { min-height: 44px; }
   .cv-top .cv-theme button, .cv-top .cv-health { min-width: 44px; }
   /* Beats the pages' own sidebar rules (Today and Data restyle .navitem at 36px). */
-  html aside.sidebar .cv-navitems .navitem, html aside.sidebar .foot .navitem, aside.sidebar .cv-navtoggle, aside.sidebar .cv-search { min-height: 44px; }
+  html aside.sidebar .cv-navitems .navitem, html aside.sidebar .foot .navitem, html aside.sidebar .cv-navhome .navitem, aside.sidebar .cv-navtoggle, aside.sidebar .cv-search { min-height: 44px; }
 }
 
 /* Phone menu: the whole drawer scrolls as one, so the brand, search and Settings no longer squeeze the page list into a third of the screen (Levers sat below the fold, 2026-12-08). The drawer opens with the page in view. */
@@ -179,3 +179,7 @@
 @media (pointer: coarse) { .cv-jump-b { min-height: 40px; } .cv-jump-top { width: 40px; height: 40px; } }
 @media (max-width: 720px) { .cv-jump { left: 12px; max-width: calc(100% - 24px); } .cv-jump-k { display: none; } }
 @media (prefers-reduced-motion: reduce) { .cv-jump, .cv-jump.on, .cv-jump-b { transition: none; transform: none; } }
+
+/* Home, on its own above the groups. */
+.sidebar .cv-navhome { margin-top: 6px; }
+.sidebar .cv-navhome .navitem { font-weight: 600; }

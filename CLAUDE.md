@@ -41,7 +41,10 @@ here ships to customers.
   tabs drawn by the shell (`CV_TABS`), and setup pages sit behind the Settings
   gear (`CV_SETTINGS`). A page folded into another one (`CV_FOLDED`) keeps its
   URL, opens from inside that page and gets a back link from the shell. A new
-  page must be in one of the four.
+  page must be in one of the four. *Home* (`/`, `pages/home.jsx`, `lib/data/page/home.js`) sits above the four on
+  its own (`solo`) and is where an owner lands; other roles land on their own page (`startPageFor()`). It computes
+  nothing: each figure is read from the page that owns it (`tests/page-home.test.js`), so nothing new is worked out
+  there. Last week is `/week`. "Saving now" is `provenNow()` in `lib/data/billing.js` on every page.
   Add a screen in `lib/pages.js` (title, icon, nav group) and import it in
   `components/screen.jsx`; `tests/routes.test.js` enforces all three. Helpers
   used by more than one page live in `components/screens/*.jsx`. When several
