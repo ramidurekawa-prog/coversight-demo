@@ -34,7 +34,8 @@ describe('every action key is classified', () => {
 
   it('the classes hold the keys we expect', () => {
     // PR 121's keys, classified when main was merged in: what kind of place, a planned test, industry figures and the owner's yes to sharing are policy.
-    expect(ofClass('policy')).toEqual(['autonomy', 'brain.format', 'brain.switchback', 'fences', 'industry.entries', 'network.share']);
+    // 'data.ai' (2026-12-21): the owner's yes or no to AI reading the group's data; owners only.
+    expect(ofClass('policy')).toEqual(['autonomy', 'brain.format', 'brain.switchback', 'data.ai', 'fences', 'industry.entries', 'network.share']);
     expect(ofClass('staffing-approval')).toEqual(['approvals', 'labour.roster', 'service.night']);
     expect(ofClass('finance')).toEqual(['accountant.calendar', 'billing', 'billing.books', 'billing.paid', 'glmap']);
     expect(ofClass('pricing')).toEqual(['brain.bonus', 'menu.deals', 'menu.lab', 'pricing']);
