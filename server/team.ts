@@ -9,9 +9,11 @@ import { z } from 'zod';
 import { emptyRoom } from '../lib/data/empty.js';
 import { SEED } from '../lib/data/seed.js';
 import type { Db } from './db/client';
+import { inGroup } from './db/tenant';
 import {
   actions, agentProposals, auditLog, checkpoints, ledgerEntries, testResults, dailyDays, dailyNotes, inputs, invites, invoices, linkedSources, meetingActions, meetingSessions, memberships, notifications,
   orgSecurity, orgs, outbox, posDays, roomData, rooms, securityEvents, serviceLive, sessions, snapshots, staffConnections, taskEvents, tasks, testWindows, forecastIssues, toastConnections, users,
+  auditSeals, dataEgress,
 } from './db/schema';
 import { securityEvent } from './auth-store';
 import { handOver } from './handover';
@@ -287,16 +289,15 @@ export async function removeMember(db: Db, v: V, userId: string) {
  */
 export async function exportOrg(db: Db, v: V) {
   ownerOnly(v);
-  const out = await db.transaction(async (t) => {
-    const tx = t as unknown as Db;
+  const out = await inGroup(db, v.orgId, async (tx) => {
     const [org] = await tx.select().from(orgs).where(eq(orgs.id, v.orgId));
     const w = await tx.select().from(testWindows).where(eq(testWindows.orgId, v.orgId));
     const wIds = w.map((x) => x.id);
     return {
-      // v4 adds task and meeting-action history and Covercast's issued forecasts. v3 added the POS days, daily summaries and notes, meetings, live service counts, agent proposals,
+      // v5 adds what was sent outside and the history's seals. v4 added task and meeting-action history and Covercast's issued forecasts. v3 added the POS days, daily summaries and notes, meetings, live service counts, agent proposals,
       // connections (never their secrets or account ids), linked files and the security log (no IPs).
       // What each table carries and why anything is left out: lib/data/storage-policy.js, docs/STORAGE.md.
-      format: 'coversight-export/v4',
+      format: 'coversight-export/v5',
       exportedAt: new Date().toISOString(),
       org: { id: org!.id, name: org!.name, sample: org!.sample, createdAt: org!.createdAt },
       members: (await listMembers(tx, { ...v, role: 'owner' })).people.map(({ name, email, role, rooms: r, since }) => ({ name, email, role, rooms: r, since })),
@@ -347,6 +348,11 @@ export async function exportOrg(db: Db, v: V) {
         pos: await (await import('./pos-feeds')).feedStatus(tx as unknown as Db, v.orgId),
       },
       security: (await tx.select().from(orgSecurity).where(eq(orgSecurity.orgId, v.orgId)))[0] ?? null,
+      // What went to outside services, and the seals over the history (v5): keep this file and a later change to the history can be shown.
+      dataSent: await tx.select({ provider: dataEgress.provider, purpose: dataEgress.purpose, bytes: dataEgress.bytes, sha256: dataEgress.sha256, ok: dataEgress.ok, at: dataEgress.at })
+        .from(dataEgress).where(eq(dataEgress.orgId, v.orgId)).orderBy(asc(dataEgress.at)),
+      seals: await tx.select({ seq: auditSeals.seq, fromAt: auditSeals.fromAt, upTo: auditSeals.upTo, counts: auditSeals.counts, sha256: auditSeals.sha256, prevSha256: auditSeals.prevSha256, madeAt: auditSeals.madeAt })
+        .from(auditSeals).where(eq(auditSeals.orgId, v.orgId)).orderBy(asc(auditSeals.seq)),
       securityLog: await tx.select({ action: securityEvents.action, method: securityEvents.method, device: securityEvents.device, detail: securityEvents.detail, createdAt: securityEvents.createdAt })
         .from(securityEvents).where(eq(securityEvents.orgId, v.orgId)).orderBy(asc(securityEvents.createdAt)),
     };

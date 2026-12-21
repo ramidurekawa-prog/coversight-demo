@@ -7,6 +7,7 @@ import { googleConfigured } from '../../../server/auth';
 import { firstDataDay } from '../../../server/billing';
 import { shadowMonth, utcDay } from '../../../lib/data/billing.js';
 import { getDb } from '../../../server/db/client';
+import { inGroup } from '../../../server/db/tenant';
 import { loadBase } from '../../../server/org';
 import { scopedView } from '../../../server/page/inputs';
 import { errorResponse, viewerFor } from '../../../server/session';
@@ -17,10 +18,15 @@ export async function GET(req: Request) {
   try {
     const db = getDb();
     const v = await viewerFor(req.headers, db);
-    const loaded = await loadBase(db, v.orgId, v.rooms);
-    if (!loaded) return Response.json({ error: 'Organization not found.' }, { status: 404 });
-    // A role that may not see people gets the dataset without anyone's rows, room totals kept (server/people.ts).
-    const [safe, saved, first] = await Promise.all([scopedView(db, v, loaded.base as { rooms?: Record<string, Record<string, unknown>> }), loadSaved(db, v.orgId, v.rooms, v.userId, v.role), firstDataDay(db, v.orgId)]);
+    const got = await inGroup(db, v.orgId, async (tx) => {
+      const loaded = await loadBase(tx, v.orgId, v.rooms);
+      if (!loaded) return null;
+      // A role that may not see people gets the dataset without anyone's rows, room totals kept (server/people.ts).
+      const safe = await scopedView(tx, v, loaded.base as { rooms?: Record<string, Record<string, unknown>> });
+      return { loaded, safe, saved: await loadSaved(tx, v.orgId, v.rooms, v.userId, v.role), first: await firstDataDay(tx, v.orgId) };
+    });
+    if (!got) return Response.json({ error: 'Organization not found.' }, { status: 404 });
+    const { loaded, safe, saved, first } = got;
     // The free shadow month (lib/data/billing.js SHADOW_DAYS): where the group stands, for Proof and Billing to say. A sample group is never billed.
     const org = loaded.org as { sample?: boolean } | undefined;
     const shadow = org?.sample ? null : shadowMonth(first, utcDay(new Date()));

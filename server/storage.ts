@@ -18,6 +18,7 @@ import { zoneOf } from '../lib/data/business-day.js';
 import { withoutContacts } from '../lib/data/privacy.js';
 import { countLines, duplicateLines, fromStandard, invoiceLines, stableJson, toStandard } from '../lib/data/standard.js';
 import type { Db } from './db/client';
+import { inGroup } from './db/tenant';
 import { ingestRuns, inputHeads, inputs, rawPayloads, rooms, stdChecks, stdCountLines, stdDays, stdInvoiceLines, stdLines, stdPayments, stdShifts } from './db/schema';
 
 /** A raw payload larger than this is refused (one business day from Toast is a few MB at most). */
@@ -96,8 +97,7 @@ export async function storeDay(db: Db, r: { orgId: string; roomId: string; day: 
   if (!std.source) throw new Error('A stored day needs its source.');
   const digest = sha(stableJson({ checks: std.checks, lines: std.lines, payments: std.payments, shifts: std.shifts, gaps: std.gaps }));
   const key = { orgId: r.orgId, roomId: r.roomId, source: std.source, day: std.date };
-  return db.transaction(async (t) => {
-    const tx = t as unknown as Db;
+  return inGroup(db, r.orgId, async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`std:${r.orgId}:${r.roomId}:${std.source}:${std.date}`}))`);
     const [last] = await tx.select({ revision: stdDays.revision, sha256: stdDays.sha256 }).from(stdDays)
       .where(and(eq(stdDays.orgId, r.orgId), eq(stdDays.roomId, r.roomId), eq(stdDays.source, std.source), eq(stdDays.day, std.date)))
@@ -137,8 +137,7 @@ export async function storeExportDay(db: Db, r: { orgId: string; roomId: string;
 export async function storeSchedule(db: Db, r: { orgId: string; roomId: string; source: string; day: string; shifts: ReturnType<typeof import('../lib/data/standard.js').scheduledShifts>; rawIds?: string[]; runId?: string | null }) {
   const digest = sha(stableJson({ scheduled: r.shifts }));
   const src = `${r.source}:schedule`;
-  return db.transaction(async (t) => {
-    const tx = t as unknown as Db;
+  return inGroup(db, r.orgId, async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`std:${r.orgId}:${r.roomId}:${src}:${r.day}`}))`);
     const [last] = await tx.select({ revision: stdDays.revision, sha256: stdDays.sha256 }).from(stdDays)
       .where(and(eq(stdDays.orgId, r.orgId), eq(stdDays.roomId, r.roomId), eq(stdDays.source, src), eq(stdDays.day, r.day))).orderBy(desc(stdDays.revision)).limit(1);

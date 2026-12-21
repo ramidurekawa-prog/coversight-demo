@@ -8,6 +8,7 @@ import { KIND_LABEL } from '../lib/data/apply.js';
 import { INPUT_KINDS as KINDS } from '../lib/data/apply.js';
 import { toastSummary } from './toast-schema';
 import type { Db } from './db/client';
+import { inGroup } from './db/tenant';
 import { dataChanged } from './invalidate';
 import { auditLog, inputHeads, inputs, memberships, orgs, roomData, rooms, toastConnections } from './db/schema';
 import { emitEvent } from './events';
@@ -196,8 +197,7 @@ export async function commitInput(
     rows = [parsed.data];
   }
   const cleanOpts = opts && typeof opts === 'object' && !Array.isArray(opts) ? opts : null;
-  const saved = await db.transaction(async (t) => {
-    const tx = t as unknown as Db;
+  const saved = await inGroup(db, orgId, async (tx) => {
     const [room] = await tx.select({ id: rooms.id }).from(rooms).where(and(eq(rooms.orgId, orgId), eq(rooms.id, roomId)));
     if (!room) throw new InputError(`no room '${roomId}' in this org`);
     await lockInput(tx, orgId, roomId, kind);
@@ -229,8 +229,7 @@ export async function commitInput(
 export async function undoInput(db: Db, { orgId, userId, id, onlyCurrent = false }: { orgId: string; userId: string; id: string; onlyCurrent?: boolean }) {
   const [seen] = await db.select({ roomId: inputs.roomId, kind: inputs.kind }).from(inputs).where(and(eq(inputs.orgId, orgId), eq(inputs.id, id)));
   if (!seen) throw new InputError('no such entry');
-  const out = await db.transaction(async (t) => {
-    const tx = t as unknown as Db;
+  const out = await inGroup(db, orgId, async (tx) => {
     await lockInput(tx, orgId, seen.roomId, seen.kind);
     const head = await headOf(tx, orgId, seen.roomId, seen.kind);
     const live = await tx.select({ id: inputs.id }).from(inputs).where(and(eq(inputs.orgId, orgId), eq(inputs.roomId, seen.roomId), eq(inputs.kind, seen.kind), eq(inputs.undone, false))).orderBy(desc(inputs.createdAt)).limit(2);
@@ -250,8 +249,7 @@ export async function undoInput(db: Db, { orgId, userId, id, onlyCurrent = false
 }
 
 export async function resetInputs(db: Db, { orgId, userId }: { orgId: string; userId: string }) {
-  await db.transaction(async (t) => {
-    const tx = t as unknown as Db;
+  await inGroup(db, orgId, async (tx) => {
     // Every room and kind with entries, locked in one fixed order so a reset and a save can't wait on each other.
     const pairs = await tx.selectDistinct({ roomId: inputs.roomId, kind: inputs.kind }).from(inputs).where(eq(inputs.orgId, orgId)).orderBy(asc(inputs.roomId), asc(inputs.kind));
     for (const p of pairs) { await lockInput(tx, orgId, p.roomId, p.kind); await headOf(tx, orgId, p.roomId, p.kind); }

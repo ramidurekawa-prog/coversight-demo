@@ -263,7 +263,7 @@ export async function syncToastSftp(db: Db, orgId: string, { open = openSftp, no
         }
       }
       const days = exportDays(files) as { day: string; items: object[]; orders: object[]; time: object[]; payments: object[] }[];
-      const kept = await keepDays(db, orgId, e.roomId, 'toast-sftp', days);
+      const kept = await keepDays(db, orgId, e.roomId, 'toast-sftp', days, runId);
       const today = localStamp(now.toISOString(), DEFAULT_TZ).slice(0, 10);
       if (kept.length) await rebuildRoom(db, orgId, e.roomId, today, LABEL['toast-sftp']);
       await finishRun(db, runId, { ok: true, days: kept, counts: { folders: folders.length, files: files.length, days: kept.length }, rejected });
@@ -282,7 +282,7 @@ export async function syncToastSftp(db: Db, orgId: string, { open = openSftp, no
  * Keep export-shaped days for a room. Never over a day the Toast API sync pulled (the better copy). Returns the
  * days kept.
  */
-async function keepDays(db: Db, orgId: string, roomId: string, source: string, days: { day: string; items: object[]; orders: object[]; time: object[]; payments: object[] }[]) {
+async function keepDays(db: Db, orgId: string, roomId: string, source: string, days: { day: string; items: object[]; orders: object[]; time: object[]; payments: object[] }[], runId: string | null = null) {
   if (!days.length) return [];
   const synced = new Set((await db.select({ day: posDays.day }).from(posDays).where(and(eq(posDays.orgId, orgId), eq(posDays.roomId, roomId), inArray(posDays.day, days.map((d) => d.day)), eq(posDays.source, 'toast-api')))).map((r) => r.day));
   const kept: string[] = [];
@@ -291,7 +291,7 @@ async function keepDays(db: Db, orgId: string, roomId: string, source: string, d
     const row = { orgId, roomId, day: d.day, source, items: d.items, orders: d.orders, time: d.time, payments: d.payments, fetchedAt: new Date() };
     await db.insert(posDays).values(row as never).onConflictDoUpdate({ target: [posDays.orgId, posDays.roomId, posDays.day], set: row as never });
     // A nightly export file's day is kept as standard rows too (Square, Clover and Simphony store theirs from the API day).
-    if (source === 'toast-sftp') await storeExportDay(db, { orgId, roomId, lane: 'toast-sftp', day: d.day, rows: d });
+    if (source === 'toast-sftp') await storeExportDay(db, { orgId, roomId, lane: 'toast-sftp', day: d.day, rows: d, runId });
     kept.push(d.day);
   }
   return kept;

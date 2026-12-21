@@ -22,6 +22,7 @@ import type { Db } from '../server/db/client';
 import { actions, memberships, users } from '../server/db/schema';
 import { createSampleOrg } from '../server/org';
 import { freshDb } from './helpers/db';
+import { unlocked } from './helpers/unlocked';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
@@ -149,7 +150,7 @@ describe('the call log is marked where it is logged and read by the mark', () =>
     }
     expect(((await loadActions(db, orgId, null, 'u4', 'accountant')).ghost?.['sous.calls'] as Any[]).map((c) => c.id)).toEqual(['do:plan:y']);
     expect(derives.n).toBe(0);
-    await db.delete(actions).where(and(eq(actions.orgId, orgId), eq(actions.roomId, 'ghost')));
+    await unlocked(db, actions, () => db.delete(actions).where(and(eq(actions.orgId, orgId), eq(actions.roomId, 'ghost'))));
     // The next nightly run logs nothing new and marks every call as it would have been marked when logged.
     await runSous(db, orgId, { fetchImpl: offline });
     for (const r of ROOMS) expect(await stored(r), r).toEqual(nightly[r]);

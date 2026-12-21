@@ -1314,4 +1314,45 @@ export const stdCountLines = pgTable(
   (t) => [index('std_count_lines_org_item_idx').on(t.orgId, t.roomId, t.item)],
 );
 
-export const schema = { twoFactors, passkeys, ssoProviders, orgSecurity, securityEvents, users, sessions, accounts, verifications, orgs, memberships, rooms, roomData, inputs, actions, auditLog, memberRole, windowStatus, testWindows, checkpoints, jobRuns, jobQueue, forecastIssues, snapshots, taskStatus, tasks, notifications, notificationReads, outbox, invites, invoices, toastConnections, posDays, linkedSources, agentCycles, agentEvents, agentRuns, agentProposals, meetingSessions, meetingActions, taskEvents, serviceLive, staffConnections, ingestRuns, rawPayloads, stdDays, stdChecks, stdLines, stdPayments, stdShifts, stdInvoiceLines, stdCountLines };
+/**
+ * Every time a group's data left Coversight for an outside service (server/egress.ts): who got it, what for,
+ * how big, and a fingerprint of what was sent. Never the content. Locked: rows are never changed. Kept two years.
+ */
+export const dataEgress = pgTable(
+  'data_egress',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id').notNull().references(() => orgs.id, { onDelete: 'cascade' }),
+    /** A key of PROVIDERS (lib/data/governance.js). */
+    provider: text('provider').notNull(),
+    purpose: text('purpose').notNull(),
+    bytes: integer('bytes').notNull().default(0),
+    sha256: text('sha256').notNull(),
+    ok: boolean('ok').notNull(),
+    at: at('at').notNull().defaultNow(),
+  },
+  (t) => [index('data_egress_org_idx').on(t.orgId, t.at)],
+);
+
+/**
+ * The nightly seal over a group's history (server/seal.ts): a fingerprint of every history row written up to
+ * `upTo`, chained to the seal before it. A row changed, added late or removed afterwards no longer matches its
+ * seal. Locked: a seal is never changed, and goes only with the group.
+ */
+export const auditSeals = pgTable(
+  'audit_seals',
+  {
+    orgId: uuid('org_id').notNull().references(() => orgs.id, { onDelete: 'cascade' }),
+    seq: integer('seq').notNull(),
+    fromAt: at('from_at').notNull(),
+    upTo: at('up_to').notNull(),
+    /** Rows sealed, by table. */
+    counts: jsonb('counts').$type<Record<string, number>>().notNull(),
+    sha256: text('sha256').notNull(),
+    prevSha256: text('prev_sha256').notNull(),
+    madeAt: at('made_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.orgId, t.seq] })],
+);
+
+export const schema = { twoFactors, passkeys, ssoProviders, orgSecurity, securityEvents, users, sessions, accounts, verifications, orgs, memberships, rooms, roomData, inputs, actions, auditLog, memberRole, windowStatus, testWindows, checkpoints, jobRuns, jobQueue, forecastIssues, snapshots, taskStatus, tasks, notifications, notificationReads, outbox, invites, invoices, toastConnections, posDays, linkedSources, agentCycles, agentEvents, agentRuns, agentProposals, meetingSessions, meetingActions, taskEvents, serviceLive, staffConnections, ingestRuns, rawPayloads, stdDays, stdChecks, stdLines, stdPayments, stdShifts, stdInvoiceLines, stdCountLines, dataEgress, auditSeals };

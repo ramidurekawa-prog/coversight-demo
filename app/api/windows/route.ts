@@ -1,5 +1,6 @@
 // Test windows: list with live state, or start one on a lever.
 import { getDb } from '../../../server/db/client';
+import { inGroup } from '../../../server/db/tenant';
 import { listWindows, startWindow } from '../../../server/proof';
 import { readJson } from '../../../server/http';
 import { errorResponse, saverFor, viewerFor } from '../../../server/session';
@@ -10,7 +11,7 @@ export async function GET(req: Request) {
   try {
     const db = getDb();
     const v = await viewerFor(req.headers, db);
-    return Response.json({ windows: await listWindows(db, v.orgId, v.rooms) });
+    return Response.json({ windows: await inGroup(db, v.orgId, (tx) => listWindows(tx, v.orgId, v.rooms)) });
   } catch (err) {
     return errorResponse(err);
   }

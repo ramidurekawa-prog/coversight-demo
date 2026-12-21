@@ -113,7 +113,7 @@ no entry, or a limit there drifts from the code that enforces it.
 
 ## The owner's export
 
-`GET /api/export` (owner only), format `coversight-export/v4`: every table the
+`GET /api/export` (owner only), format `coversight-export/v5`: every table the
 policy marks `all` or `some`, read in one repeatable-read transaction. Never in
 it: passwords, sessions, invite tokens, connection secrets and account ids,
 company sign-in set-up, IP addresses, other people's personal rows, the
@@ -129,8 +129,9 @@ every cell through `safeCell`.
 
 The database is Neon Postgres. Neon keeps a point-in-time history of every
 change for the project's history retention window (set per plan, in the Neon
-console under the project's Settings). That is the backup; there is no second
-copy yet.
+console under the project's Settings). That is the first backup. The second is the
+nightly locked copy outside Neon (`docs/GOVERNANCE.md`), on once its settings are in
+Vercel; `docs/release/RUNBOOK.md` "The nightly copy" says how to put it back.
 
 Target, from the SKC spec: lose at most 15 minutes of data (RPO), be back within
 4 hours (RTO).
@@ -191,8 +192,6 @@ different mechanism), and a live restaurant's month-end with real books.
 - **13 months of Toast history** instead of 13 weeks: the storage holds it, but
   the summaries every page reads would then cover more weeks, so it needs a
   figures review first.
-- **Database-level group isolation** (Postgres row security on the new tables),
-  after a dry run.
 - **Readers on the standard rows**, one at a time, each proved equal.
 - **Show the four reads on the pages they belong to** (Supplier prices, Labor,
   Data), each with its claim.

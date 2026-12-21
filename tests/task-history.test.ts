@@ -19,6 +19,7 @@ import { createTask, listTasks, taskHistory, updateTask, verifyTasks } from '../
 import { removeMember } from '../server/team';
 import { freshDb } from './helpers/db';
 import { toastFixture } from './helpers/toast-fixture.js';
+import { unlocked } from './helpers/unlocked';
 
 type Item = { id: string; title: string };
 type Agenda = { roomId: string; items: Item[] };
@@ -294,7 +295,7 @@ describe('a task’s typed owner and date are always the ones of the action its 
     const t = await vendorTask();
     // As migration 0022 leaves every action that was already there: the typed name and the text date only.
     await db.update(meetingActions).set({ ownerId: null, dueOn: null }).where(eq(meetingActions.id, a.id));
-    await db.delete(taskEvents).where(eq(taskEvents.meetingActionId, a.id));
+    await unlocked(db, taskEvents, () => db.delete(taskEvents).where(eq(taskEvents.meetingActionId, a.id)));
     // Read: the account is found from the typed name, so the task and its finding's action agree before any write.
     let [task, action] = await inStep();
     expect(task).toEqual(action);
@@ -314,7 +315,7 @@ describe('a task’s typed owner and date are always the ones of the action its 
     const t = await vendorTask();
     await db.update(meetingActions).set({ ownerId: null, dueOn: null }).where(eq(meetingActions.id, a.id));
     await db.update(tasks).set({ ownerId: null, dueOn: null }).where(eq(tasks.id, t.id));
-    await db.delete(taskEvents).where(eq(taskEvents.taskId, t.id));
+    await unlocked(db, taskEvents, () => db.delete(taskEvents).where(eq(taskEvents.taskId, t.id)));
     // Read from the action's old columns, as before the migration.
     expect(await taskHistory(db, owner(), t.id)).toMatchObject({ owner: 'Gina', due: '2026-11-13', version: 1 });
     // A change that is not to the owner or the date (the action is put on hold elsewhere) moves nothing on the task.

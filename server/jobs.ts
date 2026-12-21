@@ -9,12 +9,13 @@ import { leverReport } from '../lib/data/levers.js';
 import { deriveRoom } from '../lib/data/model.js';
 import { dataEnd } from '../lib/data/readers.js';
 import type { Db } from './db/client';
-import { jobRuns, linkedSources, memberships, orgs, snapshots, staffConnections, toastConnections, users, events, inputRequests } from './db/schema';
+import { dataEgress, jobRuns, linkedSources, memberships, orgs, snapshots, staffConnections, toastConnections, users, events, inputRequests } from './db/schema';
 import { loadDataset } from './dataset';
 import { runProofLoop, runReverify } from './proof';
 import { verifyTasks } from './tasks';
 import { deliverOutbox } from './notify';
 import { deliverInvoices, runBilling } from './billing';
+import { KEEP } from '../lib/data/storage-policy.js';
 import { previousPeriod } from '../lib/data/billing.js';
 import { feedOrgs, syncFeeds } from './pos-feeds';
 import { syncToast } from './pos-sync';
@@ -31,6 +32,8 @@ import { thinkMise } from './ai/mise';
 import { keepForecasts } from './forecast-issued';
 import { isPooledKind, MODELS_KIND, runIndustry, runTraining, snapshotStore, TRAIN_BUDGET_MS } from './network-layer';
 import { runSous } from './ai/sous';
+import { backupGroup, backupPlatform } from './backup';
+import { sealGroup } from './seal';
 
 export const JOBS = {
   sync: { schedule: 'Daily, 2:20 am Pacific (hourly on Vercel Pro: set the cron to 20 * * * *)', what: 'Pulls new Toast orders and time entries for every connected restaurant (13 weeks the first time) and rebuilds each room’s figures from them', cron: '20 10 * * *' },
@@ -40,7 +43,7 @@ export const JOBS = {
   proof: { schedule: 'Daily, 4:00 am Pacific', what: 'Records due checkpoints and closes test windows that reached day 28', cron: '0 12 * * *' },
   reverify: { schedule: 'Mondays, 3:00 am Pacific', what: 'Checks each verified saving still shows (one that slipped stops counting until it holds again) and its guardrails; a guardrail breach reverses it', cron: '0 11 * * 1' },
   billing: { schedule: '2nd of the month, 6:00 am Pacific', what: 'Drafts last month’s invoice for every group from its verified tests', cron: '0 14 2 * *' },
-  cleanup: { schedule: 'Daily, 5:00 am Pacific', what: 'Deletes “try the sample” guests older than 30 days and their sample copies, removes old reset links from the outbox, clears expired sign-in records, and deletes restaurant data older than 7 years', cron: '0 13 * * *' },
+  cleanup: { schedule: 'Daily, 5:00 am Pacific', what: 'Deletes “try the sample” guests older than 30 days and their sample copies, removes old reset links from the outbox, clears expired sign-in records, deletes restaurant data older than 7 years, and puts a stand-in for staff names on days older than 3 years', cron: '0 13 * * *' },
   live: { schedule: 'Off until Vercel Pro (then every 5 minutes: add */5 * * * * for /api/cron/live). Today pulls the same data every 5 minutes while it’s open', what: 'Pulls tonight’s Toast covers and 7shifts shifts for every connected room during dinner', cron: null },
   meeting: { schedule: 'Daily, 7:00 am Pacific', what: 'Reminds each room about weekly-meeting actions due tomorrow or overdue, and about the meeting on its day', cron: '0 15 * * *' },
   trends: { schedule: 'Right after each group’s own sync, and daily at 2:35 am Pacific for groups without one', what: 'Judges every room’s latest weeks against its control limits and tells the room about a new, unexplained signal', cron: '35 10 * * *' },
@@ -52,12 +55,14 @@ export const JOBS = {
   industry: { schedule: 'Daily, with Mise at 4:30 am Pacific, before it re-reads each group', what: 'Reads public industry data for every real group (price indexes, minimum wage) from each feed that has a key, and keeps what was entered by hand. Never for a sample group', cron: null },
   schedules: { schedule: 'Daily, 1:45 am Pacific', what: 'Keeps every connected 7shifts location’s published schedule for yesterday and the week ahead, as sent and as scheduled shifts, so scheduled hours can be checked against worked hours over weeks', cron: '45 9 * * *' },
   recompute: { schedule: 'Sundays, 1:00 am Pacific', what: 'Rebuilds each stored POS day from what the POS sent and checks it reads the same as what is stored; reports any day that differs and never changes a booked result. Also re-keeps invoice and count lines', cron: '0 9 * * 0' },
+  seal: { schedule: 'Daily, 1:10 am Pacific', what: 'Locks the day’s new history (the log, decisions, tasks, results and the ledger) under a fingerprint, and reads the earlier ones again to check nothing in the past was changed', cron: '10 9 * * *' },
+  backup: { schedule: 'Daily, 5:20 am Pacific', what: 'Sends a locked copy of every real group to storage outside the main database, and on Sundays puts the newest copy back into a stand-in and checks it row for row', cron: '20 13 * * *' },
   train: { schedule: 'Daily, with Mise at 4:30 am Pacific, after every group', what: 'Trains the models that learn from restaurants like yours on what real groups chose to share, checks each on restaurants it never saw, and keeps or promotes it. On real restaurants only, a new model first runs quietly beside the one in use and is re-scored on a fixed set before it can replace it. Nothing runs below the network floor. From the schedule only, never Run now', cron: null, manual: false },
 } as const;
 export type JobName = keyof typeof JOBS;
 /** Jobs the schedule runs only for real groups (a sample visitor can still run one by hand from System).
  * The meeting reminders are picked in their own branch of runJob, for real groups too. */
-export const REAL_ONLY: ReadonlySet<JobName> = new Set<JobName>(['agents', 'week', 'trends', 'portfolio', 'sous', 'mise', 'industry', 'meeting']);
+export const REAL_ONLY: ReadonlySet<JobName> = new Set<JobName>(['agents', 'week', 'trends', 'portfolio', 'sous', 'mise', 'industry', 'meeting', 'seal', 'backup']);
 /** Jobs that bring in new data or new results; Mise re-reads the group after each. */
 const AFTER_DATA = new Set<JobName>(['sync', 'links', 'proof', 'reverify']);
 
@@ -97,10 +102,14 @@ export async function runCleanup(db: Db, now = new Date()) {
   // A restaurant's original data and the standard rows read from it: 7 years (docs/STORAGE.md).
   const { pruneOriginals } = await import('./storage');
   const originals = await pruneOriginals(db, now);
+  // Staff names on days older than three years become stand-ins, and the record of what was sent out goes after two.
+  const { ageNames } = await import('./forget-person');
+  const names = await ageNames(db, now);
+  const sentLog = await db.delete(dataEgress).where(lt(dataEgress.at, new Date(now.getTime() - KEEP.egress * 864e5))).returning({ id: dataEgress.id });
   // Queue rows that ended (done, dead, a failed Run now) over 30 days ago. Rows still waiting stay.
   const { pruneQueue } = await import('./job-queue');
   const queue = await pruneQueue(db, now);
-  return { queue, originals, guests: gone.length, orgs: orphans.length, attempts: attempts.length, events: worked.length, resetLinksRemoved: scrubbed.rows, resetLinksEnded: scrubbed.linksEnded, authRows };
+  return { queue, originals, names, sentLog: sentLog.length, guests: gone.length, orgs: orphans.length, attempts: attempts.length, events: worked.length, resetLinksRemoved: scrubbed.rows, resetLinksEnded: scrubbed.linksEnded, authRows };
 }
 
 async function record(db: Db, job: JobName, orgId: string | null, trigger: string, fn: () => Promise<unknown>) {
@@ -128,6 +137,8 @@ export type UnitResult = { orgId: string | null; ok: boolean; detail: unknown };
 export async function jobTargets(db: Db, job: JobName, orgId?: string): Promise<(string | null)[]> {
   if (job === 'cleanup' || job === 'train') return [null];
   if (orgId) return [orgId];
+  // The platform's accounts first, then every real group.
+  if (job === 'backup') return [null, ...(await db.select({ id: orgs.id }).from(orgs).where(eq(orgs.sample, false))).map((o) => o.id)];
   if (job === 'live') return [...new Set([...(await db.select({ id: toastConnections.orgId }).from(toastConnections)).map((o) => o.id), ...(await db.select({ id: staffConnections.orgId }).from(staffConnections)).map((o) => o.id)])];
   if (job === 'schedules') return (await db.select({ id: staffConnections.orgId }).from(staffConnections)).map((o) => o.id);
   // The sync and linked sheets run only for groups that have them, the crew only for real groups
@@ -148,11 +159,13 @@ export async function runUnit(db: Db, job: JobName, orgId: string | null, { trig
   const f = fetchImpl ? { fetchImpl } : {};
   if (job === 'cleanup') return record(db, job, null, trigger, () => runCleanup(db, now));
   if (job === 'train') return record(db, job, null, trigger, () => trainWithin(db, now));
+  if (job === 'backup') return record(db, job, orgId, trigger, () => (orgId ? backupGroup(db, orgId, { now }) : backupPlatform(db, { now })));
   if (!orgId) return { orgId: null, ok: false, detail: { error: 'This job runs for one group at a time.' } };
   const id = orgId;
   if (job === 'live') return record(db, job, id, trigger, () => runLive(db, id, { now, ...f }));
   if (job === 'schedules') return record(db, job, id, trigger, () => pullSchedules(db, id, { now, ...f }));
   if (job === 'recompute') return record(db, job, id, trigger, () => runRecompute(db, id));
+  if (job === 'seal') return record(db, job, id, trigger, () => sealGroup(db, id, now));
   if (job === 'meeting') return record(db, job, id, trigger, () => runMeetingReminders(db, id, now));
   // Mise's scheduled slot also runs, per group, the industry pass first.
   if (nightly && job === 'mise') await record(db, 'industry', id, trigger, () => runIndustry(db, id, { now, ...f }));
@@ -201,7 +214,7 @@ async function miseNight(db: Db, orgId: string, opts: { now: Date; fetchImpl?: t
 }
 
 /** Jobs that are followed by nothing: they touch no outbox event, email or invoice. */
-const NO_FOLLOW_UP = new Set<JobName>(['cleanup', 'train', 'live', 'schedules', 'recompute']);
+const NO_FOLLOW_UP = new Set<JobName>(['cleanup', 'train', 'live', 'schedules', 'recompute', 'seal', 'backup']);
 
 /**
  * What rides on the end of a job run (or of a drain of the queue that ran these jobs), once:

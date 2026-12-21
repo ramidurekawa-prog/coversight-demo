@@ -399,6 +399,14 @@
       "note": "Built from the dataset as the viewer's role may hold it: for a role without staff.names, no person's rows (room totals unchanged)."
     },
     {
+      "route": "/api/governance",
+      "method": "GET",
+      "auth": "session",
+      "roles": ["owner", "admin"],
+      "scope": "group",
+      "note": "What is held (row counts by kind), every outside service and how often it was sent something, what learns, and whether each guard is up. Never a row's content or a key."
+    },
+    {
       "route": "/api/network",
       "method": "GET",
       "auth": "session",
@@ -1098,6 +1106,14 @@
       ],
       "scope": "rooms",
       "limit": "save"
+    },
+    {
+      "route": "/api/windows/[id]/trace",
+      "method": "GET",
+      "auth": "session",
+      "roles": ["owner", "admin", "regional", "gm", "accountant"],
+      "scope": "rooms",
+      "note": "One test's result followed back to the days, originals and pulls it was read from. What it was billed on only with books.view."
     },
     {
       "route": "/api/windows/[id]/stop",

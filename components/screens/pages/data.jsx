@@ -1,14 +1,14 @@
 'use client';
 
 import * as React from 'react';
-import { Icon, Button } from '../../kit';
+import { Icon, Button, RowMark } from '../../kit';
 import { useCv, CV_DS, CV_PROOF, Pill, Callout, PageHead } from '../core';
-import { useEngine } from '../../engine';
+import { useEngine, useSaved } from '../../engine';
 import { ROOM_IDS, GROUP_NAME, SAMPLE_CLIENT } from '../live';
 import { can, ROLE_WITH_ARTICLE } from '../../../lib/auth/roles.js';
 import { changingGroup, groupFetch, leaveFor } from '../../../lib/client/backend.js';
 import { isBlank } from '../../../lib/data/empty.js';
-import { Empty, Failed, Held, Waiting, useHold } from '../states';
+import { Empty, Failed, Held, SaveState, Waiting, fetchJson, useHold, useLoad } from '../states';
 
 /* ================================================================ Your data */
 /**
@@ -36,6 +36,68 @@ function KeptSafe() {
           </div>
         ))}
       </div>
+    </section>
+  );
+}
+
+const MARK = { ok: ['CircleCheck', 'ok'], no: ['CircleX', 'no'], wait: ['CircleDot', ''] };
+const WORD = { ok: 'Good', no: 'Needs a look', wait: 'Not yet' };
+const when = (at) => new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+
+/**
+ * Whether every guard on this group's data is up, what is held, where it can go and what learns from it
+ * (GET /api/governance, server/governance.ts). Each line is what was last measured, never a promise. The owner's one
+ * switch here is AI: off stops every AI call for the group at once (server/egress.ts), and every page keeps working.
+ */
+function Governed({ isOwner }) {
+  const read = useLoad(() => fetchJson('/api/governance'), []);
+  const [choice, setChoice] = useSaved('data.ai', null, { group: true });
+  const g = read.data;
+  if (read.failed && !g) return <section className="cv-card"><Failed what="how your data is held" error={read.error} onRetry={read.retry} /></section>;
+  if (!g) return <section className="cv-card"><Waiting what="how your data is held" lines={4} /></section>;
+  const aiOn = choice ? choice.on !== false : g.ai.on;
+  const goes = g.goes.filter((x) => x.on);
+  const n = (state) => g.checks.filter((c) => c.state === state).length;
+  const bad = n('no');
+  const title = bad ? `${bad} of ${g.checks.length} guards ${bad === 1 ? 'needs' : 'need'} a look` : n('wait') ? `${n('ok')} of ${g.checks.length} guards on your data are good` : 'Every guard on your data is good';
+  return (
+    <section className="cv-card" aria-labelledby="data-guards">
+      <div className="cv-card-head"><h3 id="data-guards" className="cv-h4" style={{ margin: 0 }}>{title}</h3></div>
+      <div className="cv-tablewrap"><table className="cv-table"><tbody>
+        {g.checks.map((c) => (
+          <tr key={c.id}><td style={{ fontWeight: 600 }}>{c.label}<div className="cv-xs cv-muted" style={{ fontWeight: 400 }}>{c.say}</div></td>
+            <td className="cv-nowrap"><span className="cv-row nowrap" style={{ gap: 6 }}><RowMark name={MARK[c.state][0]} size={16} className={MARK[c.state][1]} /><span className="cv-small">{WORD[c.state]}</span></span></td></tr>
+        ))}
+      </tbody></table></div>
+      <div className="cv-row wrap" style={{ gap: 12, justifyContent: 'space-between' }}>
+        <div className="cv-col" style={{ gap: 2 }}>
+          <span className="cv-small" style={{ fontWeight: 700 }}>AI may read this group’s data: {aiOn ? 'yes' : 'no'}</span>
+          <span className="cv-xs cv-muted">{aiOn ? 'Turn it off and nothing goes to an AI company. Every page still works, with our built-in answers.' : 'Nothing goes to an AI company. Every page uses our built-in answers.'}</span>
+        </div>
+        {isOwner ? <Button variant="secondary" size="sm" onClick={() => setChoice({ on: !aiOn, at: new Date().toISOString() }, aiOn ? 'Turned AI off for this group' : 'Turned AI on for this group')}>{aiOn ? 'Turn AI off' : 'Turn AI on'}</Button>
+          : <span className="cv-xs cv-faint">Only an owner can change this.</span>}
+      </div>
+      <SaveState k="data.ai" what="the AI choice" group />
+      <details>
+        <summary className="cv-small">What we hold, who sees it and for how long</summary>
+        <div className="cv-tablewrap"><table className="cv-table"><thead><tr><th>What</th><th>Records</th><th>Who sees it</th><th>Kept</th></tr></thead><tbody>
+          {g.holds.map((h) => <tr key={h.id}><td style={{ fontWeight: 600 }}>{h.label}</td><td>{h.rows.toLocaleString()}</td><td className="cv-small cv-muted">{h.who}</td><td className="cv-small cv-muted">{h.keep}</td></tr>)}
+        </tbody></table></div>
+      </details>
+      <details>
+        <summary className="cv-small">Where it can go: {goes.length} services</summary>
+        <div className="cv-tablewrap"><table className="cv-table"><thead><tr><th>Service</th><th>What it gets</th><th>Last 30 days</th></tr></thead><tbody>
+          {goes.map((x) => <tr key={x.id}><td style={{ fontWeight: 600 }}>{x.label}<div className="cv-xs cv-muted" style={{ fontWeight: 400 }}>{x.role}</div></td><td className="cv-small cv-muted">{x.gets ?? 'Nothing of yours'}</td>
+            <td className="cv-small cv-muted">{x.ai && !aiOn ? 'Off: you turned AI off' : x.ai || x.id === 'backup' ? (x.sent30 ? `${x.sent30 === 1 ? 'Sent once, on' : `Sent ${x.sent30.toLocaleString()} times, last on`} ${when(x.lastAt)}` : 'Nothing sent') : 'In use'}</td></tr>)}
+        </tbody></table></div>
+        <span className="cv-xs cv-faint">Every send to an AI company or to backup storage is logged, and the log is in your download.</span>
+      </details>
+      <details>
+        <summary className="cv-small">What learns from it</summary>
+        <div className="cv-tablewrap"><table className="cv-table"><thead><tr><th>What learns</th><th>What it reads</th><th>Where it stays</th></tr></thead><tbody>
+          {g.learns.map((l) => <tr key={l.id}><td style={{ fontWeight: 600 }}>{l.label}</td><td className="cv-small cv-muted">{l.reads}</td><td className="cv-small cv-muted">{l.stays ? 'Only in your group' : l.on ? 'Shared, because an owner said yes' : 'Off. An owner can turn it on in How We Work'}</td></tr>)}
+        </tbody></table></div>
+      </details>
     </section>
   );
 }
@@ -127,12 +189,13 @@ function CvDataReal() {
     <div className="cv-page">
       <PageHead over={`Your data · ${name}`} q="Can I take my data with me, or have it deleted?"
         sub="Yes, both, any time, by an owner. The export is every table that belongs to this group; delete removes all of it in one step." />
+      <Governed isOwner={isOwner} />
       <KeptSafe />
       <div className="cv-grid g2">
         <section className="cv-card">
-          <div className="cv-card-head"><span className="cv-h4">Download all your data</span><Pill icon="FileOutput">coversight-export/v4</Pill></div>
+          <div className="cv-card-head"><span className="cv-h4">Download all your data</span><Pill icon="FileOutput">coversight-export/v5</Pill></div>
           <ul className="cv-ul">
-            {['Rooms and their data (menus, team, history, your Toast summaries)', 'Every day pulled from Toast, each day’s summary and your notes on it', 'Meetings, live service counts and what the agents proposed', 'Everything entered by hand, including undone entries', 'Decisions, approvals, tasks and test windows with every checkpoint', 'Notifications, emails sent or drafted, and the full audit log', 'People in the group and their roles'].map((t) => <li key={t}><Icon name="Check" size={14} />{t}</li>)}
+            {['Rooms and their data (menus, team, history, your Toast summaries)', 'Every day pulled from Toast, each day’s summary and your notes on it', 'Meetings, live service counts and what the agents proposed', 'Everything entered by hand, including undone entries', 'Decisions, approvals, tasks and test windows with every checkpoint', 'Notifications, emails sent or drafted, the full audit log and its nightly seals', 'Every time your data was sent to an AI company or to backup storage', 'People in the group and their roles'].map((t) => <li key={t}><Icon name="Check" size={14} />{t}</li>)}
           </ul>
           {blank && <Empty title="Nothing entered yet">Your locations hold no sales, invoices or counts of their own yet, so the export has your locations, people, settings and decisions only.</Empty>}
           <Button icon="Download" disabled={!isOwner || !!busy} onClick={download}>{busy === 'export' ? 'Preparing the export…' : 'Download all your data'}</Button>

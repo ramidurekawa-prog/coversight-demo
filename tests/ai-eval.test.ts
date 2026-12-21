@@ -35,6 +35,7 @@ import { createSampleOrg } from '../server/org';
 import { staffCoach } from '../server/page/staff';
 import { readSpeech } from '../server/speak';
 import { freshDb } from './helpers/db';
+import { unlocked } from './helpers/unlocked';
 
 const MODE = process.env.AI_EVAL;
 const DRY = MODE === 'dry';
@@ -135,7 +136,7 @@ describe.skipIf(!ON)('which model does each AI job best (live costs money; AI_EV
       await db.insert(memberships).values({ orgId, userId, role: 'owner', rooms: null });
       await db.delete(snapshots).where(and(eq(snapshots.orgId, orgId), like(snapshots.kind, 'sous:%')));
       await db.delete(snapshots).where(and(eq(snapshots.orgId, orgId), eq(snapshots.kind, 'mise')));
-      await db.delete(auditLog).where(eq(auditLog.orgId, orgId));
+      await unlocked(db, auditLog, () => db.delete(auditLog).where(eq(auditLog.orgId, orgId)));
       const v = { orgId, userId, role: 'owner' as const, rooms: null };
       for (const j of JOBS) process.env[overrideName(j)] = cand;
       const row = (job: AiJob): Row => ({ job, model: cand, cases: 0, kept: 0, graded: 0, right: 0, ms: [], input: 0, cached: 0, output: 0, chars: 0, calls: 0 });

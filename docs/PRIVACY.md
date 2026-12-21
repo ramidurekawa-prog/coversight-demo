@@ -10,7 +10,9 @@ advice.
 ## Where the data lives
 
 One Postgres database on Neon, connected through Vercel (Storage). Every
-account's data is in it; there is no second copy outside Neon's own history.
+account's data is in it. Once the nightly copy is switched on, a locked copy of
+every real group is also kept for 35 days in storage outside Neon, which cannot
+read it (`docs/GOVERNANCE.md`).
 
 Why not Supabase: Supabase is also hosted Postgres. Coversight already does
 what Supabase would add (sign-in is Better Auth, files are not stored, every
@@ -23,7 +25,8 @@ appears (for example a customer who requires a specific host).
 
 1. **Between groups.** Every row a group owns carries `org_id`, and every read
    filters on it (`tests/storage.test.ts`, `tests/own-org.test.ts`,
-   `tests/tenant-storage.test.js` for the browser). Deleting a group removes
+   `tests/tenant-storage.test.js` for the browser). Page reads and saves also
+   run behind the database's own row security (`tests/tenant-wall.test.ts`). Deleting a group removes
    every row in one statement.
 2. **Between roles.** `lib/auth/roles.js` `can()` decides what each role sees;
    floor managers and accountants never see a person's performance figures.
@@ -134,15 +137,15 @@ and pilot agreement):
 
 ## Backups and restore
 
-Neon keeps a point-in-time history; that is the only backup. Its length
+Neon keeps a point-in-time history. The nightly copy (`docs/GOVERNANCE.md`) is the second backup, once it is switched on. Its length
 depends on the Neon plan (the Free plan's window is short, a matter of hours;
 paid plans keep days). Before a paying restaurant's data is in it:
 
 1. Move the Neon project to a paid plan and set the history window to at
    least 7 days (Neon console, project Settings).
 2. Rehearse a restore once on a branch (runbook in `docs/STORAGE.md`).
-3. Optional: a nightly `pg_dump` to storage outside Neon, so a lost Neon
-   account is not a lost company.
+3. Switch on the nightly copy outside Neon (`docs/release/RUNBOOK.md`, "The nightly
+   copy"), so a lost Neon account is not a lost company.
 
 ## Still open
 

@@ -175,7 +175,8 @@ export async function loadMise(db: Db, v: V, roomRaw: unknown, { fetchImpl, now 
 
   const sheet = sousSheet(facts);
   const r = await askClaude<{ levels: { id: string; read: string; used?: string[] }[]; consultants: { page: string; read: string; used?: string[] }[] }>({
-    job: 'mise.read', system: WHO, schema: READ_SCHEMA, maxTokens: 3000,
+    job: 'mise.read',
+    group: { db, orgId: v.orgId }, system: WHO, schema: READ_SCHEMA, maxTokens: 3000,
     messages: [{ role: 'user', content: [
       { type: 'text', text: `Records for ${d.profile?.name ?? roomId}:\n${sheet}`, cache_control: { type: 'ephemeral' } },
       { type: 'text', text: `Write your read for each level that has a record (${m.understanding.levels.filter((l: { known: unknown[] }) => l.known.length).map((l: { id: string }) => l.id).join(', ')}) and for each consultant that has a track record (${m.learning.map((k: { page: string }) => k.page).join(', ')}).` },

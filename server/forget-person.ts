@@ -10,15 +10,16 @@
 // with the stand-in and a new fingerprint, and the day replays the same figures.
 //
 // Owner only, after "confirm it's you" (the route). Free text people typed (notes, a
-// conversation with Sous) is not searched: the route says so, and the owner deletes
+// conversation with Sous, the decision log) is not searched: the route says so, and the owner deletes
 // those by hand. Never a sample group (there is no real person in it).
 import { createHash } from 'node:crypto';
 import { gunzipSync, gzipSync } from 'node:zlib';
 
-import { and, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, lt, or, sql } from 'drizzle-orm';
 
 import type { Db } from './db/client';
 import { fromToastExport, personRef } from '../lib/data/pos/toast-export.js';
+import { KEEP } from '../lib/data/storage-policy.js';
 import { stableJson, toStandard } from '../lib/data/standard.js';
 import { inputs, orgs, posDays, rawPayloads, roomData, stdChecks, stdDays, stdShifts } from './db/schema';
 import { readRaw } from './storage';
@@ -65,6 +66,110 @@ function scrubText(text: string, name: string, alias: string) {
   return { text: out, changed };
 }
 
+/** A name and the stand-in that takes its place. */
+type Pair = [name: string, alias: string];
+
+/** Rewrite one original that names any of these people, with a new fingerprint. Says whether it did. */
+async function renameRaw(tx: Db, id: string, pairs: Pair[]) {
+  const [r] = await tx.select({ body: rawPayloads.body, contentType: rawPayloads.contentType }).from(rawPayloads).where(eq(rawPayloads.id, id));
+  if (!r) return false;
+  let text = gunzipSync(r.body as Buffer).toString('utf8'), hit = false;
+  for (const [name, alias] of pairs) {
+    let next: string | null = null;
+    if (r.contentType === 'application/json') {
+      try {
+        const j = scrub(JSON.parse(text), name, alias);
+        if (j.changed) next = JSON.stringify(j.value);
+      } catch { /* not JSON after all: treated as text below */ }
+    }
+    if (next == null) {
+      const s = scrubText(text, name, alias);
+      if (s.changed) next = s.text;
+    }
+    if (next != null) { text = next; hit = true; }
+  }
+  if (!hit) return false;
+  const bytes = Buffer.from(text, 'utf8');
+  await tx.update(rawPayloads).set({ body: gzipSync(bytes), bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }).where(eq(rawPayloads.id, id));
+  return true;
+}
+
+const DAY = { roomId: stdDays.roomId, source: stdDays.source, day: stdDays.day, revision: stdDays.revision, people: stdDays.people, rawIds: stdDays.rawIds };
+type Day = { roomId: string; source: string; day: string; revision: number; people: Record<string, string> | null; rawIds: string[] };
+
+/**
+ * One stored day's name directory, and, for days read from export files, the reference made from each name
+ * (personRef), so the rows can't be matched back to it by hashing a guess. The day's fingerprint is taken again,
+ * so the weekly replay of the rewritten original still reads as the same. Its originals must be rewritten first.
+ */
+async function renameDay(tx: Db, orgId: string, s: Day, pairs: Pair[]) {
+  const key = and(eq(stdDays.orgId, orgId), eq(stdDays.roomId, s.roomId), eq(stdDays.source, s.source), eq(stdDays.day, s.day), eq(stdDays.revision, s.revision));
+  let people = s.people, hit = false, anyMoved = false;
+  for (const [name, alias] of pairs) {
+    const oldRef = personRef(name), newRef = personRef(alias);
+    const p = scrub(people, name, alias);
+    const dir = (p.value ?? null) as Record<string, string> | null;
+    const moved = !!dir && Object.prototype.hasOwnProperty.call(dir, oldRef);
+    if (!p.changed && !moved) continue;
+    hit = true;
+    people = moved ? Object.fromEntries(Object.entries(dir!).map(([k, x]) => [k === oldRef ? newRef : k, x])) : dir;
+    if (moved) {
+      anyMoved = true;
+      const at = (tbl: typeof stdChecks | typeof stdShifts) => and(eq(tbl.orgId, orgId), eq(tbl.roomId, s.roomId), eq(tbl.source, s.source), eq(tbl.day, s.day), eq(tbl.revision, s.revision));
+      await tx.update(stdChecks).set({ serverRef: newRef }).where(and(at(stdChecks), eq(stdChecks.serverRef, oldRef)));
+      await tx.update(stdShifts).set({ employeeRef: newRef }).where(and(at(stdShifts), eq(stdShifts.employeeRef, oldRef)));
+    }
+  }
+  if (!hit) return false;
+  await tx.update(stdDays).set({ people: people as never }).where(key);
+  if (anyMoved) {
+    // Read again from the original as it now stands, the way the replay reads it.
+    const raws = (await Promise.all(s.rawIds.map((id) => readRaw(tx, orgId, id)))).filter((x) => !!x);
+    const file = raws.find((x) => x!.kind === 'day')?.body as { tz?: string; orders?: unknown[] } | undefined;
+    if (file && Array.isArray(file.orders)) {
+      const std = toStandard(fromToastExport(file as never, { date: s.day, ...(file.tz ? { tz: file.tz } : {}) }));
+      const sha256 = createHash('sha256').update(stableJson({ checks: std.checks, lines: std.lines, payments: std.payments, shifts: std.shifts, gaps: std.gaps })).digest('hex');
+      await tx.update(stdDays).set({ sha256 }).where(key);
+    }
+  }
+  return true;
+}
+
+/** Days aged in one run, oldest first: the rest wait for the next night. */
+const AGE_BATCH = 200;
+
+/**
+ * Three years on (KEEP.staffNames), nobody needs to know which person worked a shift, only that the same one did:
+ * on stored days older than that, every name becomes its stand-in, in the day, in what the source sent for it and in
+ * entries typed that long ago. Sales, hours and every figure stay. Run by the nightly clean-up for real groups.
+ * A name list a source still sends (no day of its own) keeps its names until it too has not been sent for as long.
+ */
+export async function ageNames(db: Db, now = new Date()) {
+  const cutoff = new Date(now.getTime() - KEEP.staffNames * 864e5);
+  const day = cutoff.toISOString().slice(0, 10);
+  const named = sql`exists (select 1 from jsonb_each_text(${stdDays.people}) p where p.value not like 'Former staff %')`;
+  const due = await db.select({ orgId: stdDays.orgId, ...DAY }).from(stdDays).innerJoin(orgs, eq(orgs.id, stdDays.orgId))
+    .where(and(eq(orgs.sample, false), lt(stdDays.day, day), isNotNull(stdDays.people), named)).orderBy(asc(stdDays.day)).limit(AGE_BATCH);
+  let days = 0;
+  for (const s of due) {
+    const pairs = [...new Set(Object.values(s.people ?? {}))].filter((n) => n && !n.startsWith('Former staff ')).map((n): Pair => [n, standIn(s.orgId, n)]);
+    await db.transaction(async (t) => {
+      const tx = t as unknown as Db;
+      const own = s.rawIds.length ? await tx.select({ id: rawPayloads.id }).from(rawPayloads)
+        .where(and(eq(rawPayloads.orgId, s.orgId), inArray(rawPayloads.id, s.rawIds), or(isNotNull(rawPayloads.day), lt(rawPayloads.lastSeenAt, cutoff)))) : [];
+      for (const { id } of own) await renameRaw(tx, id, pairs);
+      await renameDay(tx, s.orgId, s, pairs);
+      for (const i of await tx.select({ id: inputs.id, rows: inputs.rows }).from(inputs).where(and(eq(inputs.orgId, s.orgId), eq(inputs.roomId, s.roomId), lt(inputs.createdAt, cutoff)))) {
+        let rows: unknown = i.rows, changed = 0;
+        for (const [name, alias] of pairs) { const r = scrub(rows, name, alias); rows = r.value; changed += r.changed; }
+        if (changed) await tx.update(inputs).set({ rows: rows as never }).where(eq(inputs.id, i.id));
+      }
+    });
+    days++;
+  }
+  return { days };
+}
+
 export type Forgotten = { alias: string; posDays: number; standard: number; originals: number; entries: number; builtData: number; notSearched: string };
 
 export async function forgetPerson(db: Db, orgId: string, rawName: unknown): Promise<Forgotten> {
@@ -74,7 +179,7 @@ export async function forgetPerson(db: Db, orgId: string, rawName: unknown): Pro
   if (!org) throw new InputError('No such group.');
   if (org.sample) throw new InputError('The sample has no real people in it.');
   const alias = standIn(orgId, name);
-  const out: Forgotten = { alias, posDays: 0, standard: 0, originals: 0, entries: 0, builtData: 0, notSearched: 'Notes and conversations people typed are not searched. Delete those by hand if they name this person.' };
+  const out: Forgotten = { alias, posDays: 0, standard: 0, originals: 0, entries: 0, builtData: 0, notSearched: 'Notes, conversations and the log of past decisions are not searched: they are kept as written. Backups drop the old name within ' + KEEP.backups + ' days.' };
 
   await db.transaction(async (t) => {
     const tx = t as unknown as Db;
@@ -86,53 +191,8 @@ export async function forgetPerson(db: Db, orgId: string, rawName: unknown): Pro
         out.posDays++;
       }
     }
-    for (const r of await tx.select({ id: rawPayloads.id, body: rawPayloads.body, contentType: rawPayloads.contentType }).from(rawPayloads).where(eq(rawPayloads.orgId, orgId))) {
-      const text = gunzipSync(r.body as Buffer).toString('utf8');
-      let next: string | null = null;
-      if (r.contentType === 'application/json') {
-        try {
-          const j = scrub(JSON.parse(text), name, alias);
-          if (j.changed) next = JSON.stringify(j.value);
-        } catch { /* not JSON after all: treated as text below */ }
-      }
-      if (next == null) {
-        const s = scrubText(text, name, alias);
-        if (s.changed) next = s.text;
-      }
-      if (next == null) continue;
-      const bytes = Buffer.from(next, 'utf8');
-      await tx.update(rawPayloads).set({ body: gzipSync(bytes), bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }).where(eq(rawPayloads.id, r.id));
-      out.originals++;
-    }
-    // Standard rows: the name directory, and, for days read from export files, the reference made from the name
-    // (personRef), so the rows can't be matched back to it by hashing a guess. The day's fingerprint is taken again,
-    // so the weekly replay of the rewritten original still reads as the same.
-    const oldRef = personRef(name), newRef = personRef(alias);
-    for (const s of await tx.select({ roomId: stdDays.roomId, source: stdDays.source, day: stdDays.day, revision: stdDays.revision, people: stdDays.people, rawIds: stdDays.rawIds }).from(stdDays).where(eq(stdDays.orgId, orgId))) {
-      const key = and(eq(stdDays.orgId, orgId), eq(stdDays.roomId, s.roomId), eq(stdDays.source, s.source), eq(stdDays.day, s.day), eq(stdDays.revision, s.revision));
-      const p = scrub(s.people, name, alias);
-      const dir = (p.value ?? null) as Record<string, string> | null;
-      const moved = !!dir && Object.prototype.hasOwnProperty.call(dir, oldRef);
-      if (!p.changed && !moved) continue;
-      const people = moved ? Object.fromEntries(Object.entries(dir!).map(([k, x]) => [k === oldRef ? newRef : k, x])) : dir;
-      if (moved) {
-        const at = (tbl: typeof stdChecks | typeof stdShifts) => and(eq(tbl.orgId, orgId), eq(tbl.roomId, s.roomId), eq(tbl.source, s.source), eq(tbl.day, s.day), eq(tbl.revision, s.revision));
-        await tx.update(stdChecks).set({ serverRef: newRef }).where(and(at(stdChecks), eq(stdChecks.serverRef, oldRef)));
-        await tx.update(stdShifts).set({ employeeRef: newRef }).where(and(at(stdShifts), eq(stdShifts.employeeRef, oldRef)));
-      }
-      await tx.update(stdDays).set({ people: people as never }).where(key);
-      if (moved) {
-        // Read again from the original as it now stands (already rewritten above), the way the replay reads it.
-        const raws = (await Promise.all(s.rawIds.map((id) => readRaw(tx, orgId, id)))).filter((x) => !!x);
-        const file = raws.find((x) => x!.kind === 'day')?.body as { tz?: string; orders?: unknown[] } | undefined;
-        if (file && Array.isArray(file.orders)) {
-          const std = toStandard(fromToastExport(file as never, { date: s.day, ...(file.tz ? { tz: file.tz } : {}) }));
-          const sha256 = createHash('sha256').update(stableJson({ checks: std.checks, lines: std.lines, payments: std.payments, shifts: std.shifts, gaps: std.gaps })).digest('hex');
-          await tx.update(stdDays).set({ sha256 }).where(key);
-        }
-      }
-      out.standard++;
-    }
+    for (const { id } of await tx.select({ id: rawPayloads.id }).from(rawPayloads).where(eq(rawPayloads.orgId, orgId))) if (await renameRaw(tx, id, [[name, alias]])) out.originals++;
+    for (const s of await tx.select(DAY).from(stdDays).where(eq(stdDays.orgId, orgId))) if (await renameDay(tx, orgId, s, [[name, alias]])) out.standard++;
     for (const i of await tx.select({ id: inputs.id, rows: inputs.rows }).from(inputs).where(eq(inputs.orgId, orgId))) {
       const s = scrub(i.rows, name, alias);
       if (!s.changed) continue;

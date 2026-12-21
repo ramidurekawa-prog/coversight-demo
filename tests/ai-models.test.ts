@@ -2,16 +2,26 @@
 // (server/ai/claude.ts) routes a job: Claude by default, another provider only
 // while a job is pointed at it and its key is set, and back to Claude whenever
 // that provider fails.
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { AI_MODEL, BRAIN_MODEL, aiConfigured, askClaude } from '../server/ai/claude';
 import { AI_JOBS, aiRoutes, modelFor, overrideName, parseModel, routeFor, type AiJob } from '../server/ai/models';
+import { orgs } from '../server/db/schema';
+import type { ForGroup } from '../server/egress';
+import { freshDb } from './helpers/db';
+
+let group: ForGroup;
+beforeAll(async () => {
+  const db = await freshDb();
+  const [org] = await db.insert(orgs).values({ name: 'Test group' }).returning({ id: orgs.id });
+  group = { db, orgId: org!.id };
+});
 
 const ENV = ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY', ...Object.keys(AI_JOBS).map((j) => overrideName(j as AiJob))];
 afterEach(() => { for (const k of ENV) delete process.env[k]; });
 
 const schema = { type: 'object', additionalProperties: false, required: ['answer'], properties: { answer: { type: 'string' } } };
-const ask = (job: AiJob, extra: Record<string, unknown> = {}) => ({ job, system: 'You answer.', schema, messages: [{ role: 'user' as const, content: 'Hello' }], ...extra });
+const ask = (job: AiJob, extra: Record<string, unknown> = {}) => ({ job, group, system: 'You answer.', schema, messages: [{ role: 'user' as const, content: 'Hello' }], ...extra });
 
 /** One fake for every provider: records each call by host, answers each host with its own reply or status. */
 function fakeAll(replies: { anthropic?: number; openai?: number | unknown; google?: number | unknown } = {}) {
@@ -181,7 +191,9 @@ describe('one place names the models', () => {
     for (const d of ['app', 'server', 'lib', 'components']) walk(d);
     const MODEL = /['"`](claude-(opus|sonnet|haiku|fable|mythos)[\w.-]*|gpt-\d[\w.-]*|gemini-\d[\w.-]*)['"`]/;
     const CALL = /new Anthropic\(|api\.openai\.com|generativelanguage\.googleapis\.com/;
-    const own = new Set([join('server', 'ai', 'models.ts'), join('server', 'ai', 'providers.ts'), join('server', 'ai', 'claude.ts')]);
+    const own = new Set([join('server', 'ai', 'models.ts'), join('server', 'ai', 'providers.ts'), join('server', 'ai', 'claude.ts'),
+      // The register of outside services names their hosts and calls none of them.
+      join('lib', 'data', 'governance.js')]);
     const found = files.filter((f) => !own.has(f)).filter((f) => { const s = readFileSync(f, 'utf8'); return MODEL.test(s) || CALL.test(s); });
     expect(found).toEqual([]);
   });

@@ -24,6 +24,7 @@ import { bookSwitchbacks, runReverify, startWindow } from '../server/proof';
 import { createOwnOrg } from '../server/team';
 import { dataSince } from './helpers/billing';
 import { freshDb } from './helpers/db';
+import { unlocked } from './helpers/unlocked';
 
 /** A room whose own weeks carry guests and overtime minutes (history rows, as the register's lane writes them). */
 function roomOf(weeks: { covers: number; otMin: number }[], end = '2026-11-29') {
@@ -240,7 +241,7 @@ describe('an alternating-day test is booked like a test once it finishes', () =>
   it('never books a plan whose rules were not frozen before its first day, or one saved after it began', async () => {
     const { loaded, plan } = await planned({ pace: undefined });
     expect(await bookSwitchbacks(db, orgId, withChange(loaded, plan))).toEqual([]);
-    await db.delete(actions);
+    await unlocked(db, actions, () => db.delete(actions));
     const late = await planned({ at: '2026-10-20T00:00:00.000Z' });
     expect(await bookSwitchbacks(db, orgId, withChange(late.loaded, late.plan))).toEqual([]);
     expect(await db.select().from(testWindows).where(eq(testWindows.orgId, orgId))).toHaveLength(0);

@@ -110,8 +110,8 @@ describe('the routes, held to the list', () => {
     // Changed on purpose (2026-12-19): `schema` says whether every migration this build ships is applied
     // ('current', 'behind' or 'unknown'), so the uptime check catches a deploy whose migrations failed. Counts only, no names.
     const said = await health.json();
-    expect(Object.keys(said).sort()).toEqual(['database', 'ok', 'schema']);
-    expect(said).toEqual({ ok: true, database: 'ok', schema: 'current' });
+    expect(Object.keys(said).sort()).toEqual(['database', 'ok', 'schema', 'wall']);
+    expect(said).toEqual({ ok: true, database: 'ok', schema: 'current', wall: 'up' });
     const invite = await call(MATRIX.find((e) => e.route === '/api/invites/[token]')!, new Headers());
     expect(invite.status).toBe(404);
     const accept = await call(MATRIX.find((e) => e.route === '/api/invites/accept')!, new Headers());

@@ -311,6 +311,38 @@ retry only happens when a job runs.
 on that group, which also runs due deliveries), and anything by hand at Stripe
 or on the invoice row.
 
+### `history.changed`
+
+**Means.** A past row of the audit log, the decisions, the task history, a
+locked result or the ledger no longer matches the seal taken the night after
+it was written (`server/seal.ts`). The tables refuse edits, so this takes
+someone working on the database directly, or a restore that lost rows.
+
+**Check.** `guard.seal` gives how many seals were read and how many failed.
+The last `seal` run on System lists their numbers; each seal's `from_at` and
+`up_to` in `audit_seals` say which stretch of time it covers. Compare those
+rows with the newest nightly copy from before, or with an export.
+
+**Safe.** The next night's `seal` reads them again and changes nothing. Tell the
+owner what is known.
+
+**Needs Ramidu’s go-ahead.** Putting rows back, and any change to the database.
+Never delete or rewrite a seal to clear this.
+
+### `backup.off`
+
+**Means.** One or more of the five backup settings is missing in Vercel, so no
+copy exists outside Neon. Only Neon's own history window stands behind the data.
+
+**Check.** The names: `BACKUP_S3_ENDPOINT`, `BACKUP_S3_BUCKET`,
+`BACKUP_S3_KEY_ID`, `BACKUP_S3_SECRET`, `BACKUP_KEY` (32 characters or more).
+`guard.backup.lastGoodAgeMs` is the age of the last copy that worked.
+
+**Safe.** Nothing to press. A backup that is on and fails shows as `jobs.failed`.
+
+**Needs Ramidu’s go-ahead.** Creating the bucket and adding the settings (an
+account, and money past the free size). Steps are in "The nightly copy" below.
+
 ### `feeds.stale`
 
 **Means.** At least one feed of one of the group's rooms is marked as needing
@@ -393,6 +425,8 @@ Each job, read from its code on 2026-12-05:
 | `industry` | Yes | Merges the feed's points into what is kept and replaces it. No slot of its own: it runs inside Mise's scheduled run | 3 |
 | `schedules` | Yes | A day's schedule is stored only when it differs from the latest kept | 3 |
 | `recompute` | Yes | Reports only and never changes a booked result; a second run checks the days checked longest ago | 3 |
+| `seal` | Yes | Takes a lock per group; a second run in the same hour finds nothing settled to seal, and reads the earlier seals again | 3 |
+| `backup` | Yes | The day's copy replaces itself, and only parts that changed are sent | 3 |
 | `train` | Not shown to be | A second pass the same night is a second training step on the same records, not a repeat of the first; on a real pool that step now also counts as one more quiet run of a new model beside the one in use. Kept at one try; it runs again the next night | 1 |
 
 ## Restoring from a backup
@@ -451,6 +485,40 @@ a bad job run everywhere). Then:
 **Every step here needs Ramidu's go-ahead** (it changes the production
 database). A Vercel Preview shares production's database, so a restore
 "to test a preview" is a production restore.
+
+## The nightly copy
+
+`server/backup.ts` sends every real group, and the platform's accounts, to an
+S3-compatible bucket outside Neon each night, locked with `BACKUP_KEY` before it
+leaves. Only parts that changed are sent. It keeps 7 days, then Sundays, for 35
+days; a deleted group is gone from the copies by then. On Sundays each newest
+copy is put back into stand-in tables and checked row for row.
+
+**Switching it on (Ramidu, once).** Make a private bucket at a company that is
+not Neon (Cloudflare R2 has a free size), and an access key for that bucket
+only. Make `BACKUP_KEY` with `openssl rand -base64 48`. Add the five settings to
+Vercel, Production only. Keep `BACKUP_KEY` in a password manager too: without it
+no copy can ever be opened, and Vercel will not show it again. Turn on the
+bucket's object lock or versioning if it has one.
+
+**Putting it back.** One command, on a computer with the five settings:
+
+```
+node scripts/backup/restore.mjs --list
+DATABASE_URL=postgres://... node scripts/backup/restore.mjs --practice         # changes nothing
+DATABASE_URL=postgres://... node scripts/backup/restore.mjs --all              # a new, empty database
+DATABASE_URL=postgres://... node scripts/backup/restore.mjs --group <id> --replace   # one group, back to a day
+```
+
+`--all` needs a database that has been migrated (`pnpm db:migrate`) and holds no
+people yet. Then point `DATABASE_URL` in Vercel at it and redeploy. Everyone
+signs in again; passwords still work. `--replace` rewinds only the named group,
+in one transaction that is undone if any table does not match the copy, and
+leaves every other group alone. Both print what they did and how long it took.
+
+**What can be lost.** At most what was written since the last copy (up to a day;
+Neon's own history covers the last hours). **Needs Ramidu’s go-ahead** on the
+production database, always.
 
 ## Uptime check
 

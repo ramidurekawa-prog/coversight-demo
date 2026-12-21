@@ -4,6 +4,7 @@
 // 'Sample data'. Owner, admin or accountant (server/brain.ts).
 import { verifiedFor } from '../../../../server/brain';
 import { getDb } from '../../../../server/db/client';
+import { inGroup } from '../../../../server/db/tenant';
 import { errorResponse, viewerFor } from '../../../../server/session';
 
 export const dynamic = 'force-dynamic';
@@ -12,7 +13,7 @@ export async function GET(req: Request) {
   try {
     const db = getDb();
     const v = await viewerFor(req.headers, db);
-    const out = await verifiedFor(db, v, { format: new URL(req.url).searchParams.get('format') || 'json' });
+    const out = await inGroup(db, v.orgId, (tx) => verifiedFor(tx, v, { format: new URL(req.url).searchParams.get('format') || 'json' }));
     if (out.kind === 'json') return Response.json(out.body);
     const csv = out.kind === 'csv';
     return new Response(out.body, { headers: { 'content-type': csv ? 'text/csv; charset=utf-8' : 'text/plain; charset=utf-8', 'content-disposition': `attachment; filename="verified-record.${csv ? 'csv' : 'txt'}"`, 'cache-control': 'no-store' } });

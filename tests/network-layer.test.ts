@@ -48,6 +48,7 @@ import { freshDb } from './helpers/db';
 import { GENERIC_ITEMS_CSV, GENERIC_ORDERS_CSV } from './helpers/pos-fixtures.js';
 import { syntheticNetwork } from './helpers/synthetic-network.js';
 import { counting } from './helpers/network-counts';
+import { unlocked } from './helpers/unlocked';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const NOW = new Date('2026-12-01T12:00:00Z');
@@ -650,7 +651,7 @@ describe('the network on every server surface (PGlite)', () => {
     // It reaches Sous's facts for an owner, and never a floor lead's (whole-room records).
     expect((sousFacts(d, ctxOf(d, net.network)) as any[]).some((f) => f.id === 'industry:seafood')).toBe(true);
     expect((sousFacts(d, { ...ctxOf(d, net.network), role: 'floor' }) as any[]).some((f) => f.id === 'industry:seafood')).toBe(false);
-    await db.delete(actions).where(and(eq(actions.orgId, real), eq(actions.key, 'industry.entries')));
+    await unlocked(db, actions, () => db.delete(actions).where(and(eq(actions.orgId, real), eq(actions.key, 'industry.entries'))));
   }, 120_000);
 
   it('a promoted ranking reaches Sous, Mise and the nightly calls, refitted on other groups, gate unchanged', async () => {

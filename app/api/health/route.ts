@@ -3,10 +3,12 @@
 // `schema`: 'current' when every migration this build ships has been applied, 'behind' when some have not
 // (a deploy whose migrations failed: the code would query tables or columns that are not there),
 // 'unknown' when the migration log can't be read. Only counts are compared; nothing is named.
+// `wall`: whether the database itself keeps groups apart (server/db/tenant.ts). Reported, never a reason to be down.
 import { sql } from 'drizzle-orm';
 
 import journal from '../../../server/db/migrations/meta/_journal.json';
 import { getDb, hasDatabase } from '../../../server/db/client';
+import { wallReady } from '../../../server/db/tenant';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,5 +27,6 @@ export async function GET() {
     const n = Array.isArray(rows) ? rows[0]?.n : rows.rows?.[0]?.n;
     if (typeof n === 'number') schema = n >= SHIPPED ? 'current' : 'behind';
   } catch { /* the log is not readable: say so, the database itself answered */ }
-  return Response.json({ ok: schema !== 'behind', database: 'ok', schema }, { status: schema === 'behind' ? 503 : 200 });
+  const wall = await wallReady(getDb()).catch(() => false);
+  return Response.json({ ok: schema !== 'behind', database: 'ok', schema, wall: wall ? 'up' : 'missing' }, { status: schema === 'behind' ? 503 : 200 });
 }

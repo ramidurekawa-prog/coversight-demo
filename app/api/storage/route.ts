@@ -5,6 +5,7 @@ import { z } from 'zod';
 
 import { can } from '../../../lib/auth/roles.js';
 import { getDb } from '../../../server/db/client';
+import { inGroup } from '../../../server/db/tenant';
 import { InputError } from '../../../server/org';
 import { AuthError, errorResponse, viewerFor } from '../../../server/session';
 import { storageReads } from '../../../server/storage-reads';
@@ -21,7 +22,7 @@ export async function GET(req: Request) {
     const p = roomId.safeParse(new URL(req.url).searchParams.get('room'));
     if (!p.success) throw new InputError('room is required');
     if (v.rooms && !v.rooms.includes(p.data)) throw new AuthError(403, 'That room is not one of yours.');
-    return Response.json(await storageReads(db, v.orgId, p.data), { headers: { 'cache-control': 'no-store' } });
+    return Response.json(await inGroup(db, v.orgId, (tx) => storageReads(tx, v.orgId, p.data)), { headers: { 'cache-control': 'no-store' } });
   } catch (err) {
     return errorResponse(err);
   }
