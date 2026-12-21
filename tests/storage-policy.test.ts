@@ -26,6 +26,7 @@ const EXPORTED_AS: Record<string, string> = {
   toast_connections: 'connections', pos_days: 'posDays', linked_sources: 'linkedSources', agent_proposals: 'agentProposals',
   meeting_sessions: 'meetings', meeting_actions: 'meetingActions', daily_days: 'dailyDays', daily_notes: 'dailyNotes', service_live: 'serviceLive',
   staff_connections: 'connections', org_security: 'security', security_events: 'securityLog',
+  task_events: 'taskEvents', forecast_issues: 'forecastIssues',
 };
 
 describe('storage policy', () => {
@@ -84,7 +85,7 @@ describe('the owner’s export', () => {
     await db.insert(securityEvents).values({ orgId, userId: 'u1', action: 'sign-in', device: 'Chrome on Mac', ip: '203.0.113.9' });
 
     const out = await exportOrg(db, owner());
-    expect(out.format).toBe('coversight-export/v3');
+    expect(out.format).toBe('coversight-export/v4');
     expect(out.posDays).toEqual([expect.objectContaining({ roomId: 'oakland', day, items: [{ Item: 'Salmon' }] })]);
     expect(out.dailyDays).toEqual([expect.objectContaining({ day, summary: { net: 4100 } })]);
     expect(out.dailyNotes).toEqual([expect.objectContaining({ text: 'rain', author: 'Owner' })]);

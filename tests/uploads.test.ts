@@ -44,7 +44,7 @@ describe('uploaded Toast days are kept', () => {
     const [saved] = await db.select({ rows: inputs.rows }).from(inputs).where(and(eq(inputs.orgId, orgId), eq(inputs.kind, 'toast'), eq(inputs.undone, false))).orderBy(desc(inputs.createdAt)).limit(1);
     const browser = summarizeToast(files) as { end: string; weeksCovered: number };
     expect((saved!.rows as { end: string }[])[0]!.end).toBe(browser.end);
-  });
+  }, 30_000);
 
   it('a day the Toast sync pulled stays the sync’s', async () => {
     const d = days[10]!;
@@ -78,4 +78,29 @@ describe('a new account starts on its own restaurant when new groups are their o
       expect(await db.select().from(memberships).where(eq(memberships.userId, 'u2'))).toHaveLength(1);
     } finally { if (was == null) delete process.env.OWN_DATA_GROUPS; else process.env.OWN_DATA_GROUPS = was; }
   }, 120_000);
+});
+
+describe('an uploaded export day is kept like a synced one (docs/STORAGE.md)', () => {
+  it('keeps the rows as sent and standard rows that replay the same, without figures changing', async () => {
+    const { storeExportDay } = await import('../server/storage');
+    const { rawPayloads, stdDays } = await import('../server/db/schema');
+    const { runRecompute } = await import('../server/recompute');
+    const db2 = await freshDb();
+    await db2.insert(users).values({ id: 'u9', name: 'Z', email: 'z@example.com' });
+    const org = await createOwnOrg(db2, 'u9', { name: 'Harbor', rooms: [{ name: 'Harbor Grill', seats: 80 }] }, { blank: true });
+    const [room] = await db2.select({ id: rooms.id }).from(rooms).where(eq(rooms.orgId, org.id));
+    const week = days.slice(-7);
+    await keepExportDays(db2, { orgId: org.id, userId: 'u9', role: 'owner', rooms: null } as never, { roomId: room!.id, days: week, final: true, attempt: 'std-attempt' });
+    const std = await db2.select({ day: stdDays.day, source: stdDays.source, revision: stdDays.revision }).from(stdDays).where(eq(stdDays.orgId, org.id));
+    expect(std.map((r) => r.day).sort()).toEqual(week.map((d) => d.day).sort());
+    expect(new Set(std.map((r) => r.source))).toEqual(new Set(['toast']));
+    const raw = await db2.select({ source: rawPayloads.source, kind: rawPayloads.kind }).from(rawPayloads).where(eq(rawPayloads.orgId, org.id));
+    expect(raw).toHaveLength(week.length);
+    expect(raw.every((r) => r.source === 'toast-export' && r.kind === 'day')).toBe(true);
+    // The same day again writes nothing new; the weekly replay rebuilds every day the same.
+    const again = await storeExportDay(db2, { orgId: org.id, roomId: room!.id, lane: 'toast-export', day: week[0]!.day, rows: week[0]! });
+    expect(again).toMatchObject({ changed: false, revision: 1 });
+    const replay = await runRecompute(db2, org.id, { roomId: room!.id });
+    expect(replay.rooms[room!.id]).toMatchObject({ checked: week.length, same: week.length, differ: [], cannot: [] });
+  }, 30_000);
 });

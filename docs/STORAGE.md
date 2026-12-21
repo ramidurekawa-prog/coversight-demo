@@ -12,7 +12,7 @@ rebuilds the results.
 
 | Layer | What it holds | Tables | Rebuilt from |
 |---|---|---|---|
-| Original | Exactly what a POS, 7shifts, a linked sheet or an upload sent, gzip-compressed, fingerprinted. Never edited. | `raw_payloads` | Nothing: it is the record |
+| Original | What a POS, 7shifts, a linked sheet or an upload sent, without guest and staff contact details (`lib/data/privacy.js`, `docs/PRIVACY.md`), gzip-compressed, fingerprinted. Never edited after that. | `raw_payloads` | Nothing: it is the record |
 | Standard | Checks, lines, payments and shifts (worked and scheduled) per business day by revision, whole cents, people as references; invoice and count lines per entry | `std_days`, `std_checks`, `std_lines`, `std_payments`, `std_shifts`, `std_invoice_lines`, `std_count_lines` | Original (`server/recompute.ts`) |
 | Ingest log | Every pull, upload and recompute: lane, days, counts, what was refused | `ingest_runs` | Nothing |
 | Model input | The seed-shaped data `lib/data/model.js` reads | `room_data`, `inputs`, `daily_days` | Standard and people's entries |
@@ -27,6 +27,8 @@ Rules:
   de-identified records and patterns (`docs/NETWORK_LAYER.md`).
 - Money is whole cents in the standard layer.
 - A provider's late correction is a new revision, never an overwrite.
+- No contact details: a guest's name, email, phone, address or card digits and
+  a staff member's email or phone are dropped on arrival (`docs/PRIVACY.md`).
 - Nothing is invented: until a feed or a person's entry arrives, a table stays
   empty and the page says so.
 
@@ -37,7 +39,8 @@ Rules:
 | Toast API (nightly `sync`) | orders and time entries per day, reference lists per run | each day, by revision | `server/pos-sync.ts` → `server/storage.ts` |
 | 7shifts (nightly `schedules`) | published shifts per day, yesterday and the week ahead | scheduled shifts, by revision | `server/sevenshifts.ts` `pullSchedules()` |
 | Deliveries, invoices, counts typed or imported on the Data page | the entry itself (`inputs`) | lines per entry, after every save, undo or reset | `server/events.ts` → `syncLines()` |
-| Toast exports, other POS files | not yet (read in the browser) | not yet | see Still to do |
+| Toast export files (uploaded, or the nightly export folder) | each day's rows as read, with the room's time zone | each day, by revision (`lib/data/pos/toast-export.js`; replayed by `recompute` like a synced day) | `server/uploads.ts`, `server/pos-feeds.ts` → `storeExportDay()` |
+| Other POS files | not yet (read in the browser) | not yet | see Still to do |
 
 A revision: when a re-pull of a day reads differently (a late void, an
 adjusted tip), it is stored as revision n+1 and revision n stays readable.
@@ -110,7 +113,7 @@ no entry, or a limit there drifts from the code that enforces it.
 
 ## The owner's export
 
-`GET /api/export` (owner only), format `coversight-export/v3`: every table the
+`GET /api/export` (owner only), format `coversight-export/v4`: every table the
 policy marks `all` or `some`, read in one repeatable-read transaction. Never in
 it: passwords, sessions, invite tokens, connection secrets and account ids,
 company sign-in set-up, IP addresses, other people's personal rows, the
@@ -182,9 +185,9 @@ different mechanism), and a live restaurant's month-end with real books.
 - **The migration.** `0020` adds the tables above and two nullable columns on
   `test_windows`; nothing existing changes. It applies only with Ramidu's
   go-ahead (Preview shares the production database).
-- **Uploads into the standard layer**: Toast export files and other POS files are
-  read in the browser today; the server should keep the file and its standard
-  rows too, through `lib/data/pos/index.js`.
+- **Other POS files into the standard layer**: Toast export days (uploaded or
+  nightly) are kept as originals and standard rows; files from other POS systems
+  are still read in the browser only.
 - **13 months of Toast history** instead of 13 weeks: the storage holds it, but
   the summaries every page reads would then cover more weeks, so it needs a
   figures review first.

@@ -58,7 +58,7 @@ export async function benchmarksRoom(db: Db, v: V, roomRaw: unknown, now = new D
   const series = await loadSeries(db, v.orgId, roomId, room, now).catch(() => null);
   // A room made from the template still reads the sample's days until its own land: never compared as if its own.
   const own = series && series.source !== 'sample' ? ownPattern(deriveRoom(loaded.ds, roomId), series, localDay(now, room.tz || 'America/Los_Angeles')).pattern : null;
-  return { benchmarks: await benchmarksFor(store, v.orgId, own, { sample }) };
+  return { benchmarks: await benchmarksFor(store, v.orgId, own, { sample, roomId }) };
 }
 
 /** GET /api/network/status: for the people who run the group (group.manage). Coarse counts and each model's state in plain words. */

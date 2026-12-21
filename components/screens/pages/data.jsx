@@ -109,6 +109,20 @@ function CvDataReal() {
     if (!r?.ok) { failed(); setErr(b.error || (r ? `The server answered ${r.status}.` : 'No connection.')); setBusy(null); return; }
     leaveFor('/');
   };
+  /* A staff member's deletion request: their name becomes a stand-in everywhere this group keeps it (server/forget-person.ts). */
+  const [person, setPerson] = React.useState('');
+  const [forgot, setForgot] = React.useState(null);
+  const [forgetErr, setForgetErr] = React.useState(null);
+  const forget = async () => {
+    if (busy || person.trim().length < 3) return;
+    setBusy('forget'); setForgetErr(null); setForgot(null);
+    const r = await groupFetch('/api/team/forget', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: person.trim() }) }).catch(() => null);
+    const b = r ? await r.json().catch(() => ({})) : {};
+    setBusy(null);
+    if (!r?.ok) { setForgetErr(b.error || (r ? `The server answered ${r.status}.` : 'No connection.')); return; }
+    setForgot({ name: person.trim(), ...b }); setPerson('');
+  };
+  const places = forgot ? forgot.posDays + forgot.standard + forgot.originals + forgot.entries + forgot.builtData : 0;
   return (
     <div className="cv-page">
       <PageHead over={`Your data · ${name}`} q="Can I take my data with me, or have it deleted?"
@@ -116,7 +130,7 @@ function CvDataReal() {
       <KeptSafe />
       <div className="cv-grid g2">
         <section className="cv-card">
-          <div className="cv-card-head"><span className="cv-h4">Download all your data</span><Pill icon="FileOutput">coversight-export/v3</Pill></div>
+          <div className="cv-card-head"><span className="cv-h4">Download all your data</span><Pill icon="FileOutput">coversight-export/v4</Pill></div>
           <ul className="cv-ul">
             {['Rooms and their data (menus, team, history, your Toast summaries)', 'Every day pulled from Toast, each day’s summary and your notes on it', 'Meetings, live service counts and what the agents proposed', 'Everything entered by hand, including undone entries', 'Decisions, approvals, tasks and test windows with every checkpoint', 'Notifications, emails sent or drafted, and the full audit log', 'People in the group and their roles'].map((t) => <li key={t}><Icon name="Check" size={14} />{t}</li>)}
           </ul>
@@ -138,6 +152,19 @@ function CvDataReal() {
           {err && <Failed save what="the deletion" error={err} kept="Nothing was deleted. Your data is all still here." />}
         </section>
       </div>
+      <section className="cv-card">
+        <div className="cv-card-head"><span className="cv-h4">Remove a staff member’s name</span></div>
+        <p className="cv-small cv-muted" style={{ lineHeight: 1.55 }}>When someone who worked here asks you to delete what you hold about them. Their name becomes a stand-in like “Former staff 3f9a” everywhere Coversight keeps it. Sales, hours and every figure stay the same.</p>
+        <label className="cv-col" style={{ gap: 4 }}>
+          <span className="cv-small">Their name exactly as your POS shows it</span>
+          <input className="input" value={person} onChange={(e) => setPerson(e.target.value)} disabled={!isOwner || busy === 'forget'} aria-label="Staff member’s name as the POS shows it" />
+        </label>
+        <Button variant="secondary" disabled={!isOwner || person.trim().length < 3 || !!busy} onClick={forget}>{busy === 'forget' ? 'Removing…' : 'Remove their name'}</Button>
+        {forgetErr && <Failed save what="removing the name" error={forgetErr} kept="Nothing was changed." />}
+        {forgot && (places > 0
+          ? <Callout tone="good">Done. {forgot.name} now reads as {forgot.alias} in {places} {places === 1 ? 'place' : 'places'}. {forgot.notSearched}</Callout>
+          : <Callout>We found no “{forgot.name}” in this group’s data. Check the spelling against your POS. {forgot.notSearched}</Callout>)}
+      </section>
       {!isOwner && <Callout icon="Lock">Only an owner can export or delete. You&apos;re signed in as {ROLE_WITH_ARTICLE[eng.viewer?.role] || 'a member'}.</Callout>}
     </div>
   );

@@ -36,14 +36,14 @@ export const JOBS = {
   sync: { schedule: 'Daily, 2:20 am Pacific (hourly on Vercel Pro: set the cron to 20 * * * *)', what: 'Pulls new Toast orders and time entries for every connected restaurant (13 weeks the first time) and rebuilds each room’s figures from them', cron: '20 10 * * *' },
   links: { schedule: 'Daily, 1:30 am Pacific', what: 'Re-reads every linked Google Sheet and Dropbox file; tabs that pass every check are committed, the rest are flagged', cron: '30 9 * * *' },
   agents: { schedule: 'Daily, 2:40 am Pacific', what: 'Runs the agent crew for every real group: data check, findings, ranking, plans, measurement, guardrails, ledger mappings and the morning brief', cron: '40 10 * * *' },
-  detection: { schedule: 'Daily, 2:00 am Pacific', what: 'Re-reads every room’s data, re-grades the six levers and re-ranks the findings', cron: '0 10 * * *' },
+  detection: { schedule: 'Right after each group’s own sync, and daily at 2:30 am Pacific for groups without one', what: 'Re-reads every room’s data, re-grades the six levers and re-ranks the findings', cron: '30 10 * * *' },
   proof: { schedule: 'Daily, 4:00 am Pacific', what: 'Records due checkpoints and closes test windows that reached day 28', cron: '0 12 * * *' },
   reverify: { schedule: 'Mondays, 3:00 am Pacific', what: 'Checks each verified saving still shows (one that slipped stops counting until it holds again) and its guardrails; a guardrail breach reverses it', cron: '0 11 * * 1' },
   billing: { schedule: '2nd of the month, 6:00 am Pacific', what: 'Drafts last month’s invoice for every group from its verified tests', cron: '0 14 2 * *' },
   cleanup: { schedule: 'Daily, 5:00 am Pacific', what: 'Deletes “try the sample” guests older than 30 days and their sample copies, removes old reset links from the outbox, clears expired sign-in records, and deletes restaurant data older than 7 years', cron: '0 13 * * *' },
   live: { schedule: 'Off until Vercel Pro (then every 5 minutes: add */5 * * * * for /api/cron/live). Today pulls the same data every 5 minutes while it’s open', what: 'Pulls tonight’s Toast covers and 7shifts shifts for every connected room during dinner', cron: null },
   meeting: { schedule: 'Daily, 7:00 am Pacific', what: 'Reminds each room about weekly-meeting actions due tomorrow or overdue, and about the meeting on its day', cron: '0 15 * * *' },
-  trends: { schedule: 'Daily, 2:10 am Pacific', what: 'Judges every room’s latest weeks against its control limits and tells the room about a new, unexplained signal', cron: '10 10 * * *' },
+  trends: { schedule: 'Right after each group’s own sync, and daily at 2:35 am Pacific for groups without one', what: 'Judges every room’s latest weeks against its control limits and tells the room about a new, unexplained signal', cron: '35 10 * * *' },
   week: { schedule: 'Mondays, 7:00 am Pacific', what: 'Sends each room of every real group its week in review (This week), once per week of data', cron: '0 15 * * 1' },
   portfolio: { schedule: 'Daily, 5:30 am Pacific', what: 'Ranks every real group’s rooms, tells each room’s people about an urgent issue once, raises it to the group if it stays open 2 days, and sends the owner a weekly summary on Mondays', cron: '30 13 * * *' },
   mise: { schedule: 'Daily, 4:30 am Pacific, and right after new data lands (a Toast sync, a linked sheet, an entry or import, a test checkpoint)', what: 'Mise, the restaurant’s brain, re-reads every room: keeps what it now knows, tells the room what it learned from any test that closed, and with the AI engine on re-writes its read. For a restaurant on its own data it also leaves bad days out before anything learns, scores yesterday’s forecast by kind of night and service, checks the forecast’s range, and watches for a changed restaurant. The 4:30 am run also keeps each room’s forecast as issued and scores the days that are now in', cron: '30 12 * * *' },
@@ -157,9 +157,21 @@ export async function runUnit(db: Db, job: JobName, orgId: string | null, { trig
   // Mise's scheduled slot also runs, per group, the industry pass first.
   if (nightly && job === 'mise') await record(db, 'industry', id, trigger, () => runIndustry(db, id, { now, ...f }));
   const res = await record(db, job, id, trigger, () => (job === 'sync' ? syncAll(db, id, { now, ...f }) : job === 'links' ? pullLinks(db, id, f) : job === 'agents' ? runAgents(db, id, { trigger, now, ...f }) : job === 'detection' ? runDetection(db, id) : job === 'proof' ? runProofLoop(db, id, now) : job === 'billing' ? runBilling(db, id, previousPeriod(now)) : job === 'week' ? runWeekDigest(db, id, now) : job === 'trends' ? runTrendsWatch(db, id) : job === 'portfolio' ? runPortfolio(db, id, now) : job === 'sous' ? runSous(db, id, { now, ...f }) : job === 'mise' ? (nightly ? miseNight(db, id, { now, ...f }) : thinkMise(db, id, { now, ...f })) : job === 'industry' ? runIndustry(db, id, { now, ...f }) : runReverify(db, id, now)));
+  // A group's own sync has ended: its findings are re-ranked and its trends judged now, on the data that just
+  // landed, before Mise re-reads it. The fixed 2:30 / 2:35 am runs stay for groups with no sync, so with many
+  // groups a re-ranking never depends on another group's sync finishing first (data plan, hole 11).
+  if (job === 'sync') await afterSync(db, id, trigger);
   // New data has landed: Mise re-reads the group straight away instead of waiting for the night.
   if (AFTER_DATA.has(job)) await thinkMise(db, id, { now, ...f }).catch(() => null);
   return res;
+}
+
+/** Re-rank one group's findings and judge its trends right after its own sync, each recorded as its own run. */
+export async function afterSync(db: Db, orgId: string, trigger: string) {
+  const by = `after-sync:${trigger}`.slice(0, 40);
+  await record(db, 'detection', orgId, by, () => runDetection(db, orgId)).catch(() => null);
+  const [org] = await db.select({ sample: orgs.sample }).from(orgs).where(eq(orgs.id, orgId));
+  if (org && !org.sample) await record(db, 'trends', orgId, by, () => runTrendsWatch(db, orgId)).catch(() => null);
 }
 
 /**
