@@ -18,6 +18,9 @@ Also owns for this run: `components/screens/pages/home-charts.jsx`,
 
 ## What to hold
 
+- Home sells the outcome (Ramidu, 2026-12-21): problems going away and dollars a
+  month and a year. Only proven tests may be called money back; everything else
+  is "if every fix works" (`lib/data/page/home-outcome.js`).
 - Home works nothing out for itself. Every figure is read from the page that
   owns it (Scoreboard, Lever Check, Proof, Covercast); `tests/page-home.test.js`
   holds them together.

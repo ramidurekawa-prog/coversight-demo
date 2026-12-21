@@ -32,17 +32,17 @@ describe('a saved layout', () => {
 describe('changing it', () => {
   test('move, place, resize, hide and add', () => {
     const l = DEFAULT_LAYOUT;
-    expect(ids(moveWidget(l, 'saved', -1)).slice(0, 2)).toEqual(['saved', 'profit']);
-    expect(moveWidget(l, 'profit', -1)).toBe(l);
-    expect(moveWidget(l, 'tests', 1)).toBe(l);
-    expect(ids(placeWidget(l, 'tests', 'profit'))[0]).toBe('tests');
-    expect(ids(placeWidget(l, 'profit', 'tests')).at(-1)).toBe('profit');
-    expect(resizeWidget(l, 'profit').items[0].size).toBe('small');
+    expect(ids(moveWidget(l, 'saved', -1)).slice(0, 2)).toEqual(['saved', 'problems']);
+    expect(moveWidget(l, 'problems', -1)).toBe(l);
+    expect(moveWidget(l, 'check', 1)).toBe(l);
+    expect(ids(placeWidget(l, 'check', 'problems'))[0]).toBe('check');
+    expect(ids(placeWidget(l, 'problems', 'check')).at(-1)).toBe('problems');
+    expect(resizeWidget(l, 'problems').items[0].size).toBe('small');
     const hid = hideWidget(l, 'check');
     expect(hiddenWidgets(hid)).toContain('check');
     expect(ids(addWidget(hid, 'check')).at(-1)).toBe('check');
     expect(addWidget(l, 'check')).toBe(l);
-    expect(ids(DEFAULT_LAYOUT)).toEqual(['profit', 'saved', 'check', 'possible', 'ahead', 'tests']);
+    expect(ids(DEFAULT_LAYOUT)).toEqual(['problems', 'saved', 'profit', 'tests', 'ahead', 'check']);
   });
   test('quick links keep the sidebar’s order and stop at the limit', () => {
     let l = toggleLink(DEFAULT_LAYOUT, 'today');

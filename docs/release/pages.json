@@ -279,6 +279,7 @@
       "tests/icons.test.js",
       "tests/mise.test.js",
       "tests/ops-health.test.ts",
+      "tests/page-home.test.js",
       "tests/page-matrix.test.js",
       "tests/page-scoreboard.test.js",
       "tests/page-states.test.jsx",
@@ -389,6 +390,7 @@
         ],
         "client": [
           "lib/data/page/home-layout.js",
+          "lib/data/page/home-outcome.js",
           "lib/data/page/home.js",
           "lib/data/page/summary.js",
           "lib/data/room-clock.js"
@@ -420,8 +422,8 @@
         },
         "error": {
           "file": "components/screens/pages/home.jsx",
-          "mark": "<Failed",
-          "kind": "component",
+          "mark": "couldn’t load",
+          "kind": "text",
           "own": true
         },
         "held": {

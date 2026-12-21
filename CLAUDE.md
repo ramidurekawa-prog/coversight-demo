@@ -44,7 +44,8 @@ here ships to customers.
   page must be in one of the four. *Home* (`/`, `pages/home.jsx`, `lib/data/page/home.js`) sits above the four on
   its own (`solo`) and is where an owner lands; other roles land on their own page (`startPageFor()`). It computes
   nothing: each figure is read from the page that owns it (`tests/page-home.test.js`), so nothing new is worked out
-  there. Its cards are widgets a person adds, hides, moves and resizes (`lib/data/page/home-layout.js`, ids only,
+  there. It sells the outcome first: proven money a month and a year beside what is still
+  possible (never added together, `lib/data/page/home-outcome.js`), then each problem and how far gone it is. Its cards are widgets a person adds, hides, moves and resizes (`lib/data/page/home-layout.js`, ids only,
   saved per person as `home.layout`); a new one is a `HOME_WIDGETS` entry and a `BODY` in `home.jsx`: one number, one
   picture, one page it opens. Last week is `/week`. "Saving now" is `provenNow()` in `lib/data/billing.js` on every page.
   Add a screen in `lib/pages.js` (title, icon, nav group) and import it in

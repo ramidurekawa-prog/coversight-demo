@@ -11,14 +11,17 @@ afterEach(() => vi.unstubAllGlobals());
 const home = async (opts) => words((await loadApp(opts)).render('home'));
 
 describe('Home', () => {
-  it('shows the starting widgets, with proven and possible in cards of their own', async () => {
+  it('shows the starting widgets, with proven and possible kept apart', async () => {
     const html = (await loadApp({ role: null })).render('home');
-    expect([...html.matchAll(/data-widget="(\w+)"/g)].map((m) => m[1])).toEqual(['profit', 'saved', 'check', 'possible', 'ahead', 'tests']);
+    expect([...html.matchAll(/data-widget="(\w+)"/g)].map((m) => m[1])).toEqual(['problems', 'saved', 'profit', 'tests', 'ahead', 'check']);
     const card = (id) => html.split('data-widget="').find((x) => x.startsWith(`${id}"`));
-    expect(words(card('saved'))).toMatch(/\$[\d,]+ a week now, proven by a test/);
+    expect(words(card('saved'))).toMatch(/\$[\d,]+.* so far, proven by tests/);
     expect(card('saved')).toContain('aria-label="Bookable"');
-    expect(words(card('possible'))).toContain('a week if every fix works. Not proven yet.');
-    expect(card('possible')).not.toContain('aria-label="Bookable"');
+    const [won, left] = html.split('aria-label="What Coversight is worth to you"')[1].split('</section>')[0].split('</button>');
+    expect(words(won)).toMatch(/\$1,352 ?a month.*\$16,224 a year if it holds/);
+    expect(won).toContain('aria-label="Bookable"');
+    expect(words(left)).toMatch(/\$10,600 ?a month.*About \$127,000 a year if every fix works/);
+    expect(left).not.toContain('aria-label="Bookable"');
     expect(words(card('profit'))).toContain('Before rent and other bills');
   }, 20_000); // the first test in the file loads the whole app
 
@@ -37,13 +40,14 @@ describe('Home', () => {
 
   it('a real group’s savings are held while its tests load', async () => {
     const w = await home({ sample: false, routes: { '/api/windows': hang } });
-    expect(w).not.toContain('proven by a test');
+    expect(w).not.toContain('roven by tests');
     expect(w).not.toContain('Nothing yet');
+    expect(w).toContain('Loading your proven savings');
   });
 
   it('and when they can’t be loaded it says so, never $0', async () => {
     const w = await home({ sample: false, routes: { '/api/windows': () => reply({}, 500) } });
-    expect(w).not.toContain('proven by a test');
+    expect(w).not.toContain('roven by tests');
     expect(w).toContain('Try again');
   });
 

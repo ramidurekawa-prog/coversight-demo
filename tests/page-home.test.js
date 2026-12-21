@@ -3,13 +3,15 @@
 import { describe, expect, test } from 'vitest';
 
 import { provenNow } from '../lib/data/billing.js';
+import { TEST_LEVER } from '../lib/data/coverage.js';
 import { deriveGroup } from '../lib/data/model.js';
 import { homeView, savedSeries, testTimeline, weekAhead } from '../lib/data/page/home.js';
+import { about, monthOf, outcomeLine, yearOf } from '../lib/data/page/home-outcome.js';
 import { portfolioView } from '../lib/data/page/portfolio.js';
 import { leverSummary } from '../lib/data/page/summary.js';
 import { bankedFromWindows } from '../lib/data/page/week.js';
 import { SEED } from '../lib/data/seed.js';
-import { startPageFor } from '../lib/pages.js';
+import { CV_PAGES, startPageFor } from '../lib/pages.js';
 import { OWN_SETS, brokenText, ownDataset } from './helpers/own-rooms.js';
 import { scoreboardDays } from './helpers/scoreboard-days.js';
 
@@ -54,9 +56,38 @@ describe('the same number as the page it comes from', () => {
     });
   }
 
-  test('the headline names no figure, and counts what needs fixing as Lever Check does', () => {
+  for (const row of sample) {
+    test(`${row.id}: the problems add up to the proven week and to the full potential, never to both`, () => {
+      const v = homeView(row, { matchedWeeks: SEED.matchedWeeks, now: SAMPLE_NOW });
+      const sum = (k) => v.problems.reduce((s, p) => s + p[k], 0);
+      expect(sum('back')).toBeCloseTo(v.saved.week, 6);
+      expect(sum('left')).toBeCloseTo(row.d.potential.value, 6);
+      expect(sum('testing')).toBe(v.saved.tests);
+      for (const p of v.problems) {
+        expect(CV_PAGES[p.to], p.id).toBeTruthy();
+        if (p.stage === 'gone') expect([p.back > 0, p.left, p.testing]).toEqual([true, 0, 0]);
+        if (p.stage === 'shrinking') expect(p.back).toBeGreaterThan(0);
+      }
+      if (!v.saved.week) expect(v.headline).not.toMatch(/go away/);
+    });
+  }
+
+  test('a month and a year are this week’s pace, and estimates are rounded', () => {
+    expect([monthOf(312), yearOf(312)]).toEqual([1352, 16224]);
+    expect([about(10598), about(127177), about(506), about(0)]).toEqual([10600, 127000, 506, 0]);
+  });
+
+  test('the headline claims only what the records hold', () => {
+    expect(outcomeLine([{ back: 5 }])).toBe('Coversight is making your money problems go away.');
+    expect(outcomeLine([{ back: 0, testing: 1 }])).toBe('Coversight is fixing your money problems.');
+    expect(outcomeLine([{ back: 0, testing: 0 }, { back: 0, testing: 0 }])).toBe('Coversight found 2 money problems it can help fix.');
+    expect(outcomeLine([])).toBe('No money problems found right now.');
+  });
+
+  test('the headline names no figure, and profit is the line under it', () => {
     const v = homeView(sample.find((r) => r.id === 'oakland'), { matchedWeeks: SEED.matchedWeeks, now: SAMPLE_NOW });
-    expect(v.headline).toBe('Profit is up on a normal week, and one thing needs fixing.');
+    expect(v.headline).toBe('Coversight is making your money problems go away.');
+    expect(v.sub).toBe('Profit is up on a normal week.');
     expect(v.levers.count.bad).toBe(1);
   });
 });
@@ -113,6 +144,14 @@ describe('proven savings from a real group’s tests', () => {
     expect(v.saved.week).toBe(70);
     expect(s[0].value).toBe(0);
     expect(s.at(-1).value).toBeCloseTo(bankedFromWindows(windows, 'oakland', NOW).toDate, 2);
+  });
+
+  test('a problem is only going away once its test is proven', () => {
+    const at = (w) => homeView(row, { windows: [w], now: NOW }).problems.find((p) => p.id === TEST_LEVER[w.lever]);
+    const lever = Object.keys(TEST_LEVER)[0];
+    expect(at(win({ lever }))).toMatchObject({ back: 70 });
+    expect(['gone', 'shrinking']).toContain(at(win({ lever })).stage);
+    expect(at(win({ lever, status: 'running', closedAt: null, bookedCents: null, startedAt: ago(8), day: 8 }))).toMatchObject({ back: 0, stage: 'fixing' });
   });
 
   test('another room’s test, or one still running, saves nothing', () => {

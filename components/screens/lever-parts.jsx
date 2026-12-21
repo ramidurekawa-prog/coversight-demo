@@ -6,6 +6,7 @@
 import * as React from 'react';
 
 import { can } from '../../lib/auth/roles.js';
+import { about, monthOf } from '../../lib/data/page/home-outcome';
 import { STATUS, STATUS_ORDER, fixTask, fixTaskOnToday } from '../../lib/data/page/summary';
 import { stepsFor } from '../../lib/data/writebacks';
 import { engine, useEngine } from '../engine';
@@ -45,6 +46,9 @@ function HealthRing({ levers, good }) {
 }
 
 const winText = (f) => (f.range ? `${cvMoney(Math.round(f.lo))} to ${cvMoney(Math.round(f.hi))}/wk` : `+${cvMoney(Math.round(f.value))}/wk`);
+
+/** The same fix over a month, rounded: it is an estimate. */
+const monthText = (f) => (f.range ? `${cvMoney(about(monthOf(f.lo)))} to ${cvMoney(about(monthOf(f.hi)))} a month` : `${cvMoney(about(monthOf(f.value)))} a month`);
 
 /* ---------------------------------------------------------------- fix it here
  * Approving a fix happens on this page: the same task the lever page would make
@@ -110,7 +114,7 @@ function FixPanel({ f, onClose }) {
 }
 
 /* ---------------------------------------------------------------- start here */
-/** `brief`: the thing to fix, what it could add and the button, with nothing else beside it (Home). */
+/** `brief`: the thing to fix, what it could add a month and the button, with nothing else beside it (Home). */
 function StartHere({ view, go, onFix, brief = false }) {
   const red = view.levers.filter((l) => l.status === 'bad');
   const t = view.top;
@@ -121,12 +125,12 @@ function StartHere({ view, go, onFix, brief = false }) {
     <section className={`${s.start} ${bad ? s.start_bad : s.start_move}`} aria-label="Start here">
       <span className={s.startIcon}><Icon name={bad ? l.icon : 'CircleCheck'} size={22} /></span>
       <div className={s.startMain}>
-        <span className={s.startLabel}>{bad ? <>Fix this first · {l.name}</> : <>Your best move this week · {t.lever}</>}</span>
+        <span className={s.startLabel}>{bad ? <>{brief ? 'Next problem to fix' : 'Fix this first'} · {l.name}</> : <>Your best move this week · {t.lever}</>}</span>
         <span className={s.startTitle}>{bad ? (l.bad?.text ?? l.name) : t.title}</span>
         <span className={s.startSub}>
           {bad
-            ? <>{!brief && <>{l.big.value} {l.big.label} <ClaimDot k={l.big.claim} /></>}{l.fix && <>{brief ? '' : ' · '}Fixing it could add <b>{winText(l.fix)}</b> <ClaimDot k={l.fix.claim} /></>}</>
-            : <>About <b>{cvMoney(Math.round(t.value))} a week</b> if it works <ClaimDot k={t.claim} /></>}
+            ? <>{!brief && <>{l.big.value} {l.big.label} <ClaimDot k={l.big.claim} /></>}{l.fix && <>{brief ? '' : ' · '}Fixing it could add <b>{brief ? monthText(l.fix) : winText(l.fix)}</b> <ClaimDot k={l.fix.claim} /></>}</>
+            : <>About <b>{brief ? monthText(t) : `${cvMoney(Math.round(t.value))} a week`}</b> if it works <ClaimDot k={t.claim} /></>}
         </span>
       </div>
       <div className={s.startSide}>
