@@ -9,7 +9,7 @@ import { menuView } from '../../../lib/data/page/menu.js';
 import { useLevers } from '../lever';
 import { tablesMove } from '../../../lib/data/page/throughput.js';
 import { windowState, METHOD_LABEL, MAGNITUDE_FLOOR_PCT } from '../../../lib/data/pilot.js';
-import { billable } from '../../../lib/data/billing.js';
+import { billable, shadowHold } from '../../../lib/data/billing.js';
 import { LEVER_METRIC } from '../../../lib/data/readers.js';
 import { engine, useEngine } from '../../engine';
 import { pilotOf, locOf } from '../live';
@@ -169,7 +169,7 @@ function YourTests() {
   /* A test starts only on a known state: the tests list is in (one may already run), no live test on the same
      lever here would compete with it, and the screen's numbers are current (#58). */
   const live = mine.find((w) => (w.status === 'running' || w.status === 'waiting') && w.lever === lever && (lever !== 'menu_margin' || w.dish === dish));
-  const hold = useHold(tests.loading ? 'Checking which tests are already running here.' : tests.failed ? 'Couldn’t check which tests are already running here. Try again first.' : live ? `“${live.title}” is already testing this lever here. Two tests on one lever would measure each other.` : null);
+  const hold = useHold(tests.loading ? 'Checking which tests are already running here.' : tests.failed ? 'Couldn’t check which tests are already running here. Try again first.' : live ? `“${live.title}” is already testing this lever here. Two tests on one lever would measure each other.` : shadowHold(eng.org?.shadow));
   const start = async () => {
     if (hold) return;
     setBusy(true);

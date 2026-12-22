@@ -49,7 +49,7 @@ export const toastSummary = z.object({
     }).optional(),
     /** One whole business-day week for the owner's number check (lib/data/tieout.js). */
     tieout: z.object({ start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), end: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), net: n(20_000_000), covers: n(1_000_000).nullable(), labour: n(10_000_000).nullable(), days: z.number().int().min(0).max(7) }).optional(),
-    history: z.array(z.object({ ago: z.number().int().min(0).max(51), net: n(20_000_000), covers: n(1_000_000).nullable(), coversMissing: z.number().int().min(1).max(1_000_000).optional(), labour: n(10_000_000).nullable(), turn: n(360).nullable().optional(), otMin: n(1_000_000).nullable().optional(), days: z.number().int().min(0).max(7).optional() })).max(52).optional(),
+    history: z.array(z.object({ ago: z.number().int().min(0).max(51), net: n(20_000_000), covers: n(1_000_000).nullable(), coversMissing: z.number().int().min(1).max(1_000_000).optional(), checks: z.number().int().min(1).max(1_000_000).optional(), guestNet: n(20_000_000).optional(), labour: n(10_000_000).nullable(), turn: n(360).nullable().optional(), otMin: n(1_000_000).nullable().optional(), days: z.number().int().min(0).max(7).optional() })).max(52).optional(),
     /** Weekdays (0 Sunday … 6 Saturday) the room traded in its last 4 weeks: a weekday it never opens is not a missing day. */
     openWeekdays: z.array(z.number().int().min(0).max(6)).max(7).optional(),
     tickets: z.object({

@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { shadowHold } from '../../../lib/data/billing.js';
 import { Icon, Button } from '../../kit';
 import { useCv, cvMoney, CV_D, CV_DS, CV_ROOM, Pill, Callout, PageHead } from '../core';
 import { leverReport } from '../../../lib/data/levers.js';
@@ -32,7 +33,7 @@ function CvLevers() {
   const tests = useList('windows');
   const [busy, setBusy] = React.useState(/** @type {string | null} */ (null));
   const [startErr, setStartErr] = React.useState(/** @type {{ key: string, error: string } | null} */ (null));
-  const listHold = tests.loading ? 'Checking which tests are already running here.' : tests.failed ? 'Couldn’t check which tests are already running here. Try again first.' : null;
+  const listHold = tests.loading ? 'Checking which tests are already running here.' : tests.failed ? 'Couldn’t check which tests are already running here. Try again first.' : shadowHold(eng.org?.shadow);
   const hold = useHold(listHold);
   const start = async (key) => {
     if (hold || busy) return;

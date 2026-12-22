@@ -281,7 +281,7 @@ function CvToday() {
   const roomTasks = (eng.tasks || []).filter((t) => t.roomId === CV_D.id);
   const windows = (eng.windows || []).filter((w) => w.roomId === CV_D.id && (w.status === 'running' || w.status === 'waiting'));
   const staffing = useStaffingCards();
-  const liveCards = todayCards(CV_D, { today, testing: windows.map((w) => w.lever), dismissed, tasks: roomTasks, staffing });
+  const liveCards = todayCards(CV_D, { today, testing: windows.map((w) => w.lever), dismissed, tasks: roomTasks, staffing, noTests: eng.org?.shadow?.status === 'active' });
   const sc = applyScenario(scenario, CV_D, liveCards);
   const d = sc.d;
   const cards = sc.cards;

@@ -847,7 +847,7 @@ export function Locations({ eng, onPick, today, n = null }) {
       <ul className={s.locList}>
         {rows.map((r) => {
           const d = deriveRoom(CV_DS, r.id);
-          const cards = todayCards(d, { today, testing: [], dismissed: eng.actions?.[r.id]?.findings || {}, tasks: (eng.tasks || []).filter((t) => t.roomId === r.id) });
+          const cards = todayCards(d, { today, testing: [], dismissed: eng.actions?.[r.id]?.findings || {}, tasks: (eng.tasks || []).filter((t) => t.roomId === r.id), noTests: eng.org?.shadow?.status === 'active' });
           const view = queueView(eng.actions?.[r.id]?.queue, { today, own: !!d.room.fromToast, tz: d.room.tz || tz, cards });
           const ready = cards.filter((c) => isActive(c, view) && !c.blocked);
           const open = ready.length;

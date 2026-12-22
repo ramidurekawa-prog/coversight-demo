@@ -107,6 +107,9 @@ here ships to customers.
     on the device) and sees only that system's cards; the schedule picker includes "enter by hand". A connection
     that waits on Coversight's own keys reads "Coming soon". Every typed field has a "where to find this" tip
     (`FieldLabel` in `components/screens/field-help.jsx`: hover, focus or tap); write one for any new field.
+  - *Stamps:* an uploaded day keeps Toast's own "12/20/26 7:11 PM"; the API's are ISO. Read a time only with
+    `parseToastDate`/`stampMin` (`lib/data/stamp.js`). `tests/real-file.test.ts` runs the first-restaurant lane on
+    untidy, real-format files; extend it when a reader changes.
   - *Toast exports:* `lib/data/toast.js` reads Toast's data-export CSVs in the
     browser into the `toast` input kind; `server/toast-schema.ts` bounds it.
   - *Lane 2, easy imports:* `lib/data/sniff.js` reads anything dropped or

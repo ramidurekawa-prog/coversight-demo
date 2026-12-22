@@ -29,7 +29,7 @@ export function useTodayCounts() {
   const own = !!CV_D.room.fromToast;
   const saved = eng.actions?.[CV_D.id] || {};
   const testing = (eng.windows || []).filter((w) => w.roomId === CV_D.id && (w.status === 'running' || w.status === 'waiting')).map((w) => w.lever);
-  const cards = todayCards(CV_D, { today, testing, dismissed: saved.findings || {}, tasks: (eng.tasks || []).filter((t) => t.roomId === CV_D.id) });
+  const cards = todayCards(CV_D, { today, testing, dismissed: saved.findings || {}, tasks: (eng.tasks || []).filter((t) => t.roomId === CV_D.id), noTests: eng.org?.shadow?.status === 'active' });
   const view = remote.get(CV_D.id) || queueView(saved.queue || null, { today, own, tz, cards });
   return queueSummary(cards, view);
 }

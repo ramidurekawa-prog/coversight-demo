@@ -240,7 +240,8 @@ function PeriodPnl() {
   const real = eng.mode === 'server' && !!eng.org && !eng.org.sample;
   const rows = (CV_D.hist?.rows || []).filter((r) => !real || r.own);
   const periods = periodPnl(rows, cal.calendar).slice(-6).reverse();
-  const pct = (x) => `${(x * 100).toFixed(1)}%`;
+  const pct = (x) => (x == null || !Number.isFinite(x) ? '' : `${(x * 100).toFixed(1)}%`);
+  const cost = (x) => (x == null ? '—' : cvMoney(Math.round(x)));
   // This week so far: the same running read as Today's "Kept so far today" tile (lib/data/pnl-now.js), never booked.
   const { cc } = useCovercastState(CV_D.room, CV_D.id, eng.mode === 'server');
   const live = cc ? pnlNow(CV_D, { today: CV_NOW.iso, nowMin: clockMinutes(CV_NOW.time), cc, pace: tonight(CV_D, CV_NOW, { covercast: cc })?.pace ?? null }) : null;
@@ -278,10 +279,10 @@ function PeriodPnl() {
                   <td>This week so far <span className="cv-xs cv-muted">· running read, not your books</span> <Claim k="mod" bare /></td>
                   <td className="r">{wk.days.length + 1} days</td>
                   <td className="r">{cvMoney(wk.net)}</td>
-                  <td className="r">{cvMoney(wk.food)} <span className="cv-xs cv-muted">{pct(wk.food / wk.net)}</span></td>
-                  <td className="r">{cvMoney(wk.labour)} <span className="cv-xs cv-muted">{pct(wk.labour / wk.net)}</span></td>
-                  <td className="r" style={{ fontWeight: 700 }}>{pct(wk.prime)}</td>
-                  <td className="r">{cvMoney(wk.kept)}</td>
+                  <td className="r">{cost(wk.food)} <span className="cv-xs cv-muted">{wk.food == null ? '' : pct(wk.food / wk.net)}</span></td>
+                  <td className="r">{cost(wk.labour)} <span className="cv-xs cv-muted">{wk.labour == null ? '' : pct(wk.labour / wk.net)}</span></td>
+                  <td className="r" style={{ fontWeight: 700 }}>{pct(wk.prime) || '—'}</td>
+                  <td className="r">{cost(wk.kept)}</td>
                 </tr>
               )}
               {periods.map((p) => (
@@ -289,10 +290,10 @@ function PeriodPnl() {
                   <td>{p.label}{p.complete === false && <span className="cv-xs cv-muted"> · part period</span>}</td>
                   <td className="r">{p.weeks.length}</td>
                   <td className="r">{cvMoney(Math.round(p.net))}</td>
-                  <td className="r">{cvMoney(Math.round(p.food))} <span className="cv-xs cv-muted">{pct(p.foodRate)}</span></td>
-                  <td className="r">{cvMoney(Math.round(p.labour))} <span className="cv-xs cv-muted">{pct(p.labourRate)}</span></td>
-                  <td className="r" style={{ fontWeight: 700 }}>{pct(p.prime)}</td>
-                  <td className="r">{cvMoney(Math.round(p.earned))}</td>
+                  <td className="r">{cost(p.food)} <span className="cv-xs cv-muted">{pct(p.foodRate)}</span></td>
+                  <td className="r">{cost(p.labour)} <span className="cv-xs cv-muted">{pct(p.labourRate)}</span></td>
+                  <td className="r" style={{ fontWeight: 700 }}>{pct(p.prime) || '—'}</td>
+                  <td className="r">{cost(p.earned)}</td>
                 </tr>
               ))}
             </tbody>

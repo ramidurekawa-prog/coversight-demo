@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { CV_D, CV_ROOM, Claim, cvMoney, useCv } from '../core';
 import { EXCEPTION_TYPES } from '../../../lib/data/model';
-import { PLAIN, controlsView, talkingPoints } from '../../../lib/data/page/controls';
+import { CANCELS_NOTE, PLAIN, cancelsUnknown, controlsView, talkingPoints } from '../../../lib/data/page/controls';
 import { engine, useEngine } from '../../engine';
 import { DenseControls } from '../dense-sections';
 import { Failed, Held, feedHold } from '../states';
@@ -25,8 +25,11 @@ function CvControls() {
   const lever = useLevers()('controls');
   const S = CV_D.staff;
   const first = controlsView(CV_D);
-  const [type, setType] = React.useState(first.kind);
-  React.useEffect(() => { setType(first.kind); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [CV_D.id]);
+  /* No item file: cancelled orders are unknown, so the page opens on what it can read and never calls them zero. */
+  const noCancels = cancelsUnknown(CV_D.room);
+  const opens = noCancels && first.kind === 'postVoid' ? 'disc' : first.kind;
+  const [type, setType] = React.useState(opens);
+  React.useEffect(() => { setType(opens); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [CV_D.id]);
   const [sent, setSent] = React.useState(false);
   const v = controlsView(CV_D, type);
   const { lead, who: k, times, people, top, scale, weeks: W } = v;
@@ -39,7 +42,7 @@ function CvControls() {
   const source = S.hidden ? 'Figures come from the register or from what was entered by hand' : hand && hand === people.length ? 'Figures come from what was entered by hand' : hand ? 'Figures come from the register and from what was entered by hand' : 'Figures come from the register';
   const often = times == null ? 'more often than everyone else' : times > 1 ? `${times} times as often as everyone else` : 'more often than their limit allows';
 
-  const title = S.signalCount ? (lever?.bad?.text ?? 'Someone gives away too much') : 'No one gives away too much';
+  const title = S.signalCount ? (lever?.bad?.text ?? 'Someone gives away too much') : noCancels ? 'Discounts and free food look fine' : 'No one gives away too much';
   // The copy kept in the outbox can fail while the email still opens: say so, so the follow-up isn't lost (#47).
   const [mailErr, setMailErr] = React.useState(/** @type {string | null} */ (null));
   const email = () => { setMailErr(null); if (eng.mode === 'server') engine.draftEmail({ kind: 'gm-note', subject: tp.subject, body: tp.body }).catch((err) => setMailErr(err?.message || 'No connection.')); setSent(true); window.location.href = `mailto:?subject=${encodeURIComponent(tp.subject)}&body=${encodeURIComponent(tp.body)}`; };
@@ -55,11 +58,11 @@ function CvControls() {
             ? <p className={s.small}>{S.overPeople === 1 ? 'One person is' : `${S.overPeople} people are`} past their limit. Names are shown to an owner, admin, regional manager or GM.</p>
           : stale
             ? <Held reason={`${stale.replace(/ Bring it.*$/, '')} We check everyone’s limit again once it’s current.`} />
-          : <AllGood title="Everyone is inside their limit" line="We tell you when someone drifts." />}
+          : <AllGood title={noCancels ? 'Everyone is inside their limit for discounts and free food' : 'Everyone is inside their limit'} line={noCancels ? CANCELS_NOTE : 'We tell you when someone drifts.'} />}
       picTitle={S.hidden ? 'What this location gives away' : 'Who gives away the most'} picSub="Last 4 weeks"
       picture={<>
         {lever?.big && <BigFig value={lever.big.value} label={lever.big.label} claim={lever.big.claim} tone={S.signalCount ? 'bad' : 'good'} />}
-        <Seg value={type} onChange={setType} label="Kind of giveaway" options={EXCEPTION_TYPES.map((t) => [t.k, `${PLAIN[t.k][0]}${S.types[t.k].over ? ` · ${S.types[t.k].over}` : ''}`])} />
+        <Seg value={type} onChange={setType} label="Kind of giveaway" options={EXCEPTION_TYPES.filter((t) => !(noCancels && t.k === 'postVoid')).map((t) => [t.k, `${PLAIN[t.k][0]}${S.types[t.k].over ? ` · ${S.types[t.k].over}` : ''}`])} />
         {S.hidden && <p className={s.small}>Each person’s share is shown to an owner, admin, regional manager or GM.</p>}
         {!S.hidden && <Bars label={`${PLAIN[type][0]} by person, against each person’s limit`}
           rows={top.map((p) => ({ key: p.name, label: p.name, frac: (p[`${type}Rate`] || 0) / scale, tick: (p[`${type}Ucl`] || 0) / scale, tickLabel: `Limit ${pc2(p[`${type}Ucl`] || 0)}`, text: pc1(p[`${type}Rate`] || 0), tone: p[`${type}Signal`] ? 'bad' : 'good' }))} />}

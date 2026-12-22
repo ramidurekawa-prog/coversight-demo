@@ -23,6 +23,8 @@ import { applyOp, ASSIGNEES, assigneeLabel, cardState, DECLINE, DEFAULT_TZ, loca
 import { lockAction, storedAction, writeAction } from '../action-lock';
 import { saveAction } from '../actions';
 import { covercastFor } from './service';
+import { firstDataDay } from '../billing';
+import { shadowMonth, utcDay } from '../../lib/data/billing.js';
 import type { Db } from '../db/client';
 import { actions, memberships, snapshots, tasks, testWindows, users } from '../db/schema';
 import { notify } from '../notify';
@@ -76,7 +78,8 @@ async function context(db: Db, v: V, room: string, now: Date) {
   // The staffing call reads the room's clock, or the sample's moment, as the browser and the approval check do.
   const at = roomNow(d.room, now, tz);
   const staffing = staffingCards(d.room, { today: at.date, nowMin: at.minutes, fences, cc, tasks: roomTasks, entries: loaded.ds.inputs?.[room] ?? {} });
-  const built = { today, testing: running.map((w) => w.lever), dismissed: dismissed ?? {}, tasks: roomTasks };
+  const noTests = !loaded.org.sample && shadowMonth(await firstDataDay(db, v.orgId), utcDay(now)).status === 'active';
+  const built = { today, noTests, testing: running.map((w) => w.lever), dismissed: dismissed ?? {}, tasks: roomTasks };
   const cards: Card[] = todayCards(d, { ...built, staffing });
   const full = can(v.role, 'staff.names');
   /**

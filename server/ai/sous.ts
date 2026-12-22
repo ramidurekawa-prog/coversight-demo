@@ -7,6 +7,8 @@
 import { and, desc, eq, inArray, like } from 'drizzle-orm';
 import { z } from 'zod';
 
+import { shadowMonth, utcDay } from '../../lib/data/billing.js';
+import { firstDataDay } from '../billing';
 import { citesOk, claimsOk, numbersOk, sourcedOk, sousBrief, sousCites, sousFacts, sousHash, sousNoticed, scopeFacts, sousRole, sousSheet, sousSuggest, sousToday } from '../../lib/ai/sous.js';
 import { agentAnswer, agentBrief, agentFor, agentRead } from '../../lib/ai/agents.js';
 import { agentRecord, sousMoves, sousRemember } from '../../lib/ai/moves.js';
@@ -126,7 +128,8 @@ async function context(db: Db, v: V, roomRaw: unknown, now: Date) {
   const meeting = meetingRows.flatMap((a) => { const seen = seenAction(a, reader); return seen ? [{ id: seen.id, title: seen.title, owner: seen.owner, due: seen.due, status: seen.status }] : []; });
   const saved = (acts[roomId] ?? {}) as { queue?: unknown; findings?: unknown; fences?: unknown; 'receiving.credits'?: Record<string, { state: string; at?: string; cents?: number }>; sous?: Record<string, { at: string; how: 'handled' | 'dismissed'; sig: string; title?: string }>; 'sous.notes'?: { id: string; text: string; at: string }[]; 'sous.learn'?: { topic: string; id: string; at: string }[] };
   const role = sousRole(v.role);
-  const today = sousToday(d, { stored: saved.queue ?? null, dismissed: saved.findings ?? {}, windows: wins, tasks, now: now.getTime() });
+  const noTests = !sampleOrg && shadowMonth(await firstDataDay(db, v.orgId), utcDay(now)).status === 'active';
+  const today = sousToday(d, { stored: saved.queue ?? null, dismissed: saved.findings ?? {}, windows: wins, tasks, now: now.getTime(), noTests });
   // What the room already answered stays quiet until it is due again or its numbers change.
   const memory = sousRemember(sousNoticed(d), saved.sous ?? {}, now.getTime());
   const noticed = memory.active;
