@@ -19,6 +19,7 @@ import { outlookOf } from '../../../lib/data/page/trends-outlook';
 import { Failed, Held, RefreshHeld, Waiting, fetchJson, useHold } from '../states';
 import { ItemHistory } from '../history';
 import { ownerDueWords } from '../../../lib/data/page/task-history.js';
+import { foodNeed } from '../../../lib/data/food-cost.js';
 
 /* This week: your week in review, mostly as pictures. Big numbers first,
    then where the money moved, the weeks around it, and a short plan with
@@ -474,7 +475,7 @@ function StepWhy({ v, comparator, setComparator }) {
       )}
       {dec && ch == null && (
         <div className={s.result}>
-          <span>What you kept after food and labor shows once you add {unknown.map((f) => (f.key === 'food' ? 'recipe costs' : f.key === 'labour' ? 'labor cost' : f.name.toLowerCase())).join(' and ') || 'your costs'}.</span>
+          <span>What you kept after food and labor shows once you add {unknown.map((f) => (f.key === 'food' ? foodNeed(CV_D.menu) : f.key === 'labour' ? 'labor cost' : f.name.toLowerCase())).join(' and ') || 'your costs'}.</span>
         </div>
       )}
       {dec && ch != null && (

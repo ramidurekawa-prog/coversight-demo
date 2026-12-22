@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { SEED } from '../lib/data/seed.js';
 import { deriveRoom } from '../lib/data/model.js';
+import { foodNeed, menuFood } from '../lib/data/food-cost.js';
 import { floorNeeds } from '../lib/data/page/floor-needs.js';
 import { outlookGap } from '../lib/data/page/trends-outlook.js';
 import { testGap } from '../lib/data/testable.js';
@@ -39,7 +40,23 @@ describe('“How many people do I need Friday night?”', () => {
 describe('“What is my food cost?”', () => {
   it('gives the share, or says what it needs', () => {
     expect(ask(ownRoom(OWN_SETS['days and menu']), 'What is my food cost?').short).toMatch(/^Food took \d/);
-    expect(ask(ownRoom(OWN_SETS['days only']), 'What is my food cost?').short).toMatch(/not known yet: it needs what each dish costs/);
+    expect(ask(ownRoom(OWN_SETS['days only']), 'What is my food cost?').short).toMatch(/not known yet: it needs recipe costs/);
+  });
+});
+
+describe('food cost with a few dishes nobody costed', () => {
+  const dish = (name, price, units, cost = null) => ({ name, price, units, cost });
+  it('shows once the costed dishes make nine tenths of the menu’s sales, the rest at their share', () => {
+    expect(menuFood([dish('Sub', 10, 95, 3), dish('Chips', 1, 50)])).toBeCloseTo(300, 0);
+    expect(menuFood([dish('Sub', 10, 80, 3), dish('Chips', 1, 200)])).toBeNull();
+    expect(menuFood([dish('Sub', 10, 80), dish('Chips', 1, 200)])).toBeNull();
+    expect(menuFood([])).toBe(0);
+  });
+  it('names the fewest dishes that get it there, never “recipe costs” to someone who added them', () => {
+    const menu = [dish('Sub', 10, 80, 3), dish('Chips', 1, 150), dish('Cookie', 1, 50)];
+    expect(foodNeed({ menu })).toBe('a cost for Chips');
+    expect(menuFood(menu.map((m) => (m.name === 'Chips' ? { ...m, cost: 0.4 } : m)))).not.toBeNull();
+    expect(foodNeed({ menu: menu.map((m) => ({ ...m, cost: null })) })).toBe('recipe costs');
   });
 });
 
@@ -47,7 +64,7 @@ describe('reasons that are true', () => {
   it('Trends says which cost is missing when the forecast itself is ready', () => {
     const cc = { sales: { weeks: [{ start: '2026-12-28', value: 1, low: 1, high: 1 }] } };
     const t = trendsFor(ownRoom(OWN_SETS['days only']).hist.rows);
-    expect(outlookGap(t, cc, 'Harbor')).toMatch(/what your dishes cost to make/);
+    expect(outlookGap(t, cc, 'Harbor')).toMatch(/Add recipe costs on Data/);
     expect(outlookGap(t, null, 'Harbor')).toMatch(/more of Harbor’s daily history/);
   });
   it('a real room’s test that would be refused says why, and the sample’s does not', () => {

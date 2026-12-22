@@ -61,7 +61,8 @@ describe('a manual-only room runs a test on the figures it typed in', () => {
     // The guardrail's baseline is the room's own average check: $1,000 over 50 guests.
     expect(ot.guard).toMatchObject({ avgCheckBase: 20, turnBase: 60, controlBase: null, required: ['avgCheck'] });
     expect(await startWindow(db, v, { roomId: R, lever: 'void_comp' })).toMatchObject({ metric: 'exceptionDollars', baseline: 350, centsPerUnitWeek: 100 });
-    expect(await startWindow(db, v, { roomId: R, lever: 'turns' })).toMatchObject({ metric: 'turnMinutes', baseline: 60 });
+    // Minutes have no dollar value of their own here: the money is tested in the sales of those hours.
+    await expect(startWindow(db, v, { roomId: R, lever: 'turns' })).rejects.toThrow(/test the sales of those hours instead/);
   });
 
   it('the test closes through the same checks: four counted weeks, before/after, moved but not proven, never billed', async () => {
