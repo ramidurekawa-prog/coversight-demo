@@ -123,7 +123,7 @@ describe('lever pages no test can prove yet', () => {
     const app = await loadApp({ role: null });
     for (const page of ['inventory', 'kitchen']) {
       const html = app.render(page);
-      expect(html, page).toMatch(/can’t be proven with a 28-day test yet/);
+      expect(html, page).toMatch(/aren’t billed/);
     }
   });
 });
