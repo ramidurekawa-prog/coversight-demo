@@ -27,6 +27,7 @@ import {
 } from './today.parts';
 import { Panel, ReviewPanel } from './today.review';
 import { Editor } from './inputs-editor';
+import { SnapInvoice } from '../bills';
 import { HandledAside, HandledBoard, IssueMoney, NeedsYou, Part, Track } from '../handled';
 import { handledBoard, TRACK } from '../../../lib/ai/handled';
 import { useTodayFont, useTodayTheme } from './today.themes';
@@ -496,6 +497,8 @@ function CvToday() {
         )}
         {/* The rest of the list, numbered on from the lead card: at most five asks in all (lib/ai/handled.js). */}
         <NeedsYou items={nextUp} start={lead ? 2 : 1} more={todoCount - (lead ? 1 : 0) - nextUp.length} onOpen={setReview} />
+        {/* The one bit of data that arrives by hand on a delivery day (components/screens/bills.jsx). */}
+        <SnapInvoice />
       </Part>
 
       {/* The numbers behind the decisions, each with its graph. */}

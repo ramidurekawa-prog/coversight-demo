@@ -18,6 +18,9 @@ Where: **Supplier prices**, "Your invoices". The same thing opens in a side pane
 Every one becomes a **draft** in the room's inbox (`snapshots`, kind `bills.inbox`; no migration). Nothing is
 saved until a person says so.
 
+Today has the same thing in one tap (`SnapInvoice`): "Snap an invoice" opens the camera, and the invoices panel
+opens right there. It also says how many are waiting to be checked.
+
 ## How the check reads
 
 It reads like an invoice, not a form. What needs an answer comes first, one question each ("Is this your

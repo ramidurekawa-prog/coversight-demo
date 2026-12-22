@@ -389,7 +389,7 @@ export function InvoicesJump() {
   return <div className={s.row}><button type="button" className="btn btn-secondary" onClick={go}>Add an invoice</button></div>;
 }
 
-/** @param {{ panel?: { onClose: () => void, onList: () => void } }} p `panel`: drawn inside a side panel (the Data page), with a way to the plain price list. */
+/** @param {{ panel?: { onClose: () => void, onList?: () => void } }} p `panel`: drawn inside a side panel (the Data page), with a way to the plain price list. */
 export function Invoices({ panel = null }) {
   const cv = useCv();
   const eng = useEngine();
@@ -484,7 +484,7 @@ export function Invoices({ panel = null }) {
           {list.length > shown && <div className={s.row}><button type="button" className="btn btn-secondary btn-sm" onClick={() => setShown(shown + 20)}>Show {Math.min(20, list.length - shown)} more of {list.length - shown}</button></div>}
         </section>
       ) : !items.length && <p className={s.body}>No invoices yet. Add one and you’ll see what it cost, who it came from and every price on it.</p>}
-      {panel && <p className={s.small}>Only have a list of prices? <button type="button" className="cv-link" onClick={panel.onList}>Type or upload a price list</button></p>}
+      {panel?.onList && <p className={s.small}>Only have a list of prices? <button type="button" className="cv-link" onClick={panel.onList}>Type or upload a price list</button></p>}
     </>
   );
 
@@ -496,5 +496,43 @@ export function Invoices({ panel = null }) {
       {body}
       {overlay && createPortal(overlay, document.body)}
     </section>
+  );
+}
+
+/* ------------------------------------------------------------------ from Today */
+/** One tap to the camera from the page people open first. The rest happens in a panel right there, never on another page. */
+export function SnapInvoice() {
+  const role = useRole();
+  // Drawn afresh when the panel closes, so its count is what the panel left behind.
+  const [round, setRound] = React.useState(0);
+  if (role == null || !can(role, 'room.write')) return null;
+  return <SnapRow key={`${CV_D.id}-${round}`} onClosed={() => setRound((n) => n + 1)} />;
+}
+
+function SnapRow({ onClosed }) {
+  const { ctx } = useBook();
+  const bills = useBills(CV_D.id, ctx);
+  const [open, setOpen] = React.useState(false);
+  const [busy, setBusy] = React.useState(false);
+  const [err, setErr] = React.useState(/** @type {string | null} */ (null));
+  const cam = React.useRef(/** @type {HTMLInputElement | null} */ (null));
+  const waiting = bills.view?.items.length ?? 0;
+  const snap = async (e) => {
+    const f = [...e.target.files]; e.target.value = '';
+    if (!f.length) return;
+    setBusy(true); setErr(null);
+    try { await bills.addFiles(f); setOpen(true); } catch (x) { setErr(x.message || 'No connection.'); } finally { setBusy(false); }
+  };
+  return (
+    <div className={b.snap}>
+      <span className={b.who}><b>Got a delivery?</b><span className={s.small}>Take a photo of the invoice. We fill it in.</span></span>
+      <div className={`${s.row} ${b.acts}`}>
+        {waiting > 0 && <button type="button" className="btn btn-secondary" onClick={() => setOpen(true)}>{many(waiting, 'invoice')} to check</button>}
+        <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => cam.current?.click()}>{busy ? 'Adding it…' : 'Snap an invoice'}</button>
+        <input ref={cam} type="file" accept="image/*" capture="environment" aria-label="Photo of an invoice" hidden onChange={snap} />
+      </div>
+      {err && <Failed what="that photo" save error={err} kept="Nothing was changed." />}
+      {open && createPortal(<Invoices panel={{ onClose: () => { setOpen(false); onClosed(); } }} />, document.body)}
+    </div>
   );
 }
