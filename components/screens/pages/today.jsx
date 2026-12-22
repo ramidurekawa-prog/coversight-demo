@@ -497,9 +497,9 @@ function CvToday() {
         )}
         {/* The rest of the list, numbered on from the lead card: at most five asks in all (lib/ai/handled.js). */}
         <NeedsYou items={nextUp} start={lead ? 2 : 1} more={todoCount - (lead ? 1 : 0) - nextUp.length} onOpen={setReview} />
-        {/* The one bit of data that arrives by hand on a delivery day (components/screens/bills.jsx). */}
-        <SnapInvoice />
       </Part>
+      {/* The one bit of data that arrives by hand on a delivery day (components/screens/bills.jsx). */}
+      <SnapInvoice />
 
       {/* The numbers behind the decisions, each with its graph. */}
       <Part n={2} title="How it’s going" sub="Tap a number to see the detail.">
