@@ -9,7 +9,7 @@ import { CV_D, CV_ROOM, Claim, cvMoney, useCv } from '../core';
 import { engine, useEngine, useSaved } from '../../engine';
 import { useCovercastState } from '../covercast';
 import { BUSY_TABLES, DAY_NAME, DOWS, PLAN_RESET_MIN, busiestDay, freeTablesText, hourLabel, hourRange, tablesModel, tablesMove } from '../../../lib/data/page/throughput.js';
-import { demandMap, fillMove, shiftMove } from '../../../lib/data/demand.js';
+import { demandMap, demandTask, fillMove, shiftMove } from '../../../lib/data/demand.js';
 import s from './throughput.module.css';
 
 /* ================================================================ Tables
@@ -284,10 +284,8 @@ function DemandMove({ move, source }) {
   const task = eng.tasks.find((t) => t.roomId === CV_D.id && t.approvalId === id && t.status !== 'cancelled');
   const add = async () => {
     if (hold) return;
-    const diff = move.kind === 'fill'
-      ? [['Guests, ' + move.when, `about ${move.now}`, `about ${move.now + move.guests}`]]
-      : [['Guests, ' + move.when, 'too many, some wait', `about ${move.guests} fewer`], ['Guests, ' + move.intoWhen, 'seats free', `about ${move.guests} more`]];
-    const made = await adding.add(id, { title: move.title, system: 'Guests', diff });
+    const t = demandTask(move);
+    const made = await adding.add(id, { title: t.title, system: t.system, diff: t.diff });
     if (made) cv.toast('Added to Today. Coversight will compare those hours with the weeks before.');
   };
   const target = move.kind === 'fill' ? 'the room’s usual for that hour' : 'nobody waits; no hour past your best pace';

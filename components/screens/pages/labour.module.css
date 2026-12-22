@@ -302,6 +302,7 @@ button.barCol:hover { background: var(--surface-sunken); }
 .dayName small { font-size: 13px; font-weight: 600; color: var(--fg-2); }
 .dayStatus { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 700; line-height: 1.2; }
 .dayStatus svg { flex: none; }
+.dayAlso { font-size: 13px; font-weight: 600; line-height: 1.2; color: var(--fg-2); }
 .st_bad { color: var(--error-600); }
 .st_warn { color: var(--warning-700); }
 .st_good { color: var(--success-600); }

@@ -13,7 +13,7 @@ import { areaOf, briefing, cardTrust, clockMinutes, results as resultsOf, servic
 import { TasksPanel, tasksToShow } from '../tasks';
 import { Claim, cvApproval, useCv, CV_D, CV_GROUP, CV_NOW } from '../core';
 import { useDense } from '../dense-ui';
-import { reportTodayView } from './today.badge';
+import { reportStaffing, reportTodayView } from './today.badge';
 import { useClock } from '../../clock';
 import { onOwnData } from '../../../lib/data/own';
 import { useCovercastState } from '../covercast';
@@ -28,7 +28,7 @@ import {
 import { Panel, ReviewPanel } from './today.review';
 import { Editor } from './inputs-editor';
 import { HandledAside, HandledBoard, IssueMoney, NeedsYou, Part, Track } from '../handled';
-import { handledBoard, TRACK } from '../../../lib/ai/handled';
+import { handledBoard, leadCard, todoCount, TRACK } from '../../../lib/ai/handled';
 import { useTodayFont, useTodayTheme } from './today.themes';
 import s from './today.module.css';
 import { groupFetch } from '../../../lib/client/backend.js';
@@ -281,6 +281,7 @@ function CvToday() {
   const roomTasks = (eng.tasks || []).filter((t) => t.roomId === CV_D.id);
   const windows = (eng.windows || []).filter((w) => w.roomId === CV_D.id && (w.status === 'running' || w.status === 'waiting'));
   const staffing = useStaffingCards();
+  React.useEffect(() => { reportStaffing(CV_D.id, staffing); }, [staffing]);
   const liveCards = todayCards(CV_D, { today, testing: windows.map((w) => w.lever), dismissed, tasks: roomTasks, staffing, noTests: eng.org?.shadow?.status === 'active' });
   const sc = applyScenario(scenario, CV_D, liveCards);
   const d = sc.d;
@@ -418,9 +419,8 @@ function CvToday() {
 
   // Data and system fixes rank on their own, apart from the business opportunities.
   const isFix = (q) => areaOf(q) === 'data';
-  const leadAt = Math.max(0, ready.findIndex((q) => !isFix(q)));
-  const lead = ready[leadAt];
-  const rest = ready.filter((_, i) => i !== leadAt);
+  const lead = leadCard(ready) || undefined;
+  const rest = ready.filter((q) => q !== lead);
   // Handed to someone else (not me): shown with who has it, like an inbox that knows who can act.
   const withOthers = cards.map((q) => ({ q, a: view.assigned?.[q.id] })).filter(({ q, a }) => a && a.to !== meId && cardState(q, view) === 'assigned');
   // Ready work first; what's waiting on data or someone else goes in its own compact group below.
@@ -442,8 +442,7 @@ function CvToday() {
   const handled = handledOf({ cards, view, tasks: roomTasks, windows, d });
   const board = handledBoard(d, { cards, view, profile: d.profile });
   // One count everywhere: the to-do badge, the status chip and the pipeline's "Your to-do" step.
-  const leadInBoard = !!lead && board.you.some((i) => i.cardId === lead.id);
-  const todoCount = board.counts.you + (lead && !leadInBoard ? 1 : 0);
+  const todos = todoCount(board, lead);
   const nextUp = board.you.filter((i) => i.cardId !== lead?.id).slice(0, lead ? 4 : 5);
   const soonItems = comingSoon({ d, cards, view, now, todayIso: own ? today : CV_NOW.iso,
     skip: lead && sv && lead.approval === sv.approval ? [`hour-${/at (\d{1,2}):00/.exec(lead.title)?.[1]} pm`] : [] });
@@ -457,7 +456,7 @@ function CvToday() {
       {tools && <ScenarioBar value={scenario} onPick={setScenario} rooms={(CV_GROUP?.rows || []).map((r) => ({ id: r.id, name: r.name }))} onRoom={cv.pickRoom} />}
       <RefreshNote failedAt={offline || eng.refresh?.failedAt || null} syncedAt={syncedAt || eng.refresh?.syncedAt || null} onRetry={refresh} />
 
-      <Status brief={brief} held={paceHeld} explain={lead ? null : explain} period={period} now={now} sum={sum} todo={todoCount} onFeeds={() => setFeedsOpen(true)} onCustomize={() => setCustomizing(true)}
+      <Status brief={brief} held={paceHeld} explain={lead ? null : explain} period={period} now={now} sum={sum} todo={todos} onFeeds={() => setFeedsOpen(true)} onCustomize={() => setCustomizing(true)}
         trial={tools ? <><ThemePicker theme={theme} onPick={pickTheme} onCompare={() => setComparing(true)} /><FontPicker font={font} onPick={pickFont} /></> : null} />
       {/* Missing days on a figure say so before anything is read from it (lib/data/freshness.js, the same answer as Service, Connections and Sous). */}
       <MissingDays />
@@ -469,7 +468,7 @@ function CvToday() {
       {receipt && <Receipt key={receipt.at} r={receipt} onClose={() => setReceipt(null)} onUndo={receipt.undo ? () => undo(receipt.undo) : undefined} />}
 
       {/* Today reads as three numbered parts: 1 what you do, 2 how it's going, 3 what Coversight is handling. */}
-      <Part n={1} title="Your to-do" count={todoCount || null} sub={todoCount ? (canEnter ? 'Start at the top. Each one is a tap or two.' : 'The team decides these. Tap one to see why.') : pending || unread || CV_D.room?.blank ? undefined : 'Nothing needs you right now.'}>
+      <Part n={1} title="Your to-do" count={todos || null} sub={todos ? (canEnter ? 'Start at the top. Each one is a tap or two.' : 'The team decides these. Tap one to see why.') : pending || unread || CV_D.room?.blank ? undefined : 'Nothing needs you right now.'}>
         {pending || (taskList.loading && !lead) ? (
           <Waiting what="your to-do" lines={2} />
         ) : unread && !lead ? (
@@ -495,7 +494,7 @@ function CvToday() {
           </div>
         )}
         {/* The rest of the list, numbered on from the lead card: at most five asks in all (lib/ai/handled.js). */}
-        <NeedsYou items={nextUp} start={lead ? 2 : 1} more={todoCount - (lead ? 1 : 0) - nextUp.length} onOpen={setReview} />
+        <NeedsYou items={nextUp} start={lead ? 2 : 1} more={todos - (lead ? 1 : 0) - nextUp.length} onOpen={setReview} />
       </Part>
 
       {/* The numbers behind the decisions, each with its graph. */}
