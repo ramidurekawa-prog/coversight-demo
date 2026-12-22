@@ -11,7 +11,7 @@ export async function GET(req: Request) {
     const v = await viewerFor(req.headers, db);
     const doc = await billDoc(db, v, new URL(req.url).searchParams.get('id'));
     // A stranger may have emailed this file: it is only ever a picture or a PDF, never a page that can run.
-    return new Response(new Uint8Array(doc.bytes), { headers: { 'content-type': doc.type, 'content-disposition': 'inline', 'cache-control': 'private, max-age=3600', 'x-content-type-options': 'nosniff', ...(doc.type === 'application/pdf' ? {} : { 'content-security-policy': "default-src 'none'; sandbox" }) } });
+    return new Response(new Uint8Array(doc.bytes), { headers: { 'content-type': doc.type, 'content-disposition': 'inline', 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', ...(doc.type === 'application/pdf' ? {} : { 'content-security-policy': "default-src 'none'; sandbox" }) } });
   } catch (err) {
     return errorResponse(err);
   }
