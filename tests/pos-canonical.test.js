@@ -329,7 +329,14 @@ describe('the same day from two POS systems', () => {
     expect(noIds(b)).toEqual(noIds(a));
     const fromToastRows = summarizeToast(files(a)), fromSquareRows = summarizeToast(files(b));
     expect(fromToastRows.ok).toBe(true);
-    expect(fromSquareRows).toEqual(fromToastRows);
+    // Everything matches but overtime, which Square never states: unknown there, never a zero.
+    const weeks = (x) => x.toast.history;
+    expect(weeks(fromToastRows).every((w) => w.otMin === 0)).toBe(true);
+    expect(weeks(fromSquareRows).every((w) => w.otMin === null)).toBe(true);
+    expect(fromToastRows.toast.ot).toBeDefined();
+    expect(fromSquareRows.toast.ot).toBeUndefined();
+    const noOvertime = ({ toast: { ot: _ot, history, ...rest }, ...x }) => ({ ...x, toast: { ...rest, history: history.map(({ otMin: _m, ...w }) => w) } });
+    expect(noOvertime(fromSquareRows)).toEqual(noOvertime(fromToastRows));
     expect(fromToastRows.rows.channels.map((c) => c.channel).sort()).toEqual(['Dine-in', 'DoorDash', 'Takeout']);
   });
 
