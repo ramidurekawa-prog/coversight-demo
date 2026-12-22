@@ -364,6 +364,17 @@ here ships to customers.
   version in `test_results` (`server/results.ts` `recordResult`; a trigger
   refuses UPDATE): write a new version, never edit one. The first `SHADOW_DAYS` (30) from a
   group's first data are a free shadow month: no subscription or fee day.
+- **Tests read against a frozen basket** (`BASKET_METRICS` in `lib/data/readers.js`): a supplier price at the usual
+  amount against other suppliers' prices (`supplier-test.js`, dated invoices), what an app order leaves against the
+  room's other orders (`channel-test.js`), and the sales of chosen hours after food against the same hours on other
+  days (`hours-test.js`; faster tables are proven here, never by minutes). The basket and, for price tests, the plate
+  costs (`plateCosts`) freeze in `guard` with the baseline and never go to a page (`listWindows`). A comparison only
+  ever counts against the claim. Food and drink used has no test: its expected use is typed. What a test still needs
+  is `testGap()` in `lib/data/testable.js`; a page gives no odds of verifying where it returns a reason. A room that
+  never counts guests is compared on its orders (`countedBy`). `tests/new-proofs.test.ts` runs each on a real change,
+  no change and a trick.
+- **Food cost** shows once dishes making 90% of sales have a plate cost (`lib/data/food-cost.js`, one rule for every
+  week), and `foodNeed()` names what to add. Servers a weekday needs: `lib/data/page/floor-needs.js` (Labor and Sous).
 - **Notifications:** `server/notify.ts` `notify()` for anything an operator
   should hear about (dedupe key per event); email goes through the outbox and
   Resend only when `RESEND_API_KEY` + `MAIL_FROM` are set, else it's kept as

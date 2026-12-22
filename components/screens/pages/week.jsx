@@ -802,7 +802,7 @@ function CvThisWeek() {
         <span className={s.context}>
           <span>{CV_ROOM.name} · Week of {v.period.label}{v.status === 'complete' ? '' : ' (in progress)'}</span>
           <span className={s.contextMute}>Data through {day(v.dataThrough)}</span>
-          {v.contribution.status === 'estimated' && <StateChip tone="warn" icon="CircleDashed">Labor estimated</StateChip>}
+          {v.contribution.status === 'estimated' && v.contribution.value != null && <StateChip tone="warn" icon="CircleDashed">Labor estimated</StateChip>}
           {reviewed && <StateChip tone="good" icon="ClipboardCheck">Week reviewed</StateChip>}
         </span>
       </header>
