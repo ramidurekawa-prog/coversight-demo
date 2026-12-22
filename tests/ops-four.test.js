@@ -7,7 +7,7 @@ import { SEED } from '../lib/data/seed.js';
 import { deriveRoom } from '../lib/data/model.js';
 import { covercastRoom } from '../lib/data/forecast/index.js';
 import { shiftPulseDay } from '../lib/data/forecast/shift-pulse.js';
-import { COUNT_DAYS, REORDER_DAYS, STALE_DAYS, cycleOf, lastWeekEnd, orderDraft, stockNow } from '../lib/data/stock-now.js';
+import { addsToStock, COUNT_DAYS, REORDER_DAYS, STALE_DAYS, cycleOf, lastWeekEnd, orderDraft, stockNow } from '../lib/data/stock-now.js';
 import { prepCsv, prepList } from '../lib/data/page/prep.js';
 import { MAX_SHIFT, MIN_SHIFT, buildRoster, rosterCsv, stackShifts } from '../lib/data/page/roster.js';
 import { elapsedOf, pnlNow, weekStart } from '../lib/data/pnl-now.js';
@@ -60,6 +60,25 @@ describe('what is on the shelf now', () => {
     const first = drafts[0].items[0].item;
     const after = orderDraft(d.stock, { room: 'Oakland', marked: { [first]: { state: 'ordered' } } });
     expect(after.flatMap((x) => x.items).some((x) => x.item === first)).toBe(false);
+  });
+
+  it('a saved invoice puts what it bought on the shelf, once, and only in the unit the count uses', () => {
+    const fish = d.stock.rows.find((r) => r.item === 'Salmon fillet');
+    const bill = (x) => ({ item: fish.item, vendor: 'Test Fish', invoice: 'T-1', unit: fish.unit, unit_price: 10, qty: 5, date: TODAY, ...x });
+    const shelf = (bills, deliveries = d.room.deliveries) => stockNow({ ...d, room: { ...d.room, bills, deliveries } }, { today: TODAY }).rows.find((r) => r.item === fish.item);
+    const arrived = shelf([]).arrived;
+    expect(shelf([bill()]).arrived).toBeCloseTo(arrived + 5, 5);
+    // Before the count: already in it. After today: not here yet.
+    expect(shelf([bill({ date: d.stock.countDate })]).arrived).toBe(arrived);
+    // Bought by the case, counted by the pound: said, never guessed.
+    const odd = shelf([bill({ unit: 'case' })]);
+    expect([odd.arrived, odd.otherUnit]).toEqual([arrived, 'case']);
+    // Checked at the door as well: one delivery, at the amount that was checked.
+    const door = { item: fish.item, vendor: 'Test Fish', invoice: 'T-1', unit: fish.unit, date: TODAY, billed: 5, received: 4, price: 10 };
+    expect(shelf([bill()], [...d.room.deliveries, door]).arrived).toBeCloseTo(arrived + 4, 5);
+    expect(shelf([bill()], [...d.room.deliveries, { ...door, invoice: '' }]).arrived).toBeCloseTo(arrived + 4, 5);
+    const draft = (date, unit = fish.unit) => ({ date, lines: [{ item: fish.item, unit }, { item: 'Paper towels', unit: 'case' }] });
+    expect([addsToStock(d.stock, draft(TODAY)), addsToStock(d.stock, draft(TODAY, 'case')), addsToStock(d.stock, draft(d.stock.countDate))]).toEqual([1, 0, 0]);
   });
 
   it('a room with no counts needs one', () => {

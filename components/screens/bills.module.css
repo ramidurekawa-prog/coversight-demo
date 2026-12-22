@@ -1,5 +1,7 @@
 /* Supplier invoices (components/screens/bills.jsx). Sizes, radii and shadows from app/system.css only. */
-.box { display: flex; flex-direction: column; gap: 18px; padding: 22px 24px; border-radius: var(--r-box); background: var(--surface); box-shadow: var(--soft); min-width: 0; scroll-margin-top: 80px; }
+.box { display: flex; flex-direction: column; gap: 18px; padding: 22px 24px; border-radius: var(--r-box); background: var(--surface); box-shadow: var(--soft); min-width: 0; }
+.two { display: flex; flex-direction: column; gap: 28px; min-width: 0; scroll-margin-top: 80px; }
+.pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
 .part { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .partHead { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; }
 .h { margin: 0; font-size: 17px; font-weight: 600; color: var(--fg-1); }
@@ -79,7 +81,7 @@
 .vStop { background: var(--late-bg); }
 .vStop b { color: var(--error-700); }
 .verdict:focus { outline: none; }
-.from { font-size: 20px; }
+.from { margin: 0; font-size: 20px; }
 .lines { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
 .card { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: var(--r-box); background: var(--surface-sunken); }
 .question { display: flex; flex-direction: column; gap: 8px; font-size: 17px; line-height: 1.4; color: var(--fg-1); }
@@ -117,6 +119,7 @@
 .address code { flex: 1; min-width: 220px; font: 600 17px/1.4 var(--font-sans); overflow-wrap: anywhere; user-select: all; }
 .steps { display: flex; flex-direction: column; gap: 12px; margin: 0; padding-left: 22px; font-size: 17px; line-height: 1.5; }
 
+@media (min-width: 1200px) { .pair { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); } }
 @media (max-width: 900px) {
   .checkTwo { display: flex; }
   .pics { position: static; }

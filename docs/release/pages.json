@@ -328,6 +328,10 @@
           },
           {
             "permission": "room.write",
+            "file": "components/screens/ops.jsx"
+          },
+          {
+            "permission": "room.write",
             "file": "components/screens/pages/today.jsx"
           },
           {
@@ -423,6 +427,7 @@
           "route": "/api/actions",
           "method": "POST",
           "via": [
+            "components/screens/ops.jsx",
             "components/screens/pages/today.jsx",
             "components/screens/pages/today.layout.js",
             "components/screens/staffing.jsx"
@@ -527,6 +532,13 @@
           "key": "staffing.seen",
           "file": "components/screens/staffing.jsx",
           "mark": "useSaved('staffing.seen'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "stock.order",
+          "file": "components/screens/ops.jsx",
+          "mark": "useSaved('stock.order'",
           "serverKey": true,
           "heldWhenStale": false
         },
@@ -4162,6 +4174,10 @@
           {
             "permission": "room.write",
             "file": "components/screens/bills.jsx"
+          },
+          {
+            "permission": "room.write",
+            "file": "components/screens/ops.jsx"
           }
         ]
       },
@@ -4226,6 +4242,7 @@
           "route": "/api/actions",
           "method": "POST",
           "via": [
+            "components/screens/ops.jsx",
             "components/screens/receiving.jsx"
           ]
         },
@@ -4287,6 +4304,13 @@
           "mark": "useSaved('receiving.credits'",
           "serverKey": true,
           "heldWhenStale": true
+        },
+        {
+          "key": "stock.order",
+          "file": "components/screens/ops.jsx",
+          "mark": "useSaved('stock.order'",
+          "serverKey": true,
+          "heldWhenStale": false
         }
       ],
       "source": {
@@ -8111,6 +8135,10 @@
           {
             "permission": "room.write",
             "file": "components/screens/bills.jsx"
+          },
+          {
+            "permission": "room.write",
+            "file": "components/screens/ops.jsx"
           }
         ]
       },
@@ -8211,6 +8239,7 @@
           "route": "/api/actions",
           "method": "POST",
           "via": [
+            "components/screens/ops.jsx",
             "components/screens/staffing.jsx"
           ]
         },
@@ -8317,6 +8346,13 @@
           "mark": "useSaved('staffing.adjust'",
           "serverKey": true,
           "heldWhenStale": true
+        },
+        {
+          "key": "stock.order",
+          "file": "components/screens/ops.jsx",
+          "mark": "useSaved('stock.order'",
+          "serverKey": true,
+          "heldWhenStale": false
         }
       ],
       "source": {

@@ -42,7 +42,7 @@ const STATE = {
 };
 
 /**
- * On the shelf now, on Food & drink used: each counted item's amount and how
+ * On the shelf now, on Food & drink used and beside the invoices on Supplier prices: each counted item's amount and how
  * many days it lasts, the low ones first, with an order draft per supplier.
  */
 export function StockNow() {
@@ -89,7 +89,7 @@ export function StockNow() {
           const isMarked = marked?.[r.item]?.state === 'ordered';
           return (
             <li key={r.item} className={s.item}>
-              <span className={s.name}>{r.label}<small>{r.onHand == null ? r.needs : `About ${num(r.onHand)} ${unitWord(r.unit, r.onHand)} left`}</small></span>
+              <span className={s.name}>{r.label}<small>{r.onHand == null ? r.needs : `About ${num(r.onHand)} ${unitWord(r.unit, r.onHand)} left${r.arrived > 0 ? `, ${num(r.arrived)} came in since the count` : ''}`}{r.otherUnit && `. Also bought by the ${r.otherUnit}: not added, the count is in ${unitWord(r.unit)}`}</small></span>
               <span className={s.track} role="img" aria-label={r.daysLeft == null ? `${r.label}: ${r.needs}` : `${r.label}: about ${num(r.daysLeft)} days left`}>
                 {r.daysLeft != null && <i className={`${s.fill} ${k.fill}`} style={{ width: `${Math.min(100, (r.daysLeft / max) * 100)}%` }} />}
                 <i className={s.mark} style={{ left: `${(REORDER_DAYS / max) * 100}%` }} aria-hidden="true" />

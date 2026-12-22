@@ -21,7 +21,10 @@ import { dollars } from '../../lib/data/receiving';
 import { docUrl, useBills } from './bills-data';
 import { CV_D, CV_ROOM, cvMoney, useCv } from './core';
 import { BigFig, Chip, leverStyles as s } from './lever';
+import { Part } from './handled';
+import { StockNow } from './ops';
 import { SidePanel } from './pages/inputs-panels';
+import { addsToStock } from '../../lib/data/stock-now.js';
 import { SayIt } from './say-it';
 import { Failed, Waiting, useRole } from './states';
 import b from './bills.module.css';
@@ -29,6 +32,8 @@ import b from './bills.module.css';
 const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 const qty = (n) => (n == null ? '' : String(Math.round(n * 1000) / 1000));
 const num = (t) => { const n = Number(String(t).replace(/[$,\s]/g, '')); return String(t).trim() === '' || !Number.isFinite(n) ? null : n; };
+/** Said once an invoice is in: and what it put on the shelf, when it did. */
+const savedSay = (d) => { const n = d.editing ? 0 : addsToStock(CV_D.stock, d); return `${d.vendor} saved.${n ? ` ${many(n, 'item')} added to your stock.` : ''}`; };
 const FROM = { photo: 'From a photo', email: 'From an email', file: 'From a file', typed: 'Typed in' };
 
 /** The room's saved invoices, or the sample's own while the room has no data of its own. */
@@ -323,7 +328,7 @@ function WaitingBill({ i, ctx, bills, onOpen, act, busy }) {
         {i.status === 'check' && (c.clean
           ? <><Chip tone="good">Adds up</Chip>
               {c.moreCents > 0 && <Chip tone="bad">{dollars(c.moreCents)} more than last time</Chip>}
-              <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => act(() => bills.save(d, i.id, `bill-${i.id}`), `${who} saved.`)}>Looks right, save</button>
+              <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => act(() => bills.save(d, i.id, `bill-${i.id}`), savedSay(d))}>Looks right, save</button>
               <button type="button" className="cv-link" onClick={() => onOpen({ item: i, draft: d })}>See it first</button></>
           : <><Chip tone="warn">{many(things, 'thing')} to check</Chip>
               <button type="button" className="btn btn-secondary btn-sm" onClick={() => onOpen({ item: i, draft: d })}>Check it</button></>)}
@@ -381,14 +386,6 @@ function SavedBill({ x, doc, may, bills, onFix, act, busy }) {
 /* ------------------------------------------------------------------ the whole thing */
 const PAGE = 6;
 
-/** From the top of a long page straight to adding one. */
-export function InvoicesJump() {
-  const role = useRole();
-  if (role == null || !can(role, 'room.write')) return null;
-  const go = () => { const el = document.getElementById('invoices'); el?.scrollIntoView({ block: 'start' }); el?.querySelector('button')?.focus({ preventScroll: true }); };
-  return <div className={s.row}><button type="button" className="btn btn-secondary" onClick={go}>Add an invoice</button></div>;
-}
-
 /** @param {{ panel?: { onClose: () => void, onList?: () => void } }} p `panel`: drawn inside a side panel (the Data page), with a way to the plain price list. */
 export function Invoices({ panel = null }) {
   const cv = useCv();
@@ -431,11 +428,12 @@ export function Invoices({ panel = null }) {
   const top = Math.max(1, ...book.vendors.map((v) => v.cents));
 
   const closed = () => setOpen(null);
-  const overlay = open?.type === 'check' ? <BillCheck key={open.item?.id ?? 'new'} start={open.draft} item={open.item} ctx={ctx} bills={bills} reads={!!bills.view?.reads} onClose={closed} onSaved={(d) => { closed(); cv.toast(`${d.vendor} saved.`); }} />
+  const overlay = open?.type === 'check' ? <BillCheck key={open.item?.id ?? 'new'} start={open.draft} item={open.item} ctx={ctx} bills={bills} reads={!!bills.view?.reads} onClose={closed} onSaved={(d) => { closed(); cv.toast(savedSay(d)); }} />
     : open?.type === 'mail' ? <MailPanel bills={bills} onClose={closed} />
       : open?.type === 'say' ? <SidePanel over={CV_ROOM.short} title="Say it" onClose={closed} wide><SayIt server={eng.mode === 'server'} kinds={['invoices']} onReview={said} /></SidePanel> : null;
 
-  const body = (
+  // Two jobs, kept apart: putting an invoice in, and looking after the ones already in.
+  const adding = (
     <>
       {may && (
         <div className={`${b.add} ${over ? b.addOver : ''}`} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); if (e.dataTransfer.files.length) void take(e.dataTransfer.files); }}>
@@ -464,7 +462,10 @@ export function Invoices({ panel = null }) {
       {may && sample && !items.length && !(CV_D.room.bills || []).length && (
         <p className={s.small}>See how it works: <button type="button" className="cv-link" onClick={() => check({ draft: bills.read(tryDraft(CV_D.room, today)) })}>check a sample invoice</button></p>
       )}
-
+    </>
+  );
+  const managing = (
+    <>
       {book.list.length > 0 ? (
         <section className={b.part} aria-label="Every invoice">
           <BigFig value={cvMoney(Math.round(book.cents / 100))} label={`on ${many(book.recent, 'invoice')}, ${dayWord(book.from)} to ${dayWord(book.to)}`} />
@@ -483,19 +484,24 @@ export function Invoices({ panel = null }) {
           {!list.length && <p className={s.small}>Nothing matches. {(who || find) && <button type="button" className="cv-link" onClick={() => { setWho(null); setFind(''); }}>Show them all</button>}</p>}
           {list.length > shown && <div className={s.row}><button type="button" className="btn btn-secondary btn-sm" onClick={() => setShown(shown + 20)}>Show {Math.min(20, list.length - shown)} more of {list.length - shown}</button></div>}
         </section>
-      ) : !items.length && <p className={s.body}>No invoices yet. Add one and you’ll see what it cost, who it came from and every price on it.</p>}
-      {panel?.onList && <p className={s.small}>Only have a list of prices? <button type="button" className="cv-link" onClick={panel.onList}>Type or upload a price list</button></p>}
+      ) : <p className={s.body}>No invoices yet. Add one and you’ll see what it cost, who it came from and every price on it.</p>}
     </>
   );
+  const list0 = panel?.onList && <p className={s.small}>Only have a list of prices? <button type="button" className="cv-link" onClick={panel.onList}>Type or upload a price list</button></p>;
 
   // One dialog at a time: on the Data page the check takes the panel's place and gives it back.
-  if (panel) return overlay ?? <SidePanel over={CV_ROOM.short} title="Supplier invoices" onClose={panel.onClose} wide>{body}</SidePanel>;
+  if (panel) return overlay ?? <SidePanel over={CV_ROOM.short} title="Supplier invoices" onClose={panel.onClose} wide>
+    {may && <section className={b.part} aria-label="Add an invoice"><h3 className={b.from}>Add an invoice</h3>{adding}{list0}</section>}
+    <section className={b.part} aria-label="Your invoices"><h3 className={b.from}>Your invoices</h3>{managing}</section>
+  </SidePanel>;
   return (
-    <section className={b.box} aria-labelledby="bills-h" id="invoices" data-jump="Your invoices">
-      <div className={s.picHeadText}><h3 id="bills-h" className={s.picTitle}>Your invoices</h3><span className={s.small}>Snap it. We fill it in. You give it a look.</span></div>
-      {body}
+    <div className={b.two} id="invoices">
+      {may && <div data-jump="Add an invoice"><Part n={1} title="Add an invoice" count={items.length || null} sub="Snap it. We fill it in. You give it a look."><div className={b.box}>{adding}</div></Part></div>}
+      <div data-jump="Your invoices"><Part n={may ? 2 : 1} title="Your invoices and stock" sub="What you bought, who from, and what is left of it.">
+        <div className={b.pair}><div className={b.box}>{managing}</div><div data-jump="On the shelf"><StockNow /></div></div>
+      </Part></div>
       {overlay && createPortal(overlay, document.body)}
-    </section>
+    </div>
   );
 }
 

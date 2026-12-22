@@ -21,6 +21,11 @@ saved until a person says so.
 Today has the same thing in one tap (`SnapInvoice`): "Snap an invoice" opens the camera, and the invoices panel
 opens right there. It also says how many are waiting to be checked.
 
+On Supplier prices it is two parts (Ramidu, 2026-12-22): **1 Add an invoice** (every way in, and what is waiting
+to be checked) and **2 Your invoices and stock** (what was spent, each supplier, every invoice, and On the shelf now).
+A saved invoice adds what it bought to the shelf figure (`arrivals()` in `lib/data/stock-now.js`): only lines dated
+after the last count, in the unit the count uses, and never twice when the delivery was also checked at the door.
+
 ## How the check reads
 
 It reads like an invoice, not a form. What needs an answer comes first, one question each ("Is this your
