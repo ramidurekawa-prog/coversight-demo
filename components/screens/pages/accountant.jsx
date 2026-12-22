@@ -25,8 +25,8 @@ function sampleRecon(pk) {
   for (const r of pk.reversed) rows.push({ claim: `${r.claim} (${r.since.split(' ')[0] === 'Aug' ? 'August' : r.since.split(' ')[0]})`, room: r.room, acct: r.gl || 'No account yet', op: -r.removed, rec: -r.removed, status: 'Removed before it was billed, so no fee and no credit', tone: 'bad', icon: 'Undo2' });
   return rows;
 }
-const LEVER_NAMES = { overtime: 'Overtime', labour: 'Labor overstaff', void_comp: 'Voids & comps', menu_margin: 'Menu margin', mix: 'Mix shift', turns: 'Table turns', supplier: 'Supplier prices', delivery: 'Delivery prices', quiet: 'Quiet hours' };
-const DEFAULT_GL = { overtime: '6020 Wages, overtime', labour: '6010 Wages, hourly', void_comp: '4100 Sales, comps and voids', menu_margin: '4000 Food sales', mix: '4000 Food sales', turns: '4000 Food sales', supplier: '5000 Food cost', delivery: '4000 Food sales', quiet: '4000 Food sales' };
+const LEVER_NAMES = { overtime: 'Overtime', labour: 'Labor overstaff', void_comp: 'Voids & comps', menu_margin: 'Menu margin', mix: 'Mix shift', turns: 'Table turns', supplier: 'Supplier prices', delivery: 'Delivery prices', hours: 'Table sales' };
+const DEFAULT_GL = { overtime: '6020 Wages, overtime', labour: '6010 Wages, hourly', void_comp: '4100 Sales, comps and voids', menu_margin: '4000 Food sales', mix: '4000 Food sales', turns: '4000 Food sales', supplier: '5000 Food cost', delivery: '4000 Food sales', hours: '4000 Food sales' };
 const c$ = (c) => cvMoney(c / 100, { cents: true });
 const mName = (p) => new Date(`${p}-01T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 

@@ -171,11 +171,14 @@ function YourTests() {
   const own = !eng.org?.sample;
   const items = React.useMemo(() => supplierItems(room, dataEnd(room), { own }), [room, own]);
   const found = (key) => (CV_D.candidates || []).find((c) => c.value > 0 && findingTest(c)?.lever === key);
-  const quiet = findingTest(found('quiet') || {});
+  /* The hours a tables change is about: the plan's own finding, else the rush the Tables page would turn faster. */
+  const rush = own ? tablesMove(CV_D.tables) : null;
+  const hours = found('hours') ? { dish: findingTest(found('hours')).dish, scope: found('hours').title, weekly: found('hours').value }
+    : rush ? { dish: `${rush.dow} ${rush.from}-${rush.to}`, scope: rush.title, weekly: rush.week ?? 0 } : null;
   const extra = [
     items.length ? { key: 'supplier', name: 'Supplier price', scope: 'one item, from your invoices', weekly: 0 } : null,
     testGap({ lever: 'delivery' }, room, { own }) ? null : { key: 'delivery', name: 'Delivery prices', scope: 'what each app order leaves you', weekly: found('delivery')?.value ?? 0 },
-    quiet?.lever === 'quiet' && !testGap(quiet, room, { own }) ? { key: 'quiet', name: 'Quiet hours', scope: found('quiet').title, weekly: found('quiet').value } : null,
+    hours && !testGap({ lever: 'hours', dish: hours.dish }, room, { own }) ? { key: 'hours', name: 'Table sales', ...hours } : null,
   ].filter((l) => l && !inTest(l));
   const picks = [...report, ...extra];
   const needsPick = lever === 'menu_margin' || lever === 'supplier';
@@ -189,7 +192,7 @@ function YourTests() {
     if (hold) return;
     setBusy(true);
     setStartErr(null);
-    const r = await engine.startWindow(lever, { dish: needsPick ? dish : lever === 'quiet' ? quiet.dish : undefined });
+    const r = await engine.startWindow(lever, { dish: needsPick ? dish : lever === 'hours' ? hours?.dish : undefined });
     setBusy(false);
     // A start that failed stays on the page with its reason and Try again, never only a passing toast (#57).
     if (r.ok) cv.toast('Test started. Baseline frozen at the last 4 weeks; each new week of Toast data is a checkpoint.');

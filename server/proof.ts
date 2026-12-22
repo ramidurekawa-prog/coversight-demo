@@ -8,7 +8,7 @@ import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { KIND_LABEL } from '../lib/data/apply.js';
 import { SCHEMAS } from '../lib/data/ingest.js';
 import { channelGap } from '../lib/data/channel-test.js';
-import { stretchOf, stretchSay } from '../lib/data/quiet-test.js';
+import { stretchOf, stretchSay } from '../lib/data/hours-test.js';
 import { ITEM_JOIN, itemsOf } from '../lib/data/supplier-test.js';
 import { leverReport } from '../lib/data/levers.js';
 import { billable } from '../lib/data/billing.js';
@@ -43,7 +43,7 @@ type Room = any;
 function centsPerUnit(metric: string, room: Room, lever: { weekly?: number; expectedUnits?: number | null } | undefined, sample: boolean) {
   const wage: number | null = sample ? room.levers?.wage ?? 18 : ownWage(room);
   switch (metric) {
-    case 'exceptionDollars': case 'dishMargin': case 'menuMargin': case 'supplierCost': case 'deliveryKept': case 'quietKept': return 100;
+    case 'exceptionDollars': case 'dishMargin': case 'menuMargin': case 'supplierCost': case 'deliveryKept': case 'hoursKept': return 100;
     case 'otMinutes': return wage == null ? null : Math.round(((wage * 0.5) / 60) * 100);
     case 'idleServerHours': {
       // levers.serverWage is the room's own only when its register gave pay rates ('wage' in leversOwn); otherwise it is still the sample's.
@@ -52,14 +52,15 @@ function centsPerUnit(metric: string, room: Room, lever: { weekly?: number; expe
       return w == null ? null : Math.round(w * 100);
     }
     default: {
+      // A minute off a turn is worth money only through the guests it seats: with no price measured here, none is made up.
       const w = lever?.weekly, u = lever?.expectedUnits;
-      return w && u ? Math.max(1, Math.round(Math.abs(w / u) * 100)) : 100;
+      return w && u ? Math.max(1, Math.round(Math.abs(w / u) * 100)) : sample ? 100 : null;
     }
   }
 }
 
 /** The register data (a key of room.leversOwn) each lever's report is sized and named from. */
-const LEVER_DATA = { overtime: 'ot', labour: 'serviceHours', void_comp: 'voidWeeks', menu_margin: 'priceHistory', mix: 'priceHistory', turns: 'turns', delivery: 'channelWeeks', quiet: 'seatings', supplier: 'invoices' } as const;
+const LEVER_DATA = { overtime: 'ot', labour: 'serviceHours', void_comp: 'voidWeeks', menu_margin: 'priceHistory', mix: 'priceHistory', turns: 'turns', delivery: 'channelWeeks', hours: 'seatings', supplier: 'invoices' } as const;
 
 /**
  * What a real group's room is missing when a lever has too few weeks of its own: the figure, and where it goes. The
@@ -77,7 +78,7 @@ function missingFigure(metric: string, room?: Room) {
     case 'dishMargin': case 'menuMargin': return 'It reads each dish\u2019s price and plates sold week by week, which today only a register connection supplies: nothing on the Data page takes them yet.';
     case 'supplierCost': return `Enter that item\u2019s invoices with their dates under ${KIND_LABEL.deliveries} or ${KIND_LABEL.invoices} on the Data page, at least two weeks of them.`;
     case 'deliveryKept': return channelGap(room, { own: true }) ?? 'It needs at least 10 delivery orders a week.';
-    case 'quietKept': return 'It reads when each table was seated, from Toast\u2019s order export with table names and guest counts, and a food cost for at least 90% of what the menu sells.';
+    case 'hoursKept': return 'It reads when each table was seated, from Toast\u2019s order export with table names and guest counts, and a food cost for at least 90% of what the menu sells.';
     default: return 'Add it on the Data page.';
   }
 }
@@ -190,9 +191,9 @@ export async function startWindow(db: Db, v: Actor & { userId: string | null }, 
     dishKey = typeof dish === 'string' && dish.trim() ? itemsOf(dish).join(ITEM_JOIN).slice(0, 320) : null;
     if (!dishKey) throw new InputError('Pick the item whose price changed.');
   }
-  if (spec.metric === 'quietKept') {
+  if (spec.metric === 'hoursKept') {
     dishKey = stretchOf(dish) ? String(dish) : null;
-    if (!dishKey) throw new InputError('Start this test from the quiet stretch it is about, on the Tables page or the plan.');
+    if (!dishKey) throw new InputError('Start this test from the hours it is about, on Tests running or the plan.');
   }
   const basket = BASKET_METRICS.includes(spec.metric) ? testBasket(room, spec.metric, { dish: dishKey ?? undefined, ...readOpts(sample) }) : undefined;
   const held = basket === undefined ? {} : { basket };
@@ -219,11 +220,12 @@ export async function startWindow(db: Db, v: Actor & { userId: string | null }, 
   // Too few weeks to fit (fewer than 8 with guests), and the result is before/after: shown, never billed.
   const guests = controlBase ? null : guestFit(room, spec.metric, startedAt, { ...readOpts(sample), ...(pace === undefined ? {} : { pace }) });
   const cents = centsPerUnit(spec.metric, room, l, sample);
+  if (cents == null && spec.metric === 'turnMinutes') throw new InputError('A faster table earns money only when it seats more guests, so test the sales of those hours instead: pick Table sales on Tests running.');
   if (cents == null) throw new InputError('This test is put in dollars with this room\u2019s hourly pay, and the room has none yet. Enter labor cost and labor hours for its days on the Data page, then start the test.');
   // The lever report names a lever from levers.* (a role, a weekday). In a real group that is the room's own only when its
   // register supplied it; otherwise it is what the sample's report found, and the test is named for what it measures and the room.
   const named = sample || (room.leversOwn || []).includes(LEVER_DATA[lever as keyof typeof LEVER_DATA]) ? l : undefined;
-  const title = spec.metric === 'supplierCost' ? `Supplier price: ${dishKey}` : spec.metric === 'quietKept' ? `Quiet hours: ${stretchSay(dishKey)}` : spec.metric === 'deliveryKept' ? 'Delivery prices: what the apps\u2019 orders leave you' : `${named?.name ?? (sample ? lever : spec.label)}: ${spec.metric === 'dishMargin' ? room.menu.find((m: { key: string }) => m.key === dishKey).name : named?.scope ?? room.profile.short}`;
+  const title = spec.metric === 'supplierCost' ? `Supplier price: ${dishKey}` : spec.metric === 'hoursKept' ? `Table sales: ${stretchSay(dishKey)}` : spec.metric === 'deliveryKept' ? 'Delivery prices: what the apps\u2019 orders leave you' : `${named?.name ?? (sample ? lever : spec.label)}: ${spec.metric === 'dishMargin' ? room.menu.find((m: { key: string }) => m.key === dishKey).name : named?.scope ?? room.profile.short}`;
   const [row] = await db.insert(testWindows).values({
     orgId: v.orgId, roomId, lever, metric: spec.metric, dish: dishKey, title, direction: spec.direction, baseline,
     centsPerUnitWeek: cents, startedAt, guard: { avgCheckBase: check, turnBase: turn, ...(sample ? {} : { avgDropPct: avgCheckLimit(checks, startedAt) }), controlBase, guests, ...guardsFor(lever), minServices: spec.metric === 'supplierCost' ? 1 : minServicesFor(room.profile?.openDays), ...held, ...(pace == null ? {} : { pace }) }, userId: v.userId,

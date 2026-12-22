@@ -104,7 +104,7 @@ describe('delivery prices', () => {
   });
 });
 
-describe('a quiet stretch', () => {
+describe('chosen hours: an offer or faster tables', () => {
   // Every day 3 pm to 8 pm, five parties an hour of two at $30 each; Tuesday 3 to 4 pm sits one.
   const room = (more: (d: string, dow: number, hour: number) => number) => (end: string) => ({
     ownBase: true, fromToast: { end }, history: [], leversOwn: ['seatings'], menu: [{ name: 'Burger', price: 20, cost: 5, units: 100 }],
@@ -112,11 +112,11 @@ describe('a quiet stretch', () => {
   });
   const quiet = (d: string, dow: number, h: number) => d > START && dow === 2 && h < 17;
   it('new guests in it are proven after their food', () => {
-    expect(run(room((d, w, h) => (quiet(d, w, h) ? 3 : 0)), 'quietKept', 'Tue 15-16')).toMatchObject({ baseline: 90, bookableWeeklyCents: 27000 });
+    expect(run(room((d, w, h) => (quiet(d, w, h) ? 3 : 0)), 'hoursKept', 'Tue 15-16')).toMatchObject({ baseline: 90, bookableWeeklyCents: 27000 });
   });
   it('guests who only moved from dinner, or a busier month everywhere, are not', () => {
-    expect(run(room((d, w, h) => (quiet(d, w, h) ? 3 : d > START && w === 2 ? -2 : 0)), 'quietKept', 'Tue 15-16').bookableWeeklyCents).toBe(0);
-    expect(run(room((d, w, h) => (quiet(d, w, h) ? 1 : d > START && h < 17 ? 5 : 0)), 'quietKept', 'Tue 15-16').bookableWeeklyCents).toBe(0);
+    expect(run(room((d, w, h) => (quiet(d, w, h) ? 3 : d > START && w === 2 ? -2 : 0)), 'hoursKept', 'Tue 15-16').bookableWeeklyCents).toBe(0);
+    expect(run(room((d, w, h) => (quiet(d, w, h) ? 1 : d > START && h < 17 ? 5 : 0)), 'hoursKept', 'Tue 15-16').bookableWeeklyCents).toBe(0);
   });
 });
 
@@ -155,7 +155,7 @@ describe('through the whole product, on Toast’s own files', () => {
     await expect(startWindow(db, v, { roomId, lever: 'supplier' } as never)).rejects.toThrow(/Pick the item/);
     await expect(startWindow(db, v, { roomId, lever: 'supplier', dish: 'Chicken breast' } as never)).rejects.toThrow(/invoices with their dates/);
     await expect(startWindow(db, v, { roomId, lever: 'delivery' } as never)).rejects.toThrow(/what DoorDash charges you/);
-    await expect(startWindow(db, v, { roomId, lever: 'quiet', dish: 'soon' } as never)).rejects.toThrow(/quiet stretch/);
+    await expect(startWindow(db, v, { roomId, lever: 'hours', dish: 'soon' } as never)).rejects.toThrow(/hours it is about/);
   });
 
   it('proves both, and books the cautious end', async () => {
