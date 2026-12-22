@@ -386,6 +386,14 @@ function SavedBill({ x, doc, may, bills, onFix, act, busy }) {
 /* ------------------------------------------------------------------ the whole thing */
 const PAGE = 6;
 
+/** At the top of the page, before the "On this page" bar shows: straight to adding one. */
+export function InvoicesJump() {
+  const role = useRole();
+  if (role == null || !can(role, 'room.write')) return null;
+  const go = () => { const el = document.getElementById('invoices'); el?.scrollIntoView({ block: 'start' }); el?.querySelector('button')?.focus({ preventScroll: true }); };
+  return <div className={s.row}><button type="button" className="btn btn-secondary" onClick={go}>Add an invoice</button></div>;
+}
+
 /** @param {{ panel?: { onClose: () => void, onList?: () => void } }} p `panel`: drawn inside a side panel (the Data page), with a way to the plain price list. */
 export function Invoices({ panel = null }) {
   const cv = useCv();
