@@ -91,7 +91,7 @@ function FindingView({ c, d, cands }) {
   const st = findingStatus(c, eng.windows, d.id);
   const blocked = overFence || findingBlocked(c, d.room);
   /* What this test still needs from the room's data, said here instead of a button that would be refused. */
-  const gap = test && st.state !== "testing" ? testGap(test, d.room, { own: !eng.org?.sample }) : null;
+  const gap = test && st.state !== "testing" ? testGap(test, d.room, { own: !!eng.org && !eng.org.sample }) : null;
   const [starting, setStarting] = React.useState(false);
   const tests = useList("windows");
   /* Work starts only from a finding that is current: not one held on old data, not while the tests are still
@@ -105,7 +105,7 @@ function FindingView({ c, d, cands }) {
     reversed: { pill: <Pill tone="warn" icon="Undo2">Reversed</Pill>, verify: "Verified, then it slipped back" },
     ended: { pill: <Pill icon="Hourglass">Last test ended unproven</Pill>, verify: "The last test didn't prove it" },
   }[st.state];
-  const verifyNote = c.prevent ? "Potential cost avoided: never counted as savings" : st.state === "untestable" || !provable(c) ? "A test can’t prove this yet, so it stays an estimate" : STATE ? STATE.verify : `${Math.round(c.p * 100)}% chance it verifies`;
+  const verifyNote = c.prevent ? "Potential cost avoided: never counted as savings" : st.state === "untestable" || !provable(c) ? "A test can’t prove this yet, so it stays an estimate" : STATE ? STATE.verify : gap ? "A test can’t prove this yet, so it stays an estimate" : `${Math.round(c.p * 100)}% chance it verifies`;
   const start = async () => {
     if (hold || noTest) return;
     setStarting(true);
@@ -131,7 +131,7 @@ function FindingView({ c, d, cands }) {
         <section className="cv-card">
           <span className="cv-h4">Why it ranks where it does</span>
           <dl className="cv-kv">
-            <dt>Chance it verifies</dt><dd>{provable(c) ? `${Math.round(c.p * 100)}%` : 'A test can’t prove this yet'}{c.odds && <span className="cv-small" style={{ display: "block", fontFamily: "var(--font-sans)" }}>{oddsNote(c.odds)}</span>}</dd>
+            <dt>Chance it verifies</dt><dd>{provable(c) && !gap ? `${Math.round(c.p * 100)}%` : 'A test can’t prove this yet'}{c.odds && <span className="cv-small" style={{ display: "block", fontFamily: "var(--font-sans)" }}>{oddsNote(c.odds)}</span>}</dd>
             <dt>How long it lasts</dt><dd style={{ fontFamily: "var(--font-sans)" }}>{CV_PERSIST[c.persist].label}</dd>
             <dt>Manager time</dt><dd>{c.hours * 60} min</dd>
             <dt>Value per manager-hour</dt><dd>{cvMoney(Math.round(c.perHour))}</dd>

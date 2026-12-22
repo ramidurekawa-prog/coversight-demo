@@ -56,6 +56,18 @@ describe('the guest comparison', () => {
     expect(guestFit(room, 'otMinutes', weekEnds(room)[5]!, { own: true })).toBeNull();
   });
 
+  it('reads a room that never counts guests against its orders, and says which', () => {
+    const counted = roomOf(before);
+    const counter = { ...counted, history: counted.history.map(({ covers, ...h }) => ({ ...h, covers: null, coversMissing: covers, checks: covers })) };
+    const start = weekEnds(counted).at(-1)!;
+    const guests = guestFit(counted, 'otMinutes', start, { own: true })!, orders = guestFit(counter, 'otMinutes', start, { own: true })!;
+    expect(guests.by).toBeUndefined();
+    expect(orders).toEqual({ ...guests, by: 'orders' });
+    // One counted week and the room counts guests: weeks are never compared half in guests, half in orders.
+    const mixed = { ...counter, history: counter.history.map((h, i) => (i ? h : { ...h, covers: 900, coversMissing: 0 })) };
+    expect(guestFit(mixed, 'otMinutes', start, { own: true })).toBeNull();
+  });
+
   /** A clean line: half a minute a guest around 1,000 guests, the last four weeks read 500, with a prediction spread. */
   const line = { slope: 0.5, se: 0.05, mean: 500, coversMean: 1000, sxx: 40000, resid: 10, n: 12, baseline: 500, coversBase: 1000, lo: 900, hi: 1100, weeks: 12 };
   const covers = [{ weekEnd: 'a', value: 800 }, { weekEnd: 'b', value: 1200 }, { weekEnd: 'c', value: 700 }, { weekEnd: 'd', value: 1300 }, { weekEnd: 'e', value: 1000 }];

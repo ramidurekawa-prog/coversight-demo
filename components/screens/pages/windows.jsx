@@ -168,7 +168,7 @@ function YourTests() {
     return { ...l, scope: top ? top.title : held ? 'Prices on hold until recipe costs are current' : 'No dish worth repricing', weekly: top ? top.value : 0 };
   });
   /* The three tests read against a frozen basket: offered only where this room's data can carry them. */
-  const own = !eng.org?.sample;
+  const own = !!eng.org && !eng.org.sample;
   const items = React.useMemo(() => supplierItems(room, dataEnd(room), { own }), [room, own]);
   const found = (key) => (CV_D.candidates || []).find((c) => c.value > 0 && findingTest(c)?.lever === key);
   /* The hours a tables change is about: the plan's own finding, else the rush the Tables page would turn faster. */

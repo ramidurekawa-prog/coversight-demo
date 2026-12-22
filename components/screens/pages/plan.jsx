@@ -7,7 +7,8 @@ import { dataEnd as roomDataEnd } from '../../../lib/data/readers';
 import { DEFAULT_PRICE_FENCE, withFence } from '../../../lib/data/page/week';
 import { Empty, ListState, RefreshHeld, SaveState } from '../states';
 import { useCv, cvMoney, CV_D, CV_ROOM, CV_PERSIST, cvPlanCandidates, cvChoosePlan, Claim, Pill, Callout, PageHead } from '../core';
-import { provable } from '../../../lib/data/testable.js';
+import { findingTest } from '../../../lib/data/findings.js';
+import { provable, testGap } from '../../../lib/data/testable.js';
 
 /* ================================================================ The plan */
 const TASK_LABEL = { open: 'Approved · to make', done: 'Made · waiting for data', verified: 'Confirmed in Toast', mismatch: 'Not in Toast yet' };
@@ -114,7 +115,7 @@ function CvPlan() {
                 <div style={{ padding: '4px 18px 18px 60px', borderBottom: '1px solid var(--border)', background: 'var(--surface)' }} className="cv-col">
                   <p className="cv-small" style={{ lineHeight: 1.55, maxWidth: '70ch' }}>{c.why}</p>
                   <div className="cv-formula" style={{ fontSize: 'var(--text-xs)' }}>
-                    {`${cvMoney(Math.round(c.value))} expected × ${Math.round(c.p * 100)}% chance it ${provable(c) ? 'verifies' : 'works (a test can’t prove it yet)'} × ${CV_PERSIST[c.persist].w.toFixed(1)} durability ÷ ${c.hours} h = ${cvMoney(Math.round(c.perHour))} per manager-hour`}
+                    {`${cvMoney(Math.round(c.value))} expected × ${Math.round(c.p * 100)}% chance it ${provable(c) && !testGap(findingTest(c), CV_D.room, { own: !!eng.org && !eng.org.sample }) ? 'verifies' : 'works (a test can’t prove it yet)'} × ${CV_PERSIST[c.persist].w.toFixed(1)} durability ÷ ${c.hours} h = ${cvMoney(Math.round(c.perHour))} per manager-hour`}
                   </div>
                   <div className="cv-row">
                     <Claim k={c.claim} />

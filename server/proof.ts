@@ -106,7 +106,8 @@ function comparisonFor(w: Pick<Win, 'metric' | 'guard' | 'dish' | 'baseline' | '
     return (weekEnd) => controlDeltaAt(control, weekEnd, w.baseline, g.controlBase);
   }
   if (g.guests) {
-    const covers = weeklySeries(room, 'covers', readOpts(sample));
+    // Guests, or orders where the fit was made on orders (a counter that never counts guests).
+    const covers = weeklySeries(room, g.guests.by ?? 'covers', readOpts(sample));
     return (weekEnd) => guestDeltaAt(g.guests!, covers, weekEnd, w.direction as 'up' | 'down');
   }
   return () => null;
@@ -247,8 +248,14 @@ export async function stopWindow(db: Db, v: Actor & { userId: string }, id: stri
   await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'window.stopped', detail: { id, roomId: w.roomId } });
 }
 
-/** Every window in the org with its live state; `now` decides whether data is stale. */
-export async function listWindows(db: Db, orgId: string, roomScope: string[] | null = null, now = new Date()) {
+/** What a browser is given of a test's guard: all but the frozen basket (supplier prices, food costs and app fees), which no page reads. */
+const shownGuard = (guard: unknown) => { const { basket: _kept, ...rest } = (guard ?? {}) as Guard; return rest; };
+
+/**
+ * Every window in the org with its live state; `now` decides whether data is stale. The frozen basket is left
+ * out unless asked for (`basket`: the agents' store, which reads the later weeks against it).
+ */
+export async function listWindows(db: Db, orgId: string, roomScope: string[] | null = null, now = new Date(), { basket = false }: { basket?: boolean } = {}) {
   const loaded = await loadDataset(db, orgId);
   if (!loaded) return [];
   const ws = await db.select().from(testWindows).where(eq(testWindows.orgId, orgId)).orderBy(asc(testWindows.createdAt));
@@ -261,7 +268,7 @@ export async function listWindows(db: Db, orgId: string, roomScope: string[] | n
     const room = loaded.ds.rooms[w.roomId];
     const mine = cps.filter((c) => c.windowId === w.id);
     const series = room ? weeklySeries(room, w.metric, seriesOpts(w, !loaded.org.sample)) : [];
-    return { ...w, checkpoints: mine, versions: versions.filter((x) => x.windowId === w.id).map((x) => ({ ...x, replay: replays.get(`${x.windowId}:${x.version}`)?.state ?? null })), series: series.slice(-12), staleDays: room ? Math.round((now.getTime() - Date.parse(`${dataEnd(room)}T23:59:59Z`)) / 864e5) : null, unit: LEVER_METRIC[w.lever as keyof typeof LEVER_METRIC]?.unit };
+    return { ...w, ...(basket ? {} : { guard: shownGuard(w.guard) }), checkpoints: mine, versions: versions.filter((x) => x.windowId === w.id).map((x) => ({ ...x, replay: replays.get(`${x.windowId}:${x.version}`)?.state ?? null })), series: series.slice(-12), staleDays: room ? Math.round((now.getTime() - Date.parse(`${dataEnd(room)}T23:59:59Z`)) / 864e5) : null, unit: LEVER_METRIC[w.lever as keyof typeof LEVER_METRIC]?.unit };
   });
 }
 

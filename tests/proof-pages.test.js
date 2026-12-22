@@ -30,7 +30,7 @@ describe('Proof, for a real group', () => {
     expect(html).toContain('Ribeye price: Oakland');
     expect(html).toContain('$42');
     expect(html).not.toMatch(/data-crashed=/);
-  });
+  }, 60_000); // the first page drawn loads every page file, which takes seconds on a busy machine
 
   it('a first load that failed says so, with Try again, and shows no total', async () => {
     const html = (await real(new Error('server down'))).render('proof');

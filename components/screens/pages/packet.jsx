@@ -74,7 +74,7 @@ function RealPacket({ w }) {
     : w.method === "guest_adjusted" ? `adjusted for guests: each week read against what that many guests predicted on your own ${g.guests?.weeks ?? ""} weeks before the test, the cautious end (not a side-by-side control)`
       : sb ? `yes: ${g.pairs ?? "the"} pairs of matching days, the change on one day of each pair, picked before the test began`
         : w.method === "before_after" ? "no comparison: before/after against the frozen baseline (shown, never billed)"
-          : g.controlBase ? "the rest of the menu, read when it closes" : g.guests ? "what each week's guests would predict, read when it closes" : "none found: it will be before/after, shown and never billed";
+          : g.controlBase ? "the rest of the menu, read when it closes" : g.guests ? g.guests.by === 'orders' ? "what each week's orders would predict, read when it closes" : "what each week's guests would predict, read when it closes" : "none found: it will be before/after, shown and never billed";
   const gates = [
     ["Rules frozen before the change", sb ? `days picked ahead of ${w.startedAt}, with the pace and price of one unit` : `${w.baseline} at start, data to ${w.startedAt}`, "ok"],
     sb ? ["Ran every planned day", `${w.day} days · ${g.pairs ?? 0} of ${g.pairsPlanned ?? "?"} pairs read`, closed ? "ok" : "warn"]
