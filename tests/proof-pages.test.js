@@ -119,9 +119,9 @@ describe('lever pages no test can prove yet', () => {
     for (const id of Object.keys(NOT_TESTABLE)) expect(TESTED_BY).not.toHaveProperty(id);
   });
 
-  it('Supplier prices, Food & drink used, Sales channels and Kitchen speed each say so', async () => {
+  it('Food & drink used and Kitchen speed each say so', async () => {
     const app = await loadApp({ role: null });
-    for (const page of ['purchasing', 'inventory', 'channels', 'kitchen']) {
+    for (const page of ['inventory', 'kitchen']) {
       const html = app.render(page);
       expect(html, page).toMatch(/can’t be proven with a 28-day test yet/);
     }

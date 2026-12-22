@@ -23,7 +23,7 @@ const BUCKETS = [
   { k: "data", label: "Not enough data", kinds: ["data", "directional", "moved"], fill: "var(--fg-3)" },
 ];
 const SAY = { moved: "Moved, not proven", verified: "Proven", limited: "Proven, with a limit", testing: "Still testing", data: "Not enough data", reversed: "Undone: stopped working", inconclusive: "Didn’t work", directional: "Not enough data" };
-const LEVER_WORDS = { throughput: "tables", labour: "labor", "void comp": "giveaways", void_comp: "giveaways", menu_margin: "menu prices", "menu margin": "menu prices", turns: "tables", mix: "menu" };
+const LEVER_WORDS = { throughput: "tables", labour: "labor", "void comp": "giveaways", void_comp: "giveaways", menu_margin: "menu prices", "menu margin": "menu prices", turns: "tables", supplier: "supplier prices", delivery: "delivery prices", quiet: "tables", mix: "menu" };
 const leverWords = (l) => LEVER_WORDS[String(l).toLowerCase()] ?? String(l).toLowerCase();
 
 /** One bar: how many results are proven, still testing, didn't work or lack data. Each part is labeled with words and its count, never colour alone. */

@@ -7,6 +7,9 @@ import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 
 import { KIND_LABEL } from '../lib/data/apply.js';
 import { SCHEMAS } from '../lib/data/ingest.js';
+import { channelGap } from '../lib/data/channel-test.js';
+import { stretchOf, stretchSay } from '../lib/data/quiet-test.js';
+import { ITEM_JOIN, itemsOf } from '../lib/data/supplier-test.js';
 import { leverReport } from '../lib/data/levers.js';
 import { billable } from '../lib/data/billing.js';
 import { deriveRoom } from '../lib/data/model.js';
@@ -14,7 +17,7 @@ import { GUEST_CHECKED, GUEST_WATCH_WEEKS, SWITCHBACK_KEPT_KIND, SWITCHBACK_LEVE
 import { MIN_PAIRS, SWITCHBACK_VERSION } from '../lib/data/switchback.js';
 import { avgCheckLimit, guardrailCheck, guardsFor, holdCheck, limitsFor, minServicesFor, windowState } from '../lib/data/pilot.js';
 import { countOnce, COUNT_ONCE_VERSION } from '../lib/data/count-once.js';
-import { LEVER_METRIC, baselineOf, controlDeltaAt, controlSeries, dataDay, dataEnd, dueCheckpoints, guestDeltaAt, guestFit, ownWage, servicePace, weeklySeries } from '../lib/data/readers.js';
+import { BASKET_METRICS, LEVER_METRIC, baselineOf, controlDeltaAt, controlSeries, dataDay, dataEnd, dueCheckpoints, guestDeltaAt, guestFit, ownWage, servicePace, testBasket, weeklySeries } from '../lib/data/readers.js';
 import type { Db } from './db/client';
 import { actions, auditLog, checkpoints, orgs, snapshots, testWindows } from './db/schema';
 import { loadDataset } from './dataset';
@@ -40,7 +43,7 @@ type Room = any;
 function centsPerUnit(metric: string, room: Room, lever: { weekly?: number; expectedUnits?: number | null } | undefined, sample: boolean) {
   const wage: number | null = sample ? room.levers?.wage ?? 18 : ownWage(room);
   switch (metric) {
-    case 'exceptionDollars': case 'dishMargin': case 'menuMargin': return 100;
+    case 'exceptionDollars': case 'dishMargin': case 'menuMargin': case 'supplierCost': case 'deliveryKept': case 'quietKept': return 100;
     case 'otMinutes': return wage == null ? null : Math.round(((wage * 0.5) / 60) * 100);
     case 'idleServerHours': {
       // levers.serverWage is the room's own only when its register gave pay rates ('wage' in leversOwn); otherwise it is still the sample's.
@@ -56,14 +59,14 @@ function centsPerUnit(metric: string, room: Room, lever: { weekly?: number; expe
 }
 
 /** The register data (a key of room.leversOwn) each lever's report is sized and named from. */
-const LEVER_DATA = { overtime: 'ot', labour: 'serviceHours', void_comp: 'voidWeeks', menu_margin: 'priceHistory', mix: 'priceHistory', turns: 'turns' } as const;
+const LEVER_DATA = { overtime: 'ot', labour: 'serviceHours', void_comp: 'voidWeeks', menu_margin: 'priceHistory', mix: 'priceHistory', turns: 'turns', delivery: 'channelWeeks', quiet: 'seatings', supplier: 'invoices' } as const;
 
 /**
  * What a real group's room is missing when a lever has too few weeks of its own: the figure, and where it goes. The
  * two Menu levers read each dish's price and plates sold by the week, which only the register's lane carries: no page takes them.
  */
 const OWN_WEEKS_NEEDED = 'This lever needs at least 2 weeks of this room\u2019s own data before a test can start.';
-function missingFigure(metric: string) {
+function missingFigure(metric: string, room?: Room) {
   const column = (k: string) => (SCHEMAS.days.columns as { k: string; label: string }[]).find((c) => c.k === k)?.label ?? k;
   const byDay = (k: string) => `Enter \u201c${column(k)}\u201d for every day the room serves under ${KIND_LABEL.days} on the Data page.`;
   switch (metric) {
@@ -72,6 +75,9 @@ function missingFigure(metric: string) {
     case 'turnMinutes': return byDay('turn_minutes');
     case 'idleServerHours': return `Enter guests and servers for every hour of every day the room serves under ${KIND_LABEL.services} on the Data page, and those weeks\u2019 days under ${KIND_LABEL.days}.`;
     case 'dishMargin': case 'menuMargin': return 'It reads each dish\u2019s price and plates sold week by week, which today only a register connection supplies: nothing on the Data page takes them yet.';
+    case 'supplierCost': return `Enter that item\u2019s invoices with their dates under ${KIND_LABEL.deliveries} or ${KIND_LABEL.invoices} on the Data page, at least two weeks of them.`;
+    case 'deliveryKept': return channelGap(room, { own: true }) ?? 'It needs at least 10 delivery orders a week.';
+    case 'quietKept': return 'It reads when each table was seated, from Toast\u2019s order export with table names and guest counts, and a food cost for at least 90% of what the menu sells.';
     default: return 'Add it on the Data page.';
   }
 }
@@ -85,7 +91,8 @@ const utcDayNum = (d: Date) => Math.floor(d.getTime() / 864e5);
 /* guests: the guest comparison (lib/data/readers.js guestFit), frozen with the test when the lever has no matched comparison. */
 /* switchback / closeDay: an alternating-day result booked as a window (bookSwitchbacks): its plan's id, and the day after its last planned day. */
 type GuestFit = NonNullable<ReturnType<typeof guestFit>>;
-type Guard = { accrualPauses?: { from: number; to: number | null; why?: 'slipped' | 'guests' }[]; avgCheckBase: number | null; avgDropPct?: number; turnBase: number | null; controlBase?: number | null; guests?: GuestFit | null; required?: string[]; watched?: string[]; minServices?: number; pace?: number | null; switchback?: string; closeDay?: string };
+/* basket: for BASKET_METRICS, the item and usual amount, or the apps' fees and food costs, frozen with the baseline (readers.js testBasket). */
+type Guard = { basket?: unknown; accrualPauses?: { from: number; to: number | null; why?: 'slipped' | 'guests' }[]; avgCheckBase: number | null; avgDropPct?: number; turnBase: number | null; controlBase?: number | null; guests?: GuestFit | null; required?: string[]; watched?: string[]; minServices?: number; pace?: number | null; switchback?: string; closeDay?: string };
 
 /**
  * The comparison's move at each checkpoint week of a window: the matched comparison's (a repriced dish against the rest
@@ -94,7 +101,7 @@ type Guard = { accrualPauses?: { from: number; to: number | null; why?: 'slipped
 function comparisonFor(w: Pick<Win, 'metric' | 'guard' | 'dish' | 'baseline' | 'direction'>, room: Room, sample: boolean): (weekEnd: string) => number | null {
   const g = w.guard as Guard;
   if (g.controlBase) {
-    const control = controlSeries(room, w.metric, { dish: w.dish ?? undefined, ...readOpts(sample) });
+    const control = controlSeries(room, w.metric, seriesOpts(w, !sample));
     return (weekEnd) => controlDeltaAt(control, weekEnd, w.baseline, g.controlBase);
   }
   if (g.guests) {
@@ -119,7 +126,7 @@ const PACED = 'idleServerHours';
  * before the pace was kept) has no reading: it waits and books nothing.
  */
 const frozenPace = (w: Pick<Win, 'metric' | 'guard'>) => { const p = (w.guard as Guard | null)?.pace; return typeof p === 'number' && Number.isFinite(p) && p > 0 ? p : null; };
-const seriesOpts = (w: Pick<Win, 'metric' | 'guard' | 'dish'>, own: boolean) => ({ dish: w.dish ?? undefined, own, ...(w.metric === PACED ? { pace: frozenPace(w) } : {}) });
+const seriesOpts = (w: Pick<Win, 'metric' | 'guard' | 'dish'>, own: boolean) => ({ dish: w.dish ?? undefined, own, ...(w.metric === PACED ? { pace: frozenPace(w) } : {}), ...(BASKET_METRICS.includes(w.metric) ? { basket: (w.guard as Guard | null)?.basket ?? null } : {}) });
 const NO_PACE_WHY = 'This test was started before the pace its hours are read at was kept with its baseline, so its weeks cannot be read the way its baseline was.';
 const NO_PACE = `${NO_PACE_WHY} Stop it and start it again.`;
 const servicesOf = (sample: boolean, counted: number | null | undefined) => (sample ? 7 : Number.isFinite(counted) ? (counted as number) : 0);
@@ -178,13 +185,24 @@ export async function startWindow(db: Db, v: Actor & { userId: string | null }, 
     dishKey = typeof dish === 'string' ? dish : null;
     if (!dishKey || !room.menu.some((m: { key: string }) => m.key === dishKey) || !room.levers?.priceHistory?.[dishKey]) throw new InputError('Pick a dish with price history to test.');
   }
+  // A supplier price is one item's; what it usually costs, and delivery's fees and food costs, are frozen with the baseline.
+  if (spec.metric === 'supplierCost') {
+    dishKey = typeof dish === 'string' && dish.trim() ? itemsOf(dish).join(ITEM_JOIN).slice(0, 320) : null;
+    if (!dishKey) throw new InputError('Pick the item whose price changed.');
+  }
+  if (spec.metric === 'quietKept') {
+    dishKey = stretchOf(dish) ? String(dish) : null;
+    if (!dishKey) throw new InputError('Start this test from the quiet stretch it is about, on the Tables page or the plan.');
+  }
+  const basket = BASKET_METRICS.includes(spec.metric) ? testBasket(room, spec.metric, { dish: dishKey ?? undefined, ...readOpts(sample) }) : undefined;
+  const held = basket === undefined ? {} : { basket };
   // Server-hours above need: the pace the baseline is read at, kept with it in the guard. Null (too few busy hours) is no reading, refused below.
   const pace = spec.metric === PACED ? servicePace(room, readOpts(sample)) : undefined;
-  const series = weeklySeries(room, spec.metric, { dish: dishKey ?? undefined, ...readOpts(sample), ...(pace === undefined ? {} : { pace }) });
+  const series = weeklySeries(room, spec.metric, { dish: dishKey ?? undefined, ...readOpts(sample), ...held, ...(pace === undefined ? {} : { pace }) });
   const startedAt = dataEnd(room);
   const baseline = baselineOf(series, startedAt);
   if (baseline == null || series.filter((p) => p.weekEnd <= startedAt).length < 2) {
-    throw new InputError(sample ? 'Not enough weeks of data on this lever to set a baseline (needs 2+).' : `${OWN_WEEKS_NEEDED} ${missingFigure(spec.metric)}`);
+    throw new InputError(sample ? 'Not enough weeks of data on this lever to set a baseline (needs 2+).' : `${OWN_WEEKS_NEEDED} ${missingFigure(spec.metric, room)}`);
   }
   // A zero baseline can't carry a percentage move: nothing to measure against.
   if (baseline === 0) throw new InputError('This lever reads zero here, so there is nothing for a test to measure against.');
@@ -195,7 +213,7 @@ export async function startWindow(db: Db, v: Actor & { userId: string | null }, 
   const check = baselineOf(checks, startedAt) || null;
   const turn = baselineOf(weeklySeries(room, 'turnMinutes', readOpts(sample)), startedAt) || null;
   // The comparison's baseline, frozen with the test's own (same weeks, same rule: 2 or more). None, and the result will be before/after.
-  const control = controlSeries(room, spec.metric, { dish: dishKey ?? undefined, ...readOpts(sample) });
+  const control = controlSeries(room, spec.metric, { dish: dishKey ?? undefined, ...readOpts(sample), ...held });
   const controlBase = control.filter((p: { weekEnd: string }) => p.weekEnd <= startedAt).length >= 2 ? baselineOf(control, startedAt) || null : null;
   // No matched comparison: the guests who came are the comparison, fitted on the room's own weeks before today and frozen here.
   // Too few weeks to fit (fewer than 8 with guests), and the result is before/after: shown, never billed.
@@ -205,10 +223,10 @@ export async function startWindow(db: Db, v: Actor & { userId: string | null }, 
   // The lever report names a lever from levers.* (a role, a weekday). In a real group that is the room's own only when its
   // register supplied it; otherwise it is what the sample's report found, and the test is named for what it measures and the room.
   const named = sample || (room.leversOwn || []).includes(LEVER_DATA[lever as keyof typeof LEVER_DATA]) ? l : undefined;
-  const title = `${named?.name ?? (sample ? lever : spec.label)}: ${spec.metric === 'dishMargin' ? room.menu.find((m: { key: string }) => m.key === dishKey).name : named?.scope ?? room.profile.short}`;
+  const title = spec.metric === 'supplierCost' ? `Supplier price: ${dishKey}` : spec.metric === 'quietKept' ? `Quiet hours: ${stretchSay(dishKey)}` : spec.metric === 'deliveryKept' ? 'Delivery prices: what the apps\u2019 orders leave you' : `${named?.name ?? (sample ? lever : spec.label)}: ${spec.metric === 'dishMargin' ? room.menu.find((m: { key: string }) => m.key === dishKey).name : named?.scope ?? room.profile.short}`;
   const [row] = await db.insert(testWindows).values({
     orgId: v.orgId, roomId, lever, metric: spec.metric, dish: dishKey, title, direction: spec.direction, baseline,
-    centsPerUnitWeek: cents, startedAt, guard: { avgCheckBase: check, turnBase: turn, ...(sample ? {} : { avgDropPct: avgCheckLimit(checks, startedAt) }), controlBase, guests, ...guardsFor(lever), minServices: minServicesFor(room.profile?.openDays), ...(pace == null ? {} : { pace }) }, userId: v.userId,
+    centsPerUnitWeek: cents, startedAt, guard: { avgCheckBase: check, turnBase: turn, ...(sample ? {} : { avgDropPct: avgCheckLimit(checks, startedAt) }), controlBase, guests, ...guardsFor(lever), minServices: spec.metric === 'supplierCost' ? 1 : minServicesFor(room.profile?.openDays), ...held, ...(pace == null ? {} : { pace }) }, userId: v.userId,
   }).returning();
   await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'window.started', detail: { id: row!.id, roomId, lever, baseline, startedAt, comparison: controlBase ? 'matched' : guests ? 'guests' : 'none' } });
   return row!;
@@ -479,15 +497,18 @@ export async function runReverify(db: Db, orgId: string, now = new Date()) {
     // A labor change: guests down since the test (guestWatch) also holds new savings back while the result stands.
     const watch = GUEST_CHECKED.includes(w.lever) ? guestWatch(weeklySeries(room, 'covers', readOpts(sample)), { startedAt: w.startedAt, closeDay }) : null;
     const fewer = !!watch?.slipped;
-    if (res.missing || slips || fewer) {
-      if (res.missing) unchecked.push(w.id);
+    // A supplier price nobody has invoiced in a month is not being paid: nothing accrues until the item is bought again.
+    const lastPrice = w.metric === 'supplierCost' ? (last(weeklySeries(room, w.metric, seriesOpts(w, !sample))) as { weekEnd: string } | undefined)?.weekEnd : null;
+    const unbought = lastPrice !== null && (!lastPrice || Date.parse(`${dataEnd(room)}T00:00:00Z`) - Date.parse(`${lastPrice}T00:00:00Z`) >= 28 * 864e5);
+    if (res.missing || slips || fewer || unbought) {
+      if (res.missing || unbought) unchecked.push(w.id);
       if (slips) slipped.push(w.id);
       if (fewer) guestsDown.push(w.id);
       // The result stands, but no new savings accrue while a required check has no reading, the saving has slipped,
       // or guests are down (lib/data/billing.js pausedDays).
       const open = (g.accrualPauses ?? []).some((p) => p.to == null);
       if (!open) {
-        const pause = res.missing ? { from: utcDayNum(now), to: null } : { from: utcDayNum(now), to: null, why: slips ? 'slipped' : 'guests' };
+        const pause = res.missing || unbought ? { from: utcDayNum(now), to: null } : { from: utcDayNum(now), to: null, why: slips ? 'slipped' : 'guests' };
         const [paused] = await db.update(testWindows).set({ guard: { ...g, accrualPauses: [...(g.accrualPauses ?? []), pause] }, updatedAt: new Date() })
           .where(and(eq(testWindows.orgId, orgId), eq(testWindows.id, w.id), eq(testWindows.status, 'verified'))).returning({ id: testWindows.id });
         if (paused) await recordResult(db, orgId, w.id, 'paused');
@@ -505,6 +526,13 @@ export async function runReverify(db: Db, orgId: string, now = new Date()) {
           orgId, roomId: w.roomId, kind: 'window.guests', severity: 'warn', link: '/windows/', dedupe: `window.guests:${w.id}:${dataEnd(room)}`,
           title: `Guests down since: ${w.title}`,
           body: `Over the last ${GUEST_WATCH_WEEKS} weeks the room had about ${pct}% fewer guests than in the weeks before this labor change${watch!.seasonal ? ', after allowing for the time of year' : ''}. The result stands, but no new savings count until guests are back. Check whether service has felt thin.`,
+        });
+      }
+      if (unbought) {
+        await notify(db, {
+          orgId, roomId: w.roomId, kind: 'window.unchecked', severity: 'warn', link: '/inputs/', dedupe: `window.unchecked:${w.id}:${dataEnd(room)}`,
+          title: `Couldn\u2019t re-check: ${w.title}`,
+          body: `No invoice in the last four weeks shows what ${w.dish} costs now. The result stands, but no new savings accrue until one does. Add it on the Data page.`,
         });
       }
       if (!res.missing) continue;

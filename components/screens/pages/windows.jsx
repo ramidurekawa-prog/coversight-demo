@@ -10,7 +10,10 @@ import { useLevers } from '../lever';
 import { tablesMove } from '../../../lib/data/page/throughput.js';
 import { windowState, METHOD_LABEL, MAGNITUDE_FLOOR_PCT } from '../../../lib/data/pilot.js';
 import { billable, shadowHold } from '../../../lib/data/billing.js';
-import { LEVER_METRIC } from '../../../lib/data/readers.js';
+import { LEVER_METRIC, dataEnd } from '../../../lib/data/readers.js';
+import { supplierItems } from '../../../lib/data/supplier-test.js';
+import { findingTest } from '../../../lib/data/findings.js';
+import { testGap } from '../../../lib/data/testable.js';
 import { engine, useEngine } from '../../engine';
 import { pilotOf, locOf } from '../live';
 import { liveTestClash } from '../../../lib/data/clash.js';
@@ -164,6 +167,18 @@ function YourTests() {
     const held = !top && menuCall.all.find((m) => m.kind === 'price');
     return { ...l, scope: top ? top.title : held ? 'Prices on hold until recipe costs are current' : 'No dish worth repricing', weekly: top ? top.value : 0 };
   });
+  /* The three tests read against a frozen basket: offered only where this room's data can carry them. */
+  const own = !eng.org?.sample;
+  const items = React.useMemo(() => supplierItems(room, dataEnd(room), { own }), [room, own]);
+  const found = (key) => (CV_D.candidates || []).find((c) => c.value > 0 && findingTest(c)?.lever === key);
+  const quiet = findingTest(found('quiet') || {});
+  const extra = [
+    items.length ? { key: 'supplier', name: 'Supplier price', scope: 'one item, from your invoices', weekly: 0 } : null,
+    testGap({ lever: 'delivery' }, room, { own }) ? null : { key: 'delivery', name: 'Delivery prices', scope: 'what each app order leaves you', weekly: found('delivery')?.value ?? 0 },
+    quiet?.lever === 'quiet' && !testGap(quiet, room, { own }) ? { key: 'quiet', name: 'Quiet hours', scope: found('quiet').title, weekly: found('quiet').value } : null,
+  ].filter((l) => l && !inTest(l));
+  const picks = [...report, ...extra];
+  const needsPick = lever === 'menu_margin' || lever === 'supplier';
   const dishes = room.menu.filter((m) => room.levers?.priceHistory?.[m.key]);
   const tests = useList('windows');
   /* A test starts only on a known state: the tests list is in (one may already run), no live test on the same
@@ -174,7 +189,7 @@ function YourTests() {
     if (hold) return;
     setBusy(true);
     setStartErr(null);
-    const r = await engine.startWindow(lever, { dish: lever === 'menu_margin' ? dish : undefined });
+    const r = await engine.startWindow(lever, { dish: needsPick ? dish : lever === 'quiet' ? quiet.dish : undefined });
     setBusy(false);
     // A start that failed stays on the page with its reason and Try again, never only a passing toast (#57).
     if (r.ok) cv.toast('Test started. Baseline frozen at the last 4 weeks; each new week of Toast data is a checkpoint.');
@@ -227,8 +242,8 @@ function YourTests() {
       })}
       <div className="cv-row" style={{ gap: 8, borderTop: '1px solid var(--border)', paddingTop: 12, alignItems: 'center' }}>
         <span className="cv-small" style={{ fontWeight: 600 }}>Start a test</span>
-        <select className="input" style={{ width: 'auto' }} value={lever} onChange={(e) => setLever(e.target.value)} aria-label="Lever to test">
-          {report.map((l) => <option key={l.key} value={l.key}>{l.name} · {l.scope}{l.range ? ` · $${Math.round(l.range[0])} to $${Math.round(l.range[1])}/wk` : l.weekly > 0 ? ` · ~$${Math.round(l.weekly)}/wk` : ''}</option>)}
+        <select className="input" style={{ width: 'auto' }} value={lever} onChange={(e) => { setLever(e.target.value); setDish(''); }} aria-label="Lever to test">
+          {picks.map((l) => <option key={l.key} value={l.key}>{l.name} · {l.scope}{l.range ? ` · $${Math.round(l.range[0])} to $${Math.round(l.range[1])}/wk` : l.weekly > 0 ? ` · ~$${Math.round(l.weekly)}/wk` : ''}</option>)}
         </select>
         {lever === 'menu_margin' && (
           <select className="input" style={{ width: 'auto' }} value={dish} onChange={(e) => setDish(e.target.value)} aria-label="Dish">
@@ -236,7 +251,13 @@ function YourTests() {
             {dishes.map((m) => <option key={m.key} value={m.key}>{m.name}</option>)}
           </select>
         )}
-        <Button size="sm" icon="Play" disabled={busy || !!hold || (lever === 'menu_margin' && !dish)} onClick={start}>{busy ? 'Starting…' : 'Start'}</Button>
+        {lever === 'supplier' && (
+          <select className="input" style={{ width: 'auto' }} value={dish} onChange={(e) => setDish(e.target.value)} aria-label="Item">
+            <option value="">Pick an item…</option>
+            {items.map((m) => <option key={m.item} value={m.item}>{m.item} · ${m.weekly.toLocaleString('en-US')} a week{m.compared ? '' : ' · shown, not billed'}</option>)}
+          </select>
+        )}
+        <Button size="sm" icon="Play" disabled={busy || !!hold || (needsPick && !dish)} onClick={start}>{busy ? 'Starting…' : 'Start'}</Button>
       </div>
       <Held reason={hold} />
       {startErr && <Failed what="the test" save error={startErr} kept="No test was started." onRetry={start} busy={busy} />}

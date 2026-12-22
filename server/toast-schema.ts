@@ -40,6 +40,8 @@ export const toastSummary = z.object({
     }).optional(),
     voidWeeks: z.array(z.object({ week: z.number().int().min(0).max(11), server: name, checks: n(100_000), sales: n(5_000_000), exceptions: n(1_000_000) })).max(5000).optional(),
     priceHistory: z.record(name, z.array(z.object({ price: n(500), units: n(100_000) })).min(4).max(8)).optional(),
+    /** By week and channel, last 12 weeks; what was sold is kept for the delivery apps only (lib/data/channel-test.js). */
+    channelWeeks: z.array(z.object({ ago: z.number().int().min(0).max(11), channel: CHANNEL, net: z.number().finite().min(-2_000_000).max(2_000_000), orders: z.number().int().min(0).max(200_000), plates: n(1_000_000).optional(), dishes: z.array(z.tuple([name, n(1_000_000)])).max(150).optional() })).max(48).optional(),
     turns: z.array(z.object({ fri: z.boolean(), min: n(360) })).max(400).optional(),
     reseatGaps: z.array(n(120).nullable()).max(300).optional(),
     /** Tables page: dine-in checks with a table, last 4 weeks: [date, seated minute, minutes, guests, amount, table index]. */
