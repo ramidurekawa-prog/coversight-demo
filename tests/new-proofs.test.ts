@@ -168,7 +168,9 @@ describe('through the whole product, on Toast’s own files', () => {
     await put(days.filter((d) => d.day >= '2026-11-23'));
     await save('deliveries', bills('2026-11-23', '2026-12-20'), 'np-bills-2');
     await runProofLoop(db, orgId, NOW);
-    const ws = await listWindows(db, orgId, null, NOW);
+    const ws = await listWindows(db, orgId, null, NOW, { basket: true });
+    // The frozen basket holds supplier prices and app fees: only a caller that asks (the agents' store) gets it, never a page.
+    expect((await listWindows(db, orgId, null, NOW)).some((w) => 'basket' in (w.guard as object))).toBe(false);
     expect(ws.find((w) => w.lever === 'supplier')).toMatchObject({ status: 'verified', method: 'diff_in_diff', bookedCents: 6000 });
     const del = ws.find((w) => w.lever === 'delivery')!;
     expect(del).toMatchObject({ status: 'verified', method: 'diff_in_diff' });
