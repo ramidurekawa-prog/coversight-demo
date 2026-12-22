@@ -9,6 +9,7 @@ import { KINDS, SCHEMAS, gridToTable, toCSV } from '../../lib/data/ingest';
 import { route } from '../../lib/data/sniff';
 import { summarizeToast, TOAST_FILES } from '../../lib/data/toast';
 import { jfetch } from './pages/inputs-data';
+import { prepareMedia } from './photos';
 import { readWords, wordsSeed } from './say-it';
 import st from './pages/inputs.module.css';
 
@@ -35,21 +36,6 @@ const FEEDS = [
   ['Kitchen ticket times', ['export']],
   ['Restaurant profile', ['file', 'paste', 'type']],
 ];
-
-const b64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
-
-/** Photos are shrunk in the browser (long side 2200 px, JPEG) so they fit a request; PDFs go as they are. */
-async function prepareMedia(file) {
-  if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) return { type: 'application/pdf', data: b64(new Uint8Array(await file.arrayBuffer())) };
-  let bmp;
-  try { bmp = await createImageBitmap(file); } catch { throw new Error('This browser can’t open that photo (HEIC?). Set the camera to “Most compatible” (JPEG), or take a screenshot of it.'); }
-  const k = Math.min(1, 2200 / Math.max(bmp.width, bmp.height));
-  const c = document.createElement('canvas');
-  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
-  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-  const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.85));
-  return { type: 'image/jpeg', data: b64(new Uint8Array(await blob.arrayBuffer())) };
-}
 
 function KindSelect({ value, onChange, label }) {
   return (

@@ -209,7 +209,7 @@ describe('every route', () => {
   });
 
   it('that is costly or easy to abuse counts its calls', () => {
-    const limited = ['invites/[token]', 'invites/accept', 'scim/v2/[...path]', 'inputs/link', 'inputs/links', 'inputs/extract', 'inputs/speak', 'inputs/hear', 'agents/ask', 'sous', 'sous/converse', 'page/staff/coach',
+    const limited = ['invites/[token]', 'invites/accept', 'scim/v2/[...path]', 'inputs/link', 'inputs/links', 'inputs/extract', 'bills', 'inputs/speak', 'inputs/hear', 'agents/ask', 'sous', 'sous/converse', 'page/staff/coach',
       'team/invites', 'outbox', 'toast/check', 'toast/connect', 'pos/connect', 'toast/recheck', 'staff', 'jobs', 'agents/run', 'billing/draft', 'billing/finalize', 'billing/retry',
       'org/delete', 'org/sso', 'org/scim', 'org/security', 'account/security', 'orgs', 'export'];
     for (const r of limited) expect(readFileSync(`app/api/${r}/route.ts`, 'utf8'), r).toMatch(/await limit\(\w+(\(\))?, '[\w-]+', RATE\.\w+, /);
@@ -218,7 +218,7 @@ describe('every route', () => {
   });
 
   it('takes imports up to the platform cap, so nothing that worked is refused', () => {
-    for (const r of ['inputs', 'inputs/extract', 'page/daily']) expect(readFileSync(`app/api/${r}/route.ts`, 'utf8'), r).toContain('readJson(req, BODY.large)');
+    for (const r of ['inputs', 'inputs/extract', 'bills', 'page/daily']) expect(readFileSync(`app/api/${r}/route.ts`, 'utf8'), r).toContain('readJson(req, BODY.large)');
     // A 3 MB photo in base64 with its envelope, and the largest commit the save path takes, both fit.
     expect(BODY.large).toBeGreaterThan(Math.ceil((3 * 1024 * 1024 * 4) / 3) + 10_000);
     expect(BODY.large).toBeGreaterThan(2_000_000);

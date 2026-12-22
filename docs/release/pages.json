@@ -4110,13 +4110,40 @@
       "leverGate": true,
       "permissions": {
         "page": null,
-        "checks": []
+        "checks": [
+          {
+            "permission": "room.write",
+            "file": "components/screens/bills.jsx"
+          }
+        ]
       },
       "reads": [
+        {
+          "route": "/api/bills",
+          "method": "GET",
+          "via": [
+            "components/screens/bills-data.js"
+          ]
+        },
+        {
+          "route": "/api/forecast",
+          "method": "GET",
+          "via": [
+            "components/screens/covercast.js"
+          ]
+        },
+        {
+          "route": "/api/inputs/speak",
+          "method": "GET",
+          "via": [
+            "components/screens/say-it.jsx"
+          ]
+        },
         {
           "route": "/api/notifications",
           "method": "GET",
           "via": [
+            "components/screens/bills-data.js",
             "components/screens/states.jsx"
           ]
         },
@@ -4124,6 +4151,7 @@
           "route": "/api/state",
           "method": "GET",
           "via": [
+            "components/screens/bills-data.js",
             "components/screens/states.jsx"
           ]
         },
@@ -4131,6 +4159,7 @@
           "route": "/api/tasks",
           "method": "GET",
           "via": [
+            "components/screens/bills-data.js",
             "components/screens/lever.jsx",
             "components/screens/states.jsx"
           ]
@@ -4139,6 +4168,7 @@
           "route": "/api/windows",
           "method": "GET",
           "via": [
+            "components/screens/bills-data.js",
             "components/screens/states.jsx"
           ]
         }
@@ -4149,6 +4179,34 @@
           "method": "POST",
           "via": [
             "components/screens/receiving.jsx"
+          ]
+        },
+        {
+          "route": "/api/bills",
+          "method": "POST",
+          "via": [
+            "components/screens/bills-data.js"
+          ]
+        },
+        {
+          "route": "/api/inputs",
+          "method": "POST",
+          "via": [
+            "components/screens/bills-data.js"
+          ]
+        },
+        {
+          "route": "/api/inputs/hear",
+          "method": "POST",
+          "via": [
+            "components/screens/say-it.jsx"
+          ]
+        },
+        {
+          "route": "/api/inputs/speak",
+          "method": "POST",
+          "via": [
+            "components/screens/say-it.jsx"
           ]
         },
         {
@@ -4195,21 +4253,28 @@
         "server": [
           "server/actions.ts",
           "server/auth.ts",
+          "server/bill-mail.ts",
           "server/billing.ts",
+          "server/bills.ts",
           "server/db/client.ts",
+          "server/events.ts",
+          "server/forecast-issued.ts",
+          "server/forecast.ts",
+          "server/hear.ts",
           "server/http.ts",
           "server/notify.ts",
           "server/org.ts",
           "server/page/inputs.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/speak.ts",
           "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
       "states": {
         "loading": {
-          "file": "components/screens/states.jsx",
+          "file": "components/screens/bills.jsx",
           "mark": "<Waiting",
           "kind": "component",
           "own": false
@@ -7994,9 +8059,21 @@
       "leverGate": false,
       "permissions": {
         "page": null,
-        "checks": []
+        "checks": [
+          {
+            "permission": "room.write",
+            "file": "components/screens/bills.jsx"
+          }
+        ]
       },
       "reads": [
+        {
+          "route": "/api/bills",
+          "method": "GET",
+          "via": [
+            "components/screens/bills-data.js"
+          ]
+        },
         {
           "route": "/api/forecast",
           "method": "GET",
@@ -8036,6 +8113,7 @@
           "route": "/api/notifications",
           "method": "GET",
           "via": [
+            "components/screens/bills-data.js",
             "components/screens/bring-in.jsx",
             "components/screens/load-plan.js",
             "components/screens/pages/inputs-data.js",
@@ -8047,6 +8125,7 @@
           "route": "/api/state",
           "method": "GET",
           "via": [
+            "components/screens/bills-data.js",
             "components/screens/bring-in.jsx",
             "components/screens/load-plan.js",
             "components/screens/pages/inputs-data.js",
@@ -8058,6 +8137,7 @@
           "route": "/api/tasks",
           "method": "GET",
           "via": [
+            "components/screens/bills-data.js",
             "components/screens/bring-in.jsx",
             "components/screens/load-plan.js",
             "components/screens/pages/inputs-data.js",
@@ -8069,6 +8149,7 @@
           "route": "/api/windows",
           "method": "GET",
           "via": [
+            "components/screens/bills-data.js",
             "components/screens/bring-in.jsx",
             "components/screens/load-plan.js",
             "components/screens/pages/inputs-data.js",
@@ -8086,9 +8167,17 @@
           ]
         },
         {
+          "route": "/api/bills",
+          "method": "POST",
+          "via": [
+            "components/screens/bills-data.js"
+          ]
+        },
+        {
           "route": "/api/inputs",
           "method": "POST",
           "via": [
+            "components/screens/bills-data.js",
             "components/screens/bring-in.jsx",
             "components/screens/load-plan.js",
             "components/screens/pages/inputs-editor.jsx",
@@ -8197,7 +8286,9 @@
         "server": [
           "server/actions.ts",
           "server/auth.ts",
+          "server/bill-mail.ts",
           "server/billing.ts",
+          "server/bills.ts",
           "server/db/client.ts",
           "server/events.ts",
           "server/extract.ts",
@@ -9413,6 +9504,14 @@
     {
       "route": "/api/cron/[job]",
       "method": "GET"
+    },
+    {
+      "route": "/api/bills/doc",
+      "method": "GET"
+    },
+    {
+      "route": "/api/bills/mail",
+      "method": "POST"
     },
     {
       "route": "/api/invites/[token]",

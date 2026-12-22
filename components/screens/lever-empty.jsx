@@ -13,6 +13,7 @@ import { channelsNeeds } from '../../lib/data/page/channels';
 import { CV_PAGES } from '../../lib/pages';
 import { useEngine } from '../engine';
 import { Button, Icon } from '../kit';
+import { Invoices } from './bills';
 import { CV_D, CV_ROOM, PageHead, useCv } from './core';
 
 /** page id → the levers it reads (all must be missing), what it shows once they are in, and the Data kind to add. */
@@ -43,6 +44,15 @@ export function LeverGate({ page, children }) {
   /* A page that reads two levers opens with either one. */
   const either = gate.levers.length > 1;
   const list = gate.needs.join(either ? ' or ' : ' and ');
+  // Invoices are added right here, from a photo, an email or by hand: no trip to another page.
+  if (page === 'purchasing') {
+    return (
+      <div className="cv-page wide">
+        <PageHead over={`${title} · ${CV_ROOM.name}`} q={CV_D.room.bills?.length ? 'One more invoice shows what moved' : 'Add your first invoice'} />
+        <Invoices />
+      </div>
+    );
+  }
   return (
     <div className="cv-page wide">
       <PageHead over={`${title} · ${CV_ROOM.name}`} q={`Add ${list} to see this`} />

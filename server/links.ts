@@ -5,6 +5,7 @@
 import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 
+import { mergeBillRows } from '../lib/data/bill-rows.js';
 import { mapColumns, parseRows, gridToTable, KINDS, SCHEMAS } from '../lib/data/ingest.js';
 import { checkRows } from '../lib/data/page/inputs.js';
 import { route } from '../lib/data/sniff.js';
@@ -12,7 +13,7 @@ import type { Db } from './db/client';
 import { auditLog, inputs, linkedSources, rooms } from './db/schema';
 import { loadDataset } from './dataset';
 import { notify } from './notify';
-import { InputError, commitInput } from './org';
+import { InputError, commitInput, headOf } from './org';
 import { AuthError, type Viewer } from './session';
 
 /** Key-order-independent JSON (jsonb stores keys sorted, so a plain stringify never matches). */
@@ -167,10 +168,14 @@ export async function pullLinks(db: Db, orgId: string, { fetchImpl = fetch, only
         // Nobody is there to say yes overnight: a row that needs a second look (a look-alike name, a changed unit) holds the tab.
         const ask = v.issues.filter((i) => i.confirm);
         if (ask.length) { res.failed.push({ source: pick.source, why: `${ask.length} row${ask.length === 1 ? ' needs' : 's need'} a yes first, e.g. row ${ask[0]!.row}: ${ask[0]!.msg}. Open the link on the Data page to check it.` }); continue; }
+        // Joined to what is saved, so it must still be that when the tab lands: a photo's invoice saved in between is never replaced unseen.
+        const seen = pick.kind === 'invoices' ? (await headOf(db, orgId, l.roomId, pick.kind)).version : null;
         const [last] = await db.select().from(inputs).where(and(eq(inputs.orgId, orgId), eq(inputs.roomId, l.roomId), eq(inputs.kind, pick.kind), eq(inputs.undone, false))).orderBy(desc(inputs.createdAt)).limit(1);
-        if (last && stable(last.rows) === stable(v.rows)) { res.unchanged.push(pick.source); continue; }
+        // Invoices already saved one by one (a photo, an email) stay beside what the sheet holds (lib/data/bill-rows.js).
+        const rows = pick.kind === 'invoices' ? mergeBillRows((last?.rows as unknown[]) ?? [], v.rows) : v.rows;
+        if (last && stable(last.rows) === stable(rows)) { res.unchanged.push(pick.source); continue; }
         // Through the one save path: locked, versioned, audited, with its outbox event.
-        await commitInput(db, { orgId, userId: null, roomId: l.roomId, kind: pick.kind, rows: v.rows, summary: `Linked sheet · ${tab(pick.source)} · ${v.rows.length} rows` });
+        await commitInput(db, { orgId, userId: null, roomId: l.roomId, kind: pick.kind, rows, expectedVersion: seen, summary: `Linked sheet · ${tab(pick.source)} · ${v.rows.length} rows` });
         res.committed.push(pick.source);
       }
       await db.update(linkedSources).set({ pulledAt: new Date(), lastError: res.failed.length ? res.failed.map((x) => `${x.source}: ${x.why}`).join(' · ').slice(0, 500) : null, lastResult: res }).where(eq(linkedSources.id, l.id));

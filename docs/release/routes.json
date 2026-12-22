@@ -232,6 +232,47 @@
       "note": "For a role without staff.names (floor manager, accountant) the reply's inputs come without people's rows, with `people` (each room's team totals as they stand). 403 for register exceptions; 403 for the schedule from an accountant; 403 for a Toast summary handed back without its people. A floor manager's schedule save keeps the stored pay rates."
     },
     {
+      "route": "/api/bills",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms",
+      "roomParam": "room",
+      "note": "Supplier invoices waiting to be checked in one room, where each saved one's original is, and the room's forwarding address (only for a role that may write to the room)."
+    },
+    {
+      "route": "/api/bills",
+      "method": "POST",
+      "auth": "session",
+      "roles": [
+        "owner",
+        "admin",
+        "regional",
+        "gm",
+        "floor"
+      ],
+      "scope": "rooms",
+      "limit": "bills",
+      "note": "Adds, re-reads, saves, corrects, removes or discards an invoice in one room; makes or replaces its email address (owner, admin, regional, gm). A photo is read after the reply, on the group's daily document allowance. Nothing is saved without a person's request."
+    },
+    {
+      "route": "/api/bills/doc",
+      "method": "GET",
+      "auth": "session",
+      "roles": "any",
+      "scope": "rooms",
+      "note": "One kept original (a photo or PDF) by id, for someone who may see its room."
+    },
+    {
+      "route": "/api/bills/mail",
+      "method": "POST",
+      "auth": "signature",
+      "roles": null,
+      "scope": "none",
+      "limit": "billMail",
+      "note": "Resend says an email arrived: the webhook signature is the key and the room's own address decides the room. It only ever adds an invoice to check. 503 until INBOUND_MAIL_DOMAIN, RESEND_WEBHOOK_SECRET and RESEND_API_KEY are set."
+    },
+    {
       "route": "/api/inputs/pos-days",
       "method": "POST",
       "auth": "session",

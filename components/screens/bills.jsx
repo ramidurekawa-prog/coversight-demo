@@ -1,0 +1,403 @@
+'use client';
+
+/* Supplier invoices, the easy way (docs/SUPPLIER_INVOICES.md). Three parts,
+ * in the order they are used: add one (photo, file, email, voice, typing),
+ * check what was filled in, and the book of every invoice with every line on
+ * it. Shown on Supplier prices and, in a side panel, on the Data page. What
+ * is worth a look on a draft is decided in lib/data/bills.js, not here. */
+
+import * as React from 'react';
+import { createPortal } from 'react-dom';
+
+import { Icon } from '../kit';
+import { useEngine } from '../engine';
+import { can } from '../../lib/auth/roles';
+import { NO_NUMBER } from '../../lib/data/bill-rows';
+import { SHEET, sheetBills } from '../../lib/data/bill-files';
+import { billBook, billContext, billToDraft, checkBill, dayWord, sampleBills, toDraft, tryDraft } from '../../lib/data/bills';
+import { dataEnd } from '../../lib/data/readers';
+import { roomNow } from '../../lib/data/room-clock';
+import { dollars } from '../../lib/data/receiving';
+import { docUrl, useBills } from './bills-data';
+import { CV_D, CV_ROOM, useCv } from './core';
+import { BigFig, Chip, leverStyles as s } from './lever';
+import { SidePanel } from './pages/inputs-panels';
+import { SayIt } from './say-it';
+import { Failed, Waiting, useRole } from './states';
+import b from './bills.module.css';
+
+const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
+const qty = (n) => (n == null ? '' : String(Math.round(n * 1000) / 1000));
+const num = (t) => { const n = Number(String(t).replace(/[$,\s]/g, '')); return String(t).trim() === '' || !Number.isFinite(n) ? null : n; };
+const FROM = { photo: 'From a photo', email: 'From an email', file: 'From a file', typed: 'Typed in' };
+
+/** The room's saved invoices, or the sample's own while the room has no data of its own. */
+function useBook() {
+  const room = CV_D.room;
+  const sample = !room.ownBase && !room.fromToast;
+  const today = sample ? dataEnd(room) : roomNow(room).date;
+  const ctx = React.useMemo(() => billContext(room, today), [room, today]);
+  const book = React.useMemo(() => billBook([...(sample ? sampleBills(room, today) : []), ...(room.bills || [])]), [room, sample, today]);
+  return { sample, today, ctx, book };
+}
+
+/* ------------------------------------------------------------------ one figure being typed */
+function Num({ value, onChange, label, money = false, bad = false }) {
+  const [text, setText] = React.useState(value == null ? '' : money ? value.toFixed(Math.abs(value * 100 - Math.round(value * 100)) < 1e-6 ? 2 : 3) : qty(value));
+  return (
+    <span className={b.num}>{money && <i aria-hidden="true">$</i>}
+      <input inputMode="decimal" className={`${b.in} ${money ? b.inMoney : ''} ${bad ? b.inBad : ''}`} aria-label={label} aria-invalid={bad || undefined} value={text}
+        onChange={(e) => { setText(e.target.value); onChange(num(e.target.value)); }} />
+    </span>
+  );
+}
+
+/* ------------------------------------------------------------------ the check */
+/**
+ * One invoice, filled in, beside its picture. Anything worth a look is said
+ * on the line it is about; nothing else asks for attention.
+ */
+function BillCheck({ start, item, ctx, bills, reads, onClose, onSaved }) {
+  const [d, setD] = React.useState(() => ({ ...start, lines: start.lines.map((l, i) => ({ ...l, id: i })) }));
+  const next = React.useRef(start.lines.length);
+  const attempt = React.useRef(`bill-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
+  const [busy, setBusy] = React.useState(false);
+  const [err, setErr] = React.useState(/** @type {string | null} */ (null));
+  const more = React.useRef(/** @type {HTMLInputElement | null} */ (null));
+  const c = checkBill(d, ctx);
+  const set = (patch) => setD((x) => ({ ...x, ...patch }));
+  const line = (id, patch) => setD((x) => ({ ...x, lines: x.lines.map((l) => (l.id === id ? { ...l, ...patch } : l)) }));
+  const at = (field) => c.flags.filter((f) => f.field === field);
+  const docs = item?.docs ?? [];
+  const pics = docs.filter((x) => x.type.startsWith('image/')), files = docs.filter((x) => !x.type.startsWith('image/'));
+
+  const run = async (what) => { setBusy(true); setErr(null); try { await what(); return true; } catch (e) { setErr(e.message || 'No connection.'); return false; } finally { setBusy(false); } };
+  const save = async () => { const draft = { ...d, lines: d.lines.map(({ id: _id, ...l }) => l) }; if (await run(() => bills.save(draft, item?.id, attempt.current))) onSaved(draft); };
+  const drop = async () => { if (!item || await run(() => bills.discard(item.id))) onClose(); };
+  const addPages = async (e) => { const f = [...e.target.files]; e.target.value = ''; if (f.length && await run(() => bills.addFiles(f, item.id))) onClose(); };
+
+  const Said = ({ list }) => list.map((f) => <p key={f.say} className={`${b.say} ${b[`say_${f.level}`]}`}>{f.say}</p>);
+  const short = c.flags.some((f) => f.field === 'total' && c.apartCents > 0);
+  return (
+    <SidePanel workspace over={[CV_ROOM.short, item && FROM[item.via], item?.from && `sent by ${item.from}`].filter(Boolean).join(' · ')} title={d.editing ? 'Fix this invoice' : 'Check this invoice'} onClose={onClose}
+      foot={<>
+        {err && <Failed what="this invoice" save error={err} kept="What you typed is still here." onRetry={save} />}
+        <div className={b.foot}>
+          <button type="button" className="btn btn-primary" disabled={busy || c.stops > 0} onClick={save}>{busy ? 'Saving…' : c.stops ? 'Fill in what’s missing' : `Save ${dollars(d.total != null ? Math.round(d.total * 100) : c.sumCents)} invoice`}</button>
+          {item && <button type="button" className="cv-link" disabled={busy} onClick={drop}>Don’t keep it</button>}
+        </div>
+      </>}>
+      <div className={`${b.check} ${docs.length ? b.checkTwo : ''}`}>
+        {docs.length > 0 && (
+          <details className={b.pics} open>
+            <summary>{pics.length ? `The original, ${many(docs.length, 'page')}` : 'The original'}</summary>
+            {pics.map((p, i) => <a key={p.id} href={docUrl(p)} target="_blank" rel="noreferrer" title="Open it full size"><img src={docUrl(p)} alt={`Page ${i + 1} of the invoice`} /></a>)}
+            {files.map((p) => <a key={p.id} className="btn btn-secondary btn-sm" href={docUrl(p)} target="_blank" rel="noreferrer">Open {p.name}</a>)}
+          </details>
+        )}
+        <div className={b.form}>
+          <div className={`${b.verdict} ${c.stops ? b.vStop : c.looks ? b.vLook : b.vGood}`} role="status">
+            <b>{c.stops ? `${many(c.stops, 'thing')} to fill in` : c.looks ? `${many(c.looks, 'thing')} to look at` : 'Everything adds up'}</b>
+            {d.lines.length > 0 && <span>{c.extrasCents !== 0 ? `Items ${dollars(c.linesCents)} ${c.extrasCents > 0 ? '+' : '−'} fees ${dollars(Math.abs(c.extrasCents))} = ${dollars(c.sumCents)}` : `Items come to ${dollars(c.sumCents)}`}{d.total != null && `. Printed total ${dollars(Math.round(d.total * 100))}`}</span>}
+            {c.moreCents > 0 && <span className={b.up}>Prices went up: {dollars(c.moreCents)} more than last time.</span>}
+            {item?.unproved && <span>We couldn’t confirm this email really came from {item.from}. Check it is one of your suppliers.</span>}
+            {d.notes && <span>{d.notes}</span>}
+          </div>
+          {d.credit && <Said list={c.flags.filter((f) => f.level === 'stop' && !f.field && f.line == null)} />}
+
+          <div className={b.fields}>
+            <label className={b.wide}><span>Supplier</span>
+              <input className={`${b.in} ${at('vendor').length ? b.inBad : ''}`} list="bill-vendors" maxLength={40} value={d.vendor} onChange={(e) => set({ vendor: e.target.value })} />
+              <datalist id="bill-vendors">{ctx.vendors.map((v) => <option key={v} value={v} />)}</datalist>
+              <Said list={at('vendor')} /></label>
+            <label><span>Invoice number</span><input className={b.in} maxLength={30} value={d.invoice} onChange={(e) => set({ invoice: e.target.value })} /></label>
+            <label><span>Date on it</span><input type="date" className={`${b.in} ${at('date').length ? b.inBad : ''}`} value={d.date} onChange={(e) => set({ date: e.target.value })} /></label>
+            {[...at('date'), ...at('invoice')].length > 0 && <div className={b.wide}><Said list={[...at('date'), ...at('invoice')]} /></div>}
+          </div>
+
+          <div>
+            <h3 className={b.h}>{d.lines.length ? many(d.lines.length, 'item') : 'Items'}</h3>
+            <ul className={b.lines}>
+              {d.lines.map((l, i) => {
+                const flags = c.flags.filter((f) => f.line === i);
+                const stop = flags.some((f) => f.level === 'stop'), look = flags.some((f) => f.level === 'look');
+                const typed = { unsure: undefined };
+                return (
+                  <li key={l.id} className={`${b.line} ${stop ? b.lineStop : look ? b.lineLook : ''}`}>
+                    <label className={b.fItem}><span>Item</span><input className={`${b.in} ${stop && !l.item ? b.inBad : ''}`} list="bill-items" maxLength={60} value={l.item} onChange={(e) => line(l.id, { item: e.target.value, settled: true })} /></label>
+                    <label className={b.fQty}><span>How many</span><Num label={`How many ${l.item}`} value={l.qty} bad={stop && !(l.qty > 0)} onChange={(v) => line(l.id, { qty: v, ...typed })} /></label>
+                    <label className={b.fUnit}><span>Unit</span><input className={b.in} maxLength={20} placeholder="lb, case" value={l.unit} onChange={(e) => line(l.id, { unit: e.target.value, ...typed })} /></label>
+                    <label className={b.fPrice}><span>Price each</span><Num money label={`Price of one ${l.unit || 'unit'} of ${l.item}`} value={l.price} bad={stop && !(l.price > 0)} onChange={(v) => line(l.id, { price: v, ...typed })} /></label>
+                    <span className={b.fSum}><span>Cost</span><b>{l.qty > 0 && l.price > 0 ? dollars(Math.round(l.qty * l.price * 100)) : '—'}</b></span>
+                    <button type="button" className={b.x} aria-label={`Remove ${l.item || 'this line'}`} onClick={() => set({ lines: d.lines.filter((x) => x.id !== l.id) })}><Icon name="X" size={16} keep /></button>
+                    {(flags.length > 0 || (l.printed && l.printed.toLowerCase() !== l.item.toLowerCase())) && (
+                      <div className={b.fSay}>
+                        {l.printed && l.printed.toLowerCase() !== l.item.toLowerCase() && <p className={b.say}>On the invoice: {l.printed}</p>}
+                        {flags.map((f) => (f.like
+                          ? <div key={f.say} className={`${b.say} ${b.say_look} ${b.ask}`}>{f.say}
+                              <button type="button" className="btn btn-secondary btn-sm" onClick={() => line(l.id, { item: f.like, settled: true })}>Yes</button>
+                              <button type="button" className="btn btn-secondary btn-sm" onClick={() => line(l.id, { settled: true })}>No, it’s a new item</button></div>
+                          : <p key={f.say} className={`${b.say} ${b[`say_${f.level}`]}`}>{f.say}</p>))}
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+            <datalist id="bill-items">{ctx.items.map((v) => <option key={v} value={v} />)}</datalist>
+            <Said list={at('lines')} />
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => set({ lines: [...d.lines, { id: next.current++, printed: '', item: '', unit: '', qty: null, price: null, amount: null, settled: true }] })}>Add an item</button>
+          </div>
+
+          <div className={b.fields}>
+            {d.extras.map((x, i) => (
+              <label key={i}><span>{x.name || 'Fee'}</span><Num money label={x.name || 'Fee'} value={x.amount} onChange={(v) => set({ extras: d.extras.map((y, j) => (j === i ? { ...y, amount: v ?? 0 } : y)) })} /></label>
+            ))}
+            {!d.extras.length && <label><span>Tax and fees, if any</span><Num money label="Tax and fees" value={null} onChange={(v) => set({ extras: v ? [{ name: 'Tax and fees', amount: v }] : [] })} key="fee" /></label>}
+            <label><span>Total printed on it</span><Num money label="Total printed on the invoice" value={d.total} onChange={(v) => set({ total: v })} /></label>
+            {at('total').length > 0 && <div className={b.wide}><Said list={at('total')} /></div>}
+          </div>
+          {item && pics.length > 0 && reads && (short || !d.lines.length) && (
+            <div className={s.row}><button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => more.current?.click()}>Add the missing page</button>
+              <input ref={more} type="file" accept="image/*" capture="environment" hidden onChange={addPages} /></div>
+          )}
+        </div>
+      </div>
+    </SidePanel>
+  );
+}
+
+/* ------------------------------------------------------------------ forwarding an email */
+function MailPanel({ bills, onClose }) {
+  const cv = useCv();
+  const m = bills.view?.mail;
+  const [busy, setBusy] = React.useState(false);
+  const [err, setErr] = React.useState(/** @type {string | null} */ (null));
+  const [sure, setSure] = React.useState(false);
+  const make = async (fresh) => { setBusy(true); setErr(null); try { await bills.address(fresh); setSure(false); } catch (e) { setErr(e.message); } finally { setBusy(false); } };
+  const copy = async () => { try { await navigator.clipboard.writeText(m.address); cv.toast('Copied.'); } catch { cv.toast('Press and hold the address to copy it.'); } };
+  return (
+    <SidePanel over={CV_ROOM.short} title="Forward an email" onClose={onClose} wide>
+      {!m?.ready || m.sample ? (
+        <>
+          <Chip tone="info">{m?.ready ? 'For your own restaurant' : 'Coming soon'}</Chip>
+          <p className={s.body}>{m?.ready ? 'The sample restaurant has no address. Your own restaurant gets one: forward a supplier’s email to it and the invoice is filled in, ready to check.' : 'You’ll get an address of your own. Forward a supplier’s email to it and the invoice is filled in, ready to check.'}</p>
+          <p className={s.body}>Today: save the file from the email and add it here, or take a photo of the screen.</p>
+        </>
+      ) : !m.address ? (
+        <>
+          <p className={s.body}>Get an address just for {CV_ROOM.short}. Anything a supplier emails there is filled in and waits for your check. Nothing is saved without you.</p>
+          {m.mayChange ? <div className={s.row}><button type="button" className="btn btn-primary" disabled={busy} onClick={() => make(false)}>{busy ? 'Making it…' : 'Get my address'}</button></div> : <p className={s.small}>Ask an owner, admin or GM to set it up.</p>}
+        </>
+      ) : (
+        <>
+          <div className={b.address}><code>{m.address}</code><button type="button" className="btn btn-primary" onClick={copy}>Copy</button></div>
+          {m.code && <p className={`${b.verdict} ${b.vGood}`} role="status"><b>Gmail’s code is {m.code}</b><span>Type it into Gmail to finish turning on forwarding.</span></p>}
+          <ol className={b.steps}>
+            <li><b>Try it now.</b> Forward any supplier’s invoice email to this address. It shows up here in about a minute.</li>
+            <li><b>Make it automatic.</b> Ask each supplier to email invoices to this address too.</li>
+            <li><b>Or let your email do it.</b> In Gmail: Settings, then Forwarding, then Add a forwarding address. Gmail sends a code, and it appears right here. Then make a filter for each supplier that forwards to this address.</li>
+          </ol>
+          <p className={s.small}>{m.lastAt ? `Last email ${dayWord(m.lastAt.slice(0, 10))}. ` : 'Nothing has arrived yet. '}Share the address only with suppliers. An email can only ever add an invoice for you to check.</p>
+          {m.mayChange && (sure
+            ? <div className={s.row}><span className={s.small}>The old address stops working.</span><button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => make(true)}>Change it</button><button type="button" className="cv-link" onClick={() => setSure(false)}>Keep it</button></div>
+            : <div className={s.row}><button type="button" className="cv-link" onClick={() => setSure(true)}>Change the address</button></div>)}
+        </>
+      )}
+      {err && <Failed what="the address" save error={err} />}
+    </SidePanel>
+  );
+}
+
+/* ------------------------------------------------------------------ one waiting invoice */
+function WaitingBill({ i, ctx, bills, onOpen, act, busy }) {
+  const c = i.draft ? checkBill(i.draft, ctx) : null;
+  const d = i.draft;
+  const who = d?.vendor || (i.via === 'email' ? i.subject || i.from : i.docs[0]?.name) || 'Invoice';
+  const sub = i.status === 'reading' ? `${FROM[i.via]}. Filling it in, about 20 seconds. You can carry on.`
+    : i.status === 'failed' ? i.error
+      : i.status === 'typing' ? 'Type what’s on it, with the picture beside you.'
+        : [d.invoice && `Invoice ${d.invoice}`, d.date && dayWord(d.date), many(d.lines.length, 'item'), FROM[i.via].toLowerCase()].filter(Boolean).join(' · ');
+  const things = c ? c.stops + c.looks : 0;
+  return (
+    <li className={b.item}>
+      <div className={b.itemHead}>
+        <span className={b.who}><b>{who}</b><span className={s.small}>{sub}</span></span>
+        {i.status === 'check' && <b className={b.sum}>{dollars(d.total != null ? Math.round(d.total * 100) : c.sumCents)}</b>}
+      </div>
+      <div className={`${s.row} ${b.acts}`}>
+        {i.status === 'reading' && <Chip tone="info">Reading</Chip>}
+        {i.status === 'failed' && <><Chip tone="warn">Couldn’t read it</Chip>
+          <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => act(() => bills.again(i.id))}>Try again</button>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => onOpen({ item: i, draft: toDraft({ lines: [] }) })}>Type it in</button>
+          <button type="button" className="cv-link" disabled={busy} onClick={() => act(() => bills.discard(i.id))}>Remove</button></>}
+        {i.status === 'typing' && <button type="button" className="btn btn-secondary btn-sm" onClick={() => onOpen({ item: i, draft: d })}>Type it in</button>}
+        {i.status === 'check' && (c.clean
+          ? <><Chip tone="good">Adds up</Chip>
+              {c.moreCents > 0 && <Chip tone="bad">{dollars(c.moreCents)} more than last time</Chip>}
+              <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => act(() => bills.save(d, i.id, `bill-${i.id}`), `${who} saved.`)}>Looks right, save</button>
+              <button type="button" className="cv-link" onClick={() => onOpen({ item: i, draft: d })}>See it first</button></>
+          : <><Chip tone="warn">{many(things, 'thing')} to check</Chip>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => onOpen({ item: i, draft: d })}>Check it</button></>)}
+      </div>
+    </li>
+  );
+}
+
+/* ------------------------------------------------------------------ one saved invoice */
+function SavedBill({ x, doc, may, bills, onFix, act, busy }) {
+  const [sure, setSure] = React.useState(false);
+  const extras = doc?.extras ?? [];
+  return (
+    <li>
+      <details className={b.saved}>
+        <summary>
+          <span className={b.who}><b>{x.vendor}</b><span className={s.small}>{x.invoice === NO_NUMBER ? NO_NUMBER : `Invoice ${x.invoice}`} · {dayWord(x.date)} · {many(x.lines.length, 'item')}</span>{x.ups > 0 && <span className={`${s.small} ${b.up}`}>{many(x.ups, 'price')} went up</span>}</span>
+          <b className={b.sum}>{dollars(x.totalCents)}</b>
+          <Icon name="ChevronDown" size={18} />
+        </summary>
+        <div className={b.detail}>
+          <table className={b.table}>
+            <thead><tr><th>Item</th><th>Bought</th><th>Price</th><th>Cost</th></tr></thead>
+            <tbody>
+              {x.lines.map((l, i) => (
+                <tr key={i}>
+                  <td data-label="Item">{l.item}</td>
+                  <td data-label="Bought">{qty(l.qty)} {l.unit}</td>
+                  <td data-label="Price">{dollars(Math.round(l.price * 100))}{l.pct != null && Math.abs(l.pct) >= 0.05 && <span className={l.pct > 0 ? b.up : b.down}> {l.pct > 0 ? 'up' : 'down'} {Math.abs(l.pct).toFixed(1)}% from {dollars(Math.round(l.was * 100))}</span>}</td>
+                  <td data-label="Cost"><b>{dollars(l.cents)}</b></td>
+                </tr>
+              ))}
+              {extras.length > 0 ? extras.map((e, i) => <tr key={`x${i}`}><td data-label="Item">{e.name}</td><td /><td /><td data-label="Cost"><b>{dollars(Math.round(e.amount * 100))}</b></td></tr>)
+                : x.feesCents > 0 && <tr><td data-label="Item">Tax and fees</td><td /><td /><td data-label="Cost"><b>{dollars(x.feesCents)}</b></td></tr>}
+              <tr className={b.total}><td data-label="Item">Total</td><td /><td /><td data-label="Cost"><b>{dollars(x.totalCents)}</b></td></tr>
+            </tbody>
+          </table>
+          {Math.abs(x.apartCents) > Math.max(2, x.lines.length) && <p className={`${b.say} ${b.say_look}`}>The printed total is {dollars(Math.abs(x.apartCents))} {x.apartCents > 0 ? 'more' : 'less'} than the items and fees.</p>}
+          <div className={`${s.row} ${b.acts}`}>
+            {x.sample ? <span className={s.small}>A sample invoice.</span> : <>
+              {(doc?.docs ?? []).map((p, i) => <a key={p.id} className="btn btn-secondary btn-sm" href={docUrl(p)} target="_blank" rel="noreferrer">{doc.docs.length > 1 ? `Original, page ${i + 1}` : 'See the original'}</a>)}
+              {may && <button type="button" className="btn btn-secondary btn-sm" onClick={() => onFix(billToDraft(x, doc?.extras))}>Fix it</button>}
+              {may && (sure
+                ? <><span className={s.small}>Remove it for good?</span><button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => act(() => bills.remove(x.key), 'Removed.')}>Yes, remove</button><button type="button" className="cv-link" onClick={() => setSure(false)}>Keep it</button></>
+                : <button type="button" className="cv-link" onClick={() => setSure(true)}>Remove</button>)}
+            </>}
+          </div>
+        </div>
+      </details>
+    </li>
+  );
+}
+
+/* ------------------------------------------------------------------ the whole thing */
+const PAGE = 6;
+
+/** @param {{ panel?: { onClose: () => void, onList: () => void } }} p `panel`: drawn inside a side panel (the Data page), with a way to the plain price list. */
+export function Invoices({ panel = null }) {
+  const cv = useCv();
+  const eng = useEngine();
+  const role = useRole();
+  const may = role != null && can(role, 'room.write');
+  const { sample, today, ctx, book } = useBook();
+  const bills = useBills(CV_D.id, ctx);
+  const [open, setOpen] = React.useState(/** @type {any} */ (null)); // { type: 'check', item?, draft } | { type: 'mail' } | { type: 'say' }
+  const [busy, setBusy] = React.useState(/** @type {string | null} */ (null));
+  const [err, setErr] = React.useState(/** @type {string | null} */ (null));
+  const [who, setWho] = React.useState(/** @type {string | null} */ (null));
+  const [find, setFind] = React.useState('');
+  const [shown, setShown] = React.useState(PAGE);
+  const [over, setOver] = React.useState(false);
+  const cam = React.useRef(/** @type {HTMLInputElement | null} */ (null)), file = React.useRef(/** @type {HTMLInputElement | null} */ (null));
+
+  const act = async (what, said, word = 'Working') => { setBusy(word); setErr(null); try { const r = await what(); if (said) cv.toast(said); return r; } catch (e) { setErr(e.message || 'No connection.'); return null; } finally { setBusy(null); } };
+  const take = (list) => act(async () => {
+    const files = [...list];
+    const sheets = files.filter((f) => SHEET.test(f.name)), rest = files.filter((f) => !SHEET.test(f.name));
+    if (sheets.length) {
+      const r = sheetBills(await Promise.all(sheets.map(async (f) => ({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) }))));
+      if (r.bills.length) await bills.addBills(r.bills.slice(0, 40));
+      else throw new Error(r.loose ? 'That file has items and prices but no invoice numbers or suppliers. Add it on the Data page as a price list.' : 'No invoices were found in that file. A photo or PDF of the invoice works too.');
+    }
+    if (rest.length) await bills.addFiles(rest);
+  }, null, 'Adding');
+  const picked = (e) => { const f = [...e.target.files]; e.target.value = ''; if (f.length) void take(f); };
+  const check = (x) => setOpen({ type: 'check', ...x });
+  const said = (seed) => {
+    const vendor = seed.rows.find((r) => r.vendor)?.vendor ?? '';
+    check({ draft: bills.read({ vendor, date: seed.rows.find((r) => r.date)?.date ?? today, lines: seed.rows.map((r) => ({ item: r.item, unit: r.unit, qty: r.qty, price: r.unit_price })) }) });
+  };
+
+  const items = bills.view?.items ?? [];
+  const clean = items.filter((i) => i.status === 'check' && checkBill(i.draft, ctx).clean);
+  const q = find.trim().toLowerCase();
+  const list = book.list.filter((x) => (!who || x.vendor === who) && (!q || `${x.vendor} ${x.invoice} ${x.lines.map((l) => l.item).join(' ')}`.toLowerCase().includes(q)));
+  const top = Math.max(1, ...book.vendors.map((v) => v.cents));
+
+  const closed = () => setOpen(null);
+  const overlay = open?.type === 'check' ? <BillCheck key={open.item?.id ?? 'new'} start={open.draft} item={open.item} ctx={ctx} bills={bills} reads={!!bills.view?.reads} onClose={closed} onSaved={(d) => { closed(); cv.toast(`${d.vendor} saved.`); }} />
+    : open?.type === 'mail' ? <MailPanel bills={bills} onClose={closed} />
+      : open?.type === 'say' ? <SidePanel over={CV_ROOM.short} title="Say it" onClose={closed} wide><SayIt server={eng.mode === 'server'} kinds={['invoices']} onReview={said} /></SidePanel> : null;
+
+  const body = (
+    <>
+      {may && (
+        <div className={`${b.add} ${over ? b.addOver : ''}`} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); if (e.dataTransfer.files.length) void take(e.dataTransfer.files); }}>
+          <button type="button" className={`${b.way} ${b.wayMain}`} disabled={!!busy} onClick={() => cam.current?.click()}><b>Take a photo</b><span>We fill in the rest</span></button>
+          <button type="button" className={b.way} disabled={!!busy} onClick={() => file.current?.click()}><b>Add files</b><span>Photos, PDFs or spreadsheets</span></button>
+          <button type="button" className={b.way} onClick={() => setOpen({ type: 'mail' })}><b>Forward an email</b><span>{bills.view?.mail.ready ? 'From any supplier' : 'Coming soon'}</span></button>
+          <button type="button" className={b.way} onClick={() => setOpen({ type: 'say' })}><b>Say it</b><span>Read it out loud</span></button>
+          <button type="button" className={b.way} onClick={() => check({ draft: toDraft({ date: today, lines: [] }) })}><b>Type it</b><span>A few lines</span></button>
+          <input ref={cam} type="file" accept="image/*" capture="environment" hidden onChange={picked} />
+          <input ref={file} type="file" multiple accept="image/*,application/pdf,.csv,.tsv,.xlsx,.zip" hidden onChange={picked} />
+        </div>
+      )}
+      {busy === 'Adding' && <p className={s.small} role="status">Adding it…</p>}
+      {err && <Failed what="that" error={err} save kept="Nothing was changed." />}
+      {bills.error && !bills.view && <Failed what="invoices waiting to be checked" error={bills.error} onRetry={bills.load} />}
+      {eng.mode === 'server' && !bills.view && !bills.error && <Waiting what="invoices waiting to be checked" lines={1} />}
+
+      {may && items.length > 0 && (
+        <section className={b.part} aria-label="To check">
+          <div className={b.partHead}><h4 className={b.h}>{many(items.length, 'invoice')} to check</h4>
+            {clean.length > 1 && <button type="button" className="btn btn-secondary btn-sm" disabled={!!busy} onClick={() => act(async () => { const n = await bills.saveAll(clean.map((i) => i.id)); cv.toast(`${many(n, 'invoice')} saved.`); })}>Save the {clean.length} that add up</button>}</div>
+          <ul className={b.list}>{items.map((i) => <WaitingBill key={i.id} i={i} ctx={ctx} bills={bills} act={act} busy={!!busy} onOpen={check} />)}</ul>
+        </section>
+      )}
+
+      {may && sample && !items.length && !(CV_D.room.bills || []).length && (
+        <p className={s.small}>See how it works: <button type="button" className="cv-link" onClick={() => check({ draft: bills.read(tryDraft(CV_D.room, today)) })}>check a sample invoice</button></p>
+      )}
+
+      {book.list.length > 0 ? (
+        <section className={b.part} aria-label="Every invoice">
+          <BigFig value={dollars(book.cents)} label={`on ${many(book.recent, 'invoice')}, ${dayWord(book.from)} to ${dayWord(book.to)}`} />
+          {book.vendors.length > 1 && <div className={b.vendors} role="group" aria-label="Spend by supplier. Tap one to see only its invoices.">
+            {book.vendors.map((v) => (
+              <button key={v.vendor} type="button" className={`${b.vendor} ${who === v.vendor ? b.vendorOn : ''}`} aria-pressed={who === v.vendor} onClick={() => { setWho(who === v.vendor ? null : v.vendor); setShown(PAGE); }}>
+                <span>{v.vendor}</span><span className={b.track}><i style={{ width: `${Math.max(2, (v.cents / top) * 100)}%` }} /></span><b>{dollars(v.cents)}</b>
+              </button>
+            ))}
+          </div>}
+          <div className={b.partHead}>
+            <h4 className={b.h}>{who ? `${who} invoices` : 'Every invoice'}{sample && !(CV_D.room.bills || []).length && <span className={s.small}> · sample</span>}</h4>
+            <input type="search" className={`${b.in} ${b.find}`} placeholder="Find a supplier, item or number" aria-label="Find an invoice" value={find} onChange={(e) => { setFind(e.target.value); setShown(PAGE); }} />
+          </div>
+          <ul className={b.list}>{list.slice(0, shown).map((x) => <SavedBill key={x.key} x={x} doc={bills.view?.docs[x.key]} may={may} bills={bills} act={act} busy={!!busy} onFix={(draft) => check({ draft })} />)}</ul>
+          {!list.length && <p className={s.small}>Nothing matches. {(who || find) && <button type="button" className="cv-link" onClick={() => { setWho(null); setFind(''); }}>Show them all</button>}</p>}
+          {list.length > shown && <div className={s.row}><button type="button" className="btn btn-secondary btn-sm" onClick={() => setShown(shown + 20)}>Show {Math.min(20, list.length - shown)} more of {list.length - shown}</button></div>}
+        </section>
+      ) : !items.length && <p className={s.body}>No invoices yet. Add one and you’ll see what it cost, who it came from and every price on it.</p>}
+      {panel && <p className={s.small}>Only have a list of prices? <button type="button" className="cv-link" onClick={panel.onList}>Type or upload a price list</button></p>}
+    </>
+  );
+
+  // One dialog at a time: on the Data page the check takes the panel's place and gives it back.
+  if (panel) return overlay ?? <SidePanel over={CV_ROOM.short} title="Supplier invoices" onClose={panel.onClose} wide>{body}</SidePanel>;
+  return (
+    <section className={b.box} aria-labelledby="bills-h" id="invoices">
+      <div className={s.picHeadText}><h3 id="bills-h" className={s.picTitle}>Your invoices</h3><span className={s.small}>Snap it. We fill it in. You give it a look.</span></div>
+      {body}
+      {overlay && createPortal(overlay, document.body)}
+    </section>
+  );
+}

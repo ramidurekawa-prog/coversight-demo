@@ -67,9 +67,17 @@ const shape = (kind?: string) => ({
 });
 
 /** How many reads this group has used in the last 24 hours. */
-async function usedToday(db: Db, orgId: string) {
+export async function usedToday(db: Db, orgId: string) {
   const [r] = await db.select({ n: sql<number>`count(*)::int` }).from(auditLog).where(and(eq(auditLog.orgId, orgId), eq(auditLog.action, 'input.extracted'), gt(auditLog.at, new Date(Date.now() - 864e5))));
   return r?.n ?? 0;
+}
+
+/** Why this group can read no more documents today, or null. One allowance for every kind of document (server/bills.ts reads invoices on it too). */
+export async function allowanceUsedUp(db: Db, orgId: string) {
+  const [org] = await db.select({ sample: orgs.sample }).from(orgs).where(eq(orgs.id, orgId));
+  const limit = org?.sample ? DAILY.sample : DAILY.real;
+  if ((await usedToday(db, orgId)) < limit) return null;
+  return org?.sample ? `The sample group can read ${DAILY.sample} photos a day. Sign up to read more.` : `This group has read ${limit} documents in the last 24 hours. Try again tomorrow.`;
 }
 
 export async function extractRows(db: Db, v: Pick<Viewer, 'orgId' | 'userId'>, raw: unknown, fetchImpl?: typeof fetch) {
@@ -79,9 +87,8 @@ export async function extractRows(db: Db, v: Pick<Viewer, 'orgId' | 'userId'>, r
   const bytes = Math.floor((p.data.data.length * 3) / 4);
   const isPdf = p.data.type === 'application/pdf';
   if (bytes > (isPdf ? MAX.pdf : MAX.image)) throw new InputError(isPdf ? 'That PDF is over 3 MB. Send just the pages with the table.' : 'That photo is over 3 MB. Crop it to the table and try again.');
-  const [org] = await db.select({ sample: orgs.sample }).from(orgs).where(eq(orgs.id, v.orgId));
-  const limit = org?.sample ? DAILY.sample : DAILY.real;
-  if ((await usedToday(db, v.orgId)) >= limit) throw new InputError(org?.sample ? `The sample group can read ${DAILY.sample} photos a day. Sign up to read more.` : `This group has read ${limit} documents in the last 24 hours. Try again tomorrow.`);
+  const full = await allowanceUsedUp(db, v.orgId);
+  if (full) throw new InputError(full);
 
   const media = isPdf
     ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: p.data.data } }

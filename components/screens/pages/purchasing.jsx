@@ -11,6 +11,7 @@ import { purchasingPage } from '../../../lib/data/page/purchasing.js';
 import { AllGood, Bars, BigFig, Call, Key, LeverPage, Notes, leverStyles as s, useLevers } from '../lever';
 import { PackPrices } from '../packaging';
 import { DeliveryCheck } from '../receiving';
+import { Invoices } from '../bills';
 
 /* ================================================================ Supplier prices
  * Every invoice line split into the part the supplier did (the price) and the
@@ -76,7 +77,7 @@ function CvPurchasing() {
 
   const { title, items } = p;
   return (
-    <LeverPage name="Supplier prices" lever={lever} title={title} after={<DeliveryCheck />}
+    <LeverPage name="Supplier prices" lever={lever} title={title} after={<><Invoices /><DeliveryCheck /></>}
       call={calls.length
         ? <Call page="purchasing" feeds={['Invoices']} fix={fix || null} title={`Ask for the old price back on ${items.join(' and ')}`}
             line={`The ${drafts.length === 1 ? 'email is' : 'emails are'} already written from your invoices. You just send ${drafts.length === 1 ? 'it' : 'them'}.`}
@@ -132,7 +133,7 @@ function CvPurchasing() {
         <li>A supplier price can’t be tested like a menu price or a schedule: nothing here counts as saved until a later invoice shows the lower price.</li>
         <li>The supplier’s part is the price change on what you bought. Your part is buying more or less at the old price. The two always add up to the total.</li>
         <li>These are the items you track on invoices, not everything you buy, so their total is smaller than your food cost.</li>
-        <li>{sampleLines ? 'Your POS doesn’t carry invoices, so these lines are the sample’s, scaled to your sales. ' : `${rows.length} ${rows.length === 1 ? 'item' : 'items'} from ${p.vendors} ${p.vendors === 1 ? 'supplier' : 'suppliers'}. `}{p.onFile > 0 && `${p.onFile} more ${p.onFile === 1 ? 'has' : 'have'} one price on file so far: add it again with a later date to see if it moved. `}<button className="cv-link" onClick={() => cv.go('inputs', { kind: 'invoices' })}>Add invoice lines</button></li>
+        <li>{sampleLines ? 'Your POS doesn’t carry invoices, so these lines are the sample’s, scaled to your sales. ' : `${rows.length} ${rows.length === 1 ? 'item' : 'items'} from ${p.vendors} ${p.vendors === 1 ? 'supplier' : 'suppliers'}. `}{p.onFile > 0 && `${p.onFile} more ${p.onFile === 1 ? 'has' : 'have'} one price on file so far: add it again with a later date to see if it moved. `}<button className="cv-link" onClick={() => document.getElementById('invoices')?.scrollIntoView({ block: 'start' })}>Add an invoice</button></li>
       </Notes>
     </LeverPage>
   );

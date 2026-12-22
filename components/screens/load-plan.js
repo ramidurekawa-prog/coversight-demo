@@ -5,7 +5,7 @@
  * next upload only needs the new days. Each item ends ok, or failed with the server's words; a save the server
  * wants a yes for is handed back as "needs a look", never confirmed here. */
 import { engine } from '../engine';
-import { appendsKind, mergeRows } from '../../lib/data/page/inputs';
+import { mergeRows, priorFor } from '../../lib/data/page/inputs';
 import { batches } from '../../lib/data/upload-days';
 import { jfetch } from './pages/inputs-data';
 import { timeLeft } from './read-files';
@@ -50,7 +50,7 @@ export async function loadPlan({ plan, read, roomId, server, onProgress = () => 
         tick(`Saved ${item.title.toLowerCase()}`);
       } else {
         const prior = engine.get().inputs[roomId]?.[item.kind]?.rows || [];
-        const rows = mergeRows(item.kind, appendsKind(item.kind, null) ? prior : [], item.rows).rows;
+        const rows = mergeRows(item.kind, priorFor(item.kind, null, prior), item.rows).rows;
         engine.commit(item.kind, roomId, rows, `From ${item.source}`);
         tick(`Saved ${item.title.toLowerCase()}`);
       }
