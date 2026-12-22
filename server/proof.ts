@@ -17,7 +17,7 @@ import { GUEST_CHECKED, GUEST_WATCH_WEEKS, SWITCHBACK_KEPT_KIND, SWITCHBACK_LEVE
 import { MIN_PAIRS, SWITCHBACK_VERSION } from '../lib/data/switchback.js';
 import { avgCheckLimit, guardrailCheck, guardsFor, holdCheck, limitsFor, minServicesFor, windowState } from '../lib/data/pilot.js';
 import { countOnce, COUNT_ONCE_VERSION } from '../lib/data/count-once.js';
-import { BASKET_METRICS, LEVER_METRIC, baselineOf, controlDeltaAt, controlSeries, dataDay, dataEnd, dueCheckpoints, guestDeltaAt, guestFit, ownWage, servicePace, testBasket, weeklySeries } from '../lib/data/readers.js';
+import { BASKET_METRICS, COSTED_METRICS, plateCosts, LEVER_METRIC, baselineOf, controlDeltaAt, controlSeries, dataDay, dataEnd, dueCheckpoints, guestDeltaAt, guestFit, ownWage, servicePace, testBasket, weeklySeries } from '../lib/data/readers.js';
 import type { Db } from './db/client';
 import { actions, auditLog, checkpoints, orgs, snapshots, testWindows } from './db/schema';
 import { loadDataset } from './dataset';
@@ -93,7 +93,8 @@ const utcDayNum = (d: Date) => Math.floor(d.getTime() / 864e5);
 /* switchback / closeDay: an alternating-day result booked as a window (bookSwitchbacks): its plan's id, and the day after its last planned day. */
 type GuestFit = NonNullable<ReturnType<typeof guestFit>>;
 /* basket: for BASKET_METRICS, the item and usual amount, or the apps' fees and food costs, frozen with the baseline (readers.js testBasket). */
-type Guard = { basket?: unknown; accrualPauses?: { from: number; to: number | null; why?: 'slipped' | 'guests' }[]; avgCheckBase: number | null; avgDropPct?: number; turnBase: number | null; controlBase?: number | null; guests?: GuestFit | null; required?: string[]; watched?: string[]; minServices?: number; pace?: number | null; switchback?: string; closeDay?: string };
+/* costs: for the margin metrics, the plate costs the baseline was read at (readers.js plateCosts); absent on a test started before they were kept. */
+type Guard = { basket?: unknown; costs?: Record<string, number>; accrualPauses?: { from: number; to: number | null; why?: 'slipped' | 'guests' }[]; avgCheckBase: number | null; avgDropPct?: number; turnBase: number | null; controlBase?: number | null; guests?: GuestFit | null; required?: string[]; watched?: string[]; minServices?: number; pace?: number | null; switchback?: string; closeDay?: string };
 
 /**
  * The comparison's move at each checkpoint week of a window: the matched comparison's (a repriced dish against the rest
@@ -128,7 +129,7 @@ const PACED = 'idleServerHours';
  * before the pace was kept) has no reading: it waits and books nothing.
  */
 const frozenPace = (w: Pick<Win, 'metric' | 'guard'>) => { const p = (w.guard as Guard | null)?.pace; return typeof p === 'number' && Number.isFinite(p) && p > 0 ? p : null; };
-const seriesOpts = (w: Pick<Win, 'metric' | 'guard' | 'dish'>, own: boolean) => ({ dish: w.dish ?? undefined, own, ...(w.metric === PACED ? { pace: frozenPace(w) } : {}), ...(BASKET_METRICS.includes(w.metric) ? { basket: (w.guard as Guard | null)?.basket ?? null } : {}) });
+const seriesOpts = (w: Pick<Win, 'metric' | 'guard' | 'dish'>, own: boolean) => ({ dish: w.dish ?? undefined, own, ...(w.metric === PACED ? { pace: frozenPace(w) } : {}), ...(BASKET_METRICS.includes(w.metric) ? { basket: (w.guard as Guard | null)?.basket ?? null } : {}), ...(COSTED_METRICS.includes(w.metric) && (w.guard as Guard | null)?.costs ? { costs: (w.guard as Guard).costs } : {}) });
 const NO_PACE_WHY = 'This test was started before the pace its hours are read at was kept with its baseline, so its weeks cannot be read the way its baseline was.';
 const NO_PACE = `${NO_PACE_WHY} Stop it and start it again.`;
 const servicesOf = (sample: boolean, counted: number | null | undefined) => (sample ? 7 : Number.isFinite(counted) ? (counted as number) : 0);
@@ -197,7 +198,9 @@ export async function startWindow(db: Db, v: Actor & { userId: string | null }, 
     if (!dishKey) throw new InputError('Start this test from the hours it is about, on Tests running or the plan.');
   }
   const basket = BASKET_METRICS.includes(spec.metric) ? testBasket(room, spec.metric, { dish: dishKey ?? undefined, ...readOpts(sample) }) : undefined;
-  const held = basket === undefined ? {} : { basket };
+  const costs = COSTED_METRICS.includes(spec.metric) ? plateCosts(room) : undefined;
+  if (costs && dishKey && costs[dishKey] == null) throw new InputError('This dish has no plate cost yet, so there is no margin to test. Add what it costs to make on Data first.');
+  const held = { ...(basket === undefined ? {} : { basket }), ...(costs ? { costs } : {}) };
   // Server-hours above need: the pace the baseline is read at, kept with it in the guard. Null (too few busy hours) is no reading, refused below.
   const pace = spec.metric === PACED ? servicePace(room, readOpts(sample)) : undefined;
   const series = weeklySeries(room, spec.metric, { dish: dishKey ?? undefined, ...readOpts(sample), ...held, ...(pace === undefined ? {} : { pace }) });
@@ -248,8 +251,8 @@ export async function stopWindow(db: Db, v: Actor & { userId: string }, id: stri
   await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'window.stopped', detail: { id, roomId: w.roomId } });
 }
 
-/** What a browser is given of a test's guard: all but the frozen basket (supplier prices, food costs and app fees), which no page reads. */
-const shownGuard = (guard: unknown) => { const { basket: _kept, ...rest } = (guard ?? {}) as Guard; return rest; };
+/** What a browser is given of a test's guard: all but the frozen basket and plate costs (supplier prices, food costs and app fees), which no page reads. */
+const shownGuard = (guard: unknown) => { const { basket: _basket, costs: _costs, ...rest } = (guard ?? {}) as Guard; return rest; };
 
 /**
  * Every window in the org with its live state; `now` decides whether data is stale. The frozen basket is left

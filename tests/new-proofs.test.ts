@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { parseCSV } from '../lib/data/ingest.js';
 import { measureEffect } from '../lib/data/pilot.js';
-import { baselineOf, controlDeltaAt, controlSeries, dueCheckpoints, testBasket, weeklySeries } from '../lib/data/readers.js';
+import { plateCosts, baselineOf, controlDeltaAt, controlSeries, dueCheckpoints, testBasket, weeklySeries } from '../lib/data/readers.js';
 import { parseToastDate } from '../lib/data/stamp.js';
 import { supplierItems } from '../lib/data/supplier-test.js';
 import { testGap } from '../lib/data/testable.js';
@@ -183,4 +183,23 @@ describe('through the whole product, on Toast’s own files', () => {
     expect(g.basket.apps[0]!.fee).toBe(0.25);
     expect(weeklySeries(r, 'deliveryKept', { own: true, basket: g.basket }).at(-1)!.value).toBe(del.checkpoints.at(-1)!.observed);
   }, 120_000);
+});
+
+describe('a price test is read at the plate costs its baseline was read at', () => {
+  const ph = Array.from({ length: 6 }, () => ({ price: 10, units: 20 }));
+  const room = (menu: object[]) => ({ ownBase: true, fromToast: { end: '2026-12-20' }, history: [], leversOwn: ['priceHistory'], menu, levers: { priceHistory: { a: ph, b: ph, c: ph } } });
+  const last = (r: object, metric: string, o: object = {}) => weeklySeries(r as never, metric, { own: true, ...o }).at(-1)?.value;
+  const before = room([{ key: 'a', cost: 4 }, { key: 'b', cost: 3 }, { key: 'c', cost: null }]);
+  const later = room([{ key: 'a', cost: 1 }, { key: 'b', cost: 3 }, { key: 'c', cost: 2 }]);
+  const costs = plateCosts(before);
+  it('a recipe cost corrected while it runs never reads as money the price made', () => {
+    expect(last(before, 'dishMargin', { dish: 'a' })).toBe(120);
+    expect(last(later, 'dishMargin', { dish: 'a', costs })).toBe(120);
+    expect(last(later, 'menuMargin', { costs })).toBe(last(before, 'menuMargin'));
+    expect(controlSeries(later as never, 'dishMargin', { dish: 'a', own: true, costs }).at(-1)!.value).toBe(140);
+  });
+  it('a dish nobody costed has no margin: never its whole price', () => {
+    expect(last(before, 'dishMargin', { dish: 'c' })).toBeUndefined();
+    expect(last(before, 'menuMargin')).toBe(260);
+  });
 });

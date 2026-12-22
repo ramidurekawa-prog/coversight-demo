@@ -503,6 +503,7 @@
         ],
         "client": [
           "lib/ai/handled.js",
+          "lib/data/food-cost.js",
           "lib/data/model.js",
           "lib/data/own.js",
           "lib/data/page/service-call.js",
@@ -1188,6 +1189,7 @@
           "CV_ROOM"
         ],
         "client": [
+          "lib/data/food-cost.js",
           "lib/data/page/task-history.js",
           "lib/data/page/trends-outlook.js",
           "lib/data/page/trends.js",
@@ -1466,6 +1468,7 @@
         ],
         "client": [
           "lib/data/drift.js",
+          "lib/data/food-cost.js",
           "lib/data/forecast/index.js",
           "lib/data/page/trends-outlook.js",
           "lib/data/page/trends.js",
@@ -3930,6 +3933,7 @@
           "CV_ROOM"
         ],
         "client": [
+          "lib/data/food-cost.js",
           "lib/data/model.js",
           "lib/data/page/summary.js",
           "lib/data/writebacks.js"

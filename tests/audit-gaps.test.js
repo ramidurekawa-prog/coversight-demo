@@ -76,3 +76,13 @@ describe('reasons that are true', () => {
     expect(testGap({ lever: 'overtime' }, SEED.rooms.oakland)).toBeNull();
   });
 });
+
+it('the weeks behind Trends use the same food-cost rule as the latest week', () => {
+  const small = { ...OWN_SETS['days and menu'].recipes[0], dish: 'Extra sauce', price: 0.5, units: 10 };
+  delete small.cost;
+  const d = ownRoom({ ...OWN_SETS['days and menu'], recipes: [...OWN_SETS['days and menu'].recipes, small] });
+  expect(d.menu.uncosted).toBe(1);
+  expect(d.week.food).toBeGreaterThan(0);
+  expect(d.hist.rows.length).toBeGreaterThan(0);
+  expect(d.hist.rows.every((r) => r.food > 0)).toBe(true);
+});
