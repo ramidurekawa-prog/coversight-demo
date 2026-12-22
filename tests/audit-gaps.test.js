@@ -39,6 +39,9 @@ describe('“How many people do I need Friday night?”', () => {
 
 describe('“What is my food cost?”', () => {
   it('gives the share, or says what it needs', () => {
+    const noLabor = ownRoom({ ...OWN_SETS['days and menu'], days: OWN_SETS['days and menu'].days.map((x) => Object.fromEntries(Object.entries(x).filter(([k]) => !/labor/.test(k)))) });
+    expect(noLabor.week.labour).toBeNull();
+    expect(ask(noLabor, 'What is my food cost?').short).toMatch(/^Food cost at .+ was about \d+\.\d% of sales/);
     expect(ask(ownRoom(OWN_SETS['days and menu']), 'What is my food cost?').short).toMatch(/^Food took \d/);
     expect(ask(ownRoom(OWN_SETS['days only']), 'What is my food cost?').short).toMatch(/not known yet: it needs recipe costs/);
   });
