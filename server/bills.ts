@@ -80,10 +80,9 @@ export function addItems(box: Inbox, items: Item[]) {
   box.items.unshift(...items);
 }
 
-async function mustRoom(db: Db, v: V, roomId: unknown, { write = false } = {}) {
+async function mustRoom(db: Db, v: V, roomId: unknown) {
   if (typeof roomId !== 'string' || !roomId || roomId === 'all' || roomId.length > 60) throw new InputError('Which restaurant is it for?');
   if (v.rooms && !v.rooms.includes(roomId)) throw new AuthError(403, 'That room is not one of yours.');
-  if (write && !can(v.role, 'room.write')) throw new AuthError(403, ROOM_WRITE_REFUSAL);
   const [room] = await db.select({ id: rooms.id }).from(rooms).where(and(eq(rooms.orgId, v.orgId), eq(rooms.id, roomId)));
   if (!room) throw new InputError(`no room '${roomId}' in this group`);
   return roomId;
@@ -314,13 +313,15 @@ async function saveDraft(db: Db, v: V, roomId: string, draft: Draft, itemId: str
  * person never waits on the reading.
  */
 export async function billsOp(db: Db, v: V, raw: unknown): Promise<{ read?: string[]; changed?: boolean; saved?: { id: string | null; key: string }[]; left?: number; address?: string }> {
+  // Who may do this comes before whether it was asked for properly.
+  if (!can(v.role, 'room.write')) throw new AuthError(403, ROOM_WRITE_REFUSAL);
   const p = body.safeParse(raw);
   if (!p.success) {
     const path = p.error.issues[0]?.path.join('.') ?? '';
     throw new InputError(/pages\.\d+\.type/.test(path) ? 'Send a photo (JPEG, PNG, WebP) or a PDF.' : /pages\.\d+\.data/.test(path) ? 'That file is too large. Send fewer pages at a time.' : `Can’t use that: ${path ? `${path}: ` : ''}${p.error.issues[0]?.message ?? 'invalid input'}`);
   }
   const d = p.data;
-  const roomId = await mustRoom(db, v, d.roomId, { write: true });
+  const roomId = await mustRoom(db, v, d.roomId);
 
   if (d.op === 'add') {
     const [org] = await db.select({ sample: orgs.sample }).from(orgs).where(eq(orgs.id, v.orgId));
