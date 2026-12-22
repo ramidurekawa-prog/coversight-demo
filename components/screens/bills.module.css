@@ -66,7 +66,6 @@
 .form { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
 .form > div > .h { margin-bottom: 8px; }
 .pics { position: sticky; top: 0; display: flex; flex-direction: column; gap: 10px; min-width: 0; font-size: 15px; }
-.pics summary { cursor: pointer; min-height: 32px; font-weight: 600; }
 .pics img { display: block; width: 100%; height: auto; border-radius: var(--r-box); box-shadow: var(--soft); margin-bottom: 10px; }
 .verdict { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 12px 16px; border-radius: var(--r-box); font-size: 15px; line-height: 1.45; color: var(--fg-1); }
 .verdict b { font-size: 20px; }
@@ -76,17 +75,32 @@
 .vLook b { color: var(--warning-700); }
 .vStop { background: var(--late-bg); }
 .vStop b { color: var(--error-700); }
-.lines { display: flex; flex-direction: column; gap: 8px; margin: 0 0 12px; padding: 0; list-style: none; }
-.line { display: grid; grid-template-columns: minmax(0, 2.4fr) minmax(70px, 0.8fr) minmax(76px, 0.8fr) minmax(96px, 1fr) minmax(76px, auto) 32px; gap: 8px; align-items: end; padding: 10px 12px; border-radius: var(--r-box); background: var(--surface-sunken); }
-.line label, .fSum { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 13px; color: var(--fg-2); }
-.fSum { text-align: right; }
-.fSum b { display: flex; align-items: center; justify-content: flex-end; min-height: 44px; font-size: 17px; font-variant-numeric: tabular-nums; color: var(--fg-1); }
-.lineLook { background: color-mix(in srgb, var(--warning-600) 9%, transparent); }
+.verdict:focus { outline: none; }
+.from { font-size: 20px; }
+.lines { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.card { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: var(--r-box); background: var(--surface-sunken); }
+.question { display: flex; flex-direction: column; gap: 8px; font-size: 17px; line-height: 1.4; color: var(--fg-1); }
+.line { display: grid; grid-template-columns: minmax(0, 2.4fr) minmax(70px, 0.8fr) minmax(76px, 0.8fr) minmax(96px, 1fr); gap: 8px; align-items: end; }
+.line label { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 13px; color: var(--fg-2); }
+.fActs { grid-column: 1 / -1; }
+.lineLook { background: color-mix(in srgb, var(--warning-600) 12%, transparent); }
 .lineStop { background: var(--late-bg); }
-.x { all: unset; box-sizing: border-box; cursor: pointer; display: grid; place-items: center; width: 32px; height: 44px; border-radius: var(--r-ctl); color: var(--fg-2); }
-.x:hover { background: var(--surface-hover); color: var(--fg-1); }
-.x:focus-visible { box-shadow: var(--ring); }
-.fSay { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 6px; }
+/* what was read clearly: rows, like the invoice itself */
+.rows { margin: 0; padding: 0; list-style: none; }
+.rows > li { border-top: 1px solid var(--border); padding: 2px 0; }
+.rows > li:first-child { border-top: 0; }
+.rowBtn { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 8px 10px; border-radius: var(--r-ctl); color: var(--fg-1); }
+.rowBtn .who { flex: 1; }
+.rowBtn:hover { background: var(--surface-hover); }
+.rowBtn:focus-visible { box-shadow: var(--ring); }
+.addLine { margin-top: 8px; }
+.sums { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 2px solid var(--fg-1); font-size: 15px; }
+.sums dl { display: flex; flex-direction: column; gap: 6px; margin: 0; }
+.sums dl > div { display: flex; justify-content: space-between; gap: 12px; padding-right: 10px; }
+.sums dt { color: var(--fg-2); }
+.sums dd { margin: 0; font-size: 17px; font-variant-numeric: tabular-nums; }
+.sums .grand dt, .sums .grand dd { font-size: 20px; font-weight: 700; color: var(--fg-1); }
+.srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .say { margin: 0; font-size: 15px; line-height: 1.45; color: var(--fg-2); }
 .say_stop { color: var(--error-700); font-weight: 500; }
 .say_look { color: var(--warning-700); font-weight: 500; }
@@ -103,19 +117,23 @@
 @media (max-width: 900px) {
   .checkTwo { display: flex; }
   .pics { position: static; }
-  .pics img { max-height: 46vh; object-fit: contain; object-position: top; background: var(--surface-sunken); }
-  .acts :global(.btn), .acts :global(.cv-link), .ask :global(.btn), .foot :global(.cv-link), .partHead :global(.btn), .form :global(.btn), .address :global(.btn) { min-height: 44px; display: inline-flex; align-items: center; }
+  .pics { flex-direction: row; overflow-x: auto; }
+  .pics a { flex: 1 0 60%; }
+  .pics img { height: 132px; object-fit: cover; object-position: top; margin-bottom: 0; }
+  .acts :global(.btn), .acts :global(.cv-link), .ask :global(.btn), .foot :global(.cv-link), .partHead :global(.btn), .form :global(.btn), .form :global(.cv-link), .address :global(.btn) { min-height: 44px; display: inline-flex; align-items: center; }
 }
 @media (max-width: 700px) {
   .box { padding: 18px 16px; }
   .add { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .wayMain { grid-column: 1 / -1; min-height: 76px; }
   .find { width: 100%; }
-  .line { position: relative; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .fItem { grid-column: 1 / -1; padding-right: 40px; }
-  .fSum { grid-column: 1 / -1; flex-direction: row; align-items: center; justify-content: space-between; font-size: 15px; }
-  .fSum b { min-height: 28px; }
-  .x { position: absolute; top: 26px; right: 6px; width: 44px; }
+  .line { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .fItem { grid-column: 1 / -1; }
+  .way { min-height: 48px; }
+  .way:not(.wayMain) span:not(.keep) { display: none; }
+  /* who you spend with: name and amount on one line, the bar under them */
+  .vendor { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 4px 6px; }
+  .vendor .track { grid-column: 1 / -1; grid-row: 2; height: 6px; }
   .foot :global(.btn) { width: 100%; }
   /* the lines of a saved invoice, one card each */
   .table thead { display: none; }

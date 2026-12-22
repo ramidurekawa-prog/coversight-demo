@@ -11,7 +11,7 @@ import { purchasingPage } from '../../../lib/data/page/purchasing.js';
 import { AllGood, Bars, BigFig, Call, Key, LeverPage, Notes, leverStyles as s, useLevers } from '../lever';
 import { PackPrices } from '../packaging';
 import { DeliveryCheck } from '../receiving';
-import { Invoices } from '../bills';
+import { Invoices, InvoicesJump } from '../bills';
 
 /* ================================================================ Supplier prices
  * Every invoice line split into the part the supplier did (the price) and the
@@ -77,7 +77,7 @@ function CvPurchasing() {
 
   const { title, items } = p;
   return (
-    <LeverPage name="Supplier prices" lever={lever} title={title} after={<><Invoices /><DeliveryCheck /></>}
+    <LeverPage name="Supplier prices" lever={lever} title={title} headAction={<InvoicesJump />} after={<><Invoices /><DeliveryCheck /></>}
       call={calls.length
         ? <Call page="purchasing" feeds={['Invoices']} fix={fix || null} title={`Ask for the old price back on ${items.join(' and ')}`}
             line={`The ${drafts.length === 1 ? 'email is' : 'emails are'} already written from your invoices. You just send ${drafts.length === 1 ? 'it' : 'them'}.`}

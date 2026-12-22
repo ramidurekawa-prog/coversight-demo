@@ -18,6 +18,13 @@ Where: **Supplier prices**, "Your invoices". The same thing opens in a side pane
 Every one becomes a **draft** in the room's inbox (`snapshots`, kind `bills.inbox`; no migration). Nothing is
 saved until a person says so.
 
+## How the check reads
+
+It reads like an invoice, not a form. What needs an answer comes first, one question each ("Is this your
+Butter, unsalted?" Yes / No; "The quantity is smudged." It's right / Change it). Everything read clearly is a
+plain row, and tapping a row, or Change, opens the boxes for that part only. "That's fine" only ever clears a
+look; something missing still has to be filled in before Save.
+
 ## What the check looks at (`checkBill()` in `lib/data/bills.js`)
 
 - **Has to be filled in:** supplier, date, and each line's item, quantity and price. A credit memo cannot be saved as a purchase.

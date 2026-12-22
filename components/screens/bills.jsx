@@ -19,7 +19,7 @@ import { dataEnd } from '../../lib/data/readers';
 import { roomNow } from '../../lib/data/room-clock';
 import { dollars } from '../../lib/data/receiving';
 import { docUrl, useBills } from './bills-data';
-import { CV_D, CV_ROOM, useCv } from './core';
+import { CV_D, CV_ROOM, cvMoney, useCv } from './core';
 import { BigFig, Chip, leverStyles as s } from './lever';
 import { SidePanel } from './pages/inputs-panels';
 import { SayIt } from './say-it';
@@ -53,21 +53,56 @@ function Num({ value, onChange, label, money = false, bad = false }) {
 }
 
 /* ------------------------------------------------------------------ the check */
+const BLANK = { printed: '', item: '', unit: '', qty: null, price: null, amount: null, settled: true };
+
+/** One line, open for changes. */
+function LineFields({ l, stop, onChange, onRemove, onDone }) {
+  // Someone who has retyped a figure has answered the question about it.
+  const typed = { unsure: undefined };
+  return (
+    <div className={b.line}>
+      <label className={b.fItem}><span>Item</span><input className={`${b.in} ${stop && !l.item ? b.inBad : ''}`} list="bill-items" maxLength={60} value={l.item} onChange={(e) => onChange({ item: e.target.value, settled: true })} /></label>
+      <label className={b.fQty}><span>How many</span><Num label={`How many ${l.item}`} value={l.qty} bad={stop && !(l.qty > 0)} onChange={(v) => onChange({ qty: v, ...typed })} /></label>
+      <label className={b.fUnit}><span>Unit</span><input className={b.in} maxLength={20} placeholder="lb, case" value={l.unit} onChange={(e) => onChange({ unit: e.target.value, ...typed })} /></label>
+      <label className={b.fPrice}><span>Price each</span><Num money label={`Price of one ${l.unit || 'unit'} of ${l.item}`} value={l.price} bad={stop && !(l.price > 0)} onChange={(v) => onChange({ price: v, ...typed })} /></label>
+      <div className={`${s.row} ${b.fActs}`}>
+        <button type="button" className="btn btn-secondary btn-sm" disabled={stop} onClick={onDone}>Done</button>
+        <button type="button" className="cv-link" aria-label={`Remove ${l.item || 'this item'}`} onClick={onRemove}>Remove</button>
+      </div>
+    </div>
+  );
+}
+
+const lineCost = (l) => (l.qty > 0 && l.price > 0 ? dollars(Math.round(l.qty * l.price * 100)) : '—');
+const lineSum = (l) => (l.qty > 0 && l.price > 0 ? `${qty(l.qty)} ${l.unit || ''} × ${l.price < 0.995 || Math.abs(l.price * 100 - Math.round(l.price * 100)) > 1e-6 ? `$${l.price}` : dollars(Math.round(l.price * 100))}`.replace(/\s+/g, ' ') : 'Not filled in yet');
+
 /**
- * One invoice, filled in, beside its picture. Anything worth a look is said
- * on the line it is about; nothing else asks for attention.
+ * One invoice, filled in, beside its picture. It reads like an invoice, not a
+ * form: what needs an answer comes first, one question at a time, and the rest
+ * is plain rows. Tapping a row, or Change, opens the boxes for that part only.
  */
 function BillCheck({ start, item, ctx, bills, reads, onClose, onSaved }) {
-  const [d, setD] = React.useState(() => ({ ...start, lines: start.lines.map((l, i) => ({ ...l, id: i })) }));
-  const next = React.useRef(start.lines.length);
+  const [d, setD] = React.useState(() => ({ ...start, lines: (start.lines.length ? start.lines : [BLANK]).map((l, i) => ({ ...l, id: i })) }));
+  const next = React.useRef(d.lines.length);
   const attempt = React.useRef(`bill-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
   const [busy, setBusy] = React.useState(false);
   const [err, setErr] = React.useState(/** @type {string | null} */ (null));
   const more = React.useRef(/** @type {HTMLInputElement | null} */ (null));
+  const top = React.useRef(/** @type {HTMLDivElement | null} */ (null));
   const c = checkBill(d, ctx);
+  // Which lines are open for changes, and where they sit: a row being typed in never jumps to another part of the screen.
+  const [open, setOpen] = React.useState(/** @returns {Record<number, 'ask' | 'list' | undefined>} */ () => start.lines.length ? Object.fromEntries(c.flags.filter((f) => f.line != null && f.level === 'stop').map((f) => [f.line, 'ask'])) : { 0: 'list' });
+  const [facts, setFacts] = React.useState(() => !start.lines.length || c.flags.some((f) => f.level === 'stop' && ['vendor', 'date'].includes(f.field)));
+  const [sums, setSums] = React.useState(() => !start.lines.length || start.total == null);
+  // Questions a person has answered with "that’s fine". Only ever a look, never something missing.
+  const [fine, setFine] = React.useState(/** @type {string[]} */ ([]));
+  const fineKey = (f) => `${f.line != null ? d.lines[f.line]?.id : f.field}|${f.say}`;
+  const left = c.flags.filter((f) => f.level === 'stop' || (f.level === 'look' && !fine.includes(fineKey(f))));
+  const looks = left.filter((f) => f.level === 'look').length;
+
   const set = (patch) => setD((x) => ({ ...x, ...patch }));
   const line = (id, patch) => setD((x) => ({ ...x, lines: x.lines.map((l) => (l.id === id ? { ...l, ...patch } : l)) }));
-  const at = (field) => c.flags.filter((f) => f.field === field);
+  const at = (field) => c.flags.filter((f) => f.field === field && (f.level === 'note' || left.includes(f)));
   const docs = item?.docs ?? [];
   const pics = docs.filter((x) => x.type.startsWith('image/')), files = docs.filter((x) => !x.type.startsWith('image/'));
 
@@ -75,92 +110,145 @@ function BillCheck({ start, item, ctx, bills, reads, onClose, onSaved }) {
   const save = async () => { const draft = { ...d, lines: d.lines.map(({ id: _id, ...l }) => l) }; if (await run(() => bills.save(draft, item?.id, attempt.current))) onSaved(draft); };
   const drop = async () => { if (!item || await run(() => bills.discard(item.id))) onClose(); };
   const addPages = async (e) => { const f = [...e.target.files]; e.target.value = ''; if (f.length && await run(() => bills.addFiles(f, item.id))) onClose(); };
+  // The button just pressed is gone: keep a keyboard or screen reader at the count, which says what is left.
+  const answered = (what) => { what(); top.current?.focus(); };
+  const okay = (list) => answered(() => setFine((x) => [...x, ...list.map(fineKey)]));
+  const shut = (id) => answered(() => setOpen((x) => ({ ...x, [id]: undefined })));
+  const remove = (id) => answered(() => set({ lines: d.lines.filter((x) => x.id !== id) }));
 
-  const Said = ({ list }) => list.map((f) => <p key={f.say} className={`${b.say} ${b[`say_${f.level}`]}`}>{f.say}</p>);
+  const rows = d.lines.map((l, i) => {
+    const flags = c.flags.filter((f) => f.line === i);
+    const todo = flags.filter((f) => left.includes(f));
+    return { l, flags, todo, stop: flags.some((f) => f.level === 'stop'), ask: open[l.id] ? open[l.id] === 'ask' : todo.length > 0 };
+  });
+  const asks = rows.filter((r) => r.ask), plain = rows.filter((r) => !r.ask);
+  const fields = (r) => <LineFields l={r.l} stop={r.stop} onChange={(patch) => line(r.l.id, patch)} onRemove={() => remove(r.l.id)} onDone={() => shut(r.l.id)} />;
+  const renamed = (l) => l.printed && l.printed.toLowerCase() !== l.item.toLowerCase();
+
+  const Said = ({ list }) => list.map((f) => (
+    <div key={f.say} className={`${b.say} ${b[`say_${f.level}`]} ${b.ask}`}>{f.say}
+      {f.level === 'look' && <button type="button" className="btn btn-secondary btn-sm" onClick={() => okay([f])}>That’s fine</button>}</div>
+  ));
+  const heads = [...at('vendor'), ...at('date'), ...at('invoice')];
   const short = c.flags.some((f) => f.field === 'total' && c.apartCents > 0);
+  const totalCents = d.total != null ? Math.round(d.total * 100) : c.sumCents;
   return (
     <SidePanel workspace over={[CV_ROOM.short, item && FROM[item.via], item?.from && `sent by ${item.from}`].filter(Boolean).join(' · ')} title={d.editing ? 'Fix this invoice' : 'Check this invoice'} onClose={onClose}
       foot={<>
         {err && <Failed what="this invoice" save error={err} kept="What you typed is still here." onRetry={save} />}
         <div className={b.foot}>
-          <button type="button" className="btn btn-primary" disabled={busy || c.stops > 0} onClick={save}>{busy ? 'Saving…' : c.stops ? 'Fill in what’s missing' : `Save ${dollars(d.total != null ? Math.round(d.total * 100) : c.sumCents)} invoice`}</button>
+          <button type="button" className="btn btn-primary" disabled={busy || c.stops > 0} onClick={save}>{busy ? 'Saving…' : c.stops ? 'Fill in what’s missing' : `Save ${dollars(totalCents)} invoice`}</button>
           {item && <button type="button" className="cv-link" disabled={busy} onClick={drop}>Don’t keep it</button>}
         </div>
       </>}>
-      <div className={`${b.check} ${docs.length ? b.checkTwo : ''}`}>
-        {docs.length > 0 && (
-          <details className={b.pics} open>
-            <summary>{pics.length ? `The original, ${many(docs.length, 'page')}` : 'The original'}</summary>
-            {pics.map((p, i) => <a key={p.id} href={docUrl(p)} target="_blank" rel="noreferrer" title="Open it full size"><img src={docUrl(p)} alt={`Page ${i + 1} of the invoice`} /></a>)}
-            {files.map((p) => <a key={p.id} className="btn btn-secondary btn-sm" href={docUrl(p)} target="_blank" rel="noreferrer">Open {p.name}</a>)}
-          </details>
+      <div className={`${b.check} ${pics.length ? b.checkTwo : ''}`}>
+        {pics.length > 0 && (
+          <div className={b.pics}>
+            {pics.map((p, i) => <a key={p.id} href={docUrl(p)} target="_blank" rel="noreferrer" title="Open it full size"><img src={docUrl(p)} alt={`Page ${i + 1} of the invoice. Opens full size.`} /></a>)}
+          </div>
         )}
         <div className={b.form}>
-          <div className={`${b.verdict} ${c.stops ? b.vStop : c.looks ? b.vLook : b.vGood}`} role="status">
-            <b>{c.stops ? `${many(c.stops, 'thing')} to fill in` : c.looks ? `${many(c.looks, 'thing')} to look at` : 'Everything adds up'}</b>
-            {d.lines.length > 0 && <span>{c.extrasCents !== 0 ? `Items ${dollars(c.linesCents)} ${c.extrasCents > 0 ? '+' : '−'} fees ${dollars(Math.abs(c.extrasCents))} = ${dollars(c.sumCents)}` : `Items come to ${dollars(c.sumCents)}`}{d.total != null && `. Printed total ${dollars(Math.round(d.total * 100))}`}</span>}
+          <div ref={top} tabIndex={-1} className={`${b.verdict} ${c.stops ? b.vStop : looks ? b.vLook : b.vGood}`} role="status">
+            <b>{c.stops ? `${many(c.stops, 'thing')} to fill in` : looks ? `${many(looks, 'quick question')}` : c.addsUp ? 'Everything adds up' : 'Ready to save'}</b>
             {c.moreCents > 0 && <span className={b.up}>Prices went up: {dollars(c.moreCents)} more than last time.</span>}
             {item?.unproved && <span>We couldn’t confirm this email really came from {item.from}. Check it is one of your suppliers.</span>}
             {d.notes && <span>{d.notes}</span>}
           </div>
           {d.credit && <Said list={c.flags.filter((f) => f.level === 'stop' && !f.field && f.line == null)} />}
 
-          <div className={b.fields}>
-            <label className={b.wide}><span>Supplier</span>
-              <input className={`${b.in} ${at('vendor').length ? b.inBad : ''}`} list="bill-vendors" maxLength={40} value={d.vendor} onChange={(e) => set({ vendor: e.target.value })} />
-              <datalist id="bill-vendors">{ctx.vendors.map((v) => <option key={v} value={v} />)}</datalist>
-              <Said list={at('vendor')} /></label>
-            <label><span>Invoice number</span><input className={b.in} maxLength={30} value={d.invoice} onChange={(e) => set({ invoice: e.target.value })} /></label>
-            <label><span>Date on it</span><input type="date" className={`${b.in} ${at('date').length ? b.inBad : ''}`} value={d.date} onChange={(e) => set({ date: e.target.value })} /></label>
-            {[...at('date'), ...at('invoice')].length > 0 && <div className={b.wide}><Said list={[...at('date'), ...at('invoice')]} /></div>}
-          </div>
+          {facts ? (
+            <div className={b.fields}>
+              <label className={b.wide}><span>Supplier</span>
+                <input className={`${b.in} ${at('vendor').length ? b.inBad : ''}`} list="bill-vendors" maxLength={40} value={d.vendor} onChange={(e) => set({ vendor: e.target.value })} />
+                <datalist id="bill-vendors">{ctx.vendors.map((v) => <option key={v} value={v} />)}</datalist></label>
+              <label><span>Invoice number</span><input className={b.in} maxLength={30} value={d.invoice} onChange={(e) => set({ invoice: e.target.value })} /></label>
+              <label><span>Date on it</span><input type="date" className={`${b.in} ${at('date').length ? b.inBad : ''}`} value={d.date} onChange={(e) => set({ date: e.target.value })} /></label>
+              {heads.length > 0 && <div className={b.wide}><Said list={heads} /></div>}
+            </div>
+          ) : (
+            <div className={b.part}><div className={b.partHead}>
+              <span className={b.who}><b className={b.from}>{d.vendor}</b><span className={s.small}>{[d.invoice ? `Invoice ${d.invoice}` : NO_NUMBER, d.date && dayWord(d.date)].filter(Boolean).join(' · ')}</span></span>
+              <button type="button" className="cv-link" aria-label="Change the supplier, number or date" onClick={() => setFacts(true)}>Change</button>
+            </div><Said list={heads.filter((f) => f.level !== 'note')} /></div>
+          )}
+
+          {asks.length > 0 && (
+            <ul className={b.lines} aria-label="Needs an answer">
+              {asks.map((r) => (
+                <li key={r.l.id} className={`${b.card} ${r.stop ? b.lineStop : b.lineLook}`}>
+                  {r.todo.map((f) => (
+                    <div key={f.say} className={b.question}><b>{f.say}</b>
+                      {f.like && <div className={s.row}>
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => answered(() => line(r.l.id, { item: f.like, settled: true }))}>Yes</button>
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => answered(() => line(r.l.id, { settled: true }))}>No, it’s a new item</button></div>}</div>
+                  ))}
+                  {open[r.l.id] ? fields(r) : (
+                    <>
+                      <div className={b.itemHead}><span className={b.who}><span>{r.l.item || r.l.printed || 'No name'}</span><span className={s.small}>{lineSum(r.l)}</span></span><b className={b.sum}>{lineCost(r.l)}</b></div>
+                      <div className={`${s.row} ${b.acts}`}>
+                        {!r.stop && r.todo.some((f) => !f.like) && <button type="button" className="btn btn-secondary btn-sm" onClick={() => okay(r.todo.filter((f) => !f.like))}>It’s right</button>}
+                        <button type="button" className={r.todo.some((f) => f.like) ? 'cv-link' : 'btn btn-secondary btn-sm'} aria-label={`Change ${r.l.item || 'this item'}`} onClick={() => setOpen((x) => ({ ...x, [r.l.id]: 'ask' }))}>Change it</button>
+                      </div>
+                    </>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
 
           <div>
-            <h3 className={b.h}>{d.lines.length ? many(d.lines.length, 'item') : 'Items'}</h3>
-            <ul className={b.lines}>
-              {d.lines.map((l, i) => {
-                const flags = c.flags.filter((f) => f.line === i);
-                const stop = flags.some((f) => f.level === 'stop'), look = flags.some((f) => f.level === 'look');
-                const typed = { unsure: undefined };
+            {plain.length > 0 && <h3 className={b.h}>{asks.length ? `${many(plain.length, 'item')} read clearly` : many(plain.length, 'item')}</h3>}
+            {plain.length > 0 && <ul className={b.rows}>
+              {plain.map((r) => {
+                const move = r.flags.find((f) => f.pct != null);
                 return (
-                  <li key={l.id} className={`${b.line} ${stop ? b.lineStop : look ? b.lineLook : ''}`}>
-                    <label className={b.fItem}><span>Item</span><input className={`${b.in} ${stop && !l.item ? b.inBad : ''}`} list="bill-items" maxLength={60} value={l.item} onChange={(e) => line(l.id, { item: e.target.value, settled: true })} /></label>
-                    <label className={b.fQty}><span>How many</span><Num label={`How many ${l.item}`} value={l.qty} bad={stop && !(l.qty > 0)} onChange={(v) => line(l.id, { qty: v, ...typed })} /></label>
-                    <label className={b.fUnit}><span>Unit</span><input className={b.in} maxLength={20} placeholder="lb, case" value={l.unit} onChange={(e) => line(l.id, { unit: e.target.value, ...typed })} /></label>
-                    <label className={b.fPrice}><span>Price each</span><Num money label={`Price of one ${l.unit || 'unit'} of ${l.item}`} value={l.price} bad={stop && !(l.price > 0)} onChange={(v) => line(l.id, { price: v, ...typed })} /></label>
-                    <span className={b.fSum}><span>Cost</span><b>{l.qty > 0 && l.price > 0 ? dollars(Math.round(l.qty * l.price * 100)) : '—'}</b></span>
-                    <button type="button" className={b.x} aria-label={`Remove ${l.item || 'this line'}`} onClick={() => set({ lines: d.lines.filter((x) => x.id !== l.id) })}><Icon name="X" size={16} keep /></button>
-                    {(flags.length > 0 || (l.printed && l.printed.toLowerCase() !== l.item.toLowerCase())) && (
-                      <div className={b.fSay}>
-                        {l.printed && l.printed.toLowerCase() !== l.item.toLowerCase() && <p className={b.say}>On the invoice: {l.printed}</p>}
-                        {flags.map((f) => (f.like
-                          ? <div key={f.say} className={`${b.say} ${b.say_look} ${b.ask}`}>{f.say}
-                              <button type="button" className="btn btn-secondary btn-sm" onClick={() => line(l.id, { item: f.like, settled: true })}>Yes</button>
-                              <button type="button" className="btn btn-secondary btn-sm" onClick={() => line(l.id, { settled: true })}>No, it’s a new item</button></div>
-                          : <p key={f.say} className={`${b.say} ${b[`say_${f.level}`]}`}>{f.say}</p>))}
+                  <li key={r.l.id}>
+                    {open[r.l.id] ? (
+                      <div className={b.card}>
+                        {fields(r)}
+                        {renamed(r.l) && <p className={b.say}>On the invoice: {r.l.printed}</p>}
+                        {r.flags.map((f) => <p key={f.say} className={`${b.say} ${b[`say_${f.level}`]}`}>{f.say}</p>)}
                       </div>
+                    ) : (
+                      <button type="button" className={b.rowBtn} onClick={() => setOpen((x) => ({ ...x, [r.l.id]: 'list' }))}>
+                        <span className={b.who}><span>{r.l.item}</span><span className={s.small}>{lineSum(r.l)}{move && <span className={move.pct > 0 ? b.up : b.down}> · {move.pct > 0 ? 'up' : 'down'} {Math.abs(move.pct).toFixed(1)}%</span>}</span></span>
+                        <b className={b.sum}>{lineCost(r.l)}</b><span className={b.srOnly}>Change it</span>
+                      </button>
                     )}
                   </li>
                 );
               })}
-            </ul>
+            </ul>}
             <datalist id="bill-items">{ctx.items.map((v) => <option key={v} value={v} />)}</datalist>
             <Said list={at('lines')} />
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => set({ lines: [...d.lines, { id: next.current++, printed: '', item: '', unit: '', qty: null, price: null, amount: null, settled: true }] })}>Add an item</button>
+            <button type="button" className={`btn btn-secondary btn-sm ${b.addLine}`} onClick={() => { const id = next.current++; setOpen((x) => ({ ...x, [id]: 'list' })); set({ lines: [...d.lines, { ...BLANK, id }] }); }}>Add an item</button>
           </div>
 
-          <div className={b.fields}>
-            {d.extras.map((x, i) => (
-              <label key={i}><span>{x.name || 'Fee'}</span><Num money label={x.name || 'Fee'} value={x.amount} onChange={(v) => set({ extras: d.extras.map((y, j) => (j === i ? { ...y, amount: v ?? 0 } : y)) })} /></label>
-            ))}
-            {!d.extras.length && <label><span>Tax and fees, if any</span><Num money label="Tax and fees" value={null} onChange={(v) => set({ extras: v ? [{ name: 'Tax and fees', amount: v }] : [] })} key="fee" /></label>}
-            <label><span>Total printed on it</span><Num money label="Total printed on the invoice" value={d.total} onChange={(v) => set({ total: v })} /></label>
-            {at('total').length > 0 && <div className={b.wide}><Said list={at('total')} /></div>}
-          </div>
-          {item && pics.length > 0 && reads && (short || !d.lines.length) && (
+          {sums ? (
+            <div className={b.fields}>
+              {d.extras.map((x, i) => (
+                <label key={i}><span>{x.name || 'Fee'}</span><Num money label={x.name || 'Fee'} value={x.amount} onChange={(v) => set({ extras: d.extras.map((y, j) => (j === i ? { ...y, amount: v ?? 0 } : y)) })} /></label>
+              ))}
+              {!d.extras.length && <label><span>Tax and fees, if any</span><Num money label="Tax and fees" value={null} onChange={(v) => set({ extras: v ? [{ name: 'Tax and fees', amount: v }] : [] })} key="fee" /></label>}
+              <label><span>Total printed on it</span><Num money label="Total printed on the invoice" value={d.total} onChange={(v) => set({ total: v })} /></label>
+              {at('total').length > 0 && <div className={b.wide}><Said list={at('total')} /></div>}
+            </div>
+          ) : (
+            <div className={b.sums}>
+              <dl>
+                {d.extras.map((x, i) => <div key={i}><dt>{x.name || 'Fee'}</dt><dd>{dollars(Math.round(x.amount * 100))}</dd></div>)}
+                <div className={b.grand}><dt>Total</dt><dd>{dollars(totalCents)}</dd></div>
+              </dl>
+              <Said list={at('total')} />
+              <div className={b.partHead}><span className={c.addsUp ? b.down : ''}>{c.addsUp ? 'Matches the total printed on it' : `The items and fees come to ${dollars(c.sumCents)}`}</span>
+                <button type="button" className="cv-link" aria-label="Change the fees or total" onClick={() => setSums(true)}>Change</button></div>
+            </div>
+          )}
+          {item && pics.length > 0 && reads && (short || !d.lines.some((l) => l.item)) && (
             <div className={s.row}><button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => more.current?.click()}>Add the missing page</button>
               <input ref={more} type="file" accept="image/*" capture="environment" hidden onChange={addPages} /></div>
           )}
+          {files.length > 0 && <div className={`${s.row} ${b.acts}`}>{files.map((p) => <a key={p.id} className="btn btn-secondary btn-sm" href={docUrl(p)} target="_blank" rel="noreferrer">Open the original{files.length > 1 ? `, ${p.name}` : ''}</a>)}</div>}
         </div>
       </div>
     </SidePanel>
@@ -252,11 +340,12 @@ function SavedBill({ x, doc, may, bills, onFix, act, busy }) {
     <li>
       <details className={b.saved}>
         <summary>
-          <span className={b.who}><b>{x.vendor}</b><span className={s.small}>{x.invoice === NO_NUMBER ? NO_NUMBER : `Invoice ${x.invoice}`} · {dayWord(x.date)} · {many(x.lines.length, 'item')}</span>{x.ups > 0 && <span className={`${s.small} ${b.up}`}>{many(x.ups, 'price')} went up</span>}</span>
+          <span className={b.who}><b>{x.vendor}</b><span className={s.small}>{dayWord(x.date)} · {many(x.lines.length, 'item')}</span>{x.ups > 0 && <span className={`${s.small} ${b.up}`}>{many(x.ups, 'price')} went up</span>}</span>
           <b className={b.sum}>{dollars(x.totalCents)}</b>
           <Icon name="ChevronDown" size={18} />
         </summary>
         <div className={b.detail}>
+          <span className={s.small}>{x.invoice === NO_NUMBER ? NO_NUMBER : `Invoice ${x.invoice}`}</span>
           <table className={b.table}>
             <thead><tr><th>Item</th><th>Bought</th><th>Price</th><th>Cost</th></tr></thead>
             <tbody>
@@ -291,6 +380,14 @@ function SavedBill({ x, doc, may, bills, onFix, act, busy }) {
 
 /* ------------------------------------------------------------------ the whole thing */
 const PAGE = 6;
+
+/** From the top of a long page straight to adding one. */
+export function InvoicesJump() {
+  const role = useRole();
+  if (role == null || !can(role, 'room.write')) return null;
+  const go = () => { const el = document.getElementById('invoices'); el?.scrollIntoView({ block: 'start' }); el?.querySelector('button')?.focus({ preventScroll: true }); };
+  return <div className={s.row}><button type="button" className="btn btn-secondary" onClick={go}>Add an invoice</button></div>;
+}
 
 /** @param {{ panel?: { onClose: () => void, onList: () => void } }} p `panel`: drawn inside a side panel (the Data page), with a way to the plain price list. */
 export function Invoices({ panel = null }) {
@@ -344,7 +441,7 @@ export function Invoices({ panel = null }) {
         <div className={`${b.add} ${over ? b.addOver : ''}`} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); if (e.dataTransfer.files.length) void take(e.dataTransfer.files); }}>
           <button type="button" className={`${b.way} ${b.wayMain}`} disabled={!!busy} onClick={() => cam.current?.click()}><b>Take a photo</b><span>We fill in the rest</span></button>
           <button type="button" className={b.way} disabled={!!busy} onClick={() => file.current?.click()}><b>Add files</b><span>Photos, PDFs or spreadsheets</span></button>
-          <button type="button" className={b.way} onClick={() => setOpen({ type: 'mail' })}><b>Forward an email</b><span>{bills.view?.mail.ready ? 'From any supplier' : 'Coming soon'}</span></button>
+          <button type="button" className={b.way} onClick={() => setOpen({ type: 'mail' })}><b>Forward an email</b><span className={bills.view?.mail.ready ? '' : b.keep}>{bills.view?.mail.ready ? 'From any supplier' : 'Coming soon'}</span></button>
           <button type="button" className={b.way} onClick={() => setOpen({ type: 'say' })}><b>Say it</b><span>Read it out loud</span></button>
           <button type="button" className={b.way} onClick={() => check({ draft: toDraft({ date: today, lines: [] }) })}><b>Type it</b><span>A few lines</span></button>
           <input ref={cam} type="file" accept="image/*" capture="environment" hidden onChange={picked} />
@@ -370,17 +467,17 @@ export function Invoices({ panel = null }) {
 
       {book.list.length > 0 ? (
         <section className={b.part} aria-label="Every invoice">
-          <BigFig value={dollars(book.cents)} label={`on ${many(book.recent, 'invoice')}, ${dayWord(book.from)} to ${dayWord(book.to)}`} />
+          <BigFig value={cvMoney(Math.round(book.cents / 100))} label={`on ${many(book.recent, 'invoice')}, ${dayWord(book.from)} to ${dayWord(book.to)}`} />
           {book.vendors.length > 1 && <div className={b.vendors} role="group" aria-label="Spend by supplier. Tap one to see only its invoices.">
             {book.vendors.map((v) => (
               <button key={v.vendor} type="button" className={`${b.vendor} ${who === v.vendor ? b.vendorOn : ''}`} aria-pressed={who === v.vendor} onClick={() => { setWho(who === v.vendor ? null : v.vendor); setShown(PAGE); }}>
-                <span>{v.vendor}</span><span className={b.track}><i style={{ width: `${Math.max(2, (v.cents / top) * 100)}%` }} /></span><b>{dollars(v.cents)}</b>
+                <span>{v.vendor}</span><span className={b.track}><i style={{ width: `${Math.max(2, (v.cents / top) * 100)}%` }} /></span><b>{cvMoney(Math.round(v.cents / 100))}</b>
               </button>
             ))}
           </div>}
           <div className={b.partHead}>
             <h4 className={b.h}>{who ? `${who} invoices` : 'Every invoice'}{sample && !(CV_D.room.bills || []).length && <span className={s.small}> · sample</span>}</h4>
-            <input type="search" className={`${b.in} ${b.find}`} placeholder="Find a supplier, item or number" aria-label="Find an invoice" value={find} onChange={(e) => { setFind(e.target.value); setShown(PAGE); }} />
+            {book.list.length > PAGE && <input type="search" className={`${b.in} ${b.find}`} placeholder="Find a supplier, item or number" aria-label="Find an invoice" value={find} onChange={(e) => { setFind(e.target.value); setShown(PAGE); }} />}
           </div>
           <ul className={b.list}>{list.slice(0, shown).map((x) => <SavedBill key={x.key} x={x} doc={bills.view?.docs[x.key]} may={may} bills={bills} act={act} busy={!!busy} onFix={(draft) => check({ draft })} />)}</ul>
           {!list.length && <p className={s.small}>Nothing matches. {(who || find) && <button type="button" className="cv-link" onClick={() => { setWho(null); setFind(''); }}>Show them all</button>}</p>}
@@ -394,7 +491,7 @@ export function Invoices({ panel = null }) {
   // One dialog at a time: on the Data page the check takes the panel's place and gives it back.
   if (panel) return overlay ?? <SidePanel over={CV_ROOM.short} title="Supplier invoices" onClose={panel.onClose} wide>{body}</SidePanel>;
   return (
-    <section className={b.box} aria-labelledby="bills-h" id="invoices">
+    <section className={b.box} aria-labelledby="bills-h" id="invoices" data-jump="Your invoices">
       <div className={s.picHeadText}><h3 id="bills-h" className={s.picTitle}>Your invoices</h3><span className={s.small}>Snap it. We fill it in. You give it a look.</span></div>
       {body}
       {overlay && createPortal(overlay, document.body)}
