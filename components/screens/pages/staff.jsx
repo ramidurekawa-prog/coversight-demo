@@ -5,7 +5,7 @@ import * as React from 'react';
 import { Button, Icon, RowMark, Tabs } from '../../kit';
 import { engine, useEngine, useSaved } from '../../engine';
 import { CV_D, CV_DS, CV_NOW, CV_ROOM, Callout, Claim, PageHead, Pill, cvMoney, useCv } from '../core';
-import { METRICS, MIN_SHIFTS, SLOT_LABEL, SLOT_SHORT, fmtMetric, staffPage } from '../../../lib/data/page/staff';
+import { METRICS, MIN_SHIFTS, SLOT_LABEL, SLOT_SHORT, coachingResult, fmtMetric, staffPage } from '../../../lib/data/page/staff';
 import s from './staff.module.css';
 import { can } from '../../../lib/auth/roles.js';
 import { Empty, Failed, Held, TaskFailed, Waiting, feedHold, useHold, useTaskAdd } from '../states';
@@ -30,6 +30,8 @@ const VERDICT = {
   solid: { label: 'Solid', plural: 'Solid', icon: 'CircleCheck', tone: 'info', cls: '', sub: 'In line with peers' },
   info: { label: 'Hours only', plural: 'Hours only', icon: 'Clock', tone: 'neutral', cls: s.quiet, sub: 'The POS sees clock-ins only' },
 };
+/** What a finished coaching task shows (lib/data/page/staff.js coachingResult), in words. */
+const COACHED_WORD = { waiting: 'Too early to say', up: 'Yes, it moved', same: 'No difference yet', down: 'It slipped' };
 const TILES = ['star', 'coach', 'closer', 'early'];
 const MATRIX = ['fit', 'guestsHr', 'perGuest', 'checkAvg', 'items', 'starters', 'desserts', 'drinks', 'tipRate', 'tableMin', 'give', 'voids', 'blank', 'late'];
 const M = Object.fromEntries(METRICS.map((m) => [m.k, m]));
@@ -367,6 +369,7 @@ function Profile({ p, page, onClose }) {
     ? { approvalId: r.kind === 'closer' ? `staff:${p.id}:talk` : `staff:${p.id}:${r.habitKey}`, title: r.kind === 'closer' ? `A private word with ${p.name}` : `Coach ${p.name} on ${r.habitKey}`, diff: r.kind === 'closer' ? [[`${p.name}: ${r.habit}`, 'Not yet', 'Talk before their next shift']] : [[`${r.habitKey} per 100 guests`, String(r.now), String(r.goal)]] }
     : null;
   const task = coachTask && (eng.tasks || []).find((t) => t.roomId === CV_D.id && t.approvalId === coachTask.approvalId && t.status !== 'cancelled');
+  const coached = coachingResult(page, p.id, (eng.tasks || []).filter((t) => t.roomId === CV_D.id));
   const trend = p.trend?.filter((v) => v != null) || [];
   return (
     <>
@@ -385,6 +388,13 @@ function Profile({ p, page, onClose }) {
             <div className="cv-col" style={{ gap: 8 }}>
               {r.why.length > 0 && <><span className="cv-h4">Why</span><ul className={s.list}>{r.why.map((w, i) => <li key={i}>{w}</li>)}</ul></>}
               {r.alt.length > 0 && <><span className="cv-h4">What else could explain it</span><ul className={s.list}>{r.alt.map((w, i) => <li key={i}>{w}</li>)}</ul></>}
+            </div>
+          )}
+          {coached && (
+            <div className="cv-col" style={{ gap: 8 }}>
+              <span className="cv-h4">Did the coaching help?</span>
+              <div className="cv-row" style={{ gap: 8, flexWrap: 'wrap' }}><Pill tone={coached.state === 'up' ? 'good' : coached.state === 'down' ? 'warn' : undefined}>{COACHED_WORD[coached.state]}</Pill><Claim k="obs" /></div>
+              <span className="cv-small">{coached.line}</span>
             </div>
           )}
           {coachTask && <div className="cv-col" style={{ gap: 8 }}>{task ? <Pill tone="good" icon="ListChecks">On Today</Pill> : <Button variant="secondary" icon="ListChecks" disabled={!!hold || adding.busy} onClick={async () => { const t = await adding.add(coachTask.approvalId, { title: coachTask.title, system: 'Coaching', diff: coachTask.diff }); if (t) cv.toast('Added to Today.'); }}>Add {r.kind === 'closer' ? 'the talk' : 'the coaching'} to Today</Button>}

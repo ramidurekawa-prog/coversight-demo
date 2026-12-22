@@ -3463,6 +3463,7 @@
       },
       "tests": [
         "tests/ai-eval.test.ts",
+        "tests/audit-gaps.test.js",
         "tests/business-day.test.js",
         "tests/consistency.test.js",
         "tests/day-loop.test.js",

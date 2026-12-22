@@ -6,6 +6,7 @@ import { foodNeed, menuFood } from '../lib/data/food-cost.js';
 import { floorNeeds } from '../lib/data/page/floor-needs.js';
 import { outlookGap } from '../lib/data/page/trends-outlook.js';
 import { testGap } from '../lib/data/testable.js';
+import { coachingResult } from '../lib/data/page/staff.js';
 import { trendsFor } from '../lib/data/page/trends.js';
 import { numbersOk, sousAnswer, sousFacts } from '../lib/ai/sous.js';
 import { OWN_SETS, ownRoom } from './helpers/own-rooms.js';
@@ -88,4 +89,25 @@ it('the weeks behind Trends use the same food-cost rule as the latest week', () 
   expect(d.week.food).toBeGreaterThan(0);
   expect(d.hist.rows.length).toBeGreaterThan(0);
   expect(d.hist.rows.every((r) => r.food > 0)).toBe(true);
+});
+
+describe('whether coaching helped', () => {
+  const week = (desserts, guests = 100) => ({ shifts: 4, desserts, guests, starters: 0, drinks: 0 });
+  const person = (id, before, after) => ({ id, name: id, job: 'Server', kind: 'sell', weekly: [...Array(5).fill(week(before)), ...Array(4).fill(week(after))] });
+  const page = (...people) => ({ people, period: { end: '2026-12-20' } });
+  // Nine weeks to Dec 20: the last four start on Nov 23.
+  const task = (over = {}) => ({ approvalId: 'staff:ana:desserts', status: 'done', doneAt: '2026-11-22T20:00:00Z', ...over });
+  const team = person('bo', 20, 20);
+  it('says yes only when the person moved more than chance and more than their teammates', () => {
+    expect(coachingResult(page(person('ana', 10, 30), team), 'ana', [task()])).toMatchObject({ state: 'up', habit: 'desserts' });
+    expect(coachingResult(page(person('ana', 10, 30), team), 'ana', [task()]).line).toMatch(/from 10 to 30 desserts per 100 guests.*from 20 to 20/);
+    expect(coachingResult(page(person('ana', 10, 11), team), 'ana', [task()]).state).toBe('same');
+    expect(coachingResult(page(person('ana', 10, 30), person('bo', 10, 30)), 'ana', [task()]).state).toBe('same');
+    expect(coachingResult(page(person('ana', 30, 10), team), 'ana', [task()]).state).toBe('down');
+  });
+  it('waits for enough shifts, and says nothing with no coaching done', () => {
+    expect(coachingResult(page(person('ana', 10, 30), team), 'ana', [task({ doneAt: '2026-12-10T20:00:00Z' })])).toMatchObject({ state: 'waiting' });
+    expect(coachingResult(page(person('ana', 10, 30), team), 'ana', [task({ status: 'open' })])).toBeNull();
+    expect(coachingResult(page(person('ana', 10, 30), team), 'ana', [task({ approvalId: 'staff:bo:desserts' })])).toBeNull();
+  });
 });
