@@ -176,7 +176,7 @@ export function Notes({ children }) {
  * 3 Coversight is handling the rest, 4 The detail. `detailOpen`/`onDetail` let the page open its detail in place.
  * @param {{ name: string, lever: any, title: string, call: React.ReactNode, picTitle: string, picSub?: string, picture: React.ReactNode, detailHint?: string, children?: React.ReactNode, handling?: React.ReactNode, todo?: number, detailOpen?: boolean, onDetail?: (open: boolean) => void }} props
  */
-export function LeverPage({ name, lever, title, call, picTitle, picSub, picture, detailHint, children, handling = null, todo = 0, detailOpen, onDetail, after = null }) {
+export function LeverPage({ name, lever, title, call, picTitle, picSub, picture, detailHint, children, handling = null, todo = 0, detailOpen, onDetail, after = null, headAction = null }) {
   const cv = useCv();
   const [own, setOwn] = React.useState(false);
   const open = detailOpen ?? own;
@@ -215,6 +215,7 @@ export function LeverPage({ name, lever, title, call, picTitle, picSub, picture,
         <h2 className={s.title}>{title}</h2>
         {/* A lever no 28-day test can prove yet says so, so nothing on it reads as saved (lib/data/testable.js). */}
         {NOT_TESTABLE[lever?.id] && <p className={s.small} data-untested={lever.id}><Claim k="est" /> {NOT_TESTABLE[lever.id].say}</p>}
+        {headAction}
       </header>
       {handling ? (
         <>

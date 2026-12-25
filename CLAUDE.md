@@ -120,6 +120,12 @@ here ships to customers.
     and re-reads linked ones daily (`links` job), committing only tabs with
     zero errors. `server/extract.ts` reads a photo or PDF into rows with
     Claude (through the shared AI engine) when `ANTHROPIC_API_KEY` is set; rows always go back for review.
+  - *Supplier invoices* (`docs/SUPPLIER_INVOICES.md`, Ramidu, 2026-12-22: photo capture is allowed for invoices): a photo, PDF,
+    spreadsheet, forwarded email or typed one becomes a *draft* (`server/bills.ts`, `server/bill-mail.ts`, `/api/bills`;
+    `snapshots` kind `bills.inbox`), checked by `checkBill()` in `lib/data/bills.js` and saved only on a person's yes. A saved
+    invoice is `invoices` rows with an `invoice` number; every lane that writes `invoices` joins them with `mergeBillRows()`
+    (`lib/data/bill-rows.js`), never replaces them. Shown by `components/screens/bills.jsx` on Supplier prices and Data. Email
+    needs `INBOUND_MAIL_DOMAIN`, `RESEND_WEBHOOK_SECRET` and `RESEND_API_KEY`; an email never saves anything.
   - *One drop* (setup in minutes, docs in `scripts/onboarding/`): `components/screens/quick-load.jsx` reads every
     file at once in a worker (`lib/data/read-all.js`), plans them with `lib/data/setup-batch.js` (same checks as
     the review panel; report total lines left out, labor and product mix joined, never a guessed kind) and saves
@@ -395,7 +401,7 @@ here ships to customers.
   never an owner, never an unproved account). `tests/enterprise-sign-in.test.ts`,
   `tests/provisioning.test.ts` (set `PG_FRESH_URL` to run either on a real Postgres).
 - **Secrets:** `DATABASE_URL`, `BETTER_AUTH_SECRET`, `CREDENTIALS_KEY`,
-  `CRON_SECRET`, `RESEND_API_KEY`, `STRIPE_SECRET_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ELEVENLABS_API_KEY`, `DEEPGRAM_API_KEY`, `GOOGLE_CLIENT_SECRET`, `BLS_API_KEY`, `FRED_API_KEY`, `SQUARE_APPLICATION_SECRET`, `CLOVER_APP_SECRET` live in Vercel env only. Never log, return or export them, or
+  `CRON_SECRET`, `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, `STRIPE_SECRET_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ELEVENLABS_API_KEY`, `DEEPGRAM_API_KEY`, `GOOGLE_CLIENT_SECRET`, `BLS_API_KEY`, `FRED_API_KEY`, `SQUARE_APPLICATION_SECRET`, `CLOVER_APP_SECRET` live in Vercel env only. Never log, return or export them, or
   a Toast client secret, a POS token or the Toast export key.
 
 `pnpm check` = typecheck + tests + build. Run it before pushing.

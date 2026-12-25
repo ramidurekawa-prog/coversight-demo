@@ -30,6 +30,7 @@ const NOT_SESSION: Record<string, string> = {
   '/api/invites/accept': 'session-no-group', // signed in, joining their first group
   '/api/account/setup': 'session-no-group', // signed in, finishing a new account before it has a group
   '/api/scim/v2/[...path]': 'scim-secret', // a group's identity provider adding and removing people, with the group's own secret
+  '/api/bills/mail': 'signature', // Resend says a supplier's email arrived; the webhook's signature is checked before anything is read (server/bill-mail.ts)
   '/api/attest/[token]': 'attest-token', // an outside accountant, who is never a member, signs off on one month's statement by its one-time link
   '/api/scorecard': 'public', // the public scorecard: counts across real groups, figures only past a floor of 3 restaurants
 };

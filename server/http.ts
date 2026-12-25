@@ -98,6 +98,12 @@ export const RATE = {
   ai: { window: 60, max: 10 },
   /** Reading photos and PDFs: several are dropped at once. */
   extract: { window: 60, max: 30 },
+  /** Supplier invoices: a stack of photos dropped at once, then each one saved. */
+  bills: { window: 60, max: 60 },
+  /** Photos a "try the sample" visitor may add in a day: each one is stored. */
+  billSample: { window: 86_400, max: 20 },
+  /** Supplier emails landing at one room's invoice address (server/bill-mail.ts). */
+  billMail: { window: 3600, max: 120 },
   /** Writes an invite or an email draft. */
   mail: { window: 60, max: 30 },
   /** Help reports from one address: a person with a real problem sends one or two. */

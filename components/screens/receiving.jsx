@@ -103,7 +103,7 @@ export function DeliveryCheck() {
   const add = () => cv.go('inputs', { kind: 'deliveries' });
   if (!recv.lines.length) {
     return (
-      <section className={r.box} aria-labelledby="deliveries-h">
+      <section className={r.box} aria-labelledby="deliveries-h" data-jump="Short deliveries">
         <h3 id="deliveries-h" className={s.picTitle}>Short deliveries</h3>
         <p className={s.body}>Nobody is checking deliveries in yet. Tick each invoice line against what arrived, and anything short becomes a credit to ask for, to the cent.</p>
         <div className={`${s.row} ${r.acts}`}><button type="button" className="btn btn-secondary btn-sm" onClick={add}>Check in a delivery</button></div>
@@ -115,7 +115,7 @@ export function DeliveryCheck() {
   const unset = (key, summary) => setCredits((cur) => { const next = { ...(cur || {}) }; delete next[key]; return next; }, summary);
   const shortTitle = book.open ? `${dollars(book.openCents)}` : book.items.length ? 'All handled' : 'Nothing short';
   return (
-    <section className={r.box} aria-labelledby="deliveries-h">
+    <section className={r.box} aria-labelledby="deliveries-h" data-jump="Short deliveries">
       <div className={s.picHeadText}>
         <h3 id="deliveries-h" className={s.picTitle}>Short deliveries</h3>
         <span className={s.small}>{many(recv.invoices.length, 'delivery', 'deliveries')} checked at the door, {recv.from === recv.to ? deliveryDay(recv.from) : `${deliveryDay(recv.from)} to ${deliveryDay(recv.to)}`}</span>

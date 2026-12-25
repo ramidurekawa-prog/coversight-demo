@@ -25,6 +25,7 @@ import { useTodayTheme } from './today.themes';
 import { StaffingReadiness, useStaffingInputs } from '../staffing';
 import { shortDate, staffingDecision, staffingSources } from '../../../lib/data/page/staffing';
 import { readAttempts } from '../attempts';
+import { Invoices } from '../bills';
 import { roomNow } from '../../../lib/data/room-clock';
 import s from './inputs.module.css';
 
@@ -131,6 +132,7 @@ function CvInputs() {
   const ownKinds = rows.filter((r) => r.src.key === 'hand' || r.src.key === 'linked').length;
   const head = pageState({ sample, items, own: ownKinds, connected: systems.filter((x) => !x.sample && x.state !== 'off').length });
 
+  const billsFirst = kind === 'invoices' && !seed && startMode !== 'list' && startMode !== 'csv';
   const daysIn = eng.inputs?.[CV_D.id]?.days?.rows?.length || 0;
   const needs = items.length;
   const headline = needs ? `${needs} of ${rows.length} need${needs === 1 ? 's' : ''} your data` : 'Your data is up to date';
@@ -183,14 +185,16 @@ function CvInputs() {
         </SidePanel>
       )}
 
-      {editing && quick && (
+      {/* Invoices are added one by one, from a photo, a file or an email; the table underneath is one tap further. */}
+      {editing && billsFirst && <Invoices panel={{ onClose: closeEditor, onList: () => { setQuick(false); setStartMode('list'); } }} />}
+      {editing && quick && !billsFirst && (
         <SidePanel wide over={CV_ROOM.short} title="Quick add" onClose={closeEditor}>
           <Editor key={`${CV_D.id}-${kind}-quick`} kind={kind} seed={null} startMode="grid" quick />
         </SidePanel>
       )}
-      {editing && !quick && (
+      {editing && !quick && !billsFirst && (
         <SidePanel workspace over={CV_ROOM.short} title={seed?.rows ? (seed.via === 'paste' ? 'Check your paste' : 'Check what you said') : seed ? 'Import a file' : 'Manage data'} onClose={closeEditor}>
-          <Editor key={`${CV_D.id}-${kind}-${seed?.id ?? ''}-${startMode ?? ''}-${ctx?.date ?? ''}`} kind={kind} seed={seed?.kind === kind ? seed : null} startMode={startMode}
+          <Editor key={`${CV_D.id}-${kind}-${seed?.id ?? ''}-${startMode ?? ''}-${ctx?.date ?? ''}`} kind={kind} seed={seed?.kind === kind ? seed : null} startMode={startMode === 'list' ? 'grid' : startMode}
             context={ctx && (kind === 'shifts' || kind === 'services') ? ctx : null}
             lastEntry={lastFor(kind)} onUndo={undoLast} onHistory={(k) => { closeEditor(); setHistKind(k); setPanel({ type: 'hist' }); }} />
         </SidePanel>

@@ -3,7 +3,7 @@
 import { Failed, TaskFailed, useTaskAdd } from '../states';
 import * as React from 'react';
 import { Icon } from '../../kit';
-import { engine, useEngine } from '../../engine';
+import { engine, useEngine, useSaved } from '../../engine';
 import { useCv, cvMoney, CV_D, Money, cvScale } from '../core';
 import { fixTask } from '../../../lib/data/page/summary.js';
 import { VENDOR_WIN_BACK } from '../../../lib/data/model';
@@ -11,6 +11,8 @@ import { purchasingPage } from '../../../lib/data/page/purchasing.js';
 import { AllGood, Bars, BigFig, Call, Key, LeverPage, Notes, leverStyles as s, useLevers } from '../lever';
 import { PackPrices } from '../packaging';
 import { DeliveryCheck } from '../receiving';
+import { creditBook } from '../../../lib/data/receiving';
+import { Invoices, InvoicesJump } from '../bills';
 
 /* ================================================================ Supplier prices
  * Every invoice line split into the part the supplier did (the price) and the
@@ -75,8 +77,24 @@ function CvPurchasing() {
   };
 
   const { title, items } = p;
+  // Money a supplier owes back is something to ask for, like the price emails, so it sits right under them.
+  // On a phone it stays below. Once it is all asked for or settled it goes back below the invoices; it never moves while the page is open.
+  const [credits] = useSaved('receiving.credits', {});
+  const owed = !!CV_D.recv?.lines.length && creditBook(CV_D.recv, credits).open > 0;
+  const [owedUp, setOwedUp] = React.useState(owed);
+  // Only where the short deliveries fit side by side: on a phone they are three screens, and the camera comes first.
+  const [wide, setWide] = React.useState(true);
+  React.useEffect(() => {
+    const mq = window.matchMedia?.('(min-width: 901px)');
+    if (!mq) return undefined;
+    const on = () => setWide(mq.matches);
+    on(); mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  React.useEffect(() => { setOwedUp(owed); }, [CV_D.id]);
   return (
-    <LeverPage name="Supplier prices" lever={lever} title={title} after={<DeliveryCheck />}
+    <LeverPage name="Supplier prices" lever={lever} title={title} headAction={<InvoicesJump />} after={owedUp && wide ? <><DeliveryCheck /><Invoices /></> : <><Invoices /><DeliveryCheck /></>}
       call={calls.length
         ? <Call page="purchasing" feeds={['Invoices']} fix={fix || null} title={`Ask for the old price back on ${items.join(' and ')}`}
             line={`The ${drafts.length === 1 ? 'email is' : 'emails are'} already written from your invoices. You just send ${drafts.length === 1 ? 'it' : 'them'}.`}
@@ -132,7 +150,7 @@ function CvPurchasing() {
         <li>A supplier price can’t be tested like a menu price or a schedule: nothing here counts as saved until a later invoice shows the lower price.</li>
         <li>The supplier’s part is the price change on what you bought. Your part is buying more or less at the old price. The two always add up to the total.</li>
         <li>These are the items you track on invoices, not everything you buy, so their total is smaller than your food cost.</li>
-        <li>{sampleLines ? 'Your POS doesn’t carry invoices, so these lines are the sample’s, scaled to your sales. ' : `${rows.length} ${rows.length === 1 ? 'item' : 'items'} from ${p.vendors} ${p.vendors === 1 ? 'supplier' : 'suppliers'}. `}{p.onFile > 0 && `${p.onFile} more ${p.onFile === 1 ? 'has' : 'have'} one price on file so far: add it again with a later date to see if it moved. `}<button className="cv-link" onClick={() => cv.go('inputs', { kind: 'invoices' })}>Add invoice lines</button></li>
+        <li>{sampleLines ? 'Your POS doesn’t carry invoices, so these lines are the sample’s, scaled to your sales. ' : `${rows.length} ${rows.length === 1 ? 'item' : 'items'} from ${p.vendors} ${p.vendors === 1 ? 'supplier' : 'suppliers'}. `}{p.onFile > 0 && `${p.onFile} more ${p.onFile === 1 ? 'has' : 'have'} one price on file so far: add it again with a later date to see if it moved. `}<button className="cv-link" onClick={() => document.getElementById('invoices')?.scrollIntoView({ block: 'start' })}>Add an invoice</button></li>
       </Notes>
     </LeverPage>
   );
