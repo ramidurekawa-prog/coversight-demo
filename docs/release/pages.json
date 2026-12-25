@@ -4243,6 +4243,7 @@
           "method": "POST",
           "via": [
             "components/screens/ops.jsx",
+            "components/screens/pages/purchasing.jsx",
             "components/screens/receiving.jsx"
           ]
         },
@@ -4300,7 +4301,7 @@
       "saved": [
         {
           "key": "receiving.credits",
-          "file": "components/screens/receiving.jsx",
+          "file": "components/screens/pages/purchasing.jsx",
           "mark": "useSaved('receiving.credits'",
           "serverKey": true,
           "heldWhenStale": true
@@ -4320,7 +4321,8 @@
         "client": [
           "lib/data/model.js",
           "lib/data/page/purchasing.js",
-          "lib/data/page/summary.js"
+          "lib/data/page/summary.js",
+          "lib/data/receiving.js"
         ],
         "server": [
           "server/actions.ts",
