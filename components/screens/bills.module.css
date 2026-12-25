@@ -14,8 +14,15 @@
 .way:hover { background: var(--surface-hover); }
 .way:focus-visible { box-shadow: var(--ring); }
 .way:disabled { opacity: 0.6; cursor: default; }
-.wayMain { background: var(--surface); box-shadow: 0 0 0 2px var(--fg-1); }
-.wayMain:focus-visible { box-shadow: 0 0 0 2px var(--fg-1), var(--ring); }
+/* The way in that fits the device leads: files at a desk, the camera on a phone or tablet. */
+.wayDesk { order: -1; background: var(--surface); box-shadow: 0 0 0 2px var(--fg-1); }
+.wayDesk:focus-visible { box-shadow: 0 0 0 2px var(--fg-1), var(--ring); }
+@media (pointer: coarse) {
+  .wayDesk { order: 0; background: var(--surface-sunken); box-shadow: none; }
+  .wayDesk:focus-visible { box-shadow: var(--ring); }
+  .wayTouch { background: var(--surface); box-shadow: 0 0 0 2px var(--fg-1); }
+  .wayTouch:focus-visible { box-shadow: 0 0 0 2px var(--fg-1), var(--ring); }
+}
 
 /* lists */
 .acts a:global(.btn), .pics a:global(.btn) { text-decoration: none; }
@@ -119,6 +126,8 @@
 .address code { flex: 1; min-width: 220px; font: 600 17px/1.4 var(--font-sans); overflow-wrap: anywhere; user-select: all; }
 .steps { display: flex; flex-direction: column; gap: 12px; margin: 0; padding-left: 22px; font-size: 17px; line-height: 1.5; }
 
+/* In one column, what runs out this week comes before the long list of invoices. */
+@media (max-width: 1199px) { .shelfFirst > :last-child { order: -1; } }
 @media (min-width: 1200px) { .pair { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); } }
 @media (max-width: 900px) {
   .checkTwo { display: flex; }
@@ -131,12 +140,12 @@
 @media (max-width: 700px) {
   .box { padding: 18px 16px; }
   .add { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .wayMain { grid-column: 1 / -1; min-height: 76px; }
+  .wayTouch { grid-column: 1 / -1; min-height: 76px; }
   .find { width: 100%; }
   .line { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .fItem { grid-column: 1 / -1; }
   .way { min-height: 48px; }
-  .way:not(.wayMain) span:not(.keep) { display: none; }
+  .way:not(.wayTouch) span:not(.keep) { display: none; }
   /* who you spend with: name and amount on one line, the bar under them */
   .vendor { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 4px 6px; }
   .vendor .track { grid-column: 1 / -1; grid-row: 2; height: 6px; }

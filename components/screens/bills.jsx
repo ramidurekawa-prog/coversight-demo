@@ -303,7 +303,7 @@ function MailPanel({ bills, onClose }) {
 }
 
 /* ------------------------------------------------------------------ one waiting invoice */
-function WaitingBill({ i, ctx, bills, onOpen, act, busy }) {
+function WaitingBill({ i, ctx, bills, onOpen, act, busy, twice = false }) {
   const c = i.draft ? checkBill(i.draft, ctx) : null;
   const d = i.draft;
   const who = d?.vendor || (i.via === 'email' ? i.subject || i.from : i.docs[0]?.name) || 'Invoice';
@@ -325,7 +325,11 @@ function WaitingBill({ i, ctx, bills, onOpen, act, busy }) {
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => onOpen({ item: i, draft: toDraft({ lines: [] }) })}>Type it in</button>
           <button type="button" className="cv-link" disabled={busy} onClick={() => act(() => bills.discard(i.id))}>Remove</button></>}
         {i.status === 'typing' && <button type="button" className="btn btn-secondary btn-sm" onClick={() => onOpen({ item: i, draft: d })}>Type it in</button>}
-        {i.status === 'check' && (c.clean
+        {i.status === 'check' && twice
+          ? <><Chip tone="warn">Same invoice as one above</Chip>
+              <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => act(() => bills.discard(i.id))}>Remove this copy</button>
+              <button type="button" className="cv-link" onClick={() => onOpen({ item: i, draft: d })}>See it first</button></>
+          : i.status === 'check' && (c.clean
           ? <><Chip tone="good">Adds up</Chip>
               {c.moreCents > 0 && <Chip tone="bad">{dollars(c.moreCents)} more than last time</Chip>}
               <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => act(() => bills.save(d, i.id, `bill-${i.id}`), savedSay(d))}>Looks right, save</button>
@@ -385,6 +389,8 @@ function SavedBill({ x, doc, may, bills, onFix, act, busy }) {
 
 /* ------------------------------------------------------------------ the whole thing */
 const PAGE = 6;
+/** Invoices waiting for a check that show before "Show more": the list never pushes the saved ones off the screen. */
+const WAIT = 3;
 
 /** At the top of the page, before the "On this page" bar shows: straight to adding one. */
 export function InvoicesJump() {
@@ -409,6 +415,7 @@ export function Invoices({ panel = null }) {
   const [find, setFind] = React.useState('');
   const [shown, setShown] = React.useState(PAGE);
   const [over, setOver] = React.useState(false);
+  const [more, setMore] = React.useState(false);
   const cam = React.useRef(/** @type {HTMLInputElement | null} */ (null)), file = React.useRef(/** @type {HTMLInputElement | null} */ (null));
 
   const act = async (what, said, word = 'Working') => { setBusy(word); setErr(null); try { const r = await what(); if (said) cv.toast(said); return r; } catch (e) { setErr(e.message || 'No connection.'); return null; } finally { setBusy(null); } };
@@ -430,6 +437,8 @@ export function Invoices({ panel = null }) {
   };
 
   const items = bills.view?.items ?? [];
+  // The same invoice photographed twice waits twice: the later copy says so, so it is removed, not checked again.
+  const twins = new Set(); { const seen = new Set(); for (const i of items) { const k = i.draft?.invoice && `${i.draft.vendor}|${i.draft.invoice}`.toLowerCase(); if (k && seen.has(k)) twins.add(i.id); else if (k) seen.add(k); } }
   const clean = items.filter((i) => i.status === 'check' && checkBill(i.draft, ctx).clean);
   const q = find.trim().toLowerCase();
   const list = book.list.filter((x) => (!who || x.vendor === who) && (!q || `${x.vendor} ${x.invoice} ${x.lines.map((l) => l.item).join(' ')}`.toLowerCase().includes(q)));
@@ -445,8 +454,8 @@ export function Invoices({ panel = null }) {
     <>
       {may && (
         <div className={`${b.add} ${over ? b.addOver : ''}`} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); if (e.dataTransfer.files.length) void take(e.dataTransfer.files); }}>
-          <button type="button" className={`${b.way} ${b.wayMain}`} disabled={!!busy} onClick={() => cam.current?.click()}><b>Take a photo</b><span>We fill in the rest</span></button>
-          <button type="button" className={b.way} disabled={!!busy} onClick={() => file.current?.click()}><b>Add files</b><span>Photos, PDFs or spreadsheets</span></button>
+          <button type="button" className={`${b.way} ${b.wayTouch}`} disabled={!!busy} onClick={() => cam.current?.click()}><b>Take a photo</b><span>We fill in the rest</span></button>
+          <button type="button" className={`${b.way} ${b.wayDesk}`} disabled={!!busy} onClick={() => file.current?.click()}><b>Add files</b><span>Photos, PDFs or spreadsheets</span></button>
           <button type="button" className={b.way} onClick={() => setOpen({ type: 'mail' })}><b>Forward an email</b><span className={bills.view?.mail.ready ? '' : b.keep}>{bills.view?.mail.ready ? 'From any supplier' : 'Coming soon'}</span></button>
           <button type="button" className={b.way} onClick={() => setOpen({ type: 'say' })}><b>Say it</b><span>Read it out loud</span></button>
           <button type="button" className={b.way} onClick={() => check({ draft: toDraft({ date: today, lines: [] }) })}><b>Type it</b><span>A few lines</span></button>
@@ -463,7 +472,8 @@ export function Invoices({ panel = null }) {
         <section className={b.part} aria-label="To check">
           <div className={b.partHead}><h4 className={b.h}>{many(items.length, 'invoice')} to check</h4>
             {clean.length > 1 && <button type="button" className="btn btn-secondary btn-sm" disabled={!!busy} onClick={() => act(async () => { const n = await bills.saveAll(clean.map((i) => i.id)); cv.toast(`${many(n, 'invoice')} saved.`); })}>Save the {clean.length} that add up</button>}</div>
-          <ul className={b.list}>{items.map((i) => <WaitingBill key={i.id} i={i} ctx={ctx} bills={bills} act={act} busy={!!busy} onOpen={check} />)}</ul>
+          <ul className={b.list}>{items.slice(0, more ? items.length : WAIT).map((i) => <WaitingBill key={i.id} i={i} ctx={ctx} bills={bills} act={act} busy={!!busy} onOpen={check} twice={twins.has(i.id)} />)}</ul>
+          {items.length > WAIT && <div className={s.row}><button type="button" className="btn btn-secondary btn-sm" aria-expanded={more} onClick={() => setMore(!more)}>{more ? 'Show fewer' : `Show ${items.length - WAIT} more`}</button></div>}
         </section>
       )}
 
@@ -506,7 +516,7 @@ export function Invoices({ panel = null }) {
     <div className={b.two} id="invoices">
       {may && <div data-jump="Add an invoice"><Part n={1} title="Add an invoice" count={items.length || null} sub="Snap it. We fill it in. You give it a look."><div className={b.box}>{adding}</div></Part></div>}
       <div data-jump="Your invoices"><Part n={may ? 2 : 1} title="Your invoices and stock" sub="What you bought, who from, and what is left of it.">
-        <div className={b.pair}><div className={b.box}>{managing}</div><div data-jump="On the shelf"><StockNow /></div></div>
+        <div className={`${b.pair} ${CV_D.stock?.ready && CV_D.stock.low?.length ? b.shelfFirst : ''}`}><div className={b.box}>{managing}</div><div data-jump="On the shelf"><StockNow /></div></div>
       </Part></div>
       {overlay && createPortal(overlay, document.body)}
     </div>
