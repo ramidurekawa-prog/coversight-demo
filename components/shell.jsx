@@ -22,6 +22,7 @@ import { SayHere } from './screens/say-here';
 import { JumpBar } from './jump-bar';
 import { formatProfile, hiddenPagesFor, pagesFor } from '../lib/ai/formats';
 import { CommandPalette, SearchButton } from './command';
+import { isPublicPath } from '../lib/auth/gate.js';
 import { NavArt } from './nav-art';
 import { GROUP_NAME } from './screens/live';
 import { useTodayCounts } from './screens/pages/today.badge';
@@ -563,7 +564,7 @@ function ModeStrip({ build }) {
 /** The sign-in screen renders on its own; everything else inside the app shell. */
 export function Shell({ children }) {
   const pathname = usePathname();
-  if (/^\/(login|reset-password|join|attest|scorecard)(\/|$)/.test(pathname || '')) return children;
+  if (isPublicPath(pathname)) return children;
   return <AppShell>{children}</AppShell>;
 }
 

@@ -91,7 +91,7 @@ describe('page acceptance matrix', () => {
     }
   });
 
-  test('page routes: one record each, and only the sign-in pages, the outside accountant’s link and the public scorecard are open without a session', () => {
+  test('page routes: one record each, and only the sign-in pages, the outside accountant’s link, the public scorecard, the front page and the free report are open without a session', () => {
     for (const id of SCREEN_PAGES) expect(matrix.pages.find((p) => p.id === id).appRoute, id).toBe('app/[screen]/page.tsx');
     expect(matrix.pages.find((p) => p.id === 'week').appRoute).toBe('app/page.tsx');
     for (const r of [...matrix.pages, ...matrix.app]) {
@@ -99,7 +99,7 @@ describe('page acceptance matrix', () => {
       expect(r.door, r.path).toBe(open ? 'open' : 'session');
     }
     expect(matrix.pages.filter((p) => p.door === 'open')).toEqual([]);
-    expect(matrix.app.filter((p) => p.door === 'open').map((p) => p.path).sort()).toEqual(['/attest/[token]', '/join/[token]', '/login', '/reset-password', '/scorecard']);
+    expect(matrix.app.filter((p) => p.door === 'open').map((p) => p.path).sort()).toEqual(['/attest/[token]', '/join/[token]', '/login', '/report', '/reset-password', '/scorecard', '/welcome']);
   });
 
   test('what could not be read from code is null and listed as a gap, never left out', () => {

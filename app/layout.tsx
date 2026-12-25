@@ -33,6 +33,7 @@ import './system.css';
 
 import { ConfirmIdentity } from '../components/confirm-identity';
 import { Shell } from '../components/shell';
+import { PUBLIC_PAGES } from '../lib/auth/gate.js';
 
 export const metadata: Metadata = {
   title: 'Last week · Coversight Demo',
@@ -52,7 +53,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <script dangerouslySetInnerHTML={{ __html: `try{var t=localStorage.getItem('cv-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}` }} />
         <script
           dangerouslySetInnerHTML={{
-            __html: `if(!['/login','/reset-password','/join','/attest','/scorecard'].some(function(p){return location.pathname.indexOf(p)===0})){document.documentElement.classList.add('cv-pending');setTimeout(function(){document.documentElement.classList.add('cv-slow')},4000)}`,
+            __html: `if(!${JSON.stringify(PUBLIC_PAGES.map((p) => `/${p}`))}.some(function(p){return location.pathname.indexOf(p)===0})){document.documentElement.classList.add('cv-pending');setTimeout(function(){document.documentElement.classList.add('cv-slow')},4000)}`,
           }}
         />
       </head>
