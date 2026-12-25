@@ -17,6 +17,7 @@ import { AsOf, Held } from '../states';
 import { callView } from '../../../lib/data/page/service-call';
 import { fencesOf } from '../../../lib/data/page/service';
 import { KeptBars } from '../ops';
+import { foodNeed } from '../../../lib/data/food-cost.js';
 import s from './today.module.css';
 
 const money = (v) => cvMoney(Math.round(v));
@@ -168,7 +169,7 @@ export function tileData({ d, dense, sv, flags, now, live = null, decision = nul
   const src = (x) => `${d.room.fromToast ? 'Your Toast data' : d.room.ownBase ? 'Your data, as entered' : 'Sample restaurant data'}${x ? `, ${x}` : ''}`;
   /* A figure the room's data doesn't hold is unknown, never $0 or 0.0%: the tile shows a dash and says what it needs. */
   const known = (v) => v != null && Number.isFinite(v);
-  const NEEDS = { earned: 'Needs food cost: add recipe costs', food: 'Needs recipe costs', labourRate: 'Needs labor cost', covers: 'Needs guest counts', net: 'Needs sales' };
+  const NEEDS = { earned: `Needs food cost: add ${foodNeed(d.menu)}`, food: `Needs ${foodNeed(d.menu)}`, labourRate: 'Needs labor cost', covers: 'Needs guest counts', net: 'Needs sales' };
   const waiting = 'Comparisons after 4 weeks of data';
   const count = (v) => Math.round(v).toLocaleString('en-US');
   const t = {};
@@ -847,7 +848,7 @@ export function Locations({ eng, onPick, today, n = null }) {
       <ul className={s.locList}>
         {rows.map((r) => {
           const d = deriveRoom(CV_DS, r.id);
-          const cards = todayCards(d, { today, testing: [], dismissed: eng.actions?.[r.id]?.findings || {}, tasks: (eng.tasks || []).filter((t) => t.roomId === r.id) });
+          const cards = todayCards(d, { today, testing: [], dismissed: eng.actions?.[r.id]?.findings || {}, tasks: (eng.tasks || []).filter((t) => t.roomId === r.id), noTests: eng.org?.shadow?.status === 'active' });
           const view = queueView(eng.actions?.[r.id]?.queue, { today, own: !!d.room.fromToast, tz: d.room.tz || tz, cards });
           const ready = cards.filter((c) => isActive(c, view) && !c.blocked);
           const open = ready.length;

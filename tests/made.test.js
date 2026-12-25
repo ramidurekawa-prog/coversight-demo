@@ -119,3 +119,63 @@ describe('what the data cannot show', () => {
     expect(Object.keys(MADE_SOURCE).sort()).toEqual(Object.keys(MADE_LEVER).sort());
   });
 });
+
+/** A room on its own Toast weeks: `share` of each week's sales given away, and Saturday guests by hour. */
+function ownRoom(end, { shares = [], rush = [], staff = [], ot = null } = {}) {
+  const endMs = Date.parse(`${end}T00:00:00Z`);
+  const week = (ago) => new Date(endMs - (6 + 7 * ago) * 864e5).toISOString().slice(0, 10);
+  return {
+    ownBase: true, fromToast: { end }, profile: { state: 'CA' }, staff, leversOwn: ['voidWeeks', 'serviceHours'],
+    history: Array.from({ length: 12 }, (_, i) => ({ iso: week(11 - i), net: 10000, own: true, days: 7, ...(ot != null ? { otMin: ot } : {}) })),
+    levers: {
+      voidWeeks: shares.map((s, i) => ({ week: 12 - shares.length + i, server: 'S1', sales: 10000, exceptions: s * 10000 })),
+      serviceHours: rush.map((covers, i) => ({ week: 4 - rush.length + i, day: 'Sat', hour: 18, covers, servers: 4 })),
+    },
+  };
+}
+
+describe('giveaways', () => {
+  const ex = madeExpect({ lever: 'Controls', kind: 'voids' }, ownRoom('2026-11-01', { shares: [0.04, 0.04, 0.04, 0.04] }), APPROVED);
+  it('freezes giveaways as a share of sales', () => { expect(ex).toMatchObject({ check: 'giveaways', share: 0.04 }); });
+  it('waits for two whole weeks that started after the fix', () => {
+    expect(checkMade(ex, ownRoom('2026-11-08', { shares: [0.04, 0.01] }), DONE).ok).toBeNull();
+    expect(checkMade(ex, ownRoom('2026-11-15', { shares: [0.04, 0.01, 0.01] }), DONE).ok).toBeNull(); // the week of Nov 2 began before Done
+  });
+  it('confirms a real cut and says so when nothing changed', () => {
+    expect(checkMade(ex, ownRoom('2026-11-22', { shares: [0.04, 0.02, 0.02] }), DONE)).toMatchObject({ ok: true });
+    expect(checkMade(ex, ownRoom('2026-11-22', { shares: [0.04, 0.045, 0.04] }), DONE).ok).toBe(false);
+    expect(checkMade(ex, ownRoom('2026-11-22', { shares: [0.04, 0.035, 0.035] }), DONE).ok).toBeNull();
+  });
+});
+
+describe('overtime', () => {
+  const crew = (h) => [{ name: 'A', hours: h, rate: 20 }, { name: 'B', hours: 30, rate: 20 }];
+  const c = { id: 'own-ot-worked', lever: 'Labour', kind: 'fixed' };
+  const ex = madeExpect(c, ownRoom('2026-11-01', { staff: crew(50) }), APPROVED);
+  it('freezes the hours past the line', () => { expect(ex).toMatchObject({ check: 'overtime', hours: 10, unpaid: false }); });
+  it('needs two weeks to confirm and four to say nothing changed', () => {
+    expect(checkMade(ex, ownRoom('2026-11-08', { staff: crew(40) }), DONE).ok).toBeNull();
+    expect(checkMade(ex, ownRoom('2026-11-22', { staff: crew(44) }), DONE).ok).toBe(true);
+    expect(checkMade(ex, ownRoom('2026-11-22', { staff: crew(50) }), DONE).ok).toBeNull();
+    expect(checkMade(ex, ownRoom('2026-12-06', { staff: crew(50) }), DONE).ok).toBe(false);
+  });
+  it('an unpaid finding is settled once the register shows overtime', () => {
+    const unpaid = madeExpect({ ...c, prevent: true }, ownRoom('2026-11-01', { staff: crew(50), ot: 0 }), APPROVED);
+    expect(checkMade(unpaid, ownRoom('2026-11-22', { staff: crew(50), ot: 600 }), DONE)).toMatchObject({ ok: true, note: expect.stringMatching(/10 hours/) });
+  });
+});
+
+describe('tables', () => {
+  const stretch = { dow: 'Sat', from: 18, to: 18, into: 19, guests: 16 };
+  const ex = madeExpect({ id: 'own-shift', lever: 'Throughput', stretch }, ownRoom('2026-11-01', { rush: [60, 60, 60, 60] }), APPROVED);
+  it('freezes the guests those hours seat', () => { expect(ex).toMatchObject({ check: 'tables', was: 60, guests: 16 }); });
+  it('waits for two more Saturdays, then reads the move', () => {
+    expect(checkMade(ex, ownRoom('2026-11-08', { rush: [60, 60, 60, 48] }), DONE).ok).toBeNull();
+    expect(checkMade(ex, ownRoom('2026-11-15', { rush: [60, 60, 50, 48] }), DONE).ok).toBe(true);
+    expect(checkMade(ex, ownRoom('2026-11-15', { rush: [60, 60, 62, 60] }), DONE).ok).toBe(false);
+  });
+  it('a filled quiet stretch is read the other way', () => {
+    const fill = madeExpect({ id: 'own-fill', lever: 'Throughput', stretch: { dow: 'Sat', from: 18, to: 18, guests: 10 } }, ownRoom('2026-11-01', { rush: [20, 20, 20, 20] }), APPROVED);
+    expect(checkMade(fill, ownRoom('2026-11-15', { rush: [20, 20, 28, 27] }), DONE).ok).toBe(true);
+  });
+});

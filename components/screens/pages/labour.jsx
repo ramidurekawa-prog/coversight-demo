@@ -644,10 +644,12 @@ function CvLabour() {
           // Red only for the worst day: when every short day is red, red stops meaning anything.
           const tone = x.status === 'short' && summary.shortage && summary.shortage.day !== x.day ? 'mute' : st.tone;
           return (
-          <button key={x.day} type="button" role="tab" aria-selected={x.day === sel.day} aria-label={`${dayName(x.day)}: ${st.label}`} className={`${s.dayCard} ${x.day === sel.day ? s.dayOn : ''}`} onClick={() => pickDay(x.day)}>
+          <button key={x.day} type="button" role="tab" aria-selected={x.day === sel.day} aria-label={`${dayName(x.day)}: ${st.label}${x.cov?.short ? `, ${x.cov.short} hours short` : ''}${x.cov?.spare ? `, ${x.cov.spare} hours spare` : ''}`} className={`${s.dayCard} ${x.day === sel.day ? s.dayOn : ''}`} onClick={() => pickDay(x.day)}>
             <span className={s.dayName}>{x.day}</span>
-            {/* One number per day; the colour and its icon carry the status, which is said in full to a screen reader. */}
+            {/* The colour and its icon carry the status, which is said in full to a screen reader. */}
             <span className={`${s.dayStatus} ${s[`st_${tone}`]}`}><Icon name={st.icon} size={15} />{x.status === 'missing' ? 'No data' : x.cov.short ? `${x.cov.short} h short` : x.cov.spare ? `${x.cov.spare} h spare` : 'On track'}</span>
+            {/* A day can be short at one hour and over at another: both are said, so the headline's "most on" can be checked here. */}
+            {x.status === 'short' && x.cov.spare > 0 && <span className={s.dayAlso}>{x.cov.spare} h spare</span>}
           </button>
         ); })}
       </div>

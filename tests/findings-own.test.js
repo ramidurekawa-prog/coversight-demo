@@ -90,7 +90,7 @@ describe('findings from a room’s own data', () => {
     const by = Object.fromEntries(d.candidates.map((c) => [c.id, c]));
     expect(findingTest(by['own-trim'])).toEqual({ lever: 'labour' });
     expect(findingTest(by['own-ot-worked'])).toEqual({ lever: 'overtime' });
-    expect(findingTest(by['own-fill'])).toEqual({ lever: 'turns' });
+    expect(findingTest(by['own-fill'])).toMatchObject({ lever: 'hours', dish: expect.stringMatching(/^[A-Z][a-z]{2} \d+-\d+$/) }); // the hours it fills, never turn time
     expect(by['own-kitchen']).toBeUndefined();
     const slow = ownRoom(SETS['Toast export files, Saturday rush drifting']);
     expect(findingTest(slow.candidates.find((c) => c.id === 'own-kitchen'))).toBeNull();

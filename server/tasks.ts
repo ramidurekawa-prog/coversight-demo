@@ -9,6 +9,7 @@ import { deriveRoom } from '../lib/data/model.js';
 import { groupPeople, namesAnyone, peopleOf, shapeTask } from '../lib/data/people.js';
 import { checkExpect, expectFor, markupTask, stepChanges, stepsFor, VOID_TASK } from '../lib/data/writebacks.js';
 import { checkMade, madeExpect } from '../lib/data/made.js';
+import { demandMap, demandTask, fillMove, shiftMove } from '../lib/data/demand.js';
 import { MARKUP, markupOffered } from '../lib/data/page/channels.js';
 import { kitchenPage } from '../lib/data/page/kitchen.js';
 import { staffPage } from '../lib/data/page/staff.js';
@@ -140,14 +141,14 @@ async function refuseVoidRule(db: Db, orgId: string, roomId: string, approvalId:
   if (why) throw new InputError(why);
   if (!(d.staff?.types?.postVoid?.signals?.length > 0)) throw new InputError('Nobody in this room is past their limit on voids after an order is sent, as the data stands now. Enter the latest register exceptions on the Data page, or reload for the latest.');
   const text = VOID_TASK as { title: string; system: string; diff: [string, string, string][] };
-  return { title: text.title, system: text.system, diff: [...text.diff, ...plainNotes(diff, [text.title, ...text.diff.map((r) => r[0])])] };
+  return { title: text.title, system: text.system, expect: madeExpect({ kind: 'voids', lever: 'Controls' }, room), diff: [...text.diff, ...plainNotes(diff, [text.title, ...text.diff.map((r) => r[0])])] };
 }
 
-type Move = { title: string; system: string; diff: [string, string, string][] };
+type Move = { title: string; system: string; diff: [string, string, string][]; expect?: unknown };
 const GONE = 'That is no longer what this room’s data calls for. Reload for the latest.';
 
 /**
- * The three approvals a page builds from the room's own figures: the kitchen's weekend trial
+ * The approvals a page builds from the room's own figures: the kitchen's weekend trial
  * (`kitchen:…`), the Tables hold (`throughput:hold:…`) and a Today card that becomes steps in
  * another system (`today:<card>`). Each is rebuilt here by the same code the page runs, on the data
  * and saved floor the server holds. The id carries the day and hours, so an id the server would not
@@ -155,7 +156,7 @@ const GONE = 'That is no longer what this room’s data calls for. Reload for th
  * server's, and of what the browser sent only a figure-free note is kept.
  */
 async function refusePageMove(db: Db, orgId: string, roomId: string, approvalId: string, diff: [string, string, string][], now = new Date()): Promise<Move | null> {
-  const family = /^(kitchen|throughput:hold|today|trends):/.exec(approvalId)?.[1];
+  const family = /^(kitchen|throughput:hold|today|trends|demand):/.exec(approvalId)?.[1];
   if (!family) return null;
   const loaded = await loadDataset(db, orgId);
   const room = loaded?.ds.rooms[roomId];
@@ -176,6 +177,14 @@ async function refusePageMove(db: Db, orgId: string, roomId: string, approvalId:
     /* A change on Over time that is still costing money: rebuilt from the room's weeks as they are now. */
     const m = trendsMove(trendsFor(d.hist.rows), approvalId, trendsCtx(d)) as Move | null;
     if (m) move = { title: m.title, system: m.system, diff: m.diff };
+  } else if (family === 'demand') {
+    /* Guests moved out of a rush, or a quiet stretch filled: rebuilt by the Tables page's own rule, with the hours it can be checked on. */
+    const map = demandMap(d);
+    const m = [shiftMove(map, d), fillMove(map, d)].find((x) => x && `demand:${x.id}` === approvalId);
+    if (m) {
+      const t = demandTask(m) as unknown as Move;
+      move = { ...t, expect: madeExpect({ id: `own-${m.kind}`, lever: 'Throughput', stretch: { dow: m.dow, from: m.from, to: m.to, guests: m.guests, ...('into' in m ? { into: m.into } : {}) } } as never, room) };
+    }
   } else if (family === 'throughput:hold') {
     const [floor, waits] = (await Promise.all([latest('throughput.floor'), latest('throughput.waits')])) as [any[] | null, any[] | null];
     const v = floor?.length || waits?.length ? tablesModel(d.room, { floor: floor ?? [], waits: waits ?? [] }) : d.tables;
@@ -462,9 +471,9 @@ export async function createTask(db: Db, v: V, input: unknown, opts: CreateOpts 
     if (rule) ({ title, system, diff } = rule);
     // A fix the data can show (a supplier credit, less waste, a closed count gap, higher delivery prices, a faster rush):
     // what the data says now, from the server's own read of the room, never the browser's text.
-    const made = (found?.expect ?? (rule && 'expect' in rule ? rule.expect : null)) as Record<string, unknown> | null;
+    let made = (found?.expect ?? (rule && 'expect' in rule ? rule.expect : null)) as Record<string, unknown> | null;
     const move = await refusePageMove(t, v.orgId, roomId, approvalId, diff);
-    if (move) ({ title, system, diff } = move);
+    if (move) { ({ title, system, diff } = move); made = (move.expect ?? made) as typeof made; }
     const person = await refuseStaff(t, v, roomId, approvalId, diff);
     if (person) ({ title, system, diff } = person);
     // Its owner and date are those of the meeting action agreed for the same finding, when there is one (server/task-events.ts).

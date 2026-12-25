@@ -28,7 +28,7 @@ export type Call = { id: string; title: string; at: string; person?: boolean; [k
 type Any = any;
 type Loaded = NonNullable<Awaited<ReturnType<typeof loadDataset>>>;
 /** What decides which moves a room offers besides its data: the group's tasks and tests, and the moment. */
-type Ctx = { tasks: Any[]; windows: Any[]; now?: number; network?: Any };
+type Ctx = { noTests?: boolean; tasks: Any[]; windows: Any[]; now?: number; network?: Any };
 
 /**
  * Everyone the group names, from the dataset as stored (lib/data/people.js groupPeople): what hand-typed words are

@@ -19,9 +19,11 @@ import { editStats } from '../../lib/ai/edits.js';
 import { effectsFor, learningFacts, realCases } from '../../lib/ai/learning.js';
 import { ledgerVerdict, shadowLedger } from '../../lib/ai/train/shadow.js';
 import { understandingFacts } from '../../lib/ai/understanding.js';
+import { shadowMonth, utcDay } from '../../lib/data/billing.js';
 import { deriveGroup, deriveRoom, money } from '../../lib/data/model.js';
 import { loadActions } from '../actions';
 import { loadDataset } from '../dataset';
+import { firstDataDay } from '../billing';
 import type { Db } from '../db/client';
 import { keepSwitchback } from '../brain';
 import { auditLog, snapshots, testWindows } from '../db/schema';
@@ -100,7 +102,8 @@ async function build(db: Db, v: V, roomId: string, loaded: Loaded, now: Date, { 
   const mine = tasks.filter((t) => t.roomId === roomId);
   // The promoted network ranking, the same one Sous passes (real groups only, refitted on other groups; brainRank's gate decides).
   const ranker = sample ? null : await rankerFor(snapshotStore(db), v.orgId).catch(() => null);
-  const moves = roomMoves(d, saved, { windows: wins, tasks: mine, now: now.getTime(), network: ranker ? { ranker } : null, learn: sample ? null : wins });
+  const noTests = !sample && shadowMonth(await firstDataDay(db, v.orgId), utcDay(now)).status === 'active';
+  const moves = roomMoves(d, saved, { windows: wins, tasks: mine, now: now.getTime(), network: ranker ? { ranker } : null, learn: sample ? null : wins, noTests });
   // What the brain learned (lib/ai/learning.js), for each brief and as facts: a real group's measured results, the room's
   // own edits, effect sizes (other groups' already-shared records only, never Simulated, never this group, K_ANON per cell)
   // and the test each move would get. A sample group reads none of it but the tests a move would get.

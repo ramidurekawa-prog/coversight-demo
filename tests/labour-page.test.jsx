@@ -27,13 +27,16 @@ async function ownPage(kinds, role = 'owner') {
 }
 
 describe('Labor, first screen', () => {
-  it('the sample says one number per day and no confidence line above the fold', async () => {
+  it('the sample says each day’s gap and no confidence line above the fold', async () => {
     const app = await loadApp({ role: 'owner' });
     const w = words(app.render('labour'));
     expect(w).toMatch(/^\d+ server hours to spare last week, most on [^.]+\.|^\d of 7 days (was|were) short on servers\. \w+ (dinner|lunch) was the worst\.|^No day was short on servers\./);
-    // Each day card says one thing: its gap, "On track" or "No data".
-    const DAY = '(\\d+ h (short|spare)|On track|No data)';
+    // Each day card says its gap, "On track" or "No data"; a day with both says both, so the seven days add up to the headline.
+    const DAY = '(\\d+ h short( \\d+ h spare)?|\\d+ h spare|On track|No data)';
     expect(w).toMatch(new RegExp(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((x) => `${x} ${DAY}`).join(' ')));
+    const spare = [...w.matchAll(/(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) (?:\d+ h short )?(\d+) h spare/g)].reduce((t, m) => t + Number(m[1]), 0);
+    const said = /^(\d+) server hours to spare/.exec(w);
+    if (said) expect(spare).toBe(Number(said[1]));
     expect(w).not.toMatch(/Overstaffed|Understaffed|Needs the most attention|confidence ·/);
     // The compact chart in the hero carries the gap only, not the two bar counts beside it.
     expect(w).toMatch(/Servers (\d{1,2} (AM|PM) (\d+ (short|spare) )?){2,}Scheduled Needed Short Spare/);

@@ -7,6 +7,8 @@
 import { and, desc, eq, inArray, like } from 'drizzle-orm';
 import { z } from 'zod';
 
+import { shadowMonth, utcDay } from '../../lib/data/billing.js';
+import { firstDataDay } from '../billing';
 import { citesOk, claimsOk, numbersOk, sourcedOk, sousBrief, sousCites, sousFacts, sousHash, sousNoticed, scopeFacts, sousRole, sousSheet, sousSuggest, sousToday } from '../../lib/ai/sous.js';
 import { agentAnswer, agentBrief, agentFor, agentRead } from '../../lib/ai/agents.js';
 import { agentRecord, sousMoves, sousRemember } from '../../lib/ai/moves.js';
@@ -126,7 +128,8 @@ async function context(db: Db, v: V, roomRaw: unknown, now: Date) {
   const meeting = meetingRows.flatMap((a) => { const seen = seenAction(a, reader); return seen ? [{ id: seen.id, title: seen.title, owner: seen.owner, due: seen.due, status: seen.status }] : []; });
   const saved = (acts[roomId] ?? {}) as { queue?: unknown; findings?: unknown; fences?: unknown; 'receiving.credits'?: Record<string, { state: string; at?: string; cents?: number }>; sous?: Record<string, { at: string; how: 'handled' | 'dismissed'; sig: string; title?: string }>; 'sous.notes'?: { id: string; text: string; at: string }[]; 'sous.learn'?: { topic: string; id: string; at: string }[] };
   const role = sousRole(v.role);
-  const today = sousToday(d, { stored: saved.queue ?? null, dismissed: saved.findings ?? {}, windows: wins, tasks, now: now.getTime() });
+  const noTests = !sampleOrg && shadowMonth(await firstDataDay(db, v.orgId), utcDay(now)).status === 'active';
+  const today = sousToday(d, { stored: saved.queue ?? null, dismissed: saved.findings ?? {}, windows: wins, tasks, now: now.getTime(), noTests });
   // What the room already answered stays quiet until it is due again or its numbers change.
   const memory = sousRemember(sousNoticed(d), saved.sous ?? {}, now.getTime());
   const noticed = memory.active;
@@ -317,19 +320,21 @@ export async function runSous(db: Db, orgId: string, { fetchImpl, now = new Date
   let views: PeopleView | null = null;
   // The promoted network ranking, the same one Sous's context passes (real groups only; brainRank's gate still decides per room).
   const ranker = (loaded.org as { sample?: boolean }).sample ? null : await rankerFor(snapshotStore(db), orgId).catch(() => null);
+  // In a real group's free first month no test can start, so no card offering one is logged as a call.
+  const noTests = !(loaded.org as { sample?: boolean }).sample && shadowMonth(await firstDataDay(db, orgId), utcDay(now)).status === 'active';
   for (const roomId of Object.keys(loaded.ds.rooms)) {
     const d = deriveRoom(loaded.ds, roomId);
     // The consultants' casebook: every move put forward tonight is a call, logged once with what it estimated then.
     const saved = (acts[roomId] ?? {}) as Record<string, unknown>;
     const log = (saved['sous.calls'] ?? []) as unknown[];
-    const moves = roomMoves(d, saved, { windows: wins, tasks, now: now.getTime(), network: ranker ? { ranker } : null, learn: (loaded.org as { sample?: boolean }).sample ? null : wins });
+    const moves = roomMoves(d, saved, { windows: wins, tasks, now: now.getTime(), network: ranker ? { ranker } : null, learn: (loaded.org as { sample?: boolean }).sample ? null : wins, noTests });
     // Each call is marked here, where it is logged, with whether it is about one person (the room as stored offers it and the
     // room without its people does not, or its title names someone), so a role that is not given people reads the log by the
     // mark and the model is never run for a read. Calls logged before they were marked, or by a browser today, are marked too.
     const view = (views ??= await peopleView(db, orgId, '', { full: loaded }));
     const logged = async (from: unknown[]) => {
       const next = recordCalls(from, moves, now.getTime()) as unknown[];
-      return { next, marked: (await view.mark(roomId, next as Call[], saved, { derived: d, ctx: { windows: wins, tasks, now: now.getTime() } })) as unknown[] };
+      return { next, marked: (await view.mark(roomId, next as Call[], saved, { derived: d, ctx: { windows: wins, tasks, now: now.getTime(), noTests } })) as unknown[] };
     };
     // Worked out on the log this run read at its start, then written under the key's lock (server/action-lock.ts) on the
     // log as it stands then: a call someone logged since (a plan chosen with Sous, a save from the Pass) is kept, and

@@ -33,9 +33,9 @@ describe('the coverage map, computed', () => {
   });
 
   it('levers with no weekly metric can never reach verify', () => {
-    const p = by(coverageOf(d, { verified: ['Purchasing', 'Channels'] }));
-    expect(p.purchasing.reached).toBe('act');
-    expect(p.channels.steps.verify.why).toMatch(/can’t be verified or billed/);
+    const p = by(coverageOf(d, { verified: ['Inventory', 'Kitchen'] }));
+    expect(p.inventory.reached).not.toBe('verify');
+    expect(p.kitchen.steps.verify.why).toMatch(/can’t be verified or billed/);
   });
 
   it('not-built and out-of-scope areas say so', () => {

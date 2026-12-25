@@ -19,10 +19,11 @@ describe('which test measures a finding', () => {
     expect(findingTest(byId.satpeak)).toEqual({ lever: 'labour' });
   });
 
-  it('never tests a prevented cost, and says so for levers with no metric yet', () => {
+  it('never tests a prevented cost or a stock gap; a supplier’s price is tested on its own item', () => {
     expect(findingTest(byId.ot)).toBeNull();
-    expect(findingTest(byId.vendor)).toBeNull();
-    expect(findingStatus(byId.vendor, [], 'oakland').state).toBe('untestable');
+    expect(findingTest(byId.vendor)).toMatchObject({ lever: 'supplier' });
+    expect(findingStatus(byId.vendor, [], 'oakland').state).toBe('none');
+    expect(findingStatus({ ...byId.vendor, lever: 'Inventory', kind: 'usage' }, [], 'oakland').state).toBe('untestable');
   });
 });
 

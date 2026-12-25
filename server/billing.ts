@@ -11,7 +11,7 @@
 // and the next run reads Stripe before it sends anything again.
 import { and, desc, eq, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
 
-import { beforeReversal, booksSplit, buildInvoice, creditSource, DEFAULT_PRICING, isPeriod, packageKey, SHADOW_DAYS, shadowMonth, utcDay } from '../lib/data/billing.js';
+import { beforeReversal, booksSplit, buildInvoice, creditSource, DEFAULT_PRICING, isPeriod, packageKey, SHADOW_DAYS, shadowHold, shadowMonth, utcDay } from '../lib/data/billing.js';
 import type { Db } from './db/client';
 import { postInvoice } from './ledger';
 import { actions, auditLog, dailyDays, inputs, invoices, memberships, orgs, posDays, rooms, testWindows, users } from './db/schema';
@@ -470,10 +470,8 @@ export async function finalizeInvoice(db: Db, v: Pick<Viewer, 'orgId' | 'userId'
 export async function refuseInShadow(db: Db, orgId: string, now = new Date()) {
   const [org] = await db.select({ sample: orgs.sample }).from(orgs).where(eq(orgs.id, orgId));
   if (!org || org.sample) return;
-  const s = shadowMonth(await firstDataDay(db, orgId), utcDay(now));
-  if (s.status !== 'active') return;
-  const ends = new Date((s.endsDay as number) * 864e5).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
-  throw new InputError(`Your free shadow month runs until ${ends}. Until then Coversight only predicts and scores itself, so tests start after it.`);
+  const hold = shadowHold(shadowMonth(await firstDataDay(db, orgId), utcDay(now)));
+  if (hold) throw new InputError(hold);
 }
 
 /** Monthly job: draft last month's invoice for every real group. */

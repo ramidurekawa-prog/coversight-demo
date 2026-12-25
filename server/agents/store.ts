@@ -53,7 +53,7 @@ export function dbStore(db: Db, orgId: string, { now = new Date(), fetchImpl }: 
       const ds = loaded.ds;
       const [conn] = await db.select().from(toastConnections).where(eq(toastConnections.orgId, orgId));
       const acts = await loadActions(db, orgId);
-      const windows = (await listWindows(db, orgId, null, now)).map((w) => ({ ...w, closedAt: iso(w.closedAt), reversedAt: iso(w.reversedAt), createdAt: iso(w.createdAt), updatedAt: iso(w.updatedAt) }));
+      const windows = (await listWindows(db, orgId, null, now, { basket: true })).map((w) => ({ ...w, closedAt: iso(w.closedAt), reversedAt: iso(w.reversedAt), createdAt: iso(w.createdAt), updatedAt: iso(w.updatedAt) }));
       const tasks = (await listTasks(db, orgId)).map((t) => ({ id: t.id, roomId: t.roomId, approvalId: t.approvalId, title: t.title, status: t.status, createdAt: iso(t.createdAt), updatedAt: iso(t.checkedAt ?? t.doneAt ?? t.createdAt) }));
       const links = (await db.select().from(linkedSources).where(eq(linkedSources.orgId, orgId))).map((l) => ({ id: l.id, roomId: l.roomId, lastError: l.lastError, pulledAt: iso(l.pulledAt) }));
       // The network's model copy (one per pooling group) is not this group's data: agents never read it.

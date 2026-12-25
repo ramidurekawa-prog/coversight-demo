@@ -54,8 +54,8 @@ function useDemoTools() {
 /** Today's badge: decisions left to make today, by the Today page's own rules. */
 function TodayCount() {
   const c = useTodayCounts();
-  if (!c.ready) return null;
-  return <span className="count" title={`${c.ready} to decide today`} aria-label={`${c.ready} to decide today`}>{c.ready}</span>;
+  if (!c.todo) return null;
+  return <span className="count" title={`${c.todo} on your to-do list`} aria-label={`${c.todo} on your to-do list`}>{c.todo}</span>;
 }
 
 /**

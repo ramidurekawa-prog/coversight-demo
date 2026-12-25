@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { shadowHold } from "../../../lib/data/billing.js";
 import { Icon, Button } from '../../kit';
 import { useCv, cvMoney, CV_D, CV_GROUP, CV_PERSIST, cvChoosePlan, Claim, Pill, Callout, Interval, PageHead } from '../core';
 import { engine, useEngine, useSaved } from '../../engine';
@@ -10,7 +11,7 @@ import { LoopStrip } from '../areas';
 import { VENDOR_WIN_BACK } from '../../../lib/data/model';
 import { findingBlocked, findingStatus, findingTest } from '../../../lib/data/findings';
 import { oddsNote } from '../../../lib/data/odds';
-import { isTestable } from '../../../lib/data/testable.js';
+import { provable, testGap } from '../../../lib/data/testable.js';
 
 /* ================================================================ Finding detail */
 /** Evidence for any finding, built from the rows it was computed from. */
@@ -89,20 +90,24 @@ function FindingView({ c, d, cands }) {
   const test = findingTest(c);
   const st = findingStatus(c, eng.windows, d.id);
   const blocked = overFence || findingBlocked(c, d.room);
+  /* What this test still needs from the room's data, said here instead of a button that would be refused. */
+  const gap = test && st.state !== "testing" ? testGap(test, d.room, { own: !!eng.org && !eng.org.sample }) : null;
   const [starting, setStarting] = React.useState(false);
   const tests = useList("windows");
   /* Work starts only from a finding that is current: not one held on old data, not while the tests are still
      loading (one may already be running) or failed to load, and not from a screen whose refresh failed. */
   const hold = useHold(blocked || (tests.loading ? "Checking whether a test is already running on this." : tests.failed ? "Couldn’t check whether a test is already running on this. Try again from Proof." : null));
+  /* The free shadow month holds only the test: the change itself may still be approved. */
+  const noTest = shadowHold(eng.org?.shadow);
   const STATE = {
     testing: { pill: <Pill tone="info" icon="Timer">Being tested</Pill>, verify: st.window ? `Test running since ${String(st.window.startedAt ?? "").slice(0, 10)}` : "Test running" },
     verified: { pill: <Pill tone="good" icon="BadgeCheck">Verified</Pill>, verify: "Verified by its test" },
     reversed: { pill: <Pill tone="warn" icon="Undo2">Reversed</Pill>, verify: "Verified, then it slipped back" },
     ended: { pill: <Pill icon="Hourglass">Last test ended unproven</Pill>, verify: "The last test didn't prove it" },
   }[st.state];
-  const verifyNote = c.prevent ? "Potential cost avoided: never counted as savings" : st.state === "untestable" || !isTestable(c.lever) ? "A test can’t prove this yet, so it stays an estimate" : STATE ? STATE.verify : `${Math.round(c.p * 100)}% chance it verifies`;
+  const verifyNote = c.prevent ? "Potential cost avoided: never counted as savings" : st.state === "untestable" || !provable(c) ? "A test can’t prove this yet, so it stays an estimate" : STATE ? STATE.verify : gap ? "A test can’t prove this yet, so it stays an estimate" : `${Math.round(c.p * 100)}% chance it verifies`;
   const start = async () => {
-    if (hold) return;
+    if (hold || noTest) return;
     setStarting(true);
     const r = await engine.startWindow(test.lever, { roomId: d.id, dish: test.dish });
     setStarting(false);
@@ -126,7 +131,7 @@ function FindingView({ c, d, cands }) {
         <section className="cv-card">
           <span className="cv-h4">Why it ranks where it does</span>
           <dl className="cv-kv">
-            <dt>Chance it verifies</dt><dd>{isTestable(c.lever) ? `${Math.round(c.p * 100)}%` : 'A test can’t prove this yet'}{c.odds && <span className="cv-small" style={{ display: "block", fontFamily: "var(--font-sans)" }}>{oddsNote(c.odds)}</span>}</dd>
+            <dt>Chance it verifies</dt><dd>{provable(c) && !gap ? `${Math.round(c.p * 100)}%` : 'A test can’t prove this yet'}{c.odds && <span className="cv-small" style={{ display: "block", fontFamily: "var(--font-sans)" }}>{oddsNote(c.odds)}</span>}</dd>
             <dt>How long it lasts</dt><dd style={{ fontFamily: "var(--font-sans)" }}>{CV_PERSIST[c.persist].label}</dd>
             <dt>Manager time</dt><dd>{c.hours * 60} min</dd>
             <dt>Value per manager-hour</dt><dd>{cvMoney(Math.round(c.perHour))}</dd>
@@ -148,13 +153,15 @@ function FindingView({ c, d, cands }) {
         </div>
       ) : <Callout icon="Info">{c.claim === "obs" && c.value === 0 ? "Worth $0 on purpose: the data that would make it measurable isn't connected yet." : "Evidence for this finding comes from the schedule and the matched services behind it."}</Callout>}
       {hold && hold !== blocked && !eng.refresh?.failedAt && <Held reason={hold} />}
+      {test && !blocked && !hold && noTest && <Held reason={noTest} />}
+      {gap && !blocked && !hold && <Held reason={gap} />}
       <div className="cv-row">
         {overFence ? <Button onClick={() => cv.go("menu")}>Open Menu prices</Button> : blocked ? <Button onClick={() => cv.go("inputs", { kind: "recipes" })}>Enter recipe costs</Button> : <>
           {c.kind === "price" && <Button disabled={!!hold} onClick={() => cv.approve(`price:${c.item}:${c.to}`)}>Review the price change</Button>}
           {c.kind === "markup" && <Button disabled={!!hold} onClick={() => cv.approve("delivery-markup")}>Review the markup</Button>}
         </>}
         {test && (st.state === "testing" ? <Button variant="secondary" iconRight="ArrowRight" onClick={() => cv.go("windows")}>See the test</Button>
-          : !blocked && st.state !== "verified" && <Button variant="secondary" icon="FlaskConical" disabled={starting || !!hold} onClick={start}>{st.state === "none" ? "Start a 28-day test" : "Test it again"}</Button>)}
+          : !blocked && !gap && st.state !== "verified" && <Button variant="secondary" icon="FlaskConical" disabled={starting || !!hold || !!noTest} onClick={start}>{st.state === "none" ? "Start a 28-day test" : "Test it again"}</Button>)}
         {until ? (
           <>
             <Pill icon="EyeOff">Dismissed until {new Date(until).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</Pill>

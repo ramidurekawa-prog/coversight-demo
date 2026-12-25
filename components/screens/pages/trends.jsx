@@ -14,10 +14,11 @@ import {
   directionOf, driversOf, isClosed, isExplained, lastYearIndex, leaksOf, noteKey, rangesFor, resultsOf, signalKey, trendsCsv, trendsFor,
   TREND_TODO, trendsCtx, trendsMove, trendsMoveId,
 } from '../../../lib/data/page/trends';
-import { driftClockOf, outlookOf, weekShapeOf } from '../../../lib/data/page/trends-outlook';
+import { driftClockOf, outlookGap, outlookOf, weekShapeOf } from '../../../lib/data/page/trends-outlook';
 import { covercastRoom, seriesFromSample } from '../../../lib/data/forecast/index.js';
 import { Spark, TrendChart } from './trends-chart';
 import { useTodayTheme } from './today.themes';
+import { foodNeed } from '../../../lib/data/food-cost.js';
 import s from './trends.module.css';
 
 /* Trends: is the restaurant getting better or worse, and what should I do?
@@ -276,11 +277,11 @@ function Named({ name, icon }) {
  * Covercast Outlook: the next four weeks of contribution, each with Covercast's
  * 80% range, against the last four weeks. One move: plan the busiest week.
  */
-function Outlook({ O, name, load }) {
+function Outlook({ O, gap, name, load }) {
   const cv = useCv();
   if (load?.loading) return <Waiting what="Covercast’s next four weeks" lines={3} />;
   if (load?.failed) return <Failed what="Covercast’s next four weeks" error={load.error} kept="The rest of this page is from your own weeks and is unaffected." onRetry={load.retry} />;
-  if (!O) return <div className={`cv-card ${s.emptyRow}`}><Icon name="Hourglass" size={22} /><span>Covercast needs more of {name}&apos;s daily history before it can look ahead.</span></div>;
+  if (!O) return <div className={`cv-card ${s.emptyRow}`}><Icon name="Hourglass" size={22} /><span>{gap}</span></div>;
   const top = Math.max(...O.weeks.map((w) => w.earned.high), O.recent.earned) * 1.06;
   const pct = (v) => `${(Math.max(0, v) / top) * 100}%`;
   const diff = O.vsRecent;
@@ -871,7 +872,7 @@ function RoomView({ t, notes, setNotes, server }) {
       )}
 
       <Step n={D ? 4 : 3} id="trends-outlook" jump="Next 4 weeks" named={<Named name="Covercast Outlook" icon="TrendingUp" />} title="What's coming next" sub="Covercast's next four weeks, with its likely range, before they happen." />
-      <Outlook O={O} name={roomName} load={ccLoad} />
+      <Outlook O={O} gap={outlookGap(t, cc, roomName, foodNeed(CV_D.menu))} name={roomName} load={ccLoad} />
 
       {W && (
         <>

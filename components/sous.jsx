@@ -154,7 +154,7 @@ function useLocalSous(role, page) {
   const deps = sousDeps(eng, role, network);
   const base = React.useMemo(() => cachedSous(deps, () => {
     const saved = eng.actions?.[CV_D.id] || {};
-    const today = sousToday(CV_D, { stored: saved.queue || null, dismissed: saved.findings || {}, windows: eng.windows || [], tasks: eng.tasks || [] });
+    const today = sousToday(CV_D, { stored: saved.queue || null, dismissed: saved.findings || {}, windows: eng.windows || [], tasks: eng.tasks || [], noTests: eng.org?.shadow?.status === 'active' });
     const memory = sousRemember(sousNoticed(CV_D), mem || {});
     const noticed = memory.active;
     // What the room has taught Sous: its notebook, and which kinds of change have worked or been set aside.

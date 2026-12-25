@@ -25,8 +25,8 @@ function sampleRecon(pk) {
   for (const r of pk.reversed) rows.push({ claim: `${r.claim} (${r.since.split(' ')[0] === 'Aug' ? 'August' : r.since.split(' ')[0]})`, room: r.room, acct: r.gl || 'No account yet', op: -r.removed, rec: -r.removed, status: 'Removed before it was billed, so no fee and no credit', tone: 'bad', icon: 'Undo2' });
   return rows;
 }
-const LEVER_NAMES = { overtime: 'Overtime', labour: 'Labor overstaff', void_comp: 'Voids & comps', menu_margin: 'Menu margin', mix: 'Mix shift', turns: 'Table turns' };
-const DEFAULT_GL = { overtime: '6020 Wages, overtime', labour: '6010 Wages, hourly', void_comp: '4100 Sales, comps and voids', menu_margin: '4000 Food sales', mix: '4000 Food sales', turns: '4000 Food sales' };
+const LEVER_NAMES = { overtime: 'Overtime', labour: 'Labor overstaff', void_comp: 'Voids & comps', menu_margin: 'Menu margin', mix: 'Mix shift', turns: 'Table turns', supplier: 'Supplier prices', delivery: 'Delivery prices', hours: 'Table sales' };
+const DEFAULT_GL = { overtime: '6020 Wages, overtime', labour: '6010 Wages, hourly', void_comp: '4100 Sales, comps and voids', menu_margin: '4000 Food sales', mix: '4000 Food sales', turns: '4000 Food sales', supplier: '5000 Food cost', delivery: '4000 Food sales', hours: '4000 Food sales' };
 const c$ = (c) => cvMoney(c / 100, { cents: true });
 const mName = (p) => new Date(`${p}-01T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 
@@ -240,7 +240,8 @@ function PeriodPnl() {
   const real = eng.mode === 'server' && !!eng.org && !eng.org.sample;
   const rows = (CV_D.hist?.rows || []).filter((r) => !real || r.own);
   const periods = periodPnl(rows, cal.calendar).slice(-6).reverse();
-  const pct = (x) => `${(x * 100).toFixed(1)}%`;
+  const pct = (x) => (x == null || !Number.isFinite(x) ? '' : `${(x * 100).toFixed(1)}%`);
+  const cost = (x) => (x == null ? '—' : cvMoney(Math.round(x)));
   // This week so far: the same running read as Today's "Kept so far today" tile (lib/data/pnl-now.js), never booked.
   const { cc } = useCovercastState(CV_D.room, CV_D.id, eng.mode === 'server');
   const live = cc ? pnlNow(CV_D, { today: CV_NOW.iso, nowMin: clockMinutes(CV_NOW.time), cc, pace: tonight(CV_D, CV_NOW, { covercast: cc })?.pace ?? null }) : null;
@@ -278,10 +279,10 @@ function PeriodPnl() {
                   <td>This week so far <span className="cv-xs cv-muted">· running read, not your books</span> <Claim k="mod" bare /></td>
                   <td className="r">{wk.days.length + 1} days</td>
                   <td className="r">{cvMoney(wk.net)}</td>
-                  <td className="r">{cvMoney(wk.food)} <span className="cv-xs cv-muted">{pct(wk.food / wk.net)}</span></td>
-                  <td className="r">{cvMoney(wk.labour)} <span className="cv-xs cv-muted">{pct(wk.labour / wk.net)}</span></td>
-                  <td className="r" style={{ fontWeight: 700 }}>{pct(wk.prime)}</td>
-                  <td className="r">{cvMoney(wk.kept)}</td>
+                  <td className="r">{cost(wk.food)} <span className="cv-xs cv-muted">{wk.food == null ? '' : pct(wk.food / wk.net)}</span></td>
+                  <td className="r">{cost(wk.labour)} <span className="cv-xs cv-muted">{wk.labour == null ? '' : pct(wk.labour / wk.net)}</span></td>
+                  <td className="r" style={{ fontWeight: 700 }}>{pct(wk.prime) || '—'}</td>
+                  <td className="r">{cost(wk.kept)}</td>
                 </tr>
               )}
               {periods.map((p) => (
@@ -289,10 +290,10 @@ function PeriodPnl() {
                   <td>{p.label}{p.complete === false && <span className="cv-xs cv-muted"> · part period</span>}</td>
                   <td className="r">{p.weeks.length}</td>
                   <td className="r">{cvMoney(Math.round(p.net))}</td>
-                  <td className="r">{cvMoney(Math.round(p.food))} <span className="cv-xs cv-muted">{pct(p.foodRate)}</span></td>
-                  <td className="r">{cvMoney(Math.round(p.labour))} <span className="cv-xs cv-muted">{pct(p.labourRate)}</span></td>
-                  <td className="r" style={{ fontWeight: 700 }}>{pct(p.prime)}</td>
-                  <td className="r">{cvMoney(Math.round(p.earned))}</td>
+                  <td className="r">{cost(p.food)} <span className="cv-xs cv-muted">{pct(p.foodRate)}</span></td>
+                  <td className="r">{cost(p.labour)} <span className="cv-xs cv-muted">{pct(p.labourRate)}</span></td>
+                  <td className="r" style={{ fontWeight: 700 }}>{pct(p.prime) || '—'}</td>
+                  <td className="r">{cost(p.earned)}</td>
                 </tr>
               ))}
             </tbody>

@@ -301,10 +301,12 @@ describe('guardrails by lever', () => {
   const noTurn = { avgCheck: 30, turn: null };
   const g = (over: Record<string, unknown>, wk: Record<string, number | null> = week) => ({ guardrails: { ...GUARD, avgCheckBase: 30, turnBase: 60, weekly: [wk], ...over } });
 
-  it('every lever that can be tested has a list, and guest spend is required on all of them', () => {
+  it('every lever that can be tested has a list, and guest spend is required on every one a guest could notice', () => {
     for (const lever of Object.keys(LEVER_METRIC)) {
       expect(LEVER_GUARDS[lever as keyof typeof LEVER_GUARDS], lever).toBeTruthy();
-      expect(guardsFor(lever).required, lever).toContain('avgCheck');
+      // A supplier's price is nothing a guest sees; the apps' orders are read against the room's other orders, not its guests.
+      if (lever === 'supplier' || lever === 'delivery') expect(guardsFor(lever), lever).toEqual({ required: [], watched: [] });
+      else expect(guardsFor(lever).required, lever).toContain('avgCheck');
     }
     // Turn time cannot be the guardrail of a test that measures turn time.
     expect([...guardsFor('turns').required, ...guardsFor('turns').watched]).not.toContain('turn');
