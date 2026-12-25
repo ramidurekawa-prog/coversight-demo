@@ -780,6 +780,7 @@
         "tests/business-day.test.js",
         "tests/consistency.test.js",
         "tests/day-loop.test.js",
+        "tests/group-guard.test.js",
         "tests/handled.test.js",
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
