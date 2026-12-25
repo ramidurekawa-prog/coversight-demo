@@ -343,12 +343,23 @@
         "page": null,
         "checks": [
           {
+            "permission": "books.view",
+            "file": "components/screens/pages/home.jsx"
+          },
+          {
             "permission": "room.write",
             "file": "components/screens/lever-parts.jsx"
           }
         ]
       },
       "reads": [
+        {
+          "route": "/api/billing",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/home.jsx"
+          ]
+        },
         {
           "route": "/api/forecast",
           "method": "GET",
@@ -448,6 +459,7 @@
         ],
         "server": [
           "server/actions.ts",
+          "server/billing.ts",
           "server/db/client.ts",
           "server/forecast-issued.ts",
           "server/forecast.ts",

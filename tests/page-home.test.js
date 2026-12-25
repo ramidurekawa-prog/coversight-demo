@@ -6,7 +6,7 @@ import { provenNow } from '../lib/data/billing.js';
 import { TEST_LEVER } from '../lib/data/coverage.js';
 import { deriveGroup } from '../lib/data/model.js';
 import { firstThings, homeView, moneyFlow, savedSeries, testTimeline, weekAhead } from '../lib/data/page/home.js';
-import { about, monthOf, outcomeLine, yearOf } from '../lib/data/page/home-outcome.js';
+import { about, billPayback, monthOf, outcomeLine, yearOf } from '../lib/data/page/home-outcome.js';
 import { portfolioView } from '../lib/data/page/portfolio.js';
 import { leverSummary } from '../lib/data/page/summary.js';
 import { bankedFromWindows } from '../lib/data/page/week.js';
@@ -71,6 +71,16 @@ describe('the same number as the page it comes from', () => {
     });
   }
 
+  test('payback is the latest finalized bill, never a draft, a free month or a month that proved nothing', () => {
+    const inv = (period, status, reconciledCents, totalCents) => ({ period, status, reconciledCents, totalCents });
+    const list = [inv('2026-12', 'draft', 900000, 1000), inv('2026-10', 'final', 500000, 100000), inv('2026-11', 'final', 133700, 54955)];
+    expect(billPayback(list, 2)).toEqual({ times: 133700 / 54955, fee: 549.55, month: 'November', rooms: 2 });
+    expect(billPayback([list[0]])).toBeNull();
+    expect(billPayback([inv('2026-11', 'final', 5000, 0)])).toBeNull();
+    expect(billPayback([inv('2026-11', 'final', 0, 34900)])).toBeNull();
+    expect(billPayback(undefined)).toBeNull();
+  });
+
   test('a month and a year are this week’s pace, and estimates are rounded', () => {
     expect([monthOf(312), yearOf(312)]).toEqual([1352, 16224]);
     expect([about(10598), about(127177), about(506), about(0)]).toEqual([10600, 127000, 506, 0]);
@@ -120,6 +130,11 @@ describe('the same number as the page it comes from', () => {
     // With nothing to change tonight, the problem leads and tonight is only how it is going; Today's own staffing card still counts.
     const quiet = firstThings({ levers, tonight: calm8, ready });
     expect(quiet.map((x) => [x.id, x.title])).toEqual([['fix', all[1].title], ['tonight', 'Dinner is on track'], ['today', 'Cut one server at 8:00 tonight']]);
+    // The change worth most joins when there is room and nothing above names it; never a fourth, never one already said.
+    const big = { title: 'Trim the quiet hours', value: 4000, claim: 'est', to: 'labour' };
+    expect(firstThings({ levers, ready, biggest: big }).map((x) => x.id)).toEqual(['fix', 'biggest', 'today']);
+    expect(firstThings({ levers, tonight: calm8, ready, biggest: big }).map((x) => x.id)).toEqual(['fix', 'tonight', 'today']);
+    expect(firstThings({ levers: { levers: [], top: big }, biggest: big }).map((x) => x.id)).toEqual(['move']);
     // Over the forecast, Service's own call is said, not that dinner is on track.
     expect(firstThings({ levers, tonight: { ...calm8, over: true, headline: 'Dinner is busier than forecast.', title: 'Keep all 15 servers on' } })[1].title).toBe('Dinner is busier than forecast. Keep all 15 servers on');
     // Nothing wrong, nothing live and nothing waiting: only the best move, or nothing at all.

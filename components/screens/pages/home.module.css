@@ -49,7 +49,8 @@
 .paid_cost { background: var(--cat-3); }
 .paid_back { background: var(--success-600); }
 .paid_could { background: color-mix(in srgb, var(--success-600) 14%, var(--surface)); border: 1.5px dashed var(--success-600); }
-.found li { grid-template-columns: 208px minmax(0, 1fr) 96px; }
+.found li { grid-template-columns: 184px minmax(0, 1fr) 168px; }
+.per { font-size: 13px; font-weight: 500; color: var(--fg-2); }
 .found .paidBar i { height: 32px; box-sizing: border-box; }
 .paidFig { display: inline-flex; align-items: center; gap: 6px; font-size: 20px; font-variant-numeric: tabular-nums; }
 .worthDoors { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; margin-top: auto; padding-top: 20px; border-top: 1px solid var(--border); }

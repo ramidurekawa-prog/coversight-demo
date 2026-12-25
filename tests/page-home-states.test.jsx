@@ -14,7 +14,7 @@ describe('Home', () => {
   it('leads with whether Coversight paid for itself, and says what kept leaves out', async () => {
     const html = (await loadApp({ role: null })).render('home');
     const worth = words(html.split('aria-label="What Coversight is worth to you"')[1].split('</section>')[0]);
-    expect(worth).toMatch(/paid for itself 2\.4 times in September.*You paid ?\$550.*You got back ?\$1,337/);
+    expect(worth).toMatch(/paid for itself 2\.4 times in September.*Your bill ?\$550.*You got back ?\$1,337/);
     expect(words(html.split('aria-label="Where the money went"')[1].split('</section>')[0])).toMatch(/You kept.*before rent and other bills/);
   }, 20_000); // the first test in the file loads the whole app
 
