@@ -162,10 +162,10 @@ describe('Mise inside the platform', () => {
 });
 
 describe('How We Work', () => {
-  it('is the one page that explains Mise, last in the Proof group, and Proof itself carries none of it', async () => {
+  it('is the one page that explains Mise, always in reach at the foot of the menu, and Proof itself carries none of it', async () => {
     const { CV_PAGES, CV_NAV, CV_TABS } = await import('../lib/pages.js');
     expect(CV_PAGES.how.title).toBe('How We Work');
-    expect(CV_NAV.find((g) => g.label === 'Proof').items.at(-1)).toBe('how');
+    expect(CV_NAV.find((g) => g.foot).items).toEqual(['how']);
     expect(CV_TABS.proof.map(([id]) => id)).not.toContain('consultants');
     expect(CV_TABS.team.map(([id]) => id)).toContain('consultants');
   });
