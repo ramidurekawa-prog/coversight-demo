@@ -572,6 +572,9 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
           {!methods.mail && !invite?.email && <button className={s.link} type="button" onClick={() => { setPassword(''); to('create'); }}>New here? Create an account</button>}
           <button className={`${s.link} ${s.quiet}`} type="button" onClick={() => to('email')}>Change email</button>
         </div>
+        {/* An invite bound to one address is accepted only once that address is confirmed by a code, which needs email. With email
+            off, a person who has no account yet would otherwise wait here for a way in that never comes. */}
+        {!methods.mail && invite?.email && <p className={s.small}>New to Coversight? This invite is for {invite.email}, so you join with a code sent there, and this site can’t send email yet. Ask whoever invited you to try again once email is on.</p>}
       </>
     );
   }

@@ -91,7 +91,7 @@ for (const { name } of sets) {
     if (!t?.candidates) continue;
     const c = Object.entries(t.candidates).map(([key, x]) => `${key} ${pct(x.pick?.wape)} / ${pct(x.check?.wape)}`).join(', ');
     const r = t.report ? `${pct(t.report.use.wape)} (V1 ${pct(t.report.base?.wape)}, n ${t.report.n}, from ${t.reportFrom})` : 'n/a';
-    console.log(`| ${k} (${t.unit}) | ${t.use}${t.use !== t.pick ? ` (picked ${t.pick}, didn't hold up)` : ''} | ${r} | ${c} |`);
+    console.log(`| ${k} (${t.unit}) | ${t.use}${t.use !== t.pick ? ` (picked ${t.pick}, didn't hold up)` : ''}${t.applied === false ? ' (scored only: the live forecast splits the day forecast)' : ''} | ${r} | ${c} |`);
   }
   const n = p.tasks.nights.v1;
   console.log(`\nNights (V1, day ahead, report period from ${p.tasks.nights.from}): busy ${pct(n.busy.wape)} (old ${pct(n.busy.oldWape)}, above range ${n.busy.aboveRange}%, n ${n.busy.n}) · special ${pct(n.special.wape)} (old ${pct(n.special.oldWape)}, n ${n.special.n}) · ordinary ${pct(n.ordinary.wape)} (old ${pct(n.ordinary.oldWape)}, n ${n.ordinary.n})\n`);

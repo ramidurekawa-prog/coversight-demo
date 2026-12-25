@@ -12,7 +12,7 @@ import { localDay } from '../lib/data/page/today.js';
 import { deriveRoom } from '../lib/data/model.js';
 import { casesFrom } from '../lib/ai/casebook.js';
 import type { Db } from './db/client';
-import { actions, posDays, serviceLive, testWindows } from './db/schema';
+import { actions, posDays, serviceLive, snapshots, testWindows } from './db/schema';
 import { loadDataset } from './dataset';
 import { arrivalsFeed, eventsFeed, reservationsFeed, weatherFeed } from './forecast-feeds';
 import { priorFor, snapshotStore } from './network-layer';
@@ -112,7 +112,15 @@ export async function forecastParts(db: Db, v: V, room: unknown, { now = new Dat
   const trendNotes = sample ? {} : ((await latest('trends.notes')) ?? {});
   const wins = sample ? [] : await db.select().from(testWindows).where(and(eq(testWindows.orgId, v.orgId), eq(testWindows.roomId, p.data)));
   const cases = wins.length ? casesFrom(deriveRoom(loaded.ds, p.data), { windows: wins, today: local }).filter((c: { room: string }) => c.room === p.data) : [];
-  const f = covercastRoom(r, { scope: `org:${v.orgId}:room:${p.data}`, series: series ?? undefined, today, days, signals, models: true, live: liveLog, decisions, notes: trendNotes, cases, ...(golden?.length ? { golden } : {}), ...(net.prior ? { prior: net.prior } : {}) });
+  // A new day model runs in shadow on a real room's own nights before it is used (lib/data/forecast/index.js `trial`): Mise
+  // keeps its ledger (mise.state.covercast.trial) and the forecast runs it only once that says it did better. Never the sample.
+  let trial: { model: string | null; ready: boolean; nights: number } | null = null;
+  if (!sample) {
+    const [st] = await db.select({ data: snapshots.data }).from(snapshots).where(and(eq(snapshots.orgId, v.orgId), eq(snapshots.roomId, p.data), eq(snapshots.kind, 'mise.state')));
+    const t = (st?.data as { covercast?: { trial?: { model?: string; verdict?: { ready?: boolean; nights?: number } } | null } } | undefined)?.covercast?.trial;
+    trial = { model: t?.model ?? null, ready: t?.verdict?.ready === true, nights: t?.verdict?.nights ?? 0 };
+  }
+  const f = covercastRoom(r, { scope: `org:${v.orgId}:room:${p.data}`, series: series ?? undefined, today, days, signals, models: true, live: liveLog, decisions, notes: trendNotes, cases, trial, ...(golden?.length ? { golden } : {}), ...(net.prior ? { prior: net.prior } : {}) });
   const arrivalsStatus = arrivalsFeed().status;
   // Tonight from the host's counts, when the latest check is logged for today.
   let arrivals = null;

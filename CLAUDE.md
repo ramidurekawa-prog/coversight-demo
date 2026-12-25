@@ -143,14 +143,16 @@ here ships to customers.
   reply; a cheaper model's failure retries on Opus 5.5; `AI_MODEL_<JOB>` may point a text job at
   OpenAI or Google, which run only with their key and fall back to Claude;
   `tests/ai-eval.test.ts` (all nine jobs; the "AI eval" action runs it with the repo secrets, `AI_EVAL=dry` with no key) decides any move; via `@anthropic-ai/sdk`; structured JSON
-  replies; a per-group daily allowance). It is a placeholder that switches on
+  replies; a per-group daily allowance, reserved atomically by `aiAllowance()`, which returns a hold the caller
+  `done()`s after its audit line, plus a per-person share in a real group). It is a placeholder that switches on
   with `ANTHROPIC_API_KEY`: with no key, or the provider down, every caller
   falls back to its built-in path, so nothing may depend on AI to work.
   Sous, the AI teammate (`lib/ai/sous.js`, pure; `server/ai/sous.ts`;
   `components/sous.jsx`, opened from the top bar on every page), reads a
   derived room into plain-sentence *facts* and answers, briefs and notices from
   those only. AI-written text must pass `numbersOk()` (no figure the facts
-  don't contain) or it is discarded. New things for Sous to know are new facts
+  don't contain) or it is discarded, and a figure said of a dish, item, supplier
+  or person must be in a cited record about that one (`pairsOk()`). New things for Sous to know are new facts
   in `sousFacts()`, never numbers in a prompt. Every page has its own Sous
   agent (`lib/ai/agents.js`: a name, a job, the fact topics it leads with and
   its questions), shown above the page by `PageAgent` from the shell, so page
@@ -320,7 +322,9 @@ here ships to customers.
   never sample days), then its self-check (`lib/data/forecast/tune.js`:
   scorecard, miss cost, range calibration, regime) may correct a kind of
   night, widen the range or relearn after a change of level, each only past
-  its own floor; Mise keeps it in `mise.state.covercast`.
+  its own floor; Mise keeps it in `mise.state.covercast`. On a real room a
+  day pick other than V1 runs in shadow first (`trial`, ledger in `mise.state.covercast.trial`) and goes live only once
+  `ledgerVerdict()` is ready; `pickModels().uses` lists only what the live forecast applies (the day).
 - **The demand layer** (marketing that runs the operation, `lib/data/demand.js`,
   pure): `demandMap()` marks every open service hour of the usual week rush,
   steady or lull from the room's own seatings (`d.tables`); `shiftMove()` moves
@@ -372,7 +376,8 @@ here ships to customers.
 - **Sign-in** (`docs/SIGN_IN.md`): one flow in `components/auth/` for `/login`,
   `/join/<token>` and `/reset-password`; every rule lives in `server/auth.ts`
   and holds when the API is called directly. No page of the platform is served
-  without a session cookie (`proxy.ts`, `lib/auth/gate.js`; a new public page must be listed there). Codes and reset links go by
+  without a session cookie (`proxy.ts`, `lib/auth/gate.js`; a new public page must be listed there), and a page in
+  `PAGE_ACCESS` is answered 403 at the door to a role without its permission (`refusedAtDoor`, role from `server/door.ts`). Codes and reset links go by
   account mail (`server/account-mail.ts`), never a group's outbox. A code is
   never sent to or accepted for an unverified existing account (Better Auth
   would strip its password): password first, then confirm the email. Google

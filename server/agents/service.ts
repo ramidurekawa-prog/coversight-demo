@@ -182,7 +182,8 @@ export async function ask(db: Db, v: V, raw: unknown, fetchImpl?: typeof fetch) 
   const scoped = factsFor(v, facts);
   const base = answer(copilot, q, scoped, { roomId: roomId && (!v.rooms || v.rooms.includes(roomId)) ? roomId : undefined });
   let text = base.text, phrased = false;
-  if (base.topic !== 'help' && aiConfigured('agents.ask') && (await aiAllowance(db, v.orgId, 'ask'))) {
+  const hold = base.topic !== 'help' && aiConfigured('agents.ask') ? await aiAllowance(db, v.orgId, 'ask', v.userId) : null;
+  if (hold) {
     // The built-in answer is one fact per line; each gets an id so the re-phrasing can say which line a figure comes from.
     const records = base.text.split('\n').filter((l) => l.trim()).map((line, i) => ({ id: `f${i + 1}`, text: line }));
     const r = await askClaude<{ text: string; used?: string[] }>({
@@ -199,5 +200,6 @@ export async function ask(db: Db, v: V, raw: unknown, fetchImpl?: typeof fetch) 
     if (t && numbersOk(t, base.text) && sourcedOk(t, r.ok ? r.data.used : null, records).ok) { text = t; phrased = true; }
   }
   await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'agents.ask', detail: { copilot, topic: base.topic, phrased, engine: phrased ? 'ai' : 'builtin' } });
+  await hold?.done();
   return { copilot, topic: base.topic, text, facts: base.text, phrased, cites: base.cites };
 }

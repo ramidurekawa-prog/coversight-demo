@@ -14,7 +14,7 @@ import { evaluateRanker, rankerFact } from '../../lib/ai/ranker.js';
 import { signalFact, signalStats } from '../../lib/ai/signals.js';
 import { mise } from '../../lib/ai/mise.js';
 import { networkPick, roomMoves } from '../../lib/ai/room-moves.js';
-import { forecastFacts, networkFacts, numbersOk, ownMoneyOk, sourcedOk, sousHash, sousSheet } from '../../lib/ai/sous.js';
+import { forecastFacts, networkFacts, numbersOk, ownMoneyOk, pairsOk, roomNames, sourcedOk, sousHash, sousSheet } from '../../lib/ai/sous.js';
 import { editStats } from '../../lib/ai/edits.js';
 import { effectsFor, learningFacts, realCases } from '../../lib/ai/learning.js';
 import { ledgerVerdict, shadowLedger } from '../../lib/ai/train/shadow.js';
@@ -170,8 +170,12 @@ export async function loadMise(db: Db, v: V, roomRaw: unknown, { fetchImpl, now 
   const hash = sousHash([...facts, { id: 'read', topic: '', label: '', text: 'sourced, own money, however written or spelled out' }]);
   const [snap] = await db.select().from(snapshots).where(and(eq(snapshots.orgId, v.orgId), eq(snapshots.roomId, roomId), eq(snapshots.kind, 'mise')));
   const kept = snap?.data as { hash: string; reads: typeof base.reads } | undefined;
-  if (kept?.hash === hash) return { ...base, engine: 'ai' as const, reads: kept.reads };
-  if (!(await aiAllowance(db, v.orgId, 'mise'))) return base;
+  if (kept?.hash === hash) {
+    const n = Object.keys(kept.reads?.levels ?? {}).length + Object.keys(kept.reads?.consultants ?? {}).length;
+    return { ...base, engine: n ? 'ai' as const : 'builtin' as const, reads: kept.reads };
+  }
+  const hold = await aiAllowance(db, v.orgId, 'mise');
+  if (!hold) return base;
 
   const sheet = sousSheet(facts);
   const r = await askClaude<{ levels: { id: string; read: string; used?: string[] }[]; consultants: { page: string; read: string; used?: string[] }[] }>({
@@ -185,13 +189,18 @@ export async function loadMise(db: Db, v: V, roomRaw: unknown, { fetchImpl, now 
   if (r.ok) {
     // Two checks, both needed. The floor: no figure the records don't hold at all. Then the source: each figure is in a record this read cited.
     // And whose money it is: a read is about one level or one consultant, so each dollar figure is in that one's own record (ownMoneyOk).
-    const ok = (t: unknown, cited: unknown, own: string) => { const s = String(t ?? '').trim(); return s && s.length <= 400 && numbersOk(s, sheet) && sourcedOk(s, cited, facts).ok && ownMoneyOk(s, cited, facts, own).ok ? s : null; };
+    // And names: a figure said of a dish, an item, a supplier or a person is in a cited record about that same one (pairsOk).
+    const names = roomNames(d) as string[];
+    const ok = (t: unknown, cited: unknown, own: string) => { const s = String(t ?? '').trim(); return s && s.length <= 400 && numbersOk(s, sheet) && sourcedOk(s, cited, facts).ok && ownMoneyOk(s, cited, facts, own).ok && pairsOk(s, cited, facts, names).ok ? s : null; };
     for (const l of r.data.levels ?? []) { const s = ok(l.read, l.used, `know:${l.id}`); if (s && m.understanding.levels.some((x: { id: string }) => x.id === l.id)) reads.levels[l.id] = s; }
     for (const c of r.data.consultants ?? []) { const s = ok(c.read, c.used, `track:${c.page}`); if (s && m.learning.some((x: { page: string }) => x.page === c.page)) reads.consultants[c.page] = s; }
   }
   const engine = Object.keys(reads.levels).length + Object.keys(reads.consultants).length > 0 ? 'ai' as const : 'builtin' as const;
   await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'mise.read', detail: { roomId, engine, model: r.ok ? r.model : base.model, kept: Object.keys(reads.levels).length + Object.keys(reads.consultants).length } });
-  if (engine === 'ai') {
+  await hold.done();
+  // A read the model wrote but none of which passed the checks is kept too (empty), so opening the page again does not spend
+  // another call on the same records; it is asked again once the records change. A failed call (off, busy, down) is not kept.
+  if (engine === 'ai' || r.ok) {
     const data = { hash, reads };
     await db.insert(snapshots).values({ orgId: v.orgId, roomId, kind: 'mise', data }).onConflictDoUpdate({ target: [snapshots.orgId, snapshots.roomId, snapshots.kind], set: { data, at: now } });
   }
@@ -224,6 +233,8 @@ type CastState = {
   through: string | null; nights: number; drift: string[]; widen: number; range: string | null;
   regime: { shifted: boolean; since: string | null; size: number | null; relearning: boolean };
   blocked: number; ledger: unknown[]; verdict: ReturnType<typeof ledgerVerdict>; golden: { ids: string[]; at: string; live?: unknown; candidate?: unknown } | null; version: string | null;
+  /** A new day model on trial (lib/data/forecast/index.js `trial`): its call beside V1's each real night; it runs once `verdict.ready`. */
+  trial?: { model: string; ledger: unknown[]; verdict: ReturnType<typeof ledgerVerdict> } | null;
 };
 /** What Mise keeps between passes for a room: enough to tell what changed. */
 type State = { hash: string; at: string; known: number; gaps: number; smarter: string[]; closed: string[]; before: number; during: number; covercast?: CastState; detail?: DetailState };
@@ -252,7 +263,20 @@ function castState(cc: any, prev: CastState | undefined, now: Date): CastState |
     regime: { shifted: !!t.regime?.shifted, since: t.regime?.since ?? null, size: t.regime?.size ?? null, relearning: !!t.relearning },
     blocked: Array.isArray(cc.quality?.blocked) ? cc.quality.blocked.length : 0,
     ledger, verdict: ledgerVerdict(ledger), golden, version: cc.version ?? null,
+    trial: trialState(cc.trial, prev?.trial ?? null),
   };
+}
+
+/**
+ * The day pick's shadow trial as Mise keeps it: last night's call by the model on trial beside V1's, real nights only,
+ * the ledger starting again when the pick changes (shadowLedger keeps one model's rows). Once its verdict is ready the
+ * forecast runs it (server/forecast.ts passes the verdict back); a trial that ended (V1 picked again) is dropped.
+ */
+export function trialState(t: { model?: string; night?: { iso: string; live: number; candidate: number; actual: number; model: string } | null } | undefined, prev: CastState['trial']): CastState['trial'] {
+  if (!t?.model) return null;
+  const before = prev?.model === t.model ? prev.ledger : [];
+  const ledger = t.night ? shadowLedger(before, { ...t.night, model: t.model }) : shadowLedger(before, { model: t.model } as Parameters<typeof shadowLedger>[1]);
+  return { model: t.model, ledger, verdict: ledgerVerdict(ledger) };
 }
 
 /**
@@ -297,7 +321,7 @@ export async function thinkMise(db: Db, orgId: string, { now = new Date(), fetch
     // Covercast's self-check, kept every pass a new night was scored (even when the facts did not change), and said once:
     // a changed restaurant it is relearning from, and a kind of night it has started to correct.
     const covercast = sample ? null : castState(cc, prev?.covercast, now);
-    const castMoved = !!covercast && (covercast.through !== (prev?.covercast?.through ?? null) || JSON.stringify(covercast.golden) !== JSON.stringify(prev?.covercast?.golden ?? null));
+    const castMoved = !!covercast && (covercast.through !== (prev?.covercast?.through ?? null) || JSON.stringify(covercast.golden) !== JSON.stringify(prev?.covercast?.golden ?? null) || JSON.stringify(covercast.trial ?? null) !== JSON.stringify(prev?.covercast?.trial ?? null));
     if (covercast && prev) {
       if (covercast.regime.shifted && covercast.regime.since && !(prev.covercast?.regime?.shifted && prev.covercast.regime.since === covercast.regime.since)) {
         await notify(db, { orgId, roomId, kind: 'mise.relearning', title: 'Covercast noticed your restaurant changed', body: covercast.regime.relearning ? 'Your covers moved to a new level and stayed there. Covercast now learns more from the weeks since.' : 'Your covers moved to a new level. Covercast checked and still learns from all your history, because that forecast better.', link: '/trends', dedupe: `regime:${roomId}:${covercast.regime.since}` });

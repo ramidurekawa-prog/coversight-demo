@@ -7,7 +7,7 @@
 import { and, desc, eq, inArray, like } from 'drizzle-orm';
 import { z } from 'zod';
 
-import { citesOk, claimsOk, numbersOk, sourcedOk, sousBrief, sousCites, sousFacts, sousHash, sousNoticed, scopeFacts, sousRole, sousSheet, sousSuggest, sousToday } from '../../lib/ai/sous.js';
+import { citesOk, claimsOk, numbersOk, pairsOk, roomNames, sourcedOk, sousBrief, sousCites, sousFacts, sousHash, sousNoticed, scopeFacts, sousRole, sousSheet, sousSuggest, sousToday } from '../../lib/ai/sous.js';
 import { agentAnswer, agentBrief, agentFor, agentRead } from '../../lib/ai/agents.js';
 import { agentRecord, sousMoves, sousRemember } from '../../lib/ai/moves.js';
 import { addNote, rankMoves, sousLearned } from '../../lib/ai/learn.js';
@@ -175,6 +175,15 @@ async function context(db: Db, v: V, roomRaw: unknown, now: Date) {
 const records = (facts: Fact[]) => `Records for this restaurant:\n${sousSheet(facts)}`;
 
 /** Ask Claude to write the brief from the facts. Returns null when the engine is off or the text fails the figure check. */
+/**
+ * True when each sentence of a re-worded brief line that names one of the room's things says the same figures of the same
+ * things as the built-in line it re-words: the built-in line is made from the records, so its own pairing stands.
+ */
+function sameSays(text: string, builtIn: string, names: string[]) {
+  const said = (t: string) => names.filter((n) => t.toLowerCase().includes(n.toLowerCase())).sort().join('|');
+  return said(text) === said(builtIn) && numbersOk(text, builtIn);
+}
+
 async function writeBrief(c: Awaited<ReturnType<typeof context>>, fetchImpl?: typeof fetch): Promise<Pick<Brief, 'headline' | 'lines'> | null> {
   const r = await askClaude<{ headline: string; headline_used?: string[]; lines: { id: string; text: string; used?: string[] }[] }>({
     job: 'sous.brief',
@@ -195,10 +204,13 @@ async function writeBrief(c: Awaited<ReturnType<typeof context>>, fetchImpl?: ty
   // the built-in words being rewritten (already made from the records) or in a record the reply cited for it.
   // Then the claim: the figure checks can't see a line keep its figure and change what it says about it ("kept" into
   // "verified savings"), so a re-wording may not add a claim word the built-in words don't have (claimsOk).
+  const names = roomNames(c.d) as string[];
   const sourced = (text: string, cited: unknown, builtIn: string, claim: string | null = null) => {
     if (!numbersOk(text, sheet)) return false;
     const src = sourcedOk(text, cited, c.facts, { also: builtIn });
-    return src.ok && claimsOk(text, builtIn, { claim, cited: src.used }).ok;
+    // And a figure said of a dish, an item, a supplier or a person is in a cited record about that same one (pairsOk),
+    // unless the built-in line being re-worded already says it so.
+    return src.ok && claimsOk(text, builtIn, { claim, cited: src.used }).ok && (pairsOk(text, cited, c.facts, names).ok || sameSays(text, builtIn, names));
   };
   const lines = c.brief.lines.map((l) => {
     const mine = r.data.lines?.find((x) => x.id === l.id);
@@ -226,14 +238,18 @@ export async function loadSous(db: Db, v: V, roomRaw: unknown, { fetchImpl, now 
     const kept = snap?.data as { hash: string; headline: string; lines: Brief['lines'] } | undefined;
     if (kept?.hash === hash) {
       brief = { ...c.brief, headline: kept.headline, lines: kept.lines }; engine = 'ai';
-    } else if (await aiAllowance(db, v.orgId, 'brief')) {
-      const written = await writeBrief(c, fetchImpl);
-      if (written) {
-        brief = { ...c.brief, ...written }; engine = 'ai';
-        const data = { hash, headline: written.headline, lines: written.lines };
-        await db.insert(snapshots).values({ orgId: v.orgId, roomId: c.roomId, kind, data }).onConflictDoUpdate({ target: [snapshots.orgId, snapshots.roomId, snapshots.kind], set: { data, at: now } });
+    } else {
+      const hold = await aiAllowance(db, v.orgId, 'brief');
+      if (hold) {
+        const written = await writeBrief(c, fetchImpl);
+        if (written) {
+          brief = { ...c.brief, ...written }; engine = 'ai';
+          const data = { hash, headline: written.headline, lines: written.lines };
+          await db.insert(snapshots).values({ orgId: v.orgId, roomId: c.roomId, kind, data }).onConflictDoUpdate({ target: [snapshots.orgId, snapshots.roomId, snapshots.kind], set: { data, at: now } });
+        }
+        await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'sous.brief', detail: { roomId: c.roomId, role: c.role, engine: written ? 'ai' : 'builtin' } });
+        await hold.done();
       }
-      await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'sous.brief', detail: { roomId: c.roomId, role: c.role, engine: written ? 'ai' : 'builtin' } });
     }
   }
   return { roomId: c.roomId, role: c.role, engine, ai: aiConfigured('sous.ask'), model: modelFor('sous.ask'), brief, suggest: sousSuggest(c.personal, c.role) as string[], agent: agentRead(pageId(page), c.personal, c.noticed, { role: c.role, moves: c.moves }), record: agentRecord(c.d), resolved: c.memory.resolved };
@@ -262,8 +278,9 @@ export async function askSous(db: Db, v: V, raw: unknown, { fetchImpl, now = new
   const local = agentAnswer(page, p.data.question, c.personal, { room: c.brief.room, role: c.role, move }) as { text: string; short?: string; move?: unknown; used: string[]; cites: { label: string; go: string }[]; claim: string | null; grounded: boolean; suggest: string[] };
   let out = { ...local, engine: 'builtin' as 'ai' | 'builtin' };
   // Why a reply the model did write was not shown: a figure the records don't hold, or one not in a record it cited.
-  let discarded: 'figures' | 'sources' | null = null;
-  if (aiConfigured('sous.ask') && (await aiAllowance(db, v.orgId, 'ask'))) {
+  let discarded: 'figures' | 'sources' | 'names' | null = null;
+  const hold = aiConfigured('sous.ask') ? await aiAllowance(db, v.orgId, 'ask', v.userId) : null;
+  if (hold) {
     const turns = (p.data.history ?? []).flatMap((t) => [{ role: 'user' as const, content: t.q }, { role: 'assistant' as const, content: t.a }]);
     const r = await askClaude<{ answer: string; answered: boolean; used: string[]; follow_up: string }>({
       job: 'sous.ask',
@@ -287,8 +304,10 @@ export async function askSous(db: Db, v: V, raw: unknown, { fetchImpl, now = new
     const src = r.ok && floor ? sourcedOk(text, r.data.used, c.personal, { question: p.data.question }) : null;
     // And how many: at most one cited record per sentence that holds a figure (citesOk), so a short reply cannot stand on every record.
     const within = !!src?.ok && citesOk(text, src.used).ok;
-    if (r.ok && text && text.length <= 2000) discarded = !floor ? 'figures' : within ? null : 'sources';
-    if (r.ok && floor && within && src) {
+    // And names: a figure said of a dish, an item, a supplier or a person must be in a cited record about that same one (pairsOk).
+    const paired = within && r.ok && pairsOk(text, r.data.used, c.personal, roomNames(c.d)).ok;
+    if (r.ok && text && text.length <= 2000) discarded = !floor ? 'figures' : !within ? 'sources' : paired ? null : 'names';
+    if (r.ok && floor && within && paired && src) {
       const used = src.used as Fact[];
       const grounded = r.data.answered !== false && used.length > 0;
       const follow = String(r.data.follow_up ?? '').trim().slice(0, 120);
@@ -297,6 +316,7 @@ export async function askSous(db: Db, v: V, raw: unknown, { fetchImpl, now = new
   }
   // The question itself is not kept: only that one was asked, how it was answered and what it drew on.
   await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'sous.ask', detail: { roomId: c.roomId, role: c.role, agent: agent.id, engine: out.engine, grounded: out.grounded, used: out.used.slice(0, 6), ...(discarded ? { discarded } : {}) } });
+  await hold?.done();
   return { roomId: c.roomId, agent: agent.name, ...out };
 }
 
@@ -480,14 +500,15 @@ type Turn = Record<string, any> & { say: string; area: string; stage: string };
 type Reword = NonNullable<TalkEntry['reword']>;
 /** The most record ids kept with a cached re-wording (server/actions.ts bounds the same list). */
 const REWORD_USED = 12;
-async function rewordTurn(db: Db, v: V & { userId: string }, roomId: string, thread: unknown, turn: Turn, facts: Fact[], cache: Reword | null, fetchImpl?: typeof fetch): Promise<{ turn: Turn; cache: Reword | null }> {
-  const brief = aiBrief(thread, turn, facts) as { records: string; told: string[]; turn: unknown; corpus: string; sources: Fact[]; built: string; schema: Record<string, unknown>; rules: string[] };
+async function rewordTurn(db: Db, v: V & { userId: string }, roomId: string, thread: unknown, turn: Turn, facts: Fact[], cache: Reword | null, names: string[], fetchImpl?: typeof fetch): Promise<{ turn: Turn; cache: Reword | null }> {
+  const brief = { ...(aiBrief(thread, turn, facts) as { records: string; told: string[]; turn: unknown; corpus: string; sources: Fact[]; built: string; schema: Record<string, unknown>; rules: string[] }), names };
   // 'sourced': a re-wording kept from before the source-linked check carries no ids, so it is asked for again.
   const hash = sousHash([{ id: 'talk', topic: '', label: '', text: JSON.stringify([brief.records, brief.told, brief.turn, 'sourced']) }]) as string;
   let reply = cache?.hash === hash ? cache.reply : null;
   let kept: Reword | null = cache;
   if (!reply) {
-    if (!(await aiAllowance(db, v.orgId, 'ask'))) return { turn, cache };
+    const hold = await aiAllowance(db, v.orgId, 'ask', v.userId);
+    if (!hold) return { turn, cache };
     const r = await askClaude<{ say: string; detail: string; ask: string; used?: string[] }>({
       job: 'sous.talk',
       system: WHO,
@@ -503,6 +524,7 @@ async function rewordTurn(db: Db, v: V & { userId: string }, roomId: string, thr
       }],
     }, fetchImpl);
     await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'sous.talk', detail: { roomId, step: 'reword', area: turn.area, stage: turn.stage, engine: r.ok ? 'ai' : 'builtin' } });
+    await hold.done();
     if (!r.ok) return { turn, cache };
     // Only ids of records the model was handed are kept, so what is saved with the person is bounded by the records themselves.
     const known = new Set(brief.sources.map((f) => f.id));
@@ -520,7 +542,8 @@ async function rewordTurn(db: Db, v: V & { userId: string }, roomId: string, thr
 
 /** The model reads a typed reply as one of the open question's quick answers, checked against the ids offered. */
 async function readReply(db: Db, v: V & { userId: string }, roomId: string, question: { id: string; text: string; answers: { id: string; label: string }[] }, text: string, fetchImpl?: typeof fetch): Promise<string | null> {
-  if (!(await aiAllowance(db, v.orgId, 'ask'))) return null;
+  const hold = await aiAllowance(db, v.orgId, 'ask', v.userId);
+  if (!hold) return null;
   const r = await askClaude<{ answer: string }>({
     job: 'sous.reply',
     system: WHO,
@@ -529,6 +552,7 @@ async function readReply(db: Db, v: V & { userId: string }, roomId: string, ques
     messages: [{ role: 'user', content: `${CLASSIFY_RULES.join('\n')}\n\nQuestion: ${question.text}\nQuick answers:\n${question.answers.map((a) => `${a.id}: ${a.label}`).join('\n')}\n\nTheir reply: ${text}` }],
   }, fetchImpl);
   await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'sous.talk', detail: { roomId, step: 'read', engine: r.ok ? 'ai' : 'builtin' } });
+  await hold.done();
   return r.ok ? (validClass(r.data, question) as string | null) : null;
 }
 
@@ -598,7 +622,7 @@ export async function talkSous(db: Db, v: V, raw: unknown, { fetchImpl, now = ne
   if (ai && turn.area !== 'general') {
     const cons = consultantFor(turn.area) as { facts?: (d: unknown, ctx: unknown) => Fact[] } | null;
     const facts = [...c.personal, ...(cons?.facts ? cons.facts(c.d, { ...ctx, notes }) : [])];
-    const r = await rewordTurn(db, me, c.roomId, thread, turn, facts, reword, fetchImpl);
+    const r = await rewordTurn(db, me, c.roomId, thread, turn, facts, reword, roomNames(c.d) as string[], fetchImpl);
     turn = r.turn; reword = r.cache;
     if (turn.engine === 'ai') engine = 'ai';
   }

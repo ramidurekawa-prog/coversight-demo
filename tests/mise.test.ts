@@ -132,7 +132,9 @@ describe('Mise, the restaurant’s brain', () => {
       if (m.reads.consultants.menu) kept.push(m.reads.consultants.menu);
     }
     expect(kept).toEqual([]);
-    // Said of the one whose record holds it, the same words are kept.
+    // Said of the one whose record holds it, the same words are kept. (Changed on purpose, 2026-12-19: a read the checks threw out
+    // is now kept for the same records too, so it is cleared here like the ones above.)
+    await db.delete(snapshots).where(and(eq(snapshots.orgId, orgId), eq(snapshots.kind, 'mise')));
     const { f } = fakeClaude({
       levels: [{ id: 'group', read: 'Your group has verified savings of 652 a week.', used: ['know:group', 'know:location'] }],
       consultants: [{ page: 'labour', read: 'I have 652 bucks a week verified across your rooms.', used: ['track', 'track:labour'] }],
@@ -321,6 +323,21 @@ describe('Mise, the restaurant’s brain', () => {
     const { f } = fakeClaude({}, 500);
     const m = await loadMise(db, owner(), 'oakland', { fetchImpl: f, now: NOW });
     expect(m).toMatchObject({ engine: 'builtin', reads: { levels: {}, consultants: {} } });
+  });
+
+  it('a read the checks threw out is not asked for again until the records change; a failed call is (AI walk, 2026-12-19)', async () => {
+    process.env.ANTHROPIC_API_KEY = 'test-key';
+    const made = fakeClaude({ levels: [{ id: 'group', read: 'Your group keeps $9,999,999 a week.', used: ['know:group'] }], consultants: [] });
+    expect(await loadMise(db, owner(), 'oakland', { fetchImpl: made.f, now: NOW })).toMatchObject({ engine: 'builtin', reads: { levels: {}, consultants: {} } });
+    expect(await loadMise(db, owner(), 'oakland', { fetchImpl: made.f, now: NOW })).toMatchObject({ engine: 'builtin', reads: { levels: {}, consultants: {} } });
+    expect(made.calls).toHaveLength(1);
+    await db.delete(snapshots).where(and(eq(snapshots.orgId, orgId), eq(snapshots.kind, 'mise')));
+    const down = fakeClaude({}, 529);
+    await loadMise(db, owner(), 'oakland', { fetchImpl: down.f, now: NOW });
+    const first = down.calls.length; // the brain model's busy reply is retried once on Opus 5.5 (server/ai/claude.ts)
+    expect(first).toBeGreaterThan(0);
+    await loadMise(db, owner(), 'oakland', { fetchImpl: down.f, now: NOW });
+    expect(down.calls).toHaveLength(first * 2);
   });
 
   it('only reads rooms the viewer can see', async () => {

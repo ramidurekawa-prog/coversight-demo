@@ -8,7 +8,7 @@
 import { z } from 'zod';
 
 import { anonymize, evidenceLines, staffPage } from '../../lib/data/page/staff.js';
-import { citesOk, numbersOk, sourcedOk } from '../../lib/ai/sous.js';
+import { citesOk, numbersOk, pairsOk, sourcedOk } from '../../lib/ai/sous.js';
 import { aiAllowance, aiConfigured, askClaude } from '../ai/claude';
 import type { Db } from '../db/client';
 import { auditLog } from '../db/schema';
@@ -56,7 +56,8 @@ export async function staffCoach(db: Db, v: V & { userId?: string }, raw: unknow
   const person = b.data.person ? page.people.find((p: { id: string }) => p.id === b.data.person) : null;
   if (b.data.person && !person) throw new InputError('That person isn’t on this room’s team.');
   const fallback = { text: fallbackText(page, person), by: 'coversight' as const };
-  if (!aiConfigured('staff.coach') || !(await aiAllowance(db, v.orgId, 'ask'))) return fallback;
+  const hold = aiConfigured('staff.coach') ? await aiAllowance(db, v.orgId, 'ask', v.userId) : null;
+  if (!hold) return fallback;
   const facts = (person
     ? [...evidenceLines(person, page.period), `Coversight's read: ${person.read.title}. ${person.read.line}`, ...person.read.why, ...person.read.alt.map((a: string) => `Could also explain it: ${a}`)]
     : [`Team of ${page.sellers.length} who sell, ${page.period.label}.`, ...Object.entries(page.team.counts).map(([k, n]) => `${k}: ${n}`), ...page.team.missing.map((m: { line: string }) => `Might be missing: ${m.line}`), ...page.team.overCorrect.map((m: { line: string }) => `Might be over-correcting: ${m.line}`), page.team.action ? `Top action: ${page.team.action.title}. ${page.team.action.line}` : '']).filter(Boolean);
@@ -80,8 +81,12 @@ export async function staffCoach(db: Db, v: V & { userId?: string }, raw: unknow
   // answer that says it back is discarded, since there is no "unchecked" answer here to show it as.
   // And it may cite at most one fact per sentence that holds a figure (citesOk), so a short answer cannot stand on every fact.
   const src = text ? sourcedOk(text, res.ok ? res.data.used : null, records) : null;
-  const ok = !!text && numbersOk(text, plain) && !!src?.ok && citesOk(text, src.used).ok && !/\b(fire|fired|firing|terminate|let (him|her|them) go|dismiss)\b/i.test(text);
+  // A figure said of a person must be in a cited fact about that person (pairsOk): one server's number is never said of another.
+  // Asked about one person, every fact is about them (their lines do not repeat their name), so their own name is not checked.
+  const people = (page.people as { name?: string }[]).map((p) => p.name).filter((n): n is string => typeof n === 'string' && n.length >= 3 && n !== person?.name);
+  const ok = !!text && numbersOk(text, plain) && !!src?.ok && citesOk(text, src.used).ok && pairsOk(text, res.ok ? res.data.used : null, records, people).ok && !/\b(fire|fired|firing|terminate|let (him|her|them) go|dismiss)\b/i.test(text);
   if (v.userId) await db.insert(auditLog).values({ orgId: v.orgId, userId: v.userId, action: 'agents.ask', detail: { roomId: b.data.room, agent: 'staff', engine: ok ? 'ai' : 'builtin' } });
+  await hold.done();
   return ok && res.ok ? { text, by: 'claude' as const, model: res.model } : fallback;
 }
 

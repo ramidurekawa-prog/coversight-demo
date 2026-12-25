@@ -53,9 +53,18 @@ export async function hearAudio(db: Db, v: Pick<Viewer, 'orgId' | 'userId'>, raw
   if (!p.success) throw new InputError('That recording can’t be read. Try again, or type it.');
   const audio = Buffer.from(p.data.audio, 'base64');
   if (audio.length > MAX_AUDIO) throw new InputError('That was too long. Say it in parts of a minute or less.');
-  if (!(await aiAllowance(db, v.orgId, 'hear'))) throw new InputError('Today’s listening allowance is used up. Your browser listens instead.');
-  const terms = keyterms(p.data.terms);
-  const mime = p.data.mime.split(';')[0]!;
+  const hold = await aiAllowance(db, v.orgId, 'hear', v.userId);
+  if (!hold) throw new InputError('Today’s listening allowance is used up. Your browser listens instead.');
+  try {
+    return await listen(db, v, audio, p.data, fetchImpl, env);
+  } finally {
+    await hold.done();
+  }
+}
+
+async function listen(db: Db, v: Pick<Viewer, 'orgId' | 'userId'>, audio: Buffer, data: { terms: string[]; mime: string }, fetchImpl: typeof fetch, env: NodeJS.ProcessEnv): Promise<Heard> {
+  const terms = keyterms(data.terms);
+  const mime = data.mime.split(';')[0]!;
   let text: string | null = null;
   let by: 'elevenlabs' | 'deepgram' | null = null;
   // Each service in turn, the most accurate first; a failure moves on to the next.

@@ -57,6 +57,10 @@ describe('Covercast picks the model by task', () => {
       }
       expect(Object.keys(p.tasks.day.candidates)).toEqual(expect.arrayContaining(['v1', 'v2', 'gbm', 'season', 'current']));
       expect(Object.keys(p.tasks.slot.candidates)).toEqual(['v1', 'old', 'gbm']);
+      // Only the day pick runs in the live forecast; the others say they are scored only, and `uses` lists the day alone (B8.1 point 6).
+      expect([p.tasks.day.applied, p.tasks.service.applied, p.tasks.slot.applied, p.tasks.prep.applied]).toEqual([true, false, false, false]);
+      expect(Object.keys(p.uses)).toEqual(['day']);
+      expect(p.scored.day).toBe(p.uses.day);
       // Slot and prep beat the old rule on the half that played no part in choosing; service, across the group.
       for (const k of ['slot', 'prep'] as const) expect((p.tasks as any)[k].candidates.v1.check.wape).toBeLessThan((p.tasks as any)[k].candidates.old.check.wape);
       svc.v1 += (p.tasks as any).service.candidates.v1.check.wape; svc.old += (p.tasks as any).service.candidates.old.check.wape;

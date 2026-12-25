@@ -88,6 +88,11 @@ describe('the staff API', () => {
     // Cited to the fact that holds it, it is shown.
     const right = await coach((b) => ({ text: 'She sells $180 an hour, in the top third. Worth a private word about the cancelled orders.', used: [idOf(b, 'Sales per hour')] }));
     expect(right.r).toMatchObject({ by: 'claude', text: 'She sells $180 an hour, in the top third. Worth a private word about the cancelled orders.' });
+    // Her own name with her own figure is kept; her figure said of a teammate is not (pairsOk, B8.2 open point 1).
+    const named = await coach((b) => ({ text: 'Kayla sells $180 an hour, in the top third.', used: [idOf(b, 'Sales per hour')] }));
+    expect(named.r.by).toBe('claude');
+    const someone = await coach((b) => ({ text: 'Tomás R. sells $180 an hour, in the top third.', used: [idOf(b, 'Sales per hour')] }));
+    expect(someone.r.by).toBe('coversight');
     const body = right.c.calls[0]!.body;
     expect(body.output_config.format.schema.required).toContain('used');
     expect(body.system[0].text).toMatch(/fact you list/);
