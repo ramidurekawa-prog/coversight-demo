@@ -6,8 +6,9 @@
 
 /* ---- the two pictures */
 .hero { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
-.money { grid-column: span 2; }
-.money, .worth { gap: 20px; padding: 24px; }
+.money { grid-column: 1 / span 2; grid-row: 1; }
+.first { grid-column: 3; grid-row: 1; }
+.money, .worth, .first { gap: 20px; padding: 24px; }
 .money { cursor: pointer; }
 .head { margin: 0; font-size: 17px; font-weight: 600; line-height: 1.3; color: var(--fg-1); }
 .none { color: var(--fg-1); }
@@ -39,20 +40,32 @@
 .short { grid-column: 1 / -1; margin-top: 12px; }
 .short b { color: var(--error-600); }
 
-/* proven beside possible, on one scale */
-/* Both columns share their rows, so the bars stand on one line however their words wrap. */
-.worthPair { flex: 1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: minmax(136px, 1fr) repeat(3, auto); gap: 4px 16px; }
-.worthPair button { display: grid; grid-row: span 4; grid-template-rows: subgrid; align-items: start; margin: -8px; padding: 8px; border: 0; border-radius: var(--r-ctl); background: transparent; font: inherit; color: var(--fg-1); text-align: left; cursor: pointer; }
-.worthPair button:hover { background: var(--surface-hover); }
-.worthPair button:focus-visible, .part:focus-visible, .problems button:focus-visible { outline: none; box-shadow: var(--ring); }
-.worthCol { height: 100%; box-sizing: border-box; display: flex; align-items: flex-end; margin-bottom: 8px; border-bottom: 1px solid var(--border-strong); }
-.worthCol i { display: block; width: 100%; border-radius: var(--r-ctl) var(--r-ctl) 0 0; }
-.worthBack .worthCol i { background: var(--success-600); }
-.worthLeft .worthCol i { background: color-mix(in srgb, var(--success-600) 14%, var(--surface)); border: 1.5px dashed var(--success-600); border-bottom: 0; }
-.worthName { display: inline-flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 600; }
-.worthPair b { font-size: 25px; font-weight: 700; line-height: 1.1; letter-spacing: -0.02em; color: var(--success-600); font-variant-numeric: tabular-nums; }
-.worthPair b.none { font-size: 20px; color: var(--fg-1); }
-.worthPair .say { font-size: 13px; }
+/* proven above possible, on one scale */
+.worth { gap: 12px; }
+.worthHead { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 16px; flex-wrap: wrap; }
+.worthHead .say b { color: var(--success-600); }
+.worth > button { display: grid; grid-template-columns: 124px minmax(0, 1fr) 264px; align-items: center; gap: 20px; margin: 0 -8px; padding: 4px 8px; border: 0; border-radius: var(--r-ctl); background: transparent; font: 500 15px/1.3 var(--font-sans); color: var(--fg-1); text-align: left; cursor: pointer; }
+.worth > button:hover { background: var(--surface-hover); }
+.worth > button:focus-visible, .part:focus-visible, .problems button:focus-visible { outline: none; box-shadow: var(--ring); }
+.worthName { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.worthBar { display: block; height: 32px; }
+.worthBar i { display: block; box-sizing: border-box; height: 100%; border-radius: var(--r-ctl); }
+.worthBack .worthBar i { background: var(--success-600); }
+.worthLeft .worthBar i { background: color-mix(in srgb, var(--success-600) 14%, var(--surface)); border: 1.5px dashed var(--success-600); }
+.worthFig b { margin-right: 2px; font-size: 25px; font-weight: 700; line-height: 1.1; letter-spacing: -0.02em; color: var(--success-600); font-variant-numeric: tabular-nums; }
+.worthFig b.none { font-size: 20px; color: var(--fg-1); }
+.worthFig .say { display: block; margin-top: 2px; font-size: 13px; }
+
+/* the three things that matter most */
+.things { flex: 1; display: flex; flex-direction: column; justify-content: space-between; gap: 16px; margin: 0; padding: 0; list-style: none; }
+.things li { display: flex; flex-direction: column; gap: 8px; }
+.thingDo { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.things li + li { padding-top: 16px; border-top: 1px solid var(--border); }
+.things button { flex: none; }
+.whole { white-space: nowrap; }
+.thingTitle { font-size: 17px; font-weight: 600; line-height: 1.3; color: var(--fg-1); }
+.thingBad .thingTitle { color: var(--error-600); }
+.things .say b { color: var(--success-600); }
 
 /* ---- problems going away */
 .problems { display: flex; flex-direction: column; gap: 4px; margin: 0 -8px; padding: 0; list-style: none; }
@@ -202,13 +215,14 @@
 @media (max-width: 1080px) {
   .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .hero { grid-template-columns: minmax(0, 1fr); }
-  .money { grid-column: auto; }
+  .money, .first { grid-column: auto; grid-row: auto; }
   .wide + .card:last-child { grid-column: 1 / -1; }
 }
 @media (max-width: 720px) {
   .sentence { display: inline; }
   .hero { gap: 16px; }
-  .money, .worth { padding: 20px; }
+  .money, .worth, .first { padding: 20px; }
+  .worth > button { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   /* What came in reads as a line above, so the bands and their labels keep the width. */
   .flow { grid-template-columns: minmax(56px, 1fr) auto; gap: 16px; }
   .flowIn { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }

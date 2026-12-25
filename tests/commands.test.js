@@ -37,10 +37,10 @@ describe('shaping Home', () => {
     expect(read('remove the menu link').next.links).not.toContain('menu');
     expect(read('start over', { home: { items: [], links: [] } }).next).toEqual(DEFAULT_LAYOUT);
   });
-  test('works from another page when Home is named, and only for the owner', () => {
+  test('works from another page when Home is named, and only for someone who has one', () => {
     expect(read('put profit first on Home', { page: 'labour' })).toMatchObject({ kind: 'shape', surface: 'home' });
     expect(read('put profit first', { page: 'labour' })).toBeNull();
-    expect(read('put profit first on Home', { page: 'labour', owner: false }).kind).toBe('no');
+    expect(read('put profit first on Home', { page: 'labour', hasHome: false }).kind).toBe('no');
   });
   test('already so: nothing is saved and it says so; half understood: it says which half', () => {
     expect(read('add profit')).toMatchObject({ next: null, say: 'Home is already set up that way.' });
@@ -68,8 +68,8 @@ describe('getting around', () => {
     expect(read('open suppliers for Walnut Creek')).toMatchObject({ page: 'purchasing', room: 'walnut' });
   });
   test('never a page the role can’t open', () => {
-    expect(read('open billing', { role: 'floor', owner: false }).kind).toBe('no');
-    expect(read('go to home', { role: 'gm', owner: false }).kind).toBe('no');
+    expect(read('open billing', { role: 'floor', hasHome: false }).kind).toBe('no');
+    expect(read('go to home', { role: 'floor', hasHome: false }).kind).toBe('no');
   });
   test('dark and light, and undo', () => {
     expect(read('dark mode please')).toMatchObject({ kind: 'theme', value: 'dark' });
@@ -81,7 +81,7 @@ describe('figures only ever go to Say it', () => {
   test('told on any page, for a role that may enter them', () => {
     const q = 'Yesterday we did 12,400 in sales, 310 covers';
     expect(read(q, { page: 'proof' })).toMatchObject({ kind: 'enter', text: q, figures: 'days' });
-    expect(read(q, { role: 'accountant', owner: false }).kind).toBe('no');
+    expect(read(q, { role: 'accountant', hasHome: false }).kind).toBe('no');
   });
 });
 

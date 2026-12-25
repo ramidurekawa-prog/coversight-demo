@@ -46,9 +46,9 @@ describe('the sidebar follows the signed-in role', () => {
     const w = await sidebar('owner', { demoRole: 'gm' });
     for (const g of ['Today', 'Service', 'Data', 'Reports', 'Guests & sales', 'Team & shift', 'Food & drink', 'Savings & books', 'How We Work', 'Settings']) expect(w, g).toContain(g);
   });
-  it('starts the menu with Home for an owner, and leaves it out for a manager and an accountant', async () => {
-    expect(await sidebar('owner', { page: 'home' })).toMatch(/Home.*Daily/);
-    for (const role of ['gm', 'accountant']) expect(await sidebar(role), role).not.toMatch(/\bHome\b/);
+  it('starts the menu with Home for an owner and a manager, and leaves it out for a floor manager and an accountant', async () => {
+    for (const role of ['owner', 'gm']) expect(await sidebar(role, { page: 'home' }), role).toMatch(/Home.*Daily/);
+    for (const role of ['floor', 'accountant']) expect(await sidebar(role), role).not.toMatch(/\bHome\b/);
   });
   it('lists a page\'s tabs under that page, only the ones this role may open', async () => {
     expect(await sidebar('owner')).toMatch(/Scoreboard Locations Day by day Over time/);

@@ -182,7 +182,7 @@ export function Sidebar({ page, role: demoRole, drawer = false, onNavigate, onSe
   };
   return (
     <aside className="sidebar cv-rail" aria-label="Main navigation" ref={ref}>
-      <Link href={pathFor(base.home)} className="cv-raillogo" aria-label="Coversight, your start page" onClick={picked}>
+      <Link href={pathFor(startPageFor(signedIn ? eng.viewer.role : null, demoRole))} className="cv-raillogo" aria-label="Coversight, your start page" onClick={picked}>
         <picture><source srcSet="/brand-mark-persimmon.webp" type="image/webp" /><img src="/brand-mark-persimmon-96.png" alt="" width="36" height="36" /></picture>
       </Link>
       <SearchButton onClick={() => { close(); onSearch?.(); }} />
@@ -687,7 +687,7 @@ function AppShell({ children }) {
 
   // A page this role may not open shows only why (PageGuard): its agent's moves aren't shown either.
   const allowed = canOpen(useRole(), page);
-  // Home is the owner's. Anyone else who lands on it (a sign-in, a group switch, the logo) goes to their own start.
+  // Home is for the people who manage the restaurant. Anyone else who lands on it (a sign-in, a group switch, the logo) goes to their own start.
   const start = eng.mode === 'pending' ? null : startPageFor(eng.mode === 'server' ? eng.viewer?.role : null, role);
   const moving = page === 'home' && !!start && start !== 'home';
   React.useEffect(() => { if (moving) router.replace(pathFor(start)); }, [moving, start, router]);

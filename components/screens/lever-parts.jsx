@@ -114,8 +114,7 @@ function FixPanel({ f, onClose }) {
 }
 
 /* ---------------------------------------------------------------- start here */
-/** `brief`: the thing to fix, what it could add a month and the button, with nothing else beside it (Home). */
-function StartHere({ view, go, onFix, brief = false }) {
+function StartHere({ view, go, onFix }) {
   const red = view.levers.filter((l) => l.status === 'bad');
   const t = view.top;
   const l = red[0];
@@ -125,19 +124,19 @@ function StartHere({ view, go, onFix, brief = false }) {
     <section className={`${s.start} ${bad ? s.start_bad : s.start_move}`} aria-label="Start here">
       <span className={s.startIcon}><Icon name={bad ? l.icon : 'CircleCheck'} size={22} /></span>
       <div className={s.startMain}>
-        {!brief && <span className={s.startLabel}>{bad ? <>Fix this first · {l.name}</> : <>Your best move this week · {t.lever}</>}</span>}
+        <span className={s.startLabel}>{bad ? <>Fix this first · {l.name}</> : <>Your best move this week · {t.lever}</>}</span>
         <span className={s.startTitle}>{bad ? (l.bad?.text ?? l.name) : t.title}</span>
         <span className={s.startSub}>
           {bad
-            ? <>{!brief && <>{l.big.value} {l.big.label} <ClaimDot k={l.big.claim} /></>}{l.fix && <>{brief ? '' : ' · '}Fixing it could add <b>{brief ? monthText(l.fix) : winText(l.fix)}</b> <ClaimDot k={l.fix.claim} /></>}</>
-            : <>About <b>{brief ? monthText(t) : `${cvMoney(Math.round(t.value))} a week`}</b> if it works <ClaimDot k={t.claim} /></>}
+            ? <>{l.big.value} {l.big.label} <ClaimDot k={l.big.claim} />{l.fix && <> · Fixing it could add <b>{winText(l.fix)}</b> <ClaimDot k={l.fix.claim} /></>}</>
+            : <>About <b>{cvMoney(Math.round(t.value))} a week</b> if it works <ClaimDot k={t.claim} /></>}
         </span>
       </div>
       <div className={s.startSide}>
         {bad
           ? <Button icon="Wrench" onClick={() => (l.fix ? onFix(l.fix) : go(l.go))}>{`Fix ${l.name.toLowerCase()}`}</Button>
           : <Button icon="Wrench" onClick={() => (t.move ? onFix(t.move) : go(t.go))}>Fix it now</Button>}
-        {!brief && bad && t?.kind === 'move' && t.go !== l.go && (
+        {bad && t?.kind === 'move' && t.go !== l.go && (
           <button type="button" className={s.nextWin} onClick={() => (t.move ? onFix(t.move) : go(t.go))}>After that: {t.title} <b>+{cvMoney(Math.round(t.value))}/wk</b> <Icon name="ArrowRight" size={13} /></button>
         )}
       </div>
@@ -145,4 +144,4 @@ function StartHere({ view, go, onFix, brief = false }) {
   );
 }
 
-export { ClaimDot, FixPanel, HealthRing, StartHere, TONE, winText };
+export { ClaimDot, FixPanel, HealthRing, monthText, StartHere, TONE, winText };

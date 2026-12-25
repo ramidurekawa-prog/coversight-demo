@@ -5,7 +5,7 @@ import { describe, expect, test } from 'vitest';
 import { provenNow } from '../lib/data/billing.js';
 import { TEST_LEVER } from '../lib/data/coverage.js';
 import { deriveGroup } from '../lib/data/model.js';
-import { homeView, moneyFlow, savedSeries, testTimeline, weekAhead } from '../lib/data/page/home.js';
+import { firstThings, homeView, moneyFlow, savedSeries, testTimeline, weekAhead } from '../lib/data/page/home.js';
 import { about, monthOf, outcomeLine, yearOf } from '../lib/data/page/home-outcome.js';
 import { portfolioView } from '../lib/data/page/portfolio.js';
 import { leverSummary } from '../lib/data/page/summary.js';
@@ -67,7 +67,7 @@ describe('the same number as the page it comes from', () => {
         if (p.stage === 'gone') expect([p.back > 0, p.left, p.testing]).toEqual([true, 0, 0]);
         if (p.stage === 'shrinking') expect(p.back).toBeGreaterThan(0);
       }
-      if (!v.saved.week) expect(v.sub ?? '').not.toMatch(/go away/);
+      if (!v.saved.week) expect(v.outcome ?? '').not.toMatch(/go away/);
     });
   }
 
@@ -101,10 +101,24 @@ describe('the same number as the page it comes from', () => {
     expect(moneyFlow(m({ revenue: { value: null } }))).toBeNull();
   });
 
-  test('the headline is how the restaurant is doing, with no dollar in it, and Coversight’s part is the line under it', () => {
+  test('what matters most is at most three things: the worst part, tonight, then Today', () => {
+    const { levers } = homeView(sample.find((r) => r.id === 'oakland'), { matchedWeeks: SEED.matchedWeeks, now: SAMPLE_NOW });
+    const all = firstThings({ levers, tonight: { headline: 'Dinner is on track.', pace: 2 }, counts: { ready: 5, minsLeft: 24 } });
+    expect(all.map((x) => x.id)).toEqual(['fix', 'tonight', 'today']);
+    expect(all[0].worth).toBe(levers.levers.find((l) => l.status === 'bad').fix);
+    expect(all[1].title).toBe('Dinner is on track');
+    expect(all[2]).toMatchObject({ title: '5 decisions are waiting on Today', mins: 24, to: 'today' });
+    for (const x of all) expect(CV_PAGES[x.to], x.id).toBeTruthy();
+    // Nothing wrong, nothing live and nothing waiting: only the best move, or nothing at all.
+    const calm = { levers: [{ status: 'good' }], top: levers.top };
+    expect(firstThings({ levers: calm, counts: { ready: 0 } }).map((x) => x.id)).toEqual(['move']);
+    expect(firstThings({ levers: { ...calm, top: null } })).toEqual([]);
+  });
+
+  test('the headline is how the restaurant is doing, with no dollar in it, and Coversight’s part is said over the savings', () => {
     const v = homeView(sample.find((r) => r.id === 'oakland'), { matchedWeeks: SEED.matchedWeeks, now: SAMPLE_NOW });
     expect(v.headline).toBe('Profit is up on a normal week. One part of your restaurant needs fixing.');
-    expect(v.sub).toBe('Coversight is making your money problems go away.');
+    expect(v.outcome).toBe('Coversight is making your money problems go away.');
     expect(v.levers.count.bad).toBe(1);
   });
 });
@@ -221,9 +235,9 @@ describe('the week ahead', () => {
 });
 
 test('an owner starts on Home; a manager starts on Today', () => {
-  for (const r of ['owner', 'admin', 'regional']) expect(startPageFor(r), r).toBe('home');
-  expect(startPageFor('gm')).toBe('today');
-  expect(startPageFor('floor')).not.toBe('home');
+  for (const r of ['owner', 'admin', 'regional', 'gm']) expect(startPageFor(r), r).toBe('home');
+  expect(startPageFor('floor')).toBe('today');
   expect(startPageFor('accountant')).not.toBe('home');
   expect(startPageFor(null, 'owner')).toBe('home');
+  expect(startPageFor(null, 'gm')).toBe('home');
 });

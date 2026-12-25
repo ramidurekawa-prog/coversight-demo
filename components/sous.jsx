@@ -17,7 +17,7 @@ import { SOUS, firstSentence, sousBrief, sousCites, sousFacts, sousNoticed, sous
 import { money } from '../lib/data/model';
 import { can, pageVoice } from '../lib/auth/roles';
 import { groupFetch } from '../lib/client/backend.js';
-import { CV_PAGES, navRoleFor } from '../lib/pages';
+import { CV_PAGES, startPageFor } from '../lib/pages';
 import { ME, engine, useEngine, useSaved } from './engine';
 import { Button, Icon } from './kit';
 import { Claim, CV_D, CV_DS, CV_GROUP, CV_LOCS, CV_NOW, useCv } from './screens/core';
@@ -801,7 +801,7 @@ export function SousPanel({ onClose, go, role: shellRole = 'owner', tools = fals
   /** Carries out an instruction. False when it wasn't one, so it is answered as a question. */
   const obey = (q, waiting) => {
     const c = readCommand(q, {
-      page, role: access, owner: server ? navRoleFor(eng.viewer?.role) === 'owner' : shellRole === 'owner', rooms: CV_LOCS, room: roomId,
+      page, role: access, hasHome: startPageFor(server ? eng.viewer?.role : null, shellRole) === 'home', rooms: CV_LOCS, room: roomId,
       home: cleanLayout(homeSaved), today: { layout: todayView.layout, start: presetFor(todayRole), names: METRICS, max: MAX_METRICS },
       date: roomNow(CV_D.room).date, known: knownNames(), open: waiting, layouts: partsSaved, drawn: canArrange(page) ? drawnParts(page) : null,
     });

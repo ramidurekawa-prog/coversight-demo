@@ -357,6 +357,13 @@
           ]
         },
         {
+          "route": "/api/page/today/live",
+          "method": "GET",
+          "via": [
+            "components/screens/tonight-live.js"
+          ]
+        },
+        {
           "route": "/api/tasks",
           "method": "GET",
           "via": [
@@ -378,6 +385,13 @@
           "method": "POST",
           "via": [
             "components/screens/pages/home.jsx"
+          ]
+        },
+        {
+          "route": "/api/page/today/live",
+          "method": "POST",
+          "via": [
+            "components/screens/tonight-live.js"
           ]
         },
         {
@@ -418,6 +432,8 @@
           "lib/data/page/home-outcome.js",
           "lib/data/page/home.js",
           "lib/data/page/summary.js",
+          "lib/data/page/today-brief.js",
+          "lib/data/page/today.js",
           "lib/data/room-clock.js"
         ],
         "server": [
@@ -426,6 +442,7 @@
           "server/forecast-issued.ts",
           "server/forecast.ts",
           "server/http.ts",
+          "server/live.ts",
           "server/proof.ts",
           "server/session.ts",
           "server/step-up.ts",
@@ -459,25 +476,37 @@
         }
       },
       "tests": [
+        "tests/business-day.test.js",
         "tests/commands.test.js",
         "tests/consistency.test.js",
         "tests/controls-page.test.js",
+        "tests/handled.test.js",
         "tests/home-layout.test.js",
         "tests/inventory-page.test.js",
+        "tests/live.test.ts",
         "tests/own-levers.test.js",
         "tests/own-partial.test.js",
         "tests/own-readers.test.js",
+        "tests/own-shell.test.js",
         "tests/page-channels-own.test.jsx",
         "tests/page-channels.test.js",
         "tests/page-home.test.js",
         "tests/page-purchasing.test.js",
+        "tests/page-staffing.test.js",
         "tests/page-summary.test.js",
         "tests/page-throughput-render.test.jsx",
         "tests/page-throughput.test.js",
+        "tests/page-today.test.ts",
+        "tests/queue-people.test.ts",
         "tests/routes.test.js",
+        "tests/service-call.test.js",
+        "tests/staffing-feedback.test.js",
         "tests/summary-fix-render.test.jsx",
         "tests/summary-own.test.js",
-        "tests/tasks.test.ts"
+        "tests/tasks.test.ts",
+        "tests/today-call.test.jsx",
+        "tests/today-covercast.test.js",
+        "tests/today-own.test.js"
       ],
       "acceptance": null
     },
@@ -554,7 +583,7 @@
           "route": "/api/page/today/live",
           "method": "GET",
           "via": [
-            "components/screens/pages/today.jsx"
+            "components/screens/tonight-live.js"
           ]
         },
         {
@@ -614,7 +643,7 @@
           "route": "/api/page/today/live",
           "method": "POST",
           "via": [
-            "components/screens/pages/today.jsx"
+            "components/screens/tonight-live.js"
           ]
         },
         {

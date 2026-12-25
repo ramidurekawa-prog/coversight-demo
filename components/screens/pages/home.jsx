@@ -5,29 +5,34 @@ import * as React from 'react';
 import { COLORS, MoneyFlow, SavedArea, ShareBars, TestBars, WeekBars, WeeksLine } from './home-charts';
 import { roomNow } from '../../../lib/data/room-clock';
 import { canOpen, CV_PAGES } from '../../../lib/pages';
-import { homeView, weekAhead } from '../../../lib/data/page/home';
+import { firstThings, homeView, weekAhead } from '../../../lib/data/page/home';
 import { EXAMPLES } from '../../../lib/ai/commands';
 import { about, monthOf, STAGE, yearOf } from '../../../lib/data/page/home-outcome';
 import {
   addWidget, cleanLayout, hiddenWidgets, hideWidget, HOME_WIDGETS, LINK_PAGES, MAX_LINKS, moveWidget, placeWidget, resizeWidget, toggleLink,
 } from '../../../lib/data/page/home-layout';
 import { GROUPS, STATUS, STATUS_ORDER } from '../../../lib/data/page/summary';
+import { DEFAULT_TZ } from '../../../lib/data/page/today';
+import { briefing, tonight } from '../../../lib/data/page/today-brief';
+import { useClock } from '../../clock';
 import { useEngine, useSaved } from '../../engine';
 import { Button, Icon } from '../../kit';
 import { NavArt } from '../../nav-art';
 import { CV_D, CV_DS, CV_GROUP, CV_NOW, CV_ROOM, Money, PageHead, cvMoney, useCv } from '../core';
 import { useCovercastState } from '../covercast';
-import { ClaimDot, FixPanel, StartHere } from '../lever-parts';
+import { ClaimDot, FixPanel, monthText } from '../lever-parts';
+import { useLive } from '../tonight-live';
 import { AsOf, Empty, Failed, ListState, useList, useRole } from '../states';
+import { useTodayCounts } from './today.badge';
 import s from './home.module.css';
 
 /* ================================================================ Home
- * Where an owner starts: the whole restaurant as one picture, read in seconds (Ramidu, 2026-12-25: "painting the
+ * Where a manager starts, before Today or any other page: the whole restaurant as one picture, read in seconds (Ramidu, 2026-12-25: "painting the
  * picture very clearly and quickly"). Top to bottom:
  *   - how it is going, in a sentence;
- *   - last week's money as it flowed: what came in, what food and staff took, what was kept; beside it, what
- *     Coversight has proven it brings back and what is still possible;
- *   - the next problem, fixed here;
+ *   - what Coversight is worth: money proven back beside money still possible;
+ *   - the three things that matter most right now, the first fixed here; beside them, last week's money as it
+ *     flowed: what came in, what food and staff took, what was kept;
  *   - every part of the restaurant by area, coloured by how it is doing, and the week ahead. These are widgets, each
  *     a door to the page it reads, and more can be added.
  * "Customize" lets a person move, resize, hide and add widgets and pick their links. The layout is theirs alone and
@@ -69,34 +74,76 @@ function Profit({ v, wide }) {
 const useTests = (real) => { const t = useList('windows'); return { ...t, unknown: real && (t.loading || (t.failed && !t.at)) }; };
 
 /* ---------------------------------------------------------------- what Coversight is worth
- * Two columns on one scale, never added up: money proven to be coming back (solid), and money the waiting fixes could
+ * Two bars on one scale, never added up: money proven to be coming back (solid), and money the waiting fixes could
  * bring (outlined). Both are this week's own totals said over a month and a year (lib/data/page/home-outcome.js). */
-function Outcome({ v, real, cv }) {
+function Worth({ v, real, cv }) {
   const tests = useTests(real);
-  const { week, tests: running } = v.saved;
+  const { week, toDate, payback, tests: running } = v.saved;
   const pot = v.potential;
   const back = tests.unknown ? null : Math.max(0, week);
   const max = Math.max(back || 0, pot?.value || 0, 1);
-  const col = (n) => <span className={s.worthCol} aria-hidden="true"><i style={{ height: `${Math.max(n > 0 ? 4 : 1, (n / max) * 100)}%` }} /></span>;
+  const bar = (n) => <span className={s.worthBar} aria-hidden="true"><i style={{ width: `${n > 0 ? Math.max(1, (n / max) * 100) : 0}%` }} /></span>;
+  const soFar = back != null && toDate > 0;
   return (
     <section className={`cv-card ${s.worth}`} aria-label="What Coversight is worth to you">
-      <h3 className={s.head}>What Coversight brings back</h3>
-      <div className={s.worthPair}>
-        <button type="button" className={s.worthBack} onClick={() => cv.go('proof')}>
-          {col(back || 0)}
-          <span className={s.worthName}>Proven <ClaimDot k="book" /></span>
-          {back == null ? <span className={s.say}>{tests.failed ? 'Your proven savings couldn’t load. Open Proof to try again.' : 'Loading your proven savings…'}</span> : back > 0 ? (
-            <><b>{usd(monthOf(back))}</b><span className={s.say}>a month. {usd(yearOf(back))} a year if it holds.</span></>
-          ) : <><b className={s.none}>Nothing yet</b><span className={s.say}>{running ? `${running === 1 ? 'One fix is' : `${running} fixes are`} being tested.` : 'Counts once a test proves it.'}</span></>}
-        </button>
-        <button type="button" className={s.worthLeft} onClick={() => cv.go('plan')}>
-          {col(pot?.value || 0)}
-          <span className={s.worthName}>Still possible {pot && <ClaimDot k={pot.claim} />}</span>
-          {pot ? (
-            <><b>{usd(about(monthOf(pot.value)))}</b><span className={s.say}>a month. About {usd(about(yearOf(pot.value)))} a year if every fix works.</span></>
-          ) : <><b className={s.none}>Nothing waiting</b><span className={s.say}>New fixes show here.</span></>}
-        </button>
+      <div className={s.worthHead}>
+        <h3 className={s.head}>{v.outcome ?? 'What Coversight is worth to you'}</h3>
+        {soFar && <span className={s.say}><b>{usd(toDate)}</b> back so far <ClaimDot k="book" />{payback?.times > 1 && <>. Paid for itself <b>{payback.times.toFixed(1)} times</b> in {payback.month}.</>}</span>}
       </div>
+      <button type="button" className={s.worthBack} onClick={() => cv.go('proof')}>
+        <span className={s.worthName}>Proven <ClaimDot k="book" /></span>
+        {bar(back || 0)}
+        {back == null ? <span className={`${s.say} ${s.worthWait}`}>{tests.failed ? 'Your proven savings couldn’t load. Open Proof to try again.' : 'Loading your proven savings…'}</span> : back > 0 ? (
+          <span className={s.worthFig}><b>{usd(monthOf(back))}</b> a month<span className={s.say}>{usd(yearOf(back))} a year if it holds</span></span>
+        ) : <span className={s.worthFig}><b className={s.none}>Nothing yet</b><span className={s.say}>{running ? `${running === 1 ? 'One fix is' : `${running} fixes are`} being tested` : 'Counts once a test proves it'}</span></span>}
+      </button>
+      <button type="button" className={s.worthLeft} onClick={() => cv.go('plan')}>
+        <span className={s.worthName}>Still possible {pot && <ClaimDot k={pot.claim} />}</span>
+        {bar(pot?.value || 0)}
+        {pot ? (
+          <span className={s.worthFig}><b>{usd(about(monthOf(pot.value)))}</b> a month<span className={s.say}>About {usd(about(yearOf(pot.value)))} a year if every fix works</span></span>
+        ) : <span className={s.worthFig}><b className={s.none}>Nothing waiting</b><span className={s.say}>New fixes show here</span></span>}
+      </button>
+    </section>
+  );
+}
+
+/** Tonight in Today's own words, from the same live read, or null when nothing is live. Held until the forecast it is read against is in. */
+function useTonight(server) {
+  const own = !!CV_D.room.fromToast;
+  const clock = useClock({ own, tz: CV_D.room.tz || DEFAULT_TZ });
+  const live = useLive(own);
+  const cast = useCovercastState(CV_D.room, CV_D.id, server, !own);
+  const now = { label: clock.label, time: clock.time, iso: clock.iso };
+  const data = own ? live.data : cast.cc ? { covercast: cast.cc } : null;
+  const sv = !own && cast.pending ? null : tonight(CV_D, now, data);
+  return sv && { headline: briefing(CV_D, { cards: [], view: {}, now, live: data }).headline, pace: sv.pace };
+}
+
+/** What to know before moving on: at most three, the first one fixed right here. */
+function First({ v, cv, server, onFix }) {
+  const counts = useTodayCounts();
+  const things = firstThings({ levers: v.levers, tonight: useTonight(server), counts });
+  return (
+    <section className={`cv-card ${s.first}`} aria-label="Most important right now">
+      <h3 className={s.head}>Most important right now</h3>
+      {things.length ? (
+        <ol className={s.things}>
+          {things.map((t, i) => (
+            <li key={t.id} className={t.id === 'fix' ? s.thingBad : ''}>
+              <span className={s.thingTitle}>{t.title}</span>
+              <div className={s.thingDo}>
+                <span className={s.say}>
+                  {t.worth && <>Could add <span className={s.whole}><b>{monthText(t.worth)}</b> <ClaimDot k={t.worth.claim} /></span></>}
+                  {t.pace != null && (t.pace ? `${Math.abs(t.pace)}% ${t.pace > 0 ? 'above' : 'below'} the usual pace` : 'At the usual pace')}
+                  {t.mins && `About ${t.mins} minutes in all`}
+                </span>
+                <Button variant={i === 0 ? 'primary' : 'secondary'} size="sm" onClick={() => (t.fix ? onFix(t.fix) : cv.go(t.to))}>{t.act}</Button>
+              </div>
+            </li>
+          ))}
+        </ol>
+      ) : <Say>Nothing needs you right now.</Say>}
     </section>
   );
 }
@@ -321,7 +368,7 @@ function CvHome() {
   const body = { v, real, cv, server: eng.mode === 'server' };
   return (
     <div className={`cv-page ${s.page}`} style={COLORS}>
-      <PageHead over={over} q={v.headline.split(/(?<=\.) /).map((x, i) => <span key={x} className={s.sentence}>{i ? ' ' : ''}{x}</span>)} sub={v.sub} right={<Button variant={editing ? 'primary' : 'secondary'} size="sm" aria-pressed={editing} onClick={() => { setEditing(!editing); setFixing(null); setDrag(null); setSaid(''); }}>{editing ? 'Done' : 'Customize'}</Button>} />
+      <PageHead over={over} q={v.headline.split(/(?<=\.) /).map((x, i) => <span key={x} className={s.sentence}>{i ? ' ' : ''}{x}</span>)} right={<Button variant={editing ? 'primary' : 'secondary'} size="sm" aria-pressed={editing} onClick={() => { setEditing(!editing); setFixing(null); setDrag(null); setSaid(''); }}>{editing ? 'Done' : 'Customize'}</Button>} />
       {v.old && <p className="cv-held" role="note"><b>These numbers stop at {v.through}</b> ({v.age} days ago). Bring your data up to date on Data to see last week.</p>}
 
       {editing ? (
@@ -347,8 +394,8 @@ function CvHome() {
         </section>
       ) : (
         <>
-          {!(v.old && v.profit.kept == null) && <div className={s.hero}><MoneyPicture {...body} /><Outcome {...body} /></div>}
-          <StartHere view={v.levers} go={cv.go} onFix={setFixing} brief />
+          {!(v.old && v.profit.kept == null) && <Worth {...body} />}
+          <div className={s.hero}><First {...body} onFix={setFixing} />{!(v.old && v.profit.kept == null) && <MoneyPicture {...body} />}</div>
           {fixing && <FixPanel f={fixing} onClose={() => setFixing(null)} />}
           {links.length > 0 && <nav className={s.links} aria-label="Quick links">{links.map((p) => <button key={p.id} type="button" className={s.link} onClick={() => cv.go(p.id)}>{p.title}</button>)}</nav>}
         </>
