@@ -182,10 +182,11 @@ export async function ask(db: Db, v: V, raw: unknown, fetchImpl?: typeof fetch) 
   const scoped = factsFor(v, facts);
   const base = answer(copilot, q, scoped, { roomId: roomId && (!v.rooms || v.rooms.includes(roomId)) ? roomId : undefined });
   let text = base.text, phrased = false;
-  if (base.topic !== 'help' && aiConfigured() && (await aiAllowance(db, v.orgId, 'ask'))) {
+  if (base.topic !== 'help' && aiConfigured('agents.ask') && (await aiAllowance(db, v.orgId, 'ask'))) {
     // The built-in answer is one fact per line; each gets an id so the re-phrasing can say which line a figure comes from.
     const records = base.text.split('\n').filter((l) => l.trim()).map((line, i) => ({ id: `f${i + 1}`, text: line }));
     const r = await askClaude<{ text: string; used?: string[] }>({
+      job: 'agents.ask',
       system: `You are Coversight's ${copilot} copilot for a restaurant group. Answer the question using only the facts given. Each fact has its id in square brackets. Keep every number exactly as given and list the id of the fact each number comes from: every number in your reply is checked against the facts you say you used, and your reply is discarded if one is not there, because a number that is not in a fact you list counts as made up. Add no new numbers, estimates or advice beyond the facts. Plain words, at most 120 words. If the facts don't answer it, say so.`,
       schema: { type: 'object', additionalProperties: false, required: ['text', 'used'], properties: { text: { type: 'string' }, used: { type: 'array', items: { type: 'string' }, description: 'The ids of the facts the reply draws on, exactly as written in the square brackets. Every number in the reply must be in one of these facts. Empty when the reply holds no number.' } } },
       maxTokens: 2000,

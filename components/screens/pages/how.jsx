@@ -181,7 +181,7 @@ function CvHow() {
   const pct = (x) => `${x.toFixed(1)}%`;
   return (
     <div className="cv-page wide">
-      <PageHead over="Proof · How We Work" q="How Coversight works, and what it never does."
+      <PageHead over="How We Work" q="How Coversight works, and what it never does."
         sub="A plain summary of the systems inside Coversight: the brain, the forecasts, the teammate on every page and the consultants." />
 
       <ol className={s.flow} aria-label="How a decision moves through Coversight" data-jump="The steps">

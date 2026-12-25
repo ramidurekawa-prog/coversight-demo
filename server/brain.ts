@@ -22,6 +22,7 @@ import { NETWORK } from '../lib/ai/casebook.js';
 import { exportDataset, leaks, readinessSay } from '../lib/ai/training.js';
 import { GM_BONUS_BASIS, gmBonus, seesBonus, validBonus } from '../lib/data/gm-bonus.js';
 import { deriveRoom } from '../lib/data/model.js';
+import { beforeReversal } from '../lib/data/billing.js';
 import { SWITCHBACK_KEPT_KIND, keepReadings, switchbackTests } from '../lib/data/switchback-room.js';
 import { toCsv, toText, verifiedRecord } from '../lib/data/verified-record.js';
 import { sampleWindows } from '../lib/data/sample-windows.js';
@@ -124,7 +125,7 @@ export async function trainingStatus(db: Db, v: Pick<V, 'orgId' | 'role'>) {
 
 type Win = typeof testWindows.$inferSelect;
 /** A test window as the verified record and the invoice read it (server/billing.ts computeInvoice), plus its lever. */
-const asWindow = (w: Win) => ({ id: w.id, title: w.title, roomId: w.roomId, lever: w.lever, status: w.status, method: w.method, bookedCents: w.bookedCents, bookedCentsBeforeReversal: Math.max(0, w.lowCents ?? 0), closedAt: w.closedAt ?? undefined, reversedAt: w.reversedAt });
+const asWindow = (w: Win) => ({ id: w.id, title: w.title, roomId: w.roomId, lever: w.lever, status: w.status, method: w.method, bookedCents: w.bookedCents, bookedCentsBeforeReversal: beforeReversal(w), closedAt: w.closedAt ?? undefined, reversedAt: w.reversedAt });
 const roomNames = (rows: { id: string; loc: unknown }[]) => rows.filter((r) => r.id !== 'all').map((r) => ({ id: r.id, name: String((r.loc as { name?: string; short?: string } | null)?.name ?? (r.loc as { short?: string } | null)?.short ?? r.id) }));
 
 async function recordFor(db: Db, orgId: string, asOfReal: string) {

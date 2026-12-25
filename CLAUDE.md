@@ -37,11 +37,15 @@ here ships to customers.
   `docs/DESIGN_SYSTEM.md` and, with tokens, charts and voice, `DESIGN.md`: no new sizes, radii or shadows beside it, no
   gradients, coloured card stripes, uppercase labels or sparkle icons.
 - **Pages:** one file per page at `components/screens/pages/<pageId>.jsx`.
-  The sidebar is four groups (`CV_NAV`); pages that share a sidebar entry are
+  The menu (`CV_NAV`, drawn by `Sidebar` in `components/shell.jsx`) is a bar of sections, always in view (Daily, Reports,
+  Guests & sales, Team & shift, Food & drink, Savings & books; Help and Settings at the foot; four pages or fewer each).
+  Pressing one slides a panel over the page with its pages, each one's `about` line and its tabs; picking a page puts
+  the panel away. The top bar reads section, page, tab. Section pictures are `components/nav-art.jsx` (Phosphor
+  duotone): the one place pictures lead, asked for by Ramidu 2026-12-25. Pages that share a sidebar entry are
   tabs drawn by the shell (`CV_TABS`), and setup pages sit behind the Settings
   gear (`CV_SETTINGS`). A page folded into another one (`CV_FOLDED`) keeps its
   URL, opens from inside that page and gets a back link from the shell. A new
-  page must be in one of the four.
+  page must be in one of them.
   Add a screen in `lib/pages.js` (title, icon, nav group) and import it in
   `components/screen.jsx`; `tests/routes.test.js` enforces all three. Helpers
   used by more than one page live in `components/screens/*.jsx`. When several
@@ -132,8 +136,13 @@ here ships to customers.
   does that, as that person. `tests/crew-scenarios.test.js` grades the crew on
   scenarios; add one when an agent learns something new.
 - **AI (Sous):** every AI call goes through `askClaude()` in `server/ai/claude.ts`
-  (`claude-opus-5-5` for Sous; Mise's reads use `BRAIN_MODEL`, set to
-  `claude-fable-5-2`, both in that file; via `@anthropic-ai/sdk`; structured JSON
+  with a `job`; which model does which job is one table, `AI_JOBS` in
+  `server/ai/models.ts` (`docs/AI_MODELS.md`: Opus 5.5 for Sous, the brief,
+  photos and the Staff coach; Mise's reads `BRAIN_MODEL` `claude-fable-5-2`;
+  Sonnet 5.5 for Say it and the crew copilot; Haiku 5.5 for reading a typed
+  reply; a cheaper model's failure retries on Opus 5.5; `AI_MODEL_<JOB>` may point a text job at
+  OpenAI or Google, which run only with their key and fall back to Claude;
+  `tests/ai-eval.test.ts` (all nine jobs; the "AI eval" action runs it with the repo secrets, `AI_EVAL=dry` with no key) decides any move; via `@anthropic-ai/sdk`; structured JSON
   replies; a per-group daily allowance). It is a placeholder that switches on
   with `ANTHROPIC_API_KEY`: with no key, or the provider down, every caller
   falls back to its built-in path, so nothing may depend on AI to work.
@@ -269,7 +278,7 @@ here ships to customers.
   It keeps `mise.state` per room, notifies `mise.learned` once per test that
   closed, and with a key re-writes the brain model's read (figure-checked,
   cached by hash), shown on Consultants (a Settings tab). Nothing about Mise
-  goes on the Proof page; *How We Work* (`how`, last in the Proof group)
+  goes on the Proof page; *How We Work* (`how`, at the foot of the menu)
   explains Mise, Covercast, Sous and the consultants in plain, careful words
   (no models, thresholds or formulas; no promises), with each consultant's
   record and Covercast's accuracy computed from the room in view.
@@ -386,7 +395,7 @@ here ships to customers.
   never an owner, never an unproved account). `tests/enterprise-sign-in.test.ts`,
   `tests/provisioning.test.ts` (set `PG_FRESH_URL` to run either on a real Postgres).
 - **Secrets:** `DATABASE_URL`, `BETTER_AUTH_SECRET`, `CREDENTIALS_KEY`,
-  `CRON_SECRET`, `RESEND_API_KEY`, `STRIPE_SECRET_KEY`, `ANTHROPIC_API_KEY`, `ELEVENLABS_API_KEY`, `DEEPGRAM_API_KEY`, `GOOGLE_CLIENT_SECRET`, `BLS_API_KEY`, `FRED_API_KEY`, `SQUARE_APPLICATION_SECRET`, `CLOVER_APP_SECRET` live in Vercel env only. Never log, return or export them, or
+  `CRON_SECRET`, `RESEND_API_KEY`, `STRIPE_SECRET_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ELEVENLABS_API_KEY`, `DEEPGRAM_API_KEY`, `GOOGLE_CLIENT_SECRET`, `BLS_API_KEY`, `FRED_API_KEY`, `SQUARE_APPLICATION_SECRET`, `CLOVER_APP_SECRET` live in Vercel env only. Never log, return or export them, or
   a Toast client secret, a POS token or the Toast export key.
 
 `pnpm check` = typecheck + tests + build. Run it before pushing.

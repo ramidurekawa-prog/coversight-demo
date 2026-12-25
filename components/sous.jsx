@@ -1082,7 +1082,7 @@ export function SousPanel({ onClose, go, role: shellRole = 'owner', tools = fals
 
         <footer className="cv-pass-foot">
           <span>Everything here comes from {brief.room}&apos;s own records. Nothing is changed or sent without you.</span>
-          {tools && <span>Engine: {!server ? 'built-in (browser preview)' : remote?.ai ? 'Claude Opus 5.5, checked against the records' : 'built-in (no AI key on the server)'}</span>}
+          {tools && <span>Engine: {!server ? 'built-in (browser preview)' : remote?.ai ? `${remote.model ?? 'AI'}, checked against the records` : 'built-in (no AI key on the server)'}</span>}
         </footer>
       </div>
     </>

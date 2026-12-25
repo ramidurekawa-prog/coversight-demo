@@ -12,6 +12,7 @@ import { ItemHistory } from './history';
 import { SaveState, fetchJson } from './states';
 import { ownerDueWords } from '../../lib/data/page/task-history.js';
 import { REPORTED } from '../../lib/data/task-state.js';
+import { MADE_SOURCE } from '../../lib/data/made.js';
 
 /* Approved changes waiting to be made in another system. Each one: the exact
  * steps, Done when it's made, and, for a price, a check against the next Toast
@@ -36,7 +37,9 @@ export function TaskRow({ t }) {
   const [open, setOpen] = React.useState(live || (String(t.approvalId || '').startsWith('shift:') && t.status === 'done'));
   const [ticked, setTicked] = React.useState({});
   const st = STATUS[t.status] || STATUS.open;
-  const manual = t.expect?.type !== 'price';
+  const manual = t.expect?.type !== 'price' && t.expect?.type !== 'made';
+  // A supplier, waste, count, delivery or kitchen fix: the data it will show up in (lib/data/made.js MADE_SOURCE).
+  const madeFrom = t.expect?.type === 'made' ? MADE_SOURCE[t.expect.check] : null;
   const shift = String(t.approvalId || '').startsWith('shift:');
   const [clocking, setClocking] = useSticky(`clock:${t.id}`, false);
   const act = (action, msg) => engine.taskAction(t.id, action).then((r) => r && cv.toast(msg));
@@ -85,7 +88,7 @@ export function TaskRow({ t }) {
             </div>
           )}
           <div className={s.acts}>
-            {live && <Button size="sm" icon="Check" onClick={() => act('done', shift ? 'Marked made, with your name and the time. Clock-ins entered after the shift confirm it.' : manual ? 'Marked done. Logged with your name and the time.' : 'Marked done. The next Toast upload confirms the new price.')}>Done, it’s made</Button>}
+            {live && <Button size="sm" icon="Check" onClick={() => act('done', shift ? 'Marked made, with your name and the time. Clock-ins entered after the shift confirm it.' : manual ? 'Marked done. Logged with your name and the time.' : madeFrom ? `Marked done. Coversight checks your ${madeFrom.toLowerCase()} for it as they come in.` : 'Marked done. The next Toast upload confirms the new price.')}>Done, it’s made</Button>}
             {shift && t.status !== 'verified' && !clocking && <Button size="sm" variant="secondary" icon="Clock" onClick={() => setClocking(true)}>Add clock-ins</Button>}
             {t.status === 'done' && <Button size="sm" variant="secondary" icon="Undo2" onClick={() => act('reopen', 'Reopened.')}>Not done after all</Button>}
             {live && <Button size="sm" variant="secondary" onClick={() => act('partly', REPORTED.partly.say)}>Partly made</Button>}
