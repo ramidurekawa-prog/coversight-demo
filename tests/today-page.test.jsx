@@ -13,7 +13,8 @@ describe('Today by role', { timeout: 30_000 }, () => {
   it('the browser-only demo owner gets the decision, and the count is not repeated in a chip', async () => {
     const app = await loadApp({ role: null });
     const w = words(app.render('today'));
-    expect(w).toMatch(/Your to-do/);
+    expect(w).toMatch(/Your actions/);
+    expect(w).toMatch(/To do/);
     expect(w).toMatch(/Start at the top/);
     expect(w).not.toMatch(/\d+ for you to do/);
   });
