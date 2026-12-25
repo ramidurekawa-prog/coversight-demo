@@ -309,7 +309,7 @@
       ],
       "nav": {
         "place": "group",
-        "group": "Every day",
+        "group": "Daily",
         "parent": "today",
         "tab": null,
         "tabLabel": null,
@@ -704,7 +704,7 @@
       ],
       "nav": {
         "place": "group",
-        "group": "Every day",
+        "group": "Daily",
         "parent": "service",
         "tab": null,
         "tabLabel": null,
@@ -6978,7 +6978,7 @@
       ],
       "nav": {
         "place": "folded",
-        "group": "Every day",
+        "group": "Daily",
         "parent": "today",
         "tab": null,
         "tabLabel": null,
@@ -7407,7 +7407,7 @@
       ],
       "nav": {
         "place": "tab",
-        "group": "Every day",
+        "group": "Daily",
         "parent": "inputs",
         "tab": "sources",
         "tabLabel": "Connections",
@@ -7586,7 +7586,7 @@
       ],
       "nav": {
         "place": "folded",
-        "group": "Every day",
+        "group": "Daily",
         "parent": "inputs",
         "tab": "sources",
         "tabLabel": "Connections",
@@ -7984,7 +7984,7 @@
       ],
       "nav": {
         "place": "group",
-        "group": "Every day",
+        "group": "Daily",
         "parent": "inputs",
         "tab": "inputs",
         "tabLabel": "Add today",

@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 
 import { cvPlanCandidates, CV_PROOF } from '../components/screens/core.jsx';
 import { SCREENS } from '../components/screen.jsx';
+import { NAV_ART } from '../components/nav-art.jsx';
 import { LEVERS } from '../lib/data/page/summary.js';
 import { CV_FOLDED, CV_NAV, CV_PAGES, CV_ROLES, CV_SETTINGS, CV_TABS, DEFAULT_IDS, familyOf, FINDING_IDS, PACKET_IDS, pageFromPath, pathFor, SCREEN_PAGES } from '../lib/pages.js';
 
@@ -64,12 +65,14 @@ describe('routing', () => {
     expect(familyOf('today').tabs).toBeNull();
   });
 
-  test('the sidebar stays short and every page in it says what is on it', () => {
-    const sections = CV_NAV.filter((g) => !g.solo && !g.foot);
-    expect(sections.length).toBeLessThanOrEqual(5);
+  test('the menu stays short and every page in it says what is on it', () => {
+    const sections = CV_NAV.filter((g) => !g.foot);
+    expect(sections.length).toBeLessThanOrEqual(7);
+    // Each section has its picture and a word short enough to sit under it.
+    for (const g of CV_NAV) { expect(NAV_ART[g.art], g.label).toBeTruthy(); expect((g.short || g.label).length, g.label).toBeLessThanOrEqual(9); }
     for (const g of sections) expect(g.items.length, g.label).toBeLessThanOrEqual(4);
-    // One short line under the name: it has to fit the sidebar on one row.
-    for (const g of CV_NAV) if (!g.foot) for (const id of g.items) {
+    // One short line under the name: it has to fit the panel on one row.
+    for (const id of [...CV_NAV.flatMap((g) => g.items), ...CV_TABS[CV_SETTINGS].map(([t]) => t)]) {
       expect(CV_PAGES[id].about, id).toBeTruthy();
       expect(CV_PAGES[id].about.length, id).toBeLessThanOrEqual(32);
     }
