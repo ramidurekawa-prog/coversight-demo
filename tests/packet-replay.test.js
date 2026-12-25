@@ -21,7 +21,8 @@ const win = (versions) => ({
 });
 const draw = async (versions) => (await loadApp({ sample: false, routes: { '/api/windows': () => reply({ windows: [win(versions)] }) } })).render('packet', { id: WID });
 
-describe('the packet’s locked result history', () => {
+// The first draw loads the whole app (cold imports), which can pass 5 s on a slow runner.
+describe('the packet’s locked result history', { timeout: 30000 }, () => {
   it('says a version was checked again from its own inputs, and when the figures differ', async () => {
     const html = await draw([version(1, 'matches'), version(2, 'differs')]);
     expect(html).toContain('checked again from its own inputs: same figures');

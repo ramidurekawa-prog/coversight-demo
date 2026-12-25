@@ -5,6 +5,7 @@ import * as React from 'react';
 import { CV_NAV, CV_PAGES, CV_SETTINGS, CV_TABS, canOpen, pathFor } from '../lib/pages';
 import { useDialogFocus } from './dialog';
 import { Icon } from './kit';
+import { NavArt } from './nav-art';
 import { CV_D, CV_LOCS } from './screens/core';
 import { useRole } from './screens/states';
 import { agentFor } from '../lib/ai/agents.js';
@@ -27,13 +28,14 @@ export function entries() {
   for (const g of CV_NAV) {
     for (const id of g.items) {
       const p = CV_PAGES[id];
-      out.push({ key: `page:${id}`, kind: 'page', id, label: p.navTitle || p.title, hint: g.label, icon: p.icon, words: p.words || '', ...pageAbout(id) });
+      out.push({ key: `page:${id}`, kind: 'page', id, label: p.navTitle || p.title, hint: g.label, icon: p.icon, words: `${p.words || ''} ${p.about || ''}`, ...pageAbout(id) });
       for (const [tab, label] of CV_TABS[id] || []) {
         if (tab !== id) out.push({ key: `page:${tab}`, kind: 'page', id: tab, label: `${p.navTitle || p.title}: ${label}`, hint: g.label, icon: CV_PAGES[tab]?.icon || p.icon, ...pageAbout(tab) });
       }
     }
   }
   out.push({ key: `page:${CV_SETTINGS}`, kind: 'page', id: CV_SETTINGS, label: 'Settings', hint: 'Account', icon: 'Settings' });
+  for (const [tab, label] of CV_TABS[CV_SETTINGS]) if (tab !== CV_SETTINGS) out.push({ key: `page:${tab}`, kind: 'page', id: tab, label: `Settings: ${label}`, hint: 'Account', icon: 'Settings' });
   for (const l of CV_LOCS) out.push({ key: `loc:${l.id}`, kind: 'loc', id: l.id, label: `Switch to ${l.short || l.name}`, hint: 'Location', icon: 'MapPin' });
   return out;
 }
@@ -133,15 +135,14 @@ export function CommandPalette({ onClose, onGo, onLoc, onAsk }) {
   );
 }
 
-/** The sidebar button that opens it, with the shortcut shown. */
+/** The menu's button that opens it, with the shortcut as its tooltip. */
 export function SearchButton({ onClick }) {
   const [mac, setMac] = React.useState(true);
   React.useEffect(() => { setMac(/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)); }, []);
   return (
-    <button type="button" className="cv-search" onClick={onClick}>
-      <Icon name="Search" size={15} keep />
-      <span>Search or jump to</span>
-      <kbd>{mac ? '⌘K' : 'Ctrl K'}</kbd>
+    <button type="button" className="cv-railbtn" title={`Search or jump to (${mac ? '⌘K' : 'Ctrl K'})`} onClick={onClick}>
+      <NavArt name="search" size={24} />
+      <span>Search</span>
     </button>
   );
 }

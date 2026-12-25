@@ -8,37 +8,37 @@ The sidebar has four groups (`CV_NAV` in `lib/pages.js`). Pages that share a sid
 
 | Screen | Where it sits | Address | File (`components/screens/pages/`) | Who may open it | States it draws | Its Sous agent |
 |---|---|---|---|---|---|---|
-| Today | Every day | `/today` | `today.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error, held | Day Captain |
-| Service | Every day | `/service` | `service.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error, held | Floor Captain |
-| Data | Every day | `/inputs` | `inputs.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error, held | Data Steward |
-| Sources | Every day › Data tab “Connections” | `/sources` | `sources.jsx` | Own Adm Reg GM Flr Acct | empty, error, held | Data Steward |
-| Last week | Every week | `/` | `week.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error, held | Week Coach |
-| Scoreboard | Every week | `/portfolio` | `portfolio.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error, held | Room Scout |
-| Scoreboard | Every week › Scoreboard tab “Day by day” | `/daily` | `daily.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error, held | Day Replay |
-| Trends | Every week › Scoreboard tab “Over time” | `/trends` | `trends.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error, held | Trend Watch |
-| Weekly meeting | Every week | `/meeting` | `meeting.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error, held | Agenda Chief |
-| Proof | Proof | `/proof` | `proof.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error, held | Proof Keeper |
-| Test windows | Proof › Proof tab “Tests running” | `/windows` | `windows.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error, held | Proof Keeper |
-| Month-end books | Proof | `/accountant` | `accountant.jsx` | Own Adm Acct | loading, empty, error, held | Books Keeper |
-| Billing | Proof › Month-end books tab “Billing” | `/billing` | `billing.jsx` | Own Adm Acct | loading, empty, error, held | Books Keeper |
-| How We Work | Proof | `/how` | `how.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error | Proof Keeper |
-| Lever Check | Levers | `/summary` | `summary.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error, held | Lever Lead |
-| Tables | Levers | `/throughput` | `throughput.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error, held | Seat Finder |
-| Sales channels | Levers | `/channels` | `channels.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error, held | Channel Desk |
-| Labor | Levers | `/labour` | `labour.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error, held | Roster Coach |
-| Staff | Levers | `/staff` | `staff.jsx` | Own Adm Reg GM | loading, empty, error, held | Team Coach |
-| Kitchen speed | Levers | `/kitchen` | `kitchen.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error, held | Line Coach |
-| Giveaways | Levers | `/controls` | `controls.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error, held | Register Guard |
-| Menu prices | Levers | `/menu` | `menu.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error, held | Menu Maker |
-| Supplier prices | Levers | `/purchasing` | `purchasing.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error, held | Price Watch |
-| Food & drink used | Levers | `/inventory` | `inventory.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error, held | Stock Sleuth |
+| Today | Daily | `/today` | `today.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error, held | Day Captain |
+| Service | Daily | `/service` | `service.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error, held | Floor Captain |
+| Data | Daily | `/inputs` | `inputs.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error, held | Data Steward |
+| Connections | Daily › Data tab “Connections” | `/sources` | `sources.jsx` | Own Adm Reg GM Flr Acct | empty, error, held | Data Steward |
+| Last week | Reports | `/` | `week.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error, held | Week Coach |
+| Scoreboard | Reports | `/portfolio` | `portfolio.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error, held | Room Scout |
+| Scoreboard | Reports › Scoreboard tab “Day by day” | `/daily` | `daily.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error, held | Day Replay |
+| Trends | Reports › Scoreboard tab “Over time” | `/trends` | `trends.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error, held | Trend Watch |
+| Lever Check | Reports | `/summary` | `summary.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error, held | Lever Lead |
+| Weekly meeting | Reports | `/meeting` | `meeting.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error, held | Agenda Chief |
+| Tables | Guests & sales | `/throughput` | `throughput.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error, held | Seat Finder |
+| Sales channels | Guests & sales | `/channels` | `channels.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error, held | Channel Desk |
+| Labor | Team & shift | `/labour` | `labour.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error, held | Roster Coach |
+| Staff | Team & shift | `/staff` | `staff.jsx` | Own Adm Reg GM | loading, empty, error, held | Team Coach |
+| Kitchen speed | Team & shift | `/kitchen` | `kitchen.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error, held | Line Coach |
+| Giveaways | Team & shift | `/controls` | `controls.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error, held | Register Guard |
+| Menu prices | Food & drink | `/menu` | `menu.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error, held | Menu Maker |
+| Supplier prices | Food & drink | `/purchasing` | `purchasing.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error, held | Price Watch |
+| Food & drink used | Food & drink | `/inventory` | `inventory.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error, held | Stock Sleuth |
+| Proof | Savings & books | `/proof` | `proof.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error, held | Proof Keeper |
+| Tests running | Savings & books › Proof tab “Tests running” | `/windows` | `windows.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error, held | Proof Keeper |
+| Month-end books | Savings & books | `/accountant` | `accountant.jsx` | Own Adm Acct | loading, empty, error, held | Books Keeper |
+| Billing | Savings & books › Month-end books tab “Billing” | `/billing` | `billing.jsx` | Own Adm Acct | loading, empty, error, held | Books Keeper |
+| How We Work | Help | `/how` | `how.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error | Proof Keeper |
 | Team & groups | Settings gear tab “Team” | `/team` | `team.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error, held | Room Scout |
 | Sign-in security | Settings gear tab “Security” | `/security` | `security.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error, held | Room Scout |
 | Limits & alerts | Settings gear tab “Limits & alerts” | `/fences` | `fences.jsx` | Own Adm Reg GM | loading, empty, error, held | Proof Keeper |
 | System | Settings gear tab “On its own” | `/system` | `system.jsx` | Own Adm Reg GM | loading, empty, error, held | Crew Chief |
 | Consultants | Settings gear tab “Consultants” | `/consultants` | `consultants.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error, held | Crew Chief |
 | Your data | Settings gear tab “Your data” | `/data` | `data.jsx` | Own | loading, empty, error, held | Data Steward |
-| Connect your POS | Opens from Sources | `/connect` | `connect.jsx` | Own Adm | loading, error | Data Steward |
+| Connect your POS | Opens from Connections | `/connect` | `connect.jsx` | Own Adm | loading, error | Data Steward |
 | The plan | Opens from Last week | `/plan` | `plan.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error, held | Playbook |
 | Finding | Opens from Last week | `/finding/[id]` | `finding.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error, held | Playbook |
 | Verification packet | Opens from Proof | `/packet/[id]` | `packet.jsx` | Own Adm Reg GM Flr Acct | loading, empty, error | Proof Keeper |

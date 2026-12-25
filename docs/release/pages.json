@@ -314,7 +314,7 @@
       ],
       "nav": {
         "place": "group",
-        "group": "Every day",
+        "group": "Daily",
         "parent": "today",
         "tab": null,
         "tabLabel": null,
@@ -763,7 +763,7 @@
       ],
       "nav": {
         "place": "group",
-        "group": "Every day",
+        "group": "Daily",
         "parent": "service",
         "tab": null,
         "tabLabel": null,
@@ -1145,7 +1145,7 @@
       ],
       "nav": {
         "place": "group",
-        "group": "Every week",
+        "group": "Reports",
         "parent": "week",
         "tab": null,
         "tabLabel": null,
@@ -1483,7 +1483,7 @@
       ],
       "nav": {
         "place": "tab",
-        "group": "Every week",
+        "group": "Reports",
         "parent": "portfolio",
         "tab": "trends",
         "tabLabel": "Over time",
@@ -1700,7 +1700,7 @@
       ],
       "nav": {
         "place": "tab",
-        "group": "Every week",
+        "group": "Reports",
         "parent": "portfolio",
         "tab": "daily",
         "tabLabel": "Day by day",
@@ -1918,7 +1918,7 @@
       ],
       "nav": {
         "place": "group",
-        "group": "Every week",
+        "group": "Reports",
         "parent": "portfolio",
         "tab": "portfolio",
         "tabLabel": "Locations",
@@ -2138,7 +2138,7 @@
       ],
       "nav": {
         "place": "group",
-        "group": "Every week",
+        "group": "Reports",
         "parent": "meeting",
         "tab": null,
         "tabLabel": null,
@@ -2451,7 +2451,7 @@
       ],
       "nav": {
         "place": "folded",
-        "group": "Every week",
+        "group": "Reports",
         "parent": "week",
         "tab": null,
         "tabLabel": null,
@@ -2677,7 +2677,7 @@
       ],
       "nav": {
         "place": "folded",
-        "group": "Every week",
+        "group": "Reports",
         "parent": "week",
         "tab": null,
         "tabLabel": null,
@@ -2901,7 +2901,7 @@
       ],
       "nav": {
         "place": "group",
-        "group": "Levers",
+        "group": "Food & drink",
         "parent": "menu",
         "tab": null,
         "tabLabel": null,
@@ -3183,7 +3183,7 @@
       ],
       "nav": {
         "place": "group",
-        "group": "Levers",
+        "group": "Team & shift",
         "parent": "labour",
         "tab": null,
         "tabLabel": null,
@@ -3428,7 +3428,7 @@
       ],
       "nav": {
         "place": "group",
-        "group": "Levers",
+        "group": "Team & shift",
         "parent": "staff",
         "tab": null,
         "tabLabel": null,
@@ -3784,7 +3784,7 @@
       ],
       "nav": {
         "place": "group",
-        "group": "Levers",
+        "group": "Guests & sales",
         "parent": "throughput",
         "tab": null,
         "tabLabel": null,
@@ -4073,7 +4073,7 @@
       ],
       "nav": {
         "place": "group",
-        "group": "Levers",
+        "group": "Reports",
         "parent": "summary",
         "tab": null,
         "tabLabel": null,
@@ -4221,6 +4221,7 @@
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
+        "tests/routes.test.js",
         "tests/staffing-feedback.test.ts",
         "tests/staging-month-end.test.ts",
         "tests/summary-fix-render.test.jsx",
@@ -4356,7 +4357,7 @@
       ],
       "nav": {
         "place": "group",
-        "group": "Levers",
+        "group": "Food & drink",
         "parent": "purchasing",
         "tab": null,
         "tabLabel": null,
@@ -4519,6 +4520,7 @@
         "tests/role-table.test.ts",
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
+        "tests/routes.test.js",
         "tests/staffing-feedback.test.ts",
         "tests/staging-month-end.test.ts",
         "tests/summary-fix-render.test.jsx",
@@ -4600,7 +4602,7 @@
       ],
       "nav": {
         "place": "group",
-        "group": "Levers",
+        "group": "Food & drink",
         "parent": "inventory",
         "tab": null,
         "tabLabel": null,
@@ -4835,7 +4837,7 @@
       ],
       "nav": {
         "place": "group",
-        "group": "Levers",
+        "group": "Team & shift",
         "parent": "kitchen",
         "tab": null,
         "tabLabel": null,
@@ -5122,7 +5124,7 @@
       ],
       "nav": {
         "place": "group",
-        "group": "Levers",
+        "group": "Team & shift",
         "parent": "controls",
         "tab": null,
         "tabLabel": null,
@@ -5340,7 +5342,7 @@
       ],
       "nav": {
         "place": "group",
-        "group": "Levers",
+        "group": "Guests & sales",
         "parent": "channels",
         "tab": null,
         "tabLabel": null,
@@ -5612,7 +5614,7 @@
       ],
       "nav": {
         "place": "group",
-        "group": "Proof",
+        "group": "Savings & books",
         "parent": "proof",
         "tab": "proof",
         "tabLabel": "Proven savings",
@@ -5794,7 +5796,7 @@
     },
     {
       "id": "windows",
-      "title": "Test windows",
+      "title": "Tests running",
       "path": "/windows",
       "appRoute": "app/[screen]/page.tsx",
       "file": "components/screens/pages/windows.jsx",
@@ -5803,7 +5805,7 @@
       ],
       "nav": {
         "place": "tab",
-        "group": "Proof",
+        "group": "Savings & books",
         "parent": "proof",
         "tab": "windows",
         "tabLabel": "Tests running",
@@ -6315,7 +6317,7 @@
       ],
       "nav": {
         "place": "folded",
-        "group": "Proof",
+        "group": "Savings & books",
         "parent": "proof",
         "tab": "proof",
         "tabLabel": "Proven savings",
@@ -6444,7 +6446,7 @@
       ],
       "nav": {
         "place": "folded",
-        "group": "Proof",
+        "group": "Savings & books",
         "parent": "proof",
         "tab": "proof",
         "tabLabel": "Proven savings",
@@ -6599,7 +6601,7 @@
       ],
       "nav": {
         "place": "group",
-        "group": "Proof",
+        "group": "Savings & books",
         "parent": "accountant",
         "tab": "accountant",
         "tabLabel": "Monthly close",
@@ -6907,7 +6909,7 @@
       ],
       "nav": {
         "place": "group",
-        "group": "Proof",
+        "group": "Help",
         "parent": "how",
         "tab": null,
         "tabLabel": null,
@@ -7158,7 +7160,7 @@
       ],
       "nav": {
         "place": "tab",
-        "group": "Proof",
+        "group": "Savings & books",
         "parent": "accountant",
         "tab": "billing",
         "tabLabel": "Billing",
@@ -7439,7 +7441,7 @@
       ],
       "nav": {
         "place": "folded",
-        "group": "Every day",
+        "group": "Daily",
         "parent": "today",
         "tab": null,
         "tabLabel": null,
@@ -7744,7 +7746,7 @@
       ],
       "nav": {
         "place": "folded",
-        "group": "Every week",
+        "group": "Reports",
         "parent": "portfolio",
         "tab": "portfolio",
         "tabLabel": "Locations",
@@ -7936,7 +7938,7 @@
     },
     {
       "id": "sources",
-      "title": "Sources",
+      "title": "Connections",
       "path": "/sources",
       "appRoute": "app/[screen]/page.tsx",
       "file": "components/screens/pages/sources.jsx",
@@ -7945,7 +7947,7 @@
       ],
       "nav": {
         "place": "tab",
-        "group": "Every day",
+        "group": "Daily",
         "parent": "inputs",
         "tab": "sources",
         "tabLabel": "Connections",
@@ -8138,7 +8140,7 @@
       ],
       "nav": {
         "place": "folded",
-        "group": "Every day",
+        "group": "Daily",
         "parent": "inputs",
         "tab": "sources",
         "tabLabel": "Connections",
@@ -8564,7 +8566,7 @@
       ],
       "nav": {
         "place": "group",
-        "group": "Every day",
+        "group": "Daily",
         "parent": "inputs",
         "tab": "inputs",
         "tabLabel": "Add today",
