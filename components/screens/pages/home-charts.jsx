@@ -166,7 +166,7 @@ export function TestBars({ rows, today }) {
   );
 }
 
-const FLOW_H = 264, SLOT = 84, GAP = 8;
+const FLOW_H = 240, SLOT = 76, KEPT_SLOT = 112, GAP = 8;
 const WORD = (p, normal) => (p.change == null ? null : Math.abs(p.change) < (p.id === 'kept' ? 1 : 0.0005) ? `Same as ${normal}` : `${p.change > 0 ? 'More' : 'Less'} than ${normal}`);
 /**
  * A week's money, left to right: sales come in as one block and split into food, staff pay and what was kept, each
@@ -180,7 +180,7 @@ export function MoneyFlow({ flow, normal, claim = null }) {
   // A label never shrinks below its own height, so a thin band sits in the middle of its row.
   let y = 0, from = (FLOW_H - inH) / 2;
   const rows = bands.map((p) => {
-    const h = Math.max(3, (p.value / scale) * FLOW_H), slot = Math.max(SLOT, h);
+    const h = Math.max(3, (p.value / scale) * FLOW_H), slot = Math.max(p.id === 'kept' ? KEPT_SLOT : SLOT, h);
     const start = (p.value / out) * inH;
     const r = { ...p, slot, top: y + (slot - h) / 2, h, a: from, b: from + start };
     y += slot + GAP; from += start;
@@ -189,7 +189,7 @@ export function MoneyFlow({ flow, normal, claim = null }) {
   const H = Math.max(FLOW_H, y - GAP), dy = (H - FLOW_H) / 2;
   const kept = flow.parts.find((p) => p.id === 'kept');
   return (
-    <div className={s.flow} role="group" aria-label={`${usd(flow.sales)} came in: ${flow.parts.map((p) => `${p.name} ${usd(Math.abs(p.value))}`).join(', ')}`}>
+    <div className={s.flow} role="group" aria-label={`${usd(flow.sales)} came in: ${flow.parts.map((p) => `${p.name} ${usd(Math.abs(p.value))}${p.id === 'kept' ? ' before rent and other bills' : ''}`).join(', ')}`}>
       <div className={s.flowIn}><b>{usd(flow.sales)}</b><span>came in</span>{flow.change != null && <span className={s[`tone_${flow.status}`]}>{WORD({ id: 'kept', change: flow.change }, normal)}</span>}</div>
       <svg className={s.flowSvg} viewBox={`0 0 100 ${H}`} preserveAspectRatio="none" height={H} aria-hidden="true">
         <rect x="0" y={dy + (FLOW_H - inH) / 2} width="5" height={inH} className={s.flow_sales} />
@@ -205,7 +205,8 @@ export function MoneyFlow({ flow, normal, claim = null }) {
           <li key={r.id} style={{ height: r.slot }} className={s[`out_${r.id}`]}>
             <span className={s.outName}>{r.name}{r.id === 'kept' && claim}</span>
             <b>{r.id === 'missing' ? '?' : usd(r.value)}</b>
-            {r.share != null && <span className={s.outSay}>{Math.round(r.share * 100)}¢ of each $1{WORD(r, normal) && <span className={s[`tone_${r.status}`]}>{WORD(r, normal)}</span>}</span>}
+            {r.id === 'kept' && <span className={s.outNote}>before rent and other bills</span>}
+            {r.share != null && <span className={s.outSay}><span className={s.outShare}>{Math.round(r.share * 100)}¢ of each $1</span>{WORD(r, normal) && <span className={s[`tone_${r.status}`]}>{WORD(r, normal)}</span>}</span>}
           </li>
         ))}
       </ul>

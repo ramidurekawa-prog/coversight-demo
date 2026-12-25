@@ -13,7 +13,10 @@ import {
 } from '../../../lib/data/page/home-layout';
 import { GROUPS, STATUS, STATUS_ORDER } from '../../../lib/data/page/summary';
 import { DEFAULT_TZ } from '../../../lib/data/page/today';
-import { briefing, tonight } from '../../../lib/data/page/today-brief';
+import { liveTestClash } from '../../../lib/data/clash';
+import { callView, sampleDecisionWhen } from '../../../lib/data/page/service-call';
+import { isCutFor } from '../../../lib/data/page/service';
+import { behindFeeds, briefing, clockMinutes, tonight } from '../../../lib/data/page/today-brief';
 import { useClock } from '../../clock';
 import { useEngine, useSaved } from '../../engine';
 import { Button, Icon } from '../../kit';
@@ -23,18 +26,18 @@ import { useCovercastState } from '../covercast';
 import { ClaimDot, FixPanel, monthText } from '../lever-parts';
 import { useLive } from '../tonight-live';
 import { AsOf, Empty, Failed, ListState, useList, useRole } from '../states';
-import { useTodayCounts } from './today.badge';
+import { useTodayQueue } from './today.badge';
 import s from './home.module.css';
 
 /* ================================================================ Home
  * Where a manager starts, before Today or any other page: the whole restaurant as one picture, read in seconds (Ramidu, 2026-12-25: "painting the
  * picture very clearly and quickly"). Top to bottom:
  *   - how it is going, in a sentence;
- *   - what Coversight is worth: money proven back beside money still possible;
- *   - the three things that matter most right now, the first fixed here; beside them, last week's money as it
- *     flowed: what came in, what food and staff took, what was kept;
- *   - every part of the restaurant by area, coloured by how it is doing, and the week ahead. These are widgets, each
- *     a door to the page it reads, and more can be added.
+ *   - what Coversight is worth: whether it paid for itself, then money proven back beside money still possible;
+ *     next to it, the three things that matter most right now, each naming what to do, anything with a clock first;
+ *   - last week's money as it flowed: what came in, what food and staff took, what was kept before rent;
+ *   - every part of the restaurant by area, coloured by how it is doing and why, and the week ahead. These are
+ *     widgets, each a door to the page it reads, and more can be added.
  * "Customize" lets a person move, resize, hide and add widgets and pick their links. The layout is theirs alone and
  * only ever holds ids (lib/data/page/home-layout.js). Every figure is read by lib/data/page/home.js from the page
  * that owns it; nothing is worked out here. */
@@ -74,56 +77,78 @@ function Profit({ v, wide }) {
 const useTests = (real) => { const t = useList('windows'); return { ...t, unknown: real && (t.loading || (t.failed && !t.at)) }; };
 
 /* ---------------------------------------------------------------- what Coversight is worth
- * Two bars on one scale, never added up: money proven to be coming back (solid), and money the waiting fixes could
- * bring (outlined). Both are this week's own totals said over a month and a year (lib/data/page/home-outcome.js). */
+ * Leads with payback when a month has one: what Coversight cost beside what it brought back, two bars on one scale.
+ * Before that, the biggest problems found and what fixing each could add. Under it, two figures that are never added up: money proven to be coming back, and money the waiting fixes could
+ * bring. Both are this week's own totals said over a month and a year (lib/data/page/home-outcome.js). */
 function Worth({ v, real, cv }) {
   const tests = useTests(real);
   const { week, toDate, payback, tests: running } = v.saved;
   const pot = v.potential;
   const back = tests.unknown ? null : Math.max(0, week);
-  const max = Math.max(back || 0, pot?.value || 0, 1);
-  const bar = (n) => <span className={s.worthBar} aria-hidden="true"><i style={{ width: `${n > 0 ? Math.max(1, (n / max) * 100) : 0}%` }} /></span>;
-  const soFar = back != null && toDate > 0;
+  const paid = payback?.times > 1 ? payback : null;
+  // No payback to show yet: the biggest problems a fix could win back, on the same bars.
+  const rows = paid ? [['cost', 'You paid', paid.fee, 'calc'], ['back', 'You got back', paid.fee * paid.times, 'book']]
+    : pot ? v.problems.filter((p) => p.left > 0).sort((a, b) => b.left - a.left).slice(0, 3).map((p) => ['could', p.name, about(monthOf(p.left)), pot.claim, p.id]) : [];
+  const top = Math.max(...rows.map((r) => r[2]), 1);
   return (
     <section className={`cv-card ${s.worth}`} aria-label="What Coversight is worth to you">
-      <div className={s.worthHead}>
-        <h3 className={s.head}>{v.outcome ?? 'What Coversight is worth to you'}</h3>
-        {soFar && <span className={s.say}><b>{usd(toDate)}</b> back so far <ClaimDot k="book" />{payback?.times > 1 && <>. Paid for itself <b>{payback.times.toFixed(1)} times</b> in {payback.month}.</>}</span>}
+      <h3 className={s.worthLead}>{paid ? <>Coversight paid for itself <b>{paid.times.toFixed(1)} times</b> in {paid.month}.</> : v.outcome ?? 'What Coversight is worth to you'}</h3>
+      {rows.length > 0 && (
+        <ul className={`${s.paid} ${paid ? '' : s.found}`} aria-label={paid ? undefined : 'Biggest problems, what fixing each could add a month'}>
+          {rows.map(([id, name, n, claim, key = id]) => (
+            <li key={key}><span>{name}</span><span className={s.paidBar} aria-hidden="true"><i className={s[`paid_${id}`]} style={{ width: `${(n / top) * 100}%` }} /></span><span className={s.paidFig}><b>{usd(n)}</b> <ClaimDot k={claim} /></span></li>
+          ))}
+        </ul>
+      )}
+      <div className={s.worthDoors}>
+        <button type="button" onClick={() => cv.go('proof')}>
+          <span className={s.worthName}>Proven savings <ClaimDot k="book" /></span>
+          {back == null ? <span className={s.say}>{tests.failed ? 'Your proven savings couldn’t load. Open Proof to try again.' : 'Loading your proven savings…'}</span> : back > 0 ? (
+            <><span className={s.worthFig}><b>{usd(monthOf(back))}</b> a month</span><span className={s.say}>{usd(yearOf(back))} a year if it holds{toDate > 0 && `. ${usd(toDate)} back so far`}</span></>
+          ) : <><span className={s.worthFig}><b className={s.none}>Nothing yet</b></span><span className={s.say}>{toDate > 0 ? `${usd(toDate)} back so far` : running ? `${running === 1 ? 'One fix is' : `${running} fixes are`} being tested` : 'Counts once a test proves it'}</span></>}
+        </button>
+        <button type="button" onClick={() => cv.go('plan')}>
+          <span className={s.worthName}>Still possible {pot && <ClaimDot k={pot.claim} />}</span>
+          {pot ? <><span className={s.worthFig}><b className={s.maybe}>{usd(about(monthOf(pot.value)))}</b> a month</span><span className={s.say}>If every fix works. Not proven yet.{paid && v.biggest[0] && ` Biggest: ${v.biggest[0].title}`}</span></>
+            : <><span className={s.worthFig}><b className={s.none}>Nothing waiting</b></span><span className={s.say}>New fixes show here</span></>}
+        </button>
       </div>
-      <button type="button" className={s.worthBack} onClick={() => cv.go('proof')}>
-        <span className={s.worthName}>Proven <ClaimDot k="book" /></span>
-        {bar(back || 0)}
-        {back == null ? <span className={`${s.say} ${s.worthWait}`}>{tests.failed ? 'Your proven savings couldn’t load. Open Proof to try again.' : 'Loading your proven savings…'}</span> : back > 0 ? (
-          <span className={s.worthFig}><b>{usd(monthOf(back))}</b> a month<span className={s.say}>{usd(yearOf(back))} a year if it holds</span></span>
-        ) : <span className={s.worthFig}><b className={s.none}>Nothing yet</b><span className={s.say}>{running ? `${running === 1 ? 'One fix is' : `${running} fixes are`} being tested` : 'Counts once a test proves it'}</span></span>}
-      </button>
-      <button type="button" className={s.worthLeft} onClick={() => cv.go('plan')}>
-        <span className={s.worthName}>Still possible {pot && <ClaimDot k={pot.claim} />}</span>
-        {bar(pot?.value || 0)}
-        {pot ? (
-          <span className={s.worthFig}><b>{usd(about(monthOf(pot.value)))}</b> a month<span className={s.say}>About {usd(about(yearOf(pot.value)))} a year if every fix works</span></span>
-        ) : <span className={s.worthFig}><b className={s.none}>Nothing waiting</b><span className={s.say}>New fixes show here</span></span>}
-      </button>
     </section>
   );
 }
 
-/** Tonight in Today's own words, from the same live read, or null when nothing is live. Held until the forecast it is read against is in. */
+/** Tonight in Today's own words with Service's own staffing call, from the same live read, or null when nothing is live. Held until the forecast it is read against is in. */
 function useTonight(server) {
   const own = !!CV_D.room.fromToast;
+  const { tasks } = useEngine();
+  const [night] = useSaved('service.night', null);
   const clock = useClock({ own, tz: CV_D.room.tz || DEFAULT_TZ });
   const live = useLive(own);
   const cast = useCovercastState(CV_D.room, CV_D.id, server, !own);
   const now = { label: clock.label, time: clock.time, iso: clock.iso };
   const data = own ? live.data : cast.cc ? { covercast: cast.cc } : null;
   const sv = !own && cast.pending ? null : tonight(CV_D, now, data);
-  return sv && { headline: briefing(CV_D, { cards: [], view: {}, now, live: data }).headline, pace: sv.pace };
+  if (!sv) return null;
+  const decision = own ? (live.data?.inService ? live.data.decision ?? null : null) : sampleDecisionWhen(CV_D.room, cast, now);
+  const say = callView(decision);
+  const at = decision?.call?.at, mins = clockMinutes(now.time);
+  // Answered on Service or Today already, or put off until later: it is no longer the thing to do.
+  const until = night?.date === now.iso && night.answer === 'later' && night.until ? clockMinutes(night.until) : null;
+  const answered = (night?.date === now.iso && (night.answer === 'yes' || night.answer === 'no' || until > mins)) || (tasks || []).some((t) => t.roomId === CV_D.id && t.status !== 'cancelled' && isCutFor(t.approvalId, now.iso));
+  // Only a call for now, for an hour still ahead, is something to do. What Service asks to be checked first is said here too, so it never reads as an order.
+  const call = say?.state === 'fresh' && at != null && mins != null && at > mins && !answered ? {
+    mode: decision.call.mode, minsLeft: at - mins,
+    check: behindFeeds(CV_D).some((f) => f.labor) ? 'Check who’s on the floor first' : liveTestClash({ lever: 'Labour', day: now.label.slice(0, 3), meal: decision.meal }, CV_D.proofs) ? 'A test is running tonight, so look before you decide' : null,
+  } : null;
+  return { headline: briefing(CV_D, { cards: [], view: {}, now, live: data }).headline, pace: sv.pace, title: say?.title ?? null, over: say?.state === 'fresh' && !!decision.call.over, call };
 }
 
-/** What to know before moving on: at most three, the first one fixed right here. */
+const paceSay = (n) => (n ? `${Math.abs(n)}% ${n > 0 ? 'above' : 'below'} the usual pace` : 'At the usual pace');
+const minutes = (n) => `${n} minute${n === 1 ? '' : 's'}`;
+/** What to know before moving on: at most three, each the exact thing to do, the problem fixed right here. */
 function First({ v, cv, server, onFix }) {
-  const counts = useTodayCounts();
-  const things = firstThings({ levers: v.levers, tonight: useTonight(server), counts });
+  const { ready } = useTodayQueue();
+  const things = firstThings({ levers: v.levers, tonight: useTonight(server), ready });
   return (
     <section className={`cv-card ${s.first}`} aria-label="Most important right now">
       <h3 className={s.head}>Most important right now</h3>
@@ -135,10 +160,11 @@ function First({ v, cv, server, onFix }) {
               <div className={s.thingDo}>
                 <span className={s.say}>
                   {t.worth && <>Could add <span className={s.whole}><b>{monthText(t.worth)}</b> <ClaimDot k={t.worth.claim} /></span></>}
-                  {t.pace != null && (t.pace ? `${Math.abs(t.pace)}% ${t.pace > 0 ? 'above' : 'below'} the usual pace` : 'At the usual pace')}
-                  {t.mins && `About ${t.mins} minutes in all`}
+                  {t.id === 'cut' && <>{minutes(t.mins)} left to decide. {t.check ?? 'You have more than you need'}</>}
+                  {t.id === 'tonight' && t.pace != null && paceSay(t.pace)}
+                  {t.id === 'today' && [t.effort && `Takes ${minutes(t.effort)}`, t.more > 0 && `${t.more} more after this`].filter(Boolean).join('. ')}
                 </span>
-                <Button variant={i === 0 ? 'primary' : 'secondary'} size="sm" onClick={() => (t.fix ? onFix(t.fix) : cv.go(t.to))}>{t.act}</Button>
+                <Button variant={i === 0 ? 'primary' : 'secondary'} size="sm" onClick={() => (t.fix ? onFix(t.fix) : cv.go(t.to, t.card ? { card: t.card } : undefined))}>{t.act}</Button>
               </div>
             </li>
           ))}
@@ -152,7 +178,7 @@ function First({ v, cv, server, onFix }) {
 function MoneyPicture({ v, cv }) {
   const f = v.flow;
   return (
-    <section className={`cv-card ${s.money}`} aria-label="Where the money went" onClick={(e) => { if (!e.target.closest('button, a')) cv.go('week'); }}>
+    <section className={`cv-card ${s.card} ${s.wide} ${s.money}`} aria-label="Where the money went" onClick={(e) => { if (!e.target.closest('button, a')) cv.go('week'); }}>
       <button type="button" className={s.title} onClick={() => cv.go('week')}><span>Where {v.old ? 'that' : 'last'} week’s money went</span><span className={s.to}><span className="sr-only">Open </span>{CV_PAGES.week.title}<Icon name="ChevronRight" size={16} /></span></button>
       {f ? <MoneyFlow flow={f} normal={v.profit.normal} claim={v.profit.claim && <ClaimDot k={v.profit.claim} />} /> : <Say>{v.profit.missing ?? 'Needs a full week of sales.'}</Say>}
       {f?.parts.some((p) => p.id === 'missing') && <div className={s.needs}><Say>{v.profit.missing ?? 'Food cost or staff pay isn’t in yet.'}</Say><Button variant="secondary" size="sm" onClick={() => cv.go('inputs')}>Add it</Button></div>}
@@ -222,17 +248,25 @@ function Possible({ v }) {
   );
 }
 
+/** An area in a few words, for a phone, where its parts stay folded until it is tapped: "1 to fix, 2 to watch". */
+const areaSay = (rows) => {
+  const n = (k) => rows.filter((l) => l.status === k).length;
+  const rest = rows.length - n('bad') - n('watch') - n('good');
+  return [n('bad') && `${n('bad')} to fix`, n('watch') && `${n('watch')} to watch`, rest && `${rest} need${rest === 1 ? 's' : ''} data`].filter(Boolean).join(', ') || 'All good';
+};
 const AREA_ART = { guests: 'guests', shift: 'team', costs: 'food' };
-/** The whole restaurant by area, in the menu's own pictures: every part a door to its page, in the colour and the word for how it is doing. */
+/** The whole restaurant by area, in the menu's own pictures: every part a door to its page, in the colour and the word for how it is doing, with the reason when it isn't good. */
 function InCheck({ v, cv }) {
   const { levers } = v.levers;
+  const [open, setOpen] = React.useState(null);
   return (
     <div className={s.zones}>
       {GROUPS.map((g) => ({ g, rows: levers.filter((l) => l.group === g.id).sort((a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status)) })).filter((x) => x.rows.length).map(({ g, rows }) => (
-        <div key={g.id} className={s.zone} role="group" aria-label={g.name}>
+        <div key={g.id} className={`${s.zone} ${open === g.id ? s.zoneOpen : ''}`} role="group" aria-label={g.name}>
           <span className={s.zoneName}><NavArt name={AREA_ART[g.id]} size={28} />{g.name}</span>
+          <button type="button" className={`${s.zoneFold} ${s[`part_${rows[0].status}`] || ''}`} aria-expanded={open === g.id} onClick={() => setOpen(open === g.id ? null : g.id)}><NavArt name={AREA_ART[g.id]} size={28} /><span>{g.name}</span><b>{areaSay(rows)}</b><Icon name={open === g.id ? 'ChevronUp' : 'ChevronDown'} size={16} /></button>
           {rows.map((l) => (
-            <button key={l.id} type="button" className={`${s.part} ${s[`part_${l.status}`] || ''}`} onClick={() => cv.go(l.go)}><span>{l.name}</span><b>{STATUS[l.status].label}</b></button>
+            <button key={l.id} type="button" className={`${s.part} ${s[`part_${l.status}`] || ''}`} onClick={() => cv.go(l.go)}><span>{l.name}</span><b>{STATUS[l.status].label}</b>{l.status !== 'good' && l.bad && <span className={s.partWhy}>{l.bad.text}</span>}</button>
           ))}
         </div>
       ))}
@@ -302,7 +336,7 @@ const BODY = {
 /* ---------------------------------------------------------------- one widget's frame
  * Reading: the whole card opens its page, and its title is the same door for a keyboard. Customizing: the picture
  * rests and the frame carries the controls, each of which also works without dragging. */
-function Widget({ item, first, last, editing, change, drag, setDrag, ...body }) {
+function Widget({ item, first, last, fill, editing, change, drag, setDrag, ...body }) {
   const { cv } = body;
   const w = HOME_WIDGETS[item.id];
   const wide = item.size === 'wide';
@@ -310,7 +344,7 @@ function Widget({ item, first, last, editing, change, drag, setDrag, ...body }) 
   const over = drag?.over === item.id && drag.id !== item.id;
   if (!editing) {
     return (
-      <section className={`cv-card ${s.card} ${wide ? s.wide : ''}`} aria-label={w.title} data-widget={item.id}
+      <section className={`cv-card ${s.card} ${wide ? s.wide : ''} ${fill ? s.fill : ''}`} aria-label={w.title} data-widget={item.id}
         onClick={(e) => { if (!e.target.closest('button, a')) cv.go(w.to); }}>
         <button type="button" className={s.title} onClick={() => cv.go(w.to)}><span>{w.title}</span><span className={s.to}><span className="sr-only">Open </span>{CV_PAGES[w.to].title}<Icon name="ChevronRight" size={16} /></span></button>
         <Body {...body} wide={wide} />
@@ -353,7 +387,8 @@ function CvHome() {
   const [said, setSaid] = React.useState('');
   const change = (f, say) => { setSaved((cur) => f(cleanLayout(cur)), 'Home layout', { quiet: true }); setSaid(say); };
 
-  const over = [CV_ROOM.name, v.period && `Week of ${v.period}`, real && v.through && `data through ${v.through}`].filter(Boolean).join(' · ');
+  const behind = behindFeeds(CV_D).map((f) => f.name);
+  const over = [CV_ROOM.name, v.period && `Week of ${v.period}`, real && v.through && `data through ${v.through}`, behind.length > 0 && `${behind.join(' and ')} ${behind.length === 1 ? 'is' : 'are'} behind`].filter(Boolean).join(' · ');
   if (v.waiting) {
     return (
       <div className={`cv-page ${s.page}`}>
@@ -366,9 +401,13 @@ function CvHome() {
   const links = pages.filter((p) => layout.links.includes(p.id));
   const hidden = hiddenWidgets(layout);
   const body = { v, real, cv, server: eng.mode === 'server' };
+  const known = !(v.old && v.profit.kept == null);
+  // Beside the money picture, the last wide widget takes a whole row when the row would be left a third empty.
+  const span = layout.items.reduce((t, x) => t + (x.size === 'wide' ? 2 : 1), known ? 2 : 0);
+  const fills = !editing && span % 3 === 2 ? layout.items.findLast((x) => x.size === 'wide') : null;
   return (
     <div className={`cv-page ${s.page}`} style={COLORS}>
-      <PageHead over={over} q={v.headline.split(/(?<=\.) /).map((x, i) => <span key={x} className={s.sentence}>{i ? ' ' : ''}{x}</span>)} right={<Button variant={editing ? 'primary' : 'secondary'} size="sm" aria-pressed={editing} onClick={() => { setEditing(!editing); setFixing(null); setDrag(null); setSaid(''); }}>{editing ? 'Done' : 'Customize'}</Button>} />
+      <PageHead over={over} q={v.headline.split(/(?<=\.) /).map((x, i) => <span key={x} className={s.sentence}>{i ? ' ' : ''}{x}{!i && v.profit.change != null && Math.abs(v.profit.change) >= 1 && v.profit.claim && <> <ClaimDot k={v.profit.claim} /></>}</span>)} right={<Button variant={editing ? 'primary' : 'secondary'} size="sm" aria-pressed={editing} onClick={() => { setEditing(!editing); setFixing(null); setDrag(null); setSaid(''); }}>{editing ? 'Done' : 'Customize'}</Button>} />
       {v.old && <p className="cv-held" role="note"><b>These numbers stop at {v.through}</b> ({v.age} days ago). Bring your data up to date on Data to see last week.</p>}
 
       {editing ? (
@@ -394,17 +433,17 @@ function CvHome() {
         </section>
       ) : (
         <>
-          {!(v.old && v.profit.kept == null) && <Worth {...body} />}
-          <div className={s.hero}><First {...body} onFix={setFixing} />{!(v.old && v.profit.kept == null) && <MoneyPicture {...body} />}</div>
+          <div className={s.hero}>{known && <Worth {...body} />}<First {...body} onFix={setFixing} /></div>
           {fixing && <FixPanel f={fixing} onClose={() => setFixing(null)} />}
           {links.length > 0 && <nav className={s.links} aria-label="Quick links">{links.map((p) => <button key={p.id} type="button" className={s.link} onClick={() => cv.go(p.id)}>{p.title}</button>)}</nav>}
         </>
       )}
       <span className="sr-only" role="status">{said}</span>
 
-      {layout.items.length > 0 ? (
+      {layout.items.length > 0 || (known && !editing) ? (
         <div className={s.grid}>
-          {layout.items.map((item, i) => <Widget key={item.id} item={item} first={i === 0} last={i === layout.items.length - 1} editing={editing} change={change} drag={drag} setDrag={setDrag} {...body} />)}
+          {known && !editing && <MoneyPicture {...body} />}
+          {layout.items.map((item, i) => <Widget key={item.id} item={item} first={i === 0} last={i === layout.items.length - 1} editing={editing} fill={item === fills} change={change} drag={drag} setDrag={setDrag} {...body} />)}
         </div>
       ) : !editing && <Empty title="No widgets on your page" action={{ label: 'Choose widgets', onClick: () => setEditing(true) }}>Pick what you want to see first each day.</Empty>}
     </div>

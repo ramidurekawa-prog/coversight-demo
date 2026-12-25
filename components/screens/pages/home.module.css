@@ -6,10 +6,9 @@
 
 /* ---- the two pictures */
 .hero { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
-.money { grid-column: 1 / span 2; grid-row: 1; }
-.first { grid-column: 3; grid-row: 1; }
+.worth { grid-column: span 2; }
+.first:only-child { grid-column: 1 / -1; }
 .money, .worth, .first { gap: 20px; padding: 24px; }
-.money { cursor: pointer; }
 .head { margin: 0; font-size: 17px; font-weight: 600; line-height: 1.3; color: var(--fg-1); }
 .none { color: var(--fg-1); }
 .needs { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
@@ -33,6 +32,7 @@
 .flowOut b { font-size: 25px; font-weight: 700; line-height: 1.1; letter-spacing: -0.02em; color: var(--fg-1); font-variant-numeric: tabular-nums; }
 .out_kept b, .out_kept .outName { color: var(--success-600); }
 .flowOut .out_kept b { font-size: 36px; }
+.outNote { font-size: 13px; color: var(--fg-1); }
 .outSay { display: flex; flex-wrap: wrap; gap: 0 8px; font-size: 13px; color: var(--fg-2); }
 .tone_good { font-weight: 600; color: var(--success-600); }
 .tone_watch { font-weight: 600; color: var(--warning-600); }
@@ -40,21 +40,28 @@
 .short { grid-column: 1 / -1; margin-top: 12px; }
 .short b { color: var(--error-600); }
 
-/* proven above possible, on one scale */
-.worth { gap: 12px; }
-.worthHead { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 16px; flex-wrap: wrap; }
-.worthHead .say b { color: var(--success-600); }
-.worth > button { display: grid; grid-template-columns: 124px minmax(0, 1fr) 264px; align-items: center; gap: 20px; margin: 0 -8px; padding: 4px 8px; border: 0; border-radius: var(--r-ctl); background: transparent; font: 500 15px/1.3 var(--font-sans); color: var(--fg-1); text-align: left; cursor: pointer; }
-.worth > button:hover { background: var(--surface-hover); }
-.worth > button:focus-visible, .part:focus-visible, .problems button:focus-visible { outline: none; box-shadow: var(--ring); }
+/* what it cost beside what it brought back, then proven beside possible */
+.worthLead { margin: 0; font-size: 25px; font-weight: 700; line-height: 1.2; letter-spacing: -0.02em; text-wrap: balance; color: var(--fg-1); }
+.worthLead b { color: var(--success-600); }
+.paid { display: flex; flex-direction: column; gap: 16px; margin: auto 0; padding: 0; list-style: none; }
+.paid li { display: grid; grid-template-columns: 104px minmax(0, 1fr) 96px; align-items: center; gap: 16px; font-size: 15px; font-weight: 600; color: var(--fg-1); }
+.paidBar i { display: block; height: 44px; border-radius: var(--r-ctl); }
+.paid_cost { background: var(--cat-3); }
+.paid_back { background: var(--success-600); }
+.paid_could { background: color-mix(in srgb, var(--success-600) 14%, var(--surface)); border: 1.5px dashed var(--success-600); }
+.found li { grid-template-columns: 208px minmax(0, 1fr) 96px; }
+.found .paidBar i { height: 32px; box-sizing: border-box; }
+.paidFig { display: inline-flex; align-items: center; gap: 6px; font-size: 20px; font-variant-numeric: tabular-nums; }
+.worthDoors { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; margin-top: auto; padding-top: 20px; border-top: 1px solid var(--border); }
+.worthDoors button { display: flex; flex-direction: column; justify-content: flex-start; gap: 4px; margin: -8px; padding: 8px; border: 0; border-radius: var(--r-ctl); background: transparent; font: 500 15px/1.3 var(--font-sans); color: var(--fg-1); text-align: left; cursor: pointer; }
+.worthDoors button:hover { background: var(--surface-hover); }
+.worthDoors button:focus-visible, .part:focus-visible, .problems button:focus-visible { outline: none; box-shadow: var(--ring); }
 .worthName { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
-.worthBar { display: block; height: 32px; }
-.worthBar i { display: block; box-sizing: border-box; height: 100%; border-radius: var(--r-ctl); }
-.worthBack .worthBar i { background: var(--success-600); }
-.worthLeft .worthBar i { background: color-mix(in srgb, var(--success-600) 14%, var(--surface)); border: 1.5px dashed var(--success-600); }
+.worthFig { white-space: nowrap; }
 .worthFig b { margin-right: 2px; font-size: 25px; font-weight: 700; line-height: 1.1; letter-spacing: -0.02em; color: var(--success-600); font-variant-numeric: tabular-nums; }
+.worthFig b.maybe { font-weight: 600; }
 .worthFig b.none { font-size: 20px; color: var(--fg-1); }
-.worthFig .say { display: block; margin-top: 2px; font-size: 13px; }
+.worthDoors .say { font-size: 13px; }
 
 /* the three things that matter most */
 .things { flex: 1; display: flex; flex-direction: column; justify-content: space-between; gap: 16px; margin: 0; padding: 0; list-style: none; }
@@ -93,6 +100,7 @@
 /* dense: a small widget further down fills the space a wide one leaves */
 .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-flow: dense; gap: 20px; }
 .wide { grid-column: span 2; }
+.fill { grid-column: 1 / -1; min-height: 0; }
 .card { gap: 16px; min-height: 304px; padding: 24px; cursor: pointer; transition: box-shadow 140ms ease; }
 .card:hover { box-shadow: var(--shadow-pop); }
 .title { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; margin: -4px -8px -8px; padding: 0 8px; border: 0; border-radius: var(--r-ctl); background: transparent; font: 600 17px/1.3 var(--font-sans); color: var(--fg-1); text-align: left; cursor: pointer; }
@@ -151,9 +159,11 @@
 .card:not(.wide) .zones { grid-template-columns: minmax(0, 1fr); }
 .zone { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .zoneName { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: 15px; font-weight: 600; line-height: 1.2; color: var(--fg-1); }
-.zoneName svg { flex: none; }
-.part { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 0 12px; border: 0; border-radius: var(--r-ctl); background: var(--surface-sunken); font: 500 15px/1.2 var(--font-sans); color: var(--fg-1); text-align: left; cursor: pointer; }
+.zoneName svg, .zoneFold svg { flex: none; }
+.zoneFold { display: none; }
+.part { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; align-content: center; gap: 2px 8px; min-height: 44px; padding: 8px 12px; border: 0; border-radius: var(--r-ctl); background: var(--surface-sunken); font: 500 15px/1.2 var(--font-sans); color: var(--fg-1); text-align: left; cursor: pointer; }
 .part b { flex: none; font-size: 13px; font-weight: 600; color: var(--fg-2); }
+.partWhy { grid-column: 1 / -1; font-size: 13px; line-height: 1.35; color: var(--fg-2); }
 .part:hover { box-shadow: inset 0 0 0 1px var(--border-strong); }
 .part_good { background: color-mix(in srgb, var(--success-600) 14%, var(--surface)); }
 .part_good b { color: var(--success-600); }
@@ -215,21 +225,35 @@
 @media (max-width: 1080px) {
   .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .hero { grid-template-columns: minmax(0, 1fr); }
-  .money, .first { grid-column: auto; grid-row: auto; }
+  .worth { grid-column: auto; }
   .wide + .card:last-child { grid-column: 1 / -1; }
 }
 @media (max-width: 720px) {
   .sentence { display: inline; }
   .hero { gap: 16px; }
   .money, .worth, .first { padding: 20px; }
-  .worth > button { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .paid li { grid-template-columns: 92px minmax(0, 1fr) auto; gap: 8px; }
+  .found li { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; }
+  .found .paidBar { grid-column: 1 / -1; order: 3; }
+  .paidBar i, .found .paidBar i { height: 24px; }
+  .worthDoors { gap: 12px; }
+  .worthFig b { font-size: 20px; }
   /* What came in reads as a line above, so the bands and their labels keep the width. */
   .flow { grid-template-columns: minmax(56px, 1fr) auto; gap: 16px; }
   .flowIn { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
-  .zones { grid-template-columns: minmax(0, 1fr); }
+  /* The bands already show each share, so the cents give way and every label keeps to two lines. */
+  .outShare { display: none; }
+  /* Three areas, each one line until it is tapped. */
+  .zones, .card:not(.wide) .zones { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .zoneName, .zone:not(.zoneOpen) .part { display: none; }
+  .zoneFold { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 10px; min-height: 52px; padding: 0 12px; border: 0; border-radius: var(--r-ctl); background: var(--surface-sunken); font: 600 15px/1.2 var(--font-sans); color: var(--fg-1); text-align: left; cursor: pointer; }
+  .zoneFold b { font-size: 13px; font-weight: 600; }
+  .zoneFold:focus-visible { outline: none; box-shadow: var(--ring); }
+  .zoneOpen { padding-bottom: 8px; }
+  .zoneOpen .part { margin-left: 12px; }
   .problems button { min-height: 44px; }
   .grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
-  .wide, .wide + .card:last-child { grid-column: auto; }
+  .wide, .fill, .wide + .card:last-child { grid-column: auto; }
   .card { min-height: 0; padding: 20px; }
   .chart, .tests, .top, .shares { margin-top: 4px; }
   .links { flex-wrap: nowrap; overflow-x: auto; margin: 0 -16px; padding: 2px 16px; scrollbar-width: none; }

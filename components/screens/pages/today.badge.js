@@ -3,7 +3,7 @@
 import * as React from 'react';
 
 import { useEngine } from '../../engine';
-import { DEFAULT_TZ, localDay, queueSummary, queueView, todayCards } from '../../../lib/data/page/today';
+import { DEFAULT_TZ, isActive, localDay, queueSummary, queueView, todayCards } from '../../../lib/data/page/today';
 import { CV_D } from '../core';
 
 /* Today's counts for the sidebar badge, by the same rules as the Today page
@@ -19,8 +19,8 @@ export function reportTodayView(roomId, view) {
   subs.forEach((f) => f());
 }
 
-/** Today's counts for the room in view: { total, ready, blocked, handled, ... }. */
-export function useTodayCounts() {
+/** Today's queue for the room in view: the cards that can be decided now, in Today's own order, and the counts. */
+export function useTodayQueue() {
   const eng = useEngine();
   const [, bump] = React.useReducer((n) => n + 1, 0);
   React.useEffect(() => { subs.add(bump); return () => { subs.delete(bump); }; }, []);
@@ -31,5 +31,8 @@ export function useTodayCounts() {
   const testing = (eng.windows || []).filter((w) => w.roomId === CV_D.id && (w.status === 'running' || w.status === 'waiting')).map((w) => w.lever);
   const cards = todayCards(CV_D, { today, testing, dismissed: saved.findings || {}, tasks: (eng.tasks || []).filter((t) => t.roomId === CV_D.id) });
   const view = remote.get(CV_D.id) || queueView(saved.queue || null, { today, own, tz, cards });
-  return queueSummary(cards, view);
+  return { ready: cards.filter((c) => isActive(c, view) && !c.blocked), counts: queueSummary(cards, view) };
 }
+
+/** Today's counts for the room in view: { total, ready, blocked, handled, ... }. */
+export const useTodayCounts = () => useTodayQueue().counts;

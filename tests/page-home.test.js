@@ -101,23 +101,36 @@ describe('the same number as the page it comes from', () => {
     expect(moneyFlow(m({ revenue: { value: null } }))).toBeNull();
   });
 
-  test('what matters most is at most three things: the worst part, tonight, then Today', () => {
+  test('what matters most is at most three exact things: tonight’s clock, the worst part, then the next decision', () => {
     const { levers } = homeView(sample.find((r) => r.id === 'oakland'), { matchedWeeks: SEED.matchedWeeks, now: SAMPLE_NOW });
-    const all = firstThings({ levers, tonight: { headline: 'Dinner is on track.', pace: 2 }, counts: { ready: 5, minsLeft: 24 } });
-    expect(all.map((x) => x.id)).toEqual(['fix', 'tonight', 'today']);
-    expect(all[0].worth).toBe(levers.levers.find((l) => l.status === 'bad').fix);
-    expect(all[1].title).toBe('Dinner is on track');
-    expect(all[2]).toMatchObject({ title: '5 decisions are waiting on Today', mins: 24, to: 'today' });
+    const ready = [
+      { id: 'cut', title: 'Approve: cut one server at 8:00 tonight', deadline: 'today', mins: 2, when: 'staff:A' },
+      { id: 'recipes', title: "Upload this week's recipe costs", mins: 5, go: 'inputs' },
+      { id: 'talk', title: 'Talk to the bar about comps', mins: 10, go: 'controls' },
+      { id: 'ot', title: "Review Ana's overtime before Thursday", deadline: 'before the overtime starts', mins: 1, when: 'staff:B' },
+    ];
+    const calm8 = { headline: 'Dinner is on track.', pace: 2, title: 'Keep everyone on', call: null };
+    const all = firstThings({ levers, tonight: { ...calm8, title: 'Send 1 server home at 8 pm', call: { mode: 'cut', minsLeft: 45, check: 'Check the floor' } }, ready });
+    expect(all.map((x) => x.id)).toEqual(['cut', 'fix', 'today']);
+    expect(all[0]).toMatchObject({ title: 'Send 1 server home at 8 pm?', mins: 45, check: 'Check the floor' });
+    expect(all[1]).toMatchObject({ title: '1 staff member cancels too many cooked orders', worth: levers.levers.find((l) => l.status === 'bad').fix });
+    // The staffing card and the giveaways card are already said above, so neither is named or counted again.
+    expect(all[2]).toMatchObject({ title: "Review Ana's overtime before Thursday", card: 'ot', effort: 1, more: 1, to: 'today' });
     for (const x of all) expect(CV_PAGES[x.to], x.id).toBeTruthy();
+    // With nothing to change tonight, the problem leads and tonight is only how it is going; Today's own staffing card still counts.
+    const quiet = firstThings({ levers, tonight: calm8, ready });
+    expect(quiet.map((x) => [x.id, x.title])).toEqual([['fix', all[1].title], ['tonight', 'Dinner is on track'], ['today', 'Cut one server at 8:00 tonight']]);
+    // Over the forecast, Service's own call is said, not that dinner is on track.
+    expect(firstThings({ levers, tonight: { ...calm8, over: true, title: 'Keep all 15 servers on' } })[1].title).toBe('Busier than forecast. Keep all 15 servers on');
     // Nothing wrong, nothing live and nothing waiting: only the best move, or nothing at all.
     const calm = { levers: [{ status: 'good' }], top: levers.top };
-    expect(firstThings({ levers: calm, counts: { ready: 0 } }).map((x) => x.id)).toEqual(['move']);
+    expect(firstThings({ levers: calm, ready: [] }).map((x) => x.id)).toEqual(['move']);
     expect(firstThings({ levers: { ...calm, top: null } })).toEqual([]);
   });
 
-  test('the headline is how the restaurant is doing, with no dollar in it, and Coversight’s part is said over the savings', () => {
+  test('the headline is how the restaurant is doing, by how much, and what needs fixing, and Coversight’s part is said over the savings', () => {
     const v = homeView(sample.find((r) => r.id === 'oakland'), { matchedWeeks: SEED.matchedWeeks, now: SAMPLE_NOW });
-    expect(v.headline).toBe('Profit is up on a normal week. One part of your restaurant needs fixing.');
+    expect(v.headline).toBe('Profit is up $1,230 on a normal week. One part needs fixing: giveaways.');
     expect(v.outcome).toBe('Coversight is making your money problems go away.');
     expect(v.levers.count.bad).toBe(1);
   });
