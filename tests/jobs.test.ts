@@ -166,7 +166,7 @@ describe('job runs and cleanup', () => {
     ]);
     const res = await runCleanup(db, new Date('2026-11-10'));
     // `queue: 1` added on purpose with the job queue (B9.2): cleanup also removes queue rows that ended over 30 days ago.
-    expect(res).toEqual({ queue: 1, guests: 1, orgs: 1, attempts: 0, events: 0, resetLinksRemoved: 0, resetLinksEnded: 0, authRows: 0, originals: { std_checks: 0, std_lines: 0, std_payments: 0, std_shifts: 0, std_days: 0, raw_payloads: 0, std_invoice_lines: 0, std_count_lines: 0, ingest_runs: 0 } });
+    expect(res).toEqual({ queue: 1, guests: 1, orgs: 1, attempts: 0, events: 0, resetLinksRemoved: 0, resetLinksEnded: 0, authRows: 0, names: { days: 0 }, sentLog: 0, originals: { std_checks: 0, std_lines: 0, std_payments: 0, std_shifts: 0, std_days: 0, raw_payloads: 0, std_invoice_lines: 0, std_count_lines: 0, ingest_runs: 0 } });
     expect(await db.select().from(orgs).where(eq(orgs.id, old.id))).toEqual([]);
     expect((await db.select().from(orgs)).length).toBe(2); // the owner's and the new guest's
     expect((await db.select().from(jobQueue)).map((r) => r.key).sort()).toEqual(['new-done', 'old-waiting']);
@@ -217,4 +217,22 @@ describe('the cron route', () => {
     expect((await db.select().from(jobRuns)).filter((r) => r.ok)).toHaveLength(1);
     delete process.env.CRON_SECRET;
   });
+});
+
+describe('a group is re-ranked right after its own sync (data plan, hole 11)', () => {
+  it('detection and trends run for that group as soon as its sync ends, before Mise, each as its own run', async () => {
+    const { afterSync, runUnit } = await import('../server/jobs');
+    const db2 = await freshDb();
+    await db2.insert(users).values({ id: 'u7', name: 'R', email: 'r@example.com' });
+    const { createOwnOrg } = await import('../server/team');
+    const own = await createOwnOrg(db2, 'u7', { name: 'Harbor', rooms: [{ name: 'Harbor Grill', seats: 80 }] }, { blank: true });
+    await runUnit(db2, 'sync', own.id, { trigger: 'schedule' });
+    const runs = await db2.select({ job: jobRuns.job, trigger: jobRuns.trigger }).from(jobRuns).where(eq(jobRuns.orgId, own.id));
+    expect(runs.filter((r) => r.trigger === 'after-sync:schedule').map((r) => r.job).sort()).toEqual(['detection', 'trends']);
+    // A sample copy is re-ranked too, but its trends are never watched (REAL_ONLY).
+    const s = await createSampleOrg(db2, { ownerId: 'u7', name: 'Sample' });
+    await afterSync(db2, s.id, 'manual');
+    const sruns = await db2.select({ job: jobRuns.job }).from(jobRuns).where(eq(jobRuns.orgId, s.id));
+    expect(sruns.map((r) => r.job)).toEqual(['detection']);
+  }, 60_000);
 });

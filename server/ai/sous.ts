@@ -39,6 +39,7 @@ import { loadSeries } from '../forecast';
 import { covercastFor } from '../page/service';
 import { networkContext, rankerFor, snapshotStore } from '../network-layer';
 import { aiAllowance, aiConfigured, askClaude } from './claude';
+import type { ForGroup } from '../egress';
 import { modelFor } from './models';
 
 type V = Pick<Viewer, 'orgId' | 'role' | 'rooms'> & { userId: string | null };
@@ -175,9 +176,10 @@ async function context(db: Db, v: V, roomRaw: unknown, now: Date) {
 const records = (facts: Fact[]) => `Records for this restaurant:\n${sousSheet(facts)}`;
 
 /** Ask Claude to write the brief from the facts. Returns null when the engine is off or the text fails the figure check. */
-async function writeBrief(c: Awaited<ReturnType<typeof context>>, fetchImpl?: typeof fetch): Promise<Pick<Brief, 'headline' | 'lines'> | null> {
+async function writeBrief(group: ForGroup, c: Awaited<ReturnType<typeof context>>, fetchImpl?: typeof fetch): Promise<Pick<Brief, 'headline' | 'lines'> | null> {
   const r = await askClaude<{ headline: string; headline_used?: string[]; lines: { id: string; text: string; used?: string[] }[] }>({
     job: 'sous.brief',
+    group,
     system: WHO,
     schema: BRIEF_SCHEMA,
     maxTokens: 3000,
@@ -227,7 +229,7 @@ export async function loadSous(db: Db, v: V, roomRaw: unknown, { fetchImpl, now 
     if (kept?.hash === hash) {
       brief = { ...c.brief, headline: kept.headline, lines: kept.lines }; engine = 'ai';
     } else if (await aiAllowance(db, v.orgId, 'brief')) {
-      const written = await writeBrief(c, fetchImpl);
+      const written = await writeBrief({ db, orgId: v.orgId }, c, fetchImpl);
       if (written) {
         brief = { ...c.brief, ...written }; engine = 'ai';
         const data = { hash, headline: written.headline, lines: written.lines };
@@ -267,6 +269,7 @@ export async function askSous(db: Db, v: V, raw: unknown, { fetchImpl, now = new
     const turns = (p.data.history ?? []).flatMap((t) => [{ role: 'user' as const, content: t.q }, { role: 'assistant' as const, content: t.a }]);
     const r = await askClaude<{ answer: string; answered: boolean; used: string[]; follow_up: string }>({
       job: 'sous.ask',
+      group: { db, orgId: v.orgId },
       system: WHO,
       schema: ANSWER_SCHEMA,
       messages: [
@@ -490,6 +493,7 @@ async function rewordTurn(db: Db, v: V & { userId: string }, roomId: string, thr
     if (!(await aiAllowance(db, v.orgId, 'ask'))) return { turn, cache };
     const r = await askClaude<{ say: string; detail: string; ask: string; used?: string[] }>({
       job: 'sous.talk',
+      group: { db, orgId: v.orgId },
       system: WHO,
       schema: brief.schema,
       maxTokens: 1500,
@@ -523,6 +527,7 @@ async function readReply(db: Db, v: V & { userId: string }, roomId: string, ques
   if (!(await aiAllowance(db, v.orgId, 'ask'))) return null;
   const r = await askClaude<{ answer: string }>({
     job: 'sous.reply',
+    group: { db, orgId: v.orgId },
     system: WHO,
     schema: classifySchema(question.answers.map((a) => a.id)),
     maxTokens: 200,

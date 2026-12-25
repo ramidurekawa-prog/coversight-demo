@@ -134,6 +134,7 @@ describe('every sensitive route asks', () => {
     'app/api/export/route.ts': 'data.export',
     'app/api/storage/download/route.ts': 'data.export',
     'app/api/inputs/reset/route.ts': 'data.reset',
+    'app/api/team/forget/route.ts': 'data.forget',
     'app/api/org/delete/route.ts': 'group.delete',
     'app/api/toast/connect/route.ts': 'toast.connect',
     'app/api/toast/disconnect/route.ts': 'toast.disconnect',

@@ -11,6 +11,7 @@ import { and, desc, eq, getTableColumns, gte, inArray, lte, sql } from 'drizzle-
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 
 import type { Db } from './db/client';
+import { inGroup } from './db/tenant';
 import { ingestRuns, rawPayloads, stdChecks, stdCountLines, stdDays, stdInvoiceLines, stdLines, stdPayments, stdShifts } from './db/schema';
 
 /** A supplier price counts as risen when the latest is this share above the first one kept in the window. */
@@ -179,7 +180,7 @@ export async function* downloadTable(db: Db, orgId: string, table: DownloadTable
   );
   const order = [sql`${t.day} asc nulls first`, t.roomId, ...names.filter((n) => ['source', 'revision', 'check_id', 'line_no', 'payment_id', 'kind', 'shift_no', 'created_at'].includes(n)).map((n) => byName[n]!), ...('id' in t ? [(t as typeof stdInvoiceLines).id] : [])];
   for (let offset = 0; ; offset += DOWNLOAD_PAGE) {
-    const rows = (await db.select(pick).from(t as typeof stdDays).where(where).orderBy(...order).limit(DOWNLOAD_PAGE).offset(offset)) as Record<string, unknown>[];
+    const rows = (await inGroup(db, orgId, (tx) => tx.select(pick).from(t as typeof stdDays).where(where).orderBy(...order).limit(DOWNLOAD_PAGE).offset(offset))) as Record<string, unknown>[];
     if (!rows.length) return;
     yield rows.map((r) => names.map((c) => {
       const v = r[c];

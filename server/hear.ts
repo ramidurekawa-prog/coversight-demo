@@ -12,6 +12,7 @@
 import { z } from 'zod';
 
 import { aiAllowance } from './ai/claude';
+import { aiAllowed, noteEgress } from './egress';
 import type { Db } from './db/client';
 import { auditLog } from './db/schema';
 import { InputError } from './org';
@@ -54,6 +55,7 @@ export async function hearAudio(db: Db, v: Pick<Viewer, 'orgId' | 'userId'>, raw
   const audio = Buffer.from(p.data.audio, 'base64');
   if (audio.length > MAX_AUDIO) throw new InputError('That was too long. Say it in parts of a minute or less.');
   if (!(await aiAllowance(db, v.orgId, 'hear'))) throw new InputError('Today’s listening allowance is used up. Your browser listens instead.');
+  if (!(await aiAllowed(db, v.orgId))) throw new InputError('An owner has turned AI off for this group. Your browser listens instead.');
   const terms = keyterms(p.data.terms);
   const mime = p.data.mime.split(';')[0]!;
   let text: string | null = null;
@@ -61,10 +63,12 @@ export async function hearAudio(db: Db, v: Pick<Viewer, 'orgId' | 'userId'>, raw
   // Each service in turn, the most accurate first; a failure moves on to the next.
   if (env.ELEVENLABS_API_KEY) {
     text = await elevenLabs(audio, mime, terms, env.ELEVENLABS_API_KEY, fetchImpl);
+    await noteEgress({ db, orgId: v.orgId }, 'elevenlabs', 'hear', audio, text != null);
     if (text != null) by = 'elevenlabs';
   }
   if (text == null && env.DEEPGRAM_API_KEY) {
     text = await deepgram(audio, mime, terms, env.DEEPGRAM_API_KEY, fetchImpl);
+    await noteEgress({ db, orgId: v.orgId }, 'deepgram', 'hear', audio, text != null);
     if (text != null) by = 'deepgram';
   }
   if (text == null) throw new InputError('Couldn’t hear that clearly. Your browser’s words are used instead.');

@@ -516,6 +516,7 @@
           "server/auth.ts",
           "server/billing.ts",
           "server/db/client.ts",
+          "server/db/tenant.ts",
           "server/events.ts",
           "server/forecast-issued.ts",
           "server/forecast.ts",
@@ -920,6 +921,7 @@
           "server/auth.ts",
           "server/billing.ts",
           "server/db/client.ts",
+          "server/db/tenant.ts",
           "server/events.ts",
           "server/forecast-issued.ts",
           "server/forecast.ts",
@@ -1194,6 +1196,7 @@
           "server/auth.ts",
           "server/billing.ts",
           "server/db/client.ts",
+          "server/db/tenant.ts",
           "server/forecast-issued.ts",
           "server/forecast.ts",
           "server/http.ts",
@@ -1467,6 +1470,7 @@
         "server": [
           "server/actions.ts",
           "server/db/client.ts",
+          "server/db/tenant.ts",
           "server/forecast-issued.ts",
           "server/forecast.ts",
           "server/http.ts",
@@ -1675,6 +1679,7 @@
         "server": [
           "server/actions.ts",
           "server/db/client.ts",
+          "server/db/tenant.ts",
           "server/http.ts",
           "server/page/daily.ts",
           "server/session.ts",
@@ -1856,6 +1861,7 @@
           "server/auth.ts",
           "server/billing.ts",
           "server/db/client.ts",
+          "server/db/tenant.ts",
           "server/http.ts",
           "server/notify.ts",
           "server/org.ts",
@@ -2114,6 +2120,7 @@
           "server/auth.ts",
           "server/billing.ts",
           "server/db/client.ts",
+          "server/db/tenant.ts",
           "server/http.ts",
           "server/notify.ts",
           "server/org.ts",
@@ -2380,6 +2387,7 @@
           "server/auth.ts",
           "server/billing.ts",
           "server/db/client.ts",
+          "server/db/tenant.ts",
           "server/http.ts",
           "server/notify.ts",
           "server/org.ts",
@@ -2599,6 +2607,7 @@
           "server/auth.ts",
           "server/billing.ts",
           "server/db/client.ts",
+          "server/db/tenant.ts",
           "server/http.ts",
           "server/notify.ts",
           "server/org.ts",
@@ -2841,6 +2850,7 @@
           "server/auth.ts",
           "server/billing.ts",
           "server/db/client.ts",
+          "server/db/tenant.ts",
           "server/events.ts",
           "server/http.ts",
           "server/notify.ts",
@@ -3093,6 +3103,7 @@
         "server": [
           "server/actions.ts",
           "server/db/client.ts",
+          "server/db/tenant.ts",
           "server/forecast-issued.ts",
           "server/forecast.ts",
           "server/http.ts",
@@ -3397,6 +3408,7 @@
           "server/auth.ts",
           "server/billing.ts",
           "server/db/client.ts",
+          "server/db/tenant.ts",
           "server/events.ts",
           "server/forecast-issued.ts",
           "server/forecast.ts",
@@ -3657,6 +3669,7 @@
           "server/auth.ts",
           "server/billing.ts",
           "server/db/client.ts",
+          "server/db/tenant.ts",
           "server/forecast-issued.ts",
           "server/forecast.ts",
           "server/http.ts",
@@ -3915,6 +3928,7 @@
           "server/auth.ts",
           "server/billing.ts",
           "server/db/client.ts",
+          "server/db/tenant.ts",
           "server/http.ts",
           "server/notify.ts",
           "server/org.ts",
@@ -4198,6 +4212,7 @@
           "server/auth.ts",
           "server/billing.ts",
           "server/db/client.ts",
+          "server/db/tenant.ts",
           "server/http.ts",
           "server/notify.ts",
           "server/org.ts",
@@ -4412,6 +4427,7 @@
         "server": [
           "server/actions.ts",
           "server/db/client.ts",
+          "server/db/tenant.ts",
           "server/http.ts",
           "server/proof.ts",
           "server/session.ts",
@@ -4659,6 +4675,7 @@
           "server/auth.ts",
           "server/billing.ts",
           "server/db/client.ts",
+          "server/db/tenant.ts",
           "server/forecast-issued.ts",
           "server/forecast.ts",
           "server/http.ts",
@@ -4889,6 +4906,7 @@
         ],
         "server": [
           "server/db/client.ts",
+          "server/db/tenant.ts",
           "server/http.ts",
           "server/notify.ts",
           "server/proof.ts",
@@ -5115,6 +5133,7 @@
           "server/auth.ts",
           "server/billing.ts",
           "server/db/client.ts",
+          "server/db/tenant.ts",
           "server/events.ts",
           "server/http.ts",
           "server/notify.ts",
@@ -5388,6 +5407,7 @@
           "server/actions.ts",
           "server/brain.ts",
           "server/db/client.ts",
+          "server/db/tenant.ts",
           "server/forecast-issued.ts",
           "server/forecast.ts",
           "server/http.ts",
@@ -5528,6 +5548,7 @@
         ],
         "server": [
           "server/db/client.ts",
+          "server/db/tenant.ts",
           "server/http.ts",
           "server/proof.ts",
           "server/session.ts",
@@ -5729,6 +5750,7 @@
           "server/auth.ts",
           "server/billing.ts",
           "server/db/client.ts",
+          "server/db/tenant.ts",
           "server/http.ts",
           "server/network-view.ts",
           "server/notify.ts",
@@ -5864,6 +5886,7 @@
         ],
         "server": [
           "server/db/client.ts",
+          "server/db/tenant.ts",
           "server/http.ts",
           "server/proof.ts",
           "server/session.ts",
@@ -5939,7 +5962,16 @@
       "leverGate": false,
       "permissions": {
         "page": null,
-        "checks": []
+        "checks": [
+          {
+            "permission": "books.view",
+            "file": "components/screens/pages/packet.jsx"
+          },
+          {
+            "permission": "data.history",
+            "file": "components/screens/pages/packet.jsx"
+          }
+        ]
       },
       "reads": [
         {
@@ -5954,6 +5986,13 @@
           "method": "GET",
           "via": [
             "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows/[id]/trace",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/packet.jsx"
           ]
         }
       ],
@@ -5974,10 +6013,12 @@
         ],
         "server": [
           "server/db/client.ts",
+          "server/db/tenant.ts",
           "server/http.ts",
           "server/proof.ts",
           "server/session.ts",
-          "server/tasks.ts"
+          "server/tasks.ts",
+          "server/trace.ts"
         ]
       },
       "states": {
@@ -5989,7 +6030,7 @@
         },
         "empty": {
           "file": "components/screens/pages/packet.jsx",
-          "mark": "No verified results yet",
+          "mark": "No locked result yet",
           "kind": "text",
           "own": true
         },
@@ -6115,6 +6156,7 @@
           "server/actions.ts",
           "server/billing.ts",
           "server/db/client.ts",
+          "server/db/tenant.ts",
           "server/http.ts",
           "server/proof.ts",
           "server/session.ts",
@@ -6346,6 +6388,7 @@
           "server/billing.ts",
           "server/brain.ts",
           "server/db/client.ts",
+          "server/db/tenant.ts",
           "server/forecast-issued.ts",
           "server/forecast.ts",
           "server/http.ts",
@@ -6577,6 +6620,7 @@
         "client": [
           "lib/ai/casebook.js",
           "lib/ai/network.js",
+          "lib/ai/record.js",
           "lib/ai/training.js",
           "lib/data/forecast/issued.js",
           "lib/data/switchback.js"
@@ -6587,6 +6631,7 @@
           "server/billing.ts",
           "server/brain.ts",
           "server/db/client.ts",
+          "server/db/tenant.ts",
           "server/forecast-issued.ts",
           "server/forecast.ts",
           "server/http.ts",
@@ -6861,6 +6906,7 @@
           "server/billing.ts",
           "server/brain.ts",
           "server/db/client.ts",
+          "server/db/tenant.ts",
           "server/http.ts",
           "server/notify.ts",
           "server/org.ts",
@@ -7121,6 +7167,7 @@
           "server/auth.ts",
           "server/billing.ts",
           "server/db/client.ts",
+          "server/db/tenant.ts",
           "server/events.ts",
           "server/forecast-issued.ts",
           "server/forecast.ts",
@@ -7278,6 +7325,7 @@
           "server/auth.ts",
           "server/billing.ts",
           "server/db/client.ts",
+          "server/db/tenant.ts",
           "server/http.ts",
           "server/notify.ts",
           "server/org.ts",
@@ -7467,6 +7515,7 @@
           "server/auth.ts",
           "server/billing.ts",
           "server/db/client.ts",
+          "server/db/tenant.ts",
           "server/http.ts",
           "server/notify.ts",
           "server/org.ts",
@@ -7751,6 +7800,7 @@
           "server/auth.ts",
           "server/billing.ts",
           "server/db/client.ts",
+          "server/db/tenant.ts",
           "server/events.ts",
           "server/http.ts",
           "server/job-queue.ts",
@@ -7890,18 +7940,75 @@
           "via": [
             "components/screens/pages/data.jsx"
           ]
+        },
+        {
+          "route": "/api/governance",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/data.jsx"
+          ]
+        },
+        {
+          "route": "/api/notifications",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/state",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
         }
       ],
       "writes": [
+        {
+          "route": "/api/actions",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/data.jsx"
+          ]
+        },
         {
           "route": "/api/org/delete",
           "method": "POST",
           "via": [
             "components/screens/pages/data.jsx"
           ]
+        },
+        {
+          "route": "/api/team/forget",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/data.jsx"
+          ]
         }
       ],
-      "saved": [],
+      "saved": [
+        {
+          "key": "data.ai",
+          "file": "components/screens/pages/data.jsx",
+          "mark": "useSaved('data.ai'",
+          "serverKey": true,
+          "heldWhenStale": false
+        }
+      ],
       "source": {
         "room": [
           "CV_DS",
@@ -7911,10 +8018,21 @@
           "lib/data/empty.js"
         ],
         "server": [
+          "server/actions.ts",
+          "server/auth.ts",
+          "server/billing.ts",
           "server/db/client.ts",
+          "server/db/tenant.ts",
+          "server/forget-person.ts",
+          "server/governance.ts",
           "server/http.ts",
+          "server/notify.ts",
+          "server/org.ts",
+          "server/page/inputs.ts",
+          "server/proof.ts",
           "server/session.ts",
           "server/step-up.ts",
+          "server/tasks.ts",
           "server/team.ts"
         ]
       },
@@ -7945,7 +8063,24 @@
         }
       },
       "tests": [
-        "tests/settings-pages.test.jsx"
+        "tests/input-reads.test.ts",
+        "tests/input-save.test.ts",
+        "tests/lever-lanes.test.ts",
+        "tests/manual-tests.test.ts",
+        "tests/own-data-plan.test.ts",
+        "tests/own-org.test.ts",
+        "tests/own-said.test.ts",
+        "tests/page-daily.test.ts",
+        "tests/page-inputs.test.ts",
+        "tests/people-by-role.test.ts",
+        "tests/postgres-race.test.ts",
+        "tests/receiving.test.ts",
+        "tests/role-table.test.ts",
+        "tests/roles.test.ts",
+        "tests/route-writes.test.ts",
+        "tests/settings-pages.test.jsx",
+        "tests/staffing-feedback.test.ts",
+        "tests/staging-month-end.test.ts"
       ],
       "acceptance": {
         "by": "finish-team",
@@ -8201,6 +8336,7 @@
           "server/auth.ts",
           "server/billing.ts",
           "server/db/client.ts",
+          "server/db/tenant.ts",
           "server/events.ts",
           "server/extract.ts",
           "server/forecast-issued.ts",
@@ -8425,6 +8561,7 @@
           "server/auth.ts",
           "server/billing.ts",
           "server/db/client.ts",
+          "server/db/tenant.ts",
           "server/http.ts",
           "server/notify.ts",
           "server/org.ts",
@@ -8602,6 +8739,7 @@
         "server": [
           "server/actions.ts",
           "server/db/client.ts",
+          "server/db/tenant.ts",
           "server/http.ts",
           "server/notify.ts",
           "server/session.ts",
@@ -9007,6 +9145,8 @@
           "server/auth.ts",
           "server/billing.ts",
           "server/db/client.ts",
+          "server/db/migrations/meta/_journal.json",
+          "server/db/tenant.ts",
           "server/http.ts",
           "server/job-queue.ts",
           "server/jobs.ts",
@@ -9216,7 +9356,9 @@
       "saved": [],
       "source": {
         "room": [],
-        "client": [],
+        "client": [
+          "lib/legal.js"
+        ],
         "server": [
           "server/account-mail.ts",
           "server/account.ts",
@@ -9294,7 +9436,9 @@
       "saved": [],
       "source": {
         "room": [],
-        "client": [],
+        "client": [
+          "lib/legal.js"
+        ],
         "server": [
           "server/account-mail.ts",
           "server/account.ts",

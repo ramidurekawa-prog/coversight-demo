@@ -89,12 +89,14 @@ export async function extractRows(db: Db, v: Pick<Viewer, 'orgId' | 'userId'>, r
   const r = await askClaude<{ kind?: string; columns?: unknown; rows?: unknown; notes?: string }>({
     system: 'You read restaurant paperwork into rows for the restaurant to check before it is loaded. You copy what is printed and never fill a gap with a guess, because these rows become the figures the restaurant is run on.',
     job: 'extract',
+    group: { db, orgId: v.orgId },
     schema: shape(p.data.kind),
     maxTokens: 16000,
     timeoutMs: 90_000,
     messages: [{ role: 'user', content: [media, { type: 'text', text: prompt(p.data.kind) }] as never }],
   }, fetchImpl);
   if (!r.ok) {
+    if (r.reason === 'off') throw new InputError('An owner has turned AI off for this group. Type the rows in or upload a spreadsheet.');
     if (r.reason === 'auth') throw new InputError('The server’s ANTHROPIC_API_KEY was refused. An admin needs to replace it.');
     if (r.reason === 'busy') throw new InputError('The reader is busy. Try again in a minute.');
     if (r.reason === 'unreachable') throw new InputError('Couldn’t reach the reader. Try again in a minute.');

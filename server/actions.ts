@@ -21,7 +21,7 @@ import { rolesWith } from '../lib/auth/roles.js';
 import { AuthError, can, ROOM_WRITE_REFUSAL, type Viewer } from './session';
 import { CAUSES as TRENDS_CAUSES, NOTE_KEY_RE as TRENDS_NOTE_KEY } from '../lib/data/page/trends.js';
 import { CALLS_MAX, casebook, LEVELS } from '../lib/ai/casebook.js';
-import { FORMATS, MOVE_KINDS } from '../lib/ai/record.js';
+import { FORMATS, MOVE_KINDS, SHARE_TERMS } from '../lib/ai/record.js';
 import { EDIT_FIELDS, EDIT_LIMITS, EDIT_REASONS, EDITS_MAX } from '../lib/ai/edits.js';
 import { EXPLORE_ACTS, EXPLORE_MAX } from '../lib/ai/explore.js';
 import { ASIDE_WHY, SIGNAL_ACTS, SIGNALS_MAX, URGENT_SOURCES } from '../lib/ai/signals.js';
@@ -265,7 +265,10 @@ export const ACTION_KEYS = {
   autonomy: { scope: 'room', class: 'policy', writers: POLICY_WRITERS, schema: z.record(z.string().min(1).max(40), z.number().int().min(0).max(4)) },
   /** Pricing on the invoice: per room per month, and the fee on reconciled savings. */
   /** The owner's yes to sharing this group's decision records, with nothing that names it, so restaurants like it learn what works (server/network.ts). Off until set. */
-  'network.share': { scope: 'group', class: 'policy', writers: rolesWith('group.own') as readonly string[], schema: z.object({ on: z.boolean(), at: isoDate }) },
+  // A yes names the wording the owner saw (SHARE_TERMS); a no needs none. An old yes stops counting when the wording changes (server/network.ts).
+  'network.share': { scope: 'group', class: 'policy', writers: rolesWith('group.own') as readonly string[], schema: z.object({ on: z.boolean(), at: isoDate, terms: z.string().max(40).optional() }).refine((v) => !v.on || v.terms === SHARE_TERMS, { message: 'Sharing needs a yes to the current wording. Reload How We Work and try again.' }) },
+  /** The owner's yes or no to AI reading this group's data (server/egress.ts). Yes until an owner says no; a no stops every AI call at once and every page uses its built-in answers. */
+  'data.ai': { scope: 'group', class: 'policy', writers: rolesWith('group.own') as readonly string[], schema: z.object({ on: z.boolean(), at: isoDate }) },
   /**
    * Public industry figures typed in by hand (lib/data/industry/manual.js): a price index month, the minimum wage,
    * a local event. The manual path for every industry feed. Kept per group, never pooled. Each entry must pass
@@ -409,7 +412,7 @@ const writersFor = (key: string): readonly string[] | null => {
   const spec = ACTION_KEYS[key as ActionKey] as { writers?: readonly string[] } | undefined;
   return spec?.writers ?? null;
 };
-const WRITER_SAYS: Record<string, string> = { 'sous.thread': 'A conversation is saved by Sous as you talk.', 'support.reports': 'A help report is kept when you send it.', 'network.share': 'Only an owner can choose whether to share.', 'industry.entries': 'Only an owner or admin can enter industry figures.', fences: 'Only an owner, admin, regional manager or GM can change limits and alerts.', autonomy: 'Only an owner, admin, regional manager or GM can change what an agent may do.', pricing: 'Only an owner can change pricing.', 'brain.format': 'Only an owner, admin, regional manager or GM can say what kind of place this is.', 'brain.bonus': 'Only an owner can set the suggested bonus.', 'brain.switchback': 'Only an owner, admin, regional manager or GM can plan a test.', 'menu.lab': 'Only an owner, admin, regional manager or GM can change the Balanced menu.', 'menu.deals': 'Only an owner, admin, regional manager or GM can change deals.' };
+const WRITER_SAYS: Record<string, string> = { 'sous.thread': 'A conversation is saved by Sous as you talk.', 'support.reports': 'A help report is kept when you send it.', 'network.share': 'Only an owner can choose whether to share.', 'data.ai': 'Only an owner can turn AI on or off.', 'industry.entries': 'Only an owner or admin can enter industry figures.', fences: 'Only an owner, admin, regional manager or GM can change limits and alerts.', autonomy: 'Only an owner, admin, regional manager or GM can change what an agent may do.', pricing: 'Only an owner can change pricing.', 'brain.format': 'Only an owner, admin, regional manager or GM can say what kind of place this is.', 'brain.bonus': 'Only an owner can set the suggested bonus.', 'brain.switchback': 'Only an owner, admin, regional manager or GM can plan a test.', 'menu.lab': 'Only an owner, admin, regional manager or GM can change the Balanced menu.', 'menu.deals': 'Only an owner, admin, regional manager or GM can change deals.' };
 
 /** Keys anyone allowed may write but only some roles are sent back (the suggested bonus: a pay setting, for those who read the books). */
 const readersFor = (key: string): readonly string[] | null => {
@@ -732,6 +735,7 @@ export const KEY_PEOPLE: Record<ActionKey, readonly ['held' | 'own' | 'open', st
   ideas: ['held', 'An idea’s title and reason are typed by hand: one that names someone is not shown, and is kept on a save.'],
   autonomy: ['open', 'A level from 0 to 4 per lever.'],
   'network.share': ['open', 'The owner’s yes or no to sharing, and when.'],
+  'data.ai': ['open', 'The owner’s yes or no to AI reading the group’s data, and when.'],
   'industry.entries': ['open', 'Public industry figures by series and month; a label is allowed on a local event only and is typed by an owner or admin. A group key; the label is not read against names (founder question, release record).'],
   pricing: ['open', 'Two prices for the invoice; read only by roles with books.view.'],
   'service.night': ['held', 'Tonight’s staffing answer carries the staffing change’s id: shown without an id that carries a name to a role without schedule names, who never saves it.'],

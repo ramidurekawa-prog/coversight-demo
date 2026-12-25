@@ -11,6 +11,7 @@
 import { dataChanged } from './invalidate';
 import { and, desc, eq, gte, lt } from 'drizzle-orm';
 
+import { withoutContacts } from '../lib/data/privacy.js';
 import { fromToast } from '../lib/data/pos/toast.js';
 import { daysToFiles, localStamp, mapToastDay, toBusinessDate } from '../lib/data/toast-api.js';
 import { summarizeToast } from '../lib/data/toast.js';
@@ -199,10 +200,13 @@ export async function syncToast(db: Db, orgId: string, { fetchImpl = fetch, now 
       // Only days the sync pulled itself count as held: a day kept from an uploaded export is pulled again and replaced.
       const have = new Set((await db.select({ day: posDays.day }).from(posDays).where(and(eq(posDays.orgId, orgId), eq(posDays.roomId, r.roomId), eq(posDays.source, 'toast-api')))).map((x) => x.day));
       const plan = planDays(today, have, maxDays);
-      const [employees, jobs, diningOptions, salesCategories, tables, menuGroups] = await Promise.all([
+      const [staffList, jobs, diningOptions, salesCategories, tables, menuGroups] = await Promise.all([
         api.list('/labor/v1/employees', r.guid), api.list('/labor/v1/jobs', r.guid), api.list('/config/v2/diningOptions', r.guid),
         api.list('/config/v2/salesCategories', r.guid), api.list('/config/v2/tables', r.guid), api.list('/config/v2/menuGroups', r.guid),
       ]);
+      // Contact details are dropped as soon as they arrive (lib/data/privacy.js): the figures, the stored original
+      // and a later replay all read the same thing, and no email, phone or guest detail is ever kept.
+      const employees = withoutContacts(staffList);
       const refs = { employees, jobs, diningOptions, salesCategories, tables, menuGroups };
       // What Toast sent is kept as sent (docs/STORAGE.md), and each day also as standard rows by revision.
       const runId = await startRun(db, { orgId, roomId: r.roomId, lane: 'toast-api' });
@@ -217,7 +221,9 @@ export async function syncToast(db: Db, orgId: string, { fetchImpl = fetch, now 
       let pulledOrders = 0, pulledShifts = 0, skipped = 0;
       for (const day of plan.days) {
         if (Date.now() - started > SYNC.budgetMs) { skipped++; continue; }
-        const [orders, timeEntries] = await Promise.all([api.orders(r.guid, day), api.list(`/labor/v1/timeEntries?businessDate=${toBusinessDate(day)}`, r.guid)]);
+        const [sentOrders, sentTime] = await Promise.all([api.orders(r.guid, day), api.list(`/labor/v1/timeEntries?businessDate=${toBusinessDate(day)}`, r.guid)]);
+        const orders = withoutContacts(sentOrders);
+        const timeEntries = withoutContacts(sentTime);
         const std = await kept(day, async () => {
           const rawOrders = await keepRaw(db, { orgId, roomId: r.roomId, source: 'toast', kind: 'orders', day, body: orders, runId });
           const rawTime = await keepRaw(db, { orgId, roomId: r.roomId, source: 'toast', kind: 'time-entries', day, body: timeEntries, runId });

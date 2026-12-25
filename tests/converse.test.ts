@@ -16,6 +16,7 @@ import { jobStatus } from '../server/jobs';
 import { commitInput, createSampleOrg } from '../server/org';
 import { freshDb } from './helpers/db';
 import { fakeClaude, rewordReply } from './helpers/fake-claude';
+import { unlocked } from './helpers/unlocked';
 
 const NOW = new Date('2026-10-28T03:15:00Z');
 let db: Db;
@@ -250,7 +251,7 @@ describe('a conversation with the AI engine on', () => {
   it('throws the model’s words away when a figure is not in a record they cited (B8.2)', async () => {
     const ask = async (reply: Record<string, unknown>) => {
       // A fresh conversation each time: a kept re-wording of the same turn would otherwise be read back instead of asked for.
-      await db.delete(actions).where(and(eq(actions.orgId, orgId), eq(actions.key, 'sous.thread')));
+      await unlocked(db, actions, () => db.delete(actions).where(and(eq(actions.orgId, orgId), eq(actions.key, 'sous.thread'))));
       const c = fakeClaude(reply);
       return { r: await talkSous(db, owner(), { roomId: 'oakland', page: 'purchasing', text: 'How can I save money on purchasing?' }, { fetchImpl: c.f, now: NOW }), c };
     };
@@ -295,7 +296,7 @@ describe('a conversation with the AI engine on', () => {
     expect(r.engine).toBe('builtin');
     expect(c.calls).toHaveLength(0);
     expect(r.turn.ask.id).toBe('contract');
-    await db.delete(auditLog).where(eq(auditLog.orgId, orgId));
+    await unlocked(db, auditLog, () => db.delete(auditLog).where(eq(auditLog.orgId, orgId)));
     await talkSous(db, owner(), { roomId: 'oakland', reset: true }, { now: NOW });
     const down = fakeClaude({}, 529);
     const d = await talkSous(db, owner(), { roomId: 'oakland', text: 'How can I save money on purchasing?' }, { fetchImpl: down.f, now: NOW });

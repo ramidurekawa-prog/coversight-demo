@@ -20,6 +20,7 @@ import { commitChecked } from './page/inputs';
 import { seesPeople } from './people';
 import { SYNC } from './pos-sync';
 import { AuthError, type Viewer } from './session';
+import { finishRun, startRun, storeExportDay } from './storage';
 import { toastSummary } from './toast-schema';
 
 type V = Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>;
@@ -76,12 +77,19 @@ export async function keepExportDays(db: Db, v: V, raw: unknown): Promise<KeepRe
   const synced = dates.length ? new Set((await db.select({ day: posDays.day }).from(posDays)
     .where(and(eq(posDays.orgId, v.orgId), eq(posDays.roomId, roomId), inArray(posDays.day, dates), eq(posDays.source, 'toast-api')))).map((r) => r.day)) : new Set<string>();
   let kept = 0;
+  // The batch is one run, so every original says which upload brought it in, who did it and what was refused.
+  const runId = days.some((d) => !synced.has(d.day)) ? await startRun(db, { orgId: v.orgId, roomId, lane: 'toast-export', userId: v.userId }).catch(() => null) : null;
+  const stored: string[] = [], rejected: { day: string; reason: string }[] = [];
   for (const d of days) {
     if (synced.has(d.day)) continue;
     const row = { orgId: v.orgId, roomId, day: d.day, source: 'toast-export', items: d.items, orders: d.orders, time: d.time, payments: d.payments, fetchedAt: new Date() };
     await db.insert(posDays).values(row).onConflictDoUpdate({ target: [posDays.orgId, posDays.roomId, posDays.day], set: row });
+    // Kept like a synced day too: the rows as sent and the standard rows (docs/STORAGE.md). A failure there never loses the upload.
+    const s = await storeExportDay(db, { orgId: v.orgId, roomId, lane: 'toast-export', day: d.day, rows: d, runId });
+    if ('failed' in s) rejected.push({ day: d.day, reason: 'The day’s totals were kept, but its original could not be.' }); else stored.push(d.day);
     kept++;
   }
+  if (runId) await finishRun(db, runId, { ok: !rejected.length, days: stored, counts: { days: stored.length }, rejected }).catch(() => null);
   if (!final) return { kept, skipped: [...synced] };
 
   // The summary from every day the room holds, newest day back 53 weeks (the sync keeps the same window).

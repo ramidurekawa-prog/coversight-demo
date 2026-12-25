@@ -106,9 +106,10 @@ function Heading({ headingRef, lede, children }) {
  *   invite?: { token: string, org: string, role: string, rooms: string[] | null, email: string | null } | null,
  *   notice?: string | null, support?: string | null, initialStep?: string,
  *   signedIn?: { email: string, name: string, emailVerified: boolean } | null, guest?: boolean, ownGroups?: boolean,
+ *   legal?: { version: string, terms: string, privacy: string } | null,
  * }} props
  */
-export function LoginFlow({ methods, database = true, next: nextRaw = null, invite = null, notice = null, support = null, initialStep = 'email', signedIn = null, guest = false, ownGroups = false }) {
+export function LoginFlow({ methods, database = true, next: nextRaw = null, invite = null, notice = null, support = null, initialStep = 'email', signedIn = null, guest = false, ownGroups = false, legal = null }) {
   const next = safeNext(nextRaw);
   const [step, setStep] = React.useState(initialStep);
   const [email, setEmail] = React.useState(invite?.email || '');
@@ -118,6 +119,7 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
   const [name, setName] = React.useState('');
   const [group, setGroup] = React.useState('');
   const [seats, setSeats] = React.useState('');
+  const [agree, setAgree] = React.useState(false);
   const [shared, setSharedState] = React.useState(false);
   const [busy, setBusy] = React.useState(null);
   const [fieldErr, setFieldErr] = React.useState(null);
@@ -339,8 +341,9 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
     const own = ownGroups && !invite;
     const n = Number(String(seats).replace(/[^\d]/g, ''));
     if (own && !(n >= 1 && n <= 2000)) { setFieldErr({ seats: 'Add how many seats, like 80.' }); return; }
+    if (legal && !agree) { setFieldErr({ agree: 'Tick the box to agree to the terms and privacy policy.' }); return; }
     setBusy('setup');
-    const r = await fetch('/api/account/setup', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: name.trim(), group: invite ? null : group.trim(), ...(own ? { seats: n } : {}) }) }).catch(() => null);
+    const r = await fetch('/api/account/setup', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: name.trim(), group: invite ? null : group.trim(), ...(own ? { seats: n } : {}), ...(legal ? { agreed: legal.version } : {}) }) }).catch(() => null);
     if (!r) { setBusy(null); setStatus({ tone: 'bad', text: 'Couldn’t reach Coversight. Check your connection and try again, your details are kept.' }); return; }
     const b = await r.json().catch(() => ({}));
     if (!r.ok) { setBusy(null); setStatus({ tone: 'bad', text: r.status >= 500 ? 'Coversight can’t finish setting up right now. Try again, your details are kept.' : b.error || 'That didn’t work. Try again.' }); return; }
@@ -664,6 +667,15 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
             <input id="cv-seats" className={s.input} inputMode="numeric" autoComplete="off" value={seats} onChange={(e) => setSeats(e.target.value)} aria-invalid={err.seats ? 'true' : 'false'} aria-describedby={`cv-seats-hint${err.seats ? ' cv-seats-err' : ''}`} />
             <span id="cv-seats-hint" className={s.hint}>Dining room and bar together. A rough count is fine.</span>
             <FieldError id="cv-seats-err">{err.seats}</FieldError>
+          </div>
+        )}
+        {legal && (
+          <div className={s.field}>
+            <label className={s.check}>
+              <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} aria-invalid={err.agree ? 'true' : 'false'} aria-describedby={err.agree ? 'cv-agree-err' : undefined} />
+              <span>I agree to the <a href={legal.terms} target="_blank" rel="noopener noreferrer">terms</a> and the <a href={legal.privacy} target="_blank" rel="noopener noreferrer">privacy policy</a><span>Sharing with restaurants like yours stays off until your owner turns it on.</span></span>
+            </label>
+            <FieldError id="cv-agree-err">{err.agree}</FieldError>
           </div>
         )}
         <Status tone={status?.tone}>{status?.text}</Status>

@@ -8,7 +8,7 @@ import { EVIDENCE } from '../../lib/ai/evidence';
 import { FORMAT_PROFILES, formatCalls, formatFact, formatProfile, hiddenPagesFor } from '../../lib/ai/formats';
 import { rankerFact } from '../../lib/ai/ranker';
 import { can } from '../../lib/auth/roles.js';
-import { changingGroup, leaveFor } from '../../lib/client/backend.js';
+import { changingGroup, groupFetch, leaveFor } from '../../lib/client/backend.js';
 import { buildInvoice } from '../../lib/data/billing';
 import { GM_BONUS, GM_BONUS_BASIS, gmBonus, seesBonus, validBonus } from '../../lib/data/gm-bonus';
 import { LEVER_METRIC, dailySeries, dataEnd } from '../../lib/data/readers';
@@ -69,7 +69,7 @@ function useNetworkStatus(eng, role) {
   React.useEffect(() => {
     if (!live) return undefined;
     let on = true;
-    fetch('/api/network/status', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).then((b) => { if (on && b) setSt(b); }).catch(() => { /* the plain floor stays on screen */ });
+    groupFetch('/api/network/status', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).then((b) => { if (on && b) setSt(b); }).catch(() => { /* the plain floor stays on screen */ });
     return () => { on = false; };
   }, [live]);
   const sample = eng.mode !== 'server' || !!eng.org?.sample;
@@ -358,7 +358,7 @@ export function Switchback({ roomId }) {
     let live = true;
     // The save is sent a moment after the tap; read once it has landed.
     const t = setTimeout(() => {
-      fetch(`/api/brain?room=${encodeURIComponent(roomId)}`, { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).then((b) => { if (live && Array.isArray(b?.switchback)) setRemote({ roomId, tests: b.switchback }); }).catch(() => { /* the local reading stays on screen */ });
+      groupFetch(`/api/brain?room=${encodeURIComponent(roomId)}`, { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).then((b) => { if (live && Array.isArray(b?.switchback)) setRemote({ roomId, tests: b.switchback }); }).catch(() => { /* the local reading stays on screen */ });
     }, 900);
     return () => { live = false; clearTimeout(t); };
   }, [server, roomId, plans, eng.version]);
@@ -570,7 +570,7 @@ export function VerifiedRecordCard() {
   React.useEffect(() => {
     if (!server || !allowed) return undefined;
     let live = true;
-    fetch('/api/brain/verified?format=json', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status))))).then((b) => { if (live) setRemote(b.record); }).catch(() => { if (live) setErr(true); });
+    groupFetch('/api/brain/verified?format=json', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status))))).then((b) => { if (live) setRemote(b.record); }).catch(() => { if (live) setErr(true); });
     return () => { live = false; };
   }, [server, allowed]);
   // The browser preview builds the same record from the same module, stamped as sample data.
@@ -624,7 +624,7 @@ export function ClientList() {
   React.useEffect(() => {
     if (!server) return undefined;
     let live = true;
-    fetch('/api/brain/clients', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).then((b) => { if (live && b?.clients) setData(b); }).catch(() => {});
+    groupFetch('/api/brain/clients', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).then((b) => { if (live && b?.clients) setData(b); }).catch(() => {});
     return () => { live = false; };
   }, [server]);
   if (!data || data.clients.length < 2) return null;
@@ -690,7 +690,7 @@ export function GmBonus() {
     setErr(false);
     // The save is sent a moment after the tap; read the month once it has landed.
     const t = setTimeout(() => {
-      fetch('/api/brain/verified?format=json', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status))))).then((b) => { if (live) setRemote(b.bonus || { rooms: [] }); }).catch(() => { if (live) setErr(true); });
+      groupFetch('/api/brain/verified?format=json', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status))))).then((b) => { if (live) setRemote(b.bonus || { rooms: [] }); }).catch(() => { if (live) setErr(true); });
     }, 900);
     return () => { live = false; clearTimeout(t); };
   }, [server, allowed, pct]);

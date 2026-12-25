@@ -51,7 +51,7 @@ function JobsPanel() {
   const [health, setHealth] = React.useState(null);
   const [busy, setBusy] = React.useState(null);
   const [err, setErr] = React.useState(null);
-  const get = (u) => fetch(u, { credentials: 'same-origin' }).then(async (r) => { const b = await r.json().catch(() => ({})); if (!r.ok) throw new Error(b.error || r.status); return b; });
+  const get = (u) => groupFetch(u, { credentials: 'same-origin' }).then(async (r) => { const b = await r.json().catch(() => ({})); if (!r.ok) throw new Error(b.error || r.status); return b; });
   React.useEffect(() => {
     get('/api/jobs').then(setSt).catch((e) => setErr(e.message));
     get('/api/outbox').then(setOut).catch(() => setOut(null));

@@ -14,6 +14,7 @@ import { listNotifications, listOutbox, markRead, notify } from '../server/notif
 import { createSampleOrg } from '../server/org';
 import { createInvite, exportOrg, listMembers } from '../server/team';
 import { freshDb } from './helpers/db';
+import { unlocked } from './helpers/unlocked';
 
 let db: Db;
 let orgId: string;
@@ -138,7 +139,7 @@ describe('the activity feed', () => {
       for (const l of writes) expect(l, f).toMatch(/detail: \{[^}]*\broomId\b/);
     }
     // Lines as they were stored before: the id only. Their room is found from the test or the task.
-    await db.delete(auditLog).where(eq(auditLog.orgId, orgId));
+    await unlocked(db, auditLog, () => db.delete(auditLog).where(eq(auditLog.orgId, orgId)));
     const t = (i: number) => new Date(Date.UTC(2026, 10, 2, 0, 0, i));
     await db.insert(auditLog).values([
       { orgId, userId: null, action: 'window.verified', detail: { id: made.oakland!.w, verdict: 'verified' }, at: t(1) },

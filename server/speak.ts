@@ -121,6 +121,7 @@ export async function readSpeech(db: Db, v: Pick<Viewer, 'orgId' | 'userId'>, ra
     const r = await askClaude<{ kind?: string; columns?: unknown; rows?: unknown; unsure?: unknown }>({
       system: 'You turn what a restaurant manager said into rows for them to check before anything is saved. You write down only what they said and never fill a gap with a guess, because these rows become the figures the restaurant is run on.',
       job: 'speak',
+      group: { db, orgId: v.orgId },
       schema: shape(kind),
       maxTokens: 6000,
       timeoutMs: 30_000,

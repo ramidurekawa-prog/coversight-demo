@@ -191,6 +191,12 @@
       "writers": ["owner"]
     },
     {
+      "key": "data.ai",
+      "scope": "group",
+      "class": "policy",
+      "writers": ["owner"]
+    },
+    {
       "key": "industry.entries",
       "scope": "group",
       "class": "policy",
@@ -386,7 +392,7 @@
     },
     {
       "job": "detection",
-      "cron": "0 10 * * *",
+      "cron": "30 10 * * *",
       "runNow": true,
       "scope": "group"
     },
@@ -423,6 +429,20 @@
       "note": "Dry-run replay of stored POS days from what the POS sent (server/recompute.ts): reports, never writes a revision or touches a booked result."
     },
     {
+      "job": "seal",
+      "cron": "10 9 * * *",
+      "runNow": true,
+      "scope": "group",
+      "note": "Reads the earlier seals again and seals the new history (server/seal.ts). Adds one row; changes nothing."
+    },
+    {
+      "job": "backup",
+      "cron": "20 13 * * *",
+      "runNow": true,
+      "scope": "group",
+      "note": "Sends a locked copy to storage outside the database (server/backup.ts), and checks the newest one restores on Sundays. The schedule also copies the platform's accounts in one pass. Skipped while its settings are missing."
+    },
+    {
       "job": "cleanup",
       "cron": "0 13 * * *",
       "runNow": false,
@@ -444,7 +464,7 @@
     },
     {
       "job": "trends",
-      "cron": "10 10 * * *",
+      "cron": "35 10 * * *",
       "runNow": true,
       "scope": "group"
     },

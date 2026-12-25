@@ -17,6 +17,7 @@ import { loadDataset } from './dataset';
 import type { Db } from './db/client';
 import { invoices, jobRuns, linkedSources, orgs, outbox, toastConnections } from './db/schema';
 import { EVENT_BACKOFF_MIN, EVENT_LEASE_MS, eventBacklog, MAX_ATTEMPTS } from './events';
+import { backupTarget } from './backup';
 import { queueBacklog } from './job-queue';
 import { JOBS, REAL_ONLY, type JobName } from './jobs';
 import { AuthError, can, type Viewer } from './session';
@@ -33,6 +34,8 @@ export const ALERTS = {
   'mail.failed': 'The mail provider refused an email. It is not retried.',
   'invoices.stopped': 'A final invoice’s delivery to Stripe stopped after its last try.',
   'invoices.retrying': 'A final invoice’s delivery to Stripe has failed at least once and will be tried again.',
+  'history.changed': 'A sealed past record no longer matches its fingerprint.',
+  'backup.off': 'The nightly copy outside the database is not switched on: its settings are missing.',
   'feeds.stale': 'A data feed needs updating.',
 } as const;
 export type AlertId = keyof typeof ALERTS;
@@ -126,6 +129,24 @@ export async function opsHealth(db: Db, v: Pick<Viewer, 'orgId' | 'rooms'> & { r
   if (!queue) held.queue = 'This database has no job queue table yet, so jobs run the old way: each at its scheduled time, one group after another, with no retries.';
   else if (queue.dead) alerts.add('jobs.dead');
 
+  // ── The history's seals and the nightly copy (real groups only: a sample has neither) ──
+  let guard: { seal: { ageMs: number; checked: number; broken: number } | null; backup: { on: boolean; lastGoodAgeMs: number | null; practiceAgeMs: number | null } } | null = null;
+  if (org.sample) held.guard = 'A sample group’s history is not sealed and it is not copied: there is nothing of anyone’s in it.';
+  else {
+    const runs = await db.select({ job: jobRuns.job, at: jobRuns.finishedAt, ok: jobRuns.ok, detail: jobRuns.detail }).from(jobRuns)
+      .where(and(eq(jobRuns.orgId, v.orgId), inArray(jobRuns.job, ['seal', 'backup']), sql`${jobRuns.finishedAt} is not null`)).orderBy(desc(jobRuns.startedAt)).limit(120);
+    const of = (job: string) => runs.filter((r) => r.job === job) as { at: Date; ok: boolean; detail: { checked?: number; broken?: number[]; skipped?: string; practice?: { ok: boolean } } | null }[];
+    const seal = of('seal').find((r) => r.detail?.broken);
+    const copy = of('backup').find((r) => r.ok && !r.detail?.skipped);
+    const tried = of('backup').find((r) => r.detail?.practice?.ok);
+    guard = {
+      seal: seal ? { ageMs: age(seal.at), checked: seal.detail!.checked ?? 0, broken: seal.detail!.broken!.length } : null,
+      backup: { on: !!backupTarget(), lastGoodAgeMs: copy ? age(copy.at) : null, practiceAgeMs: tried ? age(tried.at) : null },
+    };
+    if (guard.seal?.broken) alerts.add('history.changed');
+    if (!guard.backup.on) alerts.add('backup.off');
+  }
+
   // ── Mail ───────────────────────────────────────────────────────────────────
   const sent = await db.select({ status: outbox.status, n: sql<number>`count(*)::int`, oldest: sql<Date | null>`min(${outbox.createdAt})`, newest: sql<Date | null>`max(${outbox.createdAt})` }).from(outbox)
     .where(and(eq(outbox.orgId, v.orgId), eq(outbox.channel, 'email'), inArray(outbox.status, ['skipped', 'failed', 'queued', 'held']))).groupBy(outbox.status);
@@ -173,5 +194,5 @@ export async function opsHealth(db: Db, v: Pick<Viewer, 'orgId' | 'rooms'> & { r
     if (feeds.stale) alerts.add('feeds.stale');
   }
 
-  return { at: now.toISOString(), sample: org.sample, alerts: (Object.keys(ALERTS) as AlertId[]).filter((a) => alerts.has(a)), events, jobs, queue, mail, invoices: invoiceHealth, feeds, held };
+  return { at: now.toISOString(), sample: org.sample, alerts: (Object.keys(ALERTS) as AlertId[]).filter((a) => alerts.has(a)), events, jobs, queue, guard, mail, invoices: invoiceHealth, feeds, held };
 }

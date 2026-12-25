@@ -30,6 +30,7 @@ import { listWindows, runProofLoop, runReverify, startWindow } from '../server/p
 import { createTask, listTasks, updateTask } from '../server/tasks';
 import { createOwnOrg } from '../server/team';
 import { toastFixture } from './helpers/toast-fixture.js';
+import { unlocked } from './helpers/unlocked';
 
 const url = process.env.STAGING_URL;
 const phase = process.env.STAGING_PHASE ?? 'scenario';
@@ -163,7 +164,7 @@ describe.skipIf(!url)(`staging month-end (${phase})`, () => {
     const ids = Object.keys(manifest.groups as object);
     await db.update(invoices).set({ status: 'draft', totalCents: 0 }).where(eq(invoices.orgId, ids[0]!));
     await db.update(testWindows).set({ status: 'reversed', bookedCents: 0 }).where(eq(testWindows.orgId, ids[0]!));
-    await db.delete(taskEvents).where(eq(taskEvents.orgId, ids[1]!));
+    await unlocked(db, taskEvents, () => db.delete(taskEvents).where(eq(taskEvents.orgId, ids[1]!)));
     await db.delete(tasks).where(eq(tasks.orgId, ids[1]!));
     await db.insert(auditLog).values({ orgId: ids[1]!, userId: null, action: 'staging.damage', detail: { after: 'month_end_closed' } });
     await sql`select pg_switch_wal()`;

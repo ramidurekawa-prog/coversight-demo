@@ -5,7 +5,7 @@
 //
 // Rules held here, in one place:
 //  - `pooling(orgId)` is the only consent check: a real (not sample) group
-//    whose owner's latest `network.share` says yes (server/network.ts sharing()).
+//    whose owner's latest `network.share` says yes (server/network.ts sharing()) and that counts (counts(): a pilot or paying account with a live POS feed); see pools().
 //  - Nothing is pooled unless its validator passes (shareablePattern() for
 //    patterns, trainer.shareable() for model params); validators reject, never trim.
 //  - Reads drop the viewer's own group before anything is built for it.
@@ -17,8 +17,10 @@
 //    Because what is served is that refit (not the stored params), a rollback
 //    turns it off until a later night promotes again (`servable()`).
 //  - Anything built from a Simulated row says so; a route that gets one refuses it.
+import { createHash } from 'node:crypto';
+
 import { NETWORK } from '../lib/ai/casebook.js';
-import { benchmark, shownCount } from '../lib/ai/benchmarks.js';
+import { benchmark, heldMembers, memberKey, membersOf, shownCount } from '../lib/ai/benchmarks.js';
 import { NET_MIN, RANKER_TRAINER, rankerTrainer } from '../lib/ai/network-ranker.js';
 import { networkPick } from '../lib/ai/room-moves.js';
 import { K_ANON, buildPattern, cohortOf, regionOf, shareablePattern } from '../lib/ai/patterns.js';
@@ -34,7 +36,7 @@ import type { Db } from './db/client';
 import { actions, snapshots } from './db/schema';
 import { industryFeeds, type IndustryFeedStatus, type IndustryPoint } from './industry-feeds';
 import {
-  INDUSTRY_KIND, MODELS_KIND, PATTERNS_KIND, POOLED_KINDS, forgetPool, loadModelCopy, loadPatternPool, loadPool, removeRoomRows, sharePattern, sharing, withdraw, writeModelCopy,
+  INDUSTRY_KIND, MODELS_KIND, PATTERNS_KIND, POOLED_KINDS, forgetPool, loadModelCopy, loadPatternPool, loadPool, pools, removeRoomRows, sharePattern, withdraw, writeModelCopy,
 } from './network';
 
 export { INDUSTRY_KIND, MODELS_KIND, PATTERNS_KIND, POOLED_KINDS };
@@ -58,7 +60,15 @@ export interface NetworkStore {
   putRegistry(model: ModelName, reg: Registry): Promise<void>;
   getIndustry(orgId: string): Promise<IndustryCopy | null>;
   putIndustry(orgId: string, v: IndustryCopy): Promise<void>;
+  /** Who a room's benchmark was last drawn from, as hashed member keys (heldMembers in lib/ai/benchmarks.js). */
+  getHeld?(orgId: string, roomId: string): Promise<string[] | null>;
+  putHeld?(orgId: string, roomId: string, keys: string[]): Promise<void>;
 }
+
+/** A room's benchmark members, hashed: kept per room, never in the group's export (server/team.ts). */
+export const HELD_KIND = 'network.held';
+/** A member key as it is kept: a hash, so the stored list names no group or room. */
+export const heldKey = (r: { group: string; location: string }) => createHash('sha256').update(memberKey(r)).digest('hex').slice(0, 20);
 
 /** Kinds that leave the group (removed on a no; skipped by the job status, the agents store and the group export where it says so). */
 export const isPooledKind = (kind: string) => (POOLED_KINDS as readonly string[]).includes(kind);
@@ -88,11 +98,11 @@ function cleanRegistry(model: ModelName, reg: Registry): Registry | null {
 /** The store over `snapshots` kinds (no migration). */
 export function snapshotStore(db: Db): NetworkStore {
   return {
-    pooling: (orgId) => sharing(db, orgId),
+    pooling: (orgId) => pools(db, orgId),
     async putPattern(orgId, roomId, p) {
-      // The one consent check, then the allow-list; either failing takes the room's pattern out.
-      const on = await sharing(db, orgId);
-      if (!on || !shareablePattern(p).ok) throw new Error(on ? 'Pattern refused: it did not pass the allow-list.' : 'Pattern refused: this group does not share.');
+      // The one consent check (with who counts, server/network.ts counts()), then the allow-list; either failing takes the room's pattern out.
+      const on = await pools(db, orgId);
+      if (!on || !shareablePattern(p).ok) throw new Error(on ? 'Pattern refused: it did not pass the allow-list.' : 'Pattern refused: this group does not share or does not count yet.');
       await sharePattern(db, orgId, roomId, p, { on: true });
       forgetPool();
     },
@@ -114,6 +124,16 @@ export function snapshotStore(db: Db): NetworkStore {
     async getIndustry(orgId) {
       const [row] = await db.select({ data: snapshots.data }).from(snapshots).where(and(eq(snapshots.orgId, orgId), eq(snapshots.roomId, ''), eq(snapshots.kind, INDUSTRY_KIND)));
       return (row?.data as IndustryCopy | undefined) ?? null;
+    },
+    async getHeld(orgId, roomId) {
+      const [row] = await db.select({ data: snapshots.data }).from(snapshots).where(and(eq(snapshots.orgId, orgId), eq(snapshots.roomId, roomId), eq(snapshots.kind, HELD_KIND)));
+      const keys = (row?.data as { keys?: unknown } | undefined)?.keys;
+      return Array.isArray(keys) ? keys.map(String) : null;
+    },
+    async putHeld(orgId, roomId, keys) {
+      const data = { keys: [...keys].sort() };
+      await db.insert(snapshots).values({ orgId, roomId, kind: HELD_KIND, data })
+        .onConflictDoUpdate({ target: [snapshots.orgId, snapshots.roomId, snapshots.kind], set: { data, at: new Date() } });
     },
     async putIndustry(orgId, v) {
       const data = JSON.parse(JSON.stringify({ points: v.points ?? [], statuses: v.statuses ?? [], at: v.at }));
@@ -143,6 +163,7 @@ export function memoryStore({ simulated }: { simulated?: { patterns?: PoolPatter
   const records = new Map<string, PoolRecords>();
   const registries = new Map<string, Map<ModelName, Registry>>();
   const industry = new Map<string, IndustryCopy>();
+  const held = new Map<string, string[]>();
   const pools = (orgId: string) => { const g = groups.get(orgId); return !!g && g.on && !g.sample; };
   for (const p of simulated?.patterns ?? []) if (p?.simulated === true) { patterns.set(p.location, p); if (!groups.has(p.group)) groups.set(p.group, { on: true, sample: false }); }
   for (const r of simulated?.records ?? []) if (r?.simulated === true) { records.set(r.location, r); if (!groups.has(r.group)) groups.set(r.group, { on: true, sample: false }); }
@@ -185,6 +206,8 @@ export function memoryStore({ simulated }: { simulated?: { patterns?: PoolPatter
     },
     async getIndustry(orgId) { return industry.has(orgId) ? JSON.parse(JSON.stringify(industry.get(orgId))) : null; },
     async putIndustry(orgId, v) { industry.set(orgId, JSON.parse(JSON.stringify(v))); },
+    async getHeld(orgId, roomId) { return held.has(`${orgId}:${roomId}`) ? [...held.get(`${orgId}:${roomId}`)!] : null; },
+    async putHeld(orgId, roomId, keys) { held.set(`${orgId}:${roomId}`, [...keys].sort()); },
   };
 }
 
@@ -343,10 +366,18 @@ export function offBenchmark(why: string) {
  * One room's benchmarks against restaurants like it in other groups. Off for a
  * sample group, below the floors, and whenever anything Simulated is in it.
  */
-export async function benchmarksFor(store: NetworkStore, orgId: string, own: PatternRecord | null, { sample = false }: { sample?: boolean } = {}) {
+export async function benchmarksFor(store: NetworkStore, orgId: string, own: PatternRecord | null, { sample = false, roomId }: { sample?: boolean; roomId?: string } = {}) {
   if (sample) return offBenchmark('Sample data never joins restaurants like yours.');
   if (!own) return offBenchmark('Your restaurant needs a few weeks of history before it can be compared.');
-  const b = benchmark(await store.loadPatterns(), own, { group: orgId });
+  const pool = await store.loadPatterns();
+  // The cohort moves in steps of REFRESH_MIN newcomers, per room (heldMembers): a band never moves for one restaurant joining.
+  let members: string[] | null = null;
+  if (roomId && store.getHeld && store.putHeld) {
+    const step = heldMembers(membersOf(pool, own, { group: orgId, key: heldKey }), await store.getHeld(orgId, roomId));
+    members = step.use;
+    if (step.refreshed) await store.putHeld(orgId, roomId, step.use);
+  }
+  const b = benchmark(pool, own, { group: orgId, members, key: heldKey });
   // A route or screen never shows a Simulated result as real: refuse it.
   if (b.simulated) return offBenchmark('Only Simulated data so far, so nothing is shown.');
   return b;
@@ -379,7 +410,7 @@ export async function layerFor(db: Db, orgId: string, d: unknown, { now = new Da
     const own = series && (series as { source?: string }).source !== 'sample' ? ownPattern(d, series, today).pattern : null;
     // The room's own pattern, said only while the group shares (it is what pools, behind the owner's yes).
     if (on === true && own) out.pattern = { pattern: own };
-    out.benchmarks = await benchmarksFor(store, orgId, own).catch(() => undefined);
+    out.benchmarks = await benchmarksFor(store, orgId, own, { roomId: dd.id }).catch(() => undefined);
     const supplier = supplierRises(d, today);
     const ind = await industryFor(db, orgId, room, { today, store, categories: invoiceCategories(d) }).catch(() => undefined);
     out.industry = ind ? { ...ind, supplier } : undefined;

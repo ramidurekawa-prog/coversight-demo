@@ -68,6 +68,7 @@ export async function staffCoach(db: Db, v: V & { userId?: string }, raw: unknow
   const question = b.data.question || (person ? `What should I do about ${person.name}?` : 'What should I focus on with my team this week?');
   const res = await askClaude<{ text: string; used?: string[] }>({
     job: 'staff.coach',
+    group: { db, orgId: v.orgId },
     system: COACH_SYSTEM,
     schema: COACH_SCHEMA,
     maxTokens: 800,

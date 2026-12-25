@@ -92,7 +92,7 @@ describe('the list of saved decision keys', () => {
         for (const r of writersOf(a)) expect(most, `${a.key} ${r}`).toContain(r);
       }
       // The keys only the owner writes, so one cannot be opened to an admin without this failing.
-      expect(LIST.actions.filter((a) => Array.isArray(a.writers) && a.writers.join() === rolesWith('group.own').join()).map((a) => a.key).sort()).toEqual(['brain.bonus', 'network.share', 'pricing']);
+      expect(LIST.actions.filter((a) => Array.isArray(a.writers) && a.writers.join() === rolesWith('group.own').join()).map((a) => a.key).sort()).toEqual(['brain.bonus', 'data.ai', 'network.share', 'pricing']);
     });
   });
 });

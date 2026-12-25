@@ -78,7 +78,7 @@ here ships to customers.
   hours, the period package) use `useSaved(key, initial)` from
   `components/engine.js`; each key needs a zod schema and scope in
   `server/actions.ts` `ACTION_KEYS`, or the server refuses it.
-- **Jobs and tests:** `server/jobs.ts` (sync, links, detection, proof, reverify, billing, cleanup, sous, mise)
+- **Jobs and tests:** `server/jobs.ts` (sync, links, detection, proof, reverify, billing, cleanup, sous, mise, seal, backup)
   run from Vercel Cron (`vercel.json` → `/api/cron/<job>`, `CRON_SECRET`) or
   "Run now". Test windows (`server/proof.ts`) are measured in weeks of the
   room's *data* via `lib/data/readers.js` and closed with `lib/data/pilot.js`;
@@ -282,6 +282,19 @@ here ships to customers.
   explains Mise, Covercast, Sous and the consultants in plain, careful words
   (no models, thresholds or formulas; no promises), with each consultant's
   record and Covercast's accuracy computed from the room in view.
+- **Privacy** (`docs/PRIVACY.md`): guest and staff contact details are dropped
+  before anything is stored (`lib/data/privacy.js` `withoutContacts()`, in
+  `keepRaw()` and the Toast sync); a sharing yes carries `SHARE_TERMS` and an
+  older one stops counting; deleting a group withdraws it from the network.
+  `tests/privacy.test.ts`.
+- **Governance** (`docs/GOVERNANCE.md`): a new table needs a class (`TABLE_CLASS` in `lib/data/governance.js`), a
+  storage rule, and with `org_id` the row security, `cv_tenant` policy and grant from migration `0027`. A page read or
+  save for one group runs in `inGroup()` (`server/db/tenant.ts`; use only the handle it gives). A new outside host goes
+  in `PROVIDERS`. Every AI call carries `group` (the owner's `data.ai` choice is checked and the send logged in
+  `server/egress.ts`). The history tables refuse UPDATE and DELETE: write a new row; a test that must uses
+  `tests/helpers/unlocked.ts`. `server/seal.ts` seals them nightly (its column lists never change),
+  `server/backup*.{js,ts}` sends a locked nightly copy when the `BACKUP_*` settings are in, `server/trace.ts` follows a
+  result to its files. Shown to owners in Settings > Your data (`GET /api/governance`).
 - **Network layer** (`docs/NETWORK_LAYER.md`): every POS lands in the
   canonical day (`lib/data/pos/index.js`), rooms pool a *pattern* (shares and
   indexes of their own average, `lib/ai/patterns.js`) beside their records,
@@ -395,8 +408,15 @@ here ships to customers.
   never an owner, never an unproved account). `tests/enterprise-sign-in.test.ts`,
   `tests/provisioning.test.ts` (set `PG_FRESH_URL` to run either on a real Postgres).
 - **Secrets:** `DATABASE_URL`, `BETTER_AUTH_SECRET`, `CREDENTIALS_KEY`,
-  `CRON_SECRET`, `RESEND_API_KEY`, `STRIPE_SECRET_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ELEVENLABS_API_KEY`, `DEEPGRAM_API_KEY`, `GOOGLE_CLIENT_SECRET`, `BLS_API_KEY`, `FRED_API_KEY`, `SQUARE_APPLICATION_SECRET`, `CLOVER_APP_SECRET` live in Vercel env only. Never log, return or export them, or
+  `CRON_SECRET`, `RESEND_API_KEY`, `STRIPE_SECRET_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ELEVENLABS_API_KEY`, `DEEPGRAM_API_KEY`, `GOOGLE_CLIENT_SECRET`, `BLS_API_KEY`, `FRED_API_KEY`, `SQUARE_APPLICATION_SECRET`, `CLOVER_APP_SECRET`, `BACKUP_KEY`, `BACKUP_S3_SECRET` live in Vercel env only. Never log, return or export them, or
   a Toast client secret, a POS token or the Toast export key.
+
+- **Release checks** (`scripts/release/`, RUNBOOK "Rolling back" to "Release gates"): every PR runs
+  `upgrade and rollback` (`.github/workflows/release.yml`: the released code's data upgraded, then the released
+  code run on the new schema); `uptime.yml` checks the live site every 5 minutes and opens an `outage` issue;
+  the 11 gates are `node scripts/release/gates.mjs` over `docs/release/gates.json`, reading evidence in
+  `docs/release/evidence/`. A page calls the API through `api` (engine) or `groupFetch`, never a plain fetch
+  (`tests/release/one-fetch.test.js`).
 
 `pnpm check` = typecheck + tests + build. Run it before pushing.
 

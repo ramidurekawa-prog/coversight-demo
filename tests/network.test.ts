@@ -11,6 +11,8 @@ import { createSampleOrg } from '../server/org';
 import { deriveRoom } from '../lib/data/model.js';
 import { SEED } from '../lib/data/seed.js';
 import { freshDb } from './helpers/db';
+import { SHARE_TERMS } from '../lib/ai/record.js';
+import { counting } from './helpers/network-counts';
 
 const NOW = new Date('2026-10-28T03:15:00Z');
 let db: Db;
@@ -39,7 +41,8 @@ describe('the shared playbook on the server', () => {
     await thinkMise(db, v.orgId, { now: NOW });
     expect(await shared(v.orgId)).toHaveLength(0);
 
-    await saveAction(db, v, { key: 'network.share', value: { on: true, at: NOW.toISOString() } });
+    await saveAction(db, v, { key: 'network.share', value: { on: true, terms: SHARE_TERMS, at: NOW.toISOString() } });
+    await counting(db, v.orgId, { at: [NOW] });
     await thinkMise(db, v.orgId, { now: NOW });
     const rows = await shared(v.orgId);
     expect(rows.length).toBe(3);
@@ -51,7 +54,8 @@ describe('the shared playbook on the server', () => {
 
   it('a no takes the group out at once', async () => {
     const v = await realGroup(1);
-    await saveAction(db, v, { key: 'network.share', value: { on: true, at: NOW.toISOString() } });
+    await saveAction(db, v, { key: 'network.share', value: { on: true, terms: SHARE_TERMS, at: NOW.toISOString() } });
+    await counting(db, v.orgId, { at: [NOW] });
     await thinkMise(db, v.orgId, { now: NOW });
     await saveAction(db, v, { key: 'network.share', value: { on: false, at: NOW.toISOString() } });
     expect(await shared(v.orgId)).toHaveLength(0);
@@ -60,13 +64,14 @@ describe('the shared playbook on the server', () => {
 
   it('only an owner may choose', async () => {
     const v = await realGroup(1);
-    await expect(saveAction(db, { ...v, role: 'admin' }, { key: 'network.share', value: { on: true, at: NOW.toISOString() } })).rejects.toThrow(/owner/);
+    await expect(saveAction(db, { ...v, role: 'admin' }, { key: 'network.share', value: { on: true, terms: SHARE_TERMS, at: NOW.toISOString() } })).rejects.toThrow(/owner/);
   });
 
   it('a sample group never joins, even with a yes', async () => {
     await db.insert(users).values({ id: 's1', name: 'Sam', email: 's@example.com' });
     const org = await createSampleOrg(db, { ownerId: 's1' });
-    await saveAction(db, { orgId: org.id, userId: 's1', role: 'owner', rooms: null }, { key: 'network.share', value: { on: true, at: NOW.toISOString() } });
+    await saveAction(db, { orgId: org.id, userId: 's1', role: 'owner', rooms: null }, { key: 'network.share', value: { on: true, terms: SHARE_TERMS, at: NOW.toISOString() } });
+    await counting(db, org.id, { at: [NOW] });
     await thinkMise(db, org.id, { now: NOW });
     expect(await shared(org.id)).toHaveLength(0);
   }, 60_000);
@@ -76,7 +81,8 @@ describe('the shared playbook on the server', () => {
     await db.insert(users).values({ id: 't1', name: 'Tess', email: 't@example.com' });
     const org = await createOwnOrg(db, 't1', { name: 'Template Group', rooms: [{ name: 'Room A', seats: 60 }, { name: 'Room B', seats: 70 }, { name: 'Room C', seats: 80 }] });
     const v = { orgId: org.id, userId: 't1', role: 'owner' as const, rooms: null };
-    await saveAction(db, v, { key: 'network.share', value: { on: true, at: NOW.toISOString() } });
+    await saveAction(db, v, { key: 'network.share', value: { on: true, terms: SHARE_TERMS, at: NOW.toISOString() } });
+    await counting(db, v.orgId, { at: [NOW] });
     await thinkMise(db, v.orgId, { now: NOW });
     expect(await shared(v.orgId)).toHaveLength(0);
     expect(await db.select().from(snapshots).where(and(eq(snapshots.orgId, v.orgId), eq(snapshots.kind, PATTERNS_KIND)))).toHaveLength(0);
@@ -89,7 +95,8 @@ describe('the shared playbook on the server', () => {
     const a = await realGroup(1);
     const b = await realGroup(2);
     for (const v of [a, b]) {
-      await saveAction(db, v, { key: 'network.share', value: { on: true, at: NOW.toISOString() } });
+      await saveAction(db, v, { key: 'network.share', value: { on: true, terms: SHARE_TERMS, at: NOW.toISOString() } });
+      await counting(db, v.orgId, { at: [NOW] });
       await thinkMise(db, v.orgId, { now: NOW });
     }
     forgetPool();
@@ -103,7 +110,8 @@ describe('the shared playbook on the server', () => {
     const groups = [];
     for (let i = 1; i <= 7; i++) groups.push(await realGroup(i));
     for (const v of groups) {
-      await saveAction(db, v, { key: 'network.share', value: { on: true, at: NOW.toISOString() } });
+      await saveAction(db, v, { key: 'network.share', value: { on: true, terms: SHARE_TERMS, at: NOW.toISOString() } });
+      await counting(db, v.orgId, { at: [NOW] });
       await thinkMise(db, v.orgId, { now: NOW });
     }
     forgetPool();

@@ -25,7 +25,7 @@ const MATRIX = (JSON.parse(readFileSync('docs/release/routes.json', 'utf8')) as 
 const NOT_SESSION: Record<string, string> = {
   '/api/auth/[...all]': 'auth-library', // signing in has to work before there is a session
   '/api/cron/[job]': 'cron-secret', // the scheduler, with CRON_SECRET
-  '/api/health': 'public', // uptime check: says only whether the database answers
+  '/api/health': 'public', // uptime check: says only whether the database answers and its schema is current
   '/api/invites/[token]': 'invite-token', // shows an invite before the person has an account
   '/api/invites/accept': 'session-no-group', // signed in, joining their first group
   '/api/account/setup': 'session-no-group', // signed in, finishing a new account before it has a group
@@ -107,7 +107,11 @@ describe('the routes, held to the list', () => {
 
   it('the open routes give nothing away with no session', async () => {
     const health = await (await import('../app/api/health/route')).GET();
-    expect(Object.keys(await health.json()).sort()).toEqual(['database', 'ok']);
+    // Changed on purpose (2026-12-19): `schema` says whether every migration this build ships is applied
+    // ('current', 'behind' or 'unknown'), so the uptime check catches a deploy whose migrations failed. Counts only, no names.
+    const said = await health.json();
+    expect(Object.keys(said).sort()).toEqual(['database', 'ok', 'schema', 'wall']);
+    expect(said).toEqual({ ok: true, database: 'ok', schema: 'current', wall: 'up' });
     const invite = await call(MATRIX.find((e) => e.route === '/api/invites/[token]')!, new Headers());
     expect(invite.status).toBe(404);
     const accept = await call(MATRIX.find((e) => e.route === '/api/invites/accept')!, new Headers());

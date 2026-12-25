@@ -4,18 +4,20 @@
     { "path": "/api/cron/sync", "schedule": "20 10 * * *" },
     { "path": "/api/cron/links", "schedule": "30 9 * * *" },
     { "path": "/api/cron/agents", "schedule": "40 10 * * *" },
-    { "path": "/api/cron/detection", "schedule": "0 10 * * *" },
+    { "path": "/api/cron/detection", "schedule": "30 10 * * *" },
     { "path": "/api/cron/proof", "schedule": "0 12 * * *" },
     { "path": "/api/cron/reverify", "schedule": "0 11 * * 1" },
     { "path": "/api/cron/cleanup", "schedule": "0 13 * * *" },
     { "path": "/api/cron/billing", "schedule": "0 14 2 * *" },
     { "path": "/api/cron/meeting", "schedule": "0 15 * * *" },
-    { "path": "/api/cron/trends", "schedule": "10 10 * * *" },
+    { "path": "/api/cron/trends", "schedule": "35 10 * * *" },
     { "path": "/api/cron/week", "schedule": "0 15 * * 1" },
     { "path": "/api/cron/portfolio", "schedule": "30 13 * * *" },
     { "path": "/api/cron/sous", "schedule": "50 10 * * *" },
     { "path": "/api/cron/mise", "schedule": "30 12 * * *" },
     { "path": "/api/cron/schedules", "schedule": "45 9 * * *" },
+    { "path": "/api/cron/seal", "schedule": "10 9 * * *" },
+    { "path": "/api/cron/backup", "schedule": "20 13 * * *" },
     { "path": "/api/cron/recompute", "schedule": "0 9 * * 0" }
   ]
 }

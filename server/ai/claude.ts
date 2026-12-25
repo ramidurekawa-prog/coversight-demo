@@ -15,6 +15,7 @@ import { auditLog, orgs } from '../db/schema';
 
 import { AI_MODEL, BRAIN_MODEL, hasKey, jobConfigured, routeFor, type AiJob } from './models';
 import { askGemini, askOpenAI, textTurns } from './providers';
+import { aiAllowed, noteEgress, type ForGroup } from '../egress';
 
 // Which model does which job lives in ./models.ts; these stay exported here for the callers that name them.
 export { AI_MODEL, BRAIN_MODEL };
@@ -39,6 +40,8 @@ type AskRequest = {
   timeoutMs?: number;
   /** Which job this is (./models.ts): picks the model, the effort and any other provider. Required, so no call names a model of its own. */
   job: AiJob;
+  /** Whose data this carries: the owner's AI choice is checked and the send is logged for that group (server/egress.ts). */
+  group: ForGroup;
 };
 
 /** Failures worth one more try on the default model: the cheaper model was busy, down or wrote something unreadable. */
@@ -50,10 +53,14 @@ const FALLS_BACK = /^claude-(fable|mythos|opus|sonnet)-5/;
  * One question to Claude, answered as JSON in the given shape. Never throws:
  * a missing key, a refused key, a busy or unreachable provider and an
  * unreadable reply all come back as a reason the caller turns into its own
- * plain words or its built-in fallback.
+ * plain words or its built-in fallback. An owner who said no to AI gets
+ * 'off' too: nothing of the group's is sent.
  */
 export async function askClaude<T>(req: AskRequest, fetchImpl?: typeof fetch): Promise<AiResult<T>> {
   const route = routeFor(req.job);
+  if (!hasKey('anthropic') && !(route.other && hasKey(route.other.provider))) return { ok: false, reason: 'off' };
+  if (!(await aiAllowed(req.group.db, req.group.orgId))) return { ok: false, reason: 'off' };
+  const sent = JSON.stringify(req.messages);
   const effort = req.effort ?? route.effort;
   // Another provider first, only when the job is pointed at it, its key is set and the request is text. Any failure
   // (a refusal included) runs the job on Claude instead, so the provider being off or down changes nothing.
@@ -62,13 +69,20 @@ export async function askClaude<T>(req: AskRequest, fetchImpl?: typeof fetch): P
     if (turns) {
       const ask = route.other.provider === 'openai' ? askOpenAI : askGemini;
       const r = await ask<T>(route.other.model, { system: req.system, turns, schema: req.schema, maxTokens: req.maxTokens ?? 4000, effort, timeoutMs: req.timeoutMs ?? 45_000 }, fetchImpl);
+      await noteEgress(req.group, route.other.provider, req.job, sent, r.ok);
       if (r.ok) return r;
     }
   }
   const model = route.claude;
+  if (!hasKey('anthropic')) return { ok: false, reason: 'off' };
   const r = await askAnthropic<T>(req, model, effort, fetchImpl);
+  await noteEgress(req.group, 'anthropic', req.job, sent, r.ok);
   // A job on a cheaper model that fails gets one more try on the default model before the caller's built-in path.
-  if (!r.ok && model !== AI_MODEL && RETRY.includes(r.reason)) return askAnthropic<T>(req, AI_MODEL, effort, fetchImpl);
+  if (!r.ok && model !== AI_MODEL && RETRY.includes(r.reason)) {
+    const again = await askAnthropic<T>(req, AI_MODEL, effort, fetchImpl);
+    await noteEgress(req.group, 'anthropic', req.job, sent, again.ok);
+    return again;
+  }
   return r;
 }
 

@@ -14,9 +14,12 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 
 import { and, desc, eq, gte, isNull, lt, lte, max, or, sql } from 'drizzle-orm';
 
+import { zoneOf } from '../lib/data/business-day.js';
+import { withoutContacts } from '../lib/data/privacy.js';
 import { countLines, duplicateLines, fromStandard, invoiceLines, stableJson, toStandard } from '../lib/data/standard.js';
 import type { Db } from './db/client';
-import { ingestRuns, inputHeads, inputs, rawPayloads, stdChecks, stdCountLines, stdDays, stdInvoiceLines, stdLines, stdPayments, stdShifts } from './db/schema';
+import { inGroup } from './db/tenant';
+import { ingestRuns, inputHeads, inputs, rawPayloads, rooms, stdChecks, stdCountLines, stdDays, stdInvoiceLines, stdLines, stdPayments, stdShifts } from './db/schema';
 
 /** A raw payload larger than this is refused (one business day from Toast is a few MB at most). */
 export const RAW_MAX_BYTES = 25 * 1024 * 1024;
@@ -43,12 +46,13 @@ export async function finishRun(db: Db, id: string, r: { ok: boolean; days?: str
 type Raw = { orgId: string; roomId: string; source: string; kind: string; day?: string | null; body: unknown; contentType?: string; runId?: string | null };
 
 /**
- * Keep exactly what a source sent. A string is kept byte for byte; anything
- * else as its JSON. The same bytes for the same room, source, kind and
+ * Keep what a source sent. A string is kept byte for byte; anything else as
+ * its JSON, without guest and staff contact details (lib/data/privacy.js:
+ * no figure reads them, and Coversight does not keep them). The same bytes for the same room, source, kind and
  * business day are stored once and the existing id comes back.
  */
 export async function keepRaw(db: Db, r: Raw) {
-  const text = typeof r.body === 'string' ? r.body : JSON.stringify(r.body ?? null);
+  const text = typeof r.body === 'string' ? r.body : JSON.stringify(withoutContacts(r.body ?? null));
   const bytes = Buffer.from(text, 'utf8');
   if (bytes.length > RAW_MAX_BYTES) throw new Error(`A ${r.source} ${r.kind} payload of ${bytes.length} bytes is over the ${RAW_MAX_BYTES}-byte limit.`);
   const digest = sha(bytes);
@@ -93,8 +97,7 @@ export async function storeDay(db: Db, r: { orgId: string; roomId: string; day: 
   if (!std.source) throw new Error('A stored day needs its source.');
   const digest = sha(stableJson({ checks: std.checks, lines: std.lines, payments: std.payments, shifts: std.shifts, gaps: std.gaps }));
   const key = { orgId: r.orgId, roomId: r.roomId, source: std.source, day: std.date };
-  return db.transaction(async (t) => {
-    const tx = t as unknown as Db;
+  return inGroup(db, r.orgId, async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`std:${r.orgId}:${r.roomId}:${std.source}:${std.date}`}))`);
     const [last] = await tx.select({ revision: stdDays.revision, sha256: stdDays.sha256 }).from(stdDays)
       .where(and(eq(stdDays.orgId, r.orgId), eq(stdDays.roomId, r.roomId), eq(stdDays.source, std.source), eq(stdDays.day, std.date)))
@@ -111,12 +114,30 @@ export async function storeDay(db: Db, r: { orgId: string; roomId: string; day: 
   });
 }
 
+/**
+ * Keep a day that arrived as Toast export rows (an uploaded export, or the nightly export
+ * folder) the way a synced day is kept: the day's rows as sent (contact details dropped
+ * by keepRaw) and its standard rows (lib/data/pos/toast-export.js). The room's time zone
+ * comes from its location row. Never throws: a storage failure is returned, and the
+ * caller's own save (pos_days) stands, as the Toast sync does.
+ */
+export async function storeExportDay(db: Db, r: { orgId: string; roomId: string; lane: 'toast-export' | 'toast-sftp'; day: string; rows: { items: object[]; orders: object[]; time: object[]; payments: object[] }; runId?: string | null }) {
+  try {
+    const [room] = await db.select({ loc: rooms.loc }).from(rooms).where(and(eq(rooms.orgId, r.orgId), eq(rooms.id, r.roomId)));
+    const tz = zoneOf((room?.loc as { tz?: string } | undefined)?.tz);
+    const raw = await keepRaw(db, { orgId: r.orgId, roomId: r.roomId, source: r.lane, kind: 'day', day: r.day, body: { tz, ...r.rows }, runId: r.runId ?? null });
+    const { fromToastExport } = await import('../lib/data/pos/toast-export.js');
+    return await storeDay(db, { orgId: r.orgId, roomId: r.roomId, day: fromToastExport(r.rows as never, { date: r.day, tz }) as never, rawIds: [raw.id], runId: r.runId ?? null });
+  } catch (e) {
+    return { failed: String((e as Error)?.message ?? e).slice(0, 200) };
+  }
+}
+
 /** Store scheduled shifts (7shifts, or the schedule typed in) for one day, by revision like any other day. */
 export async function storeSchedule(db: Db, r: { orgId: string; roomId: string; source: string; day: string; shifts: ReturnType<typeof import('../lib/data/standard.js').scheduledShifts>; rawIds?: string[]; runId?: string | null }) {
   const digest = sha(stableJson({ scheduled: r.shifts }));
   const src = `${r.source}:schedule`;
-  return db.transaction(async (t) => {
-    const tx = t as unknown as Db;
+  return inGroup(db, r.orgId, async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`std:${r.orgId}:${r.roomId}:${src}:${r.day}`}))`);
     const [last] = await tx.select({ revision: stdDays.revision, sha256: stdDays.sha256 }).from(stdDays)
       .where(and(eq(stdDays.orgId, r.orgId), eq(stdDays.roomId, r.roomId), eq(stdDays.source, src), eq(stdDays.day, r.day))).orderBy(desc(stdDays.revision)).limit(1);

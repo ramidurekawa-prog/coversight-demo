@@ -1,8 +1,10 @@
 'use client';
 
+import * as React from 'react';
 import { Icon, Button, RowMark } from '../../kit';
 import { useEngine } from '../../engine';
-import { AsOf, Failed, ListState, Waiting, useList } from '../states';
+import { AsOf, Failed, ListState, Waiting, fetchJson, useList, useLoad } from '../states';
+import { can } from '../../../lib/auth/roles.js';
 import { LEVER_METRIC } from '../../../lib/data/readers.js';
 import { METHOD_LABEL } from '../../../lib/data/pilot.js';
 import { billable } from '../../../lib/data/billing.js';
@@ -63,6 +65,7 @@ const VERSION_WORDS = { closed: "the test closed", booked: "the alternating-day 
 
 function RealPacket({ w }) {
   const cv = useCv();
+  const eng = useEngine();
   const tests = useList("windows");
   const n = w.checkpoints?.length ?? 0;
   const closed = ["verified", "rejected", "reversed"].includes(w.status);
@@ -111,6 +114,7 @@ function RealPacket({ w }) {
           </ol>
         </section>
       )}
+      {(can(eng.viewer?.role, "data.history") || can(eng.viewer?.role, "books.view")) && <TraceBack id={w.id} />}
       <AsOf at={tests.at ?? undefined} label="Packet as of" />
       <section className="cv-card flush">
         <div className="cv-tablewrap"><table className="cv-table"><tbody>
@@ -118,6 +122,44 @@ function RealPacket({ w }) {
         </tbody></table></div>
       </section>
     </div>
+  );
+}
+
+const LANE = { 'toast-api': 'Toast, overnight', 'toast-export': 'A Toast file you uploaded', 'toast-sftp': 'Toast’s nightly file', 'square-api': 'Square, overnight', 'clover-api': 'Clover, overnight', 'simphony-api': 'Oracle, overnight', 'pos-file': 'A POS file you uploaded', '7shifts': '7shifts, overnight', schedule: 'Your schedule tool', link: 'A linked sheet', upload: 'A file you uploaded', manual: 'Typed in by hand' };
+/** Each version was just worked out again from its own locked inputs; one that can't be (an alternating-day test) is not called a match. */
+const replayWords = (vs) => {
+  const same = vs.filter((v) => v.replay === "matches").length, off = vs.filter((v) => v.replay === "differs").length;
+  if (off) return `${off} gave other figures when worked out again.`;
+  return same === vs.length ? "Worked out again just now to the same cents." : same ? `${same} worked out again to the same cents; the rest are read from their days.` : "It is read from its days, below.";
+};
+const shortDay = (at) => new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+
+/** The result followed back to what the sources sent (GET /api/windows/:id/trace, server/trace.ts). Read when opened: each original is checked as it is listed. */
+function TraceBack({ id }) {
+  const [open, setOpen] = React.useState(false);
+  const read = useLoad(open ? () => fetchJson(`/api/windows/${encodeURIComponent(id)}/trace`) : null, [open, id]);
+  const t = read.data;
+  return (
+    <section className="cv-card" aria-label="Follow it back">
+      <details onToggle={(e) => { if (e.currentTarget.open) setOpen(true); }}>
+        <summary><b>Follow it back to the source</b></summary>
+        {read.failed ? <Failed what="where this result came from" error={read.error} onRetry={read.retry} /> : !t ? <Waiting what="where this result came from" lines={3} /> : (
+          <>
+            <ol className="cv-small" style={{ paddingLeft: 20 }}>
+              <li>{t.versions.length ? `${t.versions.length} locked ${t.versions.length === 1 ? "version" : "versions"} of the result. ${replayWords(t.versions)}` : "No locked result yet: the test is still running."}</li>
+              <li>{t.totals.days ? `Read from ${t.totals.days} stored days${t.totals.daysKept < t.totals.days ? `, ${t.totals.daysKept} of them still kept` : ""}.` : t.versions.length ? "Read from entries, not from days your POS sent." : "The days it reads are named when it closes."}</li>
+              {t.totals.days > 0 && <li>{`Built from ${t.totals.originals} original ${t.totals.originals === 1 ? "file" : "files"}. ${t.totals.opened} opened just now, ${t.totals.changed ? `${t.totals.changed} changed since it arrived` : "none changed since it arrived"}.`}</li>}
+              {t.seal != null && <li>Locked under nightly seal {t.seal}.</li>}
+              {t.billed && <li>{t.billed.length ? `On your invoices: ${t.billed.map((b) => `${b.period} ${cvMoney(b.cents / 100, { cents: true })}`).join(", ")}.` : "Not on any invoice."}</li>}
+            </ol>
+            {t.days.length > 0 && <div className="cv-tablewrap"><table className="cv-table"><thead><tr><th>Day</th><th>Came from</th><th>Arrived</th><th>Fingerprint</th></tr></thead><tbody>
+              {t.days.map((d) => <tr key={`${d.source}:${d.day}`}><td className="cv-nowrap">{shortDay(`${d.day}T12:00:00`)}{d.revision > 1 ? ` (corrected, version ${d.revision})` : ""}</td><td className="cv-small cv-muted">{d.originals.length ? [...new Set(d.originals.map((o) => LANE[o.lane] ?? o.source))].join(", ") : d.kept ? d.source : "No longer kept"}</td><td className="cv-small cv-muted cv-nowrap">{d.originals[0] ? shortDay(d.originals[0].receivedAt) : ""}</td><td className="cv-small cv-muted">{d.fingerprint ? d.fingerprint.slice(0, 8) : ""}</td></tr>)}
+            </tbody></table></div>}
+            {!t.days.length && t.entries.length > 0 && <ul className="cv-small">{t.entries.map((e) => <li key={e.id}>{e.summary || e.kind}, saved {shortDay(e.at)}</li>)}</ul>}
+          </>
+        )}
+      </details>
+    </section>
   );
 }
 
