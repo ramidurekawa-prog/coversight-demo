@@ -218,3 +218,21 @@ describe('the cron route', () => {
     delete process.env.CRON_SECRET;
   });
 });
+
+describe('a group is re-ranked right after its own sync (data plan, hole 11)', () => {
+  it('detection and trends run for that group as soon as its sync ends, before Mise, each as its own run', async () => {
+    const { afterSync, runUnit } = await import('../server/jobs');
+    const db2 = await freshDb();
+    await db2.insert(users).values({ id: 'u7', name: 'R', email: 'r@example.com' });
+    const { createOwnOrg } = await import('../server/team');
+    const own = await createOwnOrg(db2, 'u7', { name: 'Harbor', rooms: [{ name: 'Harbor Grill', seats: 80 }] }, { blank: true });
+    await runUnit(db2, 'sync', own.id, { trigger: 'schedule' });
+    const runs = await db2.select({ job: jobRuns.job, trigger: jobRuns.trigger }).from(jobRuns).where(eq(jobRuns.orgId, own.id));
+    expect(runs.filter((r) => r.trigger === 'after-sync:schedule').map((r) => r.job).sort()).toEqual(['detection', 'trends']);
+    // A sample copy is re-ranked too, but its trends are never watched (REAL_ONLY).
+    const s = await createSampleOrg(db2, { ownerId: 'u7', name: 'Sample' });
+    await afterSync(db2, s.id, 'manual');
+    const sruns = await db2.select({ job: jobRuns.job }).from(jobRuns).where(eq(jobRuns.orgId, s.id));
+    expect(sruns.map((r) => r.job)).toEqual(['detection']);
+  }, 60_000);
+});

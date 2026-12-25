@@ -20,6 +20,7 @@ import { commitChecked } from './page/inputs';
 import { seesPeople } from './people';
 import { SYNC } from './pos-sync';
 import { AuthError, type Viewer } from './session';
+import { storeExportDay } from './storage';
 import { toastSummary } from './toast-schema';
 
 type V = Pick<Viewer, 'orgId' | 'userId' | 'role' | 'rooms'>;
@@ -80,6 +81,8 @@ export async function keepExportDays(db: Db, v: V, raw: unknown): Promise<KeepRe
     if (synced.has(d.day)) continue;
     const row = { orgId: v.orgId, roomId, day: d.day, source: 'toast-export', items: d.items, orders: d.orders, time: d.time, payments: d.payments, fetchedAt: new Date() };
     await db.insert(posDays).values(row).onConflictDoUpdate({ target: [posDays.orgId, posDays.roomId, posDays.day], set: row });
+    // Kept like a synced day too: the rows as sent and the standard rows (docs/STORAGE.md). A failure there never loses the upload.
+    await storeExportDay(db, { orgId: v.orgId, roomId, lane: 'toast-export', day: d.day, rows: d });
     kept++;
   }
   if (!final) return { kept, skipped: [...synced] };

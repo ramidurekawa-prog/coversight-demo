@@ -27,7 +27,7 @@ import { keepSwitchback } from '../brain';
 import { auditLog, snapshots, testWindows } from '../db/schema';
 import { InputError } from '../org';
 import type { Viewer } from '../session';
-import { networkFor, ownsData, sharePattern, shareRoom, sharing } from '../network';
+import { networkFor, ownsData, sharePattern, shareRoom, pools } from '../network';
 import { effectPool, ownPattern, rankerFor, snapshotStore } from '../network-layer';
 import { loadForecast, loadSeries } from '../forecast';
 import { covercastFor } from '../page/service';
@@ -270,8 +270,9 @@ export async function thinkMise(db: Db, orgId: string, { now = new Date(), fetch
   let changed = 0;
   let learned = 0;
   const ids = Object.keys(loaded.ds.rooms);
-  // Shared only while the owner's latest choice is yes, and never for a sample group.
-  const share = await sharing(db, orgId);
+  // Shared only while the owner's latest choice is yes, never for a sample group, and only once the
+  // group counts (a pilot or paying account with a live POS feed: server/network.ts counts()).
+  const share = await pools(db, orgId, { now });
   // Alternating-day tests: keep each planned day's reading while the data still holds it.
   await keepSwitchback(db, orgId, loaded, now).catch(() => null);
   for (const roomId of ids) {

@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { BANDS, BENCH_METRICS, BENCH_MIN, benchmark, benchmarkFacts, benchmarkSay } from '../lib/ai/benchmarks.js';
+import { BANDS, BENCH_METRICS, BENCH_MIN, REFRESH_MIN, benchmark, benchmarkFacts, benchmarkSay, heldMembers, memberKey, membersOf } from '../lib/ai/benchmarks.js';
 import { NETWORK } from '../lib/ai/casebook.js';
 import { shareablePattern } from '../lib/ai/patterns.js';
 import { numbersOk } from '../lib/ai/sous.js';
@@ -202,5 +202,43 @@ describe('benchmark: simulated and facts', () => {
 
   it('is deterministic', () => {
     expect(JSON.stringify(benchmark(cohort(25, 6), own()))).toBe(JSON.stringify(benchmark(cohort(25, 6), own())));
+  });
+});
+
+describe('benchmark: the cohort moves in steps, never for one newcomer', () => {
+  it('heldMembers keeps the last members until REFRESH_MIN have joined; one that left goes at once', () => {
+    expect(heldMembers(['a', 'b'], null)).toEqual({ use: ['a', 'b'], refreshed: true, waiting: 0 });
+    expect(heldMembers(['a', 'b', 'c', 'd'], ['a', 'b'])).toEqual({ use: ['a', 'b'], refreshed: false, waiting: 2 });
+    expect(heldMembers(['b', 'c', 'd', 'e'], ['a', 'b'])).toEqual({ use: ['b', 'c', 'd', 'e'], refreshed: true, waiting: 0 });
+    expect(heldMembers(['b'], ['a', 'b'])).toEqual({ use: ['b'], refreshed: false, waiting: 0 });
+    expect(REFRESH_MIN).toBe(3);
+  });
+
+  it('one restaurant joining leaves this room’s band where it was; the third newcomer moves it', () => {
+    const base = cohort(25, 5);
+    const me = own({ labor: 0.229 });
+    const first = benchmark(base, me, { members: membersOf(base, me) });
+    const was = first.rows.find((r) => r.k === 'labor').band;
+    // Newcomers with the highest labor share of all: even one would move this room down a fifth if it counted.
+    const low = (i) => ({ group: `new${i}`, location: `new${i}:r`, pattern: mk({ labor: 0.501 + i / 1000 }) });
+    const one = [...base, low(0)];
+    expect(benchmark(one, me).rows.find((r) => r.k === 'labor').band).toBeLessThan(was);
+    const step1 = heldMembers(membersOf(one, me), membersOf(base, me));
+    expect(step1.refreshed).toBe(false);
+    expect(benchmark(one, me, { members: step1.use }).rows.find((r) => r.k === 'labor').band).toBe(was);
+    const many = [...base, low(0), low(1), low(2)];
+    const step3 = heldMembers(membersOf(many, me), membersOf(base, me));
+    expect(step3.refreshed).toBe(true);
+    expect(benchmark(many, me, { members: step3.use }).rows.find((r) => r.k === 'labor').band).toBeLessThan(was);
+    // Restaurants of another kind never wait: the cell only ever reads this room's kind.
+    expect(membersOf([...base, { group: 'b', location: 'b:r', pattern: mk({ format: 'bar' }) }], me)).toEqual(base.map(memberKey));
+  });
+});
+
+describe('the playbook line never gives the exact pool size below the floor', () => {
+  it('says fewer than 5, then at least a step of 5', async () => {
+    const { networkSay } = await import('../lib/ai/network.js');
+    expect(networkSay({ on: false, size: { locations: 3, groups: 2 } })).toBe('Not yet: this needs 20 restaurants from 5 groups. Fewer than 5 so far.');
+    expect(networkSay({ on: false, size: { locations: 13, groups: 4 } })).toBe('Not yet: this needs 20 restaurants from 5 groups. At least 10 so far.');
   });
 });

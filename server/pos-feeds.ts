@@ -37,7 +37,7 @@ import { notify } from './notify';
 import { InputError } from './org';
 import { addDays, planDays, rebuildRoom, SYNC } from './pos-sync';
 import { AuthError, can, type Viewer } from './session';
-import { finishRun, keepRaw, startRun, storeDay, type Lane } from './storage';
+import { finishRun, keepRaw, startRun, storeDay, storeExportDay, type Lane } from './storage';
 import { seal, unseal } from './toast-conn';
 
 export type Provider = 'toast-sftp' | 'square' | 'clover' | 'simphony';
@@ -290,6 +290,8 @@ async function keepDays(db: Db, orgId: string, roomId: string, source: string, d
     if (synced.has(d.day) && source !== 'toast-api') continue;
     const row = { orgId, roomId, day: d.day, source, items: d.items, orders: d.orders, time: d.time, payments: d.payments, fetchedAt: new Date() };
     await db.insert(posDays).values(row as never).onConflictDoUpdate({ target: [posDays.orgId, posDays.roomId, posDays.day], set: row as never });
+    // A nightly export file's day is kept as standard rows too (Square, Clover and Simphony store theirs from the API day).
+    if (source === 'toast-sftp') await storeExportDay(db, { orgId, roomId, lane: 'toast-sftp', day: d.day, rows: d });
     kept.push(d.day);
   }
   return kept;

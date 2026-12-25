@@ -318,6 +318,12 @@ cohort has fewer than BENCH_MIN values for that metric is `band: null` with
 your labor share is in the middle fifth." It never turns a band into dollars
 and never says "you could save".
 
+The cohort moves in steps (`heldMembers`, `REFRESH_MIN = 3`): each room keeps
+who its benchmark was last drawn from (snapshot kind `network.held`, hashed
+member keys only, left out of the group's export), and restaurants of its kind
+that joined since count only once three have. One that left is taken out at
+once. So a band that moves never tells the viewer where one newcomer sits.
+
 ### 3.3 Tests
 
 `tests/patterns.test.js`: index math on a hand-made series (dow mean 1, hours
