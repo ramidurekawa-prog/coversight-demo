@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import * as React from 'react';
 
-import { CV_FOLDED, CV_NAV, CV_PAGES, CV_ROLES, CV_SETTINGS, canOpen, familyOf, GROUP_PAGES, navRoleFor, pageFromPath, pathFor } from '../lib/pages';
+import { CV_FOLDED, CV_NAV, CV_PAGES, CV_ROLES, CV_SETTINGS, CV_TABS, canOpen, familyOf, GROUP_PAGES, navRoleFor, pageFromPath, pathFor } from '../lib/pages';
 import { useRole } from './screens/states';
 import { Button, Icon } from './kit';
 import { ApprovalModal, Claim, cvApproval, CV_CLAIM, CV_D, CV_DS, CV_LOCS, CvCtx, DerivDrawer, Pill } from './screens/core';
@@ -26,8 +26,8 @@ import { GROUP_NAME } from './screens/live';
 import { useTodayCounts } from './screens/pages/today.badge';
 import './shell.css';
 
-/* The app chrome around every screen: the sidebar grouped by how often each
- * screen is used, and a top bar with the page, Sous (the AI teammate), one data-health notice
+/* The app chrome around every screen: the sidebar (everyday pages, then one
+ * section per part of the restaurant), and a top bar with the page, Sous (the AI teammate), one data-health notice
  * (only when something needs updating), the room switcher and quiet
  * utilities. Demo tools (finished product / build plan, view-as roles,
  * build gaps) sit in a strip that's hidden unless turned on with ?tools=1
@@ -57,48 +57,26 @@ function TodayCount() {
   return <span className="count" title={`${c.ready} to decide today`} aria-label={`${c.ready} to decide today`}>{c.ready}</span>;
 }
 
-/** Which sidebar groups are open: the one holding the current page always, the rest as the person left them (kept in this browser). */
-function useOpenGroups(current) {
-  const [open, setOpen] = React.useState({ 'Every day': true });
-  React.useEffect(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem('cv-nav-open') || 'null');
-      if (saved && typeof saved === 'object') setOpen(saved);
-    } catch {}
-  }, []);
-  const toggle = (label) => setOpen((o) => {
-    const next = { ...o, [label]: !(o[label] ?? label === current) };
-    try { localStorage.setItem('cv-nav-open', JSON.stringify(next)); } catch {}
-    return next;
-  });
-  return [(label) => open[label] ?? label === current, toggle];
+/** The one open sidebar section: the one holding the page in view, until the person opens another or closes it. */
+function useOpenSection(current) {
+  const [pick, setPick] = React.useState({ on: current, open: current });
+  const open = pick.on === current ? pick.open : current;
+  return [open, (label) => setPick({ on: current, open: open === label ? null : label })];
 }
 
 const ROLE_NAME = { owner: 'Owner', admin: 'Admin', gm: 'GM', floor: 'Floor manager', regional: 'Regional manager', manager: 'Manager', accountant: 'Accountant', viewer: 'Viewer' };
 
 /**
- * A sidebar group as this kind of place sees it (lib/ai/formats.js): a lever page the format has no use
- * for is left out, and the format's lead levers come first within their own stretch. The page in view
- * always stays, so a direct link to a left-out page still shows where you are. Full service is unchanged.
+ * A lever section as this kind of place sees it (lib/ai/formats.js): a lever page the format has no use
+ * for is left out, and the format's lead levers come first. The page in view always stays, so a direct
+ * link to a left-out page still shows where you are. Full service is unchanged.
  */
 function leverNav(g, fmt, here) {
+  if (!g.levers) return g;
   const gone = new Set(hiddenPagesFor(fmt.id));
   const lead = pagesFor(fmt.id).slice(0, fmt.lead.length);
-  if (!g.sections || (!gone.size && !lead.length)) return g;
-  const stretches = [{ label: null, items: [] }];
-  for (const id of g.items) {
-    if (g.sections[id]) stretches.push({ label: g.sections[id], items: [] });
-    stretches.at(-1).items.push(id);
-  }
   const rank = (id) => { const i = lead.indexOf(id); return i < 0 ? lead.length : i; };
-  const items = [];
-  const sections = {};
-  for (const st of stretches) {
-    const kept = st.items.filter((id) => !gone.has(id) || id === here).map((id, i) => ({ id, i })).sort((a, b) => rank(a.id) - rank(b.id) || a.i - b.i).map((x) => x.id);
-    if (kept.length && st.label) sections[kept[0]] = st.label;
-    items.push(...kept);
-  }
-  return { ...g, items, sections };
+  return { ...g, items: g.items.filter((id) => !gone.has(id) || id === here).sort((a, b) => rank(a) - rank(b)) };
 }
 
 export function Sidebar({ page, role: demoRole, onNavigate, onSearch }) {
@@ -106,13 +84,9 @@ export function Sidebar({ page, role: demoRole, onNavigate, onSearch }) {
   // Signed in, the groups follow the person's real role in the group; the "view as" picker only drives the browser-only demo.
   const role = eng.mode === 'server' && eng.viewer?.role ? navRoleFor(eng.viewer.role) : demoRole;
   const base = CV_ROLES[role];
-  const gm = CV_D.profile.gm;
-  const sampleRole = role === 'gm' ? { ...base, person: gm, sub: `GM · ${CV_D.profile.short}`, initials: gm.split(' ').map((w) => w[0]).join('') } : base;
-  /* The sample's people (its owner, its GM) belong to the sample. In a real group the chip names the person's own role there. */
-  const mine = eng.org && !eng.org.sample && eng.viewer ? { person: 'You', sub: `${ROLE_NAME[eng.viewer.role] || 'Member'} · ${eng.org.name}`, initials: String(eng.org.name || '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') } : null;
   const signedIn = eng.mode === 'server' && eng.viewer?.role;
   // The role named under the group is the person's real role there (an admin is not called Owner), never the demo picker's.
-  const r = { ...(mine ? { ...sampleRole, ...mine } : sampleRole), ...(signedIn ? { label: ROLE_NAME[eng.viewer.role] || 'Member' } : {}) };
+  const r = { ...base, ...(signedIn ? { label: ROLE_NAME[eng.viewer.role] || 'Member' } : {}) };
   const hide = r.hide || [];
   // The role in view may open only some pages (lib/pages.js PAGE_ACCESS): the others are not offered.
   const viewRole = useRole();
@@ -120,8 +94,37 @@ export function Sidebar({ page, role: demoRole, onNavigate, onSearch }) {
   // The kind of place this room is ('brain.format') decides which lever pages show and which come first.
   const fmt = formatProfile(CV_D.profile);
   const groups = CV_NAV.filter((g) => !r.nav || r.nav.includes(g.label)).map((g) => leverNav({ ...g, items: g.items.filter((id) => !hide.includes(id) && canOpen(viewRole, id)) }, fmt, here)).filter((g) => g.items.length);
-  const current = groups.find((g) => g.items.includes(here))?.label ?? null;
-  const [isOpen, toggle] = useOpenGroups(current);
+  const current = groups.find((g) => !g.solo && !g.foot && g.items.includes(here))?.label ?? null;
+  const [openLabel, toggle] = useOpenSection(current);
+  const tabHere = familyOf(page).tab;
+  /* A page, with the line saying what is on it. In an open section (or while it is the page in view) a page with
+     tabs lists them under it instead, so a tab is one click away and it is plain which page it belongs to. */
+  const entry = (id, showTabs) => {
+    const tabs = showTabs ? (CV_TABS[id] || []).filter(([t]) => canOpen(viewRole, t)) : [];
+    const link = (
+      <Link key={id} href={pathFor(id)} className={`navitem ${here === id ? 'active' : ''}`} aria-current={here === id && !tabs.length ? 'page' : undefined} onClick={onNavigate}>
+        <span className="cv-navtext">
+          <span>{CV_PAGES[id].navTitle || CV_PAGES[id].title}</span>
+          {CV_PAGES[id].about && !tabs.length && <span className="cv-navabout">{CV_PAGES[id].about}</span>}
+        </span>
+        {id === 'today' && <TodayCount />}
+      </Link>
+    );
+    if (!tabs.length) return link;
+    return (
+      <div key={id} role="group" aria-label={CV_PAGES[id].title}>
+        {link}
+        <div className="cv-navtabs">
+          {tabs.map(([t, label]) => <Link key={t} href={pathFor(t)} className={tabHere === t ? 'on' : ''} aria-current={tabHere === t ? 'page' : undefined} onClick={onNavigate}>{label}</Link>)}
+        </div>
+      </div>
+    );
+  };
+  /* Opening a section low in the menu brings all of it into view. */
+  const press = (label) => {
+    toggle(label);
+    requestAnimationFrame(() => document.querySelector('aside.sidebar .cv-navsect.open')?.scrollIntoView?.({ block: 'nearest' }));
+  };
   return (
     <aside className="sidebar" aria-label="Main navigation">
       <div className="sb-head">
@@ -135,56 +138,29 @@ export function Sidebar({ page, role: demoRole, onNavigate, onSearch }) {
         <SearchButton onClick={onSearch} />
       </div>
       <div className="sb-scroll">
-        {groups.map((g) => {
-          const open = isOpen(g.label);
+        {groups.filter((g) => !g.foot).map((g) => {
+          if (g.solo) return <nav key={g.label} className="navsec cv-navsolo" aria-label={g.label}>{g.items.map((id) => entry(id, here === id))}</nav>;
+          const open = openLabel === g.label;
           const gid = `nav-${g.label.replace(/\W+/g, '-').toLowerCase()}`;
           return (
-            <nav key={g.label} className="navsec" style={{ marginTop: 6 }} aria-label={g.label}>
-              <button type="button" className={`cv-navgroup cv-navtoggle ${g.label === current ? 'here' : ''}`} aria-expanded={open} aria-controls={gid} onClick={() => toggle(g.label)}>
-                <Icon name={open ? 'ChevronDown' : 'ChevronRight'} size={14} />
+            <nav key={g.label} className={`navsec cv-navsect ${open ? 'open' : ''}`} aria-label={g.label}>
+              <button type="button" className={`cv-navtoggle ${g.label === current ? 'here' : ''}`} aria-expanded={open} aria-controls={gid} onClick={() => press(g.label)}>
                 <span>{g.label}</span>
-                {!open && g.items.includes('today') && <TodayCount />}
+                <Icon name={open ? 'ChevronDown' : 'ChevronRight'} size={16} />
               </button>
-              <div id={gid} hidden={!open} className="cv-navitems">
-                {g.items.map((id) => {
-                  const p = CV_PAGES[id];
-                  const active = here === id;
-                  return (
-                    <React.Fragment key={id}>
-                      {g.sections?.[id] && <span className="cv-navsub">{g.sections[id]}</span>}
-                      <Link
-                        href={pathFor(id)}
-                        className={`navitem ${active ? 'active' : ''}`}
-                        aria-current={active ? 'page' : undefined}
-                        onClick={onNavigate}
-                      >
-                        {p.navTitle || p.title}
-                        {id === 'today' && <TodayCount />}
-                      </Link>
-                    </React.Fragment>
-                  );
-                })}
-              </div>
+              <div id={gid} hidden={!open} className="cv-navitems">{g.items.map((id) => entry(id, true))}</div>
             </nav>
           );
         })}
       </div>
       <div className="foot navsec">
+        {groups.filter((g) => g.foot).flatMap((g) => g.items).map((id) => entry(id, false))}
         <button type="button" className="navitem" onClick={() => { onNavigate?.(); openHelp(); }}>Get help</button>
         {(eng.mode === 'server' && eng.viewer?.role ? canOpen(viewRole, CV_SETTINGS) : r.settings) && (
           <Link href={pathFor(CV_SETTINGS)} className={`navitem ${here === CV_SETTINGS ? 'active' : ''}`} aria-current={here === CV_SETTINGS ? 'page' : undefined} onClick={onNavigate}>
             Settings
           </Link>
         )}
-        <div className="userchip">
-          <span className="avatar">{r.initials}</span>
-          <div className="col" style={{ lineHeight: 1.3 }}>
-            <span style={{ fontWeight: 600, fontSize: 13 }}>{r.person}</span>
-            <span className="faint" style={{ fontSize: 13 }}>
-              {r.sub}
-            </span>
-          </div>
-        </div>
       </div>
     </aside>
   );
@@ -266,7 +242,7 @@ function Workspace({ role }) {
       <span className="cv-ws-mark" aria-hidden="true">{initials}</span>
       <span className="cv-ws-text">
         <span className="cv-ws-name">{name}</span>
-        <span className="cv-ws-sub">{n} location{n === 1 ? '' : 's'} · {role.label || role.person}</span>
+        <span className="cv-ws-sub">{n} location{n === 1 ? '' : 's'} · {role.label}</span>
       </span>
     </div>
   );
@@ -319,8 +295,11 @@ function TopBar({ page, loc, onLoc, role, onRole, go, onMenu, onAsk, tools }) {
   }, []);
   const l = CV_LOCS.find((x) => x.id === loc);
   const deps = CV_PAGE_DEPS[page];
-  const parent = familyOf(page).parent;
-  const crumbGroup = parent === CV_SETTINGS ? 'Settings' : CV_NAV.find((g) => g.items.includes(parent))?.label;
+  // Where this page sits, in the menu's own words: section, page, then the tab on it (a folded page keeps its own name).
+  const fam = familyOf(page);
+  const parent = fam.parent;
+  const tabLabel = !CV_FOLDED[page] && fam.tabs ? fam.tabs.find(([t]) => t === fam.tab)?.[1] : null;
+  const crumbGroup = parent === CV_SETTINGS ? 'Settings' : CV_NAV.find((g) => !g.solo && !g.foot && g.items.includes(parent))?.label;
   return (
     <header className="topbar cv-top" ref={ref}>
       <button className="iconbtn cv-menu-btn" onClick={onMenu} aria-label="Open navigation">
@@ -331,9 +310,8 @@ function TopBar({ page, loc, onLoc, role, onRole, go, onMenu, onAsk, tools }) {
           <span className="cv-crumb cv-hide-sm">{l.short}</span>
           <Icon name="ChevronRight" size={14} className="cv-crumb-sep cv-hide-sm" aria-hidden="true" />
           {crumbGroup && <><span className="cv-crumb cv-hide-sm">{crumbGroup}</span><Icon name="ChevronRight" size={14} className="cv-crumb-sep cv-hide-sm" aria-hidden="true" /></>}
-        <h1>{CV_PAGES[page].navTitle && CV_PAGES[page].navTitle !== CV_PAGES[page].title
-          ? <><span className="cv-title-long">{CV_PAGES[page].title}</span><span className="cv-title-short">{CV_PAGES[page].navTitle}</span></>
-          : CV_PAGES[page].title}</h1>
+          {tabLabel && parent !== CV_SETTINGS && <><span className="cv-crumb cv-hide-sm">{CV_PAGES[parent].title}</span><Icon name="ChevronRight" size={14} className="cv-crumb-sep cv-hide-sm" aria-hidden="true" /></>}
+          <h1>{tabLabel || CV_PAGES[page].title}</h1>
         </div>
         <TopClock />
       </div>
@@ -345,7 +323,7 @@ function TopBar({ page, loc, onLoc, role, onRole, go, onMenu, onAsk, tools }) {
         </Link>
       )}
       {stale > 0 && (
-        <button className="cv-health cv-warnchip" onClick={() => go('sources')} aria-label={`${stale} source${stale === 1 ? ' needs' : 's need'} updating`} title="Some figures use data that is out of date. Open Sources to update it.">
+        <button className="cv-health cv-warnchip" onClick={() => go('sources')} aria-label={`${stale} source${stale === 1 ? ' needs' : 's need'} updating`} title="Some figures use data that is out of date. Open Connections to update it.">
           <i /><span className="cv-wl">{stale} source{stale === 1 ? ' needs' : 's need'} updating</span><span className="cv-ws" aria-hidden="true">{stale}</span>
         </button>
       )}
@@ -586,11 +564,11 @@ function AppShell({ children }) {
   const [approval, setApproval] = React.useState(null);
   const [toast, setToast] = React.useState(null);
   const [navOpen, setNavOpen] = React.useState(false);
-  // The phone menu opens with the page in view (and its group open), so a lever page is never below the fold.
+  // The phone menu opens with the page in view (and its section open), so a lever page is never below the fold.
   React.useEffect(() => {
     if (!navOpen) return;
     const el = document.querySelector('aside.sidebar .navitem[aria-current="page"]') || document.querySelector('aside.sidebar .cv-navtoggle.here');
-    el?.scrollIntoView?.({ block: 'center' });
+    el?.scrollIntoView?.({ block: 'nearest' });
   }, [navOpen]);
   // Sous: open or not (with a question handed over from the page's agent), and one conversation that follows the person across pages.
   const [ask, setAsk] = React.useState(null);

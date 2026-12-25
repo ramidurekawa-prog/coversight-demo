@@ -26,13 +26,14 @@ export function entries() {
   for (const g of CV_NAV) {
     for (const id of g.items) {
       const p = CV_PAGES[id];
-      out.push({ key: `page:${id}`, kind: 'page', id, label: p.navTitle || p.title, hint: g.label, icon: p.icon, words: p.words || '', ...pageAbout(id) });
+      out.push({ key: `page:${id}`, kind: 'page', id, label: p.navTitle || p.title, hint: g.solo || g.foot ? 'Menu' : g.label, icon: p.icon, words: `${p.words || ''} ${p.about || ''}`, ...pageAbout(id) });
       for (const [tab, label] of CV_TABS[id] || []) {
-        if (tab !== id) out.push({ key: `page:${tab}`, kind: 'page', id: tab, label: `${p.navTitle || p.title}: ${label}`, hint: g.label, icon: CV_PAGES[tab]?.icon || p.icon, ...pageAbout(tab) });
+        if (tab !== id) out.push({ key: `page:${tab}`, kind: 'page', id: tab, label: `${p.navTitle || p.title}: ${label}`, hint: g.solo || g.foot ? 'Menu' : g.label, icon: CV_PAGES[tab]?.icon || p.icon, ...pageAbout(tab) });
       }
     }
   }
   out.push({ key: `page:${CV_SETTINGS}`, kind: 'page', id: CV_SETTINGS, label: 'Settings', hint: 'Account', icon: 'Settings' });
+  for (const [tab, label] of CV_TABS[CV_SETTINGS]) if (tab !== CV_SETTINGS) out.push({ key: `page:${tab}`, kind: 'page', id: tab, label: `Settings: ${label}`, hint: 'Account', icon: 'Settings' });
   for (const l of CV_LOCS) out.push({ key: `loc:${l.id}`, kind: 'loc', id: l.id, label: `Switch to ${l.short || l.name}`, hint: 'Location', icon: 'MapPin' });
   return out;
 }

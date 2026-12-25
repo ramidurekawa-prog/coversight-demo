@@ -14,13 +14,9 @@
 .iconbtn.cv-quiet:focus-visible { outline: none; box-shadow: var(--ring); }
 
 /* Sidebar: readable group labels, calmer rhythm, room before the account. */
-.sidebar .cv-navgroup { margin-top: 8px; padding: 0 11px 6px; font: 500 13px/1.2 var(--font-sans); letter-spacing: 0; text-transform: none; color: var(--side-mute); }
-[data-theme="dark"] .sidebar .cv-navgroup { color: #9EA2AE; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .sidebar .cv-navgroup { color: #9EA2AE; } }
-.sidebar .navsec:first-child .cv-navgroup { margin-top: 4px; }
 .sidebar .navitem .count { margin-left: auto; min-width: 20px; padding: 0 6px; border-radius: 6px; text-align: center; font: 600 12px/20px var(--font-sans); font-variant-numeric: tabular-nums; color: var(--side-fg); background: rgba(255, 255, 255, 0.1); }
-.sidebar .foot { margin-top: auto; padding-top: 16px; border-top: 1px solid var(--side-line); }
-.sidebar .sb-scroll { padding-bottom: 20px; }
+.sidebar .foot { display: grid; grid-template-columns: 1fr 1fr; margin-top: auto; padding-top: 8px; border-top: 1px solid var(--side-line); }
+.sidebar .sb-scroll { padding-bottom: 12px; }
 .cv-warnchip .cv-ws { display: none; }
 /* Whose numbers these are, on a phone: the top bar's tag has no room there, so the same words sit above the page. */
 .cv-ownnote { display: none; }
@@ -83,15 +79,38 @@
   .cv-top .cv-pop-wrap { min-width: 0; flex-shrink: 1; }
 }
 
-/* Sidebar groups open and close; the group holding the current page is marked. */
-.sidebar .cv-navtoggle { display: flex; align-items: center; justify-content: flex-start; gap: 6px; width: 100%; min-height: 32px; border: 0; background: none; cursor: pointer; text-align: left; border-radius: var(--radius-md); }
-.sidebar .cv-navtoggle:hover, .sidebar .cv-navtoggle.here { color: var(--side-active-fg); }
+/* Sidebar: the everyday pages, then one section per part of the restaurant. A section's name is as easy to read as a
+   page's; its pages sit indented under it, each with a line saying what is on it. */
+.sidebar .cv-navsolo { border-bottom: 1px solid var(--side-line); }
+.sidebar .cv-navtoggle { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 36px; padding: 0 11px; border: 0; background: none; cursor: pointer; text-align: left; border-radius: var(--r-ctl); font: 500 15px/1.3 var(--font-sans); color: var(--side-fg); }
+.sidebar .cv-navtoggle svg { flex: none; color: var(--side-mute); }
+.sidebar .cv-navtoggle:hover { background: var(--side-active); }
+.sidebar .cv-navtoggle.here { font-weight: 600; color: var(--side-active-fg); }
 .sidebar .cv-navtoggle:focus-visible { outline: none; box-shadow: var(--ring); }
-.sidebar .cv-navtoggle .count { margin-left: auto; min-width: 20px; padding: 0 6px; border-radius: 6px; text-align: center; font: 600 12px/20px var(--font-sans); letter-spacing: 0; color: var(--side-fg); background: rgba(255, 255, 255, 0.1); }
-.sidebar .cv-navitems { display: flex; flex-direction: column; gap: 2px; }
+.sidebar .cv-navitems { display: flex; flex-direction: column; gap: 2px; padding: 0 4px 6px; }
+/* The open section is one box: its name on top, its pages in it, each page's tabs on a line under that page. */
+.sidebar .cv-navsect.open { margin: 4px 0; border-radius: var(--r-box); background: rgba(255, 255, 255, 0.05); box-shadow: inset 0 0 0 1px var(--side-line); }
+.sidebar .cv-navsect.open .cv-navtoggle { font-weight: 600; color: var(--side-active-fg); }
+.sidebar .cv-navsect .navitem { padding: 0 11px 0 15px; }
+.sidebar .cv-navtabs { display: flex; flex-direction: column; margin: 2px 0 6px 21px; border-left: 1px solid rgba(255, 255, 255, 0.22); }
+.sidebar .cv-navtabs a { display: flex; align-items: center; min-height: 28px; padding: 0 10px; border-radius: 0 var(--r-ctl) var(--r-ctl) 0; font: 400 13px/1.3 var(--font-sans); color: #C3C8D2; text-decoration: none; }
+.sidebar .cv-navtabs a:hover { background: var(--side-active); color: var(--side-active-fg); }
+.sidebar .cv-navtabs a.on { font-weight: 600; color: var(--side-active-fg); box-shadow: inset 3px 0 0 var(--cv-side-mark, var(--side-active-fg)); }
+.sidebar .cv-navtabs a:focus-visible { outline: none; box-shadow: var(--ring); }
 .sidebar .cv-navitems[hidden] { display: none; }
-.sidebar .cv-navsub { padding: 10px 11px 2px; font: 600 12px/1.2 var(--font-sans); color: #8F97A6; }
-.sidebar .foot .navitem { margin-bottom: 8px; }
+.sidebar .cv-navtext { display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: 6px 0; line-height: 1.3; }
+.sidebar .cv-navabout { font-size: 13px; font-weight: 400; color: #A9B0BD; }
+.sidebar .foot .navitem { min-height: 36px; }
+.sidebar .foot a.navitem:first-child { grid-column: 1 / -1; }
+.sidebar .sb-scroll .navsec { margin-top: 0; padding-top: 0; }
+.sidebar .sb-scroll .cv-navsect.open { margin-top: 4px; }
+.sidebar .sb-scroll .cv-navsolo { margin-bottom: 8px; padding-bottom: 8px; }
+/* A short laptop screen: the everyday names stand alone, so every section stays in view. */
+@media (min-width: 861px) and (max-height: 940px) {
+  .sidebar .cv-navsolo .cv-navabout { display: none; }
+  .sidebar .cv-navsolo .navitem, .sidebar .cv-navtoggle { min-height: 32px; }
+  .sidebar .cv-navtext { padding: 4px 0; }
+}
 
 /* Tabs for pages that share one sidebar entry. */
 .cv-pagetabs { display: flex; gap: 4px; flex-wrap: wrap; padding: 0 32px; max-width: 100%; border-bottom: 1px solid var(--border); background: var(--surface); }
@@ -106,7 +125,7 @@
 .cv-ws-row { display: flex; align-items: center; gap: 10px; margin: 4px 0 0; padding: 8px; border: 1px solid var(--side-line); border-radius: var(--r-ctl); color: var(--side-fg); min-width: 0; }
 .cv-ws-mark { flex: none; width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; background: rgba(255, 255, 255, 0.1); color: var(--side-active-fg); font: 600 13px/1 var(--font-sans); }
 .cv-ws-text { display: flex; flex-direction: column; min-width: 0; }
-.cv-ws-name { font: 600 13px/1.3 var(--font-sans); color: var(--side-active-fg); white-space: normal; overflow-wrap: anywhere; }
+.cv-ws-name { font: 600 13px/1.3 var(--font-sans); color: var(--side-active-fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cv-ws-sub { font: 500 12px/1.3 var(--font-sans); color: var(--side-mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cv-search { display: flex; align-items: center; gap: 8px; width: 100%; height: 36px; margin: 8px 0 4px; padding: 0 8px 0 10px; border: 1px solid var(--side-line); border-radius: var(--r-ctl); background: rgba(255, 255, 255, 0.04); color: var(--side-mute); font: 500 13px/1 var(--font-sans); cursor: pointer; text-align: left; transition: background 150ms ease, color 150ms ease; }
 .cv-search span { flex: 1; }
@@ -146,7 +165,7 @@
   .cv-top .cv-sous-btn, .cv-top .cv-health, .cv-top .locpick, .cv-top .cv-theme button { min-height: 44px; }
   .cv-top .cv-theme button, .cv-top .cv-health { min-width: 44px; }
   /* Beats the pages' own sidebar rules (Today and Data restyle .navitem at 36px). */
-  html aside.sidebar .cv-navitems .navitem, html aside.sidebar .foot .navitem, aside.sidebar .cv-navtoggle, aside.sidebar .cv-search { min-height: 44px; }
+  html aside.sidebar .sb-scroll .navitem, html aside.sidebar .foot .navitem, aside.sidebar .cv-navtoggle, aside.sidebar .cv-navtabs a, aside.sidebar .cv-search { min-height: 44px; }
 }
 
 /* Phone menu: the whole drawer scrolls as one, so the brand, search and Settings no longer squeeze the page list into a third of the screen (Levers sat below the fold, 2026-12-08). The drawer opens with the page in view. */

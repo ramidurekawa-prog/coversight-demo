@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 
 import { cvPlanCandidates, CV_PROOF } from '../components/screens/core.jsx';
 import { SCREENS } from '../components/screen.jsx';
+import { LEVERS } from '../lib/data/page/summary.js';
 import { CV_FOLDED, CV_NAV, CV_PAGES, CV_ROLES, CV_SETTINGS, CV_TABS, DEFAULT_IDS, familyOf, FINDING_IDS, PACKET_IDS, pageFromPath, pathFor, SCREEN_PAGES } from '../lib/pages.js';
 
 describe('routing', () => {
@@ -47,7 +48,6 @@ describe('routing', () => {
       expect(nav.includes(parent) || parent === CV_SETTINGS, parent).toBe(true);
       for (const [id] of list) expect(CV_PAGES[id]?.hidden, id).toBe(undefined);
     }
-    for (const g of CV_NAV) for (const id of Object.keys(g.sections || {})) expect(g.items, id).toContain(id);
     const placed = new Set([...nav, ...tabs]);
     for (const [id, p] of Object.entries(CV_PAGES)) {
       if (p.hidden) continue; // id screens open from inside a page
@@ -62,6 +62,20 @@ describe('routing', () => {
     expect(familyOf('data')).toMatchObject({ parent: 'team', tab: 'data' });
     expect(familyOf('connect')).toMatchObject({ parent: 'inputs', tab: 'sources' });
     expect(familyOf('today').tabs).toBeNull();
+  });
+
+  test('the sidebar stays short and every page in it says what is on it', () => {
+    const sections = CV_NAV.filter((g) => !g.solo && !g.foot);
+    expect(sections.length).toBeLessThanOrEqual(5);
+    for (const g of sections) expect(g.items.length, g.label).toBeLessThanOrEqual(4);
+    // One short line under the name: it has to fit the sidebar on one row.
+    for (const g of CV_NAV) if (!g.foot) for (const id of g.items) {
+      expect(CV_PAGES[id].about, id).toBeTruthy();
+      expect(CV_PAGES[id].about.length, id).toBeLessThanOrEqual(32);
+    }
+    // The three lever sections are Lever Check's own groups, so a page is in the same place on both.
+    const areas = Object.fromEntries(LEVERS.map((l) => [l.go, l.group]));
+    for (const g of CV_NAV.filter((x) => x.levers)) expect(new Set(g.items.map((id) => areas[id]).filter(Boolean)).size, g.label).toBe(1);
   });
 
   test('nav and role homes point at real, visible pages', () => {
