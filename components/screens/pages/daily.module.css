@@ -144,7 +144,7 @@
 .noteCard :global(.input) { flex: 1 1 260px; height: 36px; color: var(--fg-1); }
 
 /* months */
-.monthBars { display: flex; align-items: flex-end; gap: 4px; height: 150px; }
+.monthBars { display: flex; align-items: flex-end; gap: 4px; height: 150px; overflow-x: auto; scrollbar-width: none; } /* 13+ months on a phone scroll inside the chart, never the page */
 .monthCol { all: unset; box-sizing: border-box; flex: 1 1 0; min-width: 24px; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; cursor: pointer; border-radius: var(--radius-sm); }
 .monthCol:hover, .monthCol:focus-visible { background: var(--surface-sunken); }
 .monthCol:focus-visible { box-shadow: var(--ring); }

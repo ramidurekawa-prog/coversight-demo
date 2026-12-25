@@ -238,6 +238,10 @@
         {
           "permission": "room.write",
           "file": "components/sous.jsx"
+        },
+        {
+          "permission": "staff.names",
+          "file": "components/command.jsx"
         }
       ]
     },
@@ -273,6 +277,7 @@
     "tests": [
       "tests/converse.test.ts",
       "tests/data.test.js",
+      "tests/designer-handoff.test.js",
       "tests/formats.test.js",
       "tests/gate.test.js",
       "tests/icons.test.js",
@@ -323,6 +328,14 @@
         "page": null,
         "checks": [
           {
+            "permission": "group.manage",
+            "file": "components/screens/pages/start.jsx"
+          },
+          {
+            "permission": "room.write",
+            "file": "components/screens/pages/start.jsx"
+          },
+          {
             "permission": "room.write",
             "file": "components/screens/pages/today.jsx"
           },
@@ -348,6 +361,7 @@
           "route": "/api/notifications",
           "method": "GET",
           "via": [
+            "components/screens/load-plan.js",
             "components/screens/pages/inputs-editor.jsx",
             "components/screens/pages/today.jsx",
             "components/screens/states.jsx"
@@ -371,6 +385,7 @@
           "route": "/api/state",
           "method": "GET",
           "via": [
+            "components/screens/load-plan.js",
             "components/screens/pages/inputs-editor.jsx",
             "components/screens/pages/today.jsx",
             "components/screens/states.jsx"
@@ -380,6 +395,7 @@
           "route": "/api/tasks",
           "method": "GET",
           "via": [
+            "components/screens/load-plan.js",
             "components/screens/pages/inputs-editor.jsx",
             "components/screens/pages/today.jsx",
             "components/screens/states.jsx",
@@ -387,9 +403,17 @@
           ]
         },
         {
+          "route": "/api/team",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/start.jsx"
+          ]
+        },
+        {
           "route": "/api/windows",
           "method": "GET",
           "via": [
+            "components/screens/load-plan.js",
             "components/screens/pages/inputs-editor.jsx",
             "components/screens/pages/today.jsx",
             "components/screens/states.jsx"
@@ -401,6 +425,7 @@
           "route": "/api/actions",
           "method": "POST",
           "via": [
+            "components/screens/pages/start.jsx",
             "components/screens/pages/today.jsx",
             "components/screens/pages/today.layout.js",
             "components/screens/staffing.jsx"
@@ -410,7 +435,15 @@
           "route": "/api/inputs",
           "method": "POST",
           "via": [
+            "components/screens/load-plan.js",
             "components/screens/pages/inputs-editor.jsx"
+          ]
+        },
+        {
+          "route": "/api/inputs/pos-days",
+          "method": "POST",
+          "via": [
+            "components/screens/load-plan.js"
           ]
         },
         {
@@ -487,6 +520,13 @@
           "heldWhenStale": false
         },
         {
+          "key": "start.check",
+          "file": "components/screens/pages/start.jsx",
+          "mark": "useSaved('start.check'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
           "key": "today.layout",
           "file": "components/screens/pages/today.layout.js",
           "mark": "useSaved('today.layout'",
@@ -528,7 +568,9 @@
           "server/proof.ts",
           "server/session.ts",
           "server/step-up.ts",
-          "server/tasks.ts"
+          "server/tasks.ts",
+          "server/team.ts",
+          "server/uploads.ts"
         ]
       },
       "states": {
@@ -689,7 +731,24 @@
             "evidence": "tests/consistency.test.js passes; the tonight tile reads Service's call (B4.2, today-call.test.jsx); the to-do count is shown on the section and sidebar only (status chip dropped).",
             "open": "On the sample lead card the bar shows 2 extra while the call cuts one (the cut is sized at the top of the forecast range): wording question."
           }
-        ]
+        ],
+        "walk": {
+          "date": "2026-12-19",
+          "by": "pages-a-plus thread (signed-in walk, local PostgreSQL 16, OWN_DATA_GROUPS=1, built app)",
+          "sessions": "owner of a blank real group, owner of a typed-in real group (26 days + 4 recipes), owner of the sample copy, and GM, floor manager and accountant of the typed-in group",
+          "widths": "1440x900 and 390x844 (touch)",
+          "loads": 12,
+          "crashes": 0,
+          "consoleErrors": 0,
+          "server5xx": 0,
+          "sidewaysScroll": 0,
+          "smallOnPhone": [
+            "Get help",
+            "see your first six weeks"
+          ],
+          "redirectedOrDenied": [],
+          "note": "Each role loaded the page and its states were screenshotted; no end-to-end action was taken per role in this walk."
+        }
       }
     },
     {
@@ -1057,6 +1116,20 @@
             "before": 8,
             "evidence": "tests/consistency.test.js passes. With tonight's schedule typed, the plan counts the scheduled servers the way the before-the-shift call does (onIn), so the headline and that call agree (tests/service-page.test.jsx; walked)."
           }
+        },
+        "walk": {
+          "date": "2026-12-19",
+          "by": "pages-a-plus thread (signed-in walk, local PostgreSQL 16, OWN_DATA_GROUPS=1, built app)",
+          "sessions": "owner of a blank real group, owner of a typed-in real group (26 days + 4 recipes), owner of the sample copy, and GM, floor manager and accountant of the typed-in group",
+          "widths": "1440x900 and 390x844 (touch)",
+          "loads": 12,
+          "crashes": 0,
+          "consoleErrors": 0,
+          "server5xx": 0,
+          "sidewaysScroll": 0,
+          "smallOnPhone": [],
+          "redirectedOrDenied": [],
+          "note": "Each role loaded the page and its states were screenshotted; no end-to-end action was taken per role in this walk."
         }
       }
     },
@@ -1374,7 +1447,28 @@
             "open": "A held move is not recomputed inside a tighter limit: Menu prices shows that move."
           }
         ],
-        "before": 76
+        "before": 76,
+        "walk": {
+          "date": "2026-12-19",
+          "by": "pages-a-plus thread (signed-in walk, local PostgreSQL 16, OWN_DATA_GROUPS=1, built app)",
+          "sessions": "owner of a blank real group, owner of a typed-in real group (26 days + 4 recipes), owner of the sample copy, and GM, floor manager and accountant of the typed-in group",
+          "widths": "1440x900 and 390x844 (touch)",
+          "loads": 12,
+          "crashes": 0,
+          "consoleErrors": 0,
+          "server5xx": 0,
+          "sidewaysScroll": 0,
+          "smallOnPhone": [
+            "INPUT",
+            "Include Raise delivery prices 10%",
+            "Include Raise the burger from $20 to $21",
+            "Include Raise the house wine from $12 to",
+            "Include Raise the ribeye steak from $42 ",
+            "Include Renegotiate salmon and romaine"
+          ],
+          "redirectedOrDenied": [],
+          "note": "Each role loaded the page and its states were screenshotted; no end-to-end action was taken per role in this walk."
+        }
       }
     },
     {
@@ -1575,7 +1669,21 @@
             "evidence": "KPI strip is a recent-weeks average labeled \"a week\"; Locations is the latest week: labeled apart, not the same figure."
           }
         ],
-        "notReached": "Walked as owner only; findings for Locations come from finish-findings; Today shows a task from Over time only under Being handled."
+        "notReached": "Walked as owner only; findings for Locations come from finish-findings; Today shows a task from Over time only under Being handled.",
+        "walk": {
+          "date": "2026-12-19",
+          "by": "pages-a-plus thread (signed-in walk, local PostgreSQL 16, OWN_DATA_GROUPS=1, built app)",
+          "sessions": "owner of a blank real group, owner of a typed-in real group (26 days + 4 recipes), owner of the sample copy, and GM, floor manager and accountant of the typed-in group",
+          "widths": "1440x900 and 390x844 (touch)",
+          "loads": 12,
+          "crashes": 0,
+          "consoleErrors": 0,
+          "server5xx": 0,
+          "sidewaysScroll": 0,
+          "smallOnPhone": [],
+          "redirectedOrDenied": [],
+          "note": "Each role loaded the page and its states were screenshotted; no end-to-end action was taken per role in this walk."
+        }
       }
     },
     {
@@ -1778,7 +1886,23 @@
             "evidence": "Week contribution from typed days matches Locations and Over time."
           }
         ],
-        "notReached": "Walked as owner only; findings for Locations come from finish-findings; Today shows a task from Over time only under Being handled."
+        "notReached": "Walked as owner only; findings for Locations come from finish-findings; Today shows a task from Over time only under Being handled.",
+        "walk": {
+          "date": "2026-12-19",
+          "by": "pages-a-plus thread (signed-in walk, local PostgreSQL 16, OWN_DATA_GROUPS=1, built app)",
+          "sessions": "owner of a blank real group, owner of a typed-in real group (26 days + 4 recipes), owner of the sample copy, and GM, floor manager and accountant of the typed-in group",
+          "widths": "1440x900 and 390x844 (touch)",
+          "loads": 12,
+          "crashes": 0,
+          "consoleErrors": 0,
+          "server5xx": 0,
+          "sidewaysScroll": 0,
+          "smallOnPhone": [
+            "BUTTON"
+          ],
+          "redirectedOrDenied": [],
+          "note": "Each role loaded the page and its states were screenshotted; no end-to-end action was taken per role in this walk."
+        }
       }
     },
     {
@@ -1980,7 +2104,25 @@
             "evidence": "Locations latest-week contribution equals Day by day and Sous for the same week (walked: $3,952 on both)."
           }
         ],
-        "notReached": "Walked as owner only; findings for Locations come from finish-findings; Today shows a task from Over time only under Being handled."
+        "notReached": "Walked as owner only; findings for Locations come from finish-findings; Today shows a task from Over time only under Being handled.",
+        "walk": {
+          "date": "2026-12-19",
+          "by": "pages-a-plus thread (signed-in walk, local PostgreSQL 16, OWN_DATA_GROUPS=1, built app)",
+          "sessions": "owner of a blank real group, owner of a typed-in real group (26 days + 4 recipes), owner of the sample copy, and GM, floor manager and accountant of the typed-in group",
+          "widths": "1440x900 and 390x844 (touch)",
+          "loads": 12,
+          "crashes": 0,
+          "consoleErrors": 0,
+          "server5xx": 0,
+          "sidewaysScroll": 0,
+          "smallOnPhone": [
+            "Berkeley",
+            "Oakland",
+            "Walnut Creek"
+          ],
+          "redirectedOrDenied": [],
+          "note": "Each role loaded the page and its states were screenshotted; no end-to-end action was taken per role in this walk."
+        }
       }
     },
     {
@@ -2281,7 +2423,21 @@
             "evidence": "Decision values are the same candidates This week ranks (same choosePlan order).",
             "open": "With no plan hours set, This week shows no plan while the meeting shows the top findings, until a default for new groups is decided (finish-week)."
           }
-        ]
+        ],
+        "walk": {
+          "date": "2026-12-19",
+          "by": "pages-a-plus thread (signed-in walk, local PostgreSQL 16, OWN_DATA_GROUPS=1, built app)",
+          "sessions": "owner of a blank real group, owner of a typed-in real group (26 days + 4 recipes), owner of the sample copy, and GM, floor manager and accountant of the typed-in group",
+          "widths": "1440x900 and 390x844 (touch)",
+          "loads": 12,
+          "crashes": 0,
+          "consoleErrors": 0,
+          "server5xx": 0,
+          "sidewaysScroll": 0,
+          "smallOnPhone": [],
+          "redirectedOrDenied": [],
+          "note": "Each role loaded the page and its states were screenshotted; no end-to-end action was taken per role in this walk."
+        }
       }
     },
     {
@@ -2491,7 +2647,23 @@
             "open": "Its row buttons are 32 to 36 px tall on touch screens (not in the sim findings; left as it is)."
           }
         ],
-        "before": 70
+        "before": 70,
+        "walk": {
+          "date": "2026-12-19",
+          "by": "pages-a-plus thread (signed-in walk, local PostgreSQL 16, OWN_DATA_GROUPS=1, built app)",
+          "sessions": "owner of a blank real group, owner of a typed-in real group (26 days + 4 recipes), owner of the sample copy, and GM, floor manager and accountant of the typed-in group",
+          "widths": "1440x900 and 390x844 (touch)",
+          "loads": 12,
+          "crashes": 0,
+          "consoleErrors": 0,
+          "server5xx": 0,
+          "sidewaysScroll": 0,
+          "smallOnPhone": [
+            "INPUT"
+          ],
+          "redirectedOrDenied": [],
+          "note": "Each role loaded the page and its states were screenshotted; no end-to-end action was taken per role in this walk."
+        }
       }
     },
     {
@@ -2701,7 +2873,21 @@
             "evidence": "\"Chosen this week\" uses the hours saved on This week and The plan (was the room's default) and the same price limit."
           }
         ],
-        "before": 72
+        "before": 72,
+        "walk": {
+          "date": "2026-12-19",
+          "by": "pages-a-plus thread (signed-in walk, local PostgreSQL 16, OWN_DATA_GROUPS=1, built app)",
+          "sessions": "owner of a blank real group, owner of a typed-in real group (26 days + 4 recipes), owner of the sample copy, and GM, floor manager and accountant of the typed-in group",
+          "widths": "1440x900 and 390x844 (touch)",
+          "loads": 12,
+          "crashes": 0,
+          "consoleErrors": 0,
+          "server5xx": 0,
+          "sidewaysScroll": 0,
+          "smallOnPhone": [],
+          "redirectedOrDenied": [],
+          "note": "Each role loaded the page and its states were screenshotted; no end-to-end action was taken per role in this walk."
+        }
       }
     },
     {
@@ -2913,7 +3099,7 @@
         "tests/staging-month-end.test.ts"
       ],
       "acceptance": {
-        "score": null,
+        "score": 95,
         "checks": [
           {
             "check": 1,
@@ -2968,7 +3154,22 @@
             "date": "2026-12-08",
             "evidence": "Menu's food cost now uses the same normal week as This week and Lever Check (matched weeks on the sample): tests/page-menu.test.js 'Menu food cost uses the shared normal week'. The top strip no longer repeats the ribeye's $150 beside the page's $418 (Menu joins the lever pages that lead with their own call), and Sous's own line names the dish its figure is for."
           }
-        ]
+        ],
+        "walk": {
+          "date": "2026-12-19",
+          "by": "pages-a-plus thread (signed-in walk, local PostgreSQL 16, OWN_DATA_GROUPS=1, built app)",
+          "sessions": "owner of a blank real group, owner of a typed-in real group (26 days + 4 recipes), owner of the sample copy, and GM, floor manager and accountant of the typed-in group",
+          "widths": "1440x900 and 390x844 (touch)",
+          "loads": 12,
+          "crashes": 0,
+          "consoleErrors": 0,
+          "server5xx": 0,
+          "sidewaysScroll": 0,
+          "smallOnPhone": [],
+          "redirectedOrDenied": [],
+          "note": "Each role loaded the page and its states were screenshotted; no end-to-end action was taken per role in this walk."
+        },
+        "scoreNote": "2026-12-19 (pages-a-plus): checks 1, 2, 4, 10 pass (finish-menu); 3 (menu.deals, menu.lab, menu.rollout through useSaved with ACTION_KEYS) and 6 (loading, empty, failed, held) pass per the matrix; 8 passes (tests/page-menu.test.js, menu-save, page-menu-deals); 9 now passes (every role walked, both widths, no error). Held back: 5 at 7 until Ramidu decides whether price ideas need a pricing permission and whether a floor manager may approve a price change; 7 at 8 until the claim chips' plain words are decided."
       }
     },
     {
@@ -3199,6 +3400,20 @@
             "before": 9,
             "evidence": "The new tonight line reads the next-week card's own row, so the two can't disagree; tests/consistency.test.js passes."
           }
+        },
+        "walk": {
+          "date": "2026-12-19",
+          "by": "pages-a-plus thread (signed-in walk, local PostgreSQL 16, OWN_DATA_GROUPS=1, built app)",
+          "sessions": "owner of a blank real group, owner of a typed-in real group (26 days + 4 recipes), owner of the sample copy, and GM, floor manager and accountant of the typed-in group",
+          "widths": "1440x900 and 390x844 (touch)",
+          "loads": 12,
+          "crashes": 0,
+          "consoleErrors": 0,
+          "server5xx": 0,
+          "sidewaysScroll": 0,
+          "smallOnPhone": [],
+          "redirectedOrDenied": [],
+          "note": "Each role loaded the page and its states were screenshotted; no end-to-end action was taken per role in this walk."
         }
       }
     },
@@ -3541,6 +3756,20 @@
           "open": [
             "#41 sidebar words (shell, finish-shared)"
           ]
+        },
+        "walk": {
+          "date": "2026-12-19",
+          "by": "pages-a-plus thread (signed-in walk, local PostgreSQL 16, OWN_DATA_GROUPS=1, built app)",
+          "sessions": "owner of a blank real group, owner of a typed-in real group (26 days + 4 recipes), owner of the sample copy, and GM, floor manager and accountant of the typed-in group",
+          "widths": "1440x900 and 390x844 (touch)",
+          "loads": 12,
+          "crashes": 0,
+          "consoleErrors": 0,
+          "server5xx": 0,
+          "sidewaysScroll": 0,
+          "smallOnPhone": [],
+          "redirectedOrDenied": [],
+          "note": "Each role loaded the page and its states were screenshotted; no end-to-end action was taken per role in this walk."
         }
       }
     },
@@ -3816,7 +4045,21 @@
             "evidence": "Lever Check now shows the same weekly potential and the same free-table words (freeTablesText) as the page; tests/consistency.test.js passes. On a room nobody counted waits for, Lever Check says \"Needs a count of who waited\" instead of $0/wk, like the page.",
             "open": "The seed's stage note still says Ceiling {ceiling}/mo (sample text, not changed under the seed freeze)."
           }
-        ]
+        ],
+        "walk": {
+          "date": "2026-12-19",
+          "by": "pages-a-plus thread (signed-in walk, local PostgreSQL 16, OWN_DATA_GROUPS=1, built app)",
+          "sessions": "owner of a blank real group, owner of a typed-in real group (26 days + 4 recipes), owner of the sample copy, and GM, floor manager and accountant of the typed-in group",
+          "widths": "1440x900 and 390x844 (touch)",
+          "loads": 12,
+          "crashes": 0,
+          "consoleErrors": 0,
+          "server5xx": 0,
+          "sidewaysScroll": 0,
+          "smallOnPhone": [],
+          "redirectedOrDenied": [],
+          "note": "Each role loaded the page and its states were screenshotted; no end-to-end action was taken per role in this walk."
+        }
       }
     },
     {
@@ -3983,7 +4226,8 @@
         "tests/staging-month-end.test.ts",
         "tests/summary-fix-render.test.jsx",
         "tests/summary-own.test.js",
-        "tests/tasks.test.ts"
+        "tests/tasks.test.ts",
+        "tests/toast-sample-levers.test.js"
       ],
       "acceptance": {
         "score": 95,
@@ -4085,7 +4329,21 @@
           "date": "2026-12-08",
           "note": "Before this PR: 1 fail (divided by $1), 2 half (no Tables fix, estimates never led), 4 fail (B4.4e), 5 fail (Approve shown to the accountant), 9 fail (not walked), 10 fail (overtime by role); 3, 6, 7, 8 pass."
         },
-        "scoreNote": "95: check 9 walked for owner and accountant only; check 2 still depends on This week's manager hours for the plan (finish-week)."
+        "scoreNote": "95: check 9 walked for owner and accountant only; check 2 still depends on This week's manager hours for the plan (finish-week).",
+        "walk": {
+          "date": "2026-12-19",
+          "by": "pages-a-plus thread (signed-in walk, local PostgreSQL 16, OWN_DATA_GROUPS=1, built app)",
+          "sessions": "owner of a blank real group, owner of a typed-in real group (26 days + 4 recipes), owner of the sample copy, and GM, floor manager and accountant of the typed-in group",
+          "widths": "1440x900 and 390x844 (touch)",
+          "loads": 12,
+          "crashes": 0,
+          "consoleErrors": 0,
+          "server5xx": 0,
+          "sidewaysScroll": 0,
+          "smallOnPhone": [],
+          "redirectedOrDenied": [],
+          "note": "Each role loaded the page and its states were screenshotted; no end-to-end action was taken per role in this walk."
+        }
       }
     },
     {
@@ -4267,7 +4525,8 @@
         "tests/staging-month-end.test.ts",
         "tests/summary-fix-render.test.jsx",
         "tests/summary-own.test.js",
-        "tests/tasks.test.ts"
+        "tests/tasks.test.ts",
+        "tests/toast-sample-levers.test.js"
       ],
       "acceptance": {
         "date": "2026-12-08",
@@ -4315,6 +4574,20 @@
             10,
             "Extra paid equals the Lever Check card in every sample room (test)"
           ]
+        },
+        "walk": {
+          "date": "2026-12-19",
+          "by": "pages-a-plus thread (signed-in walk, local PostgreSQL 16, OWN_DATA_GROUPS=1, built app)",
+          "sessions": "owner of a blank real group, owner of a typed-in real group (26 days + 4 recipes), owner of the sample copy, and GM, floor manager and accountant of the typed-in group",
+          "widths": "1440x900 and 390x844 (touch)",
+          "loads": 12,
+          "crashes": 0,
+          "consoleErrors": 0,
+          "server5xx": 0,
+          "sidewaysScroll": 0,
+          "smallOnPhone": [],
+          "redirectedOrDenied": [],
+          "note": "Each role loaded the page and its states were screenshotted; no end-to-end action was taken per role in this walk."
         }
       }
     },
@@ -4536,7 +4809,21 @@
             "date": "2026-12-08",
             "evidence": "The side's headline is the Lever Check card (useLevers); tested equal to usage.kitchenWeek/barWeek on a real room. Pinned figures unchanged."
           }
-        ]
+        ],
+        "walk": {
+          "date": "2026-12-19",
+          "by": "pages-a-plus thread (signed-in walk, local PostgreSQL 16, OWN_DATA_GROUPS=1, built app)",
+          "sessions": "owner of a blank real group, owner of a typed-in real group (26 days + 4 recipes), owner of the sample copy, and GM, floor manager and accountant of the typed-in group",
+          "widths": "1440x900 and 390x844 (touch)",
+          "loads": 12,
+          "crashes": 0,
+          "consoleErrors": 0,
+          "server5xx": 0,
+          "sidewaysScroll": 0,
+          "smallOnPhone": [],
+          "redirectedOrDenied": [],
+          "note": "Each role loaded the page and its states were screenshotted; no end-to-end action was taken per role in this walk."
+        }
       }
     },
     {
@@ -4809,6 +5096,20 @@
           "#81": "Fixed: the chef's steps and the trial's aim sit behind 'What the chef does'; first screen 220 -> 169 words on desktop (65 on a phone), including the shell's Sous strip.",
           "#82": "Fixed: 51 -> 26 numbers on the desktop first screen (orders row and repeated worst-hour figure moved to See why and tooltips, fewer axis ticks).",
           "#83": "Fixed for the page's own controls (tabs, days, See why, What the chef does are 44 px). Still under 44: the shell's Sous strip and its See the fix button (finish-shared)."
+        },
+        "walk": {
+          "date": "2026-12-19",
+          "by": "pages-a-plus thread (signed-in walk, local PostgreSQL 16, OWN_DATA_GROUPS=1, built app)",
+          "sessions": "owner of a blank real group, owner of a typed-in real group (26 days + 4 recipes), owner of the sample copy, and GM, floor manager and accountant of the typed-in group",
+          "widths": "1440x900 and 390x844 (touch)",
+          "loads": 12,
+          "crashes": 0,
+          "consoleErrors": 0,
+          "server5xx": 0,
+          "sidewaysScroll": 0,
+          "smallOnPhone": [],
+          "redirectedOrDenied": [],
+          "note": "Each role loaded the page and its states were screenshotted; no end-to-end action was taken per role in this walk."
         }
       }
     },
@@ -5013,7 +5314,21 @@
             "date": "2026-12-08",
             "evidence": "Headline, big figure and the fix come from the Lever Check card (lib/data/page/summary.js); the void and comps candidates are Estimated in model.js so Lever Check, Sous and this page say the same claim. tests/consistency.test.js passes."
           }
-        ]
+        ],
+        "walk": {
+          "date": "2026-12-19",
+          "by": "pages-a-plus thread (signed-in walk, local PostgreSQL 16, OWN_DATA_GROUPS=1, built app)",
+          "sessions": "owner of a blank real group, owner of a typed-in real group (26 days + 4 recipes), owner of the sample copy, and GM, floor manager and accountant of the typed-in group",
+          "widths": "1440x900 and 390x844 (touch)",
+          "loads": 12,
+          "crashes": 0,
+          "consoleErrors": 0,
+          "server5xx": 0,
+          "sidewaysScroll": 0,
+          "smallOnPhone": [],
+          "redirectedOrDenied": [],
+          "note": "Each role loaded the page and its states were screenshotted; no end-to-end action was taken per role in this walk."
+        }
       }
     },
     {
@@ -5271,7 +5586,21 @@
             "date": "2026-12-08",
             "evidence": "Headline and Lever Check card share keptOf; tests/consistency.test.js and tests/page-channels.test.js pass."
           }
-        ]
+        ],
+        "walk": {
+          "date": "2026-12-19",
+          "by": "pages-a-plus thread (signed-in walk, local PostgreSQL 16, OWN_DATA_GROUPS=1, built app)",
+          "sessions": "owner of a blank real group, owner of a typed-in real group (26 days + 4 recipes), owner of the sample copy, and GM, floor manager and accountant of the typed-in group",
+          "widths": "1440x900 and 390x844 (touch)",
+          "loads": 12,
+          "crashes": 0,
+          "consoleErrors": 0,
+          "server5xx": 0,
+          "sidewaysScroll": 0,
+          "smallOnPhone": [],
+          "redirectedOrDenied": [],
+          "note": "Each role loaded the page and its states were screenshotted; no end-to-end action was taken per role in this walk."
+        }
       }
     },
     {
@@ -5433,7 +5762,7 @@
         "by": "finish-proof",
         "group": "real group (OWN_DATA_GROUPS=1, blank room) on local PostgreSQL 16, plus the sample",
         "before": 60,
-        "after": 80,
+        "after": 90,
         "checks": {
           "ownNumbers": 10,
           "findsWhatToFix": 10,
@@ -5443,12 +5772,26 @@
           "everyState": 10,
           "proofHonest": 0,
           "tested": 10,
-          "walkedSignedIn": 0,
+          "walkedSignedIn": 10,
           "sameNumberEverywhere": 10
         },
         "before_gaps": "no failed-refresh text of its own; a before/after result was counted as Bookable (D3); no page tests",
-        "evidence": "tests/proof-pages.test.js, tests/page-state-flows.test.jsx, tests/consistency.test.js. Walked signed in as the owner on next start at 1440x900 and 390x844; other roles not walked, so check 9 stays 0. Check 7 stays 0 until a billed result can be replayed (B5.1, Not now under the feature freeze).",
-        "score": 80
+        "evidence": "tests/proof-pages.test.js, tests/page-state-flows.test.jsx, tests/consistency.test.js. Walked signed in as the owner on next start at 1440x900 and 390x844; other roles not walked, so check 9 stays 0. Check 7 stays 0 until a billed result can be replayed (B5.1, Not now under the feature freeze). 2026-12-19: walked signed in as owner, GM, floor manager and accountant on real groups and the sample at 1440 and 390, no error (walk record), so check 9 is 10. Check 7 waits on B5.1 replay (Proof and billing thread).",
+        "score": 90,
+        "walk": {
+          "date": "2026-12-19",
+          "by": "pages-a-plus thread (signed-in walk, local PostgreSQL 16, OWN_DATA_GROUPS=1, built app)",
+          "sessions": "owner of a blank real group, owner of a typed-in real group (26 days + 4 recipes), owner of the sample copy, and GM, floor manager and accountant of the typed-in group",
+          "widths": "1440x900 and 390x844 (touch)",
+          "loads": 12,
+          "crashes": 0,
+          "consoleErrors": 0,
+          "server5xx": 0,
+          "sidewaysScroll": 0,
+          "smallOnPhone": [],
+          "redirectedOrDenied": [],
+          "note": "Each role loaded the page and its states were screenshotted; no end-to-end action was taken per role in this walk."
+        }
       }
     },
     {
@@ -5577,7 +5920,7 @@
         "by": "finish-proof",
         "group": "real group (OWN_DATA_GROUPS=1, blank room) on local PostgreSQL 16, plus the sample",
         "before": 50,
-        "after": 80,
+        "after": 90,
         "checks": {
           "ownNumbers": 10,
           "findsWhatToFix": 10,
@@ -5587,12 +5930,29 @@
           "everyState": 10,
           "proofHonest": 0,
           "tested": 10,
-          "walkedSignedIn": 0,
+          "walkedSignedIn": 10,
           "sameNumberEverywhere": 10
         },
         "before_gaps": "crashed for every real group (the sample walk-through read a null pilot); no failed or held marks; no tests; called a real room's data \"sample\"; a before/after result read as Bookable",
-        "evidence": "tests/proof-pages.test.js (blank-room render). Walked signed in as the owner on next start at 1440x900 and 390x844; other roles not walked, so check 9 stays 0. Check 7: B5.1 Not now.",
-        "score": 80
+        "evidence": "tests/proof-pages.test.js (blank-room render). Walked signed in as the owner on next start at 1440x900 and 390x844; other roles not walked, so check 9 stays 0. Check 7: B5.1 Not now. 2026-12-19: walked signed in as owner, GM, floor manager and accountant on real groups and the sample at 1440 and 390, no error (walk record), so check 9 is 10. Check 7 waits on B5.1 replay (Proof and billing thread).",
+        "score": 90,
+        "walk": {
+          "date": "2026-12-19",
+          "by": "pages-a-plus thread (signed-in walk, local PostgreSQL 16, OWN_DATA_GROUPS=1, built app)",
+          "sessions": "owner of a blank real group, owner of a typed-in real group (26 days + 4 recipes), owner of the sample copy, and GM, floor manager and accountant of the typed-in group",
+          "widths": "1440x900 and 390x844 (touch)",
+          "loads": 12,
+          "crashes": 0,
+          "consoleErrors": 0,
+          "server5xx": 0,
+          "sidewaysScroll": 0,
+          "smallOnPhone": [
+            "Day since Start",
+            "INPUT"
+          ],
+          "redirectedOrDenied": [],
+          "note": "Each role loaded the page and its states were screenshotted; no end-to-end action was taken per role in this walk."
+        }
       }
     },
     {
@@ -5799,7 +6159,23 @@
         },
         "open": [
           "Not walked as an accountant."
-        ]
+        ],
+        "walk": {
+          "date": "2026-12-19",
+          "by": "pages-a-plus thread (signed-in walk, local PostgreSQL 16, OWN_DATA_GROUPS=1, built app)",
+          "sessions": "owner of a blank real group, owner of a typed-in real group (26 days + 4 recipes), owner of the sample copy, and GM, floor manager and accountant of the typed-in group",
+          "widths": "1440x900 and 390x844 (touch)",
+          "loads": 12,
+          "crashes": 0,
+          "consoleErrors": 0,
+          "server5xx": 0,
+          "sidewaysScroll": 0,
+          "smallOnPhone": [
+            "INPUT"
+          ],
+          "redirectedOrDenied": [],
+          "note": "Each role loaded the page and its states were screenshotted; no end-to-end action was taken per role in this walk."
+        }
       }
     },
     {
@@ -5913,7 +6289,21 @@
         "open": [
           "Folded page reached with demo tools only; not walked in a browser.",
           "Matched controls are not subtracted in real tests yet (the page says so)."
-        ]
+        ],
+        "walk": {
+          "date": "2026-12-19",
+          "by": "pages-a-plus thread (signed-in walk, local PostgreSQL 16, OWN_DATA_GROUPS=1, built app)",
+          "sessions": "owner of a blank real group, owner of a typed-in real group (26 days + 4 recipes), owner of the sample copy, and GM, floor manager and accountant of the typed-in group",
+          "widths": "1440x900 and 390x844 (touch)",
+          "loads": 12,
+          "crashes": 0,
+          "consoleErrors": 0,
+          "server5xx": 0,
+          "sidewaysScroll": 0,
+          "smallOnPhone": [],
+          "redirectedOrDenied": [],
+          "note": "Each role loaded the page and its states were screenshotted; no end-to-end action was taken per role in this walk."
+        }
       }
     },
     {
@@ -6003,6 +6393,7 @@
       },
       "tests": [
         "tests/id-routes.test.js",
+        "tests/packet-replay.test.js",
         "tests/proof-pages.test.js"
       ],
       "acceptance": {
@@ -6010,7 +6401,7 @@
         "by": "finish-proof",
         "group": "real group (OWN_DATA_GROUPS=1, blank room) on local PostgreSQL 16, plus the sample",
         "before": 60,
-        "after": 80,
+        "after": 90,
         "checks": {
           "ownNumbers": 10,
           "findsWhatToFix": 10,
@@ -6020,12 +6411,28 @@
           "everyState": 10,
           "proofHonest": 0,
           "tested": 10,
-          "walkedSignedIn": 0,
+          "walkedSignedIn": 10,
           "sameNumberEverywhere": 10
         },
         "before_gaps": "\"Matched controls\" always said not yet and \"Guardrails held\" always passed, whatever the result; raw metric id; no held state",
-        "evidence": "tests/proof-pages.test.js, tests/id-routes.test.js. Walked signed in as the owner on next start at 1440x900 and 390x844; other roles not walked, so check 9 stays 0. Check 7: B5.1 Not now.",
-        "score": 80
+        "evidence": "tests/proof-pages.test.js, tests/id-routes.test.js. Walked signed in as the owner on next start at 1440x900 and 390x844; other roles not walked, so check 9 stays 0. Check 7: B5.1 Not now. 2026-12-19: walked signed in as owner, GM, floor manager and accountant on real groups and the sample at 1440 and 390, no error (walk record), so check 9 is 10. Check 7 waits on B5.1 replay (Proof and billing thread).",
+        "score": 90,
+        "walk": {
+          "date": "2026-12-19",
+          "by": "pages-a-plus thread (signed-in walk, local PostgreSQL 16, OWN_DATA_GROUPS=1, built app)",
+          "sessions": "owner of a blank real group, owner of a typed-in real group (26 days + 4 recipes), owner of the sample copy, and GM, floor manager and accountant of the typed-in group",
+          "widths": "1440x900 and 390x844 (touch)",
+          "loads": 12,
+          "crashes": 0,
+          "consoleErrors": 0,
+          "server5xx": 0,
+          "sidewaysScroll": 0,
+          "smallOnPhone": [
+            "$312"
+          ],
+          "redirectedOrDenied": [],
+          "note": "Each role loaded the page and its states were screenshotted; no end-to-end action was taken per role in this walk."
+        }
       }
     },
     {
@@ -6151,7 +6558,7 @@
         "by": "finish-proof",
         "group": "real group (OWN_DATA_GROUPS=1, blank room) on local PostgreSQL 16, plus the sample",
         "before": 70,
-        "after": 80,
+        "after": 90,
         "checks": {
           "ownNumbers": 10,
           "findsWhatToFix": 10,
@@ -6161,12 +6568,26 @@
           "everyState": 10,
           "proofHonest": 0,
           "tested": 10,
-          "walkedSignedIn": 0,
+          "walkedSignedIn": 10,
           "sameNumberEverywhere": 10
         },
         "before_gaps": "no tests of its own",
-        "evidence": "tests/proof-pages.test.js. Walked signed in as the owner on next start at 1440x900 and 390x844; other roles not walked, so check 9 stays 0. Check 7: B5.1 and B5.4 (pause accrual when a re-check cannot read a guardrail) are Not now.",
-        "score": 80
+        "evidence": "tests/proof-pages.test.js. Walked signed in as the owner on next start at 1440x900 and 390x844; other roles not walked, so check 9 stays 0. Check 7: B5.1 and B5.4 (pause accrual when a re-check cannot read a guardrail) are Not now. 2026-12-19: walked signed in as owner, GM, floor manager and accountant on real groups and the sample at 1440 and 390, no error (walk record), so check 9 is 10. Check 7 waits on B5.1 replay (Proof and billing thread).",
+        "score": 90,
+        "walk": {
+          "date": "2026-12-19",
+          "by": "pages-a-plus thread (signed-in walk, local PostgreSQL 16, OWN_DATA_GROUPS=1, built app)",
+          "sessions": "owner of a blank real group, owner of a typed-in real group (26 days + 4 recipes), owner of the sample copy, and GM, floor manager and accountant of the typed-in group",
+          "widths": "1440x900 and 390x844 (touch)",
+          "loads": 12,
+          "crashes": 0,
+          "consoleErrors": 0,
+          "server5xx": 0,
+          "sidewaysScroll": 0,
+          "smallOnPhone": [],
+          "redirectedOrDenied": [],
+          "note": "Each role loaded the page and its states were screenshotted; no end-to-end action was taken per role in this walk."
+        }
       }
     },
     {
@@ -6460,6 +6881,20 @@
             9,
             "Billing and Accountant read the same /api/billing answer; not yet in tests/consistency.test.js."
           ]
+        },
+        "walk": {
+          "date": "2026-12-19",
+          "by": "pages-a-plus thread (signed-in walk, local PostgreSQL 16, OWN_DATA_GROUPS=1, built app)",
+          "sessions": "owner of a blank real group, owner of a typed-in real group (26 days + 4 recipes), owner of the sample copy, and GM, floor manager and accountant of the typed-in group",
+          "widths": "1440x900 and 390x844 (touch)",
+          "loads": 12,
+          "crashes": 0,
+          "consoleErrors": 0,
+          "server5xx": 0,
+          "sidewaysScroll": 0,
+          "smallOnPhone": [],
+          "redirectedOrDenied": [],
+          "note": "Each role loaded the page and its states were screenshotted; no end-to-end action was taken per role in this walk."
         }
       }
     },
@@ -6697,6 +7132,20 @@
             "after": 10,
             "evidence": "Covercast accuracy: the last 91 held-out days everywhere (Ramidu's standing call: best for clients and accuracy). Labor's browser-only line read 182 days, How 90 ordinary days; both now read accuracy.covers.days.horizons[1] from the report period (Oakland 5.3% over 91 days)."
           }
+        },
+        "walk": {
+          "date": "2026-12-19",
+          "by": "pages-a-plus thread (signed-in walk, local PostgreSQL 16, OWN_DATA_GROUPS=1, built app)",
+          "sessions": "owner of a blank real group, owner of a typed-in real group (26 days + 4 recipes), owner of the sample copy, and GM, floor manager and accountant of the typed-in group",
+          "widths": "1440x900 and 390x844 (touch)",
+          "loads": 12,
+          "crashes": 0,
+          "consoleErrors": 0,
+          "server5xx": 0,
+          "sidewaysScroll": 0,
+          "smallOnPhone": [],
+          "redirectedOrDenied": [],
+          "note": "Each role loaded the page and its states were screenshotted; no end-to-end action was taken per role in this walk."
         }
       }
     },
@@ -6964,6 +7413,20 @@
             8,
             "Totals come from one server function; not yet in tests/consistency.test.js."
           ]
+        },
+        "walk": {
+          "date": "2026-12-19",
+          "by": "pages-a-plus thread (signed-in walk, local PostgreSQL 16, OWN_DATA_GROUPS=1, built app)",
+          "sessions": "owner of a blank real group, owner of a typed-in real group (26 days + 4 recipes), owner of the sample copy, and GM, floor manager and accountant of the typed-in group",
+          "widths": "1440x900 and 390x844 (touch)",
+          "loads": 12,
+          "crashes": 0,
+          "consoleErrors": 0,
+          "server5xx": 0,
+          "sidewaysScroll": 0,
+          "smallOnPhone": [],
+          "redirectedOrDenied": [],
+          "note": "Each role loaded the page and its states were screenshotted; no end-to-end action was taken per role in this walk."
         }
       }
     },
@@ -7113,7 +7576,7 @@
         ],
         "client": [
           "lib/data/model.js",
-          "lib/data/own.js",
+          "lib/data/page/start.js",
           "lib/data/tieout.js"
         ],
         "server": [
@@ -7165,19 +7628,52 @@
         "tests/roles.test.ts",
         "tests/route-writes.test.ts",
         "tests/staffing-feedback.test.ts",
-        "tests/staging-month-end.test.ts"
+        "tests/staging-month-end.test.ts",
+        "tests/start-steps.test.js"
       ],
       "acceptance": {
-        "score": null,
+        "score": 98,
         "before": null,
         "checks": [
           {
             "check": 1,
             "name": "Own numbers",
-            "score": 9,
-            "by": "finish-today",
-            "date": "2026-12-08",
-            "evidence": "The 'sales for every room' step counts rooms with their own data from Toast or typed in (was Toast only, so a typed-in room never got past step 2). Walked: 4 of 9 done on a typed-in group."
+            "score": 10,
+            "by": "pages-a-plus",
+            "date": "2026-12-19",
+            "evidence": "Every step is read by lib/data/page/start.js from the room's own data, tasks, team and tests; tests/start-steps.test.js covers blank, typed-in, a matching and an off number check, plate costs, loading and failed reads."
+          },
+          {
+            "check": 2,
+            "name": "Finds what to fix",
+            "score": 10,
+            "by": "pages-a-plus",
+            "date": "2026-12-19",
+            "evidence": "Suggests the next setup step; each step says why and what to do."
+          },
+          {
+            "check": 3,
+            "name": "Saved on the server",
+            "score": 10,
+            "by": "pages-a-plus",
+            "date": "2026-12-19",
+            "evidence": "The number check saves through useSaved('start.check') with its ACTION_KEYS entry; every other step is read, never ticked by hand."
+          },
+          {
+            "check": 4,
+            "name": "Acts once",
+            "score": 10,
+            "by": "pages-a-plus",
+            "date": "2026-12-19",
+            "evidence": "Makes no tasks; the first fix is taken on Today."
+          },
+          {
+            "check": 5,
+            "name": "Right people only",
+            "score": 10,
+            "by": "pages-a-plus",
+            "date": "2026-12-19",
+            "evidence": "room.write and group.manage checked with can(); a GM is no longer sent to the owner-only outbox (was a 403 on every visit), and the email step says the owner turns it on."
           },
           {
             "check": 6,
@@ -7185,28 +7681,58 @@
             "score": 8,
             "by": "finish-today",
             "date": "2026-12-08",
-            "evidence": "Checking… and Couldn't check per step (useLoad, useList), Failed with Try again (tests/page-state-flows.test.jsx).",
+            "evidence": "Checking and Couldn't check per step, Failed with Try again.",
             "open": "The sample half keeps the sample's written story (\"Data problems fixed: 2\", KDS export): sample content, not changed."
+          },
+          {
+            "check": 7,
+            "name": "Proof is honest",
+            "score": 10,
+            "by": "pages-a-plus",
+            "date": "2026-12-19",
+            "evidence": "Says the first weeks usually cost more than they save and only closed tests bill; nothing reads as saved."
           },
           {
             "check": 8,
             "name": "Tested",
-            "score": 6,
-            "by": "finish-today",
-            "date": "2026-12-08",
-            "evidence": "Covered by tests/page-state-flows.test.jsx only.",
-            "open": "Not now: Getting started as Today's checklist (needs Ramidu)."
+            "score": 10,
+            "by": "pages-a-plus",
+            "date": "2026-12-19",
+            "evidence": "tests/start-steps.test.js (pure reader), tests/start-first-hour.test.jsx (page and Today render, same count on both), tests/page-state-flows.test.jsx."
           },
           {
             "check": 9,
             "name": "Walked signed in",
-            "score": 8,
-            "by": "finish-today",
-            "date": "2026-12-08",
-            "evidence": "Walked as owner of a typed-in real group at 1440. Screenshot start-real.png."
+            "score": 10,
+            "by": "pages-a-plus",
+            "date": "2026-12-19",
+            "evidence": "Walk record below: every role, blank and typed-in real groups, both widths, no error."
+          },
+          {
+            "check": 10,
+            "name": "Same number everywhere",
+            "score": 10,
+            "by": "pages-a-plus",
+            "date": "2026-12-19",
+            "evidence": "Today's checklist and this page read the same firstHour(); a test pins the same \"N of 6 done\" on both."
           }
         ],
-        "note": "Partial grade: checks 1, 6, 8, 9 only."
+        "walk": {
+          "date": "2026-12-19",
+          "by": "pages-a-plus thread (signed-in walk, local PostgreSQL 16, OWN_DATA_GROUPS=1, built app)",
+          "sessions": "owner of a blank real group, owner of a typed-in real group (26 days + 4 recipes), owner of the sample copy, and GM, floor manager and accountant of the typed-in group",
+          "widths": "1440x900 and 390x844 (touch)",
+          "loads": 12,
+          "crashes": 0,
+          "consoleErrors": 0,
+          "server5xx": 0,
+          "sidewaysScroll": 0,
+          "smallOnPhone": [
+            "Get help"
+          ],
+          "redirectedOrDenied": [],
+          "note": "Each role loaded the page and its states were screenshotted; no end-to-end action was taken per role in this walk."
+        }
       }
     },
     {
@@ -7393,7 +7919,21 @@
             "points": 10
           }
         ],
-        "notReached": "Walked as owner only; findings for Locations come from finish-findings; Today shows a task from Over time only under Being handled."
+        "notReached": "Walked as owner only; findings for Locations come from finish-findings; Today shows a task from Over time only under Being handled.",
+        "walk": {
+          "date": "2026-12-19",
+          "by": "pages-a-plus thread (signed-in walk, local PostgreSQL 16, OWN_DATA_GROUPS=1, built app)",
+          "sessions": "owner of a blank real group, owner of a typed-in real group (26 days + 4 recipes), owner of the sample copy, and GM, floor manager and accountant of the typed-in group",
+          "widths": "1440x900 and 390x844 (touch)",
+          "loads": 12,
+          "crashes": 0,
+          "consoleErrors": 0,
+          "server5xx": 0,
+          "sidewaysScroll": 0,
+          "smallOnPhone": [],
+          "redirectedOrDenied": [],
+          "note": "Each role loaded the page and its states were screenshotted; no end-to-end action was taken per role in this walk."
+        }
       }
     },
     {
@@ -7572,7 +8112,21 @@
             "Open: the top bar ('Data up to date') and the Sous strip ('Every connected data source is up to date') read CV_D.feedHealth, which has no age rule, while this page marks a Toast export over 8 days old as stale. Seen on the walk with a 44-day-old export. A shared fix (lib/data/model.js feedsFor), listed in the PR."
           ]
         },
-        "score": 88
+        "score": 88,
+        "walk": {
+          "date": "2026-12-19",
+          "by": "pages-a-plus thread (signed-in walk, local PostgreSQL 16, OWN_DATA_GROUPS=1, built app)",
+          "sessions": "owner of a blank real group, owner of a typed-in real group (26 days + 4 recipes), owner of the sample copy, and GM, floor manager and accountant of the typed-in group",
+          "widths": "1440x900 and 390x844 (touch)",
+          "loads": 12,
+          "crashes": 0,
+          "consoleErrors": 0,
+          "server5xx": 0,
+          "sidewaysScroll": 0,
+          "smallOnPhone": [],
+          "redirectedOrDenied": [],
+          "note": "Each role loaded the page and its states were screenshotted; no end-to-end action was taken per role in this walk."
+        }
       }
     },
     {
@@ -7850,7 +8404,21 @@
             "Shares the feed-age disagreement described on Sources."
           ]
         },
-        "score": 92
+        "score": 92,
+        "walk": {
+          "date": "2026-12-19",
+          "by": "pages-a-plus thread (signed-in walk, local PostgreSQL 16, OWN_DATA_GROUPS=1, built app)",
+          "sessions": "owner of a blank real group, owner of a typed-in real group (26 days + 4 recipes), owner of the sample copy, and GM, floor manager and accountant of the typed-in group",
+          "widths": "1440x900 and 390x844 (touch)",
+          "loads": 12,
+          "crashes": 0,
+          "consoleErrors": 0,
+          "server5xx": 0,
+          "sidewaysScroll": 0,
+          "smallOnPhone": [],
+          "redirectedOrDenied": [],
+          "note": "Each role loaded the page and its states were screenshotted; no end-to-end action was taken per role in this walk."
+        }
       }
     },
     {
@@ -7963,7 +8531,21 @@
         },
         "open": [
           "Export not downloaded and delete not clicked in the walk (covered by route tests)."
-        ]
+        ],
+        "walk": {
+          "date": "2026-12-19",
+          "by": "pages-a-plus thread (signed-in walk, local PostgreSQL 16, OWN_DATA_GROUPS=1, built app)",
+          "sessions": "owner of a blank real group, owner of a typed-in real group (26 days + 4 recipes), owner of the sample copy, and GM, floor manager and accountant of the typed-in group",
+          "widths": "1440x900 and 390x844 (touch)",
+          "loads": 12,
+          "crashes": 0,
+          "consoleErrors": 0,
+          "server5xx": 0,
+          "sidewaysScroll": 0,
+          "smallOnPhone": [],
+          "redirectedOrDenied": [],
+          "note": "Each role loaded the page and its states were screenshotted; no end-to-end action was taken per role in this walk."
+        }
       }
     },
     {
@@ -8323,7 +8905,21 @@
             "The feed-age disagreement shows on this page's strip too."
           ]
         },
-        "score": 90
+        "score": 90,
+        "walk": {
+          "date": "2026-12-19",
+          "by": "pages-a-plus thread (signed-in walk, local PostgreSQL 16, OWN_DATA_GROUPS=1, built app)",
+          "sessions": "owner of a blank real group, owner of a typed-in real group (26 days + 4 recipes), owner of the sample copy, and GM, floor manager and accountant of the typed-in group",
+          "widths": "1440x900 and 390x844 (touch)",
+          "loads": 12,
+          "crashes": 0,
+          "consoleErrors": 0,
+          "server5xx": 0,
+          "sidewaysScroll": 0,
+          "smallOnPhone": [],
+          "redirectedOrDenied": [],
+          "note": "Each role loaded the page and its states were screenshotted; no end-to-end action was taken per role in this walk."
+        }
       }
     },
     {
@@ -8500,7 +9096,23 @@
         },
         "open": [
           "Alerts that something broke are not pushed to a person (B9.7); Ramidu's card is open."
-        ]
+        ],
+        "walk": {
+          "date": "2026-12-19",
+          "by": "pages-a-plus thread (signed-in walk, local PostgreSQL 16, OWN_DATA_GROUPS=1, built app)",
+          "sessions": "owner of a blank real group, owner of a typed-in real group (26 days + 4 recipes), owner of the sample copy, and GM, floor manager and accountant of the typed-in group",
+          "widths": "1440x900 and 390x844 (touch)",
+          "loads": 12,
+          "crashes": 0,
+          "consoleErrors": 0,
+          "server5xx": 0,
+          "sidewaysScroll": 0,
+          "smallOnPhone": [
+            "INPUT"
+          ],
+          "redirectedOrDenied": [],
+          "note": "Each role loaded the page and its states were screenshotted; no end-to-end action was taken per role in this walk."
+        }
       }
     },
     {
@@ -8659,7 +9271,23 @@
         "open": [
           "B1.8b: link-only invites (GM, floor, regional with no email) can be used by any signed-in account; waits on Ramidu.",
           "Not walked as admin, regional, floor or accountant, and the GM not at phone width."
-        ]
+        ],
+        "walk": {
+          "date": "2026-12-19",
+          "by": "pages-a-plus thread (signed-in walk, local PostgreSQL 16, OWN_DATA_GROUPS=1, built app)",
+          "sessions": "owner of a blank real group, owner of a typed-in real group (26 days + 4 recipes), owner of the sample copy, and GM, floor manager and accountant of the typed-in group",
+          "widths": "1440x900 and 390x844 (touch)",
+          "loads": 12,
+          "crashes": 0,
+          "consoleErrors": 0,
+          "server5xx": 0,
+          "sidewaysScroll": 0,
+          "smallOnPhone": [
+            "INPUT"
+          ],
+          "redirectedOrDenied": [],
+          "note": "Each role loaded the page and its states were screenshotted; no end-to-end action was taken per role in this walk."
+        }
       }
     },
     {
@@ -8826,7 +9454,23 @@
         "open": [
           "B1.9 company sign-in not tried against a real identity provider (blocked on a test provider; not needed for one restaurant).",
           "Two-step and passkey set-up not clicked through in the walk."
-        ]
+        ],
+        "walk": {
+          "date": "2026-12-19",
+          "by": "pages-a-plus thread (signed-in walk, local PostgreSQL 16, OWN_DATA_GROUPS=1, built app)",
+          "sessions": "owner of a blank real group, owner of a typed-in real group (26 days + 4 recipes), owner of the sample copy, and GM, floor manager and accountant of the typed-in group",
+          "widths": "1440x900 and 390x844 (touch)",
+          "loads": 12,
+          "crashes": 0,
+          "consoleErrors": 0,
+          "server5xx": 0,
+          "sidewaysScroll": 0,
+          "smallOnPhone": [
+            "INPUT"
+          ],
+          "redirectedOrDenied": [],
+          "note": "Each role loaded the page and its states were screenshotted; no end-to-end action was taken per role in this walk."
+        }
       }
     },
     {
@@ -9086,7 +9730,21 @@
         "open": [
           "B9.7: pushing alerts to a person (Ramidu's card).",
           "Older jobs list (demo tools) still shows a run's own error text."
-        ]
+        ],
+        "walk": {
+          "date": "2026-12-19",
+          "by": "pages-a-plus thread (signed-in walk, local PostgreSQL 16, OWN_DATA_GROUPS=1, built app)",
+          "sessions": "owner of a blank real group, owner of a typed-in real group (26 days + 4 recipes), owner of the sample copy, and GM, floor manager and accountant of the typed-in group",
+          "widths": "1440x900 and 390x844 (touch)",
+          "loads": 12,
+          "crashes": 0,
+          "consoleErrors": 0,
+          "server5xx": 0,
+          "sidewaysScroll": 0,
+          "smallOnPhone": [],
+          "redirectedOrDenied": [],
+          "note": "Each role loaded the page and its states were screenshotted; no end-to-end action was taken per role in this walk."
+        }
       }
     }
   ],

@@ -34,6 +34,7 @@ import s from './today.module.css';
 import { groupFetch } from '../../../lib/client/backend.js';
 import { pnlNow } from '../../../lib/data/pnl-now.js';
 import { can, pageVoice } from '../../../lib/auth/roles.js';
+import { TodayStart } from './start';
 
 /* ================================================================ Today
  * The room's daily command center: how it's doing (briefing and quick
@@ -461,11 +462,6 @@ function CvToday() {
         trial={tools ? <><ThemePicker theme={theme} onPick={pickTheme} onCompare={() => setComparing(true)} /><FontPicker font={font} onPick={pickFont} /></> : null} />
       {/* Missing days on a figure say so before anything is read from it (lib/data/freshness.js, the same answer as Service, Connections and Sous). */}
       <MissingDays />
-      {/* A new group's setup checklist opens from here until its first test is verified. */}
-      {eng.mode === 'server' && eng.org && !eng.org.sample && canEnter && !(eng.windows || []).some((w) => w.status === 'verified') && (
-        <button type="button" className={s.textLink} onClick={() => cv.go('start')}><Icon name="ListChecks" size={15} />Getting started: see what is left to set up<Icon name="ArrowRight" size={14} /></button>
-      )}
-
       {receipt && <Receipt key={receipt.at} r={receipt} onClose={() => setReceipt(null)} onUndo={receipt.undo ? () => undo(receipt.undo) : undefined} />}
 
       {/* Today reads as three numbered parts: 1 what you do, 2 how it's going, 3 what Coversight is handling. */}
@@ -498,6 +494,8 @@ function CvToday() {
         <NeedsYou items={nextUp} start={lead ? 2 : 1} more={todoCount - (lead ? 1 : 0) - nextUp.length} onOpen={setReview} />
       </Part>
 
+      {/* A new group's setup: the first hour as a checklist right here, then one link to the weeks after it, until its first test is verified (components/screens/pages/start.jsx). */}
+      {eng.mode === 'server' && eng.org && !eng.org.sample && canEnter && !(eng.windows || []).some((w) => w.status === 'verified') && <TodayStart linkClass={s.textLink} />}
       {/* The numbers behind the decisions, each with its graph. */}
       <Part n={2} title="How it’s going" sub="Tap a number to see the detail.">
         {paceHeld ? <Waiting what="tonight’s numbers" lines={2} /> : <Tiles ids={layout.metrics} tiles={tiles} onOpen={setTileOpen} />}

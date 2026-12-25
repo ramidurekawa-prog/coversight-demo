@@ -178,6 +178,25 @@ button.cv-money { min-height: 24px; }
   /* :root lifts it above a page's own one-class button rules (a page module's 40px CTA). */
   :root :is(.btn, .tab, .cv-agent-why), :root .cv-agent-acts .btn { min-height: 44px; }
 }
+/* The rest of the small controls the simulated users measured on phones and tablets (2026-12-19): the appearance
+   switch, pills that open something, every page's segmented and outline buttons (their CSS-module names keep the
+   local name, so one rule reaches them all), stand-alone text buttons, and the weekly total's figure. A text button
+   inside a sentence keeps the line's height; checkboxes and radios grow to the 24px floor. Height only. */
+@media (pointer: coarse) {
+  :root :is(.cv-theme button, button.cv-pill, [role='tab'], [class*='segBtn'], [class*='outBtn'], [class*='seeWhy'], [class*='moreLinks'] > *, [class*='sayKind'], .cv-pass-tabs button, .cv-agent-acts .btn, .cv-jump-b, .cv-cmd-list li) { min-height: 44px; }
+  :root .cv-theme button { min-width: 44px; }
+  :root button.cv-link:not(:is(p, li, label, .cv-xs, .cv-small, .cv-muted) *) { min-height: 44px; }
+  :root [data-full-total] .cv-money { display: inline-flex; align-items: center; min-height: 44px; }
+  :root .cv-jump-top { width: 44px; height: 44px; }
+  :root :is(input[type='checkbox'], input[type='radio']) { width: 24px; height: 24px; }
+  :root :is(input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='hidden']), select, .iconbtn) { min-height: 44px; }
+  :root .iconbtn { min-width: 44px; }
+  /* Choice rows drawn as plain buttons: a page's segmented control, autonomy levels, a period or location picker. */
+  :root :is([role='radiogroup'], [role='tablist'], .seg, [class*='seg'], [class*='Seg'], [class*='chips'], [class*='roomChip'], [class*='levels']) > :is(button, a) { min-height: 44px; }
+  :root :is([class*='roomChip'], [class*='tbSeg'], [class*='_loc'], [class*='barRow'], [class*='linkBtn'], [class*='more']):is(button) { min-height: 44px; }
+}
+/* A select is never wider than the screen: a long option label scrolled the whole page sideways on a phone. */
+select.input { max-width: 100%; }
 /* Accountant and Billing also lift icon buttons and selects (data-touch). */
 @media (pointer: coarse) { [data-touch] .iconbtn, [data-touch] select.input { min-height: 44px; } [data-touch] .iconbtn { min-width: 44px; } }
 

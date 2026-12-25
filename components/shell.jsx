@@ -737,7 +737,7 @@ function AppShell({ children }) {
       </div>
       </div>
       <HelpHost page={page} room={eng.room} roomName={CV_LOCS.find((x) => x.id === loc)?.short || null} pageTitle={CV_PAGES[page]?.title || 'this page'} />
-      {cmd && <CommandPalette onClose={() => setCmd(false)} onGo={(p) => go(p)} onLoc={chooseLoc} />}
+      {cmd && <CommandPalette onClose={() => setCmd(false)} onGo={(p, params) => go(p, params)} onLoc={chooseLoc} onAsk={(q) => setAsk({ q })} />}
       {ask && <SousPanel onClose={() => setAsk(null)} go={go} role={role} tools={tools} page={page} first={ask.q || ''} run={ask.run || null} turns={sousTurns} setTurns={setSousTurns} />}
       {deriv && <DerivDrawer id={deriv} onClose={() => setDeriv(null)} />}
       {approval && (

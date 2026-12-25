@@ -28,7 +28,9 @@ export const LEVER_GATES = {
 /** What the page still needs on this room, or null when it can be shown. Only ever set for a room on its own data. */
 export function leverGate(page, d) {
   const g = LEVER_GATES[page];
-  if (!g || !d?.room?.ownBase || g.ownSetup?.(d)) return null;
+  // A Toast room begun from the sample is gated only where it would otherwise show the sample's invoices or counts (F54).
+  const toastOnSample = !d?.room?.ownBase && !!d?.room?.fromToast && (page === 'purchasing' || page === 'inventory');
+  if (!g || !(d?.room?.ownBase || toastOnSample) || g.ownSetup?.(d)) return null;
   const needs = g.levers.map((id) => leverNeeds(id, d));
   if (needs.some((n) => !n.length)) return null;
   return { ...g, needs: [...new Set(needs.flat())] };
