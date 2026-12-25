@@ -25,6 +25,10 @@ Also owns for this run: `components/screens/pages/home-charts.jsx`,
   owns it (Scoreboard, Lever Check, Proof, Covercast); `tests/page-home.test.js`
   holds them together.
 - Proven savings and what is still possible are never added up or drawn alike.
+- The page is one picture of the whole restaurant, read in seconds (Ramidu,
+  2026-12-25): the headline, last week's money as a flow (`moneyFlow()`), proven
+  beside possible, one fix, then every part by area in its status color. Keep the
+  starting page to that; anything else is a widget a person adds.
 - One big number and one picture per widget, and a click anywhere on it opens
   its page. A new idea goes on the page it belongs to, not here.
 - A layout is the person's own and holds ids only, never a figure.

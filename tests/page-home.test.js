@@ -5,7 +5,7 @@ import { describe, expect, test } from 'vitest';
 import { provenNow } from '../lib/data/billing.js';
 import { TEST_LEVER } from '../lib/data/coverage.js';
 import { deriveGroup } from '../lib/data/model.js';
-import { homeView, savedSeries, testTimeline, weekAhead } from '../lib/data/page/home.js';
+import { homeView, moneyFlow, savedSeries, testTimeline, weekAhead } from '../lib/data/page/home.js';
 import { about, monthOf, outcomeLine, yearOf } from '../lib/data/page/home-outcome.js';
 import { portfolioView } from '../lib/data/page/portfolio.js';
 import { leverSummary } from '../lib/data/page/summary.js';
@@ -52,7 +52,6 @@ describe('the same number as the page it comes from', () => {
       if (v.saved.toDate > 0) expect(s.at(-1).value).toBeCloseTo(v.saved.toDate, 2);
       else expect(s).toEqual([]);
       for (let i = 1; i < s.length; i++) expect(s[i].value).toBeGreaterThanOrEqual(s[i - 1].value);
-      expect(v.profit.cents.food + v.profit.cents.staff + v.profit.cents.kept).toBe(100);
     });
   }
 
@@ -68,7 +67,7 @@ describe('the same number as the page it comes from', () => {
         if (p.stage === 'gone') expect([p.back > 0, p.left, p.testing]).toEqual([true, 0, 0]);
         if (p.stage === 'shrinking') expect(p.back).toBeGreaterThan(0);
       }
-      if (!v.saved.week) expect(v.headline).not.toMatch(/go away/);
+      if (!v.saved.week) expect(v.sub ?? '').not.toMatch(/go away/);
     });
   }
 
@@ -84,10 +83,28 @@ describe('the same number as the page it comes from', () => {
     expect(outcomeLine([])).toBe('No money problems found right now.');
   });
 
-  test('the headline names no figure, and profit is the line under it', () => {
+  test('last week’s money closes: food, staff pay and kept are what came in, and kept is Scoreboard’s', () => {
+    for (const row of sample) {
+      const v = homeView(row, { matchedWeeks: SEED.matchedWeeks, now: SAMPLE_NOW });
+      expect(v.flow.parts.map((p) => p.id), row.id).toEqual(['food', 'staff', 'kept']);
+      expect(v.flow.parts.reduce((t, p) => t + p.value, 0)).toBe(v.flow.sales);
+      expect(v.flow.parts[2].value).toBe(Math.round(v.profit.kept));
+      expect(Math.abs(v.flow.parts[1].value - portfolioView({ rows: [row] }, { now: SAMPLE_NOW }).rooms[0].money.labourPct * v.flow.sales)).toBeLessThan(2);
+    }
+  });
+
+  test('a cost that isn’t in is not known, never kept; a losing week says it is short', () => {
+    const m = (o) => ({ revenue: { value: 1000 }, foodPct: 0.3, labourPct: 0.25, contribution: { value: 450 }, ...o });
+    const part = (o) => moneyFlow(m(o)).parts.map((p) => [p.id, p.value]);
+    expect(part({ labourPct: null, contribution: { value: null } })).toEqual([['food', 300], ['missing', 700]]);
+    expect(part({ foodPct: 0.6, labourPct: 0.5, contribution: { value: -100 } })).toEqual([['food', 600], ['staff', 500], ['kept', -100]]);
+    expect(moneyFlow(m({ revenue: { value: null } }))).toBeNull();
+  });
+
+  test('the headline is how the restaurant is doing, with no dollar in it, and Coversight’s part is the line under it', () => {
     const v = homeView(sample.find((r) => r.id === 'oakland'), { matchedWeeks: SEED.matchedWeeks, now: SAMPLE_NOW });
-    expect(v.headline).toBe('Coversight is making your money problems go away.');
-    expect(v.sub).toBe('Profit is up on a normal week.');
+    expect(v.headline).toBe('Profit is up on a normal week. One part of your restaurant needs fixing.');
+    expect(v.sub).toBe('Coversight is making your money problems go away.');
     expect(v.levers.count.bad).toBe(1);
   });
 });
@@ -106,7 +123,7 @@ describe('a real restaurant’s own data', () => {
     const days = scoreboardDays().map(({ labor_cost, ...r }) => r);
     const v = homeView(ownRow({ days }), { windows: [], now: NOW });
     expect(v.profit.kept).toBeNull();
-    expect(v.profit.cents).toBeNull();
+    expect(v.flow.parts.map((p) => p.id)).toEqual(['food', 'missing']);
     expect(v.profit.change).toBeNull();
     expect(v.headline).toMatch(/^Your profit isn’t known yet/);
   });

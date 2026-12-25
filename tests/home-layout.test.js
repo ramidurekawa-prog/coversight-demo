@@ -30,8 +30,13 @@ describe('a saved layout', () => {
 });
 
 describe('changing it', () => {
+  const full = { items: ['problems', 'saved', 'profit', 'tests', 'ahead', 'check'].map((id) => ({ id, size: HOME_WIDGETS[id].size })), links: ['today', 'service', 'menu'] };
+  test('the starting page is the restaurant part by part and the week ahead, nothing more', () => {
+    expect(ids(DEFAULT_LAYOUT)).toEqual(['check', 'ahead']);
+    expect(DEFAULT_LAYOUT.links).toEqual([]);
+  });
   test('move, place, resize, hide and add', () => {
-    const l = DEFAULT_LAYOUT;
+    const l = full;
     expect(ids(moveWidget(l, 'saved', -1)).slice(0, 2)).toEqual(['saved', 'problems']);
     expect(moveWidget(l, 'problems', -1)).toBe(l);
     expect(moveWidget(l, 'check', 1)).toBe(l);
@@ -42,10 +47,9 @@ describe('changing it', () => {
     expect(hiddenWidgets(hid)).toContain('check');
     expect(ids(addWidget(hid, 'check')).at(-1)).toBe('check');
     expect(addWidget(l, 'check')).toBe(l);
-    expect(ids(DEFAULT_LAYOUT)).toEqual(['problems', 'saved', 'profit', 'tests', 'ahead', 'check']);
   });
   test('quick links keep the sidebar’s order and stop at the limit', () => {
-    let l = toggleLink(DEFAULT_LAYOUT, 'today');
+    let l = toggleLink(full, 'today');
     expect(l.links).not.toContain('today');
     expect(toggleLink(l, 'today').links[0]).toBe('today');
     for (const p of LINK_PAGES) if (!l.links.includes(p.id)) l = toggleLink(l, p.id);

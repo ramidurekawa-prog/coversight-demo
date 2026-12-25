@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 
-import { COLORS, SavedArea, ShareBars, TestBars, WeekBars, WeeksLine } from './home-charts';
+import { COLORS, MoneyFlow, SavedArea, ShareBars, TestBars, WeekBars, WeeksLine } from './home-charts';
 import { roomNow } from '../../../lib/data/room-clock';
 import { canOpen, CV_PAGES } from '../../../lib/pages';
 import { homeView, weekAhead } from '../../../lib/data/page/home';
@@ -11,20 +11,25 @@ import { about, monthOf, STAGE, yearOf } from '../../../lib/data/page/home-outco
 import {
   addWidget, cleanLayout, hiddenWidgets, hideWidget, HOME_WIDGETS, LINK_PAGES, MAX_LINKS, moveWidget, placeWidget, resizeWidget, toggleLink,
 } from '../../../lib/data/page/home-layout';
-import { STATUS, STATUS_ORDER } from '../../../lib/data/page/summary';
+import { GROUPS, STATUS, STATUS_ORDER } from '../../../lib/data/page/summary';
 import { useEngine, useSaved } from '../../engine';
 import { Button, Icon } from '../../kit';
+import { NavArt } from '../../nav-art';
 import { CV_D, CV_DS, CV_GROUP, CV_NOW, CV_ROOM, Money, PageHead, cvMoney, useCv } from '../core';
 import { useCovercastState } from '../covercast';
-import { ClaimDot, FixPanel, HealthRing, StartHere, TONE } from '../lever-parts';
+import { ClaimDot, FixPanel, StartHere } from '../lever-parts';
 import { AsOf, Empty, Failed, ListState, useList, useRole } from '../states';
 import s from './home.module.css';
 
 /* ================================================================ Home
- * Where an owner starts: the whole restaurant on one page, above every other.
- *   - the outcome: what Coversight has proven it brings back a month and a year, and what is still on the table;
- *   - the next problem to fix, fixed here, and quick links;
- *   - widgets, each one number and one picture, and each a door: a click anywhere on it opens the page it reads.
+ * Where an owner starts: the whole restaurant as one picture, read in seconds (Ramidu, 2026-12-25: "painting the
+ * picture very clearly and quickly"). Top to bottom:
+ *   - how it is going, in a sentence;
+ *   - last week's money as it flowed: what came in, what food and staff took, what was kept; beside it, what
+ *     Coversight has proven it brings back and what is still possible;
+ *   - the next problem, fixed here;
+ *   - every part of the restaurant by area, coloured by how it is doing, and the week ahead. These are widgets, each
+ *     a door to the page it reads, and more can be added.
  * "Customize" lets a person move, resize, hide and add widgets and pick their links. The layout is theirs alone and
  * only ever holds ids (lib/data/page/home-layout.js). Every figure is read by lib/data/page/home.js from the page
  * that owns it; nothing is worked out here. */
@@ -63,35 +68,47 @@ function Profit({ v, wide }) {
 /** A real group's savings and tests come from its tests list: until it is in there is no figure, never a $0. */
 const useTests = (real) => { const t = useList('windows'); return { ...t, unknown: real && (t.loading || (t.failed && !t.at)) }; };
 
-/* ---------------------------------------------------------------- the outcome
- * Two answers side by side, never added up: money proven to be coming back, and money the waiting fixes could bring.
- * Both are this week's own totals said over a month and a year (lib/data/page/home-outcome.js). */
+/* ---------------------------------------------------------------- what Coversight is worth
+ * Two columns on one scale, never added up: money proven to be coming back (solid), and money the waiting fixes could
+ * bring (outlined). Both are this week's own totals said over a month and a year (lib/data/page/home-outcome.js). */
 function Outcome({ v, real, cv }) {
   const tests = useTests(real);
   const { week, tests: running } = v.saved;
   const pot = v.potential;
+  const back = tests.unknown ? null : Math.max(0, week);
+  const max = Math.max(back || 0, pot?.value || 0, 1);
+  const col = (n) => <span className={s.worthCol} aria-hidden="true"><i style={{ height: `${Math.max(n > 0 ? 4 : 1, (n / max) * 100)}%` }} /></span>;
   return (
-    <section className={s.outcome} aria-label="What Coversight is worth to you">
-      <button type="button" className={`${s.half} ${!tests.unknown && week > 0 ? s.halfWon : ''}`} onClick={() => cv.go('proof')}>
-        <span className={s.halfName}>Back in your pocket</span>
-        {tests.unknown ? <span className={s.say}>{tests.failed ? 'Your proven savings couldn’t load. Open Proof to try again.' : 'Loading your proven savings…'}</span> : week > 0 ? (
-          <>
-            <span className={s.huge}>{usd(monthOf(week))}<small>a month</small></span>
-            <span className={s.say}><b>{usd(yearOf(week))} a year</b> if it holds. Proven by tests. <ClaimDot k="book" /></span>
-          </>
-        ) : (
-          <><span className={`${s.huge} ${s.none}`}>Nothing yet</span><span className={s.say}>{running ? `${running === 1 ? 'One fix is' : `${running} fixes are`} being tested. ` : ''}Money counts here once a test proves it.</span></>
-        )}
-      </button>
-      <button type="button" className={s.half} onClick={() => cv.go('plan')}>
-        <span className={s.halfName}>Still on the table</span>
-        {pot ? (
-          <>
-            <span className={s.huge}>{usd(about(monthOf(pot.value)))}<small>a month</small></span>
-            <span className={s.say}><b>About {usd(about(yearOf(pot.value)))} a year</b> if every fix works and holds. <ClaimDot k={pot.claim} /></span>
-          </>
-        ) : <><span className={`${s.huge} ${s.none}`}>Nothing waiting</span><span className={s.say}>New fixes show here as Coversight finds them.</span></>}
-      </button>
+    <section className={`cv-card ${s.worth}`} aria-label="What Coversight is worth to you">
+      <h3 className={s.head}>What Coversight brings back</h3>
+      <div className={s.worthPair}>
+        <button type="button" className={s.worthBack} onClick={() => cv.go('proof')}>
+          {col(back || 0)}
+          <span className={s.worthName}>Proven <ClaimDot k="book" /></span>
+          {back == null ? <span className={s.say}>{tests.failed ? 'Your proven savings couldn’t load. Open Proof to try again.' : 'Loading your proven savings…'}</span> : back > 0 ? (
+            <><b>{usd(monthOf(back))}</b><span className={s.say}>a month. {usd(yearOf(back))} a year if it holds.</span></>
+          ) : <><b className={s.none}>Nothing yet</b><span className={s.say}>{running ? `${running === 1 ? 'One fix is' : `${running} fixes are`} being tested.` : 'Counts once a test proves it.'}</span></>}
+        </button>
+        <button type="button" className={s.worthLeft} onClick={() => cv.go('plan')}>
+          {col(pot?.value || 0)}
+          <span className={s.worthName}>Still possible {pot && <ClaimDot k={pot.claim} />}</span>
+          {pot ? (
+            <><b>{usd(about(monthOf(pot.value)))}</b><span className={s.say}>a month. About {usd(about(yearOf(pot.value)))} a year if every fix works.</span></>
+          ) : <><b className={s.none}>Nothing waiting</b><span className={s.say}>New fixes show here.</span></>}
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/** Last week's money as one picture: what came in, and what it became. */
+function MoneyPicture({ v, cv }) {
+  const f = v.flow;
+  return (
+    <section className={`cv-card ${s.money}`} aria-label="Where the money went" onClick={(e) => { if (!e.target.closest('button, a')) cv.go('week'); }}>
+      <button type="button" className={s.title} onClick={() => cv.go('week')}><span>Where {v.old ? 'that' : 'last'} week’s money went</span><span className={s.to}><span className="sr-only">Open </span>{CV_PAGES.week.title}<Icon name="ChevronRight" size={16} /></span></button>
+      {f ? <MoneyFlow flow={f} normal={v.profit.normal} claim={v.profit.claim && <ClaimDot k={v.profit.claim} />} /> : <Say>{v.profit.missing ?? 'Needs a full week of sales.'}</Say>}
+      {f?.parts.some((p) => p.id === 'missing') && <div className={s.needs}><Say>{v.profit.missing ?? 'Food cost or staff pay isn’t in yet.'}</Say><Button variant="secondary" size="sm" onClick={() => cv.go('inputs')}>Add it</Button></div>}
     </section>
   );
 }
@@ -158,20 +175,20 @@ function Possible({ v }) {
   );
 }
 
-/** Every lever as a door to its own page, under the one word for how it is doing. */
-function InCheck({ v, wide, cv }) {
-  const { levers, count } = v.levers;
+const AREA_ART = { guests: 'guests', shift: 'team', costs: 'food' };
+/** The whole restaurant by area, in the menu's own pictures: every part a door to its page, in the colour and the word for how it is doing. */
+function InCheck({ v, cv }) {
+  const { levers } = v.levers;
   return (
-    <div className={s.check}>
-      {wide && <HealthRing levers={levers} good={count.good} />}
-      <div className={s.lights}>
-        {STATUS_ORDER.filter((k) => levers.some((l) => l.status === k)).map((k) => (
-          <div key={k} className={s.lightRow}>
-            <span className={s.lightName}><i style={{ background: TONE[k] }} aria-hidden="true" />{STATUS[k].label}</span>
-            <span className={s.pills}>{levers.filter((l) => l.status === k).map((l) => <button key={l.id} type="button" className={s.pill} onClick={() => cv.go(l.go)}>{l.name}</button>)}</span>
-          </div>
-        ))}
-      </div>
+    <div className={s.zones}>
+      {GROUPS.map((g) => ({ g, rows: levers.filter((l) => l.group === g.id).sort((a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status)) })).filter((x) => x.rows.length).map(({ g, rows }) => (
+        <div key={g.id} className={s.zone} role="group" aria-label={g.name}>
+          <span className={s.zoneName}><NavArt name={AREA_ART[g.id]} size={28} />{g.name}</span>
+          {rows.map((l) => (
+            <button key={l.id} type="button" className={`${s.part} ${s[`part_${l.status}`] || ''}`} onClick={() => cv.go(l.go)}><span>{l.name}</span><b>{STATUS[l.status].label}</b></button>
+          ))}
+        </div>
+      ))}
     </div>
   );
 }
@@ -229,24 +246,10 @@ function Share({ v, k, need }) {
   );
 }
 
-function Dollar({ v }) {
-  const c = v.profit.cents;
-  if (!c) return <Say>Needs a full week of sales, food cost and staff pay.</Say>;
-  return (
-    <>
-      <Fig say="of each $1 kept, before rent and other bills">{c.kept}¢</Fig>
-      <div className={s.split} role="img" aria-label={`Of each dollar of sales, ${c.food} cents went to food, ${c.staff} cents to staff pay and ${c.kept} cents was kept`}>
-        {[['food', 'Food'], ['staff', 'Staff'], ['kept', 'Kept']].map(([k, l]) => c[k] > 0 && <span key={k} className={s[`split_${k}`]} style={{ flex: c[k] }}>{l} {c[k]}¢</span>)}
-      </div>
-    </>
-  );
-}
-
 const BODY = {
   problems: Problems, profit: Profit, saved: Saved, check: InCheck, possible: Possible, ahead: Ahead, tests: Tests, sales: Sales,
   food: (p) => <Share {...p} k="food" need="Needs food cost for a full week." />,
   staff: (p) => <Share {...p} k="labour" need="Needs staff pay for a full week." />,
-  dollar: Dollar,
 };
 
 /* ---------------------------------------------------------------- one widget's frame
@@ -318,7 +321,7 @@ function CvHome() {
   const body = { v, real, cv, server: eng.mode === 'server' };
   return (
     <div className={`cv-page ${s.page}`} style={COLORS}>
-      <PageHead over={over} q={v.headline} sub={v.sub} right={<Button variant={editing ? 'primary' : 'secondary'} size="sm" aria-pressed={editing} onClick={() => { setEditing(!editing); setFixing(null); setDrag(null); setSaid(''); }}>{editing ? 'Done' : 'Customize'}</Button>} />
+      <PageHead over={over} q={v.headline.split(/(?<=\.) /).map((x, i) => <span key={x} className={s.sentence}>{i ? ' ' : ''}{x}</span>)} sub={v.sub} right={<Button variant={editing ? 'primary' : 'secondary'} size="sm" aria-pressed={editing} onClick={() => { setEditing(!editing); setFixing(null); setDrag(null); setSaid(''); }}>{editing ? 'Done' : 'Customize'}</Button>} />
       {v.old && <p className="cv-held" role="note"><b>These numbers stop at {v.through}</b> ({v.age} days ago). Bring your data up to date on Data to see last week.</p>}
 
       {editing ? (
@@ -344,7 +347,7 @@ function CvHome() {
         </section>
       ) : (
         <>
-          {!(v.old && v.profit.kept == null) && <Outcome {...body} />}
+          {!(v.old && v.profit.kept == null) && <div className={s.hero}><MoneyPicture {...body} /><Outcome {...body} /></div>}
           <StartHere view={v.levers} go={cv.go} onFix={setFixing} brief />
           {fixing && <FixPanel f={fixing} onClose={() => setFixing(null)} />}
           {links.length > 0 && <nav className={s.links} aria-label="Quick links">{links.map((p) => <button key={p.id} type="button" className={s.link} onClick={() => cv.go(p.id)}>{p.title}</button>)}</nav>}

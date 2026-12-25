@@ -37,15 +37,19 @@ here ships to customers.
   `docs/DESIGN_SYSTEM.md` and, with tokens, charts and voice, `DESIGN.md`: no new sizes, radii or shadows beside it, no
   gradients, coloured card stripes, uppercase labels or sparkle icons.
 - **Pages:** one file per page at `components/screens/pages/<pageId>.jsx`.
-  The sidebar is four groups (`CV_NAV`); pages that share a sidebar entry are
+  The menu (`CV_NAV`, drawn by `Sidebar` in `components/shell.jsx`) is a bar of sections, always in view (Daily, Reports,
+  Guests & sales, Team & shift, Food & drink, Savings & books; Help and Settings at the foot; four pages or fewer each).
+  Pressing one slides a panel over the page with its pages, each one's `about` line and its tabs; picking a page puts
+  the panel away. The top bar reads section, page, tab. Section pictures are `components/nav-art.jsx` (Phosphor
+  duotone): the one place pictures lead, asked for by Ramidu 2026-12-25. Pages that share a sidebar entry are
   tabs drawn by the shell (`CV_TABS`), and setup pages sit behind the Settings
   gear (`CV_SETTINGS`). A page folded into another one (`CV_FOLDED`) keeps its
   URL, opens from inside that page and gets a back link from the shell. A new
-  page must be in one of the four. *Home* (`/`, `pages/home.jsx`, `lib/data/page/home.js`) sits above the four on
-  its own (`solo`) and is where an owner lands; other roles land on their own page (`startPageFor()`). It computes
+  page must be in one of them. *Home* (`/`, `pages/home.jsx`, `lib/data/page/home.js`) is the first thing
+  in the bar, a single press with no panel (`solo`), and is where an owner lands; other roles land on their own page (`startPageFor()`). It computes
   nothing: each figure is read from the page that owns it (`tests/page-home.test.js`), so nothing new is worked out
   there. It sells the outcome first: proven money a month and a year beside what is still
-  possible (never added together, `lib/data/page/home-outcome.js`), then each problem and how far gone it is. Its cards are widgets a person adds, hides, moves and resizes (`lib/data/page/home-layout.js`, ids only,
+  possible (never added together, `lib/data/page/home-outcome.js`), under last week's money drawn as a flow (`moneyFlow()`) and above every part of the restaurant by area; the starting page is that one picture (Ramidu, 2026-12-25). Its cards are widgets a person adds, hides, moves and resizes (`lib/data/page/home-layout.js`, ids only,
   saved per person as `home.layout`); a new one is a `HOME_WIDGETS` entry and a `BODY` in `home.jsx`: one number, one
   picture, one page it opens. Last week is `/week`. "Saving now" is `provenNow()` in `lib/data/billing.js` on every page.
   Add a screen in `lib/pages.js` (title, icon, nav group) and import it in
@@ -289,7 +293,7 @@ here ships to customers.
   It keeps `mise.state` per room, notifies `mise.learned` once per test that
   closed, and with a key re-writes the brain model's read (figure-checked,
   cached by hash), shown on Consultants (a Settings tab). Nothing about Mise
-  goes on the Proof page; *How We Work* (`how`, last in the Proof group)
+  goes on the Proof page; *How We Work* (`how`, at the foot of the menu)
   explains Mise, Covercast, Sous and the consultants in plain, careful words
   (no models, thresholds or formulas; no promises), with each consultant's
   record and Covercast's accuracy computed from the room in view.

@@ -10,7 +10,9 @@ import { CV_NAV, CV_PAGES } from '../lib/pages.js';
 const names = { now: 'Kept so far today', tonight: 'Tonight', sales: 'Sales', labor: 'Labor', covers: 'Covers', margin: 'Left after food & labor', food: 'Food cost' };
 const start = { metrics: ['now', 'sales', 'margin', 'tonight', 'food', 'labor'], widgets: [] };
 const rooms = [{ id: 'all', name: 'All three rooms' }, { id: 'oakland', short: 'Oakland', name: 'Rosewood Oakland' }, { id: 'walnut', short: 'Walnut Creek', name: 'Rosewood Walnut Creek' }];
-const read = (q, o = {}) => readCommand(q, { page: 'home', rooms, room: 'oakland', today: { layout: start, start, names, max: 6 }, date: '2026-10-27', ...o });
+// A Home with a few widgets added, so there is something to move about.
+const full = { items: ['problems', 'saved', 'profit', 'tests', 'ahead', 'check'].map((id) => ({ id, size: HOME_WIDGETS[id].size })), links: ['today', 'menu'] };
+const read = (q, o = {}) => readCommand(q, { page: 'home', home: full, rooms, room: 'oakland', today: { layout: start, start, names, max: 6 }, date: '2026-10-27', ...o });
 const ids = (c) => c.next.items.map((x) => x.id);
 
 describe('shaping Home', () => {

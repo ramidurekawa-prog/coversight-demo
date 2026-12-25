@@ -220,13 +220,6 @@
 .page .entryMeta, .page .entrySum { font-size: 13px; }
 .page .select { border-radius: var(--r-ctl); font-size: 15px; height: 36px; }
 
-/* sidebar while the Persimmon & Ink palette is on (same as Today) */
-:global(html[data-today-theme='persimmon'] .sidebar .cv-navgroup) { margin-top: 14px; font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; opacity: 0.7; }
-:global(html[data-today-theme='persimmon'] .sidebar .navitem) { min-height: 36px; font-size: 17px; }
-:global(html[data-today-theme='persimmon'] .sidebar .navitem.active) { color: var(--side-active-fg); font-weight: 600; }
-:global(html[data-today-theme='persimmon'] .sidebar .navitem.active::before) { width: 3px; height: 18px; left: 0; background: var(--cv-side-mark, var(--side-active-fg)); }
-:global(html[data-today-theme='persimmon'] .sidebar .navitem.active svg) { color: var(--cv-side-mark, var(--side-active-fg)); }
-:global(html[data-today-theme='persimmon'] .sidebar .navitem .count) { font-family: var(--font-sans); font-size: 13px; font-weight: 600; padding: 0 6px; background: rgba(255, 255, 255, 0.1); color: var(--side-active-fg); }
 
 /* ================================================================ clickability
  * Rule 3: only things that do something look clickable, and each shows how

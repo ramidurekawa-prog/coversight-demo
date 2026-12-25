@@ -125,7 +125,7 @@ function StartHere({ view, go, onFix, brief = false }) {
     <section className={`${s.start} ${bad ? s.start_bad : s.start_move}`} aria-label="Start here">
       <span className={s.startIcon}><Icon name={bad ? l.icon : 'CircleCheck'} size={22} /></span>
       <div className={s.startMain}>
-        <span className={s.startLabel}>{bad ? <>{brief ? 'Next problem to fix' : 'Fix this first'} · {l.name}</> : <>Your best move this week · {t.lever}</>}</span>
+        {!brief && <span className={s.startLabel}>{bad ? <>Fix this first · {l.name}</> : <>Your best move this week · {t.lever}</>}</span>}
         <span className={s.startTitle}>{bad ? (l.bad?.text ?? l.name) : t.title}</span>
         <span className={s.startSub}>
           {bad
