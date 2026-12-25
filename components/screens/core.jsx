@@ -12,7 +12,8 @@ import * as M from '../../lib/data/model';
 import { findingBlocked } from '../../lib/data/findings';
 import { payRuleCheck } from '../../lib/ai/playbook';
 import { FENCE_DEFAULTS } from '../../lib/data/page/service';
-import { VOID_TASK } from '../../lib/data/writebacks';
+import { VOID_TASK, markupTask } from '../../lib/data/writebacks';
+import { MARKUP } from '../../lib/data/page/channels';
 
 /* Coversight demo core: the current room's data (loaded from lib/data),
    money helpers, claim chips, derivation drawer, approval modal and shared
@@ -447,7 +448,8 @@ function DerivDrawer({ id, onClose }) {
 function voidReason(room) {
   return {
     title: VOID_TASK.title, where: `${room.name} · Toast permissions`, level: "A1 · Recommends", system: "Toast",
-    diff: [[VOID_TASK.diff[0][0], "Server can cancel", "Manager PIN + reason"], ["Cancelling before it's sent", "Server can cancel", "No change"]],
+    /* The task's own rows (server/tasks.ts writes the same), and one plain note it keeps. */
+    diff: [...VOID_TASK.diff, ["Cancelling before it's sent", "—", "No change"]],
     fence: "Only orders already sent to the kitchen. It never stops a cancel; it only asks who and why.",
     kill: ["Ticket time at the pass goes past 16 minutes (managers pulled off the floor)", "A manager takes over 2 minutes to OK a cancel"],
     window: "Each person's limit keeps being checked against their own sales, at about 1 false alarm a quarter.",
@@ -507,8 +509,9 @@ function buildApprovals(d) {
     "void-reason": voidReason(room),
     "delivery-markup": {
       /* The delivery apps this room sells on, from its own channels (a real room may have others than the sample's two). */
-      title: "Raise delivery prices 10%", where: `${room.name} · ${(d.chan.delivery.length ? d.chan.delivery.map((c) => c.name) : ["Delivery app"]).join(" and ")} menus`, level: "A1 · Recommends", system: "Toast delivery menus",
-      diff: [...(d.chan.delivery.length ? d.chan.delivery : [{ name: "Delivery app" }]).map((c) => [`${c.name} prices`, "Dine-in prices", "+10%, rounded to $0.50"]), ["Dine-in and takeout", "—", "No change"]],
+      /* The title and rows the task is written with (server/tasks.ts refuseMarkup: the finding's title, markupTask(MARKUP)), and one plain note it keeps. */
+      title: d.candidates.find((c) => c.kind === "markup")?.title || `Raise delivery prices ${Math.round(MARKUP * 100)}%`, where: `${room.name} · ${(d.chan.delivery.length ? d.chan.delivery.map((c) => c.name) : ["Delivery app"]).join(" and ")} menus`, level: "A1 · Recommends", system: "Toast delivery menus",
+      diff: [...markupTask(MARKUP).diff, ["Dine-in and takeout", "—", "No change"]],
       fence: "Delivery prices at most 12% above dine-in. One delivery price change per 6 weeks.",
       kill: ["Delivery orders fall more than 20% against takeout", "App rating drops below 4.5", "Refund rate rises"],
       window: "A delivery price can’t be tested here yet, so nothing is counted as saved: the figure stays Estimated. Sales channels keeps showing what each delivery order leaves.",
@@ -567,6 +570,19 @@ function ApprovalModal({ id, onClose, onConfirm, eng }) {
   const blockedBy = inputBlock(id);
   const breach = fenceBreach(id, eng);
   const [step, setStep] = React.useState("review");
+  // While the server checks the change, and what it said when it refused (shown here, the sheet stays open).
+  const [busy, setBusy] = React.useState(false);
+  const [refused, setRefused] = React.useState(null);
+  const approve = async () => {
+    if (busy) return;
+    setBusy(true); setRefused(null);
+    let r;
+    try { r = onConfirm ? await onConfirm(id) : true; } catch (e) { r = e instanceof Error ? e.message : "Not approved. Try again."; }
+    setBusy(false);
+    if (r === false) { onClose(); return; }
+    if (typeof r === "string") { setRefused(r); return; }
+    setStep("done");
+  };
   const ref = React.useRef(null);
   useDialogFocus(ref, onClose);
   // A schedule change is checked against the pay rules for where the room is (lib/ai/playbook.js tables only).
@@ -615,10 +631,11 @@ function ApprovalModal({ id, onClose, onConfirm, eng }) {
               <Callout icon="Undo2">{a.revert}</Callout>
               {blockedBy && <Callout tone="bad" icon="TriangleAlert">{blockedBy}</Callout>}
               {breach && <Callout tone="bad" icon="Fence">{breach}</Callout>}
+              {refused && <div role="alert"><Callout tone="bad" icon="TriangleAlert">Not approved: {refused}</Callout></div>}
             </div>
             <div className="ft">
               <Button variant="ghost" onClick={onClose}>Not now</Button>
-              <Button icon="Check" disabled={!!breach || !!blockedBy} onClick={() => { if (onConfirm && onConfirm(id) === false) { onClose(); return; } setStep("done"); }}>Approve</Button>
+              <Button icon="Check" disabled={!!breach || !!blockedBy || busy} aria-busy={busy || undefined} onClick={approve}>{busy ? "Approving…" : "Approve"}</Button>
             </div>
           </>
         ) : (

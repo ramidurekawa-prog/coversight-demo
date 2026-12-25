@@ -12,7 +12,7 @@ import type { Db } from './db/client';
 import { jobRuns, linkedSources, memberships, orgs, snapshots, staffConnections, toastConnections, users, events, inputRequests } from './db/schema';
 import { loadDataset } from './dataset';
 import { runProofLoop, runReverify } from './proof';
-import { verifyTasks } from './tasks';
+import { verifyTasks, recheckOpen } from './tasks';
 import { deliverOutbox } from './notify';
 import { deliverInvoices, runBilling } from './billing';
 import { previousPeriod } from '../lib/data/billing.js';
@@ -78,7 +78,9 @@ export async function runDetection(db: Db, orgId: string) {
     out[id] = { levers: levers.length, findings: findings.length, own: data.own };
   }
   const checked = await verifyTasks(db, orgId);
-  return { rooms: Object.keys(out).length, byRoom: out, tasks: checked };
+  // Approved changes not made yet, checked again on tonight's data: held with what changed when it no longer backs them.
+  const waiting = await recheckOpen(db, orgId);
+  return { rooms: Object.keys(out).length, byRoom: out, tasks: checked, waiting };
 }
 
 /** Sample guests older than 30 days, and orgs nobody belongs to any more. */

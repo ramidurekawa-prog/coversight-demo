@@ -5,6 +5,7 @@ import { Icon, Button } from '../../kit';
 import { useEngine, useSaved } from '../../engine';
 import { dataEnd as roomDataEnd } from '../../../lib/data/readers';
 import { DEFAULT_PRICE_FENCE, withFence } from '../../../lib/data/page/week';
+import { markupOffered } from '../../../lib/data/page/channels';
 import { Empty, ListState, RefreshHeld, SaveState } from '../states';
 import { useCv, cvMoney, CV_D, CV_ROOM, CV_PERSIST, cvPlanCandidates, cvChoosePlan, Claim, Pill, Callout, PageHead } from '../core';
 import { isTestable } from '../../../lib/data/testable.js';
@@ -121,7 +122,7 @@ function CvPlan() {
                     <Button size="sm" variant="ghost" onClick={() => cv.go('finding', { id: c.id })}>See the finding</Button>
                     {c.overFence && <span className="cv-xs cv-muted">{c.overFence}</span>}
                     {c.kind === 'price' && !c.overFence && <Button size="sm" onClick={() => cv.approve(`price:${c.item}:${c.to}`)}>Review the price change</Button>}
-                    {c.kind === 'markup' && <Button size="sm" onClick={() => cv.approve('delivery-markup')}>Review the markup</Button>}
+                    {markupOffered(c) && <Button size="sm" onClick={() => cv.approve('delivery-markup')}>Review the markup</Button>}
                     {go[c.lever] && <Button size="sm" variant="secondary" onClick={() => cv.go(go[c.lever])}>Open {c.lever.toLowerCase()}</Button>}
                   </div>
                 </div>

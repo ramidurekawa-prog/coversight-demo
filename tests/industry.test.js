@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
-  FOOD_CATEGORIES, INDUSTRY_VERSION, SERIES, eventSeriesFor, seriesById, wageSeriesFor,
+  FOOD_CATEGORIES, INDUSTRY_VERSION, PPI_REF, PPI_TITLE, SERIES, eventSeriesFor, seriesById, wageSeriesFor,
 } from '../lib/data/industry/series.js';
 import { MANUAL_KEY, MANUAL_MAX, MANUAL_PATH, VALUE_RANGE, addEntry, entriesToPoints, validateEntry } from '../lib/data/industry/manual.js';
 import {
@@ -389,7 +389,7 @@ describe('feeds', () => {
     process.env.BLS_API_KEY = SECRET;
     let called = false;
     const fetchImpl = async () => { called = true; return { ok: true, json: async () => ({}) }; };
-    for (const def of [seriesById('food.index.beef'), beefWithRef('api.bls.gov', null), beefWithRef('api.bls.gov', '../../x?y=1')]) {
+    for (const def of [beefWithRef('api.bls.gov', null), beefWithRef('api.bls.gov', '../../x?y=1')]) {
       const r = await industryFeed(def, { fetchImpl });
       expect(r.status.state).toBe('needs-ref');
       expect(r.status.note).toContain(MANUAL_PATH);
@@ -397,11 +397,63 @@ describe('feeds', () => {
     expect(called).toBe(false);
   });
 
-  it('every food index in the registry reports needs-ref or off today (no code is confirmed)', async () => {
+  it('every food index in the registry carries a checked BLS code and its own series page', () => {
+    const food = SERIES.filter((s) => s.kind === 'food_index');
+    expect(food.map((s) => s.category).sort()).toEqual([...FOOD_CATEGORIES].sort());
+    const refs = new Set();
+    for (const def of food) {
+      expect(def.source.host).toBe('api.bls.gov');
+      expect(def.source.ref).toMatch(/^WPU[0-9]{2,8}$/);
+      expect(def.source.page).toBe(`https://data.bls.gov/timeseries/${def.source.ref}`);
+      expect(PPI_TITLE[def.category]).toBeTruthy();
+      refs.add(def.source.ref);
+    }
+    expect(refs.size).toBe(food.length);   // no two categories share a code
+  });
+
+  it('every food index reads its own series from one BLS answer each, and asks for nothing else', async () => {
     process.env.BLS_API_KEY = SECRET;
-    const r = await industryFeeds(SERIES.filter((s) => s.kind === 'food_index'), { fetchImpl: async () => { throw new Error('must not call'); } });
-    expect(r.statuses.every((s) => s.state === 'needs-ref')).toBe(true);
-    expect(r.points).toEqual([]);
+    const asked = [];
+    const fetchImpl = async (url, init) => {
+      expect(url).toBe('https://api.bls.gov/publicAPI/v2/timeseries/data/');
+      const body = JSON.parse(init.body);
+      asked.push(...body.seriesid);
+      return { ok: true, json: async () => ({ status: 'REQUEST_SUCCEEDED', Results: { series: body.seriesid.map((id) => ({ seriesID: id, data: [{ year: '2026', period: 'M10', value: '250.1' }, { year: '2026', period: 'M11', value: '251.4' }] })) } }) };
+    };
+    const food = SERIES.filter((s) => s.kind === 'food_index');
+    const r = await industryFeeds(food, { fetchImpl, now: new Date('2026-12-19T12:00:00Z') });
+    expect(r.statuses.every((s) => s.state === 'ok')).toBe(true);
+    expect(asked.sort()).toEqual(Object.values(PPI_REF).sort());
+    expect(r.points).toHaveLength(food.length * 2);
+    expect(new Set(r.points.map((p) => p.series)).size).toBe(food.length);
+  });
+
+  it('with only the FRED key, each food index reads the same BLS series on FRED, and FRED never stands in when BLS is on', async () => {
+    process.env.FRED_API_KEY = SECRET;
+    const asked = [];
+    const fetchImpl = async (url) => {
+      const u = new URL(url);
+      expect(u.host).toBe('api.stlouisfed.org');
+      asked.push(u.searchParams.get('series_id'));
+      return { ok: true, json: async () => ({ observations: [{ date: '2026-10-01', value: '250.1' }, { date: '2026-11-01', value: '.' }] }) };
+    };
+    const food = SERIES.filter((s) => s.kind === 'food_index');
+    for (const def of food) {
+      expect(def.source.mirror.host).toBe('api.stlouisfed.org');
+      expect(def.source.mirror.ref).toBe(def.source.ref);
+      expect(def.source.mirror.page).toBe(`https://fred.stlouisfed.org/series/${def.source.ref}`);
+    }
+    const r = await industryFeeds(food, { fetchImpl, now: new Date('2026-12-19T12:00:00Z') });
+    expect(r.statuses.every((s) => s.state === 'ok' && s.note.includes('FRED'))).toBe(true);
+    expect(asked.sort()).toEqual(Object.values(PPI_REF).sort());
+    expect(r.points).toHaveLength(food.length);   // FRED's '.' is no value, never zero
+    for (const st of r.statuses) noKey({ status: st, points: [] });
+    // With the BLS key too, BLS is read and FRED is not asked.
+    clearIndustryCache();
+    process.env.BLS_API_KEY = SECRET;
+    const hosts = new Set();
+    await industryFeeds(food, { fetchImpl: async (url, init) => { hosts.add(new URL(url).host); const body = JSON.parse(init.body); return { ok: true, json: async () => ({ status: 'REQUEST_SUCCEEDED', Results: { series: body.seriesid.map((id) => ({ seriesID: id, data: [{ year: '2026', period: 'M10', value: '250.1' }] })) } }) }; }, now: new Date('2026-12-19T12:00:00Z') });
+    expect([...hosts]).toEqual(['api.bls.gov']);
   });
 
   it('is down on a throwing fetch, never throws, and never returns the key', async () => {

@@ -43,6 +43,15 @@ let notesTimer = null;
 showsGroup(() => (state.mode === 'server' ? state.org?.id ?? null : null));
 
 function emit() { subs.forEach((f) => f()); }
+/* Callers waiting for a room and key's saves to land (engine.landed), told once nothing of that slot is left to send. */
+const waiting = new Map();
+function settle(slot) {
+  const ws = waiting.get(slot);
+  if (!ws) return;
+  waiting.delete(slot);
+  const ok = !state.saveErrors?.[slot];
+  ws.forEach((w) => w(ok));
+}
 const without = (o, k) => { if (!o || !(k in o)) return o || {}; const { [k]: _gone, ...rest } = o; return rest; };
 function listState(name, st, error) {
   // A list already on screen being fetched again is 'refreshing': it keeps showing, it does not flash back to loading.
@@ -386,6 +395,17 @@ export const engine = {
   /** The saved value of one decision for a room ('' = the whole group), or undefined. */
   saved(key, room = state.room) { return state.actions[room]?.[key]; },
 
+  /**
+   * Resolves once every save of this room and key has landed on the server: true when the last one was stored, false
+   * when it was refused. In the browser-only demo, at once. For work that must follow the saved value, never race it
+   * (a deal's Toast task is made only after the deal itself is saved, so the server can read it).
+   */
+  landed(key, room = state.room) {
+    const slot = `${room}/${key}`;
+    if (state.mode !== 'server' || !pending.has(slot)) return Promise.resolve(!state.saveErrors?.[slot]);
+    return new Promise((resolve) => { const ws = waiting.get(slot) || []; ws.push(resolve); waiting.set(slot, ws); });
+  },
+
   /** Save one operator decision. Shown at once; on the server the write is
    * debounced per room and key (a dragged slider sends one request) and sent
    * with the version the value was read at. A refused write rolls back to the
@@ -491,7 +511,7 @@ export const engine = {
         .finally(() => {
           p.sending = false;
           if (p.next && !p.timer) send();
-          else if (!p.next && !p.timer && pending.get(slot) === p) pending.delete(slot);
+          else if (!p.next && !p.timer && pending.get(slot) === p) { pending.delete(slot); settle(slot); }
         });
     };
     /* Lines stay lines only while every change waiting to go is one; a whole value typed among them is sent whole (it holds the lines). */

@@ -8,6 +8,8 @@ import { samplePackage } from '../../../lib/data/sample-close.js';
 import { booksSplit, packageCsv, packageKey } from '../../../lib/data/billing.js';
 import { can } from '../../../lib/auth/roles.js';
 import { CALENDARS, periodPnl, pnlCsv } from '../../../lib/data/periods';
+import { booksBridge } from '../../../lib/data/books-bridge';
+import { groupFetch } from '../../../lib/client/backend';
 import { pnlNow } from '../../../lib/data/pnl-now.js';
 import { clockMinutes, tonight } from '../../../lib/data/page/today-brief';
 import { useCovercastState } from '../covercast';
@@ -245,8 +247,19 @@ function PeriodPnl() {
   const { cc } = useCovercastState(CV_D.room, CV_D.id, eng.mode === 'server');
   const live = cc ? pnlNow(CV_D, { today: CV_NOW.iso, nowMin: clockMinutes(CV_NOW.time), cc, pace: tonight(CV_D, CV_NOW, { covercast: cc })?.pace ?? null }) : null;
   const wk = live?.week?.kept != null ? live.week : null;
+  // The verified savings beside each month (lib/data/books-bridge.js), from the same record the Verified record card reads.
+  const [record, setRecord] = React.useState(/** @type {any} */ (null));
+  React.useEffect(() => {
+    if (!real) return undefined;
+    let on = true;
+    groupFetch('/api/brain/verified?format=json', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).then((b) => { if (on && b?.record) setRecord(b.record); }).catch(() => {});
+    return () => { on = false; };
+  }, [real]);
+  const allPeriods = periodPnl(rows, cal.calendar);
+  const bridge = real ? booksBridge(record, allPeriods, { roomId: CV_D.id, calendar: cal.calendar }) : null;
+  const bridged = !!bridge && Object.keys(bridge).length > 0;
   const download = () => {
-    const blob = new Blob([pnlCsv(periodPnl(rows, cal.calendar), { room: CV_D.profile.name })], { type: 'text/csv' });
+    const blob = new Blob([pnlCsv(allPeriods, { room: CV_D.profile.name, bridge: bridged ? bridge : null })], { type: 'text/csv' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = `coversight-pnl-${CV_D.id}-${cal.calendar}.csv`;
@@ -271,7 +284,7 @@ function PeriodPnl() {
       {periods.length ? (
         <div style={{ overflowX: 'auto', marginTop: 12 }}>
           <table className="cv-table">
-            <thead><tr><th>Period</th><th className="r">Weeks</th><th className="r">Net sales</th><th className="r">Food cost</th><th className="r">Labor</th><th className="r">Prime cost</th><th className="r">Kept after food and labor</th></tr></thead>
+            <thead><tr><th>Period</th><th className="r">Weeks</th><th className="r">Net sales</th><th className="r">Food cost</th><th className="r">Labor</th><th className="r">Prime cost</th><th className="r">Kept after food and labor</th>{bridged && <th className="r">Verified savings</th>}</tr></thead>
             <tbody>
               {wk && (
                 <tr data-week-so-far>
@@ -282,6 +295,7 @@ function PeriodPnl() {
                   <td className="r">{cvMoney(wk.labour)} <span className="cv-xs cv-muted">{pct(wk.labour / wk.net)}</span></td>
                   <td className="r" style={{ fontWeight: 700 }}>{pct(wk.prime)}</td>
                   <td className="r">{cvMoney(wk.kept)}</td>
+                  {bridged && <td className="r cv-muted">—</td>}
                 </tr>
               )}
               {periods.map((p) => (
@@ -293,6 +307,12 @@ function PeriodPnl() {
                   <td className="r">{cvMoney(Math.round(p.labour))} <span className="cv-xs cv-muted">{pct(p.labourRate)}</span></td>
                   <td className="r" style={{ fontWeight: 700 }}>{pct(p.prime)}</td>
                   <td className="r">{cvMoney(Math.round(p.earned))}</td>
+                  {bridged && (bridge[p.id] ? (
+                    <td className="r" data-bridge={p.id}>
+                      <span style={{ fontWeight: 700, color: 'var(--money-up)' }}>{cvMoney(Math.round(bridge[p.id].totalCents / 100))}</span> <Claim k="book" bare />
+                      <span className="cv-xs cv-muted" style={{ display: 'block' }}>without them, kept {cvMoney(Math.round(bridge[p.id].earnedWithout))}</span>
+                    </td>
+                  ) : <td className="r cv-muted">None verified</td>)}
                 </tr>
               ))}
             </tbody>
@@ -300,7 +320,7 @@ function PeriodPnl() {
         </div>
       ) : <Empty title="No closed week yet">This fills in once there is a week of your own sales. Add them on Data, or connect Toast.</Empty>}
       <SaveState k="accountant.calendar" what="how you close your books" group />
-      <div className="cv-row" style={{ marginTop: 10, gap: 8 }}><Claim k="mod" /><span className="cv-xs cv-muted">Food cost is plates sold × recipe cost, not invoices. Rent and other costs are not included.</span></div>
+      <div className="cv-row" style={{ marginTop: 10, gap: 8 }}><Claim k="mod" /><span className="cv-xs cv-muted">Food cost is plates sold × recipe cost, not invoices. Rent and other costs are not included.{bridged && ' Verified savings are counted by calendar month, so a month’s edge can differ from its weeks by a few days.'}</span></div>
     </div>
   );
 }

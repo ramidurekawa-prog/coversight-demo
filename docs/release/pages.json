@@ -2371,6 +2371,7 @@
           "CV_ROOM"
         ],
         "client": [
+          "lib/data/page/channels.js",
           "lib/data/page/week.js",
           "lib/data/readers.js",
           "lib/data/testable.js"
@@ -2418,6 +2419,7 @@
       },
       "tests": [
         "tests/consistency.test.js",
+        "tests/consult-channels.test.js",
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
         "tests/lever-lanes.test.ts",
@@ -2428,6 +2430,8 @@
         "tests/own-partial.test.js",
         "tests/own-readers.test.js",
         "tests/own-said.test.ts",
+        "tests/page-channels-own.test.jsx",
+        "tests/page-channels.test.js",
         "tests/page-daily.test.ts",
         "tests/page-inputs.test.ts",
         "tests/page-menu.test.js",
@@ -2591,6 +2595,7 @@
           "lib/data/findings.js",
           "lib/data/model.js",
           "lib/data/odds.js",
+          "lib/data/page/channels.js",
           "lib/data/page/week.js",
           "lib/data/testable.js"
         ],
@@ -2637,6 +2642,7 @@
       },
       "tests": [
         "tests/consistency.test.js",
+        "tests/consult-channels.test.js",
         "tests/id-routes.test.js",
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
@@ -2648,6 +2654,8 @@
         "tests/own-partial.test.js",
         "tests/own-readers.test.js",
         "tests/own-said.test.ts",
+        "tests/page-channels-own.test.jsx",
+        "tests/page-channels.test.js",
         "tests/page-daily.test.ts",
         "tests/page-inputs.test.ts",
         "tests/page-menu.test.js",
@@ -2879,6 +2887,7 @@
         }
       },
       "tests": [
+        "tests/approval-tiers.test.ts",
         "tests/consistency.test.js",
         "tests/consult-menu.test.js",
         "tests/demand.test.js",
@@ -6233,7 +6242,8 @@
           "route": "/api/brain/verified",
           "method": "GET",
           "via": [
-            "components/screens/brain-ui.jsx"
+            "components/screens/brain-ui.jsx",
+            "components/screens/pages/accountant.jsx"
           ]
         },
         {
@@ -6334,6 +6344,7 @@
         ],
         "client": [
           "lib/data/billing.js",
+          "lib/data/books-bridge.js",
           "lib/data/page/today-brief.js",
           "lib/data/periods.js",
           "lib/data/pnl-now.js",
