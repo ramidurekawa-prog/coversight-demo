@@ -3,9 +3,7 @@ import { describe, expect, test } from 'vitest';
 
 import { CV_NAV } from '../lib/pages.js';
 
-/** Hub pages in the Levers group that are not themselves a lever page. */
-const HUBS = new Set(['coverage', 'summary']);
-const leverPages = () => CV_NAV.find((g) => g.label === 'Levers').items.filter((p) => !HUBS.has(p));
+const leverPages = () => CV_NAV.filter((g) => g.levers).flatMap((g) => g.items);
 
 describe('lever redesign agents', () => {
   const brief = readFileSync('docs/LEVER_REDESIGN.md', 'utf8');

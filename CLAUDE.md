@@ -37,11 +37,15 @@ here ships to customers.
   `docs/DESIGN_SYSTEM.md` and, with tokens, charts and voice, `DESIGN.md`: no new sizes, radii or shadows beside it, no
   gradients, coloured card stripes, uppercase labels or sparkle icons.
 - **Pages:** one file per page at `components/screens/pages/<pageId>.jsx`.
-  The sidebar is four groups (`CV_NAV`); pages that share a sidebar entry are
+  The menu (`CV_NAV`, drawn by `Sidebar` in `components/shell.jsx`) is a bar of sections, always in view (Daily, Reports,
+  Guests & sales, Team & shift, Food & drink, Savings & books; Help and Settings at the foot; four pages or fewer each).
+  Pressing one slides a panel over the page with its pages, each one's `about` line and its tabs; picking a page puts
+  the panel away. The top bar reads section, page, tab. Section pictures are `components/nav-art.jsx` (Phosphor
+  duotone): the one place pictures lead, asked for by Ramidu 2026-12-25. Pages that share a sidebar entry are
   tabs drawn by the shell (`CV_TABS`), and setup pages sit behind the Settings
   gear (`CV_SETTINGS`). A page folded into another one (`CV_FOLDED`) keeps its
   URL, opens from inside that page and gets a back link from the shell. A new
-  page must be in one of the four.
+  page must be in one of them.
   Add a screen in `lib/pages.js` (title, icon, nav group) and import it in
   `components/screen.jsx`; `tests/routes.test.js` enforces all three. Helpers
   used by more than one page live in `components/screens/*.jsx`. When several
@@ -276,7 +280,7 @@ here ships to customers.
   It keeps `mise.state` per room, notifies `mise.learned` once per test that
   closed, and with a key re-writes the brain model's read (figure-checked,
   cached by hash), shown on Consultants (a Settings tab). Nothing about Mise
-  goes on the Proof page; *How We Work* (`how`, last in the Proof group)
+  goes on the Proof page; *How We Work* (`how`, at the foot of the menu)
   explains Mise, Covercast, Sous and the consultants in plain, careful words
   (no models, thresholds or formulas; no promises), with each consultant's
   record and Covercast's accuracy computed from the room in view.
