@@ -3,7 +3,7 @@
 import { Failed, TaskFailed, useTaskAdd } from '../states';
 import * as React from 'react';
 import { Icon } from '../../kit';
-import { engine, useEngine } from '../../engine';
+import { engine, useEngine, useSaved } from '../../engine';
 import { useCv, cvMoney, CV_D, Money, cvScale } from '../core';
 import { fixTask } from '../../../lib/data/page/summary.js';
 import { VENDOR_WIN_BACK } from '../../../lib/data/model';
@@ -11,6 +11,7 @@ import { purchasingPage } from '../../../lib/data/page/purchasing.js';
 import { AllGood, Bars, BigFig, Call, Key, LeverPage, Notes, leverStyles as s, useLevers } from '../lever';
 import { PackPrices } from '../packaging';
 import { DeliveryCheck } from '../receiving';
+import { creditBook } from '../../../lib/data/receiving';
 import { Invoices, InvoicesJump } from '../bills';
 
 /* ================================================================ Supplier prices
@@ -76,8 +77,24 @@ function CvPurchasing() {
   };
 
   const { title, items } = p;
+  // Money a supplier owes back is something to ask for, like the price emails, so it sits right under them.
+  // On a phone it stays below. Once it is all asked for or settled it goes back below the invoices; it never moves while the page is open.
+  const [credits] = useSaved('receiving.credits', {});
+  const owed = !!CV_D.recv?.lines.length && creditBook(CV_D.recv, credits).open > 0;
+  const [owedUp, setOwedUp] = React.useState(owed);
+  // Only where the short deliveries fit side by side: on a phone they are three screens, and the camera comes first.
+  const [wide, setWide] = React.useState(true);
+  React.useEffect(() => {
+    const mq = window.matchMedia?.('(min-width: 901px)');
+    if (!mq) return undefined;
+    const on = () => setWide(mq.matches);
+    on(); mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  React.useEffect(() => { setOwedUp(owed); }, [CV_D.id]);
   return (
-    <LeverPage name="Supplier prices" lever={lever} title={title} headAction={<InvoicesJump />} after={<><Invoices /><DeliveryCheck /></>}
+    <LeverPage name="Supplier prices" lever={lever} title={title} headAction={<InvoicesJump />} after={owedUp && wide ? <><DeliveryCheck /><Invoices /></> : <><Invoices /><DeliveryCheck /></>}
       call={calls.length
         ? <Call page="purchasing" feeds={['Invoices']} fix={fix || null} title={`Ask for the old price back on ${items.join(' and ')}`}
             line={`The ${drafts.length === 1 ? 'email is' : 'emails are'} already written from your invoices. You just send ${drafts.length === 1 ? 'it' : 'them'}.`}

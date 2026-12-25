@@ -18,3 +18,5 @@
 @media (max-width: 900px) {
   .acts :global(.btn), .acts :global(.cv-link), .credit :global(.btn), .credit :global(.cv-link), .dup :global(.cv-link), .tap :global(.btn), .tap :global(.cv-link) { min-height: 44px; display: inline-flex; align-items: center; }
 }
+/* Side by side where there is room, so three short deliveries are one row, not three screens. */
+@media (min-width: 901px) { .list { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); align-items: start; } }
