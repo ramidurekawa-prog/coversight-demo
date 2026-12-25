@@ -8,6 +8,7 @@ import { engine, useEngine } from '../../engine';
 import { can } from '../../../lib/auth/roles.js';
 import { ToastImport } from '../toast-import';
 import { PosFeeds } from '../pos-feeds';
+import { MoreData, pickStyle } from '../books-feeds';
 import { BrandMark } from '../brand-mark';
 import { FieldLabel } from '../field-help';
 import { ROOM_IDS, GROUP_NAME, pilotOf, locOf, SAMPLE_CLIENT } from '../live';
@@ -90,10 +91,10 @@ function SyncPanel({ st, rooms, canRun, busy, onRun }) {
 /** The POS systems a restaurant can pick. Each shows only its own ways in; "other" is files. */
 const POS_CHOICES = [
   { id: 'toast', name: 'Toast' }, { id: 'square', name: 'Square' }, { id: 'clover', name: 'Clover' },
-  { id: 'simphony', name: 'Micros' }, { id: 'aloha', name: 'Aloha' }, { id: 'other', name: 'Another POS' },
+  { id: 'simphony', name: 'Micros' }, { id: 'spoton', name: 'SpotOn' }, { id: 'aloha', name: 'Aloha' },
+  { id: 'touchbistro', name: 'TouchBistro' }, { id: 'lightspeed', name: 'Lightspeed' }, { id: 'shift4', name: 'Shift4 Dine' }, { id: 'other', name: 'Another POS' },
 ];
 const POS_KEY = 'cv-pos-choice';
-const pickStyle = (on) => ({ gap: 8, minHeight: 44, padding: '6px 12px', borderRadius: 'var(--r-ctl)', border: `1px solid ${on ? 'var(--accent)' : 'var(--border-strong)'}`, background: on ? 'var(--surface-sunken)' : 'var(--surface)', color: 'var(--fg-1)', font: 'inherit', fontSize: 'var(--text-sm)', fontWeight: on ? 700 : 500, cursor: 'pointer' });
 
 function CvConnectReal({ preload = null } = {}) {
   const cv = useCv();
@@ -205,6 +206,7 @@ function CvConnectReal({ preload = null } = {}) {
         </>}
       </section>}
       <StaffConnect rooms={rooms} isOwner={isOwner} canStore={storeOk} preload={preload?.staff ?? null} />
+      <MoreData rooms={rooms} isOwner={isOwner} preload={preload ? { ...(preload.pos ?? {}), choose: preload.more } : null} />
     </div>
   );
 }

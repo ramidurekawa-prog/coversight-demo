@@ -106,8 +106,9 @@ function ToastNightly({ st, on, rooms, isOwner, busy, act, setAll }) {
 
 /* ---------------------------------------------------------------- Square and Clover */
 const OAUTH = {
-  square: { name: 'Square', what: 'Sales, items, payments and time cards come in every night after you sign in with Square.', gaps: 'Square doesn’t count guests or split overtime, so those stay blank, never guessed.' },
-  clover: { name: 'Clover', what: 'Orders, payments and shifts come in every night after you sign in with Clover.', gaps: 'Clover doesn’t count guests or keep pay rates, so covers and labor cost stay blank, never guessed.' },
+  square: { name: 'Square', what: 'Sales, items, payments and time cards come in every night after you sign in with Square.', gaps: 'Square doesn’t count guests, so guests are estimated from the main dishes on each check and marked Estimated on every page. Overtime is worked out from clock hours and your state’s overtime line.' },
+  clover: { name: 'Clover', what: 'Orders, payments and shifts come in every night after you sign in with Clover.', gaps: 'Clover doesn’t count guests, so guests are estimated from the main dishes on each check and marked Estimated on every page. Clover keeps no pay rates: type each person’s hourly rate once here and labor cost fills in. Voided items are read from Clover, and overtime is worked out from clock hours.' },
+  spoton: { name: 'SpotOn', what: 'SpotOn Restaurant. Checks, guests, tables, voided items, pay and overtime come in every night with the API key SpotOn gives you.', gaps: 'Comps come in as discounts, and SpotOn doesn’t say why an item was voided.' },
   simphony: { name: 'Micros', what: 'Oracle MICROS Simphony. Checks, items, guests and time cards come in every night through an API account you make in Oracle.', gaps: 'Comps come in as discounts.' },
 };
 const MICROS_FIELDS = [
@@ -136,7 +137,8 @@ function OAuthFeed({ provider, st, on, rooms, isOwner, busy, act, setAll }) {
       </div>
       {!st && !on && <span className="cv-small cv-muted">{o.name} sign-in isn&apos;t switched on for Coversight yet. Until it is, drop {o.name}&apos;s export files on the Data page.</span>}
       {!st && on && provider === 'simphony' && (isOwner ? <MicrosForm busy={busy} act={act} setAll={setAll} /> : <Callout icon="Lock">Only an owner can connect Micros.</Callout>)}
-      {!st && on && provider !== 'simphony' && (isOwner
+      {!st && on && provider === 'spoton' && (isOwner ? <SpotOnForm busy={busy} act={act} setAll={setAll} /> : <Callout icon="Lock">Only an owner can connect SpotOn.</Callout>)}
+      {!st && on && provider !== 'simphony' && provider !== 'spoton' && (isOwner
         ? <span><Button variant="secondary" disabled={!!busy} onClick={() => act(`go-${provider}`, async () => { const j = await post('/api/pos/connect', { provider, step: 'start' }); window.location.assign(j.url); })}>{busy === `go-${provider}` ? `Opening ${o.name}…` : `Connect ${o.name}`}</Button></span>
         : <Callout icon="Lock">Only an owner can connect {o.name}.</Callout>)}
       {st && (
@@ -154,11 +156,64 @@ function OAuthFeed({ provider, st, on, rooms, isOwner, busy, act, setAll }) {
             <span><Button size="sm" variant="secondary" disabled={!!busy} onClick={() => act(`rooms-${provider}`, async () => { setAll((await post('/api/pos/connect', { provider, step: 'rooms', locations: Object.entries(map).map(([id, roomId]) => ({ id, roomId: roomId || null })) })).status); cv.toast('Saved. Tonight’s run loads it.'); })}>Save</Button></span>
           )}
           <SyncLine sync={st.sync} rooms={rooms} />
+          {provider === 'clover' && isOwner && <PayRates count={st.payRates ?? 0} busy={busy} act={act} setAll={setAll} />}
           <span className="cv-xs cv-faint">{o.gaps}</span>
           {isOwner && <span><Button size="sm" variant="ghost" disabled={!!busy} onClick={() => act(`off-${provider}`, async () => { setAll((await post('/api/pos/disconnect', { provider })).status); cv.toast(`Disconnected. The ${o.name} sign-in was deleted.`); })}>Disconnect</Button></span>}
         </div>
       )}
     </section>
+  );
+}
+
+/** Clover keeps no pay rates: the owner types each person's hourly rate once, and labor cost fills in. Owner only. */
+function PayRates({ count, busy, act, setAll }) {
+  const cv = useCv();
+  const [people, setPeople] = React.useState(null); // null = closed
+  const [typed, setTyped] = React.useState({});
+  const [bad, setBad] = React.useState(null);
+  const open = () => act('pay-open', async () => {
+    setBad(null);
+    try {
+      const j = await post('/api/pos/connect', { provider: 'clover', step: 'pay' });
+      setPeople(j.people); setTyped(Object.fromEntries(j.people.map((p) => [p.name, p.rate == null ? '' : String(p.rate)])));
+    } catch (e) { setBad(e.message); }
+  });
+  const rateOf = (v) => (String(v).trim() === '' ? null : Number(String(v).replace(/[$,\s]/g, '')));
+  const wrong = people ? people.filter((p) => { const r = rateOf(typed[p.name] ?? ''); return r != null && !(Number.isFinite(r) && r >= 0 && r <= 300); }) : [];
+  const save = () => act('pay-save', async () => {
+    setBad(null);
+    try {
+      const j = await post('/api/pos/connect', { provider: 'clover', step: 'pay', rates: people.map((p) => ({ name: p.name, rate: rateOf(typed[p.name] ?? '') })) });
+      setAll(j.status); setPeople(null); cv.toast('Pay rates saved. Labor cost is filled in from them.');
+    } catch (e) { setBad(e.message); }
+  });
+  return (
+    <div className="cv-col" style={{ gap: 8 }} data-pay-rates>
+      <div className="cv-row" style={{ gap: 8, alignItems: 'center' }}>
+        <span className="cv-small" style={{ flex: 1 }}>{count ? `Pay rates typed for ${count} ${count === 1 ? 'person' : 'people'}.` : 'No pay rates yet, so labor cost is blank.'}</span>
+        {!people && <Button size="sm" variant="secondary" disabled={!!busy} onClick={open}>{busy === 'pay-open' ? 'Opening…' : count ? 'Change pay rates' : 'Add pay rates'}</Button>}
+      </div>
+      {people && people.length === 0 && <span className="cv-small cv-muted">No one has clocked in on Clover yet. Come back after the first night&apos;s run.</span>}
+      {people && people.length > 0 && (
+        <>
+          <FieldLabel help="What each person is paid for one hour, before tips. Your payroll report or pay stubs have it. Leave a salaried person blank. Only owners can see these.">Pay per hour</FieldLabel>
+          {people.map((p) => (
+            <label key={p.name} className="cv-row nowrap" style={{ gap: 6 }}>
+              <span className="cv-small" style={{ flex: 1 }}>{p.name}</span>
+              <input className="input" style={{ width: 110, minHeight: 44 }} inputMode="decimal" placeholder="$ per hour" value={typed[p.name] ?? ''} onChange={(e) => setTyped((t) => ({ ...t, [p.name]: e.target.value }))} aria-label={`Pay per hour for ${p.name}`} aria-invalid={wrong.includes(p) || undefined} />
+            </label>
+          ))}
+          {wrong.length > 0 && <Callout tone="bad" icon="CircleX">A pay rate is a dollar amount up to $300 an hour.</Callout>}
+          <span className="cv-xs cv-faint">Labor cost becomes hours times these rates (Calculated). Overtime pay above the normal rate is not added.</span>
+          <div className="cv-row" style={{ gap: 8 }}>
+            <Button size="sm" variant="secondary" disabled={!!busy || wrong.length > 0} onClick={save}>{busy === 'pay-save' ? 'Saving…' : 'Save pay rates'}</Button>
+            <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => setPeople(null)}>Cancel</Button>
+          </div>
+        </>
+      )}
+      {people && people.length === 0 && <span><Button size="sm" variant="ghost" onClick={() => setPeople(null)}>Close</Button></span>}
+      {bad && <Callout tone="bad" icon="CircleX">{bad}</Callout>}
+    </div>
   );
 }
 
@@ -182,6 +237,34 @@ function MicrosForm({ busy, act, setAll }) {
       {bad && <Callout tone="bad" icon="CircleX">{bad} Nothing was saved.</Callout>}
       <span className="cv-xs cv-faint">The password is used once to sign in to Oracle and is not kept.</span>
       <span><Button variant="secondary" disabled={!!busy || !ready} onClick={() => act('go-simphony', async () => { setBad(null); let j; try { j = await post('/api/pos/connect', { provider: 'simphony', step: 'save', ...f }); } catch (e) { setBad(e.message); return; } setAll(j.status); setF((x) => ({ ...x, password: '' })); cv.toast(j.matched ? 'Micros is connected. The first 13 weeks load tonight, or press Sync now.' : 'Micros is connected. Pick the restaurant for each location.'); })}>{busy === 'go-simphony' ? 'Signing in to Oracle…' : 'Connect Micros'}</Button></span>
+    </div>
+  );
+}
+
+const SPOTON_FIELDS = [
+  ['apiKey', 'SpotOn API key', 'password', 'SpotOn makes this for you. Ask your SpotOn rep or SpotOn support for a “POS Export API key” so Coversight can read your reports. It is one long line of letters and numbers. The key can only read; it can’t change anything in SpotOn.'],
+  ['locationIds', 'SpotOn location IDs', 'text', 'SpotOn sends these with the key: one ID for each restaurant the key can read. If you have more than one, type them with a comma between. If you only got a key, ask SpotOn which location IDs it covers.'],
+];
+/** SpotOn: the key SpotOn issues and the location IDs it covers. Each location is checked with SpotOn before anything is kept. */
+function SpotOnForm({ busy, act, setAll }) {
+  const cv = useCv();
+  const [f, setF] = React.useState({ apiKey: '', locationIds: '' });
+  const [bad, setBad] = React.useState(null);
+  const ids = f.locationIds.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
+  const ready = f.apiKey.trim().length >= 16 && ids.length > 0;
+  return (
+    <div className="cv-col" style={{ gap: 8 }}>
+      <ol className="cv-col" style={{ gap: 4, margin: 0, paddingLeft: 18 }}>
+        <li className="cv-small">Ask your SpotOn rep for a POS Export API key and your location IDs.</li>
+        <li className="cv-small">Type them here and press Connect. The key is checked with SpotOn, stored sealed and never shown again.</li>
+      </ol>
+      {SPOTON_FIELDS.map(([k, label, type, help]) => (
+        <label key={k} className="cv-col" style={{ gap: 4 }}><FieldLabel help={help}>{label}</FieldLabel>
+          <input className="input" type={type} value={f[k]} onChange={(e) => setF((x) => ({ ...x, [k]: e.target.value }))} autoComplete={type === 'password' ? 'new-password' : 'off'} spellCheck={false} />
+        </label>
+      ))}
+      {bad && <Callout tone="bad" icon="CircleX">{bad} Nothing was saved.</Callout>}
+      <span><Button variant="secondary" disabled={!!busy || !ready} onClick={() => act('go-spoton', async () => { setBad(null); let j; try { j = await post('/api/pos/connect', { provider: 'spoton', step: 'save', apiKey: f.apiKey.trim(), locationIds: ids }); } catch (e) { setBad(e.message.replace(/ Nothing was saved\.$/, '')); return; } setAll(j.status); setF({ apiKey: '', locationIds: '' }); cv.toast(j.matched ? 'SpotOn is connected. The first weeks load tonight, or press Sync now.' : 'SpotOn is connected. Pick the restaurant for each location.'); })}>{busy === 'go-spoton' ? 'Checking with SpotOn…' : 'Connect SpotOn'}</Button></span>
     </div>
   );
 }
@@ -211,11 +294,34 @@ function OtherPos({ onFiles }) {
   return (
     <section className="cv-card" aria-labelledby="feed-other" data-feed="other">
       <div className="cv-card-head">
-        <div className="cv-col" style={{ gap: 2 }}><span className="cv-h4" id="feed-other">Another POS</span><span className="cv-xs cv-faint">Lightspeed, Revel, SpotOn or any other system that can export a report.</span></div>
+        <div className="cv-col" style={{ gap: 2 }}><span className="cv-h4" id="feed-other">Another POS</span><span className="cv-xs cv-faint">Revel or any other system that can export a report.</span></div>
         <Pill>Files</Pill>
       </div>
       <span className="cv-small cv-muted">Export sales by day, items sold and hours worked as CSV or Excel and drop them on the Data page. Coversight works out what each file is and shows it to you before anything is saved.</span>
       <span><Button variant="secondary" onClick={onFiles}>Drop your files</Button></span>
+    </section>
+  );
+}
+
+/** Systems that only let approved partners or their own app store connect: say so, and say what works today. */
+export const POS_SOON = {
+  touchbistro: { name: 'TouchBistro', why: 'TouchBistro has no open connection: it gives a key to each partner one by one, so Coversight has to be approved first.' },
+  lightspeed: { name: 'Lightspeed Restaurant', why: 'Lightspeed connects through a sign-in that needs Coversight’s own app to be registered with Lightspeed first.' },
+  shift4: { name: 'Shift4 Dine', why: 'Shift4 Dine (SkyTab) connects through the Shift4 Marketplace, which Coversight has to be listed in first.' },
+};
+function SoonPos({ id, onFiles }) {
+  const x = POS_SOON[id];
+  return (
+    <section className="cv-card" aria-labelledby={`feed-${id}`} data-feed={id}>
+      <div className="cv-card-head">
+        <div className="cv-row nowrap" style={{ gap: 10, alignItems: 'flex-start' }}>
+          <BrandMark id={id} name={x.name} />
+          <div className="cv-col" style={{ gap: 2 }}><span className="cv-h4" id={`feed-${id}`}>{x.name}</span><span className="cv-xs cv-faint">{x.why}</span></div>
+        </div>
+        <Pill>Coming soon</Pill>
+      </div>
+      <span className="cv-small cv-muted">Until then, export sales, items sold and hours worked from {x.name} as CSV or Excel and drop them on the Data page. They are read the same way as everything else.</span>
+      <span><Button variant="secondary" onClick={onFiles}>Drop {x.name} files</Button></span>
     </section>
   );
 }
@@ -248,10 +354,10 @@ export function PosFeeds({ preload = null, only = 'toast', onFound = null }) {
     else if (q.get('connected')) cv.toast(Number(q.get('matched')) ? `${OAUTH[p].name} is connected. The first 13 weeks load tonight, or press Sync now.` : `${OAUTH[p].name} is connected. Pick the restaurant for each location.`);
     try { window.history.replaceState(window.history.state, '', window.location.pathname); } catch { /* no history */ }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const found = st ? ['square', 'clover', 'simphony'].find((p) => st[p]) ?? null : null;
+  const found = st ? ['square', 'clover', 'simphony', 'spoton'].find((p) => st[p]) ?? null : null;
   React.useEffect(() => { if (found && onFound) onFound(found); }, [found]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!st) return read.failed ? <Failed what="the POS connections" error={read.error} kept="Nothing was changed." onRetry={read.retry} /> : <Waiting what="the POS connections" lines={3} />;
-  const any = st['toast-sftp']?.checked?.ok || st.square || st.clover || st.simphony;
+  const any = st['toast-sftp']?.checked?.ok || st.square || st.clover || st.simphony || st.spoton;
   return (
     <div className="cv-col" style={{ gap: 12 }} data-pos-feeds>
       {OAUTH[only] || only === 'toast' ? (
@@ -264,6 +370,7 @@ export function PosFeeds({ preload = null, only = 'toast', onFound = null }) {
       {only === 'toast' && <ToastNightly st={st['toast-sftp']} on={st.on['toast-sftp']} rooms={rooms} isOwner={isOwner} busy={busy} act={act} setAll={setAll} />}
       {OAUTH[only] && <OAuthFeed provider={only} st={st[only]} on={st.on[only]} rooms={rooms} isOwner={isOwner} busy={busy} act={act} setAll={setAll} />}
       {only === 'aloha' && <Aloha onFiles={() => cv.go('inputs')} />}
+      {POS_SOON[only] && <SoonPos id={only} onFiles={() => cv.go('inputs')} />}
       {only === 'other' && <OtherPos onFiles={() => cv.go('inputs')} />}
       {any && canRun && (
         <span><Button size="sm" variant="secondary" disabled={!!busy} onClick={() => act('sync', async () => {

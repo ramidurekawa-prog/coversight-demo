@@ -495,7 +495,12 @@ function SampleTag() {
   if (eng.mode === 'pending') return null;
   const p = provenance(CV_D, { sample: eng.mode !== 'server' || !!eng.org?.sample });
   if (p.state === 'sample') return <span className="cv-sampletag">{eng.viewer?.anonymous ? 'Sample data · guest' : 'Sample data'}</span>;
-  return <span className="cv-sampletag" title={p.why} data-own={p.state}>{p.label}<span className="sr-only">. {p.why}</span></span>;
+  // A POS that keeps no guest count (Square, Clover): guests come from the mains on each check, so every page says so.
+  const guessed = CV_D.room?.fromToast?.guestsEstimated;
+  return <>
+    <span className="cv-sampletag" title={p.why} data-own={p.state}>{p.label}<span className="sr-only">. {p.why}</span></span>
+    {guessed && <span className="cv-guesttag" data-guests="estimated" title="Your POS keeps no guest count, so guests are worked out from the main dishes on each check. Guests, covers and sales per guest on every page are Estimated."><Claim k="est" label="Guests estimated" /></span>}
+  </>;
 }
 
 const THEMES = [['auto', 'Monitor', 'Match this device'], ['light', 'Sun', 'Light'], ['dark', 'Moon', 'Dark']];

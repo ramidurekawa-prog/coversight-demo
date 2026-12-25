@@ -26,7 +26,7 @@ const CHUNK = 500;
 const sha = (b: Buffer | string) => createHash('sha256').update(b).digest('hex');
 
 // ── The ingest log ──────────────────────────────────────────────────────────
-export type Lane = 'toast-api' | 'toast-export' | 'toast-sftp' | 'square-api' | 'clover-api' | 'simphony-api' | 'pos-file' | '7shifts' | 'schedule' | 'link' | 'upload' | 'manual' | 'recompute';
+export type Lane = 'toast-api' | 'toast-export' | 'toast-sftp' | 'square-api' | 'clover-api' | 'simphony-api' | 'spoton-api' | 'pos-file' | '7shifts' | 'schedule' | 'link' | 'upload' | 'manual' | 'recompute';
 
 export async function startRun(db: Db, r: { orgId: string; roomId?: string | null; lane: Lane; userId?: string | null }) {
   const [row] = await db.insert(ingestRuns).values({ orgId: r.orgId, roomId: r.roomId ?? null, lane: r.lane, userId: r.userId ?? null }).returning({ id: ingestRuns.id });

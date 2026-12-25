@@ -11,11 +11,16 @@
 import { dataChanged } from './invalidate';
 import { and, desc, eq, gte, lt } from 'drizzle-orm';
 
+import { rulesFor } from '../lib/data/pay-rules.js';
+import { estimateGuests } from '../lib/data/pos/guests.js';
+import { fillOvertime } from '../lib/data/pos/overtime.js';
+import { fillPay } from '../lib/data/pos/pay.js';
+
 import { fromToast } from '../lib/data/pos/toast.js';
 import { daysToFiles, localStamp, mapToastDay, toBusinessDate } from '../lib/data/toast-api.js';
 import { summarizeToast } from '../lib/data/toast.js';
 import type { Db } from './db/client';
-import { auditLog, inputHeads, inputs, posDays, toastConnections } from './db/schema';
+import { auditLog, inputHeads, inputs, posDays, snapshots, toastConnections } from './db/schema';
 import { emitEvent } from './events';
 import { commitInput, headOf, lockInput } from './org';
 import { stable } from './links';
@@ -131,11 +136,46 @@ export function planDays(today: string, have: Set<string>, max: number = SYNC.ma
  * not one per hour); a manual upload made since is left alone and the sync
  * starts a fresh row on top of it.
  */
-export async function rebuildRoom(db: Db, orgId: string, roomId: string, today: string, by = 'Toast sync') {
+/** The feeds whose POS has no guest count in its API. */
+const NO_GUEST_COUNT = ['square-api', 'clover-api'];
+export async function rebuildRoom(db: Db, orgId: string, roomId: string, today: string, by = 'Toast sync', extra: { kitchen?: Record<string, string>[]; rates?: Record<string, number> } = {}) {
   const days = await db.select().from(posDays).where(and(eq(posDays.orgId, orgId), eq(posDays.roomId, roomId), gte(posDays.day, addDays(today, -SYNC.keepDays)))).orderBy(posDays.day);
   if (!days.length) return { ok: false as const, why: 'no days yet' };
-  const summary = summarizeToast(daysToFiles(days)) as { ok: boolean; error?: string };
+  // Kitchen timings are not in a POS day: a lane that has them (Toast's nightly export) hands them in.
+  const files: { kind: string; name: string; rows: Record<string, string>[] }[] = [...(daysToFiles(days) as { kind: string; name: string; rows: Record<string, string>[] }[]), ...(extra.kitchen?.length ? [{ kind: 'kitchen', name: 'kitchen', rows: extra.kitchen }] : [])];
+  // A POS that sends clock hours with no overtime split (Square, Clover): the split is worked out from those hours
+  // and the place's overtime line (lib/data/pos/overtime.js). Rows a POS split itself are never touched.
+  const time = files.find((f) => f.kind === 'time');
+  // A POS with no pay rates (Clover): hours take the rate the owner typed for that person (lib/data/pos/pay.js).
+  // The rates live on the group's Clover connection, so every rebuild of the room (a sync, a dropped file) uses them.
+  if (time?.rows.some((r) => !(Number(r.Wage) > 0) && !(Number(r['Total Pay']) > 0))) {
+    const rates = extra.rates ?? ((await db.select({ data: snapshots.data }).from(snapshots).where(and(eq(snapshots.orgId, orgId), eq(snapshots.roomId, ''), eq(snapshots.kind, 'conn.clover'))))[0]?.data as { payRates?: Record<string, number> } | undefined)?.payRates;
+    if (rates && Object.keys(rates).length) time.rows = fillPay(time.rows, rates).rows as Record<string, string>[];
+  }
+  if (time?.rows.some((r) => r['Overtime Hours'] === '')) {
+    const { loadDataset } = await import('./dataset');
+    const profile = ((await loadDataset(db, orgId).catch(() => null))?.ds.rooms as Record<string, { profile?: { state?: string; city?: string } }> | undefined)?.[roomId]?.profile;
+    time.rows = fillOvertime(time.rows, rulesFor(profile ?? {})).rows as Record<string, string>[];
+  }
+  // A POS with no guest count on any order (Square, Clover): guests are estimated from the mains on each check
+  // (lib/data/pos/guests.js) and the room is marked, so every screen says Estimated and nothing bills against them.
+  const orderFile = files.find((f) => f.kind === 'orders');
+  // Only for a room fed by those POS alone: a Toast room with blank guest counts keeps them missing, as every Toast lane does.
+  const noCounts = days.every((d) => NO_GUEST_COUNT.includes(d.source));
+  const guessed = orderFile && noCounts ? estimateGuests(orderFile.rows, files.find((f) => f.kind === 'items')?.rows ?? []) : null;
+  if (orderFile && guessed?.estimated) orderFile.rows = guessed.rows as Record<string, string>[];
+  const summary = summarizeToast(files) as { ok: boolean; error?: string; files?: string[]; toast?: Record<string, unknown> };
+  if (summary.ok && guessed?.estimated) summary.toast = { ...(summary.toast || {}), guestsEstimated: { checks: guessed.estimated, of: guessed.of } };
   if (!summary.ok) return { ok: false as const, why: summary.error ?? 'nothing to summarise' };
+  // No kitchen rows this time: the ticket times the room already had stay (the same rule as an upload without KitchenTimings).
+  if (summary.toast?.tickets == null) {
+    const [prior] = await db.select({ rows: inputs.rows }).from(inputs).where(and(eq(inputs.orgId, orgId), eq(inputs.roomId, roomId), eq(inputs.kind, 'toast'), eq(inputs.undone, false))).orderBy(desc(inputs.createdAt)).limit(1);
+    const tickets = (prior?.rows as { toast?: { tickets?: unknown } }[] | undefined)?.[0]?.toast?.tickets;
+    if (tickets != null) {
+      summary.toast = { ...(summary.toast || {}), tickets };
+      summary.files = [...new Set([...(summary.files || []), 'kitchen'])];
+    }
+  }
   const parsed = toastSummary.safeParse(summary);
   if (!parsed.success) return { ok: false as const, why: `${parsed.error.issues[0]?.path.join('.')}: ${parsed.error.issues[0]?.message}` };
   const label = `${by} · ${days.length} days to ${days.at(-1)!.day}`;
