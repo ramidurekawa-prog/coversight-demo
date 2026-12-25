@@ -309,7 +309,7 @@
       ],
       "nav": {
         "place": "group",
-        "group": "Daily",
+        "group": "Today & tonight",
         "parent": "today",
         "tab": null,
         "tabLabel": null,
@@ -704,7 +704,7 @@
       ],
       "nav": {
         "place": "group",
-        "group": "Daily",
+        "group": "Today & tonight",
         "parent": "service",
         "tab": null,
         "tabLabel": null,
@@ -1072,7 +1072,7 @@
       ],
       "nav": {
         "place": "group",
-        "group": "Reports",
+        "group": "Weekly reports",
         "parent": "week",
         "tab": null,
         "tabLabel": null,
@@ -1389,7 +1389,7 @@
       ],
       "nav": {
         "place": "tab",
-        "group": "Reports",
+        "group": "Weekly reports",
         "parent": "portfolio",
         "tab": "trends",
         "tabLabel": "Over time",
@@ -1592,7 +1592,7 @@
       ],
       "nav": {
         "place": "tab",
-        "group": "Reports",
+        "group": "Weekly reports",
         "parent": "portfolio",
         "tab": "daily",
         "tabLabel": "Day by day",
@@ -1794,7 +1794,7 @@
       ],
       "nav": {
         "place": "group",
-        "group": "Reports",
+        "group": "Weekly reports",
         "parent": "portfolio",
         "tab": "portfolio",
         "tabLabel": "Locations",
@@ -1996,7 +1996,7 @@
       ],
       "nav": {
         "place": "group",
-        "group": "Reports",
+        "group": "Weekly reports",
         "parent": "meeting",
         "tab": null,
         "tabLabel": null,
@@ -2295,7 +2295,7 @@
       ],
       "nav": {
         "place": "folded",
-        "group": "Reports",
+        "group": "Weekly reports",
         "parent": "week",
         "tab": null,
         "tabLabel": null,
@@ -2505,7 +2505,7 @@
       ],
       "nav": {
         "place": "folded",
-        "group": "Reports",
+        "group": "Weekly reports",
         "parent": "week",
         "tab": null,
         "tabLabel": null,
@@ -2715,7 +2715,7 @@
       ],
       "nav": {
         "place": "group",
-        "group": "Food & drink",
+        "group": "Menu & food cost",
         "parent": "menu",
         "tab": null,
         "tabLabel": null,
@@ -2982,7 +2982,7 @@
       ],
       "nav": {
         "place": "group",
-        "group": "Team & shift",
+        "group": "Team & kitchen",
         "parent": "labour",
         "tab": null,
         "tabLabel": null,
@@ -3213,7 +3213,7 @@
       ],
       "nav": {
         "place": "group",
-        "group": "Team & shift",
+        "group": "Team & kitchen",
         "parent": "staff",
         "tab": null,
         "tabLabel": null,
@@ -3555,7 +3555,7 @@
       ],
       "nav": {
         "place": "group",
-        "group": "Guests & sales",
+        "group": "Tables & delivery",
         "parent": "throughput",
         "tab": null,
         "tabLabel": null,
@@ -3830,7 +3830,7 @@
       ],
       "nav": {
         "place": "group",
-        "group": "Reports",
+        "group": "Weekly reports",
         "parent": "summary",
         "tab": null,
         "tabLabel": null,
@@ -4099,7 +4099,7 @@
       ],
       "nav": {
         "place": "group",
-        "group": "Food & drink",
+        "group": "Menu & food cost",
         "parent": "purchasing",
         "tab": null,
         "tabLabel": null,
@@ -4329,7 +4329,7 @@
       ],
       "nav": {
         "place": "group",
-        "group": "Food & drink",
+        "group": "Menu & food cost",
         "parent": "inventory",
         "tab": null,
         "tabLabel": null,
@@ -4550,7 +4550,7 @@
       ],
       "nav": {
         "place": "group",
-        "group": "Team & shift",
+        "group": "Team & kitchen",
         "parent": "kitchen",
         "tab": null,
         "tabLabel": null,
@@ -4823,7 +4823,7 @@
       ],
       "nav": {
         "place": "group",
-        "group": "Team & shift",
+        "group": "Team & kitchen",
         "parent": "controls",
         "tab": null,
         "tabLabel": null,
@@ -5027,7 +5027,7 @@
       ],
       "nav": {
         "place": "group",
-        "group": "Guests & sales",
+        "group": "Tables & delivery",
         "parent": "channels",
         "tab": null,
         "tabLabel": null,
@@ -6978,7 +6978,7 @@
       ],
       "nav": {
         "place": "folded",
-        "group": "Daily",
+        "group": "Today & tonight",
         "parent": "today",
         "tab": null,
         "tabLabel": null,
@@ -7220,7 +7220,7 @@
       ],
       "nav": {
         "place": "folded",
-        "group": "Reports",
+        "group": "Weekly reports",
         "parent": "portfolio",
         "tab": "portfolio",
         "tabLabel": "Locations",
@@ -7407,7 +7407,7 @@
       ],
       "nav": {
         "place": "tab",
-        "group": "Daily",
+        "group": "Today & tonight",
         "parent": "inputs",
         "tab": "sources",
         "tabLabel": "Connections",
@@ -7586,7 +7586,7 @@
       ],
       "nav": {
         "place": "folded",
-        "group": "Daily",
+        "group": "Today & tonight",
         "parent": "inputs",
         "tab": "sources",
         "tabLabel": "Connections",
@@ -7984,7 +7984,7 @@
       ],
       "nav": {
         "place": "group",
-        "group": "Daily",
+        "group": "Today & tonight",
         "parent": "inputs",
         "tab": "inputs",
         "tabLabel": "Add today",

@@ -11,11 +11,11 @@ import { ROLES } from '../lib/auth/roles.js';
 
 afterEach(() => vi.unstubAllGlobals());
 
-const sidebar = async (role, { sample = false, demoRole = 'owner', page = 'today' } = {}) => {
+const sidebar = async (role, { sample = false, demoRole = 'owner', page = 'today', drawer = false } = {}) => {
   const { loadApp, words } = await import('./helpers/page-render.jsx');
   const app = await loadApp({ role, sample });
   const { Sidebar } = await import('../components/shell.jsx');
-  return words(app.renderEl(<Sidebar page={page} role={demoRole} onNavigate={() => {}} onSearch={() => {}} />, { demoRole })).replaceAll('&amp;', '&');
+  return words(app.renderEl(<Sidebar page={page} role={demoRole} drawer={drawer} onNavigate={() => {}} onSearch={() => {}} />, { demoRole })).replaceAll('&amp;', '&');
 };
 
 describe('the sidebar follows the signed-in role', () => {
@@ -26,11 +26,11 @@ describe('the sidebar follows the signed-in role', () => {
   it('an accountant in a real group gets Savings & books even when the demo picker says owner', async () => {
     const w = await sidebar('accountant', { demoRole: 'owner' });
     expect(w).toContain('Savings & books');
-    for (const g of ['Service', 'Reports', 'Team & shift']) expect(w, g).not.toContain(g);
+    for (const g of ['Service', 'Weekly reports', 'Team & kitchen']) expect(w, g).not.toContain(g);
   });
   it('a GM in a real group gets the day, the reports and every part of the restaurant even when the demo picker says accountant', async () => {
     const w = await sidebar('gm', { demoRole: 'accountant' });
-    for (const g of ['Today', 'Service', 'Data', 'Reports', 'Guests & sales', 'Team & shift', 'Food & drink']) expect(w, g).toContain(g);
+    for (const g of ['Today', 'Service', 'Data', 'Weekly reports', 'Tables & delivery', 'Team & kitchen', 'Menu & food cost']) expect(w, g).toContain(g);
     expect(w).not.toContain('Savings & books');
     expect(w).toContain('Settings'); // Team and their own sign-in security are open to every member
   });
@@ -44,13 +44,20 @@ describe('the sidebar follows the signed-in role', () => {
   });
   it('an owner gets every group', async () => {
     const w = await sidebar('owner', { demoRole: 'gm' });
-    for (const g of ['Today', 'Service', 'Data', 'Reports', 'Guests & sales', 'Team & shift', 'Food & drink', 'Savings & books', 'How We Work', 'Settings']) expect(w, g).toContain(g);
+    for (const g of ['Today', 'Service', 'Data', 'Weekly reports', 'Tables & delivery', 'Team & kitchen', 'Menu & food cost', 'Savings & books', 'How We Work', 'Settings']) expect(w, g).toContain(g);
   });
   it('lists a page\'s tabs under that page, only the ones this role may open', async () => {
-    expect(await sidebar('owner')).toMatch(/Scoreboard Locations Day by day Over time/);
-    expect(await sidebar('owner')).toMatch(/Proof Proven savings Tests running Month-end books Monthly close Billing/);
-    expect(await sidebar('owner', { page: 'sources' })).toMatch(/Data Add today Connections/);
-    expect(await sidebar('gm', { page: 'sources' })).toMatch(/Data Add today Connections/);
+    expect(await sidebar('owner')).toMatch(/Scoreboard How each location is doing Locations Day by day Over time/);
+    expect(await sidebar('owner')).toMatch(/Proof Savings that passed their test Proven savings Tests running Month-end books Get the month ready Monthly close Billing/);
+    expect(await sidebar('owner', { page: 'sources' })).toMatch(/Data Add sales, connect your POS Add today Connections/);
+    expect(await sidebar('gm', { page: 'sources' })).toMatch(/Data Add sales, connect your POS Add today Connections/);
+  });
+  it('on a phone, lists every page this role may open at once, under its section, with nothing to open', async () => {
+    const owner = await sidebar('owner', { drawer: true });
+    for (const line of [/Tables & delivery Tables Sales channels/, /Team & kitchen Labor Staff Kitchen speed Giveaways/, /Menu & food cost Menu prices Supplier prices Food & drink used/, /How We Work Get help Settings/]) expect(owner).toMatch(line);
+    const books = await sidebar('accountant', { drawer: true });
+    expect(books).toMatch(/Savings & books Proof Month-end books/);
+    expect(books).not.toContain('Team & kitchen');
   });
 });
 

@@ -118,10 +118,8 @@ export function Sidebar({ page, role: demoRole, drawer = false, onNavigate, onSe
   const sections = [...groups, ...settings];
   const tabHere = familyOf(page).tab;
   const current = sections.find((g) => g.items.includes(here))?.label ?? null;
-  // The phone menu is the bar and a panel side by side: it opens on the section you are in.
-  const shown = out ?? (drawer ? current ?? sections[0]?.label : null);
   const picked = () => { close(); onNavigate?.(); };
-  /* A page in the panel, with the line saying what is on it. A page with tabs lists them under it instead, so a tab is
+  /* A page in the panel, with the line saying what is on it. A page with tabs lists them under it, so a tab is
      one press away and it is plain which page it belongs to. In Settings each tab is its own row. */
   const entry = (id, inSettings) => {
     const on = inSettings ? tabHere === id : here === id;
@@ -131,7 +129,7 @@ export function Sidebar({ page, role: demoRole, drawer = false, onNavigate, onSe
       <Link key={id} href={pathFor(id)} className={`navitem ${on ? 'active' : ''}`} aria-current={on && !tabs.length ? 'page' : undefined} onClick={picked}>
         <span className="cv-navtext">
           <span>{name}</span>
-          {CV_PAGES[id].about && !tabs.length && <span className="cv-navabout">{CV_PAGES[id].about}</span>}
+          {CV_PAGES[id].about && <span className="cv-navabout">{CV_PAGES[id].about}</span>}
         </span>
         {id === 'today' && <TodayCount />}
       </Link>
@@ -147,13 +145,13 @@ export function Sidebar({ page, role: demoRole, drawer = false, onNavigate, onSe
     );
   };
   const section = (g) => {
-    const open = shown === g.label;
+    const open = out === g.label;
     const pid = `nav-${g.label.replace(/\W+/g, '-').toLowerCase()}`;
     return (
       <div key={g.label} className="cv-railsect">
-        <button type="button" className={`cv-railbtn ${open ? 'open' : ''} ${g.label === current ? 'here' : ''}`} aria-expanded={open} aria-controls={pid} aria-label={g.short ? g.label : undefined} onClick={() => press(g.label)}>
+        <button type="button" className={`cv-railbtn ${open ? 'open' : ''} ${g.label === current ? 'here' : ''}`} aria-expanded={open} aria-controls={pid} onClick={() => press(g.label)}>
           <NavArt name={g.art} size={30} />
-          <span>{g.short || g.label}</span>
+          <span className="cv-railname">{g.label}</span>
           {g.items.includes('today') && <TodayCount />}
         </button>
         <nav id={pid} className={`cv-navpanel ${open ? 'open' : ''}`} aria-label={g.label}>
@@ -169,11 +167,41 @@ export function Sidebar({ page, role: demoRole, drawer = false, onNavigate, onSe
       </div>
     );
   };
+  const logo = (
+    <Link href={pathFor(base.home)} className="cv-raillogo" aria-label="Coversight, your start page" onClick={picked}>
+      <picture><source srcSet="/brand-mark-persimmon.webp" type="image/webp" /><img src="/brand-mark-persimmon-96.png" alt="" width="36" height="36" /></picture>
+    </Link>
+  );
+  // A phone has room for every page at once, so its menu is a map with nothing to open: each section boxed under its
+  // picture, each page one tap. A page's tabs are across its top once it opens.
+  if (drawer) {
+    const cell = (id, name = CV_PAGES[id].navTitle || CV_PAGES[id].title) => (
+      <Link key={id} href={pathFor(id)} className={here === id ? 'on' : ''} aria-current={here === id ? 'page' : undefined} onClick={picked}>{name}{id === 'today' && <TodayCount />}</Link>
+    );
+    return (
+      <aside className="sidebar cv-map" aria-label="Main navigation" ref={ref}>
+        <div className="cv-maptop">
+          {logo}
+          <button type="button" onClick={() => { close(); onSearch?.(); }}><NavArt name="search" size={20} /><span>Search</span></button>
+          <button type="button" aria-label="Close menu" onClick={picked}><Icon name="X" size={20} /></button>
+        </div>
+        {groups.filter((g) => !g.foot).map((g) => (
+          <nav key={g.label} className="cv-mapbox" aria-label={g.label}>
+            <span className="cv-maphead"><NavArt name={g.art} size={24} /><span>{g.label}</span></span>
+            <div className="cv-mapgrid">{g.items.map((id) => cell(id))}</div>
+          </nav>
+        ))}
+        <nav className="cv-mapgrid cv-mapfoot" aria-label="Help and settings">
+          {groups.filter((g) => g.foot).flatMap((g) => g.items).map((id) => cell(id))}
+          <button type="button" onClick={() => { picked(); openHelp(); }}>Get help</button>
+          {settings.length > 0 && cell(CV_SETTINGS, 'Settings')}
+        </nav>
+      </aside>
+    );
+  }
   return (
     <aside className="sidebar cv-rail" aria-label="Main navigation" ref={ref}>
-      <Link href={pathFor(base.home)} className="cv-raillogo" aria-label="Coversight, your start page" onClick={picked}>
-        <picture><source srcSet="/brand-mark-persimmon.webp" type="image/webp" /><img src="/brand-mark-persimmon-96.png" alt="" width="36" height="36" /></picture>
-      </Link>
+      {logo}
       <SearchButton onClick={() => { close(); onSearch?.(); }} />
       {sections.filter((g) => !g.foot).map(section)}
       <span className="cv-railgap" />

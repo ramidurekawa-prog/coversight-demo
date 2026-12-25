@@ -15,9 +15,9 @@ page, and that page is what these agents redesign.
 
 | Lever Check card | Group | Opens page | Agent |
 |---|---|---|---|
-| Sales & guests | Guests & sales | `week` (has its own thread) | none |
-| Tables | Guests & sales | `throughput` | `lever-throughput` |
-| Sales channels (was Delivery) | Guests & sales | `channels` | `lever-channels` |
+| Sales & guests | Tables & delivery | `week` (has its own thread) | none |
+| Tables | Tables & delivery | `throughput` | `lever-throughput` |
+| Sales channels (was Delivery) | Tables & delivery | `channels` | `lever-channels` |
 | Labor (was "Staff" before PR 78's rename) | Your team & the shift | `labour` | `lever-labour` |
 | (new) Staff, the people | Your team & the shift | `staff` (to be added under Labor) | `lever-staff` |
 | Kitchen speed | Your team & the shift | `kitchen` | `lever-kitchen` |

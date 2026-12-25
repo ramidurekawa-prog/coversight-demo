@@ -37,10 +37,12 @@ here ships to customers.
   `docs/DESIGN_SYSTEM.md` and, with tokens, charts and voice, `DESIGN.md`: no new sizes, radii or shadows beside it, no
   gradients, coloured card stripes, uppercase labels or sparkle icons.
 - **Pages:** one file per page at `components/screens/pages/<pageId>.jsx`.
-  The menu (`CV_NAV`, drawn by `Sidebar` in `components/shell.jsx`) is a bar of sections, always in view (Daily, Reports,
-  Guests & sales, Team & shift, Food & drink, Savings & books; Help and Settings at the foot; four pages or fewer each).
+  The menu (`CV_NAV`, drawn by `Sidebar` in `components/shell.jsx`) is a bar of sections, always in view (Today & tonight,
+  Weekly reports, Tables & delivery, Team & kitchen, Menu & food cost, Savings & books; Help and Settings at the foot; four pages or fewer each).
+  A section's full name always shows and says what is inside in an operator's words.
   Pressing one slides a panel over the page with its pages, each one's `about` line and its tabs; picking a page puts
-  the panel away. The top bar reads section, page, tab. Section pictures are `components/nav-art.jsx` (Phosphor
+  the panel away. On a phone the menu is a map of
+  every page on one screen, boxed by section, nothing to open. The top bar reads section, page, tab. Section pictures are `components/nav-art.jsx` (Phosphor
   duotone): the one place pictures lead, asked for by Ramidu 2026-12-25. Pages that share a sidebar entry are
   tabs drawn by the shell (`CV_TABS`), and setup pages sit behind the Settings
   gear (`CV_SETTINGS`). A page folded into another one (`CV_FOLDED`) keeps its

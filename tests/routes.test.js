@@ -68,8 +68,8 @@ describe('routing', () => {
   test('the menu stays short and every page in it says what is on it', () => {
     const sections = CV_NAV.filter((g) => !g.foot);
     expect(sections.length).toBeLessThanOrEqual(7);
-    // Each section has its picture and a word short enough to sit under it.
-    for (const g of CV_NAV) { expect(NAV_ART[g.art], g.label).toBeTruthy(); expect((g.short || g.label).length, g.label).toBeLessThanOrEqual(9); }
+    // Each section has its picture and a name that fits under it on two short lines.
+    for (const g of CV_NAV) { expect(NAV_ART[g.art], g.label).toBeTruthy(); expect(g.label.length, g.label).toBeLessThanOrEqual(17); }
     for (const g of sections) expect(g.items.length, g.label).toBeLessThanOrEqual(4);
     // One short line under the name: it has to fit the panel on one row.
     for (const id of [...CV_NAV.flatMap((g) => g.items), ...CV_TABS[CV_SETTINGS].map(([t]) => t)]) {
