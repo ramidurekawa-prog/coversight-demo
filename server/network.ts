@@ -23,7 +23,7 @@ import { and, desc, eq, inArray } from 'drizzle-orm';
 
 import { playbook } from '../lib/ai/network.js';
 import { shareablePattern } from '../lib/ai/patterns.js';
-import { decisionRecords, shareable, situationOf, RECORD_VERSION } from '../lib/ai/record.js';
+import { decisionRecords, shareable, situationOf, RECORD_VERSION, SHARE_TERMS } from '../lib/ai/record.js';
 import type { Db } from './db/client';
 import { actions, memberships, orgs, snapshots } from './db/schema';
 
@@ -46,7 +46,13 @@ export async function sharing(db: Db, orgId: string): Promise<boolean> {
   const [row] = await db.select({ value: actions.value }).from(actions)
     .where(and(eq(actions.orgId, orgId), eq(actions.roomId, ''), eq(actions.key, KEY)))
     .orderBy(desc(actions.at), desc(actions.id)).limit(1);
-  return !!(row?.value as { on?: boolean } | null)?.on;
+  return saidYes(row?.value);
+}
+
+/** A yes that counts: on, and given to the wording in use now (SHARE_TERMS). A yes to older wording is read as not sharing. */
+export function saidYes(value: unknown): boolean {
+  const v = value as { on?: boolean; terms?: unknown } | null | undefined;
+  return !!v?.on && v.terms === SHARE_TERMS;
 }
 
 /**
@@ -126,7 +132,7 @@ async function yesGroups(db: Db, ids: string[]): Promise<Set<string>> {
   const choices = ids.length ? await db.selectDistinctOn([actions.orgId], { orgId: actions.orgId, value: actions.value }).from(actions)
     .where(and(inArray(actions.orgId, ids), eq(actions.roomId, ''), eq(actions.key, KEY)))
     .orderBy(actions.orgId, desc(actions.at), desc(actions.id)) : [];
-  return new Set(choices.filter((c) => (c.value as { on?: boolean } | null)?.on).map((c) => c.orgId));
+  return new Set(choices.filter((c) => saidYes(c.value)).map((c) => c.orgId));
 }
 
 /**

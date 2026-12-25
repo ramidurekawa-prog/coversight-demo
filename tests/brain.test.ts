@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { applyFormats, brainFor, brainRank, clientBooks, rankerExamples, savedFormats } from '../lib/ai/brain.js';
 import { roomMoves } from '../lib/ai/room-moves.js';
-import { formatOf, situationOf } from '../lib/ai/record.js';
+import { formatOf, situationOf, SHARE_TERMS } from '../lib/ai/record.js';
 import { addSignal, SIGNALS_BYTES, SIGNALS_MAX } from '../lib/ai/signals.js';
 import { sousFacts } from '../lib/ai/sous.js';
 import { deriveRoom } from '../lib/data/model.js';
@@ -393,7 +393,7 @@ describe('Mise carries the brain', () => {
     const v = await group(await person('u1'), { real: true });
     // A real group on its own Toast data (only a room's own data pools: server/network.ts ownsData).
     for (const roomId of ['oakland', 'berkeley', 'walnut']) await db.insert(roomData).values({ orgId: v.orgId, roomId, kind: 'fromToast', data: { end: '2026-10-27', weeks: 13, files: [] } });
-    await saveAction(db, v, { key: 'network.share', value: { on: true, at: AT } });
+    await saveAction(db, v, { key: 'network.share', value: { on: true, terms: SHARE_TERMS, at: AT } });
     expect((await thinkMise(db, v.orgId, { now: NOW })).changed).toBe(3);
     expect((await thinkMise(db, v.orgId, { now: NOW })).changed).toBe(0);
 

@@ -53,7 +53,17 @@ export function timeFor(day: string) {
   }));
 }
 
-export function fakeToastApi({ auth = 200, throttleOnce = false, failOrders = 0 }: { auth?: number; throttleOnce?: boolean; failOrders?: number } = {}) {
+/** What a real Toast payload carries beside the figures: a guest on each check, a delivery address, staff emails and phones (invented). */
+export const CONTACT_BITS = ['guest.lee@example.com', '+15105550123', '12 Fixture St', 'Jo Guest', 'ana.ruiz@example.com', '4242'];
+const withGuests = (orders: ReturnType<typeof ordersFor>) => orders.map((o) => ({
+  ...o,
+  deliveryInfo: { address1: '12 Fixture St', city: 'Oakland', zipCode: '94607', latitude: 37.8, longitude: -122.27 },
+  checks: o.checks.map((c) => ({ ...c, tabName: 'Jo Guest', customer: { guid: 'g1', firstName: 'Jo', lastName: 'Guest', email: 'guest.lee@example.com', phone: '+15105550123' },
+    payments: c.payments.map((p) => ({ ...p, last4Digits: '4242', cardType: 'VISA' })) })),
+}));
+const withContacts = (emp: typeof EMP) => emp.map((e) => ({ ...e, email: e.guid === 'e1' ? 'ana.ruiz@example.com' : `${e.guid}@example.com`, phoneNumber: '+15105550123', externalEmployeeId: `X-${e.guid}` }));
+
+export function fakeToastApi({ auth = 200, throttleOnce = false, failOrders = 0, contacts = false }: { auth?: number; throttleOnce?: boolean; failOrders?: number; contacts?: boolean } = {}) {
   const calls: string[] = [];
   let throttled = false;
   const json = (body: unknown, status = 200, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
@@ -64,7 +74,8 @@ export function fakeToastApi({ auth = 200, throttleOnce = false, failOrders = 0 
     if (p.endsWith('/authentication/login')) return auth === 200 ? json({ token: { accessToken: 'tok-123' } }) : json({}, auth);
     if (init?.headers?.authorization !== 'Bearer tok-123') return json({}, 401);
     if (p.startsWith('/restaurants/v1/restaurants/')) return json({ general: { locationName: 'Fixture Bistro', timeZone: 'America/Los_Angeles' } });
-    if (p === '/labor/v1/employees') return u.searchParams.get('pageToken') === 'p2' ? json(EMP.slice(3)) : json(EMP.slice(0, 3), 200, { 'Toast-Next-Page-Token': 'p2' });
+    const staff = contacts ? withContacts(EMP) : EMP;
+    if (p === '/labor/v1/employees') return u.searchParams.get('pageToken') === 'p2' ? json(staff.slice(3)) : json(staff.slice(0, 3), 200, { 'Toast-Next-Page-Token': 'p2' });
     if (p === '/labor/v1/jobs') return json(JOBS);
     if (p === '/config/v2/diningOptions') return json(DINING);
     if (p === '/config/v2/salesCategories') return json(CATS);
@@ -76,7 +87,7 @@ export function fakeToastApi({ auth = 200, throttleOnce = false, failOrders = 0 
       if (throttleOnce && !throttled) { throttled = true; return json({}, 429, { 'Retry-After': '1' }); }
       if (failOrders) return json({}, failOrders);
       const page = Number(u.searchParams.get('page')), size = Number(u.searchParams.get('pageSize'));
-      return json(ordersFor(day).slice((page - 1) * size, page * size));
+      return json((contacts ? withGuests(ordersFor(day)) : ordersFor(day)).slice((page - 1) * size, page * size));
     }
     if (p === '/labor/v1/timeEntries') return json(timeFor(day));
     return json({}, 404);

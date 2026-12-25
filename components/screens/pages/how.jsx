@@ -13,6 +13,7 @@ import { ISSUED_SAMPLE } from '../../../lib/data/forecast/issued.js';
 import { CV_PAGES } from '../../../lib/pages';
 import { forgetNetwork, roomBook } from '../../mise';
 import { networkSay } from '../../../lib/ai/network';
+import { SHARE_TERMS } from '../../../lib/ai/record.js';
 import { readinessSay } from '../../../lib/ai/training';
 import { can } from '../../../lib/auth/roles.js';
 import { SWITCHBACK_BILLABLE } from '../../../lib/data/switchback';
@@ -89,10 +90,12 @@ function Network({ sample }) {
   const [choice, setChoice] = useSaved('network.share', null, { group: true });
   // Before the network read arrives, the group's choice is unknown: never shown as "does not share".
   const known = !own || !!choice || !!net;
-  const on = own ? (choice ? !!choice.on : !!net?.sharing) : false;
+  // A yes to older wording no longer counts (the server reads it as not sharing), so it shows as off here too.
+  const on = own ? (choice ? !!choice.on && choice.terms === SHARE_TERMS : !!net?.sharing) : false;
   // The one roles list: the same permission the server checks before it saves `network.share`.
   const owner = can(eng.viewer?.role, 'group.own');
-  const choose = (yes) => { setChoice({ on: yes, at: new Date().toISOString() }, yes ? 'Shared what worked with restaurants like ours' : 'Stopped sharing with restaurants like ours'); forgetNetwork(); read.retry(); };
+  // A yes is saved with the wording shown here (SHARE_TERMS): if that wording changes, the owner is asked again.
+  const choose = (yes) => { setChoice({ on: yes, at: new Date().toISOString(), ...(yes ? { terms: SHARE_TERMS } : {}) }, yes ? 'Shared what worked with restaurants like ours' : 'Stopped sharing with restaurants like ours'); forgetNetwork(); read.retry(); };
   return (
     <section className="cv-card" aria-labelledby="how-net" data-jump="Restaurants like yours">
       <h3 id="how-net" className={s.h3}>Restaurants like yours</h3>
@@ -101,7 +104,7 @@ function Network({ sample }) {
         <div><p className={s.p}><b>What is shared</b></p><ul className={s.promises}>{SHARED.map((x) => <li key={x}><Icon name="CircleCheck" size={16} /><span>{x}</span></li>)}</ul></div>
         <div><p className={s.p}><b>Never shared</b></p><ul className={s.promises}>{NEVER_SHARED.map((x) => <li key={x}><Icon name="ShieldCheck" size={16} /><span>{x}</span></li>)}</ul></div>
       </div>
-      <p className={s.small}>{own ? (net ? networkSay(net.playbook) : '') : sample ? 'This is sample data, so it never joins.' : 'Sharing starts once you are signed in to your own group.'} Results from other restaurants say what happened there, not what will happen here, and never count as saved. Menu and delivery prices are never pooled.</p>
+      <p className={s.small}>{own ? (net ? networkSay(net.playbook) : '') : sample ? 'This is sample data, so it never joins.' : 'Sharing starts once you are signed in to your own group.'} Results from other restaurants say what happened there, not what will happen here, and never count as saved. Menu and delivery prices are never pooled. Coversight never tries to work out which restaurant a shared row came from, and never sells it.</p>
       {own && read.failed ? <Failed what={known ? 'how many restaurants share' : 'whether your group shares'} error={read.error} kept="Nothing has changed: sharing stays as your owner last set it." onRetry={read.retry} />
         : own && !known && <Waiting what="whether your group shares" inline />}
       {own && known && (owner ? (
