@@ -1,0 +1,67 @@
+# Uptime check for the live site (release record B9.7, RUNBOOK "Uptime check").
+#
+# Every 5 minutes (GitHub runs schedules on main only, and may run them a few minutes late): the health route
+# must answer 200 with {"ok":true,"database":"ok","schema":"current"} and the sign-in page must load. A check
+# is tried three times over about a minute before it counts as down, so one slow cold start is not an alert.
+#
+# Down: an issue labelled "outage" is opened and assigned to the person in the repository variable
+# ALERT_GITHUB_USER (default: the repository owner), which GitHub emails and pushes to the GitHub phone app.
+# Still down: one comment an hour on that issue, no new issue. Back up: a comment with how long it was down,
+# and the issue is closed. Optional repository secret ALERT_WEBHOOK_URL (Slack, Discord or ntfy.sh) gets the
+# same lines. The address checked is the repository variable UPTIME_URL (default the Vercel address).
+name: uptime
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+permissions:
+  issues: write
+  contents: read
+concurrency:
+  group: uptime
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SITE: ${{ vars.UPTIME_URL || 'https://coversight-demo.vercel.app' }}
+      WHO: ${{ vars.ALERT_GITHUB_USER || github.repository_owner }}
+      HOOK: ${{ secrets.ALERT_WEBHOOK_URL }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/release
+      - name: Check the live site
+        id: probe
+        run: node scripts/release/uptime.mjs "$SITE" >> "$GITHUB_OUTPUT"
+      - name: Open, update or close the outage issue
+        run: |
+          set -euo pipefail
+          status='${{ steps.probe.outputs.status }}'
+          why='${{ steps.probe.outputs.why }}'
+          open=$(gh issue list --label outage --state open --json number,createdAt,comments --limit 1)
+          num=$(echo "$open" | jq -r '.[0].number // empty')
+          say() { [ -n "${HOOK:-}" ] && curl -fsS -m 10 -H 'content-type: application/json' -d "$(jq -n --arg t "$1" '{text:$t, content:$t}')" "$HOOK" >/dev/null || true; }
+          if [ "$status" = down ]; then
+            if [ -z "$num" ]; then
+              gh label create outage --color B60205 --description "The live site failed its uptime check" --force >/dev/null
+              body=$(printf 'The live site failed its uptime check at %s UTC.\n\n**What failed:** %s\n\n**Checked:** %s/api/health and %s/login\n\nWhat to do: docs/release/RUNBOOK.md, "Uptime check". This issue closes by itself when the site answers again.' "$(date -u +'%Y-%m-%d %H:%M')" "$why" "$SITE" "$SITE")
+              gh issue create --title "Live site is down: $why" --label outage --assignee "$WHO" --body "$body" || gh issue create --title "Live site is down: $why" --label outage --body "$body"
+              say "Coversight is DOWN: $why ($SITE). Runbook: Uptime check."
+            else
+              last=$(gh issue view "$num" --json comments,createdAt --jq '(.comments | last | .createdAt) // .createdAt')
+              if [ $(( $(date -u +%s) - $(date -u -d "$last" +%s) )) -ge 3600 ]; then
+                gh issue comment "$num" --body "Still down at $(date -u +'%H:%M') UTC: $why"
+                say "Coversight still down: $why"
+              fi
+            fi
+          elif [ -n "$num" ]; then
+            since=$(gh issue view "$num" --json createdAt --jq .createdAt)
+            mins=$(( ( $(date -u +%s) - $(date -u -d "$since" +%s) ) / 60 ))
+            gh issue comment "$num" --body "Back up at $(date -u +'%H:%M') UTC, about $mins minutes after the first failed check."
+            gh issue close "$num"
+            say "Coversight is back up after about $mins minutes."
+          fi

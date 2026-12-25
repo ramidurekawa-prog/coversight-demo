@@ -1,0 +1,267 @@
+{
+  "kind": "load-local",
+  "ranAt": "2026-12-19T21:07:32.338Z",
+  "users": 50,
+  "seconds": 120,
+  "thinkMs": 3000,
+  "node": "v22.23.5",
+  "runs": [
+    {
+      "locations": 1,
+      "users": 50,
+      "seconds": 120,
+      "result": {
+        "rows": [
+          {
+            "op": "state",
+            "n": 736,
+            "errors": 0,
+            "p50": 963.261307000008,
+            "p95": 2944.2789110000012,
+            "p99": 3735.9153769999975,
+            "ok": false,
+            "why": [
+              "p95 2944 ms over 2000"
+            ]
+          },
+          {
+            "op": "forecast",
+            "n": 313,
+            "errors": 0,
+            "p50": 2391.2298949999968,
+            "p95": 5144.805107,
+            "p99": 5818.821499999998,
+            "ok": false,
+            "why": [
+              "p95 5145 ms over 2500",
+              "p99 5819 ms over 5000"
+            ]
+          },
+          {
+            "op": "forecast-first",
+            "n": 8,
+            "errors": 0,
+            "p50": 2575.876085,
+            "p95": 3241.5399560000005,
+            "p99": 3241.5399560000005,
+            "ok": true,
+            "why": []
+          },
+          {
+            "op": "save",
+            "n": 201,
+            "errors": 0,
+            "p50": 848.5914150000026,
+            "p95": 2334.429338999995,
+            "p99": 3213.697687,
+            "ok": false,
+            "why": [
+              "p95 2334 ms over 1000",
+              "p99 3214 ms over 2000"
+            ]
+          }
+        ],
+        "ok": false,
+        "errorRate": 0
+      },
+      "deriveGroupMs": 188,
+      "failures": []
+    },
+    {
+      "locations": 10,
+      "users": 50,
+      "seconds": 120,
+      "result": {
+        "rows": [
+          {
+            "op": "state",
+            "n": 412,
+            "errors": 0,
+            "p50": 3261.623458999995,
+            "p95": 11266.981868000003,
+            "p99": 21837.26069200001,
+            "ok": false,
+            "why": [
+              "p95 11267 ms over 2000",
+              "p99 21837 ms over 4000"
+            ]
+          },
+          {
+            "op": "forecast",
+            "n": 174,
+            "errors": 0,
+            "p50": 6202.603899999987,
+            "p95": 8316.344725999981,
+            "p99": 26280.177144000016,
+            "ok": false,
+            "why": [
+              "p95 8316 ms over 2500",
+              "p99 26280 ms over 5000"
+            ]
+          },
+          {
+            "op": "forecast-first",
+            "n": 22,
+            "errors": 0,
+            "p50": 25107.40428299998,
+            "p95": 28810.528942000004,
+            "p99": 29303.359196000005,
+            "ok": false,
+            "why": [
+              "p95 28811 ms over 6000",
+              "p99 29303 ms over 10000"
+            ]
+          },
+          {
+            "op": "save",
+            "n": 99,
+            "errors": 0,
+            "p50": 2442.2555749999883,
+            "p95": 12816.095801999996,
+            "p99": 18390.469463000016,
+            "ok": false,
+            "why": [
+              "p95 12816 ms over 1000",
+              "p99 18390 ms over 2000"
+            ]
+          }
+        ],
+        "ok": false,
+        "errorRate": 0
+      },
+      "deriveGroupMs": 767,
+      "failures": []
+    },
+    {
+      "locations": 50,
+      "users": 50,
+      "seconds": 120,
+      "result": {
+        "rows": [
+          {
+            "op": "state",
+            "n": 135,
+            "errors": 0,
+            "p50": 28636.090501,
+            "p95": 39275.32701299997,
+            "p99": 40835.36884899996,
+            "ok": false,
+            "why": [
+              "p95 39275 ms over 2000",
+              "p99 40835 ms over 4000"
+            ]
+          },
+          {
+            "op": "forecast",
+            "n": 6,
+            "errors": 0,
+            "p50": 54087.70926900004,
+            "p95": 61175.78359300003,
+            "p99": 61175.78359300003,
+            "ok": false,
+            "why": [
+              "p95 61176 ms over 2500",
+              "p99 61176 ms over 5000"
+            ]
+          },
+          {
+            "op": "forecast-first",
+            "n": 35,
+            "errors": 0,
+            "p50": 56100.43652700004,
+            "p95": 67942.580219,
+            "p99": 70816.86332200002,
+            "ok": false,
+            "why": [
+              "p95 67943 ms over 6000",
+              "p99 70817 ms over 10000"
+            ]
+          },
+          {
+            "op": "save",
+            "n": 35,
+            "errors": 0,
+            "p50": 19383.014338000037,
+            "p95": 29528.090804999985,
+            "p99": 30001.582609000034,
+            "ok": false,
+            "why": [
+              "p95 29528 ms over 1000",
+              "p99 30002 ms over 2000"
+            ]
+          }
+        ],
+        "ok": false,
+        "errorRate": 0
+      },
+      "deriveGroupMs": 2650,
+      "failures": []
+    },
+    {
+      "locations": 100,
+      "users": 50,
+      "seconds": 120,
+      "result": {
+        "rows": [
+          {
+            "op": "state",
+            "n": 88,
+            "errors": 0,
+            "p50": 46034.87771500001,
+            "p95": 58944.619200000016,
+            "p99": 65201.24395000003,
+            "ok": false,
+            "why": [
+              "p95 58945 ms over 2000",
+              "p99 65201 ms over 4000"
+            ]
+          },
+          {
+            "op": "forecast",
+            "n": 2,
+            "errors": 0,
+            "p50": 68787.85068799998,
+            "p95": 71528.25019299996,
+            "p99": 71528.25019299996,
+            "ok": false,
+            "why": [
+              "p95 71528 ms over 2500",
+              "p99 71528 ms over 5000"
+            ]
+          },
+          {
+            "op": "forecast-first",
+            "n": 31,
+            "errors": 0,
+            "p50": 73567.04947799997,
+            "p95": 99636.00218299998,
+            "p99": 101570.57950699999,
+            "ok": false,
+            "why": [
+              "p95 99636 ms over 6000",
+              "p99 101571 ms over 10000"
+            ]
+          },
+          {
+            "op": "save",
+            "n": 23,
+            "errors": 0,
+            "p50": 28033.184525999997,
+            "p95": 40069.359803,
+            "p99": 49810.48581900005,
+            "ok": false,
+            "why": [
+              "p95 40069 ms over 1000",
+              "p99 49810 ms over 2000"
+            ]
+          }
+        ],
+        "ok": false,
+        "errorRate": 0
+      },
+      "deriveGroupMs": 5497,
+      "failures": []
+    }
+  ],
+  "note": "Before the whole-room forecast was kept (lib/data/forecast/index.js covercastRoom): every Covercast request worked the room out again. One Node process on a 4-core container, local PostgreSQL 16, 12 connections, no network; 3 s average pause between a person's requests."
+}

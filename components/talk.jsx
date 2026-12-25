@@ -98,7 +98,7 @@ export function useTalk({ server, page, local, role, voice, remember, tap, setAc
   React.useEffect(() => {
     if (!server || TALK.get(roomId)?.loaded) return undefined;
     let live = true;
-    fetch(`/api/sous/converse?room=${encodeURIComponent(roomId)}`, { credentials: 'same-origin' })
+    groupFetch(`/api/sous/converse?room=${encodeURIComponent(roomId)}`, { credentials: 'same-origin' })
       .then((r) => (r.ok ? r.json() : null))
       .then((b) => { if (live && b) setSt((s) => (s.room !== roomId || s.seq ? { ...s, loaded: true } : { ...s, loaded: true, thread: readThread(b.thread ?? null), saved: b.quotes || [] })); })
       .catch(() => { /* nothing to pick up; a new conversation still works */ });
