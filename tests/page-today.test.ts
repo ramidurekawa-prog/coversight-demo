@@ -419,6 +419,11 @@ describe('the briefing, coming up and results (pure)', () => {
     const q = for_('berkeley');
     expect(briefing(q.d, { cards: q.cards, view, now: NOW }).headline).toBe('Dinner demand is on track.');
     expect(briefing(q.d, { cards: [], view, now: NOW }).headline).toBe('Dinner demand is on track.');
+    // Past Service's likely range, Today says so too, never that dinner is on track.
+    const w = for_('walnut');
+    const above = { ...w.d, room: { ...w.d.room, service: { ...w.d.room.service, actual: w.d.room.service.comp.slice(0, w.d.room.service.now).map((x: number) => x * 1.2) } } };
+    expect(briefing(above, { cards: [], view, now: NOW, over: true }).headline).toBe('Dinner is busier than forecast.');
+    expect(briefing(above, { cards: [], view, now: NOW }).headline).toBe('Dinner demand is on track.');
     expect(briefing({ ...q.d, room: { ...q.d.room, service: null } }, { cards: [], view, now: NOW })).toMatchObject({ tone: 'calm', headline: 'Everything looks on track.' });
   });
 

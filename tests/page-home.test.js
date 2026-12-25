@@ -121,7 +121,7 @@ describe('the same number as the page it comes from', () => {
     const quiet = firstThings({ levers, tonight: calm8, ready });
     expect(quiet.map((x) => [x.id, x.title])).toEqual([['fix', all[1].title], ['tonight', 'Dinner is on track'], ['today', 'Cut one server at 8:00 tonight']]);
     // Over the forecast, Service's own call is said, not that dinner is on track.
-    expect(firstThings({ levers, tonight: { ...calm8, over: true, title: 'Keep all 15 servers on' } })[1].title).toBe('Busier than forecast. Keep all 15 servers on');
+    expect(firstThings({ levers, tonight: { ...calm8, over: true, headline: 'Dinner is busier than forecast.', title: 'Keep all 15 servers on' } })[1].title).toBe('Dinner is busier than forecast. Keep all 15 servers on');
     // Nothing wrong, nothing live and nothing waiting: only the best move, or nothing at all.
     const calm = { levers: [{ status: 'good' }], top: levers.top };
     expect(firstThings({ levers: calm, ready: [] }).map((x) => x.id)).toEqual(['move']);

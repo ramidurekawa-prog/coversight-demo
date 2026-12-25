@@ -272,10 +272,10 @@ function CvToday() {
   // wait rather than show the plain average first and then flip to Covercast's (two messages for one count).
   const paceHeld = !own && ccState.pending;
   const sv = tonight(d, now, liveData);
-  const brief = briefing(d, { cards, view, now, live: liveData });
   const res = resultsOf(d, { cards, view });
   // The staffing call Service made: the server's kept one for a room on its own data (during service), the sample night's own otherwise.
   const decision = own ? (live.data?.inService ? live.data.decision ?? null : null) : sv ? sampleDecisionWhen(CV_D.room, ccState, now) : null;
+  const brief = briefing(d, { cards, view, now, live: liveData, over: decision?.state === 'fresh' && !!decision.call?.over });
   // The P&L so far today: the same Covercast as tonight's pace (a room on its own data reads it from the server, only while the tile shows).
   const ccOwn = useCovercastState(CV_D.room, CV_D.id, eng.mode === 'server', own && layout.metrics.includes('now'));
   const pnl = pnlNow(d, { today: now.iso, nowMin: clockMinutes(now.time), cc: own ? ccOwn.cc : cc, pace: sv?.pace ?? null });

@@ -132,6 +132,7 @@ function useTonight(server) {
   const decision = own ? (live.data?.inService ? live.data.decision ?? null : null) : sampleDecisionWhen(CV_D.room, cast, now);
   const say = callView(decision);
   const at = decision?.call?.at, mins = clockMinutes(now.time);
+  const over = say?.state === 'fresh' && !!decision.call.over;
   // Answered on Service or Today already, or put off until later: it is no longer the thing to do.
   const until = night?.date === now.iso && night.answer === 'later' && night.until ? clockMinutes(night.until) : null;
   const answered = (night?.date === now.iso && (night.answer === 'yes' || night.answer === 'no' || until > mins)) || (tasks || []).some((t) => t.roomId === CV_D.id && t.status !== 'cancelled' && isCutFor(t.approvalId, now.iso));
@@ -140,7 +141,7 @@ function useTonight(server) {
     mode: decision.call.mode, minsLeft: at - mins,
     check: behindFeeds(CV_D).some((f) => f.labor) ? 'Check who’s on the floor first' : liveTestClash({ lever: 'Labour', day: now.label.slice(0, 3), meal: decision.meal }, CV_D.proofs) ? 'A test is running tonight, so look before you decide' : null,
   } : null;
-  return { headline: briefing(CV_D, { cards: [], view: {}, now, live: data }).headline, pace: sv.pace, title: say?.title ?? null, over: say?.state === 'fresh' && !!decision.call.over, call };
+  return { headline: briefing(CV_D, { cards: [], view: {}, now, live: data, over }).headline, pace: sv.pace, title: say?.title ?? null, over, call };
 }
 
 const paceSay = (n) => (n ? `${Math.abs(n)}% ${n > 0 ? 'above' : 'below'} the usual pace` : 'At the usual pace');
