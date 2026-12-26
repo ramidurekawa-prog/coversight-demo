@@ -42,16 +42,16 @@
 
 /* what it cost beside what it brought back, then proven beside possible */
 .worthLead { margin: 0; font-size: 25px; font-weight: 700; line-height: 1.2; letter-spacing: -0.02em; text-wrap: balance; color: var(--fg-1); }
-.worthLead b { color: var(--success-600); }
+.worthLead b { color: var(--success-600); font-size: 36px; line-height: 1.1; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.worthTop { display: flex; flex-direction: column; gap: 4px; }
 .paid { display: flex; flex-direction: column; gap: 16px; margin: auto 0; padding: 0; list-style: none; }
-.paid li { display: grid; grid-template-columns: 104px minmax(0, 1fr) 96px; align-items: center; gap: 16px; font-size: 15px; font-weight: 600; color: var(--fg-1); }
-.paidBar i { display: block; height: 44px; border-radius: var(--r-ctl); }
-.paid_cost { background: var(--cat-3); }
+.paid li { display: grid; grid-template-columns: 88px minmax(0, 1fr) 168px; align-items: center; gap: 16px; font-size: 15px; font-weight: 600; color: var(--fg-1); }
+.paidBar i { display: block; box-sizing: border-box; height: 44px; border-radius: var(--r-ctl); }
 .paid_back { background: var(--success-600); }
 .paid_could { background: color-mix(in srgb, var(--success-600) 14%, var(--surface)); border: 1.5px dashed var(--success-600); }
 .found li { grid-template-columns: 184px minmax(0, 1fr) 168px; }
 .per { font-size: 13px; font-weight: 500; color: var(--fg-2); }
-.found .paidBar i { height: 32px; box-sizing: border-box; }
+.found .paidBar i { height: 32px; }
 .paidFig { display: inline-flex; align-items: center; gap: 6px; font-size: 20px; font-variant-numeric: tabular-nums; }
 .worthDoors { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; margin-top: auto; padding-top: 20px; border-top: 1px solid var(--border); }
 .worthDoors button { display: flex; flex-direction: column; justify-content: flex-start; gap: 4px; margin: -8px; padding: 8px; border: 0; border-radius: var(--r-ctl); background: transparent; font: 500 15px/1.3 var(--font-sans); color: var(--fg-1); text-align: left; cursor: pointer; }
@@ -63,6 +63,7 @@
 .worthFig b.maybe { font-weight: 600; }
 .worthFig b.none { font-size: 20px; color: var(--fg-1); }
 .worthDoors .say { font-size: 13px; }
+.keep { white-space: nowrap; }
 
 /* the three things that matter most */
 .things { flex: 1; display: flex; flex-direction: column; justify-content: space-between; gap: 16px; margin: 0; padding: 0; list-style: none; }
@@ -233,11 +234,12 @@
   .sentence { display: inline; }
   .hero { gap: 16px; }
   .money, .worth, .first { padding: 20px; }
-  .paid li { grid-template-columns: 92px minmax(0, 1fr) auto; gap: 8px; }
-  .found li { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; }
-  .found .paidBar { grid-column: 1 / -1; order: 3; }
+  .paid { gap: 12px; }
+  .paid li, .found li { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; }
+  .paidBar { grid-column: 1 / -1; order: 3; }
   .paidBar i, .found .paidBar i { height: 24px; }
   .worthDoors { gap: 12px; }
+  .worthFig { white-space: normal; }
   .worthFig b { font-size: 20px; }
   /* What came in reads as a line above, so the bands and their labels keep the width. */
   .flow { grid-template-columns: minmax(56px, 1fr) auto; gap: 16px; }

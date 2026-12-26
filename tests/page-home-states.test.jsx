@@ -11,10 +11,10 @@ afterEach(() => vi.unstubAllGlobals());
 const home = async (opts) => words((await loadApp(opts)).render('home'));
 
 describe('Home', () => {
-  it('leads with whether Coversight paid for itself, and says what kept leaves out', async () => {
+  it('leads with everything there is to save in a month, to scale, then whether it paid for itself, and says what kept leaves out', async () => {
     const html = (await loadApp({ role: null })).render('home');
     const worth = words(html.split('aria-label="What Coversight is worth to you"')[1].split('</section>')[0]);
-    expect(worth).toMatch(/paid for itself 2\.4 times in September.*Your bill ?\$550.*You got back ?\$1,337/);
+    expect(worth).toMatch(/^[^$]*You could save about \$10,600 a month.*About \$127,000 a year if every fix works\. Not proven yet.*Available ?\$10,600.*Saving now ?\$1,352.*paid for itself ?2\.4 times in September ?\$550 bill.*\$1,337 back.*Biggest fix/);
     expect(words(html.split('aria-label="Where the money went"')[1].split('</section>')[0])).toMatch(/You kept.*before rent and other bills/);
   }, 20_000); // the first test in the file loads the whole app
 
@@ -33,10 +33,10 @@ describe('Home', () => {
     expect(money).toContain('aria-label="Calculated"');
     const check = html.split('data-widget="check"')[1].split('data-widget=')[0];
     expect(words(check)).toMatch(/Giveaways ?Fix now/);
-    const [won, left] = html.split('aria-label="What Coversight is worth to you"')[1].split('</section>')[0].split('<button').slice(1);
-    expect(words(won)).toMatch(/\$1,352 ?a month.*\$16,224 a year if it holds/);
+    const [left, won] = html.split('aria-label="What Coversight is worth to you"')[1].split('</section>')[0].split('<li>').slice(1).map((x) => x.split('</li>')[0]);
+    expect(words(won)).toMatch(/Saving now ?\$1,352 ?a month/);
     expect(won).toContain('aria-label="Bookable"');
-    expect(words(left)).toMatch(/\$10,600 ?a month.*If every fix works\. Not proven yet/);
+    expect(words(left)).toMatch(/Available ?\$10,600 ?a month/);
     expect(left).not.toContain('aria-label="Bookable"');
   }, 20_000); // the first test in the file loads the whole app
 

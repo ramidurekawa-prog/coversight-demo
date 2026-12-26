@@ -34,7 +34,7 @@ import s from './home.module.css';
  * Where a manager starts, before Today or any other page: the whole restaurant as one picture, read in seconds (Ramidu, 2026-12-25: "painting the
  * picture very clearly and quickly"). Top to bottom:
  *   - how it is going, in a sentence;
- *   - what Coversight is worth: whether it paid for itself, then money proven back beside money still possible;
+ *   - what Coversight is worth: everything there is to save in a month beside what is already coming back, to scale;
  *     next to it, the three things that matter most right now, each naming what to do, anything with a clock first;
  *   - last week's money as it flowed: what came in, what food and staff took, what was kept before rent;
  *   - every part of the restaurant by area, coloured by how it is doing and why, and the week ahead. These are
@@ -78,9 +78,10 @@ function Profit({ v, wide }) {
 const useTests = (real) => { const t = useList('windows'); return { ...t, unknown: real && (t.loading || (t.failed && !t.at)) }; };
 
 /* ---------------------------------------------------------------- what Coversight is worth
- * Leads with payback when a month has one: what Coversight cost beside what it brought back, two bars on one scale.
- * Before that, the biggest problems found and what fixing each could add. Under it, two figures that are never added up: money proven to be coming back, and money the waiting fixes could
- * bring. Both are this week's own totals said over a month and a year (lib/data/page/home-outcome.js). */
+ * Leads with everything there is to save in a month (Ramidu, 2026-12-25: "show the scale"), then draws it: what is
+ * available beside what is already coming back, two bars on one scale, never added up. Before anything is proven the
+ * bars are the biggest problems that make up the total. Under them, whether it paid for itself and the biggest fix.
+ * Every amount is this week's own total said over a month and a year (lib/data/page/home-outcome.js). */
 function Worth({ v, real, cv }) {
   const tests = useTests(real);
   const { week, toDate, tests: running } = v.saved;
@@ -92,30 +93,40 @@ function Worth({ v, real, cv }) {
   const pot = v.potential;
   const back = tests.unknown ? null : Math.max(0, week);
   const paid = payback?.times > 1 ? payback : null;
-  // No payback to show yet: the biggest problems a fix could win back, on the same bars.
-  const rows = paid ? [['cost', 'Your bill', paid.fee, 'calc'], ['back', 'You got back', paid.fee * paid.times, 'book']]
-    : pot ? v.problems.filter((p) => p.left > 0).sort((a, b) => b.left - a.left).slice(0, 3).map((p) => ['could', p.name, about(monthOf(p.left)), pot.claim, p.id]) : [];
-  const top = Math.max(...rows.map((r) => r[2]), 1);
+  const biggest = v.biggest[0];
+  const month = pot && about(monthOf(pot.value));
+  const byProblem = pot && back === 0;
+  const rows = byProblem ? v.problems.filter((p) => p.left > 0).sort((a, b) => b.left - a.left).slice(0, 3).map((p) => [p.id, 'could', p.name, about(monthOf(p.left)), pot.claim])
+    : [pot && ['could', 'could', 'Available', month, pot.claim], back > 0 && ['back', 'back', 'Saving now', monthOf(back), 'book']].filter(Boolean);
+  const top = Math.max(...rows.map((r) => r[3]), 1);
+  const soFar = toDate > 0 && <>{usd(toDate)} back so far <ClaimDot k="book" /></>;
   return (
     <section className={`cv-card ${s.worth}`} aria-label="What Coversight is worth to you">
-      <h3 className={s.worthLead}>{paid ? <>Coversight paid for itself <b>{paid.times.toFixed(1)} times</b> in {paid.month}{paid.rooms > 1 && ` across your ${paid.rooms} restaurants`}.</> : v.outcome ?? 'What Coversight is worth to you'}</h3>
+      <div className={s.worthTop}>
+        <h3 className={s.worthLead}>{pot ? <>You could save about <b>{usd(month)} a month</b> <ClaimDot k={pot.claim} /></> : v.outcome ?? 'What Coversight is worth to you'}</h3>
+        {pot && <p className={s.say}>About {usd(about(yearOf(pot.value)))} a year if every fix works. Not proven yet.</p>}
+      </div>
       {rows.length > 0 && (
-        <ul className={`${s.paid} ${paid ? '' : s.found}`} aria-label={paid ? undefined : 'Biggest problems, what fixing each could add a month'}>
-          {rows.map(([id, name, n, claim, key = id]) => (
-            <li key={key}><span>{name}</span><span className={s.paidBar} aria-hidden="true"><i className={s[`paid_${id}`]} style={{ width: `${(n / top) * 100}%` }} /></span><span className={s.paidFig}><b>{usd(n)}</b>{!paid && <span className={s.per}>a month</span>} <ClaimDot k={claim} /></span></li>
+        <ul className={`${s.paid} ${byProblem ? s.found : ''}`} aria-label={byProblem ? 'Where the money is, a month' : 'Available and saving now, a month'}>
+          {rows.map(([key, tone, name, n, claim]) => (
+            <li key={key}><span>{name}</span><span className={s.paidBar} aria-hidden="true"><i className={s[`paid_${tone}`]} style={{ width: `${Math.max(1, (n / top) * 100)}%` }} /></span><span className={s.paidFig}><b>{usd(n)}</b><span className={s.per}>a month</span> <ClaimDot k={claim} /></span></li>
           ))}
         </ul>
       )}
       <div className={s.worthDoors}>
         <button type="button" onClick={() => cv.go('proof')}>
-          <span className={s.worthName}>Proven savings <ClaimDot k="book" /></span>
-          {back == null ? <span className={s.say}>{tests.failed ? 'Your proven savings couldn’t load. Open Proof to try again.' : 'Loading your proven savings…'}</span> : back > 0 ? (
-            <><span className={s.worthFig}><b>{usd(monthOf(back))}</b> a month</span><span className={s.say}>{usd(yearOf(back))} a year if it holds{toDate > 0 && `. ${usd(toDate)} back so far`}</span></>
-          ) : <><span className={s.worthFig}><b className={s.none}>Nothing yet</b></span><span className={s.say}>{toDate > 0 ? `${usd(toDate)} back so far` : running ? `${running === 1 ? 'One fix is' : `${running} fixes are`} being tested` : 'Counts once a test proves it'}</span></>}
+          {paid && back != null ? <><span className={s.worthName}>Coversight paid for itself</span><span className={s.worthFig}><b>{paid.times.toFixed(1)} times</b> in {paid.month}</span><span className={s.say}>{usd(paid.fee)} bill <ClaimDot k="calc" />, <span className={s.keep}>{usd(paid.fee * paid.times)} back <ClaimDot k="book" /></span>{paid.rooms > 1 && `, across your ${paid.rooms} restaurants`}</span></> : (
+            <>
+              <span className={s.worthName}>Proven savings</span>
+              {back == null ? <span className={s.say}>{tests.failed ? 'Your proven savings couldn’t load. Open Proof to try again.' : 'Loading your proven savings…'}</span>
+                : back > 0 ? <><span className={s.worthFig}><b>{usd(yearOf(back))}</b> a year <ClaimDot k="book" /></span><span className={s.say}>If it holds. {soFar}</span></>
+                  : <><span className={s.worthFig}><b className={s.none}>Nothing yet</b></span><span className={s.say}>{soFar || (running ? `${running === 1 ? 'One fix is' : `${running} fixes are`} being tested` : 'Counts once a test proves it')}</span></>}
+            </>
+          )}
         </button>
         <button type="button" onClick={() => cv.go('plan')}>
-          <span className={s.worthName}>Still possible {pot && <ClaimDot k={pot.claim} />}</span>
-          {pot ? <><span className={s.worthFig}><b className={s.maybe}>{usd(about(monthOf(pot.value)))}</b> a month</span><span className={s.say}>If every fix works. Not proven yet.{paid && v.biggest[0] && ` Biggest: ${v.biggest[0].title}`}</span></>
+          <span className={s.worthName}>{biggest ? 'Biggest fix' : 'Fixes waiting'}</span>
+          {biggest ? <><span className={s.worthFig}><b className={s.maybe}>{monthText(biggest).replace(' a month', '')}</b> a month <ClaimDot k={biggest.claim} /></span><span className={s.say}>{biggest.title}</span></>
             : <><span className={s.worthFig}><b className={s.none}>Nothing waiting</b></span><span className={s.say}>New fixes show here</span></>}
         </button>
       </div>

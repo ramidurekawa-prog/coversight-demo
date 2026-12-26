@@ -48,8 +48,8 @@ here ships to customers.
   page must be in one of them. *Home* (`/`, `pages/home.jsx`, `lib/data/page/home.js`) is the first thing
   in the bar, a single press with no panel (`solo`), and is where everyone who manages the restaurant lands, GMs included (Ramidu, 2026-12-25); a floor manager lands on Today, an accountant on the close (`startPageFor()`). It computes
   nothing: each figure is read from the page that owns it (`tests/page-home.test.js`), so nothing new is worked out
-  there. It sells the outcome first: proven money a month and a year beside what is still
-  possible (never added together, `lib/data/page/home-outcome.js`), then the three things that matter most before moving on (`firstThings()`: a staffing call with a clock on it, the worst part, the next card on Today, each naming the exact thing to do), last week's money drawn as a flow (`moneyFlow()`) and every part of the restaurant by area; the starting page is that one picture (Ramidu, 2026-12-25). Its cards are widgets a person adds, hides, moves and resizes (`lib/data/page/home-layout.js`, ids only,
+  there. It sells the outcome first: everything there is to save in a month, drawn to scale beside what is already coming
+  back (Ramidu, 2026-12-25; never added together, `lib/data/page/home-outcome.js`), then the three things that matter most before moving on (`firstThings()`: a staffing call with a clock on it, the worst part, the next card on Today, each naming the exact thing to do), last week's money drawn as a flow (`moneyFlow()`) and every part of the restaurant by area; the starting page is that one picture (Ramidu, 2026-12-25). Its cards are widgets a person adds, hides, moves and resizes (`lib/data/page/home-layout.js`, ids only,
   saved per person as `home.layout`); a new one is a `HOME_WIDGETS` entry and a `BODY` in `home.jsx`: one number, one
   picture, one page it opens. Last week is `/week`. "Saving now" is `provenNow()` in `lib/data/billing.js` on every page.
   Add a screen in `lib/pages.js` (title, icon, nav group) and import it in
