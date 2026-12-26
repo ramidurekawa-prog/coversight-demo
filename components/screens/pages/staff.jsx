@@ -16,6 +16,7 @@ import { callView, sampleDecisionWhen } from '../../../lib/data/page/service-cal
 import { onOwnData } from '../../../lib/data/own';
 import { useCovercastState } from '../covercast';
 import { groupFetch } from '../../../lib/client/backend.js';
+import { PagePart, PageParts } from '../page-parts';
 
 /* Staff: every person on the team, ranked against people in the same job on
  * the same kind of shifts, from the restaurant's own POS. One answer, one
@@ -94,8 +95,12 @@ function StaffBoard({ page }) {
       <PageHead over={`Staff · ${CV_ROOM.name} · ${period.label}`} q={`${headline}.`}
         sub={stars.length ? `Your ${stars.length} star${stars.length === 1 ? '' : 's'} sold ${starShare}% of everything.` : null} />
       {hold && <p className="cv-held" role="note"><b>On hold.</b> {hold} The numbers below are the last good ones: {period.label.toLowerCase()}.</p>}
+      <PageParts page="staff">
+      <PagePart id="tonight">
       <Tonight />
+      </PagePart>
 
+      <PagePart id="first">
       <div className={s.top} data-jump="Do this first">
         {a ? (
           <section className={`cv-card ${s.action}`}>
@@ -130,7 +135,9 @@ function StaffBoard({ page }) {
           ))}
         </div>
       </div>
+      </PagePart>
 
+      <PagePart id="sales">
       <section className="cv-card" data-jump="Sales per hour">
         <div className="cv-card-head">
           <span className="cv-h4">Which {String(curJob).toLowerCase()}s sell the most per hour</span>
@@ -139,7 +146,9 @@ function StaffBoard({ page }) {
         <SalesBars people={sellers.filter((p) => p.job === curJob)} onOpen={setOpen} />
         <span className="cv-xs cv-faint">The line is your middle {String(curJob).toLowerCase()} on the same kind of shifts, from your own POS. Tap anyone for their profile. {sellers.find((p) => p.job === curJob)?.peers?.scope === 'group' ? `Too few ${String(curJob).toLowerCase()}s here to compare, so it’s every location’s ${String(curJob).toLowerCase()}s.` : ''}</span>
       </section>
+      </PagePart>
 
+      <PagePart id="misses">
       <div className={s.two} data-jump="Missing or over-correcting">
         <section className="cv-card">
           <div className="cv-card-head"><span className="cv-h4">What you might be missing</span><Icon name="Search" size={18} /></div>
@@ -150,9 +159,13 @@ function StaffBoard({ page }) {
           <NoteList items={team.overCorrect.slice(0, 4)} empty="No number here is being misread." icon={(m) => (m.kind === 'early' ? ['Hourglass', s.quiet] : m.kind === 'team-habit' ? ['Users', s.warn] : ['CircleCheck', s.good])} onOpen={setOpen} />
         </section>
       </div>
+      </PagePart>
 
+      <PagePart id="coach">
       <TeamCoach person={null} />
+      </PagePart>
 
+      <PagePart id="matrix">
       <section className="cv-card flush" ref={matrixRef} data-jump="Full matrix">
         <div className={s.matrixHead}>
           <span className="cv-h4">The full matrix{filter ? `: ${VERDICT[filter].plural.toLowerCase()}` : ''}</span>
@@ -164,6 +177,8 @@ function StaffBoard({ page }) {
         {showMatrix && <Matrix people={filter ? page.people.filter((p) => p.read.kind === filter) : sellers} onOpen={setOpen} />}
         {showMatrix && !filter && <Others people={page.others} onOpen={setOpen} />}
       </section>
+      </PagePart>
+      </PageParts>
 
       <Callout icon="Info">Every number comes from {page.source === 'toast' ? `your Toast data through ${page.reconcile && CV_D.room.fromToast?.end}` : 'the sample group’s POS'}, {period.label.toLowerCase()}, and adds up to the same sales, giveaways and hours as Labor and Giveaways. Numbers with no mark are counted straight from your POS. Green is ahead of peers, red behind.</Callout>
       <Callout icon="ShieldCheck">This is coaching evidence, not an HR verdict. It never says to let anyone go: decisions about discipline stay with you and your own records, and employment rules (California’s included) apply. It ranks only what the POS sees about the job.</Callout>

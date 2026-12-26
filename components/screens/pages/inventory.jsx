@@ -63,7 +63,7 @@ function CvInventory() {
       ? { title: 'Count your top items once to start', line: 'Until something is counted, what left the shelf can’t be checked against what you sold.' }
       : top ? { title: `Count ${plainLabel(top).toLowerCase()} this week`, line: `About ${num(top.unexplained)} ${unitWord(top.unit)} more left the shelf than you sold.` } : null;
   return (
-    <LeverPage name="Food & drink used" lever={lever} title={title}
+    <LeverPage name="Food & drink used" page="inventory" lever={lever} title={title}
       call={!ask
         ? <><AllGood title="Nothing is going missing" line={`Every counted item is right on at ${CV_ROOM.short}.`} /><Held reason={stale} /></>
         : !canWrite

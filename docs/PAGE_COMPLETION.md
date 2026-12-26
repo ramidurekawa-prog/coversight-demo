@@ -104,6 +104,7 @@ Shared fixes first, because most page gaps come from them. Every agent works ins
 | 2 | `finish-portfolio` | Scoreboard: Locations, Day by day, Over time, Before and after |
 | 2 | `finish-meeting` | Weekly meeting |
 | 2 | `finish-summary` | Lever Check |
+| 2 | `finish-home` | Home |
 | 3 | `finish-throughput` | Tables |
 | 3 | `finish-channels` | Sales channels |
 | 3 | `finish-labour` | Labor |

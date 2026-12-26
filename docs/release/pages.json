@@ -89,6 +89,7 @@
           "route": "/api/actions",
           "method": "POST",
           "via": [
+            "components/screens/pages/today.layout.js",
             "components/shell.jsx",
             "components/sous.jsx",
             "components/talk.jsx"
@@ -188,6 +189,20 @@
           "heldWhenStale": false
         },
         {
+          "key": "home.layout",
+          "file": "components/sous.jsx",
+          "mark": "useSaved('home.layout'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "page.layout",
+          "file": "components/sous.jsx",
+          "mark": "useSaved('page.layout'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
           "key": "sous",
           "file": "components/sous.jsx",
           "mark": "useSaved('sous'",
@@ -226,6 +241,13 @@
           "key": "sous.thread",
           "file": "components/talk.jsx",
           "mark": "useSaved('sous.thread'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "today.layout",
+          "file": "components/screens/pages/today.layout.js",
+          "mark": "useSaved('today.layout'",
           "serverKey": true,
           "heldWhenStale": false
         }
@@ -271,14 +293,18 @@
       }
     },
     "tests": [
+      "tests/commands.test.js",
       "tests/converse.test.ts",
       "tests/data.test.js",
       "tests/formats.test.js",
       "tests/gate.test.js",
+      "tests/home-layout.test.js",
       "tests/icons.test.js",
       "tests/mise.test.js",
       "tests/ops-health.test.ts",
+      "tests/page-home.test.js",
       "tests/page-matrix.test.js",
+      "tests/page-parts.test.js",
       "tests/page-scoreboard.test.js",
       "tests/page-states.test.jsx",
       "tests/proof-pages.test.js",
@@ -291,6 +317,229 @@
     ]
   },
   "pages": [
+    {
+      "id": "home",
+      "title": "Home",
+      "path": "/",
+      "appRoute": "app/page.tsx",
+      "file": "components/screens/pages/home.jsx",
+      "files": [
+        "components/screens/pages/home-charts.jsx",
+        "components/screens/pages/home.jsx"
+      ],
+      "nav": {
+        "place": "group",
+        "group": "Home",
+        "parent": "home",
+        "tab": null,
+        "tabLabel": null,
+        "foldedInto": null,
+        "hidden": false
+      },
+      "door": "session",
+      "readsEveryRoom": false,
+      "leverGate": false,
+      "permissions": {
+        "page": null,
+        "checks": [
+          {
+            "permission": "books.view",
+            "file": "components/screens/pages/home.jsx"
+          },
+          {
+            "permission": "room.write",
+            "file": "components/screens/lever-parts.jsx"
+          }
+        ]
+      },
+      "reads": [
+        {
+          "route": "/api/billing",
+          "method": "GET",
+          "via": [
+            "components/screens/pages/home.jsx"
+          ]
+        },
+        {
+          "route": "/api/forecast",
+          "method": "GET",
+          "via": [
+            "components/screens/covercast.js"
+          ]
+        },
+        {
+          "route": "/api/page/today/live",
+          "method": "GET",
+          "via": [
+            "components/screens/tonight-live.js"
+          ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "GET",
+          "via": [
+            "components/screens/lever-parts.jsx",
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/windows",
+          "method": "GET",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        }
+      ],
+      "writes": [
+        {
+          "route": "/api/actions",
+          "method": "POST",
+          "via": [
+            "components/screens/pages/home.jsx"
+          ]
+        },
+        {
+          "route": "/api/page/today/live",
+          "method": "POST",
+          "via": [
+            "components/screens/tonight-live.js"
+          ]
+        },
+        {
+          "route": "/api/tasks",
+          "method": "POST",
+          "via": [
+            "components/screens/states.jsx"
+          ]
+        },
+        {
+          "route": "/api/tasks/[id]",
+          "method": "POST",
+          "via": [
+            "components/screens/lever-parts.jsx"
+          ]
+        }
+      ],
+      "saved": [
+        {
+          "key": "home.layout",
+          "file": "components/screens/pages/home.jsx",
+          "mark": "useSaved('home.layout'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "service.night",
+          "file": "components/screens/pages/home.jsx",
+          "mark": "useSaved('service.night'",
+          "serverKey": true,
+          "heldWhenStale": false
+        }
+      ],
+      "source": {
+        "room": [
+          "CV_D",
+          "CV_DS",
+          "CV_GROUP",
+          "CV_NOW",
+          "CV_ROOM"
+        ],
+        "client": [
+          "lib/ai/commands.js",
+          "lib/data/clash.js",
+          "lib/data/page/home-layout.js",
+          "lib/data/page/home-outcome.js",
+          "lib/data/page/home.js",
+          "lib/data/page/service-call.js",
+          "lib/data/page/service.js",
+          "lib/data/page/summary.js",
+          "lib/data/page/today-brief.js",
+          "lib/data/page/today.js",
+          "lib/data/room-clock.js"
+        ],
+        "server": [
+          "server/actions.ts",
+          "server/billing.ts",
+          "server/db/client.ts",
+          "server/forecast-issued.ts",
+          "server/forecast.ts",
+          "server/http.ts",
+          "server/live.ts",
+          "server/proof.ts",
+          "server/session.ts",
+          "server/step-up.ts",
+          "server/tasks.ts"
+        ]
+      },
+      "states": {
+        "loading": {
+          "file": "components/screens/states.jsx",
+          "mark": "<Waiting",
+          "kind": "component",
+          "own": false
+        },
+        "empty": {
+          "file": "components/screens/pages/home.jsx",
+          "mark": "<Empty",
+          "kind": "component",
+          "own": true
+        },
+        "error": {
+          "file": "components/screens/pages/home.jsx",
+          "mark": "couldn’t load",
+          "kind": "text",
+          "own": true
+        },
+        "held": {
+          "file": "components/screens/lever-parts.jsx",
+          "mark": "<Held",
+          "kind": "component",
+          "own": false
+        }
+      },
+      "tests": [
+        "tests/business-day.test.js",
+        "tests/commands.test.js",
+        "tests/consistency.test.js",
+        "tests/controls-page.test.js",
+        "tests/day-loop.test.js",
+        "tests/handled.test.js",
+        "tests/home-layout.test.js",
+        "tests/inventory-page.test.js",
+        "tests/levers-one-schedule.test.js",
+        "tests/live.test.ts",
+        "tests/own-levers.test.js",
+        "tests/own-partial.test.js",
+        "tests/own-readers.test.js",
+        "tests/own-shell.test.js",
+        "tests/own-staffing.test.js",
+        "tests/page-channels-own.test.jsx",
+        "tests/page-channels.test.js",
+        "tests/page-home.test.js",
+        "tests/page-inputs.test.ts",
+        "tests/page-purchasing.test.js",
+        "tests/page-service.test.js",
+        "tests/page-service.test.ts",
+        "tests/page-staffing.test.js",
+        "tests/page-summary.test.js",
+        "tests/page-throughput-render.test.jsx",
+        "tests/page-throughput.test.js",
+        "tests/page-today.test.ts",
+        "tests/queue-people.test.ts",
+        "tests/routes.test.js",
+        "tests/sample-coherence.test.js",
+        "tests/service-call.test.js",
+        "tests/service-decision.test.ts",
+        "tests/staffing-feedback.test.js",
+        "tests/summary-fix-render.test.jsx",
+        "tests/summary-own.test.js",
+        "tests/tasks.test.ts",
+        "tests/today-call.test.jsx",
+        "tests/today-covercast.test.js",
+        "tests/today-own.test.js"
+      ],
+      "acceptance": null
+    },
     {
       "id": "today",
       "title": "Today",
@@ -364,7 +613,7 @@
           "route": "/api/page/today/live",
           "method": "GET",
           "via": [
-            "components/screens/pages/today.jsx"
+            "components/screens/tonight-live.js"
           ]
         },
         {
@@ -424,7 +673,7 @@
           "route": "/api/page/today/live",
           "method": "POST",
           "via": [
-            "components/screens/pages/today.jsx"
+            "components/screens/tonight-live.js"
           ]
         },
         {
@@ -561,6 +810,7 @@
         "tests/business-day.test.js",
         "tests/consistency.test.js",
         "tests/day-loop.test.js",
+        "tests/group-guard.test.js",
         "tests/handled.test.js",
         "tests/input-reads.test.ts",
         "tests/input-save.test.ts",
@@ -801,6 +1051,7 @@
           "route": "/api/actions",
           "method": "POST",
           "via": [
+            "components/screens/page-parts.jsx",
             "components/screens/pages/service.jsx",
             "components/screens/staffing.jsx"
           ]
@@ -864,6 +1115,13 @@
           "mark": "useSaved('fences'",
           "serverKey": true,
           "heldWhenStale": true
+        },
+        {
+          "key": "page.layout",
+          "file": "components/screens/page-parts.jsx",
+          "mark": "useSaved('page.layout'",
+          "serverKey": true,
+          "heldWhenStale": false
         },
         {
           "key": "queue",
@@ -1063,8 +1321,8 @@
     {
       "id": "week",
       "title": "Last week",
-      "path": "/",
-      "appRoute": "app/page.tsx",
+      "path": "/week",
+      "appRoute": "app/[screen]/page.tsx",
       "file": "components/screens/pages/week.jsx",
       "files": [
         "components/screens/pages/week-charts.jsx",
@@ -1136,6 +1394,7 @@
           "route": "/api/actions",
           "method": "POST",
           "via": [
+            "components/screens/page-parts.jsx",
             "components/screens/pages/week.jsx"
           ]
         },
@@ -1152,6 +1411,13 @@
           "key": "findings",
           "file": "components/screens/pages/week.jsx",
           "mark": "useSaved('findings'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "page.layout",
+          "file": "components/screens/page-parts.jsx",
+          "mark": "useSaved('page.layout'",
           "serverKey": true,
           "heldWhenStale": false
         },
@@ -1252,6 +1518,7 @@
         "tests/own-readers.test.js",
         "tests/own-said.test.ts",
         "tests/page-daily.test.ts",
+        "tests/page-home.test.js",
         "tests/page-inputs.test.ts",
         "tests/page-menu.test.js",
         "tests/page-summary.test.js",
@@ -1431,6 +1698,7 @@
           "route": "/api/actions",
           "method": "POST",
           "via": [
+            "components/screens/page-parts.jsx",
             "components/screens/pages/trends.jsx"
           ]
         },
@@ -1443,6 +1711,13 @@
         }
       ],
       "saved": [
+        {
+          "key": "page.layout",
+          "file": "components/screens/page-parts.jsx",
+          "mark": "useSaved('page.layout'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
         {
           "key": "trends.notes",
           "file": "components/screens/pages/trends.jsx",
@@ -1627,6 +1902,7 @@
           "route": "/api/actions",
           "method": "POST",
           "via": [
+            "components/screens/page-parts.jsx",
             "components/screens/pages/daily.jsx"
           ]
         },
@@ -1657,6 +1933,13 @@
           "key": "daily.dayparts",
           "file": "components/screens/pages/daily.jsx",
           "mark": "useSaved('daily.dayparts'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "page.layout",
+          "file": "components/screens/page-parts.jsx",
+          "mark": "useSaved('page.layout'",
           "serverKey": true,
           "heldWhenStale": false
         }
@@ -1840,8 +2123,24 @@
           ]
         }
       ],
-      "writes": [],
-      "saved": [],
+      "writes": [
+        {
+          "route": "/api/actions",
+          "method": "POST",
+          "via": [
+            "components/screens/page-parts.jsx"
+          ]
+        }
+      ],
+      "saved": [
+        {
+          "key": "page.layout",
+          "file": "components/screens/page-parts.jsx",
+          "mark": "useSaved('page.layout'",
+          "serverKey": true,
+          "heldWhenStale": false
+        }
+      ],
       "source": {
         "room": [
           "CV_GROUP",
@@ -1862,6 +2161,7 @@
           "server/page/inputs.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -1903,6 +2203,7 @@
         "tests/own-readers.test.js",
         "tests/own-said.test.ts",
         "tests/page-daily.test.ts",
+        "tests/page-home.test.js",
         "tests/page-inputs.test.ts",
         "tests/page-portfolio.test.js",
         "tests/page-portfolio.test.ts",
@@ -2058,6 +2359,7 @@
           "route": "/api/actions",
           "method": "POST",
           "via": [
+            "components/screens/page-parts.jsx",
             "components/screens/pages/meeting.jsx"
           ]
         },
@@ -2088,6 +2390,13 @@
           "key": "meeting.schedule",
           "file": "components/screens/pages/meeting.jsx",
           "mark": "useSaved('meeting.schedule'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "page.layout",
+          "file": "components/screens/page-parts.jsx",
+          "mark": "useSaved('page.layout'",
           "serverKey": true,
           "heldWhenStale": false
         },
@@ -2429,6 +2738,7 @@
         "tests/own-readers.test.js",
         "tests/own-said.test.ts",
         "tests/page-daily.test.ts",
+        "tests/page-home.test.js",
         "tests/page-inputs.test.ts",
         "tests/page-menu.test.js",
         "tests/page-summary.test.js",
@@ -2649,6 +2959,7 @@
         "tests/own-readers.test.js",
         "tests/own-said.test.ts",
         "tests/page-daily.test.ts",
+        "tests/page-home.test.js",
         "tests/page-inputs.test.ts",
         "tests/page-menu.test.js",
         "tests/page-summary.test.js",
@@ -2774,6 +3085,7 @@
           "route": "/api/actions",
           "method": "POST",
           "via": [
+            "components/screens/page-parts.jsx",
             "components/screens/pages/menu.jsx"
           ]
         },
@@ -2821,6 +3133,13 @@
           "mark": "useSaved('menu.rollout'",
           "serverKey": true,
           "heldWhenStale": true
+        },
+        {
+          "key": "page.layout",
+          "file": "components/screens/page-parts.jsx",
+          "mark": "useSaved('page.layout'",
+          "serverKey": true,
+          "heldWhenStale": false
         }
       ],
       "source": {
@@ -3023,6 +3342,7 @@
           "route": "/api/actions",
           "method": "POST",
           "via": [
+            "components/screens/page-parts.jsx",
             "components/screens/pages/labour.jsx",
             "components/screens/schedule.jsx"
           ]
@@ -3068,6 +3388,13 @@
           "key": "labour.view",
           "file": "components/screens/pages/labour.jsx",
           "mark": "useSaved('labour.view'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "page.layout",
+          "file": "components/screens/page-parts.jsx",
+          "mark": "useSaved('page.layout'",
           "serverKey": true,
           "heldWhenStale": false
         }
@@ -3134,6 +3461,7 @@
         "tests/messy-exports.test.js",
         "tests/own-partial.test.js",
         "tests/own-readers.test.js",
+        "tests/page-home.test.js",
         "tests/page-kitchen.test.js",
         "tests/page-labour.test.ts",
         "tests/page-menu.test.js",
@@ -3293,6 +3621,7 @@
           "route": "/api/actions",
           "method": "POST",
           "via": [
+            "components/screens/page-parts.jsx",
             "components/screens/pages/staff.jsx",
             "components/screens/staffing.jsx"
           ]
@@ -3348,6 +3677,13 @@
           "mark": "useSaved('fences'",
           "serverKey": true,
           "heldWhenStale": true
+        },
+        {
+          "key": "page.layout",
+          "file": "components/screens/page-parts.jsx",
+          "mark": "useSaved('page.layout'",
+          "serverKey": true,
+          "heldWhenStale": false
         },
         {
           "key": "queue",
@@ -3616,6 +3952,7 @@
           "route": "/api/actions",
           "method": "POST",
           "via": [
+            "components/screens/page-parts.jsx",
             "components/screens/pages/throughput.jsx"
           ]
         },
@@ -3628,6 +3965,13 @@
         }
       ],
       "saved": [
+        {
+          "key": "page.layout",
+          "file": "components/screens/page-parts.jsx",
+          "mark": "useSaved('page.layout'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
         {
           "key": "throughput.floor",
           "file": "components/screens/pages/throughput.jsx",
@@ -3845,30 +4189,16 @@
         "checks": [
           {
             "permission": "room.write",
-            "file": "components/screens/pages/summary.jsx"
+            "file": "components/screens/lever-parts.jsx"
           }
         ]
       },
       "reads": [
         {
-          "route": "/api/notifications",
-          "method": "GET",
-          "via": [
-            "components/screens/pages/summary.jsx"
-          ]
-        },
-        {
-          "route": "/api/state",
-          "method": "GET",
-          "via": [
-            "components/screens/pages/summary.jsx"
-          ]
-        },
-        {
           "route": "/api/tasks",
           "method": "GET",
           "via": [
-            "components/screens/pages/summary.jsx",
+            "components/screens/lever-parts.jsx",
             "components/screens/states.jsx"
           ]
         },
@@ -3876,12 +4206,18 @@
           "route": "/api/windows",
           "method": "GET",
           "via": [
-            "components/screens/pages/summary.jsx",
             "components/screens/states.jsx"
           ]
         }
       ],
       "writes": [
+        {
+          "route": "/api/actions",
+          "method": "POST",
+          "via": [
+            "components/screens/page-parts.jsx"
+          ]
+        },
         {
           "route": "/api/tasks",
           "method": "POST",
@@ -3893,11 +4229,19 @@
           "route": "/api/tasks/[id]",
           "method": "POST",
           "via": [
-            "components/screens/pages/summary.jsx"
+            "components/screens/lever-parts.jsx"
           ]
         }
       ],
-      "saved": [],
+      "saved": [
+        {
+          "key": "page.layout",
+          "file": "components/screens/page-parts.jsx",
+          "mark": "useSaved('page.layout'",
+          "serverKey": true,
+          "heldWhenStale": false
+        }
+      ],
       "source": {
         "room": [
           "CV_CLAIM",
@@ -3907,20 +4251,15 @@
         ],
         "client": [
           "lib/data/model.js",
-          "lib/data/page/summary.js",
-          "lib/data/writebacks.js"
+          "lib/data/page/summary.js"
         ],
         "server": [
           "server/actions.ts",
-          "server/auth.ts",
-          "server/billing.ts",
           "server/db/client.ts",
           "server/http.ts",
-          "server/notify.ts",
-          "server/org.ts",
-          "server/page/inputs.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -3953,34 +4292,18 @@
       "tests": [
         "tests/consistency.test.js",
         "tests/controls-page.test.js",
-        "tests/input-reads.test.ts",
-        "tests/input-save.test.ts",
         "tests/inventory-page.test.js",
-        "tests/lever-lanes.test.ts",
-        "tests/manual-tests.test.ts",
-        "tests/own-data-plan.test.ts",
         "tests/own-levers.test.js",
-        "tests/own-org.test.ts",
         "tests/own-partial.test.js",
         "tests/own-readers.test.js",
-        "tests/own-said.test.ts",
         "tests/page-channels-own.test.jsx",
         "tests/page-channels.test.js",
-        "tests/page-daily.test.ts",
-        "tests/page-inputs.test.ts",
+        "tests/page-home.test.js",
         "tests/page-purchasing.test.js",
         "tests/page-summary.test.js",
         "tests/page-throughput-render.test.jsx",
         "tests/page-throughput.test.js",
-        "tests/people-by-role.test.ts",
-        "tests/postgres-race.test.ts",
-        "tests/receiving.test.ts",
-        "tests/role-table.test.ts",
-        "tests/roles.test.ts",
-        "tests/route-writes.test.ts",
         "tests/routes.test.js",
-        "tests/staffing-feedback.test.ts",
-        "tests/staging-month-end.test.ts",
         "tests/summary-fix-render.test.jsx",
         "tests/summary-own.test.js",
         "tests/tasks.test.ts"
@@ -4149,6 +4472,7 @@
           "route": "/api/actions",
           "method": "POST",
           "via": [
+            "components/screens/page-parts.jsx",
             "components/screens/receiving.jsx"
           ]
         },
@@ -4176,6 +4500,13 @@
         }
       ],
       "saved": [
+        {
+          "key": "page.layout",
+          "file": "components/screens/page-parts.jsx",
+          "mark": "useSaved('page.layout'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
         {
           "key": "receiving.credits",
           "file": "components/screens/receiving.jsx",
@@ -4251,6 +4582,7 @@
         "tests/page-channels-own.test.jsx",
         "tests/page-channels.test.js",
         "tests/page-daily.test.ts",
+        "tests/page-home.test.js",
         "tests/page-inputs.test.ts",
         "tests/page-purchasing.test.js",
         "tests/page-summary.test.js",
@@ -4374,7 +4706,8 @@
           "route": "/api/actions",
           "method": "POST",
           "via": [
-            "components/screens/ops.jsx"
+            "components/screens/ops.jsx",
+            "components/screens/page-parts.jsx"
           ]
         },
         {
@@ -4393,6 +4726,13 @@
         }
       ],
       "saved": [
+        {
+          "key": "page.layout",
+          "file": "components/screens/page-parts.jsx",
+          "mark": "useSaved('page.layout'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
         {
           "key": "stock.order",
           "file": "components/screens/ops.jsx",
@@ -4616,6 +4956,7 @@
           "method": "POST",
           "via": [
             "components/screens/ops.jsx",
+            "components/screens/page-parts.jsx",
             "components/screens/pages/kitchen.jsx"
           ]
         },
@@ -4634,6 +4975,13 @@
           "mark": "useSaved('kitchen.trials'",
           "serverKey": true,
           "heldWhenStale": true
+        },
+        {
+          "key": "page.layout",
+          "file": "components/screens/page-parts.jsx",
+          "mark": "useSaved('page.layout'",
+          "serverKey": true,
+          "heldWhenStale": false
         },
         {
           "key": "prep.done",
@@ -4856,6 +5204,13 @@
       ],
       "writes": [
         {
+          "route": "/api/actions",
+          "method": "POST",
+          "via": [
+            "components/screens/page-parts.jsx"
+          ]
+        },
+        {
           "route": "/api/outbox",
           "method": "POST",
           "via": [
@@ -4877,7 +5232,15 @@
           ]
         }
       ],
-      "saved": [],
+      "saved": [
+        {
+          "key": "page.layout",
+          "file": "components/screens/page-parts.jsx",
+          "mark": "useSaved('page.layout'",
+          "serverKey": true,
+          "heldWhenStale": false
+        }
+      ],
       "source": {
         "room": [
           "CV_D",
@@ -4888,11 +5251,13 @@
           "lib/data/page/controls.js"
         ],
         "server": [
+          "server/actions.ts",
           "server/db/client.ts",
           "server/http.ts",
           "server/notify.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -5076,6 +5441,13 @@
       ],
       "writes": [
         {
+          "route": "/api/actions",
+          "method": "POST",
+          "via": [
+            "components/screens/page-parts.jsx"
+          ]
+        },
+        {
           "route": "/api/inputs",
           "method": "POST",
           "via": [
@@ -5098,7 +5470,15 @@
           ]
         }
       ],
-      "saved": [],
+      "saved": [
+        {
+          "key": "page.layout",
+          "file": "components/screens/page-parts.jsx",
+          "mark": "useSaved('page.layout'",
+          "serverKey": true,
+          "heldWhenStale": false
+        }
+      ],
       "source": {
         "room": [
           "CV_D",
@@ -5122,6 +5502,7 @@
           "server/page/inputs.ts",
           "server/proof.ts",
           "server/session.ts",
+          "server/step-up.ts",
           "server/tasks.ts"
         ]
       },
@@ -5354,7 +5735,8 @@
           "route": "/api/actions",
           "method": "POST",
           "via": [
-            "components/screens/brain-ui.jsx"
+            "components/screens/brain-ui.jsx",
+            "components/screens/page-parts.jsx"
           ]
         }
       ],
@@ -5372,6 +5754,13 @@
           "mark": "useSaved('forecast.decisions'",
           "serverKey": true,
           "heldWhenStale": false
+        },
+        {
+          "key": "page.layout",
+          "file": "components/screens/page-parts.jsx",
+          "mark": "useSaved('page.layout'",
+          "serverKey": true,
+          "heldWhenStale": false
         }
       ],
       "source": {
@@ -5382,6 +5771,7 @@
         ],
         "client": [
           "lib/data/billing.js",
+          "lib/data/page/proof-words.js",
           "lib/data/scorecard.js"
         ],
         "server": [
@@ -6277,6 +6667,7 @@
           "route": "/api/actions",
           "method": "POST",
           "via": [
+            "components/screens/page-parts.jsx",
             "components/screens/pages/accountant.jsx"
           ]
         },
@@ -6321,6 +6712,13 @@
           "key": "glmap",
           "file": "components/screens/pages/accountant.jsx",
           "mark": "useSaved('glmap'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "page.layout",
+          "file": "components/screens/page-parts.jsx",
+          "mark": "useSaved('page.layout'",
           "serverKey": true,
           "heldWhenStale": false
         }
@@ -6553,6 +6951,7 @@
           "route": "/api/actions",
           "method": "POST",
           "via": [
+            "components/screens/page-parts.jsx",
             "components/screens/pages/how.jsx"
           ]
         }
@@ -6562,6 +6961,13 @@
           "key": "network.share",
           "file": "components/screens/pages/how.jsx",
           "mark": "useSaved('network.share'",
+          "serverKey": true,
+          "heldWhenStale": false
+        },
+        {
+          "key": "page.layout",
+          "file": "components/screens/page-parts.jsx",
+          "mark": "useSaved('page.layout'",
           "serverKey": true,
           "heldWhenStale": false
         }
@@ -8084,6 +8490,7 @@
           "route": "/api/actions",
           "method": "POST",
           "via": [
+            "components/screens/page-parts.jsx",
             "components/screens/staffing.jsx"
           ]
         },
@@ -8175,6 +8582,13 @@
           "mark": "useSaved('fences'",
           "serverKey": true,
           "heldWhenStale": true
+        },
+        {
+          "key": "page.layout",
+          "file": "components/screens/page-parts.jsx",
+          "mark": "useSaved('page.layout'",
+          "serverKey": true,
+          "heldWhenStale": false
         },
         {
           "key": "staffing.adjust",

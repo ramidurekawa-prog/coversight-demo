@@ -13,6 +13,7 @@ import * as React from 'react';
 import { TRACK, TRACK_HINT } from '../../lib/ai/handled';
 import { Icon } from '../kit';
 import { Claim } from './core';
+import { usePartNumber } from './page-parts';
 import s from './handled.module.css';
 
 
@@ -155,12 +156,13 @@ export function NeedsYou({ items, more = 0, onOpen, start = 1, title = 'Next up'
  * has one and a one-line "what this is". Today reads as 1, 2, 3.
  * @param {{ n: number, title: string, sub?: string, count?: number|null, children: React.ReactNode }} props
  */
-export function Part({ n, title, sub, count = null, children }) {
+export function Part({ n, nth = 0, title, sub, count = null, children }) {
+  const at = usePartNumber();
   const id = React.useId();
   return (
     <section className={s.part} aria-labelledby={`${id}-h`}>
       <div className={s.partHead}>
-        <span className={s.partNum} aria-hidden="true">{n}</span>
+        <span className={s.partNum} aria-hidden="true">{at == null ? n : at + nth}</span>
         <span className={s.partText}>
           <h2 id={`${id}-h`} className={s.partTitle}>{title}{count != null && <span className={s.badge}>{count}</span>}</h2>
           {sub && <span className={s.partSub}>{sub}</span>}

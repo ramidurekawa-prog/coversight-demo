@@ -15,17 +15,25 @@ import { testReads, withMise } from '../lib/ai/mise';
 import { lineCheck } from '../lib/ai/playbook';
 import { SOUS, firstSentence, sousBrief, sousCites, sousFacts, sousNoticed, sousRelevant, sousRole, sousSuggest, sousToday } from '../lib/ai/sous';
 import { money } from '../lib/data/model';
-import { can } from '../lib/auth/roles';
+import { can, pageVoice } from '../lib/auth/roles';
 import { groupFetch } from '../lib/client/backend.js';
-import { CV_PAGES } from '../lib/pages';
+import { CV_PAGES, startPageFor } from '../lib/pages';
 import { ME, engine, useEngine, useSaved } from './engine';
 import { Button, Icon } from './kit';
-import { Claim, CV_D, CV_DS, CV_GROUP, CV_NOW, useCv } from './screens/core';
+import { Claim, CV_D, CV_DS, CV_GROUP, CV_LOCS, CV_NOW, useCv } from './screens/core';
 import { MiseBrief, MiseLine, MiseTest, roomBook, useNetwork } from './mise';
 import { TalkLaneTicket, TalkTicket, talkTapMove, useTalk } from './talk';
 import { useDialogFocus } from './dialog';
 import { canListen, canSpeak, listenOnce, sayAloud, stopSpeaking } from './screens/voice';
 import { route } from '../lib/ai/converse';
+import { HELP_ASK, readCommand } from '../lib/ai/commands';
+import { cleanLayout } from '../lib/data/page/home-layout';
+import { canArrange } from '../lib/data/page/parts';
+import { drawnParts } from './screens/page-parts';
+import { MAX_METRICS, METRICS, presetFor, useLayout } from './screens/pages/today.layout';
+import { knownNames } from './screens/say-it';
+import { useRole } from './screens/states';
+import { roomNow } from '../lib/data/room-clock';
 import { cvApproval } from './screens/core';
 import './sous.css';
 
@@ -349,7 +357,7 @@ function PageAgentBody({ page, role: shellRole = 'owner', onOpen, slim = false, 
   // A move on screen is noted as shown, once per call per day; it is written with the person's next tap.
   const tap = useTap();
   // Lever Check and Today lead with their own first move; the lever pages open on Coversight's own call, so the strip would say it twice.
-  const quiet = page === 'summary' || page === 'today' || LEADS_WITH_CALL.has(page);
+  const quiet = page === 'summary' || page === 'today' || page === 'home' || LEADS_WITH_CALL.has(page);
   const onScreen = !quiet && read.move ? read.move : null;
   const shownId = onScreen?.id || '';
   React.useEffect(() => {
@@ -364,9 +372,9 @@ function PageAgentBody({ page, role: shellRole = 'owner', onOpen, slim = false, 
   // Lever Check already leads with its own "Fix this first": one voice, one first move.
   // Today leads with its own numbered to-do list, whose first item is this same move.
   // The lever pages already lead with Coversight's own call, so their strip is one quiet way into a conversation instead.
-  // Today and Lever Check keep their own layout: nothing is added there.
+  // Home, Today and Lever Check keep their own layout: nothing is added there.
   if (quiet) {
-    if (page === 'summary' || page === 'today' || !read.talk) return null;
+    if (page === 'summary' || page === 'today' || page === 'home' || !read.talk) return null;
     return (
       <div className={wrap}>
         <button type="button" className="cv-agent slim" onClick={() => onOpen(read.talk)} aria-label={`Talk it through with ${SOUS.name}: ${read.talk}`}>
@@ -606,7 +614,7 @@ function LineCheck({ book, name, openId, setOpenId, onGo, boxRef }) {
 /** One answer: a sentence, the figure when there is one, one button, and the records behind "Show why". */
 function Answer({ t, last, onGo, onAsk, onDo }) {
   const [why, setWhy] = React.useState(false);
-  const paras = String(t.a).split(/\n\n+/);
+  const paras = String(t.a).split(/\n\n+/).filter((x) => x.trim());
   const short = t.short || paras[0];
   const rest = t.short ? (t.a.trim() === t.short.trim() ? [] : paras) : paras.slice(1);
   if (t.draft) {
@@ -629,6 +637,7 @@ function Answer({ t, last, onGo, onAsk, onDo }) {
       {t.todo && <p className="todo"><b>Do this</b>{t.todo}</p>}
       {t.move && <Stake move={t.move} />}
       {t.move && <div className="cv-sous-acts"><Button icon={ACT[t.move.act.kind]?.icon} iconRight={ACT[t.move.act.kind] ? undefined : 'ArrowRight'} onClick={() => onDo(t.move)}>{ctaFor(t.move)}</Button></div>}
+      {t.acts?.length > 0 && <div className="cv-sous-acts">{t.acts.map((x) => <Button key={x.label} variant="secondary" onClick={x.run}>{x.label}</Button>)}</div>}
       {!t.move && t.claim && <span className="cv-sous-claim"><Claim k={t.claim} /></span>}
       {(rest.length > 0 || t.cites?.length > 0) && (
         <>
@@ -641,7 +650,7 @@ function Answer({ t, last, onGo, onAsk, onDo }) {
   );
 }
 
-export function SousPanel({ onClose, go, role: shellRole = 'owner', tools = false, page = '', first = '', run = null, turns, setTurns }) {
+export function SousPanel({ onClose, go, role: shellRole = 'owner', tools = false, page = '', first = '', run = null, turns, setTurns, onLoc = undefined, onTheme = undefined, onSay = undefined }) {
   const eng = useEngine();
   const cv = useCv();
   const server = eng.mode === 'server';
@@ -774,6 +783,60 @@ export function SousPanel({ onClose, go, role: shellRole = 'owner', tools = fals
     cv.toast(PASS_SAYS[why] || PASS_SAYS.not_us);
   };
 
+  /* Told what to change instead of asked (lib/ai/commands.js): shape Home, Today or any page's parts, open a page, switch location, or
+     take figures to Say it. Everything it changes is this person's own view, and one tap puts it back. */
+  const access = useRole();
+  const [homeSaved, setHomeSaved] = useSaved('home.layout', null, { person: true });
+  const [partsSaved, setPartsSaved] = useSaved('page.layout', {}, { person: true });
+  const todayRole = (server ? pageVoice(eng.viewer?.role) : null) ?? (cv.role === 'gm' ? 'gm' : 'owner');
+  const todayView = useLayout(todayRole);
+  const undo = React.useRef(/** @type {null|(() => void)} */ (null));
+  const putBack = () => {
+    const back = undo.current;
+    undo.current = null;
+    back?.();
+    setFront('answer');
+    setTurns((xs) => [...xs, { q: 'Undo', by: SOUS.name, a: '', short: back ? 'Done. It’s back how it was.' : 'There’s nothing to put back.', cites: [], suggest: [] }]);
+  };
+  /** Carries out an instruction. False when it wasn't one, so it is answered as a question. */
+  const obey = (q, waiting) => {
+    const c = readCommand(q, {
+      page, role: access, hasHome: startPageFor(server ? eng.viewer?.role : null, shellRole) === 'home', rooms: CV_LOCS, room: roomId,
+      home: cleanLayout(homeSaved), today: { layout: todayView.layout, start: presetFor(todayRole), names: METRICS, max: MAX_METRICS },
+      date: roomNow(CV_D.room).date, known: knownNames(), open: waiting, layouts: partsSaved, drawn: canArrange(page) ? drawnParts(page) : null,
+    });
+    if (!c) return false;
+    if (c.kind === 'undo') { putBack(); return true; }
+    if (c.kind === 'open') {
+      if (c.page) { if (c.room) cv.pickRoom(c.room); leave(c.page); } else { onClose(); if (c.room) onLoc?.(c.room); }
+      cv.toast(`${c.say}.`);
+      return true;
+    }
+    if (c.kind === 'enter') { onClose(); onSay?.(c.text); return true; }
+    if (c.kind === 'theme') {
+      const was = document.documentElement.dataset.theme || 'auto';
+      onTheme?.(c.value);
+      undo.current = () => onTheme?.(was);
+    }
+    let say = c.say;
+    if (c.kind === 'shape' && c.next) {
+      const home = c.surface === 'home', own = home || c.surface === 'today';
+      const was = home ? cleanLayout(homeSaved) : own ? todayView.layout : partsSaved;
+      const put = home ? (l) => setHomeSaved(l, 'Home layout', { quiet: true }) : own ? todayView.save : (l) => setPartsSaved(l, 'Page layout', { quiet: true });
+      // A save that was refused is never said to be done.
+      if (put(c.next) === false) say = 'That didn’t save. Try again in a moment.';
+      else undo.current = () => put(was);
+    }
+    const changed = !!undo.current && (c.kind === 'theme' || (c.kind === 'shape' && !!c.next && say === c.say));
+    const where = c.kind === 'shape' && c.next ? c.surface : null;
+    setFront('answer');
+    setTurns((xs) => [...xs, {
+      q, by: SOUS.name, a: '', short: say, cites: [], suggest: c.suggest || [],
+      acts: changed ? [...(where ? [{ label: `See ${CV_PAGES[where].title}`, run: () => (where === page ? onClose() : leave(where)) }] : []), { label: 'Undo', run: putBack }] : [],
+    }]);
+    return true;
+  };
+
   const ask = async (question) => {
     const q = String(question || '').trim().slice(0, 500);
     if (!q || busy || talk.busy) return;
@@ -781,6 +844,7 @@ export function SousPanel({ onClose, go, role: shellRole = 'owner', tools = fals
     // The working session takes a message an area's consultant owns, or one that answers the question or choices it has open.
     // Anything else (a question about last Friday while a plan waits on the data) gets the single answer, and the conversation stays as it is.
     const st = talk.live ? talk.thread?.stage : '';
+    if (obey(q, st === 'ask' || st === 'options')) return;
     const r = route(q, undefined, talk.live ? talk.thread : null, st === 'ask' ? talk.turn?.ask || null : null);
     if (r.consultant || st === 'ask' || st === 'options') { setFront('talk'); talk.send(q); return; }
     setFront('answer');
@@ -892,7 +956,7 @@ export function SousPanel({ onClose, go, role: shellRole = 'owner', tools = fals
         <header className="cv-pass-top">
           <span className="cv-sous-mark" aria-hidden="true"><Icon name="MessageSquare" size={20} /></span>
           <form className="cv-pass-ask" onSubmit={(e) => { e.preventDefault(); ask(text); }}>
-            <input id="cv-sous-q" ref={inputRef} data-autofocus value={text} onChange={(e) => setText(e.target.value)} placeholder={listen?.on || hearing ? 'Listening…' : showTalk && talk.turn?.ask ? 'Type your answer' : 'Ask me anything'} maxLength={500} autoComplete="off" aria-label={`Ask ${SOUS.name} about ${brief.room}`} />
+            <input id="cv-sous-q" ref={inputRef} data-autofocus value={text} onChange={(e) => setText(e.target.value)} placeholder={listen?.on || hearing ? 'Listening…' : showTalk && talk.turn?.ask ? 'Type your answer' : page === 'home' || page === 'today' || canArrange(page) ? 'Ask, or tell me what to change' : 'Ask me anything'} maxLength={500} autoComplete="off" aria-label={`Ask ${SOUS.name} about ${brief.room}`} />
             {listen && (talking
               ? <button type="button" className={`cv-sous-mic${hearing ? ' on' : ''}`} onClick={() => (hearing ? hush() : hearNext())} aria-pressed={hearing} aria-label={hearing ? 'Stop listening' : 'Say something'} title="Say something"><Icon name="Mic" size={18} keep /></button>
               : <button type="button" className={`cv-sous-mic${listen.on ? ' on' : ''}`} onClick={listen.start} aria-pressed={listen.on} aria-label={listen.on ? 'Stop listening' : 'Ask out loud'} title="Ask out loud"><Icon name="Mic" size={18} keep /></button>)}
@@ -912,6 +976,7 @@ export function SousPanel({ onClose, go, role: shellRole = 'owner', tools = fals
               <span className="l">Tap a question</span>
               {resumable && <button type="button" onClick={resumeNow}>Pick up where we left off</button>}
               {suggest.map((q) => <button key={q} type="button" onClick={() => ask(q)}>{q}</button>)}
+              <button type="button" onClick={() => ask(HELP_ASK)}>{HELP_ASK}</button>
             </div>
           )}
 

@@ -187,7 +187,7 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
         return;
       }
       if (!user.name) { setBusy(null); to('setup'); return; }
-      await finish('/today/');
+      await finish(HOME_PATH);
       return;
     }
     if (!user.name) { setBusy(null); to('setup'); return; }
@@ -345,7 +345,7 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
     const b = await r.json().catch(() => ({}));
     if (!r.ok) { setBusy(null); setStatus({ tone: 'bad', text: r.status >= 500 ? 'Coversight can’t finish setting up right now. Try again, your details are kept.' : b.error || 'That didn’t work. Try again.' }); return; }
     // Their own empty restaurant opens on Getting started, where the files go, unless they were headed somewhere.
-    await finish(invite ? '/today/' : b.own && next === HOME_PATH ? '/start/' : next);
+    await finish(invite ? HOME_PATH : b.own && next === HOME_PATH ? '/start/' : next);
   }
 
   async function google() {
@@ -362,10 +362,10 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
     clear();
     setBusy('sample');
     setStep('sample');
-    if (!database) { go('/today/'); return; }
+    if (!database) { go(HOME_PATH); return; }
     const r = await authClient.signIn.anonymous().catch(() => ({ error: true }));
     if (r.error) { setBusy(null); setStatus({ tone: 'bad', text: 'The sample didn’t open. Try again.' }); return; }
-    go('/today/');
+    go(HOME_PATH);
   }
 
   async function switchAccount() {

@@ -45,7 +45,13 @@ here ships to customers.
   tabs drawn by the shell (`CV_TABS`), and setup pages sit behind the Settings
   gear (`CV_SETTINGS`). A page folded into another one (`CV_FOLDED`) keeps its
   URL, opens from inside that page and gets a back link from the shell. A new
-  page must be in one of them.
+  page must be in one of them. *Home* (`/`, `pages/home.jsx`, `lib/data/page/home.js`) is the first thing
+  in the bar, a single press with no panel (`solo`), and is where everyone who manages the restaurant lands, GMs included (Ramidu, 2026-12-25); a floor manager lands on Today, an accountant on the close (`startPageFor()`). It computes
+  nothing: each figure is read from the page that owns it (`tests/page-home.test.js`), so nothing new is worked out
+  there. It sells the outcome first: everything there is to save in a month, drawn to scale beside what is already coming
+  back (Ramidu, 2026-12-25; never added together, `lib/data/page/home-outcome.js`), then the three things that matter most before moving on (`firstThings()`: a staffing call with a clock on it, the worst part, the next card on Today, each naming the exact thing to do), last week's money drawn as a flow (`moneyFlow()`) and every part of the restaurant by area; the starting page is that one picture (Ramidu, 2026-12-25). Its cards are widgets a person adds, hides, moves and resizes (`lib/data/page/home-layout.js`, ids only,
+  saved per person as `home.layout`); a new one is a `HOME_WIDGETS` entry and a `BODY` in `home.jsx`: one number, one
+  picture, one page it opens. Last week is `/week`. "Saving now" is `provenNow()` in `lib/data/billing.js` on every page.
   Add a screen in `lib/pages.js` (title, icon, nav group) and import it in
   `components/screen.jsx`; `tests/routes.test.js` enforces all three. Helpers
   used by more than one page live in `components/screens/*.jsx`. When several
@@ -198,6 +204,15 @@ here ships to customers.
   what it noticed and pre-writes briefs. `tests/sous.test.js` and
   `tests/sous.test.ts` cover it; `tests/helpers/fake-claude.ts` stands in for
   the API.
+- **Told, not asked** (Ramidu, 2026-12-21): Sous takes instructions, typed or spoken, before it answers questions
+  (`readCommand()` in `lib/ai/commands.js`, pure, no AI needed; carried out by `obey()` in `components/sous.jsx`):
+  shape Home, Today or a page's parts, open a page or location, light or dark, undo. It changes only the person's own view. Figures
+  told to Sous open Say it for review, never saved. A question or a business request ("lower food cost") is never an
+  instruction, and a half-understood one says which half. Every other page's parts move and hide the same way: wrap a
+  page's sections in `PagePart` inside `PageParts` (`components/screens/page-parts.jsx`), list them in
+  `lib/data/page/parts.js` (saved per person as `page.layout`, ids only). A part holding the decision, or that a button
+  on the page opens, is `keep` (moves, never hides); headlines and warnings are never parts. `tests/commands.test.js`,
+  `tests/page-parts.test.js`.
 - **Conversations** (`docs/CONVERSATIONS.md`): Sous talks a decision through
   per area (`lib/ai/converse.js`, one consultant per area in
   `lib/ai/consult/`, written to `contract.js`): diagnose from the records, at

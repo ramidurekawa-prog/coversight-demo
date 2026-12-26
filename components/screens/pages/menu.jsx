@@ -22,6 +22,7 @@ import { saveList } from './inputs-data';
 import { can } from '../../../lib/auth/roles.js';
 import { Held, ListState, SaveState, feedHold, useHold } from '../states';
 import s from './menu.module.css';
+import { PagePart, PageParts } from '../page-parts';
 
 const money = (n, o) => cvMoney(Math.round(n), o);
 /* Deals and the Balanced menu's order floor set what guests pay: like a room's price limit, only an owner, admin,
@@ -792,9 +793,15 @@ function CvMenu() {
         <Freshness />
       </header>
 
+      <PageParts page="menu">
+      <PagePart id="numbers">
       <MenuNumbers v={v} />
+      </PagePart>
+      <PagePart id="call">
       {tab !== 'prices' && <NextStep v={v} onWhy={(m) => (m.item ? tryDish(m.item) : (setSel({ move: m.id, dish: sel.dish, price: sel.price }), setTab('prices')))} />}
+      </PagePart>
 
+      <PagePart id="dishes">
       <nav className={s.tabs} role="tablist" aria-label="Menu">
         {TABS.map(([k, label]) => (
           <button key={k} type="button" role="tab" id={`menu-tab-${k}`} aria-controls={`menu-panel-${k}`} aria-selected={tab === k} className={`${s.tab} ${tab === k ? s.tabOn : ''}`} onClick={() => setTab(k)}>
@@ -856,6 +863,8 @@ function CvMenu() {
 
         {tab === 'deals' && <DealsTab v={v} />}
       </div>
+      </PagePart>
+      </PageParts>
     </div>
   );
 }

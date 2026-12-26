@@ -10,7 +10,7 @@ export default function NotFound() {
         <h1>This page doesn&apos;t exist</h1>
         <p>The address may be mistyped, or the page has moved. Everything is still where you left it.</p>
         <div className="cv-error-acts">
-          <Link href="/" className="btn btn-primary">Go to Last week</Link>
+          <Link href="/" className="btn btn-primary">Go to Home</Link>
           <Link href="/today" className="btn btn-secondary">Open Today</Link>
         </div>
       </div>

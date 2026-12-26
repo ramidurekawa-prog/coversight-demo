@@ -334,8 +334,11 @@ describe('a page that sends its own request (review finding G)', () => {
   });
 
   it('the page helpers named in the review send through it; only the switch route is sent without', () => {
-    const through = ['pages/daily-store.js', 'pages/meeting.api.js', 'pages/inputs-data.js', 'pages/staff.jsx', 'pages/team.jsx', 'pages/security.jsx', 'pages/data.jsx', 'pages/connect.jsx', 'pages/today.jsx', 'pages/service.jsx', 'pages/week.jsx', 'crew.jsx', 'staffing.jsx', 'live.jsx'];
+    const through = ['pages/daily-store.js', 'pages/meeting.api.js', 'pages/inputs-data.js', 'pages/staff.jsx', 'pages/team.jsx', 'pages/security.jsx', 'pages/data.jsx', 'pages/connect.jsx', 'tonight-live.js', 'pages/service.jsx', 'pages/week.jsx', 'crew.jsx', 'staffing.jsx', 'live.jsx'];
     for (const f of through) expect(readFileSync(`components/screens/${f}`, 'utf8'), f).toMatch(/await groupFetch\(|= await send\(|=> groupFetch\(/);
+    // Today sends through tonight-live.js call(), which Home's live read shares.
+    expect(readFileSync('components/screens/pages/today.jsx', 'utf8')).toMatch(/import \{ call, useLive \} from '\.\.\/tonight-live';/);
+    expect(readFileSync('components/screens/pages/today.jsx', 'utf8')).not.toMatch(/\bfetch\(/);
     // bring-in.jsx and the Data inputs pages send through inputs-data.js jfetch.
     expect(readFileSync('components/screens/bring-in.jsx', 'utf8')).toMatch(/import \{ jfetch \} from '\.\/pages\/inputs-data';/);
     const team = readFileSync(`${DIR}/team.jsx`, 'utf8');

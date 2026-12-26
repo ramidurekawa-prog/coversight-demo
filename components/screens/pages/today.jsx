@@ -17,6 +17,7 @@ import { reportTodayView } from './today.badge';
 import { useClock } from '../../clock';
 import { onOwnData } from '../../../lib/data/own';
 import { useCovercastState } from '../covercast';
+import { call, useLive } from '../tonight-live';
 import { Failed, Waiting, useList, useRole } from '../states';
 import { RefreshNote, approveStaffing, useCanApprove, useCoveredCalls, useStaffingCards, useSticky } from '../staffing';
 import { Yesterday } from './today.last';
@@ -31,7 +32,6 @@ import { HandledAside, HandledBoard, IssueMoney, NeedsYou, Part, Track } from '.
 import { handledBoard, TRACK } from '../../../lib/ai/handled';
 import { useTodayFont, useTodayTheme } from './today.themes';
 import s from './today.module.css';
-import { groupFetch } from '../../../lib/client/backend.js';
 import { pnlNow } from '../../../lib/data/pnl-now.js';
 import { can, pageVoice } from '../../../lib/auth/roles.js';
 
@@ -63,13 +63,6 @@ const STATE = {
 };
 const remoteCache = new Map();
 
-async function call(path, init) {
-  const res = await groupFetch(path, { credentials: 'same-origin', headers: { 'content-type': 'application/json' }, ...init });
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.error || `Request failed (${res.status})`);
-  return body;
-}
-
 /** In this browser there's no "who": every decision is yours, at the time it was saved. */
 function localHistory(view) {
   const out = [];
@@ -81,43 +74,6 @@ function localHistory(view) {
     if (a.ack) out.push({ cardId: id, op: 'ack', at: a.ack.at, by: { you: true } });
   }
   return out;
-}
-
-/**
- * Tonight, live, for a room on its own data (signed in): asks the server every
- * five minutes while the page is open and visible; the server pulls Toast and
- * 7shifts at most that often and answers from what it stored. save() keeps a
- * manager's own count for while a feed is missing or down.
- */
-function useLive(on) {
-  const eng = useEngine();
-  const server = eng.mode === 'server';
-  const [data, setData] = React.useState(null);
-  const room = CV_D.id;
-  React.useEffect(() => {
-    setData(null);
-    if (!server || !on) return undefined;
-    let live = true, timer = null;
-    const tick = () => {
-      if (document.visibilityState === 'visible') {
-        call(`/api/page/today/live?room=${encodeURIComponent(room)}`).then((b) => { if (live) setData(b); }).catch(() => { /* keep the last answer; the tile says how old it is */ });
-      }
-      timer = setTimeout(tick, 5 * 60_000);
-    };
-    tick();
-    const wake = () => { if (document.visibilityState === 'visible') { clearTimeout(timer); tick(); } };
-    document.addEventListener('visibilitychange', wake);
-    return () => { live = false; clearTimeout(timer); document.removeEventListener('visibilitychange', wake); };
-  }, [server, on, room]);
-  const save = React.useCallback(async (entry) => {
-    try {
-      setData(await call('/api/page/today/live', { method: 'POST', body: JSON.stringify({ roomId: room, ...entry }) }));
-      return { ok: true };
-    } catch (err) {
-      return { ok: false, error: `Not saved: ${err.message}` };
-    }
-  }, [room]);
-  return { data, save };
 }
 
 function useQueue({ cards, today, own, tz }) {
@@ -316,10 +272,10 @@ function CvToday() {
   // wait rather than show the plain average first and then flip to Covercast's (two messages for one count).
   const paceHeld = !own && ccState.pending;
   const sv = tonight(d, now, liveData);
-  const brief = briefing(d, { cards, view, now, live: liveData });
   const res = resultsOf(d, { cards, view });
   // The staffing call Service made: the server's kept one for a room on its own data (during service), the sample night's own otherwise.
   const decision = own ? (live.data?.inService ? live.data.decision ?? null : null) : sv ? sampleDecisionWhen(CV_D.room, ccState, now) : null;
+  const brief = briefing(d, { cards, view, now, live: liveData, over: decision?.state === 'fresh' && !!decision.call?.over });
   // The P&L so far today: the same Covercast as tonight's pace (a room on its own data reads it from the server, only while the tile shows).
   const ccOwn = useCovercastState(CV_D.room, CV_D.id, eng.mode === 'server', own && layout.metrics.includes('now'));
   const pnl = pnlNow(d, { today: now.iso, nowMin: clockMinutes(now.time), cc: own ? ccOwn.cc : cc, pace: sv?.pace ?? null });

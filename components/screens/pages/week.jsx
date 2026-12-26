@@ -19,6 +19,7 @@ import { outlookOf } from '../../../lib/data/page/trends-outlook';
 import { Failed, Held, RefreshHeld, Waiting, fetchJson, useHold } from '../states';
 import { ItemHistory } from '../history';
 import { ownerDueWords } from '../../../lib/data/page/task-history.js';
+import { PagePart, PageParts, usePartNumber } from '../page-parts';
 
 /* This week: your week in review, mostly as pictures. Big numbers first,
    then where the money moved, the weeks around it, and a short plan with
@@ -331,6 +332,7 @@ function PlanCommitted({ v, rec, plan, onRevise }) {
 const VS = { last: 'last week', avg4: 'your 4-week average', matched: 'similar weeks', prior: 'the same week last year', budget: 'budget' };
 
 function Step({ n, id, kicker, title, sub, right, fold, icon, done, jump, children }) {
+  const at = usePartNumber();
   if (fold) {
     return (
       <details className={`cv-card ${s.step} ${s.fold}`} id={id} data-jump={jump}>
@@ -346,7 +348,7 @@ function Step({ n, id, kicker, title, sub, right, fold, icon, done, jump, childr
   return (
     <section className={`cv-card ${s.step}`} id={id} aria-labelledby={`${id}-t`} data-jump={jump ?? kicker}>
       <div className={s.stepHead}>
-        <span className={s.stepNum} aria-hidden="true">{n}</span>
+        <span className={s.stepNum} aria-hidden="true">{at ?? n}</span>
         <div className={s.stepText}>
           <h3 id={`${id}-t`} className={s.stepTitle}><span className="sr-only">{kicker}: </span>{title}</h3>
           {sub && <p className={s.stepSub}>{sub}</p>}
@@ -808,12 +810,26 @@ function CvThisWeek() {
       {/* On a phone, Sous's line for this page sits here, under the answer (components/sous.jsx AFTER_HEADLINE). */}
       <div data-agent-slot="week" style={{ display: 'contents' }} />
       <RefreshHeld />
+      <PageParts page="week">
+      <PagePart id="how" numbered={1}>
       <StepWhy v={v} comparator={comparator} setComparator={setComparator} />
+      </PagePart>
+      <PagePart id="plan" numbered={1}>
       <StepPlan v={v} rec={rec} />
+      </PagePart>
+      <PagePart id="results" numbered={1}>
       <StepResults v={v} />
+      </PagePart>
+      <PagePart id="needs">
       <StepBlockers v={v} />
+      </PagePart>
+      <PagePart id="close">
       <CloseOut v={v} names={rec.names} />
+      </PagePart>
+      <PagePart id="days">
       <DayByDay />
+      </PagePart>
+      </PageParts>
     </div>
   );
 }

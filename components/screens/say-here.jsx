@@ -21,13 +21,27 @@ import { SidePanel } from './pages/inputs-panels';
 
 const WHAT = { days: 'sales and labor', invoices: 'an invoice', counts: 'a count', waste: 'waste' };
 
+/** Say it and its review, in one panel. `first`: words already said (to Sous), read as soon as it opens. */
+export function SayPanel({ kinds, onClose, first = '', hold = null, onHeard = undefined }) {
+  const eng = useEngine();
+  const [seed, setSeed] = React.useState(/** @type {any} */ (null));
+  return createPortal(<>{!seed && (
+    <SidePanel over={CV_ROOM.short} title="Say it" onClose={onClose} wide>
+      <SayIt server={eng.mode === 'server'} kinds={kinds} start={kinds.length > 2 ? null : kinds[0]} first={first} hold={hold} onReview={(x) => { onHeard?.(); setSeed(x); }} />
+    </SidePanel>
+  )}
+  {seed && (
+    <SidePanel workspace over={CV_ROOM.short} title="Check what you said" onClose={onClose}>
+      <Editor key={seed.id} kind={seed.kind} seed={seed} startMode="grid" />
+    </SidePanel>
+  )}</>, document.body);
+}
+
 /** The mic in the top bar, and its panel. Nothing on pages that take no figures, or for a role that can't enter them. */
 export function SayHere({ page }) {
-  const eng = useEngine();
   const role = useRole();
   const may = role != null && can(role, 'room.write');
   const [open, setOpen] = React.useState(false);
-  const [seed, setSeed] = React.useState(/** @type {any} */ (null));
   const [hold, setHold] = React.useState(/** @type {boolean|null} */ (null));
   const kinds = CV_SAY[page];
   // Hold Alt (Option on a Mac) to talk, let go to read: on any page that takes figures, like holding the mic.
@@ -37,7 +51,7 @@ export function SayHere({ page }) {
     const kd = (e) => {
       if (e.key !== 'Alt') { if (timer) { clearTimeout(timer); timer = null; } return; }
       if (e.repeat || e.ctrlKey || e.metaKey || e.shiftKey || timer || holding) return;
-      timer = setTimeout(() => { timer = null; holding = true; setSeed(null); setOpen(true); setHold(true); }, 300);
+      timer = setTimeout(() => { timer = null; holding = true; setOpen(true); setHold(true); }, 300);
     };
     const ku = (e) => {
       if (e.key !== 'Alt') return;
@@ -49,23 +63,14 @@ export function SayHere({ page }) {
     return () => { window.removeEventListener('keydown', kd); window.removeEventListener('keyup', ku); window.removeEventListener('blur', blur); if (timer) clearTimeout(timer); };
   }, [kinds, may]);
   if (!kinds || !may) return null;
-  const close = () => { setOpen(false); setSeed(null); setHold(null); };
+  const close = () => { setOpen(false); setHold(null); };
   const label = `Say it: enter ${kinds.length > 2 ? 'figures' : kinds.map((k) => WHAT[k]).join(' or ')} by talking. Or hold Alt and talk.`;
   return (
     <>
       <button type="button" className="cv-say-btn" onClick={() => setOpen(true)} aria-label={label} title={label}>
         <Icon name="Mic" size={17} keep />
       </button>
-      {open && createPortal(<>{!seed && (
-        <SidePanel over={CV_ROOM.short} title="Say it" onClose={close} wide>
-          <SayIt server={eng.mode === 'server'} kinds={kinds} start={kinds.length > 2 ? null : kinds[0]} hold={hold} onReview={(x) => { setHold(null); setSeed(x); }} />
-        </SidePanel>
-      )}
-      {seed && (
-        <SidePanel workspace over={CV_ROOM.short} title="Check what you said" onClose={close}>
-          <Editor key={seed.id} kind={seed.kind} seed={seed} startMode="grid" />
-        </SidePanel>
-      )}</>, document.body)}
+      {open && <SayPanel kinds={kinds} hold={hold} onHeard={() => setHold(null)} onClose={close} />}
     </>
   );
 }

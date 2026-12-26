@@ -8,7 +8,9 @@ import { ShadowSaved, Switchback } from '../brain-ui';
 import { AsOf, Failed, ListState, fetchJson, useList, useLoad } from '../states';
 import { LiveRecord } from '../issued';
 import { billable } from '../../../lib/data/billing.js';
+import { SAY, windowOutcome } from '../../../lib/data/page/proof-words.js';
 import { scorecardOpen } from '../../../lib/data/scorecard.js';
+import { PagePart, PageParts } from '../page-parts';
 
 /* Coversight — proof surfaces: Proof, Verification packet, Accountant, Savings ledger,
    Comparison, Sources, System. */
@@ -22,7 +24,6 @@ const BUCKETS = [
   { k: "failed", label: "Didn’t work", kinds: ["reversed", "inconclusive"], fill: "var(--money-down)" },
   { k: "data", label: "Not enough data", kinds: ["data", "directional", "moved"], fill: "var(--fg-3)" },
 ];
-const SAY = { moved: "Moved, not proven", verified: "Proven", limited: "Proven, with a limit", testing: "Still testing", data: "Not enough data", reversed: "Undone: stopped working", inconclusive: "Didn’t work", directional: "Not enough data" };
 const LEVER_WORDS = { throughput: "tables", labour: "labor", "void comp": "giveaways", void_comp: "giveaways", menu_margin: "menu prices", "menu margin": "menu prices", turns: "tables", mix: "menu" };
 const leverWords = (l) => LEVER_WORDS[String(l).toLowerCase()] ?? String(l).toLowerCase();
 
@@ -53,13 +54,10 @@ const PERIODS = [
   { value: "year", label: "Year", per: "a year", k: 52 },
 ];
 
-const WIN_OUTCOME = { running: "testing", waiting: "data", verified: "verified", rejected: "inconclusive", reversed: "reversed" };
-
 /** A real group's tests as proof rows (stopped tests aren't claims). */
 function windowRows(windows) {
   return (windows || []).filter((w) => w.status !== "stopped").map((w) => ({
-    /* A before/after reading that moved is never proof (lib/data/pilot.js verdict no_comparison): "moved, not proven". */
-    id: w.id, real: true, title: w.title, loc: w.roomId, lever: w.lever.replace("_", " "), outcome: w.verdict === "no_comparison" || (w.status === "verified" && !billable(w)) ? "moved" : WIN_OUTCOME[w.status] || "testing",
+    id: w.id, real: true, title: w.title, loc: w.roomId, lever: w.lever.replace("_", " "), outcome: windowOutcome(w),
     /* A result closed before 2026-12-10 with no comparison is shown as moved, not proven, and counts toward nothing. */
     bookable: w.status === "verified" && billable(w) ? w.bookedCents / 100 : 0,
     /* Decision D3: only a result measured against a comparison can be billed; a before/after one is proven and shown, never billed (lib/data/billing.js billable). */
@@ -143,7 +141,11 @@ function CvProof() {
       {own && rows.length === 0 && eng.org?.shadow?.status !== "active" && <Callout icon="Timer">No tests yet. Start one from Today or Test windows; its result lands here when it closes at day 28.</Callout>}
       {/* Before anything is verified, a new group sees what its own past days say. Simulated, never counted above. */}
       {own && !rows.some((r) => r.outcome === "verified") && <ShadowSaved />}
+      <PageParts page="proof">
+      <PagePart id="glance">
       <ResultBar rows={rows} />
+      </PagePart>
+      <PagePart id="list">
       <div className="cv-row" style={{ justifyContent: "space-between" }}>
         <div className="cv-row" style={{ gap: 8 }}>
           <span className="cv-small cv-muted">On your bill, {P.per}</span>
@@ -187,7 +189,11 @@ function CvProof() {
       </section>
       <button type="button" className="cv-link cv-small" style={{ alignSelf: 'flex-start', minHeight: 44 }} onClick={() => cv.go('ledger')}>See what was banked each day, week, month or year <Icon name="ArrowRight" size={13} /></button>
       {scorecardOpen(card.data) && <a className="cv-link cv-small" style={{ alignSelf: 'flex-start', minHeight: 44, display: 'inline-flex', alignItems: 'center' }} href="/scorecard" data-scorecard-link>See proven results across restaurants <Icon name="ArrowRight" size={13} /></a>}
+      </PagePart>
+      <PagePart id="days" when={!!oneRoom}>
       {oneRoom && <Switchback key={oneRoom} roomId={oneRoom} />}
+      </PagePart>
+      </PageParts>
     </div>
   );
 }

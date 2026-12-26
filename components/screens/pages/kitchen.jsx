@@ -13,6 +13,7 @@ import { NOT_TESTABLE } from '../../../lib/data/testable.js';
 import { kitchenPage, BUSY_HOURS, DAY_NAME, DOWS, OPEN_HOURS, TRIAL_NIGHTS, hourLabel } from '../../../lib/data/page/kitchen.js';
 import { PrepToday } from '../ops';
 import s from './kitchen.module.css';
+import { PagePart, PageParts } from '../page-parts';
 
 /* ================================================================ Kitchen speed
  * An analysis page: is food reaching guests on time at the rush, where does it
@@ -405,6 +406,8 @@ function KitchenView({ p, trials, setTrials, preview = false, onClose }) {
         </div>
       </header>
 
+      <PageParts page="kitchen">
+      <PagePart id="call">
       <div className={s.hero}>
         <TrialCard p={p} trials={trials} setTrials={setTrials} preview={preview} />
         {!preview && <SaveState k="kitchen.trials" what="the kitchen test" />}
@@ -435,11 +438,19 @@ function KitchenView({ p, trials, setTrials, preview = false, onClose }) {
           ) : <p className={s.picLead}>Station times arrive with the kitchen screen’s export.</p>}
         </section>
       </div>
+      </PagePart>
 
+      <PagePart id="prep">
       {/* Prep for today, dish by dish: the room's own forecast, also while previewing the sample's kitchen times. */}
       <PrepToday />
+      </PagePart>
+      <PagePart id="trials">
       <Trials p={p} />
+      </PagePart>
+      <PagePart id="why">
       <SeeWhy p={p} />
+      </PagePart>
+      </PageParts>
       {p.source === 'sample' && !preview && <p className={s.foot}><Icon name="FlaskConical" size={15} />Kitchen times on this screen are sample data until your own kitchen screen is connected.</p>}
     </div>
   );

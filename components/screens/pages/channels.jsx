@@ -479,7 +479,7 @@ function CvChannels() {
   const setup = lever?.status === 'nodata' && CV_D.room.ownBase ? channelsNeeds(CV_D).find((x) => !x.done)?.k || null : null;
 
   return (
-    <LeverPage name="Sales channels" lever={setup && ['fees', 'packaging'].includes(setup) ? { ...lever, next: false } : lever} title={v.title} todo={fix ? 1 : 0}
+    <LeverPage name="Sales channels" page="channels" lever={setup && ['fees', 'packaging'].includes(setup) ? { ...lever, next: false } : lever} title={v.title} todo={fix ? 1 : 0}
       after={setup ? <SetupSteps /> : null}
       handling={<Handling v={v} onOpen={openTab} />} detailOpen={detail} onDetail={setDetail}
       call={fix

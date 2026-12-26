@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import * as React from 'react';
 
-import { CV_FOLDED, CV_NAV, CV_PAGES, CV_ROLES, CV_SETTINGS, CV_TABS, canOpen, familyOf, GROUP_PAGES, navRoleFor, pageFromPath, pathFor } from '../lib/pages';
+import { CV_FOLDED, CV_NAV, CV_PAGES, CV_ROLES, CV_SETTINGS, CV_TABS, canOpen, familyOf, GROUP_PAGES, navRoleFor, pageFromPath, pathFor, startPageFor } from '../lib/pages';
 import { useRole } from './screens/states';
 import { Button, Icon } from './kit';
 import { ApprovalModal, Claim, cvApproval, CV_CLAIM, CV_D, CV_DS, CV_LOCS, CvCtx, DerivDrawer, Pill } from './screens/core';
@@ -18,7 +18,8 @@ import { onRealClock } from '../lib/data/room-clock';
 import { CV_PAGE_DEPS } from './screens/extra';
 import { PageAgent, SousButton, SousPanel } from './sous';
 import { FULL_TOTAL_PAGES, FullTotal } from './screens/full-total';
-import { SayHere } from './screens/say-here';
+import { SPOKEN_KINDS } from '../lib/data/speak';
+import { SayHere, SayPanel } from './screens/say-here';
 import { JumpBar } from './jump-bar';
 import { formatProfile, hiddenPagesFor, pagesFor } from '../lib/ai/formats';
 import { CommandPalette, SearchButton } from './command';
@@ -119,7 +120,7 @@ export function Sidebar({ page, role: demoRole, drawer = false, onNavigate, onSe
   const tabHere = familyOf(page).tab;
   const current = sections.find((g) => g.items.includes(here))?.label ?? null;
   // The phone menu is the bar and a panel side by side: it opens on the section you are in.
-  const shown = out ?? (drawer ? current ?? sections[0]?.label : null);
+  const shown = out ?? (drawer ? (sections.find((g) => g.label === current && !g.solo) ?? sections.find((g) => !g.solo))?.label : null);
   const picked = () => { close(); onNavigate?.(); };
   /* A page in the panel, with the line saying what is on it. A page with tabs lists them under it instead, so a tab is
      one press away and it is plain which page it belongs to. In Settings each tab is its own row. */
@@ -147,6 +148,16 @@ export function Sidebar({ page, role: demoRole, drawer = false, onNavigate, onSe
     );
   };
   const section = (g) => {
+    // One page on its own (Home): a press goes straight there, with no panel to open.
+    if (g.solo) {
+      const id = g.items[0];
+      return (
+        <Link key={g.label} href={pathFor(id)} className={`cv-railbtn ${here === id ? 'here' : ''}`} aria-current={here === id ? 'page' : undefined} onClick={picked}>
+          <NavArt name={g.art} size={30} />
+          <span>{g.label}</span>
+        </Link>
+      );
+    }
     const open = shown === g.label;
     const pid = `nav-${g.label.replace(/\W+/g, '-').toLowerCase()}`;
     return (
@@ -171,7 +182,7 @@ export function Sidebar({ page, role: demoRole, drawer = false, onNavigate, onSe
   };
   return (
     <aside className="sidebar cv-rail" aria-label="Main navigation" ref={ref}>
-      <Link href={pathFor(base.home)} className="cv-raillogo" aria-label="Coversight, your start page" onClick={picked}>
+      <Link href={pathFor(startPageFor(signedIn ? eng.viewer.role : null, demoRole))} className="cv-raillogo" aria-label="Coversight, your start page" onClick={picked}>
         <picture><source srcSet="/brand-mark-persimmon.webp" type="image/webp" /><img src="/brand-mark-persimmon-96.png" alt="" width="36" height="36" /></picture>
       </Link>
       <SearchButton onClick={() => { close(); onSearch?.(); }} />
@@ -315,7 +326,7 @@ function TopBar({ page, loc, onLoc, role, onRole, go, onMenu, onAsk, tools }) {
   const fam = familyOf(page);
   const parent = fam.parent;
   const tabLabel = !CV_FOLDED[page] && fam.tabs ? fam.tabs.find(([t]) => t === fam.tab)?.[1] : null;
-  const crumbGroup = parent === CV_SETTINGS ? 'Settings' : CV_NAV.find((g) => g.items.includes(parent))?.label;
+  const crumbGroup = parent === CV_SETTINGS ? 'Settings' : CV_NAV.find((g) => !g.solo && g.items.includes(parent))?.label;
   return (
     <header className="topbar cv-top" ref={ref}>
       <button className="iconbtn cv-menu-btn" onClick={onMenu} aria-label="Open navigation">
@@ -500,13 +511,19 @@ function SampleTag() {
 
 const THEMES = [['auto', 'Monitor', 'Match this device'], ['light', 'Sun', 'Light'], ['dark', 'Moon', 'Dark']];
 function applyTheme(v) {
+  window.dispatchEvent(new CustomEvent('cv-theme', { detail: v }));
   try { v === 'auto' ? localStorage.removeItem('cv-theme') : localStorage.setItem('cv-theme', v); } catch {}
   if (v === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = v;
 }
 /** One quiet button that steps Auto → Light → Dark. */
 function ThemeButton() {
   const [t, setT] = React.useState('auto');
-  React.useEffect(() => { try { setT(localStorage.getItem('cv-theme') || 'auto'); } catch {} }, []);
+  React.useEffect(() => {
+    try { setT(localStorage.getItem('cv-theme') || 'auto'); } catch {}
+    const heard = (e) => setT(e.detail);
+    window.addEventListener('cv-theme', heard);
+    return () => window.removeEventListener('cv-theme', heard);
+  }, []);
   const i = Math.max(0, THEMES.findIndex(([v]) => v === t));
   const nextT = THEMES[(i + 1) % THEMES.length];
   const label = `Appearance: ${THEMES[i][2]}. Switch to ${nextT[2].toLowerCase()}`;
@@ -582,6 +599,8 @@ function AppShell({ children }) {
   const [navOpen, setNavOpen] = React.useState(false);
   // Sous: open or not (with a question handed over from the page's agent), and one conversation that follows the person across pages.
   const [ask, setAsk] = React.useState(null);
+  // Figures told to Sous on any page: Say it opens over the page with the words in it.
+  const [say, setSay] = React.useState('');
   const [sousTurns, setSousTurns] = React.useState([]);
   React.useEffect(() => { setSousTurns([]); }, [eng.room]);
   const scrollRef = React.useRef(null);
@@ -668,7 +687,11 @@ function AppShell({ children }) {
 
   // A page this role may not open shows only why (PageGuard): its agent's moves aren't shown either.
   const allowed = canOpen(useRole(), page);
-  const pendingLoad = eng.mode === 'pending';
+  // Home is for the people who manage the restaurant. Anyone else who lands on it (a sign-in, a group switch, the logo) goes to their own start.
+  const start = eng.mode === 'pending' ? null : startPageFor(eng.mode === 'server' ? eng.viewer?.role : null, role);
+  const moving = page === 'home' && !!start && start !== 'home';
+  React.useEffect(() => { if (moving) router.replace(pathFor(start)); }, [moving, start, router]);
+  const pendingLoad = eng.mode === 'pending' || moving;
   const chooseRole = (r) => {
     setRole(r);
     go(CV_ROLES[r].home);
@@ -738,7 +761,8 @@ function AppShell({ children }) {
       </div>
       <HelpHost page={page} room={eng.room} roomName={CV_LOCS.find((x) => x.id === loc)?.short || null} pageTitle={CV_PAGES[page]?.title || 'this page'} />
       {cmd && <CommandPalette onClose={() => setCmd(false)} onGo={(p) => go(p)} onLoc={chooseLoc} />}
-      {ask && <SousPanel onClose={() => setAsk(null)} go={go} role={role} tools={tools} page={page} first={ask.q || ''} run={ask.run || null} turns={sousTurns} setTurns={setSousTurns} />}
+      {ask && <SousPanel onClose={() => setAsk(null)} go={go} role={role} tools={tools} page={page} first={ask.q || ''} run={ask.run || null} turns={sousTurns} setTurns={setSousTurns} onLoc={chooseLoc} onTheme={applyTheme} onSay={setSay} />}
+      {say && <SayPanel key={say} kinds={SPOKEN_KINDS} first={say} onClose={() => setSay('')} />}
       {deriv && <DerivDrawer id={deriv} onClose={() => setDeriv(null)} />}
       {approval && (
         <ApprovalModal

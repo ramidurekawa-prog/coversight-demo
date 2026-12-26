@@ -79,7 +79,7 @@
 .cv-raillogo { flex: none; display: grid; place-items: center; width: 56px; height: 48px; margin-bottom: 4px; border-radius: var(--r-box); }
 .cv-railsect { display: contents; }
 .cv-railgap { flex: 1 0 8px; }
-.cv-railbtn { position: relative; flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; width: 72px; min-height: 60px; padding: 0; border: 0; border-radius: var(--r-box); background: none; color: var(--side-fg); font: 500 13px/1.2 var(--font-sans); cursor: pointer; transition: background 150ms var(--ease-out); }
+.cv-railbtn { position: relative; flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; width: 72px; min-height: 60px; padding: 0; border: 0; border-radius: var(--r-box); background: none; color: var(--side-fg); font: 500 13px/1.2 var(--font-sans); text-decoration: none; cursor: pointer; transition: background 150ms var(--ease-out); }
 .cv-navart { fill: currentColor; }
 .cv-navart .tone { fill: var(--cv-side-mark, #FF8050); }
 .cv-railbtn:hover { background: var(--side-active); }

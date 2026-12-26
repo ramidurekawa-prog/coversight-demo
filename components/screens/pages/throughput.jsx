@@ -11,6 +11,7 @@ import { useCovercastState } from '../covercast';
 import { BUSY_TABLES, DAY_NAME, DOWS, PLAN_RESET_MIN, busiestDay, freeTablesText, hourLabel, hourRange, tablesModel, tablesMove } from '../../../lib/data/page/throughput.js';
 import { demandMap, fillMove, shiftMove } from '../../../lib/data/demand.js';
 import s from './throughput.module.css';
+import { PagePart, PageParts } from '../page-parts';
 
 /* ================================================================ Tables
  * How hard every table and seat works: how full the room gets, how long a
@@ -654,18 +655,34 @@ function CvThroughput() {
         </div>
       </header>
 
+      <PageParts page="throughput">
+      <PagePart id="demand" when={demandFirst}>
       {/* The bigger idea leads (teardown P1-16): when filling or shaping the hours is worth more than the turn-time fix, it comes first. */}
       {demandFirst && <DemandCard d={CV_D} />}
+      </PagePart>
+      <PagePart id="call">
       <div className={s.hero}>
         <MoveCard v={v} move={move} preview={false} />
         <Picture v={v} cc={ccState.cc} ccState={ccState} move={move} />
       </div>
+      </PagePart>
 
+      <PagePart id="demand" when={v === CV_D.tables && !demandFirst}>
       {v === CV_D.tables && !demandFirst && <DemandCard d={CV_D} />}
+      </PagePart>
+      <PagePart id="numbers">
       <Tiles v={v} />
+      </PagePart>
+      <PagePart id="tables">
       <TableList v={v} />
+      </PagePart>
+      <PagePart id="why">
       <SeeWhy v={v} />
+      </PagePart>
+      <PagePart id="data">
       <YourData v={v} floor={floor} setFloor={setFloor} waits={waits} setWaits={setWaits} />
+      </PagePart>
+      </PageParts>
       <p className={s.foot}>
         <Icon name="Monitor" size={15} />For tonight’s floor, open <button type="button" className={s.link} onClick={() => cv.go('service')}>Service</button>. This page is the pattern across weeks.
         {v.source === 'sample' && <> Tables on this screen are sample data until your own Toast checks arrive.</>}
