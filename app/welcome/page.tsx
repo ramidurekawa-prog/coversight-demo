@@ -1,106 +1,118 @@
-import type { Metadata } from 'next';
-
 import { Claim } from '../../components/claim-chip';
-import { PublicLayout } from '../../components/public/PublicLayout';
-import s from '../../components/public/public.module.css';
+import { BrandMark } from '../../components/screens/brand-mark';
+import { MainActs, SiteLayout } from '../../components/site/SiteLayout';
+import { Night } from '../../components/site/Night';
+import s from '../../components/site/site.module.css';
+import { OFFER } from '../../lib/marketing/offer.js';
+import { leaks, nights, results, SAMPLE_NAME } from '../../lib/marketing/scene.js';
+import { pageMeta } from '../../lib/marketing/site.js';
+import { visitReach } from '../../server/visits';
 
-/* Coversight's public front page. Only what the product does today and what the offer is: no customer
-   numbers, logos or quotes until real ones exist (CLAUDE.md: never fabricate business outcomes). */
-export const metadata: Metadata = {
-  title: 'Coversight · Staff every shift right, and see which changes paid',
-  description: 'Coversight reads your Toast data, tells your manager what to change before each shift, and measures every change on your own days. Free report, free shadow month.',
-};
+/* Coversight's public front page. It shows the product on the sample restaurant (lib/marketing/scene.js, worked out by
+   the app's own model and labelled a sample) and says only what the product does today. No customer numbers, logos or
+   quotes until real ones exist (CLAUDE.md: never fabricate business outcomes). */
+export const metadata = pageMeta({
+  path: '/welcome/',
+  title: 'How many servers do you need tonight?',
+  description: `Coversight reads your Toast sales and shows your manager who to keep and who to send home, hour by hour. Then it checks whether the change paid. First ${OFFER.freeDays} days free.`,
+});
 
-const JOBS = [
-  { name: 'Today', what: 'One short list before you open: what happened last night, what’s planned, and the one thing to fix first. Approve with a tap.' },
-  { name: 'Service', what: 'Tonight’s guests by hour, and how many servers each hour needs. It says when to send someone home or call someone in, with your state’s pay rules checked.' },
-  { name: 'This week', what: 'Sales, food cost and labor on one scorecard, green or red, with the best ready fix for each.' },
-];
+const usd = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`;
+const WORKS_WITH = [['toast', 'Toast'], ['7shifts', '7shifts'], ['homebase', 'Homebase'], ['sling', 'Sling']] as const;
 
-const STEPS = [
-  { n: '1', title: 'Free report', what: 'Drop your Toast export. In minutes you see where money is leaking and what a smarter staffing call would have cost on your own past shifts.' },
-  { n: '2', title: 'Free shadow month', what: 'Coversight runs on your data every day for 30 days and makes its calls. You change nothing and pay nothing.' },
-  { n: '3', title: 'Live, and proven', what: 'Your manager approves changes. Each one is measured on your own days against a fair comparison. Only results that hold up are called savings.' },
-];
-
-const PLANS = [
-  { name: 'Founding restaurant', price: '$249', note: 'a month per location, locked for 12 months. First 25 restaurants. Everything in Pro.', picked: true },
-  { name: 'Core', price: '$349', note: 'a month per location. Today, Service, This week, findings and Covercast, the nightly forecast.' },
-  { name: 'Pro', price: '$499', note: 'a month per location. Core plus every lever, approvals and proof of results.' },
-];
+/** One measured result on a dollar line: the guess before, the range measured after, and the low end that counts. */
+function Measured({ r }: { r: ReturnType<typeof results>['held'] }) {
+  const from = Math.floor((r.low - 60) / 50) * 50, to = Math.ceil((Math.max(r.high, r.estimate) + 40) / 50) * 50;
+  const x = (v: number) => `${((v - from) / (to - from)) * 100}%`;
+  return (
+    <div className={s.scale} role="img" aria-label={`Expected ${usd(r.estimate)} a week. Measured ${usd(r.low)} to ${usd(r.high)}. ${usd(r.counted)} counts.`}>
+      <span className={s.axis} />
+      <span className={s.band} style={{ left: x(r.low), right: `calc(100% - ${x(r.high)})` }} />
+      <span className={s.mark} style={{ left: x(r.estimate) }}>Expected {usd(r.estimate)}</span>
+      <span className={`${s.mark} ${s.below}`} style={{ left: x(r.counted) }}>We count {usd(r.counted)}</span>
+    </div>
+  );
+}
 
 export default function WelcomePage() {
+  const visits = visitReach().open;
+  const { held, back } = results();
   return (
-    <PublicLayout right={<nav className={s.nav} aria-label="Coversight"><a href="/scorecard/">Scorecard</a><a href="/login/">Sign in</a></nav>}>
-      <section className={s.hero}>
-        <h1 className={s.display}>Staff every shift right, and see which changes actually paid</h1>
-        <p className={s.sub}>Coversight reads your Toast data, tells your manager what to change before each shift, and measures every change on your own days. Built for sit-down restaurants that want to keep more of every dollar without more reports to read.</p>
-        <div className={s.ctas}>
-          <a className="btn btn-primary" href="/report/">Get your free report</a>
-          <a className="btn btn-secondary" href="#how">How it works</a>
+    <SiteLayout>
+      <section className={`${s.wrap} ${s.hero}`}>
+        <div className={s.stack}>
+          <h1 className={s.h1}>How many servers do you need tonight?</h1>
+          <p className={s.lede}>Coversight reads your Toast sales and shows your manager who to keep and who to send home, hour by hour. Then it checks whether the change really made you money.</p>
+          <MainActs visits={visits} />
+          <p className={s.small}>Free for the first {OFFER.freeDays} days, then ${OFFER.founding} a month per location.</p>
         </div>
-        <p className={s.note}>No sign-up for the report. Your files are read in your browser and never uploaded.</p>
+        <Night nights={nights()} place={SAMPLE_NAME} />
       </section>
 
-      <section className="cv-col" style={{ gap: 12 }} aria-labelledby="w-jobs">
-        <h2 id="w-jobs" className={s.h2}>Three screens your manager actually opens</h2>
-        <div className={s.grid}>
-          {JOBS.map((j) => (
-            <article key={j.name} className="cv-card"><h3 className={s.h3}>{j.name}</h3><p className={s.p}>{j.what}</p></article>
-          ))}
+      <section className={s.sunken} aria-labelledby="w-leaks">
+        <div className={`${s.wrap} ${s.section} ${s.split}`}>
+          <div className={s.stack}>
+            <h2 id="w-leaks" className={s.h2}>Then it goes after the rest of your costs</h2>
+            <p className={s.p}>Supplier prices creep. A dish stays at last year’s price while the salmon goes up. Coversight reads your invoices, menu and orders, and puts the biggest fix first with what it could be worth.</p>
+            <p className={s.p}>Your manager approves each change. Coversight never edits Toast or your schedule on its own.</p>
+          </div>
+          <div className={s.panel}>
+            <div className={s.panelhead}><strong>Worth a look this week</strong><span className={s.small}>{SAMPLE_NAME}, sample</span></div>
+            <ul className={s.rows}>
+              {leaks().map((l) => (
+                <li key={l.id}><span className={s.title}>{l.title}</span><span className={s.right}><span className={s.money}>{usd(l.weekly)} a week</span><Claim k={l.claim} /></span></li>
+              ))}
+            </ul>
+          </div>
         </div>
-        <p className={s.p}>Behind them, Coversight looks at labor, service speed, tables, menu prices, supplier prices and giveaways together, so a labor cut that would slow service and cost you guests is never recommended.</p>
       </section>
 
-      <section className="cv-col" style={{ gap: 12 }} aria-labelledby="w-proof">
-        <h2 id="w-proof" className={s.h2}>Every dollar says how sure we are</h2>
-        <div className={s.grid}>
-          <article className="cv-card"><Claim k="est" /><p className={s.p}>A leak found in your own numbers, before anything changed.</p></article>
-          <article className="cv-card"><Claim k="sim" /><p className={s.p}>Replayed on your past days. Never counted as money made.</p></article>
-          <article className="cv-card"><Claim k="book" label="Verified" /><p className={s.p}>Measured after a change, against a comparison, at the cautious end of the range. Only this is ever called savings.</p></article>
+      <section className={s.ink} aria-labelledby="w-proof">
+        <div className={`${s.wrap} ${s.section} ${s.split}`}>
+          <div className={s.stack}>
+            <h2 id="w-proof" className={s.h2}>Every change gets checked, including the ones that fail</h2>
+            <p className={s.p}>After a change, Coversight compares your days with similar days that didn’t change. We count the low end of what we measure. If a result slips later, we take it back out.</p>
+            <a className={s.link} href="/how-we-prove-it/">See how we prove it</a>
+          </div>
+          <div className={s.stack} style={{ gap: 40, alignItems: 'stretch' }}>
+            <p className={s.small}>Two changes from the sample restaurant group</p>
+            <div className={s.result}>
+              <h3 className={s.h3}>{held.title}</h3>
+              <p className={s.p}>Measured at {usd(held.low)} to {usd(held.high)} a week.</p>
+              <Measured r={held} />
+            </div>
+            <div className={s.result}>
+              <h3 className={s.h3}>{back.title}</h3>
+              <p className={s.p}>Tables took {back.seen} minutes to turn, past the {back.limit}-minute limit set for the test. We took {usd(back.removed)} back out of the total.</p>
+            </div>
+          </div>
         </div>
-        <p className={s.p}>Results are locked once written, so nobody can edit them later. You can export all of it. See how the forecast holds up on the public <a href="/scorecard/">scorecard</a>.</p>
       </section>
 
-      <section id="how" className="cv-col" style={{ gap: 12 }} aria-labelledby="w-how">
-        <h2 id="w-how" className={s.h2}>How it starts</h2>
-        <ol className={s.steps}>
-          {STEPS.map((st) => (
-            <li key={st.n} className="cv-card"><span className={s.num}>Step {st.n}</span><h3 className={s.h3}>{st.title}</h3><p className={s.p}>{st.what}</p></li>
-          ))}
-        </ol>
-      </section>
-
-      <section className="cv-col" style={{ gap: 12 }} aria-labelledby="w-price">
-        <h2 id="w-price" className={s.h2}>Price</h2>
-        <div className={s.grid}>
-          {PLANS.map((p) => (
-            <article key={p.name} className={`cv-card ${p.picked ? s.picked : ''}`}>
-              <h3 className={s.h3}>{p.name}</h3>
-              <span className={s.price}>{p.price}</span>
-              <p className={s.p}>{p.note}</p>
-            </article>
-          ))}
+      <section className={`${s.wrap} ${s.section}`} aria-labelledby="w-start">
+        <div className={s.stack} style={{ gap: 48, alignItems: 'stretch' }}>
+          <h2 id="w-start" className={s.h2}>See it on your own numbers before you pay</h2>
+          <ol className={s.steps}>
+            <li><span className={s.pay}>Free</span><h3 className={s.h3}>A report from your past weeks</h3><p className={s.p}>Bring a Toast export and see where money is leaking. If you don’t have the files yet, <a className={s.link} href="/report/#files">here is how to get them</a>.</p></li>
+            <li><span className={s.pay}>Free</span><h3 className={s.h3}>{OFFER.freeDays} days alongside your team</h3><p className={s.p}>Coversight makes its call before each shift and you run the floor your way. At the end you see how close it was.</p></li>
+            <li><span className={s.pay}>${OFFER.founding} <small>a month per location</small></span><h3 className={s.h3}>Your manager starts using it</h3><p className={s.p}>Approve a change, and Coversight measures it. Stop any month. <a className={s.link} href="/pricing/">What’s included</a></p></li>
+          </ol>
+          <div className={s.tight}>
+            <p className={s.small}>Reads sales from Toast and schedules from 7shifts, Homebase or Sling. You can also upload files or type a day in.</p>
+            <ul className={s.logos}>{WORKS_WITH.map(([id, name]) => <li key={id}><BrandMark id={id} name={name} />{name}</li>)}</ul>
+          </div>
         </div>
-        <p className={s.p}>The report and the first 30 days are free. No setup fee, month to month after that. Groups of 3 or more locations: ask us.</p>
       </section>
 
-      <section className="cv-col" style={{ gap: 12 }} aria-labelledby="w-data">
-        <h2 id="w-data" className={s.h2}>Your data stays yours</h2>
-        <ul className={s.list}>
-          <li>Export everything any time. We delete it when you ask.</li>
-          <li>We never sell it. Learning from other restaurants, without your name and with no prices or dollars, is off unless you turn it on.</li>
-          <li>Coversight never changes anything in Toast or your schedule by itself, and never contacts your guests or staff. A person approves every change.</li>
-          <li>Built for Toast. Oracle Simphony connects with your own reporting account, and Square and Clover are on the way. Schedules come from 7shifts, Homebase, Sling or Square. No connection? Upload exports or type a day in.</li>
-        </ul>
+      <section className={s.sunken} aria-labelledby="w-visit">
+        <div className={`${s.wrap} ${s.section}`}>
+          <div className={s.stack}>
+            <h2 id="w-visit" className={s.h2}>{visits ? 'Ten minutes, between lunch and dinner' : 'Start with last month’s numbers'}</h2>
+            <p className={s.lede}>{visits ? 'If you’re in the Bay Area, we’ll come to you, show you tonight’s plan on the sample restaurant and help you get your files from Toast.' : 'The free report reads your Toast export in your own browser. Your files are never uploaded.'}</p>
+            <MainActs visits={visits} />
+          </div>
+        </div>
       </section>
-
-      <section className="cv-card" aria-labelledby="w-start">
-        <h2 id="w-start" className={s.h2}>Start with your own numbers</h2>
-        <p className={s.p}>Five minutes with your Toast export shows whether Coversight is worth a month of your time.</p>
-        <div className={s.ctas}><a className="btn btn-secondary" href="/report/">Get your free report</a></div>
-      </section>
-      <p className={s.foot}>Coversight · Bay Area, California · <a href="/scorecard/">Scorecard</a> · <a href="/login/">Sign in</a></p>
-    </PublicLayout>
+    </SiteLayout>
   );
 }

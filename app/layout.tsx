@@ -32,14 +32,16 @@ import './page-style.css';
 import './system.css';
 
 import { ConfirmIdentity } from '../components/confirm-identity';
-import { Shell } from '../components/shell';
+import { Shell } from '../components/shell-door';
 import { PUBLIC_PAGES } from '../lib/auth/gate.js';
+import { siteUrl } from '../lib/marketing/site.js';
 
 export const metadata: Metadata = {
+  metadataBase: new URL(siteUrl()),
   title: 'Last week · Coversight Demo',
   description: 'Coversight on a sample three-room restaurant group: every figure computed, labelled with how strong the claim is, and clickable.',
   icons: { icon: [{ url: '/favicon-persimmon-32.png', sizes: '32x32' }, { url: '/icon-persimmon.png', sizes: '180x180' }], apple: '/icon-persimmon.png' },
-  openGraph: { title: 'Coversight Demo', description: 'Coversight on a sample three-location restaurant group: every figure computed and labelled with how strong the claim is.', images: [{ url: '/icon-persimmon.png', width: 180, height: 180 }] },
+  openGraph: { title: 'Coversight Demo', description: 'Coversight on a sample three-location restaurant group: every figure computed and labelled with how strong the claim is.', images: [{ url: '/og.png', width: 1200, height: 630 }] },
 };
 
 export const viewport: Viewport = { width: 'device-width', initialScale: 1 };

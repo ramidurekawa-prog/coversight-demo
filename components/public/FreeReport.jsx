@@ -39,7 +39,8 @@ function range(c) {
   return `${$(c.low)} to ${$(c.high)}`;
 }
 
-export function FreeReport() {
+/** @param {{ visits?: boolean }} props `visits`: a visit can be asked for (server/visits.ts). */
+export function FreeReport({ visits = false }) {
   const [name, setName] = useState('');
   const [run, setRun] = useState(/** @type {any} */ (null));
   const [state, setState] = useState(/** @type {'idle' | 'reading' | 'done' | 'failed'} */ ('idle'));
@@ -75,15 +76,7 @@ export function FreeReport() {
   if (state !== 'done' || !facts) {
     return (
       <>
-        <section className="cv-card" aria-labelledby="fr-how">
-        <h2 id="fr-how" className={s.h3}>Getting the files from Toast</h2>
-        <ol className={s.list}>
-          <li>In Toast Web, open Reports and download your data export files: OrderDetails, TimeEntries, ItemSelectionDetails and, if you have it, KitchenTimings.</li>
-          <li>The more weeks the better. 4 weeks finds the first leaks; about 10 weeks lets us replay your staffing.</li>
-          <li>Can’t find them? Toast keeps its nightly export files for 7 days only. Ask your Toast rep for the data export, or we can sit with you for ten minutes and pull them together.</li>
-        </ol>
-      </section>
-      <section className="cv-col" style={{ gap: 16 }} aria-labelledby="fr-drop">
+        <section className="cv-col" style={{ gap: 16 }} aria-labelledby="fr-drop">
         <h2 id="fr-drop" className={s.h2}>Drop your Toast export</h2>
         <label className={s.field} style={{ maxWidth: 360 }}>Restaurant name (only shown on your report)
           <input className="input" value={name} onChange={(e) => setName(e.target.value)} autoComplete="organization" placeholder="Your restaurant" />
@@ -104,6 +97,15 @@ export function FreeReport() {
           <p className={s.note}>Your files stay on this computer. The report is worked out in this browser window and nothing is uploaded or saved.</p>
         </div>
         {state === 'failed' && <p role="alert" data-report="error" className="cv-small" style={{ margin: 0, color: 'var(--error-600)' }}>{error}</p>}
+      </section>
+      <section id="files" className="cv-card" aria-labelledby="fr-how">
+        <h2 id="fr-how" className={s.h3}>Don’t have the files yet?</h2>
+        <ol className={s.list}>
+          <li>Ask Toast Customer Care to turn on data exports for your restaurant. Toast has to do this part.</li>
+          <li>Then find them in Toast Web under Reports, Settings, Data Exports. You need OrderDetails, TimeEntries, ItemSelectionDetails and, if you have it, KitchenTimings.</li>
+          <li>Toast makes one set a day and keeps each for 7 days, so ask Customer Care for your past weeks too. 4 weeks is enough to find the first leaks. About 10 lets us replay your staffing.</li>
+        </ol>
+        <div className={s.ctas}><a className="btn btn-secondary" href={visits ? '/visit/' : '/login/?step=look'}>{visits ? 'Get them with our help' : 'Try the sample restaurant instead'}</a></div>
       </section>
       </>
     );
@@ -187,8 +189,8 @@ export function FreeReport() {
       </section>
 
       <section className="cv-card" aria-labelledby="fr-next">
-        <h3 id="fr-next" className={s.h3}>Next: a free shadow month</h3>
-        <p className={s.p}>Coversight runs on your data every day for 30 days and makes its calls. You change nothing and pay nothing. At the end you see what it would have saved, marked as a simulation. After that, each change you approve is measured on your own days against a fair comparison, and only results that hold up count.</p>
+        <h3 id="fr-next" className={s.h3}>Next: a free month</h3>
+        <p className={s.p}>Coversight runs on your data every day for 30 days and makes its calls. You change nothing and pay nothing. At the end you see how close its calls came to what happened. After that, each change you approve is measured on your own days, and only results that hold up count.</p>
         <div className={`${s.ctas} ${s.noprint}`}><a className="btn btn-primary" href="/login/">Start your free month</a></div>
       </section>
       <p className={s.foot}>Made by Coversight from your own Toast export, in this browser. Nothing was uploaded.</p>
