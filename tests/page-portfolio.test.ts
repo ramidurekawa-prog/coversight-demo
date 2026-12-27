@@ -92,7 +92,9 @@ describe('All rooms: the daily portfolio job', () => {
     // Findings are sent only about rooms that hold data of their own.
     await commitInput(db, { orgId, userId: null, roomId: 'berkeley', kind: 'waste', rows: [{ date: '2026-10-20', item: 'Salmon fillet', qty: 1, unit: 'lb', reason: 'trim' }] });
     const w = await window(orgId, 'berkeley');
-    const t0 = new Date();
+    // The two runs an hour apart fall in one week: in a Sunday's last hours (UTC) the first one waits for Monday, or the second would rightly send a new week's summary.
+    const nowAt = new Date();
+    const t0 = nowAt.getUTCDay() === 0 && nowAt.getUTCHours() >= 22 ? new Date(nowAt.getTime() + 2 * 36e5) : nowAt;
     const first = await runPortfolio(db, orgId, t0);
     expect(first).toMatchObject({ urgent: 1, routed: 1, escalated: 0, summary: 1 });
     const again = await runPortfolio(db, orgId, new Date(t0.getTime() + 36e5));
