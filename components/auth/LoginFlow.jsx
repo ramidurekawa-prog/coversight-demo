@@ -408,12 +408,23 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
 
   /* ------------------------------------------------------------------ steps */
 
-  if (!database && step === 'email') {
+  if (!database && (step === 'email' || step === 'look')) {
     return (
       <>
         <Head lede="This copy of Coversight runs in your browser only, so there are no accounts to sign in to.">Sign in to Coversight</Head>
         <Status>Sign-in needs the Coversight server. You can still look around the sample restaurant.</Status>
         <button className={s.primary} type="button" onClick={sample}>Open the sample restaurant</button>
+      </>
+    );
+  }
+
+  /* The website's "Try the sample" (/login/?step=look): one button, so a visit alone never makes a workspace. */
+  if (step === 'look') {
+    return (
+      <>
+        <Head lede="Rosewood is a made-up restaurant group with a full set of numbers. You get a private copy, with no account and no email.">Look around the sample restaurant</Head>
+        <button className={s.primary} type="button" onClick={sample}>Open the sample restaurant</button>
+        <button className={s.link} type="button" onClick={() => to('email')}>I have an account</button>
       </>
     );
   }

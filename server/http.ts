@@ -102,6 +102,8 @@ export const RATE = {
   mail: { window: 60, max: 30 },
   /** Help reports from one address: a person with a real problem sends one or two. */
   support: { window: 3600, max: 10 },
+  /** A visit request from the public website, per address. */
+  visit: { window: 3600, max: 5 },
   /** Calls Toast with a group's credentials. */
   toast: { window: 60, max: 10 },
   /** "Run now" for a job or the crew. */

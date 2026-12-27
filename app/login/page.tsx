@@ -57,7 +57,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         invite={invite && 'token' in invite ? invite : null}
         notice={notice}
         support={supportEmail()}
-        initialStep={pending ? pending.step : one(q.step) === 'forgot' ? 'forgot' : 'email'}
+        initialStep={pending ? pending.step : one(q.step) === 'forgot' ? 'forgot' : one(q.step) === 'look' ? 'look' : 'email'}
         signedIn={pending?.who ?? null}
         ownGroups={process.env.OWN_DATA_GROUPS === '1'}
       />

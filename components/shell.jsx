@@ -560,14 +560,8 @@ function ModeStrip({ build }) {
   );
 }
 
-/** The sign-in screen renders on its own; everything else inside the app shell. */
-export function Shell({ children }) {
-  const pathname = usePathname();
-  if (/^\/(login|reset-password|join|attest|scorecard)(\/|$)/.test(pathname || '')) return children;
-  return <AppShell>{children}</AppShell>;
-}
-
-function AppShell({ children }) {
+/** Everything around an app page. components/shell-door.jsx decides which pages get it. */
+export function AppShell({ children }) {
   const router = useRouter();
   const pathname = usePathname();
   const { page } = pageFromPath(pathname);

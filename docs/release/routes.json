@@ -1152,6 +1152,15 @@
       "roles": null,
       "scope": "none",
       "note": "The public scorecard: backtest summary and counts across real groups, any figure built from restaurants only past a floor of 3."
+    },
+    {
+      "route": "/api/visit",
+      "method": "POST",
+      "auth": "public",
+      "roles": null,
+      "scope": "none",
+      "limit": "visit",
+      "note": "The public website's visit request: mailed to Coversight's own inbox, stored nowhere, slowed per address. Reads and writes no group."
     }
   ]
 }

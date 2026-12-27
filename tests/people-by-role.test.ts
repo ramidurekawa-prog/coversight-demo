@@ -205,7 +205,11 @@ async function replies(v: V): Promise<Record<string, unknown>> {
     await add(`page/today ${room}`, () => loadToday(db, v, room));
     await add(`page/week ${room}`, () => weekSummary(db, v, room));
     await add(`page/staffing ${room}`, () => loadStaffing(db, v, { roomId: room }, { fetchImpl: offline as Any, now: NOW }));
-    await add(`page/staffing ${room} tomorrow`, () => loadStaffing(db, v, { roomId: room, date: day(1) }, { fetchImpl: offline as Any, now: NOW }));
+    // A room on its own data keeps today's calendar, where the typed schedule sits. A sample room stands still on its own
+    // day, so its tomorrow is that day's: the real one is refused once it is two months away.
+    const its = out[`page/staffing ${room}`] as { today?: string; tomorrow?: string };
+    const still = Math.abs(Date.parse(`${its.today}T12:00:00Z`) - NOW.getTime()) > 3 * 864e5;
+    await add(`page/staffing ${room} tomorrow`, () => loadStaffing(db, v, { roomId: room, date: still ? its.tomorrow : day(1) }, { fetchImpl: offline as Any, now: NOW }));
     await add(`page/service ${room}`, () => liveDay(db, v, room, { fetchImpl: offline as Any }));
     await add(`page/today/live ${room}`, () => loadLive(db, v, room, { fetchImpl: offline as Any, refresh: false }));
     await add(`page/meeting ${room}`, () => loadMeeting(db, v, room));

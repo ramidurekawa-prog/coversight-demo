@@ -8,7 +8,7 @@ export function PublicLayout({ right = null, children }) {
   return (
     <div className={s.page}>
       <header className={s.top}>
-        <a className={s.brand} href="/">
+        <a className={s.brand} href="/welcome/">
           <picture><source srcSet="/brand-mark-persimmon.webp" type="image/webp" /><img src="/brand-mark-persimmon-96.png" alt="" width="30" height="30" /></picture>
           Coversight
         </a>

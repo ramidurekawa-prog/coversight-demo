@@ -369,6 +369,13 @@ here ships to customers.
   should hear about (dedupe key per event); email goes through the outbox and
   Resend only when `RESEND_API_KEY` + `MAIL_FROM` are set, else it's kept as
   skipped. Never email a sample guest.
+- **Public website** (`app/welcome`, `pricing`, `how-we-prove-it`, `your-data`, `visit`, `report`; `components/site/`):
+  signed-out visitors to `/` land on `/welcome`. Every price and term is in `lib/marketing/offer.js`; every product
+  picture is the sample read by the app's own model (`lib/marketing/scene.js`), labelled a sample. Never a customer
+  number, logo or quote until it is real and permitted. `/visit` mails a request to `LEADS_EMAIL` (else
+  `SUPPORT_EMAIL`) and stores nothing (`server/visits.ts`); the form shows only when mail is set up. `SITE_URL` sets
+  the address search engines and shared links use. A new page goes in `PUBLIC_SITE` (`lib/auth/gate.js`).
+  `tests/website.test.ts`.
 - **Sign-in** (`docs/SIGN_IN.md`): one flow in `components/auth/` for `/login`,
   `/join/<token>` and `/reset-password`; every rule lives in `server/auth.ts`
   and holds when the API is called directly. No page of the platform is served

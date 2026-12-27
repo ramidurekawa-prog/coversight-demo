@@ -9164,6 +9164,45 @@
       "acceptance": null
     },
     {
+      "id": "how-we-prove-it",
+      "path": "/how-we-prove-it",
+      "appRoute": "app/how-we-prove-it/page.tsx",
+      "files": [
+        "app/how-we-prove-it/page.tsx"
+      ],
+      "door": "open",
+      "permissions": {
+        "page": null,
+        "checks": []
+      },
+      "reads": [],
+      "writes": [],
+      "saved": [],
+      "source": {
+        "room": [],
+        "client": [
+          "lib/marketing/offer.js",
+          "lib/marketing/site.js"
+        ],
+        "server": [
+          "server/visits.ts"
+        ]
+      },
+      "states": {
+        "loading": null,
+        "empty": {
+          "file": "app/how-we-prove-it/page.tsx",
+          "mark": "Nothing has changed yet",
+          "kind": "text",
+          "own": true
+        },
+        "error": null,
+        "held": null
+      },
+      "tests": [],
+      "acceptance": null
+    },
+    {
       "id": "join",
       "path": "/join/[token]",
       "appRoute": "app/join/[token]/page.tsx",
@@ -9323,6 +9362,78 @@
       "acceptance": null
     },
     {
+      "id": "pricing",
+      "path": "/pricing",
+      "appRoute": "app/pricing/page.tsx",
+      "files": [
+        "app/pricing/page.tsx"
+      ],
+      "door": "open",
+      "permissions": {
+        "page": null,
+        "checks": []
+      },
+      "reads": [],
+      "writes": [],
+      "saved": [],
+      "source": {
+        "room": [],
+        "client": [
+          "lib/marketing/offer.js",
+          "lib/marketing/site.js"
+        ],
+        "server": [
+          "server/visits.ts"
+        ]
+      },
+      "states": {
+        "loading": null,
+        "empty": null,
+        "error": null,
+        "held": null
+      },
+      "tests": [],
+      "acceptance": null
+    },
+    {
+      "id": "report",
+      "path": "/report",
+      "appRoute": "app/report/page.tsx",
+      "files": [
+        "app/report/page.tsx"
+      ],
+      "door": "open",
+      "permissions": {
+        "page": null,
+        "checks": []
+      },
+      "reads": [],
+      "writes": [],
+      "saved": [],
+      "source": {
+        "room": [],
+        "client": [
+          "lib/marketing/site.js"
+        ],
+        "server": [
+          "server/visits.ts"
+        ]
+      },
+      "states": {
+        "loading": null,
+        "empty": null,
+        "error": {
+          "file": "components/public/FreeReport.jsx",
+          "mark": "setError(",
+          "kind": "setter",
+          "own": false
+        },
+        "held": null
+      },
+      "tests": [],
+      "acceptance": null
+    },
+    {
       "id": "reset-password",
       "path": "/reset-password",
       "appRoute": "app/reset-password/page.tsx",
@@ -9392,6 +9503,121 @@
         "server": [
           "server/scorecard.ts"
         ]
+      },
+      "states": {
+        "loading": null,
+        "empty": null,
+        "error": null,
+        "held": null
+      },
+      "tests": [],
+      "acceptance": null
+    },
+    {
+      "id": "visit",
+      "path": "/visit",
+      "appRoute": "app/visit/page.tsx",
+      "files": [
+        "app/visit/page.tsx"
+      ],
+      "door": "open",
+      "permissions": {
+        "page": null,
+        "checks": []
+      },
+      "reads": [],
+      "writes": [
+        {
+          "route": "/api/visit",
+          "method": "POST",
+          "via": [
+            "components/site/VisitForm.jsx"
+          ]
+        }
+      ],
+      "saved": [],
+      "source": {
+        "room": [],
+        "client": [
+          "lib/marketing/site.js"
+        ],
+        "server": [
+          "server/db/client.ts",
+          "server/http.ts",
+          "server/session.ts",
+          "server/visits.ts"
+        ]
+      },
+      "states": {
+        "loading": null,
+        "empty": null,
+        "error": {
+          "file": "components/site/VisitForm.jsx",
+          "mark": "setError(",
+          "kind": "setter",
+          "own": false
+        },
+        "held": null
+      },
+      "tests": [],
+      "acceptance": null
+    },
+    {
+      "id": "welcome",
+      "path": "/welcome",
+      "appRoute": "app/welcome/page.tsx",
+      "files": [
+        "app/welcome/page.tsx"
+      ],
+      "door": "open",
+      "permissions": {
+        "page": null,
+        "checks": []
+      },
+      "reads": [],
+      "writes": [],
+      "saved": [],
+      "source": {
+        "room": [],
+        "client": [
+          "lib/marketing/offer.js",
+          "lib/marketing/scene.js",
+          "lib/marketing/site.js"
+        ],
+        "server": [
+          "server/visits.ts"
+        ]
+      },
+      "states": {
+        "loading": null,
+        "empty": null,
+        "error": null,
+        "held": null
+      },
+      "tests": [],
+      "acceptance": null
+    },
+    {
+      "id": "your-data",
+      "path": "/your-data",
+      "appRoute": "app/your-data/page.tsx",
+      "files": [
+        "app/your-data/page.tsx"
+      ],
+      "door": "open",
+      "permissions": {
+        "page": null,
+        "checks": []
+      },
+      "reads": [],
+      "writes": [],
+      "saved": [],
+      "source": {
+        "room": [],
+        "client": [
+          "lib/marketing/site.js"
+        ],
+        "server": []
       },
       "states": {
         "loading": null,
@@ -9584,6 +9810,26 @@
       "why": "the page reads no derived room, lib module or server route that could be established from its code"
     },
     {
+      "page": "how-we-prove-it",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "how-we-prove-it",
+      "field": "states.error",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "how-we-prove-it",
+      "field": "states.held",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "how-we-prove-it",
+      "field": "tests",
+      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
+    },
+    {
       "page": "join",
       "field": "states.loading",
       "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
@@ -9620,6 +9866,51 @@
     },
     {
       "page": "login",
+      "field": "tests",
+      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
+    },
+    {
+      "page": "pricing",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "pricing",
+      "field": "states.empty",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "pricing",
+      "field": "states.error",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "pricing",
+      "field": "states.held",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "pricing",
+      "field": "tests",
+      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
+    },
+    {
+      "page": "report",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "report",
+      "field": "states.empty",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "report",
+      "field": "states.held",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "report",
       "field": "tests",
       "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
     },
@@ -9665,6 +9956,76 @@
     },
     {
       "page": "scorecard",
+      "field": "tests",
+      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
+    },
+    {
+      "page": "visit",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "visit",
+      "field": "states.empty",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "visit",
+      "field": "states.held",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "visit",
+      "field": "tests",
+      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
+    },
+    {
+      "page": "welcome",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "welcome",
+      "field": "states.empty",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "welcome",
+      "field": "states.error",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "welcome",
+      "field": "states.held",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "welcome",
+      "field": "tests",
+      "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
+    },
+    {
+      "page": "your-data",
+      "field": "states.loading",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "your-data",
+      "field": "states.empty",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "your-data",
+      "field": "states.error",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "your-data",
+      "field": "states.held",
+      "why": "none of the constructs in STATE_MARKS is in the page's code; whether the state exists in another form needs a walk (B7.2)"
+    },
+    {
+      "page": "your-data",
       "field": "tests",
       "why": "no test file imports or names this page's own modules (its files, lib/data/page readers, /api/page routes, server/page modules). Tests of the server modules behind its other routes (source.server) are not attributed to a page here; the all-page tests are under shared.tests"
     }

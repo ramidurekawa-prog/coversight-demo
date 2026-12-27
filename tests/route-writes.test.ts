@@ -121,6 +121,7 @@ const NOT_ROOM: Record<string, string> = {
   'POST /api/agents/run': 'group-only',
   '* /api/auth/[...all]': 'sign-in library: no group data',
   'POST /api/attest/[token]': 'no session: the one-time link decides the group and the month, and writes only the outside accountant’s answer (tests/outside-check.test.ts)',
+  'POST /api/visit': 'no session: the public website’s visit request, mailed to Coversight and stored nowhere (tests/website.test.ts)',
   'POST /api/billing/attest': 'group: an approved month of the whole group, for who reads the books (owner, admin, accountant); names no room (tests/outside-check.test.ts)',
   'POST /api/billing/draft': 'group-only',
   'POST /api/billing/finalize': 'group-only',
