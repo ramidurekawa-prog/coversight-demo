@@ -7,6 +7,7 @@ import * as React from 'react';
 import { CV_FOLDED, CV_NAV, CV_PAGES, CV_ROLES, CV_SETTINGS, CV_TABS, canOpen, familyOf, GROUP_PAGES, navRoleFor, pageFromPath, pathFor } from '../lib/pages';
 import { useRole } from './screens/states';
 import { Button, Icon } from './kit';
+import { IconSwap, useJobArc } from './motion';
 import { ApprovalModal, Claim, cvApproval, CV_CLAIM, CV_D, CV_DS, CV_LOCS, CvCtx, DerivDrawer, Pill } from './screens/core';
 import { engine, useEngine } from './engine';
 import { AccountMenu } from './account-menu';
@@ -151,7 +152,7 @@ export function Sidebar({ page, role: demoRole, drawer = false, onNavigate, onSe
     const pid = `nav-${g.label.replace(/\W+/g, '-').toLowerCase()}`;
     return (
       <div key={g.label} className="cv-railsect">
-        <button type="button" className={`cv-railbtn ${open ? 'open' : ''} ${g.label === current ? 'here' : ''}`} aria-expanded={open} aria-controls={pid} aria-label={g.short ? g.label : undefined} onClick={() => press(g.label)}>
+        <button type="button" className={`cv-railbtn ${open ? 'open' : ''} ${g.label === current ? 'here' : ''}`} data-holds-today={g.items.includes('today') ? '' : undefined} aria-expanded={open} aria-controls={pid} aria-label={g.short ? g.label : undefined} onClick={() => press(g.label)}>
           <NavArt name={g.art} size={30} />
           <span>{g.short || g.label}</span>
           {g.items.includes('today') && <TodayCount />}
@@ -512,7 +513,7 @@ function ThemeButton() {
   const label = `Appearance: ${THEMES[i][2]}. Switch to ${nextT[2].toLowerCase()}`;
   return (
     <button type="button" className="iconbtn cv-quiet cv-hide-sm" aria-label={label} data-tip={`Theme: ${THEMES[i][2].toLowerCase()}`} onClick={() => { setT(nextT[0]); applyTheme(nextT[0]); }}>
-      <Icon name={THEMES[i][1]} size={17} keep />
+      <IconSwap name={THEMES[i][1]}><Icon name={THEMES[i][1]} size={17} keep /></IconSwap>
     </button>
   );
 }
@@ -638,6 +639,8 @@ function AppShell({ children }) {
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, []);
+  // A job added anywhere is seen going to Today: its section in the menu, or the menu button on a phone.
+  useJobArc(['[data-holds-today]', '.cv-menu-btn']);
   const pickRoom = React.useCallback((id) => { setAllMode(false); engine.setRoom(id); }, []);
   const showToast = React.useCallback((m) => {
     setToast(m);

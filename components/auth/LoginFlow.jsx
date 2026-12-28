@@ -5,6 +5,7 @@ import * as React from 'react';
 import { HOME_PATH, safeNext } from '../../lib/auth/next.js';
 import { authClient } from '../../lib/client/auth';
 import { Icon } from '../kit';
+import { Morph } from '../motion';
 import { CodeInput } from './CodeInput';
 import { TwoStepSetup } from './TwoStepSetup';
 import s from './auth.module.css';
@@ -402,7 +403,7 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
         <FieldError id={errId}>{fe}</FieldError>
       </div>
       <Status tone={status?.tone}>{status?.text}</Status>
-      <button className={s.primary} type="submit" disabled={!!busy}>{busy === 'verify' ? 'Checking the code…' : 'Verify code'}</button>
+      <button className={s.primary} type="submit" disabled={!!busy}><Morph>{busy === 'verify' ? 'Checking the code…' : 'Verify code'}</Morph></button>
     </form>
   );
 
@@ -435,7 +436,7 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
         <Head lede={invitedLine}>Join {invite.org}</Head>
         <p className={s.small}>Signed in as <strong>{who.email}</strong>.</p>
         <Status tone={status?.tone}>{status?.text}</Status>
-        <button className={s.primary} type="button" onClick={joinSignedIn} disabled={!!busy}>{busy === 'join' ? 'Joining…' : `Join ${invite.org}`}</button>
+        <button className={s.primary} type="button" onClick={joinSignedIn} disabled={!!busy}><Morph>{busy === 'join' ? 'Joining…' : `Join ${invite.org}`}</Morph></button>
         <div className={s.links}><button className={s.link} type="button" onClick={switchAccount} disabled={!!busy}>Use a different account</button></div>
       </>
     );
@@ -446,7 +447,7 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
       <>
         <Head lede={<>This invite to {invite.org} is for <strong>{invite.email}</strong>, and you’re signed in as <strong>{who?.email}</strong>.</>}>Switch accounts to join</Head>
         <p className={s.small}>The invite still works. Sign in with {invite.email} to use it.</p>
-        <button className={s.primary} type="button" onClick={switchAccount} disabled={!!busy}>{busy === 'switch' ? 'Signing out…' : `Sign in as ${invite.email}`}</button>
+        <button className={s.primary} type="button" onClick={switchAccount} disabled={!!busy}><Morph>{busy === 'switch' ? 'Signing out…' : `Sign in as ${invite.email}`}</Morph></button>
       </>
     );
   }
@@ -457,7 +458,7 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
         <Head lede={<>{company?.name || 'Your company'} signs in to Coversight with its own company accounts. You’ll use the same sign-in you use for work email.</>}>Sign in with your company</Head>
         <p className={s.small}>Signing in as <strong>{email.trim()}</strong>.</p>
         <Status tone={status?.tone}>{status?.text}</Status>
-        <button className={s.primary} type="button" onClick={() => companySignIn()} disabled={!!busy}>{busy === 'company' ? 'Opening your company sign-in…' : 'Continue to company sign-in'}</button>
+        <button className={s.primary} type="button" onClick={() => companySignIn()} disabled={!!busy}><Morph>{busy === 'company' ? 'Opening your company sign-in…' : 'Continue to company sign-in'}</Morph></button>
         <div className={s.links}>
           <button className={s.link} type="button" onClick={() => (methods.code ? sendCode() : to('password'))} disabled={!!busy}>{methods.code ? 'Email me a code instead' : 'Use password instead'}</button>
           <button className={`${s.link} ${s.quiet}`} type="button" onClick={() => to('email')}>Change email</button>
@@ -473,7 +474,7 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
         <Head lede="Your restaurant group lets people in through its company sign-in only.">Use your company sign-in</Head>
         {who?.email && <p className={s.small}>Signed in as <strong>{who.email}</strong>.</p>}
         <Status tone={status?.tone}>{status?.text}</Status>
-        <button className={s.primary} type="button" onClick={() => companySignIn(who?.email || email.trim())} disabled={!!busy}>{busy === 'company' ? 'Opening your company sign-in…' : 'Continue to company sign-in'}</button>
+        <button className={s.primary} type="button" onClick={() => companySignIn(who?.email || email.trim())} disabled={!!busy}><Morph>{busy === 'company' ? 'Opening your company sign-in…' : 'Continue to company sign-in'}</Morph></button>
         <div className={s.links}><button className={`${s.link} ${s.quiet}`} type="button" onClick={switchAccount} disabled={!!busy}>Use a different account</button></div>
       </>
     );
@@ -502,7 +503,7 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
             <FieldError id={errId}>{fe}</FieldError>
           </div>
           <Status tone={status?.tone}>{status?.text}</Status>
-          <button className={s.primary} type="submit" disabled={!!busy}>{busy === 'verify' ? 'Checking…' : 'Sign in'}</button>
+          <button className={s.primary} type="submit" disabled={!!busy}><Morph>{busy === 'verify' ? 'Checking…' : 'Sign in'}</Morph></button>
         </form>
         <div className={s.links}>
           <button className={s.link} type="button" onClick={() => { setCode(''); to('two-step'); }}>Use the app instead</button>
@@ -564,7 +565,7 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
             <FieldError id={errId}>{fe}</FieldError>
           </div>
           <Status tone={status?.tone}>{status?.text}</Status>
-          <button className={s.primary} type="submit" disabled={!!busy}>{busy === 'password' ? 'Signing in…' : 'Sign in'}</button>
+          <button className={s.primary} type="submit" disabled={!!busy}><Morph>{busy === 'password' ? 'Signing in…' : 'Sign in'}</Morph></button>
         </form>
         <div className={s.links}>
           <button className={s.link} type="button" onClick={() => to('forgot')}>Forgot password?</button>
@@ -591,7 +592,7 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
             <FieldError id={errId}>{fe}</FieldError>
           </div>
           <Status tone={status?.tone}>{status?.text}</Status>
-          <button className={s.primary} type="submit" disabled={!!busy}>{busy === 'create' ? 'Creating your account…' : 'Create account'}</button>
+          <button className={s.primary} type="submit" disabled={!!busy}><Morph>{busy === 'create' ? 'Creating your account…' : 'Create account'}</Morph></button>
         </form>
         <div className={s.links}><button className={`${s.link} ${s.quiet}`} type="button" onClick={() => to('password')}><Icon name="ArrowLeft" size={16} />Back</button></div>
       </>
@@ -623,7 +624,7 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
             <FieldError id={errId}>{fe}</FieldError>
           </div>
           <Status tone={status?.tone}>{status?.text}</Status>
-          <button className={s.primary} type="submit" disabled={!!busy}>{busy === 'reset' ? 'Sending…' : 'Send reset link'}</button>
+          <button className={s.primary} type="submit" disabled={!!busy}><Morph>{busy === 'reset' ? 'Sending…' : 'Send reset link'}</Morph></button>
         </form>
         <div className={s.links}><button className={`${s.link} ${s.quiet}`} type="button" onClick={() => to(email ? 'password' : 'email')}><Icon name="ArrowLeft" size={16} />Back to sign in</button></div>
       </>
@@ -667,7 +668,7 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
           </div>
         )}
         <Status tone={status?.tone}>{status?.text}</Status>
-        <button className={s.primary} type="submit" disabled={!!busy}>{busy === 'setup' ? 'Getting things ready…' : 'Set up my restaurant'}</button>
+        <button className={s.primary} type="submit" disabled={!!busy}><Morph>{busy === 'setup' ? 'Getting things ready…' : 'Set up my restaurant'}</Morph></button>
       </form>
     );
   }
@@ -688,7 +689,7 @@ export function LoginFlow({ methods, database = true, next: nextRaw = null, invi
           <span>This is a shared device<span>Like the host-stand tablet. Signs out after 30 idle minutes, and always within 12 hours.</span></span>
         </label>
         <Status tone={status?.tone}>{status?.text}</Status>
-        <button className={s.primary} type="submit" disabled={!!busy}>{busy === 'code' ? 'Sending your code…' : busy === 'route' ? 'Checking…' : 'Continue'}</button>
+        <button className={s.primary} type="submit" disabled={!!busy}><Morph>{busy === 'code' ? 'Sending your code…' : busy === 'route' ? 'Checking…' : 'Continue'}</Morph></button>
       </form>
       {(methods.code || methods.google || canPasskey) && (
         <div className={s.form}>

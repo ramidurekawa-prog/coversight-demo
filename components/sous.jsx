@@ -888,7 +888,7 @@ export function SousPanel({ onClose, go, role: shellRole = 'owner', tools = fals
   return (
     <>
       <div className="cv-pass-scrim" onClick={onClose} />
-      <div className="cv-pass" ref={passRef} role="dialog" aria-modal="true" aria-label={`The Pass: ${SOUS.name}, your AI teammate`}>
+      <div className="cv-pass" ref={passRef} aria-busy={busy || talk.busy ? 'true' : undefined} role="dialog" aria-modal="true" aria-label={`The Pass: ${SOUS.name}, your AI teammate`}>
         <header className="cv-pass-top">
           <span className="cv-sous-mark" aria-hidden="true"><Icon name="MessageSquare" size={20} /></span>
           <form className="cv-pass-ask" onSubmit={(e) => { e.preventDefault(); ask(text); }}>

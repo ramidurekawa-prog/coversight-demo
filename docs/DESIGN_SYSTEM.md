@@ -18,11 +18,31 @@ with charts and voice, is `DESIGN.md` at the repo root.
 | Headline first | Context (page, room, period) goes on a quiet line under the headline, never as an eyebrow above it (`PageHead`). |
 | Touch | Nothing pressable under 24 px; checkboxes and radios 18 px. |
 | Never | Gradients on surfaces, coloured stripes on the edge of a card, sparkle icons for AI, emoji, a second filled button on a page. |
-| Motion | 150 ms ease-out on colour, background, border and shadow. Nothing moves when the device asks for reduced motion. |
+| Motion | 150 ms ease-out on colour, background, border and shadow. Nine named moments may also move ("Motion" below); nothing else does. Nothing moves when the device asks for reduced motion. |
 | Tabs | One style: underline tabs (`.cv-pagetabs`). Segmented controls show the chosen option as a white tile with a hairline, never a coloured ring. |
 | Figures | Tabular numbers on the whole app (set on `body`). |
 | Loading | `.cv-skel` shapes where the content will be, never a blank page or the word "Loading". Heavy work (Covercast, Sous) runs after the first paint and is cached per room. |
 | Empty and error | `.cv-empty` for nothing-here-yet; `app/error.tsx` offers Try again first, then a reset. |
+
+## Motion
+
+Motion is there to say something, never to decorate. These are the only
+moments that move, all in `components/motion.jsx` and `app/motion.css`. A new
+one is added there or not at all, runs once in under 300 ms (the trip to Today
+is 520), never holds up a tap, and never shows a figure that is neither the
+old one nor the new one.
+
+| Moment | What it says | How |
+|---|---|---|
+| A button's word changes ("Save", "Saving…") | Still the same button | Automatic on `Button`; `Morph` on a hand-made one |
+| Digits roll | This figure changed because of what you just did | `Roll`, only on figures a person is changing with a slider, stepper or tick. Never on load |
+| An icon becomes another | The control is in a new state | `IconSwap` |
+| Menu lines arrive one after another | Read from the top | CSS, on the menu panel and `.cv-pop` lists |
+| A closed panel goes into its button | Where to find it again | Automatic with `useDialogFocus`; not when its own main button closed it |
+| Search opens out of its button | This is what that button does | `useGrowFrom` |
+| A dot arcs to Today | The job you added is on Today | Automatic on `engine.createTask` |
+| A ring fills, then ticks | That step is done | `className="cv-tick"` on a real checkbox, for picking or finishing work, not for settings |
+| The edge of Sous's board glows | Sous is working on your answer | `aria-busy` on `.cv-pass`. Only while something is really running |
 
 The shell follows the same rules: the sidebar and top bar sit flush to the
 window edge, the top bar carries a small page name (the page's own headline is

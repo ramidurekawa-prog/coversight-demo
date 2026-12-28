@@ -70,7 +70,7 @@ export function TaskRow({ t }) {
             {t.steps.map((step, i) => (
               <li key={i}>
                 <label className={ticked[i] ? s.ticked : undefined}>
-                  {live ? <input type="checkbox" checked={!!ticked[i]} onChange={(e) => setTicked({ ...ticked, [i]: e.target.checked })} aria-label={`Step ${i + 1} done`} /> : <span className={s.num}>{i + 1}</span>}
+                  {live ? <input type="checkbox" className="cv-tick" checked={!!ticked[i]} onChange={(e) => setTicked({ ...ticked, [i]: e.target.checked })} aria-label={`Step ${i + 1} done`} /> : <span className={s.num}>{i + 1}</span>}
                   <span>{step}</span>
                 </label>
               </li>

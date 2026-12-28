@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import { Icon, Button } from '../../kit';
+import { Roll } from '../../motion';
 import { useEngine, useSaved } from '../../engine';
 import { dataEnd as roomDataEnd } from '../../../lib/data/readers';
 import { DEFAULT_PRICE_FENCE, withFence } from '../../../lib/data/page/week';
@@ -50,19 +51,19 @@ function CvPlan() {
       <section className="cv-card">
         <div className="cv-grid g3" style={{ alignItems: 'end' }}>
           <div className="cv-col" style={{ gap: 8 }}>
-            <label htmlFor="cv-hours" className="cv-small" style={{ fontWeight: 600 }}>Manager hours available this week: <span className="cv-num">{hours.toFixed(2).replace(/\.?0+$/, '')} h</span></label>
+            <label htmlFor="cv-hours" className="cv-small" style={{ fontWeight: 600 }}>Manager hours available this week: <span className="cv-num"><Roll>{`${hours.toFixed(2).replace(/\.?0+$/, '')} h`}</Roll></span></label>
             <input id="cv-hours" className="cv-range" type="range" min="0.5" max="5" step="0.25" value={hours} onChange={(e) => setHours(+e.target.value)} />
             <span className="cv-xs cv-faint">Drag it. The chosen set re-forms to fit.</span>
             <SaveState k="plan" what="the manager hours" />
           </div>
           <div className="cv-col" style={{ gap: 2 }}>
             <span className="cv-xs cv-faint">Expected durable value of the chosen set</span>
-            <span className="cv-fig md">{cvMoney(Math.round(edv))}<span className="cv-small cv-faint" style={{ fontFamily: 'var(--font-sans)', fontWeight: 400 }}>/wk</span></span>
+            <span className="cv-fig md"><Roll>{cvMoney(Math.round(edv))}</Roll><span className="cv-small cv-faint" style={{ fontFamily: 'var(--font-sans)', fontWeight: 400 }}>/wk</span></span>
             <span className="cv-xs cv-faint">Point estimate {cvMoney(Math.round(point))}/wk before risk and durability</span>
           </div>
           <div className="cv-col" style={{ gap: 2 }}>
             <span className="cv-xs cv-faint">Hours used</span>
-            <span className="cv-fig md">{used.toFixed(2).replace(/\.?0+$/, '')} h</span>
+            <span className="cv-fig md"><Roll>{`${used.toFixed(2).replace(/\.?0+$/, '')} h`}</Roll></span>
             <span className="cv-xs cv-faint">{chosen.size} chosen · {sorted.length - chosen.size} left for later</span>
           </div>
         </div>

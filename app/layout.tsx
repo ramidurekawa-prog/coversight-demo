@@ -30,6 +30,7 @@ import './globals.css';
 import './theme.css';
 import './page-style.css';
 import './system.css';
+import './motion.css';
 
 import { ConfirmIdentity } from '../components/confirm-identity';
 import { Shell } from '../components/shell';

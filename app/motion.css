@@ -1,0 +1,49 @@
+/* The app's moving moments that CSS can do alone, and the pieces components/motion.jsx
+   draws for the rest. Rules in docs/DESIGN_SYSTEM.md "Motion". app/system.css stops
+   all of it when the device asks for reduced motion. */
+
+/* Text turning into other text (motion.jsx swapText): the letters, drawn over the real words. */
+.cv-morph { position: absolute; inset: 0; pointer-events: none; }
+.cv-morph.figures { clip-path: inset(-2px -100vw); }
+.cv-morph i { position: absolute; font: inherit; letter-spacing: inherit; line-height: normal; white-space: pre; -webkit-text-fill-color: currentColor; }
+.cv-morph i::before { content: attr(data-ch); }
+
+/* One icon turning into another. */
+.cv-iconswap { display: inline-grid; place-items: center; }
+.cv-iconswap > svg { grid-area: 1 / 1; }
+
+/* A panel on its way back to its button. */
+.cv-ghost { position: fixed; z-index: var(--z-modal); overflow: hidden; pointer-events: none; border-radius: var(--r-box); }
+.cv-ghost > * { position: absolute !important; inset: 0 !important; width: 100% !important; height: 100% !important; max-width: none !important; max-height: none !important; margin: 0 !important; transform: none !important; animation: none !important; }
+.cv-ghost ~ .cv-ghost { display: none; }
+
+/* A job on its way to Today. */
+.cv-jobdot { position: fixed; z-index: var(--z-toast); width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; background: var(--primary); box-shadow: var(--shadow-pop); pointer-events: none; }
+
+/* Menus arrive one line after another. The whole run is over in 240 ms, and every line can be pressed from the start. */
+@keyframes cvLine { from { opacity: 0; transform: translateX(-8px); } }
+@keyframes cvLineDown { from { opacity: 0; transform: translateY(-4px); } }
+@media (min-width: 861px) {
+  .cv-navpanel.open > * { animation: cvLine 160ms var(--ease-out) backwards; animation-delay: calc(var(--i, 5) * 16ms); }
+}
+.cv-pop > .opt { animation: cvLineDown 160ms var(--ease-out) backwards; animation-delay: calc(var(--i, 5) * 16ms); }
+:is(.cv-navpanel.open, .cv-pop) > :nth-child(1) { --i: 0; }
+:is(.cv-navpanel.open, .cv-pop) > :nth-child(2) { --i: 1; }
+:is(.cv-navpanel.open, .cv-pop) > :nth-child(3) { --i: 2; }
+:is(.cv-navpanel.open, .cv-pop) > :nth-child(4) { --i: 3; }
+:is(.cv-navpanel.open, .cv-pop) > :nth-child(5) { --i: 4; }
+
+/* A step you tick: the ring fills, then the tick draws itself. Still a real checkbox. */
+input[type='checkbox'].cv-tick { appearance: none; -webkit-appearance: none; display: inline-grid; place-items: center; width: 20px; height: 20px; border: 2px solid var(--border-strong); border-radius: 50%; background: var(--surface); cursor: pointer; transition: box-shadow 220ms var(--ease-out), border-color 150ms var(--ease-out); }
+input[type='checkbox'].cv-tick::before { content: ''; width: 12px; height: 12px; background: var(--surface); clip-path: polygon(14% 50%, 0% 64%, 38% 100%, 100% 22%, 86% 8%, 38% 72%); opacity: 0; transform: scale(0.4); transition: opacity 120ms var(--ease-out), transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1); }
+input[type='checkbox'].cv-tick:hover:not(:disabled) { border-color: var(--fg-3); }
+input[type='checkbox'].cv-tick:checked { border-color: var(--success-600); box-shadow: inset 0 0 0 10px var(--success-600); }
+input[type='checkbox'].cv-tick:checked::before { opacity: 1; transform: none; transition-delay: 90ms; }
+input[type='checkbox'].cv-tick:focus-visible { outline: 2px solid var(--fg-1); outline-offset: 2px; }
+input[type='checkbox'].cv-tick:disabled { opacity: 0.5; cursor: default; }
+@media (forced-colors: active) { input[type='checkbox'].cv-tick { appearance: auto; -webkit-appearance: auto; } }
+
+/* Sous is working: the edge of its board breathes until the answer is in. Only ever while something is really running. */
+.cv-pass::after { content: ''; position: absolute; inset: 0; z-index: 2; border-radius: inherit; pointer-events: none; opacity: 0; box-shadow: inset 0 0 0 2px var(--primary), inset 0 0 28px color-mix(in srgb, var(--primary) 45%, transparent); transition: opacity 220ms var(--ease-out); }
+.cv-pass[aria-busy='true']::after { opacity: 0.9; animation: cvBreathe 1.6s ease-in-out infinite alternate; }
+@keyframes cvBreathe { from { opacity: 0.45; } to { opacity: 0.95; } }

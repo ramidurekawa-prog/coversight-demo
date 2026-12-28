@@ -15,6 +15,7 @@
 import * as React from 'react';
 
 import { Button, Icon } from '../kit';
+import { IconSwap } from '../motion';
 import { CV_D, CV_DS, Callout, useCv } from './core';
 import { readSpoken, SAY_EXAMPLES, SPOKEN_KINDS } from '../../lib/data/speak';
 import { applyAnswer, questionsFor, questionWords, sharpen } from '../../lib/data/speak-ask';
@@ -444,7 +445,7 @@ function Ask({ q, n, of, again, talk, onAnswer, onDone, onBack }) {
               onChange={(e) => setReply(e.target.value)} placeholder={q.free === 'number' ? 'Like 1,240' : q.free === 'day' ? 'Like yesterday, or Dec 7' : ''} />
             {canListen() && (
               <button type="button" className={`${s.askMic} ${on ? s.sayMicOn : ''}`} aria-pressed={on} aria-label={on ? 'Stop listening' : 'Say the answer'} onClick={() => (on ? stop.current?.() : hear())}>
-                <Icon name={on ? 'Square' : 'Mic'} size={20} keep />
+                <IconSwap name={on ? 'Square' : 'Mic'}><Icon name={on ? 'Square' : 'Mic'} size={20} keep /></IconSwap>
               </button>
             )}
           </div>
@@ -459,7 +460,7 @@ function Ask({ q, n, of, again, talk, onAnswer, onDone, onBack }) {
         <div className={s.sayFoot}>
           {canListen() && (
             <button type="button" className={`${s.askMic} ${on ? s.sayMicOn : ''}`} aria-pressed={on} aria-label={on ? 'Stop listening' : 'Say the answer'} onClick={() => (on ? stop.current?.() : hear())}>
-              <Icon name={on ? 'Square' : 'Mic'} size={20} keep />
+              <IconSwap name={on ? 'Square' : 'Mic'}><Icon name={on ? 'Square' : 'Mic'} size={20} keep /></IconSwap>
             </button>
           )}
           <Button variant="ghost" onClick={() => send(null)}>Skip</Button>

@@ -14,7 +14,11 @@ import { SEED } from '../lib/data/seed';
 import { INPUT_KINDS as KINDS } from '../lib/data/apply';
 import { authClient } from '../lib/client/auth';
 import { cvLoad } from './screens/core';
+import { JOB_ADDED } from './motion';
 import { expectFor, stepsFor } from '../lib/data/writebacks';
+
+/** Say that a job just landed on Today, for the shell to show it going there (components/motion.jsx useJobArc). */
+const jobAdded = () => { if (typeof window !== 'undefined') window.dispatchEvent(new Event(JOB_ADDED)); };
 
 /* The data engine: which org's data is loaded, which room is showing, what's
  * been entered by hand, and the activity log. Every change re-derives the room
@@ -516,7 +520,7 @@ export const engine = {
         return Promise.resolve(null);
       }
       return api('/api/tasks', { method: 'POST', body: JSON.stringify(payload) })
-        .then((b) => { state = { ...state, tasks: b.tasks }; emit(); return b.task; })
+        .then((b) => { state = { ...state, tasks: b.tasks }; emit(); jobAdded(); return b.task; })
         .catch((err) => {
           // A caller that shows the refusal in place (a staffing approval) takes the message; others get the notice.
           if (typeof a.onError === 'function') a.onError(err.message); else state = { ...state, notice: `Task not saved: ${err.message}` };
@@ -528,7 +532,7 @@ export const engine = {
     // In this browser only: the evidence a staffing call rested on travels with its task (on the server it's built there, never sent).
     const task = { id: `local-${Date.now().toString(36)}`, roomId, approvalId, title: a.title, system: a.system, steps: stepsFor(a.system, payload.diff), expect: expectFor(approvalId), status: 'open', createdAt: new Date().toISOString(), ...(a.evidence && typeof a.evidence === 'object' ? { evidence: a.evidence } : {}) };
     state = { ...state, tasks: [task, ...state.tasks] };
-    persist(); emit();
+    persist(); emit(); jobAdded();
     return Promise.resolve(task);
   },
 
