@@ -4,6 +4,7 @@ import * as React from 'react';
 
 import { CV_NAV, CV_PAGES, CV_SETTINGS, CV_TABS, canOpen, pathFor } from '../lib/pages';
 import { useDialogFocus } from './dialog';
+import { useGrowFrom } from './motion';
 import { Icon } from './kit';
 import { NavArt } from './nav-art';
 import { CV_LOCS } from './screens/core';
@@ -61,7 +62,8 @@ export function searchEntries(all, words) {
 
 export function CommandPalette({ onClose, onGo, onLoc }) {
   const ref = React.useRef(null);
-  useDialogFocus(ref, onClose);
+  useDialogFocus(ref, onClose, { putAway: false });
+  useGrowFrom(ref, '[data-search-button]');
   const [q, setQ] = React.useState('');
   const [at, setAt] = React.useState(0);
   const role = useRole();
@@ -110,7 +112,7 @@ export function SearchButton({ onClick }) {
   const [mac, setMac] = React.useState(true);
   React.useEffect(() => { setMac(/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)); }, []);
   return (
-    <button type="button" className="cv-railbtn" title={`Search or jump to (${mac ? '⌘K' : 'Ctrl K'})`} onClick={onClick}>
+    <button type="button" className="cv-railbtn" data-search-button title={`Search or jump to (${mac ? '⌘K' : 'Ctrl K'})`} onClick={onClick}>
       <NavArt name="search" size={24} />
       <span>Search</span>
     </button>

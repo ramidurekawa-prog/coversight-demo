@@ -4,6 +4,7 @@ import * as React from 'react';
 
 import { authClient } from '../../lib/client/auth';
 import { Icon } from '../kit';
+import { Morph } from '../motion';
 import { CodeInput } from './CodeInput';
 
 const NO_LINE = 'Couldn’t reach Coversight. Check your connection and try again.';
@@ -120,7 +121,7 @@ export function TwoStepSetup({ onDone, onCancel = null, onConfirm = null, idPref
           <CodeInput id={`${idPrefix}-code`} value={code} onChange={setCode} onComplete={(v) => verify(v)} invalid={!!err} describedBy={err ? `${idPrefix}-err` : undefined} disabled={busy} />
           {err && <p id={`${idPrefix}-err`} className={s.fieldError} role="alert"><Icon name="CircleAlert" size={14} />{err}</p>}
         </div>
-        <button className={s.primary} type="submit" disabled={busy}>{busy ? 'Checking the code…' : 'Turn on two-step sign-in'}</button>
+        <button className={s.primary} type="submit" disabled={busy}><Morph>{busy ? 'Checking the code…' : 'Turn on two-step sign-in'}</Morph></button>
         {onCancel && <button className={`${s.link} ${s.quiet}`} type="button" onClick={onCancel}>Cancel</button>}
       </form>
     );
@@ -151,7 +152,7 @@ export function TwoStepSetup({ onDone, onCancel = null, onConfirm = null, idPref
         </div>
       )}
       {err && <p className={s.fieldError} role="alert"><Icon name="CircleAlert" size={14} />{err}</p>}
-      <button className={s.primary} type="submit" disabled={busy}>{busy ? 'Getting it ready…' : 'Set up with an authenticator app'}</button>
+      <button className={s.primary} type="submit" disabled={busy}><Morph>{busy ? 'Getting it ready…' : 'Set up with an authenticator app'}</Morph></button>
       {onCancel && <button className={`${s.link} ${s.quiet}`} type="button" onClick={onCancel}>Not now</button>}
     </form>
   );

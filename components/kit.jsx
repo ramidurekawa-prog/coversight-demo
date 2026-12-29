@@ -203,6 +203,9 @@ import {
   Coffee,
   Pizza,
 } from 'lucide-react';
+import * as React from 'react';
+
+import { useTextSwap } from './motion';
 
 const ICONS = {
   KeyRound,
@@ -453,8 +456,11 @@ export function RowMark({ name, size = 14, className, color }) {
 
 export function Button({ variant = 'primary', size, icon, iconRight, children, className = '', ...props }) {
   const cls = ['btn', `btn-${variant}`, size && `btn-${size}`, !children && 'btn-icon', className].filter(Boolean).join(' ');
+  // Same button, new word ("Save", "Saving…"): the letters change in place (components/motion.jsx).
+  const ref = React.useRef(null);
+  useTextSwap(ref, typeof children === 'string' ? children : null);
   return (
-    <button type="button" className={cls} {...props}>
+    <button ref={ref} type="button" className={cls} {...props}>
       {icon && !children && <Icon name={icon} size={size === 'sm' ? 15 : 17} keep />}
       {children}
       {iconRight && /^Chevron/.test(iconRight) && <Icon name={iconRight} size={16} />}

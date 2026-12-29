@@ -10,7 +10,8 @@
             --r-box 12px (cards, panels, dialogs)
    Shadow   --shadow-box (resting surface, always with a 1px border)
             --shadow-pop (things that float: menus, dialogs, drawers)
-   Motion   150 ms, ease-out, colour and background only; none when reduced
+   Motion   150 ms, ease-out, colour and background; the few things that move
+            are in app/motion.css; none when reduced
    Colour   Persimmon & Ink (app/theme.css): persimmon = the one action,
             ink = structure and data, green = good, red = problem,
             amber = caution. Never a gradient, never a coloured stripe.

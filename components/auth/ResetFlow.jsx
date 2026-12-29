@@ -4,6 +4,7 @@ import * as React from 'react';
 
 import { authClient } from '../../lib/client/auth';
 import { Icon } from '../kit';
+import { Morph } from '../motion';
 import s from './auth.module.css';
 
 /* Better Auth sends people here from the reset email with ?token=… (or ?error=INVALID_TOKEN).
@@ -67,7 +68,7 @@ export function ResetFlow() {
         {err && <p id="cv-reset-err" className={s.fieldError} role="alert"><Icon name="CircleAlert" size={14} />{err}</p>}
       </div>
       {status && <div className={`${s.status} ${s.bad}`} role="alert"><Icon name="CircleAlert" size={16} /><span>{status}</span></div>}
-      <button className={s.primary} type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save password'}</button>
+      <button className={s.primary} type="submit" disabled={busy}><Morph>{busy ? 'Saving…' : 'Save password'}</Morph></button>
     </form>
   );
 }

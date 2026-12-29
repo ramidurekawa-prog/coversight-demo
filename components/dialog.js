@@ -2,18 +2,22 @@
 
 import * as React from 'react';
 
+import { usePutAway } from './motion';
+
 const FOCUSABLE = 'button:not([disabled]), a[href], select:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /**
  * Keyboard behaviour every dialog shares: focus moves inside when it opens
  * (to `[data-autofocus]`, else the first control), Tab stays inside, Escape
  * closes (unless `escape` is false, e.g. a panel holding unsaved rows), and
- * focus goes back to whatever opened it.
+ * focus goes back to whatever opened it. The panel goes back there too
+ * (components/motion.jsx), unless `putAway` is false.
  * @param {React.RefObject<HTMLElement | null>} ref the dialog element
  * @param {() => void} onClose
- * @param {{ escape?: boolean }} [opts]
+ * @param {{ escape?: boolean, putAway?: boolean }} [opts]
  */
-export function useDialogFocus(ref, onClose, { escape = true } = {}) {
+export function useDialogFocus(ref, onClose, { escape = true, putAway = true } = {}) {
+  usePutAway(ref, putAway); // before the focus moves: it needs to know what opened the dialog
   const close = React.useRef(onClose);
   close.current = onClose;
   React.useEffect(() => {

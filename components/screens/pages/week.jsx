@@ -3,6 +3,7 @@
 import * as React from 'react';
 
 import { Icon, Button } from '../../kit';
+import { Roll } from '../../motion';
 import { engine, useEngine, useSaved } from '../../engine';
 import { DEFAULT_PRICE_FENCE, PLAN_KEY, PLAN_TOP, REVIEW_KEY, buildCommit, planState, setItemStatus, trimReviews, vsPhrase, weekAnswer, weekView } from '../../../lib/data/page/week';
 import { useCv, cvMoney, CV_D, CV_DS, CV_ROOM, Claim, Money, Interval, PageHead } from '../core';
@@ -236,7 +237,7 @@ function PlanDraft({ v, rec, defaults, onCancel }) {
           const r = rows[c.id];
           return (
             <PlanRow key={c.id} item={c} onData={c.blocked ? () => cv.go('inputs') : null}
-              lead={<label className={s.checkHit}><input type="checkbox" className={s.check} aria-label={`Include ${c.title}`} checked={r.on} disabled={!!c.blocked} onChange={(e) => set(c.id, { on: e.target.checked })} /></label>}>
+              lead={<label className={s.checkHit}><input type="checkbox" className={`cv-tick ${s.check}`} aria-label={`Include ${c.title}`} checked={r.on} disabled={!!c.blocked} onChange={(e) => set(c.id, { on: e.target.checked })} /></label>}>
               {r.on && !c.blocked && <Assign id={c.id} r={r} set={set} v={v} />}
             </PlanRow>
           );
@@ -252,7 +253,7 @@ function PlanDraft({ v, rec, defaults, onCancel }) {
       <div className={s.commitBar}>
         <div className={s.total}>
           <span className={s.totalLbl}>{picked.length} action{picked.length === 1 ? '' : 's'} picked</span>
-          <span className={s.totalNum}>{usd(total)}<span className={s.unit}>/wk potential</span></span>
+          <span className={s.totalNum}><Roll>{usd(total)}</Roll><span className={s.unit}>/wk potential</span></span>
           <Claim k="est" />
         </div>
         <div className="cv-row" style={{ gap: 8 }}>
@@ -608,7 +609,7 @@ function PlanHours({ v }) {
     <details className={s.more}>
       <summary><Icon name="Clock" size={15} />Change the hours you have ({hrs(h)})</summary>
       <div className={s.hours}>
-        <label htmlFor="week-hours">Manager hours this week: <b className="cv-num">{hrs(h)}</b></label>
+        <label htmlFor="week-hours">Manager hours this week: <b className="cv-num"><Roll>{hrs(h)}</Roll></b></label>
         <input id="week-hours" className="cv-range" type="range" min="0.5" max="5" step="0.25" value={h} onChange={(e) => setPlan({ hours: +e.target.value }, `Manager hours set to ${e.target.value} h`)} />
         <span className="cv-xs cv-faint">Drag it. The plan above re-forms to fit.</span>
         <button type="button" className={s.linkBtn} style={{ alignSelf: 'flex-start' }} onClick={() => cv.go('plan')}>See every idea ranked by value per hour<Icon name="ArrowRight" size={14} /></button>

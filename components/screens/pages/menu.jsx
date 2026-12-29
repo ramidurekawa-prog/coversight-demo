@@ -11,6 +11,7 @@
 
 import * as React from 'react';
 import { Button, Icon } from '../../kit';
+import { Roll } from '../../motion';
 import { engine, useEngine, useSaved } from '../../engine';
 import { useCv, cvMoney, CV_D, CV_DS, CV_ROOM, CV_MENU, Claim, cvScale } from '../core';
 import { DenseMenu } from '../dense-sections';
@@ -494,7 +495,7 @@ function Tester({ v, sel, setSel, onAll }) {
             <button type="button" className={s.stepBtn} onClick={() => step(-1)} aria-label="A step lower"><Icon name="Minus" size={18} keep /></button>
             <span className={s.priceWas}>{cents(item.price)}</span>
             <Icon name="ArrowRight" size={18} className={s.priceArrow} />
-            <output className={s.priceOut} aria-live="polite" aria-label="New price">{cents(price)}</output>
+            <output className={s.priceOut} aria-live="polite" aria-label="New price"><Roll>{cents(price)}</Roll></output>
             <button type="button" className={s.stepBtn} onClick={() => step(1)} aria-label="A step higher"><Icon name="Plus" size={18} keep /></button>
           </div>
         )}
@@ -557,7 +558,7 @@ function Gain({ value, lo, hi, claim }) {
   return (
     <div className={s.gain}>
       <div className={s.gainMain}>
-        <span className={up ? s.gainBig : s.lossBig}>{money(value, { sign: true })}</span>
+        <span className={up ? s.gainBig : s.lossBig}><Roll>{money(value, { sign: true })}</Roll></span>
         <span className={s.gainUnit}>a week, most likely</span>
         <Claim k={claim} />
       </div>

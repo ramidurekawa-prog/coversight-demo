@@ -62,6 +62,7 @@ motion:
   easing: ease-out
   properties: [color, background-color, border-color, box-shadow, opacity]
   reduced-motion: none
+  moments: "the nine in docs/DESIGN_SYSTEM.md (Motion), all in components/motion.jsx and app/motion.css; nothing else moves"
 
 components:
   button-primary:   { bg: "{colors.primary}", text: "{colors.on-primary}", radius: "{rounded.ctl}", rule: "one per page" }

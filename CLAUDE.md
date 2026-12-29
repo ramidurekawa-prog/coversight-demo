@@ -35,6 +35,7 @@ here ships to customers.
   app's one scale (type sizes, two radii `--r-ctl`/`--r-box`, `--shadow-box`/
   `--shadow-pop`, motion) is `app/system.css`, written down in
   `docs/DESIGN_SYSTEM.md` and, with tokens, charts and voice, `DESIGN.md`: no new sizes, radii or shadows beside it, no
+  motion outside `components/motion.jsx` and `app/motion.css` (nine named moments), no
   gradients, coloured card stripes, uppercase labels or sparkle icons.
 - **Pages:** one file per page at `components/screens/pages/<pageId>.jsx`.
   The menu (`CV_NAV`, drawn by `Sidebar` in `components/shell.jsx`) is a bar of sections, always in view (Daily, Reports,

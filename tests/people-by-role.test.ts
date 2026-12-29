@@ -205,7 +205,10 @@ async function replies(v: V): Promise<Record<string, unknown>> {
     await add(`page/today ${room}`, () => loadToday(db, v, room));
     await add(`page/week ${room}`, () => weekSummary(db, v, room));
     await add(`page/staffing ${room}`, () => loadStaffing(db, v, { roomId: room }, { fetchImpl: offline as Any, now: NOW }));
-    await add(`page/staffing ${room} tomorrow`, () => loadStaffing(db, v, { roomId: room, date: day(1) }, { fetchImpl: offline as Any, now: NOW }));
+    // Tomorrow on the room's own clock: a sample room stays at its own moment in October (lib/data/room-clock.js), and
+    // asking it for the real tomorrow is refused once that is two months on (from Dec 27, 2026).
+    const next = (out[`page/staffing ${room}`] as Any)?.tomorrow ?? day(1);
+    await add(`page/staffing ${room} tomorrow`, () => loadStaffing(db, v, { roomId: room, date: next }, { fetchImpl: offline as Any, now: NOW }));
     await add(`page/service ${room}`, () => liveDay(db, v, room, { fetchImpl: offline as Any }));
     await add(`page/today/live ${room}`, () => loadLive(db, v, room, { fetchImpl: offline as Any, refresh: false }));
     await add(`page/meeting ${room}`, () => loadMeeting(db, v, room));
